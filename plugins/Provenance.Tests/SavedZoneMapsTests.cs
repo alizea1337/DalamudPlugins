@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Threading;
+using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
@@ -74,18 +76,50 @@ public class SavedZoneMapsTests
     [Fact]
     public void TheMapSaysNoWayApartFromCantTell()
     {
-        // From inside a closed pen the map knows there is no way (+infinity); from off the map it can't tell (null).
         var store = new MemoryStore();
         store.Files[133] = Saved(133, 60, 60, pen: true);
         using var saved = Maps(store, 64L << 20);
         var zone = saved.Get(133)!;
-        var maps = new LoadedTripMaps(zone.Ground, zone.Air, zone.Fixes);
         var froms = new[] { new Vector3(0, 0, 0), new Vector3(48, 0, 8), new Vector3(500, 0, 500) };
-        var seconds = MapTravelTimes.Estimate(maps, p => zone.Ground.Nearest(p, 6, 50, walkOnly: true), froms, new Vector3(0, 0, 50), 2f, mayFly: false,
-            new TripTimeModel(), CancellationToken.None, mayMount: false).GetAwaiter().GetResult();
-        Assert.True(seconds[0] is { } open && float.IsFinite(open));
-        Assert.Equal(float.PositiveInfinity, seconds[1]);
-        Assert.Null(seconds[2]);
+        IReadOnlyList<float?> Ask(ITripMaps maps) => MapTravelTimes.Estimate(maps, p => zone.Ground.Nearest(p, 6, 50, walkOnly: true), froms,
+            new Vector3(0, 0, 50), 2f, mayFly: false, new TripTimeModel(), CancellationToken.None, mayMount: false).GetAwaiter().GetResult();
+        // The pen is a small island of its own (as the top of a crystal's base is): its failed plan says nothing, null like off the map.
+        var small = Ask(new LoadedTripMaps(zone.Ground, zone.Air, zone.Fixes));
+        Assert.True(small[0] is { } open && float.IsFinite(open));
+        Assert.Null(small[1]);
+        Assert.Null(small[2]);
+        // On ground the map counts as a zone's main ground (a shard on another level of a town): no way, +infinity.
+        var main = Ask(new NoSmallIslands(new LoadedTripMaps(zone.Ground, zone.Air, zone.Fixes)));
+        Assert.True(main[0] is { } same && float.IsFinite(same));
+        Assert.Equal(float.PositiveInfinity, main[1]);
+        Assert.Null(main[2]);
+    }
+
+    /// <summary>A saved map whose every piece of ground counts as main ground, not a small island.</summary>
+    private sealed class NoSmallIslands(LoadedTripMaps inner) : ITripMaps
+    {
+        public bool? SmallIsland(Vector3 point) => false;
+        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel) => inner.Walk(from, to, cancel);
+        public Task<NavAnswer<GroundPath?>> WalkOnFloor(Vector3 from, Vector3 to, CancellationToken cancel) => inner.WalkOnFloor(from, to, cancel);
+        public Task<NavAnswer<GroundPath?>> WalkAvoiding(Vector3 from, Vector3 to, IReadOnlyList<Vector3> avoid, CancellationToken cancel)
+            => inner.WalkAvoiding(from, to, avoid, cancel);
+        public Task<NavStatus> FlightReady(CancellationToken cancel) => inner.FlightReady(cancel);
+        public Vector3? Lift(Vector3 point, AirMode mode) => inner.Lift(point, mode);
+        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => inner.AirNear(point, mode, from);
+        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => inner.Fly(from, to, mode);
+        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => inner.GroundUnder(point, depth);
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => inner.GroundTurnClear(from, to);
+        public bool GroundPathClear(IReadOnlyList<Vector3> points) => inner.GroundPathClear(points);
+        public WallRoom? WallDistance(Vector3 point, float reach) => inner.WallDistance(point, reach);
+        public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => inner.FreeWidth(from, to, reach);
+        public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance) => inner.GroundCurve(points, clearance);
+        public Vector3? RandomPointWithin(Vector3 centre, float radius, float rise, ulong seed) => inner.RandomPointWithin(centre, radius, rise, seed);
+        public Vector3? JoinedGroundNear(Vector3 point, float across, float rise, Vector3 from) => inner.JoinedGroundNear(point, across, rise, from);
+        public IReadOnlyList<Vector3> StandIns(Vector3 goal, float range, float rise, Vector3 from, Vector3 lean, int most)
+            => inner.StandIns(goal, range, rise, from, lean, most);
+        public IReadOnlyList<float?>? WalkCosts(Vector3 goal, IReadOnlyList<Vector3> points, float reach) => inner.WalkCosts(goal, points, reach);
+        public float WallMargin => inner.WallMargin;
+        public TimeSpan ExtraTime(RouteKind kind) => inner.ExtraTime(kind);
     }
 
     [Fact]

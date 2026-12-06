@@ -147,6 +147,10 @@ internal sealed unsafe partial class Travel
     private bool hopAsked;
     /// <summary>When the crystal was first talked to for the hop under way (<see cref="Seconds"/>; NaN: not yet): its time is measured from there.</summary>
     private double hopTalkAt = double.NaN;
+    /// <summary>The zone the hop under way was started in: only a hop that stays in it is a shard link's time (not Lower to Upper Decks).</summary>
+    private uint hopZone;
+    /// <summary>The windows the hop under way opened (its crystal's menu, the aethernet's list): the only ones closed when it is given up.</summary>
+    private readonly HashSet<string> hopWindows = new();
     /// <summary>
     /// The trip goes to a main aetheryte's crystal (an aethernet hop, Foundation's aetheryte): its base is wide, so the walk is asked for
     /// the whole range, not a yalm less (the plaza can start further out than that: Foundation's at about 5.8), and the trip counts as there
@@ -434,6 +438,7 @@ internal sealed unsafe partial class Travel
         hopTo = to;
         hopOptional = optional;
         hopTalkAt = double.NaN;
+        hopWindows.Clear();
         Note($"{what}: taking the aethernet from {Teleporter.AethernetName(from)} to {Teleporter.AethernetName(to)}");
         // Already in the game's reach of the crystal (just teleported to a town's aetheryte, whose plaza can lie further out than the walk's
         // range): talked to from here, no walk.
@@ -589,6 +594,7 @@ internal sealed unsafe partial class Travel
                 if (DateTime.UtcNow < nextTry) return;
                 if (Interact.Ready("TelepotTown") != null)
                 {
+                    if (!double.IsNaN(hopTalkAt)) hopWindows.Add("TelepotTown");
                     if (listSince == default) listSince = DateTime.UtcNow;
                     var pick = Teleporter.TakeAethernet(hopTo);
                     if (pick == Teleporter.AethernetPick.Taken) { Enter(State.Arriving, 40); return; }
@@ -608,6 +614,10 @@ internal sealed unsafe partial class Travel
                 listSince = default;
                 if (Interact.Menu() is { Count: > 0 } menu)
                 {
+                    // Up after the talk to the crystal: its menu, the hop's to close if it is given up.
+                    if (!double.IsNaN(hopTalkAt))
+                        foreach (var name in new[] { "SelectString", "SelectIconString" })
+                            if (Interact.VisibleWindow(name) != 0) hopWindows.Add(name);
                     // A menu entry is a callback: never while the game has scene tasks pending.
                     if (Scene.Busy)
                     {
@@ -632,7 +642,7 @@ internal sealed unsafe partial class Travel
                     var away = Interact.Distance(crystalObj);
                     NoteCrystalReach(crystalObj);
                     var talked = Interact.With(crystalObj, travels: true);
-                    if (talked && double.IsNaN(hopTalkAt)) hopTalkAt = Seconds;
+                    if (talked && double.IsNaN(hopTalkAt)) (hopTalkAt, hopZone) = (Seconds, Services.ClientState.TerritoryType);
                     aethernetSaw = talked
                         ? L($"talking to the crystal ({away:0.0} yalms away) opened nothing")
                         : L($"the crystal ({away:0.0} yalms away) couldn't be talked to");
@@ -673,7 +683,12 @@ internal sealed unsafe partial class Travel
                     }
                     Note($"{what}: no loading screen came (cast interrupted or window closed); trying again");
                     if (viaFoundation && Services.ClientState.TerritoryType == Foundation) { tries = 0; Enter(State.FirmamentMenu, 25); }
-                    else if (hopTo != 0) StartAethernet();
+                    else if (hopTo != 0)
+                    {
+                        // Tried again from the first word: its time starts there again.
+                        hopTalkAt = double.NaN;
+                        StartAethernet();
+                    }
                     else Enter(State.Teleporting, 20);
                     return;
                 }
@@ -1417,7 +1432,7 @@ internal sealed unsafe partial class Travel
             var within = Math.Max(range, 1f);
             var mayMount = MayMount;
             aethernetAsk = AethernetAsk.Start(stops, me, goal, times, mayRide,
-                (to, froms, cancel) => Vnav.TravelTimes(zone, to, within, froms, mayFly: false, cancel, mayMount, times), Seconds);
+                (to, froms, model, cancel) => Vnav.TravelTimes(zone, to, within, froms, mayFly: false, cancel, mayMount, model), Seconds);
         }
         if (aethernetAsk == null) return false;
         if (aethernetAsk.Tick(Seconds) is not { } pick)
@@ -1452,10 +1467,10 @@ internal sealed unsafe partial class Travel
         hopFrom = hopTo = 0;
         hopOptional = false;
         hopTalkAt = double.NaN;
-        // A menu or the aethernet's list left up would hold the walk (closed only while the game has no scene step pending).
-        Interact.Close("SelectString");
-        Interact.Close("SelectIconString");
-        Interact.Close("TelepotTown");
+        // A menu or the aethernet's list the hop opened and left up would hold the walk (closed only while the game has no scene step
+        // pending); a window the hop didn't open is the player's or another's, left alone.
+        foreach (var name in hopWindows) Interact.Close(name);
+        hopWindows.Clear();
         Enter(State.WaitingForMap, 90);
     }
 
@@ -1465,9 +1480,11 @@ internal sealed unsafe partial class Travel
     /// </summary>
     private void HopArrived()
     {
-        if (!double.IsNaN(hopTalkAt) && Seconds - hopTalkAt is var took and > 0)
+        // A hop into another zone (Lower to Upper Decks) loads a whole zone: not a shard link's time.
+        if (!double.IsNaN(hopTalkAt) && Services.ClientState.TerritoryType == hopZone && Seconds - hopTalkAt is var took and > 0)
             Measured?.Invoke(new MeasureSample(MoveMeasure.LinkShard, (float)took));
         hopTalkAt = double.NaN;
+        hopWindows.Clear();
         hopOptional = false;
         hopTo = 0;
     }

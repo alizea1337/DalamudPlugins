@@ -16,7 +16,8 @@ public static class MapTravelTimes
     /// <summary>
     /// The planned seconds from each of <paramref name="froms"/> (in order): +infinity where the map knows there is no way (the plan fails for
     /// good, or ends short of the goal); null where it can't tell (the place, or the goal, has no ground on the map near it, or the map round
-    /// there isn't built yet). Each place and the goal are put on the map's ground first (<paramref name="onGround"/>: the height of an
+    /// there isn't built yet, or either was put on a small island of its own: the top of a crystal's base, which says nothing about the
+    /// ground round it). Each place and the goal are put on the map's ground first (<paramref name="onGround"/>: the height of an
     /// aetheryte from its map marker isn't known).
     /// </summary>
     /// <param name="mayFly">The character may fly in the zone (its flight is unlocked there): the plan flies where that is quicker.</param>
@@ -37,17 +38,20 @@ public static class MapTravelTimes
             var plan = await TripPlanner.Plan(maps, request, cancel, variation: TripVariation.ExactMode, times: times).ConfigureAwait(false);
             if (plan.Failure != null)
             {
-                if (!plan.Retryable) seconds[i] = float.PositiveInfinity;
+                if (!plan.Retryable && OnMainGround(maps, from, to)) seconds[i] = float.PositiveInfinity;
                 continue;
             }
             if (plan.Legs.Count == 0 || plan.Legs[^1].Points.Count == 0) continue;
             if (!TripPlanner.GetsThere(plan.Legs[^1].Points[^1], to, request.Range))
             {
-                seconds[i] = float.PositiveInfinity;
+                if (OnMainGround(maps, from, to)) seconds[i] = float.PositiveInfinity;
                 continue;
             }
             seconds[i] = plan.Seconds;
         }
         return seconds;
     }
+
+    /// <summary>Neither end was put on a small island (or one the map can't tell about yet): only then is a failed plan "no way".</summary>
+    private static bool OnMainGround(ITripMaps maps, Vector3 from, Vector3 to) => maps.SmallIsland(from) == false && maps.SmallIsland(to) == false;
 }

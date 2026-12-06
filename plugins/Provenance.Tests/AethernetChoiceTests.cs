@@ -166,13 +166,13 @@ public class AethernetChoiceTests
     /// <summary>Map times as the navigator would hand them: the given seconds per goal and place asked, in the order asked.</summary>
     private sealed class Estimator(Func<Vector3, Vector3, float?> seconds, bool hold = false)
     {
-        public readonly List<(Vector3 Goal, IReadOnlyList<Vector3> Froms)> Asked = new();
+        public readonly List<(Vector3 Goal, IReadOnlyList<Vector3> Froms, TripTimeModel Times)> Asked = new();
         public readonly List<TaskCompletionSource<IReadOnlyList<float?>?>> Answers = new();
         public CancellationToken Cancel;
 
-        public Task<IReadOnlyList<float?>?>? Ask(Vector3 goal, IReadOnlyList<Vector3> froms, CancellationToken cancel)
+        public Task<IReadOnlyList<float?>?>? Ask(Vector3 goal, IReadOnlyList<Vector3> froms, TripTimeModel times, CancellationToken cancel)
         {
-            Asked.Add((goal, froms));
+            Asked.Add((goal, froms, times));
             Cancel = cancel;
             var answer = new TaskCompletionSource<IReadOnlyList<float?>?>();
             Answers.Add(answer);
@@ -241,6 +241,46 @@ public class AethernetChoiceTests
         // Hops measured at 6 seconds on this PC: worth it again.
         var measured = sprinting with { LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Shard] = 6f } };
         Assert.Equal(235u, AethernetAsk.Start(SolutionNine, Arrived, Appraiser, measured, false, null, 0)!.Tick(0)!.Hop!.To.Id);
+    }
+
+    [Fact]
+    public void ACrystalInReachCostsNothingWhateverTheMapMakesOfItsBase()
+    {
+        // Standing beside the plaza's crystal, the map's way from it (off the top of its base) failing: still left from at once.
+        var near = new Vector3(5, 9, 0);
+        var map = new Estimator((goal, from) => goal == near && from == Plaza.At ? float.PositiveInfinity
+            : goal == Appraiser ? (from == near ? 190f / Run : from == Mesa.At ? 57.2f / Run : null) : null);
+        var pick = AethernetAsk.Start(SolutionNine, near, Appraiser, TripTimeModel.Starting, false, map.Ask, 0)!.Tick(0)!;
+        Assert.Equal(217u, pick.Hop!.From.Id);
+        Assert.Equal(Hop + Round + 57.2f / Run, pick.Hop.Seconds, 2);
+    }
+
+    [Fact]
+    public void SprintIsCountedOnceUnlessItsRecastHasPassed()
+    {
+        // 64 yalms from the plaza's crystal: Sprint goes on the walk there, so the walk on from the Mesa is jogged.
+        var sprinting = new TripTimeModel { SprintSeconds = TripTimeModel.SprintDuration, Jogging = false };
+        var here = new Vector3(70, 9, 0);
+        var pick = AethernetAsk.Start(SolutionNine, here, Appraiser, sprinting, false, null, 0)!.Tick(0)!;
+        Assert.Equal(235u, pick.Best!.To.Id);
+        var mesa = Across(Mesa.At, Appraiser);
+        Assert.Equal(mesa / sprinting.JogSpeed, pick.Best.Exit.Seconds, 2);
+        // The map is asked a third time for those walks on, jogged without Sprint.
+        var map = new Estimator((_, _) => null);
+        AethernetAsk.Start(SolutionNine, here, Appraiser, sprinting, false, map.Ask, 0)!.Tick(0);
+        Assert.Equal(3, map.Asked.Count);
+        Assert.Equal(0, map.Asked[2].Times.SprintSeconds);
+        Assert.True(map.Asked[2].Times.Jogging);
+        // 104 yalms to the crystal and a hop of 50 s put a minute between the two walks: Sprint is ready again for the walk on (a goal far
+        // enough off to ask at all).
+        var slow = sprinting with { LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Shard] = 50f } };
+        var farGoal = new Vector3(-420, 0, 0);
+        var later = AethernetAsk.Start(SolutionNine, new Vector3(110, 9, 0), farGoal, slow, false, null, 0)!.Tick(0)!;
+        Assert.Equal(sprinting.Walked(Across(later.Best!.To.At, farGoal)), later.Best.Exit.Seconds, 2);
+        // Standing at the plaza (no Sprint on the walk to it), the walk on from the Mesa has it.
+        var atPlaza = AethernetAsk.Start(SolutionNine, Arrived, Appraiser, sprinting, false, null, 0)!.Tick(0)!;
+        Assert.Equal(217u, atPlaza.Best!.From.Id);
+        Assert.Equal(sprinting.Walked(mesa), atPlaza.Best.Exit.Seconds, 2);
     }
 
     [Fact]

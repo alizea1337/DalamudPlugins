@@ -84,31 +84,36 @@ public static class AethernetChoice
     public static float StraightToStop(Vector3 here, AethernetStop stop, Func<float, float> walked)
         => walked(MathF.Max(0, Vector3.Distance(here, stop.At) - (stop.Main ? MainReach : ShardReach)));
 
+    /// <summary>The choice where the walk on from a stop doesn't depend on the stop left from (see the other overload).</summary>
+    public static AethernetPick Choose(IReadOnlyList<AethernetStop> stops, Func<AethernetStop, float?> toStop, Func<AethernetStop, TravelTime?> fromStop,
+        TravelTime? mapWalk, TravelTime straightWalk, float hopSeconds)
+        => Choose(stops, toStop, (_, to) => fromStop(to), mapWalk, straightWalk, hopSeconds);
+
     /// <param name="toStop">The time to walk to a stop's crystal from where the character stands; null or +infinity: it can't be got to.</param>
-    /// <param name="fromStop">The time from a stop (where the hop puts the character down) to the goal; null or +infinity: no way from there.</param>
+    /// <param name="fromStop">
+    /// The time from the second stop (where the hop puts the character down) to the goal, having left from the first (Sprint used on the walk
+    /// to the first isn't there again for the walk on); null or +infinity: no way from there.
+    /// </param>
     /// <param name="mapWalk">The trip's time without a hop by the zone's map, when the map answered.</param>
     /// <param name="straightWalk">The trip's time without a hop in a straight line.</param>
     /// <param name="hopSeconds">A hop's time, from the first word with the crystal to standing at the far stop (measured, else the starting value).</param>
-    public static AethernetPick Choose(IReadOnlyList<AethernetStop> stops, Func<AethernetStop, float?> toStop, Func<AethernetStop, TravelTime?> fromStop,
+    public static AethernetPick Choose(IReadOnlyList<AethernetStop> stops, Func<AethernetStop, float?> toStop, Func<AethernetStop, AethernetStop, TravelTime?> fromStop,
         TravelTime? mapWalk, TravelTime straightWalk, float hopSeconds)
     {
         var entries = new float?[stops.Count];
-        var exits = new TravelTime?[stops.Count];
         for (var i = 0; i < stops.Count; i++)
-        {
             entries[i] = toStop(stops[i]) is { } to && float.IsFinite(to) && to >= 0 ? to : null;
-            exits[i] = fromStop(stops[i]) is { } t && float.IsFinite(t.Seconds) && t.Seconds >= 0 ? t : null;
-        }
+        TravelTime? Exit(int e, int x) => fromStop(stops[e], stops[x]) is { } t && float.IsFinite(t.Seconds) && t.Seconds >= 0 ? t : null;
         var walk = mapWalk is { } m && float.IsFinite(m.Seconds) ? m : (TravelTime?)null;
-        var best = Best(stops, entries, exits, walk, straightWalk, hopSeconds, attunedOnly: true);
+        var best = Best(stops, entries, Exit, walk, straightWalk, hopSeconds, attunedOnly: true);
         var hop = best is { Saving: >= MinSaving } ? best : null;
-        var any = Best(stops, entries, exits, walk, straightWalk, hopSeconds, attunedOnly: false);
+        var any = Best(stops, entries, Exit, walk, straightWalk, hopSeconds, attunedOnly: false);
         var missed = any is { Saving: >= MinSaving } && (!any.From.Attuned || !any.To.Attuned) && any.Saving - (hop?.Saving ?? 0) >= MinSaving ? any : null;
         return new AethernetPick(hop, best, missed, hopSeconds);
     }
 
-    private static AethernetHop? Best(IReadOnlyList<AethernetStop> stops, float?[] entries, TravelTime?[] exits, TravelTime? mapWalk, TravelTime straightWalk,
-        float hopSeconds, bool attunedOnly)
+    private static AethernetHop? Best(IReadOnlyList<AethernetStop> stops, float?[] entries, Func<int, int, TravelTime?> exits, TravelTime? mapWalk,
+        TravelTime straightWalk, float hopSeconds, bool attunedOnly)
     {
         AethernetHop? best = null;
         for (var e = 0; e < stops.Count; e++)
@@ -118,7 +123,7 @@ public static class AethernetChoice
             for (var x = 0; x < stops.Count; x++)
             {
                 var to = stops[x];
-                if (x == e || to.Group != from.Group || (attunedOnly && !to.Attuned) || exits[x] is not { } exit) continue;
+                if (x == e || to.Group != from.Group || (attunedOnly && !to.Attuned) || exits(e, x) is not { } exit) continue;
                 var without = exit.Source == TravelSource.Map && mapWalk is { } map ? map : straightWalk;
                 var hop = new AethernetHop(from, to, toCrystal + hopSeconds + HopOverhead + exit.Seconds, exit, without);
                 if (best == null || hop.Saving > best.Saving) best = hop;
