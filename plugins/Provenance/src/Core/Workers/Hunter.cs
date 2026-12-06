@@ -278,6 +278,9 @@ internal sealed unsafe class Hunter
                 if (travel.Current == Travel.State.Failed)
                 {
                     log(L($"Couldn't get to {Spot.Name} in {Spot.PlaceName}: {travel.Failure}"), true);
+                    // Only a failure that belongs to the area (no way there, stuck all the way) leaves it out; a refused teleport, a
+                    // timeout or the player's stop is passed over as before, so a monster of one area isn't lost to it.
+                    if (!travel.SpotOutOfReach || travel.StoppedByPlayer) { NextSpot(me); return; }
                     var above = OtherGroundAbove(Spot, me);
                     if (!spots.TravelFailed(above > 0)) { NoSpotLeft(); return; }
                     if (spots.FromAbove) DebugLog.Write("hunt", $"{Spot.Name}: trying the same spawn area again on the ground above its centre ({above:0.0} yalms up from the floor at the character's height)");
