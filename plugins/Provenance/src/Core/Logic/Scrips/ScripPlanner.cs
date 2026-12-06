@@ -44,5 +44,13 @@ public static class ScripPlanner
             .Select(o => new ScripTask(o, Count(o, missing), Count(o, missing) * o.LowReward));
     }
 
+    /// <summary>
+    /// The collectable a run is already earning with, counted again for what's missing now (a setting changed the
+    /// order): the same collectable, so the ones made so far still go to the appraiser. Null when that scrip is no
+    /// longer short.
+    /// </summary>
+    public static ScripTask? Recount(ScripTask held, int missing)
+        => missing <= 0 ? null : new ScripTask(held.Option, Count(held.Option, missing), Count(held.Option, missing) * held.Option.LowReward);
+
     private static int Count(CollectableOption o, int missing) => (missing + o.LowReward - 1) / o.LowReward;
 }

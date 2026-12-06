@@ -192,6 +192,12 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// counts: no high-quality items, no collectables): by-catch is never thrown away below these.
     /// </summary>
     private Dictionary<uint, int> bagsAtStart = new();
+    /// <summary>The plan service's settings revision this run's amounts were worked out with.</summary>
+    private int planRevision;
+    /// <summary>The settings revision the "applies after a pause" note was written for (once per change).</summary>
+    private int noticeRevision;
+    /// <summary>What was owned when the run began: planning again mid-way counts only what the run gained since.</summary>
+    private (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq)? ownedAtStart;
 
     /// <param name="angler">The plugin's rod-fishing session runner, for the run's fisher.</param>
     public RunEngine(CoreContext core, Core.Game.Fishing.Angler angler)
@@ -297,8 +303,11 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         if (StartBlocker() is { } why) return why;
         timedOrderGathering = null;
         Gather.ObserveGatheringSlot = null;
+        planRevision = noticeRevision = plans.SettingsRevision;
         if (!hosted)
         {
+            if (plans.OwnedAtRunStart != null) plans.OwnedAtRunStart = null;
+            ownedAtStart = plans.OwnedNow();
             core.Config.LastLoop = "order";
             DebugLog.BeginSession("order");
         }
@@ -400,6 +409,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         nextCheck = DateTime.UtcNow + CheckEvery;
 
         if (!Services.ClientState.IsLoggedIn) { Stop(L("You logged out."), true, now: true); return; }
+        NoteSettingsChange();
         var player = Services.Objects.LocalPlayer;
         if (player == null) return; // zoning
         if (HandleKnockOut(player.IsDead)) return;

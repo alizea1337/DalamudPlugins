@@ -4419,5 +4419,8 @@
  "{0}{1} {2}; going there after this catch.": "{0}{1} {2}; danach geht es dorthin.",
  "{0}× {1} for about {2:N0} {3}": "{0}× {1} für etwa {2:N0} {3}",
  "{0}× {1} from {2}": "{0}× {1} von {2}",
- "… and {0} more; the full list is in the debug log (/prov bugreport has it too).": "… und {0} weitere; die vollständige Liste steht im Debug-Protokoll (/prov bugreport enthält sie auch)."
+ "… and {0} more; the full list is in the debug log (/prov bugreport has it too).": "… und {0} weitere; die vollständige Liste steht im Debug-Protokoll (/prov bugreport enthält sie auch).",
+ "Close the crafting log, then resume to plan again with the new settings.": "Schließe das Handwerksnotizbuch und setze dann fort, damit mit den neuen Einstellungen neu geplant wird.",
+ "Settings changed. The run keeps its current amounts; pause and resume to plan again with the new settings.": "Einstellungen geändert. Der Lauf behält seine aktuellen Mengen; pausiere und setze fort, damit mit den neuen Einstellungen neu geplant wird.",
+ "Planning again with the new settings, from what you have now.": "Plane mit den neuen Einstellungen neu, ausgehend von dem, was du jetzt hast."
 }

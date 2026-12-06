@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using ECommons;
+using Provenance.Core.Game;
 using Provenance.Core.Workers;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -57,6 +58,19 @@ internal sealed partial class RunEngine
     {
         if (Phase is not (RunPhase.Paused or RunPhase.Pausing)) return;
         var wasPaused = Phase == RunPhase.Paused;
+        if (wasPaused && SettingsChangedSincePlanned && Stage is not (RunStage.Return or RunStage.TurnIn))
+        {
+            // Stages start from the crafting log's stance badly (retainers, vendors, travel): the player leaves it first.
+            if (GameState.InCraftingStance)
+            {
+                Detail = L("Close the crafting log, then resume to plan again with the new settings.");
+                Add(Detail, false);
+                return;
+            }
+            Phase = RunPhase.Running;
+            PlanAgainForNewSettings();
+            return;
+        }
         Phase = RunPhase.Running;
         if (Stage == RunStage.Vendors) Shopper.Resume();
         else if (Stage == RunStage.Retainers) Retainers.Resume();
@@ -89,6 +103,57 @@ internal sealed partial class RunEngine
             _ => L("Gathering"),
         };
         Add(L("Resumed."), false);
+    }
+
+    /// <summary>A planning setting changed after this run worked out its amounts (the order's own runs only).</summary>
+    private bool SettingsChangedSincePlanned => !hosted && plans.SettingsRevision != planRevision;
+
+    /// <summary>
+    /// A running run keeps the amounts it set out with: changing them under a node, a catch or a craft could throw away
+    /// or repeat work. It says once per change that the new settings apply after a pause.
+    /// </summary>
+    private void NoteSettingsChange()
+    {
+        if (!SettingsChangedSincePlanned || noticeRevision == plans.SettingsRevision || Phase != RunPhase.Running) return;
+        noticeRevision = plans.SettingsRevision;
+        Add(L("Settings changed. The run keeps its current amounts; pause and resume to plan again with the new settings."), false);
+    }
+
+    /// <summary>
+    /// Resumed after a planning setting changed: everything still to do is worked out again from what's owned now, under
+    /// the new settings, and the run goes through its stops again (retainers, books, vendors, drops, gathering,
+    /// crafting), as after a round of scrips. What it already got stays counted: owned items by the plan, ordered
+    /// items with "Count ordered items I already have" off by what was gained since the run began, timed nodes by the
+    /// progress saved on the order, and scrip collectables by keeping the same collectable, counted again.
+    /// </summary>
+    private void PlanAgainForNewSettings()
+    {
+        CancelNodeTrip();
+        Gather.Pause();
+        Gather.Stop();
+        StopFisher();
+        Shopper.Cancel();
+        Retainers.Cancel();
+        Books.Cancel();
+        Hunt.Cancel();
+        if (placeBetween || Stage == RunStage.ToPlace) Home.Cancel();
+        placeBetween = false;
+        placeTried = false;
+        buyingBooks = false;
+        bookStop = false;
+        timedOrderGathering?.ForgetSlot();
+        timedOrderGathering = null;
+        Gather.ObserveGatheringSlot = null;
+        planRevision = noticeRevision = plans.SettingsRevision;
+        plans.OwnedAtRunStart = ownedAtStart;
+        // Rebuilt while still in the scrip phase, so a round under way keeps its collectable (counted again).
+        plans.Rebuild();
+        ResetForNextPlan();
+        scripPhase = plans.ScripTasks.Count > 0;
+        Add(L("Planning again with the new settings, from what you have now."), false);
+        if (scripPhase && ScripBuysNow() > 0) { BeginBookStop(); return; }
+        if (scripPhase) LogScripRound("Earning scrips first: ");
+        StartRetainers();
     }
 
     /// <summary>
@@ -188,6 +253,12 @@ internal sealed partial class RunEngine
     {
         // Raphael's serve process (re-planning while crafting) goes with the run, not a few minutes later.
         Crafter.Release("the run ended");
+        // The next run plans the order from scratch again.
+        if (!hosted && plans.OwnedAtRunStart != null)
+        {
+            plans.OwnedAtRunStart = null;
+            plans.Invalidate();
+        }
         Phase = phase;
         EndedAt = DateTime.Now;
         Headline = headline;

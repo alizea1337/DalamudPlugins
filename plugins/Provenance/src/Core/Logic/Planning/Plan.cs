@@ -32,6 +32,14 @@ public sealed record PlannerOptions
     /// </summary>
     public bool CountOwnedTargets { get; init; }
 
+    /// <summary>
+    /// With <see cref="CountOwnedTargets"/> off, during a run that planned again mid-way (a setting changed while it
+    /// was paused): how many of an order item were owned when the run began, all of them or (true) only the
+    /// high-quality ones. Only what's owned beyond that counts against the order, which is what this run already made
+    /// or gathered, so planning again doesn't start the order over. Null: none counts, the order is made in full.
+    /// </summary>
+    public System.Func<uint, bool, int>? TargetOwnedAtStart { get; init; }
+
     /// <summary>Character resuming their saved timed-node order; zero for a separate activity.</summary>
     public ulong TimedGatheringCharacter { get; init; }
 

@@ -76,6 +76,10 @@ internal sealed class PlanService : IDisposable
     private DateTime nextStockCheck = DateTime.MinValue;
     private DateTime nextRebuild = DateTime.MinValue;
     private bool dirty = true;
+    /// <summary>Sees the planning settings change, whichever page or command changed them (main plan only).</summary>
+    private readonly PlanningSettingsWatch settingsWatch = new();
+    /// <summary>A planning setting changed: the next rebuild counts a run's held scrip collectables again.</summary>
+    private bool recountScrips;
 
     /// <param name="moduleData">The modules' own game data, read along with the catalogue (which starts being read right here).</param>
     public PlanService(Func<Configuration> config, Raphael raphael, IReadOnlyList<CatalogPart> moduleData)
@@ -199,6 +203,44 @@ internal sealed class PlanService : IDisposable
     /// <summary>Call after changing the order or any setting that affects planning.</summary>
     public void Invalidate() => dirty = true;
 
+    /// <summary>
+    /// Goes up each time a planning setting changes (<see cref="SettingsOf"/>). A run compares it with the one it
+    /// planned with, to know its amounts are out of date.
+    /// </summary>
+    public int SettingsRevision => (stockSource ?? this).settingsWatch.Revision;
+
+    /// <summary>
+    /// What was owned when the run began, all and high quality, set by a run that planned again mid-way. With
+    /// "Count ordered items I already have" off, the order's items gained since then count against the order
+    /// (<see cref="PlannerOptions.TargetOwnedAtStart"/>). Null: none count.
+    /// </summary>
+    public (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq)? OwnedAtRunStart
+    {
+        get => ownedAtRunStart;
+        set
+        {
+            ownedAtRunStart = value;
+            // What the order still needs (and so the scrips it costs) depends on it.
+            recountScrips = true;
+            dirty = true;
+        }
+    }
+    private (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq)? ownedAtRunStart;
+
+    /// <summary>A copy of what's owned now (as the stock settings count it), all and high quality.</summary>
+    public (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq) OwnedNow()
+    {
+        var source = stockSource ?? this;
+        return (new Dictionary<uint, int>(source.owned), new Dictionary<uint, int>(source.ownedHq));
+    }
+
+    /// <summary>The settings that change what a plan asks for.</summary>
+    public static PlanningSettings SettingsOf(Configuration c) => new(
+        c.Stock.Inventory, c.Stock.Saddlebag, c.Stock.Retainers, c.Stock.CountFinishedItems,
+        c.Buying.PreferVendor, c.Buying.VendorMaxPrice,
+        c.Fishing.FishForReduction, c.Fishing.BuyBait, c.Fishing.SpareBait, c.Fishing.VersatileLureFallback,
+        c.Run.EarnScrips);
+
     /// <summary>Framework thread: refreshes the stock snapshot about once a second and rebuilds when needed.</summary>
     public void Tick()
     {
@@ -220,6 +262,14 @@ internal sealed class PlanService : IDisposable
             autoCheckAt = DateTime.UtcNow.AddSeconds(5);
         if (autoCheckAt is { } at && DateTime.UtcNow >= at) AutoCheck();
 
+        // A planning setting changed (stock sources, counting ordered items, buying, bait, scrips): plan again now,
+        // from the stock as the new settings count it, whoever changed it.
+        if (settingsWatch.Changed(SettingsOf(config())))
+        {
+            recountScrips = true;
+            dirty = true;
+            nextStockCheck = DateTime.MinValue;
+        }
         if (DateTime.UtcNow >= nextStockCheck && Services.ClientState.IsLoggedIn) RefreshStock();
 
         // Levels and books change without touching the bags; rebuild now and then to pick them up.
@@ -274,6 +324,8 @@ internal sealed class PlanService : IDisposable
         earning.Clear();
         // A run in the middle of earning scrips keeps its collectables (see KeepScripTasks).
         var held = KeepScripTasks?.Invoke() == true ? ScripTasks : Array.Empty<Logic.Scrips.ScripTask>();
+        var recount = recountScrips;
+        recountScrips = false;
         Plan = BuildPlan(Order, catalog);
         ScripTasks = Array.Empty<Logic.Scrips.ScripTask>();
         ScripPlan = Plan.Empty;
@@ -284,6 +336,8 @@ internal sealed class PlanService : IDisposable
         scripBudget = Services.ClientState.IsLoggedIn
             ? Logic.Scrips.ScripBudget.Allocate(costs, GameState.CurrencyCount, ScripCap)
             : Logic.Scrips.ScripBudget.None;
+        // A setting changed what the order needs: the held collectables are counted again for what's missing now.
+        if (recount && tasks.Count > 0) tasks = c.Run.EarnScrips && Services.ClientState.IsLoggedIn ? RecountHeld(tasks, catalog) : new();
         if (tasks.Count == 0 && c.Run.EarnScrips && Services.ClientState.IsLoggedIn)
             foreach (var (currency, missing) in scripBudget.ToEarn)
                 if (EasiestEarning(currency, missing, catalog) is { } task) tasks.Add(task);
@@ -299,6 +353,23 @@ internal sealed class PlanService : IDisposable
         foreach (var t in tasks) scripOrder.Lines.Add(new Logic.Orders.OrderLine(t.Option.ItemId, t.Count, 0, false));
         ScripPlan = BuildPlan(scripOrder, catalog);
         Plan = BuildPlan(Order, catalog); // books now count the scrips the collectables bring in
+    }
+
+    /// <summary>
+    /// The collectables a run is earning with, after a setting changed what the order needs: the same collectable per
+    /// scrip, counted for what's missing now (so those made so far still go to the appraiser); a scrip no longer short
+    /// drops out, one newly short gets the easiest collectable.
+    /// </summary>
+    private List<Logic.Scrips.ScripTask> RecountHeld(List<Logic.Scrips.ScripTask> held, GameCatalog catalog)
+    {
+        var tasks = new List<Logic.Scrips.ScripTask>();
+        foreach (var (currency, missing) in scripBudget.ToEarn)
+        {
+            var kept = held.FirstOrDefault(t => t.Option.Currency == currency);
+            if ((kept != null ? Logic.Scrips.ScripPlanner.Recount(kept, missing) : EasiestEarning(currency, missing, catalog)) is { } task)
+                tasks.Add(task);
+        }
+        return tasks;
     }
 
     /// <summary>
@@ -365,6 +436,8 @@ internal sealed class PlanService : IDisposable
         var options = OptionsFor(catalog);
         if (temporaryOrder == null && order == config().Order && Services.PlayerState.IsLoaded)
             options = options with { TimedGatheringCharacter = Services.PlayerState.ContentId };
+        if (temporaryOrder == null && OwnedAtRunStart is { } start)
+            options = options with { TargetOwnedAtStart = (id, hq) => (hq ? start.Hq : start.All).GetValueOrDefault(id) };
         return exactRecipe != null && order == temporaryOrder
             ? Planner.CraftOnce(exactRecipe, catalog, owned, options)
             : Planner.Build(order, catalog, owned, options);
@@ -377,14 +450,10 @@ internal sealed class PlanService : IDisposable
         // Bait is planned and bought before fishing; with buying bait off the player brings their own
         // (the readiness check looks at the bags instead).
         var buyBait = c.Fishing.BuyBait;
-        return new PlannerOptions
+        return SettingsOf(c).ApplyTo(new PlannerOptions
         {
-            CountOwnedTargets = c.Stock.CountFinishedItems,
-            FishForReduction = c.Fishing.FishForReduction,
             ScripBait = CanBuyWithScrips,
             HqOwned = id => ownedHq.GetValueOrDefault(id),
-            PreferVendor = c.Buying.PreferVendor,
-            VendorMaxPrice = c.Buying.VendorMaxPrice,
             ChooseRecipe = ChooseRecipe,
             RecipeBlocker = RecipeBlocker,
             MissingBook = r => MissingBook(r, catalog),
@@ -393,11 +462,10 @@ internal sealed class PlanService : IDisposable
             BuyExchange = BuyExchange,
             BookLearned = id => BookLearned(id, catalog),
             FishBaits = buyBait ? BaitPerCatch : null,
-            SpareBait = Math.Max(0, c.Fishing.SpareBait),
             FallbackBait = buyBait ? LureStandIn(catalog, c) : 0,
             BaitOnHand = id => GameState.BagCount(id),
             BaitSource = id => BaitSource(catalog, id),
-        };
+        });
     }
 
     // ------------------------------------------------------------------ fishing

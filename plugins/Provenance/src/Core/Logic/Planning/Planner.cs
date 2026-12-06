@@ -215,10 +215,14 @@ public static class Planner
             // run can cast with.
             var ignoreStock = line.IsTarget && (exactRecipe != null || !options.CountOwnedTargets);
             // Made in high quality: only the HQ ones owned count (NQ ones would pull the quality down).
-            var stock = ignoreStock ? 0
-                : Math.Max(0, isBait && options.BaitOnHand != null ? options.BaitOnHand(id)
-                    : line.Hq && options.HqOwned != null ? options.HqOwned(id)
-                    : owned.GetValueOrDefault(id));
+            var hqOnly = line.Hq && options.HqOwned != null;
+            var held = Math.Max(0, isBait && options.BaitOnHand != null ? options.BaitOnHand(id)
+                : hqOnly ? options.HqOwned!(id)
+                : owned.GetValueOrDefault(id));
+            // A run planning again mid-way counts what it made or gathered since it began, never what was there before.
+            var stock = !ignoreStock ? held
+                : exactRecipe == null && options.TargetOwnedAtStart is { } atStart ? Math.Max(0, held - atStart(id, hqOnly))
+                : 0;
             var needed = other;
             if (isBait)
             {
