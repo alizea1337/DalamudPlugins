@@ -135,7 +135,7 @@ internal sealed unsafe class BookBuyer
         {
             if (DateTime.UtcNow >= deadline)
             {
-                if (Dialogs.Any(Interact.IsOpen) || Interact.IsOpen("SelectYesno")) LeaveConfirmation();
+                if (Dialogs.Any(Interact.IsOpen) || Interact.IsOpen("SelectYesno")) LeaveConfirmation("the visit ran out of time with a confirmation open");
                 else Fail(L($"The exchange did not finish buying {Name(Current.ItemId)}."));
                 return;
             }
@@ -218,15 +218,18 @@ internal sealed unsafe class BookBuyer
 
         var owned = GameState.BagCount(order.ItemId);
         var state = purchase?.Read(owned, DateTime.UtcNow);
-        if (Interact.IsOpen("SelectYesno") || Dialogs.All(Interact.IsOpen)) { LeaveConfirmation(); return; }
+        if (Interact.IsOpen("SelectYesno") || Dialogs.All(Interact.IsOpen)) { LeaveConfirmation(Interact.IsOpen("SelectYesno") ? "a Yes/No question is open" : "both confirmations are open"); return; }
         foreach (var d in Dialogs)
         {
             if (!Interact.IsOpen(d)) continue;
             var dialog = Interact.Ready(d);
             if (dialog == null) return;
-            if (purchase == null || !MatchesDialog(purchase, d, dialog) || state == ExchangeState.TimedOut)
+            if (purchase == null || state == ExchangeState.TimedOut) { LeaveConfirmation(purchase == null ? $"{d} open with no purchase sent" : $"{d}: the purchase timed out"); return; }
+            if (DialogMismatch(purchase, d, dialog) is { } mismatch)
             {
-                LeaveConfirmation();
+                // It may still be filling in: look again for a moment, never clicking meanwhile.
+                if (purchase.MayRecheck(DateTime.UtcNow)) { Wait(0.1); return; }
+                LeaveConfirmation($"{d}: {mismatch}");
                 return;
             }
             var button = d == "ShopExchangeItemDialog" ? new AddonMaster.ShopExchangeItemDialog(dialog).ExchangeButton
@@ -348,19 +351,27 @@ internal sealed unsafe class BookBuyer
     /// <summary>Every callback and search decision goes to the debug log, so a report shows what the window was sent.</summary>
     private static void Trace(string line) => DebugLog.Write("exchange", line);
 
-    private bool MatchesDialog(ExchangePurchase ticket, string name, AtkUnitBase* dialog)
-        => core.Plans.Catalog is { } catalog && ExchangeWindow.Matches(ticket, dialog, name == "ShopExchangeCurrencyDialog", Current.Offer, catalog);
+    private string? DialogMismatch(ExchangePurchase ticket, string name, AtkUnitBase* dialog)
+        => core.Plans.Catalog is { } catalog ? ExchangeWindow.Mismatch(ticket, dialog, name == "ShopExchangeCurrencyDialog", Current.Offer, catalog) : "the catalogue isn't loaded";
+
+    /// <summary>Leaves the confirmation for the player; the debug log says which check failed.</summary>
+    private void LeaveConfirmation(string why)
+    {
+        Trace($"confirmation for item {Current.ItemId} left open: {why}");
+        LeaveConfirmation();
+    }
 
     private void LeaveConfirmation() => Fail(L($"The exchange confirmation for {Name(Current.ItemId)} could not be verified. Check the open window."), leaveWindows: true);
 
     private void CloseWindows()
     {
-        if (Interact.IsOpen("SelectYesno") || Dialogs.All(Interact.IsOpen)) { LeaveConfirmation(); return; }
+        if (Interact.IsOpen("SelectYesno") || Dialogs.All(Interact.IsOpen)) { LeaveConfirmation(Interact.IsOpen("SelectYesno") ? "a Yes/No question is open" : "both confirmations are open"); return; }
         foreach (var d in Dialogs)
         {
             if (!Interact.IsOpen(d)) continue;
             var dialog = Interact.Ready(d);
-            if (Scene.Busy || dialog == null || purchase == null || !MatchesDialog(purchase, d, dialog)) { LeaveConfirmation(); return; }
+            if (Scene.Busy || dialog == null || purchase == null) { LeaveConfirmation($"{d} open while closing (scene busy {Scene.Busy}, loaded {dialog != null}, purchase sent {purchase != null})"); return; }
+            if (DialogMismatch(purchase, d, dialog) is { } mismatch) { LeaveConfirmation($"{d} open while closing: {mismatch}"); return; }
             var button = d == "ShopExchangeItemDialog" ? new AddonMaster.ShopExchangeItemDialog(dialog).CancelButton
                 : new AddonMaster.ShopExchangeCurrencyDialog(dialog).CancelButton;
             if (!Scene.Busy && Interact.ButtonReady(button)) button->ClickAddonButton(dialog);

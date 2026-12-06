@@ -11,6 +11,7 @@ internal sealed class ExchangePurchase(ExchangeRow row, int quantity, int owned,
     private readonly ExchangeReceipt receipt = new(owned, buying: true, now, (long)row.Units * quantity);
     private ushort firstDialog;
     private bool closed;
+    private DateTime? firstFailedCheck;
     public ExchangeRow Row => row;
     public int Quantity => quantity;
     public long Outputs => (long)quantity * row.Units;
@@ -25,6 +26,16 @@ internal sealed class ExchangePurchase(ExchangeRow row, int quantity, int owned,
         if (closed || dialog == 0 || current != row || count != quantity || (firstDialog != 0 && firstDialog != dialog)) return false;
         firstDialog = dialog;
         return true;
+    }
+
+    /// <summary>
+    /// A confirmation that doesn't check out may still be filling in: it is looked at again for up to a second after
+    /// the first failed look, never clicked meanwhile, then left alone.
+    /// </summary>
+    public bool MayRecheck(DateTime observed)
+    {
+        firstFailedCheck ??= observed;
+        return observed - firstFailedCheck.Value <= TimeSpan.FromSeconds(1);
     }
 
     public void DialogClosed() => closed |= firstDialog != 0;

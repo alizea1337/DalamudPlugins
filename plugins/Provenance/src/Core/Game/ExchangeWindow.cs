@@ -206,36 +206,64 @@ internal static unsafe class ExchangeWindow
         return match;
     }
 
-    public static bool Matches(ExchangePurchase ticket, AtkUnitBase* dialog, bool currencyDialog, ExchangeOffer offer, GameCatalog catalog)
+    /// <summary>
+    /// Null when the open confirmation belongs to <paramref name="ticket"/> and shows exactly its purchase; otherwise
+    /// which check failed, with the values it read (for the debug log). The Exchange button is clicked only on null.
+    /// </summary>
+    public static string? Mismatch(ExchangePurchase ticket, AtkUnitBase* dialog, bool currencyDialog, ExchangeOffer offer, GameCatalog catalog)
     {
         var row = ticket.Row;
-        if (dialog == null || dialog->Id == 0 || dialog->AtkValues == null || (row.Shop == ExchangeShop.Item && currencyDialog)
-            || (row.Shop == ExchangeShop.Currency && !currencyDialog)) return false;
+        if (dialog == null || dialog->Id == 0 || dialog->AtkValues == null) return "the confirmation isn't loaded";
+        // The scrip exchange's buy opens the item-exchange confirmation (35 values), never the currency one.
+        if ((row.Shop is ExchangeShop.Item or ExchangeShop.Inclusion && currencyDialog) || (row.Shop == ExchangeShop.Currency && !currencyDialog))
+            return $"{(currencyDialog ? "the currency" : "the item")} confirmation opened for a {row.Shop} exchange";
         var parent = Interact.Ready(Name(row.Shop));
-        if (parent == null || parent->Id != row.Parent) return false;
+        if (parent == null || parent->Id != row.Parent) return $"the exchange window {(parent == null ? "isn't ready" : $"is {parent->Id}, expected {row.Parent}")}";
         var linked = dialog->ParentId == row.Parent || dialog->BlockedParentId == row.Parent;
         if (row.Shop == ExchangeShop.Inclusion)
         {
             var agent = AgentInclusionShop.Instance();
-            if (!linked || agent == null || agent->Data == null || agent->Data->SelectedItemIndex != row.Index) return false;
+            if (!linked) return $"the confirmation's parent is {dialog->ParentId}/{dialog->BlockedParentId}, expected {row.Parent}";
+            if (agent == null || agent->Data == null) return "the scrip exchange's agent is gone";
+            if (agent->Data->SelectedItemIndex != row.Index) return $"the shop selected entry {agent->Data->SelectedItemIndex}, expected {row.Index}";
         }
         else
         {
             var agent = AgentShop.Instance();
-            if (agent == null || agent->SelectedItemIndex != row.Index || agent->DialogAddonId != 0 && agent->DialogAddonId != dialog->Id) return false;
-            if (!linked && (agent->AddonId != row.Parent || agent->DialogAddonId != dialog->Id)) return false;
+            if (agent == null || agent->SelectedItemIndex != row.Index || agent->DialogAddonId != 0 && agent->DialogAddonId != dialog->Id)
+                return $"the shop selected row {(agent == null ? -1 : agent->SelectedItemIndex)} with dialog {(agent == null ? 0 : agent->DialogAddonId)}, expected row {row.Index} and dialog {dialog->Id}";
+            if (!linked && (agent->AddonId != row.Parent || agent->DialogAddonId != dialog->Id)) return $"the confirmation isn't linked to exchange window {row.Parent}";
         }
         var live = Find(row.Shop, parent, offer, catalog);
+        if (live == null) return "the exchange window no longer shows the row";
         if (currencyDialog)
         {
             // The installed currency dialog shows the balance and its currency icon at the top, then the quantity in node 13.
             var node = dialog->GetNodeById(13);
             var input = node != null && node->IsVisible() ? node->GetAsAtkComponentNumericInput() : null;
-            return input != null && CurrencyTerms(dialog, ticket, GameState.CurrencyCount(row.Currency), catalog.ItemIcon(row.Item),
-                catalog.SoleItemWithIcon(Icon(dialog->GetImageNodeById(3)))) && HasItemName(dialog, catalog.ItemName(row.Item))
-                && ticket.Matches(live, input->Value, dialog->Id);
+            if (input == null) return "the currency confirmation has no quantity field";
+            if (!CurrencyTerms(dialog, ticket, GameState.CurrencyCount(row.Currency), catalog.ItemIcon(row.Item), catalog.SoleItemWithIcon(Icon(dialog->GetImageNodeById(3)))))
+                return $"the currency confirmation shows balance {At(dialog, 1)}, price {At(dialog, 2)}, icon {At(dialog, 3)}";
+            if (!HasItemName(dialog, catalog.ItemName(row.Item))) return "the currency confirmation doesn't name the item";
+            return ticket.Matches(live, input->Value, dialog->Id) ? null : $"the purchase doesn't match (quantity {input->Value}, dialog {dialog->Id})";
         }
-        return ItemTerms(dialog, ticket) && ticket.Matches(live, ticket.Quantity, dialog->Id);
+        var values = Values(dialog);
+        if (ExchangeDialog.ItemTerms(values, row.Item, ticket.Outputs, row.Currency, ticket.Cost) is { } terms)
+            return $"{terms} ({ExchangeDialog.Describe(values)})";
+        return ticket.Matches(live, ticket.Quantity, dialog->Id) ? null : $"the purchase doesn't match (row {live}, dialog {dialog->Id})";
+    }
+
+    /// <summary>A window's values as the checks read them (at most 128).</summary>
+    private static DialogValue[] Values(AtkUnitBase* dialog)
+    {
+        var count = Math.Min((int)dialog->AtkValuesCount, 128);
+        var values = new DialogValue[count];
+        for (var i = 0; i < count; i++)
+        {
+            var v = dialog->AtkValues[i];
+            values[i] = v.Type is AtkValueType.Undefined or AtkValueType.Null ? DialogValue.Unset : new DialogValue(true, Number(v));
+        }
+        return values;
     }
 
     private static bool CurrencyTerms(AtkUnitBase* dialog, ExchangePurchase ticket, int balance, uint itemIcon, uint currency)
@@ -249,20 +277,6 @@ internal static unsafe class ExchangeWindow
         var asset = node->PartsList->Parts[node->PartId].UldAsset;
         if (asset == null || asset->AtkTexture.TextureType != TextureType.Resource || asset->AtkTexture.Resource == null) return 0;
         return asset->AtkTexture.Resource->IconId;
-    }
-
-    private static bool Empty(AtkValue value) => value.Type is AtkValueType.Undefined or AtkValueType.Null || Number(value) == 0;
-
-    private static bool ItemTerms(AtkUnitBase* dialog, ExchangePurchase ticket)
-    {
-        var row = ticket.Row;
-        // The fixed item-exchange dialog lists two reward slots and three cost slots. Require exactly one of each.
-        // A single reward can omit its quantity label. All other reward quantities and the total cost must be explicit.
-        if (dialog->AtkValuesCount != 35 || At(dialog, 8) != row.Item || At(dialog, 9) != 0 || At(dialog, 19) != 0
-            || At(dialog, 18) is not uint units || (units == 0 ? 1 : units) != ticket.Outputs
-            || At(dialog, 23) != row.Currency || At(dialog, 24) != 0 || At(dialog, 25) != 0 || At(dialog, 29) != ticket.Cost
-            || !Empty(dialog->AtkValues[30]) || !Empty(dialog->AtkValues[31])) return false;
-        return true;
     }
 
     private static bool HasItemName(AtkUnitBase* dialog, string name)

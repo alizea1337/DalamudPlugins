@@ -31,6 +31,16 @@ public sealed class ExchangePurchaseTests
     }
 
     [Fact]
+    public void A_confirmation_that_does_not_check_out_is_looked_at_again_for_one_second_then_left_alone()
+    {
+        var now = DateTime.UnixEpoch;
+        var ticket = new ExchangePurchase(new ExchangeRow(ExchangeShop.Inclusion, 77, 0, 12238, 1, 33914, 125), 1, 0, now);
+        Assert.True(ticket.MayRecheck(now.AddSeconds(0.4)));
+        Assert.True(ticket.MayRecheck(now.AddSeconds(1.3)));
+        Assert.False(ticket.MayRecheck(now.AddSeconds(1.41)));
+    }
+
+    [Fact]
     public void A_saved_receipt_ends_this_visit_even_if_the_balance_paid_for_only_part_of_the_order()
     {
         Assert.False(ExchangePurchase.VisitComplete(8, 0, 0, singleExchange: true));
