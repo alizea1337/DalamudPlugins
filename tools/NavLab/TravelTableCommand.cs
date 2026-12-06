@@ -94,8 +94,9 @@ public sealed class TravelTableCommand : ICommand
                 try { build = GroundBench.BuildZone(scene, GroundSettings.Game, threads, null, fixes); }
                 catch (Exception e) when (e is not BenchException)
                 {
-                    // The zone's own ground map won't build whole (a fault of the map, not of this table): left out, the reason kept.
-                    Skip(0, $"its ground map can't be built whole ({e.GetType().Name} {Where(e)})");
+                    // The zone's own ground map won't build whole: a fault of the map builder, which the player's game meets too.
+                    // Left out with the failure marker, so the release check stops on it instead of passing without the zone.
+                    Skip(0, $"{TravelTimeTable.Failed}its ground map can't be built whole ({e.GetType().Name} {Where(e)})");
                     continue;
                 }
                 using var map = build.Map;
