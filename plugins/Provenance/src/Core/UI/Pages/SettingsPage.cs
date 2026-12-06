@@ -571,8 +571,8 @@ internal sealed class SettingsPage : Page
         v = cr.UseSpecialistActions;
         if (Ui.Checkbox(L("Use specialist actions"), ref v, L("Heart and Soul and Quick Innovation, when a specialist soul is equipped."))) { cr.UseSpecialistActions = v; Config.Save(); }
         v = cr.ReactToConditions;
-        if (Ui.Checkbox(L("React to Good and Excellent steps"), ref v,
-                L("On a Good or Excellent step, Raphael works out the rest of the rotation again from there. When it has no answer within 6 seconds, the rotation swaps in Precise Touch, Tricks of the Trade or Intensive Synthesis, or brings a later action forward, when that ends with more quality and still finishes the item. For HQ crafts and collectables; not for expert recipes or Cosmic Exploration missions."))) { cr.ReactToConditions = v; Config.Save(); }
+        if (Ui.Checkbox(L("Adapt to crafting conditions"), ref v,
+                L("On ordinary HQ crafts and collectables, Raphael reacts to Good and Excellent. On supported Cosmic crafts, it checks every step and can use the mission's Material Miracle. It keeps the rotation when it already reaches the quality target."))) { cr.ReactToConditions = v; Config.Save(); }
         SettingRows.RepairBelow(Context);
         Ui.EndCard();
         DrawCraftingPlaces(w);

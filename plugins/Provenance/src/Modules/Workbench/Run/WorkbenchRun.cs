@@ -132,7 +132,7 @@ internal sealed class WorkbenchRun : IActivity
     /// <summary>
     /// A recipe from the Cosmic crafting log: only while its mission is under way (the game opens it for nothing else),
     /// the recipe alone, from the bags and the Cosmopouch, through the mission's crafting log, always for full quality (a
-    /// Cosmic craft scores by its quality, a collectable's collectability is a tenth of it). Food and medicine as on any craft here; the mission's Stellar Steady Hand and Material Miracle are left to the Cosmic loop.
+    /// Cosmic craft scores by its quality, a collectable's collectability is a tenth of it). The mission lends its actions across all crafts.
     /// </summary>
     private string? StartCosmic(RecipeInfo recipe, int? crafts, GameCatalog catalog)
     {
@@ -149,7 +149,9 @@ internal sealed class WorkbenchRun : IActivity
             var first = CosmicLogCrafts.Short(recipe, 1, GameState.BagCount).FirstOrDefault();
             return first == null ? L("Your bags don't hold enough for one craft.") : L($"Your bags lack {first.Missing}× {catalog.ItemName(first.ItemId)} for one craft.");
         }
-        Begin(recipe, count, [new CraftJob(recipe, count, true, null, Cosmic: true, UseConsumables: core.Config.Workbench.UseConsumables)], $"cosmic, mission {CraftingLog.ActiveMission}, full quality");
+        var actions = CraftingLog.ActionsFor(CraftingLog.ActiveMission, recipe.RecipeId);
+        Begin(recipe, count, [new CraftJob(recipe, count, true, null, Cosmic: true, UseConsumables: core.Config.Workbench.UseConsumables,
+            SteadyHand: actions.SteadyHand, MaterialMiracle: actions.MaterialMiracle, ShareSteadyHand: true)], $"cosmic, mission {CraftingLog.ActiveMission}, full quality");
         Note(L($"Crafting {count}× {catalog.ItemName(recipe.ItemId)} in the Cosmic crafting log, for full quality."));
         return null;
     }

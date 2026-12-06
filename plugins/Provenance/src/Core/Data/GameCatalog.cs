@@ -823,7 +823,7 @@ internal sealed class GameCatalog : IGameCatalog
             var name = item.Name.ExtractText();
             if (name.Length == 0) continue;
             result.Add(new ConsumableInfo(item.RowId, name, item.Icon, status == WellFedStatus ? ConsumableKind.Food : ConsumableKind.Medicine,
-                discipline.Value, (int)item.LevelItem.RowId, item.CanBeHq, parameters));
+                discipline.Value, (int)item.LevelItem.RowId, item.CanBeHq, parameters, food.RowId, action.DataHQ[1]));
         }
         Consumables = result.OrderByDescending(c => c.ItemLevel).ThenBy(c => c.Name).ToList();
     }

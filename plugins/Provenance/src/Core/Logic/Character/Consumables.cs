@@ -17,8 +17,15 @@ public sealed record ConsumableInfo(
     Discipline Discipline,
     int ItemLevel,
     bool CanBeHq,
-    IReadOnlyList<ConsumableParam> Params)
+    IReadOnlyList<ConsumableParam> Params,
+    uint ItemFood,
+    uint ItemFoodHq)
 {
+    /// <summary>Well Fed and Medicated carry the ItemFood row, with 10,000 added for an HQ serving.</summary>
+    public bool MatchesEffect(ushort parameter, bool requireHq) =>
+        CanBeHq && ItemFoodHq != 0 && parameter == ItemFoodHq + 10_000 ||
+        !requireHq && ItemFood != 0 && parameter == ItemFood;
+
     /// <summary>What it adds to [primary, secondary, points] on top of the given stats.</summary>
     public int[] Bonus(int[] stats, bool hq)
     {

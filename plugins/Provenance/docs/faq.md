@@ -238,7 +238,7 @@ in first. When even the best rotation falls short, the Plan page and the run log
 estimate how often the item comes out HQ with the Good and Excellent steps that come along; the run log also says
 what would help.
 
-### What does "React to Good and Excellent steps" do?
+### What does "Adapt to crafting conditions" do?
 
 Raphael plans a rotation as if every step were Normal. When a step comes up Good or Excellent, Raphael works out
 the rest of the rotation again from the craft as it stands, with that step's condition; a copy of Raphael kept
@@ -250,8 +250,11 @@ of the next actions brought forward. It works out each in a simulator and takes 
 quality and still finishes the item; when nothing beats the plan, the plan stays. Raphael's new rotation is taken
 only when the simulator says it does better than those small changes, or as well in fewer actions; when the rotation
 already reaches full quality (or a collectable's target), Raphael isn't asked. The HQ chance on the Plan page
-counts only the small changes, so it's a floor. It only does this for HQ crafts and collectables (more than a collectable's target is worth nothing), not
-for expert recipes or Cosmic Exploration missions. After every step it checks the game's numbers against the
+counts only the small changes, so it's a floor. The setting applies to ordinary HQ crafts and collectables, and to
+Cosmic quality crafts whose conditions and actions the simulator supports. On those Cosmic crafts the Crafter
+checks each step, including Normal. When the planned quality falls short, it can spend a remaining Material Miracle
+charge from the active mission. Rotations that use Stellar Steady Hand follow the planned sequence.
+After every step it checks the game's numbers against the
 simulator's; at the first difference, or when the game refuses an action, it stops reacting and plays the rest of
 the rotation as it stands. The run
 log says when a craft reacted and what quality it reached. Turn it off under Settings, Crafting.

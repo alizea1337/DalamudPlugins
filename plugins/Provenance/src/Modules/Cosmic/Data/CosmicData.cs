@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Text.Json;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Data;
+using Provenance.Core.Logic.Crafting;
 using Provenance.Modules.Cosmic.Logic;
 
 namespace Provenance.Modules.Cosmic.Data;
@@ -41,9 +42,6 @@ internal sealed class CosmicData
     public const uint MareLamentorum = 959;
     /// <summary>Drivingway in Mare Lamentorum: goes to any unlocked planet.</summary>
     public static readonly CosmicNpc Drivingway = new(1052581, MareLamentorum, new Vector3(27.2f, -137.4f, -411.7f));
-
-    public const uint MaterialMiracle = 41269;
-    public const uint StellarSteadyHand = 46843;
 
     /// <summary>Cosmocredit Exchange rows: cosmetics and mounts, and materials, materia and items.</summary>
     public static readonly uint[] CosmocreditShops = { 1770945, 1770977 };
@@ -291,8 +289,8 @@ internal sealed class CosmicData
         var scored = ScoredItems(t, evaluation);
         var action = t.TemporaryAction.RowId switch
         {
-            MaterialMiracle => StellarAction.MaterialMiracle,
-            StellarSteadyHand => StellarAction.SteadyHand,
+            CosmicCraftActions.MiracleId => StellarAction.MaterialMiracle,
+            CosmicCraftActions.SteadyHandId => StellarAction.SteadyHand,
             CollectorsStellarStandard => StellarAction.CollectorsStandard,
             GreaterReach => StellarAction.GreaterReach,
             StellarHookset => StellarAction.StellarHookset,

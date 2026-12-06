@@ -8,18 +8,11 @@ namespace Provenance.Core.Logic.Crafting;
 
 // Adapted from raphael-sim (raphael-rs by KonaeAkira, commit 9311b0d, Apache License 2.0):
 // raphael-sim/src/state.rs, actions.rs, effects.rs, settings.rs and the HQ table in raphael-data/src/lib.rs.
-// Only the non-adversarial simulator, without backloaded progress, Stellar Steady Hand or Trained Eye, and only the
-// conditions of a normal recipe (Normal, Good, Excellent, Poor). Level-dependent values (the progress of Basic Synthesis,
-// Careful Synthesis, Groundwork and Delicate Synthesis, Inner Quiet from level 11, the actions' level requirements) are
-// kept; Rapid Synthesis and Hasty Touch, the other level-dependent ones, aren't simulated.
+// The deterministic actions and step effects used by Provenance, including expert recipe conditions.
+// Rotations that depend on Stellar Steady Hand, chance-based actions or Trained Eye remain outside this simulator.
 
-/// <summary>The condition of a crafting step on a normal (non-expert) recipe.</summary>
-/// <summary>
-/// A step's condition, numbered as the Synthesis window gives it. Centered to Primed come with Material Miracle (Cosmic
-/// Exploration): Sturdy halves durability use, Pliant halves CP, Malleable adds half again to progress, Primed makes the
-/// status an action applies last two steps longer, Centered only helps actions with a success chance (none planned).
-/// </summary>
-public enum CraftCondition { Normal, Good, Excellent, Poor, Centered, Sturdy, Pliant, Malleable, Primed }
+/// <summary>A synthesis condition, numbered as the game's Synthesis window and RecipeLevelTable condition flags give it.</summary>
+public enum CraftCondition { Normal, Good, Excellent, Poor, Centered, Sturdy, Pliant, Malleable, Primed, GoodOmen, Robust }
 
 /// <summary>The crafting actions Raphael plans with (the ones this simulator knows).</summary>
 public enum SimAction : byte
@@ -39,6 +32,9 @@ public enum SimCombo : byte { None, SynthesisBegin, BasicTouch, StandardTouch }
 public sealed record SimSettings(int MaxCp, int MaxDurability, int MaxProgress, int MaxQuality, int BaseProgress, int BaseQuality,
     int JobLevel, bool Manipulation = true, bool HeartAndSoul = false, bool QuickInnovation = false)
 {
+    /// <summary>The equipped tool grants 1.75 times quality on Good steps.</summary>
+    public bool EnhancedGood { get; init; }
+
     /// <summary>
     /// Reads raphael-cli's <c>Settings { max_cp: 741, …, allowed_actions: ActionMask { disallowed_actions: [TrainedEye] }, … }</c>.
     /// Null when a number is missing.
@@ -151,12 +147,13 @@ public static class RaphaelSim
         _ => true,
     };
 
-    private static int ConditionModifier(CraftCondition c) => c switch
+    // Quarter units keep the enhanced Good multiplier exact until the game rounds the action's quality.
+    private static int ConditionModifier(CraftCondition c, bool enhancedGood) => c switch
     {
-        CraftCondition.Good => 3,
-        CraftCondition.Excellent => 8,
-        CraftCondition.Poor => 1,
-        _ => 2,
+        CraftCondition.Good => enhancedGood ? 7 : 6,
+        CraftCondition.Excellent => 16,
+        CraftCondition.Poor => 2,
+        _ => 4,
     };
 
     private static bool GoodOrExcellent(CraftCondition c) => c is CraftCondition.Good or CraftCondition.Excellent;
@@ -171,11 +168,11 @@ public static class RaphaelSim
         _ => 0,
     };
 
-    /// <summary>Durability an action uses: halved by Waste Not and by a Sturdy step (both: a quarter), rounded up.</summary>
+    /// <summary>Durability an action uses: Waste Not and Sturdy or Robust each halve it, rounding up.</summary>
     private static int DurabilityCost(in SimState st, int baseCost, CraftCondition c)
     {
         if (st.TrainedPerfectionActive) return 0;
-        var halves = (st.WasteNot > 0 ? 1 : 0) + (c == CraftCondition.Sturdy ? 1 : 0);
+        var halves = (st.WasteNot > 0 ? 1 : 0) + (c is CraftCondition.Sturdy or CraftCondition.Robust ? 1 : 0);
         return halves switch { 0 => baseCost, 1 => (baseCost + 1) / 2, _ => (baseCost + 3) / 4 };
     }
 
@@ -275,7 +272,7 @@ public static class RaphaelSim
         if (QualityModifier(st, a) is var qm and > 0)
         {
             long efficiency = (st.InnerQuiet + 10) * (10 + (st.GreatStrides > 0 ? 10 : 0) + (st.Innovation > 0 ? 5 : 0));
-            qualityIncrease = (int)((long)s.BaseQuality * qm * efficiency * ConditionModifier(c) / 20000);
+            qualityIncrease = (int)((long)s.BaseQuality * qm * efficiency * ConditionModifier(c, s.EnhancedGood) / 40000);
         }
         n.Quality = Math.Min(65535, n.Quality + qualityIncrease);
         if (qualityIncrease != 0 && s.JobLevel >= 11) n.InnerQuiet = Math.Min(10, n.InnerQuiet + 1);

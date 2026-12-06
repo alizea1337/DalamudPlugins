@@ -5,6 +5,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.Game.WKS;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
+using Provenance.Core.Logic.Crafting;
 using Provenance.Modules.Workbench.Logic;
 
 namespace Provenance.Modules.Workbench.Game;
@@ -65,5 +66,15 @@ internal static unsafe class CraftingLog
     {
         var mission = ActiveMission;
         return CosmicLogCrafts.MissionBlocker(mission, MissionRecipes(mission), recipe);
+    }
+
+    public static CosmicCraftActions ActionsFor(uint mission, uint recipe)
+    {
+        if (mission == 0 || Services.Data.GetExcelSheet<WKSMissionUnit>().GetRowOrDefault(mission) is not { } row) return default;
+        var tiers = new List<(uint, int)>(row.MissionToDo.Count);
+        foreach (var entry in row.MissionToDo)
+            if (entry.RowId != 0 && entry.ValueNullable is { } tier)
+                tiers.Add((tier.TemporaryAction.RowId, System.Math.Max(1, (int)tier.Unknown14)));
+        return CosmicCraftActions.ForRecipe(recipe, MissionRecipes(mission), tiers);
     }
 }

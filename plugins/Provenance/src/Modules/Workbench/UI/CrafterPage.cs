@@ -255,7 +255,7 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
     /// </summary>
     private void DrawCosmicQuality(SolverView solver)
     {
-        Row(L("Aim"), L("Full quality: the mission scores each craft by its quality. The mission's Stellar Steady Hand and Material Miracle aren't used here; the Cosmic Exploration loop uses them."), Palette.TextMuted);
+        Row(L("Aim"), L("Full quality. The mission scores each craft by its quality. The preview assumes Normal conditions."), Palette.TextMuted);
         if (solver.MaxQuality <= 0 || solver.Quality < 0)
         {
             Row(L("Quality"), L("Raphael didn't say how much quality it reaches."), Palette.TextMuted);
@@ -263,7 +263,7 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
         }
         var full = solver.Quality >= solver.MaxQuality;
         Row(L("Quality"), full ? L($"{solver.Quality:N0} of {solver.MaxQuality:N0}: full quality")
-            : L($"{solver.Quality:N0} of {solver.MaxQuality:N0}: the most this gear reaches"), full ? Palette.Accent : Palette.Warn);
+            : L($"{solver.Quality:N0} of {solver.MaxQuality:N0} on Normal steps"), full ? Palette.Accent : Palette.Warn);
         if (Preview.Collectable)
             Row(L("Collectability"), L($"{Logic.CosmicLogCrafts.Collectability(Math.Min(solver.Quality, solver.MaxQuality)):N0} of {Logic.CosmicLogCrafts.Collectability(solver.MaxQuality):N0}"),
                 full ? Palette.Accent : Palette.Warn);

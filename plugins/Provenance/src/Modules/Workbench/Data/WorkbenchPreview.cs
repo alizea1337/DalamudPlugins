@@ -40,7 +40,7 @@ internal sealed class WorkbenchPreview(CoreContext core)
     private Task<RaphaelSolution>? solving;
     private RaphaelRequest? request;
     /// <summary>A Cosmic recipe's materials held (bags and Cosmopouch) and the mission under way, when last planned.</summary>
-    private (string Held, uint Mission) cosmicSeen;
+    private (string Held, uint Mission, int SteadyHand) cosmicSeen;
 
     private WorkbenchSettings Settings => core.Config.Workbench;
 
@@ -116,10 +116,14 @@ internal sealed class WorkbenchPreview(CoreContext core)
     }
 
     /// <summary>For a Cosmic recipe: its materials held and the mission under way, to see when either changes.</summary>
-    private (string, uint) CosmicNow()
-        => core.Plans.Catalog?.CosmicRecipe(Settings.Recipe) is { } r
-            ? (string.Join(",", r.Ingredients.Select(i => GameState.BagCount(i.ItemId))), CraftingLog.ActiveMission)
-            : ("", 0u);
+    private (string, uint, int) CosmicNow()
+    {
+        if (core.Plans.Catalog?.CosmicRecipe(Settings.Recipe) is not { } r) return ("", 0u, 0);
+        var mission = CraftingLog.ActiveMission;
+        var actions = CraftingLog.ActionsFor(mission, r.RecipeId);
+        var steady = actions.SteadyHand > 0 ? CosmicCraftActions.Remaining(actions.SteadyHand, DutyActions.Charges(CosmicCraftActions.SteadyHandId)) : 0;
+        return (string.Join(",", r.Ingredients.Select(i => GameState.BagCount(i.ItemId))), mission, steady);
+    }
 
     private void Plan()
     {
@@ -192,7 +196,7 @@ internal sealed class WorkbenchPreview(CoreContext core)
     /// The rotation request the crafter will make, as near as the page can tell before it starts: the stats of the job's
     /// gearset from the last character check, the food and medicine picked that are in the bags, the HQ ingredients in the
     /// bags, specialist actions only with enough Crafter's Delineations. A Cosmic recipe as the crafter asks for it: full
-    /// quality with the food and medicine, no HQ ingredients, specialist actions or mission actions.
+    /// quality with the food and medicine and its share of the mission's remaining Stellar Steady Hand charges.
     /// </summary>
     private RaphaelRequest? Request(RecipeInfo recipe)
     {
@@ -205,7 +209,7 @@ internal sealed class WorkbenchPreview(CoreContext core)
         var potionHq = potionId != 0 && medicine.Hq && GameState.BagCount(potionId, true) > 0;
         // A Cosmic craft eats as any craft on this page does, but takes no HQ ingredients or specialist actions.
         if (Cosmic) return new RaphaelRequest(recipe.RecipeId, job.Level, job.Stats[0], job.Stats[1], job.Stats[2], job.Manipulation, false, null,
-            null, 0, foodId, foodHq, potionId, potionHq);
+            null, SteadyHandSplit.ForCraft(cosmicSeen.SteadyHand, Crafts), foodId, foodHq, potionId, potionHq);
         var hq = Hq(recipe);
         int[]? hqIn = hq
             ? recipe.Ingredients.Where(i => !Items.IsCrystal(i.ItemId) && GameState.CanBeHq(i.ItemId))

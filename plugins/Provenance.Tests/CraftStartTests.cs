@@ -29,4 +29,11 @@ public class CraftStartTests
     [Fact]
     public void Basic_synthesis_without_a_solved_rotation_does_not_need_a_buff()
         => Assert.Equal(CraftStart.Click, CraftStartCheck.Decide(null, [5300, 5000, 600], true, 2));
+
+    [Fact]
+    public void A_selected_effect_that_will_expire_during_the_craft_is_checked_even_if_stats_still_match()
+    {
+        Assert.Equal(CraftStart.CheckConsumables, CraftStartCheck.Decide(Plan, [5400, 5100, 620], true, 0, servingDue: true));
+        Assert.Equal(CraftStart.Stop, CraftStartCheck.Decide(Plan, [5400, 5100, 620], true, 2, servingDue: true));
+    }
 }

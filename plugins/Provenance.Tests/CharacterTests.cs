@@ -190,7 +190,7 @@ public class CharacterTests
         {
             new ConsumableParam(2, true, 21, 80, 26, 100),
             new ConsumableParam(1, true, 4, 92, 5, 115),
-        });
+        }, 694, 694);
         var stats = new[] { 5844, 5182, 572 };
         Assert.Equal(new[] { 0, 92, 80 }, food.Bonus(stats, hq: false));
         Assert.Equal(new[] { 0, 115, 100 }, food.Bonus(stats, hq: true));

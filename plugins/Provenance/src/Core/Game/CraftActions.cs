@@ -30,6 +30,21 @@ internal static class CraftActions
         => Services.Data.GetExcelSheet<Recipe>().GetRowOrDefault(recipeId) is { } r && !r.IsExpert
            && r.RecipeLevelTable.ValueNullable is { } level && level.ConditionsFlag == 15;
 
+    public static int ConditionMask(uint recipeId)
+        => Services.Data.GetExcelSheet<Recipe>().GetRowOrDefault(recipeId)?.RecipeLevelTable.ValueNullable?.ConditionsFlag ?? 0;
+
+    /// <summary>The equipped crafting tool can raise the quality multiplier on Good steps from 1.5 to 1.75.
+    /// The English Item sheet describes the effect on the actual tool, including its upgraded versions.</summary>
+    public static unsafe bool EnhancedGood()
+    {
+        var inv = InventoryManager.Instance();
+        var gear = inv == null ? null : inv->GetInventoryContainer(InventoryType.EquippedItems);
+        var hand = gear == null || !gear->IsLoaded || gear->Size == 0 ? null : gear->GetInventorySlot(0);
+        if (hand == null || hand->GetBaseItemId() == 0) return false;
+        var tool = Services.Data.GetExcelSheet<Item>(Dalamud.Game.ClientLanguage.English).GetRowOrDefault(hand->GetBaseItemId());
+        return tool?.Description.ExtractText().Contains("1.75 times higher than normal when material condition is Good", System.StringComparison.OrdinalIgnoreCase) == true;
+    }
+
     public static string Name(uint raphaelId)
         => raphaelId >= 100000
             ? Services.Data.GetExcelSheet<CraftAction>().GetRowOrDefault(raphaelId)?.Name.ExtractText() ?? "#" + raphaelId

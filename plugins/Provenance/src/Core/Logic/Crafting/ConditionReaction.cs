@@ -8,14 +8,28 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Core.Logic.Crafting;
 
 /// <summary>
-/// How conditions follow each other on a normal (non-expert) recipe, after Artisan's simulator
-/// (<c>Simulator.GetNextCondition</c>, <c>CraftState.NormalCraftConditionProbabilities</c>; Artisan by Puni.sh, BSD 3-Clause).
-/// The first step is Normal; after Normal comes Good (25 %, 20 % below level 63), Excellent (4 %) or Normal; Good is
-/// followed by Normal, Excellent by Poor, Poor by Normal.
+/// The recipe's condition mask, guaranteed transitions and the probabilities used for ordinary HQ estimates.
+/// See the game descriptions (Addon 14213–14219) and Artisan's <c>Simulator.GetNextCondition</c>.
 /// </summary>
 public static class CraftConditions
 {
     public const double ExcellentChance = 0.04;
+    public const int OrdinaryMask = 15;
+    internal const int MiracleMask = (1 << (int)CraftCondition.Good) | (1 << (int)CraftCondition.Centered)
+        | (1 << (int)CraftCondition.Sturdy) | (1 << (int)CraftCondition.Pliant) | (1 << (int)CraftCondition.Malleable) | (1 << (int)CraftCondition.Primed);
+
+    /// <summary>A recipe includes Normal and every condition it can roll is modelled here.</summary>
+    public static bool SupportedMask(int conditionMask)
+        => (conditionMask & 1) != 0 && (conditionMask >> ((int)CraftCondition.Robust + 1)) == 0;
+
+    /// <summary>The known condition of the next advancing step, or Normal for a future roll.</summary>
+    public static CraftCondition AfterStep(CraftCondition condition) => condition switch
+    {
+        CraftCondition.Excellent => CraftCondition.Poor,
+        CraftCondition.GoodOmen => CraftCondition.Good,
+        CraftCondition.Robust => CraftCondition.Sturdy,
+        _ => CraftCondition.Normal,
+    };
 
     public static double GoodChance(int crafterLevel) => crafterLevel >= 63 ? 0.25 : 0.2;
 
@@ -30,11 +44,12 @@ public static class CraftConditions
     };
 
     /// <summary>Whether a step can have condition <paramref name="next"/> after one with <paramref name="previous"/>.</summary>
-    public static bool CanFollow(CraftCondition previous, CraftCondition next) => previous switch
+    public static bool CanFollow(CraftCondition previous, CraftCondition next, bool expert = false) => previous switch
     {
-        CraftCondition.Good or CraftCondition.Poor => next == CraftCondition.Normal,
-        CraftCondition.Excellent => next == CraftCondition.Poor,
-        _ => next is CraftCondition.Normal or CraftCondition.Good or CraftCondition.Excellent,
+        CraftCondition.Excellent or CraftCondition.GoodOmen or CraftCondition.Robust => next == AfterStep(previous),
+        CraftCondition.Poor => next == CraftCondition.Normal,
+        CraftCondition.Good when !expert => next == CraftCondition.Normal,
+        _ => expert || next is CraftCondition.Normal or CraftCondition.Good or CraftCondition.Excellent,
     };
 }
 
@@ -60,6 +75,9 @@ public static class ConditionReaction
 
     /// <summary>Actions that only work on a Good or Excellent step (or with Heart and Soul): tried in place of or before the planned one.</summary>
     public static readonly SimAction[] Additions = { SimAction.PreciseTouch, SimAction.TricksOfTheTrade, SimAction.IntensiveSynthesis };
+    // A Cosmic step can change progress, CP, durability or buff duration. Try the known actions once each;
+    // the simulator rejects unavailable actions and plays the complete remaining rotation for each legal edit.
+    private static readonly SimAction[] ExpertAdditions = Enum.GetValues<SimAction>().Where(RaphaelSim.UsesStep).ToArray();
 
     public static bool IsSpecial(CraftCondition c) => c is CraftCondition.Good or CraftCondition.Excellent;
 
@@ -74,7 +92,7 @@ public static class ConditionReaction
         for (var i = from; i < plan.Count && !st.IsFinal(s); i++)
         {
             if (!RaphaelSim.TryUse(st, plan[i], c, s, out st)) return -1;
-            if (RaphaelSim.UsesStep(plan[i])) c = CraftCondition.Normal;
+            if (RaphaelSim.UsesStep(plan[i])) c = CraftConditions.AfterStep(c);
         }
         return st.Progress >= s.MaxProgress ? Math.Min(st.Quality, s.MaxQuality) : -1;
     }
@@ -83,15 +101,21 @@ public static class ConditionReaction
     private static int Evaluate(SimSettings s, in SimState st, IReadOnlyList<SimAction> candidate, CraftCondition c)
     {
         if (candidate.Count == 0 || !RaphaelSim.UsesStep(candidate[0]) || !RaphaelSim.TryUse(st, candidate[0], c, s, out var n)) return -2;
-        return FinalQuality(s, n, candidate, 1, c == CraftCondition.Excellent ? CraftCondition.Poor : CraftCondition.Normal);
+        return FinalQuality(s, n, candidate, 1, CraftConditions.AfterStep(c));
     }
 
-    /// <summary>One edit: an addition in place of the planned action or before it, or a planned action pulled forward.</summary>
-    private readonly record struct Candidate(SimAction Addition, bool Replace, int Pulled)
+    /// <summary>A replacement, an insertion, an action brought forward, or two planned actions exchanged.</summary>
+    private readonly record struct Candidate(SimAction Addition, bool Replace, int Pulled, int SwapWith = -1)
     {
         public List<SimAction> Apply(IReadOnlyList<SimAction> rest)
         {
             var list = new List<SimAction>(rest.Count + 1);
+            if (SwapWith >= 0)
+            {
+                list.AddRange(rest);
+                (list[Pulled], list[SwapWith]) = (list[SwapWith], list[Pulled]);
+                return list;
+            }
             if (Pulled > 0)
             {
                 list.Add(rest[Pulled]);
@@ -105,33 +129,40 @@ public static class ConditionReaction
         }
 
         public string Describe(IReadOnlyList<SimAction> rest)
-            => Pulled > 0 ? L($"{Name(rest[Pulled])} pulled forward from {Pulled + 1} actions ahead, before {Name(rest[0])}")
+            => SwapWith >= 0 ? L($"{Name(rest[SwapWith])} before {Name(rest[Pulled])}")
+                : Pulled > 0 ? L($"{Name(rest[Pulled])} pulled forward from {Pulled + 1} actions ahead, before {Name(rest[0])}")
                 : Replace ? L($"{Name(Addition)} in place of {Name(rest[0])}")
                 : L($"{Name(Addition)} before {Name(rest[0])}");
     }
 
-    private static IEnumerable<Candidate> Candidates(IReadOnlyList<SimAction> rest)
+    private static IEnumerable<Candidate> Candidates(IReadOnlyList<SimAction> rest, bool expert, CraftCondition condition)
     {
-        foreach (var x in Additions)
+        foreach (var x in expert ? ExpertAdditions : Additions)
         {
             yield return new Candidate(x, true, 0);
             yield return new Candidate(x, false, 0);
         }
         for (var j = 1; j <= Math.Min(PullAhead, rest.Count - 1); j++)
             yield return new Candidate(default, false, j);
+        // Keep the useful Malleable synthesis and make room for a later touch before progress finishes the item.
+        if (expert && condition == CraftCondition.Malleable)
+            for (var i = 1; i < Math.Min(PullAhead, rest.Count - 1); i++)
+                if (rest[i] is SimAction.BasicSynthesis or SimAction.CarefulSynthesis or SimAction.Groundwork or SimAction.PrudentSynthesis)
+                    for (var j = i + 1; j <= Math.Min(i + PullAhead, rest.Count - 1); j++)
+                        yield return new Candidate(default, false, i, j);
     }
 
     /// <summary>
-    /// The edit for this step, or null to keep the plan: not a Good or Excellent step, the next planned action doesn't take a
-    /// step (Heart and Soul, Quick Innovation), or nothing does better than the plan.
+    /// The best finishing edit found by the bounded search. Ordinary recipes search Good and Excellent steps;
+    /// Cosmic recipes consider their current condition and the expanded action choices on each advancing step.
     /// </summary>
-    public static ReactionChoice? Choose(SimSettings s, SimState st, IReadOnlyList<SimAction> rest, CraftCondition c)
+    public static ReactionChoice? Choose(SimSettings s, SimState st, IReadOnlyList<SimAction> rest, CraftCondition c, bool expert = false)
     {
-        if (!IsSpecial(c) || rest.Count == 0 || !RaphaelSim.UsesStep(rest[0])) return null;
+        if (!(expert || IsSpecial(c)) || rest.Count == 0 || !RaphaelSim.UsesStep(rest[0])) return null;
         var kept = Evaluate(s, st, rest, c);
         var bestQuality = kept;
         (Candidate Edit, List<SimAction> Actions)? best = null;
-        foreach (var cand in Candidates(rest))
+        foreach (var cand in Candidates(rest, expert, c))
         {
             var actions = cand.Apply(rest);
             var q = Evaluate(s, st, actions, c);
@@ -160,15 +191,20 @@ public static class ConditionReaction
     /// the planned 14,286." With steps Raphael re-planned (<paramref name="replanned"/> of them): "Reacted to 3 Good steps
     /// (2 re-planned): …". Null when it didn't react.
     /// </summary>
-    public static string? Summary(int good, int excellent, int finalQuality, int plannedQuality, int replanned = 0)
+    public static string? Summary(int good, int excellent, int finalQuality, int plannedQuality, int replanned = 0, int other = 0)
     {
-        if (good + excellent == 0) return null;
+        var total = good + excellent + other;
+        if (total == 0) return null;
         static string Steps(int n, string what) => $"{n} {what} {(n == 1 ? "step" : "steps")}";
         var parts = new List<string>();
         if (good > 0) parts.Add(Steps(good, "Good"));
         if (excellent > 0) parts.Add(Steps(excellent, "Excellent"));
+        if (other > 0)
+            parts.Add(parts.Count == 0
+                ? (other == 1 ? L("1 step") : L($"{other} steps"))
+                : (other == 1 ? L("1 other step") : L($"{other} other steps")));
         var line = L($"Reacted to {string.Join(L(" and "), parts)}");
-        if (replanned > 0) line += good + excellent == 1 ? L(" (re-planned)") : L($" ({replanned} re-planned)");
+        if (replanned > 0) line += total == 1 ? L(" (re-planned)") : L($" ({replanned} re-planned)");
         if (finalQuality < 0) return line + ".";
         return plannedQuality >= 0
             ? L($"{line}: quality {finalQuality:N0} instead of the planned {plannedQuality:N0}.")

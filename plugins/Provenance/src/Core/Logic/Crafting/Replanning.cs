@@ -49,8 +49,16 @@ public static class ServeProtocol
             SimCombo.StandardTouch => "standard",
             _ => "none",
         };
+        // Serve 1 knows this step's effects under Normal / Sturdy. Replay its proposal locally with the
+        // actual condition so Good Omen's forced Good and Robust's forced Sturdy are both priced.
+        var wireCondition = condition switch
+        {
+            CraftCondition.GoodOmen => CraftCondition.Normal,
+            CraftCondition.Robust => CraftCondition.Sturdy,
+            _ => condition,
+        };
         return string.Create(CultureInfo.InvariantCulture,
-            $"solve {id} {condition.ToString().ToLowerInvariant()} cp={st.Cp} durability={st.Durability} progress={st.Progress} quality={st.Quality} "
+            $"solve {id} {wireCondition.ToString().ToLowerInvariant()} cp={st.Cp} durability={st.Durability} progress={st.Progress} quality={st.Quality} "
             + $"inner_quiet={st.InnerQuiet} waste_not={st.WasteNot} innovation={st.Innovation} veneration={st.Veneration} great_strides={st.GreatStrides} "
             + $"muscle_memory={st.MuscleMemory} manipulation={st.Manipulation} trained_perfection_available={B(st.TrainedPerfectionAvailable)} "
             + $"heart_and_soul_available={B(st.HeartAndSoulAvailable)} quick_innovation_available={B(st.QuickInnovationAvailable)} "
@@ -124,8 +132,8 @@ public static class Replanning
 
     /// <summary>
     /// The quality a rotation reaches from <paramref name="st"/> when the step it starts on has condition
-    /// <paramref name="c"/> (actions that take no step, like Heart and Soul, keep it), the step after an Excellent one is
-    /// Poor and every later one Normal. -1 when an action can't be used or it doesn't finish; capped at what it aims for.
+    /// <paramref name="c"/>. Actions that take no step keep the condition. Forced rolls follow Excellent, Good Omen and
+    /// Robust, and unknown future rolls use Normal. Returns -1 if the rotation cannot finish.
     /// </summary>
     public static int Quality(SimSettings s, SimState st, IReadOnlyList<SimAction> actions, CraftCondition c)
         => Quality(s, st, actions, c, out _);
@@ -139,7 +147,7 @@ public static class Replanning
             if (st.IsFinal(s)) break;
             if (!RaphaelSim.TryUse(st, a, c, s, out st)) return -1;
             used++;
-            if (RaphaelSim.UsesStep(a)) c = c == CraftCondition.Excellent ? CraftCondition.Poor : CraftCondition.Normal;
+            if (RaphaelSim.UsesStep(a)) c = CraftConditions.AfterStep(c);
         }
         return st.Progress >= s.MaxProgress ? Math.Min(st.Quality, s.MaxQuality) : -1;
     }

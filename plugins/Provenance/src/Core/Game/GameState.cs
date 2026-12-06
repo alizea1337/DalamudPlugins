@@ -147,11 +147,11 @@ internal static unsafe class GameState
         return lowest == float.MaxValue ? 100 : lowest;
     }
 
-    /// <summary>Seconds left on Well Fed (food) or Medicated (medicine); 0 when not active.</summary>
-    public static float BuffSecondsLeft(bool medicine)
+    /// <summary>Seconds left on the selected food or medicine at the requested quality or better.</summary>
+    public static float BuffSecondsLeft(ConsumableInfo item, bool requireHq)
     {
-        var id = medicine ? Medicated : WellFed;
-        var status = Services.Objects.LocalPlayer?.StatusList.FirstOrDefault(s => s.StatusId == id);
+        var id = item.Kind == ConsumableKind.Medicine ? Medicated : WellFed;
+        var status = Services.Objects.LocalPlayer?.StatusList.FirstOrDefault(s => s.StatusId == id && item.MatchesEffect(s.Param, requireHq));
         return status?.RemainingTime ?? 0;
     }
 
@@ -249,7 +249,9 @@ internal static unsafe class GameState
 
     /// <summary>Uses an item from the bags (food, medicine). HQ items are addressed as id + 1,000,000.</summary>
     public static bool UseItem(uint itemId, bool hq)
-        => ActionManager.Instance()->UseAction(ActionType.Item, hq ? itemId + 1_000_000 : itemId, 0xE000_0000, 65535);
+        => ActionManager.Instance()->UseAction(ActionType.Item, ItemActionId(itemId, hq), 0xE000_0000, 65535);
+
+    public static uint ItemActionId(uint itemId, bool hq) => hq ? itemId + 1_000_000 : itemId;
 
     /// <summary>
     /// What keeps the character from using an item now (a cast or the lock after one, an event, a scene, a loading
