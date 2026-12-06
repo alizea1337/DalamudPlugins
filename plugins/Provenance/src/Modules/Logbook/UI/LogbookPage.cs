@@ -177,6 +177,12 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         using (Ui.F.Strong.Push())
             ImGui.GetWindowDrawList().AddText(new Vector2(row.X + Ui.CardInnerWidth - pw, row.Y), Palette.U32(done ? Palette.Accent : Palette.Text), percent);
         Ui.Bar("##logbookbar" + tab, fraction, Palette.Accent, Ui.CardInnerWidth, 8);
+        if (Selected == LogKind.Crafting)
+        {
+            // The counts above leave housing recipes out, so the card says so rather than disagree with the game's log.
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            Ui.Wrapped(L("Housing items are left out."), Palette.TextMuted);
+        }
         if (snapshot.Unread > 0)
         {
             ImGui.Dummy(new Vector2(0, 2 * s));
