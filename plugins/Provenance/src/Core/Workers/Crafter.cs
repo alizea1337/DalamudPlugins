@@ -46,7 +46,7 @@ internal sealed record CraftJob(RecipeInfo Recipe, int Crafts, bool Hq, int? Qua
 /// </summary>
 internal sealed unsafe class Crafter
 {
-    private enum Step { Idle, NextRecipe, LeaveStance, SwitchJob, Repair, Consumables, Solve, OpenRecipe, Ingredients, Synthesize, Acting, WaitResult, Paused, WaitingForReadyRecipe, Finished, Failed }
+    private enum Step { Idle, NextRecipe, LeaveStance, SwitchJob, Repair, Materia, Consumables, Solve, OpenRecipe, Ingredients, Synthesize, Acting, WaitResult, Paused, WaitingForReadyRecipe, Finished, Failed }
 
     private const uint BasicSynthesis = 100001;
     private const uint RepairAction = 6;
@@ -161,7 +161,17 @@ internal sealed unsafe class Crafter
     {
         this.core = core;
         this.log = log;
+        extraction = new Gathering.Upkeep(core, log, automaticReduction: false);
     }
+
+    /// <summary>Materia extraction between crafts: the gatherer's, with its bag-space rule.</summary>
+    private readonly Gathering.Upkeep extraction;
+    /// <summary>An extraction that couldn't start or left gear at 100% isn't tried again before this (no leaving the log every craft).</summary>
+    private DateTime materiaRetryAt;
+    private static readonly TimeSpan MateriaRetry = TimeSpan.FromMinutes(5);
+
+    /// <summary>Extracting materia between crafts right now: the bags change under it, and it keeps above the free-slot limit itself.</summary>
+    public bool ExtractingMateria => extraction.Extracting;
 
     public CraftJob? Current { get; private set; }
     public int CraftsDone { get; private set; }
@@ -352,7 +362,7 @@ internal sealed unsafe class Crafter
             // A yield before the synthesis click releases the worker even if it is still trying to land.
             // A repair already in progress finishes its confirmation before handing over.
             if (pauseRequested && (step is Step.SwitchJob or Step.Consumables or Step.Solve or Step.OpenRecipe or Step.Ingredients
-                || step == Step.Repair && deadline == default || step == Step.Synthesize && result == null))
+                || step == Step.Repair && deadline == default || step == Step.Materia && !extraction.Busy || step == Step.Synthesize && result == null))
             {
                 solving = null;
                 Pause();
@@ -365,9 +375,9 @@ internal sealed unsafe class Crafter
                 else if (!raphael.Server.KeepAlive(serveKey)) raphael.Server.Prepare(serveRequest!, serveSim!, serveKey);
             }
             if (DateTime.UtcNow < waitUntil) return;
-            if (step is Step.SwitchJob or Step.Repair or Step.Consumables or Step.OpenRecipe or Step.Ingredients or Step.Synthesize && GetOffMount()) return;
+            if (step is Step.SwitchJob or Step.Repair or Step.Materia or Step.Consumables or Step.OpenRecipe or Step.Ingredients or Step.Synthesize && GetOffMount()) return;
             // Seated, the game won't open the crafting log: the character stands up first (the activities wait meanwhile).
-            if (step is Step.SwitchJob or Step.Repair or Step.OpenRecipe or Step.Synthesize && Seat.StandFirst("crafting")) return;
+            if (step is Step.SwitchJob or Step.Repair or Step.Materia or Step.OpenRecipe or Step.Synthesize && Seat.StandFirst("crafting")) return;
             if (WaitingForReadyRecipe)
             {
                 // Fresh materials or a new gathering window can make a recipe available again.
@@ -383,6 +393,7 @@ internal sealed unsafe class Crafter
                 case Step.LeaveStance: LeaveStance(); break;
                 case Step.SwitchJob: SwitchJob(); break;
                 case Step.Repair: Repair(); break;
+                case Step.Materia: Materia(); break;
                 case Step.Consumables: Consumables(); break;
                 case Step.Solve: Solve(); break;
                 case Step.OpenRecipe: OpenRecipe(); break;
@@ -522,7 +533,7 @@ internal sealed unsafe class Crafter
         if (threshold <= 0 || GameState.LowestGearCondition() >= threshold)
         {
             CloseIfOpen("Repair");
-            Go(Step.Consumables);
+            Go(Step.Materia);
             return;
         }
         if (InStanceOrLog) { afterLeave = Step.Repair; Go(Step.LeaveStance); return; }
@@ -554,6 +565,31 @@ internal sealed unsafe class Crafter
         }
         GameState.Use(ActionType.GeneralAction, RepairAction);
         Wait(1);
+    }
+
+    /// <summary>Gear at 100% spiritbond would waste the crafts' spiritbond from here on.</summary>
+    private bool MateriaNow() => DateTime.UtcNow >= materiaRetryAt && extraction.MateriaDueBeforeCraft(Current?.Cosmic == true);
+
+    /// <summary>
+    /// Between crafts, gear at 100% spiritbond: out of the crafting log as for a repair, materia extracted (never down to the
+    /// free-slot limit), then on towards the next craft, which opens the log again.
+    /// </summary>
+    private void Materia()
+    {
+        if (extraction.Busy)
+        {
+            extraction.Tick();
+            if (extraction.Busy) { Status = extraction.Status; return; }
+            if (Gathering.Upkeep.FullySpiritbonded() > 0) materiaRetryAt = DateTime.UtcNow + MateriaRetry;
+            Go(Step.Consumables);
+            return;
+        }
+        if (!MateriaNow()) { Go(Step.Consumables); return; }
+        if (InStanceOrLog || Visible("Synthesis")) { afterLeave = Step.Materia; Go(Step.LeaveStance); return; }
+        if (extraction.BeginMateria()) { Status = extraction.Status; return; }
+        DebugLog.Write("crafter", "materia extraction couldn't start (combat, a mount or the crafting stance); trying again later");
+        materiaRetryAt = DateTime.UtcNow + MateriaRetry;
+        Go(Step.Consumables);
     }
 
     private void Consumables()
@@ -1257,7 +1293,7 @@ internal sealed unsafe class Crafter
         Wait(0.6);
         // A dropped rotation (the mission's Steady Hand uses changed) is worked out again before the next craft.
         Go(doneThisJob < Current.Crafts
-            ? RefreshDue() ? Step.Consumables : macro.Count == 0 ? Step.Solve : Step.Ingredients
+            ? MateriaNow() ? Step.Materia : RefreshDue() ? Step.Consumables : macro.Count == 0 ? Step.Solve : Step.Ingredients
             : Step.NextRecipe, keepWait: true);
     }
 

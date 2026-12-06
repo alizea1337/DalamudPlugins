@@ -62,7 +62,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   rotation, always to the end of the node. Items that only come from aetherial reduction are gathered
   or fished as collectables (Collector's Glove on for those fish, rod or spearfishing, with their bait;
   *Fish for aetherial reduction* in Settings, Fishing turns the fishing off) and reduced
-  between nodes and catches. Between nodes it extracts materia and reduces spare
+  between nodes and catches. Between nodes it extracts materia (never filling the bags to the free-slot limit) and reduces spare
   collectables. Node positions it sees are remembered on your PC (never uploaded). *Pause*
   finishes the current node (or catch) first. The run stops on its own when you are knocked out, when only a
   few inventory slots are left, or when vnavmesh is unloaded while it moves the character; a duty pauses it until the duty ends.
@@ -81,7 +81,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   that always bite, and a switch waits for the node or catch under way. Places to stand that work are
   remembered on your PC (never uploaded).
 - **Run (crafting)**: after gathering, every recipe is crafted, intermediates first, on the job's
-  best gearset, with repair, your food and medicine, and a Raphael rotation for your live stats
+  best gearset, with repair, materia extraction between crafts (*Extract materia*), your food and medicine, and a Raphael rotation for your live stats
   (best quality for HQ items, with HQ ingredients first; the crafted materials under an HQ item are
   made HQ too, everything else gets the fastest rotation). On a Good or Excellent step of an HQ
   craft or a collectable, Raphael works out the rest of the rotation again from there; when it has

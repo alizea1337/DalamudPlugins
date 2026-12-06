@@ -13,8 +13,9 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Core.Workers.Gathering;
 
 /// <summary>
-/// Between nodes: extract materia from fully spiritbonded gear (never down to the run's free-slot limit), and aetherially
-/// reduce spare collectables when the bags fill up (never collectables the order or the scrip earning still needs).
+/// Between nodes (and, for the crafter, between crafts): extract materia from fully spiritbonded gear (never down to the
+/// run's free-slot limit), and aetherially reduce spare collectables when the bags fill up (never collectables the order or
+/// the scrip earning still needs).
 /// Window handling follows GatherBuddy Reborn's Spiritbond and Purify parts (Apache-2.0).
 /// </summary>
 internal sealed unsafe class Upkeep
@@ -166,13 +167,36 @@ internal sealed unsafe class Upkeep
         return false;
     }
 
+    /// <summary>
+    /// Between crafts: an extraction is due now ("Extract materia" on, its quest done, gear at 100%, room in the bags, not a
+    /// Cosmic Exploration mission). Says once in the run log when pieces wait for bag space.
+    /// </summary>
+    public bool MateriaDueBeforeCraft(bool cosmicMission)
+    {
+        var (next, note) = room.BeforeCraft(core.Config.Run.ExtractMateria && QuestDone(MateriaQuest), cosmicMission,
+            FullySpiritbonded(), Data.Stock.FreeSlots(), core.Config.Security.MinFreeSlots);
+        if (note != null) log(note, false);
+        return next == MateriaStep.Extract;
+    }
+
+    /// <summary>Starts materia extraction alone, with no reduction (between crafts, out of the crafting log). True when it started.</summary>
+    public bool BeginMateria()
+    {
+        if (Busy) return Extracting;
+        var c = Services.Condition;
+        if (c[ConditionFlag.Gathering] || c[ConditionFlag.Fishing] || c[ConditionFlag.InCombat] || c[ConditionFlag.BetweenAreas]
+            || c[ConditionFlag.Mounted] || GameState.InCraftingStance) return false;
+        return TryStartMateria();
+    }
+
     private bool TryStartMateria()
     {
         if (!core.Config.Run.ExtractMateria || !QuestDone(MateriaQuest) || !RoomForNextPiece()) return false;
         step = Step.Materia;
         extracted = 0;
         confirmedAt = default;
-        deadline = DateTime.UtcNow.AddSeconds(60);
+        // A few seconds a piece: a whole set (up to 13 pieces) still fits, and one that hangs ends on its own.
+        deadline = DateTime.UtcNow.AddSeconds(20 + 6 * FullySpiritbonded());
         Status = L("Extracting materia");
         return true;
     }

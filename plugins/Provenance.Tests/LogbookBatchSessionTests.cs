@@ -158,6 +158,26 @@ public class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void An_entry_that_cannot_be_planned_is_not_planned_again_until_resume()
+    {
+        var worker = new Worker();
+        worker.Facts[Saw.Id] = LogBatchFacts.BlockedBy("Mystery Thing: not sold by any gil vendor a run can reach.");
+        var run = Make(worker, File, Saw, Pick);
+        Frames(run, Now);
+        Assert.Equal(Ids(File, Pick), worker.Batches[0].Ids);
+        worker.Credit[File.Id] = worker.Credit[Pick.Id] = true;
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(5));
+
+        Assert.True(run.Paused);
+        Assert.Contains("Mystery Thing", run.Status);
+        Assert.Equal(1, worker.ProbeCalls[Saw.Id]);
+        run.Resume(Now.AddMinutes(6));
+        Frames(run, Now.AddMinutes(6));
+        Assert.Equal(2, worker.ProbeCalls[Saw.Id]);
+    }
+
+    [Fact]
     public void A_failed_batch_retries_its_entries_one_at_a_time()
     {
         var worker = new Worker();

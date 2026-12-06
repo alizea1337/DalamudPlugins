@@ -60,7 +60,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// A materia extraction is under way. It stops by itself before the bags reach <see cref="MinFreeSlots"/>, so the slot
     /// stop waits for it to finish (rather than leaving its window open and the rest of the gear at 100%), then applies.
     /// </summary>
-    private bool ExtractingMateria => Gather.ExtractingMateria || Fish.ExtractingMateria;
+    private bool ExtractingMateria => Gather.ExtractingMateria || Fish.ExtractingMateria || Crafter.ExtractingMateria;
     private int MaxKnockOuts => core.Config.Security.MaxKnockOuts;
     /// <summary>Gil in the bags when the run started, for the Security tab's spending limit.</summary>
     private long startGil;

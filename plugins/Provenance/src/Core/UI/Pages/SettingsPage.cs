@@ -635,7 +635,7 @@ internal sealed class SettingsPage : Page
         }
         SettingRows.CollectableGp(Context);
         v = rs.ExtractMateria;
-        if (Ui.Checkbox(L("Extract materia"), ref v, L("Between nodes, extracts materia from gear at 100% spiritbond (needs the materia extraction quest)."))) { rs.ExtractMateria = v; Config.Save(); }
+        if (Ui.Checkbox(L("Extract materia"), ref v, L("Between nodes and between crafts, extracts materia from gear at 100% spiritbond (needs the materia extraction quest). It waits while the materia would fill your bags to the free-slot limit."))) { rs.ExtractMateria = v; Config.Save(); }
         v = rs.ReduceCollectables;
         if (Ui.Checkbox(L("Reduce spare collectables"), ref v, L("When the bags run low on space, aetherially reduces collectables the order doesn't need. Never runs while a reducible collectable the order or the scrip earning needs is in the bags."))) { rs.ReduceCollectables = v; Config.Save(); }
         Ui.EndCard();

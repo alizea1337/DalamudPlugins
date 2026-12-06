@@ -78,4 +78,43 @@ public class MateriaRoomTests
         var room = new MateriaRoom();
         Assert.Equal((MateriaStep.Nothing, (string?)null), room.Next(0, 0, 2));
     }
+
+    // ------------------------------------------------------------------ between crafts
+
+    [Fact]
+    public void BetweenCraftsGearAt100PercentIsExtractedWhenTheSettingIsOnAndTheBagsHaveRoom()
+    {
+        var room = new MateriaRoom();
+        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(enabled: true, cosmicMission: false, pieces: 2, freeSlots: 20, minFreeSlots: 2).Step);
+    }
+
+    [Fact]
+    public void BetweenCraftsNothingHappensWithTheSettingOffOrTheQuestNotDone()
+    {
+        var room = new MateriaRoom();
+        Assert.Equal((MateriaStep.Nothing, (string?)null), room.BeforeCraft(enabled: false, cosmicMission: false, pieces: 5, freeSlots: 20, minFreeSlots: 2));
+        // Nor is a wait for bag space said for an extraction that wouldn't happen anyway.
+        Assert.Equal((MateriaStep.Nothing, (string?)null), room.BeforeCraft(enabled: false, cosmicMission: false, pieces: 5, freeSlots: 2, minFreeSlots: 2));
+    }
+
+    [Fact]
+    public void ACosmicExplorationMissionIsNotInterruptedForMateria()
+    {
+        var room = new MateriaRoom();
+        Assert.Equal((MateriaStep.Nothing, (string?)null), room.BeforeCraft(enabled: true, cosmicMission: true, pieces: 5, freeSlots: 20, minFreeSlots: 2));
+    }
+
+    [Fact]
+    public void WithoutBagRoomTheCrafterStaysAtTheLogAndSaysSoOnceForTheWholeBatch()
+    {
+        var room = new MateriaRoom();
+        var notes = new List<string>();
+        for (var craft = 0; craft < 30; craft++)
+        {
+            var (step, note) = room.BeforeCraft(enabled: true, cosmicMission: false, pieces: 3, freeSlots: 3, minFreeSlots: 2);
+            Assert.Equal(MateriaStep.WaitForRoom, step);
+            if (note != null) notes.Add(note);
+        }
+        Assert.Equal(new[] { "Materia from 3 pieces of gear waits for bag space." }, notes);
+    }
 }

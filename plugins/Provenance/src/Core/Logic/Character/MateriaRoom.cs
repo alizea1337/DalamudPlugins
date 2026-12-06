@@ -23,6 +23,15 @@ public sealed class MateriaRoom
 {
     private bool noted;
 
+    /// <summary>
+    /// Between two crafts, before the crafter leaves the crafting log for an extraction: only when it would extract at all
+    /// (so a wait for bag space never takes it out of the log). A Cosmic Exploration mission runs on its own clock and
+    /// window, so its crafts are never interrupted for materia.
+    /// </summary>
+    /// <param name="enabled">"Extract materia" is on and the extraction quest is done.</param>
+    public (MateriaStep Step, string? Note) BeforeCraft(bool enabled, bool cosmicMission, int pieces, int freeSlots, int minFreeSlots)
+        => enabled && !cosmicMission ? Next(pieces, freeSlots, minFreeSlots) : (MateriaStep.Nothing, null);
+
     /// <param name="pieces">Equipped pieces at 100% spiritbond.</param>
     /// <param name="freeSlots">Free slots in the bags now.</param>
     /// <param name="minFreeSlots">The run stops at this many free slots (Settings).</param>
