@@ -88,7 +88,8 @@ public static class MapPacking
 /// <code>
 /// "PNM3" (4 bytes), format (2), territory (4), length of the body unpacked (4)
 /// then one Brotli stream (what tiles share is packed once) holding:
-///   the body: number of tiles (4); per tile: X (4), Z (4), fingerprint (8), length (4), the tile's bytes;
+///   the body: the tile builder's version (4, from format 5: <see cref="TileFingerprint.BuilderVersion"/>);
+///             number of tiles (4); per tile: X (4), Z (4), fingerprint (8), length (4), the tile's bytes;
 ///             flight map present (1); if so: fingerprint (8), length (4), the map's bytes
 ///   checksum (8): FNV-1a of the header and the body
 /// the trailer: checksum of the packed part (8; format 3 used its length), "PNM3" again (4)
@@ -101,7 +102,7 @@ public static class MapPacking
 public sealed class ZoneArchive
 {
     private const uint Magic = 0x334D_4E50; // "PNM3"
-    private const ushort Format = 4;
+    private const ushort Format = 5;
     private const int Header = 4 + 2 + 4 + 4;
     private const int Trailer = 8 + 4;
     /// <summary>More tiles than the ground map can hold is a damaged count.</summary>
@@ -119,9 +120,11 @@ public sealed class ZoneArchive
     /// </summary>
     private const int Quality = 5;
 
-    public ZoneArchive(uint territory, IEnumerable<SavedTile> tiles, SavedFlight? flight)
+    /// <param name="builder">The tile builder's version the tiles were built by (null: not known, a file of an older format).</param>
+    public ZoneArchive(uint territory, IEnumerable<SavedTile> tiles, SavedFlight? flight, int? builder = TileFingerprint.BuilderVersion)
     {
         Territory = territory;
+        Builder = builder;
         var all = new SortedDictionary<TileCoord, SavedTile>(Comparer<TileCoord>.Create((a, b) => a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.X.CompareTo(b.X)));
         foreach (var tile in tiles) all[tile.Coord] = tile;
         Tiles = all;
@@ -130,6 +133,12 @@ public sealed class ZoneArchive
 
     public uint Territory { get; }
 
+    /// <summary>
+    /// The tile builder's version the tiles were built by (null: a file of an older format, which didn't say). A visit checks each tile
+    /// by its fingerprint; a map read without the zone's layout (another zone's, for the teleport choice) can only check this.
+    /// </summary>
+    public int? Builder { get; }
+
     /// <summary>In a fixed order (Z, then X), so the same map gives the same bytes.</summary>
     public IReadOnlyDictionary<TileCoord, SavedTile> Tiles { get; }
 
@@ -137,7 +146,7 @@ public sealed class ZoneArchive
 
     private long BodyLength()
     {
-        long length = 4;
+        long length = 4 + 4;
         foreach (var tile in Tiles.Values) length += 4 + 4 + 8 + 4 + tile.Bytes.Length;
         length += 1;
         if (Flight != null) length += 8 + 4 + Flight.Bytes.Length;
@@ -162,6 +171,7 @@ public sealed class ZoneArchive
         using (var hashed = new Hashing(brotli, start))
         using (var w = new BinaryWriter(hashed, System.Text.Encoding.UTF8, leaveOpen: true))
         {
+            w.Write(Builder ?? 0);
             w.Write(Tiles.Count);
             foreach (var tile in Tiles.Values)
             {
@@ -229,7 +239,7 @@ public sealed class ZoneArchive
         if (input.ReadAtLeast(head, Header, throwOnEndOfStream: false) != Header) throw new InvalidDataException("A saved map too short to be one.");
         if (BinaryPrimitives.ReadUInt32LittleEndian(head) != Magic) throw new InvalidDataException("Not a saved map of this format.");
         var format = BinaryPrimitives.ReadUInt16LittleEndian(head[4..]);
-        if (format is not (3 or Format)) throw new InvalidDataException("A saved map in another format.");
+        if (format is not (3 or 4 or Format)) throw new InvalidDataException("A saved map in another format.");
         if (format == 3 && BinaryPrimitives.ReadInt64LittleEndian(tail) != packedLength)
             throw new InvalidDataException("A cut-off or damaged saved map (its packed length doesn't match).");
         var territory = BinaryPrimitives.ReadUInt32LittleEndian(head[6..]);
@@ -259,6 +269,7 @@ public sealed class ZoneArchive
             int Int() => BinaryPrimitives.ReadInt32LittleEndian(Take(4));
             ulong Long() => BinaryPrimitives.ReadUInt64LittleEndian(Take(8));
 
+            int? builder = format >= 5 ? Int() : null;
             var count = Int();
             if (count < 0 || count > MaxTiles || count * 20L > left) throw new InvalidDataException($"A saved map with {count} tiles.");
             var tiles = new List<SavedTile>(Math.Min(count, 4096));
@@ -283,9 +294,9 @@ public sealed class ZoneArchive
             if (BinaryPrimitives.ReadUInt64LittleEndian(sum) != hashed.Value) throw new InvalidDataException("A damaged saved map (its checksum doesn't match).");
             Span<byte> more = stackalloc byte[1];
             if (brotli.Read(more) != 0) throw new InvalidDataException("A damaged saved map (bytes after its end).");
-            if (format == Format && (input.Position != input.Length - Trailer || packed.Value != BinaryPrimitives.ReadUInt64LittleEndian(tail)))
+            if (format >= 4 && (input.Position != input.Length - Trailer || packed.Value != BinaryPrimitives.ReadUInt64LittleEndian(tail)))
                 throw new InvalidDataException("A damaged saved map (its packed checksum doesn't match).");
-            return new ZoneArchive(territory, tiles, flight);
+            return new ZoneArchive(territory, tiles, flight, builder is > 0 ? builder : null);
         }
         catch (Exception e) when (e is EndOfStreamException or IOException or InvalidOperationException)
         {

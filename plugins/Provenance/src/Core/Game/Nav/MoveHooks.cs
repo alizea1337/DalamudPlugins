@@ -93,6 +93,7 @@ internal sealed unsafe class MoveHooks : IDisposable
     private bool move;
     private float heading;
     private float pitch;
+    private float push = 1f;
 
     /// <summary>Why the hooks can't be used (not found), or null.</summary>
     public string? Failure { get; private set; }
@@ -242,12 +243,17 @@ internal sealed unsafe class MoveHooks : IDisposable
     }
 
     /// <summary>What to put in this frame (and the next, at most): stamped with the game's frame.</summary>
-    public void Steer(bool moveNow, float headingNow, float pitchNow)
+    /// <param name="pushNow">
+    /// How far the input is pushed (0 to 1), as a stick tilted that far gives it: below 1 only for a creep round on the spot
+    /// (<see cref="Trip.CreepInput"/>), as the game turns a character only while it gets movement input.
+    /// </param>
+    public void Steer(bool moveNow, float headingNow, float pitchNow, float pushNow = 1f)
     {
         steeredFrame = Frame;
         move = moveNow;
         heading = headingNow;
         pitch = pitchNow;
+        push = Math.Clamp(pushNow, 0f, 1f);
     }
 
     /// <summary>Whether to put our input in now: steered on this frame or the one before, else the override goes quiet.</summary>
@@ -276,8 +282,8 @@ internal sealed unsafe class MoveHooks : IDisposable
             if (!Steering() || inputEnabled1(self) == 0 || inputEnabled2(self) == 0) return;
             if (Reference() is not { } reference) return;
             var (left, forward) = Logic.Nav.Move.Heading.Input(heading, reference);
-            *sumLeft = left;
-            *sumForward = forward;
+            *sumLeft = left * push;
+            *sumForward = forward * push;
             InjectedFrame = Frame;
         }
         catch (Exception e)
@@ -299,8 +305,8 @@ internal sealed unsafe class MoveHooks : IDisposable
             }
             if (!Steering() || Reference() is not { } reference) return;
             var (left, forward) = Logic.Nav.Move.Heading.Input(heading, reference);
-            result->Forward = forward;
-            result->Left = left;
+            result->Forward = forward * push;
+            result->Left = left * push;
             result->Up = pitch;
             InjectedFrame = Frame;
         }

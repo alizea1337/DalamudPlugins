@@ -133,4 +133,41 @@ public class TeleportAskTests
         Assert.Equal(TravelSource.Table, pick.Considered.Single(c => c.Option.Id == 1).Time!.Value.Source);
         Assert.Equal(TravelSource.Straight, pick.Considered.Single(c => c.Option.Id == 2).Time!.Value.Source);
     }
+
+    [Fact]
+    public void InsideTheZoneTheTimeWithoutATeleportIsTheStraightLineWhenAnAetherytesIs()
+    {
+        // The map answers from where the character stands (a real plan, 70 s) but not from the aetheryte (its tiles not built in time): its
+        // straight line would be weighed against a real plan, which leans towards paying for a slower teleport. Both go by the straight line.
+        var here = new Vector3(0, 0, 0);
+        var goal = new Vector3(600, 0, 0);
+        var options = new[] { At(1, 650, 0) };
+        var map = new Estimator(p => p.X < 1 ? 70f : null);
+        var pick = TeleportAsk.InThisZone(options, here, goal, Times, mayFly: false, gilLeft: null, map.Ask, table: null, now: 0)!.Tick(0)!;
+        Assert.Equal(TravelSource.Straight, pick.Without!.Value.Source);
+        Assert.Equal(TravelTimes.Straight(600, Times, mayFly: false), pick.Without.Value.Seconds, 3);
+        Assert.Contains("without a teleport 52 s, straight", pick.Line);
+        // With the map's time from the aetheryte too, the real plan stands for both.
+        var both = TeleportAsk.InThisZone(options, here, goal, Times, mayFly: false, gilLeft: null, new Estimator(p => p.X < 1 ? 70f : 8f).Ask, null, 0)!.Tick(0)!;
+        Assert.Equal(new TravelTime(70f, TravelSource.Map), both.Without);
+    }
+
+    [Fact]
+    public void TheTablesNoWayCountsOnlyWhereAnotherUnlockedAetheryteHasATime()
+    {
+        var goal = new Vector3(300, 0, 0);
+        var options = new[] { At(1, 280, 40), At(2, 100, 0) };
+        var map = new Estimator(_ => null);
+        // The table has no way from aetheryte 1 (a locked aetheryte's ground lay next to the goal) and nothing for aetheryte 2: the "no way"
+        // can't be trusted, so both go by the straight line, and the nearer is taken.
+        Func<TeleportOption, TravelTime?> onlyNoWay = o => o.Id == 1 ? new TravelTime(float.PositiveInfinity, TravelSource.Table) : null;
+        var unknown = TeleportAsk.ToAnotherZone(options, goal, Times, mayFly: true, map.Ask, Task.FromResult<Func<TeleportOption, TravelTime?>?>(onlyNoWay), 0).Tick(0)!;
+        Assert.Equal(1u, unknown.Chosen!.Id);
+        Assert.All(unknown.Considered, c => Assert.Equal(TravelSource.Straight, c.Time!.Value.Source));
+        // Aetheryte 2 (unlocked) has a time in the table: the goal's ground is its, and aetheryte 1 has no way from there.
+        Func<TeleportOption, TravelTime?> joined = o => new TravelTime(o.Id == 1 ? float.PositiveInfinity : 60f, TravelSource.Table);
+        var noWay = TeleportAsk.ToAnotherZone(options, goal, Times, mayFly: true, map.Ask, Task.FromResult<Func<TeleportOption, TravelTime?>?>(joined), 0).Tick(0)!;
+        Assert.Equal(2u, noWay.Chosen!.Id);
+        Assert.Contains("no way from there", noWay.Considered.Single(c => c.Option.Id == 1).LeftOut);
+    }
 }

@@ -53,21 +53,27 @@ public class NavRiddenTurnTests
     private static TripPlan Plan(ITripMaps maps, TripRequest r, float speed = 12f, TripVariation? variation = null)
         => TripPlanner.Plan(maps, r, CancellationToken.None, variation: variation, times: new TripTimeModel { RideSpeed = speed }).GetAwaiter().GetResult();
 
-    /// <summary>The mounted character as the trip moves it, at its speed; one frame may be long (a hitch).</summary>
+    /// <summary>
+    /// The mounted character as the trip moves it, at its speed times how far the input is pushed (a creep barely); as in game, it turns
+    /// only while it gets movement input (standing, it stays facing as it was). One frame may be long (a hitch).
+    /// </summary>
     private sealed class Rider(Vector3 at, float facing, float speed)
     {
         public double T;
         public Vector3 At = at;
         public float Facing = facing;
         public readonly List<(Vector3 At, TripOrder Order, TripPhase Phase, int Leg, double Dt)> Frames = new();
+        /// <summary>The way it really faced on each frame, as the trip saw it.</summary>
+        public readonly List<float> Facings = new();
 
         public void Step(Trip trip, double dt)
         {
             var o = trip.Tick(new TripSense(T, At, Facing, Mounted: true, Flying: false, Diving: false, Busy: false));
             Frames.Add((At, o, trip.Phase, trip.Leg, dt));
+            Facings.Add(Facing);
             if (o.Move)
             {
-                At += Heading.Direction(o.Heading) * (speed * (float)dt);
+                At += Heading.Direction(o.Heading) * (speed * (o.Creep ? Trip.CreepInput : 1f) * (float)dt);
                 Facing = o.Heading;
             }
             T += dt;
@@ -86,7 +92,7 @@ public class NavRiddenTurnTests
         for (var i = 0; i < 90 * framesPerSecond && !trip.Over && !(until?.Invoke(trip) ?? false); i++)
         {
             var dt = 1.0 / framesPerSecond;
-            if (hitchAfter >= 0 && !hitched && rider.Frames.Count > 0 && rider.Frames[^1].Order.Move
+            if (hitchAfter >= 0 && !hitched && rider.Frames.Count > 0 && rider.Frames[^1].Order.Underway
                 && MathF.Abs(Heading.Wrap(rider.Frames[^1].Order.Heading - rider.Facing)) < 1e-6f
                 && rider.Frames.Count > 1 && MathF.Abs(Heading.Wrap(rider.Frames[^1].Order.Heading - rider.Frames[^2].Order.Heading)) > 1 * Deg
                 && ++turning > hitchAfter)
@@ -131,8 +137,8 @@ public class NavRiddenTurnTests
         var moving = false;
         foreach (var f in rider.Frames)
         {
-            if (f.Phase == TripPhase.Walk && moving && !f.Order.Move && Vector3.Distance(f.At, end) > 1.5f) stops.Add(f.At);
-            moving = f.Phase == TripPhase.Walk && f.Order.Move;
+            if (f.Phase == TripPhase.Walk && moving && !f.Order.Underway && Vector3.Distance(f.At, end) > 1.5f) stops.Add(f.At);
+            moving = f.Phase == TripPhase.Walk && f.Order.Underway;
         }
         return stops;
     }
@@ -176,9 +182,43 @@ public class NavRiddenTurnTests
             Assert.All(frames, f => Assert.True(f.At.X < 0.05f || f.At.Z > 29.35f, $"cut the pinned corner at {f.At} (exact {exact})"));
             Assert.True(frames.Min(f => Vector3.Distance(f.At, corner)) <= 0.6f);
             // It stood to turn there, and rode the run-up facing the ledge.
-            Assert.Contains(frames, f => !f.Order.Move && Vector3.Distance(f.At, corner) < 1.2f);
+            Assert.Contains(frames, f => !f.Order.Underway && Vector3.Distance(f.At, corner) < 1.2f);
             var last = frames[^1];
             Assert.True(MathF.Abs(Heading.Wrap(last.Order.Heading - MathF.PI / 2)) < 2 * Deg, $"facing {last.Order.Heading / Deg:0.0} at the ledge");
+        }
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    public void ACornerTurnedStandingCreepsRoundUntilTheMountReallyFacesTheWayOn(int framesPerSecond)
+    {
+        // The game turns a mount only while it gets movement input: standing still to turn would only be a pause, after which the mount
+        // sets off still facing the old way. Round the post's second corner (turned standing), the trip creeps round instead, the input
+        // barely pushed, and rides on at full input only once the mount really faces the way on.
+        var maps = new Floor { Way = [new(0, 0, 0), new(0, 0, 30), new(5, 0, 30), new(5, 0, 0)] };
+        maps.Crate(new Vector3(2.5f, 0, 27.5f), 0.6f);
+        var r = Riding(maps.Way[0], maps.Way[^1]);
+        foreach (var exact in new[] { true, false })
+        {
+            var plan = Plan(maps, r);
+            var trip = new Trip(r, seed: 11, openAhead: null, exact: exact);
+            var rider = Ride(trip, plan, r, 12f, framesPerSecond);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            var creeps = rider.Frames.Select((f, i) => (f, i)).Where(x => x.f.Order.Move && x.f.Order.Creep).ToList();
+            Assert.NotEmpty(creeps);
+            Assert.All(creeps, x => Assert.True(Vector3.Distance(x.f.At, maps.Way[2]) < 1.5f, $"crept at {x.f.At} (exact {exact})"));
+            // Under a yalm crept in all.
+            Assert.True(Vector3.Distance(creeps[0].f.At, creeps[^1].f.At) < 1f);
+            for (var i = 1; i < rider.Frames.Count; i++)
+            {
+                var (f, before) = (rider.Frames[i], rider.Frames[i - 1]);
+                if (f.Phase != TripPhase.Walk || !f.Order.Underway || before.Order.Underway || i < 2) continue;
+                // Riding on after the turn: the mount really faced the way it was sent (within the 8 degrees the creep ends at, and the
+                // steering's first step).
+                Assert.True(MathF.Abs(Heading.Wrap(rider.Facings[i] - f.Order.Heading)) <= 15 * Deg,
+                    $"set off at {f.At} facing {rider.Facings[i] / Deg:0}, sent {f.Order.Heading / Deg:0} (exact {exact})");
+            }
         }
     }
 
@@ -205,8 +245,8 @@ public class NavRiddenTurnTests
             for (var i = 0; i < rider.Frames.Count; i++)
             {
                 var f = rider.Frames[i];
-                if (f.Phase == TripPhase.Walk && moving && !f.Order.Move) stops.Add(f.At);
-                moving = f.Phase == TripPhase.Walk && f.Order.Move;
+                if (f.Phase == TripPhase.Walk && moving && !f.Order.Underway) stops.Add(f.At);
+                moving = f.Phase == TripPhase.Walk && f.Order.Underway;
                 if (i > 0) Assert.False(maps.Crates[0].IntersectsSegment(rider.Frames[i - 1].At, f.At), $"through the post at {f.At}");
             }
             var stop = Assert.Single(stops, p => p.Z > 1.5f);
@@ -294,7 +334,7 @@ public class NavRiddenTurnTests
         var rider = Ride(trip, plan, r, 9f, 30);
 
         Assert.Equal(TripPhase.Done, trip.Phase);
-        var stood = rider.Frames.Any(f => f.Phase == TripPhase.Walk && !f.Order.Move && Vector3.Distance(f.At, points[^1]) > 1.5f);
+        var stood = rider.Frames.Any(f => f.Phase == TripPhase.Walk && !f.Order.Underway && Vector3.Distance(f.At, points[^1]) > 1.5f);
         Assert.Equal(!measured, stood);
     }
 
@@ -317,8 +357,8 @@ public class NavRiddenTurnTests
             var moving = false;
             foreach (var f in rider.Frames)
             {
-                if (f.Phase == TripPhase.Walk && moving && Vector3.Distance(f.At, maps.Way[^1]) > 1.5f) Assert.True(f.Order.Move, $"stopped at {f.At} (exact {exact})");
-                moving = f.Phase == TripPhase.Walk && f.Order.Move;
+                if (f.Phase == TripPhase.Walk && moving && Vector3.Distance(f.At, maps.Way[^1]) > 1.5f) Assert.True(f.Order.Underway, $"stopped at {f.At} (exact {exact})");
+                moving = f.Phase == TripPhase.Walk && f.Order.Underway;
             }
         }
     }
@@ -438,7 +478,7 @@ public class NavRiddenTurnTests
                 if (!moving) continue;
                 var rates = new List<float>();
                 for (var i = 1; i < rider.Frames.Count; i++)
-                    if (rider.Frames[i].Order.Move && rider.Frames[i - 1].Order.Move)
+                    if (rider.Frames[i].Order.Underway && rider.Frames[i - 1].Order.Underway)
                         rates.Add(MathF.Abs(Heading.Wrap(rider.Frames[i].Order.Heading - rider.Frames[i - 1].Order.Heading)) / (float)rider.Frames[i].Dt);
                 Assert.InRange(rates.Max(), RiddenTurn.SteerRate + 10 * Deg, RiddenTurn.FastestRate * 1.25f + 5 * Deg);
                 Assert.Equal(1, FastTurns(rider));
@@ -617,7 +657,7 @@ public class NavRiddenTurnTests
         for (var i = 1; i < rider.Frames.Count; i++)
         {
             var (a, b) = (rider.Frames[i - 1], rider.Frames[i]);
-            var fast = a.Order.Move && b.Order.Move && MathF.Abs(Heading.Wrap(b.Order.Heading - a.Order.Heading)) / (float)b.Dt > RiddenTurn.SteerRate + 10 * Deg;
+            var fast = a.Order.Underway && b.Order.Underway && MathF.Abs(Heading.Wrap(b.Order.Heading - a.Order.Heading)) / (float)b.Dt > RiddenTurn.SteerRate + 10 * Deg;
             if (fast && !inTurn) turns++;
             inTurn = fast;
         }

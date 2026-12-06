@@ -8,8 +8,8 @@ using Provenance.Core.Logic.Nav.Maps;
 namespace Provenance.Core.Logic.Nav.Move;
 
 /// <summary>
-/// The teleport choice's map times (<see cref="MapTravelTimes"/>) in game: on the live map for the zone the character is in (its waits held
-/// short, <see cref="LiveWait"/>), on the zone's saved map for another zone (<see cref="NavMaps.SavedMaps"/>, loaded within its budget and
+/// The teleport choice's map times (<see cref="MapTravelTimes"/>) in game: on the live map for the zone the character is in (on the tiles
+/// already built, <see cref="NavMaps.AskBuiltTilesOnly"/>, its waits held short, <see cref="LiveWait"/>), on the zone's saved map for another zone (<see cref="NavMaps.SavedMaps"/>, loaded within its budget and
 /// kept for the session). Everything runs on the thread pool, one question at a time (a saved map loaded for one is never let go under
 /// another); the caller waits for the answer a bounded time and goes on without it.
 /// </summary>
@@ -36,6 +36,8 @@ public sealed class ZoneTravelTimes(NavMaps maps, Action<string> log)
             {
                 if (zone == maps.Territory && maps.Ground != null)
                 {
+                    // The trip's own plan may be waiting for tiles: these questions (far aetherytes) never put theirs first.
+                    NavMaps.AskBuiltTilesOnly();
                     var live = new NavTripMaps(maps, LiveWait);
                     return await MapTravelTimes.Estimate(live, p => maps.Nearest(p, SnapAcross, SnapRise, walkOnly: true) is { IsReady: true, Value: { } at } ? at : null,
                         froms, goal, range, mayFly, times, cancel).ConfigureAwait(false);

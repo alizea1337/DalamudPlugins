@@ -350,19 +350,21 @@ public class NavTakeOffTests
                 MoveState = 0;
                 At.Y = MathF.Max(At.Y, 1.5f);
             }
-            // The mount turns towards the heading it is told at the steering's own fastest rate (standing too), never at once, and
-            // moves the way it faces: told a heading far off its facing, it swings out sideways while it comes round.
-            var most = (Flying ? SteerLimits.Flying : SteerLimits.OnFoot).MaxTurn * (float)Frame;
-            Facing = Heading.Wrap(Facing + Math.Clamp(Heading.Wrap(o.Heading - Facing), -most, most));
+            // As in game, the mount turns only while it is given movement input (told a heading while standing, it stays as it is),
+            // towards that heading at the steering's own fastest rate, never at once, and moves the way it faces at its speed times how
+            // far the input is pushed: told a heading far off its facing at full input, it swings out sideways while it comes round.
             if (o.Move)
             {
+                var most = (Flying ? SteerLimits.Flying : SteerLimits.OnFoot).MaxTurn * (float)Frame;
+                Facing = Heading.Wrap(Facing + Math.Clamp(Heading.Wrap(o.Heading - Facing), -most, most));
                 var dir = Heading.Direction(Facing);
+                var push = o.Creep ? Trip.CreepInput : 1f;
                 if (Flying)
                 {
                     var pitch = ClimbCapDegrees is { } cap && o.Pitch < 85 * Deg ? MathF.Min(o.Pitch, cap * Deg) : o.Pitch;
-                    At += new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (20f * (float)Frame);
+                    At += new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (20f * push * (float)Frame);
                 }
-                else At += dir * (12f * (float)Frame);
+                else At += dir * (12f * push * (float)Frame);
             }
             T += Frame;
         }
@@ -431,9 +433,11 @@ public class NavTakeOffTests
         // The take-off moves forward (what the take-off trace shows): from the first jump, moving along the ramp's heading on every frame of it.
         var jump = pilot.Frames.FindIndex(f => f.Order.Press == TripPress.Jump);
         Assert.All(pilot.Frames.Skip(jump).Where(f => f.Phase == TripPhase.TakeOff && f.Order.Press == TripPress.None).Skip(1), f => Assert.True(f.Order.Move));
-        // Facing away, it first turned standing on the spot (not a yalm moved), and set off facing the ramp within 25 degrees (and the
-        // frame's turn the mount is behind its steering: 10 degrees at 300 a second).
-        Assert.All(pilot.Frames.Take(jump), f => Assert.False(f.Order.Move));
+        // Facing away, it first crept round (the game turns a mount only while it gets movement input: the input barely pushed, so it
+        // moved under a yalm), and set off really facing the ramp within 25 degrees (and the frame's turn the mount is behind its
+        // steering: 10 degrees at 300 a second).
+        Assert.All(pilot.Frames.Take(jump), f => Assert.True(f.Order.Move && f.Order.Creep, $"stood or rode at {f.At}"));
+        Assert.True(Vector3.Distance(pilot.Frames[jump].At, r.From) < 1f, $"crept to {pilot.Frames[jump].At}");
         Assert.Equal(facingDegrees == 0, jump == 0);
         var ramp = plan.Legs[0].Ramp!;
         var along = Heading.Of(plan.Legs[0].Points[ramp.End] - plan.Legs[0].Points[ramp.Spot]);

@@ -107,13 +107,18 @@ public sealed class TeleportAsk
             var i = asked.IndexOf(o);
             return i >= 0 && i < map.Count && map[i] is { } s ? new TravelTime(s, TravelSource.Map) : null;
         };
-        var fromTable = table is { IsCompletedSuccessfully: true, Result: { } shipped } ? shipped : null;
+        var fromTable = table is { IsCompletedSuccessfully: true, Result: { } shipped } ? TravelTimes.TableAmong(options, shipped) : null;
         var timeFrom = TravelTimes.InOrder(fromMap, fromTable, TravelTimes.StraightTo(goal, times, mayFly));
         TravelTime? without = null;
         if (here is { } me)
-            without = map is { Count: > 0 } && map.Count == asked.Count + 1 && map[^1] is { } w
+        {
+            // A real plan from here weighed against an aetheryte's straight line leans towards paying for a slower teleport: where any
+            // aetheryte has only its straight line, the trip without a teleport goes by its straight line too.
+            var even = !options.Any(o => timeFrom(o) is { Source: TravelSource.Straight });
+            without = even && map is { Count: > 0 } && map.Count == asked.Count + 1 && map[^1] is { } w
                 ? new TravelTime(w, TravelSource.Map)
                 : new TravelTime(TravelTimes.Straight(Across(me, goal), times, mayFly), TravelSource.Straight);
+        }
         Pick = TeleportChoice.Choose(options, timeFrom, teleportSeconds, without, gilLeft);
         return Pick;
     }

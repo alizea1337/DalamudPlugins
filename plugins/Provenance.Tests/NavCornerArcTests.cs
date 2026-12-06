@@ -510,7 +510,7 @@ public class NavCornerArcTests
                 var step = flying
                     ? new Vector3(dir.X * MathF.Cos(o.Pitch), MathF.Sin(o.Pitch), dir.Z * MathF.Cos(o.Pitch))
                     : new Vector3(dir.X, 0, dir.Z);
-                At += step * (Speed(how) * (float)dt);
+                At += step * (Speed(how) * (o.Creep ? Trip.CreepInput : 1f) * (float)dt);
                 Facing = o.Heading;
             }
             T += dt;
@@ -673,8 +673,8 @@ public class NavCornerArcTests
                 // Once riding it never stops until it is there (but at the shared leg's second corner).
                 var standsHere = kind == Awkward.SharedShortLeg && Vector3.Distance(at with { Y = 0 }, way[2] with { Y = 0 }) < 1.5f;
                 if (phase == TripPhase.Walk && moving && !standsHere && Vector3.Distance(at with { Y = 0 }, way[^1] with { Y = 0 }) > 1.5f)
-                    Assert.True(order.Move, $"{kind} at {framesPerSecond} fps (exact {exact}): stopped at {at}");
-                moving = phase == TripPhase.Walk && order.Move;
+                    Assert.True(order.Underway, $"{kind} at {framesPerSecond} fps (exact {exact}): stopped at {at}");
+                moving = phase == TripPhase.Walk && order.Underway;
             }
         }
     }

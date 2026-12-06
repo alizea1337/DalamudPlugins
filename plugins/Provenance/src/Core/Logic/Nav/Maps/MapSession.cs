@@ -522,6 +522,8 @@ internal sealed class MapSession
             foreach (var (coord, tile) in archive.Tiles)
                 if (tiles.Contains(coord)) saved[coord] = tile;
             savedFlight = archive.Flight;
+            // Saved again with the builder's version, even if nothing changes: the teleport choice reads other zones' maps by it.
+            if (archive.Builder != TileFingerprint.BuilderVersion) Volatile.Write(ref dirty, 1);
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {
@@ -605,7 +607,7 @@ internal sealed class MapSession
     /// <see cref="MapEnvironment.MemoryGap"/>. Where the runtime has no background collector (concurrent collection
     /// off), a collection would stop the game's frame, so none is asked for.
     /// </summary>
-    private static MemoryGuard Guard(MapEnvironment env)
+    internal static MemoryGuard Guard(MapEnvironment env)
     {
         var clock = Stopwatch.StartNew();
         var background = System.Runtime.GCSettings.LatencyMode != System.Runtime.GCLatencyMode.Batch;

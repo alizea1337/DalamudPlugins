@@ -132,6 +132,18 @@ public static class TravelTimes
             return null;
         };
 
+    /// <summary>
+    /// The shipped table's times as the choice takes them: its "no way from there" (+infinity) only where another of
+    /// <paramref name="options"/> (the unlocked aetherytes) has a time in it, so the goal's ground is known to be that one's; otherwise it is
+    /// unknown (null: the straight line stands in). The table's no-way can be wrong on its own: its cells can't tell two ground levels
+    /// apart, the goal's place is a guess, and a locked aetheryte's ground (or a lift, a ferry) may be what lies next to the goal.
+    /// </summary>
+    public static Func<TeleportOption, TravelTime?> TableAmong(IReadOnlyList<TeleportOption> options, Func<TeleportOption, TravelTime?> table)
+    {
+        var known = options.Any(o => table(o) is { } t && float.IsFinite(t.Seconds));
+        return option => table(option) is { } time && (known || float.IsFinite(time.Seconds)) ? time : null;
+    }
+
     /// <summary>The straight line from an aetheryte (across: the height of a map marker isn't known) to <paramref name="goal"/>.</summary>
     public static Func<TeleportOption, TravelTime?> StraightTo(Vector3 goal, TripTimeModel times, bool mayFly)
         => option => option.At is { } at ? new TravelTime(Straight(Across(at, goal), times, mayFly), TravelSource.Straight) : null;

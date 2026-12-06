@@ -20,4 +20,20 @@ public sealed class RunGil
 
     /// <summary>The gil left under <paramref name="limit"/> with <paramref name="gilNow"/> in the bags; null without a run or a limit.</summary>
     public long? Left(int limit, long gilNow) => limit <= 0 || start is not { } at ? null : Math.Max(0, limit - (at - gilNow));
+
+    /// <summary>
+    /// What an in-zone teleport may cost: the gil left under the limit (<paramref name="limitLeft"/>, null: no limit), and never more than
+    /// the bags hold (<paramref name="inBags"/>), so a teleport the game would refuse for want of gil isn't chosen.
+    /// </summary>
+    public static long Spendable(long? limitLeft, long inBags) => Math.Max(0, Math.Min(limitLeft ?? long.MaxValue, inBags));
+}
+
+/// <summary>What the travel code does after the game refused a teleport, or its cast was cut short (<see cref="TeleportRefusals"/>).</summary>
+public enum TeleportRefusal { TryAgain, Walk, Fail }
+
+/// <summary>A refused teleport: the teleport choice's within the zone is only a saving, so the trip walks on at once; any other is tried again until its deadline.</summary>
+public static class TeleportRefusals
+{
+    public static TeleportRefusal After(bool inZoneChoice, bool pastDeadline)
+        => inZoneChoice ? TeleportRefusal.Walk : pastDeadline ? TeleportRefusal.Fail : TeleportRefusal.TryAgain;
 }

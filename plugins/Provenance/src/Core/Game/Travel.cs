@@ -393,7 +393,15 @@ internal sealed unsafe partial class Travel
         if (Done || Current == State.Idle) return;
         // Before the loading screen's return: the clock needs to see the loading screen come.
         if (teleportClock.Frame(Seconds, Services.Condition[ConditionFlag.Casting], GameState.AreaLoads.Loading) is { } notTimed)
+        {
             Note($"{what}: teleport not timed: {notTimed}");
+            // The choice's teleport within the zone, its cast cut short: the trip walks on now, not after the arrival's wait.
+            if (inZoneChoice && Current == State.Arriving)
+            {
+                WalkInstead("its cast was cut short");
+                return;
+            }
+        }
         if (GameState.AreaLoads.Loading) return;
         var player = Services.Objects.LocalPlayer;
         switch (Current)
@@ -431,11 +439,14 @@ internal sealed unsafe partial class Travel
                 Status = L($"Teleporting to {dest.Name}");
                 if (Teleporter.Teleport(dest) is { } why)
                 {
-                    if (DateTime.UtcNow > deadline)
+                    switch (TeleportRefusals.After(inZoneChoice, DateTime.UtcNow > deadline))
                     {
-                        if (inZoneChoice) WalkInstead(why);
-                        else Fail(L($"Couldn't teleport to {dest.Name}: {why}."));
-                        return;
+                        case TeleportRefusal.Walk:
+                            WalkInstead(why);
+                            return;
+                        case TeleportRefusal.Fail:
+                            Fail(L($"Couldn't teleport to {dest.Name}: {why}."));
+                            return;
                     }
                     nextTry = DateTime.UtcNow.AddSeconds(1);
                     return;
@@ -556,6 +567,9 @@ internal sealed unsafe partial class Travel
                 if (loaded && Services.ClientState.TerritoryType == territory && player != null)
                 {
                     forceTeleport = false;
+                    // The choice's teleport within the zone counts as the trip's one: stuck later, the rescue doesn't teleport again.
+                    if (inZoneChoice) inZoneTeleports++;
+                    inZoneChoice = false;
                     if (teleportClock.Arrived(Seconds) is { } took) Measured?.Invoke(took);
                     Enter(State.WaitingForMap, 90);
                     return;
@@ -564,6 +578,11 @@ internal sealed unsafe partial class Travel
                 {
                     // Nothing happened (cast interrupted, window closed); try again.
                     teleportClock.CutShort();
+                    if (inZoneChoice)
+                    {
+                        WalkInstead("no loading screen came");
+                        return;
+                    }
                     Note($"{what}: no loading screen came (cast interrupted or window closed); trying again");
                     if (viaFoundation && Services.ClientState.TerritoryType == Foundation) { tries = 0; Enter(State.FirmamentMenu, 25); }
                     else if (hopTo != 0) StartAethernet();
@@ -1259,7 +1278,9 @@ internal sealed unsafe partial class Travel
             if (inZoneOptions.Count == 0) return false;
             var goal = new Vector3(approx.X, approxHeight ?? me.Y, approx.Y);
             var mayFly = !NoFly && MayFlyHere();
-            teleportAsk = TeleportAsk.InThisZone(Options(inZoneOptions), me, goal, Vnav.TimesIn(territory), mayFly, GilLeft?.Invoke(), MapTimes(goal, mayFly),
+            // Held to the gil limit and to what the bags hold: a teleport the game would refuse for want of gil isn't chosen.
+            var spendable = RunGil.Spendable(GilLeft?.Invoke(), GameState.BagCount(1));
+            teleportAsk = TeleportAsk.InThisZone(Options(inZoneOptions), me, goal, Vnav.TimesIn(territory), mayFly, spendable, MapTimes(goal, mayFly),
                 Nav.ShippedTravelTimes.To(territory, goal, mayFly), Seconds);
         }
         if (teleportAsk == null) return false;

@@ -10,6 +10,12 @@ using Provenance.Core.Logic.Nav.Move;
 
 namespace Provenance.Core.Logic.Nav.Ground;
 
+/// <summary>
+/// A polygon a flood out from a point reached (<see cref="GroundMap.CostsFrom(Vector3, float, float)"/>): what getting into it cost
+/// (the search's yalms: length, swimming and links at their costs), where it was entered, and its bounds across.
+/// </summary>
+public readonly record struct FloodPolygon(float Cost, Vector3 Entry, Vector2 Low, Vector2 High);
+
 /// <summary>How well the tiles of a map join at their borders (<see cref="GroundMap.CheckBorders"/>).</summary>
 /// <param name="PortalEdges">Polygon edges on a tile border with a built tile that holds ground on the other side.</param>
 /// <param name="Joined">Of those, the edges joined to the neighbour along their whole length.</param>
@@ -22,12 +28,6 @@ namespace Provenance.Core.Logic.Nav.Ground;
 /// </param>
 /// <param name="BrokenLength">The length of the broken edges, in yalms.</param>
 /// <param name="Gaps">The broken edges, for pictures.</param>
-/// <summary>
-/// A polygon a flood out from a point reached (<see cref="GroundMap.CostsFrom(Vector3, float, float)"/>): what getting into it cost
-/// (the search's yalms: length, swimming and links at their costs), where it was entered, and its bounds across.
-/// </summary>
-public readonly record struct FloodPolygon(float Cost, Vector3 Entry, Vector2 Low, Vector2 High);
-
 internal sealed record BorderCheck(int PortalEdges, int Joined, int PartlyJoined, int Unjoined, int Broken, float BrokenLength, IReadOnlyList<(Vector3 A, Vector3 B)> Gaps);
 
 /// <summary>

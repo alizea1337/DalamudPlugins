@@ -591,6 +591,33 @@ public class NavMapsTests
     }
 
     [Fact]
+    public async Task TheTeleportChoicesQuestionsAnswerFromBuiltTilesAndPutNoneFirst()
+    {
+        // The teleport choice asks about far aetherytes on the live map: its questions must not put their tiles before the ones the trip
+        // itself waits for, nor wait for them.
+        using var gate = new ManualResetEventSlim(false);
+        var setup = new Setup { Gate = gate };
+        using var maps = setup.Maps(workers: 1);
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref setup.Arrived) == 1, Long));
+        var far = new Vector3(56, 0, 56);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var (near, path) = await Task.Run(async () =>
+        {
+            NavMaps.AskBuiltTilesOnly();
+            return (maps.Nearest(far, 1, 2), await maps.FindPath(new Vector3(8, 0, 8), far, Long));
+        });
+        Assert.Equal(NavStatus.NotReady, near.Status);
+        // The path answered at once with what was built (nothing yet), never waiting for the tiles it needed.
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10));
+        Assert.False(path.Value?.IsComplete ?? false);
+        gate.Set();
+        Assert.True(maps.WaitSettled(Long));
+        // The far tile kept its place in the order (round the character first): last, not next.
+        Assert.Equal(new TileCoord(3, 3), setup.Order.Last());
+    }
+
+    [Fact]
     public async Task OnlyThePlanWhoseQueryWaitedReportsAMapDelay()
     {
         using var gate = new ManualResetEventSlim(false);

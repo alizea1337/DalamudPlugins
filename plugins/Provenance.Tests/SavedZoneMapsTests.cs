@@ -21,7 +21,7 @@ public class SavedZoneMapsTests
     private static readonly GroundSettings Settings = GroundSettings.Game with { TileCells = 200, MaxEdgeLength = 0 };
 
     /// <summary>A zone's saved map: a floor at height 0 over the given box, with a wall across it when asked (no flight map).</summary>
-    private static byte[] Saved(uint territory, float maxX, float maxZ, bool wall = false)
+    private static byte[] Saved(uint territory, float maxX, float maxZ, bool wall = false, int? tileBuilder = TileFingerprint.BuilderVersion)
     {
         var builder = new ZoneScene.Builder().Floor(-10, -10, maxX, maxZ, 0);
         // A wall across the floor from x = -10 to 30 at z = 20: the way from the south to the north goes round its end.
@@ -29,7 +29,7 @@ public class SavedZoneMapsTests
         var scene = builder.Build();
         var tiles = new GroundTileBuilder(Settings);
         var built = GroundTileBuilder.TilesToBuild(scene, Settings).Select(t => tiles.Build(scene, t)).ToList();
-        return new ZoneArchive(territory, MapPacking.PackAll(built, Settings, out _), null).ToBytes();
+        return new ZoneArchive(territory, MapPacking.PackAll(built, Settings, out _), null, tileBuilder).ToBytes();
     }
 
     private static SavedZoneMaps Maps(MemoryStore store, long budget, List<string>? log = null)
@@ -110,5 +110,38 @@ public class SavedZoneMapsTests
         Assert.Contains(10u, saved.Loaded);
         saved.Get(12);
         Assert.DoesNotContain(10u, saved.Loaded);
+    }
+
+    [Fact]
+    public void ASavedMapBuiltByAnotherTileBuilderIsNotUsedForTheChoice()
+    {
+        // Without the zone's layout its tiles can't be checked one by one: a map built by another tile builder (or one whose file doesn't
+        // say, written before the version was saved) could plan where today's wouldn't, so the next source answers.
+        var store = new MemoryStore();
+        var log = new List<string>();
+        store.Files[20] = Saved(20, 60, 60, tileBuilder: TileFingerprint.BuilderVersion - 1);
+        store.Files[21] = Saved(21, 60, 60, tileBuilder: null);
+        store.Files[22] = Saved(22, 60, 60);
+        using var saved = Maps(store, 64L << 20, log);
+        Assert.Null(saved.Get(20));
+        Assert.Null(saved.Get(21));
+        Assert.Contains(log, l => l.Contains("zone 20") && l.Contains($"tile builder {TileFingerprint.BuilderVersion - 1}"));
+        Assert.NotNull(saved.Get(22));
+        Assert.Equal(TileFingerprint.BuilderVersion, ZoneArchive.FromBytes(store.Files[22]).Builder);
+        Assert.Null(ZoneArchive.FromBytes(store.Files[21]).Builder);
+    }
+
+    [Fact]
+    public void LoadingASavedMapChecksTheMemoryBudgetAsTheBuildersDo()
+    {
+        var store = new MemoryStore();
+        store.Files[30] = Saved(30, 60, 60);
+        // A heap that grows a megabyte with every look: over a budget of one, a collection is asked for while the tiles are unpacked.
+        long heap = 0;
+        var collections = 0;
+        var guard = new MemoryGuard(1L << 20, TimeSpan.Zero, () => heap += 1L << 20, () => collections++, () => collections, () => 0, () => TimeSpan.FromSeconds(collections), _ => { });
+        using var saved = new SavedZoneMaps(store, Settings, NavFixTable.Empty, 64L << 20, _ => { }, guard);
+        Assert.NotNull(saved.Get(30));
+        Assert.True(collections > 0);
     }
 }

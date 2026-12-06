@@ -67,8 +67,9 @@ public readonly record struct NavWorld(
 /// <param name="Plan">Work this out on the thread pool and hand it to <see cref="TripDriver.Planned"/>.</param>
 /// <param name="ResetIdle">The character moved on our input last frame: its idle timers start over.</param>
 /// <param name="Take">Take this link now and say how it went (<see cref="TripDriver.LinkTaken"/>, <see cref="TripDriver.LinkFailed"/>).</param>
+/// <param name="Creep">The input is a creep (<see cref="TripOrder.Creep"/>): pushed only <see cref="Trip.CreepInput"/> of the way.</param>
 public readonly record struct DriverOrder(bool Hooks, bool Move, float Heading, float Pitch, TripPress Press, TripRequest? Plan, bool ResetIdle,
-    NavLink? Take = null, GroundLink? Rejected = null, bool ObservedCrossingFailure = false)
+    NavLink? Take = null, GroundLink? Rejected = null, bool ObservedCrossingFailure = false, bool Creep = false)
 {
     public static DriverOrder Off => default;
 }
@@ -476,7 +477,7 @@ public sealed class TripDriver
         // Watch for manual input even while the first flight turn holds the mount in place.
         hooks |= order.Move || t.Phase == TripPhase.Cruise;
         return new DriverOrder(hooks, hooks && order.Move, order.Heading, order.Pitch, order.Press, plan, w.InjectedLastFrame && moved,
-            order.Take, order.Rejected, order.ObservedCrossingFailure);
+            order.Take, order.Rejected, order.ObservedCrossingFailure, order.Creep);
     }
 
     /// <summary>The trip is over by itself (arrived, or failed on its own): said once, the hooks off.</summary>

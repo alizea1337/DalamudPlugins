@@ -33,4 +33,25 @@ public class RunGilTests
         gil.Watch(running: true, () => bags);
         Assert.Equal(5000, gil.Left(5000, bags));
     }
+
+    [Fact]
+    public void AnInZoneTeleportMaySpendNoMoreThanTheBagsHoldEvenWithNoLimitSet()
+    {
+        // No limit set: what the bags hold (a teleport the game would refuse for want of gil isn't chosen).
+        Assert.Equal(80, RunGil.Spendable(null, 80));
+        // A limit with more left than the bags hold: the bags; with less: the limit.
+        Assert.Equal(80, RunGil.Spendable(3000, 80));
+        Assert.Equal(200, RunGil.Spendable(200, 5000));
+        Assert.Equal(0, RunGil.Spendable(null, -5));
+    }
+
+    [Theory]
+    [InlineData(true, false, TeleportRefusal.Walk)]
+    [InlineData(true, true, TeleportRefusal.Walk)]
+    [InlineData(false, false, TeleportRefusal.TryAgain)]
+    [InlineData(false, true, TeleportRefusal.Fail)]
+    public void ARefusedTeleportTheChoiceWantedInTheZoneWalksOnAtOnce(bool inZoneChoice, bool pastDeadline, TeleportRefusal next)
+        // The choice's teleport within the zone is only a saving: refused (no gil, the game won't), or its cast cut short, the trip walks on
+        // at once instead of standing for the step's 20 seconds. Any other teleport is tried again until its deadline, then fails.
+        => Assert.Equal(next, TeleportRefusals.After(inZoneChoice, pastDeadline));
 }

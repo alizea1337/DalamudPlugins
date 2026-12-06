@@ -62,10 +62,17 @@ public readonly record struct TripSense(double Time, Vector3 Position, float Fac
 /// Take this link now (the game side does it, and says how it went: <see cref="Trip.LinkTaken"/> or
 /// <see cref="Trip.LinkFailed"/>); null on every other frame.
 /// </param>
+/// <param name="Creep">
+/// The input is a creep, pushed only <see cref="Trip.CreepInput"/> of the way (a stick barely tilted): the game turns a character only
+/// while it is given movement input, so a turn on the spot is a slow creep along the way the character is to face (<see cref="Trip"/>).
+/// </param>
 public readonly record struct TripOrder(bool Move, float Heading, float Pitch, TripPress Press, bool Replan, NavLink? Take = null,
-    GroundLink? Rejected = null, bool ObservedCrossingFailure = false)
+    GroundLink? Rejected = null, bool ObservedCrossingFailure = false, bool Creep = false)
 {
     public static TripOrder Still(TripPress press = TripPress.None) => new(false, 0, 0, press, false);
+
+    /// <summary>Moving on at the full input (not standing, not creeping round to face the way).</summary>
+    public bool Underway => Move && !Creep;
 }
 
 /// <summary>
@@ -102,8 +109,20 @@ public sealed partial class Trip
     /// <summary>A corner sharper than this, on foot, earns a short pause.</summary>
     private const float SharpCorner = 100f * MathF.PI / 180f;
     private const double PauseShortest = 0.15, PauseLongest = 0.4;
-    /// <summary>A ridden corner turned standing ends once facing this close to the way on.</summary>
+    /// <summary>A ridden corner turned standing ends once the character really faces this close to the way on.</summary>
     private const float RiddenFacing = 8f * MathF.PI / 180f;
+    /// <summary>
+    /// A turn on the spot (before a forward take-off, at a ridden corner turned standing) is a creep: the game turns a character only
+    /// while it gets movement input, so standing still it never comes round. The input is pushed this far (of 1, a stick barely tilted),
+    /// towards the way to face, until the character really faces it. A starting value: how the game moves a character at this push
+    /// (a slow walk, as a barely tilted stick does) is unconfirmed in game; a creep that turns nothing ends at its bound.
+    /// </summary>
+    public const float CreepInput = 0.1f;
+    /// <summary>A creep's input points at most this far off the way the character faces (never behind it: no backing up).</summary>
+    private const float CreepLead = 90f * MathF.PI / 180f;
+    /// <summary>A creep ends after this long, or once this far from where it began (across), facing the way or not.</summary>
+    private const double CreepMost = 1.5;
+    private const float CreepFarthest = 0.75f;
     /// <summary>A frame longer than this in the middle of a ridden curve drops the curve (<see cref="Following"/>).</summary>
     private const double CurveHitch = 0.15;
     /// <summary>A leg that isn't the last ends within this; a flight that lands, within <see cref="LandArrive"/>.</summary>
@@ -159,8 +178,13 @@ public sealed partial class Trip
     private double triedAt;
     private enum Hop { None, Pressed, Crouching, Airborne, FollowUpIssued }
     private Hop hop;
-    /// <summary>A forward take-off's standing turn to face its way has begun, and is over (<see cref="FaceRamp"/>).</summary>
+    /// <summary>A forward take-off's creep round to face its way has begun, and is over (<see cref="FaceRamp"/>).</summary>
     private bool rampTurning, rampFaced;
+    /// <summary>Where the creep under way began (<see cref="Creep"/>), and when (NaN: none under way at a ridden corner).</summary>
+    private Vector3 creepFrom;
+    private double creepSince = double.NaN;
+    /// <summary>The last frame's order was a creep.</summary>
+    private bool crept;
     private int airbornePresses;
     private double nextAirbornePress;
     private double pauseUntil;
@@ -705,6 +729,7 @@ public sealed partial class Trip
             _ => TripOrder.Still(),
         };
         WatchSpeed(s, order, phase);
+        crept = order.Creep;
         return order;
     }
 
@@ -803,7 +828,7 @@ public sealed partial class Trip
             Fail(L("The mount could not start taking off in time."), retryable: true);
             return TripOrder.Still();
         }
-        // Taking off forward: turned standing to face the ramp first (bounded), so the mount doesn't swing out sideways as it sets off.
+        // Taking off forward: crept round to face the ramp first (bounded), so the mount doesn't swing out sideways as it sets off.
         if (ramp != null && tries == 0 && !rampFaced && FaceRamp(s, ramp) is { } turning) return turning;
         // Taking off forward after a ground run: ridden to the take-off spot first, no jump before it.
         if (ramp != null && tries == 0 && ramp.Spot > 0 && !AtTakeOffSpot(s.Position, ramp)) return OnTheRamp(s, ramp, TripPress.None, moving: true);
@@ -879,34 +904,41 @@ public sealed partial class Trip
     }
 
     /// <summary>
-    /// Before a forward take-off's first move: the mount turns standing, at the steering's own rate, until it faces the way within
-    /// <see cref="RampFacing"/> (or for <see cref="RampTurnMost"/> at most), so it sets off along the ramp instead of swinging out sideways
-    /// while it comes round. Null once it faces the way (and from then on in this take-off).
+    /// Before a forward take-off's first move: the mount creeps round (<see cref="Creep"/>) until it really faces the way within
+    /// <see cref="RampFacing"/> (or for <see cref="CreepMost"/> at most, or <see cref="CreepFarthest"/> from where it began: the ramp's
+    /// ground check covers that much), so it sets off along the ramp instead of swinging out sideways while it comes round. Null once it
+    /// faces the way (and from then on in this take-off).
     /// </summary>
     private TripOrder? FaceRamp(TripSense s, TakeOffRamp ramp)
     {
         var wanted = RampHeading(s, ramp).Heading;
-        var steering = Steer(s, false);
         if (!rampTurning)
         {
             rampTurning = true;
-            steering.Reset(s.Facing);
+            creepFrom = s.Position;
         }
-        var (heading, _) = steering.Step(wanted, 0, (float)Frame(s));
-        if (MathF.Abs(Heading.Wrap(heading - wanted)) <= RampFacing || MathF.Abs(Heading.Wrap(s.Facing - wanted)) <= RampFacing
-            || s.Time - phaseSince >= RampTurnMost)
+        if (MathF.Abs(Heading.Wrap(s.Facing - wanted)) <= RampFacing || s.Time - phaseSince >= CreepMost || Across(s.Position, creepFrom) >= CreepFarthest)
         {
             rampFaced = true;
             return null;
         }
-        return new TripOrder(false, heading, 0, TripPress.None, false);
+        return Creep(s, wanted);
+    }
+
+    /// <summary>
+    /// A frame of a turn on the spot: the input barely pushed (<see cref="CreepInput"/>) towards <paramref name="wanted"/>, at most
+    /// <see cref="CreepLead"/> off the way the character really faces, so the game turns it (it turns a character only while it gets
+    /// movement input) as it creeps a little, never backing up. The ground steering follows the input.
+    /// </summary>
+    private TripOrder Creep(TripSense s, float wanted)
+    {
+        var heading = Heading.Wrap(s.Facing + Math.Clamp(Heading.Wrap(wanted - s.Facing), -CreepLead, CreepLead));
+        Steer(s, false).Reset(heading);
+        return new TripOrder(true, heading, 0, TripPress.None, false, Creep: true);
     }
 
     /// <summary>A forward take-off sets off once the mount faces its way this nearly (a starting value).</summary>
     private const float RampFacing = 25f * MathF.PI / 180f;
-
-    /// <summary>The standing turn before a forward take-off lasts this long at most (an about-turn at the steering's rate takes about half a second).</summary>
-    private const double RampTurnMost = 1.5;
 
     /// <summary>The pitch a forward take-off climbs at: its ramp's, and a little steeper (<see cref="ForwardTakeOff.ClimbExtraDegrees"/>).</summary>
     private float RampPitch(TakeOffRamp ramp)
@@ -1077,7 +1109,8 @@ public sealed partial class Trip
         // On the mount: a sharp corner is turned in early on an eased curve, moving on (standing only where no curve fits).
         if (!f.Flying && s.Mounted)
         {
-            NoteRideSpeed(s, before);
+            // A step crept on the last frame isn't the mount's riding speed.
+            if (!crept) NoteRideSpeed(s, before);
             // A frame that came late in the middle of a curve carried the mount on along one heading: the curve is dropped and the
             // mount stopped for this frame, then turned standing to the way on, so the drift doesn't grow.
             if (curve != null && FrameSoFar(s) > CurveHitch)
@@ -1118,6 +1151,13 @@ public sealed partial class Trip
                 || moved.LengthSquared() > 16f * 16f) observedRecovery = null;
         }
         var order = ramped ?? SteerToCorner(s, f, to, wanted);
+        if (order.Creep)
+        {
+            // Creeping round on the spot: no headway is expected, so the guard has no evidence here.
+            guard.Hold(s.Time);
+            groundObservableSince = s.Time;
+            return order;
+        }
         if (Phase == TripPhase.Cruise) Climbing(s, order);
         if (!s.MayLearn || s.Occupied || s.Flying || s.Diving) groundObservableSince = s.Time;
         if (!f.Flying && (s.Occupied || s.Flying || s.Diving))
@@ -1182,8 +1222,8 @@ public sealed partial class Trip
     /// One turn at a time: a corner whose lead comes while another curve is under way, or that the way left before it is too short
     /// for, is passed at its point and turned standing, as is every pinned corner (a crossing's run-up, a lift's lead-in, a walk-over,
     /// an exact end's last stretch: they keep their exact line) and one where no curve fits. The steering hands the game a direction
-    /// only, and whether a mount can be ridden slower without dropping to a walk isn't known, so it isn't slowed: standing is the
-    /// last resort.
+    /// only, and whether a mount can be ridden slower without dropping to a walk isn't known, so it isn't slowed: turning on the spot
+    /// is the last resort, as a creep round (<see cref="Creep"/>: the game turns a mount only while it gets movement input).
     /// </summary>
     private void RiddenCorner(PathFollower f, TripSense s, int cornerBefore)
     {
@@ -1325,6 +1365,21 @@ public sealed partial class Trip
             return new TripOrder(true, s.Facing, vertical, TripPress.None, false);
         }
 
+        if (!path.Flying && turningStanding)
+        {
+            // Turned on the spot by a creep (the game turns the mount only while it gets movement input), until it really faces the way
+            // on, bounded in time and distance.
+            if (double.IsNaN(creepSince)) (creepSince, creepFrom) = (s.Time, s.Position);
+            var on = WayOnAhead(path, s.Position) ?? wanted;
+            if (MathF.Abs(Heading.Wrap(on - s.Facing)) > RiddenFacing && s.Time - creepSince < CreepMost && Across(s.Position, creepFrom) < CreepFarthest)
+                return Creep(s, on);
+            turningStanding = false;
+            creepSince = double.NaN;
+            // Stopped after a long frame mid-curve, beside the way: it sets off straight for the way on, not a few degrees off it, which
+            // would carry it further out.
+            steering.Reset(afterHitch ? wanted : s.Facing);
+            afterHitch = false;
+        }
         var pitch = path.Flying ? Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch) : 0f;
         var (heading, steeredPitch) = steering.Step(wanted, pitch, dt, path.Flying || curve == null ? 0 : curve.Rate);
         if (PreciseFinalCorner(path))
@@ -1333,24 +1388,29 @@ public sealed partial class Trip
             var aligned = MathF.Abs(Heading.Wrap(heading - wanted)) <= MathF.PI / 36f;
             return new TripOrder(aligned, aligned ? wanted : heading, 0, TripPress.None, false);
         }
-        if (!path.Flying && turningStanding)
-        {
-            if (MathF.Abs(Heading.Wrap(heading - wanted)) > RiddenFacing) return new TripOrder(false, heading, 0, TripPress.None, false);
-            turningStanding = false;
-            if (afterHitch)
-            {
-                // Stopped after a long frame mid-curve, beside the way: nothing turned the character in game while it stood, so it sets
-                // off straight for the way on, not a few degrees off it, which would carry it further out.
-                afterHitch = false;
-                steering.Reset(wanted);
-                heading = wanted;
-            }
-        }
         // On a steep climb the pitch alone can look well aligned even when pointing away from the corner.
         var move = !path.Flying ||
             (MathF.Abs(Heading.Wrap(heading - wanted)) <= FlightFacing &&
              Vector3.Dot(Heading.Direction(heading, steeredPitch), to) >= to.Length() * MinFlightAlignment);
         return new TripOrder(move, heading, steeredPitch, TripPress.None, false);
+    }
+
+    /// <summary>
+    /// After a corner passed at its point: the heading for a point <see cref="WayPull"/> ahead on the way on from beside it (a corner is
+    /// passed within the follower's reach of it, so a mount turned to the way's far end would ride on beside it all the way). Null where
+    /// the way on is shorter than that.
+    /// </summary>
+    private const float WayPull = 4f;
+
+    private static float? WayOnAhead(PathFollower f, Vector3 at)
+    {
+        if (f.Next <= 0 || f.Next >= f.Points.Count) return null;
+        var (from, to) = (f.Points[f.Next - 1], f.Points[f.Next]);
+        var way = Flat(to - from);
+        if (way.LengthSquared() < 1e-6f) return null;
+        var d = Vector3.Normalize(way);
+        var ahead = MathF.Max(Vector3.Dot(Flat(at - from), d), 0) + WayPull;
+        return ahead >= way.Length() ? null : Heading.Of(from + d * ahead - at);
     }
 
     private TripOrder SteppingAside(TripSense s)
@@ -1446,6 +1506,7 @@ public sealed partial class Trip
         follower = new PathFollower(current.Points, current.Kind == LegKind.Fly, arrive, preciseEnd: precise);
         steering = null;
         turningStanding = afterHitch = false;
+        creepSince = double.NaN;
         curve = null;
         Enter(phase, s?.Time ?? now);
     }

@@ -42,6 +42,7 @@ public sealed class SavedZoneMaps : IDisposable
     private readonly NavFixTable fixes;
     private readonly long budget;
     private readonly Action<string> log;
+    private readonly MemoryGuard? guard;
     private readonly object gate = new();
     /// <summary>The zones loaded, most lately used first.</summary>
     private readonly LinkedList<LoadedZone> loaded = new();
@@ -52,8 +53,13 @@ public sealed class SavedZoneMaps : IDisposable
     private volatile bool disposed;
 
     /// <param name="budget">How much the loaded maps may hold in all, unpacked (bytes).</param>
-    public SavedZoneMaps(IMapStore? store, GroundSettings settings, NavFixTable fixes, long budget, Action<string> log)
+    /// <param name="guard">
+    /// The map building's memory budget (<see cref="MemoryGuard"/>), checked before each tile is unpacked as the builders do: unpacking a
+    /// big zone leaves garbage of its own.
+    /// </param>
+    public SavedZoneMaps(IMapStore? store, GroundSettings settings, NavFixTable fixes, long budget, Action<string> log, MemoryGuard? guard = null)
     {
+        this.guard = guard;
         this.store = store;
         this.settings = settings;
         this.fixes = fixes;
@@ -102,6 +108,13 @@ public sealed class SavedZoneMaps : IDisposable
             }
             archive = ZoneArchive.Read(file);
             if (archive.Territory != territory) throw new InvalidDataException($"it is the map of zone {archive.Territory}");
+            // Without the zone's layout its tiles can't be checked one by one: one built by another tile builder could plan where today's
+            // wouldn't. It is saved again with today's builder on the next visit.
+            if (archive.Builder != TileFingerprint.BuilderVersion)
+            {
+                Unusable(territory, $"was built by {(archive.Builder is { } v ? $"tile builder {v}" : "an older tile builder")}, not today's {TileFingerprint.BuilderVersion}");
+                return null;
+            }
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {
@@ -119,6 +132,7 @@ public sealed class SavedZoneMaps : IDisposable
         var skipped = 0;
         foreach (var tile in archive.Tiles.Values)
         {
+            guard?.Check();
             try
             {
                 ground.Add(MapPacking.Unpack(tile, settings));

@@ -56,7 +56,7 @@ public sealed class NavMaps : INavMaps, IDisposable
     {
         get
         {
-            lock (gate) return saved ??= new SavedZoneMaps(env.Store, env.Ground, env.Fixes, env.MemoryBudget / 4, line => env.Log(line));
+            lock (gate) return saved ??= new SavedZoneMaps(env.Store, env.Ground, env.Fixes, env.MemoryBudget / 4, line => env.Log(line), MapSession.Guard(env));
         }
     }
 
@@ -526,14 +526,23 @@ public sealed class NavMaps : INavMaps, IDisposable
         return null;
     }
 
-    /// <summary>Ready when every tile under the area is built; otherwise those tiles go first.</summary>
+    /// <summary>Ready when every tile under the area is built; otherwise those tiles go first (not for <see cref="AskBuiltTilesOnly"/>).</summary>
     private static bool Built(MapSession s, Area area)
     {
         var missing = new List<TileCoord>();
         if (s.Covered(area, missing)) return true;
-        s.Want(missing);
+        if (!builtOnly.Value) s.Want(missing);
         return false;
     }
+
+    private static readonly AsyncLocal<bool> builtOnly = new();
+
+    /// <summary>
+    /// From here on, the questions this flow asks (this task and those it awaits or starts, not its caller's) answer from the tiles already
+    /// built: their missing tiles aren't put first, and a path search answers with what it reached instead of waiting for more. For the
+    /// teleport choice's plans on the live map, which ask about far aetherytes and must not hold up the trip's own tiles.
+    /// </summary>
+    public static void AskBuiltTilesOnly() => builtOnly.Value = true;
 
     public NavAnswer<Vector3?> Nearest(Vector3 point, float halfXz, float halfY, bool walkOnly = false)
     {
@@ -638,8 +647,8 @@ public sealed class NavMaps : INavMaps, IDisposable
             var path = s.Ground.FindPath(from, to, rules: rules);
             if (path.End != PathEnd.NeedsTiles) return avoid == null ? Answer(path) : new NavAnswer<GroundPath?>(NavStatus.Ready, path);
             var waiting = path.Needed.Where(s.Pending).ToList();
-            // Tiles outside the zone are never built: the search has gone as far as it can.
-            if (waiting.Count == 0) return Answer(Settle(s, path, from));
+            // Tiles outside the zone are never built: the search has gone as far as it can (as it has for a question on built tiles only).
+            if (waiting.Count == 0 || builtOnly.Value) return Answer(Settle(s, path, from));
             s.Want(waiting);
             last = path;
             return null;
