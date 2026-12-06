@@ -69,8 +69,7 @@ internal sealed partial class CompanyPreparation
         {
             reading = book.ItemId;
             reader.Reset();
-            // Above the reader's own limit, so it gives the reason, not the step's timeout.
-            Set(Step.Learn, L($"Reading {Catalog.ItemName(reading)}"), BookReading.Limit + TimeSpan.FromSeconds(10));
+            Set(Step.Learn, L($"Reading {Catalog.ItemName(reading)}"), LearnBackstop);
             return;
         }
 
@@ -186,8 +185,14 @@ internal sealed partial class CompanyPreparation
     private static int Affordable(ExchangeOffer offer) =>
         offer.Cost > 0 ? GameState.CurrencyCount(offer.CurrencyItemId) / offer.Cost : 0;
 
+    /// <summary>Above the reader's own limit, so the reader gives the reason, not the step's timeout.</summary>
+    private static readonly TimeSpan LearnBackstop = BookReading.Limit + TimeSpan.FromSeconds(10);
+
     private void TickBook()
     {
+        // The step's limit is only a backstop behind the reader's own: a scene skips this tick, and the reader starts the
+        // book afresh after such a gap, so the limit moves on with every tick the reader gets.
+        deadline = DateTime.UtcNow + LearnBackstop;
         var read = reader.Tick(reading, PlanService.BookLearned(reading, Catalog) == true);
         if (read.Step == BookStep.Learned) Replan();
         else if (read.Step == BookStep.Failed) { Block(reading, L($"the book could not be read: {read.Why}.")); Replan(); }

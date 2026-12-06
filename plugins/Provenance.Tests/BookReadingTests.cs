@@ -174,6 +174,33 @@ public class BookReadingTests
     }
 
     [Fact]
+    public void ABookThatLeftTheBagsBeforeAPauseIsStillNotUsedAgainAfterIt()
+    {
+        var r = Started();
+        Free(r, 0);
+        Assert.Equal(ReadMove.Use, Free(r, 1).Move);
+        r.Used(At(1), accepted: true, refusal: 0);
+        Assert.Equal(ReadMove.Wait, Busy(r, 1.5, inBags: 0).Move);
+        // Held for a while: the book starts afresh, but it is still gone from the bags and must not be used again.
+        var t = 10.0;
+        ReadDecision d;
+        do { d = Free(r, t, inBags: 0); t = Math.Round(t + 0.1, 1); }
+        while (d.Move == ReadMove.Wait && t < 80);
+        Assert.Equal(ReadMove.GiveUp, d.Move);
+        Assert.Equal(ReadFailure.UsedNotLearned, d.Failure);
+        Assert.True(t >= 10 + BookReading.Patience.TotalSeconds);
+    }
+
+    [Fact]
+    public void AUseStillGoesOutJustBeforeTheCutoff()
+    {
+        var r = Started();
+        for (var t = 0.0; t < 23.9; t = Math.Round(t + 0.1, 1)) Busy(r, t);
+        Assert.Equal(ReadMove.Wait, Free(r, 23.9).Move);
+        Assert.Equal(ReadMove.Use, Free(r, 24.4).Move);
+    }
+
+    [Fact]
     public void TheLimitDoesNotCutThroughACastUnderWay()
     {
         var r = Started();

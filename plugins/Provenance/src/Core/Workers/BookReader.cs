@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Run;
@@ -30,8 +32,9 @@ internal sealed unsafe class BookReader
 {
     private readonly BookReading pacing = new();
     private uint item;
-    /// <summary>The last thing that kept the character from using the book, for the "stayed busy" reason.</summary>
-    private ItemBusy lastBusy;
+    /// <summary>How long each thing kept the character from using the book, for the "stayed busy" reason.</summary>
+    private readonly Dictionary<ItemBusy, TimeSpan> held = new();
+    private DateTime lastTick;
 
     /// <summary>Forget the book under way: the next tick starts afresh.</summary>
     public void Reset() => item = 0;
@@ -45,11 +48,15 @@ internal sealed unsafe class BookReader
         if (itemId != item)
         {
             item = itemId;
-            lastBusy = ItemBusy.None;
+            held.Clear();
+            lastTick = default;
             pacing.Start(now, bags);
             Trace($"book {itemId}: reading starts, learned {learned}, blocked by {busy}, in bags {bags}");
         }
-        if (busy != ItemBusy.None) lastBusy = busy;
+        // The time since the last tick goes to what holds the character now (a held run's gap counts for nothing).
+        var span = lastTick != default && now - lastTick <= BookReading.HeldFor ? now - lastTick : TimeSpan.Zero;
+        lastTick = now;
+        if (busy != ItemBusy.None) held[busy] = held.GetValueOrDefault(busy) + span;
         var d = pacing.Next(now, learned, busy == ItemBusy.None, yesNo, bags);
         switch (d.Move)
         {
@@ -64,7 +71,7 @@ internal sealed unsafe class BookReader
                 pacing.Used(now, accepted, accepted ? 0 : status);
                 return new BookTick(BookStep.Reading);
             case ReadMove.GiveUp:
-                Trace($"book {itemId}: given up ({d.Failure}) after {d.Attempt} use(s), learned {learned}, blocked by {busy} (last {lastBusy}), "
+                Trace($"book {itemId}: given up ({d.Failure}) after {d.Attempt} use(s), learned {learned}, blocked by {busy} (longest {Longest}), "
                       + $"Yes/No up {yesNo}, in bags {bags}, status {d.Status}");
                 return Failed(d);
             default:
@@ -80,12 +87,16 @@ internal sealed unsafe class BookReader
             ReadFailure.OthersQuestion => new BookTick(BookStep.Failed, Questions.NotOursReason),
             ReadFailure.NotInBags => new BookTick(BookStep.Failed, L("it isn't in your bags")),
             ReadFailure.UsedNotLearned => new BookTick(BookStep.Failed, L("it left your bags, but the game doesn't count it as learned")),
-            ReadFailure.Busy => new BookTick(BookStep.Failed, L($"your character stayed busy ({BusyWords(lastBusy)})"), true),
+            ReadFailure.Busy when Longest != ItemBusy.None => new BookTick(BookStep.Failed, L($"your character stayed busy ({BusyWords(Longest)})"), true),
+            ReadFailure.Busy => new BookTick(BookStep.Failed, L("your character was never free long enough to use it"), true),
             ReadFailure.Refused when said != null => new BookTick(BookStep.Failed, L($"the game said \"{said}\""), true),
             ReadFailure.Refused => new BookTick(BookStep.Failed, L("the game turned it down"), true),
             _ => new BookTick(BookStep.Failed, L("using it from the bags did nothing"), true),
         };
     }
+
+    /// <summary>What kept the character from using the book the longest; <see cref="ItemBusy.None"/> when nothing did.</summary>
+    private ItemBusy Longest => held.Count == 0 ? ItemBusy.None : held.MaxBy(h => h.Value).Key;
 
     private static string BusyWords(ItemBusy busy) => busy switch
     {

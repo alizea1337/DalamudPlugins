@@ -418,6 +418,7 @@
  "the game turned it down": "das Spiel hat es abgelehnt",
  "using it from the bags did nothing": "das Benutzen aus den Taschen hat nichts bewirkt",
  "your character stayed busy ({0})": "dein Charakter war die ganze Zeit beschäftigt ({0})",
+ "your character was never free long enough to use it": "dein Charakter war nie lange genug frei, um es zu benutzen",
  "{0:N0} crafted first": "{0:N0} zuerst hergestellt",
  "{0:N0} in your bags": "{0:N0} in deinen Taschen",
  "{0:N0} of {1:N0}: every craft comes out HQ": "{0:N0} von {1:N0}: Jede Herstellung wird HQ",
