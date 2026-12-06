@@ -10,6 +10,8 @@ namespace Provenance.Core.Logic.Tour;
 /// <summary>What the tour looks at for one player, read live by the window: plugins, character, places, food, safety.</summary>
 public readonly record struct SetupFacts
 {
+    /// <summary>The game's movement wasn't found (after a game update): nothing Provenance does can move the character.</summary>
+    public bool CantMove { get; init; }
     public OtherPluginState Others { get; init; }
     /// <summary>The Security page's "Pause YesAlready and TextAdvance while a run is going".</summary>
     public bool PauseOthers { get; init; }
@@ -95,9 +97,11 @@ public static class TourChecks
 
         var notPaused = NotPaused(f);
         var both = f.Others.YesAlready && f.Others.TextAdvanceActs;
-        lines.Add(notPaused != null
-            ? new SummaryLine(L("Plugins"), (both ? L($"{notPaused} aren't paused") : L($"{notPaused} isn't paused")), SummaryTone.Missing)
-            : new SummaryLine(L("Plugins"), L("Provenance's own navigation moves a run"), SummaryTone.Set));
+        lines.Add(f.CantMove
+            ? new SummaryLine(L("Plugins"), L("The game's movement wasn't found, so a run can't move; wait for a Provenance update"), SummaryTone.Missing)
+            : notPaused != null
+                ? new SummaryLine(L("Plugins"), (both ? L($"{notPaused} aren't paused") : L($"{notPaused} isn't paused")), SummaryTone.Missing)
+                : new SummaryLine(L("Plugins"), L("Provenance's own navigation moves a run"), SummaryTone.Set));
 
         if (!f.CharacterChecked) lines.Add(new SummaryLine(L("Character"), L("Not checked yet"), SummaryTone.Missing));
         else if (f.JobsWithoutGearset is { Count: > 0 } jobs)

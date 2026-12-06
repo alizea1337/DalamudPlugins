@@ -16,6 +16,7 @@ internal static class TourFacts
         var sec = c.Security;
         return new SetupFacts
         {
+            CantMove = core.Mover.MoveFailure != null,
             Others = OtherPlugins.State,
             PauseOthers = sec.PauseOtherPlugins,
             CharacterChecked = profile != null,

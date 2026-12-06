@@ -86,6 +86,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
     private CancellationTokenSource? cancel;
     private bool announce;
     private string lastNote = "";
+    /// <summary>The first frame looked for the movement hooks.</summary>
+    private bool hooksLooked;
     private TripPhase lastPhase;
     private string lastOutcome = "none yet";
     private bool disposed;
@@ -167,14 +169,17 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     public NavFailure? Failure => driver.Failure;
 
-    /// <summary>Why the character can't be moved at all (the movement hooks weren't found), or null: also known before any trip once <c>/prov selfcheck</c> ran.</summary>
+    /// <summary>
+    /// Why the character can't be moved at all (the movement hooks weren't found), or null. Known from the first frame after
+    /// loading, when <see cref="Tick"/> looks for the hooks; only read here, from any thread.
+    /// </summary>
     public string? MoveFailure => hooks.Failure;
 
     /// <summary>
-    /// For a run's start check: why no run that moves the character can start (the movement hooks weren't found), or null. The hooks
-    /// are looked for here the first time, as the first trip would (made disabled; nothing moves). Framework thread.
+    /// For a run's start check (asked from page draws too): why no run that moves the character can start, or null. Only reads
+    /// what the first frame's look for the hooks found (<see cref="Tick"/>); it never makes a hook itself.
     /// </summary>
-    public string? CantMove => hooks.Ensure() ? null : hooks.Failure;
+    public string? CantMove => hooks.Failure;
 
     /// <summary>For <c>/prov selfcheck</c>: the movement hooks' patterns and hooks, how Sprint's readiness reads, and the riding speed steps.</summary>
     public IEnumerable<Logic.Diagnostics.CheckItem> SelfCheck()
@@ -365,12 +370,20 @@ internal sealed unsafe class OwnNavigator : IDisposable
             t.IsCompletedSuccessfully && t.Result is { IsReady: true, Value: { } path } ? path.Corners.ToList() : new List<Vector3>(),
             TaskScheduler.Default);
 
-    /// <summary>Every frame (framework thread), in a try of its own.</summary>
+    /// <summary>
+    /// Every frame (framework thread), in a try of its own. The first one looks for the movement hooks (made disabled; nothing
+    /// moves), so a run's start check and the Navigation page know after a game update that nothing can move, before any trip.
+    /// </summary>
     public void Tick()
     {
         if (disposed) return;
         try
         {
+            if (!hooksLooked)
+            {
+                hooksLooked = true;
+                hooks.Ensure();
+            }
             TickTrip();
         }
         catch (Exception e)

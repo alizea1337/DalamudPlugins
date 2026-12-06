@@ -171,6 +171,14 @@ public class TourChecksTests
     }
 
     [Fact]
+    public void WhenNothingCanMoveTheNavigationLineIsNotSet()
+    {
+        var plugins = TourChecks.Summary(AllSet with { CantMove = true }).Single(l => l.Part == "Plugins");
+        Assert.Equal(SummaryTone.Missing, plugins.Tone);
+        Assert.Contains("Provenance update", plugins.Text);
+    }
+
+    [Fact]
     public void PluginsNotPausedAreStillMissing()
         => Assert.Equal(SummaryTone.Missing,
             TourChecks.Summary(AllSet with { PauseOthers = false, Others = new OtherPluginState(true, false, null, false, null) })

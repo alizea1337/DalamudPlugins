@@ -52,7 +52,7 @@ internal sealed class NavigationPage : Page
         var s = Ui.S;
         var nav = Config.Navigation;
         Ui.BeginCard(width: w);
-        // Once the movement hooks were looked for (the first trip, or /prov selfcheck) and not found, the page says so.
+        // The navigator looks for the movement hooks on its first frame after loading (OwnNavigator.Tick); not found, the page says so.
         if (Context.Mover.MoveFailure != null)
         {
             Ui.Wrapped(L("Right now Provenance can't move your character: the game's movement wasn't found (the game may have been updated), so runs that move don't start and trips stop at once. Wait for a Provenance update."), Palette.Danger);

@@ -167,7 +167,8 @@ internal sealed unsafe class MoveHooks : IDisposable
 
     /// <summary>
     /// For <c>/prov selfcheck</c>, only reading: each pattern matches exactly once and leads into the game's code; the
-    /// hooks are reported as made, failed, or (not made yet) checked on the first trip. It never makes a hook. Framework
+    /// hooks are reported as made, failed, or (not made yet) checked once they are: the navigator makes them on its first frame
+    /// after Provenance loads. It never makes a hook. Framework
     /// thread (the hooks' state and Dalamud's scanner are only touched there).
     /// </summary>
     public IEnumerable<CheckItem> SelfCheck()
@@ -182,7 +183,7 @@ internal sealed unsafe class MoveHooks : IDisposable
         yield return GameChecks.Signature(feature, "camera input", CameraSignature, turns);
         if (!tried)
         {
-            yield return new CheckItem(feature, CheckKind.Hook, "walking, flying and camera input", CheckState.WhenSeen, "made on the first trip with own navigation");
+            yield return new CheckItem(feature, CheckKind.Hook, "walking, flying and camera input", CheckState.WhenSeen, "made on the first frame after Provenance loads");
             yield break;
         }
         yield return Ready
