@@ -430,6 +430,7 @@
  "{0:N0} of {1:N0}: every craft comes out HQ": "{0:N0} von {1:N0}: Jede Herstellung wird HQ",
  "{0:N0} of {1:N0}: it comes out HQ only sometimes": "{0:N0} von {1:N0}: Sie wird nur manchmal HQ",
  "{0:N0} of {1:N0}: {2}": "{0:N0} von {1:N0}: {2}",
+ "{0} Not trying it again unless its node shows up.": "{0} Wird nicht mehr versucht, außer sein Sammelplatz taucht wieder auf.",
  "{0} a craft": "{0} pro Herstellung",
  "{0} crafts planned": "{0} Herstellungen geplant",
  "{0} of 1 craft": "{0} von 1 Herstellung",

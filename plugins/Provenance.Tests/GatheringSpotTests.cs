@@ -111,6 +111,18 @@ public sealed class GatheringSpotTests
     }
 
     [Fact]
+    public void Only_the_last_rounds_arrivals_count_a_spot_reached_before_them_doesnt_make_failed_trips_read_as_empty()
+    {
+        GatheringSpot[] spots = [BirchSpot[0], new(31401, new(322.0f, -124.2f, 593.2f))];
+        var search = new GatheringSpotSearch();
+        // The node just gathered at the first spot: marked as reached when it closed.
+        search.Mark(spots[0]);
+
+        // Then every trip fails, round after round.
+        Assert.Equal(SpotRound.NoneReached, LooksBeforeGivingUp(search, BirchLog, BirchGroup, spots, spots[1].At, arrives: false).Why);
+    }
+
+    [Fact]
     public void A_node_tried_again_later_gets_its_looks_again_and_a_node_found_starts_the_count_over()
     {
         var search = new GatheringSpotSearch();

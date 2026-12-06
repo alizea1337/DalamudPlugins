@@ -95,8 +95,8 @@ internal sealed unsafe class Gatherer
     private const int MaxGiveUps = 3;
     /// <summary>Node groups dropped for the rest of the run: they couldn't be reached, landed at or opened again and again.</summary>
     private readonly HashSet<uint> abandoned = new();
-    /// <summary>Items dropped at a node group for the rest of the run: every known spot of theirs reached and empty.</summary>
-    private readonly HashSet<(uint Item, uint Group)> droppedItems = new();
+    /// <summary>Items dropped at a node group: every known spot of theirs reached and empty, until the group's node moves.</summary>
+    private readonly GatheringDrops drops = new();
     private GatheringSpot spot;
     private (ulong Id, GatheringSpot Spot)? liveDestination;
     private int interactTries;
@@ -239,7 +239,7 @@ internal sealed unsafe class Gatherer
         giveUps.Clear();
         skipNodes.Clear();
         abandoned.Clear();
-        droppedItems.Clear();
+        drops.Clear();
         unreachable.Clear();
         lastVisitEnd = null;
         visitStart = null;
@@ -482,7 +482,7 @@ internal sealed unsafe class Gatherer
                 if (p.Tome != 0 && !ItemUnlocks.IsLearned(p.Tome)) continue;
                 if (BasePositions(t.ItemId, p).Count == 0 || !CanReach(p.TerritoryId)) continue;
                 if (!OnGatheringWorld(p)) { homeOnly = true; continue; }
-                if (abandoned.Contains(p.BaseId) || droppedItems.Contains((t.ItemId, p.BaseId))) { dropped = true; continue; }
+                if (abandoned.Contains(p.BaseId) || drops.Blocks(t.ItemId, p.BaseId, p.TerritoryId == here && inView.ContainsKey(p.PointId))) { dropped = true; continue; }
                 any = true;
                 if (p.Timed && !WindowAvailable(p, now)) continue;
                 if (givenUp.TryGetValue(p.BaseId, out var until) && DateTime.UtcNow < until) { skipped = true; continue; }
@@ -493,6 +493,8 @@ internal sealed unsafe class Gatherer
                 if (best is not { } b || score < b.Score) best = (t, p, score);
             }
             homeWorldNeeded |= !any && homeOnly;
+            // A drop lifted by its node coming into view: reachable again.
+            if (any) unreachable.Remove(t.ItemId);
             if (!any && unreachable.Add(t.ItemId))
                 log(homeOnly ? L($"Return to your Home World to gather {Catalog.ItemName(t.ItemId)} at its timed node.")
                     : dropped
@@ -810,22 +812,24 @@ internal sealed unsafe class Gatherer
 
     /// <summary>
     /// The rounds over the known spots ended without a node. Spots reached and empty: a regular node moves to another of its
-    /// group's points only once gathered there, so waiting for it is no use and the node is dropped for the run (a timed one
-    /// is tried again later, as its windows change). No trip got to a spot: given up for a while, as when the way fails.
+    /// group's points when gathered, so waiting for it is no use and the item is dropped (<see cref="GatheringDrops"/>: until
+    /// its node shows up in view or the group's node is gathered; a timed one is tried again later, as its windows change).
+    /// No trip got to a spot: given up for a while, as when the way fails.
     /// </summary>
     private void EmptySpots(SpotRound why, int count)
     {
         var item = Catalog.ItemName(current!.Value.ItemId);
         var forRun = why == SpotRound.NoNodeFound && !node!.Timed;
         DebugLog.Write("gather", $"no node of group {node!.BaseId} for item {current.Value.ItemId} at its {count} known spot(s) in zone {node.TerritoryId} "
-            + $"after {GatheringSpotSearch.RoundsWithoutNode} rounds ({why}); {(forRun ? "dropping it for the run" : "giving it up for now")}");
+            + $"after {GatheringSpotSearch.RoundsWithoutNode} rounds ({why}); {(forRun ? "dropping it until its node shows up or the group's node is gathered" : "giving it up for now")}");
         var reason = why == SpotRound.NoneReached
             ? count == 1 ? L($"Couldn't get to the {item} node's one known spawn spot.") : L($"Couldn't get to any of the {item} node's {count} known spawn spots.")
             : count == 1 ? L($"No {item} node at its one known spawn spot.") : L($"No {item} node at any of its {count} known spawn spots.");
         if (!forRun) { GiveUpGroup(reason); return; }
-        // Only this item: the group's other items come from its other points, where its node may well be up.
-        droppedItems.Add((current.Value.ItemId, node.BaseId));
-        log(L($"{reason} Not trying this node again in this run."), true);
+        // Only this item: the group's other items come from its other points, where its node may well be up. Gathering one of
+        // them moves the node, which lifts the drop.
+        drops.Drop(current.Value.ItemId, node.BaseId);
+        log(L($"{reason} Not trying it again unless its node shows up."), true);
         Go(Step.Choose, 1);
     }
 
@@ -1140,6 +1144,9 @@ internal sealed unsafe class Gatherer
             // It opened: the give-ups and the empty rounds weren't in a row.
             giveUps.Remove(node.BaseId);
             if (current is { } found) spotSearch.NodeFound(found.ItemId, node.BaseId);
+            // Gathered, the group's node moves to another of its points: an item dropped at the group may be there next, and
+            // counts as reachable again (the run still has it to gather).
+            foreach (var lifted in drops.GroupGathered(node.BaseId)) unreachable.Remove(lifted);
         }
         areaRounds = 0;
         visitStart = current is { } cur && GameState.GatheredAsCollectable(cur.ItemId) && Services.Objects.LocalPlayer is { } p

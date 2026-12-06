@@ -25,7 +25,7 @@ internal enum SpotRound
 internal sealed class GatheringSpotSearch
 {
     private readonly HashSet<(uint Point, uint AreaBase, int X, int Z)> visited = new();
-    /// <summary>Spots arrived at (not just tried) since their node's rounds began.</summary>
+    /// <summary>Spots arrived at (not just tried) in the round under way (a spot reached before it, the one just gathered, doesn't count).</summary>
     private readonly HashSet<(uint Point, uint AreaBase, int X, int Z)> reached = new();
 
     public bool Visited(GatheringSpot spot) => visited.Contains(spot.Key);
@@ -71,12 +71,13 @@ internal sealed class GatheringSpotSearch
     /// </summary>
     public SpotRound StartAnotherRound(uint item, uint group, IReadOnlyCollection<GatheringSpot> spots)
     {
+        // Why it gives up rests on the last round alone: earlier arrivals (the spot just gathered) say nothing about now.
+        var anyReached = spots.Any(s => reached.Contains(s.Key));
         Restart(spots);
+        foreach (var spot in spots) reached.Remove(spot.Key);
         var rounds = emptyRounds[(item, group)] = emptyRounds.GetValueOrDefault((item, group)) + 1;
         if (rounds < RoundsWithoutNode) return SpotRound.Again;
         emptyRounds.Remove((item, group));
-        var anyReached = spots.Any(s => reached.Contains(s.Key));
-        foreach (var spot in spots) reached.Remove(spot.Key);
         return anyReached ? SpotRound.NoNodeFound : SpotRound.NoneReached;
     }
 
