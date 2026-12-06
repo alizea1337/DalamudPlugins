@@ -79,6 +79,8 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
     private readonly Dictionary<uint, string> unavailable = new();
     private PlannerOptions? probeOptions;
     private DateTimeOffset probeOptionsUntil;
+    /// <summary>The zones of the gathering points each probed entry's materials come from (fishing holes left out).</summary>
+    private readonly Dictionary<uint, IReadOnlyCollection<uint>> zonesOf = new();
 
     public LogBatchFacts Probe(LogEntry entry)
     {
@@ -105,6 +107,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
         }
         var newStacks = plan.Lines.Select(l => l.ItemId).Append(recipe.ItemId)
             .Where(id => !Items.IsCrystal(id) && owned.GetValueOrDefault(id) <= 0).ToHashSet();
+        zonesOf[entry.Id] = obtain.SelectMany(id => catalog.GatherPoints(id)).Select(p => p.TerritoryId).ToHashSet();
         return new LogBatchFacts(null, obtain, timed, newStacks, gil);
     }
 
@@ -131,6 +134,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
     public uint Crafting => failure == null ? core.RecipeProduction.CraftingRecipeId : 0;
     public LogBatchLimits Limits() => new(Stock.FreeSlots(), core.Config.Security.MinFreeSlots, core.RecipeProduction.GilLeft);
     public TimeSpan TimedLead => TimeSpan.FromMinutes(core.Config.Run.TimedLeadMinutes);
+    public Func<LogEntry, IReadOnlyCollection<uint>>? Zones => entry => zonesOf.GetValueOrDefault(entry.Id) ?? [];
 
     public void Tick() => core.RecipeProduction.Tick();
     public bool OwnsOutput(LogOutputAction action, uint itemId)
