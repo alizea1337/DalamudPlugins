@@ -1,9 +1,13 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Threading;
+using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
 using Xunit;
 
@@ -102,5 +106,103 @@ public class NavGroundlessGoalTests
         var end = plan.Legs[^1].Points[^1];
         Assert.True(TripPlanner.GetsThere(end, Crystal, 5), $"the way ends at {end}, not within the range of the crystal");
         Assert.True(end.Y < 1f, $"the way ends at {end}, off the plaza's ground");
+    }
+
+    [Fact]
+    public void GroundBehindAWallIsNoStandIn()
+    {
+        // A wall 3 yalms west of the base, ground between them and beyond it: the line from beyond the wall to the crystal leaves the
+        // ground and meets it again (the strip) before the goal, so only the strip and the base's other sides are stand-ins.
+        var scene = new ZoneScene.Builder()
+            .Floor(-60, -60, -4, 60, 0).Floor(4, -60, 60, 60, 0).Floor(-4, -60, 4, -4, 0).Floor(-4, 4, 4, 60, 0)
+            .Block(new Vector3(-4, 0, -4), new Vector3(4, 10, 4))
+            .Block(new Vector3(-7.6f, 0, -30), new Vector3(-7, 6, 30))
+            .Build();
+        using var ground = Ground(scene);
+        var from = new Vector3(-30, 0, 3);
+        var points = ground.StandIns(Crystal, 9, 3, from, Crystal + new Vector3(-1, 0, 0), 10);
+        Assert.NotEmpty(points);
+        Assert.All(points, p => Assert.True(p.X > -7, $"{p} lies behind the wall"));
+        Assert.True(points[0].X < -4, $"the character's side first, got {points[0]}");
+    }
+
+    /// <summary>The lab's maps, with stand-ins handed in first that the character can't get to (an island of their own).</summary>
+    private sealed class FirstUnreachable(LoadedTripMaps maps, params Vector3[] first) : ITripMaps
+    {
+        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel) => maps.Walk(from, to, cancel);
+        public Task<NavStatus> FlightReady(CancellationToken cancel) => maps.FlightReady(cancel);
+        public Vector3? Lift(Vector3 point, AirMode mode) => maps.Lift(point, mode);
+        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => maps.AirNear(point, mode, from);
+        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => maps.Fly(from, to, mode);
+        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => maps.GroundUnder(point, depth);
+        public bool? SmallIsland(Vector3 point) => maps.SmallIsland(point);
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => maps.GroundTurnClear(from, to);
+        public Vector3? JoinedGroundNear(Vector3 point, float across, float rise, Vector3 from) => maps.JoinedGroundNear(point, across, rise, from);
+        public IReadOnlyList<Vector3> StandIns(Vector3 goal, float range, float rise, Vector3 from, Vector3 lean, int most)
+            => [.. first, .. maps.StandIns(goal, range, rise, from, lean, most)];
+    }
+
+    /// <summary>The plaza with an island of ground of its own north-east of the base, inside the range.</summary>
+    private static ZoneScene PlazaWithIsland() => new ZoneScene.Builder()
+        .Floor(-60, -60, -4, 60, 0).Floor(4, -60, 60, 60, 0).Floor(-4, -60, 4, -4, 0).Floor(-4, 4, 4, 60, 0)
+        .Block(new Vector3(-4, 0, -4), new Vector3(4, 10, 4))
+        .Floor(1, 1.5f, 3, 3, 12)
+        .Build();
+
+    [Fact]
+    public void AStandInTheCharacterCantGetToIsPassedOverAndNoneLeftGivesThePlansOwnFailure()
+    {
+        using var ground = Ground(PlazaWithIsland());
+        var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
+        var island = new Vector3(2, 1.5f, 2);
+        var asked = OnFoot(new Vector3(-30, 0, 3), 5) with { Rise = 12 };
+        // The island first: no way up to it; the next stand-in is planned to and reached.
+        var plan = Plan(new FirstUnreachable(maps, island), asked);
+        Assert.Null(plan.Failure);
+        Assert.NotEqual(island, plan.StandIn);
+        Assert.True(TripPlanner.GetsThere(plan.Legs[^1].Points[^1], Crystal, 5, 12));
+        // Only stand-ins nobody gets to: the plan's own failure about the goal, not one about a stand-in.
+        var none = Plan(new OnlyThese(maps, island), asked);
+        Assert.Equal(Plan(new OnlyThese(maps), asked).Failure, none.Failure);
+        Assert.Contains("the map has no ground near it", none.Failure);
+    }
+
+    /// <summary>The lab's maps with exactly these stand-ins.</summary>
+    private sealed class OnlyThese(LoadedTripMaps maps, params Vector3[] only) : ITripMaps
+    {
+        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel) => maps.Walk(from, to, cancel);
+        public Task<NavStatus> FlightReady(CancellationToken cancel) => maps.FlightReady(cancel);
+        public Vector3? Lift(Vector3 point, AirMode mode) => maps.Lift(point, mode);
+        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => maps.AirNear(point, mode, from);
+        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => maps.Fly(from, to, mode);
+        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => maps.GroundUnder(point, depth);
+        public bool? SmallIsland(Vector3 point) => maps.SmallIsland(point);
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => maps.GroundTurnClear(from, to);
+        public Vector3? JoinedGroundNear(Vector3 point, float across, float rise, Vector3 from) => maps.JoinedGroundNear(point, across, rise, from);
+        public IReadOnlyList<Vector3> StandIns(Vector3 goal, float range, float rise, Vector3 from, Vector3 lean, int most) => only;
+    }
+
+    [Fact]
+    public void AGoalWhoseGroundLiesLowerThanUsualIsReachedWithTheRequestsOwnRise()
+    {
+        // Like Foundation's crystal (its plaza about 5.8 out and 3.7 below it): here the plaza 3.7 below and about 5.7 out. With the
+        // usual 3 yalms up or down it can't be reached; with Travel's own allowance for a main crystal (5) and its whole range (6) it is,
+        // and the trip counts as there.
+        var scene = new ZoneScene.Builder()
+            .Floor(-60, -60, -5.2f, 60, 0).Floor(5.2f, -60, 60, 60, 0).Floor(-5.2f, -60, 5.2f, -5.2f, 0).Floor(-5.2f, 5.2f, 5.2f, 60, 0)
+            .Block(new Vector3(-5.2f, 0, -5.2f), new Vector3(5.2f, 10, 5.2f))
+            .Build();
+        using var ground = Ground(scene);
+        var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
+        var crystal = new Vector3(0, 3.7f, 0);
+        var usual = new TripRequest(new Vector3(-30, 0, 3), crystal, 6, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
+        Assert.NotNull(Plan(maps, usual).Failure);
+        var plan = Plan(maps, usual with { Rise = 5 });
+        Assert.Null(plan.Failure);
+        var end = plan.Legs[^1].Points[^1];
+        Assert.True(TripPlanner.GetsThere(end, crystal, 6, 5), $"the way ends at {end}");
+        Assert.False(TripPlanner.GetsThere(end, crystal, 6), "the usual rise shouldn't take it");
+        // The replay carries the allowance.
+        Assert.Equal(5f, TripReplay.Read(TripReplay.Arguments(418, usual with { Rise = 5 }, TripVariation.ExactMode, null).Split(' ')).Request.Rise);
     }
 }

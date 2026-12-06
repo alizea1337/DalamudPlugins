@@ -563,6 +563,16 @@ public sealed class NavMaps : INavMaps, IDisposable
         return new(NavStatus.Ready, s!.Ground.NearestJoined(point, halfXz, halfY, from, noPockets: noPockets));
     }
 
+    /// <summary>
+    /// Ground to stand on near a goal that stands on none (<see cref="GroundMap.StandIns"/>); empty where the ground round the goal or the
+    /// character isn't built yet.
+    /// </summary>
+    public IReadOnlyList<Vector3> StandIns(Vector3 goal, float range, float rise, Vector3 from, Vector3 lean, int most)
+    {
+        if (Unanswerable(out var s) is not null || !Built(s!, Area.Round(goal, range)) || !Built(s!, Area.Round(from, 1))) return Array.Empty<Vector3>();
+        return s!.Ground.StandIns(goal, range, rise, from, lean, most);
+    }
+
     /// <summary>Whether the ground round a point is built (those tiles go first when not).</summary>
     public bool BuiltAround(Vector3 point, float half)
         => Unanswerable(out var s) == null && Built(s!, Area.Round(point, half));

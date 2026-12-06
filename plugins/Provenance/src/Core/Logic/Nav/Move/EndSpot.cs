@@ -94,7 +94,7 @@ internal static class EndSpot
         var points = last.Points;
         var end = points[^1];
         var radius = range - Inside - Across(end, r.To);
-        if (radius < LeastRadius || !TripPlanner.GetsThere(end, r.To, r.Range)) return plan;
+        if (radius < LeastRadius || !TripPlanner.GetsThere(end, r.To, r.Range, r.Rise)) return plan;
         var from = points.Count - 2;
         while (from > 0 && Across(points[from], end) < ApproachLeast) from--;
         var back = Flat(points[from] - end);

@@ -91,7 +91,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
         "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra", "--bow-side", "--raise",
         "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing", "--end-range", "--blocked-end", "--blocked-landing",
-        "--ride-follows", "--through",
+        "--ride-follows", "--through", "--rise",
     };
 
     /// <summary>
@@ -175,6 +175,11 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         {
             parts.Add("--end-range");
             parts.Add(Number(r.EndRange));
+        }
+        if (r.Rise > TripPlanner.BesideRise)
+        {
+            parts.Add("--rise");
+            parts.Add(Number(r.Rise));
         }
         if (r.ExactLanding) parts.Add("--exact-landing");
         if (r.RideFollows) parts.Add("--ride-follows");
@@ -294,6 +299,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             EndRange = Value("--end-range") is { } endRangeText ? ReadFloat(endRangeText, "--end-range") : 0,
             ExactLanding = Has("--exact-landing"),
             RideFollows = Has("--ride-follows"),
+            Rise = Value("--rise") is { } riseText ? ReadFloat(riseText, "--rise") : TripPlanner.BesideRise,
             Floor = floor,
         };
         RouteKind? keep = Value("--keep") is { } keepText

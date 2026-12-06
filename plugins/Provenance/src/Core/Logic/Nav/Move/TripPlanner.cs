@@ -143,6 +143,13 @@ public interface ITripMaps
     Vector3? JoinedGroundNear(Vector3 point, float across, float rise, Vector3 from) => null;
 
     /// <summary>
+    /// Ground to stand on near a goal that stands on none, nearest <paramref name="lean"/> first, at most <paramref name="most"/>
+    /// (<see cref="GroundMap.StandIns"/>: within the range and rise of the goal, off closed pockets, with a clear line on the ground to the
+    /// goal's foot). Empty where there is none or the map can't tell yet.
+    /// </summary>
+    IReadOnlyList<Vector3> StandIns(Vector3 goal, float range, float rise, Vector3 from, Vector3 lean, int most) => Array.Empty<Vector3>();
+
+    /// <summary>
     /// The walking cost from <paramref name="goal"/> to each of <paramref name="points"/>, in yalms, from one flood out over the
     /// ground joined on foot to the goal within <paramref name="reach"/> (<see cref="GroundMap.WalkCosts"/>: the walk along the flood's
     /// corridor, pulled straight; at least the shortest walk). Null for a point the flood doesn't reach; null for all while the map
@@ -205,6 +212,12 @@ public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool May
     public float EndRange { get; init; }
     /// <summary>The range a varied end spot keeps inside: the caller's own (<see cref="EndRange"/>), never less than the trip's.</summary>
     internal float SpotRange => MathF.Max(Range, EndRange);
+    /// <summary>
+    /// How far above or below the goal an end still counts as there, wherever arrival is judged (the planner's ways, the trip's stop, a
+    /// re-aimed trip): <see cref="TripPlanner.BesideRise"/> unless the caller says more (a big target reached from lower down: Travel's
+    /// main aetherytes, whose plaza may lie several yalms below the crystal). Never less than that.
+    /// </summary>
+    public float Rise { get; init => field = float.IsFinite(value) ? MathF.Max(value, TripPlanner.BesideRise) : TripPlanner.BesideRise; } = TripPlanner.BesideRise;
     /// <summary>
     /// A flight lands on the first spot that works, as it always did (a landing the player saved, whose spot is the trip's goal);
     /// otherwise it may come down on any working spot that adds little walking (<see cref="LandingChoice"/>). An exact end
@@ -595,14 +608,23 @@ public static class TripPlanner
         Vector3? standIn = null;
         if (failure != null)
         {
-            // Asked after the failed plan, whose walks have waited for the ground round the goal to be built.
-            if (StandIn(maps, r) is not { } aimed) return failure;
-            standIn = aimed.To;
-            ways = new Ways();
-            failure = await Route(maps, aimed, cancel, links, ways, Turns.Of(model), trip, model).ConfigureAwait(false);
-            if (failure != null) return failure;
-            if (await WalkedInside(maps, r, aimed, ways, Turns.Of(model), cancel).ConfigureAwait(false) is { } short_) return short_;
-            r = aimed;
+            // Asked after the failed plan, whose walks have waited for the ground round the goal to be built. Each stand-in in turn, the
+            // first the character gets to winning; none: the plan's own failure, which says why the goal itself can't be reached.
+            var asked = r;
+            foreach (var aimed in StandIns(maps, asked))
+            {
+                ways = new Ways();
+                if (await Route(maps, aimed, cancel, links, ways, Turns.Of(model), trip, model).ConfigureAwait(false) != null) continue;
+                if (await WalkedInside(maps, asked, aimed, ways, Turns.Of(model), cancel).ConfigureAwait(false) is { } shortOf)
+                {
+                    // The map round it isn't built yet: ask again shortly, not the next stand-in.
+                    if (shortOf.Retryable) return shortOf;
+                    continue;
+                }
+                (r, standIn) = (aimed, aimed.To);
+                break;
+            }
+            if (standIn == null) return failure;
         }
         // The end spot before the shaping: its walk is shaped like the rest (the spot itself, the leg's end, never moves).
         var placed = await EndSpot.Place(maps, r, Choose(maps, r, ways, model, trip, cancel), trip, cancel).ConfigureAwait(false);
@@ -617,25 +639,29 @@ public static class TripPlanner
 
     /// <summary>
     /// For a goal that stands on no ground (a city aetheryte's crystal, its base about 4.5 yalms in radius, wider than
-    /// <see cref="GoalSnapAcross"/>) with a range that reaches further: the request aimed at the nearest ground within the range (and
-    /// <see cref="BesideRise"/> up or down) joined to the character's, closed pockets such as the base's own top left out. The trip keeps the
-    /// caller's request, so it is done where this way ends, inside the range. Null where that doesn't apply: an exact standing spot (stays
-    /// exact), ground of the character's beside the goal already (the plan failed for another reason), none within the range, or a map that
-    /// can't tell yet. A varied end spot is left out (it could fall outside the caller's range round the goal).
+    /// <see cref="GoalSnapAcross"/>) with a range that reaches further: the request aimed at ground within the range (and the request's
+    /// <see cref="TripRequest.Rise"/> up or down), each of the map's stand-ins in turn (<see cref="ITripMaps.StandIns"/>: off closed pockets
+    /// such as the base's own top, with a clear line on the ground to the goal's foot, nearest the character's side first); the planner keeps
+    /// the first the character can get to. The trip keeps the caller's request, so it is done where this way ends, inside the range. None
+    /// where that doesn't apply: an exact standing spot (stays exact), ground of the character's beside the goal already (the plan failed for
+    /// another reason), none within the range, or a map that can't tell yet. A varied end spot is left out (it could fall outside the
+    /// caller's range round the goal).
     /// </summary>
-    private static TripRequest? StandIn(ITripMaps maps, TripRequest r)
+    private static IEnumerable<TripRequest> StandIns(ITripMaps maps, TripRequest r)
     {
-        if (r.PreciseEnd || r.Range <= GoalSnapAcross) return null;
-        if (maps.JoinedGroundNear(r.To, GoalSnapAcross, GoalSnapRise, r.From) != null) return null;
-        // Looked for from a little towards the character, so the ground on its side of the base is nearest, not the far side's.
+        if (r.PreciseEnd || r.Range <= GoalSnapAcross) yield break;
+        if (maps.JoinedGroundNear(r.To, GoalSnapAcross, GoalSnapRise, r.From) != null) yield break;
+        // Looked for from a little towards the character, so the ground on its side of the base comes first, not the far side's.
         var towards = new Vector2(r.From.X - r.To.X, r.From.Z - r.To.Z);
-        var centre = towards.LengthSquared() > 1e-4f ? r.To + new Vector3(towards.X, 0, towards.Y) * (StandInLean / towards.Length()) : r.To;
-        if (maps.JoinedGroundNear(centre, r.Range, BesideRise, r.From) is not { } at || !Near(at, r.To, r.Range)) return null;
-        return r with { To = at, Range = Beside, VariedEnd = false, EndRange = 0 };
+        var lean = towards.LengthSquared() > 1e-4f ? r.To + new Vector3(towards.X, 0, towards.Y) * (StandInLean / towards.Length()) : r.To;
+        foreach (var at in maps.StandIns(r.To, r.Range, r.Rise, r.From, lean, StandInTries))
+            if (Near(at, r.To, r.Range, r.Rise)) yield return r with { To = at, Range = Beside, VariedEnd = false, EndRange = 0 };
     }
 
     /// <summary>The stand-in is looked for round a point this far from the goal towards the character (yalms).</summary>
     private const float StandInLean = 1f;
+    /// <summary>At most this many stand-ins are planned to, one after another, before the plan's own failure stands.</summary>
+    private const int StandInTries = 3;
 
     /// <summary>
     /// The ways planned to a stand-in (<see cref="StandIn"/>) whose end isn't inside the caller's range round the goal (a flight lands up to
@@ -652,9 +678,10 @@ public static class TripPlanner
             var end = last.Points[^1];
             var landed = last is { Kind: LegKind.Fly, Land: true };
             if (landed) end.Y -= Hover;
-            if (GetsThere(end, asked.To, asked.Range)) continue;
+            if (GetsThere(end, asked.To, asked.Range, asked.Rise)) continue;
             var walk = await maps.Walk(end, aimed.To, cancel).ConfigureAwait(false);
-            if (walk.Value is { } path && Joined(path, maps, aimed.To) && path.Corners.Count >= 2 && GetsThere(path.Corners[^1], asked.To, asked.Range))
+            if (!walk.IsReady) return NotAnswered(walk.Status, L("the ground beside the goal"));
+            if (walk.Value is { } path && Joined(path, maps, aimed.To) && path.Corners.Count >= 2 && GetsThere(path.Corners[^1], asked.To, asked.Range, asked.Rise))
             {
                 var legs = plan.Legs.ToList();
                 // Landed or walked, the character is on its mount when it was on the way there.
@@ -798,7 +825,7 @@ public static class TripPlanner
 
         var walk = await maps.Walk(r.From, r.To, cancel).ConfigureAwait(false);
         if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return NotAnswered(walk.Status, L("the ground"));
-        var (onFoot, why, passing) = Judge(ground, r.To, r.Range, maps);
+        var (onFoot, why, passing) = Judge(ground, r.To, r.Range, maps, r.Rise);
         if (onFoot && UpOnALedge(maps, ground, r.To) is { } ledge) (onFoot, why) = (false, ledge);
         var corners = ground.Corners;
         var drop = -1;
@@ -873,7 +900,7 @@ public static class TripPlanner
         {
             var direct = new LinkWalkAnswer(onFoot && required ? new LinkWalk(corners, length)
                 { RoutingCost = routingCost, CrossesRepeatedSpot = crossesRepeatedSpot } : null, passing);
-            var walks = new MapWalks(maps, r.To);
+            var walks = new MapWalks(maps, r.To, r.Rise);
             var limit = required ? float.PositiveInfinity : ceiling;
             var routed = required || cheapest < routingCost || variation.Exact
                 ? await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct, limit, linkCost).ConfigureAwait(false)
@@ -989,7 +1016,7 @@ public static class TripPlanner
             if (PlainContinues(first, way.Corners, RouteOverlap.Within)) return new(null, "", Continues: true);
             // The same checks as any second way's: it gets there, crosses no spot the trip failed at again and again, and doesn't end
             // up on a ledge over the goal.
-            var (onFoot, _, _) = Judge(way, r.To, r.Range, maps);
+            var (onFoot, _, _) = Judge(way, r.To, r.Range, maps, r.Rise);
             return onFoot && !way.CrossesRepeatedSpot && UpOnALedge(maps, way, r.To) == null
                 ? new(Walked(r, way.Corners, -1, Array.Empty<GroundCrossing>(), way, way.Length, stuckThere, note, turns) with { Through = kept }, "")
                 : new(null, "the way through its point no longer works");
@@ -1032,7 +1059,7 @@ public static class TripPlanner
 
         async Task<TripPlan?> Usable(GroundPath path, float stuck)
         {
-            var (onFoot, _, _) = Judge(path, r.To, r.Range, maps);
+            var (onFoot, _, _) = Judge(path, r.To, r.Range, maps, r.Rise);
             if (!onFoot || path.CrossesRepeatedSpot || UpOnALedge(maps, path, r.To) != null)
             {
                 why = "its way doesn't get there";
@@ -1269,7 +1296,7 @@ public static class TripPlanner
         if (!r.WalkOff) return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no way down (its edge isn't open: a railing or a wall, or a gap under it)"), 0, false, none);
         // The outward search located the landing. The way back can differ because links and stuck spots have a direction.
         var onward = await maps.WalkOnFloor(below, r.To, cancel).ConfigureAwait(false);
-        if (!onward.IsReady || onward.Value is not { Corners.Count: > 0 } street || !street.CanWalkLinks() || !WalkGetsThere(street, r.To, r.Range)
+        if (!onward.IsReady || onward.Value is not { Corners.Count: > 0 } street || !street.CanWalkLinks() || !Judge(street, r.To, r.Range, rise: r.Rise).OnFoot
             || Vector3.Distance(street.Corners[0], below) > GroundLink.Reach)
             return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no walk from the landing to the goal"), 0, false, none);
         var walk = new List<Vector3>(toEdge.Count + street.Corners.Count);
@@ -1435,7 +1462,7 @@ public static class TripPlanner
     }
 
     /// <summary>The ground map's walks for the search over links, judged as the trip judges its own.</summary>
-    private sealed class MapWalks(ITripMaps maps, Vector3 goal) : ILinkWalks
+    private sealed class MapWalks(ITripMaps maps, Vector3 goal, float rise = BesideRise) : ILinkWalks
     {
         public bool GoalBehindGate { get; private set; }
 
@@ -1443,7 +1470,7 @@ public static class TripPlanner
         {
             var walk = await maps.Walk(from, to, cancel).ConfigureAwait(false);
             if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return new LinkWalkAnswer(null, walk.Status == NavStatus.NotReady);
-            var (onFoot, reason, passing) = Judge(ground, to, range, maps);
+            var (onFoot, reason, passing) = Judge(ground, to, range, maps, to == goal ? rise : BesideRise);
             if (!onFoot && to == goal && reason == ClosedGate) GoalBehindGate = true;
             if (!onFoot) return new LinkWalkAnswer(null, passing);
             var points = ground.Corners.Count >= 2 ? ground.Corners : new[] { from, from };
@@ -1607,7 +1634,7 @@ public static class TripPlanner
             if (path.End == PathEnd.NeedsTiles) direct = direct with { Unbuilt = true };
             if (path.End == PathEnd.NeedsTiles || JoinedAtGoal(path, r, maps) && (!LandingVaries(r, variation) || direct.Failure != null)) return (direct, "");
             if (JoinedAtGoal(path, r, maps)) joined = new Landed(landing, direct, path.Length);
-            else airborneGoal = path.End == PathEnd.GoalOffMesh && r.To.Y - floor > BesideRise;
+            else airborneGoal = path.End == PathEnd.GoalOffMesh && r.To.Y - floor > r.Rise;
         }
         if (airborneGoal && miss <= MathF.Max(r.Range, Beside))
             return (new TripPlan(new[] { Along(air, mode, null, turns, takeOff) }, !r.Mounted, "", null), "");
@@ -1627,7 +1654,7 @@ public static class TripPlanner
         var (onFoot, why, passing) = JudgeLandingWalk(path, r, maps);
         if (onFoot && UpOnALedge(maps, path, r.To) is { } ledge) (onFoot, why) = (false, ledge);
         if (!onFoot) return MapFailure(L($"No way there: the flight lands {Vector3.Distance(landing, r.To):0} yalms from it, and from there {why}."), passing);
-        if (Joined(path, maps, r.To) && Near(landing, r.To, r.Range)) return new TripPlan(new[] { flight }, mount, "", null);
+        if (Joined(path, maps, r.To) && Near(landing, r.To, r.Range, r.Rise)) return new TripPlan(new[] { flight }, mount, "", null);
         var legs = new List<TripLeg> { flight };
         // Landed, the character is still on its mount.
         AddGround(legs, path.Corners, path.Links, r, turns.Riding);
@@ -1639,13 +1666,13 @@ public static class TripPlanner
         => walk.End == PathEnd.Complete && walk.CanWalkLinks() && !EndsAtGate(walk, maps, goal);
 
     private static bool JoinedAtGoal(GroundPath walk, TripRequest r, ITripMaps maps)
-        => Joined(walk, maps, r.To) && walk.Corners.Count > 0 && Near(walk.Corners[^1], r.To, r.Range);
+        => Joined(walk, maps, r.To) && walk.Corners.Count > 0 && Near(walk.Corners[^1], r.To, r.Range, r.Rise);
 
     private static (bool OnFoot, string Why, bool Passing) JudgeLandingWalk(GroundPath walk, TripRequest r, ITripMaps maps)
     {
-        var result = Judge(walk, r.To, r.Range, maps);
+        var result = Judge(walk, r.To, r.Range, maps, r.Rise);
         // A complete path can end beside a counter. A floor below a raised platform is too far down to use it.
-        if (result.OnFoot && MathF.Abs(walk.Corners[^1].Y - r.To.Y) > BesideRise)
+        if (result.OnFoot && MathF.Abs(walk.Corners[^1].Y - r.To.Y) > r.Rise)
             return (false, L("the walk from the landing ends on a different floor"), false);
         return result;
     }
@@ -1923,7 +1950,7 @@ public static class TripPlanner
         => ground.End is PathEnd.Unreachable or PathEnd.Complete && ground.Corners.Count > 0
             && ground.Corners[^1] != goal && maps?.QuestGateAhead(ground.Corners[^1], goal) == true;
 
-    private static (bool OnFoot, string Why, bool Passing) Judge(GroundPath ground, Vector3 goal, float range, ITripMaps? maps = null)
+    private static (bool OnFoot, string Why, bool Passing) Judge(GroundPath ground, Vector3 goal, float range, ITripMaps? maps = null, float rise = BesideRise)
     {
         if (EndsAtGate(ground, maps, goal)) return (false, ClosedGate, false);
         if (!ground.CanTraverseLinks()) return (false, L("the route needs a crossing the character cannot take"), false);
@@ -1935,7 +1962,7 @@ public static class TripPlanner
         }
         if (ground.Corners.Count == 0) return (false, L("the map found no way on foot"), false);
         var end = ground.Corners[^1];
-        if (ground.End == PathEnd.Complete || Near(end, goal, range)) return (true, "", false);
+        if (ground.End == PathEnd.Complete || Near(end, goal, range, rise)) return (true, "", false);
         var flat = Vector2.Distance(new Vector2(end.X, end.Z), new Vector2(goal.X, goal.Z));
         return (false, L($"on foot the map's way ends {flat:0} yalms short of it"), false);
     }
@@ -1947,10 +1974,11 @@ public static class TripPlanner
     public static bool WalkGetsThere(GroundPath ground, Vector3 goal, float range) => Judge(ground, goal, range).OnFoot;
 
     /// <summary>A way on the ground ending at <paramref name="a"/> gets to the goal (within its range, or right beside it, across; little above or below).</summary>
-    internal static bool GetsThere(Vector3 a, Vector3 goal, float range) => Near(a, goal, range);
+    internal static bool GetsThere(Vector3 a, Vector3 goal, float range, float rise = BesideRise) => Near(a, goal, range, rise);
 
-    private static bool Near(Vector3 a, Vector3 goal, float range)
-        => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(goal.X, goal.Z)) <= MathF.Max(range, Beside) && MathF.Abs(a.Y - goal.Y) <= BesideRise;
+    /// <summary>Within the range across (at least <see cref="Beside"/>) and <paramref name="rise"/> up or down (<see cref="TripRequest.Rise"/>).</summary>
+    private static bool Near(Vector3 a, Vector3 goal, float range, float rise)
+        => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(goal.X, goal.Z)) <= MathF.Max(range, Beside) && MathF.Abs(a.Y - goal.Y) <= MathF.Max(rise, BesideRise);
 
     private static string NoFlight(NavStatus flight) => flight switch
     {

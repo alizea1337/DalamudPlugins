@@ -1575,7 +1575,7 @@ public sealed partial class Trip
         var distance = Vector3.Distance(at, request.To);
         var reached = flying ? distance <= MathF.Max(request.Range, TripPlanner.Beside)
             : request.PreciseEnd ? PathFollower.AtStandingPosition(at, request.To, request.Range)
-            : TripPlanner.GetsThere(at, request.To, request.Range);
+            : TripPlanner.GetsThere(at, request.To, request.Range, request.Rise);
         return reached ? 0f : distance;
     }
 
@@ -1638,8 +1638,10 @@ public sealed partial class Trip
         var goal = request.To;
         if (f.Flying) return Vector3.Distance(at, goal) <= finalArrive;
         if (request.PreciseEnd) return PathFollower.AtStandingPosition(at, goal, finalArrive);
-        return Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(goal.X, goal.Z)) <= finalArrive
-               && MathF.Abs(at.Y - goal.Y) <= MathF.Max(PathFollower.FloorRise, finalArrive);
+        // A caller that allows more height than usual (a big target reached from lower down: TripRequest.Rise) is stopped at that height too.
+        var rise = MathF.Max(PathFollower.FloorRise, finalArrive);
+        if (request.Rise > TripPlanner.BesideRise) rise = MathF.Max(rise, request.Rise);
+        return Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(goal.X, goal.Z)) <= finalArrive && MathF.Abs(at.Y - goal.Y) <= rise;
     }
 
     private Steering Steer(TripSense s, bool inAir)

@@ -304,8 +304,9 @@ public sealed class TripDriver
         if (last.Points.Count == 0) return false;
         var end = last.Points[^1];
         if (latest.PreciseEnd) return last.Kind == LegKind.Walk && PathFollower.AtStandingPosition(end, latest.To, latest.Range);
-        if (Vector3.Distance(end, latest.To) > latest.Range) return false;
-        return last.Kind == LegKind.Walk && TripPlanner.GetsThere(end, latest.To, latest.Range)
+        // Across the range; the height is the request's own allowance (TripRequest.Rise).
+        if (Vector3.Distance(end, latest.To) > MathF.Sqrt(latest.Range * latest.Range + latest.Rise * latest.Rise)) return false;
+        return last.Kind == LegKind.Walk && TripPlanner.GetsThere(end, latest.To, latest.Range, latest.Rise)
             || last is { Kind: LegKind.Fly, Land: false };
     }
 

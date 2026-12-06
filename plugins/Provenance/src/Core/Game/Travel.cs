@@ -134,6 +134,19 @@ internal sealed unsafe partial class Travel
     private uint hopTo;
     /// <summary>Already hopped (or the area is only reached through the aethernet): walk the rest.</summary>
     private bool hopped;
+    /// <summary>
+    /// The trip goes to a main aetheryte's crystal (an aethernet hop, Foundation's aetheryte): its base is wide, so the walk is asked for
+    /// the whole range, not a yalm less (the plaza can start further out than that: Foundation's at about 5.8), and the trip counts as there
+    /// from as far below the crystal as Travel's own arrival rule takes it (<see cref="WalkRise"/>).
+    /// </summary>
+    private bool mainCrystal;
+    /// <summary>The range the walk is asked for: a yalm less than the trip's own reach (a margin for stopping), a main crystal's whole range.</summary>
+    private float WalkWithin => mainCrystal ? range : Math.Max(1, range - 1);
+    /// <summary>
+    /// How far above or below the target the walk counts as there (<see cref="Logic.Nav.Move.TripRequest.Rise"/>): for a main crystal Travel's
+    /// own arrival rule on the ground (the larger of <see cref="MaxRise"/> and a yalm less than the range), else the navigator's usual (0).
+    /// </summary>
+    private float WalkRise => mainCrystal ? Math.Max(MaxRise, range - 1f) : 0f;
     /// <summary>The area has no aetheryte of its own; a teleport can't restart the trip.</summary>
     private bool aethernetOnly;
     private int tries;
@@ -295,6 +308,7 @@ internal sealed unsafe partial class Travel
         walkDeadline = DateTime.UtcNow.AddMinutes(5);
         hopFrom = hopTo = 0;
         hopped = !useAethernet;
+        mainCrystal = false;
         aethernetOnly = false;
         crystalTrip = null;
         walkLeg = new();
@@ -349,6 +363,7 @@ internal sealed unsafe partial class Travel
         crystalTrip = new Travel { hopped = true };
         crystalTrip.GoTo(L("Foundation's aetheryte"), Foundation, new Vector2(crystal.X, crystal.Z), MainCrystalRange, () => Interact.Crystal(FoundationAetheryte)?.Position);
         crystalTrip.hopped = true;
+        crystalTrip.mainCrystal = true;
         Enter(State.ToFirmament, 180);
     }
 
@@ -375,6 +390,7 @@ internal sealed unsafe partial class Travel
             Teleporter.IsMainAetheryte(from) ? MainCrystalRange : ShardRange,
             () => Interact.Crystal(from)?.Position);
         crystalTrip.hopped = true; // the walk to the crystal itself never hops
+        crystalTrip.mainCrystal = Teleporter.IsMainAetheryte(from);
         Enter(State.ToCrystal, 120);
     }
 
@@ -491,7 +507,11 @@ internal sealed unsafe partial class Travel
                 }
                 if (Interact.SkipTalk()) { nextTry = DateTime.UtcNow.AddSeconds(0.3); return; }
                 if (DateTime.UtcNow > deadline || ++tries > 6) { Fail(L("Foundation's aetheryte didn't open its menu.")); return; }
-                if (Interact.Crystal(FoundationAetheryte) is { } crystal) Interact.With(crystal, travels: true);
+                if (Interact.Crystal(FoundationAetheryte) is { } crystal)
+                {
+                    NoteCrystalReach(crystal);
+                    Interact.With(crystal, travels: true);
+                }
                 nextTry = DateTime.UtcNow.AddSeconds(1.5);
                 return;
             }
@@ -546,6 +566,7 @@ internal sealed unsafe partial class Travel
                 if (Interact.Crystal(hopFrom) is { } crystalObj)
                 {
                     var away = Interact.Distance(crystalObj);
+                    NoteCrystalReach(crystalObj);
                     aethernetSaw = Interact.With(crystalObj, travels: true)
                         ? L($"talking to the crystal ({away:0.0} yalms away) opened nothing")
                         : L($"the crystal ({away:0.0} yalms away) couldn't be talked to");
@@ -645,12 +666,14 @@ internal sealed unsafe partial class Travel
     /// <summary>Keep the navigator's request ID so a transport event on this walk can run until its own deadline.</summary>
     /// <param name="openSpot">The walk heads for the open spot near a target under a roof (or its door), or out of a building: a flight lands on it as found.</param>
     /// <param name="rideFollows">Travel mounts up straight after this walk (a walk out of a building): no Sprint on it.</param>
+    /// <param name="rise">How far above or below the destination the walk counts as there (<see cref="WalkRise"/>); 0: the navigator's usual.</param>
     private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null, bool fixedGround = false,
-        RouteFloor floor = RouteFloor.Exact, bool followTarget = false, bool variedEnd = false, bool openSpot = false, bool rideFollows = false)
+        RouteFloor floor = RouteFloor.Exact, bool followTarget = false, bool variedEnd = false, bool openSpot = false, bool rideFollows = false,
+        float rise = 0f)
     {
         // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
         var accepted = within is { } range ? Vnav.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
-                exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows)
+                exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise)
             : Vnav.MoveTo(destination, fly, mayMount, floor: floor);
         var planning = accepted && Vnav.IsOwn && Vnav.Pathfinding;
         walkLeg.Issued(accepted ? Vnav.ActiveRequest : null, fixedGround ? destination : null, followTarget ? destination : null, floor, planning);
@@ -899,9 +922,10 @@ internal sealed unsafe partial class Travel
             if (retarget && !foundTarget && !(walkLeg.Owns(active) && Vnav.Pathfinding)) Vnav.Stop();
             flying = MayMount && (Services.Condition[ConditionFlag.InFlight] || !NoFly &&
                 TravelLeg.MayTakeOff(Vnav.IsOwn, Services.Condition[ConditionFlag.Mounted] || Services.Condition[ConditionFlag.Diving], MayFlyHere()));
-            if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : landing != null ? LandingSpotWithin : Math.Max(1, range - 1),
+            if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : landing != null ? LandingSpotWithin : WalkWithin,
                 fixedGround: !Vnav.IsOwn && exact == null && follow, floor: routeFloor, followTarget: follow,
                 variedEnd: variedEnd && outSpot == null && landing == null, openSpot: outSpot != null || landing != null,
+                rise: outSpot == null && landing == null ? WalkRise : 0f,
                 rideFollows: walkingOut && !OnFoot && !onFootRest && Vector3.Distance(me, target) > RideFrom))
             {
                 walkingTo = dest;
@@ -995,7 +1019,7 @@ internal sealed unsafe partial class Travel
             return true;
         }
         if (DateTime.UtcNow > walkDeadline) { Vnav.Stop(); Fail(L($"Took too long to reach {what}.")); return true; }
-        if (step == TravelMapStep.UpdateGoal && MoveTo(goal, flying, MayMount, Math.Max(1, range - 1), floor: floor, followTarget: true, variedEnd: variedEnd))
+        if (step == TravelMapStep.UpdateGoal && MoveTo(goal, flying, MayMount, WalkWithin, floor: floor, followTarget: true, variedEnd: variedEnd, rise: WalkRise))
         {
             walkingTo = lastIssuedTo = goal;
             lastIssue = DateTime.UtcNow;
@@ -1538,6 +1562,18 @@ internal sealed unsafe partial class Travel
         if (FirmamentShardObject(firmamentFrom) is { } shard) Interact.With(shard, travels: true);
         listSince = default;
         nextTry = DateTime.UtcNow.AddSeconds(2);
+    }
+
+    /// <summary>
+    /// The debug log's line on where a crystal is talked to from: how far away, how far across and how far above or below it (the walk may
+    /// end on a plaza several yalms below a main crystal; whether the game takes it from there shows only in game).
+    /// </summary>
+    private void NoteCrystalReach(Dalamud.Game.ClientState.Objects.Types.IGameObject crystal)
+    {
+        if (Services.Objects.LocalPlayer is not { } me) return;
+        var at = me.Position;
+        var across = Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(crystal.Position.X, crystal.Position.Z));
+        Note($"{what}: talking to the crystal from {Vector3.Distance(at, crystal.Position):0.0} yalms ({across:0.0} across, {at.Y - crystal.Position.Y:+0.0;-0.0} up or down)");
     }
 
     private void StartAethernet()

@@ -142,6 +142,9 @@ public sealed class NavTripMaps : ITripMaps
     public Vector3? JoinedGroundNear(Vector3 point, float across, float rise, Vector3 from)
         => maps.NearestJoined(point, across, rise, from, noPockets: true) is { IsReady: true } near ? near.Value : null;
 
+    public IReadOnlyList<Vector3> StandIns(Vector3 goal, float range, float rise, Vector3 from, Vector3 lean, int most)
+        => maps.StandIns(goal, range, rise, from, lean, most);
+
     public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance) => maps.GroundCurve(trip, points, clearance);
 
     public IReadOnlyList<float?>? WalkCosts(Vector3 goal, IReadOnlyList<Vector3> points, float reach) => maps.WalkCosts(trip, goal, points, reach);

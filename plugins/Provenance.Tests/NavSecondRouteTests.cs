@@ -217,6 +217,12 @@ public class NavSecondRouteTests
         Assert.Equal(RouteKind.Ground, far.Kind);
         Assert.DoesNotContain(far.Candidates, c => c.Kind == RouteKind.SecondGround);
         Assert.Contains("second ground: slower than the leeway", RouteChoice.Line(far));
+        // From 20 yalms out the search round the line keeps to the gap (round the south costs more than sharing the first's line), and
+        // the via points come back to the same way: passed over as the first way again, not as too slow.
+        var near = Plan(new GroundMaps(slow), OnFoot(new Vector3(-20, 0, 45), new Vector3(20, 0, 45)), new TripVariation(3));
+        Assert.Equal(RouteKind.Ground, near.Kind);
+        Assert.DoesNotContain(near.Candidates, c => c.Kind == RouteKind.SecondGround);
+        Assert.Contains("second ground: shares 100 % with the first", RouteChoice.Line(near));
     }
 
     [Fact]

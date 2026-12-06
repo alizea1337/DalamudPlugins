@@ -79,6 +79,9 @@ public sealed class LoadedTripMaps(GroundMap ground, AirMap? air, ZoneFixes fixe
 
     public Vector3? JoinedGroundNear(Vector3 point, float across, float rise, Vector3 from) => ground.NearestJoined(point, across, rise, from, noPockets: true);
 
+    public IReadOnlyList<Vector3> StandIns(Vector3 goal, float range, float rise, Vector3 from, Vector3 lean, int most)
+        => ground.StandIns(goal, range, rise, from, lean, most);
+
     public IReadOnlyList<float?>? WalkCosts(Vector3 goal, IReadOnlyList<Vector3> points, float reach) => ground.WalkCosts(goal, points, reach);
 
     public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance)

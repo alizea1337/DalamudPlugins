@@ -1103,6 +1103,83 @@ public sealed class GroundMap : IDisposable
         });
 
     /// <summary>
+    /// Ground to stand on near a goal that stands on no ground of its own (a city aetheryte's crystal on its wide base), nearest
+    /// <paramref name="lean"/> first, at most <paramref name="most"/>: the point of each walkable polygon nearest <paramref name="lean"/> that
+    /// lies within <paramref name="range"/> of the goal across and <paramref name="rise"/> up or down, off any closed pocket the character
+    /// isn't on (the base's own top), and with a clear line on the ground towards the goal: from the point the ground runs on (the map's
+    /// own ray along it finds it clear) and then stops for good before the goal. A line that leaves the ground and meets it again before
+    /// the goal crosses something (a wall, a gap) with ground beyond it: the point is behind that, not at the goal's foot. Whether the
+    /// character can walk there is the planner's to find out (a path to it).
+    /// </summary>
+    public IReadOnlyList<Vector3> StandIns(Vector3 goal, float range, float rise, Vector3 from, Vector3 lean, int most)
+        => Read((goal, range, rise, from, lean, most), static (map, s, q) =>
+        {
+            map.Locate(s, q.from, 1f, map.Settings.AgentHeight, out var startRef, out _);
+            var found = Collect(s, Rc(q.goal), new RcVec3f(q.range, q.rise, q.range), map.walkFilter);
+            var polygons = s.Box[..found];
+            var near = new List<(float D, Vector3 At)>();
+            var pockets = new HashSet<long>();
+            var open = new HashSet<long>();
+            bool Pocket(long poly)
+            {
+                if (poly == startRef || open.Contains(poly)) return false;
+                if (pockets.Contains(poly)) return true;
+                var island = map.Closed(poly, PocketLimit);
+                if (island != null && !island.Contains(startRef)) { pockets.UnionWith(island); return true; }
+                open.Add(poly);
+                return false;
+            }
+            foreach (var poly in polygons)
+            {
+                if (s.Query.ClosestPointOnPoly(poly, Rc(q.lean), out var closest, out _).Failed()) continue;
+                var at = V(closest);
+                if (Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(q.goal.X, q.goal.Z)) > q.range || MathF.Abs(at.Y - q.goal.Y) > q.rise) continue;
+                if (Pocket(poly)) continue;
+                near.Add((Vector3.DistanceSquared(at, q.lean), at));
+            }
+            near.Sort((a, b) => a.D.CompareTo(b.D));
+            var picked = new List<Vector3>();
+            foreach (var (_, at) in near)
+            {
+                if (picked.Count >= q.most) break;
+                if (picked.Exists(p => Vector3.DistanceSquared(p, at) < 1f) || !map.FacesGoal(s, at, q.goal, Pocket)) continue;
+                picked.Add(at);
+            }
+            return (IReadOnlyList<Vector3>)picked;
+        });
+
+    /// <summary>The line from a stand-in to its goal is looked at every this many yalms across.</summary>
+    private const float FacingStep = 0.5f;
+
+    /// <summary>
+    /// Whether the ground runs on from <paramref name="at"/> towards <paramref name="goal"/>, clear by the map's ray, and then stops for good
+    /// before it (closed pockets, as <paramref name="pocket"/> says, aren't ground here): <see cref="StandIns"/>.
+    /// </summary>
+    private bool FacesGoal(Searcher s, Vector3 at, Vector3 goal, Func<long, bool> pocket)
+    {
+        var flat = new Vector2(goal.X - at.X, goal.Z - at.Z);
+        var length = flat.Length();
+        if (length < FacingStep) return true;
+        var lastGround = at;
+        var left = false;
+        for (var d = FacingStep; d < length; d += FacingStep)
+        {
+            var x = at.X + flat.X * d / length;
+            var z = at.Z + flat.Y * d / length;
+            var y = at.Y + (goal.Y - at.Y) * d / length;
+            var ground = Height(s, x, z, y, Settings.AgentClimb + 1f, walkOnly: true, out var polygon) is { } h && !pocket(polygon) ? h : (float?)null;
+            if (ground is not { } height)
+            {
+                left = true;
+                continue;
+            }
+            if (left) return false;
+            lastGround = new Vector3(x, height, z);
+        }
+        return lastGround == at || TurnClear(s, at, lastGround);
+    }
+
+    /// <summary>
     /// <see cref="Locate"/>, nearest first, leaving out polygons on a closed pocket (fewer than <see cref="PocketLimit"/>
     /// polygons all told) that <paramref name="startRef"/> isn't on.
     /// </summary>
