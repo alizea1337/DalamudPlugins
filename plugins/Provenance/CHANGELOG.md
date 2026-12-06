@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.36.1
+
+**Scrip exchange no longer crashes the game, and starting with full bags**
+
+- **Scrip exchange.** Buying at a scrip exchange (for example the folklore tomes at Rowena's representative) could crash the game: Provenance picked the page by its place in the game's data rather than in the window's list, and then went through the subpages blindly. It now picks pages and subpages only from what the window actually lists, looks at each real subpage once, and stops with a reason instead of guessing.
+- **Starting with full bags.** When your bags are at the free-slot limit but hold collectables the scrip round turns in, the run can start: it turns them in first. It only starts when that frees enough slots and your scrips have room under their cap; otherwise the Start button says why.
+
 ## 0.36.0
 
 **Scrips from several collectables, the crafting log in batches, and materia between crafts**
