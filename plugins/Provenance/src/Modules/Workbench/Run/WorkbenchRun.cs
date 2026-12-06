@@ -10,6 +10,7 @@ using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Scrips;
 using Provenance.Core.Workers;
 using Provenance.Modules.Workbench.Data;
+using Provenance.Modules.Workbench.Game;
 using Provenance.Modules.Workbench.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -34,6 +35,8 @@ internal sealed class WorkbenchRun : IActivity
     private ulong character;
     private DateTime started, loadingSince;
     private string? stopReason;
+    /// <summary>The run crafts a Cosmic recipe: it ends when the mission does.</summary>
+    private bool cosmicRun;
     private bool stopProblem;
 
     public WorkbenchRun(CoreContext core)
@@ -100,6 +103,7 @@ internal sealed class WorkbenchRun : IActivity
         var min = core.Config.Security.MinFreeSlots;
         if (FullBags.SlotStop(Stock.FreeSlots(), min, false)) return L($"Only {min} inventory slots left: make some room first.");
         if (Stock.InBags() is not { } bags) return L("Wait for your bags to finish loading.");
+        if (catalog.Recipe(recipe.RecipeId) == null && catalog.CosmicRecipe(recipe.RecipeId) != null) return StartCosmic(recipe, crafts, catalog);
         var options = core.Plans.OptionsFor(catalog);
         var most = BagCrafts.Most(recipe, catalog, bags, options);
         var count = crafts ?? most;
@@ -114,10 +118,47 @@ internal sealed class WorkbenchRun : IActivity
         if (WorkbenchPreview.JobBlocker(plan.Plan.CraftSteps.Select(l => l.Recipe!)) is { } partJob) return partJob;
 
         var jobs = plan.Plan.CraftSteps.Select(l => new CraftJob(l.Recipe!, l.Crafts, aimForHq && l.Recipe!.CanHq)).ToList();
+        Begin(recipe, plan.Crafts, jobs, $"HQ {aimForHq}");
+        var name = catalog.ItemName(recipe.ItemId);
+        var parts = jobs.Count - 1;
+        Note(parts == 0 ? L($"Crafting {plan.Crafts}× {name} from your bags.")
+            : parts == 1 ? L($"Crafting {plan.Crafts}× {name} from your bags, with 1 part made first.")
+            : L($"Crafting {plan.Crafts}× {name} from your bags, with {parts} parts made first."));
+        return null;
+    }
+
+    /// <summary>
+    /// A recipe from the Cosmic crafting log: only while its mission is under way (the game opens it for nothing else),
+    /// the recipe alone, from the bags and the Cosmopouch, through the mission's crafting log, always for full quality (a
+    /// Cosmic craft scores by its quality, a collectable's collectability is a tenth of it), as the Cosmic loop crafts.
+    /// </summary>
+    private string? StartCosmic(RecipeInfo recipe, int? crafts, GameCatalog catalog)
+    {
+        if (CraftingLog.CosmicBlocker(recipe.RecipeId) is { } mission)
+        {
+            DebugLog.Write(Key, $"cosmic recipe {recipe.RecipeId} not started: mission under way {CraftingLog.ActiveMission}, its recipes [{string.Join(",", CraftingLog.MissionRecipes(CraftingLog.ActiveMission))}]");
+            return mission;
+        }
+        var most = CosmicLogCrafts.Most(recipe, GameState.BagCount);
+        var count = crafts ?? most;
+        if (count < 1 || most < count)
+        {
+            if (most > 0) return most == 1 ? L("Your bags hold enough for only 1 craft.") : L($"Your bags hold enough for only {most} crafts.");
+            var first = CosmicLogCrafts.Short(recipe, 1, GameState.BagCount).FirstOrDefault();
+            return first == null ? L("Your bags don't hold enough for one craft.") : L($"Your bags lack {first.Missing}× {catalog.ItemName(first.ItemId)} for one craft.");
+        }
+        Begin(recipe, count, [new CraftJob(recipe, count, true, null, Cosmic: true)], $"cosmic, mission {CraftingLog.ActiveMission}, full quality");
+        Note(L($"Crafting {count}× {catalog.ItemName(recipe.ItemId)} in the Cosmic crafting log, for full quality."));
+        return null;
+    }
+
+    private void Begin(RecipeInfo recipe, int crafts, List<CraftJob> jobs, string how)
+    {
         core.Plans.CheckCharacter();
         character = Services.PlayerState.ContentId;
         Target = recipe;
-        Wanted = plan.Crafts;
+        Wanted = crafts;
+        cosmicRun = jobs.Any(j => j.Cosmic);
         active = true;
         Paused = Pausing = false;
         Problem = false;
@@ -128,15 +169,9 @@ internal sealed class WorkbenchRun : IActivity
         core.Config.LastLoop = Key;
         core.Config.Save();
         DebugLog.BeginSession(Key);
-        DebugLog.Write(Key, $"recipe {recipe.RecipeId} (item {recipe.ItemId}), {plan.Crafts} crafts, HQ {aimForHq}, jobs [{string.Join(", ", jobs.Select(j => $"{j.Recipe.RecipeId}x{j.Crafts}{(j.Hq ? " HQ" : "")}"))}]");
-        var name = catalog.ItemName(recipe.ItemId);
-        var parts = jobs.Count - 1;
-        Note(parts == 0 ? L($"Crafting {plan.Crafts}× {name} from your bags.")
-            : parts == 1 ? L($"Crafting {plan.Crafts}× {name} from your bags, with 1 part made first.")
-            : L($"Crafting {plan.Crafts}× {name} from your bags, with {parts} parts made first."));
+        DebugLog.Write(Key, $"recipe {recipe.RecipeId} (item {recipe.ItemId}), {crafts} crafts, {how}, jobs [{string.Join(", ", jobs.Select(j => $"{j.Recipe.RecipeId}x{j.Crafts}{(j.Hq ? " HQ" : "")}{(j.Cosmic ? " cosmic" : "")}"))}]");
         crafter.Begin(jobs);
         Status = L("Crafting");
-        return null;
     }
 
     public void Tick()
@@ -190,6 +225,9 @@ internal sealed class WorkbenchRun : IActivity
         var min = core.Config.Security.MinFreeSlots;
         if (stopReason == null && !crafter.ExtractingMateria && FullBags.SlotStop(Stock.FreeSlots(), min, false))
             Stop(L($"Only {min} inventory slots left."), true);
+        // A Cosmic recipe opens only during its mission: once the mission is gone, nothing more can be crafted.
+        if (stopReason == null && cosmicRun && CraftingLog.ActiveMission == 0)
+            Stop(L("The Cosmic mission ended, so its recipe can't be crafted any more."), true);
         var minutes = core.Config.Security.MaxRunMinutes;
         if (stopReason == null && minutes > 0 && now - started > TimeSpan.FromMinutes(minutes))
             Stop(L($"The run reached its time limit of {minutes} minutes (Security tab)."), true);
