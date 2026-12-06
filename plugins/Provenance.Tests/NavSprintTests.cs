@@ -395,7 +395,7 @@ public class NavSprintTests
     }
 
     [Fact]
-    public void JogNeverSpeedsARideOrAJumpsRunUp()
+    public void JogNeverSpeedsARideOrChangesACrossingsTime()
     {
         var jogging = new TripTimeModel { Jogging = true };
         var far = new Vector3(0, 0, 200);
@@ -403,7 +403,7 @@ public class NavSprintTests
         var edge = new Vector3(0, 0, 100);
         var landing = new Vector3(0, 0, 104);
         var plan = new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, edge]), Leap(edge, landing)], false, "", null);
-        // The crossing keeps its own time: the jump's arc is the same whatever the pace before it.
+        // The crossing keeps its own time in the estimate. (Whether its arc still holds at Jog's pace is the map's matter, JumpFinder, which checks the running pace only.)
         Assert.Equal(TripTimeModel.Starting.Estimate(plan, Asked(landing)).Estimate![TripTimeKind.Crossing],
             jogging.Estimate(plan, Asked(landing)).Estimate![TripTimeKind.Crossing], 3);
     }
