@@ -76,6 +76,12 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     public Vector3? EndSpot { get; init; }
 
     /// <summary>
+    /// The varied spot the trip got stuck on the way to (null: none): no later plan of the trip ends near it
+    /// (<see cref="Move.EndSpot.AwayFromBlocked"/>), since its draws, keyed on the goal, would give it again.
+    /// </summary>
+    public Vector3? BlockedEnd { get; init; }
+
+    /// <summary>
     /// The landing the trip's flight came down on, from the last plan that drew one (null: none): a re-plan lands there again
     /// while it is still one of the spots that work, so the mount doesn't change its mind on the way in (<see cref="LandingChoice"/>).
     /// </summary>

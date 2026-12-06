@@ -343,4 +343,59 @@ public class TravelLegTests
     public void ARouteCanIncludeTakeoffIfTheNavigatorCanMountOrThePlayerIsMounted(
         bool navigatorCanMount, bool mounted, bool flightUnlocked, bool expected)
         => Assert.Equal(expected, TravelLeg.MayTakeOff(navigatorCanMount, mounted, flightUnlocked));
+
+    /// <summary>
+    /// Travel walking to a node it gathers from within 2.8 (the trip asked for 1.8) on foot, frame by frame, as it asks each frame
+    /// whether it has arrived. Returns where Travel said it arrived and whether the trip was over then.
+    /// </summary>
+    private static (Vector3 At, bool TripOver) WalkUntilTravelArrives(TripPlan plan, TripRequest request, float travelRange)
+    {
+        var driver = new TripDriver();
+        driver.Go(request, 132, 0);
+        driver.Planned(plan, 0);
+        var at = request.From;
+        var facing = Heading.Of(plan.Legs[0].Points[1] - at);
+        for (var t = 0.0; t < 30; t += 1 / 30.0)
+        {
+            if (TravelLeg.Arrives(at, request.To, travelRange, 10f, driver.Trip is { ToEndSpot: true })) return (at, !driver.Busy);
+            var o = driver.Tick(new NavWorld(new TripSense(t, at, facing, Mounted: false, Flying: false, Diving: false, Busy: false), 132));
+            if (o.Move)
+            {
+                var dir = Heading.Direction(o.Heading);
+                at += new Vector3(dir.X, 0, dir.Z) * (6f / 30f);
+                facing = o.Heading;
+            }
+        }
+        throw new InvalidOperationException("Travel never arrived.");
+    }
+
+    [Fact]
+    public void ATripToAVariedEndSpotIsNotCutShortAtTheEdgeOfTravelsRange()
+    {
+        // The spot lies 1.9 from the node (inside 2.8 less 0.6), on the side the walk comes from.
+        var node = new Vector3(0, 0, 30);
+        var spot = new Vector3(-1.1f, 0, 28.45f);
+        var request = new TripRequest(Vector3.Zero, node, 1.8f, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false)
+            { VariedEnd = true, EndRange = 2.8f };
+        var plan = new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, spot])], false, "", null) { EndSpot = spot };
+
+        var (at, over) = WalkUntilTravelArrives(plan, request, 2.8f);
+
+        // Not at the edge of the 2.8 (where the game would already let it gather): only once the trip is over, at its spot.
+        Assert.True(over, $"Travel arrived at {at} while the trip was still walking to its spot");
+        Assert.True(Vector2.Distance(new(at.X, at.Z), new(spot.X, spot.Z)) <= 0.5f + 0.2f + 0.01f, $"arrived at {at}, not at the spot {spot}");
+    }
+
+    [Fact]
+    public void ATripWithoutAnEndSpotArrivesAtTheEdgeOfTravelsRangeAsBefore()
+    {
+        var node = new Vector3(0, 0, 30);
+        var request = new TripRequest(Vector3.Zero, node, 1.8f, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
+        var plan = new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, node])], false, "", null);
+
+        var (at, over) = WalkUntilTravelArrives(plan, request, 2.8f);
+
+        Assert.False(over);
+        Assert.InRange(Vector3.Distance(at, node), 2.8f - 0.2f - 0.01f, 2.8f);
+    }
 }

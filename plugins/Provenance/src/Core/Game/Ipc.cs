@@ -120,18 +120,24 @@ internal interface INavigator
     Vector3? CoveredFloor(Vector3 guess) => null;
     /// <summary>The trip is bringing the character down (a flight that lands lies ahead or is under way); vnavmesh: never said.</summary>
     bool Landing { get; }
+    /// <summary>
+    /// The trip is walking to the varied spot it ends at, inside its caller's range (<see cref="Logic.Nav.Move.Trip.ToEndSpot"/>):
+    /// the caller lets it get there before judging whether it has arrived; vnavmesh: never.
+    /// </summary>
+    bool ToEndSpot => false;
     /// <param name="mayMount">It may mount up on its own (Provenance's navigation only; vnavmesh never mounts).</param>
     bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact);
-    /// <param name="variedEnd">
-    /// The trip may end anywhere inside <paramref name="range"/> (an NPC, a vendor, an ordinary node): Provenance's own navigation
-    /// then ends at a varied spot on the side it arrives from; vnavmesh ignores it.
+    /// <param name="variedWithin">
+    /// The caller's own range (its reach to talk or gather, wider than <paramref name="range"/>), when the trip may end anywhere inside
+    /// it (an NPC, a vendor, an ordinary node): Provenance's own navigation then ends at a varied spot on the side it arrives from,
+    /// inside it; 0: the end is as asked. vnavmesh ignores it.
     /// </param>
     /// <param name="exactLanding">
     /// A flight comes down on the first landing that works (a landing the player saved): Provenance's own navigation otherwise varies
     /// it a little (<see cref="TripRequest.ExactLanding"/>); vnavmesh ignores it.
     /// </param>
     bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
-        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, bool variedEnd = false, bool exactLanding = false);
+        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false);
     Vector3? FlagPoint { get; }
     Vector3? NearestPoint(Vector3 near, float halfXz, float halfY);
     void Stop();
@@ -163,7 +169,7 @@ internal sealed class Vnavmesh : INavigator
     public Vector3? FlagPoint => Ipc.Func<Vector3?>("vnavmesh.Query.Mesh.FlagToPoint");
 
     public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
-        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, bool variedEnd = false, bool exactLanding = false)
+        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false)
         => Ipc.Func<Vector3, bool, float, bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo", destination, fly, range, false);
 
     public Vector3? NearestPoint(Vector3 near, float halfXz, float halfY)
@@ -245,6 +251,9 @@ internal static class Vnav
     /// <summary>Provenance's own navigation is bringing the character down (<see cref="Logic.Nav.Move.Trip.Landing"/>); never with vnavmesh.</summary>
     public static bool Landing => Current.Landing;
 
+    /// <summary>Provenance's own navigation is walking to the varied spot its trip ends at (<see cref="Logic.Nav.Move.Trip.ToEndSpot"/>); never with vnavmesh.</summary>
+    public static bool ToEndSpot => Current.ToEndSpot;
+
     /// <summary>
     /// Still moving on a trip given a time to finish: with vnavmesh until then; with Provenance's own navigation for as
     /// long as its trip runs (it lands, and its own limits bound it), so a caller never presses dismount over it.
@@ -259,8 +268,8 @@ internal static class Vnav
 
     /// <summary>Walks until within <paramref name="range"/> of the destination.</summary>
     public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
-        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, bool variedEnd = false, bool exactLanding = false)
-        => Current.MoveCloseTo(destination, fly, range, mayMount, preciseEnd, mapWaitSeconds, floor, variedEnd, exactLanding);
+        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false)
+        => Current.MoveCloseTo(destination, fly, range, mayMount, preciseEnd, mapWaitSeconds, floor, variedWithin, exactLanding);
 
     /// <summary>Closest point on the walkable mesh to a spot (height guessed from where the player stands).</summary>
     public static Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => Current.NearestPoint(near, halfXz, halfY);

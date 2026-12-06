@@ -208,6 +208,12 @@ public sealed partial class Trip
         }
     }
 
+    /// <summary>
+    /// Walking to the varied spot its way ends at (<see cref="EndSpot"/>), for the goal it was planned for: the caller lets the trip
+    /// finish there instead of stopping it at the edge of its own range, which the spot lies inside of.
+    /// </summary>
+    public bool ToEndSpot => !Over && endSpot != null && ReferenceEquals(endSpotFor, request);
+
     /// <param name="seed">
     /// The trip's seed: for the small variations of the movement (the wander, pauses, where it stops) and, as
     /// <see cref="Variation"/>, for every plan of the trip.
@@ -272,7 +278,7 @@ public sealed partial class Trip
     public TripVariation Variation => variation with
     {
         Keep = stuckReplan ? null : Chosen, TakeBest = stuckReplan, BowSide = bowSide, Raise = raise, RaisedBy = RaisedNow(), EndSpot = endSpot,
-        Landing = landing,
+        Landing = landing, BlockedEnd = blockedEnd,
     };
 
     /// <summary>
@@ -291,6 +297,8 @@ public sealed partial class Trip
     }
     /// <summary>The varied spot the trip's way ends at (null: none), kept for re-plans while it lies inside the goal's range.</summary>
     private Vector3? endSpot;
+    /// <summary>The varied spot the trip got stuck on the way to (null: none): no later plan ends near it.</summary>
+    private Vector3? blockedEnd;
     /// <summary>The landing a plan drew among several (null: none yet), kept for re-plans while it still works.</summary>
     private Vector3? landing;
     /// <summary>The request the way to <see cref="endSpot"/> was planned for: a new goal meanwhile stops the way as before.</summary>
@@ -414,7 +422,7 @@ public sealed partial class Trip
         raise ??= plan.Raise;
         // Every plan says where it ends: a re-plan keeps the spot while it still fits, a new goal may need another or none.
         // (A spot outside the range now asked, the request having changed while the plan was made, isn't one.)
-        endSpot = plan.EndSpot is { } spot && Across(spot, request.To) < request.Range ? spot : null;
+        endSpot = plan.EndSpot is { } spot && Across(spot, request.To) < request.SpotRange ? spot : null;
         endSpotFor = request;
         if (plan.Landing is { } drawn) landing = drawn;
         stuckReplan = false;
@@ -434,7 +442,8 @@ public sealed partial class Trip
             TimeLimit = limit;
             deadline = now + TimeLimit;
         }
-        ShortBy = WayEnd is { } end && legs[^1] is not { Kind: LegKind.Fly, Land: true } and not { Kind: LegKind.Link }
+        // A way to a varied spot gets there: the spot is placed only on a way that does, inside the caller's own range.
+        ShortBy = endSpot == null && WayEnd is { } end && legs[^1] is not { Kind: LegKind.Fly, Land: true } and not { Kind: LegKind.Link }
             ? DistanceShort(end, legs[^1].Kind == LegKind.Fly) : 0f;
         groundGuard.Recovered(now);
         airGuard.Recovered(now);
@@ -908,6 +917,8 @@ public sealed partial class Trip
                 asides++;
                 asideHeading = Heading.Wrap(wanted + (left ? 1 : -1) * MathF.PI / 2);
                 stuckReplan = true;
+                // Stuck on the way to the varied spot: what blocks it is likely there, and the draws (keyed on the goal) would give it again.
+                if (ToEndSpot && leg == legs.Count - 1) (blockedEnd, endSpot) = (endSpot, null);
                 Enter(TripPhase.StepAside, s.Time);
                 return TripOrder.Still();
             case StuckVerdict.Fail:

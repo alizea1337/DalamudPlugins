@@ -54,7 +54,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     {
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
         "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra", "--bow-side", "--raise",
-        "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing",
+        "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing", "--end-range", "--blocked-end",
     };
 
     /// <summary>
@@ -107,6 +107,11 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             parts.Add("--end-spot");
             parts.Add(string.Join("/", Number(spot.X), Number(spot.Y), Number(spot.Z)));
         }
+        if (variation.BlockedEnd is { } blocked)
+        {
+            parts.Add("--blocked-end");
+            parts.Add(string.Join("/", Number(blocked.X), Number(blocked.Y), Number(blocked.Z)));
+        }
         if (variation.Landing is { } landing)
         {
             parts.Add("--landing");
@@ -119,6 +124,11 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         if (!r.MayFly) parts.Add("--no-fly");
         if (r.PreciseEnd) parts.Add("--precise");
         if (r.VariedEnd) parts.Add("--varied-end");
+        if (r.EndRange > 0)
+        {
+            parts.Add("--end-range");
+            parts.Add(Number(r.EndRange));
+        }
         if (r.ExactLanding) parts.Add("--exact-landing");
         if (!r.WalkOff) parts.Add("--no-walk-off");
         parts.Add("--floor");
@@ -228,6 +238,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         {
             PreciseEnd = Has("--precise"),
             VariedEnd = Has("--varied-end"),
+            EndRange = Value("--end-range") is { } endRangeText ? ReadFloat(endRangeText, "--end-range") : 0,
             ExactLanding = Has("--exact-landing"),
             Floor = floor,
         };
@@ -245,8 +256,12 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         float? raisedBy = Value("--raised-by") is { } raisedText ? ReadFloat(raisedText, "--raised-by") : null;
         Vector3? endSpot = Value("--end-spot") is { } spotText ? ReadSpot(spotText, "--end-spot") : null;
         Vector3? landing = Value("--landing") is { } landingText ? ReadSpot(landingText, "--landing") : null;
+        Vector3? blockedEnd = Value("--blocked-end") is { } blockedText ? ReadSpot(blockedText, "--blocked-end") : null;
         return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact"))
-            { Keep = keep, TakeBest = Has("--best"), BowSide = bowSide, Raise = raise, RaisedBy = raisedBy, EndSpot = endSpot, Landing = landing },
+            {
+                Keep = keep, TakeBest = Has("--best"), BowSide = bowSide, Raise = raise, RaisedBy = raisedBy, EndSpot = endSpot, Landing = landing,
+                BlockedEnd = blockedEnd,
+            },
             ReadLinks(Value("--links")),
             ReadTimes(Value("--times"))) { DropExtra = Has("--drop-extra") };
     }
@@ -279,7 +294,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     // .NET writes the shortest text that reads back to the same float.
     private static string Number(float value) => value.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>A point written as <c>x/y/z</c> (one argument: <c>--end-spot</c>, <c>--landing</c>; no commas, which read as decimal ones).</summary>
+    /// <summary>A point written as <c>x/y/z</c> (one argument: <c>--end-spot</c>, <c>--landing</c>, <c>--blocked-end</c>; no commas, which read as decimal ones).</summary>
     private static Vector3 ReadSpot(string text, string option)
     {
         var parts = text.Split('/');

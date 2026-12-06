@@ -307,16 +307,137 @@ public class NavEndSpotTests
         }
     }
 
+    /// <summary>
+    /// Travel's own reach and the yalm less it asks the trip for: the summoning bell, Cosmic gathering points and Cruisingway (2.5),
+    /// ordinary nodes (2.8), an NPC (3.5).
+    /// </summary>
+    [Theory]
+    [InlineData(2.5f)]
+    [InlineData(2.8f)]
+    [InlineData(3.5f)]
+    public void ASpotIsDrawnInsideTheCallersOwnReachNotTheYalmLessTheWalkIsAskedFor(float reach)
+    {
+        using var ground = Build(OpenWithDeck());
+        var maps = new RealMaps(ground);
+        var from = new Vector3(-30, 0, 0);
+        var r = ToAnNpc(from, Goal, reach - 1) with { EndRange = reach };
+        var distances = new List<float>();
+        for (var seed = 1; seed <= 40; seed++)
+        {
+            var plan = Plan(maps, r, new TripVariation(seed));
+            if (plan.EndSpot is not { } spot) continue;
+            Assert.Equal(spot, Way(plan)[^1]);
+            Assert.True(Vector3.Distance(spot, Goal) < reach - EndSpot.Inside + 1e-3f, $"seed {seed}: {spot} is {Vector3.Distance(spot, Goal):0.00} from the goal");
+            distances.Add(Across(spot, Goal));
+
+            // The character walks to the spot and stops there, not at the trip's own (smaller) range.
+            var trip = new Trip(r, seed, openAhead: null);
+            trip.Planned(Plan(maps, r, trip.Variation), 0);
+            Assert.True(trip.ToEndSpot);
+            Assert.Equal(0f, trip.ShortBy);
+            var walker = new Walker(from, Heading.Of(plan.Legs[0].Points[1] - from));
+            for (var i = 0; i < 60 * 30 && !trip.Over; i++) walker.Step(trip, 1 / 30.0);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            Assert.True(Across(walker.At, spot) <= 0.5f + 0.2f + 0.01f, $"seed {seed}: stopped {Across(walker.At, spot):0.00} from the spot");
+        }
+        Assert.True(distances.Count >= 36, $"only {distances.Count} of 40 trips found a spot within {reach}");
+        // Out beyond the yalm less as well, not only right at the way's end.
+        Assert.Contains(distances, d => d > reach - 1);
+    }
+
+    [Fact]
+    public void ASpotKeepsInsideTheRangeInThreeDimensionsToo()
+    {
+        using var ground = Build(OpenWithDeck());
+        var maps = new RealMaps(ground);
+        // An object standing 1.5 above the ground: a spot 1.9 across would be 2.4 from it, too far for the game.
+        var raised = new Vector3(0, 1.5f, 0);
+        var r = ToAnNpc(new Vector3(-30, 0, 0), raised, 1.5f) with { EndRange = 2.5f };
+        var found = 0;
+        for (var seed = 1; seed <= 40; seed++)
+        {
+            if (Plan(maps, r, new TripVariation(seed)).EndSpot is not { } spot) continue;
+            found++;
+            Assert.True(Vector3.Distance(spot, raised) < 2.5f - EndSpot.Inside + 1e-3f, $"seed {seed}: {spot} is {Vector3.Distance(spot, raised):0.00} from the goal");
+        }
+        Assert.True(found >= 20, $"only {found} of 40 trips found a spot");
+    }
+
+    [Fact]
+    public void AfterGettingStuckOnTheWayToASpotNoLaterPlanDrawsASpotNearIt()
+    {
+        using var ground = Build(OpenWithDeck());
+        var maps = new RealMaps(ground);
+        var from = new Vector3(-30, 0, 0);
+        var r = ToAnNpc(from, Goal, 2.5f) with { EndRange = 3.5f };
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var blocked = Assert.NotNull(Plan(maps, r, new TripVariation(seed)).EndSpot);
+            var variation = new TripVariation(seed) { BlockedEnd = blocked };
+            var again = Plan(maps, r with { From = new Vector3(-12, 0, 9) }, variation);
+            if (again.EndSpot is { } other)
+                Assert.True(Vector3.Distance(other, blocked) >= EndSpot.AwayFromBlocked, $"seed {seed}: {other} is {Vector3.Distance(other, blocked):0.00} from the spot it got stuck on");
+            // Not even as the spot kept from before.
+            var kept = Plan(maps, r, variation with { EndSpot = blocked });
+            Assert.NotEqual(blocked, kept.EndSpot);
+        }
+    }
+
+    [Fact]
+    public void ATripRemembersTheSpotItGotStuckOnForEveryLaterPlan()
+    {
+        // A wall across the way 4 yalms short of the spot: stuck, a step aside, a new way.
+        var goal = new Vector3(0, 0, 30);
+        var spot = new Vector3(-0.6f, 0, 28.6f);
+        var r = new TripRequest(Vector3.Zero, goal, 2.5f, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false)
+            { VariedEnd = true, EndRange = 3.5f };
+        var trip = new Trip(r, 3, openAhead: null);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, spot])], false, "", null) { EndSpot = spot }, 0);
+        var t = 0.0;
+        var at = Vector3.Zero;
+        for (; t < 30 && trip.Phase != TripPhase.Replanning; t += 1 / 30.0)
+        {
+            var o = trip.Tick(new TripSense(t, at, 0, Mounted: false, Flying: false, Diving: false, Busy: false));
+            if (!o.Move) continue;
+            var dir = Heading.Direction(o.Heading);
+            at += new Vector3(dir.X, 0, dir.Z) * 0.2f;
+            at.Z = MathF.Min(at.Z, 24.6f);
+        }
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Equal(spot, trip.Variation.BlockedEnd);
+        // The stuck re-plan ends as asked; the ordinary re-plans after it still keep away from the spot.
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [at, goal - new Vector3(0, 0, 1)])], false, "", null), t);
+        Assert.False(trip.Variation.TakeBest);
+        Assert.Equal(spot, trip.Variation.BlockedEnd);
+    }
+
+    [Fact]
+    public void AskingForTheSameGoalWithAnotherEndSettingStartsANewTrip()
+    {
+        var r = ToAnNpc(new Vector3(-30, 0, 0), Goal, 2.5f) with { EndRange = 3.5f };
+        var driver = new TripDriver();
+        driver.Go(r, 132, 0);
+        Assert.Equal(GoResult.Same, driver.Go(r, 132, 0.5).Result);
+        // An exact end now (a walk-up), or another reach: not the trip that may end anywhere inside 3.5.
+        Assert.Equal(GoResult.Started, driver.Go(r with { VariedEnd = false, EndRange = 0 }, 132, 1).Result);
+        Assert.Equal(GoResult.Started, driver.Go(r, 132, 1.5).Result);
+        Assert.Equal(GoResult.Started, driver.Go(r with { EndRange = 2.8f }, 132, 2).Result);
+    }
+
     [Fact]
     public void TheReplayCarriesTheVariedEndAndTheKeptSpot()
     {
         var r = ToAnNpc(new Vector3(-30, 0, 0), Goal);
-        var kept = new TripVariation(4) { EndSpot = new Vector3(-1.25f, 0.1f, 0.75f) };
+        r = r with { EndRange = 3.5f };
+        var kept = new TripVariation(4) { EndSpot = new Vector3(-1.25f, 0.1f, 0.75f), BlockedEnd = new Vector3(0.5f, -0.25f, 1.5f) };
         var text = TripReplay.Arguments(132, r, kept, null);
         Assert.Contains("--varied-end", text);
+        Assert.Contains("--end-range 3.5", text);
         Assert.Contains("--end-spot -1.25/0.1/0.75", text);
+        Assert.Contains("--blocked-end 0.5/-0.25/1.5", text);
         var replay = TripReplay.Read(text.Split(' '));
         Assert.Equal(kept, replay.Variation);
+        Assert.Equal(r, replay.Request);
         Assert.True(replay.Request.VariedEnd);
         Assert.False(TripReplay.Read(TripReplay.Arguments(132, r with { VariedEnd = false }, new TripVariation(4), null).Split(' ')).Request.VariedEnd);
         Assert.Empty(TripReplay.Unknown(text.Split(' '), new HashSet<string>()));

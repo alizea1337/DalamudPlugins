@@ -153,6 +153,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     public bool Landing => driver.Trip is { Landing: true };
 
+    public bool ToEndSpot => driver.Trip is { ToEndSpot: true };
+
     public NavFailure? Failure => driver.Failure;
 
     /// <summary>Why the character can't be moved at all (the movement hooks weren't found), or null: also known before any trip once <c>/prov selfcheck</c> ran.</summary>
@@ -182,8 +184,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
         => Go(destination, fly, MoveToRange, mayMount, announce: floor == RouteFloor.Flag, floor: floor);
 
     public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
-        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, bool variedEnd = false, bool exactLanding = false)
-        => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, preciseEnd, floor, mapWaitSeconds, variedEnd,
+        double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false)
+        => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, preciseEnd, floor, mapWaitSeconds, variedWithin,
             exactLanding);
 
     /// <summary>
@@ -191,10 +193,13 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// False when it can't start now, with <see cref="Failure"/>.
     /// </summary>
     /// <param name="mayMount">It may mount up where the zone allows: false for a trip that carries something a mount would drop, or chases an enemy.</param>
-    /// <param name="variedEnd">The trip may end at a varied spot inside its range (<see cref="TripRequest.VariedEnd"/>).</param>
+    /// <param name="variedWithin">
+    /// The caller's own range when the trip may end at a varied spot inside it (<see cref="TripRequest.VariedEnd"/>,
+    /// <see cref="TripRequest.EndRange"/>); 0: the end is as asked.
+    /// </param>
     /// <param name="exactLanding">A flight lands on the first spot that works (<see cref="TripRequest.ExactLanding"/>).</param>
     public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, bool preciseEnd = false,
-        RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null, bool variedEnd = false, bool exactLanding = false)
+        RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null, float variedWithin = 0, bool exactLanding = false)
     {
         if (disposed) return false;
         if (Services.Objects.LocalPlayer is not { } me)
@@ -219,7 +224,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             MayFly: mayFly && (state.Flying || state.Diving || Travel.MayFlyHere()),
             MayMount: mayMount && (row?.Mount ?? false),
             Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving)
-            { PreciseEnd = preciseEnd, VariedEnd = variedEnd && !preciseEnd, ExactLanding = exactLanding, Floor = floor, MapWaitSeconds = mapWaitSeconds };
+            { PreciseEnd = preciseEnd, VariedEnd = variedWithin > 0 && !preciseEnd, EndRange = preciseEnd ? 0 : variedWithin, ExactLanding = exactLanding, Floor = floor, MapWaitSeconds = mapWaitSeconds };
         // A cast refuses only a new trip: the one going on may be casting its own mount.
         var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy), waitingForMap: RouteMapStatus != null,
             character: NavigationExperience.Character);

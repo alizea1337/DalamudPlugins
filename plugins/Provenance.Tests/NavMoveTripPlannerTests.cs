@@ -553,8 +553,9 @@ public class NavMoveTripPlannerTests
     public void ALoggedRequestReadsBackTheSameOnAGermanWindows()
     {
         var request = new TripRequest(new(-123.456f, 7.5f, 0.1f), new(1234.5f, -0.25f, 98.765f), 2.8f, MayFly: true, MayMount: true,
-            Mounted: false, Flying: false, Diving: false) { PreciseEnd = true, VariedEnd = true, Floor = RouteFloor.Nearby };
-        var variation = new TripVariation(-42, Exact: true) { BowSide = 1, Raise = 12.375f, EndSpot = new Vector3(1233.875f, -0.5f, 97.25f) };
+            Mounted: false, Flying: false, Diving: false) { PreciseEnd = true, VariedEnd = true, EndRange = 3.8f, Floor = RouteFloor.Nearby };
+        var variation = new TripVariation(-42, Exact: true)
+            { BowSide = 1, Raise = 12.375f, EndSpot = new Vector3(1233.875f, -0.5f, 97.25f), BlockedEnd = new Vector3(1232.5f, -0.75f, 96.125f) };
         var before = System.Globalization.CultureInfo.CurrentCulture;
         System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
         try

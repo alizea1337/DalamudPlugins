@@ -10,7 +10,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <summary>
 /// A varied spot to end at, for a trip whose caller lets its end vary (<see cref="TripRequest.VariedEnd"/>: an NPC, a vendor, an
 /// ordinary gathering node), so the character doesn't stand on the same spot every time. The spot is a random walkable point
-/// strictly inside the trip's range of the goal, on the goal's own floor, on the side the character arrives from: within
+/// strictly inside the caller's own range of the goal (<see cref="TripRequest.SpotRange"/>), on the goal's own floor, on the side the character arrives from: within
 /// <see cref="HalfSector"/> either side of the way's last stretch, seen from the goal (a 120-degree sector). The way's last
 /// stretch is then walked to the spot instead of to the goal, and the trip ends there (<see cref="Trip"/> stops within half a
 /// yalm of it, so the spot keeps <see cref="Inside"/> inside the range and the stop is inside it too). After
@@ -54,6 +54,18 @@ internal static class EndSpot
     /// </summary>
     public const float LeastRange = 1.5f, MostRange = 6f;
 
+    /// <summary>
+    /// The circle the spot is drawn in has at least this radius, or no spot is drawn (starting value): the summoning bell's 2.5 yalms
+    /// with the way's end a little off the goal still leaves room for one.
+    /// </summary>
+    public const float LeastRadius = 0.5f;
+
+    /// <summary>
+    /// A spot the trip got stuck on the way to (<see cref="TripVariation.BlockedEnd"/>) keeps every later spot at least this far
+    /// away, in yalms (starting value): what blocked it is likely right there.
+    /// </summary>
+    public const float AwayFromBlocked = 2f;
+
     /// <summary>The way's last stretch is looked for from the first point at least this far from its end, across.</summary>
     private const float ApproachLeast = 1f;
 
@@ -68,13 +80,15 @@ internal static class EndSpot
     {
         // A re-plan after getting stuck ends as asked: the spot may be what the character got stuck on (something the map doesn't
         // know), and the draws, keyed on the goal, would give it again.
-        if (variation.Exact || variation.TakeBest || !r.VariedEnd || r.PreciseEnd || r.Range < LeastRange || r.Range > MostRange) return plan;
+        // The caller's own reach (Travel asks the walk for a yalm less, as a margin for stopping on the way): the spot keeps inside it.
+        var range = r.SpotRange;
+        if (variation.Exact || variation.TakeBest || !r.VariedEnd || r.PreciseEnd || range < LeastRange || range > MostRange) return plan;
         if (plan.Failure != null || plan.Legs.Count == 0 || plan.Legs[^1] is not { Kind: LegKind.Walk, Drop: < 0, Crossing: null, Points.Count: >= 2 } last)
             return plan;
         var points = last.Points;
         var end = points[^1];
-        var radius = r.Range - Inside - Across(end, r.To);
-        if (radius < LeastRange - Inside || !TripPlanner.GetsThere(end, r.To, r.Range)) return plan;
+        var radius = range - Inside - Across(end, r.To);
+        if (radius < LeastRadius || !TripPlanner.GetsThere(end, r.To, r.Range)) return plan;
         var from = points.Count - 2;
         while (from > 0 && Across(points[from], end) < ApproachLeast) from--;
         var back = Flat(points[from] - end);
@@ -84,8 +98,7 @@ internal static class EndSpot
         for (var i = from + 1; i < points.Count; i++) replaced += Vector3.Distance(points[i - 1], points[i]);
 
         // A spot an earlier plan of the trip took, still inside the range: walked to again, from wherever this plan comes.
-        if (variation.EndSpot is { } kept && Across(kept, r.To) <= r.Range - Inside + 1e-3f && MathF.Abs(kept.Y - end.Y) <= TripPlanner.BesideRise
-            && MathF.Abs(kept.Y - r.To.Y) <= TripPlanner.BesideRise)
+        if (variation.EndSpot is { } kept && Fits(kept, r, range, variation) && MathF.Abs(kept.Y - end.Y) <= TripPlanner.BesideRise)
         {
             var again = await WalkTo(maps, plan, last, from, kept, replaced + Across(end, kept) + LongerMost, cancel).ConfigureAwait(false);
             if (again != null) return again;
@@ -97,14 +110,23 @@ internal static class EndSpot
         {
             cancel.ThrowIfCancellationRequested();
             if (maps.RandomPointWithin(end, radius, TripPlanner.BesideRise, draws.NextBits()) is not { } spot) continue;
-            // Inside the range and on the goal's floor by the planner's own rule (the way's end may itself lie a little off it).
-            if (Across(spot, r.To) >= r.Range - Inside + 1e-3f || MathF.Abs(spot.Y - r.To.Y) > TripPlanner.BesideRise || !InSector(spot, end, back)) continue;
+            if (!Fits(spot, r, range, variation) || !InSector(spot, end, back)) continue;
             walks++;
             var placed = await WalkTo(maps, plan, last, from, spot, replaced + radius + LongerMost, cancel).ConfigureAwait(false);
             if (placed != null) return placed;
         }
         return plan;
     }
+
+    /// <summary>
+    /// Whether a spot may be ended at: inside the range with room for the stop, across and also straight to the goal (the game's own
+    /// reach is a distance, so a spot below a raised goal may be out of it), on the goal's floor by the planner's own rule (the way's
+    /// end may itself lie a little off it), and away from a spot the trip got stuck on the way to.
+    /// </summary>
+    private static bool Fits(Vector3 spot, TripRequest r, float range, TripVariation variation)
+        => Across(spot, r.To) < range - Inside + 1e-3f && Vector3.Distance(spot, r.To) < range - Inside + 1e-3f
+           && MathF.Abs(spot.Y - r.To.Y) <= TripPlanner.BesideRise
+           && !(variation.BlockedEnd is { } blocked && Vector3.Distance(spot, blocked) < AwayFromBlocked);
 
     /// <summary>Whether a spot lies on the side the character arrives from: within <see cref="HalfSector"/> of the way back.</summary>
     internal static bool InSector(Vector3 spot, Vector3 end, Vector3 back)

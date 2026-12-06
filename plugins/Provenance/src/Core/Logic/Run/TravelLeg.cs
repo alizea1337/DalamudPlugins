@@ -118,6 +118,14 @@ internal sealed class TravelLeg(ulong? request = null, Vector3? fixedGround = nu
         => Vector2.DistanceSquared(new(me.X, me.Z), new(target.X, target.Z)) <= range * range
             && (maxRise == null || Math.Abs(me.Y - target.Y) <= maxRise);
 
+    /// <summary>
+    /// Travel has arrived: within its range of the target, unless Provenance's own trip is still walking to the varied spot it ends at
+    /// (<paramref name="toEndSpot"/>). That spot lies inside the range, so the edge of the range would always come first and the trip
+    /// would never get there; once it has, the game is asked whether the character can interact from where it stands.
+    /// </summary>
+    public static bool Arrives(Vector3 me, Vector3 target, float range, float? maxRise, bool toEndSpot)
+        => !toEndSpot && InArrivalRange(me, target, range, maxRise);
+
     public static bool MayTakeOff(bool navigatorCanMount, bool mounted, bool flightUnlocked)
         => flightUnlocked && (mounted || navigatorCanMount);
 }

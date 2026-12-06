@@ -213,7 +213,9 @@ public sealed class TripDriver
                 var fromMarker = Vector2.Distance(new(hint.X, hint.Z), new(r.To.X, r.To.Z));
                 off = foundTarget ? Math.Min(off, fromMarker) : fromMarker;
             }
-            var sameMode = old.MayFly == r.MayFly && old.PreciseEnd == r.PreciseEnd && old.MayMount == r.MayMount;
+            // A re-aimed request keeps the old one's end setting, so a different one (varied or not, the caller's reach) is a new trip.
+            var sameMode = old.MayFly == r.MayFly && old.PreciseEnd == r.PreciseEnd && old.MayMount == r.MayMount && old.VariedEnd == r.VariedEnd
+                && old.EndRange == r.EndRange;
             var sameWithin = r.PreciseEnd ? r.Range : Math.Clamp(r.Range, SameLeast, SameMost);
             var sameRadius = !r.PreciseEnd || running.Request.Range == r.Range;
             var canReuse = sameMode && (!initial || off <= RetargetReach);

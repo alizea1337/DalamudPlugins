@@ -177,6 +177,13 @@ public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool May
     /// </summary>
     public bool VariedEnd { get; init; }
     /// <summary>
+    /// The caller's own range for a varied end (its reach to talk or gather: Travel asks the trip for a yalm less, as a margin for
+    /// stopping on the way), which the end spot keeps inside (<see cref="SpotRange"/>); 0: the trip's range.
+    /// </summary>
+    public float EndRange { get; init; }
+    /// <summary>The range a varied end spot keeps inside: the caller's own (<see cref="EndRange"/>), never less than the trip's.</summary>
+    internal float SpotRange => MathF.Max(Range, EndRange);
+    /// <summary>
     /// A flight lands on the first spot that works, as it always did (a landing the player saved, whose spot is the trip's goal);
     /// otherwise it may come down on any working spot that adds little walking (<see cref="LandingChoice"/>). An exact end
     /// (<see cref="PreciseEnd"/>) lands exactly too.

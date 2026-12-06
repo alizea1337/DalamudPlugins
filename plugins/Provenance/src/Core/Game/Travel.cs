@@ -569,7 +569,9 @@ internal sealed unsafe partial class Travel
     private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null, bool fixedGround = false,
         RouteFloor floor = RouteFloor.Exact, bool followTarget = false, bool variedEnd = false)
     {
-        var accepted = within is { } range ? Vnav.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedEnd: variedEnd, exactLanding: exactLanding)
+        // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
+        var accepted = within is { } range ? Vnav.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
+                exactLanding: exactLanding)
             : Vnav.MoveTo(destination, fly, mayMount, floor: floor);
         var planning = accepted && Vnav.IsOwn && Vnav.Pathfinding;
         walkLeg.Issued(accepted ? Vnav.ActiveRequest : null, fixedGround ? destination : null, followTarget ? destination : null, floor, planning);
@@ -619,7 +621,8 @@ internal sealed unsafe partial class Travel
             : approxHeight.HasValue || Vnav.IsOwn ? Math.Max(SpotRise, range) : null;
         // Provenance's own navigation lands its flight itself: nothing below cuts in while it does (see OwnTripLanding).
         var ownLanding = OwnTripLanding;
-        if ((seen.HasValue || marker.HasValue) && TravelLeg.InArrivalRange(me, target, range, arrivalRise) && !ownLanding)
+        // Provenance's own trip to a varied spot inside the range walks on to it; then the game is asked whether it can interact.
+        if ((seen.HasValue || marker.HasValue) && TravelLeg.Arrives(me, target, range, arrivalRise, Vnav.IsOwn && Vnav.ToEndSpot) && !ownLanding)
         {
             // In the air beside it with no floor right below at its height: getting off here would drop the character beside it.
             if (LandFirst(me, target, seen)) return;
