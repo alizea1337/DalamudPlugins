@@ -35,7 +35,8 @@ internal sealed unsafe class Hunter
 
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
-    private readonly Travel travel = new();
+    // A spawn area the map has no way to is left for the next one at once (0.37.0 report: the unsticking walked to and fro).
+    private readonly Travel travel = new() { GiveUpOnMapAnswer = true };
     private readonly Queue<HuntOrder> orders = new();
     private readonly HashSet<ulong> givenUp = new();
     private readonly Func<uint, int> count;
@@ -45,7 +46,8 @@ internal sealed unsafe class Hunter
     private Step step = Step.Idle;
     private uint classJob;
     private BasicCombo.Kit? kit;
-    private int spotIndex;
+    /// <summary>Which spawn area of the current order is next, and on which ground.</summary>
+    private HuntSpots spots = new(1);
     private DateTime stepSince;
     private DateTime waitUntil;
     private DateTime nextMove;
@@ -108,7 +110,7 @@ internal sealed unsafe class Hunter
         stanceSet = false;
         LeaveTarget();
         waitUntil = default;
-        spotIndex = 0;
+        spots = new(orders.Count > 0 ? Current.Spots.Count : 1);
         Go(HuntGoal.FirstStep(orders.Count));
         if (step == Step.NoOrders) Status = L("All monster drops in");
     }
@@ -138,7 +140,7 @@ internal sealed unsafe class Hunter
     }
 
     private HuntOrder Current => orders.Peek();
-    private MobSpot Spot => Current.Spots[spotIndex % Current.Spots.Count];
+    private MobSpot Spot => Current.Spots[spots.Spot % Current.Spots.Count];
     private int Got(HuntOrder order) => count(order.ItemId) - order.Goal.Start;
     private bool Satisfied(HuntOrder order) => order.Goal.Met(count(order.ItemId));
 
@@ -276,7 +278,10 @@ internal sealed unsafe class Hunter
                 if (travel.Current == Travel.State.Failed)
                 {
                     log(L($"Couldn't get to {Spot.Name} in {Spot.PlaceName}: {travel.Failure}"), true);
-                    NextSpot(me);
+                    var above = OtherGroundAbove(Spot, me);
+                    if (!spots.TravelFailed(above > 0)) { NoSpotLeft(); return; }
+                    if (spots.FromAbove) DebugLog.Write("hunt", $"{Spot.Name}: trying the same spawn area again on the ground above its centre ({above:0.0} yalms up from the floor at the character's height)");
+                    StartTravel();
                     return;
                 }
                 if (travel.Current == Travel.State.Arrived) Go(Step.Search);
@@ -334,9 +339,34 @@ internal sealed unsafe class Hunter
     private void StartTravel()
     {
         var spot = Spot;
-        travel.GoTo(L($"{spot.Name} in {spot.PlaceName}"), spot.TerritoryId, spot.Position, Math.Clamp(spot.Radius * 0.5f, 10f, 40f), null);
+        var height = spots.FromAbove && Services.ClientState.TerritoryType == spot.TerritoryId ? TopGround(spot.Position)?.Y : null;
+        travel.GoTo(L($"{spot.Name} in {spot.PlaceName}"), spot.TerritoryId, spot.Position, Math.Clamp(spot.Radius * 0.5f, 10f, 40f), null, height);
         Go(Step.Travel);
     }
+
+    /// <summary>
+    /// The highest walkable ground at a spawn area's centre: what a monster flying over it is above, and what a flight there lands
+    /// on. The areas are known by X and Z only; a trip otherwise aims at the floor nearest the character's height.
+    /// </summary>
+    private static Vector3? TopGround(Vector2 xz) => Vnav.NearestPoint(new Vector3(xz.X, TopSearchY, xz.Y), 5f, TopSearchY * 2);
+
+    /// <summary>Searched down from this high (zones lie well within a thousand yalms of zero).</summary>
+    private const float TopSearchY = 2000f;
+
+    /// <summary>
+    /// How far the ground above a spawn area's centre lies above the floor a trip from the character's height aims at, when
+    /// that's other ground (more than a few yalms up) in the area's zone; 0 when there's none.
+    /// </summary>
+    private static float OtherGroundAbove(MobSpot spot, IGameObject me)
+    {
+        if (Services.ClientState.TerritoryType != spot.TerritoryId || TopGround(spot.Position) is not { } top) return 0;
+        var usual = Travel.FloorNear(new Vector3(spot.Position.X, me.Position.Y, spot.Position.Y));
+        var up = top.Y - usual.Y;
+        return up > OtherGround ? up : 0;
+    }
+
+    /// <summary>Ground this much higher than the floor already tried counts as other ground.</summary>
+    private const float OtherGround = 3f;
 
     private void Search(IGameObject me)
     {
@@ -486,8 +516,8 @@ internal sealed unsafe class Hunter
             var order = orders.Dequeue();
             log(kills == 1 ? L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fight.") : L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fights."), false);
             kills = 0;
-            spotIndex = 0;
         } while (orders.Count > 0 && Satisfied(Current));
+        spots = new(orders.Count > 0 ? Current.Spots.Count : 1);
         switch (HuntGoal.AfterCredit(orders.Count, pauseRequested, step == Step.Gear))
         {
             case AfterHuntDrop.Calm:
@@ -513,14 +543,17 @@ internal sealed unsafe class Hunter
 
     private void NextSpot(IGameObject me)
     {
-        spotIndex++;
-        if (spotIndex >= Current.Spots.Count * 3)
-        {
-            FailedItems = [Current.ItemId];
-            Fail(L($"Couldn't find {Current.Spots[0].Name} for {Name(Current.ItemId)}; get the rest yourself."));
-            return;
-        }
+        if (!spots.NotFound()) { NoSpotLeft(); return; }
         StartTravel();
+    }
+
+    /// <summary>Every spawn area searched its rounds, or none of them could be reached: the drop is left to the player.</summary>
+    private void NoSpotLeft()
+    {
+        FailedItems = [Current.ItemId];
+        Fail(spots.NoneReached
+            ? L($"Couldn't get to any place {Current.Spots[0].Name} is found for {Name(Current.ItemId)}; get the rest yourself.")
+            : L($"Couldn't find {Current.Spots[0].Name} for {Name(Current.ItemId)}; get the rest yourself."));
     }
 
     private void GiveUp(IBattleNpc mob, IGameObject me, string why)

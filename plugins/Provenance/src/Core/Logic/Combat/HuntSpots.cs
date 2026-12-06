@@ -1,0 +1,57 @@
+using System.Collections.Generic;
+
+namespace Provenance.Core.Logic.Combat;
+
+/// <summary>
+/// Which of a monster's spawn areas the hunt goes to next, and on which ground. The areas are known by X and Z only, so a trip
+/// aims at the floor nearest the character's height; in a zone of floating islands that can be a ledge no way leads to (0.36.2
+/// report, Mists biast in The Churning Mists). A trip that can't get there is tried once more on the ground above the area's
+/// centre (what a monster flying over it is above); an area no trip reaches is left out for the rest of the hunt, and when none
+/// is left the hunt gives up at once instead of going round them again.
+/// </summary>
+internal sealed class HuntSpots(int count)
+{
+    /// <summary>Rounds over the areas that are reached, searching each, before the hunt gives up on finding the monster.</summary>
+    public const int Rounds = 3;
+
+    private readonly HashSet<int> lost = new();
+    private readonly HashSet<int> fromAbove = new();
+    private int index;
+
+    /// <summary>The area to go to (an index into the order's spawn areas).</summary>
+    public int Spot => index % count;
+
+    /// <summary>No area could be reached (as opposed to areas searched without finding the monster).</summary>
+    public bool NoneReached => lost.Count >= count;
+
+    /// <summary>The trip aims at the top ground at the area's centre, not the floor nearest the character's height.</summary>
+    public bool FromAbove => fromAbove.Contains(Spot);
+
+    /// <summary>
+    /// The trip to <see cref="Spot"/> failed. True: go again, to the same area on the ground above when that is other ground
+    /// (<paramref name="otherGroundAbove"/>) and wasn't tried yet, else to the next area; false: no area is left.
+    /// </summary>
+    public bool TravelFailed(bool otherGroundAbove)
+    {
+        if (!FromAbove && otherGroundAbove)
+        {
+            fromAbove.Add(Spot);
+            return true;
+        }
+        lost.Add(Spot);
+        return Advance();
+    }
+
+    /// <summary>The area was reached and searched without finding the monster. True: on to the next area; false: give up.</summary>
+    public bool NotFound() => Advance();
+
+    private bool Advance()
+    {
+        do
+        {
+            index++;
+            if (NoneReached || index >= count * Rounds) return false;
+        } while (lost.Contains(Spot));
+        return true;
+    }
+}

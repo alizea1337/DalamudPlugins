@@ -1,0 +1,77 @@
+using System.Collections.Generic;
+using Provenance.Core.Logic.Combat;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public sealed class HuntSpotsTests
+{
+    /// <summary>Where the hunt goes, trip by trip, until it gives up, when every trip fails (as the 0.36.2 report's Mists biast).</summary>
+    private static List<(int Spot, bool FromAbove)> TripsWhenNoneArrives(HuntSpots spots, bool groundAboveDiffers = true)
+    {
+        var trips = new List<(int, bool)>();
+        while (trips.Count < 50)
+        {
+            trips.Add((spots.Spot, spots.FromAbove));
+            if (!spots.TravelFailed(groundAboveDiffers)) break;
+        }
+        return trips;
+    }
+
+    [Fact]
+    public void A_spot_the_trip_cant_reach_at_the_players_height_is_tried_once_on_the_ground_above_then_left_for_good()
+    {
+        // 0.36.2 report: four Mists biast areas in The Churning Mists, each aimed at the floor nearest the character's height
+        // (a ledge under the islands); each failed, and the hunt went round all four three times before it gave up.
+        var trips = TripsWhenNoneArrives(new HuntSpots(4));
+
+        Assert.Equal(new List<(int, bool)> { (0, false), (0, true), (1, false), (1, true), (2, false), (2, true), (3, false), (3, true) }, trips);
+    }
+
+    [Fact]
+    public void Giving_up_says_whether_no_area_was_reached_or_the_monster_wasnt_found()
+    {
+        var unreachable = new HuntSpots(2);
+        TripsWhenNoneArrives(unreachable);
+        Assert.True(unreachable.NoneReached);
+
+        var searched = new HuntSpots(2);
+        Assert.True(searched.TravelFailed(false));
+        while (searched.NotFound()) { }
+        Assert.False(searched.NoneReached);
+    }
+
+    [Fact]
+    public void Without_other_ground_above_a_spot_that_cant_be_reached_is_left_at_once()
+    {
+        var trips = TripsWhenNoneArrives(new HuntSpots(3), groundAboveDiffers: false);
+
+        Assert.Equal(new List<(int, bool)> { (0, false), (1, false), (2, false) }, trips);
+    }
+
+    [Fact]
+    public void A_spot_reached_from_above_is_gone_to_from_above_in_later_rounds_and_a_lost_spot_is_skipped()
+    {
+        var spots = new HuntSpots(3);
+        Assert.True(spots.TravelFailed(true));   // spot 0 at the character's height
+        Assert.True(spots.NotFound());           // spot 0 from above: arrived, no monster
+        Assert.True(spots.TravelFailed(false));  // spot 1: can't be reached, nothing above
+        Assert.Equal((2, false), (spots.Spot, spots.FromAbove));
+        Assert.True(spots.NotFound());           // spot 2: arrived, no monster
+
+        // The next round: spot 0 from above straight away, spot 1 left out.
+        Assert.Equal((0, true), (spots.Spot, spots.FromAbove));
+        Assert.True(spots.NotFound());
+        Assert.Equal((2, false), (spots.Spot, spots.FromAbove));
+    }
+
+    [Fact]
+    public void Spots_reached_without_a_monster_are_searched_three_rounds_before_the_hunt_gives_up()
+    {
+        var spots = new HuntSpots(2);
+        var searches = 1;
+        while (spots.NotFound()) searches++;
+
+        Assert.Equal(6, searches);
+    }
+}

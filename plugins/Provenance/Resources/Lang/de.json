@@ -796,6 +796,7 @@
  "Couldn't find walkable ground at the flag.": "An der Flagge wurde kein begehbarer Boden gefunden.",
  "Couldn't find your company's personnel officer in the game data.": "Der Personaloffizier deiner Gesellschaft wurde in den Spieldaten nicht gefunden.",
  "Couldn't find {0} for {1}; get the rest yourself.": "{0} für {1} nicht gefunden; besorge den Rest selbst.",
+ "Couldn't get to any place {0} is found for {1}; get the rest yourself.": "Kein Ort, an dem {0} für {1} vorkommt, war erreichbar; besorge den Rest selbst.",
  "Couldn't find {0} here.": "{0} wurde hier nicht gefunden.",
  "Couldn't find {0} in the exchange at {1}.": "{0} wurde im Tausch bei {1} nicht gefunden.",
  "Couldn't fish at the mission's places to stand: {0}.": "An den Standorten der Mission ließ sich nicht angeln: {0}.",
