@@ -57,3 +57,26 @@ internal interface ILogWorker
     void RequestStop();
     void Cancel();
 }
+
+/// <summary>
+/// A worker that plans several entries together (the crafting log): one run gathers for all of them, entries that can't go
+/// are left out, and the run can hand the character back while a timed node is closed.
+/// </summary>
+internal interface ILogBatchWorker : ILogWorker
+{
+    /// <summary>What the entry would take, planned alone with what's in the bags now.</summary>
+    LogBatchFacts Probe(LogEntry entry);
+    /// <param name="handBack">End the run (without a problem) when only closed timed nodes are left for long.</param>
+    void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack);
+    /// <summary>Entries of the last batch left out (entry id → why).</summary>
+    IReadOnlyDictionary<uint, string> LeftOut { get; }
+    /// <summary>The last batch handed back to wait for a timed node: the wait until it opens and the items still to get.</summary>
+    (TimeSpan Wait, IReadOnlyCollection<uint> Items)? WindowHandBack { get; }
+    /// <summary>The id of the entry being crafted now, or 0.</summary>
+    uint Crafting { get; }
+    LogBatchLimits Limits();
+    /// <summary>How early a run sets off for a timed node.</summary>
+    TimeSpan TimedLead { get; }
+    /// <summary>The zones an entry's materials come from, to keep a batch's trips together; null when unknown.</summary>
+    Func<LogEntry, IReadOnlyCollection<uint>>? Zones => null;
+}

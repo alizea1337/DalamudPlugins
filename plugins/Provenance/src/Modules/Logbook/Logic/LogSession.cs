@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using static Provenance.Core.Logic.Text.Loc;
+using Rank = (bool OpensLater, double Cost, int Level, uint Job, uint Id);
 
 namespace Provenance.Modules.Logbook.Logic;
 
@@ -16,15 +18,22 @@ internal interface ILogSaleVisit
     string Status { get; }
 }
 
-/// <summary>Finds reachable missing records, lends the character to one worker, then checks the game's record again.</summary>
+/// <summary>
+/// Finds reachable missing records, lends the character to one worker, then checks the game's record again. With a
+/// <see cref="ILogBatchWorker"/> (the crafting log) it plans several entries together (<see cref="LogBatch"/>), counts
+/// each as soon as the game records it, and leaves out only the entries that can't go.
+/// </summary>
 internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entries, int startingGil,
     bool rankAfterTravel = false, Func<string?>? beforeEntry = null, ILogSaleVisit? sales = null)
 {
     private enum Phase { Survey, Choose, Work, Confirm, Wait, Selling, Paused, Ended }
 
     internal const int SellBelowFreeSlots = 10;
+    /// <summary>How many of the best-ranked entries a batch is chosen from.</summary>
+    internal const int BatchCandidates = 24;
+    private static readonly TimeSpan ActionTime = TimeSpan.FromHours(2);
 
-    private readonly PriorityQueue<LogEntry, (bool OpensLater, double Cost, int Level, uint Job, uint Id)> ready = new();
+    private readonly PriorityQueue<LogEntry, Rank> ready = new();
     private readonly Dictionary<LogEntry, string> failed = [];
     private Phase phase;
     private uint surveyTerritory;
@@ -36,6 +45,20 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private LogEntry? windowEntry, pausedHunt;
     private bool resurveyAfterHunt;
 
+    private readonly ILogBatchWorker? batcher = worker as ILogBatchWorker;
+    /// <summary>The entries the worker is on now (batch mode), and those of them the game has recorded.</summary>
+    private readonly List<LogEntry> batch = [];
+    private readonly HashSet<LogEntry> recordedInBatch = [];
+    private readonly List<LogEntry> recorded = [];
+    private readonly List<string> notes = [];
+    /// <summary>Candidates taken from the queue for the next batch, and those probed so far (a few per tick).</summary>
+    private readonly List<(LogEntry Entry, Rank Rank)> picked = [];
+    private readonly List<LogBatchCandidate> probed = [];
+    /// <summary>A failed batch's entries, tried one at a time, and the failure that started it.</summary>
+    private readonly Queue<LogEntry> retryAlone = new();
+    private string? retryReason;
+    private bool retryFirst;
+
     public bool Active => phase != Phase.Ended;
     public bool Paused => phase == Phase.Paused;
     public bool Pausing => requestedPause != null || requestedStop != null;
@@ -44,6 +67,19 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     public LogEntry? Current { get; private set; }
     public int Added { get; private set; }
     public DateTimeOffset? NextWindow { get; private set; }
+
+    /// <summary>Entries the game recorded since the last call, oldest first.</summary>
+    public IReadOnlyList<LogEntry> TakeRecorded() => Take(recorded);
+
+    /// <summary>Run-log lines since the last call (batch mode: planned together, recorded, left out).</summary>
+    public IReadOnlyList<string> TakeNotes() => Take(notes);
+
+    private static List<T> Take<T>(List<T> list)
+    {
+        var taken = list.ToList();
+        list.Clear();
+        return taken;
+    }
 
     public static string? InventoryBlocker(int freeSlots, int reserve) => freeSlots <= reserve
         ? L($"Your inventory has {reserve} or fewer free slots.") : null;
@@ -70,8 +106,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             case Phase.Work:
                 Work(now, sellOutputs && freeSlots < SellBelowFreeSlots);
                 break;
+            case Phase.Confirm when batcher != null:
+                ConfirmBatch(now);
+                break;
             case Phase.Confirm:
-                if (worker.Recorded(Current!) == true) { Added++; AfterEntry(); }
+                if (worker.Recorded(Current!) == true) { Added++; recorded.Add(Current!); AfterEntry(); }
                 else if (now >= deadline)
                 {
                     failed[Current!] = L("The game did not confirm this log entry. Check it before retrying.");
@@ -130,6 +169,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         firstOpening = null;
         windowEntry = null;
         ready.Clear();
+        picked.Clear();
+        probed.Clear();
         phase = Phase.Survey;
         Status = L("Checking missing entries");
     }
@@ -194,6 +235,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void Choose(DateTimeOffset now, DateTimeOffset? runUntil)
     {
+        if (batcher != null) { ChooseBatch(batcher, now, runUntil); return; }
         if (ready.TryDequeue(out var entry, out _))
         {
             consumed = true;
@@ -205,11 +247,16 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             Current = entry;
             phase = Phase.Work;
             workerStopping = stoppingForBags = false;
-            deadline = now.AddHours(2);
+            deadline = now.Add(ActionTime);
             worker.Begin(entry, startingGil);
             Status = worker.Status;
             return;
         }
+        NothingToStart(now, runUntil);
+    }
+
+    private void NothingToStart(DateTimeOffset now, DateTimeOffset? runUntil)
+    {
         // Credit, whereabouts and timed windows can have changed since we populated the queue.
         if (consumed) { NewSurvey(); return; }
         if (NextWindow is { } next && windowEntry is { } timed)
@@ -227,8 +274,198 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         End(L("All entries in this log are complete."), false);
     }
 
+    private void ChooseBatch(ILogBatchWorker batcher, DateTimeOffset now, DateTimeOffset? runUntil)
+    {
+        if (retryAlone.Count > 0)
+        {
+            var alone = retryAlone.Dequeue();
+            if (worker.Recorded(alone) != false) return;
+            if (beforeEntry?.Invoke() is { } busy) { Hold(busy); return; }
+            StartBatch(batcher, [alone], now, handBack: false);
+            return;
+        }
+
+        if (probed.Count == 0)
+            while (picked.Count < BatchCandidates && ready.TryDequeue(out var entry, out var rank))
+            {
+                consumed = true;
+                if (worker.Recorded(entry) == false) picked.Add((entry, rank));
+            }
+        // Planning each candidate takes a moment: a few per tick, like the survey.
+        var start = Stopwatch.GetTimestamp();
+        while (probed.Count < picked.Count)
+        {
+            var (entry, _) = picked[probed.Count];
+            probed.Add(new LogBatchCandidate(entry, batcher.Probe(entry)));
+            if (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 2) break;
+        }
+        if (probed.Count < picked.Count) return;
+
+        var choice = LogBatch.Choose(probed, batcher.Limits(), zones: batcher.Zones);
+        foreach (var (entry, why) in choice.Blocked) RememberBlock(entry, why);
+        var chosen = choice.Entries.ToHashSet();
+        if (chosen.Count > 0)
+            foreach (var (entry, rank) in picked)
+                if (!chosen.Contains(entry) && choice.Blocked.All(b => b.Entry != entry)) ready.Enqueue(entry, rank);
+        picked.Clear();
+        probed.Clear();
+        if (chosen.Count == 0) { NothingToStart(now, runUntil); return; }
+        if (beforeEntry?.Invoke() is { } gear) { Hold(gear); return; }
+        // Handing back only pays when there is other work to turn to meanwhile.
+        StartBatch(batcher, choice.Entries, now, handBack: ready.Count > 0);
+    }
+
+    private void StartBatch(ILogBatchWorker batcher, IReadOnlyList<LogEntry> entries, DateTimeOffset now, bool handBack)
+    {
+        batch.Clear();
+        batch.AddRange(entries);
+        recordedInBatch.Clear();
+        Current = entries[0];
+        phase = Phase.Work;
+        workerStopping = stoppingForBags = false;
+        deadline = now.Add(ActionTime);
+        if (entries.Count > 1) notes.Add(L($"Planning {entries.Count} entries together: {Names(entries)}."));
+        batcher.Begin(entries, startingGil, handBack);
+        Status = worker.Status;
+    }
+
+    private static string Names(IReadOnlyList<LogEntry> entries)
+    {
+        var list = string.Join(", ", entries.Take(3).Select(e => e.Name));
+        return entries.Count > 3 ? L($"{list} and {entries.Count - 3} more") : list;
+    }
+
+    /// <summary>Counts every batch entry the game has recorded; each one gives the batch more time (it is making progress).</summary>
+    private void CreditBatch(DateTimeOffset now, bool moreTime)
+    {
+        foreach (var entry in batch)
+        {
+            if (recordedInBatch.Contains(entry) || worker.Recorded(entry) != true) continue;
+            recordedInBatch.Add(entry);
+            Added++;
+            recorded.Add(entry);
+            notes.Add(L($"Recorded {entry.Name}."));
+            if (moreTime) deadline = now.Add(ActionTime);
+        }
+    }
+
+    private void WorkBatch(ILogBatchWorker batcher, DateTimeOffset now, bool saleDue)
+    {
+        CreditBatch(now, moreTime: !workerStopping);
+        var crafting = batcher.Crafting;
+        Current = batch.FirstOrDefault(e => e.Id == crafting && crafting != 0) ?? batch.FirstOrDefault(e => !recordedInBatch.Contains(e)) ?? Current;
+        if (!workerStopping && recordedInBatch.Count == batch.Count && !worker.Finished) RequestWorkerStop(now);
+        worker.Tick();
+        Status = requestedStop ?? requestedPause ?? worker.Status;
+        if (worker.NeedsReview)
+        {
+            var why = worker.Failure ?? L("Check the last action in game before resuming.");
+            worker.Cancel();
+            if (requestedStop != null) End(why, true);
+            else Hold(why);
+            return;
+        }
+        if (!worker.Finished && worker.Failure == null)
+        {
+            if (now >= deadline) Stop(L("The current action took too long to finish. Check it in game."), true, true, now);
+            return;
+        }
+
+        CreditBatch(now, moreTime: false);
+        var failure = worker.Failure;
+        var yieldedHunt = worker.PausedAfterHunt;
+        if (requestedPause != null && requestedStop == null && yieldedHunt)
+        {
+            pausedHunt = Current ?? batch[0];
+            Hold(L("Paused"));
+            return;
+        }
+        var leftOut = batcher.LeftOut.ToDictionary();
+        worker.Cancel();
+        if (requestedStop is { } stop) { End(stop, stopProblem); return; }
+        if (requestedPause != null) { Hold(L("Paused")); return; }
+        if (yieldedHunt && saleDue && (stoppingForBags || resurveyAfterHunt) && sales?.TryBegin() == true)
+        {
+            Current = null;
+            resurveyAfterHunt = false;
+            phase = Phase.Selling;
+            return;
+        }
+        if (resurveyAfterHunt)
+        {
+            resurveyAfterHunt = false;
+            Current = null;
+            NewSurvey();
+            return;
+        }
+
+        var open = batch.Where(e => !recordedInBatch.Contains(e)).ToList();
+        foreach (var entry in open)
+            if (leftOut.TryGetValue(entry.Id, out var why))
+            {
+                failed[entry] = why;
+                notes.Add(L($"{entry.Name} left out: {why.TrimEnd('.')}."));
+            }
+        open.RemoveAll(e => leftOut.ContainsKey(e.Id));
+        var firstAlone = retryFirst;
+        retryFirst = false;
+        // Stopping to sell, a failure on the way out is the stop's, not an entry's.
+        if (stoppingForBags)
+        {
+            Current = null;
+            checkSalesAt = default;
+            NewSurvey();
+            return;
+        }
+        if (failure != null && open.Count > 0)
+        {
+            if (firstAlone && failure == retryReason)
+            {
+                // The first entry alone failed the same way: the reason is the run's, and every entry shares it.
+                foreach (var entry in open.Concat(retryAlone)) failed[entry] = failure;
+                retryAlone.Clear();
+            }
+            else if (open.Count > 1)
+            {
+                foreach (var entry in open) retryAlone.Enqueue(entry);
+                retryReason = failure;
+                retryFirst = true;
+                notes.Add(L("Trying the failed batch's entries one at a time."));
+            }
+            else failed[open[0]] = failure;
+            AfterBatch();
+            return;
+        }
+        if (open.Count > 0)
+        {
+            phase = Phase.Confirm;
+            deadline = now.AddSeconds(8);
+            Status = L($"Checking the log for {open[0].Name}");
+            return;
+        }
+        AfterBatch();
+    }
+
+    private void ConfirmBatch(DateTimeOffset now)
+    {
+        CreditBatch(now, moreTime: false);
+        var open = batch.Where(e => !recordedInBatch.Contains(e) && !failed.ContainsKey(e)).ToList();
+        if (open.Count > 0 && now < deadline) return;
+        foreach (var entry in open) failed[entry] = L("The game did not confirm this log entry. Check it before retrying.");
+        AfterBatch();
+    }
+
+    private void AfterBatch()
+    {
+        batch.Clear();
+        recordedInBatch.Clear();
+        if (retryAlone.Count == 0) retryReason = null;
+        AfterEntry();
+    }
+
     private void Work(DateTimeOffset now, bool saleDue)
     {
+        if (batcher != null) { WorkBatch(batcher, now, saleDue); return; }
         var entry = Current!;
         if (!workerStopping && worker.Recorded(entry) == true && !worker.Finished) RequestWorkerStop(now);
         worker.Tick();
@@ -258,7 +495,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             return;
         }
         worker.Cancel();
-        if (credited) Added++;
+        if (credited)
+        {
+            Added++;
+            recorded.Add(entry);
+        }
         if (requestedStop is { } stop) { End(stop, stopProblem); return; }
         if (requestedPause != null) { Hold(L("Paused")); return; }
         if (yieldedHunt && saleDue && (stoppingForBags || resurveyAfterHunt) && sales?.TryBegin() == true)
@@ -324,6 +565,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     {
         if (!Paused) return;
         failed.Clear();
+        retryAlone.Clear();
+        retryReason = null;
+        retryFirst = false;
         if (pausedHunt is { } entry)
         {
             pausedHunt = null;
