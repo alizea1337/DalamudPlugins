@@ -129,6 +129,8 @@ internal sealed unsafe partial class Travel
     /// <summary>Areas without an aetheryte: teleport to the city's crystal, then take the aethernet.</summary>
     private Travel? crystalTrip;
     private TravelLeg walkLeg = new();
+    /// <summary>Walks asked for again that end where they started: decided after a couple, never asked for on end.</summary>
+    private readonly StandstillWalks standstill = new();
     /// <summary>Aethernet hop under way: the crystal to use and the shard to go to.</summary>
     private uint hopFrom;
     private uint hopTo;
@@ -316,6 +318,7 @@ internal sealed unsafe partial class Travel
         aethernetOnly = false;
         crystalTrip = null;
         walkLeg = new();
+        standstill.Reset();
         viaFoundation = false;
         firmamentHop = false;
         landingSince = default;
@@ -921,8 +924,31 @@ internal sealed unsafe partial class Travel
                 GotStuck(me, target);
                 return;
             }
+            // The same walk again from where the last one started, after Provenance's own navigation said it arrived while
+            // Travel's rule says not yet (its way ends at the nearest ground, a step outside the range): after a couple of
+            // them, there when the character stands within the range and the navigator's stopping margin (the game decides about
+            // the interaction), otherwise stuck. Never asked for on end (0.36.1 report: 16 s of 0-yalm walks at Foundation's aetheryte).
+            if (Vnav.IsOwn && !retarget && walkingTo != null && outSpot == null && landing == null)
+            {
+                switch (standstill.Next(me, dest, target, range, arrivalRise))
+                {
+                    case StandstillStep.Arrive:
+                        Vnav.Stop();
+                        Note($"{what}: arrived as near as {Vnav.MapName} gets, {flat:0.0} yalms from the target (the walk asked for again ends where it starts); trying it from here");
+                        Current = State.Arrived;
+                        Status = L($"Arrived at {what}");
+                        return;
+                    case StandstillStep.Stuck:
+                        standstill.Reset();
+                        Note($"{what}: the walk asked for again ends where it starts, {flat:0.0} yalms from the target, out of reach");
+                        GotStuck(me, target);
+                        return;
+                }
+            }
             // Never the same walk more than a few times a second, whatever the navigator says.
             if (!retarget && lastIssuedTo is { } before && Vector3.Distance(before, dest) <= 1f && DateTime.UtcNow - lastIssue < TravelLeg.ReissueEvery) return;
+            // How the walk before this one ended, read before a new one starts (which forgets it).
+            var endedArrived = Vnav.Failure == null;
             // The driver can refine a marker while steering or update the initial query within its original deadline.
             if (retarget && !foundTarget && !(walkLeg.Owns(active) && Vnav.Pathfinding)) Vnav.Stop();
             flying = MayMount && (Services.Condition[ConditionFlag.InFlight] || !NoFly &&
@@ -936,6 +962,7 @@ internal sealed unsafe partial class Travel
                 walkingTo = dest;
                 lastIssue = DateTime.UtcNow;
                 lastIssuedTo = dest;
+                standstill.Issued(me, dest, endedArrived);
                 pathFailNoted = false;
                 noPath = false;
                 // A line per new target, not per re-issue.
@@ -1609,6 +1636,7 @@ internal sealed unsafe partial class Travel
         if (next != State.Walking) pathFailNoted = false;
         if (next == State.Arriving) arrivalLoad = GameState.AreaLoads.Sequence;
         walkLeg.ResetIdle();
+        standstill.Reset();
         // Each walk starts afresh where the character is now (after a teleport, at the aetheryte).
         if (next == State.Walking) ResetIndoors(trip: false);
         Current = next;
