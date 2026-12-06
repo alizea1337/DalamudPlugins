@@ -57,6 +57,11 @@ public class SavedZoneMapsTests
         // Round the wall: more than the 50 yalms straight, ridden.
         Assert.True(seconds[0] > TravelTimes.Straight(50, times, mayFly: false), $"{seconds[0]:0.0} s round the wall");
         Assert.True(seconds[1] < seconds[0]);
+        // In a zone that doesn't allow riding (a town), the same way is walked: slower than ridden, at least the walk's length on foot.
+        var walked = MapTravelTimes.Estimate(maps, p => zone.Ground.Nearest(p, 6, 50, walkOnly: true), froms, goal, 2f, mayFly: false, times,
+            CancellationToken.None, mayMount: false).GetAwaiter().GetResult();
+        Assert.True(walked[0] > seconds[0], $"{walked[0]:0.0} s walked against {seconds[0]:0.0} s ridden");
+        Assert.True(walked[0] >= 50 / times.RunSpeed);
         // Asked again: the same zone, kept (not read again).
         Assert.Same(zone, saved.Get(132));
     }

@@ -949,10 +949,12 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     /// <summary>
     /// For the teleport choice (<see cref="Travel"/>): the planned seconds from each place to a goal in a zone, on its live map or its saved
-    /// one (<see cref="ZoneTravelTimes"/>), on the thread pool. None while the own maps are off.
+    /// one (<see cref="ZoneTravelTimes"/>), on the thread pool, ridden only where the zone allows it (a town is walked). None while the own
+    /// maps are off.
     /// </summary>
     public Task<IReadOnlyList<float?>?>? TravelTimes(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly, CancellationToken cancel)
-        => maps.Enabled ? travelTimes.Estimate(zone, goal, range, froms, mayFly, TimesIn(zone), cancel) : null;
+        => maps.Enabled ? travelTimes.Estimate(zone, goal, range, froms, mayFly, TimesIn(zone), cancel,
+            mayMount: Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(zone)?.Mount ?? true) : null;
 
     /// <summary>
     /// Everything the planner is asked, for the debug log: the seed, exact mode, which map it plans on (the ground map's

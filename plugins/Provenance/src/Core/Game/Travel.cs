@@ -137,6 +137,15 @@ internal sealed unsafe partial class Travel
     /// <summary>Already hopped (or the area is only reached through the aethernet): walk the rest.</summary>
     private bool hopped;
     /// <summary>
+    /// The hop under way is a shortcut the trip chose inside the zone (<see cref="AethernetAsk"/>), not its only way there: when it
+    /// doesn't work (the crystal out of reach, the aethernet not opening, the stop not listed) the trip walks instead of failing.
+    /// </summary>
+    private bool hopOptional;
+    /// <summary>The aethernet hop choice under way for this trip (asked once a trip, in the zone of the goal).</summary>
+    private AethernetAsk? aethernetAsk;
+    /// <summary>The aethernet hop was weighed for this trip already.</summary>
+    private bool hopAsked;
+    /// <summary>
     /// The trip goes to a main aetheryte's crystal (an aethernet hop, Foundation's aetheryte): its base is wide, so the walk is asked for
     /// the whole range, not a yalm less (the plaza can start further out than that: Foundation's at about 5.8), and the trip counts as there
     /// from as far below the crystal as Travel's own arrival rule takes it (<see cref="WalkRise"/>).
@@ -338,6 +347,10 @@ internal sealed unsafe partial class Travel
         walkDeadline = DateTime.UtcNow.AddMinutes(5);
         hopFrom = hopTo = 0;
         hopped = !useAethernet;
+        hopOptional = false;
+        aethernetAsk?.Cancel();
+        aethernetAsk = null;
+        hopAsked = false;
         mainCrystal = false;
         aethernetOnly = false;
         crystalTrip = null;
@@ -411,11 +424,22 @@ internal sealed unsafe partial class Travel
     }
 
     /// <summary>Walk (or teleport) to a crystal, then take the aethernet to a shard.</summary>
-    private void StartHop(uint crystalTerritory, uint from, uint to)
+    /// <param name="optional">A shortcut inside the zone: when the hop doesn't work, the trip walks (<see cref="hopOptional"/>).</param>
+    private void StartHop(uint crystalTerritory, uint from, uint to, bool optional = false)
     {
         hopFrom = from;
         hopTo = to;
+        hopOptional = optional;
         Note($"{what}: taking the aethernet from {Teleporter.AethernetName(from)} to {Teleporter.AethernetName(to)}");
+        // Already in the game's reach of the crystal (just teleported to a town's aetheryte, whose plaza can lie further out than the walk's
+        // range): talked to from here, no walk.
+        if (Services.ClientState.TerritoryType == crystalTerritory && Interact.Crystal(from) is { } near && Interact.InReach(near) == true)
+        {
+            Note($"{what}: the crystal is in reach from here ({Interact.Distance(near):0.0} yalms)");
+            crystalTrip = null;
+            StartAethernet();
+            return;
+        }
         var crystal = Teleporter.Position(from) ?? Vector3.Zero;
         crystalTrip = new Travel { hopped = true };
         crystalTrip.GoTo(L("the aethernet"), crystalTerritory, new Vector2(crystal.X, crystal.Z),
@@ -430,6 +454,7 @@ internal sealed unsafe partial class Travel
     {
         teleportClock.CutShort();
         teleportAsk?.Cancel();
+        aethernetAsk?.Cancel();
         if (Current is not (State.Idle or State.Arrived or State.Failed)) Note($"{what}: cancelled while {Current}");
         if (Current == State.Walking) Vnav.Stop();
         crystalTrip?.Cancel();
@@ -499,7 +524,7 @@ internal sealed unsafe partial class Travel
             case State.ToCrystal:
                 crystalTrip!.Tick();
                 Status = crystalTrip.Status;
-                if (crystalTrip.Current == State.Failed) { Fail(crystalTrip.Failure!); return; }
+                if (crystalTrip.Current == State.Failed) { HopFailed(crystalTrip.Failure!); return; }
                 if (crystalTrip.Current == State.Arrived) { StartAethernet(); }
                 return;
 
@@ -566,7 +591,7 @@ internal sealed unsafe partial class Travel
                         // The window is open but can't take us there: close it, so the character isn't left in it.
                         Interact.Close("TelepotTown");
                         var stop = Teleporter.AethernetName(hopTo);
-                        Fail(pick == Teleporter.AethernetPick.Locked
+                        HopFailed(pick == Teleporter.AethernetPick.Locked
                             ? L($"The aethernet stop {stop} isn't attuned.")
                             : L($"The aethernet here doesn't list {stop}."));
                         return;
@@ -593,7 +618,7 @@ internal sealed unsafe partial class Travel
                 {
                     var failure = L($"The aethernet didn't open at {Teleporter.AethernetName(hopFrom)}: {aethernetSaw}.");
                     Services.Log.Warning("Travel: {Failure}", failure);
-                    Fail(failure);
+                    HopFailed(failure);
                     return;
                 }
                 if (Interact.Crystal(hopFrom) is { } crystalObj)
@@ -652,14 +677,9 @@ internal sealed unsafe partial class Travel
                     : L($"Waiting for {Vnav.MapName} of this area"));
                 if (Vnav.Ready)
                 {
-                    // A shard much closer to the target than walking: take the aethernet first. Not while carrying
-                    // something on foot, or riding a quest mount: either is lost on the hop.
-                    if (!hopped && !OnFoot && !KeepMount && player != null && Teleporter.AethernetHop(territory, player.Position, approx) is { } hop)
-                    {
-                        hopped = true;
-                        StartHop(territory, hop.From, hop.To);
-                        return;
-                    }
+                    // The aethernet first where a hop is quicker than the walk. Not while carrying something on foot, or riding a
+                    // quest mount: either is lost on the hop.
+                    if (!hopped && !OnFoot && !KeepMount && player != null && WeighAethernet(player.Position)) return;
                     if (!hopped && !OnFoot && !KeepMount && player != null && territory == Firmament && FirmamentHop(player.Position) is { } fh)
                     {
                         hopped = true;
@@ -1360,6 +1380,55 @@ internal sealed unsafe partial class Travel
         teleportAsk = null;
         teleportTo = pick.Chosen is { } chosen ? unlocked.FirstOrDefault(d => d.AetheryteId == chosen.Id) : null;
         return teleportTo ??= Teleporter.NearestTo(territory, before);
+    }
+
+    /// <summary>
+    /// Whether to take the town's aethernet first (<see cref="AethernetAsk"/>, once a trip): true while the choice waits for the map's
+    /// times, and when it chose a hop (started here). The choice's line, with any quicker hop over a stop not attuned, goes into the debug log.
+    /// </summary>
+    private bool WeighAethernet(Vector3 me)
+    {
+        if (!hopAsked)
+        {
+            hopAsked = true;
+            if (Services.ClientState.TerritoryType != territory) return false;
+            var stops = Teleporter.AethernetStops(territory);
+            if (stops.Count < 2) return false;
+            var goal = new Vector3(approx.X, approxHeight ?? me.Y, approx.Y);
+            var mayRide = MayMount && (Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(territory)?.Mount ?? false);
+            aethernetAsk = AethernetAsk.Start(stops, me, goal, Vnav.TimesIn(territory), mayRide, MapTimes(goal, mayFly: false), Seconds);
+        }
+        if (aethernetAsk == null) return false;
+        if (aethernetAsk.Tick(Seconds) is not { } pick)
+        {
+            Status = L($"Working out the way to {what}");
+            return true;
+        }
+        Note($"{what}: {aethernetAsk.Line}");
+        aethernetAsk = null;
+        if (pick.Hop is not { } hop) return false;
+        hopped = true;
+        StartHop(territory, hop.From.Id, hop.To.Id, optional: true);
+        return true;
+    }
+
+    /// <summary>
+    /// The hop didn't work: the trip fails when the aethernet was its only way there; a shortcut it chose inside the zone is given up and the
+    /// rest walked (it never fails for it).
+    /// </summary>
+    private void HopFailed(string why)
+    {
+        if (!hopOptional)
+        {
+            Fail(why);
+            return;
+        }
+        Note($"{what}: the aethernet hop didn't work ({why}); walking instead");
+        crystalTrip?.Cancel();
+        crystalTrip = null;
+        hopFrom = hopTo = 0;
+        hopOptional = false;
+        Enter(State.WaitingForMap, 90);
     }
 
     /// <summary>

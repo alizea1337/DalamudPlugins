@@ -19,8 +19,9 @@ public static class MapTravelTimes
     /// the height of an aetheryte from its map marker isn't known).
     /// </summary>
     /// <param name="mayFly">The character may fly in the zone (its flight is unlocked there): the plan flies where that is quicker.</param>
+    /// <param name="mayMount">The zone allows riding: the plan rides where that is quicker (a town's streets are walked).</param>
     public static async Task<IReadOnlyList<float?>> Estimate(ITripMaps maps, Func<Vector3, Vector3?> onGround, IReadOnlyList<Vector3> froms, Vector3 goal,
-        float range, bool mayFly, TripTimeModel times, CancellationToken cancel)
+        float range, bool mayFly, TripTimeModel times, CancellationToken cancel, bool mayMount = true)
     {
         var seconds = new float?[froms.Count];
         if (onGround(goal) is not { } to) return seconds;
@@ -28,7 +29,7 @@ public static class MapTravelTimes
         {
             cancel.ThrowIfCancellationRequested();
             if (onGround(froms[i]) is not { } from) continue;
-            var request = new TripRequest(from, to, MathF.Max(range, 1f), MayFly: mayFly, MayMount: true, Mounted: false, Flying: false, Diving: false)
+            var request = new TripRequest(from, to, MathF.Max(range, 1f), MayFly: mayFly && mayMount, MayMount: mayMount, Mounted: false, Flying: false, Diving: false)
             {
                 ExactLanding = true,
             };

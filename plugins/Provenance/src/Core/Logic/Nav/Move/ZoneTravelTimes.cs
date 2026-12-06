@@ -25,10 +25,11 @@ public sealed class ZoneTravelTimes(NavMaps maps, Action<string> log)
 
     /// <summary>
     /// The planned seconds from each of <paramref name="froms"/> to <paramref name="goal"/> in <paramref name="zone"/> (null for one with no
-    /// way found), or null for all when the zone has no map to plan on (not saved, too big, damaged).
+    /// way found), or null for all when the zone has no map to plan on (not saved, too big, damaged). <paramref name="mayMount"/>: the
+    /// zone allows riding (a town doesn't: its times are walked).
     /// </summary>
     public Task<IReadOnlyList<float?>?> Estimate(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly, TripTimeModel times,
-        CancellationToken cancel)
+        CancellationToken cancel, bool mayMount = true)
         => Task.Run(async () =>
         {
             await gate.WaitAsync(cancel).ConfigureAwait(false);
@@ -40,12 +41,12 @@ public sealed class ZoneTravelTimes(NavMaps maps, Action<string> log)
                     NavMaps.AskBuiltTilesOnly();
                     var live = new NavTripMaps(maps, LiveWait);
                     return await MapTravelTimes.Estimate(live, p => maps.Nearest(p, SnapAcross, SnapRise, walkOnly: true) is { IsReady: true, Value: { } at } ? at : null,
-                        froms, goal, range, mayFly, times, cancel).ConfigureAwait(false);
+                        froms, goal, range, mayFly, times, cancel, mayMount).ConfigureAwait(false);
                 }
                 if (maps.SavedMaps.Get(zone) is not { } loaded) return null;
                 var saved = new LoadedTripMaps(loaded.Ground, loaded.Air, loaded.Fixes);
                 return await MapTravelTimes.Estimate(saved, p => loaded.Ground.Nearest(p, SnapAcross, SnapRise, walkOnly: true),
-                    froms, goal, range, mayFly, times, cancel).ConfigureAwait(false);
+                    froms, goal, range, mayFly, times, cancel, mayMount).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

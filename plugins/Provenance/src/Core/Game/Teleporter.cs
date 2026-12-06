@@ -214,34 +214,21 @@ internal static unsafe class Teleporter
     }
 
     /// <summary>
-    /// Within a city: the attuned aethernet crystal nearest to the player and the one nearest to the
-    /// target, when walking to the first and from the second saves a good part of the walk (a hop
-    /// costs about half a minute of talking and loading). Null when walking is as quick.
+    /// A town's aethernet in a zone, for the hop choice (<see cref="Logic.Nav.Move.AethernetChoice"/>): its main aetheryte and shards whose
+    /// crystal's place is known, attuned or not (a quicker hop over one not attuned is named in the log). Empty outside towns.
     /// </summary>
-    public static (uint From, uint To)? AethernetHop(uint territoryId, Vector3 me, Vector2 target)
+    public static List<Logic.Nav.Move.AethernetStop> AethernetStops(uint territoryId)
     {
         var ui = UIState.Instance();
-        if (ui == null) return null;
-        var here = new Vector2(me.X, me.Z);
-        var nodes = Services.Data.GetExcelSheet<Aetheryte>()
-            .Where(a => a.Territory.RowId == territoryId && a.AethernetGroup != 0 && (a.IsAetheryte || a.AethernetName.RowId != 0))
-            .Where(a => ui->IsAetheryteUnlocked(a.RowId))
-            .Select(a => (a.RowId, a.AethernetGroup, At: Position(a.RowId)))
-            .Where(n => n.At != null)
-            .Select(n => (n.RowId, n.AethernetGroup, At: new Vector2(n.At!.Value.X, n.At.Value.Z)))
-            .ToList();
-        var walk = Vector2.Distance(here, target);
-        (uint, uint)? best = null;
-        var bestCost = walk * 0.7f;
-        foreach (var group in nodes.GroupBy(n => n.AethernetGroup))
+        if (ui == null) return new();
+        var stops = new List<Logic.Nav.Move.AethernetStop>();
+        foreach (var a in Services.Data.GetExcelSheet<Aetheryte>())
         {
-            var entry = group.OrderBy(n => Vector2.Distance(here, n.At)).First();
-            var exit = group.OrderBy(n => Vector2.Distance(n.At, target)).First();
-            if (entry.RowId == exit.RowId) continue;
-            var cost = Vector2.Distance(here, entry.At) + Vector2.Distance(exit.At, target) + 60f;
-            if (cost < bestCost) { best = (entry.RowId, exit.RowId); bestCost = cost; }
+            if (a.Territory.RowId != territoryId || a.AethernetGroup == 0 || !(a.IsAetheryte || a.AethernetName.RowId != 0)) continue;
+            if (Position(a.RowId) is not { } at) continue;
+            stops.Add(new Logic.Nav.Move.AethernetStop(a.RowId, AethernetName(a.RowId), at, a.AethernetGroup, a.IsAetheryte, ui->IsAetheryteUnlocked(a.RowId)));
         }
-        return best;
+        return stops;
     }
 
     /// <summary>Counted on top of the teleport for an area only the city's aethernet reaches (the hop takes a while).</summary>
