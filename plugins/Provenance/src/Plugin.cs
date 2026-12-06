@@ -51,6 +51,8 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>The order run and the three loops as one: only one is under way at a time.</summary>
     internal Core.Logic.Run.ActivityHost Activities { get; } = new();
     private readonly Core.Workers.Guard guard;
+    /// <summary>Stands a seated character up before the activities act.</summary>
+    private readonly Core.Workers.Posture posture;
     private readonly StayActiveTimers stayActive = new();
     /// <summary>"Go" on the Places page: the trip to one place, outside a run.</summary>
     private Core.Workers.PlaceTest PlaceTest => Context.PlaceTest;
@@ -134,6 +136,7 @@ public sealed class Plugin : IDalamudPlugin
         Plans.RunActive = () => Runs.Active;
         Plans.RunCrafting = () => Runs.Active && Runs.Crafting;
         guard = new Core.Workers.Guard(Context);
+        posture = new Core.Workers.Posture(Context);
         Core.Game.Travel.Landings = () => Config.Landings;
         // A teleport's time goes into the movement values measured on this PC.
         Core.Game.Travel.Measured = Context.Navigation.Experience.Measured;
@@ -540,7 +543,9 @@ public sealed class Plugin : IDalamudPlugin
             if (Main.IsOpen && Services.ClientState.IsLoggedIn) Context.PlaceWatch.Refresh();
             // One that throws doesn't skip the rest of the frame (the security checks); one that keeps throwing is stopped.
             var now = DateTime.UtcNow;
-            Activities.Tick((a, e) => Services.Log.Error(e, "{Activity} tick failed", a.Name), now, pause);
+            // A seated character stands up first: the activities wait for it (bounded), as the game refuses their casts meanwhile.
+            if (!posture.HoldsActivities())
+                Activities.Tick((a, e) => Services.Log.Error(e, "{Activity} tick failed", a.Name), now, pause);
             runGil.Watch(Activities.AnyActive, () => GameState.BagCount(1));
             serverBar?.Update();
             TickNavigation();
