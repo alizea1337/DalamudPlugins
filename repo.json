@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Scrip exchange no longer crashes the game, and starting with full bags**\n\n- **Scrip exchange.** Buying at a scrip exchange (for example the folklore tomes at Rowena's representative) could crash the game: Provenance picked the page by its place in the game's data rather than in the window's list, and then went through the subpages blindly. It now picks pages and subpages only from what the window actually lists, looks at each real subpage once, and stops with a reason instead of guessing.\n- **Starting with full bags.** When your bags are at the free-slot limit but hold collectables the scrip round turns in, the run can start: it turns them in first. It only starts when that frees enough slots and your scrips have room under their cap; otherwise the Start button says why.\r\n",
+    "Changelog": "**Buying at the scrip exchange works again**\n\n- **Scrip exchange.** Items that don't stack (such as the folklore tomes at Rowena's representative) weren't recognised in the exchange list, so the run stopped with \"Couldn't find … in the exchange\". Each row is now checked against the shop's own entry (item, amount and price) before anything is bought, and the debug log says what the window listed when a purchase doesn't go through.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.36.1.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.36.1/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.36.1/latest.zip",
+    "AssemblyVersion": "0.36.2.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.36.2/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.36.2/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1796583121
+    "LastUpdate": 1796587155
   }
 ]
