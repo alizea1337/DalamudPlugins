@@ -1,17 +1,22 @@
 using System;
+using Provenance.Core.Logic.Combat;
 
 namespace Provenance.Modules.GrandCompany.Logic;
 
-internal enum CompanyDeadline { Continue, PreparationTimeout, CombatTimeout }
+internal enum CompanyDeadline { Continue, PreparationTimeout, CombatTimeout, DefenceTimeout }
 internal enum CompanyHuntAction { Wait, Pause, VisitOfficer, Continue }
 
 internal static class CompanyHunt
 {
     // Once the last drop arrives the hunter owns the deadline, including during a pending pause or replan.
-    public static CompanyDeadline Deadline(bool postDrop, bool combatExpired, DateTime now, DateTime prepareBy)
+    // Before it, a fight against an attacker outlives the deadline by at most the hunter's limit on one fight: replanning mid-fight
+    // would start a trip, a job change or a sale in combat, and a fight that long is one the hunter could not win.
+    public static CompanyDeadline Deadline(bool postDrop, bool combatExpired, DateTime now, DateTime prepareBy, bool defending = false)
     {
         if (combatExpired) return CompanyDeadline.CombatTimeout;
-        return !postDrop && now >= prepareBy ? CompanyDeadline.PreparationTimeout : CompanyDeadline.Continue;
+        if (postDrop || now < prepareBy) return CompanyDeadline.Continue;
+        if (!defending) return CompanyDeadline.PreparationTimeout;
+        return now - prepareBy >= HuntEngagement.Limit ? CompanyDeadline.DefenceTimeout : CompanyDeadline.Continue;
     }
 
     public static CompanyHuntAction AfterTick(bool finished, bool paused, bool pauseRequested, bool returningToOfficer)

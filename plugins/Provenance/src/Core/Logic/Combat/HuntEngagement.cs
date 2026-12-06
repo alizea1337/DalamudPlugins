@@ -10,6 +10,9 @@ internal readonly record struct HuntCombatant(bool Combatant, bool Alive, bool T
 
 internal sealed class HuntEngagement
 {
+    /// <summary>How long one fight may run before it is left (or, against an attacker, counted as one that can't be fought off).</summary>
+    public static readonly TimeSpan Limit = TimeSpan.FromMinutes(2);
+
     public ulong Target { get; private set; }
     private DateTime started;
 
@@ -32,7 +35,7 @@ internal sealed class HuntEngagement
 
     public HuntLimit CheckLimit(DateTime now, bool pause, bool postDrop)
     {
-        if (Target == 0 || postDrop && Defending || now - started < TimeSpan.FromMinutes(2)) return HuntLimit.Continue;
+        if (Target == 0 || postDrop && Defending || now - started < Limit) return HuntLimit.Continue;
         return pause && !postDrop ? HuntLimit.Pause : HuntLimit.Leave;
     }
 

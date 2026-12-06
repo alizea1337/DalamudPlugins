@@ -70,6 +70,19 @@ internal sealed unsafe class Hunter
     public bool Finished => step is Step.NoOrders or Step.Done or Step.Failed;
     public bool IsPaused { get; private set; }
 
+    /// <summary>
+    /// A fight under way against something attacking us or our chocobo: the engaged target is one, or an attacker is about
+    /// (one the hunter takes on at its next tick). A host stopping the hunter waits for this to end. Framework thread.
+    /// </summary>
+    public bool Defending => !Finished && !IsPaused && step != Step.Idle
+        && (engagement.Defending || Services.Objects.LocalPlayer is { } me && Attacker(me) != null);
+
+    /// <summary>A host waited for a fight that didn't end in time: the same terminal outcome as the hunter's own fight limit.</summary>
+    public void GiveUpDefence()
+    {
+        if (!Finished) Fail(L("Could not fight off the monsters attacking you in time."), FailureKind.CannotDefend);
+    }
+
     public void Begin(IEnumerable<HuntOrder> hunts, uint combatJob)
     {
         orders.Clear();

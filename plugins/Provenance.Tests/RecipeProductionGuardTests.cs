@@ -61,6 +61,61 @@ public sealed class RecipeProductionGuardTests
     }
 
     [Fact]
+    public void A_sale_request_during_a_defensive_fight_before_the_final_drop_waits_and_then_sells()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start, resumeAfterHunt: true);
+        Assert.Equal(ProductionAction.FinishFight, guard.Next(Start, false, false, false, defending: true));
+        Assert.Equal(ProductionAction.Wait, guard.AfterFightTick(defending: true, postDrop: false));
+        Assert.Equal(ProductionAction.FinishFight, guard.Next(Start.AddSeconds(90), false, false, false, defending: true));
+        Assert.Equal(ProductionAction.Stop, guard.AfterFightTick(defending: false, postDrop: false));
+        Assert.Equal(ProductionAction.Stop, guard.Next(Start.AddSeconds(91), false, false, false, defending: false));
+    }
+
+    [Fact]
+    public void A_defensive_fight_that_outlasts_the_limit_ends_terminal_rather_than_stopping()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start);
+        Assert.Equal(ProductionAction.FinishFight, guard.Next(Start.AddSeconds(119), false, false, false, defending: true));
+        Assert.Equal(ProductionAction.FightTimedOut, guard.Next(Start.AddMinutes(2), false, false, false, defending: true));
+    }
+
+    [Fact]
+    public void A_busy_scene_during_a_defensive_fight_ends_terminal_after_the_scene_wait()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start);
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start, true, false, false, defending: true));
+        Assert.Equal(ProductionAction.FightTimedOut, guard.Next(Start.AddSeconds(30), true, false, false, defending: true));
+    }
+
+    [Fact]
+    public void A_defensive_fight_that_brings_the_last_drop_in_hands_over_to_the_post_drop_check()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start, resumeAfterHunt: true);
+        Assert.Equal(ProductionAction.FinishFight, guard.Next(Start, false, false, false, defending: true));
+        Assert.Equal(ProductionAction.Wait, guard.AfterFightTick(defending: false, postDrop: true));
+        Assert.Equal(ProductionAction.FinishHunt, guard.Next(Start.AddSeconds(1), false, false, false, postDrop: true, defending: true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Without_a_stop_request_or_a_defensive_fight_nothing_changes(bool defending)
+    {
+        var running = new RecipeProductionGuard();
+        Assert.Equal(ProductionAction.Run, running.Next(Start, false, false, false, defending: defending));
+        Assert.Equal(ProductionAction.Wait, running.Next(Start, true, false, false, defending: defending));
+        Assert.Equal(ProductionAction.SceneTimedOut, running.Next(Start.AddSeconds(30), true, false, false, defending: defending));
+
+        var stopping = new RecipeProductionGuard();
+        stopping.RequestStop(Start);
+        Assert.Equal(ProductionAction.Stop, stopping.Next(Start, false, false, false, defending: false));
+    }
+
+    [Fact]
     public void Stopping_an_errand_releases_it_immediately_even_in_a_busy_scene()
     {
         var guard = new RecipeProductionGuard();

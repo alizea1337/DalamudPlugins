@@ -122,13 +122,22 @@ internal sealed partial class RunEngine
             var postDrop = run.Active && run.Stage == RunStage.Hunt && run.Hunt.ObserveDrops();
             var scene = Scene.Busy;
             if (postDrop && run.Hunt.CheckDeadline(scene ? CalmInterruption.Unobserved : null)) { HoldHuntFailure(); return; }
-            var decision = guard.Next(DateTime.UtcNow, scene, synthesis, fishing, postDrop);
+            // Only asked once a stop is pending: it scans the object table.
+            var defending = guard.Stopping && run.Active && run.Stage == RunStage.Hunt && run.Hunt.Defending;
+            var decision = guard.Next(DateTime.UtcNow, scene, synthesis, fishing, postDrop, defending);
             if (decision == ProductionAction.FinishHunt)
             {
                 run.Hunt.RequestPause();
                 run.Hunt.Tick();
                 if (run.Hunt.Failure != null) { HoldHuntFailure(); return; }
                 decision = guard.AfterHuntTick(run.Hunt.IsPaused);
+            }
+            else if (decision == ProductionAction.FinishFight)
+            {
+                // No pause request here: under one the hunter's fight limit pauses beside the attacker instead of failing.
+                run.Hunt.Tick();
+                if (run.Hunt.UnsafeToContinue) { HoldHuntFailure(); return; }
+                decision = guard.AfterFightTick(run.Hunt.Defending, run.Hunt.PostDrop);
             }
             switch (decision)
             {
@@ -137,6 +146,10 @@ internal sealed partial class RunEngine
                     Finished = true;
                     return;
                 case ProductionAction.HuntTimedOut:
+                    HoldHuntFailure();
+                    return;
+                case ProductionAction.FightTimedOut:
+                    run.Hunt.GiveUpDefence();
                     HoldHuntFailure();
                     return;
                 case ProductionAction.StopTimedOut:

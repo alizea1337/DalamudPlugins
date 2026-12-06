@@ -633,6 +633,7 @@
  "Could not confirm the items left on the retainer.": "Die beim Gehilfen verbliebenen Gegenstände ließen sich nicht bestätigen.",
  "Could not confirm the withdrawal from the retainer.": "Die Entnahme beim Gehilfen ließ sich nicht bestätigen.",
  "Could not enter the Diadem.": "Das Diadem konnte nicht betreten werden.",
+ "Could not fight off the monsters attacking you in time.": "Die Monster, die dich angreifen, ließen sich nicht rechtzeitig abwehren.",
  "Could not fight off {0}: {1}.": "{0} ließ sich nicht abwehren: {1}.",
  "Could not find an available node for {0}.": "Für {0} wurde kein verfügbarer Punkt gefunden.",
  "Could not find {0} here.": "{0} wurde hier nicht gefunden.",

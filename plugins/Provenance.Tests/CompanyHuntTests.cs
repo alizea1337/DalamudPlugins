@@ -26,6 +26,32 @@ public sealed class CompanyHuntTests
         Assert.Equal(CompanyDeadline.PreparationTimeout, CompanyHunt.Deadline(false, false, outer, outer));
     }
 
+    [Fact]
+    public void The_one_hour_deadline_during_a_defensive_fight_waits_for_it_and_then_ends_cleanly()
+    {
+        var outer = Start.AddHours(1);
+        Assert.Equal(CompanyDeadline.Continue, CompanyHunt.Deadline(false, false, outer, outer, defending: true));
+        Assert.Equal(CompanyDeadline.Continue, CompanyHunt.Deadline(false, false, outer.AddSeconds(100), outer, defending: true));
+        Assert.Equal(CompanyDeadline.PreparationTimeout, CompanyHunt.Deadline(false, false, outer.AddSeconds(101), outer, defending: false));
+    }
+
+    [Fact]
+    public void A_defensive_fight_that_outlasts_the_limit_past_the_deadline_ends_terminal()
+    {
+        var outer = Start.AddHours(1);
+        Assert.Equal(CompanyDeadline.Continue, CompanyHunt.Deadline(false, false, outer.AddSeconds(119), outer, defending: true));
+        Assert.Equal(CompanyDeadline.DefenceTimeout, CompanyHunt.Deadline(false, false, outer.AddMinutes(2), outer, defending: true));
+    }
+
+    [Fact]
+    public void A_defensive_fight_changes_nothing_before_the_deadline_or_after_the_last_drop()
+    {
+        var outer = Start.AddHours(1);
+        Assert.Equal(CompanyDeadline.Continue, CompanyHunt.Deadline(false, false, outer.AddSeconds(-1), outer, defending: true));
+        Assert.Equal(CompanyDeadline.Continue, CompanyHunt.Deadline(true, false, outer.AddMinutes(5), outer, defending: true));
+        Assert.Equal(CompanyDeadline.CombatTimeout, CompanyHunt.Deadline(true, true, outer, outer, defending: true));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

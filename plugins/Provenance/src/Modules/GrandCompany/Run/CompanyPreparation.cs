@@ -93,9 +93,18 @@ internal sealed partial class CompanyPreparation
     {
         if (step is Step.Idle or Step.Finished || Paused) return;
         var postDrop = CheckingHunt && hunter.ObserveDrops();
+        var now = DateTime.UtcNow;
+        // Only asked once the deadline has passed: it scans the object table.
+        var defending = !postDrop && CheckingHunt && now >= deadline && hunter.Defending;
         var limit = CompanyHunt.Deadline(postDrop,
-            postDrop && hunter.CheckDeadline(Scene.Busy ? CalmInterruption.Unobserved : null), DateTime.UtcNow, deadline);
+            postDrop && hunter.CheckDeadline(Scene.Busy ? CalmInterruption.Unobserved : null), now, deadline, defending);
         if (limit == CompanyDeadline.CombatTimeout) { End(hunter.Failure, review: true); return; }
+        if (limit == CompanyDeadline.DefenceTimeout)
+        {
+            hunter.GiveUpDefence();
+            End(hunter.Failure, review: true);
+            return;
+        }
         if (limit == CompanyDeadline.PreparationTimeout)
         {
             if (step == Step.Learn && !pauseRequested) { Block(reading, L("the book could not be read.")); Replan(); return; }
