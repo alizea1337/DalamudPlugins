@@ -170,8 +170,9 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// <summary>Why the character can't be moved at all (the movement hooks weren't found), or null: also known before any trip once <c>/prov selfcheck</c> ran.</summary>
     public string? MoveFailure => hooks.Failure;
 
-    /// <summary>For <c>/prov selfcheck</c>: the movement hooks' patterns and hooks, and how Sprint's readiness reads.</summary>
-    public IEnumerable<Logic.Diagnostics.CheckItem> SelfCheck() => hooks.SelfCheck().Append(SprintCheck());
+    /// <summary>For <c>/prov selfcheck</c>: the movement hooks' patterns and hooks, how Sprint's readiness reads, and the riding speed steps.</summary>
+    public IEnumerable<Logic.Diagnostics.CheckItem> SelfCheck()
+        => hooks.SelfCheck().Append(SprintCheck()).Concat(RideUnlocks.SelfCheck(Services.ClientState.TerritoryType));
 
     /// <summary>
     /// Sprint's readiness as the trips read it (the general action's status) beside its recast, so a check in game shows whether the
@@ -908,8 +909,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// <summary>
     /// The time model for a plan asked now, read on the framework thread: the movement values measured on this PC, with
     /// the take-off time of the game's take-off mode, and this character's riding and flying speeds in this zone from the speed
-    /// book (the assumed 12 and 20 before the zone is measured; an estimate from the zone's unlocks would be handed to
-    /// <see cref="SpeedBook.Apply"/> here), and how long Sprint will last when the game says it is ready (never in a fight, where the
+    /// book (before the zone is measured, the estimate from its speed steps and this character's other zones, <see cref="SpeedEstimate"/>,
+    /// else the assumed 12 and 20), and how long Sprint will last when the game says it is ready (never in a fight, where the
     /// trip doesn't press it).
     /// </summary>
     private TripTimeModel TimeModel()
@@ -917,11 +918,13 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 
     /// <summary>
     /// The time model for trips in <paramref name="zone"/>, read on the framework thread: the movement values measured on this PC (the take-off
-    /// time of the game's take-off mode) and this character's speeds in that zone from the speed book. No Sprint: whether it will be ready
+    /// time of the game's take-off mode) and this character's speeds in that zone from the speed book, estimated before its first ride from
+    /// the zone's speed steps unlocked (<see cref="RideUnlocks"/>, <see cref="SpeedEstimate"/>). No Sprint: whether it will be ready
     /// isn't known (<see cref="TimeModel"/> adds it for a plan asked now).
     /// </summary>
     public TripTimeModel TimesIn(uint zone)
-        => speeds.Apply(measures.Times(TripSense.ReadManualTakeOff(ControlSetting(UiControlOption.FlyingControlType))), NavigationExperience.Character, zone);
+        => SpeedEstimate.Times(speeds, measures.Times(TripSense.ReadManualTakeOff(ControlSetting(UiControlOption.FlyingControlType))),
+            NavigationExperience.Character, zone, RideUnlocks.Of);
 
     /// <summary>
     /// For the teleport choice (<see cref="Travel"/>): the planned seconds from each place to a goal in a zone, on its live map or its saved
