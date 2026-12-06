@@ -478,6 +478,10 @@ public sealed class GroundTileBuilder
             var mesh = scene.Meshes[at.Mesh];
             if (mesh.Hash != UnitShapes.Box.Hash && mesh.Hash != UnitShapes.Cylinder.Hash && mesh.Hash != UnitShapes.Sphere.Hash) continue;
             var material = at.Material(mesh.Materials.Length > 0 ? mesh.Materials[0] : 0);
+            // A shape the game has loaded with collision bits but no kind of surface is no block: a house's inside has two such
+            // boxes (material 7000), each round the whole room with the character standing in it (0.36.1 report). Filled, they
+            // buried the floor; only their faces count. Every box of the yard furniture table names a kind, so stays solid.
+            if (at.Origin == ColliderOrigin.Live && (material & Surfaces.KindMask) == 0 && (material & Surfaces.CollisionKinds) != 0) continue;
             var area = AreaOf(Vector3.Zero, Vector3.UnitZ, Vector3.UnitX, material, at.Origin, Settings.WalkableSlopeCos);
             if (area is Skip or AreaWater or AreaWaterNoLanding) continue;
             extent.Reset(grid.Width, grid.Height);

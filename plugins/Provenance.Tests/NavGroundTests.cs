@@ -216,6 +216,23 @@ public class NavGroundTests
     }
 
     [Fact]
+    public void ALoadedBoxWithNoKindOfSurfaceRoundAHouseRoomLeavesItsFloorWalkable()
+    {
+        // 0.36.1 report (Shirogane house, zone 1250): two boxes the game had loaded, material 7000 and no kind of surface, each
+        // round the whole room (30 x 10 x 30 and 26 x 23 x 20). Filled as solids they buried the floor the character stood on,
+        // and the only ground left was the top of the taller one, 15 yalms up.
+        var builder = new ZoneScene.Builder().Floor(0, 0, 24, 16, 0);
+        builder.Place(builder.Mesh(UnitShapes.Box), Matrix4x4.CreateScale(15, 5, 15) * Matrix4x4.CreateTranslation(12, 0, 8),
+            key: 0xA727BB, materialId: 0x7000, materialMask: ulong.MaxValue, origin: ColliderOrigin.Live);
+        builder.Place(builder.Mesh(UnitShapes.Box), Matrix4x4.CreateScale(13.1f, 11.6f, 10) * Matrix4x4.CreateTranslation(12, 3.4f, 8),
+            key: 0xA727BE, materialId: 0x7000, materialMask: ulong.MaxValue, origin: ColliderOrigin.Live);
+        using var map = BuildAll(builder.Build());
+
+        Assert.NotNull(map.Nearest(new Vector3(12, 0, 12), 0.5f, 0.5f));
+        Assert.Equal(PathEnd.Complete, map.FindPath(new Vector3(12, 0, 12), new Vector3(21, 0, 9)).End);
+    }
+
+    [Fact]
     public void APathIntoATileNotBuiltNamesItAndCompletesOnceItIs()
     {
         var scene = new ZoneScene.Builder().Floor(0, 0, 48, 16, 0).Build();
