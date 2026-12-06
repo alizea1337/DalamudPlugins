@@ -286,6 +286,24 @@ public class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void Only_entries_that_need_the_closed_node_wait_for_it()
+    {
+        var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 100, Reserve: 5, GilLeft: 100) };
+        worker.Facts[Cane.Id] = Needs([], [TimedLog]);
+        worker.Facts[File.Id] = Needs([Ore]) with { Gil = 50 };
+        worker.Facts[Saw.Id] = Needs([Ore]) with { Gil = 60 };
+        var run = Make(worker, Cane, File, Saw);
+        Frames(run, Now);
+        Assert.Equal(Ids(Cane, File), worker.Batches[0].Ids);
+        worker.HandBack = (TimeSpan.FromMinutes(60), new[] { TimedLog });
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+
+        Assert.Equal(Ids(File), worker.Batches[1].Ids); // the file needs no timed node: it goes on now
+        Assert.Contains(run.TakeNotes(), n => n.StartsWith("Only closed timed nodes left for Elder Cane;"));
+    }
+
+    [Fact]
     public void Returns_to_the_parked_entries_before_their_node_opens()
     {
         var (worker, run) = HandedBackForTheCane();

@@ -67,6 +67,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private readonly Dictionary<LogEntry, (DateTimeOffset Due, DateTimeOffset Opens, IReadOnlyCollection<uint> Items)> parked = [];
     /// <summary>Parked entries the survey found due: they go to the front of the next batch's candidates, whatever their rank.</summary>
     private readonly List<(LogEntry Entry, Rank Rank)> dueReady = [];
+    /// <summary>What each entry of the running batch takes and where it ranked, to put back the ones a hand-back doesn't concern.</summary>
+    private readonly Dictionary<LogEntry, (LogBatchFacts Facts, Rank Rank)> batchFacts = [];
     private bool stoppingForWindow;
 
     public bool Active => phase != Phase.Ended;
@@ -330,7 +332,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             var alone = retryAlone.Dequeue();
             if (worker.Recorded(alone) != false) return;
             if (beforeEntry?.Invoke() is { } busy) { Hold(busy); return; }
-            StartBatch(batcher, [alone], now, handBack: false);
+            StartBatch(batcher, [new LogBatchCandidate(alone, batcher.Probe(alone))], new Dictionary<LogEntry, Rank>(), now, handBack: false);
             return;
         }
 
@@ -366,6 +368,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             parked.Remove(entry);
         }
         var chosen = choice.Entries.ToHashSet();
+        var startWith = probed.Where(c => chosen.Contains(c.Entry)).OrderBy(c => choice.Entries.ToList().IndexOf(c.Entry)).ToList();
+        var ranks = picked.ToDictionary(p => p.Entry, p => p.Rank);
         if (chosen.Count > 0)
             foreach (var (entry, rank) in picked)
                 if (!chosen.Contains(entry) && choice.Blocked.All(b => b.Entry != entry)) ready.Enqueue(entry, rank);
@@ -395,14 +399,21 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         // Handing back only pays when there is other work to turn to meanwhile. A group going back before its node opens
         // goes ahead (its run starts within the lead and the margin, and must not hand back again); one that only got
         // there after the opening may have missed the window, and may hand back rather than stand by the node again.
-        StartBatch(batcher, choice.Entries, now, handBack: !(now < opensAt) && ready.Count > 0);
+        StartBatch(batcher, startWith, ranks, now, handBack: !(now < opensAt) && ready.Count > 0);
     }
 
-    /// <summary>The batch handed back for a closed timed node: its entries wait until shortly before the node opens.</summary>
-    private void Park(IReadOnlyList<LogEntry> entries, (TimeSpan Wait, IReadOnlyCollection<uint> Items) back, TimeSpan lead, DateTimeOffset now)
+    /// <summary>
+    /// The batch handed back for a closed timed node: the entries that need one of its items wait until shortly before the
+    /// node opens; the others go back into the queue.
+    /// </summary>
+    private void Park(IReadOnlyList<LogEntry> open, (TimeSpan Wait, IReadOnlyCollection<uint> Items) back, TimeSpan lead, DateTimeOffset now)
     {
         var opens = now + back.Wait;
         var due = opens - lead - DueAllowance;
+        var entries = open.Where(e => !batchFacts.TryGetValue(e, out var f) || f.Facts.Obtain.Overlaps(back.Items)).ToList();
+        if (entries.Count == 0) entries = open.ToList(); // nothing names the items: keep the whole group together
+        foreach (var entry in open.Except(entries))
+            ready.Enqueue(entry, batchFacts.TryGetValue(entry, out var f) ? f.Rank : (false, 0, entry.Level, entry.JobId, entry.Id));
         foreach (var entry in entries)
         {
             parked[entry] = (due, opens, back.Items);
@@ -412,8 +423,13 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         notes.Add(L($"Only closed timed nodes left for {Names(entries)}; the next opens at {when} local time. Working on other entries meanwhile."));
     }
 
-    private void StartBatch(ILogBatchWorker batcher, IReadOnlyList<LogEntry> entries, DateTimeOffset now, bool handBack)
+    private void StartBatch(ILogBatchWorker batcher, IReadOnlyList<LogBatchCandidate> candidates, IReadOnlyDictionary<LogEntry, Rank> ranks,
+        DateTimeOffset now, bool handBack)
     {
+        var entries = candidates.Select(c => c.Entry).ToList();
+        batchFacts.Clear();
+        foreach (var c in candidates)
+            batchFacts[c.Entry] = (c.Facts, ranks.TryGetValue(c.Entry, out var rank) ? rank : (false, 0, c.Entry.Level, c.Entry.JobId, c.Entry.Id));
         batch.Clear();
         batch.AddRange(entries);
         recordedInBatch.Clear();
