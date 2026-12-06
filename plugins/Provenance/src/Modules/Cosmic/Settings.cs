@@ -111,13 +111,19 @@ public sealed class CosmicSettings
 
     public bool Has(CosmicExtra extra) => extra != CosmicExtra.None && (Extras & extra) == extra;
 
-    public bool Allows(CosmicMission mission)
+    /// <summary>The special kinds the ticked extras let in (two-class when its extra is on; its second class is checked per mission).</summary>
+    public MissionKind EnabledKinds()
     {
         var kinds = MissionKind.None;
         if (Has(CosmicExtra.ChainedMissions)) kinds |= MissionKind.Chained;
         if (Has(CosmicExtra.WeatherTimeMissions)) kinds |= MissionKind.Weather | MissionKind.Time;
         if (Has(CosmicExtra.MasterMissions)) kinds |= MissionKind.Master;
-        if (Has(CosmicExtra.TwoClassMissions) && Classes.Contains(mission.SecondClassJob)) kinds |= MissionKind.TwoClass;
-        return !(NoExMissions && mission.Rank > MissionRank.A) && CosmicGoals.BoardAllows(mission.Kinds, kinds);
+        if (Has(CosmicExtra.TwoClassMissions)) kinds |= MissionKind.TwoClass;
+        return kinds;
     }
+
+    /// <summary>Why these settings leave a mission's kind out, or null when they let it in.</summary>
+    public string? KindProblem(CosmicMission mission) => CosmicBoard.KindProblem(mission, EnabledKinds(), NoExMissions, Classes);
+
+    public bool Allows(CosmicMission mission) => KindProblem(mission) == null;
 }

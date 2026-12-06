@@ -1,0 +1,111 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Modules.Cosmic.Logic;
+
+/// <summary>
+/// The mission board's tabs, numbered as the window counts them. The fourth button (node 20 in WKSMission.uld, next to
+/// the basic, provisional and critical ones) is Auxesia's Tool Mastery tab: master missions are listed only there.
+/// </summary>
+public enum BoardTab : uint
+{
+    Basic = 0,
+    Provisional = 1,
+    Critical = 2,
+    Mastery = 3,
+}
+
+/// <param name="Candidates">The class's own missions of kinds the run does and takes, for the picker to judge.</param>
+/// <param name="Skipped">Every other offered mission, with why it was left out.</param>
+/// <param name="Unknown">Offered rows the catalog doesn't have.</param>
+public sealed record BoardSort(IReadOnlyList<CosmicMission> Candidates, IReadOnlyList<SkippedMission> Skipped, IReadOnlyList<uint> Unknown);
+
+/// <summary>Reading the mission board: which tabs a run opens, and which offered missions it judges. Pure, so it's tested.</summary>
+public static class CosmicBoard
+{
+    /// <summary>
+    /// The tabs a run reads: the basic one always, the provisional one for chained, weather and time missions, and on
+    /// Auxesia the Tool Mastery one for master missions (the critical tab belongs to the red alert).
+    /// </summary>
+    public static IReadOnlyList<BoardTab> TabsToRead(MissionKind enabled, Planet? planet)
+    {
+        var tabs = new List<BoardTab> { BoardTab.Basic };
+        if ((enabled & (MissionKind.Chained | MissionKind.Weather | MissionKind.Time)) != 0) tabs.Add(BoardTab.Provisional);
+        if ((enabled & MissionKind.Master) != 0 && planet == Planet.Auxesia) tabs.Add(BoardTab.Mastery);
+        return tabs;
+    }
+
+    /// <summary>
+    /// Splits what the board offers into the missions to judge and the ones left out, each with its reason (the
+    /// provisional tab lists every class's missions, so most of what it shows belongs to another class).
+    /// </summary>
+    /// <param name="kindProblem">Why the run's settings leave a mission's kind out, or null (<see cref="KindProblem"/>).</param>
+    public static BoardSort Sort(IEnumerable<uint> offered, Func<uint, CosmicMission?> mission, uint classJob, Func<CosmicMission, string?> kindProblem)
+    {
+        var candidates = new List<CosmicMission>();
+        var skipped = new List<SkippedMission>();
+        var unknown = new List<uint>();
+        foreach (var id in offered.Distinct())
+        {
+            if (mission(id) is not { } m) { unknown.Add(id); continue; }
+            var why = m.ClassJob != classJob ? AnotherClass : WorkProblem(m) ?? kindProblem(m);
+            if (why != null) skipped.Add(new SkippedMission(m, why));
+            else candidates.Add(m);
+        }
+        return new BoardSort(candidates, skipped, unknown);
+    }
+
+    /// <summary>Why the loop can't do a mission at all, or null: it does crafting missions and the gatherers' and fishers' own kinds.</summary>
+    public static string? WorkProblem(CosmicMission m)
+    {
+        // A crafter's Tool Mastery mission is crafting for a score against the clock, repeated; the craft loop makes the asked item once.
+        if (m.IsCraft) return m.Is(MissionKind.Master) ? CraftMasteryLeftOut : null;
+        if (m.IsOwnMission) return null;
+        return m.WorkProblem ?? m.Goal.SkipReason() ?? L("Not a kind of mission the run does");
+    }
+
+    /// <summary>
+    /// Why the run's settings leave a mission out, or null when they let it in: red alert missions never (the alert
+    /// takes those), EX and up when they're switched off, and special kinds only with their extra (a two-class mission
+    /// also needs its second class among the run's classes).
+    /// </summary>
+    /// <param name="enabled">The kinds the ticked extras allow (two-class included when its extra is on).</param>
+    public static string? KindProblem(CosmicMission m, MissionKind enabled, bool noEx, IReadOnlyCollection<uint> classes)
+    {
+        if (m.Is(MissionKind.Critical)) return GatherGoal.Critical.SkipReason();
+        if (noEx && m.Rank > MissionRank.A) return ExLeftOut;
+        var off = m.Kinds & ~enabled;
+        if (off != MissionKind.None) return L($"Its kind is switched off for this run: {KindNames(off)} (extras on the Cosmic Exploration page)");
+        if (m.Is(MissionKind.TwoClass) && !classes.Contains(m.SecondClassJob)) return L("Its second class isn't among the classes chosen for this run");
+        return null;
+    }
+
+    /// <summary>
+    /// What a run's debug line says about the missions left out: every one, grouped by reason ("1559,1587 Another class's
+    /// mission; 9999 not in the game data read").
+    /// </summary>
+    public static string Describe(IEnumerable<SkippedMission> skipped, IEnumerable<uint> unknown)
+    {
+        var parts = skipped.GroupBy(s => s.Reason).Select(g => $"{string.Join(",", g.Select(s => s.Mission.Id))} {g.Key}").ToList();
+        var missing = unknown.ToList();
+        if (missing.Count > 0) parts.Add($"{string.Join(",", missing)} not in the game data read");
+        return string.Join("; ", parts);
+    }
+
+    public static string AnotherClass => L("Another class's mission");
+    public static string ExLeftOut => L("EX and EX+ missions are left out (Cosmic Exploration page)");
+    public static string CraftMasteryLeftOut => L("Crafters' Tool Mastery missions aren't done yet (miners', botanists' and fishers' are)");
+
+    private static string KindNames(MissionKind kinds)
+    {
+        var names = new List<string>();
+        if ((kinds & MissionKind.Chained) != 0) names.Add(L("chained"));
+        if ((kinds & MissionKind.Weather) != 0) names.Add(L("weather"));
+        if ((kinds & MissionKind.Time) != 0) names.Add(L("time of day"));
+        if ((kinds & MissionKind.Master) != 0) names.Add(L("Tool Mastery"));
+        if ((kinds & MissionKind.TwoClass) != 0) names.Add(L("two-class"));
+        return string.Join(", ", names);
+    }
+}

@@ -696,7 +696,7 @@ internal sealed class CosmicPlanner
         var currency = settings.Goal == CosmicGoal.ShoppingList ? ShoppingCurrency(settings, data, planet) : 0;
         foreach (var m in data.For(planet, classJob))
         {
-            if (!(m.IsCraft || m.IsOwnMission) || m.ClassJob != classJob) continue;
+            if (m.ClassJob != classJob || CosmicBoard.WorkProblem(m) != null) continue;
             // Some currencies are earned on special boards. An enabled source can guide the choice of class;
             // the live board still determines which missions can actually be accepted.
             if (m.Kinds != MissionKind.None && (currency == 0 || currency == Planets.Cosmocredit ||
@@ -734,7 +734,7 @@ internal sealed class CosmicPlanner
     public MissionRecord? Record(uint mission) => core.Config.Cosmic.Records.GetValueOrDefault(mission);
 
     /// <summary>Why an EX or EX+ mission isn't taken while they're left out.</summary>
-    public static string ExLeftOut => L("EX and EX+ missions are left out (Cosmic Exploration page)");
+    public static string ExLeftOut => CosmicBoard.ExLeftOut;
 
     /// <summary>What <see cref="CosmicPicker.Rank"/> says of a mission whose rotation isn't worked out yet.</summary>
     public static string StillWorking => L("Still working out the best rotation");

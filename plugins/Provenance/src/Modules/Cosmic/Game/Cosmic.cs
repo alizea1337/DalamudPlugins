@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
+using ECommons.Automation.UIInput;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
@@ -203,13 +204,19 @@ internal static unsafe class Cosmic
         }
     }
 
-    public static void ShowTab(bool provisional)
+    /// <summary>
+    /// Clicks a board tab's button (17 basic, 18 provisional, 19 critical, 20 Tool Mastery: the window's four tab buttons
+    /// in a row). False when the board isn't open, the game is busy, or that tab's button isn't there to click (Tool
+    /// Mastery only shows on Auxesia).
+    /// </summary>
+    public static bool ShowTab(BoardTab tab)
     {
         var board = Interact.Ready("WKSMission");
-        if (board == null) return;
-        var m = new AddonMaster.WKSMission((nint)board);
-        if (provisional) m.ProvisionalMissions();
-        else m.BasicMissions();
+        if (board == null || Scene.Busy) return false;
+        var button = board->GetComponentButtonById(17 + (uint)tab);
+        if (!Interact.ButtonReady(button)) return false;
+        button->ClickAddonButton(board);
+        return true;
     }
 
     /// <summary>The missions the board lists on the tab showing (for the class it shows), or null when it isn't open.</summary>

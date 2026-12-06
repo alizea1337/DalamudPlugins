@@ -136,7 +136,10 @@ internal sealed unsafe class CosmicRun : IActivity
     private int classIndex;
     /// <summary>Classes whose board had nothing worth taking since the last finished mission.</summary>
     private readonly HashSet<uint> emptyBoards = new();
+    /// <summary>The board tabs this read goes through, the one being read, and whether its button was clicked.</summary>
+    private IReadOnlyList<BoardTab> tabs = new[] { BoardTab.Basic };
     private int tab;
+    private bool tabClicked;
     private readonly List<uint> offered = new();
     private DateTime missionStarted;
     private int creditsBefore;
@@ -824,7 +827,15 @@ internal sealed unsafe class CosmicRun : IActivity
     private void OpenBoard()
     {
         if (ToCraftingPlace()) return;
-        if (Game.Cosmic.BoardOpen) { tab = 0; offered.Clear(); Go(Step.ReadBoard, 0.6); return; }
+        if (Game.Cosmic.BoardOpen)
+        {
+            tabs = CosmicBoard.TabsToRead(Settings.EnabledKinds(), Game.Cosmic.CurrentPlanet);
+            tab = 0;
+            tabClicked = false;
+            offered.Clear();
+            Go(Step.ReadBoard, 0.6);
+            return;
+        }
         if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(12);
         if (DateTime.UtcNow > deadline) { Finish(L("The mission board didn't open. Is the planet's mission panel showing?"), true); return; }
         Status = L("Opening the mission board");
@@ -832,26 +843,41 @@ internal sealed unsafe class CosmicRun : IActivity
         Wait(1.2);
     }
 
-    /// <summary>Reads the basic tab, then the provisional one when its missions are wanted, then takes the best mission.</summary>
+    /// <summary>
+    /// Reads the basic tab, then the provisional one when chained, weather or time missions are wanted, then (on Auxesia)
+    /// the Tool Mastery one when master missions are, then takes the best mission.
+    /// </summary>
     private void ReadBoard()
     {
         if (!Game.Cosmic.BoardOpen) { Go(Step.OpenBoard); return; }
-        var wantProvisional = Settings.Has(CosmicExtra.ChainedMissions) || Settings.Has(CosmicExtra.WeatherTimeMissions) || Settings.Has(CosmicExtra.MasterMissions);
-        if (tab < 2)
+        if (tab < tabs.Count)
         {
-            var provisional = tab == 1;
-            if (provisional && !wantProvisional) { tab = 2; return; }
-            Game.Cosmic.ShowTab(provisional);
-            Status = L("Reading the mission board");
-            tab += 10; // read on the next tick, once the tab shows
-            Wait(0.7);
-            return;
-        }
-        if (tab >= 10)
-        {
+            var want = tabs[tab];
+            if (!tabClicked)
+            {
+                // A tab already showing may have no button to click; that's fine, it's read as it is.
+                if (!Game.Cosmic.ShowTab(want) && Game.Cosmic.BoardTab != (uint)want)
+                {
+                    if (want != BoardTab.Basic)
+                    {
+                        // No button for it (Tool Mastery shows on Auxesia only): nothing on that tab to read.
+                        if (saidOnce.Add("notab" + want)) DebugLog.Write("cosmic", $"board tab {want} has no button to click; read without it");
+                        tab++;
+                        deadline = default;
+                        return;
+                    }
+                    // The basic tab's button can be busy for a moment after the board opens: try again, then read what shows.
+                    if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(3);
+                    if (DateTime.UtcNow < deadline) { Wait(0.3); return; }
+                }
+                tabClicked = true;
+                deadline = default;
+                Status = L("Reading the mission board");
+                Wait(0.7);
+                return;
+            }
             // The tab asked for must be showing; a slow switch otherwise reads the other one twice.
-            var want = (uint)(tab - 10);
-            if (Game.Cosmic.BoardTab != want)
+            if (Game.Cosmic.BoardTab != (uint)want)
             {
                 // Give the switch a moment; then read what shows (the same missions twice count once).
                 if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(3);
@@ -860,7 +886,8 @@ internal sealed unsafe class CosmicRun : IActivity
             }
             deadline = default;
             offered.AddRange(Game.Cosmic.Board() ?? new List<uint>());
-            tab = tab - 10 + 1;
+            tab++;
+            tabClicked = false;
             judgingSince = DateTime.UtcNow;
             return;
         }
@@ -868,7 +895,8 @@ internal sealed unsafe class CosmicRun : IActivity
         var data = Data!;
         var job = core.Plans.Profile?.Job(classJob);
         if (job == null) { Finish(L($"{CosmicPlanner.JobName(classJob)}'s stats aren't known. Check your character on the Character page."), true); return; }
-        var candidates = offered.Distinct().Select(data.Mission).OfType<CosmicMission>().Where(m => (m.IsCraft || m.IsOwnMission) && m.ClassJob == classJob && Allowed(m)).ToList();
+        var board = CosmicBoard.Sort(offered, data.Mission, classJob, Settings.KindProblem);
+        var candidates = board.Candidates.ToList();
         var consumables = CosmicPlanner.InUse(core);
         var byClass = CosmicPlanner.ByClass(Settings.Goal);
         var worth = module.Planner.Worth(Settings, data, classJob, candidates);
@@ -917,7 +945,8 @@ internal sealed unsafe class CosmicRun : IActivity
         if (classJob is 16 or 17 or 18) LogGatherJudgements(candidates.Where(m => m.IsOwnMission));
         DebugLog.Write("cosmic", $"board for {classJob}: [{string.Join(",", offered.Distinct())}]; ranked: "
                                  + string.Join("; ", ranking.Choices.Take(6).Select(c => $"{c.Mission.Id} {c.Mission.Label} {c.Judgement.Tier} {c.CreditsPerHour:0}/h ({c.Judgement.Reason})"))
-                                 + "; skipped: " + string.Join("; ", ranking.Skipped.Take(6).Select(x => $"{x.Mission.Id} {x.Reason}")));
+                                 + (ranking.Choices.Count > 6 ? $" (+{ranking.Choices.Count - 6} more)" : "")
+                                 + "; skipped: " + CosmicBoard.Describe(ranking.Skipped.Concat(board.Skipped), board.Unknown));
         if (ranking.Best is not { } best)
         {
             if (byClass)
@@ -946,9 +975,6 @@ internal sealed unsafe class CosmicRun : IActivity
         Status = L($"Taking {best.Mission.Label}");
         Go(Step.Accept);
     }
-
-    /// <summary>Which special missions belong on the ordinary board. The alert handles its own Critical tab.</summary>
-    private bool Allowed(CosmicMission mission) => Settings.Allows(mission);
 
     private void Accept()
     {

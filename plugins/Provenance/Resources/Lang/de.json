@@ -4477,5 +4477,14 @@
  "Your bags are at the free-slot limit; turning in the collectables in them first.": "Deine Taschen sind am Limit freier Plätze; ich gebe zuerst die Sammlerstücke darin ab.",
  "Your bags have {0} or fewer free slots, and your {1} are too near their cap to turn in the collectables in them. Spend some, then start again.": "In deinen Taschen sind nur noch {0} oder weniger Plätze frei, und deine {1} sind zu nah an ihrem Limit, um die Sammlerstücke darin abzugeben. Gib welche aus und starte dann neu.",
  "Your scrips reached their cap at the appraiser, and your bags still have {0} or fewer free slots. Spend some scrips or free up some slots, then start again.": "Deine Scheine haben beim Schätzmeister ihr Limit erreicht, und in deinen Taschen sind immer noch nur {0} oder weniger Plätze frei. Gib Scheine aus oder mach ein paar Plätze frei und starte dann neu.",
- "Turned in the collectables, but your bags still have {0} or fewer free slots. Free up some slots, then start again.": "Die Sammlerstücke sind abgegeben, aber in deinen Taschen sind immer noch nur {0} oder weniger Plätze frei. Mach ein paar Plätze frei und starte dann neu."
+ "Turned in the collectables, but your bags still have {0} or fewer free slots. Free up some slots, then start again.": "Die Sammlerstücke sind abgegeben, aber in deinen Taschen sind immer noch nur {0} oder weniger Plätze frei. Mach ein paar Plätze frei und starte dann neu.",
+ "Another class's mission": "Eine Mission einer anderen Klasse",
+ "Crafters' Tool Mastery missions aren't done yet (miners', botanists' and fishers' are)": "Werkzeug-Meisterschafts-Missionen für Handwerker gibt es noch nicht (für Minenarbeiter, Gärtner und Fischer schon)",
+ "Not a kind of mission the run does": "Keine Art von Mission, die der Lauf erledigt",
+ "Its kind is switched off for this run: {0} (extras on the Cosmic Exploration page)": "Ihre Art ist für diesen Lauf abgeschaltet: {0} (Extras auf der Seite Kosmo-Erkundung)",
+ "Its second class isn't among the classes chosen for this run": "Ihre zweite Klasse gehört nicht zu den Klassen, die für diesen Lauf gewählt sind",
+ "chained": "verkettet",
+ "weather": "Wetter",
+ "time of day": "Tageszeit",
+ "two-class": "Zwei-Klassen"
 }
