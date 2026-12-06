@@ -163,6 +163,22 @@ public class ScripPoolTests
     }
 
     [Fact]
+    public void Leftovers_below_the_appraisers_minimum_dont_use_up_a_kinds_cap()
+    {
+        // Three sand below the minimum stay in the bags for good (the appraiser won't take them). The last round needs
+        // 32 more scrips: two sand. Those leftovers don't count toward the round, nor do they use up its two.
+        var leftovers = Bags((2, 3, 100));
+        var pool = ScripPool.Choose(Purple, 32, new[] { Candidate(Sand, 32, 10, bags: leftovers, zones: 10) }, leftovers, Plenty)!;
+        Assert.Equal(2, pool.Kinds[0].Count);
+        Assert.Equal(2, ScripPool.Left(pool, 2, leftovers, 100, 2));
+        Assert.Equal(1, ScripPool.Left(pool, 2, Bags((2, 3, 100), (2, 1, 500)), 100, 2));
+        // The same once the round is worked out again on a resume.
+        var resumed = ScripHold.Pools(new[] { pool }, recount: true, earnScrips: true, new Dictionary<uint, int> { [Purple] = 32 },
+            (_, _) => null, leftovers, Plenty);
+        Assert.Equal(2, ScripPool.Left(Assert.Single(resumed), 2, leftovers, 100, 2));
+    }
+
+    [Fact]
     public void A_round_with_room_for_only_one_or_two_plans_none_rather_than_a_trip_to_the_appraiser_each()
     {
         var pool = ScripPool.Choose(Purple, 3712, new[] { Candidate(Sand, 3712, 100, zones: 10) }, Empty, slotBudget: ScripPool.MinRoom - 1)!;

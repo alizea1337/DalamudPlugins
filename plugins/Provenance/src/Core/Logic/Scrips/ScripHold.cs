@@ -45,7 +45,7 @@ public static class ScripHold
             // Gathered kinds already in the bags stay in the round: they go to the appraiser with it, not gathered any more.
             var stay = kept?.Kinds.Where(k => !fresh.Has(k.Option.ItemId) && inBags(k.Option.ItemId).Count > 0)
                 .Select(k => Stays(k.Option, inBags)).ToList() ?? new List<ScripTask>();
-            pools.Add(stay.Count == 0 ? fresh : fresh with { Kinds = fresh.Kinds.Concat(stay).ToList() });
+            pools.Add(stay.Count == 0 ? fresh : (fresh with { Kinds = fresh.Kinds.Concat(stay).ToList() }).Planned(inBags));
         }
         return pools;
     }
@@ -62,7 +62,7 @@ public static class ScripHold
             var count = Math.Min(t.Count, room);
             kinds.Add(t with { Count = count, Expected = t.Expected - (t.Count - count) * k.Option.LowReward });
         }
-        return new ScripPool(kept.Currency, missing, kinds, cut);
+        return new ScripPool(kept.Currency, missing, kinds, cut).Planned(inBags);
     }
 
     private static ScripTask Stays(CollectableOption o, Func<uint, IReadOnlyList<int>> inBags)

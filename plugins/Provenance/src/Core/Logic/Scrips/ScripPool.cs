@@ -53,6 +53,16 @@ public sealed record ScripProgress(int Earned, int Missing, IReadOnlyList<(uint 
 /// <param name="CutByBags">No kind alone covers the shortfall in the room the bags have: it takes several rounds.</param>
 public sealed record ScripPool(uint Currency, int Missing, IReadOnlyList<ScripTask> Kinds, bool CutByBags = false)
 {
+    /// <summary>
+    /// Every collectable of each kind in the bags when the round was worked out, whatever its collectability. Ones below
+    /// the appraiser's minimum stay in the bags for good, so a kind's cap counts only what came in since.
+    /// </summary>
+    public IReadOnlyDictionary<uint, int> InBagsAtPlan { get; init; } = new Dictionary<uint, int>();
+
+    /// <summary>The round with what the bags hold of each kind now, as worked out (see <see cref="InBagsAtPlan"/>).</summary>
+    public ScripPool Planned(Func<uint, IReadOnlyList<int>> inBags)
+        => this with { InBagsAtPlan = Kinds.Select(k => k.Option.ItemId).Distinct().ToDictionary(id => id, id => inBags(id).Count) };
+
     /// <summary>Most kinds a round earns with: more would spread the gatherer over too many places.</summary>
     public const int MaxKinds = 4;
 
@@ -133,7 +143,7 @@ public sealed record ScripPool(uint Currency, int Missing, IReadOnlyList<ScripTa
             kinds.Add(Kind(o, count, inBags));
         }
         kinds.AddRange(heldOnly.Select(o => Kind(o, 0, inBags)));
-        return new ScripPool(currency, missing, kinds, cut);
+        return new ScripPool(currency, missing, kinds, cut).Planned(inBags);
     }
 
     private static ScripTask Kind(CollectableOption o, int count, Func<uint, IReadOnlyList<int>> inBags)
@@ -161,7 +171,8 @@ public sealed record ScripPool(uint Currency, int Missing, IReadOnlyList<ScripTa
 
     /// <summary>
     /// How many more of one kind to gather now: what pays the rest of the shortfall at its lowest reward, never past its
-    /// cap (counting every one of it in the bags, as each takes a slot). None once the round is covered or the bags are full.
+    /// cap (counting every one of it gathered since the round was worked out, as each takes a slot). None once the round is
+    /// covered or the bags are full.
     /// </summary>
     public static int Left(ScripPool pool, uint itemId, Func<uint, IReadOnlyList<int>> inBags, int freeSlots, int minFree)
     {
@@ -169,7 +180,7 @@ public sealed record ScripPool(uint Currency, int Missing, IReadOnlyList<ScripTa
         if (State(pool, inBags, freeSlots, minFree) != ScripRoundState.Gathering) return 0;
         var rest = pool.Missing - Earned(pool, inBags);
         var low = kind.Option.LowReward;
-        var room = kind.Held + kind.Count - inBags(itemId).Count;
+        var room = kind.Count - (inBags(itemId).Count - pool.InBagsAtPlan.GetValueOrDefault(itemId));
         return Math.Max(0, Math.Min((rest + low - 1) / low, room));
     }
 
