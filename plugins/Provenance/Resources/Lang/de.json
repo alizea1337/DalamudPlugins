@@ -1787,7 +1787,7 @@
  "Off": "Aus",
  "Off hand": "Nebenhand",
  "Off in Settings.": "In den Einstellungen ausgeschaltet.",
- "Off: ordered items are crafted or gathered in full, on top of what's already in your bags. Materials always use what you have.": "Aus: Bestellte Gegenstände werden vollständig hergestellt oder gesammelt, zusätzlich zu dem, was schon in deinen Taschen liegt. Materialien nutzen immer, was du hast.",
+ "Off: ordered items are crafted or gathered in full, on top of what's already in your bags. Materials, and collectables for scrips, always use what you have.": "Aus: Bestellte Gegenstände werden vollständig hergestellt oder gesammelt, zusätzlich zu dem, was schon in deinen Taschen liegt. Materialien und Sammlerstücke für Scrips nutzen immer, was du hast.",
  "Off: the run skips a client's rank-up cutscene. On: the run pauses so you can watch it, and Resume carries on.": "Aus: Der Lauf überspringt die Zwischensequenz eines Kunden beim Stufenaufstieg. An: Der Lauf pausiert, damit du sie ansehen kannst, und Fortsetzen macht weiter.",
  "Off: the run skips quest cutscenes. On: it pauses so you can watch, and Resume carries on.": "Aus: Der Lauf überspringt Quest-Zwischensequenzen. An: Er pausiert, damit du zusehen kannst, und „Fortsetzen“ macht weiter.",
  "Offering {0}": "{0} wird angeboten",
@@ -4430,5 +4430,5 @@
  "{0}× {1} already in your bags for about {2:N0} {3}": "{0}× {1} aus deinen Taschen für etwa {2:N0} {3}",
  "{0}× {1} (plus the {2} in your bags) for about {3:N0} {4}": "{0}× {1} (dazu die {2} in deinen Taschen) für etwa {3:N0} {4}",
  "All of them are already in your bags: the run only turns them in.": "Alle sind schon in deinen Taschen: Der Lauf gibt sie nur noch ab.",
- "Plus the {0} already in your bags, turned in with them.": "Dazu die {0}, die schon in deinen Taschen sind; sie werden mit abgegeben."
+ "Plus the {0} already in your bags, turned in with them (to gather them all instead, untick Inventory and crystals).": "Dazu die {0}, die schon in deinen Taschen sind; sie werden mit abgegeben (um stattdessen alle zu sammeln, nimm den Haken bei Inventar und Kristalle raus)."
 }

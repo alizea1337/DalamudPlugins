@@ -377,7 +377,7 @@ internal sealed class PlanPage : Page
                 Ui.Muted(L($"At least {t.Expected:N0} {catalog.ItemNamePlural(t.Option.Currency)} (collectability {t.Option.LowCollectability}+), {t.Expected + Math.Max(t.Option.HighReward - t.Option.LowReward, 0) * t.Count:N0} at {t.Option.HighCollectability}+. Leftover materials become more collectables.")
                          + (t.Held == 0 ? "" : " " + (t.Count == 0
                              ? L("All of them are already in your bags: the run only turns them in.")
-                             : L($"Plus the {t.Held} already in your bags, turned in with them."))));
+                             : L($"Plus the {t.Held} already in your bags, turned in with them (to gather them all instead, untick Inventory and crystals)."))));
             ImGui.EndGroup();
         }
         var gather = scripPlan.Lines.Where(l => l.Supply is Supply.Gather or Supply.GatherTimed && l.Remaining > 0).Sum(l => l.Remaining);

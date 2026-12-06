@@ -440,7 +440,7 @@ internal sealed class SettingsPage : Page
         SettingRows.Saddlebag(Context);
         SettingRows.Retainers(Context);
         v = st.CountFinishedItems;
-        if (Ui.Checkbox(L("Count ordered items I already have"), ref v, L("Off: ordered items are crafted or gathered in full, on top of what's already in your bags. Materials always use what you have."))) { st.CountFinishedItems = v; Changed(); }
+        if (Ui.Checkbox(L("Count ordered items I already have"), ref v, L("Off: ordered items are crafted or gathered in full, on top of what's already in your bags. Materials, and collectables for scrips, always use what you have."))) { st.CountFinishedItems = v; Changed(); }
         Ui.EndCard();
 
         // Vendors
