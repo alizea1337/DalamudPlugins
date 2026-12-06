@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.37.2
+
+**Cosmic picks you tick, the Crafter page and the Cosmic log, aethernet hops, and flying in Shaaloani**
+
+- **Cosmic Exploration: Selected missions.** A ticked mission is no longer passed over while its rotation is still being worked out (ticked ones are worked out first), or because weather missions are switched off. Master missions for miners, botanists and fishers can be ticked too. A ticked mission that falls short of gold is judged again with your food and medicine and the mission's Stellar Steady Hand, and they are used for it when that reaches gold; otherwise the message says how far it gets. Ticks set while away from the planet now behave as the page says.
+- **Food and medicine.** The Cosmic page has a plain *Use food and medicine* setting for every goal, and so does the Crafter page.
+- **Crafter page.** It follows the Cosmic crafting log as well as the normal one, and crafts that recipe while its mission is under way.
+- **Scrip exchange.** Everything bought from one exchange window is bought in one visit: the window stays open from one item to the next and closes once at the end.
+- **Aethernet in towns.** Whether to take the aethernet is now worked out by travel time instead of a rough rule, so Provenance hops in Solution Nine and wherever else it saves time. A hop that doesn't work walks on instead of ending the trip, and a crystal that would save time but isn't attuned is named in the debug log.
+- **Flying in Shaaloani and Urqopacha.** The flight map for these zones could not be made, so every trip there walked. It now builds. Every zone builds its flight map again once, on the first visit after the update.
+- **Bug reports** list the stats each crafter's Cosmic missions are judged with.
+
 ## 0.37.1
 
 **Book reading, hunts that run back and forth, and a gathering loop**
