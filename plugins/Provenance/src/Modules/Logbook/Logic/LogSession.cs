@@ -409,8 +409,10 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     {
         CreditBatch(now, moreTime: !workerStopping);
         var crafting = batcher.Crafting;
-        Current = batch.FirstOrDefault(e => e.Id == crafting && crafting != 0) ?? batch.FirstOrDefault(e => !recordedInBatch.Contains(e)) ?? Current;
-        if (!workerStopping && recordedInBatch.Count == batch.Count && !worker.Finished) RequestWorkerStop(now);
+        var leftOut = batcher.LeftOut;
+        var open = batch.Where(e => !recordedInBatch.Contains(e) && !leftOut.ContainsKey(e.Id)).ToList();
+        Current = batch.FirstOrDefault(e => e.Id == crafting && crafting != 0) ?? open.FirstOrDefault() ?? Current;
+        if (!workerStopping && open.Count == 0 && !worker.Finished) RequestWorkerStop(now);
         // A parked group's node is about to open: finish the current action and go back for it.
         if (!workerStopping && !worker.Finished && parked.Values.Any(p => now >= p.Due))
         {
@@ -442,7 +444,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             Hold(L("Paused"));
             return;
         }
-        var leftOut = batcher.LeftOut.ToDictionary();
+        leftOut = batcher.LeftOut.ToDictionary();
         var handedBack = batcher.WindowHandBack;
         worker.Cancel();
         if (requestedStop is { } stop) { End(stop, stopProblem); return; }
@@ -462,7 +464,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             return;
         }
 
-        var open = batch.Where(e => !recordedInBatch.Contains(e)).ToList();
+        open = batch.Where(e => !recordedInBatch.Contains(e)).ToList();
         foreach (var entry in open)
             if (leftOut.TryGetValue(entry.Id, out var why))
             {

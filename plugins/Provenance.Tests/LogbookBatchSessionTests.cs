@@ -135,6 +135,21 @@ public class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void An_entry_left_out_before_the_start_is_never_shown_as_current_and_the_rest_ends_the_batch()
+    {
+        var worker = new Worker();
+        var run = Make(worker, File, Saw);
+        Frames(run, Now);
+        worker.Left[File.Id] = "Iron Ore: not sold by any gil vendor a run can reach.";
+        Frames(run, Now.AddMinutes(1));
+        Assert.Equal(Saw, run.Current);
+
+        worker.Credit[Saw.Id] = true;
+        Frames(run, Now.AddMinutes(2));
+        Assert.True(worker.Stopping);
+    }
+
+    [Fact]
     public void A_failed_batch_retries_its_entries_one_at_a_time()
     {
         var worker = new Worker();
