@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.37.1
+
+**Book reading, hunts that run back and forth, and a gathering loop**
+
+- **Reading books.** After buying several folklore tomes, the second one could fail with "Couldn't read …". The next book now waits until the character is free from the last one, a use the game drops is tried again, and a book is never used twice. If reading still fails, the message says what kept the character busy. The Grand Company preparation reads its books the same way.
+- **Hunting monsters in the air.** Hunts for monsters such as the Mists biast in The Churning Mists no longer run back and forth by the aetheryte and teleport again and again: a place no way leads to is tried once on the ground there and otherwise left out, and when no place can be reached the hunt ends once with a clear message.
+- **"No way there".** When the map shows there is no way to a place, Provenance no longer jumps and side-steps first; it teleports once to the zone's aetheryte where that helps, then stops with the reason. Standing on a crate, a prop or in a doorway still gets the jump and side-step.
+- **Gathering.** A node whose only known spot is empty (such as Birch Log) is no longer walked to over and over: after two empty rounds the item is left out with the reason, and it comes back when its node shows up or another item from the same node is gathered.
+
 ## 0.37.0
 
 **A Crafter page, Cosmic mission picks, and buying at the scrip exchange**
