@@ -68,8 +68,9 @@ internal sealed partial class CompanyPreparation
         if (plan.Learn.FirstOrDefault() is { } book)
         {
             reading = book.ItemId;
-            readSent = false;
-            Set(Step.Learn, L($"Reading {Catalog.ItemName(reading)}"), TimeSpan.FromSeconds(20));
+            reader.Reset();
+            // Above the reader's own limit, so it gives the reason, not the step's timeout.
+            Set(Step.Learn, L($"Reading {Catalog.ItemName(reading)}"), BookReading.Limit + TimeSpan.FromSeconds(10));
             return;
         }
 
@@ -187,12 +188,9 @@ internal sealed partial class CompanyPreparation
 
     private void TickBook()
     {
-        if (PlanService.BookLearned(reading, Catalog) == true) { Replan(); return; }
-        if (!readSent && !Scene.Busy && !Interact.IsOpen("SelectYesno") && !GameState.InCraftingStance)
-        {
-            readSent = GameState.UseItem(reading, false);
-            if (!readSent) { Block(reading, L("the book could not be read.")); Replan(); }
-        }
+        var read = reader.Tick(reading, PlanService.BookLearned(reading, Catalog) == true);
+        if (read.Step == BookStep.Learned) Replan();
+        else if (read.Step == BookStep.Failed) { Block(reading, L($"the book could not be read: {read.Why}.")); Replan(); }
     }
 
     private void BoughtOrHunted(string? problem)

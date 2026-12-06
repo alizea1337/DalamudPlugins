@@ -26,6 +26,7 @@ internal sealed partial class CompanyPreparation
     private readonly Shopper shopper;
     private readonly Hunter hunter;
     private readonly BookBuyer exchange;
+    private readonly BookReader reader = new();
     private readonly Homecoming travel;
     private Fisher? fisher;
     private Step step;
@@ -42,7 +43,7 @@ internal sealed partial class CompanyPreparation
     private IReadOnlyDictionary<uint, string> skipped = new Dictionary<uint, string>();
     private readonly Dictionary<uint, int> targetCounts = [];
     private uint reading;
-    private bool readSent, pauseRequested, returningToOfficer;
+    private bool pauseRequested, returningToOfficer;
     // The completed hunter remains responsible for combat across a deferred PlanWork.
     private bool CheckingHunt => step == Step.Hunt || step == Step.Plan && hunter.PostDrop;
     private DateTime deadline, nextSafety, nextFieldCheck;

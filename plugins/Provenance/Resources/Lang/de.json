@@ -413,6 +413,7 @@
  "it isn't in your bags": "es ist nicht in deinen Taschen",
  "it left your bags, but the game doesn't count it as learned": "es ist aus deinen Taschen verschwunden, aber das Spiel zählt es nicht als gelernt",
  "on a loading screen": "Ladebildschirm",
+ "the book could not be read: {0}.": "das Buch konnte nicht gelesen werden: {0}.",
  "the game said \"{0}\"": "das Spiel meldet „{0}“",
  "the game turned it down": "das Spiel hat es abgelehnt",
  "using it from the bags did nothing": "das Benutzen aus den Taschen hat nichts bewirkt",
