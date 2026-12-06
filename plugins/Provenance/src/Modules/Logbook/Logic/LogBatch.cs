@@ -1,0 +1,112 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Provenance.Modules.Logbook.Logic;
+
+/// <summary>What one crafting-log entry would take, from planning its one synthesis with what's in the bags now.</summary>
+/// <param name="Blocked">Why it can't be made at all (a material no one sells, a locked recipe); null when it can.</param>
+/// <param name="Obtain">Materials the run still gathers, fishes, buys, exchanges or reduces for it (timed ones included).</param>
+/// <param name="TimedObtain">The part of <paramref name="Obtain"/> that comes from timed nodes.</param>
+/// <param name="NewStackItems">Materials and outputs not in the bags yet (crystals left out): each takes a new bag slot.</param>
+/// <param name="Gil">What its vendor purchases cost.</param>
+internal sealed record LogBatchFacts(string? Blocked, IReadOnlySet<uint> Obtain, IReadOnlySet<uint> TimedObtain,
+    IReadOnlySet<uint> NewStackItems, long Gil)
+{
+    public static LogBatchFacts BlockedBy(string reason) => new(reason, new HashSet<uint>(), new HashSet<uint>(), new HashSet<uint>(), 0);
+
+    /// <summary>Everything it needs is in the bags: it can be crafted straight away.</summary>
+    public bool ReadyNow => Blocked == null && Obtain.Count == 0;
+}
+
+internal sealed record LogBatchCandidate(LogEntry Entry, LogBatchFacts Facts);
+
+/// <param name="FreeSlots">Free bag slots now.</param>
+/// <param name="Reserve">Slots the run keeps free (Security's minimum).</param>
+/// <param name="GilLeft">Gil the run may still spend; null without a limit.</param>
+internal sealed record LogBatchLimits(int FreeSlots, int Reserve, long? GilLeft)
+{
+    /// <summary>New stacks a batch may bring: the reserve stays free, and one more slot for a craft's output.</summary>
+    public int FreeStacks => FreeSlots - Reserve - 1;
+}
+
+/// <param name="Entries">The batch, in the order chosen (empty when nothing can go now).</param>
+/// <param name="Blocked">Candidates that can't be made, with why.</param>
+internal sealed record LogBatchChoice(IReadOnlyList<LogEntry> Entries, IReadOnlyList<(LogEntry Entry, string Reason)> Blocked);
+
+/// <summary>
+/// Chooses which missing crafting-log entries one run works on together, so one visit to a node gathers for all of them.
+/// Pure: the facts come from the plans, the ranking from the survey.
+/// </summary>
+internal static class LogBatch
+{
+    /// <summary>The most entries one run plans together (a bigger plan only grows the risk of one failure costing them all).</summary>
+    public const int MaxEntries = 8;
+
+    /// <param name="ranked">Candidates, best first.</param>
+    /// <param name="due">Entries waiting for a timed node that is about to open: when any is a candidate, the batch is that
+    /// group, the candidates that need its node and the entries ready to craft, nothing else.</param>
+    /// <param name="dueItems">The items the due group waits for.</param>
+    /// <param name="parkedItems">Items on nodes that other entries wait for and that aren't due yet: candidates that need
+    /// one join that group later instead.</param>
+    /// <param name="zones">The zones an entry's materials come from; entries in the same zones go together first.</param>
+    public static LogBatchChoice Choose(IReadOnlyList<LogBatchCandidate> ranked, LogBatchLimits limits,
+        IReadOnlySet<LogEntry>? due = null, IReadOnlySet<uint>? dueItems = null, IReadOnlySet<uint>? parkedItems = null,
+        Func<LogEntry, IReadOnlyCollection<uint>>? zones = null)
+    {
+        var blocked = ranked.Where(c => c.Facts.Blocked != null).Select(c => (c.Entry, c.Facts.Blocked!)).ToList();
+        var open = ranked.Where(c => c.Facts.Blocked == null && !(parkedItems != null && c.Facts.Obtain.Overlaps(parkedItems))).ToList();
+
+        var batch = new List<LogBatchCandidate>();
+        var items = new HashSet<uint>();
+        var stacks = new HashSet<uint>();
+        long gil = 0;
+        var obtained = new HashSet<uint>();
+        var timed = new HashSet<uint>();
+        var batchZones = new HashSet<uint>();
+        var zoneOf = open.ToDictionary(c => c.Entry, c => zones?.Invoke(c.Entry) ?? []);
+
+        if (due != null && open.Any(c => due.Contains(c.Entry)))
+        {
+            var waitedFor = dueItems ?? new HashSet<uint>();
+            foreach (var c in open.Where(c => due.Contains(c.Entry))) TryAdd(c);
+            foreach (var c in open.Where(c => !due.Contains(c.Entry) && c.Facts.Obtain.Overlaps(waitedFor))) TryAdd(c);
+            foreach (var c in open.Where(c => c.Facts.ReadyNow)) TryAdd(c);
+            return new LogBatchChoice(batch.Select(c => c.Entry).ToList(), blocked);
+        }
+
+        if (open.Count == 0) return new LogBatchChoice([], blocked);
+        TryAdd(open[0]);
+        var rest = open.Skip(1).Select((c, rank) => (Candidate: c, Rank: rank)).ToList();
+        while (rest.Count > 0 && batch.Count < MaxEntries)
+        {
+            var best = rest
+                .OrderByDescending(r => r.Candidate.Facts.TimedObtain.Overlaps(timed))
+                .ThenByDescending(r => r.Candidate.Facts.Obtain.Count(obtained.Contains))
+                .ThenByDescending(r => zoneOf[r.Candidate.Entry].Count(batchZones.Contains))
+                .ThenBy(r => r.Rank)
+                .First();
+            rest.Remove(best);
+            TryAdd(best.Candidate);
+        }
+        return new LogBatchChoice(batch.Select(c => c.Entry).ToList(), blocked);
+
+        void TryAdd(LogBatchCandidate c)
+        {
+            if (batch.Count >= MaxEntries || items.Contains(c.Entry.ItemId)) return;
+            if (batch.Count > 0)
+            {
+                // One entry alone always goes (as before batching); a bigger batch must fit the bags and the gil.
+                if (stacks.Union(c.Facts.NewStackItems).Count() > limits.FreeStacks) return;
+                if (limits.GilLeft is { } left && gil + c.Facts.Gil > left) return;
+            }
+            batch.Add(c);
+            items.Add(c.Entry.ItemId);
+            stacks.UnionWith(c.Facts.NewStackItems);
+            gil += c.Facts.Gil;
+            obtained.UnionWith(c.Facts.Obtain);
+            timed.UnionWith(c.Facts.TimedObtain);
+            batchZones.UnionWith(zoneOf[c.Entry]);
+        }
+    }
+}

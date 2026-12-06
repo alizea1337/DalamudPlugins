@@ -1,0 +1,149 @@
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Modules.Logbook.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public sealed class LogBatchTests
+{
+    private const uint Ore = 1, Log = 2, TimedLog = 3, Sand = 4, Silk = 5;
+    private static readonly LogBatchLimits Roomy = new(FreeSlots: 100, Reserve: 5, GilLeft: null);
+
+    private static LogBatchCandidate Entry(uint id, uint[]? obtain = null, uint[]? timed = null, int newStacks = 0, long gil = 0,
+        uint? item = null, string? blocked = null)
+    {
+        var entry = new LogEntry(id, item ?? 1000 + id, 8, 10, $"Entry {id}");
+        var stacks = Enumerable.Range(0, newStacks).Select(n => (uint)(id * 100 + n)).ToHashSet();
+        var allObtain = (obtain ?? []).Concat(timed ?? []).ToHashSet();
+        return new LogBatchCandidate(entry, new LogBatchFacts(blocked, allObtain, (timed ?? []).ToHashSet(), stacks, gil));
+    }
+
+    private static uint[] Ids(LogBatchChoice choice) => choice.Entries.Select(e => e.Id).ToArray();
+
+    [Fact]
+    public void Entries_that_share_a_material_are_planned_together_before_unrelated_ones()
+    {
+        var ranked = new[] { Entry(1, [Ore], newStacks: 1), Entry(2, [Log], newStacks: 1), Entry(3, [Ore, Sand], newStacks: 1) };
+
+        var choice = LogBatch.Choose(ranked, new LogBatchLimits(FreeSlots: 8, Reserve: 5, GilLeft: null));
+
+        Assert.Equal(new uint[] { 1, 3 }, Ids(choice));
+    }
+
+    [Fact]
+    public void Entries_that_need_the_same_timed_node_go_in_one_batch()
+    {
+        var ranked = new[]
+        {
+            Entry(1, timed: [TimedLog], newStacks: 1),
+            Entry(2, [Ore, Log, Sand], newStacks: 1),
+            Entry(3, [Ore, Log, Sand], newStacks: 1),
+            Entry(4, timed: [TimedLog], newStacks: 1),
+        };
+
+        var choice = LogBatch.Choose(ranked, new LogBatchLimits(FreeSlots: 8, Reserve: 5, GilLeft: null));
+
+        Assert.Equal(new uint[] { 1, 4 }, Ids(choice));
+    }
+
+    [Fact]
+    public void A_batch_never_holds_more_than_eight_entries()
+    {
+        var ranked = Enumerable.Range(1, 12).Select(i => Entry((uint)i, [Ore])).ToList();
+
+        var choice = LogBatch.Choose(ranked, Roomy);
+
+        Assert.Equal(8, choice.Entries.Count);
+        Assert.Equal(LogBatch.MaxEntries, choice.Entries.Count);
+    }
+
+    [Fact]
+    public void A_batch_stops_growing_before_the_bags_reach_the_free_slot_reserve()
+    {
+        // 12 free slots, 5 kept free and one for the craft's output: 6 new stacks fit, two entries of three each.
+        var ranked = Enumerable.Range(1, 4).Select(i => Entry((uint)i, [Ore], newStacks: 3)).ToList();
+
+        var choice = LogBatch.Choose(ranked, new LogBatchLimits(FreeSlots: 12, Reserve: 5, GilLeft: null));
+
+        Assert.Equal(new uint[] { 1, 2 }, Ids(choice));
+    }
+
+    [Fact]
+    public void One_entry_alone_always_goes_even_when_the_bags_are_tight()
+    {
+        var ranked = new[] { Entry(1, [Ore], newStacks: 3), Entry(2, [Ore], newStacks: 1) };
+
+        var choice = LogBatch.Choose(ranked, new LogBatchLimits(FreeSlots: 6, Reserve: 5, GilLeft: null));
+
+        Assert.Equal(new uint[] { 1 }, Ids(choice));
+    }
+
+    [Fact]
+    public void A_batch_stays_within_the_gil_the_run_may_still_spend()
+    {
+        var ranked = new[] { Entry(1, [Ore], gil: 4000), Entry(2, [Ore], gil: 7000), Entry(3, [Ore], gil: 5000) };
+
+        var choice = LogBatch.Choose(ranked, new LogBatchLimits(FreeSlots: 100, Reserve: 5, GilLeft: 10_000));
+
+        Assert.Equal(new uint[] { 1, 3 }, Ids(choice));
+    }
+
+    [Fact]
+    public void Two_entries_that_make_the_same_item_never_share_a_batch()
+    {
+        var ranked = new[] { Entry(1, [Ore], item: 777), Entry(2, [Ore], item: 777), Entry(3, [Ore]) };
+
+        var choice = LogBatch.Choose(ranked, Roomy);
+
+        Assert.Equal(new uint[] { 1, 3 }, Ids(choice));
+    }
+
+    [Fact]
+    public void Blocked_entries_stay_out_with_their_reason()
+    {
+        var ranked = new[] { Entry(1, blocked: "Needs ARM level 40."), Entry(2, [Ore]) };
+
+        var choice = LogBatch.Choose(ranked, Roomy);
+
+        Assert.Equal(new uint[] { 2 }, Ids(choice));
+        var (entry, reason) = Assert.Single(choice.Blocked);
+        Assert.Equal(1u, entry.Id);
+        Assert.Equal("Needs ARM level 40.", reason);
+    }
+
+    [Fact]
+    public void Entries_ready_to_craft_join_a_due_window_batch()
+    {
+        var parked = Entry(1, timed: [TimedLog]);
+        var ready = Entry(2);
+        var sameNode = Entry(3, [Silk], timed: [TimedLog]);
+        var unrelated = Entry(4, [Ore]);
+
+        var choice = LogBatch.Choose(new[] { unrelated, ready, parked, sameNode }, Roomy,
+            due: new HashSet<LogEntry> { parked.Entry }, dueItems: new HashSet<uint> { TimedLog });
+
+        Assert.Equal(new uint[] { 1, 3, 2 }, Ids(choice));
+    }
+
+    [Fact]
+    public void Entries_needing_a_parked_node_wait_for_its_group()
+    {
+        var ranked = new[] { Entry(1, timed: [TimedLog]), Entry(2, [Ore, TimedLog]), Entry(3, [Ore]) };
+
+        var choice = LogBatch.Choose(ranked, Roomy, parkedItems: new HashSet<uint> { TimedLog });
+
+        Assert.Equal(new uint[] { 3 }, Ids(choice));
+    }
+
+    [Fact]
+    public void Entries_in_the_same_zones_come_before_others_that_share_as_much()
+    {
+        var ranked = new[] { Entry(1, [Ore]), Entry(2, [Log]), Entry(3, [Sand]) };
+        var zones = new Dictionary<uint, uint[]> { [1] = [130], [2] = [140], [3] = [130] };
+
+        var choice = LogBatch.Choose(ranked, new LogBatchLimits(FreeSlots: 100, Reserve: 5, GilLeft: null), zones: e => zones[e.Id]);
+
+        Assert.Equal(new uint[] { 1, 3, 2 }, Ids(choice));
+    }
+}
