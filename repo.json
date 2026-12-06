@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Book reading, hunts that run back and forth, and a gathering loop**\n\n- **Reading books.** After buying several folklore tomes, the second one could fail with \"Couldn't read …\". The next book now waits until the character is free from the last one, a use the game drops is tried again, and a book is never used twice. If reading still fails, the message says what kept the character busy. The Grand Company preparation reads its books the same way.\n- **Hunting monsters in the air.** Hunts for monsters such as the Mists biast in The Churning Mists no longer run back and forth by the aetheryte and teleport again and again: a place no way leads to is tried once on the ground there and otherwise left out, and when no place can be reached the hunt ends once with a clear message.\n- **\"No way there\".** When the map shows there is no way to a place, Provenance no longer jumps and side-steps first; it teleports once to the zone's aetheryte where that helps, then stops with the reason. Standing on a crate, a prop or in a doorway still gets the jump and side-step.\n- **Gathering.** A node whose only known spot is empty (such as Birch Log) is no longer walked to over and over: after two empty rounds the item is left out with the reason, and it comes back when its node shows up or another item from the same node is gathered.\r\n",
+    "Changelog": "**Cosmic picks you tick, the Crafter page and the Cosmic log, aethernet hops, and flying in Shaaloani**\n\n- **Cosmic Exploration: Selected missions.** A ticked mission is no longer passed over while its rotation is still being worked out (ticked ones are worked out first), or because weather missions are switched off. Master missions for miners, botanists and fishers can be ticked too. A ticked mission that falls short of gold is judged again with your food and medicine and the mission's Stellar Steady Hand, and they are used for it when that reaches gold; otherwise the message says how far it gets. Ticks set while away from the planet now behave as the page says.\n- **Food and medicine.** The Cosmic page has a plain *Use food and medicine* setting for every goal, and so does the Crafter page.\n- **Crafter page.** It follows the Cosmic crafting log as well as the normal one, and crafts that recipe while its mission is under way.\n- **Scrip exchange.** Everything bought from one exchange window is bought in one visit: the window stays open from one item to the next and closes once at the end.\n- **Aethernet in towns.** Whether to take the aethernet is now worked out by travel time instead of a rough rule, so Provenance hops in Solution Nine and wherever else it saves time. A hop that doesn't work walks on instead of ending the trip, and a crystal that would save time but isn't attuned is named in the debug log.\n- **Flying in Shaaloani and Urqopacha.** The flight map for these zones could not be made, so every trip there walked. It now builds. Every zone builds its flight map again once, on the first visit after the update.\n- **Bug reports** list the stats each crafter's Cosmic missions are judged with.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.37.1.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.37.1/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.37.1/latest.zip",
+    "AssemblyVersion": "0.37.2.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.37.2/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.37.2/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1796594826
+    "LastUpdate": 1796598824
   }
 ]
