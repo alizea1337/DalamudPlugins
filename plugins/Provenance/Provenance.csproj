@@ -44,6 +44,8 @@
     <EmbeddedResource Include="Resources/portals.json" LogicalName="Provenance.Resources.portals.json" />
     <EmbeddedResource Include="Resources/cosmicscores.json" LogicalName="Provenance.Resources.cosmicscores.json" />
     <EmbeddedResource Include="Resources/cosmicroutes.json" LogicalName="Provenance.Resources.cosmicroutes.json" />
+    <!-- "What's new" after an update reads the installed version's entry from here. -->
+    <EmbeddedResource Include="CHANGELOG.md" LogicalName="Provenance.CHANGELOG.md" />
     <Content Include="NOTICE.md">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Visible>false</Visible>

@@ -62,6 +62,15 @@ public sealed class Configuration : IPluginConfiguration
     /// in a first file; <see cref="Load"/> works out whether the tour is offered then.
     /// </summary>
     public Core.Logic.Tour.TourProgress? Tour { get; set; }
+    /// <summary>Settings, General, "Tell me about new versions": Provenance looks in its feed for a newer release.</summary>
+    public bool NewVersionNotices { get; set; } = true;
+    /// <summary>The last version this player was told about after an update (null in files from before the notices).</summary>
+    public string? LastSeenVersion { get; set; }
+    /// <summary>The last newer version from the feed that was announced, so each one is announced once.</summary>
+    public string? LastAnnouncedVersion { get; set; }
+
+    /// <summary>There was no settings file at load: a first install. Not saved (only public properties are).</summary>
+    internal bool FirstInstall { get; private set; }
 
     public void Save() => Services.PluginInterface.SavePluginConfig(this);
 
@@ -69,6 +78,7 @@ public sealed class Configuration : IPluginConfiguration
     {
         var saved = Services.PluginInterface.GetPluginConfig() as Configuration;
         var c = saved ?? new Configuration();
+        c.FirstInstall = saved == null;
         // Sections added in later versions are null in older files.
         c.Order ??= new();
         c.Order.Lines ??= new();

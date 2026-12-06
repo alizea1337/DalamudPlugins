@@ -504,11 +504,15 @@ internal sealed class SettingsPage : Page
 
         // Chat
         Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text(L("Chat"));
+        using (Ui.F.Strong.Push()) Ui.Text(L("Chat and notices"));
         var updates = Config.ChatUpdates;
         if (Ui.Checkbox(L("Updates in the chat"), ref updates,
                 L("Provenance's updates such as \"Run started\", \"Stopped.\" and \"Arrived.\" show in the chat. Errors, warnings and answers to /prov commands always show.")))
         { Config.ChatUpdates = updates; Changed(); }
+        var versions = Config.NewVersionNotices;
+        if (Ui.Checkbox(L("Tell me about new versions"), ref versions,
+                L("When a new version of Provenance is out, a notice says so once, with what's new and a button to the plugin installer. Provenance looks for one when you log in and every 6 hours.")))
+        { Config.NewVersionNotices = versions; Changed(); }
         Ui.EndCard();
 
         DrawBugReport(w);

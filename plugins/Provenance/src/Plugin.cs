@@ -67,6 +67,8 @@ public sealed class Plugin : IDalamudPlugin
     private bool overlayFailed;
 
     private readonly WindowSystem windows = new("Provenance");
+    /// <summary>"Provenance updated to …" and "Provenance … is available", with the "What's new" window they open.</summary>
+    private readonly UpdateNotices updates;
     private readonly Fonts fonts;
 
     public Plugin(IDalamudPluginInterface pluginInterface)
@@ -172,6 +174,9 @@ public sealed class Plugin : IDalamudPlugin
         // "The plan" for the other modules: the Plan page, which they know only through the core.
         Context.PlanPage = Orders.PlanPage;
         windows.AddWindow(Main);
+        var whatsNew = new WhatsNewWindow(Config);
+        windows.AddWindow(whatsNew);
+        updates = new UpdateNotices(Config, whatsNew);
         try { serverBar = new ServerBar(Context); }
         catch (Exception e) { Services.Log.Error(e, "Adding the server info bar entry failed"); }
         try
@@ -194,6 +199,8 @@ public sealed class Plugin : IDalamudPlugin
         pluginInterface.UiBuilder.OpenConfigUi += OpenSettings;
         Services.Framework.Update += OnUpdate;
         Services.Log.Information("Provenance {Version} loaded", Version);
+        // Last: the after-update notice and the feed checks start once everything they could open exists.
+        updates.Start();
     }
 
     private void OpenMain() => Main.IsOpen = true;
@@ -322,6 +329,11 @@ public sealed class Plugin : IDalamudPlugin
                 return;
             }
             case "readreport": ReadReportCommand(); return;
+            // Not in the command help: the installed version's notes, and "test" shows both version notices now.
+            case "whatsnew":
+                if (rest.Equals("test", StringComparison.OrdinalIgnoreCase)) updates.Preview();
+                else updates.ShowInstalledNotes();
+                return;
             case "landing": LandingCommand(rest); return;
             case "nav": NavCommand(rest); return;
             case "selfcheck": Core.Game.SelfCheck.Command(Context); return;
@@ -559,6 +571,9 @@ public sealed class Plugin : IDalamudPlugin
     {
         Services.Framework.Update -= OnUpdate;
         probe.Dispose();
+        // The feed checks stop and the version notices go before the window they open does.
+        try { updates.Dispose(); }
+        catch (Exception e) { Services.Log.Error(e, "Stopping the version notices failed"); }
         // The watch's chat listener first: nothing below may keep it attached to a plugin that's gone.
         try { Modules.Tribes.Game.QuestWatch.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Stopping the quest watch failed"); }
