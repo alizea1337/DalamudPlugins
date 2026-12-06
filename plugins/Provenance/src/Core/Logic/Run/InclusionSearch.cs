@@ -66,6 +66,12 @@ internal sealed class InclusionSearch(InclusionTarget target)
 
     public InclusionTarget Target => target;
 
+    /// <summary>
+    /// The search for the next offer bought in a window that stays open: the page and tab the window still shows are
+    /// taken as they are when they are this offer's, and anything else is picked from what the window lists, as always.
+    /// </summary>
+    public static InclusionSearch InSameVisit(InclusionTarget target) => new(target) { keepShown = true };
+
     public InclusionMove Next(InclusionShopView? view)
     {
         if (view is not { Ready: true }) return new(InclusionAction.Wait, Why: "the exchange is still building its lists");

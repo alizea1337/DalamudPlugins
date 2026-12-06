@@ -159,6 +159,31 @@ public class InclusionSearchTests
     }
 
     [Fact]
+    public void TheNextThingInTheSameVisitUsesThePageAndTabStillShownWithoutSendingThemAgain()
+    {
+        // 0.37.1 report: every tome was its own visit. The next tome of the same window starts from what is shown.
+        var next = InclusionSearch.InSameVisit(Tomes);
+        Assert.Equal(InclusionAction.ReadRows, next.Next(View(page: 11, tab: 3)).Action);
+    }
+
+    [Fact]
+    public void TheNextThingInTheSameVisitStillPicksItsPageAndTabFromWhatTheWindowLists()
+    {
+        // Another subpage of the same page: only the tab is sent.
+        var otherTab = InclusionSearch.InSameVisit(Tomes with { SubPage = 2 });
+        Assert.Equal(new InclusionMove(InclusionAction.SelectTab, 2), Strip(otherTab.Next(View(page: 11, tab: 3))));
+        // Another page: the page is sent, then its tab.
+        var otherPage = InclusionSearch.InSameVisit(new InclusionTarget(Shop, Tank, 1));
+        Assert.Equal(new InclusionMove(InclusionAction.SelectCategory, 0), Strip(otherPage.Next(View(page: 11, tab: 3))));
+        Assert.Equal(new InclusionMove(InclusionAction.SelectTab, 1), Strip(otherPage.Next(View(page: 0, tab: 3))));
+        // The window started again on its first page after the buy: the page is sent anew.
+        var reset = InclusionSearch.InSameVisit(Tomes);
+        Assert.Equal(new InclusionMove(InclusionAction.SelectCategory, 11), Strip(reset.Next(View(page: 0, tab: 0))));
+        // A list that doesn't show the tab's entries yet is waited for, as on a fresh visit.
+        Assert.Equal(InclusionAction.Wait, InclusionSearch.InSameVisit(Tomes).Next(View(page: 11, tab: 3, listShown: false)).Action);
+    }
+
+    [Fact]
     public void SubpagesAlreadyLookedAtAreRememberedByWhatTheyShowNotByTheirPlace()
     {
         // Subpage 3 didn't hold the offer; then the first two subpages empty out and the tabs shift.

@@ -21,6 +21,8 @@ internal sealed record BookOrder(uint ItemId, ExchangeOffer Offer, int Amount = 
 /// Buys master books, folklore tomes and materials with scrips or tokens: travel to the exchange, talk, pick
 /// the menu entry, then in the exchange window pick the page and subpage (scrip exchanges) or the row (plain
 /// exchanges), confirm, and check the bags; for a material again until the amount is in (at most 99 at a time).
+/// Everything sold in one window is bought in one visit (<see cref="ExchangeVisits"/>): the window stays open from one
+/// thing to the next and closes once at the end.
 /// Window handling follows GatherBuddy Reborn's Vulcan vendor code (Apache-2.0). Ticked on the framework thread.
 /// </summary>
 internal sealed unsafe class BookBuyer
@@ -67,7 +69,7 @@ internal sealed unsafe class BookBuyer
     public void Begin(IEnumerable<BookOrder> books)
     {
         orders.Clear();
-        foreach (var b in books) orders.Enqueue(b);
+        foreach (var b in ExchangeVisits.Arrange(books, b => Stop(b.Offer))) orders.Enqueue(b);
         Failure = null;
         NeedsReview = false;
         if (orders.Count == 0) { step = Step.Done; return; }
@@ -84,12 +86,15 @@ internal sealed unsafe class BookBuyer
     }
 
     private BookOrder Current => orders.Peek();
+    private static ExchangeStop Stop(ExchangeOffer o) => new(o.NpcId, o.TerritoryId, o.InclusionShopId, o.SpecialShopId, o.CategoryId, o.SubPage);
     private string Name(uint item) => core.Plans.Catalog?.ItemName(item) ?? "item " + item;
+
+    private bool OfferFits => Current.Offer is var o && o.ItemId == Current.ItemId && o.Cost > 0 && o.Units != 0;
 
     private void StartOrder()
     {
         var o = Current.Offer;
-        if (o.ItemId != Current.ItemId || o.Cost <= 0 || o.Units == 0) { Fail(L("The exchange offer does not match the requested item.")); return; }
+        if (!OfferFits) { Fail(L("The exchange offer does not match the requested item.")); return; }
         if (Services.ClientState.TerritoryType != o.TerritoryId && o.StartTrip != null)
         {
             if (o.DestinationOpen?.Invoke() == false) { Fail(L($"The route to {o.PlaceName} is locked.")); return; }
@@ -253,6 +258,8 @@ internal sealed unsafe class BookBuyer
         {
             log(got == 1 ? L($"Bought {name} for {spent:N0} {o.CurrencyName}.")
                 : L($"Bought {got:N0} {name} for {spent:N0} {core.Plans.Catalog?.ItemNamePlural(o.CurrencyItemId) ?? o.CurrencyName}."), false);
+            // An expedition exchange ends its visit after each trade, so its owner can settle it.
+            if (BeforeExchange == null && orders.Count > 1 && Stop(o).SameWindow(Stop(orders.ElementAt(1).Offer))) { NextInWindow(); return; }
             step = Step.Closing;
             deadline = DateTime.UtcNow.AddSeconds(10);
             return;
@@ -322,7 +329,35 @@ internal sealed unsafe class BookBuyer
             Submit(row, exchange, owned, got, have);
             return;
         }
+        // The window closed while the visit went on (the game or the player): talk again; a new window is searched afresh.
+        if (!Windows.Any(Interact.IsOpen))
+        {
+            Trace($"the exchange window closed before item {order.ItemId} was bought; talking to {o.NpcName} again");
+            step = Step.Talk;
+            menuTry = 0;
+            Wait(0.5);
+            return;
+        }
         Wait(0.3);
+    }
+
+    /// <summary>
+    /// The next thing is sold in the window already open (0.37.1 report: every tome was its own visit, the window closing
+    /// and opening again each time): it is bought there, from the page and tab still shown when they are its own.
+    /// </summary>
+    private void NextInWindow()
+    {
+        orders.Dequeue();
+        if (!OfferFits) { Fail(L("The exchange offer does not match the requested item.")); return; }
+        var o = Current.Offer;
+        Trace($"staying in the window for item {Current.ItemId} (shop {o.InclusionShopId}, category {o.CategoryId}, subpage {o.SubPage}, special shop {o.SpecialShopId})");
+        purchase = null;
+        search = o.InclusionShopId != 0 ? InclusionSearch.InSameVisit(new(o.InclusionShopId, o.CategoryId, o.SubPage)) : null;
+        startCount = GameState.BagCount(Current.ItemId);
+        spent = 0;
+        deadline = DateTime.UtcNow.AddSeconds(60);
+        // The window redraws its list after a purchase: a moment before reading it for the next one.
+        Wait(0.5);
     }
 
     private void Submit(ExchangeRow row, AtkUnitBase* shop, int owned, int got, int have)
