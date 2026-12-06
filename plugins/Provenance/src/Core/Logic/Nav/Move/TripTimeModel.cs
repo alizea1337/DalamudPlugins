@@ -20,6 +20,11 @@ public sealed record TripTimeModel
     /// <summary>Sprinting on foot (+30 %). The logs: 4 jumps at "run-up 7.8 y/s, sprinting".</summary>
     public const float StartingSprintSpeed = 7.8f;
     /// <summary>
+    /// How long Sprint lasts outside a fight, in seconds: the game's own text for the action (Action 3, December 2026: "Duration: 10s
+    /// (20s when not in combat)"). The trip never presses it in a fight (<see cref="Trip.SprintFrom"/>).
+    /// </summary>
+    public const float SprintDuration = 20f;
+    /// <summary>
     /// Riding on the ground with the zone's riding upgrade. The logs: a mounted jump in the Lavender Beds at "run-up
     /// 12.0 y/s" (10.1 yalms in 0.84 s); <see cref="JumpSettings.MountedRunSpeed"/> agrees. 9 without the upgrade (the
     /// MoveControl base); the real speed per character and zone comes from measuring rides.
@@ -88,6 +93,11 @@ public sealed record TripTimeModel
     public float DropSeconds { get; init => field = Time(value, StartingDropSeconds); } = StartingDropSeconds;
     public float GateSeconds { get; init => field = Time(value, StartingGateSeconds); } = StartingGateSeconds;
     public float ClimbDegrees { get; init => field = float.IsFinite(value) ? Math.Clamp(value, LeastClimbDegrees, MostClimbDegrees) : StartingClimbDegrees; } = StartingClimbDegrees;
+    /// <summary>
+    /// How long Sprint will last on this plan's first long walk on foot: <see cref="SprintDuration"/> when the game says it is ready
+    /// as the plan is asked for (and the character isn't in a fight), else 0, as it is when nobody says (a plan in the lab, a test).
+    /// </summary>
+    public float SprintSeconds { get; init => field = Time(value, 0); }
 
     private static float Speed(float value, float starting) => !float.IsFinite(value) ? starting : MathF.Max(value, SlowestSpeed);
     private static float Time(float value, float starting) => float.IsFinite(value) && value >= 0 ? value : starting;
@@ -162,6 +172,8 @@ public sealed record TripTimeModel
         var mounted = request.Mounted;
         var inAir = request.InAir;
         var ridden = MountedOn(plan, request);
+        var sprint = SprintStretch(plan, request, ridden);
+        var sprintLeft = SprintSeconds;
         if (plan.MountFirst && !mounted)
         {
             times.Add(TripTimeKind.Mount, MountSeconds);
@@ -196,14 +208,48 @@ public sealed record TripTimeModel
                     seconds = Crossing(crossing, mounted);
                     times.Add(TripTimeKind.Crossing, seconds);
                     if (!crossing.MountedSafe && crossing.Kind is LinkKind.Jump or LinkKind.Drop) mounted = false;
+                    // Sprint runs on while a ledge is crossed.
+                    if (sprint is { } across && i >= across.From && i <= across.To) sprintLeft = MathF.Max(0, sprintLeft - seconds);
                     break;
                 default:
-                    seconds = leg.Length / (ridden[i] ? RideSpeed : RunSpeed);
+                    if (!ridden[i] && sprint is { } on && i >= on.From && i <= on.To && sprintLeft > 0)
+                    {
+                        // Sprinted while it lasts, run for the rest.
+                        var sprinted = MathF.Min(leg.Length / SprintSpeed, sprintLeft);
+                        seconds = sprinted + (leg.Length - sprinted * SprintSpeed) / RunSpeed;
+                        sprintLeft -= sprinted;
+                    }
+                    else seconds = leg.Length / (ridden[i] ? RideSpeed : RunSpeed);
                     times.Add(ridden[i] ? TripTimeKind.Ride : TripTimeKind.Walk, seconds);
                     break;
             }
             legs[i] = leg with { Seconds = seconds };
         }
         return plan with { Legs = legs, Estimate = times, Times = this, EstimatedFor = request };
+    }
+
+    /// <summary>
+    /// The legs (first to last, by index) of the stretch of walking on foot the trip presses Sprint on, by its own rules
+    /// (<see cref="Trip.SprintFrom"/>): the first run of walks and ledges on foot with at least that much walking, an exact end's last
+    /// <see cref="Trip.SprintNotNear"/> yalms left out, and no flight after it (the mount is coming). Null when Sprint isn't ready
+    /// (<see cref="SprintSeconds"/> 0) or no stretch qualifies. Once a plan: its recast is a minute.
+    /// </summary>
+    private (int From, int To)? SprintStretch(TripPlan plan, TripRequest request, bool[] ridden)
+    {
+        if (SprintSeconds <= 0) return null;
+        var legs = plan.Legs;
+        for (var from = 0; from < legs.Count; from++)
+        {
+            if (legs[from].Kind is not (LegKind.Walk or LegKind.Crossing) || ridden[from]) continue;
+            var to = from;
+            var yalms = 0f;
+            for (; to < legs.Count && legs[to].Kind is LegKind.Walk or LegKind.Crossing && !ridden[to]; to++) yalms += legs[to].Length;
+            for (var k = to; k < legs.Count; k++)
+                if (legs[k].Kind == LegKind.Fly) return null;
+            if (to == legs.Count && request.PreciseEnd) yalms -= Trip.SprintNotNear;
+            if (yalms >= Trip.SprintFrom) return (from, to - 1);
+            from = to - 1;
+        }
+        return null;
     }
 }

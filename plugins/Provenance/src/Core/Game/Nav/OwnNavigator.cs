@@ -39,6 +39,11 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
 {
     public const string RunningIpc = "Provenance.Nav.IsRunning";
     private const uint MountRoulette = 9, Jump = 2, Dismount = 23;
+    /// <summary>
+    /// Sprint's General Action (the game's GeneralAction sheet, row 4 "Sprint", which is Action 3; checked against the game's data in
+    /// December 2026) and its status (Status sheet row 50, "Sprint").
+    /// </summary>
+    private const uint Sprint = 4, SprintStatus = 50;
     /// <summary>MoveTo arrives this near.</summary>
     private const float MoveToRange = 0.6f;
     /// <summary>"Ready" when the ground this far round the character is built.</summary>
@@ -594,7 +599,10 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             DoorOpen: driver.Trip?.WaitingDoor is { } door && me != null ? GateReader.IsOpen(door) : null,
             Jumping: c[ConditionFlag.Jumping] || c[ConditionFlag.Jumping61],
             ManualTakeOff: takingOff ? TripSense.ReadManualTakeOff(ControlSetting(UiControlOption.FlyingControlType)) : null,
-            Swimming: c[ConditionFlag.Swimming]);
+            Swimming: c[ConditionFlag.Swimming],
+            // Asked only while the trip walks on foot, the one time it may press Sprint.
+            SprintReady: driver.Trip is { Phase: TripPhase.Walk } && !state.Mounted && SprintReady(),
+            Sprinting: driver.Busy && HasStatus(me, SprintStatus));
         var frame = MoveHooks.Frame;
         return new NavWorld(sense, Services.ClientState.TerritoryType,
             SwitchOn: config.Navigation.UseOwn,
@@ -609,6 +617,21 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             Input: hooks.Active ? hooks.Input : InputSeen.None,
             OtherNavigator: OtherNavigatorRuns(),
             InjectedLastFrame: hooks.Active && frame - hooks.InjectedFrame <= 1);
+    }
+
+    /// <summary>Whether the game would take a press of Sprint now: its action status (off its recast, allowed here).</summary>
+    private static bool SprintReady()
+    {
+        var am = ActionManager.Instance();
+        return am != null && am->GetActionStatus(ActionType.GeneralAction, Sprint) == 0;
+    }
+
+    private static bool HasStatus(Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter? me, uint status)
+    {
+        if (me == null) return false;
+        foreach (var s in me.StatusList)
+            if (s.StatusId == status) return true;
+        return false;
     }
 
     /// <summary>Mounted, flying, diving: one read of the game's conditions.</summary>
@@ -856,10 +879,12 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// The time model for a plan asked now, read on the framework thread: the movement values measured on this PC, with
     /// the take-off time of the game's take-off mode, and this character's riding and flying speeds in this zone from the speed
     /// book (the assumed 12 and 20 before the zone is measured; an estimate from the zone's unlocks would be handed to
-    /// <see cref="SpeedBook.Apply"/> here).
+    /// <see cref="SpeedBook.Apply"/> here), and how long Sprint will last when the game says it is ready (never in a fight, where the
+    /// trip doesn't press it).
     /// </summary>
     private TripTimeModel TimeModel()
-        => speeds.Apply(measures.Times(TripSense.ReadManualTakeOff(ControlSetting(UiControlOption.FlyingControlType))), NavigationExperience.Character, saidZone);
+        => speeds.Apply(measures.Times(TripSense.ReadManualTakeOff(ControlSetting(UiControlOption.FlyingControlType))), NavigationExperience.Character, saidZone)
+            with { SprintSeconds = !Services.Condition[ConditionFlag.InCombat] && SprintReady() ? TripTimeModel.SprintDuration : 0 };
 
     /// <summary>
     /// Everything the planner is asked, for the debug log: the seed, exact mode, which map it plans on (the ground map's
@@ -916,6 +941,7 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             TripPress.Mount => MountRoulette,
             TripPress.Jump => Jump,
             TripPress.Dismount => Dismount,
+            TripPress.Sprint => Sprint,
             _ => 0u,
         };
         if (id == 0) return true;

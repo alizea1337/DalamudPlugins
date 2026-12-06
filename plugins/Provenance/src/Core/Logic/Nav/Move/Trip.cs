@@ -34,15 +34,17 @@ public enum TripPhase : byte
 }
 
 /// <summary>A game action the trip wants pressed this frame.</summary>
-public enum TripPress : byte { None, Mount, Jump, Dismount }
+public enum TripPress : byte { None, Mount, Jump, Dismount, Sprint }
 
 /// <summary>What the game side reads each frame for the trip.</summary>
 /// <param name="Facing">The character's rotation.</param>
 /// <param name="Busy">An action other than jumping (mounting, a cast) blocks input.</param>
 /// <param name="Swimming">Swimming (on the mount or not): the speed there isn't the riding speed.</param>
+/// <param name="SprintReady">The game would take a press of Sprint now (off its recast, allowed here); false when it can't tell.</param>
+/// <param name="Sprinting">Sprint's own status is on the character.</param>
 public readonly record struct TripSense(double Time, Vector3 Position, float Facing, bool Mounted, bool Flying, bool Diving, bool Busy,
     bool MayLearn = true, byte MoveState = 0, bool InCombat = false, bool? DoorOpen = null, bool Jumping = false, bool? ManualTakeOff = null,
-    bool Swimming = false)
+    bool Swimming = false, bool SprintReady = false, bool Sprinting = false)
 {
     public bool Occupied => Busy || Jumping;
 
@@ -933,7 +935,7 @@ public sealed partial class Trip
                 });
                 return TripOrder.Still();
         }
-        return order;
+        return f.Flying ? order : WithSprint(order, s, f);
     }
 
     /// <summary>The mount's speed on the ground, from the last frame's step (kept while it stands or a frame is long).</summary>

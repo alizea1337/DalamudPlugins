@@ -567,7 +567,7 @@ public class NavMoveTripPlannerTests
             Assert.Equal(variation, replay.Variation);
             var times = new TripTimeModel
             {
-                TeleportSeconds = 9.25f, InZoneTeleportSeconds = 7.75f, RideSpeed = 10.5f,
+                TeleportSeconds = 9.25f, InZoneTeleportSeconds = 7.75f, RideSpeed = 10.5f, SprintSeconds = 20f,
                 LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 13.5f, [LinkKind.WardSubdivision] = 21.25f },
             };
             var measured = TripReplay.Read(TripReplay.Arguments(132, request, variation, null, times).Split(' ')).Times;
