@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.36.0
+
+**Scrips from several collectables, the crafting log in batches, and materia between crafts**
+
+- **Earning scrips.** Gathered scrips are now earned with up to four kinds of collectable at once. When the quickest is on a timed node, one from a normal node joins (when your jobs can gather one), so the run no longer stands waiting for a window: it gathers whichever it can and ends the round as soon as the collectables in your bags pay what is short. The Run page and the compact card count the round in scrips, with how many of each kind are in.
+- **Bag space for collectables.** Collectables don't stack, so a round no longer plans more than your bags hold. When the bags are nearly full of collectables, the run turns them in, buys what it can and goes on with the next round, instead of stopping at "Only 2 inventory slots left". If every node left is closed for a long while and what you have gathered would already buy something, it turns that in early.
+- **Logbook: several entries at once.** The Crafting Log now plans up to eight missing recipes together, so one trip gathers for all of them, and counts each one as soon as the game records it. A recipe it can't make is left out with the reason and the rest go on.
+- **Logbook: no more waiting by a closed node.** When only closed timed nodes are left for some recipes, the Crafting Log works on other missing recipes meanwhile and comes back a few minutes before the node opens.
+- **Materia.** With *Extract materia* on, gear at 100% spiritbond is now also extracted between crafts. Extraction stops before the materia would fill your bags to the free-slot limit, and the run no longer stops in the middle of an extraction.
+- **Sitting.** If you are sitting (/groundsit, /sit, a bed), the character stands up before the run teleports, mounts, talks to someone, opens a node or starts a craft. If it can't, the run pauses and asks you to stand up.
+- **Gathering nodes on a rock or cliff.** The spot where you stop at a node stays inside the game's reach for nodes above or below you. When the game still refuses, Provenance steps to the nearest ground, then tries another side, before giving up on the node.
+- **Crafting in your house.** When the run is already inside your house, apartment or inn room and can't reach the saved spot, it crafts where you stand instead of leaving the place out.
+- **Compact view.** Gathering progress counts items ("6 of 159 gathered"), as the Run page does.
+
 ## 0.35.5
 
 **Clearer words about collectables for scrips**
