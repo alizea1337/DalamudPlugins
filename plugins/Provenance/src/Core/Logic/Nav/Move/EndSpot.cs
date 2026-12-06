@@ -15,7 +15,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// stretch is then walked to the spot instead of to the goal, and the trip ends there (<see cref="Trip"/> stops within half a
 /// yalm of it, so the spot keeps <see cref="Inside"/> inside the range and the stop is inside it too). After
 /// <see cref="Tries"/> draws that don't fit, the end is as today. Where the map's ground stops short of the goal
-/// (<see cref="OffGround"/>), the spot is the way's end itself: the nearest ground, walked to the end. Exact mode, an exact end (<see cref="TripRequest.PreciseEnd"/>),
+/// (<see cref="OffGround"/>) and leaves no room for a varied spot, the spot is the way's end itself: the nearest ground. Exact mode, an exact end (<see cref="TripRequest.PreciseEnd"/>),
 /// a range under <see cref="LeastRange"/> (a stand or a spot to be on) or over <see cref="MostRange"/> (an area to get into)
 /// keep today's end, and so does a re-plan after getting stuck.
 /// </summary>
@@ -75,11 +75,17 @@ internal static class EndSpot
 
     /// <summary>
     /// A way that ends more than this far across from the goal (starting value) ends where the map's ground stops short of the goal: a node
-    /// set in a cliff face or on a rock, an NPC behind a counter. That end is the nearest ground there is, and the trip ends on it, not at a
-    /// varied spot further off: the game's own reach for such a goal is already partly used up by the gap (0.35.3 report: a node set in
-    /// a cliff refused from a varied spot 2.2 yalms away, 1.6 below it).
+    /// set in a cliff face or on a rock, an NPC behind a counter. When no varied spot fits inside the range there, that end is the
+    /// nearest ground there is, and the trip walks onto it rather than stopping short of it at its usual distance from the goal.
     /// </summary>
     public const float OffGround = 0.5f;
+
+    /// <summary>
+    /// A goal a full yalm or more above or below a spot keeps the spot this much further inside the range, straight (starting value;
+    /// less for a smaller rise, in proportion): the game's reach left over for a raised goal is less than the range says (0.35.3
+    /// report: a node 1.6 yalms up refused from a spot 2.198 yalms away, against a limit of 2.2).
+    /// </summary>
+    public const float RaisedMargin = 0.4f;
 
     /// <summary>The way's last stretch is looked for from the first point at least this far from its end, across.</summary>
     private const float ApproachLeast = 1f;
@@ -103,10 +109,13 @@ internal static class EndSpot
         var points = last.Points;
         var end = points[^1];
         if (!TripPlanner.GetsThere(end, r.To, r.Range, r.Rise)) return plan;
-        // The ground stops short of the goal (the goal itself, before a floor search moved it onto the ground): its end is the spot.
-        if (Across(end, r.FloorHint ?? r.To) > OffGround) return plan with { EndSpot = end };
-        var radius = range - Inside - Across(end, r.To);
-        if (radius < LeastRadius) return plan;
+        // Measured from the goal itself, before a floor search moved it onto the ground (a node on a rock or against a face).
+        var target = r.FloorHint ?? r.To;
+        var radius = range - Inside - Across(end, target);
+        if (radius < LeastRadius)
+            // No room for a varied spot. Where the ground stops short of the goal, its end is the nearest ground: walked to the end,
+            // not stopped short of it at the trip's usual distance from the goal.
+            return Across(end, target) > OffGround ? plan with { EndSpot = end } : plan;
         var from = points.Count - 2;
         while (from > 0 && Across(points[from], end) < ApproachLeast) from--;
         var back = Flat(points[from] - end);
@@ -137,16 +146,20 @@ internal static class EndSpot
     }
 
     /// <summary>
-    /// Whether a spot may be ended at: inside the range with room for the stop, across and also straight to the goal (the game's own
-    /// reach is a distance, so a spot below a raised goal may be out of it), not on top of the goal (<see cref="AwayFromGoal"/>), on
-    /// the goal's floor by the planner's own rule (the way's end may itself lie a little off it), and away from a spot the trip got
-    /// stuck on the way to.
+    /// Whether a spot may be ended at: inside the range with room for the stop, across and also straight to the goal as asked (the
+    /// game's own reach is a distance, so a spot below a raised goal may be out of it; a raised goal keeps the spot a further
+    /// <see cref="RaisedMargin"/> inside), not on top of the goal (<see cref="AwayFromGoal"/>), on the goal's floor by the planner's
+    /// own rule (the way's end may itself lie a little off it), and away from a spot the trip got stuck on the way to.
     /// </summary>
     private static bool Fits(Vector3 spot, TripRequest r, float range, TripVariation variation)
-        => Across(spot, r.To) < range - Inside + 1e-3f && Vector3.Distance(spot, r.To) < range - Inside + 1e-3f
-           && Across(spot, r.To) >= AwayFromGoal
-           && MathF.Abs(spot.Y - r.To.Y) <= TripPlanner.BesideRise
-           && !(variation.BlockedEnd is { } blocked && Vector3.Distance(spot, blocked) < AwayFromBlocked);
+    {
+        var target = r.FloorHint ?? r.To;
+        var raised = RaisedMargin * MathF.Min(1f, MathF.Abs(target.Y - spot.Y));
+        return Across(spot, target) < range - Inside + 1e-3f && Vector3.Distance(spot, target) < range - Inside - raised + 1e-3f
+               && Across(spot, target) >= AwayFromGoal
+               && MathF.Abs(spot.Y - r.To.Y) <= TripPlanner.BesideRise
+               && !(variation.BlockedEnd is { } blocked && Vector3.Distance(spot, blocked) < AwayFromBlocked);
+    }
 
     /// <summary>Whether a spot lies on the side the character arrives from: within <see cref="HalfSector"/> of the way back.</summary>
     internal static bool InSector(Vector3 spot, Vector3 end, Vector3 back)

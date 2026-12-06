@@ -13,14 +13,23 @@ namespace Provenance.Core.Logic.Run;
 /// </summary>
 public static class StepSpots
 {
-    /// <summary>The nearer step's spot is at least this much nearer the target than the spot refused from (yalms, straight).</summary>
-    public const float NearerBy = 0.25f;
+    /// <summary>
+    /// The nearer step's spot is at least this much nearer the target than the spot refused from (yalms, straight): more than the
+    /// guard's same spot (<see cref="TalkTries.SameSpot"/>), or the step would count as getting nowhere.
+    /// </summary>
+    public const float NearerBy = 0.4f;
 
     /// <summary>A spot keeps at least this far from the target across: the character stops in front of an NPC, not inside it.</summary>
     public const float LeastAcross = 0.6f;
 
     /// <summary>No spot further from the target than this, straight (starting value: the game opens nodes from further, NPCs less).</summary>
     public const float MostFrom = 3f;
+
+    /// <summary>
+    /// No spot further above or below the target than this (yalms): the gatherer opens a node from under 2.7 up or down, and a step
+    /// to ground further off would only be walked back from.
+    /// </summary>
+    public const float MostRise = 2.5f;
 
     /// <summary>Another side is at least this far round from every spot refused from, seen from the target (degrees).</summary>
     public const float OtherSideTurn = 45f;
@@ -57,7 +66,7 @@ public static class StepSpots
         foreach (var spot in ground)
         {
             var distance = Vector3.Distance(spot, target);
-            if (distance > MostFrom || Across(spot, target) < LeastAcross || distance >= bestDistance) continue;
+            if (distance > MostFrom || MathF.Abs(spot.Y - target.Y) > MostRise || Across(spot, target) < LeastAcross || distance >= bestDistance) continue;
             if (otherSide ? !OtherSide(spot, target, refusedFrom) : distance > latest - NearerBy) continue;
             best = spot;
             bestDistance = distance;

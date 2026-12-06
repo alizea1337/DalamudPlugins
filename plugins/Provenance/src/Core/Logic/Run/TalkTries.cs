@@ -114,7 +114,7 @@ public sealed class TalkTries
         }
         if (gaveUp != null)
         {
-            if (GivenUp(id, me, now) is { } why) return new TalkDecision(TalkMove.GiveUp, Reason: why);
+            if (GivenUp(id, me, now, mounted) is { } why) return new TalkDecision(TalkMove.GiveUp, Reason: why);
             Start(id);
         }
         if (otherWalkRunning && (stepping || refused))

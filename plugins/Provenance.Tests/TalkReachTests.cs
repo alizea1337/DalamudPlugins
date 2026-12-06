@@ -311,6 +311,21 @@ public class TalkTriesTests
     }
 
     [Fact]
+    public void AGiveUpOnTheMountHoldsWhileTheCharacterIsStillOnIt()
+    {
+        // Still on the mount, every look gives up again: no click goes out a moment after the refused one, over and over.
+        var t = new TalkTries();
+        t.Clicked(At(0), Antoinaut, Counter, mounted: true);
+        t.Seen(At(0.1), TalkTries.UnableFromHere);
+        t.Next(At(1.5), Antoinaut, Counter, stepRunning: false, mounted: true);
+        t.Next(At(3), Antoinaut, Counter, stepRunning: false, mounted: true);
+        Assert.Equal(TalkMove.GiveUp, t.Next(At(4.5), Antoinaut, Counter, stepRunning: false, mounted: true).Move);
+        Assert.Equal(TalkMove.GiveUp, t.Next(At(4.6), Antoinaut, Counter, stepRunning: false, mounted: true).Move);
+        Assert.Equal(TalkMove.GiveUp, t.Next(At(8), Antoinaut, Counter, stepRunning: false, mounted: true).Move);
+        Assert.NotNull(t.GivenUp(Antoinaut, Counter, At(8), mounted: true));
+    }
+
+    [Fact]
     public void ARefusalOffTheMountStillHoldsWhileTheCharacterStaysOffIt()
     {
         var t = new TalkTries();

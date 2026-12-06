@@ -352,15 +352,16 @@ public class NavEndSpotTests
     {
         using var ground = Build(OpenWithDeck());
         var maps = new RealMaps(ground);
-        // An object standing 1.5 above the ground: a spot 1.9 across would be 2.4 from it, too far for the game.
+        // An object standing 1.5 above the ground: a spot 1.9 across would be 2.4 from it, too far for the game. (With a reach of 3.5, an
+        // NPC's: at 2.5 a goal that high leaves no room for a varied spot inside the raised margin at all.)
         var raised = new Vector3(0, 1.5f, 0);
-        var r = ToAnNpc(new Vector3(-30, 0, 0), raised, 1.5f) with { EndRange = 2.5f };
+        var r = ToAnNpc(new Vector3(-30, 0, 0), raised, 2.5f) with { EndRange = 3.5f };
         var found = 0;
         for (var seed = 1; seed <= 40; seed++)
         {
             if (Plan(maps, r, new TripVariation(seed)).EndSpot is not { } spot) continue;
             found++;
-            Assert.True(Vector3.Distance(spot, raised) < 2.5f - EndSpot.Inside + 1e-3f, $"seed {seed}: {spot} is {Vector3.Distance(spot, raised):0.00} from the goal");
+            Assert.True(Vector3.Distance(spot, raised) < 3.5f - EndSpot.Inside - EndSpot.RaisedMargin + 1e-3f, $"seed {seed}: {spot} is {Vector3.Distance(spot, raised):0.00} from the goal");
         }
         Assert.True(found >= 20, $"only {found} of 40 trips found a spot");
     }
@@ -371,29 +372,63 @@ public class NavEndSpotTests
         .Block(new Vector3(0, 0, -15), new Vector3(15, 20, 15))
         .Build();
 
+    /// <summary>Plans each seed of a request and gives the spots drawn (null where none was).</summary>
+    private static List<Vector3?> Spots(ITripMaps maps, TripRequest r, int seeds)
+        => Enumerable.Range(1, seeds).Select(seed => Plan(maps, r, new TripVariation(seed)).EndSpot).ToList();
+
     [Fact]
-    public void AGoalTheGroundDoesNotReachEndsAtTheNearestGroundEveryTime()
+    public void ANodeWhoseGoalWasMovedOntoTheGroundStillVaries()
     {
-        // A node set in the cliff face a yalm up: the ground stops short of it (the map keeps off the face), so the way ends at the
-        // foot of the face. Varied spots drawn around that end sat up to the edge of the range from the node, where the game refused to
-        // open it (0.35.3 report: 2.2 yalms, 1.6 below it); the nearest ground is the end instead, on every seed, as in exact mode.
+        // The trip's floor search moves almost every node's goal a yalm or so onto the ground (a node stands on a rock, in a slope,
+        // against a face): its end still varies, on the side the character comes from, measured from the node itself.
         using var ground = Build(OpenWithCliff());
         var maps = new RealMaps(ground);
         var node = new Vector3(0.1f, 1f, 0);
-        var r = ToAnNpc(new Vector3(-30, 0, 2), node, 1.8f) with { EndRange = 2.8f };
-        var nearest = Way(Plan(maps, r with { VariedEnd = false }, TripVariation.ExactMode))[^1];
-        Assert.True(Across(nearest, node) > EndSpot.OffGround, $"the way ends {Across(nearest, node):0.00} across from the node: the test's cliff is wrong");
-        // The same when the goal was moved onto its floor first (the trip's floor search): the node itself is the hint.
-        var moved = r with { To = nearest, FloorHint = node };
-        foreach (var asked in new[] { r, moved })
-            for (var seed = 1; seed <= 30; seed++)
-            {
-                var plan = Plan(maps, asked, new TripVariation(seed));
-                var way = Way(plan);
-                Assert.True(Vector3.Distance(way[^1], nearest) < 0.05f, $"seed {seed}: ends at {way[^1]}, not at the nearest ground {nearest}");
-                // Walked to the end itself: the trip doesn't stop short of it at its usual distance from the goal.
-                Assert.Equal(way[^1], plan.EndSpot);
-            }
+        var nearest = Way(Plan(maps, ToAnNpc(new Vector3(-30, 0, 2), node, 1.8f) with { EndRange = 2.8f, VariedEnd = false }, TripVariation.ExactMode))[^1];
+        var moved = ToAnNpc(new Vector3(-30, 0, 2), nearest, 1.8f) with { EndRange = 2.8f, FloorHint = node };
+        var spots = Spots(maps, moved, 30).OfType<Vector3>().ToList();
+        Assert.True(spots.Count >= 20, $"only {spots.Count} of 30 trips drew a spot");
+        Assert.True(spots.Distinct().Count() >= 15, $"only {spots.Distinct().Count()} different spots in {spots.Count} trips");
+        foreach (var spot in spots)
+        {
+            Assert.True(Across(spot, node) >= EndSpot.AwayFromGoal, $"{spot} is only {Across(spot, node):0.00} across from the node");
+            Assert.True(Vector3.Distance(spot, node) < 2.8f - EndSpot.Inside, $"{spot} is {Vector3.Distance(spot, node):0.00} from the node");
+        }
+    }
+
+    [Fact]
+    public void ADrawnSpotNeverLandsAtTheEdgeOfTheReachOfARaisedGoal()
+    {
+        // 0.35.3 report: Darksteel Ore 1.6 yalms above the ground; a spot was drawn 2.198 yalms from it, against a limit of 2.2, and the
+        // game refused there. A goal above (or below) the spot leaves less of the game's reach: the drawn spots keep well inside.
+        using var ground = Build(OpenWithDeck());
+        var maps = new RealMaps(ground);
+        var node = new Vector3(0, 1.6f, 0);
+        var r = ToAnNpc(new Vector3(-30, 0, 0), node, 1.8f) with { EndRange = 2.8f };
+        var spots = Spots(maps, r, 60).OfType<Vector3>().ToList();
+        Assert.NotEmpty(spots);
+        foreach (var spot in spots)
+            Assert.True(Vector3.Distance(spot, node) <= 2.8f - EndSpot.Inside - EndSpot.RaisedMargin + 1e-3f,
+                $"{spot} is {Vector3.Distance(spot, node):0.00} from the node, at the edge of the reach");
+    }
+
+    [Fact]
+    public void WhereNoVariedCircleFitsAndTheGroundStopsShortTheTripEndsOnTheNearestGround()
+    {
+        // A node set deep in a cliff face: its goal moved 1.8 yalms across onto the ground leaves no room inside the reach for a varied
+        // spot. The trip then walks to that nearest ground itself, not stopping short of it at its usual distance from the goal.
+        using var ground = Build(OpenWithCliff());
+        var maps = new RealMaps(ground);
+        var node = new Vector3(1.2f, 1f, 0);
+        var nearest = Way(Plan(maps, ToAnNpc(new Vector3(-30, 0, 2), node with { X = 0.1f }, 1.8f) with { VariedEnd = false }, TripVariation.ExactMode))[^1];
+        Assert.True(2.8f - EndSpot.Inside - Across(nearest, node) < EndSpot.LeastRadius, "the test's node leaves room for a circle");
+        var moved = ToAnNpc(new Vector3(-30, 0, 2), nearest, 1.8f) with { EndRange = 2.8f, FloorHint = node };
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var plan = Plan(maps, moved, new TripVariation(seed));
+            Assert.True(Vector3.Distance(Way(plan)[^1], nearest) < 0.05f, $"seed {seed}: ends at {Way(plan)[^1]}, not {nearest}");
+            Assert.Equal(Way(plan)[^1], plan.EndSpot);
+        }
     }
 
     [Fact]

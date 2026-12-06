@@ -98,6 +98,13 @@ internal sealed unsafe class Gatherer
     private GatheringSpot spot;
     private (ulong Id, GatheringSpot Spot)? liveDestination;
     private int interactTries;
+    /// <summary>When the first try to open the node at this visit was made (not counting a wait for GP); null before.</summary>
+    private DateTime? openingSince;
+    /// <summary>
+    /// Opening a node gets this long from the first try (starting value): the steps after a refusal send no click while they walk,
+    /// so the count of clicks alone doesn't bound a step that keeps waiting.
+    /// </summary>
+    private static readonly TimeSpan OpenFor = TimeSpan.FromSeconds(30);
     private int approachWalks;
     private DateTime walkUntil;
     /// <summary>Opening from the mount failed: land before trying again.</summary>
@@ -757,6 +764,7 @@ internal sealed unsafe class Gatherer
         }
 
         interactTries = 0;
+        openingSince = null;
         approachWalks = 0;
         landPresses = landMoves = 0;
         mustLand = landingForCordial = noCordialThisVisit = false;
@@ -1003,6 +1011,7 @@ internal sealed unsafe class Gatherer
         if (NeedsGpFirst() is { } gp)
         {
             gpWaitSince ??= DateTime.UtcNow;
+            openingSince = null;
             if (core.Config.Run.UseCordials && !noCordialThisVisit && Cordials.AnyInBags)
             {
                 if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted])
@@ -1039,7 +1048,12 @@ internal sealed unsafe class Gatherer
         EndGpWait();
         // The game kept refusing, from every spot the steps after a refusal reached (nearer, another side): given up, with why.
         if (Interact.Refusal(live) is { } refused) { GiveUp(live, L($"Couldn't open the {Catalog.ItemName(current!.Value.ItemId)} node: {refused}.")); return; }
-        if (interactTries >= OpenClicks) { GiveUp(live, L($"Couldn't open the {Catalog.ItemName(current!.Value.ItemId)} node.")); return; }
+        openingSince ??= DateTime.UtcNow;
+        if (interactTries >= OpenClicks || DateTime.UtcNow - openingSince > OpenFor)
+        {
+            GiveUp(live, L($"Couldn't open the {Catalog.ItemName(current!.Value.ItemId)} node."));
+            return;
+        }
         Status = L("Opening the node");
         lastNodePosition = live.Position;
         lastNodeObject = live.GameObjectId;

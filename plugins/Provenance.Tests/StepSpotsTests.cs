@@ -70,6 +70,28 @@ public class StepSpotsTests
     }
 
     [Fact]
+    public void ANearerStepIsAtLeastASameSpotAndMoreNearer()
+    {
+        // A step shorter than the guard's "same spot" would count as getting nowhere.
+        var refused = Node + new Vector3(-2f, 0, 0);
+        var barely = Node + new Vector3(-1.65f, 0, 0);
+        var clearly = Node + new Vector3(-1.55f, 0, 0);
+        Assert.True(StepSpots.NearerBy > TalkTries.SameSpot);
+        Assert.Null(StepSpots.Pick(Node, new[] { barely }, new[] { refused }, otherSide: false));
+        Assert.Equal(clearly, StepSpots.Pick(Node, new[] { barely, clearly }, new[] { refused }, otherSide: false));
+    }
+
+    [Fact]
+    public void GroundTooFarAboveOrBelowTheTargetIsNoSpot()
+    {
+        // The gatherer opens a node from under 2.7 yalms up or down: a step to ground further below would be walked back from.
+        var below = Node + new Vector3(1.2f, -2.6f, 0);
+        var level = Node + new Vector3(-1.2f, -2.4f, 0.5f);
+        Assert.Null(StepSpots.Pick(Node, new[] { below }, new[] { RefusedAt }, otherSide: true));
+        Assert.Equal(level, StepSpots.Pick(Node, new[] { below, level }, new[] { Node + new Vector3(2.5f, -1f, 0) }, otherSide: true));
+    }
+
+    [Fact]
     public void GroundTooFarFromTheTargetIsNoSpot()
     {
         var far = Node + new Vector3(StepSpots.MostFrom + 0.5f, -1f, 0);
