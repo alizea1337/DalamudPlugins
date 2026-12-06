@@ -4623,5 +4623,16 @@
  "{0} ticked, {1} of {2} on gold and {3} of {4} master missions with both targets on {5}": "{0} angehakt, {1} von {2} mit Gold und {3} von {4} Meistermissionen mit beiden Zielen auf {5}",
  "Both mastery score targets reached already. Tick it to do it again; reaching both again unticks it.": "Beide Meisterschaftsziele schon erreicht. Hake sie an, um sie noch einmal zu machen; wenn wieder beide erreicht sind, ist der Haken wieder weg.",
  "Done before, but Provenance didn't note which targets it reached, so it stays ticked.": "Schon erledigt, aber Provenance hat nicht notiert, welche Ziele erreicht wurden, deshalb bleibt sie angehakt.",
- "Crafts the recipe open in the game's crafting log as often as you like, from what's in your bags. Nothing is gathered, bought or fetched from retainers.": "Stellt das im Herstellungslogbuch des Spiels geöffnete Rezept so oft her, wie du möchtest, aus dem, was in deinen Taschen ist. Nichts wird gesammelt, gekauft oder von Gehilfen geholt."
+ "Crafts the recipe open in the game's crafting log as often as you like, from what's in your bags. Nothing is gathered, bought or fetched from retainers.": "Stellt das im Herstellungslogbuch des Spiels geöffnete Rezept so oft her, wie du möchtest, aus dem, was in deinen Taschen ist. Nichts wird gesammelt, gekauft oder von Gehilfen geholt.",
+ "{0}; food and medicine (Character page) or better gear would raise it": "{0}; Essen und Medizin (Seite Charakter) oder bessere Ausrüstung würden das erhöhen",
+ "{0}, with your food and medicine": "{0}, mit deinem Essen und deiner Medizin",
+ "{0}; with your food and medicine: {1}": "{0}; mit deinem Essen und deiner Medizin: {1}",
+ "{0}: gold needs your food and medicine, so they're used for this mission.": "{0}: Für Gold braucht es dein Essen und deine Medizin, deshalb werden sie für diese Mission verwendet.",
+ "Use food and medicine": "Essen und Medizin verwenden",
+ "Eats and takes medicine for the crafting missions, from your bags, while they last; missions are judged with them too. Off: judged and crafted without them, except that Selected missions still uses them for a ticked mission whose gold needs them.": "Isst und nimmt Medizin für die Herstellungsmissionen, aus deinen Taschen, solange sie reichen; die Missionen werden auch damit bewertet. Aus: Bewertet und hergestellt wird ohne sie, nur beim Ziel „Ausgewählte Missionen“ werden sie für eine angehakte Mission verwendet, die sie für Gold braucht.",
+ "The tool and class score goals use them either way.": "Die Ziele Kosmo-Werkzeuge und Klassenpunkte verwenden sie so oder so.",
+ "No crafting food or medicine is picked yet: pick them on the Character page.": "Noch kein Essen und keine Medizin fürs Herstellen gewählt: Wähle sie auf der Seite Charakter.",
+ "{0}, {1} in your bags": "{0}, {1} in deinen Taschen",
+ "{0}, none in your bags": "{0}, keins in deinen Taschen",
+ "Picked on the Character page: {0}.": "Auf der Seite Charakter gewählt: {0}."
 }

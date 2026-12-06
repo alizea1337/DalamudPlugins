@@ -10,6 +10,9 @@ namespace Provenance.Modules.Cosmic.Logic;
 /// <param name="BelowGold">Ticked missions on the board that don't reach gold with this gear, each with why.</param>
 public sealed record SelectionPick(MissionChoice? Choice, bool Selected, IReadOnlyList<SkippedMission> BelowGold);
 
+/// <param name="Eat">Gold needs the player's food and medicine: they're eaten for this mission.</param>
+public sealed record TickedJudgement(Judgement Judgement, bool Eat);
+
 /// <summary>
 /// How far a mission has got, in its own terms: gold for most missions, both mastery score targets for a Tool Mastery
 /// mission. <see cref="DoneInFull"/> is what the "Selected missions" goal aims at.
@@ -119,6 +122,24 @@ public sealed class MissionSelection
     /// <summary>The board waits: a ticked mission's rotation is still being worked out, and not yet for <see cref="TickedSolveLimit"/>.</summary>
     public static bool WaitsFor(MissionRanking ranking, Func<CosmicMission, bool> selected, TimeSpan waited)
         => waited < TickedSolveLimit && StillWorkingOn(ranking, selected).Count > 0;
+
+    /// <summary>
+    /// A ticked crafting mission judged for gold: the player asked for gold, so when it falls short without food and
+    /// medicine, it's judged again with the ones picked on the Character page that are in the bags, and eaten for that
+    /// mission when they get it there. Still short, the reason says what they reach (or that they would help). Null while
+    /// a rotation is still being worked out.
+    /// </summary>
+    /// <param name="withFood">The judgement with the player's food and medicine; null when none are in the bags (or they're eaten anyway).</param>
+    public static TickedJudgement? JudgeTicked(Judgement? plain, Func<Judgement?>? withFood)
+    {
+        if (plain == null) return null;
+        if (plain.Tier == Tier.Gold) return new TickedJudgement(plain, false);
+        if (withFood == null)
+            return new TickedJudgement(plain with { Reason = L($"{plain.Reason}; food and medicine (Character page) or better gear would raise it") }, false);
+        if (withFood() is not { } fed) return null;
+        if (fed.Tier == Tier.Gold) return new TickedJudgement(fed with { Reason = L($"{fed.Reason}, with your food and medicine") }, true);
+        return new TickedJudgement(plain with { Reason = L($"{plain.Reason}; with your food and medicine: {fed.Reason}") }, false);
+    }
 
     /// <summary>
     /// The pick from a ranked board: the best ticked mission that reaches gold (a Tool Mastery mission has no gold: being on

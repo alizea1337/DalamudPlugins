@@ -253,6 +253,58 @@ public class CosmicSelectionTests
         Assert.False(MissionSelection.WaitsFor(ranking, m => m.Id == 1390, TimeSpan.FromSeconds(1)));
     }
 
+    // ------------------------------------------------------------------ food and medicine for a ticked mission's gold
+
+    private static Judgement J(Tier tier, string reason) => new(tier, Basis.Estimated, reason, 60);
+
+    [Fact]
+    public void A_ticked_mission_that_golds_without_food_eats_nothing()
+    {
+        var asked = false;
+        var judged = MissionSelection.JudgeTicked(J(Tier.Gold, "full"), () => { asked = true; return J(Tier.Gold, "x"); });
+        Assert.Equal(Tier.Gold, judged!.Judgement.Tier);
+        Assert.False(judged.Eat);
+        Assert.False(asked);
+    }
+
+    [Fact]
+    public void A_ticked_mission_short_of_gold_is_judged_again_with_the_players_food_and_eats_it_when_that_golds()
+    {
+        var judged = MissionSelection.JudgeTicked(J(Tier.Silver, "best rotation reaches 17,201 of 24,100 quality"),
+            () => J(Tier.Gold, "best rotation reaches full quality (24,100)"));
+        Assert.Equal(Tier.Gold, judged!.Judgement.Tier);
+        Assert.True(judged.Eat);
+        Assert.Contains("food and medicine", judged.Judgement.Reason);
+    }
+
+    [Fact]
+    public void Still_short_with_food_it_says_what_food_reaches()
+    {
+        var judged = MissionSelection.JudgeTicked(J(Tier.Silver, "best rotation reaches 17,201 of 24,100 quality"),
+            () => J(Tier.Silver, "best rotation reaches 21,522 of 24,100 quality"));
+        Assert.Equal(Tier.Silver, judged!.Judgement.Tier);
+        Assert.False(judged.Eat);
+        Assert.Contains("17,201", judged.Judgement.Reason);
+        Assert.Contains("21,522", judged.Judgement.Reason);
+    }
+
+    [Fact]
+    public void Without_food_in_the_bags_a_short_judgement_says_what_would_raise_it()
+    {
+        var judged = MissionSelection.JudgeTicked(J(Tier.Silver, "best rotation reaches 17,201 of 24,100 quality"), null);
+        Assert.False(judged!.Eat);
+        Assert.Contains("food and medicine", judged.Judgement.Reason);
+    }
+
+    [Fact]
+    public void A_judgement_still_being_worked_out_is_waited_for()
+    {
+        Assert.Null(MissionSelection.JudgeTicked(null, () => J(Tier.Gold, "x")));
+        Assert.Null(MissionSelection.JudgeTicked(J(Tier.Silver, "x"), () => null));
+        // Can't be finished at all: food is still tried, it may be what finishing takes.
+        Assert.True(MissionSelection.JudgeTicked(J(Tier.None, "can't finish"), () => J(Tier.Gold, "x"))!.Eat);
+    }
+
     // ------------------------------------------------------------------ master missions
 
     /// <summary>A miner's Tool Mastery mission as Auxesia's data has it: three objectives on text 312, scores 2,250 then 7,500 then open.</summary>

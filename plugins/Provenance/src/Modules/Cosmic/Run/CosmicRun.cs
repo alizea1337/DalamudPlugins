@@ -165,6 +165,8 @@ internal sealed unsafe class CosmicRun : IActivity
     private Tier reportedTier;
     /// <summary>When the board's missions started being judged, and the latest the loop waits for them.</summary>
     private DateTime judgingSince;
+    /// <summary>The mission under way was chosen for gold with the player's food and medicine (Selected missions): its crafts eat them.</summary>
+    private bool eatForMission;
     /// <summary>Cosmocredits spent at the trader during this run, so what was earned still adds up.</summary>
     private int spent;
     private int creditsBeforeBuying;
@@ -383,6 +385,7 @@ internal sealed unsafe class CosmicRun : IActivity
         finishAfterHome = null;
         creditsAtStart = Game.Cosmic.Credits;
         stopAfterCraft = false;
+        eatForMission = false;
         // The tool and score goals pick their planet once the run is on one: start from where you are.
         if (CosmicPlanner.ByClass(Settings.Goal) && Game.Cosmic.CurrentPlanet is { } here) planet = here;
         afterExistingMission = null;
@@ -958,11 +961,21 @@ internal sealed unsafe class CosmicRun : IActivity
         var consumables = CosmicPlanner.InUse(core);
         var byClass = CosmicPlanner.ByClass(Settings.Goal);
         var worth = module.Planner.Worth(Settings, data, classJob, candidates);
+        // A ticked crafting mission short of gold is judged again with the player's food and medicine, eaten for it if that golds.
+        var held = selectedGoal && consumables == null ? CosmicPlanner.Held(core) : null;
+        var eatsFor = new HashSet<uint>();
+        Judgement? Craft(CosmicMission m, (uint Food, bool FoodHq, uint Potion, bool PotionHq)? food)
+            => module.Planner.Judge(m, Settings.Goal == CosmicGoal.ClassLevel ? module.Planner.LevelOf(classJob) : job.Level,
+                job.Stats, job.Manipulation, food);
         Judgement? JudgeOne(CosmicMission m)
-            => m.IsOwnMission ? module.Planner.JudgeGatherer(m)
-                : m.Is(MissionKind.TwoClass) ? module.Planner.JudgeTwoClass(m)
-                : module.Planner.Judge(m, Settings.Goal == CosmicGoal.ClassLevel ? module.Planner.LevelOf(classJob) : job.Level,
-                    job.Stats, job.Manipulation, consumables);
+        {
+            if (m.IsOwnMission) return module.Planner.JudgeGatherer(m);
+            if (m.Is(MissionKind.TwoClass)) return module.Planner.JudgeTwoClass(m);
+            if (!Ticked(m) || consumables != null) return Craft(m, consumables);
+            var ticked = MissionSelection.JudgeTicked(Craft(m, consumables), held == null ? null : () => Craft(m, held));
+            if (ticked is { Eat: true }) eatsFor.Add(m.Id);
+            return ticked?.Judgement;
+        }
         var localCurrency = module.Planner.ShoppingNeedsLocalCurrency(data, Game.Cosmic.CurrentPlanet ?? Planet.SinusArdorum);
         var useful = !(byClass || localCurrency) || worth == null ? candidates : candidates.Where(m => worth(m, Tier.Gold, module.Planner.Record(m.Id)) > 0).ToList();
         var ranking = CosmicPicker.Rank(useful, JudgeOne, module.Planner.Record, worth, anyTier: byClass || localCurrency);
@@ -1054,6 +1067,8 @@ internal sealed unsafe class CosmicRun : IActivity
         else if (byClass || localCurrency) fillers[classJob] = 0;
         Mission = best.Mission;
         expected = best.Judgement.Tier;
+        eatForMission = selectedGoal && eatsFor.Contains(best.Mission.Id);
+        if (eatForMission) Log(L($"{best.Mission.Label}: gold needs your food and medicine, so they're used for this mission."), false);
         gpReady = false;
         gpWaitSince = default;
         Status = L($"Taking {best.Mission.Label}");
@@ -1123,7 +1138,7 @@ internal sealed unsafe class CosmicRun : IActivity
         {
             if (crafts[i] <= 0 || (catalog.CosmicRecipe(m.Steps[i].RecipeId) ?? catalog.Recipe(m.Steps[i].RecipeId)) is not { } recipe) continue;
             jobs.Add(new CraftJob(recipe, crafts[i], true, null, Cosmic: true,
-                SteadyHand: m.Action == StellarAction.SteadyHand ? m.ActionCharges : 0, UseConsumables: Settings.EatsConsumables));
+                SteadyHand: m.Action == StellarAction.SteadyHand ? m.ActionCharges : 0, UseConsumables: Settings.EatsConsumables || eatForMission));
         // Material Miracle: what the mission still lends, for all its crafts together (set when it was taken).
         jobs = jobs.Select(j => j with { MaterialMiracle = miracleLeft }).ToList();
         }
@@ -1220,7 +1235,7 @@ internal sealed unsafe class CosmicRun : IActivity
         var jobs = new List<CraftJob>();
         for (var i = 0; i < m.Steps.Count; i++)
             if (crafts[i] > 0 && (catalog.CosmicRecipe(m.Steps[i].RecipeId) ?? catalog.Recipe(m.Steps[i].RecipeId)) is { } recipe)
-                jobs.Add(new CraftJob(recipe, crafts[i], true, null, Cosmic: true, SteadyHand: steadyHandLeft, UseConsumables: Settings.EatsConsumables,
+                jobs.Add(new CraftJob(recipe, crafts[i], true, null, Cosmic: true, SteadyHand: steadyHandLeft, UseConsumables: Settings.EatsConsumables || eatForMission,
                     MaterialMiracle: miracleLeft));
         return jobs;
     }

@@ -754,8 +754,11 @@ internal sealed class CosmicPlanner
     /// bags; null otherwise (and once they run out, so the lower missions are judged again).
     /// </summary>
     public static (uint Food, bool FoodHq, uint Potion, bool PotionHq)? InUse(CoreContext core)
+        => core.Config.Cosmic.EatsConsumables ? Held(core) : null;
+
+    /// <summary>The crafting food and medicine picked under Settings, Crafting that are in the bags; null when neither is.</summary>
+    public static (uint Food, bool FoodHq, uint Potion, bool PotionHq)? Held(CoreContext core)
     {
-        if (!core.Config.Cosmic.EatsConsumables) return null;
         var (food, medicine) = core.Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
         var f = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
         var p = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
