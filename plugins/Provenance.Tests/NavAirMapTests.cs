@@ -341,6 +341,30 @@ public class NavAirMapTests
     }
 
     [Fact]
+    public void ACrystalWhoseMarkerSitsInsideItsOwnPlinthStillSeedsTheAirAroundIt()
+    {
+        // As the Dawntrail crystals of Shaaloani are made: one collider holds a plinth whose top lies a tenth of a
+        // yalm above the marker, a raised rim round it that stands higher than the marker, and the crystal floating
+        // two yalms up. Sideways at the marker's own height every way runs into the rim; straight up from beside the
+        // marker crosses the plinth's top.
+        var world = Ground(-0.05f);
+        var boxes = new (Vector3 Min, Vector3 Max)[]
+        {
+            (new(28, -0.5f, 28), new(32, 0.11f, 32)),
+            (new(26, -0.5f, 26), new(34, 0.3f, 26.7f)), (new(26, -0.5f, 33.3f), new(34, 0.3f, 34)),
+            (new(26, -0.5f, 26), new(26.7f, 0.3f, 34)), (new(33.3f, -0.5f, 26), new(34, 0.3f, 34)),
+            (new(29, 2.05f, 29), new(31, 12, 31)),
+        };
+        var corners = UnitShapes.Box.Vertices;
+        var vertices = boxes.SelectMany(b => corners.Select(c => (b.Min + b.Max) / 2 + (b.Max - b.Min) / 2 * c)).ToArray();
+        var indices = boxes.SelectMany((_, i) => UnitShapes.Box.Indices.Select(n => n + i * corners.Length)).ToArray();
+        world.Place(world.Mesh(vertices, indices), Matrix4x4.Identity);
+
+        var map = AirMapBuilder.Build(world.Build(), null, new[] { new Vector3(30, 0, 30) }, out _, aetheryteSeeds: true);
+        Assert.True(map.RegionAt(new(10, 5, 10)) >= 0);
+    }
+
+    [Fact]
     public void AnAetheryteInASealedPocketCannotOpenTheSkyAcrossItsWalls()
     {
         var scene = Room(Ground(), new(20, 0, 20), new(40, 12, 40)).Build();
