@@ -30,7 +30,7 @@ internal sealed partial class RunEngine
     /// the bags pay what was short or are nearly full of collectables): see <see cref="Core.Logic.Scrips.ScripPool.Left"/>.</remarks>
     public int Left(GatherTarget t)
         => PoolOf(t.ItemId) is { } pool
-            ? Core.Logic.Scrips.ScripPool.Left(pool, t.ItemId, ScripBags, ScripFreeSlots, core.Config.Security.MinFreeSlots)
+            ? Core.Logic.Scrips.ScripPool.Left(pool, t.ItemId, ScripBags, ScripFreeSlots, core.Config.Security.MinFreeSlots, Gather.Unreachable.Contains)
             : timedOrderGathering?.Left(t, CountedAsGathered) ?? GatherTargets.Left(t, CountedAsGathered);
 
     private int CountedAsGathered(uint itemId) => BagNq(itemId) + consumed.GetValueOrDefault(itemId);

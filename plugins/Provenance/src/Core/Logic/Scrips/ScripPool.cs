@@ -174,15 +174,33 @@ public sealed record ScripPool(uint Currency, int Missing, IReadOnlyList<ScripTa
     /// cap (counting every one of it gathered since the round was worked out, as each takes a slot). None once the round is
     /// covered or the bags are full.
     /// </summary>
-    public static int Left(ScripPool pool, uint itemId, Func<uint, IReadOnlyList<int>> inBags, int freeSlots, int minFree)
+    /// <param name="unreachable">Kinds the gatherer found it can't get to: none left of them once the bags hold something to
+    /// turn in, so the round ends with what the other kinds brought instead of the run stopping.</param>
+    public static int Left(ScripPool pool, uint itemId, Func<uint, IReadOnlyList<int>> inBags, int freeSlots, int minFree,
+        Func<uint, bool>? unreachable = null)
     {
         if (pool.Kinds.FirstOrDefault(k => k.Option.ItemId == itemId) is not { } kind) return 0;
         if (State(pool, inBags, freeSlots, minFree) != ScripRoundState.Gathering) return 0;
-        var rest = pool.Missing - Earned(pool, inBags);
+        var earned = Earned(pool, inBags);
+        if (earned > 0 && unreachable?.Invoke(itemId) == true) return 0;
+        var rest = pool.Missing - earned;
         var low = kind.Option.LowReward;
         var room = kind.Count - (inBags(itemId).Count - pool.InBagsAtPlan.GetValueOrDefault(itemId));
         return Math.Max(0, Math.Min((rest + low - 1) / low, room));
     }
+
+    /// <summary>
+    /// The round ended for want of bag room rather than with enough scrips: the bags are nearly full of collectables, or
+    /// the round was planned to the bags' room and its kinds are at their caps short of the scrips (a slot freed on the
+    /// way, a cordial used up, leaves the bags just above "nearly full"). Either way it earned what fitted: progress.
+    /// </summary>
+    public static bool EndedForRoom(ScripPool pool, Func<uint, IReadOnlyList<int>> inBags, int freeSlots, int minFree)
+        => State(pool, inBags, freeSlots, minFree) switch
+        {
+            ScripRoundState.BagsFull => true,
+            ScripRoundState.Covered => false,
+            _ => pool.CutByBags,
+        };
 
     /// <summary>The round in scrips, and the collectables that pay per kind, for the Run page and the compact card alike.</summary>
     public static ScripProgress Progress(ScripPool pool, Func<uint, IReadOnlyList<int>> inBags)

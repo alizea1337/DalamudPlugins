@@ -246,16 +246,19 @@ internal sealed partial class RunEngine
         var minFree = core.Config.Security.MinFreeSlots;
         foreach (var pool in plans.ScripPools.Where(p => p.Kinds.Any(k => !k.Option.Crafted && k.Count > 0)))
         {
-            switch (ScripPool.State(pool, ScripBags, ScripFreeSlots, minFree))
+            var state = ScripPool.State(pool, ScripBags, ScripFreeSlots, minFree);
+            if (state == ScripRoundState.Covered)
+                Add(L($"Enough for this round: about {ScripPool.Earned(pool, ScripBags):N0} {plans.Catalog!.ItemNamePlural(pool.Currency)} in your bags."), false);
+            else if (ScripPool.EndedForRoom(pool, ScripBags, ScripFreeSlots, minFree))
             {
-                case ScripRoundState.Covered:
-                    Add(L($"Enough for this round: about {ScripPool.Earned(pool, ScripBags):N0} {plans.Catalog!.ItemNamePlural(pool.Currency)} in your bags."), false);
-                    break;
-                case ScripRoundState.BagsFull:
-                    scripCutShort = true;
-                    Add(L("The bags are nearly full of collectables; turning these in first."), false);
-                    break;
+                // Short for want of room, not for want of trying: the next round earns the rest (progress, see ScripRoundEnd).
+                scripCutShort = true;
+                Add(state == ScripRoundState.BagsFull
+                    ? L("The bags are nearly full of collectables; turning these in first.")
+                    : L("The round gathered what your bags have room for; turning these in first."), false);
             }
+            else if (pool.Kinds.Any(k => Gather.Unreachable.Contains(k.Option.ItemId)))
+                Add(L("The rest of the round can't be gathered; turning in what's in the bags."), false);
         }
     }
 

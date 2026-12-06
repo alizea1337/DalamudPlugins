@@ -243,6 +243,33 @@ public class ScripPoolTests
     }
 
     [Fact]
+    public void A_round_the_bags_limited_still_ends_cut_short_when_a_slot_freed_up_on_the_way()
+    {
+        // Planned for 10 of each (the bags' room); a cordial used on the way left one slot more, so at the end the bags
+        // aren't "nearly full", yet both kinds are at their caps and the round pays less than was short.
+        var pool = SandAndLog(missing: 3712, slotBudget: 10);
+        var bags = Bags((2, 10, 500), (3, 10, 500));
+        Assert.Equal(ScripRoundState.Gathering, ScripPool.State(pool, bags, freeSlots: 11, minFree: 2));
+        Assert.True(ScripPool.EndedForRoom(pool, bags, freeSlots: 11, minFree: 2));
+        Assert.True(ScripPool.EndedForRoom(pool, bags, freeSlots: 10, minFree: 2));
+        // Covered, or a round the bags never limited: not cut short.
+        Assert.False(ScripPool.EndedForRoom(SandAndLog(missing: 320, slotBudget: 10), bags, 11, 2));
+        Assert.False(ScripPool.EndedForRoom(SandAndLog(missing: 400), Bags((2, 10, 500)), 100, 2));
+    }
+
+    [Fact]
+    public void A_kind_the_gatherer_cant_reach_ends_the_round_once_the_others_are_in()
+    {
+        // The sand is at its cap and the logs can't be reached: turn in the sand rather than stop the run.
+        var pool = SandAndLog(missing: 400, slotBudget: 10);
+        var bags = Bags((2, 10, 500));
+        Assert.Equal(10, ScripPool.Left(pool, 3, bags, 100, 2));
+        Assert.Equal(0, ScripPool.Left(pool, 3, bags, 100, 2, unreachable: id => id == 3));
+        // Nothing in the bags yet: the kind stays, so the gatherer says why it can't get it.
+        Assert.Equal(10, ScripPool.Left(pool, 3, Empty, 100, 2, unreachable: id => id == 3));
+    }
+
+    [Fact]
     public void Progress_reads_in_scrips_with_a_count_per_kind()
     {
         var pool = SandAndLog(missing: 3722);
