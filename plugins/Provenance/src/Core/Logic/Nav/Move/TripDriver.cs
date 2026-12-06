@@ -379,10 +379,6 @@ public sealed class TripDriver
         return e;
     }
 
-    /// <summary>
-    /// The last trip's estimated and real times (<see cref="Move.Trip.TimesLine"/>), once, for the debug log: every trip
-    /// that ends has them, arrived, failed, stopped or replaced by a new one. Null when said already.
-    /// </summary>
     private readonly List<string> endedLedges = new();
 
     /// <summary>The ended trips' ledge lines not yet said (<see cref="Trip.TakeLedgeLine"/>), once, oldest first; null when none is left.</summary>
@@ -394,6 +390,10 @@ public sealed class TripDriver
         return line;
     }
 
+    /// <summary>
+    /// The last trip's estimated and real times (<see cref="Move.Trip.TimesLine"/>), once, for the debug log: every trip
+    /// that ends has them, arrived, failed, stopped or replaced by a new one. Null when said already.
+    /// </summary>
     public string? TakeTimes()
     {
         var times = endedTimes;

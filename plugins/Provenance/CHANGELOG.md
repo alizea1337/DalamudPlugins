@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.35.2
+
+**Settings changes reach a paused run, and better ways into cities**
+
+- **Changing settings during a run.** When you change a stock or buying setting (for example *count items I already have*), the plan is worked out again straight away. A paused run plans again from what you have when you press Resume, so you no longer need to order it anew; what the run already gathered or crafted stays counted. A run that is working keeps its current amounts and says that the change applies after a pause and resume.
+- **Main aetherytes in cities.** Provenance now reaches crystals that stand on a wide base, such as Limsa Lominsa's Aetheryte Plaza and Foundation in Ishgard, instead of stopping with "the map has no ground near it" before taking the aethernet.
+- **Second routes.** The second flight now really takes another way (it used to follow the first one), and the second walk stays closer to the first instead of a whole street away, so it is picked more often.
+- **Quicker teleports in more zones.** The travel-time table that ships with Provenance now counts lifts and ferries, so aetherytes such as The Lochs, Living Memory, Elpis and Azim Steppe are timed properly.
+- **Jog.** After Sprint ends, the faster pace the game gives you (Jog) is counted in how long walks take.
+- **Bug reports.** Reports now carry the day's latest log lines too, so trips outside a run (such as *Go to a place*) show up, and say how each jump went.
+
 ## 0.35.1
 
 **Update notices, and fights finished before a run stops**
