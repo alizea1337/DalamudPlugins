@@ -37,6 +37,8 @@ internal sealed class WorkbenchRun : IActivity
     private string? stopReason;
     /// <summary>The run crafts a Cosmic recipe: it ends when the mission does.</summary>
     private bool cosmicRun;
+    /// <summary>The mission a Cosmic recipe's run was started in.</summary>
+    private uint cosmicMission;
     private bool stopProblem;
 
     public WorkbenchRun(CoreContext core)
@@ -130,7 +132,7 @@ internal sealed class WorkbenchRun : IActivity
     /// <summary>
     /// A recipe from the Cosmic crafting log: only while its mission is under way (the game opens it for nothing else),
     /// the recipe alone, from the bags and the Cosmopouch, through the mission's crafting log, always for full quality (a
-    /// Cosmic craft scores by its quality, a collectable's collectability is a tenth of it), as the Cosmic loop crafts.
+    /// Cosmic craft scores by its quality, a collectable's collectability is a tenth of it). Food and medicine as on any craft here; the mission's Stellar Steady Hand and Material Miracle are left to the Cosmic loop.
     /// </summary>
     private string? StartCosmic(RecipeInfo recipe, int? crafts, GameCatalog catalog)
     {
@@ -159,6 +161,7 @@ internal sealed class WorkbenchRun : IActivity
         Target = recipe;
         Wanted = crafts;
         cosmicRun = jobs.Any(j => j.Cosmic);
+        cosmicMission = cosmicRun ? CraftingLog.ActiveMission : 0;
         active = true;
         Paused = Pausing = false;
         Problem = false;
@@ -225,9 +228,11 @@ internal sealed class WorkbenchRun : IActivity
         var min = core.Config.Security.MinFreeSlots;
         if (stopReason == null && !crafter.ExtractingMateria && FullBags.SlotStop(Stock.FreeSlots(), min, false))
             Stop(L($"Only {min} inventory slots left."), true);
-        // A Cosmic recipe opens only during its mission: once the mission is gone, nothing more can be crafted.
-        if (stopReason == null && cosmicRun && CraftingLog.ActiveMission == 0)
-            Stop(L("The Cosmic mission ended, so its recipe can't be crafted any more."), true);
+        // A Cosmic recipe opens only during its mission: once the mission is gone (or another one is under way), nothing
+        // more of it can be crafted. A moment the planet's state can't be read is no change.
+        if (stopReason == null && cosmicRun && CraftingLog.Mission is { } mission && mission != cosmicMission)
+            Stop(mission == 0 ? L("The Cosmic mission ended, so its recipe can't be crafted any more.")
+                : L("Another Cosmic mission is under way, so this recipe can't be crafted any more."), true);
         var minutes = core.Config.Security.MaxRunMinutes;
         if (stopReason == null && minutes > 0 && now - started > TimeSpan.FromMinutes(minutes))
             Stop(L($"The run reached its time limit of {minutes} minutes (Security tab)."), true);

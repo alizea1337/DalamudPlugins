@@ -255,7 +255,7 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
     /// </summary>
     private void DrawCosmicQuality(SolverView solver)
     {
-        Row(L("Aim"), L("Full quality, as the Cosmic loop crafts: the mission scores each craft by its quality."), Palette.TextMuted);
+        Row(L("Aim"), L("Full quality: the mission scores each craft by its quality. The mission's Stellar Steady Hand and Material Miracle aren't used here; the Cosmic Exploration loop uses them."), Palette.TextMuted);
         if (solver.MaxQuality <= 0 || solver.Quality < 0)
         {
             Row(L("Quality"), L("Raphael didn't say how much quality it reaches."), Palette.TextMuted);

@@ -4632,7 +4632,6 @@
  "From the Cosmic crafting log. Pick another recipe in either log to change it.": "Aus dem Kosmo-Herstellungslogbuch. Wähle ein anderes Rezept in einem der beiden Logbücher, um es zu ändern.",
  "Collectable": "Sammlerstück",
  "Aim": "Ziel",
- "Full quality, as the Cosmic loop crafts: the mission scores each craft by its quality.": "Volle Qualität, wie die Schleife der Kosmo-Erkundung herstellt: Die Mission bewertet jede Herstellung nach ihrer Qualität.",
  "{0:N0} of {1:N0}: full quality": "{0:N0} von {1:N0}: volle Qualität",
  "{0:N0} of {1:N0}: the most this gear reaches": "{0:N0} von {1:N0}: das Meiste, was diese Ausrüstung erreicht",
  "Collectability": "Sammlerwert",
@@ -4654,4 +4653,6 @@
  "Done, score not read": "Erledigt, Punkte nicht gelesen",
  "{0}: its mastery score couldn't be read, so it counts as done under Selected missions; tick it to do it again.": "{0}: Die Meisterschaftspunkte ließen sich nicht lesen, deshalb gilt sie bei Ausgewählte Missionen als erledigt; hake sie an, um sie noch einmal zu machen.",
  "Done, but its mastery score couldn't be read. Tick it to do it again.": "Erledigt, aber die Meisterschaftspunkte ließen sich nicht lesen. Hake sie an, um sie noch einmal zu machen.",
+ "Another Cosmic mission is under way, so this recipe can't be crafted any more.": "Eine andere Kosmo-Mission läuft, deshalb lässt sich dieses Rezept nicht mehr herstellen.",
+ "Full quality: the mission scores each craft by its quality. The mission's Stellar Steady Hand and Material Miracle aren't used here; the Cosmic Exploration loop uses them.": "Volle Qualität: Die Mission bewertet jede Herstellung nach ihrer Qualität. Stellar Steady Hand und Materialwunder der Mission werden hier nicht verwendet; die Schleife der Kosmo-Erkundung verwendet sie."
 }

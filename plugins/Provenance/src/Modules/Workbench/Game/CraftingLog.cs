@@ -34,9 +34,17 @@ internal static unsafe class CraftingLog
     private static bool Ready(string name)
         => GenericHelpers.TryGetAddonByName<AtkUnitBase>(name, out var addon) && addon->IsVisible && GenericHelpers.IsAddonReady(addon);
 
-    /// <summary>The Cosmic Exploration mission under way (WKSMissionUnit row), 0 for none or off a planet.</summary>
-    public static uint ActiveMission
-        => WKSManager.Instance() is var manager && manager != null ? manager->State.CurrentMission.MissionUnitRowId : 0u;
+    /// <summary>The Cosmic Exploration mission under way (WKSMissionUnit row), 0 for none, off a planet or while it can't be read.</summary>
+    public static uint ActiveMission => Mission ?? 0;
+
+    /// <summary>
+    /// The mission under way (0: none), or null while the planet's state can't be read (not loaded yet, or left over from
+    /// another zone), so a moment's unreadable state isn't taken for the mission ending.
+    /// </summary>
+    public static uint? Mission
+        => WKSManager.Instance() is var manager && manager != null && manager->IsLoaded && manager->TerritoryId == Services.ClientState.TerritoryType
+            ? manager->State.CurrentMission.MissionUnitRowId
+            : WKSManager.Instance() == null ? 0u : null;
 
     private static readonly Dictionary<uint, IReadOnlyCollection<uint>> missionRecipes = new();
 

@@ -192,26 +192,28 @@ internal sealed class WorkbenchPreview(CoreContext core)
     /// The rotation request the crafter will make, as near as the page can tell before it starts: the stats of the job's
     /// gearset from the last character check, the food and medicine picked that are in the bags, the HQ ingredients in the
     /// bags, specialist actions only with enough Crafter's Delineations. A Cosmic recipe as the crafter asks for it: full
-    /// quality, no HQ ingredients, specialist actions, food or medicine.
+    /// quality with the food and medicine, no HQ ingredients, specialist actions or mission actions.
     /// </summary>
     private RaphaelRequest? Request(RecipeInfo recipe)
     {
         var job = core.Plans.Profile?.Job(recipe.Job.ClassJobId());
         if (job == null || job.Source == StatSource.None || job.Stats.Length < 3 || job.Level <= 0) return null;
-        if (Cosmic) return new RaphaelRequest(recipe.RecipeId, job.Level, job.Stats[0], job.Stats[1], job.Stats[2], job.Manipulation, false, null);
+        var (food, medicine) = core.Config.Consumables.For(Discipline.Hand);
+        var foodId = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
+        var potionId = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
+        var foodHq = foodId != 0 && food.Hq && GameState.BagCount(foodId, true) > 0;
+        var potionHq = potionId != 0 && medicine.Hq && GameState.BagCount(potionId, true) > 0;
+        // A Cosmic craft eats as any craft on this page does, but takes no HQ ingredients or specialist actions.
+        if (Cosmic) return new RaphaelRequest(recipe.RecipeId, job.Level, job.Stats[0], job.Stats[1], job.Stats[2], job.Manipulation, false, null,
+            null, 0, foodId, foodHq, potionId, potionHq);
         var hq = Hq(recipe);
         int[]? hqIn = hq
             ? recipe.Ingredients.Where(i => !Items.IsCrystal(i.ItemId) && GameState.CanBeHq(i.ItemId))
                 .Select(i => Math.Min(i.Amount, bagsHq.GetValueOrDefault(i.ItemId))).ToArray()
             : null;
         var specialist = core.Config.Crafting.UseSpecialistActions && job.Specialist && GameState.Delineations >= 2;
-        var (food, medicine) = core.Config.Consumables.For(Discipline.Hand);
-        var foodId = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
-        var potionId = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
         return new RaphaelRequest(recipe.RecipeId, job.Level, job.Stats[0], job.Stats[1], job.Stats[2], job.Manipulation, specialist,
-            hq ? null : 0, hqIn, 0,
-            foodId, foodId != 0 && food.Hq && GameState.BagCount(foodId, true) > 0,
-            potionId, potionId != 0 && medicine.Hq && GameState.BagCount(potionId, true) > 0);
+            hq ? null : 0, hqIn, 0, foodId, foodHq, potionId, potionHq);
     }
 
     private void UpdateSolver()
