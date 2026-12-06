@@ -693,7 +693,8 @@ public sealed class GroundMap : IDisposable
         failedAt = null;
         // Start and goal are put on the ground by the plain filter (links aren't polygons one stands on); the search
         // itself keeps to the rules.
-        var filter = rules == null || rules == NavRules.None ? this.filter : new NavFilter(Settings, rules: rules);
+        var filter = rules == null || rules == NavRules.None ? this.filter
+            : new NavFilter(Settings, false, rules, null, rules.Avoid is { } avoid ? Under(s, avoid) : null);
         if (!Locate(s, from, reachXz, reachY, out var startRef, out var start))
         {
             var missing = MissingAround(from, reachXz);
@@ -745,6 +746,15 @@ public sealed class GroundMap : IDisposable
         if (BendAround(s, soft, crossings, rules) is { } bent) return bent;
         failedAt = crossings[0];
         return soft;
+    }
+
+    /// <summary>The polygons a line to keep away from runs through (<see cref="AvoidLine.Samples"/>), each found under a point of it.</summary>
+    private HashSet<long> Under(Searcher s, AvoidLine line)
+    {
+        var polygons = new HashSet<long>();
+        foreach (var p in line.Samples())
+            if (Locate(s, p, 0.5f, Settings.AgentClimb + 0.5f, out var reference, out _)) polygons.Add(reference);
+        return polygons;
     }
 
     // A wide corridor can be the only one across multiple tiles. Keep unaffected corners and links,

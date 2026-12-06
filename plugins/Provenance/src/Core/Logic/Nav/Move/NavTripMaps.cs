@@ -78,6 +78,9 @@ public sealed class NavTripMaps : ITripMaps
     public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
         => maps.FindTripPath(from, to, Left(WalkWait), cancel, trip);
 
+    public Task<NavAnswer<GroundPath?>> WalkAvoiding(Vector3 from, Vector3 to, IReadOnlyList<Vector3> avoid, CancellationToken cancel)
+        => maps.FindTripPathAvoiding(from, to, avoid, Left(WalkWait), cancel, trip);
+
     public Task<NavAnswer<GroundPath?>> WalkOnFloor(Vector3 from, Vector3 to, CancellationToken cancel)
         => maps.FindWalkingPath(from, to, Left(WalkWait), cancel, trip);
 

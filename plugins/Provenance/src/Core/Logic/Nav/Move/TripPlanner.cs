@@ -18,6 +18,14 @@ public interface ITripMaps
     /// <summary>A path on the ground (waits a bounded time for its tiles).</summary>
     Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel);
 
+    /// <summary>
+    /// A path on the ground as <see cref="Walk"/> finds it, searched keeping away from <paramref name="avoid"/> (a trip's first way: steps
+    /// near it cost more, <see cref="AvoidLine"/>), so a second way round an obstacle comes back where there is one. Its routing cost is
+    /// the walk's own (the line's cost only steers the search). Null when the map can't search that way (no second way on the ground then).
+    /// </summary>
+    Task<NavAnswer<GroundPath?>> WalkAvoiding(Vector3 from, Vector3 to, IReadOnlyList<Vector3> avoid, CancellationToken cancel)
+        => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, null));
+
     /// <summary>A connected floor for landing and ledge checks. Includes verified walk-overs.</summary>
     Task<NavAnswer<GroundPath?>> WalkOnFloor(Vector3 from, Vector3 to, CancellationToken cancel) => Walk(from, to, cancel);
 
@@ -296,6 +304,18 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     /// <summary>Which of <see cref="Candidates"/> this way is (-1: none).</summary>
     public int Chosen { get; init; } = -1;
 
+    /// <summary>
+    /// The second ways looked for and passed over, each in a few words for the log ("second ground: shares 72 % with the first"):
+    /// too like the first, slower than the leeway, or none found.
+    /// </summary>
+    public IReadOnlyList<string> Passed { get; init; } = Array.Empty<string>();
+
+    /// <summary>
+    /// The point a second way passes through (its via point or waypoint; null for any other way): a trip that takes it keeps it for its
+    /// re-plans (<see cref="TripVariation.Through"/>).
+    /// </summary>
+    public Vector3? Through { get; init; }
+
     /// <summary>The kind of way chosen (null for a failure).</summary>
     public RouteKind? Kind => Chosen >= 0 && Chosen < Candidates.Count ? Candidates[Chosen].Kind : null;
 
@@ -460,7 +480,9 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
 /// On the ground the zone's links (lifts, ferries, shards, cosmoliners, a ward's other half) are taken where they make
 /// the way quicker or are the only way (<see cref="LinkPlanner"/>). Where the character may fly and a flight exists, a trip
 /// of <see cref="FlyFrom"/> or more is flown and the ground is kept only as the fallback; otherwise the walk (or ride) and
-/// the way over links compete by score. Flights and links are never combined. Runs on the thread pool.
+/// the way over links compete by score. Flights and links are never combined. A second way on the ground and a second flight,
+/// each really another than the first (<see cref="RouteOverlap"/>), join the candidates where they exist (<see cref="SecondGround"/>,
+/// <see cref="SecondFlight"/>). Runs on the thread pool.
 /// </summary>
 /// <remarks>
 /// Stage 4 adds the shipped fix table and the stuck spots learned on this PC here, before the searches: blocked spots
@@ -533,6 +555,15 @@ public static class TripPlanner
         public readonly List<(RouteKind Kind, TripPlan Plan, bool Fallback)> Found = new();
         /// <summary>Extra candidates whose search was dropped for time.</summary>
         public readonly List<RouteKind> Dropped = new();
+        /// <summary>Second ways looked for and passed over, for the log.</summary>
+        public readonly List<string> Passed = new();
+        /// <summary>The time the plan's extra searches have taken so far: together they get <see cref="ExtraMost"/> at most.</summary>
+        public TimeSpan ExtraSpent;
+        /// <summary>
+        /// A re-plan keeping the second way whose plain way is now that same way (<see cref="TripVariation.Through"/> passed, or on it): the
+        /// plain kind is kept instead (null: keep as asked).
+        /// </summary>
+        public RouteKind? KeepInstead;
 
         /// <summary>Adds a way that works; a failure is handed back instead (null: added).</summary>
         public TripPlan? Add(RouteKind kind, TripPlan plan, bool fallback = false)
@@ -543,7 +574,10 @@ public static class TripPlanner
         }
     }
 
-    /// <summary>Each way's time and risk, then the choice; the plan taken carries every candidate for the log.</summary>
+    /// <summary>
+    /// Each way's time and risk, then the choice; the plan taken carries every candidate for the log. A second way slower than the
+    /// leeway behind the best is passed over (it could never be drawn; the log says so).
+    /// </summary>
     private static TripPlan Choose(ITripMaps maps, TripRequest r, Ways ways, TripTimeModel model, TripVariation variation, CancellationToken cancel)
     {
         var plans = new List<TripPlan>();
@@ -557,32 +591,47 @@ public static class TripPlanner
             plans.Add(risked);
             candidates.Add(new RouteCandidate(kind, risked.Seconds, risked.Risk, fallback));
         }
-        var chosen = RouteChoice.Choose(candidates, variation);
+        var best = float.PositiveInfinity;
+        foreach (var c in candidates)
+            if (!c.Fallback) best = MathF.Min(best, c.Score);
+        for (var i = candidates.Count - 1; i >= 0 && float.IsFinite(best); i--)
+        {
+            if (!RouteChoice.IsSecond(candidates[i].Kind) || candidates[i].Score <= best + RouteChoice.Leeway(best)) continue;
+            ways.Passed.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"{RouteChoice.Name(candidates[i].Kind)}: slower than the leeway (score {candidates[i].Score:0.0} against {best:0.0})"));
+            candidates.RemoveAt(i);
+            plans.RemoveAt(i);
+        }
+        var chosen = RouteChoice.Choose(candidates, ways.KeepInstead is { } instead ? variation with { Keep = instead } : variation);
         foreach (var kind in ways.Dropped) candidates.Add(new RouteCandidate(kind, 0, default, Dropped: true));
-        return plans[chosen] with { Candidates = candidates, Chosen = chosen };
+        return plans[chosen] with { Candidates = candidates, Chosen = chosen, Passed = ways.Passed.ToArray() };
     }
 
     /// <summary>An extra candidate is looked for only with at least this much of the plan's time left.</summary>
     private static readonly TimeSpan ExtraLeast = TimeSpan.FromSeconds(1);
     /// <summary>
-    /// An extra candidate gets at most this long, whatever is left: the character stands waiting for its plan, and a way that
-    /// works is there already.
+    /// A plan's extra candidates get at most this long together, whatever is left: the character stands waiting for its plan, and
+    /// a way that works is there already.
     /// </summary>
     internal static readonly TimeSpan ExtraMost = TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// An extra candidate's search, once a way that works is there: run only while the plan's time allows
-    /// (<see cref="ITripMaps.SearchTime"/>, at most <see cref="ExtraMost"/>) and dropped (null), not waited for, when it
-    /// runs out. The trip's own cancelling still cancels it.
+    /// (<see cref="ITripMaps.SearchTime"/>, and what is left of <see cref="ExtraMost"/> after the plan's other extra searches) and
+    /// dropped (null), not waited for, when it runs out. The search is started on the thread pool, so even one that doesn't wait on
+    /// anything (a flight search) is let go when its time is up. The trip's own cancelling still cancels it.
     /// </summary>
-    private static async Task<T?> Extra<T>(ITripMaps maps, Func<CancellationToken, Task<T>> search, CancellationToken cancel) where T : class
+    private static async Task<T?> Extra<T>(ITripMaps maps, Ways ways, Func<CancellationToken, Task<T>> search, CancellationToken cancel) where T : class
     {
         var left = maps.SearchTime;
-        if (left != Timeout.InfiniteTimeSpan && left < ExtraLeast) return null;
+        var share = ExtraMost - ways.ExtraSpent;
+        if (left != Timeout.InfiniteTimeSpan && (left < ExtraLeast || share < ExtraLeast)) return null;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        if (left != Timeout.InfiniteTimeSpan) budget.CancelAfter(left < ExtraMost ? left : ExtraMost);
-        try { return await search(budget.Token).WaitAsync(budget.Token).ConfigureAwait(false); }
+        if (left != Timeout.InfiniteTimeSpan) budget.CancelAfter(left < share ? left : share);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try { return await Task.Run(() => search(budget.Token), budget.Token).WaitAsync(budget.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { return null; }
+        finally { ways.ExtraSpent += clock.Elapsed; }
     }
 
     /// <summary>The ways there are (into <paramref name="ways"/>, without their times), or why there is none.</summary>
@@ -590,7 +639,13 @@ public static class TripPlanner
     private static async Task<TripPlan?> Route(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links, Ways ways, Turns turns,
         TripVariation variation, TripTimeModel model)
     {
-        if (r.InAir) return ways.Add(RouteKind.Flight, await FromTheAir(maps, r, cancel, turns, variation, model).ConfigureAwait(false));
+        if (r.InAir)
+        {
+            var (fromAir, made) = await FromTheAir(maps, r, cancel, turns, variation, model).ConfigureAwait(false);
+            if (ways.Add(RouteKind.Flight, fromAir) is { } failed) return failed;
+            if (made != null) await AddSecondFlight(maps, r, ways, made, fromAir, cancel, turns, variation, model).ConfigureAwait(false);
+            return null;
+        }
         Func<NavLink, float> linkCost = model.LinkYalms;
 
         var walk = await maps.Walk(r.From, r.To, cancel).ConfigureAwait(false);
@@ -629,13 +684,14 @@ public static class TripPlanner
             var flight = await maps.FlightReady(cancel).ConfigureAwait(false);
             if (flight == NavStatus.Ready)
             {
-                var (flown, flightWhy) = await Flown(maps, r, r.From, cancel, turns, variation, model).ConfigureAwait(false);
+                var (flown, flightWhy, made) = await Flown(maps, r, r.From, cancel, turns, variation, model).ConfigureAwait(false);
                 if (flown != null)
                 {
                     if (flown.Failure == null)
                     {
-                        // A flight exists: it is taken; the ground is kept only as the fallback (and for the log).
+                        // A flight exists: it is taken (or the second flight); the ground is kept only as the fallback (and for the log).
                         ways.Add(RouteKind.Flight, flown);
+                        if (made != null) await AddSecondFlight(maps, r, ways, made, flown, cancel, turns, variation, model).ConfigureAwait(false);
                         if (onFoot) ways.Add(RouteKind.Ground, Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns), fallback: true);
                         return null;
                     }
@@ -669,7 +725,7 @@ public static class TripPlanner
             var walks = new MapWalks(maps, r.To);
             var routed = required
                 ? await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct, cost: linkCost).ConfigureAwait(false)
-                : await Extra(maps, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct, ceiling, linkCost), cancel).ConfigureAwait(false);
+                : await Extra(maps, ways, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct, ceiling, linkCost), cancel).ConfigureAwait(false);
             if (routed == null) ways.Dropped.Add(RouteKind.Links);
             else if (routed.Route is { Links.Count: > 0 } route)
             {
@@ -685,6 +741,18 @@ public static class TripPlanner
 
         // A walk that still crosses a spot it failed at again and again is only the fallback to a way round it over links.
         if (onFoot) ways.Add(RouteKind.Ground, Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns), fallback: viaLinks && crossesRepeatedSpot);
+        // A second way on the ground: not for a walk off a ledge or one across a spot it failed at again and again (its way round is
+        // the links', or none), and only for a walk long enough to have another that bends (a straight walk crosses open ground: there
+        // is no other way worth taking).
+        if (onFoot && drop < 0 && !crossesRepeatedSpot && length >= SecondFrom && corners.Count > 2 && SecondWanted(variation, RouteKind.SecondGround))
+        {
+            var through = variation.Keep == RouteKind.SecondGround ? variation.Through : null;
+            var second = await Extra(maps, ways, budget => SecondGround(maps, r, corners, through, note, turns, budget), cancel).ConfigureAwait(false);
+            if (second == null) ways.Dropped.Add(RouteKind.SecondGround);
+            else if (second.Plan != null) ways.Add(RouteKind.SecondGround, second.Plan);
+            else if (second.Continues) ways.KeepInstead = RouteKind.Ground;
+            else if (second.Why.Length > 0) ways.Passed.Add($"{RouteChoice.Name(RouteKind.SecondGround)}: {second.Why}");
+        }
         if (ways.Found.Count > 0) return null;
         if (failure != null) return MapFailure(failure, passing);
         return MapFailure(L($"No way there: {why}."), passing);
@@ -706,6 +774,263 @@ public static class TripPlanner
         }
         else AddGround(legs, corners, ground.Links, r, turns.Ground(r.Mounted || mountFirst));
         return new TripPlan(legs, mountFirst, note, null) { StuckYalms = stuck };
+    }
+
+    /// <summary>A second way is looked for only beside a first way at least this long (starting value: a shorter one has none worth taking).</summary>
+    internal const float SecondFrom = 40f;
+    /// <summary>
+    /// A via point on the ground, or a flight's waypoint, lies this share of the first way's length to one side of its middle (within
+    /// the bounds below, in yalms): far enough to clear the first way's corridor (<see cref="RouteOverlap.Within"/>, its bows and wall
+    /// offsets). Starting values.
+    /// </summary>
+    internal const float AsideShare = 0.15f, GroundAsideLeast = 8f, GroundAsideMost = 40f, AirAsideLeast = 12f, AirAsideMost = 60f;
+    /// <summary>A via point on the ground keeps at least this far off the edge of walkable ground.</summary>
+    private const float ViaClearance = 1f;
+
+    /// <summary>
+    /// Whether a second way of <paramref name="kind"/> is looked for: only where it may be drawn. Not in exact mode (the best is taken,
+    /// and a second way is the longer: skipped to save the time), not on a re-plan after getting stuck (the best), not when the trip
+    /// keeps another kind (<see cref="TripVariation.Keep"/>: a trip that took the second way keeps it, where it still exists).
+    /// </summary>
+    private static bool SecondWanted(TripVariation variation, RouteKind kind)
+        => !variation.Exact && !variation.TakeBest && (variation.Keep == null || variation.Keep == kind);
+
+    /// <summary>
+    /// A second way found, or why there is none in a few words for the log (empty: nothing worth saying); <paramref name="Continues"/>: on a
+    /// re-plan keeping the second way, the plain way is now that same way.
+    /// </summary>
+    private sealed record Second(TripPlan? Plan, string Why, bool Continues = false);
+
+    /// <summary>
+    /// On a re-plan keeping the second way, the way through its point (<paramref name="point"/>, <see cref="TripVariation.Through"/>) against
+    /// the plain way from here: the plain way is the same way now (the second's own continuation) where the two run together, or where the
+    /// point lies behind (no nearer the goal across than where the trip is: going through it would double back); otherwise the way through
+    /// the point is the second way still ahead.
+    /// </summary>
+    private static bool PlainContinues(IReadOnlyList<Vector3> plain, IReadOnlyList<Vector3> viaPoint, float within, Vector3 here, Vector3 point, Vector3 goal)
+        => RouteOverlap.Shared(plain, viaPoint, within) > RouteOverlap.MostShared || Flat(point, goal) >= Flat(here, goal);
+
+    /// <summary>
+    /// A second way on the ground, really another than the first (<paramref name="first"/>'s corners; <see cref="RouteOverlap"/>): the map's
+    /// walk keeping away from the first's line (<see cref="ITripMaps.WalkAvoiding"/>); where that won't do, through a via point to one side
+    /// of the first's middle (two walks joined), the shorter of those that work. Each is pulled straight first where the map shows a corner
+    /// needless (<see cref="RouteJoin"/>), so a detour round nothing is the first way again, and must take no needless swing either: its
+    /// middle stretch must be about as short as the map's own walk between its ends (<see cref="SwingsWide"/>), so a way past the same
+    /// corner only wider is no second way. Whether it is quick enough to be drawn is the choice's (<see cref="Choose"/>). None where the map
+    /// can't search round a line.
+    /// </summary>
+    /// <param name="through">A re-plan keeping the second way: its point, the way through it the only one looked at.</param>
+    private static async Task<Second> SecondGround(ITripMaps maps, TripRequest r, IReadOnlyList<Vector3> first, Vector3? through, string note, Turns turns,
+        CancellationToken cancel)
+    {
+        if (through is { } kept)
+        {
+            var (way, stuckThere) = await ViaPoint(kept).ConfigureAwait(false);
+            if (way == null) return new(null, "the way through its point no longer works");
+            if (PlainContinues(first, way.Corners, RouteOverlap.Within, r.From, kept, r.To)) return new(null, "", Continues: true);
+            var (onFoot, _, _) = Judge(way, r.To, r.Range, maps);
+            return onFoot ? new(Walked(r, way.Corners, -1, Array.Empty<GroundCrossing>(), way, way.Length, stuckThere, note, turns) with { Through = kept }, "")
+                : new(null, "the way through its point no longer works");
+        }
+        var avoiding = await maps.WalkAvoiding(r.From, r.To, first, cancel).ConfigureAwait(false);
+        if (avoiding.Value is not { } searched) return new(null, avoiding.IsReady ? "" : "the map round it isn't built yet");
+        var why = "";
+        var length = Length(first);
+        var stuckOn = StuckYalms(searched.RoutingCost, searched.Corners, searched.Length, searched.Links);
+        if (searched.Corners.Count >= 2 && Straightened(maps, searched) is var pulled && await Usable(pulled, stuckOn).ConfigureAwait(false) is { } found)
+            return new(found with { Through = At(pulled.Corners, pulled.Length / 2) }, "");
+
+        if (At(first, length / 2) is not { } middle) return new(null, why);
+        var across = Aside(first, length);
+        var aside = Math.Clamp(AsideShare * length, GroundAsideLeast, GroundAsideMost);
+        TripPlan? best = null;
+        var bestLength = float.MaxValue;
+        foreach (var distance in (float[])[aside, 2 * aside])
+            foreach (var side in (float[])[1f, -1f])
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (maps.WallDistance(middle + across * (side * distance), ViaClearance) is not { } room || room.Distance < ViaClearance - 0.01f) continue;
+                var (joined, stuck) = await ViaPoint(room.At).ConfigureAwait(false);
+                if (joined == null || joined.Length >= bestLength) continue;
+                if (await Usable(joined, stuck).ConfigureAwait(false) is not { } plan) continue;
+                (best, bestLength) = (plan with { Through = room.At }, joined.Length);
+            }
+        return new(best, best == null ? (why.Length > 0 ? why : "no other way found") : "");
+
+        // The walk through a point: there, then on to the goal, joined and pulled straight; with the stuck spots' cost of both.
+        async Task<(GroundPath? Way, float Stuck)> ViaPoint(Vector3 via)
+        {
+            var toVia = await maps.Walk(r.From, via, cancel).ConfigureAwait(false);
+            if (!toVia.IsReady || toVia.Value is not { End: PathEnd.Complete, Corners.Count: >= 2 } a || !a.CanTraverseLinks()) return (null, 0);
+            var onward = await maps.Walk(a.Corners[^1], r.To, cancel).ConfigureAwait(false);
+            if (!onward.IsReady || onward.Value is not { Corners.Count: >= 2 } b) return (null, 0);
+            var stuck = StuckYalms(a.RoutingCost, a.Corners, a.Length, a.Links) + StuckYalms(b.RoutingCost, b.Corners, b.Length, b.Links);
+            return (Straightened(maps, Joined(a, b)), stuck);
+        }
+
+        async Task<TripPlan?> Usable(GroundPath path, float stuck)
+        {
+            var (onFoot, _, _) = Judge(path, r.To, r.Range, maps);
+            if (!onFoot || path.CrossesRepeatedSpot || UpOnALedge(maps, path, r.To) != null)
+            {
+                why = "its way doesn't get there";
+                return null;
+            }
+            var shared = RouteOverlap.Shared(first, path.Corners);
+            if (shared > RouteOverlap.MostShared)
+            {
+                why = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"shares {shared * 100:0} % with the first");
+                return null;
+            }
+            if (await SwingsWide(maps, path.Corners, length, cancel).ConfigureAwait(false))
+            {
+                why = "it only swings wide of the first";
+                return null;
+            }
+            return Walked(r, path.Corners, -1, Array.Empty<GroundCrossing>(), path, path.Length, stuck, note, turns);
+        }
+    }
+
+    /// <summary>
+    /// A second way's middle stretch is judged over this share of the first way's length either side of its middle (within the bounds, in
+    /// yalms), and swings wide when it is longer than the map's own walk between the stretch's ends by more than <see cref="SwingShare"/> and
+    /// <see cref="SwingSpare"/> (starting values).
+    /// </summary>
+    internal const float SwingReachShare = 0.2f, SwingReachLeast = 5f, SwingReachMost = 30f, SwingShare = 0.1f, SwingSpare = 1f;
+
+    /// <summary>
+    /// Whether a second way swings wide for nothing round its middle (the local-optimality test of alternative routes): the stretch from a
+    /// point some way before its middle to one some way after it is clearly longer than the map's own walk between those two points, so a
+    /// player would have cut it (a way past the first's corner, only wider). A way round the other side of an obstacle is the shortest way
+    /// between such points and passes. A walk the map doesn't answer counts as a swing (no second way, rather than a doubtful one).
+    /// </summary>
+    private static async Task<bool> SwingsWide(ITripMaps maps, IReadOnlyList<Vector3> way, float firstLength, CancellationToken cancel)
+    {
+        var length = Length(way);
+        var reach = MathF.Min(Math.Clamp(SwingReachShare * firstLength, SwingReachLeast, SwingReachMost), length / 2);
+        if (At(way, length / 2 - reach) is not { } from || At(way, length / 2 + reach) is not { } to) return true;
+        var walk = await maps.Walk(from, to, cancel).ConfigureAwait(false);
+        if (!walk.IsReady || walk.Value is not { End: PathEnd.Complete, Corners.Count: >= 2 } shortest) return true;
+        return 2 * reach > shortest.Length * (1 + SwingShare) + SwingSpare;
+    }
+
+    /// <summary>Two walks joined at the first's end (a via point); the second's crossings follow to their corners in the joined walk.</summary>
+    private static GroundPath Joined(GroundPath a, GroundPath b)
+    {
+        var points = new List<Vector3>(a.Corners.Count + b.Corners.Count);
+        points.AddRange(a.Corners);
+        var skip = Vector3.DistanceSquared(a.Corners[^1], b.Corners[0]) < 0.0025f ? 1 : 0;
+        var offset = points.Count - skip;
+        for (var i = skip; i < b.Corners.Count; i++) points.Add(b.Corners[i]);
+        var crossings = new List<GroundCrossing>(a.Links);
+        foreach (var c in b.Links) crossings.Add(c with { Corner = c.Corner + offset });
+        return new GroundPath(b.End, points, b.Needed, a.Polygons + b.Polygons, links: crossings)
+            { CrossesRepeatedSpot = a.CrossesRepeatedSpot || b.CrossesRepeatedSpot };
+    }
+
+    /// <summary>
+    /// A second way on the ground with its needless corners left out where the map shows the way past them walkable
+    /// (<see cref="RouteJoin"/>); every crossing's corners and the corner leading up to it stay, and its index follows.
+    /// </summary>
+    private static GroundPath Straightened(ITripMaps maps, GroundPath path)
+    {
+        var keep = new HashSet<int>();
+        foreach (var c in path.Links)
+            for (var i = c.Corner - 1; i <= c.Corner + 1; i++) keep.Add(i);
+        var (points, index) = RouteJoin.Straighten(path.Corners, keep, maps.GroundTurnClear);
+        if (points.Count == path.Corners.Count) return path;
+        var links = new List<GroundCrossing>(path.Links.Count);
+        foreach (var c in path.Links) links.Add(c with { Corner = index[c.Corner] });
+        return new GroundPath(path.End, points, path.Needed, path.Polygons, path.Searched, links) { CrossesRepeatedSpot = path.CrossesRepeatedSpot };
+    }
+
+    /// <summary>The way across <paramref name="line"/> at its middle, to its left (flat, of length 1).</summary>
+    private static Vector3 Aside(IReadOnlyList<Vector3> line, float length)
+    {
+        var ahead = (At(line, MathF.Min(length, length / 2 + 5)) ?? line[^1]) - (At(line, MathF.Max(0, length / 2 - 5)) ?? line[0]);
+        ahead.Y = 0;
+        if (ahead.LengthSquared() < 1e-4f) ahead = new Vector3(line[^1].X - line[0].X, 0, line[^1].Z - line[0].Z);
+        if (ahead.LengthSquared() < 1e-4f) ahead = Vector3.UnitZ;
+        ahead = Vector3.Normalize(ahead);
+        return new Vector3(-ahead.Z, 0, ahead.X);
+    }
+
+    /// <summary>
+    /// The second flight as an extra candidate (<see cref="SecondFlight"/>), searched only after the first exists and while the plan's time
+    /// allows; dropped, not waited for, when it runs out. Plain flights only (none that dive), at least <see cref="SecondFrom"/> long, and
+    /// only where the first had to bend (a straight one crosses open air).
+    /// </summary>
+    private static async Task AddSecondFlight(ITripMaps maps, TripRequest r, Ways ways, FlightMade made, TripPlan first, CancellationToken cancel, Turns turns,
+        TripVariation variation, TripTimeModel model)
+    {
+        // A straight flight found crosses open air: through any waypoint it would be pulled straight again (no other flight).
+        if (made.Mode != AirMode.Fly || made.Path.Length < SecondFrom || made.Path.Points.Count <= 2 || !SecondWanted(variation, RouteKind.SecondFlight)) return;
+        var through = variation.Keep == RouteKind.SecondFlight ? variation.Through : null;
+        var second = await Extra(maps, ways, budget => SecondFlight(maps, r, made, first, through, budget, turns, variation, model), cancel).ConfigureAwait(false);
+        if (second == null) ways.Dropped.Add(RouteKind.SecondFlight);
+        else if (second.Plan != null) ways.Add(RouteKind.SecondFlight, second.Plan);
+        else if (second.Continues) ways.KeepInstead = RouteKind.Flight;
+        else if (second.Why.Length > 0) ways.Passed.Add($"{RouteChoice.Name(RouteKind.SecondFlight)}: {second.Why}");
+    }
+
+    /// <summary>
+    /// A second flight, really another than the first (<see cref="RouteOverlap"/>): through a waypoint to one side of the first flight's
+    /// middle (left, then right, a share of its length out: <see cref="AsideShare"/>), put in the free air there; two flight searches joined
+    /// (from the same take-off, its ramp turned towards the waypoint where one fits), its needless corners pulled straight, the whole
+    /// line checked clear (<see cref="ITripMaps.AirPathClear"/>). The shorter of the sides that work, landing as the first would (its
+    /// landing found as any flight's: <see cref="Finish"/>). In open air the waypoint is pulled away and the flight is the first again:
+    /// a second flight exists only where the first had to go round something.
+    /// </summary>
+    /// <param name="through">A re-plan keeping the second flight: its waypoint, the flight through it the only one looked at.</param>
+    private static async Task<Second> SecondFlight(ITripMaps maps, TripRequest r, FlightMade made, TripPlan first, Vector3? through, CancellationToken cancel,
+        Turns turns, TripVariation variation, TripTimeModel model)
+    {
+        if (first.Legs.Count == 0 || first.Legs[0].Kind != LegKind.Fly) return new(null, "");
+        var line = first.Legs[0].Points;
+        var flown = made.Path.Points.Select(p => p.Position).ToList();
+        var length = Length(flown);
+        if (At(flown, length / 2) is not { } middle) return new(null, "");
+        var across = Aside(flown, length);
+        var aside = Math.Clamp(AsideShare * length, AirAsideLeast, AirAsideMost);
+        var why = through == null ? "no other flight found" : "the flight through its waypoint no longer works";
+        (AirPath Path, Departure TakeOff, float Length, Vector3 Waypoint)? best = null;
+        IEnumerable<Vector3?> waypoints = through is { } kept
+            ? [kept]
+            : ((float[])[1f, -1f]).Select(side => maps.AirNear(middle + across * (side * aside), AirMode.Fly, made.Start));
+        foreach (var free in waypoints)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (free is not { } waypoint) continue;
+            var takeOff = new Departure([r.From], null);
+            AirPath? toWaypoint = null;
+            if (ForwardTakeOff.Plan(maps, r, made.Start, waypoint, model, variation) is var (corners, rampEnd, ramp)
+                && maps.Fly(rampEnd, waypoint, AirMode.Fly) is { Complete: true } fromRamp && !ForwardTakeOff.DoublesBack(ramp, corners, fromRamp))
+                (toWaypoint, takeOff) = (fromRamp, new Departure(corners, ramp));
+            toWaypoint ??= maps.Fly(made.Start, waypoint, AirMode.Fly);
+            if (!toWaypoint.Complete) continue;
+            var onward = maps.Fly(toWaypoint.Points[^1].Position, made.End, AirMode.Fly);
+            if (!onward.Complete || toWaypoint.Points.Any(p => p.Medium != AirMedium.Air) || onward.Points.Any(p => p.Medium != AirMedium.Air)) continue;
+            var points = toWaypoint.Points.Select(p => p.Position).ToList();
+            points.AddRange(onward.Points.Skip(1).Select(p => p.Position));
+            var (pulled, _) = RouteJoin.Straighten(points, new HashSet<int>(), maps.AirTurnClear);
+            if (pulled.Count < 2 || !maps.AirPathClear(pulled)) continue;
+            if (through != null && PlainContinues(line, [.. takeOff.Corners, .. pulled], RouteOverlap.AirWithin, r.From, waypoint, r.To))
+                return new(null, "", Continues: true);
+            var shared = RouteOverlap.Shared(line, [.. takeOff.Corners, .. pulled], RouteOverlap.AirWithin);
+            if (shared > RouteOverlap.MostShared)
+            {
+                why = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"shares {shared * 100:0} % with the first");
+                continue;
+            }
+            var pulledLength = Length(pulled);
+            if (best is { } shorter && shorter.Length <= pulledLength) continue;
+            var path = new AirPath(AirEnd.Complete, AirReason.None, pulled.Select(p => new AirPoint(p, AirMedium.Air)).ToList(), pulledLength,
+                toWaypoint.Settled + onward.Settled);
+            best = (path, takeOff, pulledLength, waypoint);
+        }
+        if (best is not { } chosen) return new(null, why);
+        var (plan, _) = await Finish(maps, r, chosen.Path, AirMode.Fly, made.Ground, cancel, turns, variation, chosen.TakeOff).ConfigureAwait(false);
+        return plan is { Failure: null } ? new(plan with { Through = chosen.Waypoint }, "") : new(null, "its landing didn't work out");
     }
 
     /// <summary>
@@ -933,44 +1258,46 @@ public static class TripPlanner
         }
     }
 
-    /// <summary>Flying or diving already: fly on, or come down where the character is and walk.</summary>
-    private static async Task<TripPlan> FromTheAir(ITripMaps maps, TripRequest r, CancellationToken cancel, Turns turns, TripVariation variation, TripTimeModel model)
+    /// <summary>Flying or diving already: fly on (with how the flight was made, for a second one), or come down where the character is and walk.</summary>
+    private static async Task<(TripPlan Plan, FlightMade? Made)> FromTheAir(ITripMaps maps, TripRequest r, CancellationToken cancel, Turns turns, TripVariation variation,
+        TripTimeModel model)
     {
         var flight = await maps.FlightReady(cancel).ConfigureAwait(false);
-        if (flight == NavStatus.WardUnavailable) return NotAnswered(flight, L("the ward"));
+        if (flight == NavStatus.WardUnavailable) return (NotAnswered(flight, L("the ward")), null);
         var below = maps.GroundUnder(r.From, 200f);
         var whyNotFly = NoFlight(flight);
         string note;
         if (flight == NavStatus.Ready)
         {
             var ground = below.Value is { } y ? new Vector3(r.From.X, y, r.From.Z) : r.From;
-            var (flown, flightWhy) = await Flown(maps, r, ground, cancel, turns, variation, model).ConfigureAwait(false);
-            if (flown != null) return flown;
+            var (flown, flightWhy, made) = await Flown(maps, r, ground, cancel, turns, variation, model).ConfigureAwait(false);
+            if (flown != null) return (flown, flown.Failure == null ? made : null);
             whyNotFly = flightWhy;
             note = L($"No way through the air was found ({flightWhy}); landing here and going on the ground.");
         }
         else note = flight == NavStatus.NoFlightMap ? L("This zone's flight map couldn't be made; landing here and going on the ground.") : L($"Landing here: {NoFlight(flight)}.");
-        if (!r.Diving && !below.IsReady) return NotAnswered(below.Status, L("the ground below you"));
-        if (below.Value is not { } floor || r.Diving) return MapFailure(L($"Can't fly on or land here ({whyNotFly})."), flight == NavStatus.NotReady);
+        if (!r.Diving && !below.IsReady) return (NotAnswered(below.Status, L("the ground below you")), null);
+        if (below.Value is not { } floor || r.Diving) return (MapFailure(L($"Can't fly on or land here ({whyNotFly})."), flight == NavStatus.NotReady), null);
         var landing = new Vector3(r.From.X, floor, r.From.Z);
         var down = new TripLeg(LegKind.Fly, new[] { r.From, landing + new Vector3(0, Hover, 0) }, AirMode.Fly, Land: true);
         var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
-        if (walk.Status != NavStatus.Ready || walk.Value is not { } path) return NotAnswered(walk.Status, L("the ground"));
+        if (walk.Status != NavStatus.Ready || walk.Value is not { } path) return (NotAnswered(walk.Status, L("the ground")), null);
         var (onFoot, why, passing) = JudgeLandingWalk(path, r, maps);
-        if (!onFoot) return MapFailure(L($"No way there: {why}, and it can't be flown ({whyNotFly})."), passing || flight == NavStatus.NotReady);
+        if (!onFoot) return (MapFailure(L($"No way there: {why}, and it can't be flown ({whyNotFly})."), passing || flight == NavStatus.NotReady), null);
         var legs = new List<TripLeg> { down };
         // Brought down, the character is still on its mount.
         AddGround(legs, path.Corners, path.Links, r, turns.Riding);
-        return new TripPlan(legs, false, note, null);
+        return (new TripPlan(legs, false, note, null), null);
     }
 
     /// <param name="ground">The character's ground (under it, when it is in the air): where a way on foot from the goal heads for.</param>
-    private static async Task<(TripPlan? Plan, string Why)> Flown(ITripMaps maps, TripRequest r, Vector3 ground, CancellationToken cancel, Turns turns,
+    /// <returns>The flight, or why there is none; and how it was made (for a second flight).</returns>
+    private static async Task<(TripPlan? Plan, string Why, FlightMade? Made)> Flown(ITripMaps maps, TripRequest r, Vector3 ground, CancellationToken cancel, Turns turns,
         TripVariation variation, TripTimeModel model)
     {
         var mode = r.Diving ? AirMode.Either : AirMode.Fly;
         var lifted = r.InAir ? r.From : r.From + new Vector3(0, 1, 0);
-        if (maps.Lift(lifted, mode) is not { } start) return (null, L("there's no open air to take off into here"));
+        if (maps.Lift(lifted, mode) is not { } start) return (null, L("there's no open air to take off into here"), null);
         var goal = maps.AirNear(r.To + new Vector3(0, 1, 0), mode, start);
         if (goal == null && !r.Diving)
         {
@@ -984,10 +1311,10 @@ public static class TripPlanner
             // there is open air over it (the way from the goal ends on the goal's own ground, joined or not).
             var fromGoal = await maps.WalkOnFloor(r.To, ground, cancel).ConfigureAwait(false);
             if (!fromGoal.IsReady || fromGoal.Value?.End == PathEnd.NeedsTiles)
-                return (NotAnswered(fromGoal.IsReady ? NavStatus.NotReady : fromGoal.Status, L("the ground near the goal")), "");
+                return (NotAnswered(fromGoal.IsReady ? NavStatus.NotReady : fromGoal.Status, L("the ground near the goal")), "", null);
             if (fromGoal.Value is { Corners.Count: > 1 } outward && outward.CanWalkLinks()) goal = Mouth(maps, outward.Corners, mode, start);
         }
-        if (goal is not { } end) return (null, L("there's no open air near it that a flight reaches"));
+        if (goal is not { } end) return (null, L("there's no open air near it that a flight reaches"), null);
         // From the ground: a forward take-off where its ramp fits, the flight searched from the ramp's end; else straight up.
         var takeOff = new Departure([r.From], null);
         AirPath? path = null;
@@ -1001,9 +1328,13 @@ public static class TripPlanner
                 AirReason.DifferentRegions => L("the air round it doesn't join the air here"),
                 AirReason.SearchLimit => L("the flight search gave up"),
                 _ => L("the flight map found no route"),
-            });
-        return await Finish(maps, r, path, mode, ground, cancel, turns, variation, takeOff).ConfigureAwait(false);
+            }, null);
+        var (plan, why) = await Finish(maps, r, path, mode, ground, cancel, turns, variation, takeOff).ConfigureAwait(false);
+        return (plan, why, new FlightMade(start, end, mode, ground, path));
     }
+
+    /// <summary>How a flight was made: the free point it set off from, the free point it flew to, how, and the character's ground.</summary>
+    private sealed record FlightMade(Vector3 Start, Vector3 End, AirMode Mode, Vector3 Ground, AirPath Path);
 
     /// <summary>
     /// How a flight leaves: the corners before the flight map's way (where the character is; with a forward take-off also the ground

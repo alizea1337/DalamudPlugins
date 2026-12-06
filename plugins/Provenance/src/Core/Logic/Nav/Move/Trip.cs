@@ -283,8 +283,8 @@ public sealed partial class Trip
     /// </summary>
     public TripVariation Variation => variation with
     {
-        Keep = stuckReplan ? null : Chosen, TakeBest = stuckReplan, BowSide = bowSide, Raise = raise, RaisedBy = RaisedNow(), EndSpot = endSpot,
-        Landing = landing, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
+        Keep = stuckReplan ? null : Chosen, Through = stuckReplan ? null : through, TakeBest = stuckReplan, BowSide = bowSide, Raise = raise,
+        RaisedBy = RaisedNow(), EndSpot = endSpot, Landing = landing, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
     };
 
     /// <summary>
@@ -303,6 +303,8 @@ public sealed partial class Trip
     }
     /// <summary>The varied spot the trip's way ends at (null: none), kept for re-plans while it lies inside the goal's range.</summary>
     private Vector3? endSpot;
+    /// <summary>The point the second way the trip chose passes through (null: none), kept for re-plans that keep it.</summary>
+    private Vector3? through;
     /// <summary>The varied spot the trip got stuck on the way to (null: none): no later plan ends near it.</summary>
     private Vector3? blockedEnd;
     /// <summary>The drawn landing the trip had when it got stuck (null: none): no later plan draws a landing near it.</summary>
@@ -426,6 +428,8 @@ public sealed partial class Trip
         Estimate ??= plan.Estimate;
         if (stuckReplan) Chosen = plan.Kind ?? Chosen;
         else Chosen ??= plan.Kind;
+        // The second way's point, from the plan that took it (a later one through the same point says it again).
+        if (plan.Kind == Chosen && plan.Through is { } passes) through = passes;
         if (plan.BowSide != 0) bowSide ??= plan.BowSide;
         raise ??= plan.Raise;
         // Every plan says where it ends: a re-plan keeps the spot while it still fits, a new goal may need another or none.

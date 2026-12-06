@@ -55,7 +55,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
         "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra", "--bow-side", "--raise",
         "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing", "--end-range", "--blocked-end", "--blocked-landing",
-        "--ride-follows",
+        "--ride-follows", "--through",
     };
 
     /// <summary>
@@ -122,6 +122,11 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         {
             parts.Add("--landing");
             parts.Add(string.Join("/", Number(landing.X), Number(landing.Y), Number(landing.Z)));
+        }
+        if (variation.Through is { } through)
+        {
+            parts.Add("--through");
+            parts.Add(string.Join("/", Number(through.X), Number(through.Y), Number(through.Z)));
         }
         if (r.Flying) parts.Add("--air");
         if (r.Diving) parts.Add("--dive");
@@ -267,11 +272,12 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         float? raisedBy = Value("--raised-by") is { } raisedText ? ReadFloat(raisedText, "--raised-by") : null;
         Vector3? endSpot = Value("--end-spot") is { } spotText ? ReadSpot(spotText, "--end-spot") : null;
         Vector3? landing = Value("--landing") is { } landingText ? ReadSpot(landingText, "--landing") : null;
+        Vector3? through = Value("--through") is { } throughText ? ReadSpot(throughText, "--through") : null;
         Vector3? blockedEnd = Value("--blocked-end") is { } blockedText ? ReadSpot(blockedText, "--blocked-end") : null;
         Vector3? blockedLanding = Value("--blocked-landing") is { } stuckText ? ReadSpot(stuckText, "--blocked-landing") : null;
         return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact"))
             {
-                Keep = keep, TakeBest = Has("--best"), BowSide = bowSide, Raise = raise, RaisedBy = raisedBy, EndSpot = endSpot, Landing = landing,
+                Keep = keep, Through = through, TakeBest = Has("--best"), BowSide = bowSide, Raise = raise, RaisedBy = raisedBy, EndSpot = endSpot, Landing = landing,
                 BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
             },
             ReadLinks(Value("--links")),

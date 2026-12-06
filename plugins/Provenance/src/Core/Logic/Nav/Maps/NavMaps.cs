@@ -579,6 +579,11 @@ public sealed class NavMaps : INavMaps, IDisposable
     internal Task<NavAnswer<GroundPath?>> FindTripPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel, TripSnapshot? trip = null)
         => QueryGroundPath(from, to, wait, cancel, GroundLinkUse.Movement, trip);
 
+    /// <summary>A trip's path (<see cref="FindTripPath"/>) searched keeping away from <paramref name="avoid"/> (a second way for the trip).</summary>
+    internal Task<NavAnswer<GroundPath?>> FindTripPathAvoiding(Vector3 from, Vector3 to, IReadOnlyList<Vector3> avoid, TimeSpan wait, CancellationToken cancel,
+        TripSnapshot? trip = null)
+        => QueryGroundPath(from, to, wait, cancel, GroundLinkUse.Movement, trip, new AvoidLine(avoid));
+
     internal void RejectGroundLink(uint territory, uint link)
     {
         var visit = session;
@@ -595,7 +600,9 @@ public sealed class NavMaps : INavMaps, IDisposable
         };
     }
 
-    private Task<NavAnswer<GroundPath?>> QueryGroundPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel, GroundLinkUse links, TripSnapshot? trip = null)
+    /// <param name="avoid">A line the search keeps away from; its paths aren't shown as the map's last path (they may never be walked).</param>
+    private Task<NavAnswer<GroundPath?>> QueryGroundPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel, GroundLinkUse links, TripSnapshot? trip = null,
+        AvoidLine? avoid = null)
     {
         GroundPath? last = null;
         NavRules? rules = null;
@@ -608,9 +615,10 @@ public sealed class NavMaps : INavMaps, IDisposable
                 visited = s;
                 var costs = trip?.Visit == s ? trip.Rules.Value : GroundRules(s);
                 rules = links == GroundLinkUse.All ? costs : costs with { Links = links };
+                if (avoid != null) rules = rules with { Avoid = avoid };
             }
             var path = s.Ground.FindPath(from, to, rules: rules);
-            if (path.End != PathEnd.NeedsTiles) return Answer(path);
+            if (path.End != PathEnd.NeedsTiles) return avoid == null ? Answer(path) : new NavAnswer<GroundPath?>(NavStatus.Ready, path);
             var waiting = path.Needed.Where(s.Pending).ToList();
             // Tiles outside the zone are never built: the search has gone as far as it can.
             if (waiting.Count == 0) return Answer(Settle(s, path, from));

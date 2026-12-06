@@ -40,6 +40,12 @@ public sealed record NavRules
     /// <summary>Where to report that the only available route still crosses a repeatedly blocked spot.</summary>
     public Action<string>? Report { get; init; }
 
+    /// <summary>
+    /// A line the search keeps away from (a trip's first way, when a second one is looked for): its cost goes into the search only,
+    /// never into the way's routing cost, which stays what the way costs to walk.
+    /// </summary>
+    public AvoidLine? Avoid { get; init; }
+
     /// <summary>Query-time penalties for a segment, used both during the search and for the corners it returns.</summary>
     internal float Extra(Vector3 from, Vector3 to, uint link = 0, bool walked = true)
     {
@@ -77,13 +83,17 @@ public sealed class NavFilter : IDtQueryFilter
     private readonly float swimCost;
     private readonly NavRules rules;
     private readonly Dictionary<long, List<Vector3>>? retryDirections;
+    private readonly IReadOnlySet<long>? avoidPolygons;
 
     /// <param name="walkOnly">Walked ground only: no tops of water and no links (landing, the step out of water).</param>
     public NavFilter(GroundSettings settings, bool walkOnly = false, NavRules? rules = null)
         : this(settings, walkOnly, rules, null) { }
 
-    internal NavFilter(GroundSettings settings, bool walkOnly, NavRules? rules, Dictionary<long, List<Vector3>>? retryDirections)
+    /// <param name="avoidPolygons">The polygons <see cref="NavRules.Avoid"/>'s line runs through: a step through one costs more (<see cref="AvoidLine"/>).</param>
+    internal NavFilter(GroundSettings settings, bool walkOnly, NavRules? rules, Dictionary<long, List<Vector3>>? retryDirections,
+        IReadOnlySet<long>? avoidPolygons = null)
     {
+        this.avoidPolygons = avoidPolygons;
         include = walkOnly ? (int)GroundFlags.Walk : (int)(GroundFlags.Walk | GroundFlags.Swim | GroundFlags.Link);
         exclude = walkOnly ? (int)GroundFlags.Swim : 0;
         swimCost = settings.SwimCost;
@@ -146,7 +156,8 @@ public sealed class NavFilter : IDtQueryFilter
             return retry + LinkCost(kind, length) + rules.Extra(from, to, LinkId(curTile, curPoly), kind == LinkKind.WalkOver);
         }
         var cost = curPoly.GetArea() == GroundTileBuilder.DetourWater ? length * swimCost : length * 1f;
-        return retry + cost + rules.Extra(from, to);
+        var avoid = rules.Avoid is { } line ? line.Extra(from, to) + (avoidPolygons?.Contains(curRef) == true ? AvoidLine.Factor * length : 0) : 0;
+        return retry + cost + rules.Extra(from, to) + avoid;
     }
 
     /// <summary>The id of the link an off-mesh polygon stands for (<see cref="GroundLink.Id"/>).</summary>

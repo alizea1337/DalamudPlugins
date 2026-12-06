@@ -44,6 +44,13 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     public RouteKind? Keep { get; init; }
 
     /// <summary>
+    /// The point the trip's second way passes through (its via point or waypoint; null: the trip took no second way): a re-plan that keeps
+    /// the second way (<see cref="Keep"/>) goes through it again while it still lies ahead, or takes the plain way where that is now the
+    /// same way (the point passed, or the plain way from here runs past it), so the character carries on round the same side.
+    /// </summary>
+    public Vector3? Through { get; init; }
+
+    /// <summary>
     /// A re-plan after getting stuck: the best way by score (the stuck spot's cost in it), no kept kind and no draw, since
     /// being stuck is evidence against the way taken. The seed stays.
     /// </summary>

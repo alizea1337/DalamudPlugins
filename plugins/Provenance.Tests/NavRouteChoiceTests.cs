@@ -92,6 +92,8 @@ public class NavRouteChoiceTests
         Assert.Equal(5f, RouteRisk.UnbuiltSeconds);
         Assert.Equal(1f, RouteRisk.TakeOffSeconds);
         Assert.Equal(2f, RouteRisk.StaysMountedSeconds);
-        Assert.Equal(new[] { RouteKind.Ground, RouteKind.Flight, RouteKind.Links }, System.Enum.GetValues<RouteKind>().ToArray());
+        // Replay names: the second ways came after the first three, which keep their values.
+        Assert.Equal(new[] { RouteKind.Ground, RouteKind.Flight, RouteKind.Links, RouteKind.SecondGround, RouteKind.SecondFlight },
+            System.Enum.GetValues<RouteKind>().ToArray());
     }
 }

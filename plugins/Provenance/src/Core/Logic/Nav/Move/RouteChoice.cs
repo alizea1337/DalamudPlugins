@@ -21,6 +21,13 @@ public enum RouteKind : byte
     Flight,
     /// <summary>On the ground over the zone's links: lifts, ferries, aethernet shards, transporters.</summary>
     Links,
+    /// <summary>
+    /// A second way on the ground, really another than <see cref="Ground"/> (the other side of an obstacle): searched keeping away
+    /// from the first way's line, or through a point to one side of it (<see cref="TripPlanner"/>).
+    /// </summary>
+    SecondGround,
+    /// <summary>A second flight, really another than <see cref="Flight"/>: through a waypoint to one side of the first (<see cref="TripPlanner"/>).</summary>
+    SecondFlight,
 }
 
 /// <summary>
@@ -243,8 +250,18 @@ public static class RouteChoice
             ? string.Create(CultureInfo.InvariantCulture, $"; taken as shaped: {plan.Seconds:0.0} s") : "";
         var spot = plan.EndSpot is { } at ? string.Create(CultureInfo.InvariantCulture, $"; ends at a varied spot {at.X:0.00} {at.Y:0.00} {at.Z:0.00}") : "";
         var landing = plan.Landing is { } down ? string.Create(CultureInfo.InvariantCulture, $"; lands at a drawn spot {down.X:0.00} {down.Y:0.00} {down.Z:0.00}") : "";
-        return $"candidates: {string.Join("; ", parts)}{shaped}{landing}{spot}";
+        var passed = plan.Passed.Count > 0 ? "; passed over: " + string.Join("; ", plan.Passed) : "";
+        return $"candidates: {string.Join("; ", parts)}{shaped}{landing}{spot}{passed}";
     }
 
-    private static string Name(RouteKind kind) => kind.ToString().ToLowerInvariant();
+    /// <summary>A kind's name for the log ("second ground"); the replay writes the enum's own name.</summary>
+    internal static string Name(RouteKind kind) => kind switch
+    {
+        RouteKind.SecondGround => "second ground",
+        RouteKind.SecondFlight => "second flight",
+        _ => kind.ToString().ToLowerInvariant(),
+    };
+
+    /// <summary>A second way (<see cref="RouteKind.SecondGround"/>, <see cref="RouteKind.SecondFlight"/>).</summary>
+    internal static bool IsSecond(RouteKind kind) => kind is RouteKind.SecondGround or RouteKind.SecondFlight;
 }

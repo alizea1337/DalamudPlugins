@@ -1,0 +1,372 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Air;
+using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Maps;
+using Provenance.Core.Logic.Nav.Move;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>
+/// Second routes: a second way on the ground (searched keeping away from the first way's line, or through a via point to one side)
+/// and a second flight (through a waypoint to one side of the first) join the candidates; one is kept only when it is really another
+/// way (at most about 60 % of it within 3 yalms of the first, 10 in the air) and inside the leeway, and the draw takes either. Searched
+/// only after the first way exists, only where it can be drawn, within the plan's few seconds for extra searches.
+/// </summary>
+public class NavSecondRouteTests
+{
+    private static GroundMap Build(ZoneScene scene)
+    {
+        // The game's own tiles and polygon edges (a search steps between polygons, so their size matters here).
+        var settings = GroundSettings.Game;
+        var ground = new GroundMap(settings);
+        var builder = new GroundTileBuilder(settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings)) ground.Add(builder.Build(scene, tile));
+        return ground;
+    }
+
+    /// <summary>The real ground map as the planner asks it, the search round a line included; no flight map.</summary>
+    private sealed class GroundMaps(GroundMap ground) : ITripMaps
+    {
+        public TimeSpan TimeLeft = Timeout.InfiniteTimeSpan;
+        /// <summary>The search round a line never answers (a map still working).</summary>
+        public bool AvoidHangs;
+        /// <summary>The search round a line comes back with the plain walk (as on a map whose polygons give it nothing else).</summary>
+        public bool AvoidIgnoresLine;
+        public int Avoided;
+
+        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
+            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, ground.FindPath(from, to)));
+
+        public Task<NavAnswer<GroundPath?>> WalkAvoiding(Vector3 from, Vector3 to, IReadOnlyList<Vector3> avoid, CancellationToken cancel)
+        {
+            Avoided++;
+            if (AvoidHangs) return new TaskCompletionSource<NavAnswer<GroundPath?>>().Task;
+            if (AvoidIgnoresLine) return Walk(from, to, cancel);
+            return Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, ground.FindPath(from, to, rules: new NavRules { Avoid = new AvoidLine(avoid) })));
+        }
+
+        public TimeSpan SearchTime => TimeLeft;
+        public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(NavStatus.NoFlightMap);
+        public Vector3? Lift(Vector3 point, AirMode mode) => null;
+        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => null;
+        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => AirPath.None(AirReason.StartNotFree);
+        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, null);
+        public bool? SmallIsland(Vector3 point) => ground.SmallIsland(point);
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => ground.GroundTurnClear(from, to);
+        public bool GroundPathClear(IReadOnlyList<Vector3> points) => ground.GroundPathClear(points);
+        public WallRoom? WallDistance(Vector3 point, float reach) => ground.WallDistance(point, reach);
+        public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => ground.FreeWidth(from, to, reach);
+        public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance) => ground.GroundCurve(points, clearance);
+    }
+
+    /// <summary>Open ground with a pillar in the middle: the way from west to east goes round it, north or south, both as long.</summary>
+    private static ZoneScene Pillar() => new ZoneScene.Builder()
+        .Floor(-60, -60, 60, 60, 0)
+        .Block(new Vector3(-8, 0, -8), new Vector3(8, 6, 8))
+        .Build();
+
+    private static readonly Vector3 West = new(-40, 0, 0), East = new(40, 0, 0);
+
+    private static TripRequest OnFoot(Vector3 from, Vector3 to)
+        => new(from, to, 1f, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
+
+    private static TripPlan Plan(ITripMaps maps, TripRequest r, TripVariation variation)
+        => TripPlanner.Plan(maps, r, CancellationToken.None, variation: variation).GetAwaiter().GetResult();
+
+    private static IReadOnlyList<Vector3> Way(TripPlan plan)
+    {
+        Assert.Null(plan.Failure);
+        return plan.Legs.SelectMany((l, i) => i == 0 ? l.Points : l.Points.Skip(1)).ToList();
+    }
+
+    /// <summary>Which side of the pillar a way passes: +1 north (positive z), -1 south.</summary>
+    private static int Side(IReadOnlyList<Vector3> way)
+    {
+        var middle = way.Where(p => MathF.Abs(p.X) < 9).Select(p => p.Z).DefaultIfEmpty(0).Average();
+        return MathF.Sign(middle);
+    }
+
+    [Fact]
+    public void TheGroundMapAnswersAWalkKeepingAwayFromALineAndItsCostStaysTheWalksOwn()
+    {
+        using var ground = Build(Pillar());
+        var first = ground.FindPath(West, East);
+        Assert.Equal(PathEnd.Complete, first.End);
+
+        var second = ground.FindPath(West, East, rules: new NavRules { Avoid = new AvoidLine(first.Corners) });
+
+        Assert.Equal(PathEnd.Complete, second.End);
+        // Round the other side of the pillar, the walk's own length its cost (the line only steered the search).
+        Assert.Equal(-Side(first.Corners), Side(second.Corners));
+        Assert.Equal(second.Length, second.RoutingCost, 2);
+        Assert.True(RouteOverlap.Different(first.Corners, second.Corners));
+    }
+
+    [Fact]
+    public void BothWaysRoundAnObstacleAreFoundAndBothAreChosenAcrossSeeds()
+    {
+        using var ground = Build(Pillar());
+        var maps = new GroundMaps(ground);
+        var kinds = new HashSet<RouteKind>();
+        var sides = new HashSet<int>();
+        for (var seed = 1; seed <= 40; seed++)
+        {
+            var plan = Plan(maps, OnFoot(West, East), new TripVariation(seed));
+            Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Ground);
+            var second = Assert.Single(plan.Candidates, c => c.Kind == RouteKind.SecondGround);
+            var way = Way(plan);
+            // Either way is walked as shaped (the humanising pass runs on whichever is taken), on the map all along, to the goal.
+            Assert.True(ground.GroundPathClear(way), $"seed {seed}: {string.Join(" ", way)}");
+            Assert.True(TripPlanner.GetsThere(way[^1], East, 1f));
+            kinds.Add(plan.Kind!.Value);
+            sides.Add(Side(way));
+        }
+        Assert.Equal(new HashSet<RouteKind> { RouteKind.Ground, RouteKind.SecondGround }, kinds);
+        Assert.Equal(new HashSet<int> { 1, -1 }, sides);
+    }
+
+    [Fact]
+    public void WhereTheSearchRoundTheLineFindsNothingElseAViaPointToOneSideDoes()
+    {
+        using var ground = Build(Pillar());
+        var maps = new GroundMaps(ground) { AvoidIgnoresLine = true };
+        var sides = new HashSet<int>();
+        for (var seed = 1; seed <= 30; seed++)
+        {
+            var plan = Plan(maps, OnFoot(West, East), new TripVariation(seed));
+            Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.SecondGround);
+            var way = Way(plan);
+            Assert.True(ground.GroundPathClear(way), $"seed {seed}: {string.Join(" ", way)}");
+            Assert.True(TripPlanner.GetsThere(way[^1], East, 1f));
+            sides.Add(Side(way));
+        }
+        Assert.Equal(new HashSet<int> { 1, -1 }, sides);
+    }
+
+    [Fact]
+    public void ASecondWayTooLikeTheFirstOrTooSlowIsDropped()
+    {
+        // A wall from the south edge almost to the middle: round its end is the only way; the search round the first way's line
+        // swings wider past the same end, which is not another way.
+        using var walled = Build(new ZoneScene.Builder()
+            .Floor(-60, -60, 60, 60, 0)
+            .Block(new Vector3(-0.5f, 0, -60), new Vector3(0.5f, 6, 5))
+            .Build());
+        var maps = new GroundMaps(walled);
+        var one = Plan(maps, OnFoot(new Vector3(-20, 0, 0), new Vector3(20, 0, 0)), new TripVariation(3));
+        Assert.Equal(RouteKind.Ground, one.Kind);
+        Assert.DoesNotContain(one.Candidates, c => c.Kind == RouteKind.SecondGround);
+        Assert.Contains("second ground: it only swings wide of the first", RouteChoice.Line(one));
+
+        // A wall with a narrow gap at its north end (too narrow to swing wide in) and open ground round its south end: round the south
+        // is another way, but nearly twice as long, far outside the leeway.
+        using var slow = Build(new ZoneScene.Builder()
+            .Floor(-60, -60, 60, 60, 0)
+            .Block(new Vector3(-0.5f, 0, 10), new Vector3(0.5f, 6, 52))
+            .Build());
+        var far = Plan(new GroundMaps(slow), OnFoot(new Vector3(-20, 0, 45), new Vector3(20, 0, 45)), new TripVariation(3));
+        Assert.Equal(RouteKind.Ground, far.Kind);
+        Assert.DoesNotContain(far.Candidates, c => c.Kind == RouteKind.SecondGround);
+        Assert.Contains("second ground: slower than the leeway", RouteChoice.Line(far));
+    }
+
+    [Fact]
+    public void ExactModeAndAStraightWalkSearchNoSecondWay()
+    {
+        using var ground = Build(Pillar());
+        var maps = new GroundMaps(ground);
+        var exact = Plan(maps, OnFoot(West, East), new TripVariation(5, Exact: true));
+        Assert.Equal(RouteKind.Ground, exact.Kind);
+        Assert.Equal(0, maps.Avoided);
+
+        // In the open the walk is straight: there is no other way to look for.
+        Plan(maps, OnFoot(new Vector3(-40, 0, 30), new Vector3(40, 0, 30)), new TripVariation(5));
+        Assert.Equal(0, maps.Avoided);
+    }
+
+    [Fact]
+    public void ARePlanKeepsTheSecondWayAndTheTripRemembersIt()
+    {
+        using var ground = Build(Pillar());
+        var maps = new GroundMaps(ground);
+        var seed = Enumerable.Range(1, 60).First(s => Plan(maps, OnFoot(West, East), new TripVariation(s)).Kind == RouteKind.SecondGround);
+        var trip = new Trip(OnFoot(West, East), seed: seed, openAhead: null);
+        var first = Plan(maps, OnFoot(West, East), trip.Variation);
+        trip.Planned(first, 0);
+        Assert.Equal(RouteKind.SecondGround, trip.Variation.Keep);
+        Assert.NotNull(trip.Variation.Through);
+        var side = Side(Way(first));
+
+        // Planned again from the start (a map change before setting off): the second way through the same point, whatever the draw says.
+        for (var s = 1; s <= 10; s++)
+        {
+            var again = Plan(maps, OnFoot(West, East), trip.Variation with { Seed = s });
+            Assert.Equal(RouteKind.SecondGround, again.Kind);
+            Assert.Equal(side, Side(Way(again)));
+        }
+        // From halfway round the pillar the plain way from there is that same way: it is taken, round the same side.
+        var along = Way(first).First(p => MathF.Abs(p.X) < 9 && MathF.Abs(p.Z) > 8);
+        for (var s = 1; s <= 10; s++)
+        {
+            var again = Plan(maps, OnFoot(along, East), trip.Variation with { Seed = s });
+            Assert.Equal(side, Side(Way(again)));
+        }
+        // Where there is no second way (in the open), the best is taken.
+        Assert.Equal(RouteKind.Ground, Plan(maps, OnFoot(new Vector3(-40, 0, 30), new Vector3(40, 0, 30)), trip.Variation).Kind);
+        // The replay carries the point.
+        var replay = TripReplay.Read(TripReplay.Arguments(132, OnFoot(West, East), trip.Variation, null).Split(' '));
+        Assert.Equal(trip.Variation.Through, replay.Variation.Through);
+    }
+
+    [Fact]
+    public async Task ASecondWayStillSearchingWhenTheExtraTimeRunsOutIsDroppedNotWaitedFor()
+    {
+        using var ground = Build(Pillar());
+        var maps = new GroundMaps(ground) { TimeLeft = TimeSpan.FromSeconds(30), AvoidHangs = true };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        var plan = await TripPlanner.Plan(maps, OnFoot(West, East), CancellationToken.None, variation: new TripVariation(2)).WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.InRange(clock.Elapsed.TotalSeconds, TripPlanner.ExtraMost.TotalSeconds - 0.2, TripPlanner.ExtraMost.TotalSeconds + 2.5);
+        Assert.Equal(RouteKind.Ground, plan.Kind);
+        Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.SecondGround && c.Dropped);
+        Assert.Contains("second ground: dropped", RouteChoice.Line(plan));
+
+        // Too little of the plan's time left: not searched at all.
+        var late = new GroundMaps(ground) { TimeLeft = TimeSpan.FromSeconds(0.5) };
+        var quick = Plan(late, OnFoot(West, East), new TripVariation(2));
+        Assert.Equal(0, late.Avoided);
+        Assert.Contains(quick.Candidates, c => c.Kind == RouteKind.SecondGround && c.Dropped);
+    }
+
+    // Flights.
+
+    /// <summary>
+    /// Open ground and free air from 1.5 up, with a pillar taller than any flight from the ground up. A flight goes straight where the
+    /// line is clear, otherwise round the pillar's nearer side (as the flight map's search would); walks are straight.
+    /// </summary>
+    private sealed class Sky : ITripMaps
+    {
+        public readonly Box3 Pillar = new(new Vector3(-10, -1, 90), new Vector3(10, 200, 110));
+        private const float Margin = 1.5f;
+        public int Flights;
+
+        private bool Blocked(Vector3 a, Vector3 b)
+            => new Box3(Pillar.Min - new Vector3(Margin), Pillar.Max + new Vector3(Margin)).IntersectsSegment(a, b);
+
+        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
+            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, new GroundPath(PathEnd.Complete, [from, to], polygons: 2)));
+        public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(NavStatus.Ready);
+        public Vector3? Lift(Vector3 point, AirMode mode) => Free(point);
+        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => Free(point);
+
+        private Vector3? Free(Vector3 point)
+        {
+            var p = point with { Y = MathF.Max(point.Y, 1.5f) };
+            return new Box3(Pillar.Min - new Vector3(Margin), Pillar.Max + new Vector3(Margin)).Holds(p) ? null : p;
+        }
+
+        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode)
+        {
+            Flights++;
+            if (!Blocked(from, to)) return AirPaths.Straight(from, to);
+            // Round the side nearer the straight line: past both of the pillar's corners on that side, at the flight's height.
+            var x = (from.X + to.X) / 2 >= 0 ? Pillar.Max.X + 2 * Margin : Pillar.Min.X - 2 * Margin;
+            var (nearZ, farZ) = from.Z < to.Z ? (Pillar.Min.Z - 2 * Margin, Pillar.Max.Z + 2 * Margin) : (Pillar.Max.Z + 2 * Margin, Pillar.Min.Z - 2 * Margin);
+            Vector3[] corners = [from, new(x, from.Y, nearZ), new(x, to.Y, farZ), to];
+            var points = corners.Select(p => new AirPoint(p, AirMedium.Air)).ToList();
+            var length = 0f;
+            for (var i = 1; i < corners.Length; i++) length += Vector3.Distance(corners[i - 1], corners[i]);
+            return new AirPath(AirEnd.Complete, AirReason.None, points, length, 1);
+        }
+
+        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, point.Y <= depth + 1.5f ? 0f : null);
+        public bool? SmallIsland(Vector3 point) => false;
+        public bool AirTurnClear(Vector3 from, Vector3 to) => MathF.Min(from.Y, to.Y) >= 1.5f - 1e-3f && !Blocked(from, to);
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => !Blocked(from + Vector3.UnitY * 0.1f, to + Vector3.UnitY * 0.1f);
+        public WallRoom? WallDistance(Vector3 point, float reach) => new WallRoom(point with { Y = 0 }, reach);
+    }
+
+    private static readonly Vector3 Goal = new(0, 0, 200);
+
+    private static TripRequest Afar(bool exactLanding = true)
+        => new(Vector3.Zero, Goal, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: false, Diving: false) { ExactLanding = exactLanding };
+
+    private static TripLeg Flight(TripPlan plan) => Assert.Single(plan.Legs, l => l.Kind == LegKind.Fly);
+
+    [Fact]
+    public void ASecondFlightGoesRoundTheOtherSideIsClearEverywhereAndLandsAsTheFirstWould()
+    {
+        var sky = new Sky();
+        var kinds = new HashSet<RouteKind>();
+        Vector3? landing = null;
+        for (var seed = 1; seed <= 40; seed++)
+        {
+            var plan = Plan(sky, Afar(), new TripVariation(seed));
+            Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Flight);
+            Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.SecondFlight);
+            // Never the ground (the fallback) while a flight is there: the draw is among the flights.
+            Assert.NotEqual(RouteKind.Ground, plan.Kind);
+            var flight = Flight(plan);
+            // Clear everywhere once in the air (from the lift-off to the hover it comes down from).
+            for (var i = (flight.Ramp?.Lift ?? 1) + 1; i < flight.Points.Count - 1; i++)
+                Assert.True(((ITripMaps)sky).AirTurnClear(flight.Points[i - 1], flight.Points[i]),
+                    $"seed {seed}, {plan.Kind}: {flight.Points[i - 1]} to {flight.Points[i]} isn't clear");
+            // Round the pillar on one side or the other, landing on the same spot over the goal.
+            var round = flight.Points.Where(p => p.Z is > 85 and < 115).Select(p => MathF.Sign(p.X)).Distinct().ToList();
+            Assert.Single(round);
+            landing ??= flight.Points[^1];
+            Assert.Equal(landing.Value, flight.Points[^1]);
+            kinds.Add(plan.Kind!.Value);
+        }
+        Assert.Equal(new HashSet<RouteKind> { RouteKind.Flight, RouteKind.SecondFlight }, kinds);
+    }
+
+    [Fact]
+    public void AStraightFlightThroughOpenAirHasNoSecond()
+    {
+        var sky = new Sky();
+        var r = Afar() with { To = new Vector3(60, 0, 40) };
+        var plan = Plan(sky, r, new TripVariation(4));
+        Assert.Equal(RouteKind.Flight, plan.Kind);
+        Assert.DoesNotContain(plan.Candidates, c => c.Kind == RouteKind.SecondFlight);
+        // The flight found and nothing more: no search for a second one.
+        Assert.Equal(1, sky.Flights);
+    }
+
+    [Fact]
+    public void AReplanInTheAirKeepsTheSecondFlightRoundTheSameSide()
+    {
+        var sky = new Sky();
+        var seed = Enumerable.Range(1, 60).First(s => Plan(sky, Afar(), new TripVariation(s)).Kind == RouteKind.SecondFlight);
+        var trip = new Trip(Afar(), seed: seed, openAhead: null);
+        var first = Plan(sky, Afar(), trip.Variation);
+        trip.Planned(first, 0);
+        Assert.Equal(RouteKind.SecondFlight, trip.Variation.Keep);
+        var side = Round(first);
+
+        static TripRequest InTheAir(Vector3 at) => new(at, Goal, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false) { ExactLanding = true };
+        static int Round(TripPlan plan) => MathF.Sign(Flight(plan).Points.Where(p => p.Z is > 85 and < 115).Average(p => p.X));
+
+        // Early on, nearer the first flight's side: the plain flight from there goes the other way; the second, through its waypoint, is kept.
+        for (var s = 1; s <= 8; s++)
+        {
+            var again = Plan(sky, InTheAir(new Vector3(-side * 3, 20, 10)), trip.Variation with { Seed = s });
+            Assert.Equal(RouteKind.SecondFlight, again.Kind);
+            Assert.Equal(side, Round(again));
+        }
+        // Well along the second flight: the plain flight from there is that same flight now, and is taken.
+        for (var s = 1; s <= 8; s++)
+        {
+            var again = Plan(sky, InTheAir(new Vector3(side * 12, 20, 60)), trip.Variation with { Seed = s });
+            Assert.Equal(side, Round(again));
+        }
+    }
+}
