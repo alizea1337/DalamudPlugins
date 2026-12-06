@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Logbook.Data;
 using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
@@ -13,7 +15,7 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Run;
 
-internal sealed class CraftingLog(CoreContext core) : ILogDiscipline
+internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchWorker
 {
     public static CatalogPart GameData { get; } = CatalogPart.Of(CraftingCatalog.Read);
     public IReadOnlyList<LogEntry> Entries(GameCatalog catalog) => catalog.Part<CraftingBook>().Entries;
@@ -59,13 +61,76 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline
     public void Begin(LogEntry entry, int startingGil)
     {
         failure = null;
-        if (core.Plans.Catalog?.Recipe(entry.Id) is not { } recipe || recipe.ItemId != entry.ItemId || recipe.Job.ClassJobId() != entry.JobId)
+        unavailable.Clear();
+        if (RecipeOf(entry) is not { } recipe)
         {
             failure = L("The selected recipe is unavailable.");
             return;
         }
         core.RecipeProduction.Begin(recipe);
     }
+
+    private RecipeInfo? RecipeOf(LogEntry entry)
+        => core.Plans.Catalog?.Recipe(entry.Id) is { } recipe && recipe.ItemId == entry.ItemId && recipe.Job.ClassJobId() == entry.JobId ? recipe : null;
+
+    // ------------------------------------------------------------------ several entries together
+
+    /// <summary>Entries of the batch whose recipe couldn't be found (the production never saw them).</summary>
+    private readonly Dictionary<uint, string> unavailable = new();
+    private PlannerOptions? probeOptions;
+    private DateTimeOffset probeOptionsUntil;
+
+    public LogBatchFacts Probe(LogEntry entry)
+    {
+        if (core.Plans.Catalog is not { } catalog || RecipeOf(entry) is not { } recipe) return LogBatchFacts.BlockedBy(L("The selected recipe is unavailable."));
+        // The options read the settings and the character; one set serves a whole round of probes.
+        var now = DateTimeOffset.UtcNow;
+        if (probeOptions == null || now >= probeOptionsUntil)
+        {
+            probeOptions = core.Plans.OptionsFor(catalog);
+            probeOptionsUntil = now.AddSeconds(1);
+        }
+        var owned = core.Plans.Owned;
+        var plan = Planner.CraftOnce(recipe, catalog, owned, probeOptions);
+        if (plan.Missing.FirstOrDefault() is { } missing)
+            return LogBatchFacts.BlockedBy($"{catalog.ItemName(missing.ItemId)}: {missing.ManualReason ?? L("get this material first")}.");
+        var obtain = new HashSet<uint>();
+        var timed = new HashSet<uint>();
+        long gil = 0;
+        foreach (var line in plan.Lines.Where(l => l.Remaining > 0 && l.Supply != Supply.Craft))
+        {
+            obtain.Add(line.ItemId);
+            if (line.Supply == Supply.GatherTimed || line.Supply == Supply.Fish && catalog.TimedFish(line.ItemId)) timed.Add(line.ItemId);
+            if (line.Supply == Supply.Vendor) gil += (long)line.VendorUnitPrice * line.Remaining;
+        }
+        var newStacks = plan.Lines.Select(l => l.ItemId).Append(recipe.ItemId)
+            .Where(id => !Items.IsCrystal(id) && owned.GetValueOrDefault(id) <= 0).ToHashSet();
+        return new LogBatchFacts(null, obtain, timed, newStacks, gil);
+    }
+
+    public void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack)
+    {
+        failure = null;
+        unavailable.Clear();
+        var recipes = new List<RecipeInfo>();
+        foreach (var entry in entries)
+            if (RecipeOf(entry) is { } recipe) recipes.Add(recipe);
+            else unavailable[entry.Id] = L("The selected recipe is unavailable.");
+        if (recipes.Count == 0)
+        {
+            failure = L("The selected recipe is unavailable.");
+            return;
+        }
+        core.RecipeProduction.Begin(recipes, handBack);
+    }
+
+    // A log entry's id is its recipe's id, so the production's recipe ids are entry ids.
+    public IReadOnlyDictionary<uint, string> LeftOut => unavailable.Count == 0 ? core.RecipeProduction.LeftOut
+        : core.RecipeProduction.LeftOut.Concat(unavailable).GroupBy(kv => kv.Key).ToDictionary(g => g.Key, g => g.First().Value);
+    public (TimeSpan Wait, IReadOnlyCollection<uint> Items)? WindowHandBack => failure == null ? core.RecipeProduction.WindowHandBack : null;
+    public uint Crafting => failure == null ? core.RecipeProduction.CraftingRecipeId : 0;
+    public LogBatchLimits Limits() => new(Stock.FreeSlots(), core.Config.Security.MinFreeSlots, core.RecipeProduction.GilLeft);
+    public TimeSpan TimedLead => TimeSpan.FromMinutes(core.Config.Run.TimedLeadMinutes);
 
     public void Tick() => core.RecipeProduction.Tick();
     public bool OwnsOutput(LogOutputAction action, uint itemId)

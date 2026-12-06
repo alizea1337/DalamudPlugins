@@ -75,6 +75,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     public LogEntry? Current { get; private set; }
     public int Added { get; private set; }
     public DateTimeOffset? NextWindow { get; private set; }
+    /// <summary>The entries the worker is on together now (batch mode); empty between batches.</summary>
+    public IReadOnlyList<LogEntry> Batch => phase is Phase.Work or Phase.Confirm ? batch : [];
 
     /// <summary>Entries the game recorded since the last call, oldest first.</summary>
     public IReadOnlyList<LogEntry> TakeRecorded() => Take(recorded);

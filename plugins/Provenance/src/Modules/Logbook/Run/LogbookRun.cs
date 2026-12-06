@@ -32,6 +32,8 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     public string Status => session?.Status ?? "";
     /// <summary>The entry being worked on now, if any.</summary>
     public LogEntry? Current => session?.Current;
+    /// <summary>The crafting-log entries the run is working on together now (empty between batches).</summary>
+    public IReadOnlyList<LogEntry> Planned => session?.Batch ?? [];
     public string? StatusLine => Active ? $"{KindName(Kind)} · {Status}" : null;
 
     private static string KindName(LogKind kind) => kind switch { LogKind.Crafting => L("Crafting"), LogKind.Gathering => L("Gathering"), _ => L("Fishing") };
@@ -132,9 +134,11 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         var minutes = core.Config.Security.MaxRunMinutes;
         DateTimeOffset? limit = minutes > 0 ? started.AddMinutes(minutes) : null;
         var previous = run.Current;
-        var added = run.Added;
         run.Tick(now, Services.ClientState.TerritoryType, limit, LogSession.InventoryBlocker(free, core.Config.Security.MinFreeSlots), sellOutputs, free);
-        if (Kind == LogKind.Crafting && run.Added > added && previous != null) sales!.RecipeCompleted(previous.Id);
+        var recordedNow = run.TakeRecorded();
+        if (Kind == LogKind.Crafting)
+            foreach (var entry in recordedNow) sales!.RecipeCompleted(entry.Id);
+        foreach (var note in run.TakeNotes()) Note(note);
         if (run.Current != previous && run.Current is { } next) Note(L($"Working on {next.Name} (log entry {next.Id})."));
         if (!run.Active || run.Paused) Note(run.Status);
         if (!run.Active) ClearOutputs();

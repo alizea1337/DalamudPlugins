@@ -31,6 +31,9 @@ internal interface IRecipeProduction
     /// <summary>The recipe being crafted right now, or 0.</summary>
     uint CraftingRecipeId => 0;
 
+    /// <summary>Gil this expedition's runs may still spend under the Security limit; null without a limit.</summary>
+    long? GilLeft => null;
+
     private static readonly IReadOnlyDictionary<uint, string> EmptyLeftOut = new Dictionary<uint, string>();
 
     void Tick();

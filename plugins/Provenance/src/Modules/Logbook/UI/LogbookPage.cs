@@ -127,11 +127,19 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         }
         else Ui.Wrapped(Run.Status, Run.Paused || Run.Problem ? Palette.Warn : Palette.Text);
         ImGui.Dummy(new Vector2(0, 2 * s));
+        var chipsLeft = ImGui.GetCursorScreenPos().X;
         Ui.Chip(Run.Kind switch { LogKind.Crafting => L("Crafting log"), LogKind.Gathering => L("Gathering log"), _ => L("Fish Guide") }, Palette.Accent, FontAwesomeIcon.BookOpen);
+        if (Run.Planned.Count > 1)
+        {
+            var planned = L($"{Run.Planned.Count} entries planned together");
+            NextChip(chipsLeft, Ui.ChipWidth(planned, FontAwesomeIcon.ListUl));
+            Ui.Chip(planned, Palette.TextMuted, FontAwesomeIcon.ListUl);
+        }
         if (Run.Added > 0)
         {
-            ImGui.SameLine(0, 6 * s);
-            Ui.Chip(L($"{Run.Added:N0} recorded"), Palette.Good, FontAwesomeIcon.Check);
+            var added = L($"{Run.Added:N0} recorded");
+            NextChip(chipsLeft, Ui.ChipWidth(added, FontAwesomeIcon.Check));
+            Ui.Chip(added, Palette.Good, FontAwesomeIcon.Check);
         }
         var lines = Run.Lines;
         if (lines.Count > 0)
@@ -146,6 +154,13 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
                 }
         }
         Ui.EndCard();
+    }
+
+    // Beside the chip before it, or on a new line when the rest of the card is too narrow for it.
+    private static void NextChip(float left, float chipWidth)
+    {
+        ImGui.SameLine(0, 6 * Ui.S);
+        if (ImGui.GetCursorScreenPos().X - left + chipWidth > Ui.CardInnerWidth) ImGui.NewLine();
     }
 
     // ------------------------------------------------------------------ progress and jobs
@@ -395,7 +410,9 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             if (module.Preview(Run.Kind) is { } progress)
             {
                 var pool = LogJobs.Pick(progress.Missing, Run.Kind == LogKind.Crafting ? PickedJobs : []);
-                next = CompactText.First(pool.Where(e => e.Expedition == null && e.Id != Run.Current?.Id)
+                // Entries already in the batch under way aren't "next".
+                var planned = Run.Planned.Select(e => e.Id).ToHashSet();
+                next = CompactText.First(pool.Where(e => e.Expedition == null && e.Id != Run.Current?.Id && !planned.Contains(e.Id))
                     .Select(e => new CompactStep(e.Name, L($"{ClassJobs.Abbreviation(e.JobId)} Lv. {e.Level}"), catalog?.ItemIcon(e.ItemId) ?? 0, catalog == null ? e.JobId : 0)), 3);
             }
             return new(Icon, current, next, log, "");
