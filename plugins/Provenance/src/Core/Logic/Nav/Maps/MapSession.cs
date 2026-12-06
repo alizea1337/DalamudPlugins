@@ -131,6 +131,8 @@ internal sealed class MapSession
     private int total, done, built, loaded, problems, failed, nearLeft, tileLines;
     private bool flightLoaded;
     private TileCoord focus;
+    /// <summary>Where the character stood when the visit began.</summary>
+    private readonly Vector3 startedAt;
     private readonly object focusGate = new();
 
     /// <param name="previous">The zone's visit before this one, still stopping: its save is waited for before the saved map is read.</param>
@@ -154,6 +156,7 @@ internal sealed class MapSession
         plan = env.Plan;
         guard = Guard(env);
         focus = env.Ground.TileOf(at);
+        startedAt = at;
         Ground = inherit?.Ground ?? new GroundMap(env.Ground);
         flight = layout.Flight ? FlightState.Waiting : FlightState.NotHere;
         if (inherit != null)
@@ -351,6 +354,9 @@ internal sealed class MapSession
             else tiles = GroundTileBuilder.TilesToBuild(fixedWorld, env.Ground, Fixes);
             if (notes.Count > 0) Log($"{notes.Count} collision file(s) missing or broken, first: {string.Join("; ", notes.GetRange(0, Math.Min(3, notes.Count)))}");
             scene = world;
+            // A house's inside takes in the collision the game has loaded (its furniture), which the test bench can't read: what
+            // stands where the character stood goes to the log, for a map with no ground there (0.35.3 report).
+            if (!Layout.Saved) Log("colliders " + SceneSpot.Describe(world, startedAt));
             if (Fixes.Entries.Count != 0)
             {
                 var candidates = new List<(NavFix, TileCoord[])>();

@@ -64,6 +64,13 @@ public sealed class SavedPlace
     /// <summary>A house or an apartment.</summary>
     public bool IsHome => Kind is PlaceKind.House or PlaceKind.Apartment;
 
+    /// <summary>
+    /// Inside it is as good as at its point: a house, an apartment or an inn room is safe to craft in anywhere, so when the walk
+    /// inside to the saved point fails, the run stays where it stands instead of leaving the place out. A spot out in the world
+    /// (or out in a housing ward) needs the spot itself.
+    /// </summary>
+    public bool InsideIsEnough => Kind is PlaceKind.House or PlaceKind.Apartment or PlaceKind.InnRoom;
+
     /// <summary>Out in a housing ward (saved there, reached through an estate's teleport), not inside a house.</summary>
     public bool InHousingWard => Kind == PlaceKind.Spot && Aetheryte != 0;
 

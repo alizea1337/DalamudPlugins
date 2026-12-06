@@ -332,7 +332,19 @@ internal sealed unsafe class Homecoming
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure!); return; }
+                if (travel.Current == Travel.State.Failed)
+                {
+                    // Inside the house, apartment or inn room already: the walk to its saved point failed, but anywhere in it is
+                    // safe to craft, so the trip ends here and the place stays usable (0.35.3 report: the house was left out).
+                    if (then == Then.Done && spot is { InsideIsEnough: true } inside && PlaceReach.InPlace(inside))
+                    {
+                        DebugLog.Write("travel", $"trip back: inside, but the walk to the saved point failed ({travel.Failure}); staying where the character stands");
+                        Done(L($"At {PlaceWords.Describe(inside)}; the saved spot couldn't be reached, so the run stays where it stands inside."));
+                        return;
+                    }
+                    Fail(travel.Failure!);
+                    return;
+                }
                 if (travel.Current != Travel.State.Arrived) return;
                 switch (then)
                 {

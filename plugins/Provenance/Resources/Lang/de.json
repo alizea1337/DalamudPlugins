@@ -282,6 +282,7 @@
  "At the {0} node; it opens in {1}.": "Am Sammelpunkt für {0}; er öffnet in {1}.",
  "At your crafting place when reachable under your travel rule": "An deinem Herstellungsort, wenn er nach deiner Reiseregel erreichbar ist",
  "At {0}.": "Bei {0}.",
+ "At {0}; the saved spot couldn't be reached, so the run stays where it stands inside.": "Bei {0}; der gespeicherte Ort war nicht erreichbar, also bleibt der Lauf drinnen, wo er gerade steht.",
  "Attacker": "Angreifer",
  "Automatic": "Automatisch",
  "Automatic (game language)": "Automatisch (Spielsprache)",
