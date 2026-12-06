@@ -104,10 +104,11 @@ public class PlanSettingsChangeTests
     // 4 bows ordered, the option off, 3 bows on a retainer, 2 crafted into the bags since the start.
     [InlineData(2)]   // "Retainers" unticked when planning again: the plan counts 2 owned
     [InlineData(5)]   // ticked: the plan counts 5 owned
-    public void Planning_again_mid_run_counts_what_the_bags_gained_whatever_the_stock_sources(int ownedNow)
+    public void Planning_again_mid_run_counts_what_the_run_gained_whatever_the_stock_sources(int ownedNow)
     {
-        var gains = new BagGains(new Dictionary<uint, int>(), new Dictionary<uint, int>(),
-            new Dictionary<uint, int> { [Bow] = 2 }, new Dictionary<uint, int>());
+        // Counted everywhere (bags, saddlebag, retainers) whatever the settings: 3 at the start, 5 now.
+        var gains = new StockGains(new Dictionary<uint, int> { [Bow] = 3 }, new Dictionary<uint, int>(),
+            new Dictionary<uint, int> { [Bow] = 5 }, new Dictionary<uint, int>());
         var owned = new Dictionary<uint, int> { [Bow] = ownedNow };
         var options = new PlannerOptions { CountOwnedTargets = false, TargetGained = gains.Of };
         Assert.Equal(2, Planner.Build(Bows(4), Catalog, owned, options)[Bow]!.Crafts);
@@ -119,18 +120,39 @@ public class PlanSettingsChangeTests
     public void What_the_bags_gained_counts_only_while_the_stock_settings_still_count_it()
     {
         // 2 crafted, then moved where the stock settings no longer look: the plan doesn't count what it can't see.
-        var gains = new BagGains(new Dictionary<uint, int>(), new Dictionary<uint, int>(),
+        var gains = new StockGains(new Dictionary<uint, int>(), new Dictionary<uint, int>(),
             new Dictionary<uint, int> { [Bow] = 2 }, new Dictionary<uint, int>());
         var options = new PlannerOptions { TargetGained = gains.Of };
         Assert.Equal(3, Planner.Build(Bows(4), Catalog, new Dictionary<uint, int> { [Bow] = 1 }, options)[Bow]!.Crafts);
     }
 
     [Fact]
+    public void Taken_from_a_retainer_then_the_count_option_switched_off_gives_the_whole_order()
+    {
+        // The tester's flow: 4 bows, the option on, 3 on a retainer which the run takes into the bags; paused, the
+        // option switched off, resumed. Moving them is no gain: all 4 are still to be made.
+        var everywhere = new Dictionary<uint, int> { [Bow] = 3 };
+        var gains = new StockGains(everywhere, new Dictionary<uint, int>(), everywhere, new Dictionary<uint, int>());
+        var owned = new Dictionary<uint, int> { [Bow] = 3 };
+        var options = new PlannerOptions { CountOwnedTargets = false, TargetGained = gains.Of };
+        Assert.Equal(4, Planner.Build(Bows(4), Catalog, owned, options)[Bow]!.Crafts);
+    }
+
+    [Fact]
+    public void High_quality_ones_taken_from_a_retainer_are_no_gain_either()
+    {
+        // The retainers aren't told apart by quality: 3 HQ bows taken from one show up as HQ in the bags only.
+        var everywhere = new Dictionary<uint, int> { [Bow] = 3 };
+        var gains = new StockGains(everywhere, new Dictionary<uint, int>(), everywhere, new Dictionary<uint, int> { [Bow] = 3 });
+        Assert.Equal(0, gains.Of(Bow, hqOnly: true));
+    }
+
+    [Fact]
     public void Bags_that_lost_items_or_could_not_be_read_gain_nothing()
     {
         var start = new Dictionary<uint, int> { [Bow] = 5 };
-        Assert.Equal(0, new BagGains(start, start, new Dictionary<uint, int> { [Bow] = 3 }, new Dictionary<uint, int>()).Of(Bow, false));
-        Assert.Equal(0, new BagGains(start, start, null, null).Of(Bow, false));
+        Assert.Equal(0, new StockGains(start, start, new Dictionary<uint, int> { [Bow] = 3 }, new Dictionary<uint, int>()).Of(Bow, false));
+        Assert.Equal(0, new StockGains(start, start, null, null).Of(Bow, false));
     }
 
     [Fact]
@@ -141,7 +163,7 @@ public class PlanSettingsChangeTests
         var owned = new Dictionary<uint, int> { [Bow] = 9 };
         var hq = new Dictionary<uint, int> { [Bow] = 4 };
         // 1 HQ bow in the bags at the start, 4 now: 3 HQ ones made since; the NQ ones never count for an HQ line.
-        var gains = new BagGains(new Dictionary<uint, int> { [Bow] = 2 }, new Dictionary<uint, int> { [Bow] = 1 },
+        var gains = new StockGains(new Dictionary<uint, int> { [Bow] = 2 }, new Dictionary<uint, int> { [Bow] = 1 },
             new Dictionary<uint, int> { [Bow] = 9 }, new Dictionary<uint, int> { [Bow] = 4 });
         var options = new PlannerOptions { HqOwned = id => hq.GetValueOrDefault(id), TargetGained = gains.Of };
         Assert.Equal(1, Planner.Build(order, Catalog, owned, options)[Bow]!.Crafts);
@@ -155,7 +177,7 @@ public class PlanSettingsChangeTests
         order.Add(TimedLog, 20);
         order.Lines[0].TimedGathered = new() { [1] = 7 };
         var owned = new Dictionary<uint, int> { [TimedLog] = 47 };
-        var gains = new BagGains(new Dictionary<uint, int> { [TimedLog] = 40 }, new Dictionary<uint, int>(), owned, new Dictionary<uint, int>());
+        var gains = new StockGains(new Dictionary<uint, int> { [TimedLog] = 40 }, new Dictionary<uint, int>(), owned, new Dictionary<uint, int>());
         var options = new PlannerOptions { TimedGatheringCharacter = 1, TargetGained = gains.Of };
         var line = Planner.Build(order, Catalog, owned, options)[TimedLog]!;
         Assert.Equal(7, line.Covered);
@@ -214,6 +236,28 @@ public class PlanSettingsChangeTests
         var pick = new ScripTask(Other, 1, 60);
         Assert.Equal(new[] { pick }, ScripHold.Tasks(Array.Empty<ScripTask>(), false, true, short60, (_, _) => pick));
         Assert.Empty(ScripHold.Tasks(Array.Empty<ScripTask>(), false, false, short60, (_, _) => pick));
+    }
+
+    [Fact]
+    public void A_round_whose_collectables_the_appraiser_took_none_of_stops_the_run()
+        => Assert.Equal((ScripRoundStep.StopNoneTaken, 0), ScripRoundEnd.After(turnedInAny: false, leftover: false, stillShort: true, rounds: 0, buysNow: false));
+
+    [Fact]
+    public void Leftover_collectables_the_appraiser_takes_none_of_are_no_reason_to_stop()
+    {
+        // Turned in once after the round was dropped on resume: below the appraiser's minimum, the run carries on.
+        Assert.Equal((ScripRoundStep.OnToOrder, 0), ScripRoundEnd.After(false, leftover: true, stillShort: false, rounds: 0, buysNow: false));
+        Assert.Equal((ScripRoundStep.AnotherRound, 2), ScripRoundEnd.After(false, leftover: true, stillShort: true, rounds: 2, buysNow: false));
+    }
+
+    [Fact]
+    public void A_leftover_turn_in_is_not_a_round()
+    {
+        // Two rounds without buying anything, then the leftover turn-in: a normal third round would stop the run.
+        Assert.Equal((ScripRoundStep.StopNoProgress, 3), ScripRoundEnd.After(true, leftover: false, stillShort: true, rounds: 2, buysNow: false));
+        Assert.Equal((ScripRoundStep.AnotherRound, 2), ScripRoundEnd.After(true, leftover: true, stillShort: true, rounds: 2, buysNow: false));
+        Assert.Equal((ScripRoundStep.BookStop, 2), ScripRoundEnd.After(true, leftover: true, stillShort: true, rounds: 2, buysNow: true));
+        Assert.Equal((ScripRoundStep.OnToOrder, 1), ScripRoundEnd.After(true, leftover: false, stillShort: false, rounds: 1, buysNow: false));
     }
 
     [Fact]

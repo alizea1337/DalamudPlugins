@@ -78,8 +78,8 @@ internal sealed class PlanService : IDisposable
     private bool dirty = true;
     /// <summary>Sees the planning settings change, whichever page or command changed them (main plan only).</summary>
     private readonly PlanningSettingsWatch settingsWatch = new();
-    /// <summary>What a run gained in the bags since it began, worked out at each rebuild while <see cref="BagsAtRunStart"/> is set.</summary>
-    private Logic.Planning.BagGains? runGains;
+    /// <summary>What a run gained since it began, worked out at each rebuild while <see cref="StockAtRunStart"/> is set.</summary>
+    private Logic.Planning.StockGains? runGains;
 
     /// <param name="moduleData">The modules' own game data, read along with the catalogue (which starts being read right here).</param>
     public PlanService(Func<Configuration> config, Raphael raphael, IReadOnlyList<CatalogPart> moduleData)
@@ -213,26 +213,31 @@ internal sealed class PlanService : IDisposable
     public PlanningSettings PlannedSettings { get; private set; }
 
     /// <summary>
-    /// The main bags when the run began, all and high quality, set by a run that planned again mid-way. With
-    /// "Count ordered items I already have" off, what the bags gained since then counts against the order
+    /// Everything owned when the run began (<see cref="StockEverywhere"/>), set by a run that planned again mid-way.
+    /// With "Count ordered items I already have" off, what was gained since then counts against the order
     /// (<see cref="PlannerOptions.TargetGained"/>). Null: none counts.
     /// </summary>
-    public (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq)? BagsAtRunStart
+    public RunStock? StockAtRunStart
     {
-        get => bagsAtRunStart;
+        get => stockAtRunStart;
         set
         {
-            bagsAtRunStart = value;
+            stockAtRunStart = value;
             dirty = true;
         }
     }
-    private (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq)? bagsAtRunStart;
+    private RunStock? stockAtRunStart;
 
-    /// <summary>The main bags and crystals now, all and high quality (framework thread); null when they can't be read.</summary>
-    public static (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq)? BagsNow()
+    /// <summary>
+    /// Everything owned now as far as can be seen, whatever the stock settings (<see cref="Stock.Everywhere"/>; framework
+    /// thread). The saddlebag only when <paramref name="withSaddlebag"/> says (null: when the game has it now), so a
+    /// saddlebag the game only loads later in the run doesn't count as gained. Null when the inventory can't be read.
+    /// </summary>
+    public RunStock? StockEverywhere(bool? withSaddlebag = null)
     {
+        var saddlebag = withSaddlebag ?? Stock.SaddlebagLoaded();
         var hq = new Dictionary<uint, int>();
-        return Stock.MainBags(hq) is { } all ? (all, hq) : null;
+        return Stock.Everywhere(config(), hq, saddlebag) is { } all ? new RunStock(all, hq, saddlebag) : null;
     }
 
     /// <summary>
@@ -240,7 +245,12 @@ internal sealed class PlanService : IDisposable
     /// settings (<see cref="Logic.Scrips.ScripHold"/>). Only the run asks for this, when it plans again on resuming;
     /// an ordinary rebuild never changes a round under way.
     /// </summary>
-    public void RebuildCountingScripsAgain() => Rebuild(recountScrips: true);
+    public void RebuildCountingScripsAgain()
+    {
+        // A stock source switched a moment ago: plan with what the new settings count, not the last second's snapshot.
+        if (Services.ClientState.IsLoggedIn) (stockSource ?? this).RefreshStock();
+        Rebuild(recountScrips: true);
+    }
 
     /// <summary>The settings that change what a plan asks for.</summary>
     public static PlanningSettings SettingsOf(Configuration c) => new(
@@ -333,10 +343,10 @@ internal sealed class PlanService : IDisposable
         reachable.Clear();
         earning.Clear();
         runGains = null;
-        if (temporaryOrder == null && bagsAtRunStart is { } start)
+        if (temporaryOrder == null && stockAtRunStart is { } start)
         {
-            var now = BagsNow();
-            runGains = new Logic.Planning.BagGains(start.All, start.Hq, now?.All, now?.Hq);
+            var now = StockEverywhere(start.Saddlebag);
+            runGains = new Logic.Planning.StockGains(start.All, start.Hq, now?.All, now?.Hq);
         }
         // A run in the middle of earning scrips keeps its collectables (see KeepScripTasks).
         var held = KeepScripTasks?.Invoke() == true ? ScripTasks : Array.Empty<Logic.Scrips.ScripTask>();

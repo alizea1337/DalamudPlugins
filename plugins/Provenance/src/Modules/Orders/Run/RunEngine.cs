@@ -194,8 +194,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private Dictionary<uint, int> bagsAtStart = new();
     /// <summary>The planning settings the run's current amounts were taken with (each stage takes its own from the plan).</summary>
     private readonly PlannedSettings plannedWith = new();
-    /// <summary>The main bags when the run began: planning again mid-way counts only what the run gained since.</summary>
-    private (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq)? bagsAtRunStart;
+    /// <summary>Everything owned when the run began: planning again mid-way counts only what the run gained since.</summary>
+    private RunStock? stockAtRunStart;
 
     /// <param name="angler">The plugin's rod-fishing session runner, for the run's fisher.</param>
     public RunEngine(CoreContext core, Core.Game.Fishing.Angler angler)
@@ -304,8 +304,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         TakeAmounts();
         if (!hosted)
         {
-            if (plans.BagsAtRunStart != null) plans.BagsAtRunStart = null;
-            bagsAtRunStart = PlanService.BagsNow();
+            if (plans.StockAtRunStart != null) plans.StockAtRunStart = null;
+            stockAtRunStart = plans.StockEverywhere();
             core.Config.LastLoop = "order";
             DebugLog.BeginSession("order");
         }
@@ -335,6 +335,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         fishWindDownUntil = default;
         Crafter.Begin(Array.Empty<CraftJob>());
         scripRounds = 0;
+        leftoverTurnIn = false;
         restocks.Clear();
         extrasCrafted = false;
         pendingEnd = null;

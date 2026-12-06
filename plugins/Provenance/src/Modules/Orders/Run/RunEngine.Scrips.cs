@@ -9,6 +9,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
+using Provenance.Core.Logic.Scrips;
 using Provenance.Core.Workers;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -166,27 +167,45 @@ internal sealed partial class RunEngine
     /// <summary>Scrips earned: plan again; earn more if still short (up to three rounds), else on to the order.</summary>
     private void AfterTurnIn()
     {
-        if (TurnIn.TurnedIn == 0)
+        var leftover = leftoverTurnIn;
+        leftoverTurnIn = false;
+        // Another round would end the same way: say why and stop. Leftovers below the appraiser's minimum just stay.
+        if (TurnIn.TurnedIn == 0 && !leftover)
         {
-            // Another round would end the same way: say why and stop.
             Stop(TurnIn.Problem ?? L("The appraiser took none of the collectables."), true, now: true);
             return;
         }
+        if (TurnIn.TurnedIn == 0) Add(L("The appraiser took none of the leftover collectables; going on without them."), false);
         scripPhase = false;
         plans.Rebuild();
         ResetForNextPlan();
         extrasCrafted = false;
-        if (plans.ScripTasks.Count > 0)
+        var stillShort = plans.ScripTasks.Count > 0;
+        // Rounds that buy no book in between go nowhere; a batch of books that needs several rounds is fine.
+        var (step, rounds) = ScripRoundEnd.After(TurnIn.TurnedIn > 0, leftover, stillShort, scripRounds, stillShort && ScripBuysNow() > 0);
+        scripRounds = rounds;
+        switch (step)
         {
-            // Rounds that buy no book in between go nowhere; a batch of books that needs several rounds is fine.
-            if (++scripRounds >= 3) { Stop(L("Still short of scrips after three rounds of collectables without buying anything with them; the plan says how many are missing."), true, now: true); return; }
-            if (ScripBuysNow() > 0) { BeginBookStop(); return; }
-            scripPhase = true;
-            Add(L("Still short of scrips; another round of collectables."), true);
+            case ScripRoundStep.StopNoProgress:
+                Stop(L("Still short of scrips after three rounds of collectables without buying anything with them; the plan says how many are missing."), true, now: true);
+                return;
+            case ScripRoundStep.BookStop:
+                BeginBookStop();
+                return;
+            case ScripRoundStep.AnotherRound:
+                scripPhase = true;
+                if (leftover) LogScripRound("Earning scrips first: ");
+                else Add(L("Still short of scrips; another round of collectables."), true);
+                break;
+            default:
+                Add(L("Scrips earned; on to the order."), false);
+                break;
         }
-        else Add(L("Scrips earned; on to the order."), false);
         StartRetainers();
     }
+
+    /// <summary>The turn-in under way is the one-off one of a dropped round's collectables (see <see cref="ScripRoundEnd"/>).</summary>
+    private bool leftoverTurnIn;
 
     /// <summary>Clears what one plan's stages left behind before the next plan starts.</summary>
     private void ResetForNextPlan()

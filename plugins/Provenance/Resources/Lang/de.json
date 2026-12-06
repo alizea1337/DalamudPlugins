@@ -4422,5 +4422,6 @@
  "… and {0} more; the full list is in the debug log (/prov bugreport has it too).": "… und {0} weitere; die vollständige Liste steht im Debug-Protokoll (/prov bugreport enthält sie auch).",
  "Close the crafting log, then resume to plan again with the new settings.": "Schließe das Handwerksnotizbuch und setze dann fort, damit mit den neuen Einstellungen neu geplant wird.",
  "Settings changed. What the run is doing now keeps its amounts and its next stops use the new settings; pause and resume to plan everything again with them.": "Einstellungen geändert. Was der Lauf gerade macht, behält seine Mengen, und die nächsten Stationen nutzen die neuen Einstellungen; pausiere und setze fort, um alles damit neu zu planen.",
- "Planning again with the new settings, from what you have now.": "Plane mit den neuen Einstellungen neu, ausgehend von dem, was du jetzt hast."
+ "The appraiser took none of the leftover collectables; going on without them.": "Der Gutachter hat keines der übrig gebliebenen Sammlerstücke genommen; es geht ohne sie weiter.",
+ "Planning again with the new settings, from what you have now.":"Plane mit den neuen Einstellungen neu, ausgehend von dem, was du jetzt hast."
 }

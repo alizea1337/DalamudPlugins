@@ -147,7 +147,7 @@ internal sealed partial class RunEngine
         timedOrderGathering?.ForgetSlot();
         timedOrderGathering = null;
         Gather.ObserveGatheringSlot = null;
-        plans.BagsAtRunStart = bagsAtRunStart;
+        plans.StockAtRunStart = stockAtRunStart;
         // Rebuilt while still in the scrip phase, so a round under way keeps its collectable, counted again.
         plans.RebuildCountingScripsAgain();
         ResetForNextPlan();
@@ -156,7 +156,12 @@ internal sealed partial class RunEngine
         Add(L("Planning again with the new settings, from what you have now."), false);
         // A round no longer needed: what it already made goes to the appraiser once, then on with the plan.
         var leftOver = Core.Logic.Scrips.ScripHold.TurnInFirst(earning, plans.ScripTasks, id => GameState.Collectables(id).Count);
-        if (leftOver.Count > 0) { StartTurnIn(leftOver); return; }
+        if (leftOver.Count > 0)
+        {
+            leftoverTurnIn = true;
+            StartTurnIn(leftOver);
+            return;
+        }
         if (scripPhase && ScripBuysNow() > 0) { BeginBookStop(); return; }
         if (scripPhase) LogScripRound("Earning scrips first: ");
         StartRetainers();
@@ -260,9 +265,9 @@ internal sealed partial class RunEngine
         // Raphael's serve process (re-planning while crafting) goes with the run, not a few minutes later.
         Crafter.Release("the run ended");
         // The next run plans the order from scratch again.
-        if (!hosted && plans.BagsAtRunStart != null)
+        if (!hosted && plans.StockAtRunStart != null)
         {
-            plans.BagsAtRunStart = null;
+            plans.StockAtRunStart = null;
             plans.Invalidate();
         }
         Phase = phase;

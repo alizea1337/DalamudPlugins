@@ -34,17 +34,31 @@ internal static unsafe class Stock
     }
 
     /// <summary>
-    /// The main bags and crystals as <see cref="Snapshot"/> counts them (collectables too), whatever the stock settings:
-    /// where a run's made, gathered and bought items land. Null when the inventory can't be read.
+    /// Everything owned as far as can be seen, as <see cref="Snapshot"/> counts it but whatever the stock settings: the
+    /// bags and crystals, the saddlebag (with <paramref name="withSaddlebag"/>) and the retainers as last seen. A run
+    /// counts what it gained from these, so moving items between them is no gain. Null when the inventory can't be read.
     /// </summary>
-    public static Dictionary<uint, int>? MainBags(Dictionary<uint, int>? hq = null)
+    /// <param name="hq">Filled with the high-quality ones in the bags and saddlebag.</param>
+    public static Dictionary<uint, int>? Everywhere(Configuration config, Dictionary<uint, int> hq, bool withSaddlebag)
     {
-        hq?.Clear();
+        hq.Clear();
         var counts = new Dictionary<uint, int>();
         var manager = InventoryManager.Instance();
         if (manager == null) return null;
         Add(manager, Bags, counts, hq);
+        if (withSaddlebag) Add(manager, Saddlebags, counts, hq);
+        foreach (var (id, n) in RetainerCache.Totals(config))
+            counts[id] = counts.GetValueOrDefault(id) + n;
         return counts;
+    }
+
+    /// <summary>The game has the saddlebag's contents (it can't be counted before that).</summary>
+    public static bool SaddlebagLoaded()
+    {
+        var manager = InventoryManager.Instance();
+        if (manager == null) return false;
+        var container = manager->GetInventoryContainer(InventoryType.SaddleBag1);
+        return container != null && container->IsLoaded;
     }
 
     /// <summary>Bags and saddlebag only (what a craft or a vendor can use without visiting a retainer).</summary>
