@@ -117,8 +117,8 @@ public sealed class ZoneTimeGrid
 /// </summary>
 public sealed class TravelTimeTable
 {
-    /// <summary>The file's layout; a file of another is refused.</summary>
-    public const int Format = 1;
+    /// <summary>The file's layout; a file of another is refused. 2: the links table's hash (<see cref="Links"/>).</summary>
+    public const int Format = 2;
 
     /// <summary>The resource's name in the plugin and its file in the plugin's Resources folder.</summary>
     public const string FileName = "travel-times.bin";
@@ -129,10 +129,11 @@ public sealed class TravelTimeTable
     private readonly Dictionary<uint, ZoneTimeGrid> unpacked = new();
     private readonly object gate = new();
 
-    private TravelTimeTable(string source, string built, IReadOnlyList<uint> claimed, IReadOnlyList<Skipped> skipped, Dictionary<uint, byte[]> packed)
+    private TravelTimeTable(string source, string built, string links, IReadOnlyList<uint> claimed, IReadOnlyList<Skipped> skipped, Dictionary<uint, byte[]> packed)
     {
         Source = source;
         Built = built;
+        Links = links;
         Claimed = claimed;
         Left = skipped;
         this.packed = packed;
@@ -141,6 +142,22 @@ public sealed class TravelTimeTable
     /// <summary>What the table was built from, and when (for a reader of the file).</summary>
     public string Source { get; }
     public string Built { get; }
+    /// <summary>
+    /// The hash of the links table (<c>links.json</c>) the table's floods crossed the zones' lifts, ferries and shards by
+    /// (<see cref="LinksHash"/>); empty where none was named. The release check compares it with the shipped links table: a changed one
+    /// means the table must be rebuilt.
+    /// </summary>
+    public string Links { get; }
+
+    /// <summary>
+    /// A links table's hash for <see cref="Links"/>: SHA-256 of its bytes with carriage returns left out (a checkout's line ends don't
+    /// change it), in hex.
+    /// </summary>
+    public static string LinksHash(byte[] json)
+    {
+        var bytes = Array.FindAll(json, b => b != (byte)'\r');
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+    }
     /// <summary>The zones the table was built for: every zone with an aetheryte when it was built (in a partial build, those asked for too).</summary>
     public IReadOnlyList<uint> Claimed { get; }
     /// <summary>The zones and aetherytes it couldn't do (aetheryte 0: the whole zone), each with the reason.</summary>
@@ -208,14 +225,16 @@ public sealed class TravelTimeTable
     }
 
     /// <summary>Writes a table: the zones built for, the ones left out with their reasons, and each zone's times.</summary>
+    /// <param name="links">The links table's hash (<see cref="LinksHash"/>); empty: none.</param>
     public static void Write(Stream stream, IReadOnlyList<uint> claimed, IReadOnlyList<Skipped> skipped, IEnumerable<ZoneTimeGrid> zones, string source,
-        string built)
+        string built, string links = "")
     {
         using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
         writer.Write(Magic);
         writer.Write(Format);
         writer.Write(source);
         writer.Write(built);
+        writer.Write(links);
         writer.Write(claimed.Count);
         foreach (var zone in claimed.OrderBy(z => z)) writer.Write(zone);
         writer.Write(skipped.Count);
@@ -237,11 +256,11 @@ public sealed class TravelTimeTable
 
     /// <summary>Writes a table from another's packed zones and new ones (a build of a few zones keeps the rest as they were).</summary>
     public static void Write(Stream stream, IReadOnlyList<uint> claimed, IReadOnlyList<Skipped> skipped, TravelTimeTable kept, IEnumerable<ZoneTimeGrid> zones,
-        string source, string built)
+        string source, string built, string links = "")
     {
         var fresh = zones.ToDictionary(z => z.Territory);
         var all = kept.packed.Keys.Where(z => !fresh.ContainsKey(z)).Select(z => kept.Zone(z)!).Concat(fresh.Values);
-        Write(stream, claimed, skipped, all, source, built);
+        Write(stream, claimed, skipped, all, source, built, links);
     }
 
     /// <summary>Reads a table's list of zones; each zone's times stay packed until asked for.</summary>
@@ -256,6 +275,7 @@ public sealed class TravelTimeTable
             if (format != Format) throw new InvalidDataException($"{FileName} has format {format}; this build reads {Format}");
             var source = reader.ReadString();
             var built = reader.ReadString();
+            var links = reader.ReadString();
             var claimed = new uint[Count(reader.ReadInt32())];
             for (var i = 0; i < claimed.Length; i++) claimed[i] = reader.ReadUInt32();
             var skipped = new Skipped[Count(reader.ReadInt32())];
@@ -271,7 +291,7 @@ public sealed class TravelTimeTable
                 if (bytes.Length != length) throw new InvalidDataException($"{FileName} is cut short in zone {territory}");
                 if (!packed.TryAdd(territory, bytes)) throw new InvalidDataException($"{FileName} has zone {territory} twice");
             }
-            return new TravelTimeTable(source, built, claimed, skipped, packed);
+            return new TravelTimeTable(source, built, links, claimed, skipped, packed);
         }
         catch (EndOfStreamException e)
         {

@@ -92,10 +92,12 @@ public static class TravelTimeGrid
     private static Vector2 Flat(Vector3 v) => new(v.X, v.Z);
 
     /// <summary>
-    /// A link the table may count on for any character: none that needs a quest done or a development grade reached (the planner leaves
-    /// those out for a character who lacks them; the table is the same for everyone).
+    /// A link the table may count on for any character: none that needs a quest done or a development grade reached, and no aethernet
+    /// shard, a town's or a district's (each stop must have been attuned; the planner offers only those: <see cref="LinkOffer"/>). The
+    /// planner leaves those out for a character who lacks them; the table is the same for everyone.
     /// </summary>
-    public static bool ForEveryone(NavLink link) => link.Quests.Count == 0 && link.Grade == 0;
+    public static bool ForEveryone(NavLink link)
+        => link.Quests.Count == 0 && link.Grade == 0 && link.Kind is not (LinkTableKind.Shard or LinkTableKind.HousingShard);
 
     /// <summary>
     /// The seconds to <paramref name="point"/> of a polygon the flood reached: the walk there (<see cref="TravelTimes.Straight"/>: run, or

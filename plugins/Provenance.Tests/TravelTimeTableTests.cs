@@ -152,6 +152,11 @@ public class TravelTimeTableTests
             .Seconds(7, across, flying: false));
         Assert.Null(TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false, links: [Link(holder, landing, kind: LinkTableKind.Cosmoliner, grade: 2)])!
             .Seconds(7, across, flying: false));
+        // A town's aethernet shard or a district's: each stop must have been attuned (the planner offers only those), which the table
+        // can't know.
+        foreach (var shard in new[] { LinkTableKind.Shard, LinkTableKind.HousingShard })
+            Assert.Null(TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false, links: [Link(holder, landing, kind: shard)])!
+                .Seconds(7, across, flying: false));
         // A link whose holder stands on ground the aetheryte can't reach takes nobody anywhere.
         Assert.Null(TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false, links: [Link(new Vector3(200, 0, -80), landing)])!
             .Seconds(7, across, flying: false));
@@ -210,10 +215,15 @@ public class TravelTimeTableTests
         var b = new ZoneTimeGrid(6, new Vector2(-100, 40), 32, 2, 1, false, [new ZoneTimeGrid.AetheryteTimes(9, Vector3.Zero, [3, ZoneTimeGrid.None], null)]);
         var skipped = new[] { new TravelTimeTable.Skipped(7, 0, "no aetheryte stands on its ground"), new TravelTimeTable.Skipped(6, 11, "no ground near it on the map") };
         using var file = new MemoryStream();
-        TravelTimeTable.Write(file, [5, 6, 7], skipped, [a, b], "a test", "2026-12-06");
+        var links = "{\"format\": 1}\n"u8.ToArray();
+        TravelTimeTable.Write(file, [5, 6, 7], skipped, [a, b], "a test", "2026-12-06", TravelTimeTable.LinksHash(links));
 
         file.Position = 0;
         var read = TravelTimeTable.Read(file);
+        // The links table it was built with: the same file (whatever its line ends) matches, a changed one doesn't.
+        Assert.Equal(TravelTimeTable.LinksHash(links), read.Links);
+        Assert.Equal(TravelTimeTable.LinksHash("{\"format\": 1}\r\n"u8.ToArray()), read.Links);
+        Assert.NotEqual(TravelTimeTable.LinksHash("{\"format\": 2}\n"u8.ToArray()), read.Links);
         Assert.Equal([5u, 6u, 7u], read.Claimed);
         Assert.Equal(new HashSet<uint> { 5, 6 }, read.Zones.ToHashSet());
         Assert.Equal(skipped.OrderBy(s => s.Territory).ThenBy(s => s.Aetheryte), read.Left);

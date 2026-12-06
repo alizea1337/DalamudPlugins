@@ -82,8 +82,10 @@ public sealed class TravelTableCommand : ICommand
         var cell = GroundBench.Number(args, "--cell") ?? TravelTimeGrid.CellSize;
         var threads = GroundBench.Threads(args);
         var fixTable = NavFixTable.Read(File.ReadAllText(Path.Combine(GroundBench.Resources(), "nav-fixes.json")));
+        var linkBytes = File.ReadAllBytes(LinksFile);
         LinkTable linkTable;
-        using (var linkFile = File.OpenRead(Path.Combine(GroundBench.Resources(), "links.json"))) linkTable = LinkTable.Read(linkFile);
+        using (var linkFile = new MemoryStream(linkBytes)) linkTable = LinkTable.Read(linkFile);
+        var linksHash = TravelTimeTable.LinksHash(linkBytes);
         var territories = bench.Game.GetExcelSheet<TerritoryType>()!;
 
         var built = new List<ZoneTimeGrid>();
@@ -150,10 +152,18 @@ public sealed class TravelTableCommand : ICommand
         if (kept != null) skipped.AddRange(kept.Left.Where(s => !redone.Contains(s.Territory)));
         var source = "the installed game's files (zones, collision, Aetheryte, Level, MapMarker, TerritoryType), read by navlab traveltable";
         var date = DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        // A build of some zones over a table built with another links table can't vouch for the zones it keeps: it keeps that table's hash,
+        // so the check still says to rebuild the whole table.
+        var writtenHash = linksHash;
+        if (kept != null && kept.Links != linksHash)
+        {
+            writtenHash = kept.Links;
+            Console.WriteLine("  warning: links.json changed since the kept zones were built; build all to bring the whole table up to date");
+        }
         using (var output = File.Create(file))
         {
-            if (kept != null) TravelTimeTable.Write(output, claimed, skipped, kept, built, source, date);
-            else TravelTimeTable.Write(output, claimed, skipped, built, source, date);
+            if (kept != null) TravelTimeTable.Write(output, claimed, skipped, kept, built, source, date, writtenHash);
+            else TravelTimeTable.Write(output, claimed, skipped, built, source, date, writtenHash);
         }
         Console.WriteLine($"wrote {file}: {new FileInfo(file).Length / 1024.0:0} KB, {built.Count} zones built in {clock.Elapsed.TotalMinutes:0.0} min, "
             + $"{skipped.Count(s => s.Aetheryte == 0 && redone.Contains(s.Territory))} zones and {skipped.Count(s => s.Aetheryte != 0 && redone.Contains(s.Territory))} aetherytes left out");
@@ -195,6 +205,9 @@ public sealed class TravelTableCommand : ICommand
         }
         return 0;
     }
+
+    /// <summary>The shipped links table, which the floods cross and the table's hash names.</summary>
+    private static string LinksFile => Path.Combine(GroundBench.Resources(), "links.json");
 
     /// <summary>How many of the grid's cells have any ground in them (joined to an aetheryte or not), for the account.</summary>
     private static int WithGround(GroundMap map, ZoneTimeGrid grid)
@@ -258,6 +271,9 @@ public sealed class TravelTableCommand : ICommand
             throw new BenchException($"The travel-time table can't be read: {e.Message}. Rebuild it with navlab traveltable build.");
         }
         var problems = table.Problems().ToList();
+        // The floods crossed the zones' links: a changed links table changes the times.
+        if (table.Links != TravelTimeTable.LinksHash(File.ReadAllBytes(LinksFile)))
+            problems.Add("links.json differs from the one the table was built with (lifts, ferries and shards changed): rebuild the whole table");
         var game = ZonesWithAetherytes(bench);
         var claimed = table.Claimed.ToHashSet();
         foreach (var zone in game.Keys.Where(z => !claimed.Contains(z)))
