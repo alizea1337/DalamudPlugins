@@ -360,7 +360,6 @@
  "Crafting {0}× {1} from your bags, with {2} parts made first.": "Stelle {0}× {1} aus deinen Taschen her, zuerst {2} Zwischenteile.",
  "Crafting {0}× {1} from your bags.": "Stelle {0}× {1} aus deinen Taschen her.",
  "Crafts the recipe from your bags, the parts it needs first.": "Stellt das Rezept aus deinen Taschen her, die nötigen Zwischenteile zuerst.",
- "Crafts the recipe open in the game's crafting log as often as you like, from what's in your bags. Nothing is gathered, bought or fetched from retainers.": "Stellt das im Herstellungslogbuch des Spiels geöffnete Rezept so oft her, wie du möchtest, aus dem, was in deinen Taschen ist. Nichts wird gesammelt, gekauft oder von Gehilfen geholt.",
  "Done: crafted {0}× {1}.": "Fertig: {0}× {1} hergestellt.",
  "Ends the crafting.": "Beendet das Herstellen.",
  "Enough for 1 craft": "Genug für 1 Herstellung",
@@ -4586,7 +4585,6 @@
  "time of day": "Tageszeit",
  "two-class": "Zwei-Klassen",
  "Selected missions": "Ausgewählte Missionen",
- "Takes the ticked missions and aims each at gold. While none of them is on the board, it takes the best other mission, so the board changes. Every mission not yet done on gold starts ticked, and one done on gold unticks itself.": "Nimmt die angehakten Missionen und zielt bei jeder auf Gold. Solange keine davon auf der Tafel ist, nimmt der Lauf die beste andere Mission, damit sich die Tafel ändert. Jede Mission, die noch nicht mit Gold erledigt ist, ist zu Beginn angehakt, und eine mit Gold erledigte verliert ihren Haken von selbst.",
  "Missions to do on gold": "Missionen, die mit Gold erledigt werden sollen",
  "Tick a class above to see its missions.": "Hake oben eine Klasse an, um ihre Missionen zu sehen.",
  "Which missions are done on gold shows once you're on a planet; until then every mission counts as not done.": "Welche Missionen mit Gold erledigt sind, siehst du, sobald du auf einem Planeten bist; bis dahin gilt jede Mission als nicht erledigt.",
@@ -4614,5 +4612,16 @@
  "{0} don't reach gold with this gear (see the log)": "{0} erreichen mit dieser Ausrüstung kein Gold (siehe Protokoll)",
  "{0} can't be taken as things are set (see each one's note under Selected missions)": "{0} können mit den aktuellen Einstellungen nicht genommen werden (siehe den Hinweis bei jeder unter „Ausgewählte Missionen“)",
  "Every ticked mission the run can take is done on gold. Still ticked: {0}.": "Jede angehakte Mission, die der Lauf nehmen kann, ist mit Gold erledigt. Noch angehakt: {0}.",
- "Not taken even when ticked: {0}.": "Wird auch angehakt nicht genommen: {0}."
+ "Not taken even when ticked: {0}.": "Wird auch angehakt nicht genommen: {0}.",
+ "Both targets reached": "Beide Ziele erreicht",
+ "First target reached": "Erstes Ziel erreicht",
+ "Done, score not noted": "Erledigt, Punkte nicht notiert",
+ "Ticked, but the loop can't do it: {0}": "Angehakt, aber die Schleife kann sie nicht machen: {0}",
+ "Working out the rotation of a ticked mission ({0})": "Die Rotation einer angehakten Mission wird berechnet ({0})",
+ "{0}: the rotation still isn't worked out after {1:0} minutes, so another mission is taken meanwhile.": "{0}: Die Rotation ist nach {1:0} Minuten noch nicht berechnet, deshalb wird solange eine andere Mission genommen.",
+ "Takes the ticked missions and aims each at gold. While none of them is on the board, it takes the best other mission, so the board changes. Every mission not yet done on gold starts ticked, and one done on gold unticks itself. Master missions have no gold: they count as done once a run reaches both mastery score targets.": "Nimmt die angehakten Missionen und zielt bei jeder auf Gold. Solange keine davon auf der Tafel ist, nimmt es die beste andere Mission, damit sich die Tafel ändert. Jede Mission, die noch nicht mit Gold erledigt ist, ist zu Beginn angehakt, und eine mit Gold erledigte verliert ihren Haken von selbst. Meistermissionen haben kein Gold: Sie gelten als erledigt, sobald ein Durchgang beide Meisterschaftsziele erreicht.",
+ "{0} ticked, {1} of {2} on gold and {3} of {4} master missions with both targets on {5}": "{0} angehakt, {1} von {2} mit Gold und {3} von {4} Meistermissionen mit beiden Zielen auf {5}",
+ "Both mastery score targets reached already. Tick it to do it again; reaching both again unticks it.": "Beide Meisterschaftsziele schon erreicht. Hake sie an, um sie noch einmal zu machen; wenn wieder beide erreicht sind, ist der Haken wieder weg.",
+ "Done before, but Provenance didn't note which targets it reached, so it stays ticked.": "Schon erledigt, aber Provenance hat nicht notiert, welche Ziele erreicht wurden, deshalb bleibt sie angehakt.",
+ "Crafts the recipe open in the game's crafting log as often as you like, from what's in your bags. Nothing is gathered, bought or fetched from retainers.": "Stellt das im Herstellungslogbuch des Spiels geöffnete Rezept so oft her, wie du möchtest, aus dem, was in deinen Taschen ist. Nichts wird gesammelt, gekauft oder von Gehilfen geholt."
 }

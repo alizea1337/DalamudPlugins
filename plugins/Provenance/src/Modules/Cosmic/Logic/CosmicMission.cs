@@ -273,6 +273,9 @@ public sealed record CosmicMission(
     public GatherGoal Goal => IsCraft ? GatherGoal.None : Objective?.Goal ?? GatherGoal.None;
 
     public bool Mastery => Goal is GatherGoal.ToolMastery or GatherGoal.FishToolMastery;
+
+    /// <summary>The highest <see cref="MasteryStage"/>: both mastery score targets reached.</summary>
+    public const int TopMasteryStage = 2;
     public bool MasteryStagesKnown => Objectives is { Count: 3 } stages && stages.All(o => o.Text == stages[0].Text)
         && stages[0].Bronze > 0 && stages[1].Bronze > stages[0].Bronze && stages[2].Bronze == 0;
 

@@ -11,33 +11,52 @@ namespace Provenance.Modules.Cosmic.Logic;
 public sealed record SelectionPick(MissionChoice? Choice, bool Selected, IReadOnlyList<SkippedMission> BelowGold);
 
 /// <summary>
+/// How far a mission has got, in its own terms: gold for most missions, both mastery score targets for a Tool Mastery
+/// mission. <see cref="DoneInFull"/> is what the "Selected missions" goal aims at.
+/// </summary>
+public enum MissionStanding
+{
+    NotDone,
+    Done,
+    DoneInFull,
+}
+
+/// <summary>
 /// The "Selected missions" goal's ticks, kept in the settings. Only the player's changes are stored, so every mission not
-/// yet done on gold counts as ticked without being listed, and one done on gold drops out by itself: <see cref="Unticked"/>
-/// holds missions short of gold the player left out, <see cref="Ticked"/> missions already on gold ticked to do again.
+/// yet done in full counts as ticked without being listed, and one done in full drops out by itself: <see cref="Unticked"/>
+/// holds missions short of it the player left out, <see cref="Ticked"/> missions already done in full ticked to do again.
+/// "Done in full" is gold, or for a Tool Mastery mission both of its score targets (<see cref="StandingOf"/>).
 /// </summary>
 public sealed class MissionSelection
 {
-    /// <summary>Missions not yet on gold the player unticked.</summary>
+    /// <summary>Missions not yet done in full the player unticked.</summary>
     public HashSet<uint> Unticked { get; set; } = new();
 
-    /// <summary>Missions already on gold the player ticked again; a new gold unticks them.</summary>
+    /// <summary>Missions already done in full the player ticked again; doing it in full again unticks them.</summary>
     public HashSet<uint> Ticked { get; set; } = new();
 
-    /// <param name="golded">The game has the mission down as done on gold.</param>
+    /// <param name="golded">The mission is done in full (the game has it down as gold; Tool Mastery: <see cref="StandingOf"/>).</param>
     public bool IsSelected(uint mission, bool golded) => golded ? Ticked.Contains(mission) : !Unticked.Contains(mission);
 
-    public void Set(uint mission, bool golded, bool on)
+    /// <param name="golded">
+    /// Whether it's done in full; null while that isn't known (the game hasn't said yet): the tick then holds either way, so
+    /// a mission ticked before the game said it was on gold stays ticked once it does.
+    /// </param>
+    public void Set(uint mission, bool? golded, bool on)
     {
-        if (golded)
+        if (golded != false)
         {
             if (on) Ticked.Add(mission);
             else Ticked.Remove(mission);
         }
-        else if (on) Unticked.Remove(mission);
-        else Unticked.Add(mission);
+        if (golded != true)
+        {
+            if (on) Unticked.Remove(mission);
+            else Unticked.Add(mission);
+        }
     }
 
-    /// <summary>A run reported the mission on gold: it's unticked from now on (the game counts it as golded).</summary>
+    /// <summary>A run reported the mission done in full: it's unticked from now on.</summary>
     public void GoldReached(uint mission)
     {
         Ticked.Remove(mission);
@@ -45,15 +64,66 @@ public sealed class MissionSelection
     }
 
     /// <summary>
-    /// A mission the selector lists: one with a gold to reach that the loop can do (no red alert missions, which the alert
-    /// takes, and no Tool Mastery, which has a score instead of a gold).
+    /// A mission the selector lists: one the loop can do with something to reach, a gold or (Tool Mastery) both score
+    /// targets; no red alert missions, which the alert takes.
     /// </summary>
     public static bool Listable(CosmicMission m)
-        => !m.Is(MissionKind.Critical) && !m.Is(MissionKind.Master) && m.Gold > 0 && CosmicBoard.WorkProblem(m) == null;
+        => !m.Is(MissionKind.Critical) && CosmicBoard.WorkProblem(m) == null
+           && (m.Mastery ? m.MasteryStagesKnown : !m.Is(MissionKind.Master) && m.Gold > 0);
+
+    /// <summary>How far a mission has got.</summary>
+    /// <param name="completed">The game has it down as done.</param>
+    /// <param name="golded">The game has it down as done on gold (for Tool Mastery only "done": it has no gold).</param>
+    /// <param name="bestMasteryStage">Tool Mastery: the highest stage a reported run reached (<see cref="MissionRecord.BestMasteryStage"/>).</param>
+    public static MissionStanding StandingOf(CosmicMission m, bool completed, bool golded, int bestMasteryStage)
+        => m.Mastery
+            ? bestMasteryStage >= CosmicMission.TopMasteryStage ? MissionStanding.DoneInFull
+                : bestMasteryStage > 0 || completed || golded ? MissionStanding.Done : MissionStanding.NotDone
+            : golded ? MissionStanding.DoneInFull : completed ? MissionStanding.Done : MissionStanding.NotDone;
+
+    /// <summary>A reported run did the mission in full: gold, or both mastery score targets.</summary>
+    public static bool ReachedInFull(CosmicMission m, Tier tier, int missionScore)
+        => m.Mastery ? m.MasteryStage((uint)Math.Max(0, missionScore)) >= CosmicMission.TopMasteryStage : tier == Tier.Gold;
+
+    /// <summary>The selector's badge for how far the mission has got, or null when it hasn't been done.</summary>
+    public static string? Badge(CosmicMission m, MissionStanding standing, int bestMasteryStage) => standing switch
+    {
+        MissionStanding.DoneInFull => m.Mastery ? L("Both targets reached") : L("Gold"),
+        MissionStanding.Done => !m.Mastery ? L("Done, not on gold")
+            : bestMasteryStage > 0 ? L("First target reached") : L("Done, score not noted"),
+        _ => null,
+    };
 
     /// <summary>
-    /// The pick from a ranked board: the best ticked mission that reaches gold, else the best mission of all, taken
-    /// meanwhile so the board changes. Ticked missions short of gold come back with their reason.
+    /// The kinds a board reading looks for: the run's extras, and under "Selected missions" every kind a tick can let in
+    /// (chained, weather, time, and Tool Mastery while a ticked master mission is still to do).
+    /// </summary>
+    public static MissionKind BoardKinds(MissionKind enabled, bool selectedGoal, bool tickedMasteryLeft)
+        => !selectedGoal ? enabled
+            : enabled | MissionKind.Chained | MissionKind.Weather | MissionKind.Time | (tickedMasteryLeft ? MissionKind.Master : MissionKind.None);
+
+    /// <summary>Ticked missions first, in their order, then the rest: their rotations are asked for (and worked out) first.</summary>
+    public static List<CosmicMission> TickedFirst(IEnumerable<CosmicMission> missions, Func<CosmicMission, bool> selected)
+    {
+        var all = missions.ToList();
+        return all.Where(selected).Concat(all.Where(m => !selected(m))).ToList();
+    }
+
+    /// <summary>How long a board waits for the rotations of ticked missions before taking another one meanwhile.</summary>
+    public static readonly TimeSpan TickedSolveLimit = TimeSpan.FromMinutes(3);
+
+    /// <summary>Ticked missions on the board whose rotation is still being worked out.</summary>
+    public static List<CosmicMission> StillWorkingOn(MissionRanking ranking, Func<CosmicMission, bool> selected)
+        => ranking.Skipped.Where(s => s.Reason == CosmicPicker.StillWorking && selected(s.Mission)).Select(s => s.Mission).ToList();
+
+    /// <summary>The board waits: a ticked mission's rotation is still being worked out, and not yet for <see cref="TickedSolveLimit"/>.</summary>
+    public static bool WaitsFor(MissionRanking ranking, Func<CosmicMission, bool> selected, TimeSpan waited)
+        => waited < TickedSolveLimit && StillWorkingOn(ranking, selected).Count > 0;
+
+    /// <summary>
+    /// The pick from a ranked board: the best ticked mission that reaches gold (a Tool Mastery mission has no gold: being on
+    /// the board is enough), else the best mission of all, taken meanwhile so the board changes. Ticked missions short of
+    /// gold come back with their reason.
     /// </summary>
     /// <param name="isMastery">With "Master missions" ticked: which missions are Tool Mastery, preferred for the meanwhile pick.</param>
     public static SelectionPick Pick(MissionRanking ranking, Func<CosmicMission, bool> selected, Func<CosmicMission, bool>? isMastery = null)
@@ -62,11 +132,11 @@ public sealed class MissionSelection
         MissionChoice? best = null;
         foreach (var c in ranking.Choices.Where(c => selected(c.Mission)))
         {
-            if (c.Judgement.Tier == Tier.Gold) { best ??= c; continue; }
+            if (c.Judgement.Tier == Tier.Gold || c.Mission.Mastery) { best ??= c; continue; }
             below.Add(new SkippedMission(c.Mission, ShortOfGold(c.Judgement.Reason)));
         }
         foreach (var s in ranking.Skipped.Where(s => selected(s.Mission) && s.Reason != CosmicPicker.StillWorking))
-            below.Add(new SkippedMission(s.Mission, ShortOfGold(s.Reason)));
+            below.Add(new SkippedMission(s.Mission, s.Mission.Mastery ? CannotDo(s.Reason) : ShortOfGold(s.Reason)));
         if (best != null) return new SelectionPick(best, true, below);
         // Meanwhile: never one just left out short of gold.
         var others = ranking.Choices.Where(c => !below.Any(b => b.Mission.Id == c.Mission.Id)).ToList();
@@ -75,17 +145,19 @@ public sealed class MissionSelection
     }
 
     /// <summary>
-    /// The ticked missions still to do on gold among a class's missions: listable, ticked, not given up on this run
+    /// The ticked missions still to do in full among a class's missions: listable, ticked, not given up on this run
     /// (<paramref name="shortOfGold"/>), let in by the run's settings and in a rank the class has open.
     /// </summary>
+    /// <param name="golded">Whether a mission is done in full.</param>
     public static List<CosmicMission> Remaining(IEnumerable<CosmicMission> missions, MissionSelection selection, Func<uint, bool> golded,
         IReadOnlySet<uint> shortOfGold, Func<CosmicMission, string?> kindProblem, Func<MissionRank, bool> rankOpen)
         => missions.Where(m => Listable(m) && selection.IsSelected(m.Id, golded(m.Id)) && !shortOfGold.Contains(m.Id)
             && kindProblem(m) == null && rankOpen(m.Rank)).ToList();
 
     /// <summary>
-    /// Ticked missions not yet on gold that the run still won't take, a tick or not (<paramref name="kindProblem"/> with the
-    /// extras overridden: red alerts, "Leave out EX and EX+ missions", a two-class mission's second class not chosen).
+    /// Ticked missions not yet done in full that the run still won't take, a tick or not (<paramref name="kindProblem"/>
+    /// with the extras overridden: red alerts, "Leave out EX and EX+ missions", a two-class mission's second class not
+    /// chosen, a Tool Mastery mission whose tool isn't at its final stage).
     /// </summary>
     public static List<CosmicMission> TickedButBlocked(IEnumerable<CosmicMission> missions, MissionSelection selection, Func<uint, bool> golded,
         Func<CosmicMission, string?> kindProblem)
@@ -113,4 +185,6 @@ public sealed class MissionSelection
     }
 
     private static string ShortOfGold(string reason) => L($"Ticked, but it doesn't reach gold with this gear: {reason}");
+
+    private static string CannotDo(string reason) => L($"Ticked, but the loop can't do it: {reason}");
 }

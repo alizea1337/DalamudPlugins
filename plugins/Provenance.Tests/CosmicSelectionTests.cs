@@ -202,4 +202,168 @@ public class CosmicSelectionTests
         Assert.Equal("A: Mission 1, A: Mission 2, A: Mission 3, A: Mission 4, A: Mission 5 and 2 more", MissionSelection.Names(left));
         Assert.Equal("A: Mission 1", MissionSelection.Names(left.Take(1)));
     }
+
+    // ------------------------------------------------------------------ from the 0.37.0 report: ticked weather missions passed over
+
+    [Fact]
+    public void A_tick_made_before_the_game_says_which_missions_are_on_gold_holds_once_it_does()
+    {
+        // Ticked on the page off the planet (gold unknown), then on the planet the mission turns out golded.
+        var s = new MissionSelection();
+        s.Set(1421, golded: null, on: true);
+        Assert.True(s.IsSelected(1421, golded: true));
+        Assert.True(s.IsSelected(1421, golded: false));
+        s.Set(1421, golded: null, on: false);
+        Assert.False(s.IsSelected(1421, golded: true));
+        Assert.False(s.IsSelected(1421, golded: false));
+    }
+
+    [Fact]
+    public void A_ticked_weather_mission_is_judged_with_the_weather_extra_off()
+    {
+        var weather = Craft(1421, classJob: 9, rank: MissionRank.EXPlus, kinds: MissionKind.Weather);
+        var s = new MissionSelection();
+        s.Set(weather.Id, golded: null, on: true);
+        bool Ticked(CosmicMission m) => MissionSelection.Listable(m) && s.IsSelected(m.Id, golded: true);
+
+        var sort = CosmicBoard.Sort(new uint[] { 1421 }, id => id == 1421 ? weather : null, 9,
+            m => CosmicBoard.KindProblem(m, MissionKind.Master, noEx: false, new uint[] { 9 }, extrasOverridden: Ticked(m)));
+
+        Assert.Equal(1421u, Assert.Single(sort.Candidates).Id);
+    }
+
+    [Fact]
+    public void Ticked_missions_are_judged_first_so_their_rotations_are_worked_out_first()
+    {
+        var missions = new[] { Craft(1), Craft(2), Craft(3), Craft(4) };
+        Assert.Equal(new uint[] { 3, 4, 1, 2 }, MissionSelection.TickedFirst(missions, m => m.Id >= 3).Select(m => m.Id));
+    }
+
+    [Fact]
+    public void A_ticked_mission_still_being_worked_out_is_waited_for_a_while_then_passed_over()
+    {
+        var ticked = Craft(1394);
+        var ranking = Ranked((ticked, Tier.None, -1), (Craft(1390, credits: 50), Tier.Gold, 60));
+        Assert.Contains(ranking.Skipped, x => x.Mission.Id == 1394 && x.Reason == CosmicPicker.StillWorking);
+
+        Assert.Equal(1394u, Assert.Single(MissionSelection.StillWorkingOn(ranking, m => m.Id == 1394)).Id);
+        Assert.Empty(MissionSelection.StillWorkingOn(ranking, m => m.Id == 1390));
+        Assert.True(MissionSelection.WaitsFor(ranking, m => m.Id == 1394, TimeSpan.FromSeconds(63)));
+        Assert.False(MissionSelection.WaitsFor(ranking, m => m.Id == 1394, MissionSelection.TickedSolveLimit));
+        Assert.False(MissionSelection.WaitsFor(ranking, m => m.Id == 1390, TimeSpan.FromSeconds(1)));
+    }
+
+    // ------------------------------------------------------------------ master missions
+
+    /// <summary>A miner's Tool Mastery mission as Auxesia's data has it: three objectives on text 312, scores 2,250 then 7,500 then open.</summary>
+    private static CosmicMission MinerMastery(uint id, int credits = 60, int[]? bronzes = null)
+    {
+        MissionObjective Stage(int bronze) => new(312, GatherGoal.ToolMastery, 1, bronze, 4, new MissionMarker(-475, 135, 120),
+            Array.Empty<MissionTarget>(), Array.Empty<uint>(), StellarAction.GreaterReach, 0) { BonusSeconds = 60 };
+        var stages = (bronzes ?? new[] { 2250, 7500, 0 }).Select(Stage).ToArray();
+        return new CosmicMission(id, "Auxesia Geological Research", Planet.Auxesia, 16, 0, MissionRank.EXPlus, MissionKind.Master, 120, 0, 0,
+            Array.Empty<MissionStep>(), 0, 0, Array.Empty<MissionTarget>(), StellarAction.GreaterReach, 0,
+            new MissionReward(credits, 40, 0, 52092, 120), Marker: stages[0].Marker, Objectives: stages);
+    }
+
+    [Fact]
+    public void A_gatherers_master_mission_is_listed_but_not_one_with_broken_stages()
+    {
+        Assert.True(MissionSelection.Listable(MinerMastery(1619)));
+        Assert.False(MissionSelection.Listable(MinerMastery(1620, bronzes: new[] { 2250, 0, 0 })));
+    }
+
+    [Fact]
+    public void A_master_mission_is_done_in_full_once_both_score_targets_were_reached()
+    {
+        var m = MinerMastery(1619);
+        Assert.Equal(MissionStanding.NotDone, MissionSelection.StandingOf(m, completed: false, golded: false, bestMasteryStage: 0));
+        Assert.Equal(MissionStanding.Done, MissionSelection.StandingOf(m, completed: false, golded: false, bestMasteryStage: 1));
+        Assert.Equal(MissionStanding.DoneInFull, MissionSelection.StandingOf(m, completed: false, golded: false, bestMasteryStage: CosmicMission.TopMasteryStage));
+        // The game's own flags say nothing about the targets: done, never in full.
+        Assert.Equal(MissionStanding.Done, MissionSelection.StandingOf(m, completed: true, golded: true, bestMasteryStage: 0));
+    }
+
+    [Fact]
+    public void Other_missions_are_done_in_full_on_gold()
+    {
+        var m = Craft(1);
+        Assert.Equal(MissionStanding.NotDone, MissionSelection.StandingOf(m, false, false, 0));
+        Assert.Equal(MissionStanding.Done, MissionSelection.StandingOf(m, true, false, 0));
+        Assert.Equal(MissionStanding.DoneInFull, MissionSelection.StandingOf(m, true, true, 0));
+        Assert.Equal(MissionStanding.NotDone, MissionSelection.StandingOf(m, false, false, CosmicMission.TopMasteryStage));
+    }
+
+    [Fact]
+    public void The_badge_says_how_far_a_mission_got_in_its_own_terms()
+    {
+        Assert.Null(MissionSelection.Badge(Craft(1), MissionStanding.NotDone, 0));
+        Assert.Equal("Gold", MissionSelection.Badge(Craft(1), MissionStanding.DoneInFull, 0));
+        Assert.Equal("Done, not on gold", MissionSelection.Badge(Craft(1), MissionStanding.Done, 0));
+        var mastery = MinerMastery(1619);
+        Assert.Equal("Both targets reached", MissionSelection.Badge(mastery, MissionStanding.DoneInFull, 2));
+        Assert.Equal("First target reached", MissionSelection.Badge(mastery, MissionStanding.Done, 1));
+        Assert.Equal("Done, score not noted", MissionSelection.Badge(mastery, MissionStanding.Done, 0));
+    }
+
+    [Fact]
+    public void A_master_mission_short_of_its_top_stage_starts_ticked_and_reaching_it_unticks_it()
+    {
+        var s = new MissionSelection();
+        var m = MinerMastery(1619);
+        Assert.True(s.IsSelected(m.Id, MissionSelection.StandingOf(m, true, false, 1) == MissionStanding.DoneInFull));
+        Assert.False(s.IsSelected(m.Id, MissionSelection.StandingOf(m, true, false, 2) == MissionStanding.DoneInFull));
+        Assert.True(MissionSelection.ReachedInFull(m, Tier.None, m.Objectives![1].Bronze));
+        Assert.False(MissionSelection.ReachedInFull(m, Tier.Gold, m.Objectives![1].Bronze - 1));
+        Assert.True(MissionSelection.ReachedInFull(Craft(1), Tier.Gold, 0));
+        Assert.False(MissionSelection.ReachedInFull(Craft(1), Tier.Silver, 99999));
+    }
+
+    [Fact]
+    public void A_ticked_master_mission_on_the_board_is_taken_though_it_has_no_gold()
+    {
+        var mastery = MinerMastery(1619, credits: 1);
+        var ranking = new MissionRanking(new[]
+        {
+            new MissionChoice(Craft(2, credits: 50), new Judgement(Tier.Gold, Basis.Estimated, "x", 60), 250, 15000, 250, 15000),
+            new MissionChoice(mastery, new Judgement(Tier.Bronze, Basis.Estimated, "x", 60), 1, 60, 1, 60),
+        }, Array.Empty<SkippedMission>(), false);
+
+        var pick = MissionSelection.Pick(ranking, m => m.Id == 1619);
+
+        Assert.Equal(1619u, pick.Choice!.Mission.Id);
+        Assert.True(pick.Selected);
+        Assert.Empty(pick.BelowGold);
+    }
+
+    [Fact]
+    public void A_ticked_master_mission_left_brings_the_Tool_Mastery_tab_into_the_reading()
+    {
+        Assert.Equal(MissionKind.Chained | MissionKind.Weather | MissionKind.Time,
+            MissionSelection.BoardKinds(MissionKind.None, selectedGoal: true, tickedMasteryLeft: false));
+        Assert.Equal(MissionKind.Chained | MissionKind.Weather | MissionKind.Time | MissionKind.Master,
+            MissionSelection.BoardKinds(MissionKind.None, selectedGoal: true, tickedMasteryLeft: true));
+        Assert.Equal(MissionKind.Weather, MissionSelection.BoardKinds(MissionKind.Weather, selectedGoal: false, tickedMasteryLeft: true));
+        Assert.Contains(BoardTab.Mastery, CosmicBoard.TabsToRead(MissionSelection.BoardKinds(MissionKind.None, true, true), Planet.Auxesia));
+    }
+
+    [Fact]
+    public void A_ticked_master_mission_still_respects_leaving_out_EX_and_the_tool_stage()
+    {
+        var mastery = MinerMastery(1619);
+        Assert.Equal(CosmicBoard.ExLeftOut, CosmicBoard.KindProblem(mastery, MissionKind.None, noEx: true, new uint[] { 16 }, extrasOverridden: true));
+        Assert.Null(CosmicBoard.KindProblem(mastery, MissionKind.None, noEx: false, new uint[] { 16 }, extrasOverridden: true));
+        Assert.NotNull(CosmicBoard.MasteryProblem(mastery, CosmicTools.FinalStage - 1));
+    }
+
+    [Fact]
+    public void A_mastery_run_notes_the_best_stage_it_reached()
+    {
+        var record = new MissionRecord();
+        record.NoteMastery(1);
+        record.NoteMastery(0);
+        Assert.Equal(1, record.BestMasteryStage);
+        record.NoteMastery(2);
+        Assert.Equal(2, record.BestMasteryStage);
+    }
 }

@@ -60,6 +60,14 @@ public sealed class MissionRecord
     public int MiracleGoldQuality { get; set; }
     public int MiracleBelowGoldQuality { get; set; }
 
+    /// <summary>
+    /// A Tool Mastery mission: the highest mastery stage a reported run reached (0 to <see cref="CosmicMission.TopMasteryStage"/>).
+    /// The game keeps no such number, so only runs Provenance reported count.
+    /// </summary>
+    public int BestMasteryStage { get; set; }
+
+    public void NoteMastery(int stage) => BestMasteryStage = Math.Max(BestMasteryStage, Math.Clamp(stage, 0, CosmicMission.TopMasteryStage));
+
     /// <summary>Notes what a run with Material Miracle came to, by the quality its rotation alone was planned to reach.</summary>
     public void AddMiracle(Tier tier, int quality)
     {

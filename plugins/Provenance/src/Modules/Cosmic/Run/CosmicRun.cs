@@ -858,8 +858,10 @@ internal sealed unsafe class CosmicRun : IActivity
         if (ToCraftingPlace()) return;
         if (Game.Cosmic.BoardOpen)
         {
-            // A ticked mission is taken whatever the extras say, so "Selected missions" reads the provisional tab too.
-            var kinds = Settings.EnabledKinds() | (Settings.Goal == CosmicGoal.SelectedMissions ? MissionKind.Chained | MissionKind.Weather | MissionKind.Time : MissionKind.None);
+            // A ticked mission is taken whatever the extras say, so "Selected missions" reads the provisional tab too, and
+            // the Tool Mastery tab while a ticked master mission of the class is still to do.
+            var selectedGoal = Settings.Goal == CosmicGoal.SelectedMissions;
+            var kinds = MissionSelection.BoardKinds(Settings.EnabledKinds(), selectedGoal, selectedGoal && SelectedLeft(classJob).Any(m => m.Mastery));
             tabs = CosmicBoard.TabsToRead(kinds, Game.Cosmic.CurrentPlanet, !masteryTabBroken);
             tab = 0;
             tabClicked = false;
@@ -948,10 +950,11 @@ internal sealed unsafe class CosmicRun : IActivity
         var job = core.Plans.Profile?.Job(classJob);
         if (job == null) { Finish(L($"{CosmicPlanner.JobName(classJob)}'s stats aren't known. Check your character on the Character page."), true); return; }
         var selectedGoal = Settings.Goal == CosmicGoal.SelectedMissions;
-        bool Ticked(CosmicMission m) => selectedGoal && MissionSelection.Listable(m) && Settings.Selection.IsSelected(m.Id, Game.Cosmic.Golded(m.Id));
+        bool Ticked(CosmicMission m) => selectedGoal && MissionSelection.Listable(m) && Settings.Selection.IsSelected(m.Id, module.Planner.DoneInFull(m));
         var board = CosmicBoard.Sort(offered, data.Mission, classJob, m => refused.Contains(m.Id) ? CosmicBoard.Refused
             : CosmicBoard.MasteryProblem(m, CosmicResearch.Tool(m.ClassJob)?.Held) ?? Settings.KindProblem(m, Ticked(m)));
-        var candidates = board.Candidates.ToList();
+        // Ticked missions are judged first, so their rotations are asked for (and worked out) before the rest of the board's.
+        var candidates = selectedGoal ? MissionSelection.TickedFirst(board.Candidates, Ticked) : board.Candidates.ToList();
         var consumables = CosmicPlanner.InUse(core);
         var byClass = CosmicPlanner.ByClass(Settings.Goal);
         var worth = module.Planner.Worth(Settings, data, classJob, candidates);
@@ -989,12 +992,18 @@ internal sealed unsafe class CosmicRun : IActivity
         if (solving > 0)
         {
             var waited = DateTime.UtcNow - judgingSince;
-            if (waited < TimeSpan.FromSeconds(Raphael.ThinkSeconds) || ranking.Best == null && waited < TimeSpan.FromMinutes(5))
+            // A ticked mission still being worked out is waited for longer: taking another meanwhile would pass it over.
+            var tickedWaiting = selectedGoal && MissionSelection.WaitsFor(ranking, Ticked, waited);
+            if (waited < TimeSpan.FromSeconds(Raphael.ThinkSeconds) || ranking.Best == null && waited < TimeSpan.FromMinutes(5) || tickedWaiting)
             {
-                Status = L($"Working out rotations for the board's missions ({candidates.Count - solving} of {candidates.Count})");
+                Status = tickedWaiting && waited >= TimeSpan.FromSeconds(Raphael.ThinkSeconds)
+                    ? L($"Working out the rotation of a ticked mission ({MissionSelection.Names(MissionSelection.StillWorkingOn(ranking, Ticked))})")
+                    : L($"Working out rotations for the board's missions ({candidates.Count - solving} of {candidates.Count})");
                 Wait(0.5);
                 return;
             }
+            if (selectedGoal && MissionSelection.StillWorkingOn(ranking, Ticked) is { Count: > 0 } unsolved)
+                Log(L($"{MissionSelection.Names(unsolved)}: the rotation still isn't worked out after {MissionSelection.TickedSolveLimit.TotalMinutes:0} minutes, so another mission is taken meanwhile."), true);
             if (ranking.Best == null) { Finish(L("Working out the rotations for the board's missions took too long."), true); return; }
         }
         if (classJob is 16 or 17 or 18) LogGatherJudgements(candidates.Where(m => m.IsOwnMission));
@@ -1451,14 +1460,18 @@ internal sealed unsafe class CosmicRun : IActivity
                 if (miracleUsed) record.AddMiracle(tier, quality);
                 if (m.IsOwnMission && !m.Mastery && !gatherFailed) record.AddGatherRun(tier, reportedScore, seconds);
             }
+            // Tool Mastery: the game keeps no best stage, so the one reported is noted (resumed runs count too: the score is the game's).
+            if (m.Mastery)
+            {
+                if (!Settings.Records.TryGetValue(m.Id, out var mastery)) Settings.Records[m.Id] = mastery = new MissionRecord();
+                mastery.NoteMastery(m.MasteryStage((uint)Math.Max(0, reportedScore)));
+                DebugLog.Write("cosmic", $"Tool Mastery {m.Id}: score {reportedScore}, stage {m.MasteryStage((uint)Math.Max(0, reportedScore))}, best {mastery.BestMasteryStage}");
+            }
             resumed = craftFailed = gatherFailed = false;
             Missions++;
             side.ReportedMission();
-            if (tier == Tier.Gold)
-            {
-                Golds++;
-                Settings.Selection.GoldReached(m.Id);
-            }
+            if (tier == Tier.Gold) Golds++;
+            if (MissionSelection.ReachedInFull(m, tier, reportedScore)) Settings.Selection.GoldReached(m.Id);
             var below = !m.Mastery && tier < expected;
             var note = below ? L($" (expected {expected.Word()}; noted for next time)") : "";
             var scoreText = scoreGained is > 0 ? L($", +{scoreGained:N0} class score") : "";
@@ -1825,15 +1838,22 @@ internal sealed unsafe class CosmicRun : IActivity
         module.Planner.Candidates(data, planet, job, level, Game.Cosmic.Loaded, out var closed);
         var shut = closed.Where(c => c.Reason != CosmicPlanner.ExLeftOut).Select(c => c.Mission.Rank).ToHashSet();
         return MissionSelection.Remaining(data.For(planet, job).Where(m => m.ClassJob == job && !refused.Contains(m.Id)), Settings.Selection,
-            Game.Cosmic.Golded, shortOfGold, m => Settings.KindProblem(m, extrasOverridden: true), rank => !shut.Contains(rank));
+            module.Planner.DoneInFull, shortOfGold, TickProblem, rank => !shut.Contains(rank));
     }
+
+    /// <summary>
+    /// Why a ticked mission still isn't taken: a tick overrides the extras, not red alerts, "Leave out EX and EX+ missions",
+    /// a missing second class or a Tool Mastery mission's tool short of its final stage.
+    /// </summary>
+    public string? TickProblem(CosmicMission m)
+        => CosmicBoard.MasteryProblem(m, CosmicResearch.Tool(m.ClassJob)?.Held) ?? Settings.KindProblem(m, extrasOverridden: true);
 
     /// <summary>The closing words of "Selected missions": done on gold, and what's ticked but short of gold or still left out.</summary>
     private string SelectionDone()
     {
         var blocked = Data is { } data && CosmicPlanner.TargetPlanet(Settings) is { } planet
             ? Settings.Classes.SelectMany(c => MissionSelection.TickedButBlocked(data.For(planet, c).Where(m => m.ClassJob == c), Settings.Selection,
-                Game.Cosmic.Golded, m => Settings.KindProblem(m, extrasOverridden: true))).Distinct().ToList()
+                module.Planner.DoneInFull, TickProblem)).Distinct().ToList()
             : new List<CosmicMission>();
         if (shortOfGold.Count == 0 && blocked.Count == 0) return L("Every ticked mission is done on gold.");
         var parts = new List<string>();

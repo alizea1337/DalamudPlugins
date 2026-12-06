@@ -733,6 +733,16 @@ internal sealed class CosmicPlanner
 
     public MissionRecord? Record(uint mission) => core.Config.Cosmic.Records.GetValueOrDefault(mission);
 
+    /// <summary>How far a mission has got: the game's done and gold flags, and for Tool Mastery the best stage a reported run reached.</summary>
+    public MissionStanding Standing(CosmicMission m)
+        => MissionSelection.StandingOf(m, Game.Cosmic.Completed(m.Id), Game.Cosmic.Golded(m.Id), Record(m.Id)?.BestMasteryStage ?? 0);
+
+    /// <summary>Done in full, for the "Selected missions" ticks (gold, or both mastery score targets); false for a mission the data lacks.</summary>
+    public bool DoneInFull(CosmicMission m) => Standing(m) == MissionStanding.DoneInFull;
+
+    /// <inheritdoc cref="DoneInFull(CosmicMission)"/>
+    public bool DoneInFull(uint mission) => core.Plans.Catalog?.Cosmic().Mission(mission) is { } m ? DoneInFull(m) : Game.Cosmic.Golded(mission);
+
     /// <summary>Why an EX or EX+ mission isn't taken while they're left out.</summary>
     public static string ExLeftOut => CosmicBoard.ExLeftOut;
 
