@@ -104,8 +104,8 @@ internal static class DebugLog
 
     /// <summary>
     /// The day's lines that no run's file holds: those written after the newest run file was last written to (all of
-    /// them when there's none), the last <paramref name="max"/>, oldest first, yesterday's too while the newest run file
-    /// is from before today (a report just after midnight). Trips and actions outside a run only go to the day's file.
+    /// them when there's none), the last <paramref name="max"/>, oldest first, yesterday's too in the first two hours of a day
+    /// while the newest run file is from before today (a report just after midnight). Trips and actions outside a run only go to the day's file.
     /// </summary>
     public static IReadOnlyList<string> TodayAfterLastRun(int max)
     {
@@ -119,10 +119,10 @@ internal static class DebugLog
                 var newest = new[] { current, previous }.Where(f => f != null && File.Exists(f))
                     .Select(f => (DateTime?)File.GetLastWriteTime(f!)).Max();
                 var days = new List<(DateOnly, IReadOnlyList<string>)>();
-                foreach (var day in newest is { } end && end >= now.Date ? new[] { now } : new[] { now.AddDays(-1), now })
+                foreach (var day in Logic.Diagnostics.DailyLogTail.DaysToRead(now, newest))
                 {
-                    var file = DayFile(folder, day);
-                    if (File.Exists(file)) days.Add((DateOnly.FromDateTime(day), File.ReadAllLines(file)));
+                    var file = DayFile(folder, day.ToDateTime(TimeOnly.MinValue));
+                    if (File.Exists(file)) days.Add((day, File.ReadAllLines(file)));
                 }
                 return Logic.Diagnostics.DailyLogTail.Across(days, newest, max);
             }

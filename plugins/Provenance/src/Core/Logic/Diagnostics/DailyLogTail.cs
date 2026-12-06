@@ -22,8 +22,30 @@ public static class DailyLogTail
     /// </summary>
     public static IReadOnlyList<string> Across(IEnumerable<(DateOnly Day, IReadOnlyList<string> Lines)> days, DateTime? after, int max)
     {
-        var all = days.SelectMany(d => After(d.Day, d.Lines, after, int.MaxValue)).ToList();
-        return all.Skip(Math.Max(0, all.Count - max)).ToList();
+        var all = days.SelectMany(d => After(d.Day, d.Lines, after, int.MaxValue).Select(l => (d.Day, Line: l))).ToList();
+        var result = new List<string>();
+        DateOnly? shown = null;
+        // The times alone don't say which day: a date line opens each day's lines.
+        foreach (var (day, line) in all.Skip(Math.Max(0, all.Count - max)))
+        {
+            if (shown != day) result.Add($"---- {day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} ----");
+            shown = day;
+            result.Add(line);
+        }
+        return result;
+    }
+
+    /// <summary>How long after midnight yesterday's file is still read (a trip just before midnight).</summary>
+    public static readonly TimeSpan AfterMidnight = TimeSpan.FromHours(2);
+
+    /// <summary>
+    /// The days whose logs to read, oldest first: today, and yesterday too in the first two hours of the day while the
+    /// newest run log (<paramref name="newestRun"/>, null when there's none) is from before today.
+    /// </summary>
+    public static IReadOnlyList<DateOnly> DaysToRead(DateTime now, DateTime? newestRun)
+    {
+        var today = DateOnly.FromDateTime(now);
+        return now - now.Date < AfterMidnight && !(newestRun >= now.Date) ? new[] { today.AddDays(-1), today } : new[] { today };
     }
 
     /// <summary>

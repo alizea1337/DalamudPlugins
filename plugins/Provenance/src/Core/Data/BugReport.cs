@@ -166,8 +166,8 @@ internal static class BugReport
             if (Game.DebugLog.TodayAfterLastRun(300) is { Count: > 0 } today)
             {
                 Section(sessions.Count == 0
-                    ? $"Debug log: today, no run yet ({today.Count} lines, oldest first)"
-                    : $"Debug log: today, after the last run's log ({today.Count} lines, oldest first)");
+                    ? $"Debug log: the day's log, no run yet ({today.Count} lines, oldest first)"
+                    : $"Debug log: the day's log after the last run's log ({today.Count} lines, oldest first)");
                 foreach (var l in today) Line(l);
             }
             else if (sessions.Count == 0 && Game.DebugLog.Recent(300) is { Count: > 0 } recent)
