@@ -25,8 +25,8 @@ internal interface IRecipeProduction
     /// <summary>Recipes of the last batch that were left out (recipe id → why): before the start, or skipped by the crafter.</summary>
     IReadOnlyDictionary<uint, string> LeftOut => EmptyLeftOut;
 
-    /// <summary>The last batch ended to wait elsewhere for a timed node: how long until it opens, and the items still to get.</summary>
-    (TimeSpan Wait, IReadOnlyCollection<uint> Items)? WindowHandBack => null;
+    /// <summary>The last batch ended to wait elsewhere for a timed node: when it opens, and the items still to get.</summary>
+    (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => null;
 
     /// <summary>The recipe being crafted right now, or 0.</summary>
     uint CraftingRecipeId => 0;

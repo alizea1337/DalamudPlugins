@@ -406,9 +406,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// The batch handed back for a closed timed node: the entries that need one of its items wait until shortly before the
     /// node opens; the others go back into the queue.
     /// </summary>
-    private void Park(IReadOnlyList<LogEntry> open, (TimeSpan Wait, IReadOnlyCollection<uint> Items) back, TimeSpan lead, DateTimeOffset now)
+    private void Park(IReadOnlyList<LogEntry> open, (DateTimeOffset Opens, IReadOnlyCollection<uint> Items) back, TimeSpan lead)
     {
-        var opens = now + back.Wait;
+        var opens = back.Opens;
         var due = opens - lead - DueAllowance;
         var entries = open.Where(e => !batchFacts.TryGetValue(e, out var f) || f.Facts.Obtain.Overlaps(back.Items)).ToList();
         if (entries.Count == 0) entries = open.ToList(); // nothing names the items: keep the whole group together
@@ -533,7 +533,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         retryFirst = false;
         if (handedBack is { } back && failure == null && open.Count > 0)
         {
-            Park(open, back, batcher.TimedLead, now);
+            Park(open, back, batcher.TimedLead);
             AfterBatch();
             return;
         }

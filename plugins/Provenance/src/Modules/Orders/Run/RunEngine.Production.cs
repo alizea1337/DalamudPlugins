@@ -60,7 +60,7 @@ internal sealed partial class RunEngine
         public bool OwnsSynthesis(uint itemId) => !Finished && run.Crafting && run.Crafter.SynthesisUnderWay
             && run.Crafter.Current?.Recipe.ItemId == itemId;
         public IReadOnlyDictionary<uint, string> LeftOut => leftOut;
-        public (TimeSpan Wait, IReadOnlyCollection<uint> Items)? WindowHandBack => run.WindowHandBack;
+        public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => run.WindowHandBack;
         public long? GilLeft => spending.Remaining(core.Config.Security.MaxGilPerRun);
         public uint CraftingRecipeId => !Finished && run.Active && run.Crafting ? run.Crafter.Current?.Recipe.RecipeId ?? 0 : 0;
         public string Status

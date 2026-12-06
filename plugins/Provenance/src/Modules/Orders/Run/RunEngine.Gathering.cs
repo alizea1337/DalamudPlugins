@@ -277,8 +277,10 @@ internal sealed partial class RunEngine
 
     private void HandBackForWindow(TimeSpan wait)
     {
-        WindowHandBack = (wait, Targets.Where(t => Left(t) > 0).Select(t => t.ItemId).Distinct().ToList());
-        var opens = DateTimeOffset.Now.Add(wait).ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
+        // The opening as a time, not a wait: the expedition may only look at it a while later.
+        var opensAt = DateTimeOffset.UtcNow + wait;
+        WindowHandBack = (opensAt, Targets.Where(t => Left(t) > 0).Select(t => t.ItemId).Distinct().ToList());
+        var opens = opensAt.LocalDateTime.ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
         Stop(L($"Only closed timed nodes left; the next opens at {opens} local time. Handing back to the expedition meanwhile."));
     }
 

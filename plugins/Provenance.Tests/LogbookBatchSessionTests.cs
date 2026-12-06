@@ -25,7 +25,7 @@ public class LogbookBatchSessionTests
         public readonly Dictionary<uint, LogBatchFacts> Facts = [];
         public readonly List<(uint[] Ids, bool HandBack)> Batches = [];
         public Dictionary<uint, string> Left = [];
-        public (TimeSpan Wait, IReadOnlyCollection<uint> Items)? HandBack;
+        public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? HandBack;
         public LogBatchLimits Room = new(100, 5, null);
         public uint CraftingNow;
         public bool Stopping, Cancelled;
@@ -56,7 +56,7 @@ public class LogbookBatchSessionTests
             return Facts.GetValueOrDefault(entry.Id) ?? Needs([Ore]);
         }
         public IReadOnlyDictionary<uint, string> LeftOut => Left;
-        public (TimeSpan Wait, IReadOnlyCollection<uint> Items)? WindowHandBack => HandBack;
+        public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => HandBack;
         public uint Crafting => CraftingNow;
         public LogBatchLimits Limits() => Room;
         public TimeSpan TimedLead => TimeSpan.FromMinutes(2);
@@ -266,7 +266,7 @@ public class LogbookBatchSessionTests
         worker.Facts[File.Id] = Needs([Ore], stack: 901);
         var run = Make(worker, Cane, File);
         Frames(run, Now, runUntil);
-        worker.HandBack = (TimeSpan.FromMinutes(60), new[] { TimedLog });
+        worker.HandBack = (Now.AddMinutes(61), new[] { TimedLog });
         worker.Finished = true;
         Frames(run, Now.AddMinutes(1), runUntil);
         return (worker, run);
@@ -295,12 +295,28 @@ public class LogbookBatchSessionTests
         var run = Make(worker, Cane, File, Saw);
         Frames(run, Now);
         Assert.Equal(Ids(Cane, File), worker.Batches[0].Ids);
-        worker.HandBack = (TimeSpan.FromMinutes(60), new[] { TimedLog });
+        worker.HandBack = (Now.AddMinutes(61), new[] { TimedLog });
         worker.Finished = true;
         Frames(run, Now.AddMinutes(1));
 
         Assert.Equal(Ids(File), worker.Batches[1].Ids); // the file needs no timed node: it goes on now
         Assert.Contains(run.TakeNotes(), n => n.StartsWith("Only closed timed nodes left for Elder Cane;"));
+    }
+
+    [Fact]
+    public void The_return_time_holds_even_when_the_hand_back_is_seen_late()
+    {
+        var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null) };
+        worker.Facts[Cane.Id] = Needs([], [TimedLog], stack: 900);
+        worker.Facts[File.Id] = Needs([Ore], stack: 901);
+        var run = Make(worker, Cane, File);
+        Frames(run, Now);
+        worker.HandBack = (Now.AddMinutes(61), new[] { TimedLog }); // the run handed back at 0:00
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(10)); // and the session only sees it at 0:10
+
+        Frames(run, Now.AddMinutes(56));
+        Assert.True(worker.Stopping);
     }
 
     [Fact]
@@ -399,7 +415,7 @@ public class LogbookBatchSessionTests
         worker.Cost[Cane.Id] = 0;
         var run = new LogSession(worker, [Cane, .. fillers], 5000);
         Frames(run, Now);
-        worker.HandBack = (TimeSpan.FromMinutes(61), new[] { TimedLog });
+        worker.HandBack = (Now.AddMinutes(62), new[] { TimedLog });
         worker.Finished = true;
         worker.Cost[Cane.Id] = 500; // its ordinary materials still to get rank it last now
         Frames(run, Now.AddMinutes(1));
@@ -445,7 +461,7 @@ public class LogbookBatchSessionTests
         var run = Make(worker, Cane, saplings, File);
         Frames(run, Now);
         Assert.Equal(Ids(Cane, saplings), worker.Batches[0].Ids);
-        worker.HandBack = (TimeSpan.FromMinutes(60), new[] { TimedLog });
+        worker.HandBack = (Now.AddMinutes(61), new[] { TimedLog });
         worker.Finished = true;
         Frames(run, Now.AddMinutes(1));
         worker.Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null); // room for one new stack now
@@ -467,7 +483,7 @@ public class LogbookBatchSessionTests
         foreach (var e in new[] { File, Saw, Pick }) worker.Facts[e.Id] = Needs([Ore], stack: 901);
         var run = Make(worker, Cane, File, Saw, Pick);
         Frames(run, Now);
-        worker.HandBack = (TimeSpan.FromMinutes(60), new[] { TimedLog });
+        worker.HandBack = (Now.AddMinutes(61), new[] { TimedLog });
         worker.Finished = true;
         Frames(run, Now.AddMinutes(1));
         Assert.Equal(Ids(File, Saw, Pick), worker.Batches[1].Ids);
