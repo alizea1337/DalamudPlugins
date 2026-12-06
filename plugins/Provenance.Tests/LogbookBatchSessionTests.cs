@@ -36,7 +36,11 @@ public class LogbookBatchSessionTests
         public bool NeedsReview { get; set; }
         public string Status => "Crafting";
         public bool? Recorded(LogEntry entry) => Credit.GetValueOrDefault(entry.Id, false);
-        public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now) => new(TravelCost: entry.Id);
+        public readonly Dictionary<uint, double> Cost = [];
+        public readonly Dictionary<uint, string> Blocked = [];
+        public readonly Dictionary<uint, int> ProbeCalls = [];
+        public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now)
+            => new(TravelCost: Cost.GetValueOrDefault(entry.Id, entry.Id), Blocked: Blocked.GetValueOrDefault(entry.Id));
         public void Begin(LogEntry entry, int startingGil) => throw new InvalidOperationException("A batch worker begins with a list.");
         public void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack)
         {
@@ -46,7 +50,11 @@ public class LogbookBatchSessionTests
             Left = [];
             HandBack = null;
         }
-        public LogBatchFacts Probe(LogEntry entry) => Facts.GetValueOrDefault(entry.Id) ?? Needs([Ore]);
+        public LogBatchFacts Probe(LogEntry entry)
+        {
+            ProbeCalls[entry.Id] = ProbeCalls.GetValueOrDefault(entry.Id) + 1;
+            return Facts.GetValueOrDefault(entry.Id) ?? Needs([Ore]);
+        }
         public IReadOnlyDictionary<uint, string> LeftOut => Left;
         public (TimeSpan Wait, IReadOnlyCollection<uint> Items)? WindowHandBack => HandBack;
         public uint Crafting => CraftingNow;
@@ -348,6 +356,101 @@ public class LogbookBatchSessionTests
         Assert.Equal(Ids(File), worker.Batches[2].Ids);
         Frames(run, Now.AddMinutes(56));
         Assert.True(worker.Stopping);
+    }
+
+    [Fact]
+    public void A_due_entry_ranked_past_the_first_candidates_still_goes_back_for_its_window()
+    {
+        var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null) };
+        var fillers = Enumerable.Range(20, 30).Select(i => new LogEntry((uint)i, (uint)(1000 + i), 9, 10, $"Filler {i}")).ToList();
+        worker.Facts[Cane.Id] = Needs([], [TimedLog], stack: 900);
+        foreach (var f in fillers) worker.Facts[f.Id] = Needs([Ore], stack: f.ItemId);
+        worker.Cost[Cane.Id] = 0;
+        var run = new LogSession(worker, [Cane, .. fillers], 5000);
+        Frames(run, Now);
+        worker.HandBack = (TimeSpan.FromMinutes(61), new[] { TimedLog });
+        worker.Finished = true;
+        worker.Cost[Cane.Id] = 500; // its ordinary materials still to get rank it last now
+        Frames(run, Now.AddMinutes(1));
+        Assert.Equal(2, worker.Batches.Count);
+
+        for (var round = 0; round < 40; round++)
+        {
+            Frames(run, Now.AddMinutes(58).AddSeconds(round));
+            if (worker.Stopping) worker.Finished = true;
+        }
+
+        Assert.Equal(Ids(Cane), worker.Batches[2].Ids);
+        Assert.Equal(3, worker.Batches.Count); // gone back once, and not stopped again
+    }
+
+    [Fact]
+    public void A_parked_entry_that_cannot_be_made_any_more_leaves_its_group()
+    {
+        var (worker, run) = HandedBackForTheCane();
+        worker.Blocked[Cane.Id] = "Save a gearset for CRP.";
+        Frames(run, Now.AddMinutes(56));
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(57));
+        for (var round = 0; round < 10; round++)
+        {
+            Frames(run, Now.AddMinutes(58).AddSeconds(round));
+            if (worker.Stopping) worker.Finished = true;
+        }
+
+        Assert.Equal(3, worker.Batches.Count);
+        Assert.Equal(Ids(File), worker.Batches[2].Ids);
+        Assert.False(worker.Stopping);
+    }
+
+    [Fact]
+    public void Due_entries_turned_away_by_the_bags_do_not_stop_the_batch_that_went_back()
+    {
+        var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 8, Reserve: 5, GilLeft: null) };
+        var saplings = new LogEntry(6, 304, 9, 50, "Elder Saplings");
+        worker.Facts[Cane.Id] = Needs([], [TimedLog], stack: 900);
+        worker.Facts[saplings.Id] = Needs([], [TimedLog], stack: 902);
+        worker.Facts[File.Id] = Needs([Ore], stack: 901);
+        var run = Make(worker, Cane, saplings, File);
+        Frames(run, Now);
+        Assert.Equal(Ids(Cane, saplings), worker.Batches[0].Ids);
+        worker.HandBack = (TimeSpan.FromMinutes(60), new[] { TimedLog });
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+        worker.Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null); // room for one new stack now
+        Frames(run, Now.AddMinutes(56));
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(57));
+        Assert.Equal(Ids(Cane), worker.Batches[2].Ids);
+
+        Frames(run, Now.AddMinutes(58));
+        Assert.False(worker.Stopping);
+        Assert.Equal(3, worker.Batches.Count);
+    }
+
+    [Fact]
+    public void A_due_group_goes_before_entries_being_retried_one_at_a_time()
+    {
+        var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null) };
+        worker.Facts[Cane.Id] = Needs([], [TimedLog], stack: 900);
+        foreach (var e in new[] { File, Saw, Pick }) worker.Facts[e.Id] = Needs([Ore], stack: 901);
+        var run = Make(worker, Cane, File, Saw, Pick);
+        Frames(run, Now);
+        worker.HandBack = (TimeSpan.FromMinutes(60), new[] { TimedLog });
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+        Assert.Equal(Ids(File, Saw, Pick), worker.Batches[1].Ids);
+        worker.Failure = "The run could not buy Iron Ore.";
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(2));
+        Assert.Equal(Ids(File), worker.Batches[2].Ids);
+
+        Frames(run, Now.AddMinutes(56));
+        Assert.True(worker.Stopping);
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(57));
+
+        Assert.Equal(Ids(Cane), worker.Batches[3].Ids);
     }
 
     private sealed class SaleVisit : ILogSaleVisit

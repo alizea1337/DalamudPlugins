@@ -55,7 +55,9 @@ internal static class LogBatch
         Func<LogEntry, IReadOnlyCollection<uint>>? zones = null)
     {
         var blocked = ranked.Where(c => c.Facts.Blocked != null).Select(c => (c.Entry, c.Facts.Blocked!)).ToList();
-        var open = ranked.Where(c => c.Facts.Blocked == null && !(parkedItems != null && c.Facts.Obtain.Overlaps(parkedItems))).ToList();
+        // A due entry is never held back for another group's node: its own group's turn is now.
+        var open = ranked.Where(c => c.Facts.Blocked == null
+            && (due?.Contains(c.Entry) == true || !(parkedItems != null && c.Facts.Obtain.Overlaps(parkedItems)))).ToList();
 
         var batch = new List<LogBatchCandidate>();
         var items = new HashSet<uint>();

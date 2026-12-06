@@ -137,6 +137,17 @@ public sealed class LogBatchTests
     }
 
     [Fact]
+    public void A_due_entry_is_never_held_back_for_another_groups_node()
+    {
+        var due = Entry(1, [Silk], timed: [TimedLog]);
+
+        var choice = LogBatch.Choose(new[] { due, Entry(2, [Ore]) }, Roomy,
+            due: new HashSet<LogEntry> { due.Entry }, dueItems: new HashSet<uint> { TimedLog }, parkedItems: new HashSet<uint> { Silk });
+
+        Assert.Equal(new uint[] { 1 }, Ids(choice));
+    }
+
+    [Fact]
     public void Entries_in_the_same_zones_come_before_others_that_share_as_much()
     {
         var ranked = new[] { Entry(1, [Ore]), Entry(2, [Log]), Entry(3, [Sand]) };
