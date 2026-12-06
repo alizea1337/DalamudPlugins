@@ -425,6 +425,8 @@ internal static unsafe class Teleporter
     /// <summary>Starts the Teleport cast. Returns why it couldn't, or null when the cast started.</summary>
     public static string? Teleport(Destination d)
     {
+        // Asked to stand up first: the trip tries again once the character stands.
+        if (Seat.StandFirst("a teleport")) { NoteRefusal(d, "you are sitting"); return L("you are sitting"); }
         if (Blocked() is { } why) { NoteRefusal(d, why); return why; }
         var telepo = Telepo.Instance();
         if (telepo == null) { NoteRefusal(d, "the teleport menu isn't available"); return L("the teleport menu isn't available"); }

@@ -45,6 +45,12 @@ public interface IActivity
 
     /// <summary>A line for its log from outside (the security checks).</summary>
     void Note(string text);
+
+    /// <summary>
+    /// Pauses it from outside, as its Pause button does, with the reason in its log, keeping its progress for a resume. False
+    /// when it can't pause (it is then stopped instead).
+    /// </summary>
+    bool PauseFor(string reason) => false;
 }
 
 /// <summary>
@@ -152,6 +158,16 @@ public sealed class ActivityHost
     {
         foreach (var a in all)
             if (a.Working) a.Stop(reason, problem: true, now: true);
+    }
+
+    /// <summary>
+    /// Pauses everything that works right now with <paramref name="pauseReason"/>, keeping its progress; one that can't pause is
+    /// stopped at once as a problem with <paramref name="stopReason"/>.
+    /// </summary>
+    public void PauseWorking(string pauseReason, string stopReason)
+    {
+        foreach (var a in all)
+            if (a.Working && !a.PauseFor(pauseReason)) a.Stop(stopReason, problem: true, now: true);
     }
 
     /// <summary>Whose log gets a note while nothing is under way (null: nobody's).</summary>

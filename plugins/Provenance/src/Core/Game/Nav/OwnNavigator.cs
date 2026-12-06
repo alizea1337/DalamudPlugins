@@ -1013,6 +1013,8 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             _ => 0u,
         };
         if (id == 0) return true;
+        // Seated, the game refuses the mount: the character stands up first (the activities wait), the trip presses again.
+        if (press == TripPress.Mount && Seat.StandFirst("mounting up")) return false;
         var am = ActionManager.Instance();
         if (am == null) return false;
         var status = am->GetActionStatus(ActionType.GeneralAction, id);

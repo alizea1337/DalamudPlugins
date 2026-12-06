@@ -1396,6 +1396,7 @@ internal sealed unsafe partial class Travel
     /// <summary>Mount roulette, when the game allows it here. True when the cast started.</summary>
     private static bool TryMount()
     {
+        if (Seat.StandFirst("mounting up")) return false;
         var am = ActionManager.Instance();
         return MountReady(am) && am->UseAction(ActionType.GeneralAction, MountRoulette);
     }

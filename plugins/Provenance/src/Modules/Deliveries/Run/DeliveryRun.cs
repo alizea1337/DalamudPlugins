@@ -113,6 +113,16 @@ internal sealed unsafe class DeliveryRun : IActivity
     string? IActivity.StatusLine => Status;
     void IActivity.Stop(string? reason, bool problem, bool now) => Stop(reason, problem);
     void IActivity.Note(string text) => Log(text, true);
+
+    /// <summary>Paused from outside (the character didn't stand up): as the Pause button, with the reason in the log.</summary>
+    bool IActivity.PauseFor(string reason)
+    {
+        if (!Working) return false;
+        Pause();
+        if (!Paused && !Pausing) return false;
+        Log(reason, true);
+        return true;
+    }
     void IActivity.Unload() => Stop(L("Provenance was unloaded."), true);
 
     public bool Active => step is not (Step.Idle or Step.Finished);

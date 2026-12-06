@@ -115,6 +115,8 @@ internal static unsafe class Interact
     /// <summary>Null when no click was sent. Otherwise the game's answer to the click, including a refusal.</summary>
     public static bool? TryStart(IGameObject o, bool travels = false, bool mayRide = false)
     {
+        // Seated, the game refuses the click: no click goes out, the character stands up first and the caller tries again.
+        if (Seat.StandFirst("talking to " + o.Name.TextValue)) return null;
         var guarded = Vnav.IsOwn && Services.Objects.LocalPlayer is { } me ? me.Position : (Vector3?)null;
         if (guarded is { } from && !Guard(o, from, mayRide)) return null;
         if (travels) MoveIntent.Expect(30, "talking to " + o.Name.TextValue);

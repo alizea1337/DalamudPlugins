@@ -102,6 +102,8 @@ internal sealed unsafe class QuestStepper
     /// <summary>After an action, how long to wait for it to count before trying again.</summary>
     private static readonly TimeSpan SettleTalk = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan SettlePublic = TimeSpan.FromSeconds(6);
+    /// <summary>Beyond the settle after a seat emote, how long the run's own seat is still kept (the game counting it late).</summary>
+    private static readonly TimeSpan OwnPoseMargin = TimeSpan.FromSeconds(4);
     /// <summary>The game's "Invalid target." (LogMessage 563), as it refuses a key item on something that isn't for it.</summary>
     private const uint InvalidTarget = 563;
     private static readonly TimeSpan LookAround = TimeSpan.FromSeconds(3);
@@ -977,6 +979,9 @@ internal sealed unsafe class QuestStepper
             {
                 if (target == null) { AskUser(L($"Couldn't do {p.Text}; do it yourself at {p.Target?.Name}, then resume.")); return; }
                 var emoted = memory.Public.Note(p.Key, now).Count;
+                // A quest that asks for /sit or /groundsit: the stand-up before the run's next action leaves this seat alone
+                // while the step waits for the game to count it.
+                if (Seat.IsSeatEmote(p.Id)) Seat.KeepOwnPose(SettlePublic + OwnPoseMargin);
                 if (!QuestSteps.Emote(target, p.Text!)) { AskUser(L($"Couldn't do {p.Text}; do it yourself at {p.Target?.Name}, then resume.")); return; }
                 settleUntil = now + SettlePublic;
                 Status = L($"{p.Text} at {target.Name.TextValue}");

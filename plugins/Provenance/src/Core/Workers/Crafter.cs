@@ -366,6 +366,8 @@ internal sealed unsafe class Crafter
             }
             if (DateTime.UtcNow < waitUntil) return;
             if (step is Step.SwitchJob or Step.Repair or Step.Consumables or Step.OpenRecipe or Step.Ingredients or Step.Synthesize && GetOffMount()) return;
+            // Seated, the game won't open the crafting log: the character stands up first (the activities wait meanwhile).
+            if (step is Step.SwitchJob or Step.Repair or Step.OpenRecipe or Step.Synthesize && Seat.StandFirst("crafting")) return;
             if (WaitingForReadyRecipe)
             {
                 // Fresh materials or a new gathering window can make a recipe available again.

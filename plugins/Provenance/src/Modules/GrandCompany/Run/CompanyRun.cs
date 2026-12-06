@@ -320,5 +320,16 @@ internal sealed class CompanyRun : IActivity
     }
 
     public void Note(string text) => DebugLog.Write(Key, text);
+
+    /// <summary>Paused from outside (the character didn't stand up): as the Pause button, with the reason in the log.</summary>
+    public bool PauseFor(string reason)
+    {
+        if (!Working) return false;
+        Pause();
+        if (!Paused && !Pausing) return false;
+        Status = reason;
+        Note(reason);
+        return true;
+    }
     public void Unload() => Stop(L("Provenance was unloaded."), true, true);
 }

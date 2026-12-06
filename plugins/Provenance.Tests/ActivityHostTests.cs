@@ -51,6 +51,17 @@ public class ActivityHostTests
         }
 
         public void Note(string text) => Notes.Add(text);
+
+        public bool CanPause { get; set; }
+        public string? PausedFor { get; private set; }
+
+        public bool PauseFor(string reason)
+        {
+            if (!CanPause) return false;
+            PausedFor = reason;
+            Paused = true;
+            return true;
+        }
     }
 
     private static (ActivityHost Host, Fake Run, Fake Cosmic, Fake Tribes) Three(List<string>? order = null)
@@ -147,6 +158,24 @@ public class ActivityHostTests
         Assert.Equal(("Someone moved you.", true, true), run.Stopped);
         Assert.Null(cosmic.Stopped);
         Assert.Null(tribes.Stopped);
+    }
+
+    [Fact]
+    public void PauseWorkingPausesWhatCanPauseAndStopsOnlyWhatCant()
+    {
+        var (host, run, cosmic, tribes) = Three();
+        run.Active = true;
+        run.CanPause = true;
+        cosmic.Active = true;
+        tribes.Active = tribes.Paused = true;
+        host.PauseWorking("Stand up, then resume.", "Stand up, then start again.");
+        // The run keeps its progress, paused; one that can't pause (a voyage under way can't) is stopped as a problem.
+        Assert.Equal("Stand up, then resume.", run.PausedFor);
+        Assert.Null(run.Stopped);
+        Assert.True(run.Active);
+        Assert.Equal(("Stand up, then start again.", true, true), cosmic.Stopped);
+        Assert.Null(tribes.Stopped);
+        Assert.Null(tribes.PausedFor);
     }
 
     [Fact]

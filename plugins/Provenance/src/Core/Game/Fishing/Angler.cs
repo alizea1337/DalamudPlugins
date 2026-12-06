@@ -673,6 +673,13 @@ internal sealed unsafe class Angler : IDisposable
 
     private void Apply(RodMove move, RodPhase phase, RodSnapshot s, DateTime now)
     {
+        // Seated before the first cast (sitting with the rod out isn't a seat): the character stands up first, then casts.
+        if (move is { Kind: RodMoveKind.Cast } or { Kind: RodMoveKind.Wait, Wait: RodWait.Action, Id: FishingIds.Cast } && Seat.StandFirst("casting"))
+        {
+            Status = L("Standing up first");
+            nextDecision = now + TimeSpan.FromSeconds(1);
+            return;
+        }
         if (move.End != CatchEnd.None) BeginEnding(move.End);
         if (move.End == CatchEnd.NoBait && move.Fish != 0) MissingBait = move.Fish;
         WaitingForWindow = move.Kind == RodMoveKind.Wait && move.Wait is RodWait.Window or RodWait.Predator;

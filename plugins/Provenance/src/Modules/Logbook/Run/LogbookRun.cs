@@ -144,6 +144,16 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         if (!run.Active) ClearOutputs();
     }
 
+    /// <summary>Paused from outside (the character didn't stand up): as the Pause button, with the reason in the log.</summary>
+    public bool PauseFor(string reason)
+    {
+        if (!Working) return false;
+        Pause();
+        if (!Paused && !Pausing) return false;
+        Note(reason);
+        return true;
+    }
+
     public void Pause()
     {
         session?.Pause(DateTimeOffset.UtcNow);

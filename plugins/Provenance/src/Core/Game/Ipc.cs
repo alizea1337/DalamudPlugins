@@ -277,7 +277,16 @@ internal static class Vnav
 
     /// <param name="mayMount">Provenance's own navigation may mount up on its own (vnavmesh never does).</param>
     public static bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact)
-        => Current.MoveTo(destination, fly, mayMount, floor);
+    {
+        AskToStand();
+        return Current.MoveTo(destination, fly, mayMount, floor);
+    }
+
+    /// <summary>
+    /// A trip from a seat: the character is asked to stand up first (the activities wait meanwhile). The trip isn't refused for
+    /// it, so no caller takes a seat for a failed walk.
+    /// </summary>
+    private static void AskToStand() => Seat.StandFirst("a trip");
 
     public static Vector3? FlagPoint => Current.FlagPoint;
 
@@ -285,7 +294,10 @@ internal static class Vnav
     public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
         float rise = 0)
-        => Current.MoveCloseTo(destination, fly, range, mayMount, preciseEnd, mapWaitSeconds, floor, variedWithin, exactLanding, rideFollows, rise);
+    {
+        AskToStand();
+        return Current.MoveCloseTo(destination, fly, range, mayMount, preciseEnd, mapWaitSeconds, floor, variedWithin, exactLanding, rideFollows, rise);
+    }
 
     /// <summary>Closest point on the walkable mesh to a spot (height guessed from where the player stands).</summary>
     public static Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => Current.NearestPoint(near, halfXz, halfY);

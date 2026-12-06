@@ -263,6 +263,16 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     bool IActivity.Paused => Phase == RunPhase.Paused;
     void IActivity.Unload() => Dispose();
 
+    /// <summary>Paused from outside (the character didn't stand up): as the Pause button, with the reason in the log.</summary>
+    bool IActivity.PauseFor(string reason)
+    {
+        if (Phase != RunPhase.Running) return false;
+        Pause();
+        if (Phase is not (RunPhase.Pausing or RunPhase.Paused)) return false;
+        Add(reason, true);
+        return true;
+    }
+
     public bool Active => Phase is RunPhase.Running or RunPhase.Pausing or RunPhase.Paused or RunPhase.Stopping;
     /// <summary>The run acts on its own right now: not paused, not waiting out a duty or a knock-out.</summary>
     public bool Working => Phase is RunPhase.Running or RunPhase.Pausing or RunPhase.Stopping && !pausedForDuty && !knockedOut;
