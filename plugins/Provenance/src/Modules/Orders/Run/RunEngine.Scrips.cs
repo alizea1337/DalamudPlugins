@@ -322,14 +322,21 @@ internal sealed partial class RunEngine
         leftoverTurnIn = false;
         var first = turnInFirst;
         turnInFirst = false;
+        // The run started full to turn these in: from here on the free-slot rule holds, before anything takes a slot.
+        // The scrip cap is the reason whenever it cut the turn-in short, even with none taken.
+        var stillFull = first ? FullBags.AfterTurnIn(Stock.FreeSlots(), MinFreeSlots, TurnIn.Capped) : null;
+        if (stillFull != null && TurnIn.Capped)
+        {
+            Stop(stillFull, true, now: true);
+            return;
+        }
         // Another round would end the same way: say why and stop. Leftovers below the appraiser's minimum just stay.
         if (TurnIn.TurnedIn == 0 && !leftover)
         {
             Stop(TurnIn.Problem ?? L("The appraiser took none of the collectables."), true, now: true);
             return;
         }
-        // The run started full to turn these in: from here on the free-slot rule holds, before anything takes a slot.
-        if (first && FullBags.AfterTurnIn(Stock.FreeSlots(), MinFreeSlots) is { } stillFull)
+        if (stillFull != null)
         {
             Stop(stillFull, true, now: true);
             return;

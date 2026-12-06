@@ -23,6 +23,11 @@ public class FullBagsTests
     private static readonly CollectableOption Sand = Gathered(2);
     private static readonly CollectableOption Log = Gathered(3, job: 17);
 
+    /// <summary>Scrips held and the cap (4,000, as the game has it for scrips).</summary>
+    private static readonly Func<uint, int> NoScrips = _ => 0;
+    private static readonly Func<uint, int> Cap = _ => 4000;
+    private static Func<uint, int> Holding(int scrips) => _ => scrips;
+
     private static Func<uint, IReadOnlyList<int>> Bags(params (uint Item, int Count, int Collectability)[] held)
         => id => held.Where(h => h.Item == id).SelectMany(h => Enumerable.Repeat(h.Collectability, h.Count)).ToList();
 
@@ -42,7 +47,7 @@ public class FullBagsTests
         var bags = Bags((Sand.ItemId, 30, 620), (Log.ItemId, 6, 700));
         var rounds = Round(bags, freeSlots: 2);
 
-        Assert.Equal(FullBagsStart.TurnInFirst, FullBags.AtStart(2, MinFree, rounds, bags));
+        Assert.Equal(FullBagsStart.TurnInFirst, FullBags.AtStart(2, MinFree, rounds, bags, NoScrips, Cap));
         // On the way to the appraiser and while turning in, the run's free-slot stop holds back.
         Assert.False(FullBags.SlotStop(2, MinFree, turningInFirst: true));
     }
@@ -52,27 +57,70 @@ public class FullBagsTests
     {
         // Below the appraiser's minimum (500) they pay nothing and stay in the bags.
         var low = Bags((Sand.ItemId, 30, 450));
-        Assert.Equal(FullBagsStart.Full, FullBags.AtStart(2, MinFree, Round(low, 2), low));
+        Assert.Equal(FullBagsStart.Full, FullBags.AtStart(2, MinFree, Round(low, 2), low, NoScrips, Cap));
         // No scrip round at all: nothing is turned in.
-        Assert.Equal(FullBagsStart.Full, FullBags.AtStart(1, MinFree, Array.Empty<ScripPool>(), low));
+        Assert.Equal(FullBagsStart.Full, FullBags.AtStart(1, MinFree, Array.Empty<ScripPool>(), low, NoScrips, Cap));
         Assert.Equal("Your inventory has 2 or fewer free slots.", FullBags.Reason(MinFree));
+    }
+
+    [Fact]
+    public void Full_bags_where_the_turn_in_frees_too_few_slots_block_the_start()
+    {
+        // Each collectable turned in frees one slot: with none free and the limit at 2, one or two leave the bags at the
+        // limit (a teleport and a turn-in for nothing but a stop), three get above it.
+        var one = Bags((Sand.ItemId, 1, 620));
+        Assert.Equal(FullBagsStart.Full, FullBags.AtStart(0, MinFree, Round(one, 0), one, NoScrips, Cap));
+        var two = Bags((Sand.ItemId, 2, 620));
+        Assert.Equal(FullBagsStart.Full, FullBags.AtStart(0, MinFree, Round(two, 0), two, NoScrips, Cap));
+        var three = Bags((Sand.ItemId, 3, 620));
+        Assert.Equal(FullBagsStart.TurnInFirst, FullBags.AtStart(0, MinFree, Round(three, 0), three, NoScrips, Cap));
     }
 
     [Fact]
     public void Bags_above_the_limit_start_as_ever()
     {
         var bags = Bags((Sand.ItemId, 30, 620));
-        Assert.Equal(FullBagsStart.Room, FullBags.AtStart(3, MinFree, Round(bags, 3), bags));
+        Assert.Equal(FullBagsStart.Room, FullBags.AtStart(3, MinFree, Round(bags, 3), bags, NoScrips, Cap));
     }
 
     [Fact]
     public void Bags_still_at_the_limit_after_the_turn_in_stop_the_run_with_the_reason()
     {
         Assert.Equal("Turned in the collectables, but your bags still have 2 or fewer free slots. Free up some slots, then start again.",
-            FullBags.AfterTurnIn(2, MinFree));
-        Assert.Null(FullBags.AfterTurnIn(30, MinFree));
+            FullBags.AfterTurnIn(2, MinFree, capped: false));
+        Assert.Null(FullBags.AfterTurnIn(30, MinFree, capped: false));
         // From then on the usual free-slot stop applies again.
         Assert.True(FullBags.SlotStop(2, MinFree, turningInFirst: false));
         Assert.False(FullBags.SlotStop(3, MinFree, turningInFirst: false));
+    }
+
+    [Fact]
+    public void Scrips_near_their_cap_count_only_the_collectables_the_appraiser_still_takes()
+    {
+        // 30 that pay 16 each would free plenty of slots, but at 3,990 of 4,000 the appraiser takes none of them: the
+        // turn-in would end with "took none" after a teleport. The start is blocked, naming the cap.
+        var bags = Bags((Sand.ItemId, 30, 620));
+        var rounds = Round(bags, 0);
+        Assert.Equal(FullBagsStart.AtCap, FullBags.AtStart(0, MinFree, rounds, bags, Holding(3990), Cap));
+        Assert.Equal("Your bags have 2 or fewer free slots, and your Purple Gatherers' Scrips are too near their cap to turn in the collectables in them. Spend some, then start again.",
+            FullBags.Blocker(0, MinFree, rounds, bags, Holding(3990), Cap, _ => "Purple Gatherers' Scrips"));
+        // Room for two under the cap (40): two slots freed leave the bags at the limit.
+        Assert.Equal(FullBagsStart.AtCap, FullBags.AtStart(0, MinFree, rounds, bags, Holding(3960), Cap));
+        // Room for six (100): enough to get above it.
+        Assert.Equal(FullBagsStart.TurnInFirst, FullBags.AtStart(0, MinFree, rounds, bags, Holding(3900), Cap));
+        Assert.Null(FullBags.Blocker(0, MinFree, rounds, bags, Holding(3900), Cap, _ => "Purple Gatherers' Scrips"));
+        // Too few that pay at all: the bags, not the cap, are in the way.
+        var one = Bags((Sand.ItemId, 1, 620));
+        Assert.Equal("Your inventory has 2 or fewer free slots.",
+            FullBags.Blocker(0, MinFree, Round(one, 0), one, Holding(3990), Cap, _ => "Purple Gatherers' Scrips"));
+    }
+
+    [Fact]
+    public void A_turn_in_the_scrip_cap_cut_short_stops_naming_the_cap()
+    {
+        Assert.Equal("Your scrips reached their cap at the appraiser, and your bags still have 2 or fewer free slots. Spend some scrips or free up some slots, then start again.",
+            FullBags.AfterTurnIn(1, MinFree, capped: true));
+        // Capped, but enough went in to get above the limit: on with the run.
+        Assert.Null(FullBags.AfterTurnIn(5, MinFree, capped: true));
     }
 }

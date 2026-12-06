@@ -4474,6 +4474,8 @@
  "Every node left is closed (the next opens in {0}); turning in what's gathered to buy with it meanwhile.": "Alle übrigen Sammelpunkte sind geschlossen (der nächste öffnet in {0}); ich gebe das Gesammelte schon ab und kaufe in der Zwischenzeit damit ein.",
  "The round gathered what your bags have room for; turning these in first.": "Die Runde hat gesammelt, wofür in deinen Taschen Platz ist; ich gebe das zuerst ab.",
  "The rest of the round can't be gathered; turning in what's in the bags.": "Der Rest der Runde lässt sich nicht sammeln; ich gebe ab, was in den Taschen ist.",
- "Your bags are full; turning in the collectables in them first.": "Deine Taschen sind voll; ich gebe zuerst die Sammlerstücke darin ab.",
+ "Your bags are at the free-slot limit; turning in the collectables in them first.": "Deine Taschen sind am Limit freier Plätze; ich gebe zuerst die Sammlerstücke darin ab.",
+ "Your bags have {0} or fewer free slots, and your {1} are too near their cap to turn in the collectables in them. Spend some, then start again.": "In deinen Taschen sind nur noch {0} oder weniger Plätze frei, und deine {1} sind zu nah an ihrem Limit, um die Sammlerstücke darin abzugeben. Gib welche aus und starte dann neu.",
+ "Your scrips reached their cap at the appraiser, and your bags still have {0} or fewer free slots. Spend some scrips or free up some slots, then start again.": "Deine Scheine haben beim Schätzmeister ihr Limit erreicht, und in deinen Taschen sind immer noch nur {0} oder weniger Plätze frei. Gib Scheine aus oder mach ein paar Plätze frei und starte dann neu.",
  "Turned in the collectables, but your bags still have {0} or fewer free slots. Free up some slots, then start again.": "Die Sammlerstücke sind abgegeben, aber in deinen Taschen sind immer noch nur {0} oder weniger Plätze frei. Mach ein paar Plätze frei und starte dann neu."
 }

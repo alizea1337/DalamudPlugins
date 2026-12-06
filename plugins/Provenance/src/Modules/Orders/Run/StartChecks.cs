@@ -63,7 +63,8 @@ internal sealed class StartChecks
         if (!Services.ClientState.IsLoggedIn) return L("Log in first.");
         if (Services.Condition[ConditionFlag.Fishing]) return L("Put the fishing rod away first (Quit).");
         // Bags full of collectables the scrip round turns in are fine: the run turns them in first (see FullBags).
-        if (BagsAtStart() == FullBagsStart.Full) return FullBags.Reason(MinFreeSlots);
+        if (FullBags.Blocker(Stock.FreeSlots(), MinFreeSlots, ScripRounds, plans.CollectablesHeld, GameState.CurrencyCount, PlanService.ScripCap,
+                plans.Catalog!.ItemNamePlural) is { } bags) return bags;
         var gather = plan.Lines.Any(l => l.Remaining > 0 && GatherTargets.IsGatherSupply(l.Supply));
         var scripGather = plans.ScripTasks.Count > 0 && plans.ScripPlan.Lines.Any(l => l.Remaining > 0 && GatherTargets.IsGatherSupply(l.Supply));
         var craft = plan.CraftSteps.Any(l => l.Crafts > 0);
@@ -82,7 +83,9 @@ internal sealed class StartChecks
 
     /// <summary>How the bags stand for a run starting now: room, full of collectables to turn in first, or full.</summary>
     public FullBagsStart BagsAtStart()
-        => FullBags.AtStart(Stock.FreeSlots(), MinFreeSlots, plans.ScripTasks.Count > 0 ? plans.ScripPools : Array.Empty<ScripPool>(), plans.CollectablesHeld);
+        => FullBags.AtStart(Stock.FreeSlots(), MinFreeSlots, ScripRounds, plans.CollectablesHeld, GameState.CurrencyCount, PlanService.ScripCap);
+
+    private IReadOnlyList<ScripPool> ScripRounds => plans.ScripTasks.Count > 0 ? plans.ScripPools : Array.Empty<ScripPool>();
 
     private DateTime fishCheckedAt;
     private string? fishResult;

@@ -379,7 +379,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             // Bags at the free-slot limit with collectables that pay: the appraiser frees the slots before anything else
             // takes one (books, retainers, vendors). It earns scrips, so it counts as a round cut short by the bags.
             scripCutShort = true;
-            StartTurnIn(why: L("Your bags are full; turning in the collectables in them first."));
+            StartTurnIn(why: L("Your bags are at the free-slot limit; turning in the collectables in them first."));
             if (Active) Notify(L($"Run started for {plans.Order.Name}."), false);
             return null;
         }
