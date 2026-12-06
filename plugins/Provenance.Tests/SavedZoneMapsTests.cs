@@ -21,11 +21,16 @@ public class SavedZoneMapsTests
     private static readonly GroundSettings Settings = GroundSettings.Game with { TileCells = 200, MaxEdgeLength = 0 };
 
     /// <summary>A zone's saved map: a floor at height 0 over the given box, with a wall across it when asked (no flight map).</summary>
-    private static byte[] Saved(uint territory, float maxX, float maxZ, bool wall = false, int? tileBuilder = TileFingerprint.BuilderVersion)
+    private static byte[] Saved(uint territory, float maxX, float maxZ, bool wall = false, int? tileBuilder = TileFingerprint.BuilderVersion,
+        bool pen = false)
     {
         var builder = new ZoneScene.Builder().Floor(-10, -10, maxX, maxZ, 0);
         // A wall across the floor from x = -10 to 30 at z = 20: the way from the south to the north goes round its end.
         if (wall) builder.Block(new Vector3(-10, 0, 20), new Vector3(30, 6, 22));
+        // A closed pen of walls round x 40 to 56, z 0 to 16: no way out of it on the ground.
+        if (pen)
+            builder.Block(new Vector3(38, 0, -2), new Vector3(58, 8, 0)).Block(new Vector3(38, 0, 16), new Vector3(58, 8, 18))
+                .Block(new Vector3(38, 0, 0), new Vector3(40, 8, 16)).Block(new Vector3(56, 0, 0), new Vector3(58, 8, 16));
         var scene = builder.Build();
         var tiles = new GroundTileBuilder(Settings);
         var built = GroundTileBuilder.TilesToBuild(scene, Settings).Select(t => tiles.Build(scene, t)).ToList();
@@ -64,6 +69,23 @@ public class SavedZoneMapsTests
         Assert.True(walked[0] >= 50 / times.RunSpeed);
         // Asked again: the same zone, kept (not read again).
         Assert.Same(zone, saved.Get(132));
+    }
+
+    [Fact]
+    public void TheMapSaysNoWayApartFromCantTell()
+    {
+        // From inside a closed pen the map knows there is no way (+infinity); from off the map it can't tell (null).
+        var store = new MemoryStore();
+        store.Files[133] = Saved(133, 60, 60, pen: true);
+        using var saved = Maps(store, 64L << 20);
+        var zone = saved.Get(133)!;
+        var maps = new LoadedTripMaps(zone.Ground, zone.Air, zone.Fixes);
+        var froms = new[] { new Vector3(0, 0, 0), new Vector3(48, 0, 8), new Vector3(500, 0, 500) };
+        var seconds = MapTravelTimes.Estimate(maps, p => zone.Ground.Nearest(p, 6, 50, walkOnly: true), froms, new Vector3(0, 0, 50), 2f, mayFly: false,
+            new TripTimeModel(), CancellationToken.None, mayMount: false).GetAwaiter().GetResult();
+        Assert.True(seconds[0] is { } open && float.IsFinite(open));
+        Assert.Equal(float.PositiveInfinity, seconds[1]);
+        Assert.Null(seconds[2]);
     }
 
     [Fact]

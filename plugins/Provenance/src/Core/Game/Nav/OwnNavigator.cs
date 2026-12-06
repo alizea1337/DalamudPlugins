@@ -926,11 +926,17 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
     /// else the assumed 12 and 20), how long Sprint will last when the game says it is ready (never in a fight, where the
     /// trip doesn't press it), and whether Jog is on (its status, or Sprint's, which Jog follows; never in a fight, where it does nothing).
     /// </summary>
-    private TripTimeModel TimeModel()
+    private TripTimeModel TimeModel() => TripTimesIn(saidZone);
+
+    /// <summary>
+    /// The time model a trip asked now in <paramref name="zone"/> is planned with (<see cref="TimeModel"/>'s rules: Sprint when ready, Jog when
+    /// on, neither in a fight), for choices that weigh a trip before it is asked (the aethernet hop). Framework thread.
+    /// </summary>
+    public TripTimeModel TripTimesIn(uint zone)
     {
         var fighting = Services.Condition[ConditionFlag.InCombat];
         var me = Services.Objects.LocalPlayer;
-        return TimesIn(saidZone) with
+        return TimesIn(zone) with
         {
             SprintSeconds = !fighting && SprintReady() ? TripTimeModel.SprintDuration : 0,
             Jogging = !fighting && (HasStatus(me, JogStatus) || HasStatus(me, SprintStatus)),
@@ -948,13 +954,18 @@ internal sealed unsafe class OwnNavigator : INavigator, IDisposable
             NavigationExperience.Character, zone, RideUnlocks.Of);
 
     /// <summary>
-    /// For the teleport choice (<see cref="Travel"/>): the planned seconds from each place to a goal in a zone, on its live map or its saved
-    /// one (<see cref="ZoneTravelTimes"/>), on the thread pool, ridden only where the zone allows it (a town is walked). None while the own
-    /// maps are off.
+    /// For the teleport choice and the aethernet hop (<see cref="Travel"/>): the planned seconds from each place to a goal in a zone, on its
+    /// live map or its saved one (<see cref="ZoneTravelTimes"/>), on the thread pool, ridden only where the caller may ride and the zone allows
+    /// it (a town is walked; a zone with no row isn't ridden, as the trips themselves). <paramref name="times"/>: the model to plan with (null:
+    /// <see cref="TimesIn"/>, no Sprint). None while the own maps are off.
     /// </summary>
-    public Task<IReadOnlyList<float?>?>? TravelTimes(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly, CancellationToken cancel)
-        => maps.Enabled ? travelTimes.Estimate(zone, goal, range, froms, mayFly, TimesIn(zone), cancel,
-            mayMount: Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(zone)?.Mount ?? true) : null;
+    public Task<IReadOnlyList<float?>?>? TravelTimes(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly, CancellationToken cancel,
+        bool mayMount = true, TripTimeModel? times = null)
+        => maps.Enabled ? travelTimes.Estimate(zone, goal, range, froms, mayFly, times ?? TimesIn(zone), cancel,
+            mayMount: mayMount && MayRideIn(zone)) : null;
+
+    /// <summary>The zone allows riding (its <c>TerritoryType</c> row says so; none: not, as for the trips themselves).</summary>
+    public static bool MayRideIn(uint zone) => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(zone)?.Mount ?? false;
 
     /// <summary>
     /// Everything the planner is asked, for the debug log: the seed, exact mode, which map it plans on (the ground map's

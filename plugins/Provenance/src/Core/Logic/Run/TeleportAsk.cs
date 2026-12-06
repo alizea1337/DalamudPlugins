@@ -26,6 +26,7 @@ public sealed class TeleportAsk
     private readonly Vector3? here;
     private readonly TripTimeModel times;
     private readonly bool mayFly;
+    private readonly bool mayMount;
     private readonly long? gilLeft;
     private readonly float teleportSeconds;
     private readonly Task<Func<TeleportOption, TravelTime?>?>? table;
@@ -37,13 +38,15 @@ public sealed class TeleportAsk
     private bool late, tableLate;
 
     private TeleportAsk(IReadOnlyList<TeleportOption> options, Vector3 goal, Vector3? here, TripTimeModel times, bool mayFly, long? gilLeft,
-        Func<IReadOnlyList<Vector3>, CancellationToken, Task<IReadOnlyList<float?>?>?>? estimate, Task<Func<TeleportOption, TravelTime?>?>? table, double now)
+        Func<IReadOnlyList<Vector3>, CancellationToken, Task<IReadOnlyList<float?>?>?>? estimate, Task<Func<TeleportOption, TravelTime?>?>? table, double now,
+        bool mayMount)
     {
         this.options = options;
         this.goal = goal;
         this.here = here;
         this.times = times;
         this.mayFly = mayFly;
+        this.mayMount = mayMount;
         this.gilLeft = gilLeft;
         this.table = table;
         teleportSeconds = here == null ? times.TeleportSeconds : times.InZoneTeleportSeconds;
@@ -61,11 +64,13 @@ public sealed class TeleportAsk
     /// <param name="estimate">Asks the navigator for the map's times from each place, in order (null: no map to ask, or no navigator that has maps).</param>
     /// <param name="table">
     /// The shipped table's times from the zone's aetherytes, once its zone is unpacked (null, or a task ending in null: the table has no
-    /// times for the zone, and the straight line stands in).
+    /// times for the zone, and the straight line stands in). Its times are ridden: the caller leaves it out where riding isn't allowed.
     /// </param>
+    /// <param name="mayMount">The goal's zone allows riding (a town doesn't): the straight lines are walked where it doesn't.</param>
     public static TeleportAsk ToAnotherZone(IReadOnlyList<TeleportOption> options, Vector3 goal, TripTimeModel times, bool mayFly,
-        Func<IReadOnlyList<Vector3>, CancellationToken, Task<IReadOnlyList<float?>?>?>? estimate, Task<Func<TeleportOption, TravelTime?>?>? table, double now)
-        => new(options, goal, null, times, mayFly, null, estimate, table, now);
+        Func<IReadOnlyList<Vector3>, CancellationToken, Task<IReadOnlyList<float?>?>?>? estimate, Task<Func<TeleportOption, TravelTime?>?>? table, double now,
+        bool mayMount = true)
+        => new(options, goal, null, times, mayFly, null, estimate, table, now, mayMount);
 
     /// <summary>
     /// For a goal in the zone the character is in (standing at <paramref name="here"/>): whether to teleport to one of its aetherytes, held
@@ -74,12 +79,13 @@ public sealed class TeleportAsk
     /// nearer the goal than the character, or none is within the gil left.
     /// </summary>
     public static TeleportAsk? InThisZone(IReadOnlyList<TeleportOption> options, Vector3 here, Vector3 goal, TripTimeModel times, bool mayFly, long? gilLeft,
-        Func<IReadOnlyList<Vector3>, CancellationToken, Task<IReadOnlyList<float?>?>?>? estimate, Task<Func<TeleportOption, TravelTime?>?>? table, double now)
+        Func<IReadOnlyList<Vector3>, CancellationToken, Task<IReadOnlyList<float?>?>?>? estimate, Task<Func<TeleportOption, TravelTime?>?>? table, double now,
+        bool mayMount = true)
     {
         var away = Across(here, goal);
-        if (TravelTimes.Straight(away, times, mayFly) < TeleportChoice.InZoneSaving + times.InZoneTeleportSeconds) return null;
+        if (TravelTimes.Straight(away, times, mayFly, mayMount) < TeleportChoice.InZoneSaving + times.InZoneTeleportSeconds) return null;
         if (!options.Any(o => o.At is { } at && Across(at, goal) < away && (gilLeft is not { } left || o.Gil <= left))) return null;
-        return new(options, goal, here, times, mayFly, gilLeft, estimate, table, now);
+        return new(options, goal, here, times, mayFly, gilLeft, estimate, table, now, mayMount);
     }
 
     /// <summary>The choice, once made (null while it waits for the map's times).</summary>
@@ -102,22 +108,23 @@ public sealed class TeleportAsk
             if (late) cancel.Cancel();
         }
         var map = mapTimes is { IsCompletedSuccessfully: true, Result: { } answered } ? answered : null;
+        // The map's "no way from there" (+infinity) is left to the next source here, as before the map could say it.
         Func<TeleportOption, TravelTime?>? fromMap = map == null ? null : o =>
         {
             var i = asked.IndexOf(o);
-            return i >= 0 && i < map.Count && map[i] is { } s ? new TravelTime(s, TravelSource.Map) : null;
+            return i >= 0 && i < map.Count && map[i] is { } s && float.IsFinite(s) ? new TravelTime(s, TravelSource.Map) : null;
         };
         var fromTable = table is { IsCompletedSuccessfully: true, Result: { } shipped } ? TravelTimes.TableAmong(options, shipped) : null;
-        var timeFrom = TravelTimes.InOrder(fromMap, fromTable, TravelTimes.StraightTo(goal, times, mayFly));
+        var timeFrom = TravelTimes.InOrder(fromMap, fromTable, TravelTimes.StraightTo(goal, times, mayFly, mayMount));
         TravelTime? without = null;
         if (here is { } me)
         {
             // A real plan from here weighed against an aetheryte's straight line leans towards paying for a slower teleport: where any
             // aetheryte has only its straight line, the trip without a teleport goes by its straight line too.
             var even = !options.Any(o => timeFrom(o) is { Source: TravelSource.Straight });
-            without = even && map is { Count: > 0 } && map.Count == asked.Count + 1 && map[^1] is { } w
+            without = even && map is { Count: > 0 } && map.Count == asked.Count + 1 && map[^1] is { } w && float.IsFinite(w)
                 ? new TravelTime(w, TravelSource.Map)
-                : new TravelTime(TravelTimes.Straight(Across(me, goal), times, mayFly), TravelSource.Straight);
+                : new TravelTime(TravelTimes.Straight(Across(me, goal), times, mayFly, mayMount), TravelSource.Straight);
         }
         Pick = TeleportChoice.Choose(options, timeFrom, teleportSeconds, without, gilLeft);
         return Pick;

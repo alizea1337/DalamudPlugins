@@ -14,9 +14,10 @@ namespace Provenance.Core.Logic.Nav.Move;
 public static class MapTravelTimes
 {
     /// <summary>
-    /// The planned seconds from each of <paramref name="froms"/> (in order), null where the place has no ground on the map near it, the
-    /// plan fails or it ends short of the goal. Each place and the goal are put on the map's ground first (<paramref name="onGround"/>:
-    /// the height of an aetheryte from its map marker isn't known).
+    /// The planned seconds from each of <paramref name="froms"/> (in order): +infinity where the map knows there is no way (the plan fails for
+    /// good, or ends short of the goal); null where it can't tell (the place, or the goal, has no ground on the map near it, or the map round
+    /// there isn't built yet). Each place and the goal are put on the map's ground first (<paramref name="onGround"/>: the height of an
+    /// aetheryte from its map marker isn't known).
     /// </summary>
     /// <param name="mayFly">The character may fly in the zone (its flight is unlocked there): the plan flies where that is quicker.</param>
     /// <param name="mayMount">The zone allows riding: the plan rides where that is quicker (a town's streets are walked).</param>
@@ -34,8 +35,17 @@ public static class MapTravelTimes
                 ExactLanding = true,
             };
             var plan = await TripPlanner.Plan(maps, request, cancel, variation: TripVariation.ExactMode, times: times).ConfigureAwait(false);
-            if (plan.Failure != null || plan.Legs.Count == 0 || plan.Legs[^1].Points.Count == 0) continue;
-            if (!TripPlanner.GetsThere(plan.Legs[^1].Points[^1], to, request.Range)) continue;
+            if (plan.Failure != null)
+            {
+                if (!plan.Retryable) seconds[i] = float.PositiveInfinity;
+                continue;
+            }
+            if (plan.Legs.Count == 0 || plan.Legs[^1].Points.Count == 0) continue;
+            if (!TripPlanner.GetsThere(plan.Legs[^1].Points[^1], to, request.Range))
+            {
+                seconds[i] = float.PositiveInfinity;
+                continue;
+            }
             seconds[i] = plan.Seconds;
         }
         return seconds;

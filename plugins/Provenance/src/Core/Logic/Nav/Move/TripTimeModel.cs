@@ -133,6 +133,19 @@ public sealed record TripTimeModel
     /// </summary>
     public IReadOnlyDictionary<LinkKind, float>? LinkSeconds { get; init; }
 
+    /// <summary>
+    /// A walk of <paramref name="yalms"/> on foot as a trip goes it (<see cref="Estimate"/>'s rule for one walk): sprinted while Sprint lasts
+    /// when it is ready and the walk is long enough to press it (<see cref="Trip.SprintFrom"/>), jogged after that and wherever Jog is on,
+    /// run otherwise.
+    /// </summary>
+    public float Walked(float yalms)
+    {
+        if (!(yalms > 0)) return 0;
+        if (SprintSeconds <= 0 || yalms < Trip.SprintFrom) return yalms / (Jogging ? JogSpeed : RunSpeed);
+        var sprinted = MathF.Min(yalms / SprintSpeed, SprintSeconds);
+        return sprinted + (yalms - sprinted * SprintSpeed) / JogSpeed;
+    }
+
     /// <summary>How long taking a link of this kind takes.</summary>
     public float Link(LinkKind kind)
         => LinkSeconds != null && LinkSeconds.TryGetValue(kind, out var measured) && float.IsFinite(measured) && measured >= 0

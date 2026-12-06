@@ -145,6 +145,8 @@ internal sealed unsafe partial class Travel
     private AethernetAsk? aethernetAsk;
     /// <summary>The aethernet hop was weighed for this trip already.</summary>
     private bool hopAsked;
+    /// <summary>When the crystal was first talked to for the hop under way (<see cref="Seconds"/>; NaN: not yet): its time is measured from there.</summary>
+    private double hopTalkAt = double.NaN;
     /// <summary>
     /// The trip goes to a main aetheryte's crystal (an aethernet hop, Foundation's aetheryte): its base is wide, so the walk is asked for
     /// the whole range, not a yalm less (the plaza can start further out than that: Foundation's at about 5.8), and the trip counts as there
@@ -351,6 +353,7 @@ internal sealed unsafe partial class Travel
         aethernetAsk?.Cancel();
         aethernetAsk = null;
         hopAsked = false;
+        hopTalkAt = double.NaN;
         mainCrystal = false;
         aethernetOnly = false;
         crystalTrip = null;
@@ -430,12 +433,15 @@ internal sealed unsafe partial class Travel
         hopFrom = from;
         hopTo = to;
         hopOptional = optional;
+        hopTalkAt = double.NaN;
         Note($"{what}: taking the aethernet from {Teleporter.AethernetName(from)} to {Teleporter.AethernetName(to)}");
         // Already in the game's reach of the crystal (just teleported to a town's aetheryte, whose plaza can lie further out than the walk's
         // range): talked to from here, no walk.
         if (Services.ClientState.TerritoryType == crystalTerritory && Interact.Crystal(from) is { } near && Interact.InReach(near) == true)
         {
             Note($"{what}: the crystal is in reach from here ({Interact.Distance(near):0.0} yalms)");
+            // Nothing of this trip's may still be moving the character while it talks.
+            Vnav.Stop();
             crystalTrip = null;
             StartAethernet();
             return;
@@ -605,7 +611,7 @@ internal sealed unsafe partial class Travel
                     // A menu entry is a callback: never while the game has scene tasks pending.
                     if (Scene.Busy)
                     {
-                        if (DateTime.UtcNow > deadline) { Fail(L($"The aethernet at {Teleporter.AethernetName(hopFrom)} stayed busy.")); return; }
+                        if (DateTime.UtcNow > deadline) { HopFailed(L($"The aethernet at {Teleporter.AethernetName(hopFrom)} stayed busy.")); return; }
                         nextTry = DateTime.UtcNow.AddSeconds(0.3);
                         return;
                     }
@@ -625,7 +631,9 @@ internal sealed unsafe partial class Travel
                 {
                     var away = Interact.Distance(crystalObj);
                     NoteCrystalReach(crystalObj);
-                    aethernetSaw = Interact.With(crystalObj, travels: true)
+                    var talked = Interact.With(crystalObj, travels: true);
+                    if (talked && double.IsNaN(hopTalkAt)) hopTalkAt = Seconds;
+                    aethernetSaw = talked
                         ? L($"talking to the crystal ({away:0.0} yalms away) opened nothing")
                         : L($"the crystal ({away:0.0} yalms away) couldn't be talked to");
                 }
@@ -642,6 +650,7 @@ internal sealed unsafe partial class Travel
                     if (inZoneChoice) inZoneTeleports++;
                     inZoneChoice = false;
                     if (teleportClock.Arrived(Seconds) is { } took) Measured?.Invoke(took);
+                    if (hopTo != 0 && !firmamentHop) HopArrived();
                     Enter(State.WaitingForMap, 90);
                     return;
                 }
@@ -668,7 +677,11 @@ internal sealed unsafe partial class Travel
                     else Enter(State.Teleporting, 20);
                     return;
                 }
-                if (DateTime.UtcNow > deadline) Fail(L($"Didn't arrive in {Place(territory)}."));
+                if (DateTime.UtcNow > deadline)
+                {
+                    if (hopOptional && hopTo != 0) HopFailed(L($"Didn't arrive in {Place(territory)}."));
+                    else Fail(L($"Didn't arrive in {Place(territory)}."));
+                }
                 return;
 
             case State.WaitingForMap:
@@ -1372,8 +1385,10 @@ internal sealed unsafe partial class Travel
         if (teleportAsk == null)
         {
             var mayFly = !NoFly && !OnFoot && MayFlyIn(territory);
+            // The shipped table's times are ridden: left out where the trip won't ride (a town), its straight lines walked there.
+            var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);
             teleportAsk = TeleportAsk.ToAnotherZone(Options(unlocked), guess, Vnav.TimesIn(territory), mayFly, MapTimes(guess, mayFly),
-                Nav.ShippedTravelTimes.To(territory, guess, mayFly), Seconds);
+                mayRide ? Nav.ShippedTravelTimes.To(territory, guess, mayFly) : null, Seconds, mayRide);
         }
         if (teleportAsk.Tick(Seconds) is not { } pick) return null;
         Note($"{what}: {teleportAsk.Line}");
@@ -1395,8 +1410,14 @@ internal sealed unsafe partial class Travel
             var stops = Teleporter.AethernetStops(territory);
             if (stops.Count < 2) return false;
             var goal = new Vector3(approx.X, approxHeight ?? me.Y, approx.Y);
-            var mayRide = MayMount && (Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(territory)?.Mount ?? false);
-            aethernetAsk = AethernetAsk.Start(stops, me, goal, Vnav.TimesIn(territory), mayRide, MapTimes(goal, mayFly: false), Seconds);
+            // Priced as the trip will be planned (Sprint, Jog), on foot where the zone or the trip doesn't ride.
+            var times = Vnav.TripTimesIn(territory);
+            var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);
+            var zone = territory;
+            var within = Math.Max(range, 1f);
+            var mayMount = MayMount;
+            aethernetAsk = AethernetAsk.Start(stops, me, goal, times, mayRide,
+                (to, froms, cancel) => Vnav.TravelTimes(zone, to, within, froms, mayFly: false, cancel, mayMount, times), Seconds);
         }
         if (aethernetAsk == null) return false;
         if (aethernetAsk.Tick(Seconds) is not { } pick)
@@ -1418,7 +1439,9 @@ internal sealed unsafe partial class Travel
     /// </summary>
     private void HopFailed(string why)
     {
-        if (!hopOptional)
+        // The player stopped the walk to the crystal: the trip stops with it, never walks on.
+        if (crystalTrip?.StoppedByPlayer == true) StoppedByPlayer = true;
+        if (!hopOptional || StoppedByPlayer)
         {
             Fail(why);
             return;
@@ -1428,7 +1451,25 @@ internal sealed unsafe partial class Travel
         crystalTrip = null;
         hopFrom = hopTo = 0;
         hopOptional = false;
+        hopTalkAt = double.NaN;
+        // A menu or the aethernet's list left up would hold the walk (closed only while the game has no scene step pending).
+        Interact.Close("SelectString");
+        Interact.Close("SelectIconString");
+        Interact.Close("TelepotTown");
         Enter(State.WaitingForMap, 90);
+    }
+
+    /// <summary>
+    /// The hop arrived: its time from the first word with the crystal (a success only) goes into the measured shard time the hop choice and
+    /// the navigation's links use; the hop is over (a later teleport or failure isn't the hop's).
+    /// </summary>
+    private void HopArrived()
+    {
+        if (!double.IsNaN(hopTalkAt) && Seconds - hopTalkAt is var took and > 0)
+            Measured?.Invoke(new MeasureSample(MoveMeasure.LinkShard, (float)took));
+        hopTalkAt = double.NaN;
+        hopOptional = false;
+        hopTo = 0;
     }
 
     /// <summary>
@@ -1450,8 +1491,9 @@ internal sealed unsafe partial class Travel
             var mayFly = !NoFly && MayFlyHere();
             // Held to the gil limit and to what the bags hold: a teleport the game would refuse for want of gil isn't chosen.
             var spendable = RunGil.Spendable(GilLeft?.Invoke(), GameState.BagCount(1));
+            var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);
             teleportAsk = TeleportAsk.InThisZone(Options(inZoneOptions), me, goal, Vnav.TimesIn(territory), mayFly, spendable, MapTimes(goal, mayFly),
-                Nav.ShippedTravelTimes.To(territory, goal, mayFly), Seconds);
+                mayRide ? Nav.ShippedTravelTimes.To(territory, goal, mayFly) : null, Seconds, mayRide);
         }
         if (teleportAsk == null) return false;
         if (teleportAsk.Tick(Seconds) is not { } pick)
@@ -1494,7 +1536,8 @@ internal sealed unsafe partial class Travel
     {
         var zone = territory;
         var within = Math.Max(range, 1f);
-        return (froms, cancel) => Vnav.TravelTimes(zone, goal, within, froms, mayFly, cancel);
+        var mayMount = MayMount;
+        return (froms, cancel) => Vnav.TravelTimes(zone, goal, within, froms, mayFly, cancel, mayMount);
     }
 
     /// <summary>The walkable point near the known X/Z (height from the mesh, near the target's height when known, else near where the player is).</summary>

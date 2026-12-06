@@ -157,9 +157,12 @@ internal interface INavigator
     /// when there is no map to plan on. Null (no task) with vnavmesh, whose maps can't be asked so.
     /// </summary>
     System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<float?>?>? TravelTimes(uint zone, Vector3 goal, float range,
-        System.Collections.Generic.IReadOnlyList<Vector3> froms, bool mayFly, System.Threading.CancellationToken cancel) => null;
+        System.Collections.Generic.IReadOnlyList<Vector3> froms, bool mayFly, System.Threading.CancellationToken cancel, bool mayMount = true,
+        Logic.Nav.Move.TripTimeModel? times = null) => null;
     /// <summary>The time model for trips in a zone (the values measured on this PC and the zone's speeds); vnavmesh: the starting values.</summary>
     Logic.Nav.Move.TripTimeModel TimesIn(uint zone) => Logic.Nav.Move.TripTimeModel.Starting;
+    /// <summary>The time model a trip asked now in a zone is planned with (Sprint, Jog); vnavmesh: <see cref="TimesIn"/>.</summary>
+    Logic.Nav.Move.TripTimeModel TripTimesIn(uint zone) => TimesIn(zone);
 }
 
 /// <summary>vnavmesh: pathfinding and movement through its IPC.</summary>
@@ -321,11 +324,15 @@ internal static class Vnav
 
     /// <summary>For the teleport choice: the map's planned seconds from each place to a goal in a zone (null with vnavmesh, <see cref="INavigator.TravelTimes"/>).</summary>
     public static System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<float?>?>? TravelTimes(uint zone, Vector3 goal, float range,
-        System.Collections.Generic.IReadOnlyList<Vector3> froms, bool mayFly, System.Threading.CancellationToken cancel)
-        => Current.TravelTimes(zone, goal, range, froms, mayFly, cancel);
+        System.Collections.Generic.IReadOnlyList<Vector3> froms, bool mayFly, System.Threading.CancellationToken cancel, bool mayMount = true,
+        Logic.Nav.Move.TripTimeModel? times = null)
+        => Current.TravelTimes(zone, goal, range, froms, mayFly, cancel, mayMount, times);
 
     /// <summary>The time model for trips in a zone (<see cref="INavigator.TimesIn"/>).</summary>
     public static Logic.Nav.Move.TripTimeModel TimesIn(uint zone) => Current.TimesIn(zone);
+
+    /// <summary>The time model a trip asked now in a zone is planned with (<see cref="INavigator.TripTimesIn"/>).</summary>
+    public static Logic.Nav.Move.TripTimeModel TripTimesIn(uint zone) => Current.TripTimesIn(zone);
 
     private static bool hinted;
 

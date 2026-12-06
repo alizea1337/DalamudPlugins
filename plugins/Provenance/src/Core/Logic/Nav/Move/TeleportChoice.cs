@@ -145,16 +145,17 @@ public static class TravelTimes
     }
 
     /// <summary>The straight line from an aetheryte (across: the height of a map marker isn't known) to <paramref name="goal"/>.</summary>
-    public static Func<TeleportOption, TravelTime?> StraightTo(Vector3 goal, TripTimeModel times, bool mayFly)
-        => option => option.At is { } at ? new TravelTime(Straight(Across(at, goal), times, mayFly), TravelSource.Straight) : null;
+    public static Func<TeleportOption, TravelTime?> StraightTo(Vector3 goal, TripTimeModel times, bool mayFly, bool mayMount = true)
+        => option => option.At is { } at ? new TravelTime(Straight(Across(at, goal), times, mayFly, mayMount), TravelSource.Straight) : null;
 
     /// <summary>
-    /// A trip of <paramref name="yalms"/> in a straight line, by the time model: run under <see cref="TripPlanner.RideFrom"/>, else mounted
-    /// and flown (with the take-off and the landing) where the character may fly in that zone, ridden where not.
+    /// A trip of <paramref name="yalms"/> in a straight line, by the time model: on foot under <see cref="TripPlanner.RideFrom"/> or where riding
+    /// isn't allowed (<paramref name="mayMount"/> false: a town; <see cref="TripTimeModel.Walked"/>), else mounted and flown (with the take-off
+    /// and the landing) where the character may fly in that zone, ridden where not.
     /// </summary>
-    public static float Straight(float yalms, TripTimeModel times, bool mayFly)
+    public static float Straight(float yalms, TripTimeModel times, bool mayFly, bool mayMount = true)
     {
-        if (yalms < TripPlanner.RideFrom) return yalms / times.RunSpeed;
+        if (!mayMount || yalms < TripPlanner.RideFrom) return times.Walked(yalms);
         return times.MountSeconds + (mayFly ? times.TakeOffSeconds + times.LandSeconds + yalms / times.FlySpeed : yalms / times.RideSpeed);
     }
 

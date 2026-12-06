@@ -194,7 +194,7 @@ public sealed class TravelTableCommand : ICommand
             var planned = MapTravelTimes.Estimate(maps, p => map.Nearest(p, 6, 8, walkOnly: true), [first.From], at, 1, mayFly: false, TripTimeModel.Starting,
                 CancellationToken.None).GetAwaiter().GetResult()[0];
             var looked = times.Seconds(first.Id, at, flying: false);
-            if (planned is { } p && looked is { } l && float.IsFinite(l)) errors.Add((l - p) / p);
+            if (planned is { } p && float.IsFinite(p) && looked is { } l && float.IsFinite(l)) errors.Add((l - p) / p);
             Console.WriteLine($"  {Text.Show(at)}: table {(looked is { } t ? t.ToString("0.0", CultureInfo.InvariantCulture) : "-")} s, "
                 + $"plan {(planned is { } q ? q.ToString("0.0", CultureInfo.InvariantCulture) : "-")} s");
         }
