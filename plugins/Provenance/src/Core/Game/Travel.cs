@@ -213,6 +213,11 @@ internal sealed unsafe partial class Travel
 
     /// <summary>The trip failed because the player stopped it (moved the character or stopped the walk themselves).</summary>
     public bool StoppedByPlayer { get; private set; }
+    /// <summary>
+    /// The trip failed because its spot can't be reached (no way there, stuck on the way, no ground near enough, no aetheryte to its
+    /// zone), not for something that would stop any trip (the player, a teleport, a timeout): another place may still do.
+    /// </summary>
+    public bool SpotOutOfReach { get; private set; }
     public bool Done => Current is State.Arrived or State.Failed;
     public bool Moving => Current == State.Walking || (Current is State.ToCrystal or State.ToFirmament && crystalTrip?.Moving == true);
 
@@ -308,6 +313,7 @@ internal sealed unsafe partial class Travel
         stuckCount = 0;
         Failure = null;
         StoppedByPlayer = false;
+        SpotOutOfReach = false;
         walkingTo = null;
         mountUntil = default;
         trail.Clear();
@@ -354,8 +360,8 @@ internal sealed unsafe partial class Travel
         if (OnFoot) { Fail(L($"{what} is in another zone, and what you carry doesn't go along on a teleport.")); return; }
         if (useAethernet && territory == Firmament) { StartFirmament(); return; }
         if (Teleporter.NearestTo(territory, null) != null) { Enter(State.Teleporting); return; }
-        if (!useAethernet) { Fail(L($"No unlocked aetheryte leads directly to {Place(territory)}.")); return; }
-        if (Teleporter.AethernetRoute(territory) is not { } r) { Fail(L($"No unlocked aetheryte or aethernet shard leads to {Place(territory)}.")); return; }
+        if (!useAethernet) { FailToReach(L($"No unlocked aetheryte leads directly to {Place(territory)}.")); return; }
+        if (Teleporter.AethernetRoute(territory) is not { } r) { FailToReach(L($"No unlocked aetheryte or aethernet shard leads to {Place(territory)}.")); return; }
         aethernetOnly = true;
         hopped = true;
         StartHop(r.Main.TerritoryId, r.Main.AetheryteId, r.Shard);
@@ -435,7 +441,7 @@ internal sealed unsafe partial class Travel
                 {
                     // The teleport choice is waiting for the map's times (a bounded wait, TeleportAsk.MapWait).
                     if (teleportAsk != null) { Status = L($"Choosing the aetheryte in {Place(territory)}"); return; }
-                    Fail(L($"No unlocked aetheryte leads to {Place(territory)}."));
+                    FailToReach(L($"No unlocked aetheryte leads to {Place(territory)}."));
                     return;
                 }
                 // Another cast running, or just ended (its loading screen may still come): asked for now, the teleport would be
@@ -817,7 +823,7 @@ internal sealed unsafe partial class Travel
                 MoveTo(goal, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving], MayMount);
                 walkingTo = goal;
             }
-            if (DateTime.UtcNow - landingSince > TimeSpan.FromSeconds(30)) { Vnav.Stop(); Fail(L($"Couldn't get down (or up) to {what}.")); }
+            if (DateTime.UtcNow - landingSince > TimeSpan.FromSeconds(30)) { Vnav.Stop(); FailToReach(L($"Couldn't get down (or up) to {what}.")); }
             return;
         }
         landingSince = default;
@@ -910,7 +916,7 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 Note($"{what}: as close as {Vnav.MapName} gets is {flat:0.0} yalms from the target, at {Where(me)}; the game doesn't let the character interact from here");
-                Fail(L($"Can't get closer to {what} than {flat:0.0} yalms: {Vnav.MapName} has no ground nearer to it, and the game doesn't let the character talk to it from there."));
+                FailToReach(L($"Can't get closer to {what} than {flat:0.0} yalms: {Vnav.MapName} has no ground nearer to it, and the game doesn't let the character talk to it from there."));
                 return;
             }
             // Paths issued again and again without the character getting anywhere (vnavmesh's path ends where it
@@ -976,7 +982,7 @@ internal sealed unsafe partial class Travel
                 // Refused outright (not a passing state such as a cast): that is the answer.
                 if (Vnav.Failure is { Retryable: false } refused)
                 {
-                    Fail(L($"Can't get to {what}: {refused.Text}{Vnav.SwitchBackHint()}"));
+                    FailToReach(L($"Can't get to {what}: {refused.Text}{Vnav.SwitchBackHint()}"));
                     return;
                 }
                 noPath = true;
@@ -1110,7 +1116,7 @@ internal sealed unsafe partial class Travel
         // A trip that's to fail fast (to an enemy): one more path, then it's over. No teleport, no long unsticking.
         if (FailFast && stuckCount >= 2)
         {
-            Fail(L($"Got stuck on the way to {what}{Reason()}.{Vnav.SwitchBackHint()}"));
+            FailToReach(L($"Got stuck on the way to {what}{Reason()}.{Vnav.SwitchBackHint()}"));
             return;
         }
         // Stuck in the air near a target under a roof (rubbing along its wall): come down right here and walk in.
@@ -1122,7 +1128,7 @@ internal sealed unsafe partial class Travel
             TeleportInZone();
             return;
         }
-        if (stuckCount >= 3) Fail(L($"Got stuck on the way to {what}. {Vnav.Name} can't find a way there from here{Reason()}; move a bit and start again.{Vnav.SwitchBackHint()}"));
+        if (stuckCount >= 3) FailToReach(L($"Got stuck on the way to {what}. {Vnav.Name} can't find a way there from here{Reason()}; move a bit and start again.{Vnav.SwitchBackHint()}"));
     }
 
     /// <summary>
@@ -1210,7 +1216,7 @@ internal sealed unsafe partial class Travel
                 }
                 if (stuckCount >= 4)
                 {
-                    Fail(inZoneTeleports > 0 ? L($"Got stuck on the way to {what}, even after jumping, backing off, side-stepping and teleporting{Reason()}. Move a bit and start again.{Vnav.SwitchBackHint()}") : L($"Got stuck on the way to {what}, even after jumping, backing off and side-stepping{Reason()}. Move a bit and start again.{Vnav.SwitchBackHint()}"));
+                    FailToReach(inZoneTeleports > 0 ? L($"Got stuck on the way to {what}, even after jumping, backing off, side-stepping and teleporting{Reason()}. Move a bit and start again.{Vnav.SwitchBackHint()}") : L($"Got stuck on the way to {what}, even after jumping, backing off and side-stepping{Reason()}. Move a bit and start again.{Vnav.SwitchBackHint()}"));
                     return true;
                 }
                 return false;
@@ -1642,6 +1648,13 @@ internal sealed unsafe partial class Travel
         Current = next;
         deadline = DateTime.UtcNow.AddSeconds(seconds);
         nextTry = default;
+    }
+
+    /// <summary>A failure that belongs to the spot itself (<see cref="SpotOutOfReach"/>).</summary>
+    private void FailToReach(string message)
+    {
+        Fail(message);
+        SpotOutOfReach = true;
     }
 
     private void Fail(string message)

@@ -1,0 +1,43 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Provenance.Core.Logic.Run;
+
+/// <summary>Why a vendor stop failed, as far as buying elsewhere goes.</summary>
+public enum VendorStopFailure
+{
+    /// <summary>The game refused the talk, the vendor wasn't there, or didn't answer.</summary>
+    Refused,
+    /// <summary>The vendor's spot can't be reached (no way there, stuck on the way, no ground near enough, no aetheryte to its zone).</summary>
+    OutOfReach,
+    /// <summary>Anything any trip could meet (stopped by the player, a teleport that failed, a timeout): not the vendor's.</summary>
+    Other,
+}
+
+/// <summary>
+/// What the shopper does when a vendor stop fails (0.36.1 report: the game kept refusing the talk to Pasdevillet across his stall's
+/// counter): the items still to buy there go to another vendor each when every one has one; the failure belongs only to the items
+/// no other vendor sells. A failure that isn't the vendor's switches nothing, blames no item and doesn't turn the vendor away.
+/// </summary>
+public static class VendorSwitch
+{
+    /// <param name="Moved">Each item still to buy with the other vendor for it (all of them, when <see cref="Switch"/>).</param>
+    /// <param name="Stranded">The items no other vendor sells: the failure belongs to them (empty: to none, or to the whole run).</param>
+    /// <param name="Switch">Buy the moved items elsewhere and go on; otherwise the shopper fails.</param>
+    /// <param name="TurnAway">The vendor turned the shopper away: later plans prefer others.</param>
+    public sealed record Result<T>(IReadOnlyList<(uint Item, T Offer)> Moved, IReadOnlyList<uint> Stranded, bool Switch, bool TurnAway);
+
+    /// <param name="left">The items still to buy at the stop, in its order.</param>
+    /// <param name="other">Another vendor for an item, or null when none sells it.</param>
+    public static Result<T> Plan<T>(IReadOnlyList<uint> left, Func<uint, T?> other, VendorStopFailure why) where T : class
+    {
+        if (why == VendorStopFailure.Other) return new Result<T>([], [], false, false);
+        var moved = new List<(uint, T)>();
+        var stranded = new List<uint>();
+        foreach (var item in left.Distinct())
+            if (other(item) is { } offer) moved.Add((item, offer));
+            else stranded.Add(item);
+        return new Result<T>(moved, stranded, left.Count > 0 && stranded.Count == 0, true);
+    }
+}

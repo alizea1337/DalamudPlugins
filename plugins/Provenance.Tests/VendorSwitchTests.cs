@@ -1,0 +1,47 @@
+using System.Collections.Generic;
+using Provenance.Core.Logic.Run;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>What the shopper does when a vendor stop fails: buy elsewhere, and which items the failure belongs to.</summary>
+public sealed class VendorSwitchTests
+{
+    private const uint Mistletoe = 1, Sand = 2, Mica = 3;
+    private sealed record Offer(string Npc);
+
+    private static readonly Dictionary<uint, Offer> Others = new() { [Mistletoe] = new Offer("Another sundries vendor"), [Mica] = new Offer("Mogmul") };
+    private static Offer? Other(uint item) => Others.GetValueOrDefault(item);
+
+    [Fact]
+    public void Only_the_items_no_other_vendor_sells_carry_the_failure()
+    {
+        var plan = VendorSwitch.Plan([Mistletoe, Sand], Other, VendorStopFailure.Refused);
+
+        Assert.Equal(new uint[] { Sand }, plan.Stranded);
+        Assert.False(plan.Switch);
+    }
+
+    [Fact]
+    public void When_every_item_is_sold_elsewhere_the_shopper_switches_and_nothing_is_blamed()
+    {
+        var plan = VendorSwitch.Plan([Mistletoe, Mica], Other, VendorStopFailure.OutOfReach);
+
+        Assert.True(plan.Switch);
+        Assert.Empty(plan.Stranded);
+        Assert.Equal(new[] { (Mistletoe, Others[Mistletoe]), (Mica, Others[Mica]) }, plan.Moved);
+        Assert.True(plan.TurnAway);
+    }
+
+    [Fact]
+    public void A_failure_any_trip_would_have_neither_switches_nor_blames_an_item_nor_turns_the_vendor_away()
+    {
+        // Stopped by the player, a teleport that failed, a timeout, a transport window left open: not the vendor's.
+        var plan = VendorSwitch.Plan([Mistletoe, Sand], Other, VendorStopFailure.Other);
+
+        Assert.False(plan.Switch);
+        Assert.Empty(plan.Stranded);
+        Assert.Empty(plan.Moved);
+        Assert.False(plan.TurnAway);
+    }
+}

@@ -20,7 +20,7 @@ internal sealed record Purchase(uint ItemId, int Amount, VendorOffer Offer);
 internal sealed unsafe class Shopper
 {
     private readonly FailureWindow failureWindow = new("Shop");
-    private enum Step { Idle, Travel, Talk, Menu, Buying, Closing, FailureCleanup, Done, Failed }
+    private enum Step { Idle, Travel, Talk, Menu, Buying, Closing, Leaving, FailureCleanup, Done, Failed }
 
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
@@ -38,6 +38,8 @@ internal sealed unsafe class Shopper
     private int menuTry;
     private int talkTries;
     private bool pauseRequested;
+    /// <summary>Leaving a vendor that turned the shopper away: by when its windows must be gone, else the shopper fails.</summary>
+    private DateTime leaveBy;
 
     /// <summary>Another vendor for an item, leaving out the NPCs named; null when there's none. Null: no other vendor is tried.</summary>
     private readonly Func<uint, IReadOnlySet<uint>, VendorOffer?>? otherVendor;
@@ -61,6 +63,9 @@ internal sealed unsafe class Shopper
 
     /// <summary>NPCs that turned this shopper away; a new plan prefers other vendors.</summary>
     public IReadOnlySet<uint> TurnedAway => turnedAway;
+
+    /// <summary>A new run or session: every vendor gets its chance again.</summary>
+    public void ForgetTurnedAway() => turnedAway.Clear();
 
     /// <summary>
     /// The items the failure belongs to: those the vendor that couldn't be reached, found or talked to was to sell (and no
@@ -137,7 +142,7 @@ internal sealed unsafe class Shopper
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { FailAtStop(travel.Failure!); return; }
+                if (travel.Current == Travel.State.Failed) { FailAtStop(travel.Failure!, travel.SpotOutOfReach && !travel.StoppedByPlayer ? VendorStopFailure.OutOfReach : VendorStopFailure.Other); return; }
                 if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(15); }
                 return;
 
@@ -164,8 +169,46 @@ internal sealed unsafe class Shopper
                 StartStop();
                 Wait(0.5);
                 return;
+
+            case Step.Leaving:
+                Leave();
+                return;
         }
     }
+
+    /// <summary>
+    /// After a vendor turned the shopper away, before the trip to the next one: no window of that visit may stay open (a talk,
+    /// a menu, the shop, the shop's own purchase question). Talk is skipped, menus and the shop are closed, the purchase question
+    /// is answered no; any other Yes/No is left alone. Bounded: windows still open after <see cref="LeaveWithin"/> fail the shopper.
+    /// </summary>
+    private void Leave()
+    {
+        var talk = Interact.IsOpen("Talk");
+        var question = Interact.IsOpen("SelectYesno");
+        var menus = Interact.Menu() != null || Interact.IsOpen("Shop");
+        if (!Scene.Busy && !talk && !question && !menus)
+        {
+            StartStop();
+            Wait(0.5);
+            return;
+        }
+        if (DateTime.UtcNow > leaveBy)
+        {
+            FailedItems = [];
+            Fail(L("A window of the last vendor stayed open; check it before resuming."));
+            return;
+        }
+        if (Scene.Busy) { Wait(0.3); return; }
+        if (talk) Interact.SkipTalk();
+        if (question) Questions.Answer(PurchaseQuestion.Value, yes: false);
+        Interact.Close("Shop");
+        Interact.Close("SelectIconString");
+        Interact.Close("SelectString");
+        Wait(0.3);
+    }
+
+    /// <summary>How long leaving a vendor's windows may take before the shopper gives up.</summary>
+    private static readonly TimeSpan LeaveWithin = TimeSpan.FromSeconds(5);
 
     private void Talk()
     {
@@ -173,12 +216,12 @@ internal sealed unsafe class Shopper
         if (failureWindow.Open()) { step = Step.Buying; return; }
         if (Interact.Menu() != null) { step = Step.Menu; return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline) { FailAtStop(L($"{offer.NpcName} didn't answer.")); return; }
+        if (DateTime.UtcNow > deadline) { FailAtStop(L($"{offer.NpcName} didn't answer."), VendorStopFailure.Refused); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId);
-        if (npc == null) { FailAtStop(L($"Couldn't find {offer.NpcName} here.")); return; }
+        if (npc == null) { FailAtStop(L($"Couldn't find {offer.NpcName} here."), VendorStopFailure.Refused); return; }
         Status = L($"Talking to {offer.NpcName}");
-        if (Interact.Refusal(npc) is { } why) { FailAtStop(L($"Couldn't talk to {offer.NpcName}: {why}.")); return; }
-        if (++talkTries > 6) { FailAtStop(L($"Couldn't talk to {offer.NpcName}.")); return; }
+        if (Interact.Refusal(npc) is { } why) { FailAtStop(L($"Couldn't talk to {offer.NpcName}: {why}."), VendorStopFailure.Refused); return; }
+        if (++talkTries > 6) { FailAtStop(L($"Couldn't talk to {offer.NpcName}."), VendorStopFailure.Refused); return; }
         if (Interact.With(npc)) failureWindow.Contacted(npc.GameObjectId);
         Wait(1);
     }
@@ -294,32 +337,34 @@ internal sealed unsafe class Shopper
     }
 
     /// <summary>
-    /// This stop's vendor couldn't be reached, found or talked to (0.36.1 report: the game kept refusing the talk to
-    /// Pasdevillet across his stall's counter). What it was to sell is bought from other vendors when each item has one and
-    /// nothing of this conversation is open; otherwise the shopper fails, and the failure belongs to those items.
+    /// This stop failed (0.36.1 report: the game kept refusing the talk to Pasdevillet across his stall's counter). When the
+    /// vendor is to blame (<see cref="VendorSwitch"/>) and every item still to buy there has another vendor, those are bought
+    /// there instead, once this visit's windows are gone; otherwise the shopper fails, and the failure belongs only to the items
+    /// no other vendor sells (none for a failure any trip could meet: the player stopping it, a teleport, a timeout).
     /// </summary>
-    private void FailAtStop(string message)
+    private void FailAtStop(string message, VendorStopFailure why)
     {
         var npc = Stop.First().Offer;
-        turnedAway.Add(npc.NpcId);
         var left = Stop.Where(p => Bought(p.ItemId) < p.Amount).ToList();
-        var instead = left.Select(p => otherVendor?.Invoke(p.ItemId, turnedAway) is { } o ? p with { Offer = o } : null).ToList();
-        if (instead.Count > 0 && instead.All(p => p != null) && !(spending?.PendingFor(this) > 0) && !Scene.Busy
-            && Interact.Menu() == null && !Interact.IsOpen("Shop"))
+        if (why != VendorStopFailure.Other) turnedAway.Add(npc.NpcId);
+        var plan = VendorSwitch.Plan(left.Select(p => p.ItemId).ToList(), item => otherVendor?.Invoke(item, turnedAway), why);
+        if (plan.Switch && !(spending?.PendingFor(this) > 0))
         {
             travel.Cancel();
-            var names = string.Join(", ", left.Select(p => core.Plans.Catalog!.ItemName(p.ItemId)));
-            var others = string.Join(", ", instead.Select(p => p!.Offer.NpcName).Distinct());
+            var offers = plan.Moved.ToDictionary(m => m.Item, m => m.Offer);
+            var instead = left.Select(p => p with { Offer = offers[p.ItemId] }).ToList();
+            var names = string.Join(", ", left.Select(p => core.Plans.Catalog!.ItemName(p.ItemId)).Distinct());
+            var others = string.Join(", ", instead.Select(p => p.Offer.NpcName).Distinct());
             log(L($"{message.TrimEnd('.')}; buying {names} from {others} instead."), false);
             // The stops after this one stay; one of them may be the new vendor already.
-            var rest = instead.Select(p => p!).Concat(stops.Skip(stopIndex + 1).SelectMany(g => g)).GroupBy(p => p.Offer.NpcId).ToList();
+            var rest = instead.Concat(stops.Skip(stopIndex + 1).SelectMany(g => g)).GroupBy(p => p.Offer.NpcId).ToList();
             stops.RemoveRange(stopIndex, stops.Count - stopIndex);
             stops.AddRange(rest);
-            StartStop();
-            Wait(0.5);
+            leaveBy = DateTime.UtcNow + LeaveWithin;
+            step = Step.Leaving;
             return;
         }
-        FailedItems = left.Select(p => p.ItemId).Distinct().ToList();
+        FailedItems = plan.Stranded;
         Fail(message);
     }
 

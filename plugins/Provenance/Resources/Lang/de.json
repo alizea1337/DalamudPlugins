@@ -417,6 +417,7 @@
  "{0} steps": "{0} Schritte",
  "{0}, {1} {2} of {3}": "{0}, {1} {2} von {3}",
  "{0}; buying {1} from {2} instead.": "{0}; {1} wird stattdessen bei {2} gekauft.",
+ "A window of the last vendor stayed open; check it before resuming.": "Ein Fenster des letzten Händlers ist offen geblieben; prüfe es, bevor du fortsetzt.",
  "Brackets group.": "Klammern gruppieren.",
  "Bright white": "Strahlendes Weiß",
  "Bring in a Teamcraft list: a link, an import string or copied text.": "Eine Teamcraft-Liste übernehmen: ein Link, ein Importtext oder kopierter Text.",

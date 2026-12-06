@@ -84,6 +84,7 @@ internal sealed partial class RunEngine
         {
             Cancel();
             spending.Reset();
+            run.Shopper.ForgetTurnedAway();
         }
 
         public void Begin(RecipeInfo recipe, int minimumQuality = 0)
