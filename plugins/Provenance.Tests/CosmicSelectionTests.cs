@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Crafting;
 using Provenance.Modules.Cosmic.Logic;
 using Xunit;
 
@@ -218,17 +219,39 @@ public class CosmicSelectionTests
     }
 
     [Fact]
-    public void A_tick_made_before_gold_was_known_unticks_itself_once_the_mission_is_on_gold_as_the_page_promises()
+    public void A_tick_set_before_gold_was_known_on_a_mission_already_on_gold_is_a_redo()
+    {
+        // Ticked off the planet; the first time the game says, the mission is already on gold: the player meant "again".
+        var s = new MissionSelection();
+        s.Set(1421, golded: null, on: true);
+        s.Settle(id => id == 1421 ? true : null);
+        Assert.Empty(s.TickedBeforeKnown);
+        Assert.True(s.IsSelected(1421, golded: true));
+        // The next gold clears it.
+        s.GoldReached(1421);
+        Assert.False(s.IsSelected(1421, golded: true));
+    }
+
+    [Fact]
+    public void A_tick_set_before_gold_was_known_on_a_mission_not_on_gold_unticks_itself_on_a_later_gold()
     {
         var s = new MissionSelection();
         s.Set(1421, golded: null, on: true);
+        s.Settle(id => id == 1421 ? false : null);
+        Assert.Empty(s.TickedBeforeKnown);
+        Assert.True(s.IsSelected(1421, golded: false));
+        // Golded by hand later: it unticks itself, as the page promises.
         Assert.False(s.IsSelected(1421, golded: true));
-        // Ticked again while the game already said gold: that tick means "do it again".
-        s.Set(1421, golded: true, on: true);
-        Assert.True(s.IsSelected(1421, golded: true));
-        // The next gold clears it either way.
-        s.GoldReached(1421);
-        Assert.False(s.IsSelected(1421, golded: true));
+    }
+
+    [Fact]
+    public void Ticks_whose_gold_is_still_unknown_wait_to_be_settled()
+    {
+        var s = new MissionSelection();
+        s.Set(1421, golded: null, on: true);
+        s.Settle(_ => null);
+        Assert.Contains(1421u, s.TickedBeforeKnown);
+        Assert.True(s.IsSelected(1421, golded: false));
     }
 
     [Fact]
@@ -291,10 +314,10 @@ public class CosmicSelectionTests
     }
 
     [Fact]
-    public void Voyager_Resource_Research_golds_with_food_and_both_Steady_Hand_charges()
+    public void A_ticked_mission_silver_without_food_and_gold_with_it_is_taken_with_food()
     {
-        // The owner's case, solved offline with the report's CRP stats: 17,201 without, 24,218 of 24,100 with food,
-        // medicine and the mission's two Stellar Steady Hand charges.
+        // The judgements as the owner's Voyager Resource Research came out offline with the report's CRP stats: 17,201
+        // without, full quality with food, medicine and a Stellar Steady Hand charge.
         var judged = MissionSelection.JudgeTicked(J(Tier.Silver, "best rotation reaches 17,201 of 24,100 quality"),
             () => J(Tier.Gold, "best rotation reaches full quality (24,100)"));
         Assert.Equal(Tier.Gold, judged!.Judgement.Tier);
@@ -482,11 +505,36 @@ public class CosmicSelectionTests
     }
 
     [Fact]
-    public void A_final_item_crafted_more_than_once_shares_the_charges_out()
+    public void A_final_item_crafted_more_than_once_is_judged_by_its_even_share()
     {
         var m = WithSteps(3, new[] { new MissionTarget(300, 2) }, new MissionStep(2, 300, 48233, 1, 1));
         Assert.Equal(new[] { 1 }, CosmicPicker.SteadyHandPerCraft(m, 3));
         Assert.Equal(new[] { 0 }, CosmicPicker.SteadyHandPerCraft(m, 1));
         Assert.Equal(new[] { 0 }, CosmicPicker.SteadyHandPerCraft(m, 0));
+        Assert.Equal(new[] { true }, CosmicPicker.FinalSteps(m));
+    }
+
+    [Fact]
+    public void When_crafting_the_first_final_crafts_take_the_odd_charges_so_none_is_left_unused()
+    {
+        // 3 charges over 2 crafts: 2 then 1; 1 charge over 2 crafts: 1 then 0.
+        Assert.Equal(2, SteadyHandSplit.ForCraft(chargesLeft: 3, craftsLeft: 2));
+        Assert.Equal(1, SteadyHandSplit.ForCraft(chargesLeft: 1, craftsLeft: 1));
+        Assert.Equal(1, SteadyHandSplit.ForCraft(chargesLeft: 1, craftsLeft: 2));
+        Assert.Equal(0, SteadyHandSplit.ForCraft(chargesLeft: 0, craftsLeft: 1));
+        // A first craft that used less leaves the rest to the next.
+        Assert.Equal(2, SteadyHandSplit.ForCraft(chargesLeft: 2, craftsLeft: 1));
+        Assert.Equal(0, SteadyHandSplit.ForCraft(chargesLeft: -1, craftsLeft: 1));
+    }
+
+    [Fact]
+    public void A_part_and_one_final_craft_give_the_part_nothing_and_the_final_craft_every_charge()
+    {
+        // Voyager-shaped: a part made first, then the final item once.
+        var m = WithSteps(2, new[] { new MissionTarget(52504, 1) },
+            new MissionStep(1, 200, 48233, 1, 1), new MissionStep(37987, 52504, 200, 1, 1));
+        Assert.Equal(new[] { 1, 1 }, CosmicPicker.Crafts(m));
+        Assert.Equal(new[] { 0, 2 }, CosmicPicker.SteadyHandPerCraft(m, 2));
+        Assert.Equal(new[] { false, true }, CosmicPicker.FinalSteps(m));
     }
 }

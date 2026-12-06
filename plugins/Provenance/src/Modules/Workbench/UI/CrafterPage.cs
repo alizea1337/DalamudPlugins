@@ -371,7 +371,18 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
         if (Ui.Checkbox(L("Aim for high quality"), ref hq, L("A quality rotation for the recipe and for the parts made for it. Off: the fastest rotation, in normal quality.")))
         { Settings.AimForHq = hq; Config.Save(); }
         if (!Ui.Collecting && Preview.Cosmic) Ui.Wrapped(L("A Cosmic recipe always aims for full quality, whatever this says."), Palette.TextMuted);
-        Ui.Wrapped(L("Repairs, food and medicine and materia extraction follow your settings under Crafting and on the Character page."), Palette.TextMuted);
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        var food = Settings.UseConsumables;
+        if (Ui.Checkbox(L("Use food and medicine"), ref food,
+                L("Eats and takes medicine before the crafts on this page, Cosmic ones too, from your bags, while they last; the solver counts them. Off: crafted without them.")))
+        { Settings.UseConsumables = food; Config.Save(); }
+        if (!Ui.Collecting)
+        {
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
+            using (Ui.F.Small.Push()) Ui.Wrapped(ConsumablesNote.CraftingLine(Context), Palette.TextMuted);
+        }
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        Ui.Wrapped(L("Repairs and materia extraction follow your settings under Crafting."), Palette.TextMuted);
         Ui.EndCard();
     }
 

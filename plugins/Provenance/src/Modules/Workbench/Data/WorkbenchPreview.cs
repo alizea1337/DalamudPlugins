@@ -30,7 +30,7 @@ internal sealed record SolverView(int Steps, int Quality, int MaxQuality, bool A
 /// </summary>
 internal sealed class WorkbenchPreview(CoreContext core)
 {
-    private (uint Recipe, int Crafts, bool Many, bool Hq) shownFor;
+    private (uint Recipe, int Crafts, bool Many, bool Hq, bool Food) shownFor;
     private Dictionary<uint, int>? bags;
     private Dictionary<uint, int> bagsHq = new();
     private DateTime nextLook, nextPlan;
@@ -91,7 +91,7 @@ internal sealed class WorkbenchPreview(CoreContext core)
     public void Refresh()
     {
         var now = DateTime.UtcNow;
-        var key = (Settings.Recipe, Settings.Crafts, Settings.AsManyAsPossible, Settings.AimForHq);
+        var key = (Settings.Recipe, Settings.Crafts, Settings.AsManyAsPossible, Settings.AimForHq, Settings.UseConsumables);
         if (now < nextLook && key == shownFor) { UpdateSolver(); return; }
         nextLook = now.AddSeconds(1);
         var hq = new Dictionary<uint, int>();
@@ -199,8 +199,8 @@ internal sealed class WorkbenchPreview(CoreContext core)
         var job = core.Plans.Profile?.Job(recipe.Job.ClassJobId());
         if (job == null || job.Source == StatSource.None || job.Stats.Length < 3 || job.Level <= 0) return null;
         var (food, medicine) = core.Config.Consumables.For(Discipline.Hand);
-        var foodId = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
-        var potionId = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
+        var foodId = Settings.UseConsumables && food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
+        var potionId = Settings.UseConsumables && medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
         var foodHq = foodId != 0 && food.Hq && GameState.BagCount(foodId, true) > 0;
         var potionHq = potionId != 0 && medicine.Hq && GameState.BagCount(potionId, true) > 0;
         // A Cosmic craft eats as any craft on this page does, but takes no HQ ingredients or specialist actions.

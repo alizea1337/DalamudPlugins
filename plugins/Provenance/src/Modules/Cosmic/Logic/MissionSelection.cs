@@ -39,18 +39,33 @@ public sealed class MissionSelection
     public HashSet<uint> Ticked { get; set; } = new();
 
     /// <param name="golded">The mission is done in full (the game has it down as gold; Tool Mastery: <see cref="StandingOf"/>).</param>
-    public bool IsSelected(uint mission, bool golded)
-        => golded ? Ticked.Contains(mission) && !TickedBeforeKnown.Contains(mission) : !Unticked.Contains(mission);
+    public bool IsSelected(uint mission, bool golded) => golded ? Ticked.Contains(mission) : !Unticked.Contains(mission);
 
     /// <summary>
-    /// Missions ticked while it wasn't known whether they were done in full (off the planet). Once the game says they are,
-    /// they untick themselves as the page promises; ticked again while that's known, they're done again.
+    /// Missions ticked while it wasn't known whether they were done in full (off the planet), until <see cref="Settle"/>
+    /// learns it: already done in full then, the tick means "do it again"; not yet, it's a normal tick.
     /// </summary>
     public HashSet<uint> TickedBeforeKnown { get; set; } = new();
 
+    /// <summary>
+    /// Settles the ticks set before it was known whether their missions were done in full, as soon as the game says: one
+    /// already done in full keeps its tick as a redo (the next gold clears it); one that isn't becomes a normal tick, so a
+    /// later gold unticks it as the page promises.
+    /// </summary>
+    /// <param name="golded">Whether a mission is done in full, null while still unknown.</param>
+    public void Settle(Func<uint, bool?> golded)
+    {
+        foreach (var mission in TickedBeforeKnown.ToList())
+        {
+            if (golded(mission) is not { } known) continue;
+            TickedBeforeKnown.Remove(mission);
+            if (!known) Ticked.Remove(mission);
+        }
+    }
+
     /// <param name="golded">
-    /// Whether it's done in full; null while that isn't known (the game hasn't said yet): the tick then holds either way, so
-    /// a mission ticked before the game said it was on gold stays ticked once it does.
+    /// Whether it's done in full; null while that isn't known (the game hasn't said yet): the tick then holds either way
+    /// until <see cref="Settle"/> learns which it was.
     /// </param>
     public void Set(uint mission, bool? golded, bool on)
     {

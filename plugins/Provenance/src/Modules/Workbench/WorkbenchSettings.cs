@@ -17,4 +17,7 @@ public sealed class WorkbenchSettings
 
     /// <summary>Aim for high quality: a quality rotation for the recipe and the parts crafted for it. Off: the fastest rotation.</summary>
     public bool AimForHq { get; set; } = true;
+
+    /// <summary>Eat and take medicine (the crafting ones picked on the Character page) for every craft on the page, Cosmic ones too.</summary>
+    public bool UseConsumables { get; set; } = true;
 }

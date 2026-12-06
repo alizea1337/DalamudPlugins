@@ -225,23 +225,12 @@ internal sealed class CosmicPage : Page
         if (Ui.Collecting) return;
         var s = Ui.S;
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
-        using (Ui.F.Small.Push()) Ui.Wrapped(ConsumablesLine(), Palette.TextMuted);
+        using (Ui.F.Small.Push()) Ui.Wrapped(ConsumablesNote.CraftingLine(Context), Palette.TextMuted);
         if (!S.UseConsumables && S.EatsConsumables)
         {
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
             using (Ui.F.Small.Push()) Ui.Wrapped(L("The tool and class score goals use them either way."), Palette.TextMuted);
         }
-    }
-
-    /// <summary>"Picked on the Character page: Rroneek Steak, 12 in your bags; …", or where to pick them.</summary>
-    private string ConsumablesLine()
-    {
-        var (food, medicine) = Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
-        if (food.ItemId == 0 && medicine.ItemId == 0 || Plans.Catalog is not { } catalog)
-            return L("No crafting food or medicine is picked yet: pick them on the Character page.");
-        var parts = new[] { food, medicine }.Where(c => c.ItemId != 0)
-            .Select(c => GameState.BagCount(c.ItemId) is var n and > 0 ? L($"{catalog.ItemName(c.ItemId)}, {n} in your bags") : L($"{catalog.ItemName(c.ItemId)}, none in your bags"));
-        return L($"Picked on the Character page: {string.Join("; ", parts)}.");
     }
 
     /// <summary>A chip for each class to tick, in rows; Miner, Botanist and Fisher say on hover how they take part.</summary>

@@ -420,11 +420,18 @@ public static class CosmicPicker
     public static int[] SteadyHandPerCraft(CosmicMission mission, int charges)
     {
         var crafts = Crafts(mission);
-        bool Final(int i) => mission.Targets.Any(t => t.ItemId == mission.Steps[i].ItemId);
-        var finalCrafts = Enumerable.Range(0, crafts.Length).Where(Final).Sum(i => crafts[i]);
+        var final = FinalSteps(mission);
+        var finalCrafts = Enumerable.Range(0, crafts.Length).Where(i => final[i]).Sum(i => crafts[i]);
         var share = finalCrafts <= 0 ? 0 : Math.Max(0, charges) / finalCrafts;
-        return Enumerable.Range(0, crafts.Length).Select(i => Final(i) ? share : 0).ToArray();
+        return Enumerable.Range(0, crafts.Length).Select(i => final[i] ? share : 0).ToArray();
     }
+
+    /// <summary>
+    /// Which steps make the item the objective counts (the rest are parts made first). While crafting, the final steps
+    /// share the Steady Hand charges with <see cref="Core.Logic.Crafting.SteadyHandSplit"/>, odd ones included.
+    /// </summary>
+    public static bool[] FinalSteps(CosmicMission mission)
+        => mission.Steps.Select(s => mission.Targets.Any(t => t.ItemId == s.ItemId)).ToArray();
 
     /// <summary>Rough length of a craft mission: every craft's steps at 3 s, 4 s around each craft, 20 s to take it and report it.</summary>
     public static double CraftSeconds(CosmicMission mission, IReadOnlyList<int> stepsPerCraft)

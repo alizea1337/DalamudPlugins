@@ -391,7 +391,6 @@
  "Raphael didn't say how much quality it reaches.": "Raphael hat nicht gesagt, wie viel Qualität sie erreicht.",
  "Raphael found no rotation, so each craft is finished with Basic Synthesis.": "Raphael hat keine Rotation gefunden, also wird jede Herstellung mit der Basisherstellung beendet.",
  "Read it first: it's in your bags": "Lies es zuerst: Es ist in deinen Taschen",
- "Repairs, food and medicine and materia extraction follow your settings under Crafting and on the Character page.": "Reparaturen, Essen und Medizin sowie das Extrahieren von Materia folgen deinen Einstellungen unter „Herstellen“ und auf der Seite Charakter.",
  "Rotation": "Rotation",
  "Start crafting": "Herstellen starten",
  "Stop what's running first.": "Stoppe zuerst, was gerade läuft.",
@@ -4654,5 +4653,7 @@
  "{0}: its mastery score couldn't be read, so it counts as done under Selected missions; tick it to do it again.": "{0}: Die Meisterschaftspunkte ließen sich nicht lesen, deshalb gilt sie bei Ausgewählte Missionen als erledigt; hake sie an, um sie noch einmal zu machen.",
  "Done, but its mastery score couldn't be read. Tick it to do it again.": "Erledigt, aber die Meisterschaftspunkte ließen sich nicht lesen. Hake sie an, um sie noch einmal zu machen.",
  "Another Cosmic mission is under way, so this recipe can't be crafted any more.": "Eine andere Kosmo-Mission läuft, deshalb lässt sich dieses Rezept nicht mehr herstellen.",
- "Full quality: the mission scores each craft by its quality. The mission's Stellar Steady Hand and Material Miracle aren't used here; the Cosmic Exploration loop uses them.": "Volle Qualität: Die Mission bewertet jede Herstellung nach ihrer Qualität. Stellar Steady Hand und Materialwunder der Mission werden hier nicht verwendet; die Schleife der Kosmo-Erkundung verwendet sie."
+ "Full quality: the mission scores each craft by its quality. The mission's Stellar Steady Hand and Material Miracle aren't used here; the Cosmic Exploration loop uses them.": "Volle Qualität: Die Mission bewertet jede Herstellung nach ihrer Qualität. Stellar Steady Hand und Materialwunder der Mission werden hier nicht verwendet; die Schleife der Kosmo-Erkundung verwendet sie.",
+ "Eats and takes medicine before the crafts on this page, Cosmic ones too, from your bags, while they last; the solver counts them. Off: crafted without them.": "Isst und nimmt Medizin vor den Herstellungen auf dieser Seite, auch vor Kosmo-Rezepten, aus deinen Taschen, solange sie reichen; der Löser rechnet sie ein. Aus: Hergestellt wird ohne sie.",
+ "Repairs and materia extraction follow your settings under Crafting.": "Reparaturen und das Extrahieren von Materia folgen deinen Einstellungen unter „Herstellen“."
 }

@@ -52,6 +52,24 @@ internal sealed class CosmicModule : IModule, IFrameObserver
         Planner.ObserveCharacter();
         ToolJournal.Observe(Planner.CurrentCharacter);
         Planner.ObserveClassPreview(ToolJournal.Live);
+        SettleTicks();
+    }
+
+    private System.DateTime nextSettle;
+
+    /// <summary>
+    /// "Selected missions" ticks set off the planet are settled the first time the game says which missions are on gold
+    /// (about every two seconds while some wait), before a gold earned by hand could blur which they were.
+    /// </summary>
+    private void SettleTicks()
+    {
+        var selection = core.Config.Cosmic.Selection;
+        if (selection.TickedBeforeKnown.Count == 0 || System.DateTime.UtcNow < nextSettle) return;
+        nextSettle = System.DateTime.UtcNow.AddSeconds(2);
+        if (!Game.Cosmic.MissionReadable) return;
+        var before = selection.TickedBeforeKnown.Count;
+        selection.Settle(id => Planner.DoneInFull(id));
+        if (selection.TickedBeforeKnown.Count != before) core.Config.Save();
     }
     public IReportSection ReportSection { get; }
     public ICompactView CompactView { get; }

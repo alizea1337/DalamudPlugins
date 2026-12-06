@@ -1230,7 +1230,7 @@ internal sealed unsafe class CosmicRun : IActivity
 
     /// <summary>
     /// A mission's crafts in order, parts first. Stellar Steady Hand goes to the final item only (its crafts share the
-    /// charges out, <see cref="CosmicPicker.SteadyHandPerCraft"/>), so a part can't use up what the final craft needs;
+    /// charges out, the first ones taking any odd charge: <see cref="Core.Logic.Crafting.SteadyHandSplit"/>), so a part can't use up what the final craft needs;
     /// Material Miracle is what the mission still lends, for all its crafts together.
     /// </summary>
     /// <param name="m">The mission, with the targets to craft (one more of the final item: just that one).</param>
@@ -1238,13 +1238,13 @@ internal sealed unsafe class CosmicRun : IActivity
     {
         var catalog = core.Plans.Catalog!;
         var crafts = CosmicPicker.Crafts(m);
-        var share = CosmicPicker.SteadyHandPerCraft(m, charges);
+        var final = CosmicPicker.FinalSteps(m);
         var jobs = new List<CraftJob>();
         for (var i = 0; i < m.Steps.Count; i++)
             if (crafts[i] > 0 && (catalog.CosmicRecipe(m.Steps[i].RecipeId) ?? catalog.Recipe(m.Steps[i].RecipeId)) is { } recipe)
-                jobs.Add(new CraftJob(recipe, crafts[i], true, null, Cosmic: true, SteadyHand: share[i] > 0 ? charges : 0,
-                    UseConsumables: Settings.EatsConsumables || eatForMission, MaterialMiracle: miracleLeft, SteadyHandShare: share[i]));
-        DebugLog.Write("cosmic", $"crafts of {m.Id}: [{string.Join(", ", jobs.Select(j => $"{j.Recipe.RecipeId}x{j.Crafts} Steady Hand {j.SteadyHandShare}/{j.SteadyHand}"))}], Material Miracle {miracleLeft}");
+                jobs.Add(new CraftJob(recipe, crafts[i], true, null, Cosmic: true, SteadyHand: final[i] ? charges : 0,
+                    UseConsumables: Settings.EatsConsumables || eatForMission, MaterialMiracle: miracleLeft, ShareSteadyHand: final[i]));
+        DebugLog.Write("cosmic", $"crafts of {m.Id}: [{string.Join(", ", jobs.Select(j => $"{j.Recipe.RecipeId}x{j.Crafts} Steady Hand {j.SteadyHand}{(j.ShareSteadyHand ? " shared" : "")}"))}], Material Miracle {miracleLeft}");
         return jobs;
     }
 

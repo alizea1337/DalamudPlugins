@@ -119,7 +119,7 @@ internal sealed class WorkbenchRun : IActivity
         // The parts' jobs too: the planner only asks for their levels, the crafter needs a gearset for each.
         if (WorkbenchPreview.JobBlocker(plan.Plan.CraftSteps.Select(l => l.Recipe!)) is { } partJob) return partJob;
 
-        var jobs = plan.Plan.CraftSteps.Select(l => new CraftJob(l.Recipe!, l.Crafts, aimForHq && l.Recipe!.CanHq)).ToList();
+        var jobs = plan.Plan.CraftSteps.Select(l => new CraftJob(l.Recipe!, l.Crafts, aimForHq && l.Recipe!.CanHq, UseConsumables: core.Config.Workbench.UseConsumables)).ToList();
         Begin(recipe, plan.Crafts, jobs, $"HQ {aimForHq}");
         var name = catalog.ItemName(recipe.ItemId);
         var parts = jobs.Count - 1;
@@ -149,7 +149,7 @@ internal sealed class WorkbenchRun : IActivity
             var first = CosmicLogCrafts.Short(recipe, 1, GameState.BagCount).FirstOrDefault();
             return first == null ? L("Your bags don't hold enough for one craft.") : L($"Your bags lack {first.Missing}× {catalog.ItemName(first.ItemId)} for one craft.");
         }
-        Begin(recipe, count, [new CraftJob(recipe, count, true, null, Cosmic: true)], $"cosmic, mission {CraftingLog.ActiveMission}, full quality");
+        Begin(recipe, count, [new CraftJob(recipe, count, true, null, Cosmic: true, UseConsumables: core.Config.Workbench.UseConsumables)], $"cosmic, mission {CraftingLog.ActiveMission}, full quality");
         Note(L($"Crafting {count}× {catalog.ItemName(recipe.ItemId)} in the Cosmic crafting log, for full quality."));
         return null;
     }
