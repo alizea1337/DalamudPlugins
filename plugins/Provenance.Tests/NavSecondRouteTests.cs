@@ -401,17 +401,39 @@ public class NavSecondRouteTests
         // by a new search from the start, which went the first flight's way: the second flight became the first, point for point.
         var sky = new Sky { HopsBlocked = true };
         var searched = 0;
+        var seconds = 0;
         for (var seed = 1; seed <= 60; seed++)
         {
             var plan = Plan(sky, Afar(exactLanding: false), new TripVariation(seed));
             if (plan.Kind is not { } kind || kind == RouteKind.Ground) continue;
             var flight = Flight(plan);
             if (plan.Landing is { } landing && Vector3.Distance(landing with { Y = 0 }, Goal) > 0.5f) searched++;
-            // The first flight goes round the pillar's east side (the search's nearer side); the second round the west.
+            // The second flight goes round the pillar's west side, the other side from the first's search (the first flight lands as
+            // released: AFirstFlightsLandingNeedingASearchIsSearchedFromTheStartAsReleased).
+            if (kind != RouteKind.SecondFlight) continue;
+            seconds++;
             var round = flight.Points.Where(p => p.Z is > 85 and < 115).Select(p => MathF.Sign(p.X)).Distinct().ToList();
-            Assert.Equal([kind == RouteKind.Flight ? 1 : -1], round);
+            Assert.Equal([-1], round);
         }
         Assert.True(searched > 0, "no landing was drawn off the flight's end");
+        Assert.True(seconds > 0, "no second flight was drawn");
+    }
+
+    [Fact]
+    public void AFirstFlightsLandingNeedingASearchIsSearchedFromTheStartAsReleased()
+    {
+        // The flight found round the pillar's west side, its drawn landing beyond any straight hop: a first flight searches anew from the
+        // start (released in 0.35.0: the search's own nearer side, east); a second flight goes on from its last corner, still west.
+        var sky = new Sky { HopsBlocked = true };
+        Vector3[] corners = [Vector3.Zero, new(-14.5f, 1.5f, 85.5f), new(-14.5f, 1.5f, 114.5f), Goal with { Y = 1.5f }];
+        var reached = new AirPath(AirEnd.Complete, AirReason.None, corners.Select(p => new AirPoint(p, AirMedium.Air)).ToList(), 220, 1);
+        var free = new Vector3(6, 1.5f, 196);
+        var first = TripPlanner.FlightTo(sky, reached, free, AirMode.Fly);
+        Assert.Equal(sky.Fly(Vector3.Zero, free, AirMode.Fly).Points.Select(p => p.Position), first.Points.Select(p => p.Position));
+        var second = TripPlanner.FlightTo(sky, reached, free, AirMode.Fly, keepSide: true);
+        Assert.Equal(corners[..3], second.Points.Take(3).Select(p => p.Position));
+        Assert.Equal(free, second.Points[^1].Position);
+        Assert.All(second.Points.Where(p => p.Position.Z is > 85 and < 115), p => Assert.True(p.Position.X < 0));
     }
 
     [Fact]

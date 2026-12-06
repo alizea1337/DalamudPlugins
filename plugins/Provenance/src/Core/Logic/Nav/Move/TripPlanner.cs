@@ -1226,7 +1226,7 @@ public static class TripPlanner
             best = (path, takeOff, pulledLength, waypoint);
         }
         if (best is not { } chosen) return new(null, why);
-        var (plan, _) = await Finish(maps, r, chosen.Path, AirMode.Fly, made.Ground, cancel, turns, variation, chosen.TakeOff).ConfigureAwait(false);
+        var (plan, _) = await Finish(maps, r, chosen.Path, AirMode.Fly, made.Ground, cancel, turns, variation, chosen.TakeOff, keepSide: true).ConfigureAwait(false);
         return plan is { Failure: null } ? new(plan with { Through = chosen.Waypoint }, "") : new(null, "its landing didn't work out");
     }
 
@@ -1615,8 +1615,12 @@ public static class TripPlanner
     /// from the goal); the others are the spots on the goal's ground (<see cref="OnTheGoalsGround"/>).
     /// </summary>
     /// <param name="ground">The character's ground (under it, when it is in the air): a way out from the goal heads for it.</param>
+    /// <param name="keepSide">
+    /// A second flight: a landing that needs a flight of its own is flown to from the flight's last corner, not searched from the start
+    /// (which goes the first flight's way: <see cref="FlightTo"/>). A first flight lands as released.
+    /// </param>
     private static async Task<(TripPlan? Plan, string Why)> Finish(ITripMaps maps, TripRequest r, AirPath air, AirMode mode, Vector3 ground, CancellationToken cancel,
-        Turns turns, TripVariation variation, Departure takeOff)
+        Turns turns, TripVariation variation, Departure takeOff, bool keepSide = false)
     {
         Landed? joined = null;
         var end = air.Points[^1];
@@ -1641,7 +1645,7 @@ public static class TripPlanner
 
         // The nearest free air can be across a floor from the goal. Look for a landing joined to it on foot (and where the landing
         // varies, more of them beside the one under the flight's end).
-        var approach = await OnTheGoalsGround(maps, r, air, mode, ground, cancel, turns, variation, joined, takeOff).ConfigureAwait(false);
+        var approach = await OnTheGoalsGround(maps, r, air, mode, ground, cancel, turns, variation, joined, takeOff, keepSide).ConfigureAwait(false);
         if (approach.Value is { } plan) return (plan, "");
         if (!approach.IsReady && (direct == null || direct.Failure != null)) return (NotAnswered(approach.Status, L("the ground near the goal")), "");
         if (direct != null) return (direct, "");
@@ -1707,7 +1711,7 @@ public static class TripPlanner
     /// </summary>
     /// <param name="reached">The flight found to the free air nearest the goal (its first point is where the flight starts).</param>
     private static async Task<NavAnswer<TripPlan?>> OnTheGoalsGround(ITripMaps maps, TripRequest r, AirPath reached, AirMode mode, Vector3 ground, CancellationToken cancel,
-        Turns turns, TripVariation variation, Landed? joined, Departure takeOff)
+        Turns turns, TripVariation variation, Landed? joined, Departure takeOff, bool keepSide = false)
     {
         var start = reached.Points[0].Position;
         var fromGoal = await maps.WalkOnFloor(r.To, ground, cancel).ConfigureAwait(false);
@@ -1719,7 +1723,7 @@ public static class TripPlanner
         var tried = new List<Vector3>();
         if (LandingVaries(r, variation))
         {
-            var drawn = await Drawn(maps, r, reached, mode, approach, variation, joined, turns, tried, takeOff, cancel).ConfigureAwait(false);
+            var drawn = await Drawn(maps, r, reached, mode, approach, variation, joined, turns, tried, takeOff, cancel, keepSide).ConfigureAwait(false);
             if (drawn.Plan != null) return new(NavStatus.Ready, drawn.Plan);
             if (joined != null) return new(NavStatus.Ready, joined.Plan);
             checks = drawn.Checks;
@@ -1740,7 +1744,8 @@ public static class TripPlanner
             if (walk.Value is not { } path) continue;
             if (path.End == PathEnd.NeedsTiles) status = NavStatus.NotReady;
             if (!JoinedAtGoal(path, r, maps) || Vector3.Distance(path.Corners[0], landing) > GroundLink.Reach) continue;
-            var air = maps.Fly(start, free, mode);
+            // A second flight keeps the side it went round (a search from the start would go the first flight's way).
+            var air = keepSide ? FlightTo(maps, reached, free, mode, keepSide: true) : maps.Fly(start, free, mode);
             if (!air.Complete || air.Points[^1].Medium != AirMedium.Air) continue;
             return new(NavStatus.Ready, AfterLanding(maps, r, Along(air, mode, landing, turns, takeOff), landing, path, turns));
         }
@@ -1760,7 +1765,8 @@ public static class TripPlanner
     /// The walks tried are handed back in <paramref name="tried"/>.
     /// </summary>
     private static async Task<(TripPlan? Plan, int Checks, NavStatus Status)> Drawn(ITripMaps maps, TripRequest r, AirPath reached, AirMode mode,
-        IReadOnlyList<Vector3> approach, TripVariation variation, Landed? joined, Turns turns, List<Vector3> tried, Departure takeOff, CancellationToken cancel)
+        IReadOnlyList<Vector3> approach, TripVariation variation, Landed? joined, Turns turns, List<Vector3> tried, Departure takeOff, CancellationToken cancel,
+        bool keepSide = false)
     {
         var start = reached.Points[0].Position;
         var status = NavStatus.Ready;
@@ -1832,7 +1838,7 @@ public static class TripPlanner
             if (!JoinedAtGoal(path, r, maps) || Vector3.Distance(path.Corners[0], landing) > GroundLink.Reach) continue;
             // The flood priced it cheaper than it walks: it would add more than the window.
             if (path.Length > best + LandingChoice.Window + WalkSpare) continue;
-            var air = FlightTo(maps, reached, free, mode);
+            var air = FlightTo(maps, reached, free, mode, keepSide);
             if (!air.Complete || air.Points[^1].Medium != AirMedium.Air) continue;
             return (AfterLanding(maps, r, Along(air, mode, landing, turns, takeOff), landing, path, turns) with { Landing = landing }, checks, status);
         }
@@ -1841,11 +1847,12 @@ public static class TripPlanner
 
     /// <summary>
     /// The flight to a landing near where the flight found ends: that flight and one straight hop on through free air from its end,
-    /// where the map shows the hop clear (<see cref="ITripMaps.AirTurnClear"/>, no search: the spots lie a few yalms from it); else the
-    /// flight found up to its last corner before its end and a flight searched on from there, so a second flight keeps the side it went
-    /// round (a search from the start goes the first flight's way: found on real zones); else a flight searched to it from the start.
+    /// where the map shows the hop clear (<see cref="ITripMaps.AirTurnClear"/>, no search: the spots lie a few yalms from it); else, for a
+    /// second flight (<paramref name="keepSide"/>), the flight found up to its last corner before its end and a flight searched on from
+    /// there, so it keeps the side it went round (a search from the start goes the first flight's way: found on real zones); else a flight
+    /// searched to it from the start, as released for first flights.
     /// </summary>
-    private static AirPath FlightTo(ITripMaps maps, AirPath reached, Vector3 free, AirMode mode)
+    internal static AirPath FlightTo(ITripMaps maps, AirPath reached, Vector3 free, AirMode mode, bool keepSide = false)
     {
         if (reached is { Complete: true, Points.Count: > 1 } && reached.Points[^1] is { Medium: AirMedium.Air } end)
         {
@@ -1855,7 +1862,7 @@ public static class TripPlanner
             if (hop.Length() <= StraightHop && MathF.Abs(hop.Y) <= WaypointTurns.MaxVerticalFraction * hop.Length() && maps.AirTurnClear(end.Position, free))
                 return new AirPath(AirEnd.Complete, AirReason.None, [.. reached.Points, new AirPoint(free, AirMedium.Air)],
                     reached.Length + Vector3.Distance(end.Position, free), reached.Settled);
-            if (reached.Points.Count > 2 && reached.Points[^2] is { Medium: AirMedium.Air } corner
+            if (keepSide && reached.Points.Count > 2 && reached.Points[^2] is { Medium: AirMedium.Air } corner
                 && maps.Fly(corner.Position, free, mode) is { Complete: true, Points.Count: > 1 } onward && onward.Points.All(p => p.Medium == AirMedium.Air))
             {
                 var kept = reached.Length - Vector3.Distance(corner.Position, end.Position);
