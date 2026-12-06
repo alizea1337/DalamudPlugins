@@ -29,7 +29,8 @@ internal sealed partial class RunEngine
             .Select(l => plans.BookOffer(l.ItemId) is { } offer ? new BookOrder(l.ItemId, offer) : null);
         var materials = LearnPlan.Lines.Where(l => l.Supply == Supply.Exchange && l.WillBuy && plans.BuyNowAmount(l.ItemId) > 0)
             .Select(l => plans.BookOffer(l.ItemId) is { } offer ? new BookOrder(l.ItemId, offer, Math.Min(l.Remaining, plans.BuyNowAmount(l.ItemId))) : null);
-        var buy = books.Concat(materials).OfType<BookOrder>().ToList();
+        // In the order the exchanges sell them, so the list in the log is the order they are bought in.
+        var buy = BookBuyer.InBuyingOrder(books.Concat(materials).OfType<BookOrder>());
         if (buy.Count > 0)
         {
             Stage = RunStage.Learn;

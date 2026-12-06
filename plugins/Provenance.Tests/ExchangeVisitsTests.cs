@@ -23,7 +23,7 @@ public sealed class ExchangeVisitsTests
     private static ExchangeStop PlainWindow(uint special) => new(Rowena, Foundation, 0, special, 0, 0);
 
     [Fact]
-    public void Things_from_one_exchange_window_are_bought_one_after_another_in_the_order_of_their_page_and_subpage()
+    public void Things_from_one_exchange_window_are_bought_one_after_another_grouped_by_page_and_subpage_in_the_order_they_first_appear()
     {
         (string Name, ExchangeStop Stop)[] list =
         [
@@ -63,5 +63,21 @@ public sealed class ExchangeVisitsTests
         Assert.False(PlainWindow(1770200).SameWindow(PlainWindow(1770201)));
         Assert.False(PlainWindow(1770200).SameWindow(AtRowena(special: 1770200)));
         Assert.False(AtRowena(special: 1770200).SameWindow(PlainWindow(1770200)));
+    }
+
+    [Fact]
+    public void The_window_stays_open_only_when_another_thing_from_it_comes_next()
+    {
+        Assert.True(ExchangeVisits.StaysOpen(singleExchange: false, AtRowena(), AtRowena(Materials, 2)));
+        Assert.False(ExchangeVisits.StaysOpen(singleExchange: false, AtRowena(), null));
+        Assert.False(ExchangeVisits.StaysOpen(singleExchange: false, AtRowena(), AtAgora()));
+    }
+
+    [Fact]
+    public void An_expedition_exchange_closes_after_every_trade_so_its_owner_can_settle_it()
+    {
+        Assert.False(ExchangeVisits.StaysOpen(singleExchange: true, AtRowena(), AtRowena()));
+        Assert.False(ExchangeVisits.ReopensClosedWindow(singleExchange: true));
+        Assert.True(ExchangeVisits.ReopensClosedWindow(singleExchange: false));
     }
 }

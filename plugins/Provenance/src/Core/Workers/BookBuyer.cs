@@ -44,7 +44,7 @@ internal sealed unsafe class BookBuyer
     private int talkTries;
     private int menuTry;
     private ExchangePurchase? purchase;
-    /// <summary>Finds the page and subpage in a scrip exchange; one per visit to the window.</summary>
+    /// <summary>Finds the page and subpage of the current order in a scrip exchange; a new one for each order and each newly opened window.</summary>
     private InclusionSearch? search;
     private int startCount;
     private long spent;
@@ -69,12 +69,15 @@ internal sealed unsafe class BookBuyer
     public void Begin(IEnumerable<BookOrder> books)
     {
         orders.Clear();
-        foreach (var b in ExchangeVisits.Arrange(books, b => Stop(b.Offer))) orders.Enqueue(b);
+        foreach (var b in InBuyingOrder(books)) orders.Enqueue(b);
         Failure = null;
         NeedsReview = false;
         if (orders.Count == 0) { step = Step.Done; return; }
         StartOrder();
     }
+
+    /// <summary>The order <see cref="Begin"/> buys a shopping list in: one visit per exchange window.</summary>
+    public static List<BookOrder> InBuyingOrder(IEnumerable<BookOrder> books) => ExchangeVisits.Arrange(books, b => Stop(b.Offer));
 
     public void Cancel()
     {
@@ -258,8 +261,7 @@ internal sealed unsafe class BookBuyer
         {
             log(got == 1 ? L($"Bought {name} for {spent:N0} {o.CurrencyName}.")
                 : L($"Bought {got:N0} {name} for {spent:N0} {core.Plans.Catalog?.ItemNamePlural(o.CurrencyItemId) ?? o.CurrencyName}."), false);
-            // An expedition exchange ends its visit after each trade, so its owner can settle it.
-            if (BeforeExchange == null && orders.Count > 1 && Stop(o).SameWindow(Stop(orders.ElementAt(1).Offer))) { NextInWindow(); return; }
+            if (ExchangeVisits.StaysOpen(BeforeExchange != null, Stop(o), orders.Count > 1 ? Stop(orders.ElementAt(1).Offer) : null)) { NextInWindow(); return; }
             step = Step.Closing;
             deadline = DateTime.UtcNow.AddSeconds(10);
             return;
@@ -330,7 +332,7 @@ internal sealed unsafe class BookBuyer
             return;
         }
         // The window closed while the visit went on (the game or the player): talk again; a new window is searched afresh.
-        if (!Windows.Any(Interact.IsOpen))
+        if (!Windows.Any(Interact.IsOpen) && ExchangeVisits.ReopensClosedWindow(BeforeExchange != null))
         {
             Trace($"the exchange window closed before item {order.ItemId} was bought; talking to {o.NpcName} again");
             step = Step.Talk;

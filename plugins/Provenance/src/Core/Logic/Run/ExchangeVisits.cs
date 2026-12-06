@@ -25,15 +25,33 @@ internal readonly record struct ExchangeStop(uint NpcId, uint TerritoryId, uint 
 }
 
 /// <summary>
-/// The order of an exchange shopping list: everything from one vendor together, within it everything from one window,
-/// within that page by page and subpage, so one visit buys all of it and the page changes as seldom as it can. Vendors,
-/// windows and pages keep the order they first appear in; things on one subpage keep theirs.
+/// Visits to exchanges: everything sold in one window is bought in one visit, and the window closes once at the end.
 /// </summary>
 internal static class ExchangeVisits
 {
+    /// <summary>
+    /// The order of an exchange shopping list: everything from one vendor together, within it everything from one window,
+    /// within that everything from one page and subpage together, so one visit buys all of it and the page changes as
+    /// seldom as it can. Groups are not sorted by number: vendors, windows, pages and subpages come in the order they
+    /// first appear in, and things on one subpage keep theirs.
+    /// </summary>
     public static List<T> Arrange<T>(IEnumerable<T> orders, Func<T, ExchangeStop> stop)
         => orders.GroupBy(o => stop(o).Vendor)
             .SelectMany(vendor => vendor.GroupBy(o => stop(o).Window)
                 .SelectMany(window => window.GroupBy(o => stop(o).Page).SelectMany(page => page)))
             .ToList();
+
+    /// <summary>
+    /// Whether the window stays open after <paramref name="current"/> is bought: <paramref name="next"/> (null when nothing
+    /// is left) is sold in it. An expedition exchange (<paramref name="singleExchange"/>) ends its visit after every trade,
+    /// so its owner can settle it first.
+    /// </summary>
+    public static bool StaysOpen(bool singleExchange, ExchangeStop current, ExchangeStop? next)
+        => !singleExchange && next is { } n && current.SameWindow(n);
+
+    /// <summary>
+    /// Whether a window that closed in the middle of a visit is opened again by talking to the vendor. Not for an
+    /// expedition exchange: there a closed window is the player's call, and the visit stops when its time runs out.
+    /// </summary>
+    public static bool ReopensClosedWindow(bool singleExchange) => !singleExchange;
 }
