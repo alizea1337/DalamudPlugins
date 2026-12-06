@@ -127,7 +127,9 @@ public sealed class CosmicSettings
     }
 
     /// <summary>Why these settings leave a mission's kind out, or null when they let it in.</summary>
-    public string? KindProblem(CosmicMission mission) => CosmicBoard.KindProblem(mission, EnabledKinds(), NoExMissions, Classes);
+    /// <param name="extrasOverridden">A mission ticked under "Selected missions": taken whatever the extras say.</param>
+    public string? KindProblem(CosmicMission mission, bool extrasOverridden = false)
+        => CosmicBoard.KindProblem(mission, EnabledKinds(), NoExMissions, Classes, extrasOverridden);
 
     public bool Allows(CosmicMission mission) => KindProblem(mission) == null;
 }

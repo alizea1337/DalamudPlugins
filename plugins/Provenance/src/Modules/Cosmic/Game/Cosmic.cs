@@ -206,13 +206,13 @@ internal static unsafe class Cosmic
 
     /// <summary>
     /// Clicks a board tab's button (17 basic, 18 provisional, 19 critical, 20 Tool Mastery: the window's four tab buttons
-    /// in a row). False when the board isn't open, the game is busy, or that tab's button isn't there to click (Tool
-    /// Mastery only shows on Auxesia).
+    /// in a row). False when the board isn't open or that tab's button isn't there to click (Tool Mastery only shows on
+    /// Auxesia). A click is the player's own way in, so it doesn't wait for the game's scene to settle.
     /// </summary>
     public static bool ShowTab(BoardTab tab)
     {
         var board = Interact.Ready("WKSMission");
-        if (board == null || Scene.Busy) return false;
+        if (board == null) return false;
         var button = board->GetComponentButtonById(17 + (uint)tab);
         if (!Interact.ButtonReady(button)) return false;
         button->ClickAddonButton(board);

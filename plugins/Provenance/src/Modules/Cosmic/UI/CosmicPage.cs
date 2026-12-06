@@ -379,7 +379,6 @@ internal sealed class CosmicPage : Page
 
     private List<DropdownItem>? stageItems;
 
-    /// <summary>The tool goal's target stage and the two upgrade settings.</summary>
     /// <summary>Classes whose mission list is unfolded under "Selected missions".</summary>
     private readonly HashSet<uint> openSelection = new();
 
@@ -459,8 +458,7 @@ internal sealed class CosmicPage : Page
                     Ui.Chip(word, golded ? Palette.Gold : Palette.TextMuted, icon);
                     ImGui.SetCursorScreenPos(row);
                 }
-                var note = golded ? L("Done on gold already. Tick it to do it again; the next gold unticks it.")
-                    : S.KindProblem(m) is { } off ? L($"Not taken as things are set: {off}.") : null;
+                var note = golded ? L("Done on gold already. Tick it to do it again; the next gold unticks it.") : null;
                 ImGui.PushID("selm" + m.Id);
                 if (Ui.Checkbox(m.Label, ref on, note, search: false, width: (room - chipSlot - 12 * s) / s))
                 {
@@ -472,6 +470,7 @@ internal sealed class CosmicPage : Page
         }
     }
 
+    /// <summary>The tool goal's target stage and the two upgrade settings.</summary>
     private void DrawToolGoal()
     {
         var s = Ui.S;

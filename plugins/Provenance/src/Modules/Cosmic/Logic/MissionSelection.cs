@@ -55,7 +55,8 @@ public sealed class MissionSelection
     /// The pick from a ranked board: the best ticked mission that reaches gold, else the best mission of all, taken
     /// meanwhile so the board changes. Ticked missions short of gold come back with their reason.
     /// </summary>
-    public static SelectionPick Pick(MissionRanking ranking, Func<CosmicMission, bool> selected)
+    /// <param name="isMastery">With "Master missions" ticked: which missions are Tool Mastery, preferred for the meanwhile pick.</param>
+    public static SelectionPick Pick(MissionRanking ranking, Func<CosmicMission, bool> selected, Func<CosmicMission, bool>? isMastery = null)
     {
         var below = new List<SkippedMission>();
         MissionChoice? best = null;
@@ -66,7 +67,11 @@ public sealed class MissionSelection
         }
         foreach (var s in ranking.Skipped.Where(s => selected(s.Mission) && s.Reason != CosmicPicker.StillWorking))
             below.Add(new SkippedMission(s.Mission, ShortOfGold(s.Reason)));
-        return best != null ? new SelectionPick(best, true, below) : new SelectionPick(ranking.Best, false, below);
+        if (best != null) return new SelectionPick(best, true, below);
+        // Meanwhile: never one just left out short of gold.
+        var others = ranking.Choices.Where(c => !below.Any(b => b.Mission.Id == c.Mission.Id)).ToList();
+        var meanwhile = (isMastery != null ? others.FirstOrDefault(c => isMastery(c.Mission)) : null) ?? others.FirstOrDefault();
+        return new SelectionPick(meanwhile, false, below);
     }
 
     /// <summary>
@@ -85,6 +90,19 @@ public sealed class MissionSelection
     public static List<uint> OrderClasses(IEnumerable<uint> classes, Func<uint, int> remaining, Func<uint, int> misses)
         => classes.Select((c, i) => (Class: c, Index: i, Left: remaining(c))).Where(x => x.Left > 0)
             .OrderBy(x => misses(x.Class)).ThenByDescending(x => x.Left).ThenBy(x => x.Index).Select(x => x.Class).ToList();
+
+    /// <summary>Boards in a row, over all classes, without a ticked mission on them before the run stops and says what's left.</summary>
+    public const int BoardsBeforeGivingUp = 12;
+
+    public static bool GivesUp(int boardsWithoutTicked) => boardsWithoutTicked >= BoardsBeforeGivingUp;
+
+    /// <summary>"A: Mission 1, A: Mission 2 and 3 more": up to five names.</summary>
+    public static string Names(IEnumerable<CosmicMission> missions)
+    {
+        var all = missions.ToList();
+        var named = string.Join(", ", all.Take(5).Select(m => m.Label));
+        return all.Count > 5 ? L($"{named} and {all.Count - 5} more") : named;
+    }
 
     private static string ShortOfGold(string reason) => L($"Ticked, but it doesn't reach gold with this gear: {reason}");
 }

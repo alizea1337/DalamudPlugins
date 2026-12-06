@@ -128,6 +128,14 @@ internal sealed unsafe class CosmicRun : IActivity
     /// <summary>The "Selected missions" goal: ticked missions found short of gold this run, and boards in a row per class without a ticked one.</summary>
     private readonly HashSet<uint> shortOfGold = new();
     private readonly Dictionary<uint, int> selectionMisses = new();
+    private int boardsWithoutTicked;
+    /// <summary>Clicking the Tool Mastery tab closed the board or showed something else: not tried again this run.</summary>
+    private bool masteryTabBroken;
+    /// <summary>Times the board closed while being read since the last choice; more than three ends the run.</summary>
+    private int boardReopens;
+    /// <summary>The tab each offered mission was read from, and missions off the special tabs the game wouldn't start.</summary>
+    private readonly Dictionary<uint, BoardTab> offeredTab = new();
+    private readonly HashSet<uint> refused = new();
 
     private Step step = Step.Idle;
     private DateTime waitUntil;
@@ -354,6 +362,10 @@ internal sealed unsafe class CosmicRun : IActivity
         fillers.Clear();
         shortOfGold.Clear();
         selectionMisses.Clear();
+        boardsWithoutTicked = 0;
+        masteryTabBroken = false;
+        boardReopens = 0;
+        refused.Clear();
         module.Planner.ClearRunState();
         researchSince = default;
         ResetMeasure();
@@ -558,6 +570,7 @@ internal sealed unsafe class CosmicRun : IActivity
 
     private void Choose()
     {
+        boardReopens = 0;
         if (SettlePurchase() is { } receipt) { Finish(receipt, true); return; }
         var data = Data!;
         placeTried = false;
@@ -799,6 +812,14 @@ internal sealed unsafe class CosmicRun : IActivity
             left = MissionSelection.OrderClasses(left, c => SelectedLeft(c).Count, c => selectionMisses.GetValueOrDefault(c));
         if (left.Count == 0)
         {
+            if (Settings.Goal == CosmicGoal.SelectedMissions)
+            {
+                // Name what's still ticked and why none of its classes can go now.
+                var waiting = Settings.Classes.Where(c => SelectedLeft(c).Count > 0).ToList();
+                var whyNot = waiting.Select(c => L($"{CosmicPlanner.JobName(c)}: {(emptyBoards.Contains(c) ? L("its board had nothing it reaches silver on just now") : plan.Classes.FirstOrDefault(p => p.ClassJob == c)?.Problem ?? L("no mission it can open reaches silver with this gear"))}"));
+                Finish(L($"Still ticked: {MissionSelection.Names(waiting.SelectMany(SelectedLeft))}. None of their classes can go now. {string.Join("; ", whyNot)}."), true);
+                return;
+            }
             Finish(L("The boards had nothing the ticked classes reliably reach silver on right now. Try again in a while; the basic missions change as missions are done."), true);
             return;
         }
@@ -837,10 +858,13 @@ internal sealed unsafe class CosmicRun : IActivity
         if (ToCraftingPlace()) return;
         if (Game.Cosmic.BoardOpen)
         {
-            tabs = CosmicBoard.TabsToRead(Settings.EnabledKinds(), Game.Cosmic.CurrentPlanet);
+            // A ticked mission is taken whatever the extras say, so "Selected missions" reads the provisional tab too.
+            var kinds = Settings.EnabledKinds() | (Settings.Goal == CosmicGoal.SelectedMissions ? MissionKind.Chained | MissionKind.Weather | MissionKind.Time : MissionKind.None);
+            tabs = CosmicBoard.TabsToRead(kinds, Game.Cosmic.CurrentPlanet, !masteryTabBroken);
             tab = 0;
             tabClicked = false;
             offered.Clear();
+            offeredTab.Clear();
             Go(Step.ReadBoard, 0.6);
             return;
         }
@@ -857,7 +881,15 @@ internal sealed unsafe class CosmicRun : IActivity
     /// </summary>
     private void ReadBoard()
     {
-        if (!Game.Cosmic.BoardOpen) { Go(Step.OpenBoard); return; }
+        if (!Game.Cosmic.BoardOpen)
+        {
+            // The Tool Mastery tab is known from the window's layout only: if clicking it closed the board, leave it alone.
+            if (tab < tabs.Count && tabs[tab] == BoardTab.Mastery && tabClicked)
+                MasteryTabFailed("the board closed");
+            if (++boardReopens > 3) { Finish(L("The mission board kept closing while it was being read."), true); return; }
+            Go(Step.OpenBoard);
+            return;
+        }
         if (tab < tabs.Count)
         {
             var want = tabs[tab];
@@ -890,10 +922,22 @@ internal sealed unsafe class CosmicRun : IActivity
                 // Give the switch a moment; then read what shows (the same missions twice count once).
                 if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(3);
                 if (DateTime.UtcNow < deadline) { Wait(0.3); return; }
+                if (want == BoardTab.Mastery)
+                {
+                    MasteryTabFailed($"tab {Game.Cosmic.BoardTab} showed instead");
+                    deadline = default;
+                    tab++;
+                    tabClicked = false;
+                    return;
+                }
                 if (saidOnce.Add("tab" + want)) Services.Log.Debug("Board tab {Want} asked for, {Shown} showing", want, Game.Cosmic.BoardTab);
             }
             deadline = default;
-            offered.AddRange(Game.Cosmic.Board() ?? new List<uint>());
+            foreach (var id in Game.Cosmic.Board() ?? new List<uint>())
+            {
+                offered.Add(id);
+                offeredTab.TryAdd(id, want);
+            }
             tab++;
             tabClicked = false;
             judgingSince = DateTime.UtcNow;
@@ -903,7 +947,10 @@ internal sealed unsafe class CosmicRun : IActivity
         var data = Data!;
         var job = core.Plans.Profile?.Job(classJob);
         if (job == null) { Finish(L($"{CosmicPlanner.JobName(classJob)}'s stats aren't known. Check your character on the Character page."), true); return; }
-        var board = CosmicBoard.Sort(offered, data.Mission, classJob, Settings.KindProblem);
+        var selectedGoal = Settings.Goal == CosmicGoal.SelectedMissions;
+        bool Ticked(CosmicMission m) => selectedGoal && MissionSelection.Listable(m) && Settings.Selection.IsSelected(m.Id, Game.Cosmic.Golded(m.Id));
+        var board = CosmicBoard.Sort(offered, data.Mission, classJob, m => refused.Contains(m.Id) ? CosmicBoard.Refused
+            : CosmicBoard.MasteryProblem(m, CosmicResearch.Tool(m.ClassJob)?.Held) ?? Settings.KindProblem(m, Ticked(m)));
         var candidates = board.Candidates.ToList();
         var consumables = CosmicPlanner.InUse(core);
         var byClass = CosmicPlanner.ByClass(Settings.Goal);
@@ -955,13 +1002,22 @@ internal sealed unsafe class CosmicRun : IActivity
                                  + string.Join("; ", ranking.Choices.Take(6).Select(c => $"{c.Mission.Id} {c.Mission.Label} {c.Judgement.Tier} {c.CreditsPerHour:0}/h ({c.Judgement.Reason})"))
                                  + (ranking.Choices.Count > 6 ? $" (+{ranking.Choices.Count - 6} more)" : "")
                                  + "; skipped: " + CosmicBoard.Describe(ranking.Skipped.Concat(board.Skipped), board.Unknown));
-        var choice = ranking.Best;
-        if (Settings.Goal == CosmicGoal.SelectedMissions)
+        // "Master missions" ticked: an available one goes first, whatever it pays (the player's choice).
+        var preferMastery = Settings.Has(CosmicExtra.MasterMissions);
+        var choice = filler ? ranking.Best : CosmicBoard.Preferred(ranking.Choices, preferMastery);
+        if (selectedGoal)
         {
-            var pick = MissionSelection.Pick(ranking, m => Settings.Selection.IsSelected(m.Id, Game.Cosmic.Golded(m.Id)));
+            var pick = MissionSelection.Pick(ranking, Ticked, preferMastery ? m => m.Mastery : null);
             foreach (var below in pick.BelowGold.Where(b => shortOfGold.Add(b.Mission.Id)))
                 Log(L($"{below.Mission.Label}: {below.Reason} Left out for the rest of this run."), false);
             selectionMisses[classJob] = pick.Selected ? 0 : selectionMisses.GetValueOrDefault(classJob) + 1;
+            boardsWithoutTicked = pick.Selected ? 0 : boardsWithoutTicked + 1;
+            if (MissionSelection.GivesUp(boardsWithoutTicked))
+            {
+                var stillTicked = Settings.Classes.SelectMany(SelectedLeft).ToList();
+                Finish(L($"No ticked mission showed on {boardsWithoutTicked} boards in a row; stopping. Still ticked: {MissionSelection.Names(stillTicked)}. They may need other weather, another time of day, an earlier mission in their chain, or more of their class's missions done."), false);
+                return;
+            }
             if (pick.Choice != null && !pick.Selected)
                 DebugLog.Write("cosmic", $"no ticked mission on {classJob}'s board that reaches gold; taking {pick.Choice.Mission.Id} meanwhile");
             choice = pick.Choice;
@@ -1031,7 +1087,19 @@ internal sealed unsafe class CosmicRun : IActivity
         }
         if (deadline != default && DateTime.UtcNow < deadline) { Wait(0.3); return; }
         if (m.IsGatherMission && m.Goal.Estimable() && !gpReady && !WaitForGp()) return;
-        if (++tries > 3) { Finish(L($"Couldn't take the mission \"{m.Name}\"."), true); return; }
+        if (++tries > 3)
+        {
+            // Off a special tab (provisional, Tool Mastery) the game may list missions it won't start: choose again without it.
+            if (offeredTab.TryGetValue(m.Id, out var from) && from != BoardTab.Basic)
+            {
+                refused.Add(m.Id);
+                Log(L($"The game wouldn't start \"{m.Name}\"; choosing another mission (it's left out for the rest of this run)."), true);
+                Go(Step.Choose, 0.5);
+                return;
+            }
+            Finish(L($"Couldn't take the mission \"{m.Name}\"."), true);
+            return;
+        }
         Game.Cosmic.Accept(m.Id);
         deadline = DateTime.UtcNow.AddSeconds(4);
         Go(Step.Accept, 0.5, keepDeadline: true);
@@ -1758,8 +1826,17 @@ internal sealed unsafe class CosmicRun : IActivity
         var level = core.Plans.Profile?.Job(job)?.Level ?? 0;
         module.Planner.Candidates(data, planet, job, level, Game.Cosmic.Loaded, out var closed);
         var shut = closed.Where(c => c.Reason != CosmicPlanner.ExLeftOut).Select(c => c.Mission.Rank).ToHashSet();
-        return MissionSelection.Remaining(data.For(planet, job).Where(m => m.ClassJob == job), Settings.Selection, Game.Cosmic.Golded, shortOfGold,
-            Settings.KindProblem, rank => !shut.Contains(rank));
+        return MissionSelection.Remaining(data.For(planet, job).Where(m => m.ClassJob == job && !refused.Contains(m.Id)), Settings.Selection,
+            Game.Cosmic.Golded, shortOfGold, m => Settings.KindProblem(m, extrasOverridden: true), rank => !shut.Contains(rank));
+    }
+
+    /// <summary>The Tool Mastery tab didn't behave like a board tab: it's left alone for the rest of the run.</summary>
+    private void MasteryTabFailed(string what)
+    {
+        if (masteryTabBroken) return;
+        masteryTabBroken = true;
+        DebugLog.Write("cosmic", $"Tool Mastery tab (button 20) didn't show its missions: {what}; not used again this run");
+        Log(L("The board's Tool Mastery tab didn't show its missions; master missions are left out for the rest of this run."), true);
     }
 
     private string GoalText() => Settings.Goal switch

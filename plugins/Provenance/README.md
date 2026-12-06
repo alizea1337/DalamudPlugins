@@ -134,7 +134,10 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   a voucher with eligible crafted deliveries to Potkin and choose which side Lizbeth should scratch, or keep it to play yourself.
 - **Cosmic Exploration** (*Expeditions*): a loop of stellar missions with your crafters, Miner, Botanist and
   Fisher. Pick a Cosmocredit amount, a shopping list, a tool stage, a class score or a class level.
-  You can also keep running until stopped. The Plan page shows the next mission for each selected class
+  You can also keep running until stopped, or pick *Selected missions*: every mission not yet done on gold starts
+  ticked, the loop takes a ticked one aiming at gold whenever it is on the board (whatever the extras say) and the
+  best other mission meanwhile, and a gold result unticks it. With *Master missions (Auxesia)* ticked, an available
+  Tool Mastery mission of a miner, botanist or fisher is taken before the others. The Plan page shows the next mission for each selected class
   and how it contributes to your goal. The shopping list supports Cosmocredits, dronebits and each planet’s exploration tokens.
   - *Red alerts and critical missions* is enabled by default. The run finishes its current mission, then helps at the active collection site. Switch it off to skip alerts.
     *Mech ops* joins as ground support. *Apply as a pilot* lets the expedition spend a licence on the pilot lottery.

@@ -143,5 +143,44 @@ public class CosmicBoardTests
         Assert.Equal("1559,1587 Another class's mission; 1395 Not done yet; 9999 not in the game data read", text);
     }
 
+    // ------------------------------------------------------------------ review fixes
+
+    [Fact]
+    public void A_master_mission_is_preferred_over_better_paying_ones_when_master_missions_are_ticked()
+    {
+        var ex = Craft(1390, Miner, MissionRank.EX);
+        var mastery = MinerMastery(1619);
+        var ranking = CosmicPicker.Rank(new[] { ex, mastery },
+            m => m.Mastery ? CosmicPicker.JudgeGatherer(m, null, null) : new Judgement(Tier.Gold, Basis.Estimated, "x", 60), _ => null);
+        Assert.Equal(1390u, ranking.Best!.Mission.Id); // more Cosmocredits an hour
+        Assert.Equal(1619u, CosmicBoard.Preferred(ranking.Choices, preferMastery: true)!.Mission.Id);
+        Assert.Equal(1390u, CosmicBoard.Preferred(ranking.Choices, preferMastery: false)!.Mission.Id);
+    }
+
+    [Fact]
+    public void Tool_Mastery_waits_for_the_final_cosmic_tool()
+    {
+        Assert.NotNull(CosmicBoard.MasteryProblem(MinerMastery(1619), CosmicTools.FinalStage - 1));
+        Assert.NotNull(CosmicBoard.MasteryProblem(MinerMastery(1619), null));
+        Assert.Null(CosmicBoard.MasteryProblem(MinerMastery(1619), CosmicTools.FinalStage));
+        Assert.Null(CosmicBoard.MasteryProblem(Craft(1390), null));
+    }
+
+    [Fact]
+    public void A_Tool_Mastery_tab_that_misbehaved_is_not_opened_again()
+    {
+        Assert.Equal(new[] { BoardTab.Basic }, CosmicBoard.TabsToRead(MissionKind.Master, Planet.Auxesia, masteryTabWorks: false));
+    }
+
+    [Fact]
+    public void A_tick_overrides_the_extras_but_not_red_alerts_or_a_missing_second_class()
+    {
+        var classes = new uint[] { Carpenter };
+        Assert.Null(CosmicBoard.KindProblem(Craft(1, kinds: MissionKind.Weather), MissionKind.None, false, classes, extrasOverridden: true));
+        Assert.Null(CosmicBoard.KindProblem(Craft(2, kinds: MissionKind.Chained), MissionKind.None, false, classes, extrasOverridden: true));
+        Assert.NotNull(CosmicBoard.KindProblem(Craft(3, kinds: MissionKind.Critical), MissionKind.None, false, classes, extrasOverridden: true));
+        Assert.NotNull(CosmicBoard.KindProblem(Craft(4, kinds: MissionKind.TwoClass, second: Miner), MissionKind.None, false, classes, extrasOverridden: true));
+    }
+
     private static string Reason(BoardSort sort, uint id) => sort.Skipped.Single(s => s.Mission.Id == id).Reason;
 }

@@ -145,4 +145,39 @@ public class CosmicSelectionTests
         var order = MissionSelection.OrderClasses(new uint[] { 8, 9, 10, 11 }, c => remaining[c], c => misses.GetValueOrDefault(c));
         Assert.Equal(new uint[] { 8, 11, 10 }, order);
     }
+
+    // ------------------------------------------------------------------ review fixes
+
+    [Fact]
+    public void The_meanwhile_pick_never_is_a_ticked_mission_just_left_out_short_of_gold()
+    {
+        // A silver-only board where the ticked mission pays best: it's short of gold, so the other one is taken.
+        var pick = MissionSelection.Pick(Ranked((Craft(1, credits: 50), Tier.Silver, 60), (Craft(2, credits: 10), Tier.Silver, 60)), m => m.Id == 1);
+        Assert.Equal(1u, Assert.Single(pick.BelowGold).Mission.Id);
+        Assert.Equal(2u, pick.Choice!.Mission.Id);
+        Assert.False(pick.Selected);
+    }
+
+    [Fact]
+    public void The_meanwhile_pick_prefers_a_master_mission_when_asked()
+    {
+        var mastery = Craft(5, credits: 1) with { Kinds = MissionKind.Master };
+        var ranking = new MissionRanking(new[]
+        {
+            new MissionChoice(Craft(2, credits: 50), new Judgement(Tier.Gold, Basis.Estimated, "x", 60), 250, 15000),
+            new MissionChoice(mastery, new Judgement(Tier.Bronze, Basis.Estimated, "x", 60), 1, 60),
+        }, Array.Empty<SkippedMission>(), false);
+        Assert.Equal(5u, MissionSelection.Pick(ranking, _ => false, isMastery: m => m.Id == 5).Choice!.Mission.Id);
+        Assert.Equal(2u, MissionSelection.Pick(ranking, _ => false).Choice!.Mission.Id);
+    }
+
+    [Fact]
+    public void A_run_that_finds_no_ticked_mission_for_a_dozen_boards_stops_and_names_what_is_left()
+    {
+        Assert.False(MissionSelection.GivesUp(MissionSelection.BoardsBeforeGivingUp - 1));
+        Assert.True(MissionSelection.GivesUp(MissionSelection.BoardsBeforeGivingUp));
+        var left = Enumerable.Range(1, 7).Select(i => Craft((uint)i)).ToList();
+        Assert.Equal("A: Mission 1, A: Mission 2, A: Mission 3, A: Mission 4, A: Mission 5 and 2 more", MissionSelection.Names(left));
+        Assert.Equal("A: Mission 1", MissionSelection.Names(left.Take(1)));
+    }
 }

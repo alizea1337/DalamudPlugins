@@ -29,11 +29,12 @@ public static class CosmicBoard
     /// The tabs a run reads: the basic one always, the provisional one for chained, weather and time missions, and on
     /// Auxesia the Tool Mastery one for master missions (the critical tab belongs to the red alert).
     /// </summary>
-    public static IReadOnlyList<BoardTab> TabsToRead(MissionKind enabled, Planet? planet)
+    /// <param name="masteryTabWorks">False once clicking the Tool Mastery tab closed the board or showed something else this run.</param>
+    public static IReadOnlyList<BoardTab> TabsToRead(MissionKind enabled, Planet? planet, bool masteryTabWorks = true)
     {
         var tabs = new List<BoardTab> { BoardTab.Basic };
         if ((enabled & (MissionKind.Chained | MissionKind.Weather | MissionKind.Time)) != 0) tabs.Add(BoardTab.Provisional);
-        if ((enabled & MissionKind.Master) != 0 && planet == Planet.Auxesia) tabs.Add(BoardTab.Mastery);
+        if ((enabled & MissionKind.Master) != 0 && planet == Planet.Auxesia && masteryTabWorks) tabs.Add(BoardTab.Mastery);
         return tabs;
     }
 
@@ -72,15 +73,31 @@ public static class CosmicBoard
     /// also needs its second class among the run's classes).
     /// </summary>
     /// <param name="enabled">The kinds the ticked extras allow (two-class included when its extra is on).</param>
-    public static string? KindProblem(CosmicMission m, MissionKind enabled, bool noEx, IReadOnlyCollection<uint> classes)
+    /// <param name="extrasOverridden">A mission ticked under "Selected missions": taken whatever the extras say.</param>
+    public static string? KindProblem(CosmicMission m, MissionKind enabled, bool noEx, IReadOnlyCollection<uint> classes, bool extrasOverridden = false)
     {
         if (m.Is(MissionKind.Critical)) return GatherGoal.Critical.SkipReason();
         if (noEx && m.Rank > MissionRank.A) return ExLeftOut;
-        var off = m.Kinds & ~enabled;
+        var off = extrasOverridden ? MissionKind.None : m.Kinds & ~enabled;
         if (off != MissionKind.None) return L($"Its kind is switched off for this run: {KindNames(off)} (extras on the Cosmic Exploration page)");
         if (m.Is(MissionKind.TwoClass) && !classes.Contains(m.SecondClassJob)) return L("Its second class isn't among the classes chosen for this run");
         return null;
     }
+
+    /// <summary>Why a Tool Mastery mission can't be taken yet, or null: it opens once the class's cosmic tool is at its final stage.</summary>
+    /// <param name="toolStage">The class's tool stage, or null when it isn't known.</param>
+    public static string? MasteryProblem(CosmicMission m, int? toolStage)
+        => m.Is(MissionKind.Master) && toolStage != CosmicTools.FinalStage ? L("Tool Mastery opens once the class's cosmic tool is at its final stage") : null;
+
+    /// <summary>
+    /// The choice from a ranked board (best first): with "Master missions" ticked, an available Tool Mastery mission goes
+    /// before the rest (the player's deliberate choice, whatever it pays); otherwise the best one.
+    /// </summary>
+    public static MissionChoice? Preferred(IReadOnlyList<MissionChoice> choices, bool preferMastery)
+        => (preferMastery ? choices.FirstOrDefault(c => c.Mission.Mastery) : null) ?? choices.FirstOrDefault();
+
+    /// <summary>A mission the game wouldn't start when the run tried (not from the basic tab): left out for the rest of the run.</summary>
+    public static string Refused => L("The game wouldn't start it when the run tried; left out for the rest of this run");
 
     /// <summary>
     /// What a run's debug line says about the missions left out: every one, grouped by reason ("1559,1587 Another class's
