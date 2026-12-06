@@ -46,6 +46,9 @@ public class NavCornerArcTests
         public bool? SmallIsland(Vector3 point) => false;
         public bool GroundTurnClear(Vector3 from, Vector3 to) => ClearGround(from, to);
         public bool AirTurnClear(Vector3 from, Vector3 to) => ClearAir(from, to);
+        // A flat floor: a line is on it where every piece is clear.
+        public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance)
+            => points.Count >= 2 && points.Zip(points.Skip(1)).All(c => ClearGround(c.First, c.Second)) ? points : null;
     }
 
     private static TripPlan Plan(ITripMaps maps, TripRequest r, TripTimeModel? times = null, TripVariation? variation = null)
@@ -575,7 +578,9 @@ public class NavCornerArcTests
         var (way, clear) = AwkwardWay(kind, how);
         var maps = new GivenMaps { WalkAnswer = (_, _) => new GroundPath(PathEnd.Complete, way, polygons: 9), ClearGround = clear };
         var r = Request(how, way[0], way[^1]);
-        var points = Assert.Single(Plan(maps, r).Legs).Points;
+        var leg = Assert.Single(Plan(maps, r).Legs);
+        var points = leg.Points;
+        var curves = CheckedCurves(leg);
         // Every chord the way is made of was checked (the crates are never crossed).
         Assert.All(points.Zip(points.Skip(1)), c => Assert.True(clear(c.First, c.Second), $"{c} isn't clear"));
         if (kind == Awkward.ThroughTheCorner)
@@ -597,19 +602,21 @@ public class NavCornerArcTests
             foreach (var (at, _, _) in rider.Frames)
             {
                 var (beside, along) = Nearest(points, at, flying: false);
-                worst = MathF.Max(worst, MathF.Min(beside, Nearest(way, at, flying: false).Beside));
+                worst = MathF.Max(worst, MathF.Min(MathF.Min(beside, Nearest(way, at, flying: false).Beside), BesideAny(curves, at)));
                 Assert.True(along >= gone - 0.05f, $"{kind} at {framesPerSecond} fps (exact {exact}): went back from {gone:0.00} to {along:0.00} at {at}");
                 gone = MathF.Max(gone, along);
             }
-            // Within the map's own margin from walls and ledges (0.5 yalm): a ledge just outside a checked chord is never overrun.
-            Assert.True(worst <= 0.5f, $"{kind} at {framesPerSecond} fps (exact {exact}): {worst:0.00} yalms outside the checked chords");
+            // Within the map's own margin from walls and ledges (0.5 yalm) of a checked line (a chord, or a ridden corner's curve the
+            // map showed room for): a ledge just outside one is never overrun.
+            Assert.True(worst <= 0.5f, $"{kind} at {framesPerSecond} fps (exact {exact}): {worst:0.00} yalms outside the checked lines");
         }
     }
 
     /// <summary>
     /// A ridden walk with plain corners the planner couldn't round (a crate inside each sharp bend, or legs too short for an arc
-    /// at riding speed): the mount turns in a little before each corner and turns faster there, never stopping, and stays
-    /// within the wall margin of the checked chords.
+    /// at riding speed): the mount turns in before each corner on an eased curve, never stopping; only where two 90-degree corners
+    /// share a leg of 4 yalms (round a post), too short for both turns, does it pass the second at its point and turn standing there
+    /// rather than cut through the inside.
     /// </summary>
     [Theory]
     [InlineData(Awkward.ThroughTheCorner, 30)]
@@ -637,13 +644,30 @@ public class NavCornerArcTests
             var moving = false;
             foreach (var (at, order, phase) in rider.Frames)
             {
-                // Once riding it never stops until it is there.
-                if (phase == TripPhase.Walk && moving && Vector3.Distance(at with { Y = 0 }, way[^1] with { Y = 0 }) > 1.5f)
+                // Once riding it never stops until it is there (but at the shared leg's second corner).
+                var standsHere = kind == Awkward.SharedShortLeg && Vector3.Distance(at with { Y = 0 }, way[2] with { Y = 0 }) < 1.5f;
+                if (phase == TripPhase.Walk && moving && !standsHere && Vector3.Distance(at with { Y = 0 }, way[^1] with { Y = 0 }) > 1.5f)
                     Assert.True(order.Move, $"{kind} at {framesPerSecond} fps (exact {exact}): stopped at {at}");
                 moving = phase == TripPhase.Walk && order.Move;
             }
         }
     }
+
+    /// <summary>
+    /// The curves the planner checked at a leg's ridden sharp corners: at each corner with room, every tried cut up to the room's
+    /// deepest (the room is that plus the safe cut).
+    /// </summary>
+    private static List<IReadOnlyList<Vector3>> CheckedCurves(TripLeg leg)
+    {
+        var curves = new List<IReadOnlyList<Vector3>>();
+        foreach (var (corner, room) in leg.TurnRoom)
+            foreach (var cut in RiddenTurn.Tries.Where(t => t <= room - RiddenTurn.SafeCut + 1e-3f))
+                curves.Add(RiddenTurn.Curve(leg.Points[corner - 1], leg.Points[corner], leg.Points[corner + 1], cut));
+        return curves;
+    }
+
+    private static float BesideAny(List<IReadOnlyList<Vector3>> curves, Vector3 at)
+        => curves.Count == 0 ? float.MaxValue : curves.Min(c => Nearest(c, at, flying: false).Beside);
 
     private static float Length(IReadOnlyList<Vector3> way)
     {

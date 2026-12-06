@@ -54,7 +54,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     {
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
         "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra", "--bow-side", "--raise",
-        "--varied-end", "--end-spot",
+        "--varied-end", "--end-spot", "--raised-by",
     };
 
     /// <summary>
@@ -96,6 +96,11 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         {
             parts.Add("--raise");
             parts.Add(Number(raise));
+        }
+        if (variation.RaisedBy is { } raisedBy)
+        {
+            parts.Add("--raised-by");
+            parts.Add(Number(raisedBy));
         }
         if (variation.EndSpot is { } spot)
         {
@@ -140,6 +145,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         ("jump", m => m.JumpSeconds, (m, v) => m with { JumpSeconds = v }),
         ("drop", m => m.DropSeconds, (m, v) => m with { DropSeconds = v }),
         ("gate", m => m.GateSeconds, (m, v) => m with { GateSeconds = v }),
+        ("climb", m => m.ClimbDegrees, (m, v) => m with { ClimbDegrees = v }),
     ];
 
     /// <summary>The values that differ from the starting ones, as <c>name=value</c> joined by commas ("" when none do).</summary>
@@ -228,8 +234,10 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             var other => throw new FormatException($"--bow-side: \"{other}\" is neither left nor right."),
         };
         float? raise = Value("--raise") is { } raiseText ? ReadFloat(raiseText, "--raise") : null;
+        float? raisedBy = Value("--raised-by") is { } raisedText ? ReadFloat(raisedText, "--raised-by") : null;
         Vector3? endSpot = Value("--end-spot") is { } spotText ? ReadSpot(spotText) : null;
-        return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact")) { Keep = keep, TakeBest = Has("--best"), BowSide = bowSide, Raise = raise, EndSpot = endSpot },
+        return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact"))
+            { Keep = keep, TakeBest = Has("--best"), BowSide = bowSide, Raise = raise, RaisedBy = raisedBy, EndSpot = endSpot },
             ReadLinks(Value("--links")),
             ReadTimes(Value("--times"))) { DropExtra = Has("--drop-extra") };
     }

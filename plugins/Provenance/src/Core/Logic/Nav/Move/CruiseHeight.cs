@@ -15,7 +15,10 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// height gets one gentle hump instead. Over each piece the raise is limited by the free height above it
 /// (<see cref="ITripMaps.FreeHeight"/>); where the full raise doesn't fit, the profile dips smoothly to what fits there (down
 /// to none) and rises again, never stepping from piece to piece, and every raised piece is checked for clear flight
-/// (<see cref="ITripMaps.AirTurnClear"/>): a piece that isn't gets less room and the profile is made again.
+/// (<see cref="ITripMaps.AirTurnClear"/>) and for a climb the mount keeps up with (the measured climb, <see cref="TripTimeModel.ClimbDegrees"/>,
+/// and the arcs' vertical limit, <see cref="WaypointTurns.MaxVerticalFraction"/>): a piece that fails either gets less room and the
+/// profile is made again. A short flight may ramp steeper (<see cref="SteepSlope"/>). A flight planned from where the mount already
+/// cruises raised starts at that height (<see cref="TripVariation.RaisedBy"/>), not from nothing.
 /// </summary>
 /// <remarks>
 /// Only flights (no dives: <see cref="AirMode.Fly"/> legs) are raised; it moves points straight up only, so the arcs' and bows'
@@ -38,6 +41,16 @@ internal static class CruiseHeight
     /// stops the mount to turn. Descending is held to the same.
     /// </summary>
     public const float Slope = 0.2f;
+
+    /// <summary>
+    /// A flight too short for both ramps at <see cref="Slope"/> may ramp up to this (1 in 3, about 18 degrees), so a flight of 120
+    /// yalms can still rise about 12 yalms instead of 7.6: still well under the mount's climb (never more than
+    /// <see cref="ClimbShare"/> of its measured climb's slope), so it keeps its speed.
+    /// </summary>
+    public const float SteepSlope = 1f / 3f;
+
+    /// <summary>A ramp climbs at most this share of the slope of the mount's measured climb (0.6 of 30 degrees' slope: 0.35).</summary>
+    public const float ClimbShare = 0.6f;
 
     /// <summary>A ramp is at least this long, so even the smallest raise grows gently (a bend of a few degrees per chord).</summary>
     public const float LeastRamp = 40f;
@@ -62,18 +75,29 @@ internal static class CruiseHeight
         => variation.Raise is { } kept ? Math.Clamp(kept, Least, Most) : variation.Stream(TripStream.CruiseHeight).Between(Least, Most);
 
     /// <summary>
-    /// A flight leg's points raised by up to <paramref name="amount"/> where it fits, and its pinned points at their new
-    /// indices; the same list when nothing was raised.
+    /// A flight leg's points raised by up to <paramref name="amount"/> where it fits, its pinned points at their new indices, and
+    /// how far each point was lifted; the same list (and no lifts) when nothing was raised.
     /// </summary>
-    public static (IReadOnlyList<Vector3> Points, IReadOnlySet<int> Pinned) Lift(ITripMaps maps, IReadOnlyList<Vector3> points, IReadOnlySet<int> pinned, float amount)
+    /// <param name="climbDegrees">The mount's measured climb: the ramps and every raised piece are held to it.</param>
+    /// <param name="startAbove">
+    /// How far the flight's start already lies above the lowest line (a re-plan in the air from a raised cruise): the flight map's
+    /// new line starts at the mount, so it lies that much too high at first (fading to nothing at its end, as the map's line runs
+    /// straight to the goal); the profile starts at that height instead of climbing another raise on top.
+    /// </param>
+    public static (IReadOnlyList<Vector3> Points, IReadOnlySet<int> Pinned, IReadOnlyList<float>? Lifts) Lift(ITripMaps maps, IReadOnlyList<Vector3> points,
+        IReadOnlySet<int> pinned, float amount, float climbDegrees = TripTimeModel.StartingClimbDegrees, float startAbove = 0)
     {
+        var climb = MathF.Tan(Math.Clamp(climbDegrees, TripTimeModel.LeastClimbDegrees, TripTimeModel.MostClimbDegrees) * MathF.PI / 180f);
+        var steep = MathF.Min(SteepSlope, ClimbShare * climb);
+        var slopes = (Gentle: MathF.Min(Slope, steep), Steep: steep);
+        startAbove = Math.Clamp(float.IsFinite(startAbove) ? startAbove : 0, 0, MathF.Max(amount, 0));
         var n = points.Count;
         // The span raised: after the pinned corners at the start, up to those before the end (or the end itself).
         var first = 0;
         while (first + 1 < n - 1 && pinned.Contains(first + 1)) first++;
         var last = n - 1;
         while (last - 1 > first && pinned.Contains(last - 1)) last--;
-        if (!Long(points, first, last) || !(amount > 0)) return (points, pinned);
+        if (!Long(points, first, last) || !(amount > 0)) return (points, pinned, null);
 
         // The leg with points put on long pieces of the span: each with its original index (-1 for a new one).
         var way = new List<(Vector3 At, int Original)>(n + 16);
@@ -107,13 +131,14 @@ internal static class CruiseHeight
         float[]? raise = null;
         for (var round = 0; round < Rounds; round++)
         {
-            raise = Profile(along, room, total, amount);
+            raise = Profile(along, room, total, amount, slopes, startAbove);
             var failed = false;
             for (var i = 0; i < room.Length; i++)
             {
                 var (ra, rb) = (raise[i], raise[i + 1]);
                 if (ra <= 0 && rb <= 0) continue;
-                if (maps.AirTurnClear(way[lo + i].At + Vector3.UnitY * ra, way[lo + i + 1].At + Vector3.UnitY * rb)) continue;
+                var (a, b) = (way[lo + i].At, way[lo + i + 1].At);
+                if (Steady(a, b, ra, rb, climb) && maps.AirTurnClear(a + Vector3.UnitY * ra, b + Vector3.UnitY * rb)) continue;
                 failed = true;
                 // Less room over that piece: half what was asked of it, and none in the last rounds.
                 room[i] = round >= Rounds - 2 ? 0 : MathF.Min(room[i], MathF.Max(ra, rb) / 2);
@@ -121,35 +146,54 @@ internal static class CruiseHeight
             if (!failed) break;
             if (round == Rounds - 1) raise = null;
         }
-        if (raise == null) return (points, pinned);
+        if (raise == null) return (points, pinned, null);
         var any = false;
         foreach (var r in raise) any |= r > 0.01f;
-        if (!any) return (points, pinned);
+        if (!any) return (points, pinned, null);
 
         // The raised leg; a new point left in a straight line between its neighbours is dropped again (its piece checked whole).
-        var raised = new List<(Vector3 At, int Original)>(way.Count);
+        var raised = new List<(Vector3 At, int Original, float Lift)>(way.Count);
         for (var i = 0; i < way.Count; i++)
         {
             var lift = i >= lo && i <= hi ? raise[i - lo] : 0;
-            raised.Add((way[i].At + Vector3.UnitY * lift, way[i].Original));
+            raised.Add((way[i].At + Vector3.UnitY * lift, way[i].Original, lift));
         }
-        var kept = new List<(Vector3 At, int Original)>(raised.Count) { raised[0] };
+        var kept = new List<(Vector3 At, int Original, float Lift)>(raised.Count) { raised[0] };
         for (var i = 1; i < raised.Count - 1; i++)
         {
-            var (at, original) = raised[i];
+            var (at, original, _) = raised[i];
             if (original < 0 && Beside(at, kept[^1].At, raised[i + 1].At) < 0.01f && maps.AirTurnClear(kept[^1].At, raised[i + 1].At)) continue;
             kept.Add(raised[i]);
         }
         kept.Add(raised[^1]);
 
         var result = new List<Vector3>(kept.Count);
+        var lifts = new List<float>(kept.Count);
         var moved = new HashSet<int>();
-        foreach (var (at, original) in kept)
+        foreach (var (at, original, lift) in kept)
         {
             if (original >= 0 && pinned.Contains(original)) moved.Add(result.Count);
             result.Add(at);
+            lifts.Add(lift);
         }
-        return (result, moved);
+        return (result, moved, lifts);
+    }
+
+    /// <summary>
+    /// Whether a raised piece is still flown at full speed: it climbs no steeper than the mount's climb (<paramref name="climb"/>,
+    /// as a slope) and neither climbs nor dives steeper than the arcs' vertical limit, or no steeper than the piece already did
+    /// before it was raised (the flight map's own line is flown as found).
+    /// </summary>
+    private static bool Steady(Vector3 a, Vector3 b, float ra, float rb, float climb)
+    {
+        var across = Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
+        var own = b.Y - a.Y;
+        var rise = own + rb - ra;
+        var length = MathF.Sqrt(across * across + rise * rise);
+        var ownLength = MathF.Sqrt(across * across + own * own);
+        if (length < 1e-4f) return true;
+        if (MathF.Abs(rise) > MathF.Max(WaypointTurns.MaxVerticalFraction * length, MathF.Abs(own) * length / MathF.Max(ownLength, 1e-4f)) + 1e-3f) return false;
+        return rise <= MathF.Max(climb * across, own) + 1e-3f;
     }
 
     /// <summary>Whether the span from <paramref name="first"/> to <paramref name="last"/> is long enough to raise anything on.</summary>
@@ -164,8 +208,10 @@ internal static class CruiseHeight
     /// The raise at each point of the span (0 at both ends): the ramps' target, less a smooth give-way wherever a piece has less
     /// room than the target asks.
     /// </summary>
-    private static float[] Profile(float[] along, float[] room, float total, float amount)
+    private static float[] Profile(float[] along, float[] room, float total, float amount, (float Gentle, float Steep) slopes, float startAbove)
     {
+        var slope = total >= 2 * Ramp(amount, slopes.Gentle) ? slopes.Gentle : slopes.Steep;
+        var startShare = amount > 0 ? startAbove / amount : 0;
         var cells = Math.Max(1, (int)MathF.Ceiling(total / Grid));
         var step = total / cells;
         // On the grid: the target, and how far it must give way (the room of the piece each grid point lies on, the lesser
@@ -176,7 +222,8 @@ internal static class CruiseHeight
         for (var g = 0; g <= cells; g++)
         {
             var s = g * step;
-            target[g] = amount * Envelope(s, total, amount);
+            // Above the flight map's new line: the wanted height over the lowest line, less what that new line still lies too high.
+            target[g] = MathF.Max(0, amount * Envelope(s, total, amount, slope, startShare) - startAbove * (1 - s / total));
             while (piece < room.Length - 1 && along[piece + 1] < s) piece++;
             var free = room[piece];
             if (piece + 1 < room.Length && MathF.Abs(along[piece + 1] - s) <= step) free = MathF.Min(free, room[piece + 1]);
@@ -225,22 +272,29 @@ internal static class CruiseHeight
     /// ramp's length, the full raise, a ramp down; or, on a span too short for both, one sin^2 hump as high as
     /// <see cref="Slope"/> allows. Zero slope at both ends and where the ramps meet the middle.
     /// </summary>
-    internal static float Envelope(float s, float total, float amount)
+    internal static float Envelope(float s, float total, float amount, float slope = Slope, float startShare = 0)
     {
-        if (s <= 0 || s >= total) return 0;
-        var ramp = MathF.Max(LeastRamp, amount * MathF.PI / (2 * Slope));
+        if (s >= total) return 0;
+        if (s <= 0) return startShare;
+        var ramp = Ramp(amount, slope);
         if (total >= 2 * ramp)
         {
-            var edge = MathF.Min(s, total - s);
-            if (edge >= ramp) return 1;
-            var sine = MathF.Sin(MathF.PI / 2 * edge / ramp);
-            return sine * sine;
+            // Up from where the flight starts (nothing, or the height it already has), then down to nothing at the end.
+            var up = s >= ramp ? 1 : startShare + (1 - startShare) * Square(MathF.Sin(MathF.PI / 2 * s / ramp));
+            var down = total - s >= ramp ? 1 : Square(MathF.Sin(MathF.PI / 2 * (total - s) / ramp));
+            return MathF.Min(up, down);
         }
-        // One hump: its steepest slope (peak times pi over its length) held to Slope.
-        var peak = MathF.Min(1, Slope * total / MathF.PI / amount);
-        var hump = MathF.Sin(MathF.PI * s / total);
-        return peak * hump * hump;
+        // One hump: its steepest slope (peak times pi over its length) held to the slope; from a raised start, that height eases
+        // away to nothing under it (level at both ends).
+        var peak = MathF.Min(1, slope * total / MathF.PI / amount);
+        var hump = peak * Square(MathF.Sin(MathF.PI * s / total));
+        return MathF.Max(hump, startShare * Square(MathF.Cos(MathF.PI / 2 * s / total)));
     }
+
+    /// <summary>A ramp's length for this raise at this slope (never under <see cref="LeastRamp"/>).</summary>
+    private static float Ramp(float amount, float slope) => MathF.Max(LeastRamp, amount * MathF.PI / (2 * slope));
+
+    private static float Square(float v) => v * v;
 
     /// <summary>How far <paramref name="p"/> lies from the straight line from <paramref name="a"/> to <paramref name="b"/>.</summary>
     private static float Beside(Vector3 p, Vector3 a, Vector3 b)

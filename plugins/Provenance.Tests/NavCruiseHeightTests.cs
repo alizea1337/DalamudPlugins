@@ -45,8 +45,8 @@ public class NavCruiseHeightTests
     private static Sky Flying(params Vector3[] way)
         => new() { FlyAnswer = (_, _) => new AirPath(AirEnd.Complete, AirReason.None, way.Select(p => new AirPoint(p, AirMedium.Air)).ToArray(), 0, way.Length) };
 
-    private static TripPlan Plan(ITripMaps maps, TripRequest r, TripVariation variation)
-        => TripPlanner.Plan(maps, r, CancellationToken.None, variation: variation).GetAwaiter().GetResult();
+    private static TripPlan Plan(ITripMaps maps, TripRequest r, TripVariation variation, TripTimeModel? times = null)
+        => TripPlanner.Plan(maps, r, CancellationToken.None, variation: variation, times: times).GetAwaiter().GetResult();
 
     private static TripRequest InTheAir(Vector3 from, Vector3 to) => new(from, to, 2f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
 
@@ -92,12 +92,27 @@ public class NavCruiseHeightTests
             trip.Planned(plan, 0);
             Assert.Equal(raise, trip.Variation.Raise);
 
-            // Planned again from 150 yalms along (the same flight on from there): the same raise.
-            var on = new Vector3(30, 30, 150);
-            var later = Flying([on, new(31, 30, 151), new(80, 30, 200), Level[4], Level[5]]);
-            var again = Plan(later, InTheAir(on, Level[^1]), trip.Variation);
+            // Planned again from 150 yalms along, where the mount cruises the whole raise higher: the flight map's new line starts at
+            // the mount and runs straight down to the goal's height (as its search does). The same raise, and no second one on top:
+            // the profile starts at the height the mount has, the middle cruises the raise above the lowest line, nothing higher.
+            var on = new Vector3(30, 30 + raise, 150);
+            Vector3[] onward = [on, new(31, 30, 151), new(80, 30, 200), Level[4], Level[5]];
+            var total = Length(onward);
+            var gone = 0f;
+            for (var k = 1; k < onward.Length; k++)
+            {
+                gone += Vector3.Distance(onward[k - 1], onward[k]);
+                onward[k].Y = 30 + raise * (1 - gone / total);
+            }
+            var later = Flying(onward);
+            var again = Plan(later, InTheAir(on, Level[^1]), trip.Variation with { RaisedBy = raise });
             Assert.Equal(raise, again.Raise);
-            Assert.Equal(30 + raise, Flight(again).Max(p => p.Y), 2);
+            var flown = Flight(again);
+            Assert.True(flown.Max(p => p.Y) <= 30 + raise + 0.05f, $"climbed to {flown.Max(p => p.Y) - 30:0.00} over the lowest line (raise {raise:0.00})");
+            // (Within half a yalm: the new line is taken to fall evenly from the mount to the goal.)
+            Assert.All(flown.Where(p => p.Z > 300 && p.Z < 380), p => Assert.True(MathF.Abs(p.Y - 30 - raise) < 0.5f, $"{p.Y - 30:0.00} over the lowest line at {p} (raise {raise:0.00})"));
+            // It never dips on the way: from the start to the middle no point is more than a yalm under the start.
+            Assert.All(flown.Where(p => p.Z < 300), p => Assert.True(p.Y >= on.Y - 1f, $"dipped to {p.Y:0.00} at {p}"));
         }
         Assert.True(raises.Count > 20, $"only {raises.Count} different raises in 30 trips");
         // A kept raise goes into the replay and comes back from it.
@@ -105,6 +120,82 @@ public class NavCruiseHeightTests
         var logged = TripReplay.Arguments(132, r, kept, null);
         Assert.Contains("--raise 7.25", logged);
         Assert.Equal(kept, TripReplay.Read(logged.Split(' ')).Variation);
+    }
+
+    [Fact]
+    public void ATripCruisingRaisedHandsOnHowHighAboveTheLowestLineItIs()
+    {
+        var maps = Flying(Level);
+        var r = InTheAir(Level[0], Level[^1]);
+        var trip = new Trip(r, seed: 5, openAhead: null);
+        var plan = Plan(maps, r, trip.Variation);
+        var raise = plan.Raise!.Value;
+        Assert.Null(trip.Variation.RaisedBy);
+        var rider = new Rider(r.From, 0);
+        trip.Planned(plan, 0);
+        // Halfway along the long middle stretch the mount cruises the whole raise higher, and says so for a re-plan from there.
+        for (var i = 0; i < 60 * 30 && rider.At.Z < 300 && !trip.Over; i++) rider.Step(trip, 1 / 30.0);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        Assert.Equal(raise, trip.Variation.RaisedBy!.Value, 1);
+        // The replay carries it.
+        var logged = TripReplay.Arguments(132, r, trip.Variation, null);
+        Assert.Contains("--raised-by", logged);
+        Assert.Equal(trip.Variation.RaisedBy!.Value, TripReplay.Read(logged.Split(' ')).Variation.RaisedBy!.Value, 2);
+    }
+
+    [Fact]
+    public void AShortFlightRisesSteeperButNeverPastTheMountsClimb()
+    {
+        // 130 yalms: too short for two ramps at 1 in 5, so one hump at up to 1 in 3: a 15-yalm raise reaches over 9 yalms (at 1 in 5
+        // it could reach 7.6 at most). With a measured climb of only 12 degrees the hump is held to 0.6 of that climb's slope.
+        Vector3[] shortWay = [new(0, 30, 0), new(0, 30, 15), new(0, 30, 145)];
+        var r = InTheAir(shortWay[0], shortWay[^1]);
+        var variation = new TripVariation(1) { Raise = 15f };
+        var high = Flight(Plan(Flying(shortWay), r, variation));
+        Assert.True(high.Max(p => p.Y) - 30 > 9f, $"only {high.Max(p => p.Y) - 30:0.00} yalms up");
+        AssertClimbs(high, 18.5f);
+        var gentle = Flight(Plan(Flying(shortWay), r, variation, new TripTimeModel { ClimbDegrees = 12f }));
+        Assert.True(gentle.Max(p => p.Y) > 30.5f, "nothing was raised");
+        AssertClimbs(gentle, MathF.Atan(0.6f * MathF.Tan(12 * MathF.PI / 180)) * 180 / MathF.PI + 0.5f);
+        // The replay carries a measured climb.
+        var times = new TripTimeModel { ClimbDegrees = 12f };
+        var logged = TripReplay.Arguments(5, r, variation, null, times);
+        Assert.Contains("climb=12", logged);
+        Assert.Equal(12f, TripReplay.Read(logged.Split(' ')).Times.ClimbDegrees);
+    }
+
+    [Fact]
+    public void ARaisedPieceThatWouldClimbPastTheMountsClimbIsNotRaisedThere()
+    {
+        // The flight map's line already climbs at 25 degrees over its middle stretch; a 30-degree climb leaves no room to ramp up
+        // on top of it there. Every raised piece climbs no steeper than the climb (or the piece as found) and the arcs' limit.
+        var climbing = new Vector3[] { new(0, 30, 0), new(0, 30, 20), new(0, 30, 120), new(0, 30 + 100 * MathF.Tan(25 * MathF.PI / 180), 220), new(0, 30 + 100 * MathF.Tan(25 * MathF.PI / 180), 420) };
+        var r = InTheAir(climbing[0], climbing[^1]);
+        for (var seed = 1; seed <= 6; seed++)
+        {
+            var plan = Plan(Flying(climbing), r, new TripVariation(seed));
+            var way = Flight(plan);
+            for (var i = 1; i < way.Count; i++)
+            {
+                var (a, b) = (way[i - 1], way[i]);
+                var across = Vector2.Distance(new(a.X, a.Z), new(b.X, b.Z));
+                var rise = b.Y - a.Y;
+                Assert.True(rise <= MathF.Max(MathF.Tan(30 * MathF.PI / 180) * across, 0) + 0.01f || rise <= MathF.Tan(25 * MathF.PI / 180) * across + 0.01f,
+                    $"seed {seed}: {a} to {b} climbs at {MathF.Atan2(rise, across) * 180 / MathF.PI:0.0} degrees");
+                Assert.True(MathF.Abs(rise) <= 0.85f * Vector3.Distance(a, b) + 0.01f);
+            }
+        }
+    }
+
+    /// <summary>No piece of a flight that was level climbs or dives steeper than <paramref name="degrees"/>.</summary>
+    private static void AssertClimbs(IReadOnlyList<Vector3> way, float degrees)
+    {
+        for (var i = 1; i < way.Count; i++)
+        {
+            var across = Vector2.Distance(new(way[i - 1].X, way[i - 1].Z), new(way[i].X, way[i].Z));
+            var angle = MathF.Atan2(MathF.Abs(way[i].Y - way[i - 1].Y), across) * 180 / MathF.PI;
+            Assert.True(angle <= degrees, $"{way[i - 1]} to {way[i]} at {angle:0.0} degrees (at most {degrees:0.0})");
+        }
     }
 
     [Fact]

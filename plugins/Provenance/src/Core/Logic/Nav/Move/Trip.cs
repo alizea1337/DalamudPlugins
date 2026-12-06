@@ -98,26 +98,7 @@ public sealed partial class Trip
     /// <summary>A corner sharper than this, on foot, earns a short pause.</summary>
     private const float SharpCorner = 100f * MathF.PI / 180f;
     private const double PauseShortest = 0.15, PauseLongest = 0.4;
-    /// <summary>
-    /// A corner sharper than this, riding on the ground, is turned in early and fast: at riding speed the ordinary steering
-    /// can't turn that tight without running wide of the way (a plain corner the planner couldn't round to fit the speed).
-    /// </summary>
-    private const float RiddenSharpCorner = 40f * MathF.PI / 180f;
-    /// <summary>
-    /// A ridden sharp corner is turned on a curve that keeps within this of the way's two stretches (inside the map's half-yalm
-    /// margin from walls and ledges, with room for the frames' steps): it starts the curve's tangent length before the corner and
-    /// turns at the rate that curve needs at the mount's speed. Measured in the simulated character at 12 yalms a second, 30 and
-    /// 60 frames a second, over the awkward bends (short legs, a shared 4-yalm leg, a plain corner): 0.35 keeps the ride within
-    /// 0.47 of the chords at worst (0.3 turns so fast that the frames' steps run 0.51 wide at 30 frames a second; 0.4 runs 0.49).
-    /// </summary>
-    private const float RiddenInside = 0.35f;
-    /// <summary>
-    /// A ridden corner is turned no faster than this (a starting value: two turns a second, about what a player turning with
-    /// the keys and the camera at once manages; the game itself turns the character at once). A corner that would need more
-    /// (a hairpin at full speed) is turned standing, as the last resort.
-    /// </summary>
-    private const float RiddenTurnMost = 720f * MathF.PI / 180f;
-    /// <summary>A fast ridden turn ends, and a standing one too, once facing this close to the way on.</summary>
+    /// <summary>A ridden corner turned standing ends once facing this close to the way on.</summary>
     private const float RiddenFacing = 8f * MathF.PI / 180f;
     /// <summary>A leg that isn't the last ends within this; a flight that lands, within <see cref="LandArrive"/>.</summary>
     private const float LegArrive = 0.8f, LandArrive = 2f;
@@ -176,8 +157,8 @@ public sealed partial class Trip
     private double nextAirbornePress;
     private double pauseUntil;
     private bool turningStanding;
-    /// <summary>The rate a ridden sharp corner is being turned at (radians per second; 0: none).</summary>
-    private float riddenTurn;
+    /// <summary>The eased curve a ridden sharp corner is being turned on (null: none under way).</summary>
+    private RiddenCurve? curve;
     /// <summary>The mount's speed on the ground as the frames show it (the starting value until it has moved).</summary>
     private float rideSpeed = TripTimeModel.StartingRideSpeed;
     private float asideHeading;
@@ -282,7 +263,25 @@ public sealed partial class Trip
     /// where it can. A re-plan after getting stuck chooses afresh and takes the best (<see cref="TripVariation.TakeBest"/>):
     /// being stuck is evidence against the way taken.
     /// </summary>
-    public TripVariation Variation => variation with { Keep = stuckReplan ? null : Chosen, TakeBest = stuckReplan, BowSide = bowSide, Raise = raise, EndSpot = endSpot };
+    public TripVariation Variation => variation with
+    {
+        Keep = stuckReplan ? null : Chosen, TakeBest = stuckReplan, BowSide = bowSide, Raise = raise, RaisedBy = RaisedNow(), EndSpot = endSpot,
+    };
+
+    /// <summary>
+    /// How far the mount cruises above the flight map's line where it is now (the raise of the flight being flown there, null when
+    /// not cruising a raised flight): a re-plan from here starts its own raise at that height.
+    /// </summary>
+    private float? RaisedNow()
+    {
+        if (Phase != TripPhase.Cruise || !hasPrevious || follower is not { Flying: true } f || leg >= legs.Count || legs[leg].Raised is not { } lifts
+            || lifts.Count != f.Points.Count) return null;
+        var i = Math.Clamp(f.Next, 1, f.Points.Count - 1);
+        var (a, b) = (f.Points[i - 1], f.Points[i]);
+        var ab = b - a;
+        var t = ab.LengthSquared() < 1e-6f ? 1 : Math.Clamp(Vector3.Dot(previous - a, ab) / ab.LengthSquared(), 0f, 1f);
+        return lifts[i - 1] + (lifts[i] - lifts[i - 1]) * t;
+    }
     /// <summary>The varied spot the trip's way ends at (null: none), kept for re-plans while it lies inside the goal's range.</summary>
     private Vector3? endSpot;
     /// <summary>The request the way to <see cref="endSpot"/> was planned for: a new goal meanwhile stops the way as before.</summary>
@@ -839,8 +838,12 @@ public sealed partial class Trip
         // A corner just passed on foot: a sharp one earns a short pause.
         if (f.Next != cornerBefore && !f.Flying && !s.Mounted && f.TurnAt(cornerBefore) > SharpCorner)
             pauseUntil = s.Time + (Variation.Exact ? (PauseShortest + PauseLongest) / 2 : PauseShortest + (PauseLongest - PauseShortest) * rng.NextDouble());
-        // On the mount: a sharp corner is turned in early and fast, moving on (standing only where even that would leave the way).
-        if (!f.Flying && s.Mounted) RiddenCorner(f, s, cornerBefore, before);
+        // On the mount: a sharp corner is turned in early on an eased curve, moving on (standing only where no curve fits).
+        if (!f.Flying && s.Mounted)
+        {
+            NoteRideSpeed(s, before);
+            RiddenCorner(f, s, cornerBefore);
+        }
         if (s.Time < pauseUntil)
         {
             guard.Hold(s.Time);
@@ -850,6 +853,12 @@ public sealed partial class Trip
 
         var to = f.Target - s.Position;
         var wanted = Heading.Of(to);
+        // Along the curve of a ridden turn under way (until it is left along the way out).
+        if (curve != null)
+        {
+            if (curve.Heading(s.Position, rideSpeed * (float)FrameSoFar(s)) is { } along) wanted = along;
+            else curve = null;
+        }
         if (observedRecovery is { } previousBlock)
         {
             var moved = s.Position - previousBlock.Position;
@@ -898,37 +907,72 @@ public sealed partial class Trip
         return order;
     }
 
-    /// <summary>
-    /// A sharp corner on the mount the planner left plain: turned on a curve that keeps within <see cref="RiddenInside"/> of the
-    /// way's two stretches, started its tangent length (and half a frame's step) before the corner, at the rate that curve needs
-    /// at the mount's speed, the corner left behind as the turn starts. A corner passed before it could be turned in for (a long
-    /// frame) is turned at once at the fastest rate; one that would need more than <see cref="RiddenTurnMost"/> is turned standing.
-    /// </summary>
-    private void RiddenCorner(PathFollower f, TripSense s, int cornerBefore, Vector3 before)
+    /// <summary>The mount's speed on the ground, from the last frame's step (kept while it stands or a frame is long).</summary>
+    private void NoteRideSpeed(TripSense s, Vector3 before)
     {
         var dt = double.IsNaN(lastTime) ? 0 : s.Time - lastTime;
         if (dt is > 0 and < 0.2 && Across(s.Position, before) / (float)dt is var speed and > 1f) rideSpeed = speed;
-        if (turningStanding) return;
-        if (f.Next != cornerBefore && f.TurnAt(cornerBefore) > RiddenSharpCorner && riddenTurn == 0)
-        {
-            if (RiddenRate(f.TurnAt(cornerBefore)) == null) turningStanding = true;
-            else riddenTurn = RiddenTurnMost;
-            return;
-        }
-        var turn = f.TurnAt(f.Next);
-        if (turn <= RiddenSharpCorner || RiddenRate(turn) is not { } rate) return;
-        var radius = RiddenInside / (1 - MathF.Cos(turn / 2));
-        var lead = radius * MathF.Tan(turn / 2) + rideSpeed * (float)Math.Max(dt, 1 / 60.0) / 2;
-        if (Across(s.Position, f.Target) > lead) return;
-        f.PassCorner();
-        riddenTurn = rate;
     }
 
-    /// <summary>The rate a ridden corner turning by <paramref name="turn"/> needs to stay inside the way's corridor; null: more than allowed.</summary>
-    private float? RiddenRate(float turn)
+    /// <summary>
+    /// A sharp corner on the mount the planner left plain (<see cref="RiddenTurn"/>): turned in on an eased curve, started its lead
+    /// (and half a frame's step) before the corner, cut as deep as the drawn share of the room the map shows there allows
+    /// (<see cref="TurnCut"/>), and the corner left behind as the turn starts. One turn at a time: a corner whose lead comes while
+    /// another curve is under way, or that the way left before it is too short for, is passed at its point and turned standing,
+    /// as is every pinned corner (a crossing's run-up, a lift's lead-in, a walk-over, an exact end's last stretch: they keep their
+    /// exact line) and one with no room for the least cut at the mount's speed. The steering hands the game a direction only, and
+    /// whether a mount can be ridden slower without dropping to a walk isn't known, so it isn't slowed: standing is the last resort.
+    /// </summary>
+    private void RiddenCorner(PathFollower f, TripSense s, int cornerBefore)
     {
-        var rate = rideSpeed * (1 - MathF.Cos(turn / 2)) / RiddenInside;
-        return rate <= RiddenTurnMost ? rate : null;
+        if (turningStanding) return;
+        // A sharp corner passed at its point (not turned in for): turned standing there.
+        if (f.Next != cornerBefore && f.TurnAt(cornerBefore) > RiddenTurn.SharpCorner)
+        {
+            curve = null;
+            turningStanding = true;
+            return;
+        }
+        if (curve != null) return;
+        var c = f.Next;
+        if (c <= 0 || c >= f.Points.Count - 1 || legs[leg].Pinned.Contains(c)) return;
+        var turn = f.TurnAt(c);
+        if (turn <= RiddenTurn.SharpCorner || TurnCut(f, s, c, turn) is not { } cut) return;
+        var away = Across(s.Position, f.Points[c]);
+        var halfStep = rideSpeed * (float)Math.Max(FrameSoFar(s), 1 / 60.0) / 2;
+        if (away > RiddenTurn.Lead(turn, cut) + halfStep) return;
+        // Within its lead: turned in now, no deeper than the way left before the corner allows; standing if that is too little.
+        var fitted = MathF.Min(cut, RiddenTurn.CutFor(turn, MathF.Max(away, 0) + halfStep));
+        if (fitted < RiddenTurn.LeastCut(turn, rideSpeed) * 0.98f) return;
+        curve = RiddenTurn.Ride(f.Points[c - 1], f.Points[c], f.Points[c + 1], fitted);
+        f.PassCorner();
+    }
+
+    /// <summary>
+    /// How deep a ridden corner is cut: the least cut that keeps the eased turn under its cap at the mount's speed, plus a share of
+    /// the room above it (drawn per corner from the trip's seed, the middle in exact mode, at most <see cref="RiddenTurn.CutVary"/>),
+    /// never deeper than the map's room (<see cref="TripLeg.TurnRoom"/>, else the safe cut) nor so deep that the turn would run on
+    /// past where the way stops running straight (<see cref="RiddenTurn.StraightOn"/>). Null where even the least cut doesn't fit:
+    /// the corner is turned standing.
+    /// </summary>
+    private float? TurnCut(PathFollower f, TripSense s, int c, float turn)
+    {
+        if (turn > RiddenTurn.SharpestCurved) return null;
+        var least = RiddenTurn.LeastCut(turn, rideSpeed);
+        var room = legs[leg].TurnRoom.TryGetValue(c, out var shown) ? shown : RiddenTurn.SafeCut;
+        var pins = legs[leg].Pinned;
+        var (after, n) = RiddenTurn.StraightOn(f.Points, c, +1, pins);
+        var most = MathF.Min(room, RiddenTurn.CutFor(turn, after));
+        if (least > most) return null;
+        // Where the way on also fits the next sharp corner's own least turn, that much of it is left to it.
+        if (n < f.Points.Count - 1 && !pins.Contains(n) && f.TurnAt(n) is var next and > RiddenTurn.SharpCorner and <= RiddenTurn.SharpestCurved)
+        {
+            // With a frame's step and a little more to spare: the next turn starts only once this one is seen over.
+            var nextLead = RiddenTurn.Lead(next, RiddenTurn.LeastCut(next, rideSpeed)) + rideSpeed * (float)FrameSoFar(s) + 0.1f;
+            if (after - nextLead >= RiddenTurn.Lead(turn, least)) most = MathF.Min(most, RiddenTurn.CutFor(turn, after - nextLead));
+        }
+        var share = Variation.Exact ? 0.5f : (float)Variation.At(TripStream.RiddenCut, f.Points[c]).NextDouble();
+        return least + share * MathF.Min(most - least, RiddenTurn.CutVary);
     }
 
     private TripOrder SteerToCorner(TripSense s, PathFollower path, Vector3 to, float wanted)
@@ -944,8 +988,7 @@ public sealed partial class Trip
         }
 
         var pitch = path.Flying ? Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch) : 0f;
-        var (heading, steeredPitch) = steering.Step(wanted, pitch, dt, path.Flying ? 0 : riddenTurn);
-        if (riddenTurn > 0 && MathF.Abs(Heading.Wrap(heading - wanted)) <= RiddenFacing) riddenTurn = 0;
+        var (heading, steeredPitch) = steering.Step(wanted, pitch, dt, path.Flying || curve == null ? 0 : RiddenTurn.SteerRate);
         if (PreciseFinalCorner(path))
         {
             // On a narrow ledge, line up before walking the last short segment. Steer directly to its mapped end.
@@ -1057,7 +1100,7 @@ public sealed partial class Trip
         follower = new PathFollower(current.Points, current.Kind == LegKind.Fly, arrive, preciseEnd: precise);
         steering = null;
         turningStanding = false;
-        riddenTurn = 0;
+        curve = null;
         Enter(phase, s?.Time ?? now);
     }
 
@@ -1149,6 +1192,9 @@ public sealed partial class Trip
     }
 
     private double lastTime = double.NaN;
+
+    /// <summary>The last frame's length as <see cref="Frame"/> will count it, without counting it.</summary>
+    private double FrameSoFar(TripSense s) => Math.Clamp(double.IsNaN(lastTime) ? 1 / 30.0 : s.Time - lastTime, 0, 0.2);
 
     /// <summary>The time since the last frame (a thirtieth of a second for the first).</summary>
     private double Frame(TripSense s)

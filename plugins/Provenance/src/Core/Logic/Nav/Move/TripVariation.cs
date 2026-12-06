@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Provenance.Core.Logic.Nav.Move;
 
 /// <summary>
@@ -21,6 +23,8 @@ public enum TripStream : uint
     EndSpot = 6,
     /// <summary>The few yalms ridden before a take-off.</summary>
     GroundRun = 7,
+    /// <summary>How deep each ridden sharp corner is cut (<see cref="RiddenTurn"/>).</summary>
+    RiddenCut = 8,
 }
 
 /// <summary>
@@ -58,11 +62,18 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     public float? Raise { get; init; }
 
     /// <summary>
+    /// How far the mount already cruises above the lowest line where a re-plan in the air starts (null: not in the air on a raised
+    /// flight): the new flight starts at the mount, so its line is that much too high at first, and its raise starts from there
+    /// instead of climbing another raise on top (<see cref="CruiseHeight"/>).
+    /// </summary>
+    public float? RaisedBy { get; init; }
+
+    /// <summary>
     /// The varied spot the trip's way ends at, from the last plan that took one (null: none): a re-plan walks to it again while it
     /// still lies inside the range of the goal it is asked for, so the character doesn't change its mind about where to stand
     /// (<see cref="Move.EndSpot"/>).
     /// </summary>
-    public System.Numerics.Vector3? EndSpot { get; init; }
+    public Vector3? EndSpot { get; init; }
 
     /// <summary>The draws for one kind of variation: they depend on the seed and the kind only.</summary>
     public TripRandom Stream(TripStream kind) => new(Seed, kind);
@@ -71,7 +82,7 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     /// The draws for one kind of variation at one place: they depend on the seed, the kind and the place (to the whole yalm),
     /// not on what was drawn before, so a re-plan from further along the same way draws the same for every place still ahead.
     /// </summary>
-    public TripRandom At(TripStream kind, System.Numerics.Vector3 place) => new(Seed, kind, TripRandom.Place(place));
+    public TripRandom At(TripStream kind, Vector3 place) => new(Seed, kind, TripRandom.Place(place));
 }
 
 /// <summary>
@@ -98,7 +109,7 @@ public sealed class TripRandom
     }
 
     /// <summary>A place to the whole yalm (the cell it lies in), as 64 bits: neighbouring cells give unrelated streams.</summary>
-    public static ulong Place(System.Numerics.Vector3 p)
+    public static ulong Place(Vector3 p)
     {
         static ulong Cell(float v) => (ulong)(uint)(int)System.Math.Clamp(System.MathF.Floor(v), -1e9f, 1e9f);
         return (Cell(p.X) * 0x9E3779B1UL) ^ (Cell(p.Y) * 0x85EBCA77UL << 21) ^ (Cell(p.Z) * 0xC2B2AE3DUL << 42);

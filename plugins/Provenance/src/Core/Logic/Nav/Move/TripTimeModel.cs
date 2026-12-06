@@ -54,6 +54,13 @@ public sealed record TripTimeModel
     /// times the gate.
     /// </summary>
     public const float StartingGateSeconds = 1f;
+    /// <summary>
+    /// The steepest climb the mount keeps its full speed on, in degrees (not a time: the cruise's ramps are held to it,
+    /// <see cref="CruiseHeight"/>). The expected value until measured (<see cref="MoveMeasures.ExpectedClimbDegrees"/>).
+    /// </summary>
+    public const float StartingClimbDegrees = MoveMeasures.ExpectedClimbDegrees;
+    /// <summary>A climb handed in is held between these (degrees): a broken measurement never makes the ramps flat or a wall.</summary>
+    public const float LeastClimbDegrees = 5f, MostClimbDegrees = 80f;
     /// <summary>A speed handed in below this (or not a number) can't be real: the starting value or this floor is used.</summary>
     public const float SlowestSpeed = 1f;
 
@@ -74,6 +81,7 @@ public sealed record TripTimeModel
     public float JumpSeconds { get; init => field = Time(value, StartingJumpSeconds); } = StartingJumpSeconds;
     public float DropSeconds { get; init => field = Time(value, StartingDropSeconds); } = StartingDropSeconds;
     public float GateSeconds { get; init => field = Time(value, StartingGateSeconds); } = StartingGateSeconds;
+    public float ClimbDegrees { get; init => field = float.IsFinite(value) ? Math.Clamp(value, LeastClimbDegrees, MostClimbDegrees) : StartingClimbDegrees; } = StartingClimbDegrees;
 
     private static float Speed(float value, float starting) => !float.IsFinite(value) ? starting : MathF.Max(value, SlowestSpeed);
     private static float Time(float value, float starting) => float.IsFinite(value) && value >= 0 ? value : starting;
@@ -108,6 +116,26 @@ public sealed record TripTimeModel
     }
 
     /// <summary>
+    /// Whether the character is on its mount along each leg of a plan, by the rules <see cref="Estimate"/> prices it by: mounted at
+    /// the start or mounting first, on for every flight, off after a link and after a jump or a drop that isn't safe mounted.
+    /// </summary>
+    internal static bool[] MountedOn(TripPlan plan, TripRequest request)
+    {
+        var on = new bool[plan.Legs.Count];
+        var mounted = request.Mounted || plan.MountFirst;
+        for (var i = 0; i < on.Length; i++)
+        {
+            var leg = plan.Legs[i];
+            if (leg.Kind == LegKind.Fly) mounted = true;
+            on[i] = mounted;
+            if (leg.Kind == LegKind.Link) mounted = false;
+            else if (leg is { Kind: LegKind.Crossing, Crossing: { } crossing } && !crossing.MountedSafe && crossing.Kind is LinkKind.Jump or LinkKind.Drop)
+                mounted = false;
+        }
+        return on;
+    }
+
+    /// <summary>
     /// The plan with each leg's time and the plan's estimate: walked at running speed, ridden at riding speed (while the
     /// character is on its mount: mounted at the start or mounting first, until a link or a crossing that isn't safe
     /// mounted gets it off), flown at flying speed; plus mounting first, the take-off of a flight from the ground and the
@@ -121,6 +149,7 @@ public sealed record TripTimeModel
         var legs = new TripLeg[plan.Legs.Count];
         var mounted = request.Mounted;
         var inAir = request.InAir;
+        var ridden = MountedOn(plan, request);
         if (plan.MountFirst && !mounted)
         {
             times.Add(TripTimeKind.Mount, MountSeconds);
@@ -157,8 +186,8 @@ public sealed record TripTimeModel
                     if (!crossing.MountedSafe && crossing.Kind is LinkKind.Jump or LinkKind.Drop) mounted = false;
                     break;
                 default:
-                    seconds = leg.Length / (mounted ? RideSpeed : RunSpeed);
-                    times.Add(mounted ? TripTimeKind.Ride : TripTimeKind.Walk, seconds);
+                    seconds = leg.Length / (ridden[i] ? RideSpeed : RunSpeed);
+                    times.Add(ridden[i] ? TripTimeKind.Ride : TripTimeKind.Walk, seconds);
                     break;
             }
             legs[i] = leg with { Seconds = seconds };

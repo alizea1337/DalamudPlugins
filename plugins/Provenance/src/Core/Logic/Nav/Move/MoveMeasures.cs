@@ -223,6 +223,7 @@ public sealed partial class MoveMeasures
                 GateSeconds = values[(int)MoveMeasure.Gate],
                 JumpSeconds = values[(int)MoveMeasure.Jump],
                 DropSeconds = values[(int)MoveMeasure.Drop],
+                ClimbDegrees = values[(int)MoveMeasure.Climb],
                 LinkSeconds = links,
             };
         }

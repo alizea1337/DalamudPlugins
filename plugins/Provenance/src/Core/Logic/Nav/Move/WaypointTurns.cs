@@ -16,7 +16,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// </summary>
 internal static class WaypointTurns
 {
-    private const float MaxVerticalFraction = 0.85f;
+    internal const float MaxVerticalFraction = 0.85f;
     /// <summary>A turn smaller than this (cosine) is smooth already.</summary>
     private const float Straightish = 0.9962f;
     /// <summary>A turn sharper than about 100 degrees (cosine) is a hairpin: the character lines up for it on purpose.</summary>

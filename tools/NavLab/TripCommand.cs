@@ -25,6 +25,7 @@ public sealed class TripCommand : ICommand
         + "--keep ground|flight|links (the kind a re-plan keeps), --best (a re-plan after getting stuck: the best way),\n"
         + "--bow-side left|right (the side the trip's first bows took; its re-plans keep it),\n"
         + "--raise N (how many yalms higher the trip's long flights cruise, from its first plan with one; its re-plans keep it),\n"
+        + "--raised-by N (a re-plan in the air: how far the mount already cruised above the lowest line),\n"
         + "--drop-extra (the plan in game dropped its extra candidate's search for time; the log's result line says so).";
 
     public int Run(string[] args, Bench bench)
