@@ -702,7 +702,7 @@ public static class TripPlanner
             }
             else ways.Found.RemoveAt(i);
         }
-        return ways.Found.Count > 0 ? null : MapFailure(L("No way there: the goal stands on no ground, and no way ends inside the range round it."), false);
+        return ways.Found.Count > 0 ? null : MapFailure(L("No way there: the goal stands on no ground, and no way ends inside the range round it."), false, goalSide: true);
     }
 
     /// <summary>
@@ -839,6 +839,7 @@ public static class TripPlanner
         if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return NotAnswered(walk.Status, L("the ground"));
         var (onFoot, why, passing) = Judge(ground, r.To, r.Range, maps, r.Rise);
         if (onFoot && UpOnALedge(maps, ground, r.To) is { } ledge) (onFoot, why) = (false, ledge);
+        var goalSide = GoalSide(ground);
         var corners = ground.Corners;
         var drop = -1;
         var length = ground.Corners.Count > 0 ? ground.Length : Vector3.Distance(r.From, r.To);
@@ -861,7 +862,7 @@ public static class TripPlanner
                 crossesRepeatedSpot = repeated;
                 onFoot = true;
             }
-            else if (noWayDown != null) why = noWayDown;
+            else if (noWayDown != null) (why, goalSide) = (noWayDown, false);
         }
         var wantsAir = r.MayFly && (r.Mounted || r.MayMount) && (!onFoot || length >= FlyFrom);
         var note = "";
@@ -949,8 +950,8 @@ public static class TripPlanner
             else if (second is { Why.Length: > 0 }) ways.Passed.Add($"{RouteChoice.Name(RouteKind.SecondGround)}: {second.Why}");
         }
         if (ways.Found.Count > 0) return null;
-        if (failure != null) return MapFailure(failure, passing);
-        return MapFailure(L($"No way there: {why}."), passing);
+        if (failure != null) return MapFailure(failure, passing, goalSide);
+        return MapFailure(L($"No way there: {why}."), passing, goalSide);
     }
 
     /// <summary>
@@ -1510,13 +1511,13 @@ public static class TripPlanner
         }
         else note = flight == NavStatus.NoFlightMap ? L("This zone's flight map couldn't be made; landing here and going on the ground.") : L($"Landing here: {NoFlight(flight)}.");
         if (!r.Diving && !below.IsReady) return (NotAnswered(below.Status, L("the ground below you")), null);
-        if (below.Value is not { } floor || r.Diving) return (MapFailure(L($"Can't fly on or land here ({whyNotFly})."), flight == NavStatus.NotReady), null);
+        if (below.Value is not { } floor || r.Diving) return (MapFailure(L($"Can't fly on or land here ({whyNotFly})."), flight == NavStatus.NotReady, goalSide: false), null);
         var landing = new Vector3(r.From.X, floor, r.From.Z);
         var down = new TripLeg(LegKind.Fly, new[] { r.From, landing + new Vector3(0, Hover, 0) }, AirMode.Fly, Land: true);
         var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
         if (walk.Status != NavStatus.Ready || walk.Value is not { } path) return (NotAnswered(walk.Status, L("the ground")), null);
         var (onFoot, why, passing) = JudgeLandingWalk(path, r, maps);
-        if (!onFoot) return (MapFailure(L($"No way there: {why}, and it can't be flown ({whyNotFly})."), passing || flight == NavStatus.NotReady), null);
+        if (!onFoot) return (MapFailure(L($"No way there: {why}, and it can't be flown ({whyNotFly})."), passing || flight == NavStatus.NotReady, GoalSide(path)), null);
         var legs = new List<TripLeg> { down };
         // Brought down, the character is still on its mount.
         AddGround(legs, path.Corners, path.Links, r, turns.Riding);
@@ -1669,7 +1670,7 @@ public static class TripPlanner
         var mount = !r.Mounted;
         var (onFoot, why, passing) = JudgeLandingWalk(path, r, maps);
         if (onFoot && UpOnALedge(maps, path, r.To) is { } ledge) (onFoot, why) = (false, ledge);
-        if (!onFoot) return MapFailure(L($"No way there: the flight lands {Vector3.Distance(landing, r.To):0} yalms from it, and from there {why}."), passing);
+        if (!onFoot) return MapFailure(L($"No way there: the flight lands {Vector3.Distance(landing, r.To):0} yalms from it, and from there {why}."), passing, GoalSide(path));
         if (Joined(path, maps, r.To) && Near(landing, r.To, r.Range, r.Rise)) return new TripPlan(new[] { flight }, mount, "", null);
         var legs = new List<TripLeg> { flight };
         // Landed, the character is still on its mount.
@@ -2007,8 +2008,20 @@ public static class TripPlanner
         _ => L("there's no flight map"),
     };
 
-    private static TripPlan MapFailure(string why, bool needsTiles)
-        => TripPlan.Fail(why, retryable: needsTiles) with { NeedsTiles = needsTiles, MapAnswer = !needsTiles };
+    /// <param name="goalSide">
+    /// The failure lies on the goal's side (<see cref="GoalSide"/>): only then is it the map's answer (<see cref="TripPlan.MapAnswer"/>).
+    /// One about where the character stands (off the map, on a roof with no way down, unable to fly or land here) is fixed by a step aside.
+    /// </param>
+    private static TripPlan MapFailure(string why, bool needsTiles, bool goalSide)
+        => TripPlan.Fail(why, retryable: needsTiles) with { NeedsTiles = needsTiles, MapAnswer = !needsTiles && goalSide };
+
+    /// <summary>
+    /// A ground path that fails on the goal's side: no ground near the goal, or a way with crossings the character can take that ends
+    /// short of it, at a closed gate or on a ledge above it. Not one that starts off the map, waits for tiles or found no way at all.
+    /// </summary>
+    private static bool GoalSide(GroundPath ground)
+        => ground.End == PathEnd.GoalOffMesh
+           || ground.End is not (PathEnd.StartOffMesh or PathEnd.NeedsTiles) && ground.Corners.Count > 0 && ground.CanTraverseLinks();
 
     private static TripPlan NotAnswered(NavStatus status, string what) => status switch
     {

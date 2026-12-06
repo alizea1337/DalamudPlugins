@@ -261,6 +261,16 @@ internal sealed unsafe partial class Travel
     /// <summary>Allow a walk to restart from an aetheryte in this zone. Housing districts share a zone across wards.</summary>
     public bool AllowInZoneTeleport { get; set; } = true;
 
+    /// <summary>
+    /// A map answer may start the trip over from the zone's aetheryte: as a rescue may, but not for a trip that fails fast (not
+    /// worth a teleport), keeps its mount (a teleport drops a quest mount) or came into the zone by a teleport already (it would
+    /// start from the same place).
+    /// </summary>
+    private bool MapAnswerTeleport => CanRecoverByTeleport && !FailFast && !KeepMount && !teleportedThisTrip;
+
+    /// <summary>This trip has teleported (into the zone, or within it).</summary>
+    private bool teleportedThisTrip;
+
     private bool CanRecoverByTeleport => AllowInZoneTeleport && !OnFoot && !aethernetOnly && inZoneTeleports == 0
         && Teleporter.NearestTo(territory, null) != null;
 
@@ -347,6 +357,7 @@ internal sealed unsafe partial class Travel
         reachChecked = false;
         forceTeleport = false;
         inZoneTeleports = 0;
+        teleportedThisTrip = false;
         teleportAsk?.Cancel();
         teleportAsk = null;
         teleportTo = null;
@@ -869,7 +880,7 @@ internal sealed unsafe partial class Travel
             if (walkingTo != null && !retarget && Vnav.Failure is { } ended && !ReferenceEquals(ended, lastNavFailure))
             {
                 lastNavFailure = ended;
-                switch (NavEndRule.After(ended.ByPlayer, ended.Retryable, ended.MapAnswer, GiveUpOnMapAnswer, CanRecoverByTeleport))
+                switch (NavEndRule.After(ended.ByPlayer, ended.Retryable, ended.MapAnswer, GiveUpOnMapAnswer, MapAnswerTeleport, unsticking: stuckCount > 0))
                 {
                     case NavEndStep.StoppedByPlayer:
                         StoppedByPlayer = true;
@@ -1665,6 +1676,7 @@ internal sealed unsafe partial class Travel
         if (next != Current) Note($"{what}: {Current} -> {next}");
         if (next != State.Walking) pathFailNoted = false;
         if (next == State.Arriving) arrivalLoad = GameState.AreaLoads.Sequence;
+        if (next == State.Teleporting) teleportedThisTrip = true;
         walkLeg.ResetIdle();
         standstill.Reset();
         // Each walk starts afresh where the character is now (after a teleport, at the aetheryte).

@@ -28,6 +28,12 @@ public sealed class NavEndRuleTests
     }
 
     [Fact]
+    public void A_map_answer_after_getting_stuck_on_the_way_goes_on_with_the_unsticking_begun()
+    {
+        Assert.Equal(NavEndStep.Unstick, NavEndRule.After(false, false, mapAnswer: true, giveUpOnMapAnswer: true, canTeleport: true, unsticking: true));
+    }
+
+    [Fact]
     public void A_passing_failure_is_asked_again_and_the_players_stop_ends_the_trip()
     {
         Assert.Equal(NavEndStep.AskAgain, NavEndRule.After(false, retryable: true, mapAnswer: false, giveUpOnMapAnswer: true, canTeleport: true));

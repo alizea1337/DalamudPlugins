@@ -2002,6 +2002,52 @@ public class NavMoveTripPlannerTests
         var maps = new FakeMaps { WalkAnswer = (_, _) => new NavAnswer<GroundPath?>(NavStatus.NotReady, null) };
         Assert.Equal(0f, Plan(maps, Request(new Vector3(0, 0, 100))).Seconds);
     }
+
+    // The map's answer (no way to the goal, asked again from a few yalms away it says the same) makes Travel give up or start
+    // over from the zone's aetheryte instead of unsticking. Only a goal-side answer on a trip's first plan is one: standing off
+    // the map is fixed by a step aside, and a re-plan after getting stuck is part of the unsticking.
+
+    [Fact]
+    public void Standing_off_the_map_is_no_map_answer_a_step_aside_can_fix_it()
+    {
+        var maps = new FakeMaps { WalkAnswer = (_, _) => Ready(new GroundPath(PathEnd.StartOffMesh)) };
+
+        var plan = Plan(maps, Request(new Vector3(0, 0, 100)));
+
+        Assert.Contains("where you stand", plan.Failure);
+        Assert.False(plan.MapAnswer);
+    }
+
+    [Fact]
+    public void A_goal_with_no_ground_near_it_and_a_way_that_ends_short_are_map_answers()
+    {
+        var offMap = Plan(new FakeMaps { Flight = NavStatus.NoFlightMap, WalkAnswer = (_, _) => Ready(new GroundPath(PathEnd.GoalOffMesh)) },
+            Request(new Vector3(0, 0, 100)));
+        var goal = new Vector3(0, 0, 100);
+        var short_ = Plan(new FakeMaps { Flight = NavStatus.NoFlightMap, WalkAnswer = (a, _) => Ready(new GroundPath(PathEnd.Unreachable, [a, new Vector3(0, 0, 80)])) },
+            Request(goal));
+
+        Assert.True(offMap.MapAnswer, offMap.Failure);
+        Assert.Contains("short of it", short_.Failure);
+        Assert.True(short_.MapAnswer);
+    }
+
+    [Fact]
+    public void Only_a_trips_first_plan_ends_it_on_a_map_answer_a_re_plan_on_the_way_does_not()
+    {
+        var request = Request(new Vector3(0, 0, 100));
+        var answer = TripPlan.Fail("No way there: the map has no ground near it.") with { MapAnswer = true };
+
+        var first = new Trip(request, 1, openAhead: null);
+        first.Planned(answer, 0);
+        Assert.True(first.FailureMapAnswer);
+
+        var later = new Trip(request, 1, openAhead: null);
+        later.Planned(Plan(new FakeMaps(), request), 0);
+        later.Planned(answer, 1);
+        Assert.Equal(TripPhase.Failed, later.Phase);
+        Assert.False(later.FailureMapAnswer);
+    }
 }
 
 /// <summary>Flight paths for the fake maps.</summary>

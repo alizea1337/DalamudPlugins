@@ -495,7 +495,9 @@ public sealed partial class Trip
                 unfinishedRetarget = (plan.Failure, plan.NeedsTiles);
                 return;
             }
-            Fail(plan.Failure, plan.Retryable, plan.MapAnswer);
+            // Only the first plan's: a re-plan comes after getting stuck, a landing away from its spot or a link's detour, where the
+            // usual unsticking still applies.
+            Fail(plan.Failure, plan.Retryable, plan.MapAnswer && Ways == 0);
             return;
         }
         if (plan.Note.Length > 0) Note = plan.Note;
