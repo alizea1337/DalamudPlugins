@@ -1,8 +1,8 @@
 name: raphael-cli
 description: >
   Builds Provenance's crafting solver (raphael-cli from raphael-rs, with Provenance's serve patch) into
-  plugins/Provenance/Resources, or restores it from the cache when the pinned commit, the patch and the
-  Rust version are unchanged. Run it from the root of a Provenance checkout.
+  plugins/Provenance/Resources, or restores it from the cache when the pinned commit, the patch, the
+  Rust version and this file (its build steps) are unchanged. Run it from the root of a Provenance checkout.
 
 inputs:
   raphael-commit:
@@ -23,12 +23,15 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Hash the serve patch
-      id: patch
+    - name: Hash the serve patch and this action
+      id: hashes
       shell: pwsh
       run: |
-        $hash = (Get-FileHash -Algorithm SHA256 plugins/Provenance/Raphael/raphael-rs-serve.patch).Hash.ToLowerInvariant()
-        "hash=$($hash.Substring(0, 16))" >> $env:GITHUB_OUTPUT
+        $patch = (Get-FileHash -Algorithm SHA256 plugins/Provenance/Raphael/raphael-rs-serve.patch -ErrorAction Stop).Hash.ToLowerInvariant()
+        "patch=$($patch.Substring(0, 16))" >> $env:GITHUB_OUTPUT
+        # This file's own build steps: changing how raphael-cli is built makes a new cache entry.
+        $action = (Get-FileHash -Algorithm SHA256 (Join-Path $env:GITHUB_ACTION_PATH 'action.yml') -ErrorAction Stop).Hash.ToLowerInvariant()
+        "action=$($action.Substring(0, 16))" >> $env:GITHUB_OUTPUT
 
     - name: Restore raphael-cli from the cache
       id: cache
@@ -37,7 +40,7 @@ runs:
         path: |
           plugins/Provenance/Resources/raphael-cli.exe
           plugins/Provenance/Resources/LICENSE-raphael.txt
-        key: raphael-cli-${{ runner.os }}-${{ inputs.raphael-commit }}-rust${{ inputs.rust-toolchain }}-patch${{ steps.patch.outputs.hash }}
+        key: raphael-cli-${{ runner.os }}-${{ inputs.raphael-commit }}-rust${{ inputs.rust-toolchain }}-patch${{ steps.hashes.outputs.patch }}-action${{ steps.hashes.outputs.action }}
 
     - name: Install Rust
       if: steps.cache.outputs.cache-hit != 'true'
