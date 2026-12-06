@@ -102,7 +102,10 @@ internal sealed unsafe partial class Travel
     private float range;
     /// <summary>The trip's end may vary inside its range (<see cref="GoTo"/>'s <c>variedEnd</c>).</summary>
     private bool variedEnd;
-    /// <summary>The trip goes to a landing the player saved: a flight comes down on it as found, not on a varied spot near it.</summary>
+    /// <summary>
+    /// The trip goes to a spot of its own to land on (a landing the player saved, the spot the caller lands at): a flight comes down on
+    /// it as found, not on a varied spot near it.
+    /// </summary>
     private bool exactLanding;
     private Func<Vector3?>? exact;
     private string what = "";
@@ -234,13 +237,17 @@ internal sealed unsafe partial class Travel
     /// </param>
     /// <param name="useAethernet">Allow shard menus along the way. A direct trip uses a regular teleport and ordinary movement.</param>
     /// <param name="useSavedLanding">Apply the player's landing, unless the caller routes via that spot itself.</param>
+    /// <param name="exactLanding">
+    /// The caller routes to a spot of its own to land on (a tribe's quest giver's saved landing, the Qitari table spot): a flight comes
+    /// down on it as found, as on a landing the player saved.
+    /// </param>
     /// <param name="variedEnd">
     /// The trip may end anywhere inside its range (an NPC, a vendor, an ordinary gathering node): Provenance's own navigation then
     /// ends at a varied spot on the side it arrives from. Never for a spot to stand on (a fishing stand, a recorded stand), and
     /// never on the way to a saved landing, an open spot near a target under a roof or out of a building.
     /// </param>
     public void GoTo(string description, uint territoryId, Vector2 approximateXz, float withinYalms, Func<Vector3?>? exactPosition, float? height = null,
-        bool useAethernet = true, bool useSavedLanding = true, bool variedEnd = false)
+        bool useAethernet = true, bool useSavedLanding = true, bool variedEnd = false, bool exactLanding = false)
     {
         // A spot the player saved for this NPC: the trip ends there, at its height (walked to like any known spot).
         var saved = useSavedLanding && Landings?.Invoke() is { Count: > 0 } all ? Logic.Run.SavedLandings.For(all, territoryId, approximateXz) : null;
@@ -260,7 +267,7 @@ internal sealed unsafe partial class Travel
         range = withinYalms;
         // A saved landing is the player's own spot: the trip ends on it.
         this.variedEnd = variedEnd && saved == null;
-        exactLanding = saved != null;
+        this.exactLanding = saved != null || exactLanding;
         exact = exactPosition;
         stuckCount = 0;
         Failure = null;
@@ -566,12 +573,13 @@ internal sealed unsafe partial class Travel
     public static bool OwnTripLanding => Vnav.IsOwn && Vnav.Busy && (Vnav.Landing || Services.Condition[ConditionFlag.InFlight]);
 
     /// <summary>Keep the navigator's request ID so a transport event on this walk can run until its own deadline.</summary>
+    /// <param name="openSpot">The walk heads for the open spot near a target under a roof (or its door), or out of a building: a flight lands on it as found.</param>
     private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null, bool fixedGround = false,
-        RouteFloor floor = RouteFloor.Exact, bool followTarget = false, bool variedEnd = false)
+        RouteFloor floor = RouteFloor.Exact, bool followTarget = false, bool variedEnd = false, bool openSpot = false)
     {
         // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
         var accepted = within is { } range ? Vnav.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
-                exactLanding: exactLanding)
+                exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot))
             : Vnav.MoveTo(destination, fly, mayMount, floor: floor);
         var planning = accepted && Vnav.IsOwn && Vnav.Pathfinding;
         walkLeg.Issued(accepted ? Vnav.ActiveRequest : null, fixedGround ? destination : null, followTarget ? destination : null, floor, planning);
@@ -822,7 +830,7 @@ internal sealed unsafe partial class Travel
                 TravelLeg.MayTakeOff(Vnav.IsOwn, Services.Condition[ConditionFlag.Mounted] || Services.Condition[ConditionFlag.Diving], MayFlyHere()));
             if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : landing != null ? LandingSpotWithin : Math.Max(1, range - 1),
                 fixedGround: !Vnav.IsOwn && exact == null && follow, floor: routeFloor, followTarget: follow,
-                variedEnd: variedEnd && outSpot == null && landing == null))
+                variedEnd: variedEnd && outSpot == null && landing == null, openSpot: outSpot != null || landing != null))
             {
                 walkingTo = dest;
                 lastIssue = DateTime.UtcNow;

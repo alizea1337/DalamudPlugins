@@ -87,6 +87,12 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     /// </summary>
     public Vector3? Landing { get; init; }
 
+    /// <summary>
+    /// The drawn landing the trip had when it got stuck (null: none): no later plan of the trip draws a landing near it
+    /// (<see cref="LandingChoice.AwayFromBlocked"/>), since its draws, keyed on the goal, would give it again.
+    /// </summary>
+    public Vector3? BlockedLanding { get; init; }
+
     /// <summary>The draws for one kind of variation: they depend on the seed and the kind only.</summary>
     public TripRandom Stream(TripStream kind) => new(Seed, kind);
 

@@ -81,8 +81,9 @@ internal static class CruiseHeight
     /// <param name="climbDegrees">The mount's measured climb: the ramps and every raised piece are held to it.</param>
     /// <param name="startAbove">
     /// How far the flight's start already lies above the lowest line (a re-plan in the air from a raised cruise): the flight map's
-    /// new line starts at the mount, so it lies that much too high at first (fading to nothing at its end, as the map's line runs
-    /// straight to the goal); the profile starts at that height instead of climbing another raise on top.
+    /// new line starts at the mount, so it lies up to that much too high at first: as far as it lies above the straight line from the
+    /// lowest line under its start to its end, measured point by point; the profile starts at that height instead of climbing another
+    /// raise on top.
     /// </param>
     public static (IReadOnlyList<Vector3> Points, IReadOnlySet<int> Pinned, IReadOnlyList<float>? Lifts) Lift(ITripMaps maps, IReadOnlyList<Vector3> points,
         IReadOnlySet<int> pinned, float amount, float climbDegrees = TripTimeModel.StartingClimbDegrees, float startAbove = 0)
@@ -118,6 +119,18 @@ internal static class CruiseHeight
         var along = new float[count];
         for (var i = 1; i < count; i++) along[i] = along[i - 1] + Vector3.Distance(way[lo + i - 1].At, way[lo + i].At);
         var total = along[^1];
+        // How far the flight map's new line still lies too high at each point (a re-plan in the air from a raised cruise): above the
+        // straight line from the lowest line under the start (startAbove below it) to the span's end, at most startAbove.
+        var above = new float[count];
+        if (startAbove > 0)
+        {
+            // From the mount (the leg's start, before the pinned corners the span starts after).
+            var before = 0f;
+            for (var i = 1; i <= lo; i++) before += Vector3.Distance(way[i - 1].At, way[i].At);
+            var (from, to) = (way[0].At.Y - startAbove, way[hi].At.Y);
+            for (var i = 0; i < count; i++)
+                above[i] = Math.Clamp(way[lo + i].At.Y - (from + (to - from) * (before + along[i]) / MathF.Max(before + total, 1e-4f)), 0, startAbove);
+        }
         var room = new float[count - 1];
         for (var i = 0; i < room.Length; i++) room[i] = MathF.Max(0, maps.FreeHeight(way[lo + i].At, way[lo + i + 1].At) ?? 0);
         // A pinned point inside the span (a water crossing) keeps its height: the pieces either side have no room.
@@ -131,7 +144,7 @@ internal static class CruiseHeight
         float[]? raise = null;
         for (var round = 0; round < Rounds; round++)
         {
-            raise = Profile(along, room, total, amount, slopes, startAbove);
+            raise = Profile(along, room, total, amount, slopes, startAbove, above);
             var failed = false;
             for (var i = 0; i < room.Length; i++)
             {
@@ -208,7 +221,7 @@ internal static class CruiseHeight
     /// The raise at each point of the span (0 at both ends): the ramps' target, less a smooth give-way wherever a piece has less
     /// room than the target asks.
     /// </summary>
-    private static float[] Profile(float[] along, float[] room, float total, float amount, (float Gentle, float Steep) slopes, float startAbove)
+    private static float[] Profile(float[] along, float[] room, float total, float amount, (float Gentle, float Steep) slopes, float startAbove, float[] above)
     {
         var slope = total >= 2 * Ramp(amount, slopes.Gentle) ? slopes.Gentle : slopes.Steep;
         var startShare = amount > 0 ? startAbove / amount : 0;
@@ -222,8 +235,8 @@ internal static class CruiseHeight
         for (var g = 0; g <= cells; g++)
         {
             var s = g * step;
-            // Above the flight map's new line: the wanted height over the lowest line, less what that new line still lies too high.
-            target[g] = MathF.Max(0, amount * Envelope(s, total, amount, slope, startShare) - startAbove * (1 - s / total));
+            // Above the flight map's new line: the wanted height over the lowest line, less what that new line still lies too high there.
+            target[g] = MathF.Max(0, amount * Envelope(s, total, amount, slope, startShare) - Interpolated(along, above, s));
             while (piece < room.Length - 1 && along[piece + 1] < s) piece++;
             var free = room[piece];
             if (piece + 1 < room.Length && MathF.Abs(along[piece + 1] - s) <= step) free = MathF.Min(free, room[piece + 1]);
@@ -265,6 +278,15 @@ internal static class CruiseHeight
             raise[i] = MathF.Max(0, value);
         }
         return raise;
+    }
+
+    /// <summary>A value given at points <paramref name="along"/> the span, at <paramref name="s"/> yalms along it (straight between them).</summary>
+    private static float Interpolated(float[] along, float[] values, float s)
+    {
+        if (s <= along[0]) return values[0];
+        for (var i = 1; i < along.Length; i++)
+            if (s <= along[i]) return values[i - 1] + (values[i] - values[i - 1]) * (s - along[i - 1]) / MathF.Max(along[i] - along[i - 1], 1e-4f);
+        return values[^1];
     }
 
     /// <summary>

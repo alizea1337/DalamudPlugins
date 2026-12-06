@@ -25,6 +25,18 @@ public static class LandingChoice
     public const int MostSpots = 16;
 
     /// <summary>
+    /// A drawn landing the trip had when it got stuck (<see cref="TripVariation.BlockedLanding"/>) keeps every later drawn landing at least
+    /// this far from it (across and up: what blocked the way on from it is likely there).
+    /// </summary>
+    public const float AwayFromBlocked = 2f;
+
+    /// <summary>
+    /// With no landing under the flight's own end to fall back on (a roof or a ledge there), the draw leaves this many of the plan's
+    /// landing checks to the search for the first spot that works.
+    /// </summary>
+    public const int KeptForFirst = 2;
+
+    /// <summary>
     /// The spot drawn among those still <paramref name="open"/> whose cost lies within <see cref="Window"/> of
     /// <paramref name="cheapest"/>, from <paramref name="draw"/> (0 up to 1); -1 when none is left.
     /// </summary>

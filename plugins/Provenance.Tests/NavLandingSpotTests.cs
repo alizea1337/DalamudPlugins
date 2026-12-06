@@ -30,6 +30,12 @@ public class NavLandingSpotTests
         public Func<Vector3, bool> Roof = _ => false;
         public Func<Vector3, bool> FlightReaches = _ => true;
         public bool Floods = true;
+        /// <summary>Where the flood out from the goal doesn't reach (outside its circle, past its buffer), though it answers.</summary>
+        public Func<Vector3, bool> FloodMisses = _ => false;
+        /// <summary>What the flood prices a point at (null: its straight walk).</summary>
+        public Func<Vector3, float>? FloodCost;
+        /// <summary>Every walk between two points goes this far out to the side halfway (0: straight).</summary>
+        public float Detour;
         public int Walks, Flights, Flooded;
 
         private float GroundAt(Vector3 p) => Roof(p) ? 3f : 0f;
@@ -39,8 +45,10 @@ public class NavLandingSpotTests
             Walks++;
             // A roof is an island of its own: nothing walks on or off it.
             var joined = Roof(from) == Roof(to);
+            var side = Vector3.Normalize(Vector3.Cross(to - from + new Vector3(1e-3f, 0, 0), Vector3.UnitY));
+            Vector3[] way = Detour > 0 && Vector3.Distance(from, to) > 0.1f ? [from, (from + to) / 2 + side * Detour, to] : [from, to];
             return Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready,
-                new GroundPath(joined ? PathEnd.Complete : PathEnd.Unreachable, joined ? [from, to] : [from], polygons: 2)));
+                new GroundPath(joined ? PathEnd.Complete : PathEnd.Unreachable, joined ? way : [from], polygons: 2)));
         }
 
         public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(NavStatus.Ready);
@@ -64,7 +72,8 @@ public class NavLandingSpotTests
         {
             Flooded++;
             if (!Floods) return null;
-            return points.Select(p => Roof(p) != Roof(goal) || Vector3.Distance(p, goal) > reach ? (float?)null : Vector3.Distance(p, goal)).ToArray();
+            return points.Select(p => Roof(p) != Roof(goal) || Vector3.Distance(p, goal) > reach || FloodMisses(p) ? (float?)null
+                : FloodCost?.Invoke(p) ?? Vector3.Distance(p, goal)).ToArray();
         }
     }
 
@@ -195,6 +204,74 @@ public class NavLandingSpotTests
             used.Add(((int)MathF.Round(landing.X * 2), (int)MathF.Round(landing.Z * 2)));
         }
         Assert.True(used.Count >= 3, $"only {used.Count} landings");
+    }
+
+    [Fact]
+    public void ASpotTheFloodDoesntReachIsLeftOutNotPricedAsTheCrowFlies()
+    {
+        // The flood answers but doesn't reach the spots west of the goal (as past its buffer): they are never landed on, though straight
+        // across they are as near as any.
+        var maps = new Field { FloodMisses = p => p.X < -0.5f };
+        var r = FromAfar();
+        for (var seed = 1; seed <= 40; seed++)
+        {
+            var (landing, _) = Landed(Plan(maps, r, new TripVariation(seed)));
+            Assert.True(landing.X >= -0.5f, $"seed {seed}: landed at {landing}, which the flood didn't reach");
+        }
+    }
+
+    [Fact]
+    public void WithNoLandingUnderTheFlightsEndTheDrawLeavesChecksForTheFirstSpotThatWorks()
+    {
+        // The flight ends over a small roof, joined to nothing. The flood prices every spot as on the goal, but each real walk goes a long
+        // way round, so every spot drawn fails its walk: the search for the first spot that works still has checks of its own and lands.
+        var maps = new Field { Roof = p => MathF.Abs(p.X) < 0.8f && MathF.Abs(p.Z) < 0.8f && p.Y > 0.5f, FloodCost = _ => 0f, Detour = 12f };
+        var r = FromAfar();
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            maps.Walks = 0;
+            var plan = Plan(maps, r, new TripVariation(seed));
+            var (landing, _) = Landed(plan);
+            Assert.Equal(0f, landing.Y);
+            Assert.Null(plan.Landing);
+            Assert.True(maps.Walks <= 3 + TripPlanner.LandingChecks, $"seed {seed}: {maps.Walks} walks");
+        }
+    }
+
+    [Fact]
+    public void AStuckRePlanForgetsTheLandingAndNoLaterPlanDrawsOneNearIt()
+    {
+        var maps = new Field();
+        var r = FromAfar();
+        var checkedAway = 0;
+        for (var seed = 1; seed <= 20; seed++)
+        {
+            var trip = new Trip(r, seed, openAhead: null);
+            var plan = Plan(maps, r, trip.Variation);
+            var (landing, _) = Landed(plan);
+            // Landed, then stuck on the walk on: a step aside, then the way from there is asked for.
+            var walk = new TripLeg(LegKind.Walk, [landing, Goal + new Vector3(0, 0, 30)]);
+            trip.Planned(plan with { Legs = [walk, new TripLeg(LegKind.Walk, [Goal + new Vector3(0, 0, 30), Goal])] }, 0);
+            // Something the map doesn't know of holds the character where it came down.
+            for (var t = 0.0; t < 30 && trip.Phase != TripPhase.Replanning && !trip.Over; t += 1 / 30.0)
+                trip.Tick(new TripSense(t, landing, 0, Mounted: false, Flying: false, Diving: false, Busy: false));
+            Assert.Equal(TripPhase.Replanning, trip.Phase);
+            Assert.Null(trip.Variation.Landing);
+            Assert.Equal(landing, trip.Variation.BlockedLanding);
+            // A later plan from the air (a map change, a new goal close by) draws nowhere near it, with the trip's own draws or others.
+            var again = r with { From = new Vector3(0, 30, -70), Mounted = true, Flying = true };
+            foreach (var other in new[] { seed, seed + 1000 })
+            {
+                var (next, _) = Landed(Plan(maps, again, trip.Variation with { Seed = other, TakeBest = false }));
+                Assert.True(Vector3.Distance(next, landing) >= LandingChoice.AwayFromBlocked, $"seed {seed}: landed at {next}, {Vector3.Distance(next, landing):0.00} from where it got stuck");
+                checkedAway++;
+            }
+        }
+        Assert.Equal(40, checkedAway);
+        var kept = new TripVariation(5) { BlockedLanding = new Vector3(1.5f, 0, -2.25f) };
+        var logged = TripReplay.Arguments(132, r, kept, null);
+        Assert.Contains("--blocked-landing 1.5/0/-2.25", logged);
+        Assert.Equal(kept, TripReplay.Read(logged.Split(' ')).Variation);
     }
 
     [Fact]

@@ -242,6 +242,12 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     private static readonly IReadOnlyDictionary<int, float> NoRoom = new Dictionary<int, float>();
 
     /// <summary>
+    /// How far the trip's curve may swing out to the open side at each sharp corner of a ridden walk that has too little room inside (by
+    /// index; <see cref="RiddenTurn.Swing"/>), as the map shows it. A corner not in it doesn't swing out.
+    /// </summary>
+    internal IReadOnlyDictionary<int, float> TurnOut { get; init; } = NoRoom;
+
+    /// <summary>
     /// How far each point of a raised flight was lifted above the line the flight map found (<see cref="CruiseHeight"/>; null: not
     /// raised): a re-plan in the air hands on how high above that line the mount is (<see cref="TripVariation.RaisedBy"/>).
     /// </summary>
@@ -1148,16 +1154,29 @@ public static class TripPlanner
         }
         if (spots.Count == 0) return (null, 0, status);
 
-        // One flood out from the goal prices them all alike (the flight's own end too, so its walk compares fairly).
+        // One flood out from the goal prices them all alike (the flight's own end too, so its walk compares fairly). Where the flood
+        // answered but didn't reach a spot (outside its circle, past its buffer, on a roof), the spot is left out: a straight-line guess
+        // would count it the cheapest. The flight's own end keeps its real walk.
         var flood = maps.WalkCosts(r.To, spots.ConvertAll(s => s.Landing), cheapest + LandingChoice.Window + FloodSpare);
         var costs = new float[spots.Count];
-        for (var i = 0; i < costs.Length; i++) costs[i] = flood != null && i < flood.Count && flood[i] is { } walked ? walked : spots[i].Guess;
-        var best = costs.Min();
         var open = Enumerable.Repeat(true, spots.Count).ToArray();
+        for (var i = 0; i < costs.Length; i++)
+        {
+            var joinedEnd = joined != null && i == 0;
+            costs[i] = flood != null && i < flood.Count && flood[i] is { } walked ? walked
+                : flood == null || joinedEnd ? spots[i].Guess : float.PositiveInfinity;
+            // A landing the trip got stuck after isn't drawn again (nor any spot near it).
+            if (!float.IsFinite(costs[i]) || variation.BlockedLanding is { } blocked && Vector3.Distance(spots[i].Landing, blocked) < LandingChoice.AwayFromBlocked)
+                open[i] = false;
+        }
+        if (!open.Any(o => o)) return (null, 0, status);
+        var best = Enumerable.Range(0, costs.Length).Where(i => open[i]).Min(i => costs[i]);
         var keep = variation.Landing is { } kept ? spots.FindIndex(s => SameLanding(s.Landing, kept)) : -1;
-        if (keep >= 0 && costs[keep] > best + LandingChoice.Window) keep = -1;
+        if (keep >= 0 && (!open[keep] || costs[keep] > best + LandingChoice.Window)) keep = -1;
         var draws = variation.At(TripStream.Landing, r.To);
         var checks = 0;
+        // Without the flight's own end to fall back on, the first-that-works search after the draw keeps a few checks of its own.
+        var mostChecks = joined == null ? LandingChecks - LandingChoice.KeptForFirst : LandingChecks;
         while (true)
         {
             cancel.ThrowIfCancellationRequested();
@@ -1167,7 +1186,7 @@ public static class TripPlanner
             open[i] = false;
             var (landing, free, _) = spots[i];
             if (joined != null && i == 0) return (joined.Plan with { Landing = landing }, checks, status);
-            if (checks >= LandingChecks) break;
+            if (checks >= mostChecks) break;
             checks++;
             tried.Add(landing);
             var walk = await maps.WalkOnFloor(landing, r.To, cancel).ConfigureAwait(false);
@@ -1194,12 +1213,17 @@ public static class TripPlanner
         if (reached is { Complete: true, Points.Count: > 1 } && reached.Points[^1] is { Medium: AirMedium.Air } end)
         {
             if (Vector3.DistanceSquared(end.Position, free) < 1e-4f) return reached;
-            if (maps.AirTurnClear(end.Position, free))
+            // A short hop only, and no steeper than any stretch of a flight may be.
+            var hop = free - end.Position;
+            if (hop.Length() <= StraightHop && MathF.Abs(hop.Y) <= WaypointTurns.MaxVerticalFraction * hop.Length() && maps.AirTurnClear(end.Position, free))
                 return new AirPath(AirEnd.Complete, AirReason.None, [.. reached.Points, new AirPoint(free, AirMedium.Air)],
                     reached.Length + Vector3.Distance(end.Position, free), reached.Settled);
         }
         return maps.Fly(reached.Points[0].Position, free, mode);
     }
+
+    /// <summary>A drawn landing is reached by a straight hop on from the flight found at most this far (else a flight is searched to it).</summary>
+    internal const float StraightHop = 12f;
 
     /// <summary>The flood for walking costs reaches this far beyond the window over the cheapest guess (a walk round a corner is longer than straight across).</summary>
     private const float FloodSpare = 10f;

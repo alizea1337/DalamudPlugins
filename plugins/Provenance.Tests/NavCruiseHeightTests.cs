@@ -109,7 +109,7 @@ public class NavCruiseHeightTests
             Assert.Equal(raise, again.Raise);
             var flown = Flight(again);
             Assert.True(flown.Max(p => p.Y) <= 30 + raise + 0.05f, $"climbed to {flown.Max(p => p.Y) - 30:0.00} over the lowest line (raise {raise:0.00})");
-            // (Within half a yalm: the new line is taken to fall evenly from the mount to the goal.)
+            // (Within half a yalm: how high the new line still lies is measured along it.)
             Assert.All(flown.Where(p => p.Z > 300 && p.Z < 380), p => Assert.True(MathF.Abs(p.Y - 30 - raise) < 0.5f, $"{p.Y - 30:0.00} over the lowest line at {p} (raise {raise:0.00})"));
             // It never dips on the way: from the start to the middle no point is more than a yalm under the start.
             Assert.All(flown.Where(p => p.Z < 300), p => Assert.True(p.Y >= on.Y - 1f, $"dipped to {p.Y:0.00} at {p}"));
@@ -120,6 +120,19 @@ public class NavCruiseHeightTests
         var logged = TripReplay.Arguments(132, r, kept, null);
         Assert.Contains("--raise 7.25", logged);
         Assert.Equal(kept, TripReplay.Read(logged.Split(' ')).Variation);
+    }
+
+    [Fact]
+    public void AnInAirRePlanMeasuresHowHighItsNewLineStillLiesInsteadOfTakingItToFallEvenly()
+    {
+        // Planned again from 150 yalms along, cruising the whole raise higher; the flight map's new line drops back to the lowest line at
+        // once and stays there. Its middle cruises the whole raise above the lowest line, as before the re-plan, not less.
+        var raise = 10f;
+        var on = new Vector3(30, 30 + raise, 150);
+        Vector3[] onward = [on, new(31, 30, 151), new(80, 30, 200), Level[4], Level[5]];
+        var flown = Flight(Plan(Flying(onward), InTheAir(on, Level[^1]), new TripVariation(3) { Raise = raise, RaisedBy = raise }));
+        Assert.True(flown.Max(p => p.Y) <= 30 + raise + 0.05f, $"climbed to {flown.Max(p => p.Y) - 30:0.00} over the lowest line");
+        Assert.All(flown.Where(p => p.Z > 260 && p.Z < 380), p => Assert.True(MathF.Abs(p.Y - 30 - raise) < 0.5f, $"{p.Y - 30:0.00} over the lowest line at {p}"));
     }
 
     [Fact]

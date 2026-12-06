@@ -74,8 +74,9 @@ public class NavRiddenTurnTests
         }
     }
 
-    /// <summary>Rides a trip to its end (or to <paramref name="until"/>); <paramref name="hitchAfter"/> turning frames, one frame of 0.1 s.</summary>
-    private static Rider Ride(Trip trip, TripPlan plan, TripRequest r, float speed, int framesPerSecond, int hitchAfter = -1, Func<Trip, bool>? until = null)
+    /// <summary>Rides a trip to its end (or to <paramref name="until"/>); <paramref name="hitchAfter"/> turning frames, one frame of <paramref name="hitch"/> s.</summary>
+    private static Rider Ride(Trip trip, TripPlan plan, TripRequest r, float speed, int framesPerSecond, int hitchAfter = -1, Func<Trip, bool>? until = null,
+        double hitch = 0.1)
     {
         var points = plan.Legs[0].Points;
         var rider = new Rider(r.From, Heading.Of(points[1] - points[0]), speed);
@@ -90,7 +91,7 @@ public class NavRiddenTurnTests
                 && rider.Frames.Count > 1 && MathF.Abs(Heading.Wrap(rider.Frames[^1].Order.Heading - rider.Frames[^2].Order.Heading)) > 1 * Deg
                 && ++turning > hitchAfter)
             {
-                dt = 0.1;
+                dt = hitch;
                 hitched = true;
             }
             rider.Step(trip, dt);
@@ -98,14 +99,40 @@ public class NavRiddenTurnTests
         return rider;
     }
 
-    /// <summary>The lines the planner checked on a leg: its chords, and at each ridden corner with room every tried cut's curve.</summary>
+    /// <summary>
+    /// The lines the planner checked on a leg: its chords, at each ridden corner with room every tried cut's curve, and at each corner
+    /// with swing room every swung curve tried.
+    /// </summary>
     private static List<IReadOnlyList<Vector3>> Checked(TripLeg leg)
     {
         var lines = new List<IReadOnlyList<Vector3>> { leg.Points };
         foreach (var (corner, room) in leg.TurnRoom)
+        {
+            var k = RiddenTurn.CornerAt(leg.Points, corner, leg.Pinned)!.Value;
             foreach (var cut in RiddenTurn.Tries.Where(t => t <= room - RiddenTurn.SafeCut + 1e-3f))
-                lines.Add(RiddenTurn.Curve(leg.Points[corner - 1], leg.Points[corner], leg.Points[corner + 1], cut));
+                lines.Add(RiddenTurn.Curve(k.Before, k.Apex, k.After, cut));
+        }
+        foreach (var (corner, wide) in leg.TurnOut)
+        {
+            var k = RiddenTurn.CornerAt(leg.Points, corner, leg.Pinned)!.Value;
+            var inside = leg.TurnRoom.TryGetValue(corner, out var room) ? room - RiddenTurn.SafeCut : 0f;
+            foreach (var swing in RiddenTurn.SwingTries.Where(t => t <= wide + 1e-3f))
+                lines.Add(RiddenTurn.SwingCurve(k.Before, k.Apex, k.After, inside + swing, swing));
+        }
         return lines;
+    }
+
+    /// <summary>The frames the trip stood still on the walk after moving, away from its end: standing turns.</summary>
+    private static List<Vector3> Stops(Rider rider, Vector3 end)
+    {
+        var stops = new List<Vector3>();
+        var moving = false;
+        foreach (var f in rider.Frames)
+        {
+            if (f.Phase == TripPhase.Walk && moving && !f.Order.Move && Vector3.Distance(f.At, end) > 1.5f) stops.Add(f.At);
+            moving = f.Phase == TripPhase.Walk && f.Order.Move;
+        }
+        return stops;
     }
 
     private static float Beside(IReadOnlyList<Vector3> line, Vector3 p)
@@ -182,7 +209,9 @@ public class NavRiddenTurnTests
             }
             var stop = Assert.Single(stops, p => p.Z > 1.5f);
             Assert.True(Vector3.Distance(stop, maps.Way[2]) < 1.2f, $"stood at {stop} (exact {exact})");
-            Assert.True(Worst(rider, Checked(leg)) <= 0.5f);
+            var lines = Checked(leg);
+            var worstFrame = rider.Frames.Where(f => f.Leg == 0).MaxBy(f => lines.Min(l => Beside(l, f.At)));
+            Assert.True(Worst(rider, lines) <= 0.5f, $"{Worst(rider, lines):0.00} outside the checked lines at {worstFrame.At} (exact {exact})");
         }
     }
 
@@ -205,6 +234,8 @@ public class NavRiddenTurnTests
     [InlineData(60, 12f, true)]
     [InlineData(20, 16f, true)]
     [InlineData(30, 16f, true)]
+    [InlineData(10, 12f, false)]
+    [InlineData(10, 16f, false)]
     public void TheRideStaysWithinTheMarginOfTheCheckedLinesAtAnyFrameRateSpeedOrHitch(int framesPerSecond, float speed, bool hitch)
     {
         foreach (var maps in new[] { CrateInTheBend(speed), ShortLegs() })
@@ -339,5 +370,182 @@ public class NavRiddenTurnTests
         Assert.False(Plan(open, precise).Legs[0].TurnRoom.ContainsKey(2));
         var onFoot = new TripRequest(open.Way[0], open.Way[^1], 1f, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
         Assert.Empty(Plan(open, onFoot).Legs[0].TurnRoom);
+    }
+
+    [Fact]
+    public void ThePlannerShowsRoomToSwingOutOnlyWhereTheInsideIsShortAndTheOutsideIsOpen()
+    {
+        // Room enough inside: nothing to swing. A crate right inside the corner (the corner hugs it): the swing room the open outside
+        // gives. A crate beside the way in on the outside as well: no swing room either.
+        var open = CrateInTheBend(12f);
+        Assert.Empty(Plan(open, Riding(open.Way[0], open.Way[^1])).Legs[0].TurnOut);
+        var hugging = CrateInTheBend(12f);
+        hugging.Crate(new Vector3(0.35f, 0, 39.65f), 0.2f);
+        var leg = Plan(hugging, Riding(open.Way[0], open.Way[^1])).Legs[0];
+        Assert.False(leg.TurnRoom.ContainsKey(1));
+        Assert.Equal(RiddenTurn.SwingTries[^1], leg.TurnOut[1], 3);
+        var boxed = CrateInTheBend(12f);
+        boxed.Crate(new Vector3(0.35f, 0, 39.65f), 0.2f);
+        boxed.Crate(new Vector3(-0.3f, 0, 38f), 0.15f);
+        var tight = Plan(boxed, Riding(open.Way[0], open.Way[^1])).Legs[0];
+        Assert.False(tight.TurnRoom.ContainsKey(1));
+        Assert.False(tight.TurnOut.ContainsKey(1));
+    }
+
+    [Theory]
+    [InlineData(12f, 30)]
+    [InlineData(16f, 30)]
+    [InlineData(16f, 20)]
+    public void ACornerHuggingAWallSwingsOutAndIsTurnedWhileMovingWithItsInnermostPointAtTheCorner(float speed, int framesPerSecond)
+    {
+        // No room inside the corner, room outside: the curve swings out to the open side first, its innermost point at the corner.
+        var points = new[] { Vector3.Zero, new Vector3(0, 0, 40), new Vector3(40, 0, 40) };
+        var walk = new TripLeg(LegKind.Walk, points) { TurnOut = new Dictionary<int, float> { [1] = RiddenTurn.SwingTries[^1] } };
+        var r = Riding(points[0], points[^1]);
+        var plan = new TripPlan([walk], false, "", null) { Times = new TripTimeModel { RideSpeed = speed } };
+        foreach (var exact in new[] { true, false })
+        {
+            var trip = new Trip(r, seed: 9, openAhead: null, exact: exact);
+            var rider = Ride(trip, plan, r, speed, framesPerSecond);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            Assert.Empty(Stops(rider, points[^1]));
+            var worst = Worst(rider, Checked(walk));
+            Assert.True(worst <= 0.5f, $"{speed} y/s, {framesPerSecond} fps (exact {exact}): {worst:0.00} outside the checked lines");
+            // It really swung out (to the -x side before the corner), and cut inside the corner by no more than the safe cut and a little.
+            Assert.Contains(rider.Frames, f => f.At.X < -0.3f && f.At.Z < 40);
+            var inside = rider.Frames.Where(f => f.At.X > 0 && f.At.Z < 40).Select(f => MathF.Min(f.At.X, 40 - f.At.Z)).DefaultIfEmpty(0).Max();
+            Assert.True(inside <= RiddenTurn.SafeCut + 0.15f, $"cut {inside:0.00} inside the corner (exact {exact})");
+        }
+    }
+
+    [Fact]
+    public void ACornerWithNoRoomInsideOrOutIsTurnedAtTheFasterRateWhereThatFitsAndStandingOnlyWhereItDoesnt()
+    {
+        // A 90-degree corner with no room found inside or out: at 12 yalms a second the safe cut is ridden at the faster rate it needs
+        // (under the fastest); at 16 it would need more, so the mount stands to turn, the last resort.
+        var points = new[] { Vector3.Zero, new Vector3(0, 0, 40), new Vector3(40, 0, 40) };
+        foreach (var (speed, moving) in new[] { (12f, true), (16f, false) })
+            foreach (var exact in new[] { true, false })
+            {
+                var r = Riding(points[0], points[^1]);
+                var plan = new TripPlan([new TripLeg(LegKind.Walk, points)], false, "", null) { Times = new TripTimeModel { RideSpeed = speed } };
+                var trip = new Trip(r, seed: 5, openAhead: null, exact: exact);
+                var rider = Ride(trip, plan, r, speed, 30);
+                Assert.Equal(TripPhase.Done, trip.Phase);
+                Assert.Equal(moving ? 0 : 1, Stops(rider, points[^1]).Count);
+                if (!moving) continue;
+                var rates = new List<float>();
+                for (var i = 1; i < rider.Frames.Count; i++)
+                    if (rider.Frames[i].Order.Move && rider.Frames[i - 1].Order.Move)
+                        rates.Add(MathF.Abs(Heading.Wrap(rider.Frames[i].Order.Heading - rider.Frames[i - 1].Order.Heading)) / (float)rider.Frames[i].Dt);
+                Assert.InRange(rates.Max(), RiddenTurn.SteerRate + 10 * Deg, RiddenTurn.FastestRate * 1.25f + 5 * Deg);
+                Assert.True(Worst(rider, [points]) <= 0.5f);
+            }
+    }
+
+    [Theory]
+    [InlineData(12f)]
+    [InlineData(16f)]
+    public void AQuarterSecondFrameInTheMiddleOfACurveStopsTheMountSoItsDriftDoesntGrow(float speed)
+    {
+        var maps = CrateInTheBend(speed);
+        var r = Riding(maps.Way[0], maps.Way[^1]);
+        var plan = Plan(maps, r, speed);
+        var leg = Assert.Single(plan.Legs);
+        foreach (var hitchAfter in new[] { 2, 6, 10 })
+        {
+            var trip = new Trip(r, seed: 7, openAhead: null, exact: true);
+            var rider = Ride(trip, plan, r, speed, 30, hitchAfter, hitch: 0.25);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            var h = rider.Frames.FindIndex(f => f.Dt == 0.25);
+            Assert.True(h >= 0);
+            // The frame after the long one stands; nothing after it lies further outside than where the long frame put the mount.
+            Assert.False(rider.Frames[h + 1].Order.Move);
+            var lines = Checked(leg);
+            var drifted = lines.Min(l => Beside(l, rider.Frames[h + 1].At));
+            var after = rider.Frames.Skip(h + 1).Max(f => lines.Min(l => Beside(l, f.At)));
+            Assert.True(after <= MathF.Max(drifted, 0.5f) + 0.05f, $"hitch after {hitchAfter}: drifted {drifted:0.00}, then {after:0.00}");
+        }
+    }
+
+    /// <summary>
+    /// A town's narrow street, 5 yalms between the buildings' walls (4 of walkable ground on the map): north 40 yalms, a right turn
+    /// east for 40, a left turn north again. The map's walk hugs the inner wall at both corners.
+    /// </summary>
+    private static readonly (Vector3 Low, Vector3 High)[] Buildings =
+    [
+        (new(-10, 0, -10), new(-2.5f, 4, 90)),
+        (new(2.5f, 0, -10), new(37.5f, 4, 37.5f)),
+        (new(-2.5f, 0, 42.5f), new(37.5f, 4, 90)),
+        (new(42.5f, 0, -10), new(60, 4, 90)),
+        (new(37.5f, 0, -10), new(42.5f, 4, 37.5f)),
+    ];
+
+    private static readonly Vector3 StreetStart = new(0, 0, 0), StreetEnd = new(40, 0, 80);
+
+    private static GroundMap Street()
+    {
+        var builder = new ZoneScene.Builder().Floor(-10, -10, 60, 90, 0);
+        foreach (var (low, high) in Buildings) builder.Block(low, high);
+        var scene = builder.Build();
+        var settings = GroundSettings.Game with { TileCells = 200, MaxEdgeLength = 0 };
+        var ground = new GroundMap(settings);
+        var tiles = new GroundTileBuilder(settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings)) ground.Add(tiles.Build(scene, tile));
+        return ground;
+    }
+
+    /// <summary>How far a point is, across, from the nearest building's wall.</summary>
+    private static float ToBuildings(Vector3 p) => Buildings.Min(b =>
+    {
+        var dx = MathF.Max(MathF.Max(b.Low.X - p.X, 0), p.X - b.High.X);
+        var dz = MathF.Max(MathF.Max(b.Low.Z - p.Z, 0), p.Z - b.High.Z);
+        return MathF.Sqrt(dx * dx + dz * dz);
+    });
+
+    /// <summary>A real ground map as the planner asks it (no flight map).</summary>
+    private sealed class RealMaps(GroundMap ground) : ITripMaps
+    {
+        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
+            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, ground.FindPath(from, to)));
+        public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(NavStatus.NoFlightMap);
+        public Vector3? Lift(Vector3 point, AirMode mode) => null;
+        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => null;
+        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => AirPath.None(AirReason.StartNotFree);
+        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, null);
+        public bool? SmallIsland(Vector3 point) => ground.SmallIsland(point);
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => ground.GroundTurnClear(from, to);
+        public bool GroundPathClear(IReadOnlyList<Vector3> points) => ground.GroundPathClear(points);
+        public WallRoom? WallDistance(Vector3 point, float reach) => ground.WallDistance(point, reach);
+        public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => ground.FreeWidth(from, to, reach);
+        public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance) => ground.GroundCurve(points, clearance);
+    }
+
+    [Theory]
+    [InlineData(12f)]
+    [InlineData(16f)]
+    public void ARiddenWayDownANarrowTownStreetTurnsItsCornersWhileMovingAndNeverThroughAWall(float speed)
+    {
+        using var ground = Street();
+        var maps = new RealMaps(ground);
+        var r = Riding(StreetStart, StreetEnd);
+        var swung = 0;
+        foreach (var (seed, exact) in new[] { (1, true), (1, false), (2, false), (3, false), (4, false) })
+        {
+            var plan = TripPlanner.Plan(maps, r, CancellationToken.None, variation: new TripVariation(seed, exact), times: new TripTimeModel { RideSpeed = speed })
+                .GetAwaiter().GetResult();
+            Assert.Null(plan.Failure);
+            var leg = Assert.Single(plan.Legs);
+            swung += leg.TurnOut.Count;
+            var trip = new Trip(r, seed, openAhead: null, exact: exact);
+            var rider = Ride(trip, plan, r, speed, 30);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            var stops = Stops(rider, StreetEnd);
+            Assert.True(stops.Count == 0, $"{speed} y/s, seed {seed} (exact {exact}): stood to turn at {string.Join(", ", stops)}");
+            var nearest = rider.Frames.Min(f => ToBuildings(f.At));
+            Assert.True(nearest >= 0.1f, $"{speed} y/s, seed {seed} (exact {exact}): {nearest:0.00} from a wall");
+        }
+        // In exact mode the corners hug the walls (nothing moves them off): those are the corners that swing out.
+        Assert.True(swung >= 2, $"only {swung} corners swung out");
     }
 }

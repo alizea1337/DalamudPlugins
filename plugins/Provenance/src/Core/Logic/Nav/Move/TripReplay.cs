@@ -54,7 +54,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     {
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
         "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra", "--bow-side", "--raise",
-        "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing", "--end-range", "--blocked-end",
+        "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing", "--end-range", "--blocked-end", "--blocked-landing",
     };
 
     /// <summary>
@@ -111,6 +111,11 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         {
             parts.Add("--blocked-end");
             parts.Add(string.Join("/", Number(blocked.X), Number(blocked.Y), Number(blocked.Z)));
+        }
+        if (variation.BlockedLanding is { } stuckLanding)
+        {
+            parts.Add("--blocked-landing");
+            parts.Add(string.Join("/", Number(stuckLanding.X), Number(stuckLanding.Y), Number(stuckLanding.Z)));
         }
         if (variation.Landing is { } landing)
         {
@@ -258,10 +263,11 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         Vector3? endSpot = Value("--end-spot") is { } spotText ? ReadSpot(spotText, "--end-spot") : null;
         Vector3? landing = Value("--landing") is { } landingText ? ReadSpot(landingText, "--landing") : null;
         Vector3? blockedEnd = Value("--blocked-end") is { } blockedText ? ReadSpot(blockedText, "--blocked-end") : null;
+        Vector3? blockedLanding = Value("--blocked-landing") is { } stuckText ? ReadSpot(stuckText, "--blocked-landing") : null;
         return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact"))
             {
                 Keep = keep, TakeBest = Has("--best"), BowSide = bowSide, Raise = raise, RaisedBy = raisedBy, EndSpot = endSpot, Landing = landing,
-                BlockedEnd = blockedEnd,
+                BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
             },
             ReadLinks(Value("--links")),
             ReadTimes(Value("--times"))) { DropExtra = Has("--drop-extra") };
@@ -295,7 +301,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     // .NET writes the shortest text that reads back to the same float.
     private static string Number(float value) => value.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>A point written as <c>x/y/z</c> (one argument: <c>--end-spot</c>, <c>--landing</c>, <c>--blocked-end</c>; no commas, which read as decimal ones).</summary>
+    /// <summary>A point written as <c>x/y/z</c> (one argument: <c>--end-spot</c>, <c>--landing</c>, <c>--blocked-end</c>, <c>--blocked-landing</c>; no commas, which read as decimal ones).</summary>
     private static Vector3 ReadSpot(string text, string option)
     {
         var parts = text.Split('/');

@@ -398,4 +398,15 @@ public class TravelLegTests
         Assert.False(over);
         Assert.InRange(Vector3.Distance(at, node), 2.8f - 0.2f - 0.01f, 2.8f);
     }
+
+    [Theory]
+    // A landing the player saved, or the spot the caller lands at (a tribe's quest giver's saved landing, the Qitari table spot).
+    [InlineData(true, false, true)]
+    // The open spot beside a target under a roof, or the spot at its door, or the way out of a building.
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    // An ordinary trip (an NPC, a node): its landing may be drawn.
+    [InlineData(false, false, false)]
+    public void ATripToASpotToLandOnLandsOnItExactly(bool ownSpot, bool openSpot, bool exact)
+        => Assert.Equal(exact, TravelLeg.LandsExactly(ownSpot, openSpot));
 }

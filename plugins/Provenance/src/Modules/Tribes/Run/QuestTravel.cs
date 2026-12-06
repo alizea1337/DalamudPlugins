@@ -279,7 +279,7 @@ internal sealed class QuestTravel
             Func<Vector3?>? live = giverLanding is { } floor ? () => floor
                 : VisitingGiver ? () => GiverNpc(territory, giver)?.Position ?? exact?.Invoke() : exact;
             travel.GoTo(what, territory, new Vector2(spot.X, spot.Z), triedCloser ? Math.Min(reach, 1f) : reach,
-                live, heightKnown || seen != null ? spot.Y : null, useSavedLanding: !VisitingGiver);
+                live, heightKnown || seen != null ? spot.Y : null, useSavedLanding: !VisitingGiver, exactLanding: giverLanding.HasValue);
             Current = State.Travelling;
             return;
         }

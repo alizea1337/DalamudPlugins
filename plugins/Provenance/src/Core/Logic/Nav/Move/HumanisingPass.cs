@@ -20,9 +20,9 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// arcs and bows made without changing their shape from above. It comes last because it needs those points (its ramps and
 /// dips bend along them), while the bows need the stretches unsplit and at the heights the flight map found (their sideways
 /// room and steepness are judged there).</item>
-/// <item>The room to turn in at the sharp corners left on a ridden walk (<see cref="RiddenTurn.Room"/>; behaviour, also in exact
-/// mode): nothing moves, the trip cuts those corners on its eased curve no deeper than the map shows room for. Last, because it
-/// measures the corners as they finally are.</item>
+/// <item>The room to turn in at the sharp corners left on a ridden walk, and to swing out where there is too little inside
+/// (<see cref="RiddenTurn.Room"/>; behaviour, also in exact mode): nothing moves, the trip cuts those corners on its eased curve no
+/// deeper (or swings out no further) than the map shows room for. Last, because it measures the corners as they finally are.</item>
 /// </list>
 /// The way's time is estimated again when anything changed (the candidates keep the seconds they were scored with). Nothing
 /// here is searched for: only the chosen way is shaped, so the candidates were scored on their plain corners. The side the
@@ -39,6 +39,7 @@ internal static class HumanisingPass
         TripLeg[]? changed = null;
         var ridden = plan.EstimatedFor is { } asked ? TripTimeModel.MountedOn(plan, asked) : new bool[plan.Legs.Count];
         var corners = RiddenTurn.MostCorners;
+        var rideSpeed = (plan.Times ?? TripTimeModel.Starting).RideSpeed;
         for (var i = 0; i < plan.Legs.Count; i++)
         {
             cancel.ThrowIfCancellationRequested();
@@ -84,13 +85,16 @@ internal static class HumanisingPass
                 (points, pinned, lifts) = CruiseHeight.Lift(maps, points, pinned, raise.Value, plan.Times?.ClimbDegrees ?? TripTimeModel.StartingClimbDegrees, startAbove);
             }
 
-            // 5. Room to turn in at the sharp corners left, on a ridden walk.
-            var room = !flying && ridden[i] ? RiddenTurn.Room(maps, points, pinned, ref corners, cancel) : null;
+            // 5. Room to turn in (or swing out) at the sharp corners left, on a ridden walk.
+            var (room, swing) = !flying && ridden[i] ? RiddenTurn.Room(maps, points, pinned, rideSpeed, ref corners, cancel) : (null, null);
 
-            if (ReferenceEquals(points, leg.Points) && room == null) continue;
+            if (ReferenceEquals(points, leg.Points) && room == null && swing == null) continue;
             changed ??= [.. plan.Legs];
             // The arcs are made: no later pass may round again; the pinned corners are where they now are.
-            changed[i] = leg with { Points = points, Pinned = pinned, Turn = 0, TurnRoom = room ?? leg.TurnRoom, Raised = lifts ?? leg.Raised };
+            changed[i] = leg with
+            {
+                Points = points, Pinned = pinned, Turn = 0, TurnRoom = room ?? leg.TurnRoom, TurnOut = swing ?? leg.TurnOut, Raised = lifts ?? leg.Raised,
+            };
         }
         var side = bows?.Side ?? 0;
         if (changed == null) return side == plan.BowSide && raise == plan.Raise ? plan : plan with { BowSide = side, Raise = raise };

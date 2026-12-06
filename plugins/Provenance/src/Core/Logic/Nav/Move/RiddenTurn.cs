@@ -12,8 +12,11 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// a curve that cuts the corner by its <em>cut</em> (how far its middle lies inside both stretches) and starts its
 /// <see cref="Lead"/> before the corner. The deeper the cut, the longer and gentler the turn: at the mount's speed the least cut
 /// that keeps the peak under the cap is <see cref="LeastCut"/> (a 90-degree corner at 12 yalms a second needs 0.67, at 16 needs
-/// 0.89). How deep a corner may be cut is what the map shows inside it (<see cref="Room"/>, worked out by the planner); where
-/// that is less than the least cut, the mount turns standing at the corner, the last resort.
+/// 0.89). How deep a corner may be cut is what the map shows inside it (<see cref="Room"/>, worked out by the planner). A corner
+/// hugging a wall has no room inside: there the curve swings out instead (<see cref="Swing"/>: out to the open side before the
+/// corner, its innermost point at the corner, back after it) where the map has room outside; where it has none, the corner is
+/// turned on the curve that fits at a faster rate, up to <see cref="FastestRate"/> for that corner only; standing at the corner
+/// is the last resort.
 /// </summary>
 /// <remarks>
 /// The curve's shape depends on the turn only and scales with its length, so every number here is the unit curve's, times a
@@ -47,6 +50,16 @@ public static class RiddenTurn
     public const float SteerRate = RateMost * 1.25f;
 
     /// <summary>
+    /// A corner with no room for the eased turn at <see cref="RateMost"/>, inside or swinging out, is turned on the curve that fits
+    /// at up to this rate (that corner only; a starting value, the old snap turn's rate), before standing to turn: a 90-degree
+    /// corner hugging a wall is ridden on the safe cut at up to 12 yalms a second.
+    /// </summary>
+    public const float FastestRate = 720f * Deg;
+
+    /// <summary>A curve turning at <paramref name="peak"/> is steered along at up to this (a quarter more, for a frame that came late).</summary>
+    public static float SteerRateFor(float peak) => MathF.Max(SteerRate, peak * 1.25f);
+
+    /// <summary>
     /// A cut this deep needs no look at the map: the curve stays inside the map's half-yalm margin from walls and ledges round
     /// the two stretches, which the planner checked (measured at 12 yalms a second: the ride keeps within 0.47 of them). Every
     /// cut the map shows room for is on top of it.
@@ -64,6 +77,21 @@ public static class RiddenTurn
     /// none deeper than the map's room.
     /// </summary>
     public const float CutVary = 0.4f;
+
+    /// <summary>
+    /// How far a curve may swing out to the open side, tried smallest first (<see cref="Swing"/>): the swing room is the largest that
+    /// passed with all before it. A 90-degree corner hugging a wall swings out by its least cut (0.67 at 12 yalms a second, 0.89 at 16).
+    /// </summary>
+    public static readonly float[] SwingTries = [0.25f, 0.5f, 0.8f, 1.2f, 1.6f];
+
+    /// <summary>A corner sharper than this never swings out: the swung curve would start past the corner itself.</summary>
+    public const float SwingMost = 120f * Deg;
+
+    /// <summary>
+    /// The planner looks for swing room where the room inside is short of the least cut at the plan's riding speed times this (a
+    /// ride a third faster than planned, 16 yalms a second for 12, still finds it).
+    /// </summary>
+    public const float SwingSpeedMargin = 4f / 3f;
 
     /// <summary>At most this many corners of a plan are looked at (the rest are cut no deeper than <see cref="SafeCut"/>).</summary>
     public const int MostCorners = 40;
@@ -133,10 +161,95 @@ public static class RiddenTurn
     public static IReadOnlyList<Vector3> Curve(Vector3 before, Vector3 corner, Vector3 after, float cut) => Build(before, corner, after, cut).Points;
 
     /// <summary>The curve with this cut to ride (<see cref="RiddenCurve"/>): its points and the heading along it at each.</summary>
-    public static RiddenCurve Ride(Vector3 before, Vector3 corner, Vector3 after, float cut)
+    public static RiddenCurve Ride(Vector3 before, Vector3 corner, Vector3 after, float cut, float rate = SteerRate)
     {
         var (points, headings) = Build(before, corner, after, cut);
-        return new RiddenCurve(points, headings);
+        return new RiddenCurve(points, headings, rate);
+    }
+
+    /// <summary>
+    /// The curve that swings out round <paramref name="corner"/>: the eased curve with this cut, moved out along the corner's bisector
+    /// until its innermost point lies <paramref name="cut"/> − <paramref name="swing"/> inside the corner (at the corner itself when they
+    /// are equal, as for a corner hugging a wall), joined to the way in and to the way out by an eased sideways shift of
+    /// <paramref name="swing"/> over <see cref="SwingEase"/> (its heading and its turn rate start and end at the way's own). It runs from its
+    /// start on the way in to its end on the way out; its turn peaks as the unmoved curve's does.
+    /// </summary>
+    public static RiddenCurve Swing(Vector3 before, Vector3 corner, Vector3 after, float cut, float swing, float rate = SteerRate)
+    {
+        var (points, headings) = BuildSwing(before, corner, after, cut, swing);
+        return new RiddenCurve(points, headings, rate);
+    }
+
+    /// <summary>The swung curve's points (<see cref="Swing"/>).</summary>
+    public static IReadOnlyList<Vector3> SwingCurve(Vector3 before, Vector3 corner, Vector3 after, float cut, float swing)
+        => BuildSwing(before, corner, after, cut, swing).Points;
+
+    /// <summary>How far before the corner the swung curve starts (<see cref="Swing"/>), and after it ends, along the way.</summary>
+    public static float SwingLead(float turn, float cut, float swing)
+        // The unmoved curve's lead, less how far the move carries its start along the way, plus the shift's own length.
+        => Lead(turn, cut) - swing * MathF.Tan(turn / 2) + SwingEase(swing);
+
+    /// <summary>The length of way over which the swung curve shifts out (and back): gentle, under 15 degrees off the way.</summary>
+    public static float SwingEase(float swing) => Math.Clamp(swing * 8f, 3f, 8f);
+
+    private const int SwingPieces = 12;
+
+    private static (Vector3[] Points, float[] Headings) BuildSwing(Vector3 before, Vector3 corner, Vector3 after, float cut, float swing)
+    {
+        var turn = TurnAt(before, corner, after);
+        var into = Vector3.Normalize(Flat(corner - before));
+        var outOf = Vector3.Normalize(Flat(after - corner));
+        var (curve, curveHeadings) = Build(before, corner, after, cut);
+        // Out along the bisector, away from the inside of the turn, by as much as puts the curve's ends `swing` beside the way.
+        var shift = -Vector3.Normalize(outOf - into) * (swing / MathF.Cos(turn / 2));
+        // Across the way in and the way out, towards the inside of the turn.
+        var sideIn = Vector3.Normalize(outOf - into * Vector3.Dot(into, outOf));
+        var sideOut = Vector3.Normalize(-into + outOf * Vector3.Dot(into, outOf));
+        var ease = SwingEase(swing);
+        var start = curve[0] + shift;
+        var end = curve[^1] + shift;
+        var a = OnStretch(before, corner, start + sideIn * swing - into * ease);
+        var b = OnStretch(corner, after, end + sideOut * swing + outOf * ease);
+
+        var points = new List<Vector3>(curve.Length + 2 * SwingPieces);
+        var headings = new List<float>(curve.Length + 2 * SwingPieces);
+        // The shift out: sideways by swing * F(u) along the ease, F the integral of the sin^2 profile (no kink at either end).
+        for (var k = 0; k < SwingPieces; k++)
+        {
+            var u = (float)k / SwingPieces;
+            var p = a + into * (ease * u) - sideIn * (swing * Eased(u));
+            p.Y = a.Y + (start.Y - a.Y) * u;
+            points.Add(p);
+            headings.Add(Move.Heading.Of(into - sideIn * (swing / ease * Slope(u))));
+        }
+        for (var k = 0; k < curve.Length; k++)
+        {
+            points.Add(curve[k] + shift);
+            headings.Add(curveHeadings[k]);
+        }
+        // And back in onto the way out.
+        for (var k = 1; k <= SwingPieces; k++)
+        {
+            var u = (float)k / SwingPieces;
+            var p = end + outOf * (ease * u) + sideOut * (swing * Eased(u));
+            p.Y = end.Y + (b.Y - end.Y) * u;
+            points.Add(p);
+            headings.Add(Move.Heading.Of(outOf + sideOut * (swing / ease * Slope(u))));
+        }
+        points[^1] = b;
+        return ([.. points], [.. headings]);
+
+        static float Eased(float u) => u - MathF.Sin(2 * MathF.PI * u) / (2 * MathF.PI);
+        static float Slope(float u) => 1 - MathF.Cos(2 * MathF.PI * u);
+    }
+
+    /// <summary>A point beside a stretch, at the stretch's height where it lies along it.</summary>
+    private static Vector3 OnStretch(Vector3 from, Vector3 to, Vector3 p)
+    {
+        var line = Flat(to - from);
+        var t = line.LengthSquared() < 1e-6f ? 0 : Math.Clamp(Vector3.Dot(Flat(p - from), line) / line.LengthSquared(), 0f, 1f);
+        p.Y = from.Y + (to.Y - from.Y) * t;
+        return p;
     }
 
     private static (Vector3[] Points, float[] Headings) Build(Vector3 before, Vector3 corner, Vector3 after, float cut)
@@ -181,6 +294,72 @@ public static class RiddenTurn
     }
 
     /// <summary>
+    /// Corners of the way this close together, turning the same way by more than <see cref="MergeBend"/> each, are one corner to turn
+    /// at (<see cref="CornerAt"/>): the map bevels a wall's corner into two or three corners half a yalm apart (the corners moved off the
+    /// wall can end up a yalm and a half apart), each turning less than a sharp corner, which together turn as one.
+    /// </summary>
+    public const float OneCornerWithin = 2.5f;
+
+    /// <summary>
+    /// Only corners turning more than this are joined into one (<see cref="OneCornerWithin"/>): a bevel's corners turn 30 to 45 degrees
+    /// each, a corner arc's chords 15 at most (<see cref="WaypointTurns"/>), and an arc is followed as it is.
+    /// </summary>
+    private const float MergeBend = 20f * Deg;
+
+    /// <summary>
+    /// The corner of the way that starts at index <paramref name="c"/>: that corner alone, or with the corners right after it that turn
+    /// the same way within <see cref="OneCornerWithin"/> of each other (none pinned), as one (<see cref="TurnCorner"/>), its apex where
+    /// the stretch before the first and the stretch after the last meet. Null at the way's ends, at a pinned corner or one that doesn't
+    /// turn.
+    /// </summary>
+    public static TurnCorner? CornerAt(IReadOnlyList<Vector3> points, int c, IReadOnlySet<int> pinned)
+    {
+        if (c <= 0 || c >= points.Count - 1 || pinned.Contains(c)) return null;
+        var first = Side(points, c);
+        if (first == 0) return null;
+        var last = c;
+        while (last + 1 < points.Count - 1 && !pinned.Contains(last + 1) && Flat(points[last + 1] - points[last]).Length() <= OneCornerWithin
+               && Side(points, last + 1) == first && TurnAt(points[last], points[last + 1], points[last + 2]) > MergeBend)
+            last++;
+        if (last == c || TurnAt(points[c - 1], points[c], points[c + 1]) <= MergeBend)
+            return new TurnCorner(c, c, points[c - 1], points[c], points[c + 1], TurnAt(points[c - 1], points[c], points[c + 1]));
+        // Where the stretch into the first corner and the one out of the last meet.
+        var (p, u) = (points[c - 1], Flat(points[c] - points[c - 1]));
+        var (q, v) = (points[last + 1], Flat(points[last + 1] - points[last]));
+        var across = u.X * v.Z - u.Z * v.X;
+        if (MathF.Abs(across) < 1e-6f) return new TurnCorner(c, c, points[c - 1], points[c], points[c + 1], TurnAt(points[c - 1], points[c], points[c + 1]));
+        var w = q - p;
+        var t = (w.X * v.Z - w.Z * v.X) / across;
+        var apex = p + u * t;
+        var middle = (points[c] + points[last]) / 2;
+        // A meeting point far off (stretches nearly parallel) or behind the way makes no corner: the first corner alone.
+        if (t <= 0 || Flat(apex - middle).Length() > 2 * OneCornerWithin)
+            return new TurnCorner(c, c, points[c - 1], points[c], points[c + 1], TurnAt(points[c - 1], points[c], points[c + 1]));
+        apex.Y = middle.Y;
+        return new TurnCorner(c, last, points[c - 1], apex, points[last + 1], TurnAt(points[c - 1], apex, points[last + 1]));
+    }
+
+    /// <summary>Which way the way turns at corner <paramref name="c"/> across (+1, -1; 0 straight on or a stretch with no length).</summary>
+    private static int Side(IReadOnlyList<Vector3> points, int c)
+    {
+        var a = Flat(points[c] - points[c - 1]);
+        var b = Flat(points[c + 1] - points[c]);
+        var cross = a.X * b.Z - a.Z * b.X;
+        return a.LengthSquared() < 1e-6f || b.LengthSquared() < 1e-6f || MathF.Abs(cross) < 1e-6f ? 0 : MathF.Sign(cross);
+    }
+
+    /// <summary>How far the way runs on straight before a corner's apex, back to the bend before it.</summary>
+    public static float WayBefore(IReadOnlyList<Vector3> points, TurnCorner corner, IReadOnlySet<int> pinned)
+        => Flat(corner.Apex - points[corner.First]).Length() + StraightOn(points, corner.First, -1, pinned).Length;
+
+    /// <summary>How far the way runs on straight after a corner's apex, up to the next bend (and its index).</summary>
+    public static (float Length, int End) WayAfter(IReadOnlyList<Vector3> points, TurnCorner corner, IReadOnlySet<int> pinned)
+    {
+        var (length, end) = StraightOn(points, corner.Last, +1, pinned);
+        return (Flat(points[corner.Last] - corner.Apex).Length() + length, end);
+    }
+
+    /// <summary>
     /// How far the way runs on nearly straight from corner <paramref name="c"/>, forwards (<paramref name="step"/> +1) or back (-1):
     /// along the stretch beside it and on over points that bend it by no more than <see cref="GentleBend"/>, up to a pinned point
     /// (passed exactly), a sharper bend or the leg's end; and the index it ends at.
@@ -210,39 +389,60 @@ public static class RiddenTurn
     /// line on walkable ground (<see cref="ITripMaps.GroundCurve"/>, every shallower one too), plus <see cref="SafeCut"/>. Pinned
     /// corners are never turned in (they are passed exactly), nor corners blunter than <see cref="SharpCorner"/> or sharper than
     /// <see cref="SharpestCurved"/>; a curve must start and end on the stretches beside its corner. Corners with no room beyond
-    /// the safe cut are left out. <paramref name="budget"/> counts the corners still to be looked at for the plan.
+    /// the safe cut are left out of <c>Inside</c>. Where the room inside is short of what the turn needs at a third over
+    /// <paramref name="speed"/> (the plan's riding speed), the room to swing out is measured too (<c>Out</c>, <see cref="Swing"/>): the
+    /// largest of <see cref="SwingTries"/> whose swung curve, its innermost point at the deepest cut found inside (at the corner for
+    /// a corner hugging a wall), the map shows whole, every smaller one too. <paramref name="budget"/> counts the corners still to
+    /// be looked at for the plan.
     /// </summary>
-    public static IReadOnlyDictionary<int, float>? Room(ITripMaps maps, IReadOnlyList<Vector3> points, IReadOnlySet<int> pinned, ref int budget,
-        CancellationToken cancel = default)
+    public static (IReadOnlyDictionary<int, float>? Inside, IReadOnlyDictionary<int, float>? Out) Room(ITripMaps maps, IReadOnlyList<Vector3> points,
+        IReadOnlySet<int> pinned, float speed, ref int budget, CancellationToken cancel = default)
     {
-        Dictionary<int, float>? room = null;
+        Dictionary<int, float>? room = null, swing = null;
         for (var c = 1; c < points.Count - 1 && budget > 0; c++)
         {
-            if (pinned.Contains(c)) continue;
-            var turn = TurnAt(points[c - 1], points[c], points[c + 1]);
-            if (turn <= SharpCorner || turn > SharpestCurved) continue;
+            if (CornerAt(points, c, pinned) is not { } k) continue;
+            c = k.Last;
+            if (k.Turn <= SharpCorner || k.Turn > SharpestCurved) continue;
             cancel.ThrowIfCancellationRequested();
             budget--;
-            var before = StraightOn(points, c, -1, pinned).Length;
-            var after = StraightOn(points, c, +1, pinned).Length;
+            var before = WayBefore(points, k, pinned);
+            var after = WayAfter(points, k, pinned).Length;
             var best = 0f;
             foreach (var cut in Tries)
             {
-                var lead = Lead(turn, cut);
+                var lead = Lead(k.Turn, cut);
                 if (lead > before || lead > after) break;
-                // The curve, from the way's point before its start to the one after its end (both on the ground already).
-                var curve = Curve(points[c - 1], points[c], points[c + 1], cut);
-                var line = new List<Vector3>(curve.Count + 2) { points[Beyond(points, c, -1, lead)] };
-                foreach (var p in curve)
-                    if (Flat(p - line[^1]).LengthSquared() > 1e-4f) line.Add(p);
-                var end = points[Beyond(points, c, +1, lead)];
-                if (Flat(end - line[^1]).LengthSquared() > 1e-4f) line.Add(end);
-                if (maps.GroundCurve(line, 0f) == null) break;
+                if (!Whole(maps, points, k, lead, Curve(k.Before, k.Apex, k.After, cut))) break;
                 best = cut;
             }
-            if (best > 0) (room ??= new())[c] = best + SafeCut;
+            if (best > 0) (room ??= new())[k.First] = best + SafeCut;
+            if (k.Turn > SwingMost || best + SafeCut >= LeastCut(k.Turn, speed * SwingSpeedMargin)) continue;
+            var most = 0f;
+            foreach (var wide in SwingTries)
+            {
+                var lead = SwingLead(k.Turn, best + wide, wide);
+                if (lead > before || lead > after) break;
+                if (!Whole(maps, points, k, lead, SwingCurve(k.Before, k.Apex, k.After, best + wide, wide))) break;
+                most = wide;
+            }
+            if (most > 0) (swing ??= new())[k.First] = most;
         }
-        return room;
+        return (room, swing);
+    }
+
+    /// <summary>
+    /// Whether a curve round a corner lies whole on walkable ground: from the way's point before its start to the one after its end
+    /// (both on the ground already), <paramref name="lead"/> along the way either side of the corner's apex.
+    /// </summary>
+    private static bool Whole(ITripMaps maps, IReadOnlyList<Vector3> points, TurnCorner corner, float lead, IReadOnlyList<Vector3> curve)
+    {
+        var line = new List<Vector3>(curve.Count + 2) { points[Beyond(points, corner.First, -1, lead - Flat(corner.Apex - points[corner.First]).Length())] };
+        foreach (var p in curve)
+            if (Flat(p - line[^1]).LengthSquared() > 1e-4f) line.Add(p);
+        var end = points[Beyond(points, corner.Last, +1, lead - Flat(points[corner.Last] - corner.Apex).Length())];
+        if (Flat(end - line[^1]).LengthSquared() > 1e-4f) line.Add(end);
+        return maps.GroundCurve(line, 0f) != null;
     }
 
     /// <summary>The first point of the way at least <paramref name="lead"/> from corner <paramref name="c"/> along it, forwards or back.</summary>
@@ -260,6 +460,13 @@ public static class RiddenTurn
 
     private static Vector3 Flat(Vector3 v) => new(v.X, 0, v.Z);
 }
+
+/// <summary>
+/// A corner to turn at (<see cref="RiddenTurn.CornerAt"/>): the way's corners from <paramref name="First"/> to <paramref name="Last"/> (by
+/// index; one corner, or a wall's bevelled corner), turning by <paramref name="Turn"/> in all from the stretch out of
+/// <paramref name="Before"/> to the stretch on to <paramref name="After"/>, which meet at <paramref name="Apex"/>.
+/// </summary>
+public readonly record struct TurnCorner(int First, int Last, Vector3 Before, Vector3 Apex, Vector3 After, float Turn);
 
 /// <summary>
 /// One eased curve being ridden (<see cref="RiddenTurn.Ride"/>): each frame the curve's own heading half a frame's step further
@@ -282,9 +489,11 @@ public sealed class RiddenCurve
     private readonly float[] along;
     private int segment;
 
-    public RiddenCurve(IReadOnlyList<Vector3> points, IReadOnlyList<float> headings)
+    /// <param name="rate">How fast the steering may turn along it (radians a second): its peak turn rate and a quarter more.</param>
+    public RiddenCurve(IReadOnlyList<Vector3> points, IReadOnlyList<float> headings, float rate = RiddenTurn.SteerRate)
     {
         if (points.Count < 2 || headings.Count != points.Count) throw new ArgumentException("A curve needs two points and a heading at each.", nameof(points));
+        Rate = rate;
         this.points = points;
         this.headings = [.. headings];
         along = new float[points.Count];
@@ -293,6 +502,9 @@ public sealed class RiddenCurve
 
     /// <summary>The curve's points.</summary>
     public IReadOnlyList<Vector3> Points => points;
+
+    /// <summary>How fast the steering may turn along it (radians a second).</summary>
+    public float Rate { get; }
 
     /// <summary>Its end has been passed (or the character came away from it): the turn is over.</summary>
     public bool Done { get; private set; }
