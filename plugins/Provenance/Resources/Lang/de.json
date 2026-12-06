@@ -4470,5 +4470,6 @@
  "Enough for this round: about {0:N0} {1} in your bags.": "Genug für diese Runde: etwa {0:N0} {1} in deinen Taschen.",
  "The bags are nearly full of collectables; turning these in first.": "Die Taschen sind fast voll mit Sammlerstücken; ich gebe sie zuerst ab.",
  "{0}'s node is closed (opens in {1}); gathering {2} meanwhile.": "Der Sammelpunkt für {0} ist geschlossen (öffnet in {1}); bis dahin sammle ich {2}.",
- "Turned in; another round for the rest: {0}.": "Abgegeben; noch eine Runde für den Rest: {0}."
+ "Turned in; another round for the rest: {0}.": "Abgegeben; noch eine Runde für den Rest: {0}.",
+ "Every node left is closed (the next opens in {0}); turning in what's gathered to buy with it meanwhile.": "Alle übrigen Sammelpunkte sind geschlossen (der nächste öffnet in {0}); ich gebe das Gesammelte schon ab und kaufe in der Zwischenzeit damit ein."
 }

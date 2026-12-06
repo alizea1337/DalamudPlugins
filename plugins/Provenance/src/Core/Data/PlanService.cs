@@ -888,6 +888,10 @@ internal sealed class PlanService : IDisposable
             if (BookOffer(l.ItemId) is { } o) yield return new Logic.Scrips.ScripCost(l.ItemId, o.CurrencyItemId, o.Cost, l.Remaining);
     }
 
+    /// <summary>The price of the cheapest book or material the order still buys with this currency (0: none).</summary>
+    public int CheapestScripBuy(uint currency)
+        => ScripCosts().Where(c => c.Currency == currency && c.UnitCost > 0).Select(c => c.UnitCost).DefaultIfEmpty(0).Min();
+
     /// <summary>What every book and material still to buy costs in one currency.</summary>
     private long ScripSpend(uint currency) => ScripCosts().Where(c => c.Currency == currency).Sum(c => (long)c.UnitCost * c.Amount);
 

@@ -232,6 +232,7 @@ internal sealed partial class RunEngine
         if (TickSwitch(want, busy)) return;
         KeepWorkerGoing();
         if (WindowHandBackDue(decision, work || busy || Fish.Busy || Fish.HasWorkNow)) { HandBackForWindow(decision.NextWindow!.Value); return; }
+        if (ScripTurnInEarlyDue(decision, work || busy || Fish.Busy || Fish.HasWorkNow)) { TurnInEarly(decision.NextWindow!.Value); return; }
         if (tripSpot == null && TickBetweenWindows(decision, work || busy || Fish.Busy || Fish.HasWorkNow)) return;
         if (TickNodeTrip(decision, busy)) return;
 
@@ -286,6 +287,27 @@ internal sealed partial class RunEngine
     private bool WindowHandBackDue(GatherDecision decision, bool workNow)
         => hosted && HandBackForWindows && tripSpot == null && Phase == RunPhase.Running
            && HostedWait.ShouldHandBack(decision, workNow, TimeSpan.FromMinutes(Settings.TimedLeadMinutes));
+
+    /// <summary>
+    /// A scrip round with only closed timed nodes left, the next one opening well beyond the lead, and enough gathered to
+    /// buy something with the scrips at hand: turned in early (see <see cref="ScripWait"/>).
+    /// </summary>
+    private bool ScripTurnInEarlyDue(GatherDecision decision, bool workNow)
+    {
+        if (!scripPhase || tripSpot != null || Phase != RunPhase.Running) return false;
+        var lead = TimeSpan.FromMinutes(Settings.TimedLeadMinutes);
+        // Gathered rounds only: a crafted one would go without crafting the materials it gathered.
+        return plans.ScripPools.Any(p => p.Kinds.All(k => !k.Option.Crafted) && ScripWait.TurnInEarly(decision, workNow, lead, Core.Logic.Scrips.ScripPool.Earned(p, ScripBags),
+            GameState.CurrencyCount(p.Currency), plans.CheapestScripBuy(p.Currency)));
+    }
+
+    private void TurnInEarly(TimeSpan wait)
+    {
+        // It earned scrips and buys with them: progress, like a round the bags cut short.
+        scripCutShort = true;
+        Add(L($"Every node left is closed (the next opens in {Core.Logic.Estimating.Estimator.Describe(wait)}); turning in what's gathered to buy with it meanwhile."), false);
+        StartTurnIn();
+    }
 
     private void HandBackForWindow(TimeSpan wait)
     {

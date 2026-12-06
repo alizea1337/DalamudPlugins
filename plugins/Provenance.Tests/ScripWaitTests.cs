@@ -1,0 +1,40 @@
+using System;
+using Provenance.Modules.Orders.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>
+/// A scrip round with only closed timed nodes left (the normal-node kinds are in, or can't be reached) used to stand
+/// beside the node until it opened. When the scrips already gathered would buy something now, it turns them in early
+/// instead: buying moves the order on, and the next round earns the rest.
+/// </summary>
+public class ScripWaitTests
+{
+    private static readonly TimeSpan Lead = TimeSpan.FromMinutes(3);
+    private static GatherDecision Waiting(int minutes) => new(GatherMode.Wait, TimeSpan.FromMinutes(minutes));
+
+    [Fact]
+    public void With_every_node_closed_for_long_it_turns_in_early_when_that_buys_something()
+        // 40 minutes to wait; 300 scrips at hand and 400 in the bags buy a book costing 600.
+        => Assert.True(ScripWait.TurnInEarly(Waiting(40), workNow: false, Lead, earned: 400, have: 300, cheapestUnbought: 600));
+
+    [Fact]
+    public void It_keeps_waiting_when_the_early_scrips_would_buy_nothing()
+    {
+        Assert.False(ScripWait.TurnInEarly(Waiting(40), false, Lead, earned: 200, have: 300, cheapestUnbought: 600));
+        Assert.False(ScripWait.TurnInEarly(Waiting(40), false, Lead, earned: 0, have: 900, cheapestUnbought: 600));
+        Assert.False(ScripWait.TurnInEarly(Waiting(40), false, Lead, earned: 400, have: 300, cheapestUnbought: 0));
+    }
+
+    [Fact]
+    public void It_never_turns_in_early_while_a_node_is_open_or_within_the_lead()
+    {
+        Assert.False(ScripWait.TurnInEarly(new GatherDecision(GatherMode.Gather, null), false, Lead, 400, 300, 600));
+        Assert.False(ScripWait.TurnInEarly(new GatherDecision(GatherMode.CraftMeanwhile, TimeSpan.FromMinutes(40)), false, Lead, 400, 300, 600));
+        Assert.False(ScripWait.TurnInEarly(Waiting(40), workNow: true, Lead, 400, 300, 600));
+        // Opening within the lead plus a few minutes: the trip to the appraiser and back would miss the window.
+        Assert.False(ScripWait.TurnInEarly(Waiting(8), false, Lead, 400, 300, 600));
+        Assert.False(ScripWait.TurnInEarly(new GatherDecision(GatherMode.Wait, TimeSpan.MaxValue), false, Lead, 400, 300, 600));
+    }
+}
