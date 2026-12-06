@@ -125,7 +125,14 @@ internal sealed class RunPage : Page
         ImGui.Dummy(new Vector2(0, 2 * s));
         var barW = MathF.Min(Ui.CardInnerWidth, 420 * s);
         var targets = Runs.Targets;
-        if (targets.Count > 0)
+        if (Runs.ScripRoundProgress() is { } scrips)
+        {
+            // A scrip round ends when the bags pay what was short, whichever kinds it took: counted in scrips.
+            Ui.Bar("##scripprogress", scrips.Fraction, Palette.SupplyColor(Supply.Gather), barW, 8);
+            Ui.Muted(scrips.Main);
+            if (scrips.Detail.Length > 0) using (Ui.F.Small.Push()) Ui.Wrapped(scrips.Detail, Palette.TextMuted);
+        }
+        else if (targets.Count > 0)
         {
             // Counted in items, not kinds: "6 of 10 gathered" (or caught), plus how many kinds are complete when there are several.
             var p = GatherTargets.Progress(targets, Runs.Left);

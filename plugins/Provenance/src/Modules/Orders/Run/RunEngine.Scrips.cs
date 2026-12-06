@@ -159,6 +159,19 @@ internal sealed partial class RunEngine
 
     // ------------------------------------------------------------------ rounds of several kinds
 
+    /// <summary>
+    /// The round being gathered, in scrips ("1,240 of 3,722 Purple Gatherers' Scrips", "12× A · 31× B"): a round ends when
+    /// the bags pay what was short, not when each kind is in, so items gathered say little. Null outside a gathered round.
+    /// </summary>
+    public (string Main, string Detail, float Fraction)? ScripRoundProgress()
+    {
+        if (!Active || !scripPhase || Stage != RunStage.Gather || plans.Catalog is not { } catalog) return null;
+        if (plans.ScripPools.FirstOrDefault(p => p.Kinds.Any(k => !k.Option.Crafted && k.Count > 0)) is not { } pool) return null;
+        var p = ScripPool.Progress(pool, ScripBags);
+        var (main, detail) = p.Text(catalog.ItemNamePlural(pool.Currency), catalog.ItemName);
+        return (main, detail, p.Fraction);
+    }
+
     /// <summary>The round an item is one of the kinds of, while the run earns scrips.</summary>
     private ScripPool? PoolOf(uint itemId) => scripPhase ? plans.ScripPools.FirstOrDefault(p => p.Has(itemId)) : null;
 

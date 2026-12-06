@@ -235,4 +235,15 @@ public class ScripPoolTests
         Assert.Equal(3722, p.Missing);
         Assert.Equal(new[] { (2u, 12), (3u, 31) }, p.PerKind);
     }
+
+    [Fact]
+    public void The_run_page_and_the_compact_card_read_the_round_the_same_way()
+    {
+        var p = new ScripProgress(1240, 3722, new[] { (2u, 12), (5u, 0), (3u, 31) });
+        var names = new Dictionary<uint, string> { [2] = "Rarefied Sand", [3] = "Rarefied Log", [5] = "Rarefied Rock" };
+        var (main, detail) = p.Text("Purple Gatherers' Scrips", id => names[id]);
+        Assert.Equal("1,240 of 3,722 Purple Gatherers' Scrips", main);
+        Assert.Equal("12× Rarefied Sand · 31× Rarefied Log", detail);   // kinds with none in yet stay out
+        Assert.Equal("", new ScripProgress(0, 3722, new[] { (2u, 0) }).Text("Purple Gatherers' Scrips", id => names[id]).Detail);
+    }
 }

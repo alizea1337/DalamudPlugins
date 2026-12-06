@@ -61,6 +61,9 @@ internal sealed class RunCompact : ICompactView
                 return new(dot, runs.Headline, detail, c.CraftsDone / (float)c.CraftsTotal, L($"{c.CraftsDone} of {c.CraftsTotal} crafts") + TimeLeftText());
             }
             var targets = runs.Targets;
+            // A scrip round, in scrips as the Run page reads it; the kinds in so far as the detail.
+            if (runs.ScripRoundProgress() is { } scrips)
+                return new(dot, runs.Headline, scrips.Detail.Length > 0 ? scrips.Detail : runs.Detail, scrips.Fraction, scrips.Main + TimeLeftText());
             if (targets.Count > 0)
             {
                 // Items, as the Run page counts them: "6 of 159 gathered", "3 of 10 caught". Read each frame, so it moves as items come in.

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Scrips;
 
@@ -31,6 +32,11 @@ public enum ScripRoundState
 public sealed record ScripProgress(int Earned, int Missing, IReadOnlyList<(uint ItemId, int Count)> PerKind)
 {
     public float Fraction => Missing > 0 ? Math.Clamp(Earned / (float)Missing, 0f, 1f) : 1f;
+
+    /// <summary>"1,240 of 3,722 Purple Gatherers' Scrips" and "12× Rarefied Sand · 31× Rarefied Log" (kinds with none in yet left out).</summary>
+    public (string Main, string Detail) Text(string scrips, Func<uint, string> name)
+        => (L($"{Math.Min(Earned, Missing):N0} of {Missing:N0} {scrips}"),
+            string.Join(" · ", PerKind.Where(k => k.Count > 0).Select(k => $"{k.Count}× {name(k.ItemId)}")));
 }
 
 /// <summary>
