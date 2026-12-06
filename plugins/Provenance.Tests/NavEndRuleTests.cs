@@ -28,6 +28,18 @@ public sealed class NavEndRuleTests
     }
 
     [Fact]
+    public void A_stop_after_the_trip_stepped_aside_and_planned_again_skips_finding_another_way()
+    {
+        // The trip's own guard already stepped aside and worked out a new way: the ladder's first step ("finding another way")
+        // would only ask the same again, so it starts at the jump and the step back.
+        Assert.Equal(NavEndStep.UnstickPastNewWay, NavEndRule.After(false, false, mapAnswer: false, giveUpOnMapAnswer: false, canTeleport: true, steppedAside: true));
+        // Once the unsticking has begun, it goes on step by step as before.
+        Assert.Equal(NavEndStep.Unstick, NavEndRule.After(false, false, mapAnswer: false, giveUpOnMapAnswer: false, canTeleport: true, unsticking: true, steppedAside: true));
+        // A map answer is still the map's answer, stepped aside or not.
+        Assert.Equal(NavEndStep.TeleportAndAskAgain, NavEndRule.After(false, false, mapAnswer: true, giveUpOnMapAnswer: false, canTeleport: true, steppedAside: true));
+    }
+
+    [Fact]
     public void A_map_answer_after_getting_stuck_on_the_way_goes_on_with_the_unsticking_begun()
     {
         Assert.Equal(NavEndStep.Unstick, NavEndRule.After(false, false, mapAnswer: true, giveUpOnMapAnswer: true, canTeleport: true, unsticking: true));

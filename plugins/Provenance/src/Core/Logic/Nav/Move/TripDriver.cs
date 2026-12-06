@@ -13,7 +13,9 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <param name="Retryable">It passes (a zone change, a cutscene, the map still being built, a busy moment): asking again shortly may work.</param>
 /// <param name="ByPlayer">The player stopped it (moved the character, or asked it to stop).</param>
 /// <param name="MapAnswer">The planner found no way to the goal on the map: asked again from about here, it says the same.</param>
-public sealed record NavFailure(string Text, bool Retryable = false, bool ByPlayer = false, ulong? MapRequest = null, bool MapAnswer = false)
+/// <param name="SteppedAside">Before it stopped, the trip stepped aside and worked out a new way on its own (its stuck guard).</param>
+public sealed record NavFailure(string Text, bool Retryable = false, bool ByPlayer = false, ulong? MapRequest = null, bool MapAnswer = false,
+    bool SteppedAside = false)
 {
     public bool MapExpiredFor(ulong? request) => Retryable && MapRequest.HasValue && MapRequest == request;
 }
@@ -510,7 +512,7 @@ public sealed class TripDriver
         else
         {
             Failure = new NavFailure(t.Failure ?? L("Stopped."), t.FailureRetryable, MapRequest: t.FailureNeedsMap ? requestNumber : null,
-                MapAnswer: t.FailureMapAnswer);
+                MapAnswer: t.FailureMapAnswer, SteppedAside: t.Asides > 0);
             ended = new NavEnd(false, Failure);
         }
     }

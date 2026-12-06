@@ -555,6 +555,27 @@ public class NavMoveDriverTests
         Assert.Empty(store.For(Zone, 100));
     }
 
+    /// <summary>
+    /// A walk that gets nowhere steps aside and plans again by itself before it stops: its failure says so, so Travel's unsticking
+    /// doesn't start with the same "find another way" again (0.37.x logs). A stop for another reason didn't step aside.
+    /// </summary>
+    [Fact]
+    public void AStuckStopAfterAStepAsideSaysItSteppedAside()
+    {
+        var w = new World();
+        var goal = new Vector3(0, 0, 30);
+        var driver = Walking(w, goal);
+        for (var frame = 0; frame < 900 && driver.Busy; frame++)
+            if (w.Step(driver, moves: false).Plan != null) driver.Planned(Walk(w.At, goal), w.T);
+        Assert.False(driver.Busy);
+        Assert.True(driver.Failure!.SteppedAside, driver.Failure.Text);
+
+        var knocked = Walking(w, goal);
+        w.Step(knocked);
+        w.Step(knocked, w.See(knockedOut: true));
+        Assert.False(knocked.Failure!.SteppedAside);
+    }
+
     [Fact]
     public void WithNoTripNothingIsPutIn()
     {

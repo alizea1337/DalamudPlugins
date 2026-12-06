@@ -930,7 +930,8 @@ internal sealed unsafe partial class Travel
                 lastNavFailure = ended;
                 // Unsticking has begun while the trip is stuck at least once and hasn't made real headway since (the count starts over
                 // after HeadwayAfterStuck yalms, above); until then a map answer goes on with the unsticking.
-                switch (NavEndRule.After(ended.ByPlayer, ended.Retryable, ended.MapAnswer, GiveUpOnMapAnswer, MapAnswerTeleport, unsticking: stuckCount > 0))
+                switch (NavEndRule.After(ended.ByPlayer, ended.Retryable, ended.MapAnswer, GiveUpOnMapAnswer, MapAnswerTeleport, unsticking: stuckCount > 0,
+                            steppedAside: ended.SteppedAside))
                 {
                     case NavEndStep.StoppedByPlayer:
                         StoppedByPlayer = true;
@@ -938,6 +939,12 @@ internal sealed unsafe partial class Travel
                         return;
                     case NavEndStep.Unstick:
                         Note($"{what}: {Navigator.Name}: {ended.Text}");
+                        GotStuck(me, target);
+                        return;
+                    // The trip already stepped aside and worked out a new way: the unsticking starts at its second step.
+                    case NavEndStep.UnstickPastNewWay:
+                        Note($"{what}: {Navigator.Name}: {ended.Text} (it stepped aside and found a new way already; unsticking from the next step)");
+                        stuckCount = 1;
                         GotStuck(me, target);
                         return;
                     // The map's answer: jumping and side-stepping a few yalms would get the same one.

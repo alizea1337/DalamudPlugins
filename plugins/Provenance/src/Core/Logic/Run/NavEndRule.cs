@@ -1,7 +1,8 @@
 namespace Provenance.Core.Logic.Run;
 
 /// <summary>What Travel does after Provenance's own navigation ended a walk without arriving.</summary>
-internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, TeleportAndAskAgain, GiveUp }
+/// <remarks><see cref="UnstickPastNewWay"/>: the unsticking, starting past its first step (another way), which the trip already took.</remarks>
+internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, UnstickPastNewWay, TeleportAndAskAgain, GiveUp }
 
 /// <summary>
 /// The navigator's reason decides. A passing one (the map still being built, a zone change) is asked again. A stop on the way
@@ -10,15 +11,20 @@ internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, TeleportAndAskAga
 /// from a few yalms away gets the same answer, so jumping and side-stepping only walk the character to and fro (0.37.0
 /// report, Mists biast). Such a trip starts over from the zone's aetheryte once, where a new start can change the way, or
 /// gives up at once when its caller has other places to go to (a hunt's next spawn area). Once the unsticking has begun (the
-/// character got stuck on the way), it goes on as it always did, whatever the next plan says.
+/// character got stuck on the way), it goes on as it always did, whatever the next plan says. A trip whose own guard already
+/// stepped aside and worked out a new way before it stopped skips the unsticking's first step (another way): it would only ask
+/// the same again (6 Dec 2026 log, Limsa's aethernet: the whole ladder seven times).
 /// </summary>
 internal static class NavEndRule
 {
-    public static NavEndStep After(bool byPlayer, bool retryable, bool mapAnswer, bool giveUpOnMapAnswer, bool canTeleport, bool unsticking = false)
+    /// <param name="steppedAside">The trip stepped aside and planned again on its own before it stopped (<see cref="Nav.Move.NavFailure.SteppedAside"/>).</param>
+    public static NavEndStep After(bool byPlayer, bool retryable, bool mapAnswer, bool giveUpOnMapAnswer, bool canTeleport, bool unsticking = false,
+        bool steppedAside = false)
     {
         if (byPlayer) return NavEndStep.StoppedByPlayer;
         if (retryable) return NavEndStep.AskAgain;
-        if (!mapAnswer || unsticking) return NavEndStep.Unstick;
+        if (unsticking) return NavEndStep.Unstick;
+        if (!mapAnswer) return steppedAside ? NavEndStep.UnstickPastNewWay : NavEndStep.Unstick;
         return !giveUpOnMapAnswer && canTeleport ? NavEndStep.TeleportAndAskAgain : NavEndStep.GiveUp;
     }
 }
