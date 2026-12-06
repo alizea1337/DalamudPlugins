@@ -105,18 +105,20 @@ internal sealed partial class RunEngine
         Add(L("Resumed."), false);
     }
 
-    /// <summary>A planning setting changed after this run worked out its amounts (the order's own runs only).</summary>
-    private bool SettingsChangedSincePlanned => !hosted && plans.SettingsRevision != planRevision;
+    /// <summary>The run's current stage took its amounts from the plan as it is now.</summary>
+    private void TakeAmounts() => plannedWith.Take(plans.PlannedSettings);
+
+    /// <summary>The planning settings differ from those the run's current amounts were taken with (the order's own runs only).</summary>
+    private bool SettingsChangedSincePlanned => !hosted && plannedWith.OutOfDate(plans.CurrentSettings);
 
     /// <summary>
-    /// A running run keeps the amounts it set out with: changing them under a node, a catch or a craft could throw away
-    /// or repeat work. It says once per change that the new settings apply after a pause.
+    /// A running run keeps the amounts of what it's doing now: changing them under a node, a catch or a craft could throw
+    /// away or repeat work. Its next stops take theirs from the rebuilt plan. It says so once while it's out of date.
     /// </summary>
     private void NoteSettingsChange()
     {
-        if (!SettingsChangedSincePlanned || noticeRevision == plans.SettingsRevision || Phase != RunPhase.Running) return;
-        noticeRevision = plans.SettingsRevision;
-        Add(L("Settings changed. The run keeps its current amounts; pause and resume to plan again with the new settings."), false);
+        if (hosted || Phase != RunPhase.Running || !plannedWith.NoteDue(plans.CurrentSettings)) return;
+        Add(L("Settings changed. What the run is doing now keeps its amounts and its next stops use the new settings; pause and resume to plan everything again with them."), false);
     }
 
     /// <summary>
@@ -128,6 +130,7 @@ internal sealed partial class RunEngine
     /// </summary>
     private void PlanAgainForNewSettings()
     {
+        var earning = scripPhase ? plans.ScripTasks : Array.Empty<Core.Logic.Scrips.ScripTask>();
         CancelNodeTrip();
         Gather.Pause();
         Gather.Stop();
@@ -144,13 +147,16 @@ internal sealed partial class RunEngine
         timedOrderGathering?.ForgetSlot();
         timedOrderGathering = null;
         Gather.ObserveGatheringSlot = null;
-        planRevision = noticeRevision = plans.SettingsRevision;
-        plans.OwnedAtRunStart = ownedAtStart;
-        // Rebuilt while still in the scrip phase, so a round under way keeps its collectable (counted again).
-        plans.Rebuild();
+        plans.BagsAtRunStart = bagsAtRunStart;
+        // Rebuilt while still in the scrip phase, so a round under way keeps its collectable, counted again.
+        plans.RebuildCountingScripsAgain();
         ResetForNextPlan();
+        TakeAmounts();
         scripPhase = plans.ScripTasks.Count > 0;
         Add(L("Planning again with the new settings, from what you have now."), false);
+        // A round no longer needed: what it already made goes to the appraiser once, then on with the plan.
+        var leftOver = Core.Logic.Scrips.ScripHold.TurnInFirst(earning, plans.ScripTasks, id => GameState.Collectables(id).Count);
+        if (leftOver.Count > 0) { StartTurnIn(leftOver); return; }
         if (scripPhase && ScripBuysNow() > 0) { BeginBookStop(); return; }
         if (scripPhase) LogScripRound("Earning scrips first: ");
         StartRetainers();
@@ -254,9 +260,9 @@ internal sealed partial class RunEngine
         // Raphael's serve process (re-planning while crafting) goes with the run, not a few minutes later.
         Crafter.Release("the run ended");
         // The next run plans the order from scratch again.
-        if (!hosted && plans.OwnedAtRunStart != null)
+        if (!hosted && plans.BagsAtRunStart != null)
         {
-            plans.OwnedAtRunStart = null;
+            plans.BagsAtRunStart = null;
             plans.Invalidate();
         }
         Phase = phase;

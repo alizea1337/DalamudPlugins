@@ -17,6 +17,7 @@ internal sealed partial class RunEngine
     private void StartGatherOrCraft()
     {
         plans.Rebuild();
+        TakeAmounts();
         var targets = GatherTargets.Build(ActivePlan, BagNq);
         timedOrderGathering = !hosted && !scripPhase && Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != 0
             ? new(plans.Order, Services.PlayerState.ContentId, core.Config.Stock.CountFinishedItems ? Array.Empty<GatherTarget>() : targets)

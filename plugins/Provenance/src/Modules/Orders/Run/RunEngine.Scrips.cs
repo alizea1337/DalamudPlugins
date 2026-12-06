@@ -21,6 +21,7 @@ internal sealed partial class RunEngine
     private void StartLearning()
     {
         plans.Invalidate();
+        TakeAmounts();
         // What an exchange sells and the scrips at hand pay for: books and tomes not in the bags, and materials sold
         // for scrips. Buy them first, then read the books. The rest waits for the next round of collectables.
         var books = LearnPlan.Learn.Where(l => l.WillBuy && plans.BuyNow(l.ItemId))
@@ -148,8 +149,8 @@ internal sealed partial class RunEngine
         return jobs;
     }
 
-    /// <summary>Collectables made: take them to an appraiser.</summary>
-    private void StartTurnIn()
+    /// <summary>Collectables made: take them (those of the scrip round, or <paramref name="items"/>) to an appraiser.</summary>
+    private void StartTurnIn(IReadOnlyList<uint>? items = null)
     {
         CancelNodeTrip();
         Gather.Pause();
@@ -158,7 +159,7 @@ internal sealed partial class RunEngine
         Stage = RunStage.TurnIn;
         placeTried = false; // the next round's crafting goes back to a crafting place
         Headline = L("Turning in collectables");
-        TurnIn.Begin(plans.ScripTasks.Select(t => t.Option.ItemId));
+        TurnIn.Begin(items ?? plans.ScripTasks.Select(t => t.Option.ItemId).ToList());
         Add(L("Collectables done; turning them in for scrips."), false);
     }
 

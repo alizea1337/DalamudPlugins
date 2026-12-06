@@ -4421,6 +4421,6 @@
  "{0}× {1} from {2}": "{0}× {1} von {2}",
  "… and {0} more; the full list is in the debug log (/prov bugreport has it too).": "… und {0} weitere; die vollständige Liste steht im Debug-Protokoll (/prov bugreport enthält sie auch).",
  "Close the crafting log, then resume to plan again with the new settings.": "Schließe das Handwerksnotizbuch und setze dann fort, damit mit den neuen Einstellungen neu geplant wird.",
- "Settings changed. The run keeps its current amounts; pause and resume to plan again with the new settings.": "Einstellungen geändert. Der Lauf behält seine aktuellen Mengen; pausiere und setze fort, damit mit den neuen Einstellungen neu geplant wird.",
+ "Settings changed. What the run is doing now keeps its amounts and its next stops use the new settings; pause and resume to plan everything again with them.": "Einstellungen geändert. Was der Lauf gerade macht, behält seine Mengen, und die nächsten Stationen nutzen die neuen Einstellungen; pausiere und setze fort, um alles damit neu zu planen.",
  "Planning again with the new settings, from what you have now.": "Plane mit den neuen Einstellungen neu, ausgehend von dem, was du jetzt hast."
 }

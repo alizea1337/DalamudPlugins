@@ -14,6 +14,7 @@ internal sealed partial class RunEngine
 {
     private void StartRetainers()
     {
+        TakeAmounts();
         var work = core.Config.Stock.Retainers ? RetainerWork() : new();
         if (work.Count == 0) { StartLearning(); return; }
         Stage = RunStage.Retainers;
@@ -25,6 +26,7 @@ internal sealed partial class RunEngine
     private void StartVendors()
     {
         plans.Invalidate();
+        TakeAmounts();
         var purchases = Purchases();
         if (purchases.Count == 0) { StartHunt(); return; }
         Stage = RunStage.Vendors;
@@ -43,6 +45,7 @@ internal sealed partial class RunEngine
     private void StartHunt()
     {
         plans.RefreshForHunt();
+        TakeAmounts();
         var orders = HuntOrders(out _);
         if (orders.Count == 0) { StartGatherOrCraft(); return; }
         Stage = RunStage.Hunt;

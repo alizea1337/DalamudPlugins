@@ -78,8 +78,8 @@ internal sealed class PlanService : IDisposable
     private bool dirty = true;
     /// <summary>Sees the planning settings change, whichever page or command changed them (main plan only).</summary>
     private readonly PlanningSettingsWatch settingsWatch = new();
-    /// <summary>A planning setting changed: the next rebuild counts a run's held scrip collectables again.</summary>
-    private bool recountScrips;
+    /// <summary>What a run gained in the bags since it began, worked out at each rebuild while <see cref="BagsAtRunStart"/> is set.</summary>
+    private Logic.Planning.BagGains? runGains;
 
     /// <param name="moduleData">The modules' own game data, read along with the catalogue (which starts being read right here).</param>
     public PlanService(Func<Configuration> config, Raphael raphael, IReadOnlyList<CatalogPart> moduleData)
@@ -203,36 +203,44 @@ internal sealed class PlanService : IDisposable
     /// <summary>Call after changing the order or any setting that affects planning.</summary>
     public void Invalidate() => dirty = true;
 
-    /// <summary>
-    /// Goes up each time a planning setting changes (<see cref="SettingsOf"/>). A run compares it with the one it
-    /// planned with, to know its amounts are out of date.
-    /// </summary>
-    public int SettingsRevision => (stockSource ?? this).settingsWatch.Revision;
+    /// <summary>The planning settings as they are now (<see cref="SettingsOf"/>).</summary>
+    public PlanningSettings CurrentSettings => SettingsOf(config());
 
     /// <summary>
-    /// What was owned when the run began, all and high quality, set by a run that planned again mid-way. With
-    /// "Count ordered items I already have" off, the order's items gained since then count against the order
-    /// (<see cref="PlannerOptions.TargetOwnedAtStart"/>). Null: none count.
+    /// The planning settings the current plan was built with. A rebuild follows a change once it has stayed put for a
+    /// moment (<see cref="PlanningSettingsWatch"/>), so a run reads this when it takes its amounts from the plan.
     /// </summary>
-    public (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq)? OwnedAtRunStart
+    public PlanningSettings PlannedSettings { get; private set; }
+
+    /// <summary>
+    /// The main bags when the run began, all and high quality, set by a run that planned again mid-way. With
+    /// "Count ordered items I already have" off, what the bags gained since then counts against the order
+    /// (<see cref="PlannerOptions.TargetGained"/>). Null: none counts.
+    /// </summary>
+    public (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq)? BagsAtRunStart
     {
-        get => ownedAtRunStart;
+        get => bagsAtRunStart;
         set
         {
-            ownedAtRunStart = value;
-            // What the order still needs (and so the scrips it costs) depends on it.
-            recountScrips = true;
+            bagsAtRunStart = value;
             dirty = true;
         }
     }
-    private (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq)? ownedAtRunStart;
+    private (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq)? bagsAtRunStart;
 
-    /// <summary>A copy of what's owned now (as the stock settings count it), all and high quality.</summary>
-    public (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq) OwnedNow()
+    /// <summary>The main bags and crystals now, all and high quality (framework thread); null when they can't be read.</summary>
+    public static (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq)? BagsNow()
     {
-        var source = stockSource ?? this;
-        return (new Dictionary<uint, int>(source.owned), new Dictionary<uint, int>(source.ownedHq));
+        var hq = new Dictionary<uint, int>();
+        return Stock.MainBags(hq) is { } all ? (all, hq) : null;
     }
+
+    /// <summary>
+    /// Rebuilds now and counts the collectables of a run's scrip round again for what's missing under the current
+    /// settings (<see cref="Logic.Scrips.ScripHold"/>). Only the run asks for this, when it plans again on resuming;
+    /// an ordinary rebuild never changes a round under way.
+    /// </summary>
+    public void RebuildCountingScripsAgain() => Rebuild(recountScrips: true);
 
     /// <summary>The settings that change what a plan asks for.</summary>
     public static PlanningSettings SettingsOf(Configuration c) => new(
@@ -262,11 +270,10 @@ internal sealed class PlanService : IDisposable
             autoCheckAt = DateTime.UtcNow.AddSeconds(5);
         if (autoCheckAt is { } at && DateTime.UtcNow >= at) AutoCheck();
 
-        // A planning setting changed (stock sources, counting ordered items, buying, bait, scrips): plan again now,
-        // from the stock as the new settings count it, whoever changed it.
-        if (settingsWatch.Changed(SettingsOf(config())))
+        // A planning setting changed (stock sources, counting ordered items, buying, bait, scrips) and stayed put: plan
+        // again now, from the stock as the new settings count it, whoever changed it.
+        if (settingsWatch.Settled(SettingsOf(config()), DateTime.UtcNow))
         {
-            recountScrips = true;
             dirty = true;
             nextStockCheck = DateTime.MinValue;
         }
@@ -313,34 +320,38 @@ internal sealed class PlanService : IDisposable
     }
 
     /// <summary>Plans the order now (framework thread), and the scrips to earn first when books need more than you have.</summary>
-    public void Rebuild()
+    public void Rebuild() => Rebuild(recountScrips: false);
+
+    private void Rebuild(bool recountScrips)
     {
         var catalog = Catalog;
         if (catalog == null) return;
         dirty = false;
         nextRebuild = DateTime.UtcNow.AddSeconds(10);
         var c = config();
+        PlannedSettings = SettingsOf(c);
         reachable.Clear();
         earning.Clear();
+        runGains = null;
+        if (temporaryOrder == null && bagsAtRunStart is { } start)
+        {
+            var now = BagsNow();
+            runGains = new Logic.Planning.BagGains(start.All, start.Hq, now?.All, now?.Hq);
+        }
         // A run in the middle of earning scrips keeps its collectables (see KeepScripTasks).
         var held = KeepScripTasks?.Invoke() == true ? ScripTasks : Array.Empty<Logic.Scrips.ScripTask>();
-        var recount = recountScrips;
-        recountScrips = false;
         Plan = BuildPlan(Order, catalog);
         ScripTasks = Array.Empty<Logic.Scrips.ScripTask>();
         ScripPlan = Plan.Empty;
-        var tasks = held.ToList();
         // The books and materials still to buy, at their best exchange: the scrips at hand go to the cheapest first,
         // and the next round of collectables earns for the rest, up to the scrip cap (a big batch takes several rounds).
         var costs = ScripCosts().ToList();
         scripBudget = Services.ClientState.IsLoggedIn
             ? Logic.Scrips.ScripBudget.Allocate(costs, GameState.CurrencyCount, ScripCap)
             : Logic.Scrips.ScripBudget.None;
-        // A setting changed what the order needs: the held collectables are counted again for what's missing now.
-        if (recount && tasks.Count > 0) tasks = c.Run.EarnScrips && Services.ClientState.IsLoggedIn ? RecountHeld(tasks, catalog) : new();
-        if (tasks.Count == 0 && c.Run.EarnScrips && Services.ClientState.IsLoggedIn)
-            foreach (var (currency, missing) in scripBudget.ToEarn)
-                if (EasiestEarning(currency, missing, catalog) is { } task) tasks.Add(task);
+        // A round under way stays as it is unless the run asked for it to be counted again (ScripHold).
+        var tasks = Logic.Scrips.ScripHold.Tasks(held, recountScrips, c.Run.EarnScrips && Services.ClientState.IsLoggedIn,
+            scripBudget.ToEarn, (currency, missing) => EasiestEarning(currency, missing, catalog));
         foreach (var task in tasks) earning[task.Option.Currency] = task;
         SeveralScripRounds = earning.Keys.Any(cur => ScripSpend(cur) > ScripCap(cur));
         if (tasks.Count == 0)
@@ -353,23 +364,6 @@ internal sealed class PlanService : IDisposable
         foreach (var t in tasks) scripOrder.Lines.Add(new Logic.Orders.OrderLine(t.Option.ItemId, t.Count, 0, false));
         ScripPlan = BuildPlan(scripOrder, catalog);
         Plan = BuildPlan(Order, catalog); // books now count the scrips the collectables bring in
-    }
-
-    /// <summary>
-    /// The collectables a run is earning with, after a setting changed what the order needs: the same collectable per
-    /// scrip, counted for what's missing now (so those made so far still go to the appraiser); a scrip no longer short
-    /// drops out, one newly short gets the easiest collectable.
-    /// </summary>
-    private List<Logic.Scrips.ScripTask> RecountHeld(List<Logic.Scrips.ScripTask> held, GameCatalog catalog)
-    {
-        var tasks = new List<Logic.Scrips.ScripTask>();
-        foreach (var (currency, missing) in scripBudget.ToEarn)
-        {
-            var kept = held.FirstOrDefault(t => t.Option.Currency == currency);
-            if ((kept != null ? Logic.Scrips.ScripPlanner.Recount(kept, missing) : EasiestEarning(currency, missing, catalog)) is { } task)
-                tasks.Add(task);
-        }
-        return tasks;
     }
 
     /// <summary>
@@ -436,8 +430,7 @@ internal sealed class PlanService : IDisposable
         var options = OptionsFor(catalog);
         if (temporaryOrder == null && order == config().Order && Services.PlayerState.IsLoaded)
             options = options with { TimedGatheringCharacter = Services.PlayerState.ContentId };
-        if (temporaryOrder == null && OwnedAtRunStart is { } start)
-            options = options with { TargetOwnedAtStart = (id, hq) => (hq ? start.Hq : start.All).GetValueOrDefault(id) };
+        if (runGains is { } gains) options = options with { TargetGained = gains.Of };
         return exactRecipe != null && order == temporaryOrder
             ? Planner.CraftOnce(exactRecipe, catalog, owned, options)
             : Planner.Build(order, catalog, owned, options);

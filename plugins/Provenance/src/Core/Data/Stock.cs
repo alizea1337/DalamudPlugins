@@ -33,6 +33,20 @@ internal static unsafe class Stock
         return counts;
     }
 
+    /// <summary>
+    /// The main bags and crystals as <see cref="Snapshot"/> counts them (collectables too), whatever the stock settings:
+    /// where a run's made, gathered and bought items land. Null when the inventory can't be read.
+    /// </summary>
+    public static Dictionary<uint, int>? MainBags(Dictionary<uint, int>? hq = null)
+    {
+        hq?.Clear();
+        var counts = new Dictionary<uint, int>();
+        var manager = InventoryManager.Instance();
+        if (manager == null) return null;
+        Add(manager, Bags, counts, hq);
+        return counts;
+    }
+
     /// <summary>Bags and saddlebag only (what a craft or a vendor can use without visiting a retainer).</summary>
     public static Dictionary<uint, int> OnHand(Configuration config)
     {

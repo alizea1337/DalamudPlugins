@@ -24,22 +24,61 @@ public readonly record struct PlanningSettings(
     };
 }
 
-/// <summary>Sees the planning settings change: each change is a new <see cref="Revision"/>.</summary>
+/// <summary>
+/// Sees the planning settings change, once they have stayed put for a moment: typing a price into a box passes several
+/// values on the way, and only the one it rests at is worth planning with.
+/// </summary>
 public sealed class PlanningSettingsWatch
 {
-    private PlanningSettings? seen;
+    /// <summary>How long a changed value has to stay before it counts.</summary>
+    public static readonly TimeSpan Quiet = TimeSpan.FromSeconds(0.5);
 
-    /// <summary>How many times the settings changed since the first look.</summary>
-    public int Revision { get; private set; }
+    private PlanningSettings? applied;
+    private PlanningSettings? pending;
+    private DateTime pendingSince;
 
-    /// <summary>True when <paramref name="now"/> differs from the settings seen last; the first look is no change.</summary>
-    public bool Changed(PlanningSettings now)
+    /// <summary>
+    /// True once when <paramref name="now"/> differs from the settings last applied and has not changed for
+    /// <see cref="Quiet"/>; the first look is no change, and a change undone before it settles is none either.
+    /// </summary>
+    public bool Settled(PlanningSettings now, DateTime at)
     {
-        if (seen == now) return false;
-        var first = seen == null;
-        seen = now;
-        if (first) return false;
-        Revision++;
+        if (applied == null) { applied = now; return false; }
+        if (now == applied) { pending = null; return false; }
+        if (pending != now) { pending = now; pendingSince = at; return false; }
+        if (at - pendingSince < Quiet) return false;
+        applied = now;
+        pending = null;
+        return true;
+    }
+}
+
+/// <summary>
+/// The planning settings a run's current amounts were taken with. The run compares values, not a count of changes:
+/// a setting changed and changed back leaves it as planned, and a stage that took its amounts from the rebuilt plan is
+/// up to date.
+/// </summary>
+public sealed class PlannedSettings
+{
+    private PlanningSettings? taken;
+    private bool noted;
+
+    /// <summary>The run took its amounts from a plan built with these settings.</summary>
+    public void Take(PlanningSettings settings)
+    {
+        taken = settings;
+        noted = false;
+    }
+
+    /// <summary>The settings now differ from those the run's amounts were taken with.</summary>
+    public bool OutOfDate(PlanningSettings now) => taken is { } t && t != now;
+
+    /// <summary>True once while the run is out of date (more keystrokes in the same box don't say it again).</summary>
+    public bool NoteDue(PlanningSettings now)
+    {
+        if (!OutOfDate(now)) { noted = false; return false; }
+        if (noted) return false;
+        noted = true;
         return true;
     }
 }

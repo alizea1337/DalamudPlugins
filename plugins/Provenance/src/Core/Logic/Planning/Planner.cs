@@ -221,7 +221,7 @@ public static class Planner
                 : owned.GetValueOrDefault(id));
             // A run planning again mid-way counts what it made or gathered since it began, never what was there before.
             var stock = !ignoreStock ? held
-                : exactRecipe == null && options.TargetOwnedAtStart is { } atStart ? Math.Max(0, held - atStart(id, hqOnly))
+                : exactRecipe == null && options.TargetGained is { } gained ? Math.Clamp(gained(id, hqOnly), 0, held)
                 : 0;
             var needed = other;
             if (isBait)

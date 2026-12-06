@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
@@ -47,27 +48,89 @@ public class PlanSettingsChangeTests
         Assert.True(options.PreferVendor);
     }
 
+    private static readonly DateTime T0 = new(2026, 12, 6, 10, 0, 0);
+
     [Fact]
-    public void A_planning_setting_change_is_seen_once_and_counts_a_new_revision()
+    public void A_setting_change_is_applied_once_it_stays_put()
     {
+        // Typing 2500 into the vendor cap passes 2, 25 and 250 first: only the value it rests at is planned with.
         var watch = new PlanningSettingsWatch();
-        Assert.False(watch.Changed(Settings()));          // the first look is no change
-        Assert.False(watch.Changed(Settings()));
-        Assert.True(watch.Changed(Settings(countOwned: false)));
-        Assert.False(watch.Changed(Settings(countOwned: false)));
-        Assert.True(watch.Changed(Settings(countOwned: false, vendorCap: 0)));
-        Assert.Equal(2, watch.Revision);
+        Assert.False(watch.Settled(Settings(), T0));                       // the first look is no change
+        Assert.False(watch.Settled(Settings(vendorCap: 2), T0.AddSeconds(1)));
+        Assert.False(watch.Settled(Settings(vendorCap: 25), T0.AddSeconds(1.2)));
+        Assert.False(watch.Settled(Settings(vendorCap: 2500), T0.AddSeconds(1.4)));
+        Assert.True(watch.Settled(Settings(vendorCap: 2500), T0.AddSeconds(2)));
+        Assert.False(watch.Settled(Settings(vendorCap: 2500), T0.AddSeconds(3)));
     }
 
     [Fact]
-    public void Planning_again_mid_run_with_count_owned_off_keeps_what_the_run_already_made()
+    public void A_change_and_back_before_it_settles_is_no_change()
     {
-        // 3 bows in the bags when the run began, 2 crafted since: with the option off, 4 more than the 3 means 2 to go.
-        var owned = new Dictionary<uint, int> { [Bow] = 5 };
-        var options = new PlannerOptions { CountOwnedTargets = false, TargetOwnedAtStart = (id, _) => id == Bow ? 3 : 0 };
+        var watch = new PlanningSettingsWatch();
+        watch.Settled(Settings(), T0);
+        Assert.False(watch.Settled(Settings(countOwned: false), T0.AddSeconds(1)));
+        Assert.False(watch.Settled(Settings(), T0.AddSeconds(1.1)));
+        Assert.False(watch.Settled(Settings(), T0.AddSeconds(5)));
+    }
+
+    [Fact]
+    public void A_run_is_out_of_date_only_while_the_settings_differ_from_those_it_planned_with()
+    {
+        // A revision count called A, B, A two changes; the value comparison sees the run is as planned.
+        var run = new PlannedSettings();
+        run.Take(Settings());
+        Assert.True(run.OutOfDate(Settings(countOwned: false)));
+        Assert.False(run.OutOfDate(Settings()));
+        // A stage that took its amounts from the rebuilt plan (after a scrip round, say) is up to date with it.
+        run.Take(Settings(countOwned: false));
+        Assert.False(run.OutOfDate(Settings(countOwned: false)));
+    }
+
+    [Fact]
+    public void The_note_comes_once_while_the_run_is_out_of_date()
+    {
+        var run = new PlannedSettings();
+        run.Take(Settings());
+        Assert.True(run.NoteDue(Settings(vendorCap: 2)));
+        Assert.False(run.NoteDue(Settings(vendorCap: 25)));    // more keystrokes in the same box
+        Assert.False(run.NoteDue(Settings(vendorCap: 250)));
+        Assert.False(run.NoteDue(Settings()));                 // back as planned: no note, and the next change notes again
+        Assert.True(run.NoteDue(Settings(countOwned: false)));
+        run.Take(Settings(countOwned: false));
+        Assert.True(run.NoteDue(Settings(countOwned: false, vendorCap: 0)));
+    }
+
+    [Theory]
+    // 4 bows ordered, the option off, 3 bows on a retainer, 2 crafted into the bags since the start.
+    [InlineData(2)]   // "Retainers" unticked when planning again: the plan counts 2 owned
+    [InlineData(5)]   // ticked: the plan counts 5 owned
+    public void Planning_again_mid_run_counts_what_the_bags_gained_whatever_the_stock_sources(int ownedNow)
+    {
+        var gains = new BagGains(new Dictionary<uint, int>(), new Dictionary<uint, int>(),
+            new Dictionary<uint, int> { [Bow] = 2 }, new Dictionary<uint, int>());
+        var owned = new Dictionary<uint, int> { [Bow] = ownedNow };
+        var options = new PlannerOptions { CountOwnedTargets = false, TargetGained = gains.Of };
         Assert.Equal(2, Planner.Build(Bows(4), Catalog, owned, options)[Bow]!.Crafts);
-        // Without a run behind it the order still starts in full on top of the bags.
+        // Without a run behind it the order still starts in full on top of what's owned.
         Assert.Equal(4, Planner.Build(Bows(4), Catalog, owned, new PlannerOptions())[Bow]!.Crafts);
+    }
+
+    [Fact]
+    public void What_the_bags_gained_counts_only_while_the_stock_settings_still_count_it()
+    {
+        // 2 crafted, then moved where the stock settings no longer look: the plan doesn't count what it can't see.
+        var gains = new BagGains(new Dictionary<uint, int>(), new Dictionary<uint, int>(),
+            new Dictionary<uint, int> { [Bow] = 2 }, new Dictionary<uint, int>());
+        var options = new PlannerOptions { TargetGained = gains.Of };
+        Assert.Equal(3, Planner.Build(Bows(4), Catalog, new Dictionary<uint, int> { [Bow] = 1 }, options)[Bow]!.Crafts);
+    }
+
+    [Fact]
+    public void Bags_that_lost_items_or_could_not_be_read_gain_nothing()
+    {
+        var start = new Dictionary<uint, int> { [Bow] = 5 };
+        Assert.Equal(0, new BagGains(start, start, new Dictionary<uint, int> { [Bow] = 3 }, new Dictionary<uint, int>()).Of(Bow, false));
+        Assert.Equal(0, new BagGains(start, start, null, null).Of(Bow, false));
     }
 
     [Fact]
@@ -77,12 +140,10 @@ public class PlanSettingsChangeTests
         order.Add(Bow, 4, hq: true);
         var owned = new Dictionary<uint, int> { [Bow] = 9 };
         var hq = new Dictionary<uint, int> { [Bow] = 4 };
-        // 1 HQ bow at the start, 3 HQ ones made since; the NQ ones never count for an HQ line.
-        var options = new PlannerOptions
-        {
-            HqOwned = id => hq.GetValueOrDefault(id),
-            TargetOwnedAtStart = (id, hqOnly) => id != Bow ? 0 : hqOnly ? 1 : 2,
-        };
+        // 1 HQ bow in the bags at the start, 4 now: 3 HQ ones made since; the NQ ones never count for an HQ line.
+        var gains = new BagGains(new Dictionary<uint, int> { [Bow] = 2 }, new Dictionary<uint, int> { [Bow] = 1 },
+            new Dictionary<uint, int> { [Bow] = 9 }, new Dictionary<uint, int> { [Bow] = 4 });
+        var options = new PlannerOptions { HqOwned = id => hq.GetValueOrDefault(id), TargetGained = gains.Of };
         Assert.Equal(1, Planner.Build(order, Catalog, owned, options)[Bow]!.Crafts);
     }
 
@@ -94,7 +155,8 @@ public class PlanSettingsChangeTests
         order.Add(TimedLog, 20);
         order.Lines[0].TimedGathered = new() { [1] = 7 };
         var owned = new Dictionary<uint, int> { [TimedLog] = 47 };
-        var options = new PlannerOptions { TimedGatheringCharacter = 1, TargetOwnedAtStart = (id, _) => id == TimedLog ? 40 : 0 };
+        var gains = new BagGains(new Dictionary<uint, int> { [TimedLog] = 40 }, new Dictionary<uint, int>(), owned, new Dictionary<uint, int>());
+        var options = new PlannerOptions { TimedGatheringCharacter = 1, TargetGained = gains.Of };
         var line = Planner.Build(order, Catalog, owned, options)[TimedLog]!;
         Assert.Equal(7, line.Covered);
         Assert.Equal(13, line.Remaining);
@@ -116,4 +178,51 @@ public class PlanSettingsChangeTests
     [Fact]
     public void A_scrip_no_longer_short_is_no_longer_earned()
         => Assert.Null(ScripPlanner.Recount(new ScripTask(Rarefied, 4, 120), missing: 0));
+
+    private static readonly CollectableOption Other = Rarefied with { ItemId = 901, LowReward = 60 };
+    private static readonly Dictionary<uint, int> NothingShort = new();
+
+    [Fact]
+    public void A_round_under_way_keeps_its_collectables_whatever_the_settings_until_the_run_asks()
+    {
+        // Earning switched off and nothing short any more: a running round still finishes what it set out to make.
+        var held = new[] { new ScripTask(Rarefied, 4, 120) };
+        Assert.Equal(held, ScripHold.Tasks(held, recount: false, earnScrips: false, NothingShort, (_, _) => null));
+    }
+
+    [Fact]
+    public void Asked_to_count_again_the_round_keeps_its_collectable_for_the_new_shortfall()
+    {
+        var held = new[] { new ScripTask(Rarefied, 4, 120) };
+        var tasks = ScripHold.Tasks(held, recount: true, earnScrips: true, new Dictionary<uint, int> { [1] = 200 },
+            (_, _) => new ScripTask(Other, 1, 60));
+        Assert.Equal(new[] { new ScripTask(Rarefied, 7, 210) }, tasks);
+    }
+
+    [Fact]
+    public void Asked_to_count_again_with_nothing_short_or_earning_off_the_round_ends()
+    {
+        var held = new[] { new ScripTask(Rarefied, 4, 120) };
+        Assert.Empty(ScripHold.Tasks(held, recount: true, earnScrips: true, NothingShort, (_, _) => null));
+        Assert.Empty(ScripHold.Tasks(held, recount: true, earnScrips: false, new Dictionary<uint, int> { [1] = 200 }, (_, _) => null));
+    }
+
+    [Fact]
+    public void Without_a_round_under_way_the_easiest_collectable_is_picked_while_earning_is_on()
+    {
+        var short60 = new Dictionary<uint, int> { [1] = 60 };
+        var pick = new ScripTask(Other, 1, 60);
+        Assert.Equal(new[] { pick }, ScripHold.Tasks(Array.Empty<ScripTask>(), false, true, short60, (_, _) => pick));
+        Assert.Empty(ScripHold.Tasks(Array.Empty<ScripTask>(), false, false, short60, (_, _) => pick));
+    }
+
+    [Fact]
+    public void Collectables_of_a_dropped_round_still_in_the_bags_are_turned_in_first()
+    {
+        var held = new[] { new ScripTask(Rarefied, 4, 120) };
+        var inBags = new Dictionary<uint, int> { [900] = 3 };
+        Assert.Equal(new[] { 900u }, ScripHold.TurnInFirst(held, Array.Empty<ScripTask>(), id => inBags.GetValueOrDefault(id)));
+        Assert.Empty(ScripHold.TurnInFirst(held, new[] { new ScripTask(Rarefied, 7, 210) }, id => inBags.GetValueOrDefault(id)));
+        Assert.Empty(ScripHold.TurnInFirst(held, Array.Empty<ScripTask>(), _ => 0));
+    }
 }
