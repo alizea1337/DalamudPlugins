@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.4
+
+**Collectables you already have count towards scrips**
+
+- **Earning scrips.** When a run earns scrips first, collectables of the same kind already in your bags (at or above the appraiser's minimum collectability) now count: the run gathers only the rest and turns the ones you had in with them. If you already have enough, it only turns them in. *Count ordered items I already have* no longer changes this.
+
 ## 0.35.3
 
 **Housing items left out of the crafting log**
