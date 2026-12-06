@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Buying at the scrip exchange works again**\n\n- **Scrip exchange.** Items that don't stack (such as the folklore tomes at Rowena's representative) weren't recognised in the exchange list, so the run stopped with \"Couldn't find … in the exchange\". Each row is now checked against the shop's own entry (item, amount and price) before anything is bought, and the debug log says what the window listed when a purchase doesn't go through.\r\n",
+    "Changelog": "**A Crafter page, Cosmic mission picks, and buying at the scrip exchange**\n\n- **Crafter page.** A new page under *Run* crafts the recipe open in the game's crafting log as often as you ask, or as often as your bags allow. It uses only what is in your bags (parts are crafted from them too), shows what the solver will do first, and repairs, eats and extracts materia as runs do.\n- **Scrip exchange.** The exchange's confirmation is now recognised, so buying the folklore tomes (and the like) at a scrip exchange goes through. If a confirmation doesn't check out, the debug log says which check failed.\n- **Cosmic Exploration: master missions.** With *Master missions* ticked, Provenance now reads the board's Tool Mastery tab and takes those missions first when they bring your goal something. Every mission it leaves out is logged with the reason.\n- **Cosmic Exploration: Selected missions.** A new goal for doing missions on gold: tick the missions you want (those not yet on gold are ticked for you); the loop takes a ticked one whenever it is on the board and does other missions meanwhile.\n- **Logbook.** A vendor that can't be reached or talked to no longer stops the whole batch: Provenance buys from another vendor, and only the recipes that need something no other vendor sells are left out. Recipes tried one at a time no longer wait by a closed timed node.\n- **Crafting in your house.** Rooms whose furniture used to hide the floor from Provenance's map are walkable again.\n- **Aethernet at Foundation.** Provenance no longer stands re-planning beside the crystal for seconds before using it.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.36.2.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.36.2/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.36.2/latest.zip",
+    "AssemblyVersion": "0.37.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.37.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.37.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1796587155
+    "LastUpdate": 1796590303
   }
 ]
