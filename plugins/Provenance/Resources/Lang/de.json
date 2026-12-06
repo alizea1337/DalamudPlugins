@@ -339,6 +339,7 @@
  "Bought {0:N0} {1} for {2:N0} {3}.": "{0:N0} {1} für {2:N0} {3} gekauft.",
  "Bought {0} for {1:N0} {2}.": "{0} für {1:N0} {2} gekauft.",
  "Bought {0}× {1} from {2}.": "{0}× {1} von {2} gekauft.",
+ "{0}; buying {1} from {2} instead.": "{0}; {1} wird stattdessen bei {2} gekauft.",
  "Brackets group.": "Klammern gruppieren.",
  "Bright white": "Strahlendes Weiß",
  "Bring in a Teamcraft list: a link, an import string or copied text.": "Eine Teamcraft-Liste übernehmen: ein Link, ein Importtext oder kopierter Text.",

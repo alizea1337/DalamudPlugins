@@ -220,7 +220,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         hosted = owner != null;
         Crafter = new Crafter(core, Add);
         Crafter.Crafted += OnCrafted;
-        Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending);
+        Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         Retainers = new RetainerRun(core, Add);
         Books = new BookBuyer(core, Add);
         TurnIn = new Appraiser(core, Add);
@@ -244,6 +244,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     public IReadOnlyList<GatherTarget> Targets { get; private set; } = Array.Empty<GatherTarget>();
     public Crafter Crafter { get; }
     public Shopper Shopper { get; }
+    /// <summary>The items the run's failure belongs to (a vendor that turned it away, a monster it couldn't find); empty when it is the whole run's.</summary>
+    public IReadOnlyCollection<uint> FailedItems { get; private set; } = [];
     public RetainerRun Retainers { get; }
     public BookBuyer Books { get; }
     public Hunter Hunt { get; }
@@ -333,6 +335,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         DebugLog.Write("run", $"order \"{plans.Order.Name}\": " + string.Join(", ", plans.Order.Lines.Select(l => $"{l.Quantity}x {l.ItemId}{(l.Hq ? " HQ" : "")}")));
 
         log.Clear();
+        FailedItems = [];
         consumed.Clear();
         knockOuts = 0;
         knockedOut = false;
@@ -464,8 +467,14 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         {
             case RunStage.Learn: TickLearning(); break;
             case RunStage.Retainers: TickErrand(Retainers.Finished, Retainers.Failure, Retainers.IsPaused, Retainers.Status, StartLearning); break;
-            case RunStage.Vendors: TickErrand(Shopper.Finished, Shopper.Failure, Shopper.IsPaused, Shopper.Status, StartHunt); break;
-            case RunStage.Hunt: TickErrand(Hunt.Finished, Hunt.Failure, Hunt.IsPaused, Hunt.Status, StartGatherOrCraft); break;
+            case RunStage.Vendors:
+                if (Shopper.Failure != null) FailedItems = Shopper.FailedItems;
+                TickErrand(Shopper.Finished, Shopper.Failure, Shopper.IsPaused, Shopper.Status, StartHunt);
+                break;
+            case RunStage.Hunt:
+                if (Hunt.Failure != null) FailedItems = Hunt.FailedItems;
+                TickErrand(Hunt.Finished, Hunt.Failure, Hunt.IsPaused, Hunt.Status, StartGatherOrCraft);
+                break;
             case RunStage.Return: TickReturn(); break;
             case RunStage.ToPlace: TickToPlace(); break;
             case RunStage.Gather: TickGathering(); break;

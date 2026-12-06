@@ -70,6 +70,11 @@ internal interface ILogBatchWorker : ILogWorker
     void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack);
     /// <summary>Entries of the last batch left out (entry id → why).</summary>
     IReadOnlyDictionary<uint, string> LeftOut { get; }
+    /// <summary>
+    /// The entries the last batch's failure belongs to (a vendor that turned the run away: the entries that need what it
+    /// sells); empty when it belongs to the whole run.
+    /// </summary>
+    IReadOnlyCollection<uint> FailedFor => [];
     /// <summary>The last batch handed back to wait for a timed node: when it opens and the items still to get.</summary>
     (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack { get; }
     /// <summary>The id of the entry being crafted now, or 0.</summary>

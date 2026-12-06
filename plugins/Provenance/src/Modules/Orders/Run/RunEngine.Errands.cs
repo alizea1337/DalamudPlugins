@@ -82,5 +82,5 @@ internal sealed partial class RunEngine
         return result.Select(kv => (kv.Key, kv.Value.Name, kv.Value.Items)).ToList();
     }
 
-    private List<Purchase> Purchases() => MaterialStops.Purchases(core, ActivePlan, Add);
+    private List<Purchase> Purchases() => MaterialStops.Purchases(core, ActivePlan, Add, Shopper.TurnedAway);
 }

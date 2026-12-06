@@ -64,6 +64,8 @@ internal sealed unsafe class Hunter
 
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
+    /// <summary>The drop the failure belongs to (its monster couldn't be found); empty when it is the whole hunt's.</summary>
+    public IReadOnlyCollection<uint> FailedItems { get; private set; } = [];
     public string UnconfirmedReason => calm.UnconfirmedReason;
     public bool UnsafeToContinue => failureKind != FailureKind.Ordinary;
     public bool PostDrop => calm.Active || IsPaused && orders.Count == 0;
@@ -94,6 +96,7 @@ internal sealed unsafe class Hunter
         classJob = combatJob;
         kit = BasicCombo.For(combatJob);
         Failure = null;
+        FailedItems = [];
         IsPaused = false;
         PausedUnderAttack = false;
         pauseRequested = false;
@@ -513,6 +516,7 @@ internal sealed unsafe class Hunter
         spotIndex++;
         if (spotIndex >= Current.Spots.Count * 3)
         {
+            FailedItems = [Current.ItemId];
             Fail(L($"Couldn't find {Current.Spots[0].Name} for {Name(Current.ItemId)}; get the rest yourself."));
             return;
         }

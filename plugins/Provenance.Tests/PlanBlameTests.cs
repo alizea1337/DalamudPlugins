@@ -82,6 +82,22 @@ public sealed class PlanBlameTests
     }
 
     [Fact]
+    public void A_vendor_that_turns_the_run_away_blames_only_the_entries_that_need_what_it_sells()
+    {
+        var catalog = new FakeCatalog();
+        var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (FancyDye, 1), (Ingot, 1));
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var lumber = catalog.RecipesFor(Lumber)[0];
+        var batch = new[] { ingot, charm, lumber };
+        var plan = Planner.CraftEachOnce(batch, catalog, new Dictionary<uint, int>(), new PlannerOptions());
+
+        Assert.Equal(new[] { charm.RecipeId }, PlanBlame.RecipesNeeding(plan, batch, [FancyDye]));
+        // Ore goes into the ingot and, through it, into the charm: both need it, the lumber doesn't.
+        Assert.Equal(new[] { ingot.RecipeId, charm.RecipeId }, PlanBlame.RecipesNeeding(plan, batch, [Ore]));
+        Assert.Empty(PlanBlame.RecipesNeeding(plan, batch, []));
+    }
+
+    [Fact]
     public void A_problem_no_entry_can_be_blamed_for_fails_the_whole_batch()
     {
         var catalog = new FakeCatalog();

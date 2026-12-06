@@ -332,7 +332,10 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             var alone = retryAlone.Dequeue();
             if (worker.Recorded(alone) != false) return;
             if (beforeEntry?.Invoke() is { } busy) { Hold(busy); return; }
-            StartBatch(batcher, [new LogBatchCandidate(alone, batcher.Probe(alone))], new Dictionary<LogEntry, Rank>(), now, handBack: false);
+            // Like any batch, it may hand back for a closed timed node while there is other work to turn to (0.36.1
+            // report: an entry tried alone stood 27 minutes by a closed node with seven others still to try).
+            StartBatch(batcher, [new LogBatchCandidate(alone, batcher.Probe(alone))], new Dictionary<LogEntry, Rank>(), now,
+                handBack: retryAlone.Count > 0 || ready.Count > 0);
             return;
         }
 
@@ -504,6 +507,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             return;
         }
         leftOut = batcher.LeftOut.ToDictionary();
+        var failedFor = batcher.FailedFor.ToHashSet();
         var handedBack = batcher.WindowHandBack;
         worker.Cancel();
         if (requestedStop is { } stop) { End(stop, stopProblem); return; }
@@ -535,6 +539,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         retryFirst = false;
         if (handedBack is { } back && failure == null && open.Count > 0)
         {
+            // An entry tried alone that went to wait says nothing about the batch's failure: the next one tried alone is the first test.
+            retryFirst = firstAlone;
             Park(open, back, batcher.TimedLead);
             AfterBatch();
             return;
@@ -549,6 +555,21 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         if (failure != null && open.Count > 0)
         {
+            // A failure that belongs to some of the entries (a vendor that turned the run away: the entries that need what it
+            // sells) leaves those out; the rest go back into the queue and are planned again, without what failed.
+            var blamed = open.Where(e => failedFor.Contains(e.Id)).ToList();
+            if (blamed.Count > 0)
+            {
+                foreach (var entry in blamed)
+                {
+                    failed[entry] = failure;
+                    notes.Add(L($"{entry.Name} left out: {failure.TrimEnd('.')}."));
+                }
+                foreach (var entry in open.Except(blamed))
+                    ready.Enqueue(entry, batchFacts.TryGetValue(entry, out var f) ? f.Rank : (false, 0, entry.Level, entry.JobId, entry.Id));
+                AfterBatch();
+                return;
+            }
             if (firstAlone && failure == retryReason)
             {
                 // The first entry alone failed the same way: the reason is the run's, and every entry shares it.

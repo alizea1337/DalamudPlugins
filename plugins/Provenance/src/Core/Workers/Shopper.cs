@@ -39,14 +39,35 @@ internal sealed unsafe class Shopper
     private int talkTries;
     private bool pauseRequested;
 
+    /// <summary>Another vendor for an item, leaving out the NPCs named; null when there's none. Null: no other vendor is tried.</summary>
+    private readonly Func<uint, IReadOnlySet<uint>, VendorOffer?>? otherVendor;
+    /// <summary>NPCs that turned this shopper away (couldn't be reached, found or talked to), for as long as it lives.</summary>
+    private readonly HashSet<uint> turnedAway = new();
+
     /// <param name="gilBudget">Gil this shopper may still spend under its owner's limit (null: no limit).</param>
-    public Shopper(CoreContext core, Action<string, bool> log, Func<long?> gilBudget, VendorSpending? spending = null)
+    /// <param name="otherVendor">
+    /// Another vendor for an item, leaving out the NPCs given: when a vendor can't be reached, found or talked to, what it
+    /// was to sell is bought there instead. Null: such a vendor fails the purchases.
+    /// </param>
+    public Shopper(CoreContext core, Action<string, bool> log, Func<long?> gilBudget, VendorSpending? spending = null,
+        Func<uint, IReadOnlySet<uint>, VendorOffer?>? otherVendor = null)
     {
         this.core = core;
         this.log = log;
         this.gilBudget = gilBudget;
         this.spending = spending;
+        this.otherVendor = otherVendor;
     }
+
+    /// <summary>NPCs that turned this shopper away; a new plan prefers other vendors.</summary>
+    public IReadOnlySet<uint> TurnedAway => turnedAway;
+
+    /// <summary>
+    /// The items the failure belongs to: those the vendor that couldn't be reached, found or talked to was to sell (and no
+    /// other vendor could). Empty when the failure isn't one vendor's (a question that isn't the shop's, a purchase the
+    /// shop didn't confirm).
+    /// </summary>
+    public IReadOnlyCollection<uint> FailedItems { get; private set; } = [];
 
     public string Status { get; private set; } = "";
 
@@ -64,6 +85,7 @@ internal sealed unsafe class Shopper
         stops.AddRange(purchases.Where(p => p.Amount > 0).GroupBy(p => p.Offer.NpcId));
         stopIndex = 0;
         Failure = null;
+        FailedItems = [];
         IsPaused = false;
         pauseRequested = false;
         startCounts = stops.SelectMany(g => g).Select(p => p.ItemId).Distinct().ToDictionary(id => id, GameState.BagCount);
@@ -115,7 +137,7 @@ internal sealed unsafe class Shopper
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure!); return; }
+                if (travel.Current == Travel.State.Failed) { FailAtStop(travel.Failure!); return; }
                 if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(15); }
                 return;
 
@@ -151,12 +173,12 @@ internal sealed unsafe class Shopper
         if (failureWindow.Open()) { step = Step.Buying; return; }
         if (Interact.Menu() != null) { step = Step.Menu; return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline) { Fail(L($"{offer.NpcName} didn't answer.")); return; }
+        if (DateTime.UtcNow > deadline) { FailAtStop(L($"{offer.NpcName} didn't answer.")); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId);
-        if (npc == null) { Fail(L($"Couldn't find {offer.NpcName} here.")); return; }
+        if (npc == null) { FailAtStop(L($"Couldn't find {offer.NpcName} here.")); return; }
         Status = L($"Talking to {offer.NpcName}");
-        if (Interact.Refusal(npc) is { } why) { Fail(L($"Couldn't talk to {offer.NpcName}: {why}.")); return; }
-        if (++talkTries > 6) { Fail(L($"Couldn't talk to {offer.NpcName}.")); return; }
+        if (Interact.Refusal(npc) is { } why) { FailAtStop(L($"Couldn't talk to {offer.NpcName}: {why}.")); return; }
+        if (++talkTries > 6) { FailAtStop(L($"Couldn't talk to {offer.NpcName}.")); return; }
         if (Interact.With(npc)) failureWindow.Contacted(npc.GameObjectId);
         Wait(1);
     }
@@ -269,6 +291,36 @@ internal sealed unsafe class Shopper
                 && Questions.Answer(PurchaseQuestion.Value, yes: false) == QuestionAnswer.Answered, this);
         if (!OtherPurchasePending && step is Step.Talk or Step.Menu or Step.Buying or Step.Closing) Interact.Close("Shop");
         step = Step.Idle;
+    }
+
+    /// <summary>
+    /// This stop's vendor couldn't be reached, found or talked to (0.36.1 report: the game kept refusing the talk to
+    /// Pasdevillet across his stall's counter). What it was to sell is bought from other vendors when each item has one and
+    /// nothing of this conversation is open; otherwise the shopper fails, and the failure belongs to those items.
+    /// </summary>
+    private void FailAtStop(string message)
+    {
+        var npc = Stop.First().Offer;
+        turnedAway.Add(npc.NpcId);
+        var left = Stop.Where(p => Bought(p.ItemId) < p.Amount).ToList();
+        var instead = left.Select(p => otherVendor?.Invoke(p.ItemId, turnedAway) is { } o ? p with { Offer = o } : null).ToList();
+        if (instead.Count > 0 && instead.All(p => p != null) && !(spending?.PendingFor(this) > 0) && !Scene.Busy
+            && Interact.Menu() == null && !Interact.IsOpen("Shop"))
+        {
+            travel.Cancel();
+            var names = string.Join(", ", left.Select(p => core.Plans.Catalog!.ItemName(p.ItemId)));
+            var others = string.Join(", ", instead.Select(p => p!.Offer.NpcName).Distinct());
+            log(L($"{message.TrimEnd('.')}; buying {names} from {others} instead."), false);
+            // The stops after this one stay; one of them may be the new vendor already.
+            var rest = instead.Select(p => p!).Concat(stops.Skip(stopIndex + 1).SelectMany(g => g)).GroupBy(p => p.Offer.NpcId).ToList();
+            stops.RemoveRange(stopIndex, stops.Count - stopIndex);
+            stops.AddRange(rest);
+            StartStop();
+            Wait(0.5);
+            return;
+        }
+        FailedItems = left.Select(p => p.ItemId).Distinct().ToList();
+        Fail(message);
     }
 
     private void Fail(string message)

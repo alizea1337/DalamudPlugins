@@ -130,6 +130,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
     // A log entry's id is its recipe's id, so the production's recipe ids are entry ids.
     public IReadOnlyDictionary<uint, string> LeftOut => unavailable.Count == 0 ? core.RecipeProduction.LeftOut
         : core.RecipeProduction.LeftOut.Concat(unavailable).GroupBy(kv => kv.Key).ToDictionary(g => g.Key, g => g.First().Value);
+    public IReadOnlyCollection<uint> FailedFor => failure == null ? core.RecipeProduction.FailedFor : [];
     public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => failure == null ? core.RecipeProduction.WindowHandBack : null;
     public uint Crafting => failure == null ? core.RecipeProduction.CraftingRecipeId : 0;
     public LogBatchLimits Limits() => new(Stock.FreeSlots(), core.Config.Security.MinFreeSlots, core.RecipeProduction.GilLeft);

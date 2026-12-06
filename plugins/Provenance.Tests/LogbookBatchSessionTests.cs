@@ -25,6 +25,7 @@ public class LogbookBatchSessionTests
         public readonly Dictionary<uint, LogBatchFacts> Facts = [];
         public readonly List<(uint[] Ids, bool HandBack)> Batches = [];
         public Dictionary<uint, string> Left = [];
+        public IReadOnlyCollection<uint> FailedFor { get; set; } = [];
         public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? HandBack;
         public LogBatchLimits Room = new(100, 5, null);
         public uint CraftingNow;
@@ -48,6 +49,7 @@ public class LogbookBatchSessionTests
             Stopping = Finished = false;
             Failure = null;
             Left = [];
+            FailedFor = [];
             HandBack = null;
         }
         public LogBatchFacts Probe(LogEntry entry)
@@ -196,7 +198,62 @@ public class LogbookBatchSessionTests
         worker.Finished = true;
         Frames(run, Now.AddMinutes(3));
         Assert.Equal(Ids(Pick), worker.Batches[3].Ids);
-        Assert.All(worker.Batches.Skip(1), b => Assert.False(b.HandBack));
+        // Each may hand back for a closed timed node while others are still to try; the last has nothing to turn to.
+        Assert.Equal(new[] { true, true, false }, worker.Batches.Skip(1).Select(b => b.HandBack));
+    }
+
+    [Fact]
+    public void An_entry_tried_alone_after_a_failed_batch_works_on_the_others_while_its_timed_node_is_closed()
+    {
+        var worker = new Worker();
+        var run = Make(worker, File, Saw, Pick);
+        Frames(run, Now);
+        worker.Failure = "The run could not buy Iron Ore.";
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+        Assert.Equal(Ids(File), worker.Batches[1].Ids);
+        Assert.True(worker.Batches[1].HandBack);
+
+        worker.HandBack = (Now.AddMinutes(45), new uint[] { Ore });
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(2));
+
+        Assert.Contains(run.TakeNotes(), n => n.StartsWith("Only closed timed nodes left for Iron File;"));
+        Assert.Equal(Ids(Saw), worker.Batches[2].Ids);
+    }
+
+    [Fact]
+    public void A_purchase_that_fails_leaves_out_only_the_entries_that_need_the_item_and_the_rest_go_on()
+    {
+        var worker = new Worker();
+        var run = Make(worker, File, Saw, Pick);
+        Frames(run, Now);
+        worker.Failure = "Couldn't talk to Pasdevillet: the game doesn't let the character do that from where it stands.";
+        worker.FailedFor = [Saw.Id];
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+
+        var notes = run.TakeNotes();
+        Assert.Contains(notes, n => n == "Iron Saw left out: Couldn't talk to Pasdevillet: the game doesn't let the character do that from where it stands.");
+        Assert.DoesNotContain(notes, n => n == "Trying the failed batch's entries one at a time.");
+        Assert.Equal(Ids(File, Pick), worker.Batches[1].Ids);
+        Assert.False(run.Paused);
+    }
+
+    [Fact]
+    public void A_purchase_failure_every_entry_needs_fails_them_all_without_trying_each_alone()
+    {
+        var worker = new Worker();
+        var run = Make(worker, File, Saw, Pick);
+        Frames(run, Now);
+        worker.Failure = "Couldn't talk to Pasdevillet: the game doesn't let the character do that from where it stands.";
+        worker.FailedFor = Ids(File, Saw, Pick);
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+
+        Assert.Single(worker.Batches);
+        Assert.True(run.Paused);
+        Assert.Contains("Couldn't talk to Pasdevillet", run.Status);
     }
 
     [Fact]

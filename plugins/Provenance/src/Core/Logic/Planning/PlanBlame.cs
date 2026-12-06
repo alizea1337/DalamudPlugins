@@ -35,6 +35,16 @@ public static class PlanBlame
     }
 
     /// <summary>
+    /// The recipes of a running batch that a problem with these items belongs to (a vendor that turned the run away, in
+    /// the order given): the ones whose material tree uses one of them. Empty when none does.
+    /// </summary>
+    public static IReadOnlyList<uint> RecipesNeeding(Plan plan, IEnumerable<RecipeInfo> recipes, IEnumerable<uint> items)
+    {
+        var needing = TargetsNeeding(plan, items).ToHashSet();
+        return recipes.Where(r => needing.Contains(r.ItemId)).Select(r => r.RecipeId).ToList();
+    }
+
+    /// <summary>
     /// A problem with fishing as a whole (no Fisher gearset): it belongs to the fish the plan still catches, so only the
     /// entries that need them are left out. Without such fish it belongs to no entry (item 0).
     /// </summary>

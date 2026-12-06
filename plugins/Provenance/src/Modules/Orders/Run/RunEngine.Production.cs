@@ -41,6 +41,9 @@ internal sealed partial class RunEngine
         /// <summary>A batch of crafting-log entries is running: a skipped recipe is left out instead of failing the run.</summary>
         private bool batch;
         private readonly Dictionary<uint, string> leftOut = new();
+        /// <summary>The recipes the batch went with, and those of them the run's failure belongs to.</summary>
+        private IReadOnlyList<RecipeInfo> kept = [];
+        private IReadOnlyCollection<uint> failedFor = [];
 
         public RecipeProduction(CoreContext core, IActivity owner)
         {
@@ -60,6 +63,7 @@ internal sealed partial class RunEngine
         public bool OwnsSynthesis(uint itemId) => !Finished && run.Crafting && run.Crafter.SynthesisUnderWay
             && run.Crafter.Current?.Recipe.ItemId == itemId;
         public IReadOnlyDictionary<uint, string> LeftOut => leftOut;
+        public IReadOnlyCollection<uint> FailedFor => failedFor;
         public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => run.WindowHandBack;
         public long? GilLeft => spending.Remaining(core.Config.Security.MaxGilPerRun);
         public uint CraftingRecipeId => !Finished && run.Active && run.Crafting ? run.Crafter.Current?.Recipe.RecipeId ?? 0 : 0;
@@ -100,6 +104,7 @@ internal sealed partial class RunEngine
                 return (plans.Plan, Blocks());
             });
             foreach (var (id, why) in settled.LeftOut) leftOut[id] = why;
+            kept = settled.Kept;
             if (settled.Failure != null || settled.Kept.Count == 0) Failure = settled.Failure ?? L("None of these entries can be made.");
             else Start();
         }
@@ -117,6 +122,8 @@ internal sealed partial class RunEngine
             run.HandBackForWindows = handBack;
             run.WindowHandBack = null;
             leftOut.Clear();
+            kept = [];
+            failedFor = [];
             if (core.Activities.Current == owner && owner.Working) return true;
             Failure = L("The expedition is no longer running.");
             return false;
@@ -284,7 +291,14 @@ internal sealed partial class RunEngine
                 || run.Crafter.ResultNeedsReview || run.windDownNeedsReview || run.scripReview != null;
             if (run.scripReview != null) Failure = run.scripReview;
             else if (run.windDownNeedsReview) Failure = CheckFishingGear;
-            else if (NeedsReview || run.Phase == RunPhase.Stopped && run.WindowHandBack == null) Failure = run.Detail;
+            else if (NeedsReview || run.Phase == RunPhase.Stopped && run.WindowHandBack == null)
+            {
+                Failure = run.Detail;
+                // A vendor that turned the run away (or a monster it couldn't find): the failure belongs to the recipes
+                // that need that item, and the session plans the others again without them.
+                if (batch && !NeedsReview && run.FailedItems.Count > 0)
+                    failedFor = PlanBlame.RecipesNeeding(plans.Plan, kept.Where(r => !leftOut.ContainsKey(r.RecipeId)), run.FailedItems);
+            }
             else if (!batch) Failure = run.Crafter.History.FirstOrDefault(h => h.Skipped != null).Skipped;
             else
             {

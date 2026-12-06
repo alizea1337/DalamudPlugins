@@ -25,6 +25,12 @@ internal interface IRecipeProduction
     /// <summary>Recipes of the last batch that were left out (recipe id → why): before the start, or skipped by the crafter.</summary>
     IReadOnlyDictionary<uint, string> LeftOut => EmptyLeftOut;
 
+    /// <summary>
+    /// The recipes of the last batch its failure belongs to (a vendor that turned the run away: the recipes that need what
+    /// it sells); empty when the failure is the whole run's.
+    /// </summary>
+    IReadOnlyCollection<uint> FailedFor => [];
+
     /// <summary>The last batch ended to wait elsewhere for a timed node: when it opens, and the items still to get.</summary>
     (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => null;
 
