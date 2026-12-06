@@ -166,10 +166,9 @@ internal sealed partial class RunEngine
     public (string Main, string Detail, float Fraction)? ScripRoundProgress()
     {
         if (!Active || !scripPhase || Stage != RunStage.Gather || plans.Catalog is not { } catalog) return null;
-        if (plans.ScripPools.FirstOrDefault(p => p.Kinds.Any(k => !k.Option.Crafted && k.Count > 0)) is not { } pool) return null;
-        var p = ScripPool.Progress(pool, ScripBags);
-        var (main, detail) = p.Text(catalog.ItemNamePlural(pool.Currency), catalog.ItemName);
-        return (main, detail, p.Fraction);
+        var rounds = plans.ScripPools.Where(p => p.Kinds.Any(k => !k.Option.Crafted && k.Count > 0))
+            .Select(p => (ScripPool.Progress(p, ScripBags), catalog.ItemNamePlural(p.Currency))).ToList();
+        return rounds.Count == 0 ? null : ScripProgress.Combine(rounds, catalog.ItemName);
     }
 
     /// <summary>The round an item is one of the kinds of, while the run earns scrips.</summary>
@@ -214,7 +213,10 @@ internal sealed partial class RunEngine
         if (scripLook.Bags != null && now - scripLook.At < TimeSpan.FromMilliseconds(250)) return;
         var bags = new Dictionary<uint, List<int>>();
         foreach (var id in plans.ScripTasks.Select(k => k.Option.ItemId).Distinct())
-            bags[id] = GameState.Collectables(id).Skip(scripBaseline.GetValueOrDefault(id)).ToList();
+            // Never the order's own collectables, as the plan doesn't count them (PlanService.CollectablesHeld).
+            bags[id] = plans.Order.Lines.Any(l => l.ItemId == id && l.Quantity > 0)
+                ? new List<int>()
+                : GameState.Collectables(id).Skip(scripBaseline.GetValueOrDefault(id)).ToList();
         scripLook = (now, bags, Stock.FreeSlots());
     }
 
@@ -262,20 +264,22 @@ internal sealed partial class RunEngine
         }
     }
 
-    /// <summary>The gatherer went for another kind of the round while a timed one is closed: says why, once per change.</summary>
+    /// <summary>
+    /// The gatherer left a timed kind of the round for another kind because the timed node closed: says why, once per
+    /// change. Switches between normal-node kinds aren't news.
+    /// </summary>
     private void SayScripKindChange()
     {
         if (!scripPhase || worker != Worker.Land || Gather.CurrentItem is var item && (item == 0 || item == scripKindSaid)) return;
+        var before = scripKindSaid;
         scripKindSaid = item;
-        if (PoolOf(item) is not { } pool || workTargets.Any(t => t.ItemId == item && t.Supply == Supply.GatherTimed)) return;
-        var now = DateTimeOffset.UtcNow;
-        foreach (var t in workTargets.Where(t => t.Supply == Supply.GatherTimed && pool.Has(t.ItemId) && Left(t) > 0))
-        {
-            if (LandWait(t.ItemId, now) is not { } wait || wait <= TimeSpan.Zero || wait == TimeSpan.MaxValue) continue;
-            var opens = Core.Logic.Estimating.Estimator.Describe(wait);
-            Add(L($"{ItemName(t.ItemId)}'s node is closed (opens in {opens}); gathering {ItemName(item)} meanwhile."), false);
-            return;
-        }
+        if (before == 0 || PoolOf(item) is not { } pool || !pool.Has(before)) return;
+        // Left because its node closed, not because it is in: it still has work.
+        if (!workTargets.Any(t => t.ItemId == before && t.Supply == Supply.GatherTimed && Left(t) > 0)) return;
+        if (workTargets.Any(t => t.ItemId == item && t.Supply == Supply.GatherTimed)) return;
+        if (LandWait(before, DateTimeOffset.UtcNow) is not { } wait || wait <= TimeSpan.Zero || wait == TimeSpan.MaxValue) return;
+        var opens = Core.Logic.Estimating.Estimator.Describe(wait);
+        Add(L($"{ItemName(before)}'s node is closed (opens in {opens}); gathering {ItemName(item)} meanwhile."), false);
     }
 
     /// <summary>More of each scrip collectable the bags still hold every ingredient for (at most 20).</summary>

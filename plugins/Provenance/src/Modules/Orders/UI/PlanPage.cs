@@ -359,7 +359,7 @@ internal sealed class PlanPage : Page
         Ui.Icon(FontAwesomeIcon.Coins, Palette.Accent);
         ImGui.SameLine(0, 10 * s);
         using (Ui.F.Strong.Push()) Ui.Text(L("Earn scrips first"), Palette.Accent);
-        var overCap = Plans.SeveralScripRounds && pools.Any(p => !p.CutByBags);
+        var overCap = pools.Any(p => Plans.OverScripCap(p.Currency));
         Ui.Wrapped(L("What the order buys at scrip exchanges (books, materials) costs more scrips than you have. Before the order, the run makes or gathers these collectables, turns them in at a collectable appraiser and buys it all.")
             + (overCap ? " " + L("Scrips stop at 4,000, so it buys what it can, earns more and buys again until everything is in.") : "")
             + (pools.Any(p => p.CutByBags) ? " " + L("Collectables don't stack and each takes a bag slot, so a round ends when the bags are nearly full: it turns them in, buys what it can and goes on.") : ""));

@@ -296,6 +296,8 @@ internal sealed partial class RunEngine
     {
         if (!scripPhase || tripSpot != null || Phase != RunPhase.Running) return false;
         var lead = TimeSpan.FromMinutes(Settings.TimedLeadMinutes);
+        // The mode and the wait first: the scrips and prices are only looked at while there is nothing else to do.
+        if (!ScripWait.LongWait(decision, workNow, lead)) return false;
         // Gathered rounds only: a crafted one would go without crafting the materials it gathered.
         return plans.ScripPools.Any(p => p.Kinds.All(k => !k.Option.Crafted) && ScripWait.TurnInEarly(decision, workNow, lead, Core.Logic.Scrips.ScripPool.Earned(p, ScripBags),
             GameState.CurrencyCount(p.Currency), plans.CheapestScripBuy(p.Currency)));

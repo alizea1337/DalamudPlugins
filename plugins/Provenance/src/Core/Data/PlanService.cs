@@ -451,6 +451,8 @@ internal sealed class PlanService : IDisposable
     private bool CanEarnWith(Logic.Scrips.CollectableOption o, GameCatalog catalog)
     {
         if (stockSource?.NeedsCollectable(o.ItemId) == true) return false;
+        // The order wants it as itself: none of it goes to the appraiser.
+        if (Order.Lines.Any(l => l.ItemId == o.ItemId && l.Quantity > 0)) return false;
         if (o.ClassJobId == 18) return false;
         if (o.Crafted)
         {
@@ -888,9 +890,20 @@ internal sealed class PlanService : IDisposable
             if (BookOffer(l.ItemId) is { } o) yield return new Logic.Scrips.ScripCost(l.ItemId, o.CurrencyItemId, o.Cost, l.Remaining);
     }
 
-    /// <summary>The price of the cheapest book or material the order still buys with this currency (0: none).</summary>
+    /// <summary>The price of the cheapest book or material the run still buys with this currency (0: none), as the book stop buys.</summary>
     public int CheapestScripBuy(uint currency)
-        => ScripCosts().Where(c => c.Currency == currency && c.UnitCost > 0).Select(c => c.UnitCost).DefaultIfEmpty(0).Min();
+    {
+        var cheapest = 0;
+        var items = Plan.Learn.Where(l => l.Remaining > 0 && l.WillBuy)
+            .Concat(Plan.Lines.Where(l => l.Supply == Supply.Exchange && l.Remaining > 0 && l.WillBuy));
+        foreach (var l in items)
+            if (BookOffer(l.ItemId) is { } o && o.CurrencyItemId == currency && o.Cost > 0 && (cheapest == 0 || o.Cost < cheapest))
+                cheapest = o.Cost;
+        return cheapest;
+    }
+
+    /// <summary>What the order buys with this currency costs more than a character can hold: it earns and buys in rounds.</summary>
+    public bool OverScripCap(uint currency) => ScripSpend(currency) > ScripCap(currency);
 
     /// <summary>What every book and material still to buy costs in one currency.</summary>
     private long ScripSpend(uint currency) => ScripCosts().Where(c => c.Currency == currency).Sum(c => (long)c.UnitCost * c.Amount);

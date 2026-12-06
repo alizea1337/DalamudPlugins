@@ -129,7 +129,7 @@ internal sealed class RunPage : Page
         {
             // A scrip round ends when the bags pay what was short, whichever kinds it took: counted in scrips.
             Ui.Bar("##scripprogress", scrips.Fraction, Palette.SupplyColor(Supply.Gather), barW, 8);
-            Ui.Muted(scrips.Main);
+            Ui.Wrapped(scrips.Main, Palette.TextMuted);
             if (scrips.Detail.Length > 0) using (Ui.F.Small.Push()) Ui.Wrapped(scrips.Detail, Palette.TextMuted);
         }
         else if (targets.Count > 0)

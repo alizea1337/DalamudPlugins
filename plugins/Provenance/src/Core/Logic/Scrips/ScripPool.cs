@@ -37,6 +37,16 @@ public sealed record ScripProgress(int Earned, int Missing, IReadOnlyList<(uint 
     public (string Main, string Detail) Text(string scrips, Func<uint, string> name)
         => (L($"{Math.Min(Earned, Missing):N0} of {Missing:N0} {scrips}"),
             string.Join(" · ", PerKind.Where(k => k.Count > 0).Select(k => $"{k.Count}× {name(k.ItemId)}")));
+
+    /// <summary>A round earning two scrips at once (purple and orange, say): both read, the bar at the mean of the two.</summary>
+    public static (string Main, string Detail, float Fraction) Combine(IReadOnlyList<(ScripProgress Progress, string Scrips)> rounds,
+        Func<uint, string> name)
+    {
+        var texts = rounds.Select(r => r.Progress.Text(r.Scrips, name)).ToList();
+        return (string.Join("; ", texts.Select(t => t.Main)),
+            string.Join(" · ", texts.Select(t => t.Detail).Where(d => d.Length > 0)),
+            rounds.Count == 0 ? 1f : rounds.Average(r => r.Progress.Fraction));
+    }
 }
 
 /// <summary>
