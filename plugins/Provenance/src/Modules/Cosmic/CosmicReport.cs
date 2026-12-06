@@ -47,6 +47,10 @@ internal sealed class CosmicReport : IReportSection
                     for (uint job = 8; job <= 18; job++)
                         if (CosmicResearch.Tool(job) is { } t)
                             r.Line($"Class {job}: tool stage {t.Held} (open up to {t.Unlocked}), research [{string.Join(",", t.Current)}], score {CosmicResearch.Score(job)}, weight {cosmic.Weight(job)}");
+                // The stats missions are judged with (the last character check), so a mission short of gold can be solved again offline.
+                foreach (var job in cosmic.Classes.Where(ClassJobs.IsCrafter))
+                    if (core.Plans.Profile?.Job(job) is { Stats.Length: >= 3 } p)
+                        r.Line($"{ClassJobs.Abbreviation(job)} judged with level {p.Level}, Craftsmanship {p.Stats[0]}, Control {p.Stats[1]}, CP {p.Stats[2]}, Manipulation {p.Manipulation}, source {p.Source}");
                 foreach (var e in module.Loop.Lines.Reverse().Take(25)) r.Line($"{e.At:HH:mm:ss} {(e.Problem ? "[!] " : "")}{e.Text}");
             }
         });
