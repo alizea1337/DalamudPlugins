@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Planning;
 using Xunit;
@@ -42,5 +43,81 @@ public sealed class ExactRecipePlanTests
         Assert.Equal(1, plan[Log]!.Remaining);
         Assert.Equal(Supply.Vendor, plan[FancyDye]!.Supply);
         Assert.Equal(1, plan[FancyDye]!.Remaining);
+    }
+
+    private const uint Gorget = 600;
+
+    [Fact]
+    public void Two_log_recipes_that_need_the_same_ore_gather_it_in_one_amount()
+    {
+        var catalog = new FakeCatalog();
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ore, 3));
+
+        var plan = Planner.CraftEachOnce(new[] { ingot, gorget }, catalog, new Dictionary<uint, int>(), new PlannerOptions());
+
+        Assert.Equal(5, plan[Ore]!.Remaining);
+        Assert.Equal(2, plan.CraftSteps.Count);
+        Assert.All(plan.CraftSteps, s => Assert.Equal(1, s.Crafts));
+    }
+
+    [Fact]
+    public void A_log_recipe_another_log_recipe_needs_is_crafted_once_and_used_for_both()
+    {
+        var catalog = new FakeCatalog();
+        var rivets = catalog.RecipesFor(Rivets)[0];
+        var ingot = catalog.RecipesFor(Ingot)[0];
+
+        var plan = Planner.CraftEachOnce(new[] { rivets, ingot }, catalog, new Dictionary<uint, int>(), new PlannerOptions());
+
+        Assert.Equal(new[] { Ingot, Rivets }, plan.CraftSteps.Select(s => s.ItemId));
+        Assert.Equal(1, plan[Ingot]!.Crafts);
+        Assert.Equal(1, plan[Rivets]!.Crafts);
+        Assert.Equal(2, plan[Ore]!.Remaining);
+    }
+
+    [Fact]
+    public void Each_log_recipe_is_crafted_once_even_when_its_item_is_in_the_bags()
+    {
+        var catalog = new FakeCatalog();
+        var rivets = catalog.RecipesFor(Rivets)[0];
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ingot, 2));
+        var bags = new Dictionary<uint, int> { [Ingot] = 5, [Rivets] = 10, [Gorget] = 1 };
+
+        var plan = Planner.CraftEachOnce(new[] { rivets, ingot, gorget }, catalog, bags, new PlannerOptions { CountOwnedTargets = true });
+
+        Assert.Equal(1, plan[Rivets]!.Crafts);
+        Assert.Equal(1, plan[Gorget]!.Crafts);
+        // Three ingots go into the rivets and the gorget: one is crafted for the log, the bags give the other two.
+        Assert.Equal(1, plan[Ingot]!.Crafts);
+        Assert.Equal(2, plan[Ingot]!.FromStock);
+        Assert.Equal(0, plan[Ore]!.FromStock);
+        Assert.Equal(2, plan[Ore]!.Remaining);
+    }
+
+    [Fact]
+    public void A_locked_log_recipe_in_a_batch_stays_blocked_without_another_jobs_recipe()
+    {
+        var catalog = new FakeCatalog();
+        var locked = catalog.AddRecipe(Ingot, Job.Armorer, 40, 1, (Ore, 2));
+        var lumber = catalog.RecipesFor(Lumber)[0];
+        var options = new PlannerOptions { RecipeBlocker = r => r.Job == Job.Armorer ? "Needs ARM level 40" : null };
+
+        var plan = Planner.CraftEachOnce(new[] { locked, lumber }, catalog, new Dictionary<uint, int>(), options);
+
+        Assert.Equal("Needs ARM level 40", Assert.Single(plan.Missing).ManualReason);
+        Assert.Equal(Lumber, Assert.Single(plan.CraftSteps).ItemId);
+    }
+
+    [Fact]
+    public void Two_recipes_for_the_same_item_cannot_be_planned_together()
+    {
+        var catalog = new FakeCatalog();
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var other = catalog.AddRecipe(Ingot, Job.Armorer, 4, 1, (Ore, 2));
+
+        Assert.Throws<System.ArgumentException>(() =>
+            Planner.CraftEachOnce(new[] { ingot, other }, catalog, new Dictionary<uint, int>(), new PlannerOptions()));
     }
 }

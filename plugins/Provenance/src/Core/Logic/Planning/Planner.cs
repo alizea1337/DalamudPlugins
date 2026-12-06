@@ -29,14 +29,29 @@ public static class Planner
 
     /// <summary>Make one synthesis of this particular recipe, using the usual supply choices for its ingredients.</summary>
     public static Plan CraftOnce(RecipeInfo recipe, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options)
+        => CraftEachOnce(new[] { recipe }, catalog, owned, options);
+
+    /// <summary>
+    /// Make one synthesis of each of these particular recipes (crafting-log entries), in one plan: shared materials are
+    /// gathered in one amount, and an entry another entry uses is crafted once and goes into it. Each recipe is crafted
+    /// at least once even when its item is in the bags (the log needs the synthesis, not the item).
+    /// </summary>
+    /// <exception cref="ArgumentException">Two recipes make the same item.</exception>
+    public static Plan CraftEachOnce(IReadOnlyList<RecipeInfo> recipes, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options)
     {
         var order = new Order();
-        order.Add(recipe.ItemId, 1, recipe.RecipeId, hq: false);
-        return Build(order, catalog, owned, options, recipe);
+        var exact = new Dictionary<uint, RecipeInfo>();
+        foreach (var recipe in recipes)
+        {
+            if (!exact.TryAdd(recipe.ItemId, recipe))
+                throw new ArgumentException($"Two recipes make item {recipe.ItemId}; one plan crafts each item from one recipe.", nameof(recipes));
+            order.Add(recipe.ItemId, 1, recipe.RecipeId, hq: false);
+        }
+        return Build(order, catalog, owned, options, exact);
     }
 
-    private static Plan Build(Order order, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options, RecipeInfo? exactRecipe,
-        bool includeTree = true)
+    private static Plan Build(Order order, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options,
+        IReadOnlyDictionary<uint, RecipeInfo>? exact, bool includeTree = true)
     {
         var ordered = order.Lines.Where(l => l.Quantity > 0).ToList();
         // Master books and folklore tomes on the order are read, not made: they become book lines below (one
@@ -80,7 +95,10 @@ public static class Planner
         // 2. Push demand from products down to ingredients and from fish to their bait (reverse post-order is
         // a topological order). The stand-in bait goes last, once every bait it may stand in for is settled.
         var demand = new Dictionary<uint, int>();
-        foreach (var t in targets) demand[t.ItemId] = demand.GetValueOrDefault(t.ItemId) + t.Quantity;
+        // Exact recipes (crafting-log entries) need the synthesis, not an item kept: their own quantity isn't demand,
+        // Settle crafts each one at least once on top of what other entries use.
+        if (exact == null)
+            foreach (var t in targets) demand[t.ItemId] = demand.GetValueOrDefault(t.ItemId) + t.Quantity;
         var baitDemand = new Dictionary<uint, double>(); // bait the fish still to catch use up, by bait
         var spilled = new List<uint>();                  // fish whose bait the stand-in takes over (in part)
         var handedOver = 0;                              // bait the stand-in takes over
@@ -213,7 +231,7 @@ public static class Planner
             // Order items are made or gathered on top of what's already owned ("2000 more"), unless the
             // user asks to count them. Materials always use what's owned first. Bait only counts what the
             // run can cast with.
-            var ignoreStock = line.IsTarget && (exactRecipe != null || !options.CountOwnedTargets);
+            var ignoreStock = line.IsTarget && (exact != null || !options.CountOwnedTargets);
             // Made in high quality: only the HQ ones owned count (NQ ones would pull the quality down).
             var hqOnly = line.Hq && options.HqOwned != null;
             var held = Math.Max(0, isBait && options.BaitOnHand != null ? options.BaitOnHand(id)
@@ -221,7 +239,7 @@ public static class Planner
                 : owned.GetValueOrDefault(id));
             // A run planning again mid-way counts what it made or gathered since it began, never what was there before.
             var stock = !ignoreStock ? held
-                : exactRecipe == null && options.TargetGained is { } gained ? Math.Clamp(gained(id, hqOnly), 0, held)
+                : exact == null && options.TargetGained is { } gained ? Math.Clamp(gained(id, hqOnly), 0, held)
                 : 0;
             var needed = other;
             if (isBait)
@@ -265,9 +283,15 @@ public static class Planner
                 else if (casts + takenOver > 0 && line.Supply is Supply.Vendor or Supply.Exchange) casts += Math.Max(0, options.SpareBait);
                 needed += casts + takenOver;
             }
+            if (line.IsTarget && exact != null)
+            {
+                // One craft at least: what the bags hold covers all but one of what other entries use.
+                needed = Math.Max(needed, 1);
+                stock = Math.Min(held, needed - 1);
+            }
             line.Needed = needed;
             line.FromStock = Math.Min(stock, line.Needed);
-            if (ignoreStock && line.Supply == Supply.GatherTimed && options.TimedGatheringCharacter != 0 && exactRecipe == null)
+            if (ignoreStock && line.Supply == Supply.GatherTimed && options.TimedGatheringCharacter != 0 && exact == null)
             {
                 var matching = targets.Where(t => t.ItemId == id);
                 var gathered = matching.Sum(t => (long)(t.TimedGathered?.GetValueOrDefault(options.TimedGatheringCharacter) ?? 0));
@@ -317,7 +341,7 @@ public static class Planner
             var line = new PlanLine { ItemId = itemId, IsTarget = isTarget };
             lines[itemId] = line;
 
-            var required = isTarget ? exactRecipe : null;
+            var required = isTarget ? exact?.GetValueOrDefault(itemId) : null;
             if (required != null && options.RecipeBlocker?.Invoke(required) is { } why)
             {
                 line.Supply = Supply.Manual;
