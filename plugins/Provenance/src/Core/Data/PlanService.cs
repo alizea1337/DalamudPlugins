@@ -237,7 +237,8 @@ internal sealed class PlanService : IDisposable
     {
         var saddlebag = withSaddlebag ?? Stock.SaddlebagLoaded();
         var hq = new Dictionary<uint, int>();
-        return Stock.Everywhere(config(), hq, saddlebag) is { } all ? new RunStock(all, hq, saddlebag) : null;
+        var retainers = new Dictionary<uint, int>();
+        return Stock.Everywhere(config(), hq, retainers, saddlebag) is { } all ? new RunStock(all, hq, retainers, saddlebag) : null;
     }
 
     /// <summary>
@@ -346,7 +347,7 @@ internal sealed class PlanService : IDisposable
         if (temporaryOrder == null && stockAtRunStart is { } start)
         {
             var now = StockEverywhere(start.Saddlebag);
-            runGains = new Logic.Planning.StockGains(start.All, start.Hq, now?.All, now?.Hq);
+            runGains = new Logic.Planning.StockGains(start.All, start.Hq, now?.All, now?.Hq, start.Retainers, now?.Retainers);
         }
         // A run in the middle of earning scrips keeps its collectables (see KeepScripTasks).
         var held = KeepScripTasks?.Invoke() == true ? ScripTasks : Array.Empty<Logic.Scrips.ScripTask>();

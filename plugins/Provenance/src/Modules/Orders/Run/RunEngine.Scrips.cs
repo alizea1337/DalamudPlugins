@@ -198,7 +198,8 @@ internal sealed partial class RunEngine
                 else Add(L("Still short of scrips; another round of collectables."), true);
                 break;
             default:
-                Add(L("Scrips earned; on to the order."), false);
+                // A leftover turn-in that brought nothing has said so already; it earned nothing.
+                if (TurnIn.TurnedIn > 0) Add(L("Scrips earned; on to the order."), false);
                 break;
         }
         StartRetainers();

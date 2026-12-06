@@ -12,18 +12,23 @@ namespace Provenance.Core.Logic.Planning;
 /// <param name="StartHq">The high-quality ones among them (bags and saddlebag: retainers aren't told apart).</param>
 /// <param name="NowAll">Counts now; null when they couldn't be read (nothing counts as gained then).</param>
 /// <param name="NowHq">The high-quality ones among them.</param>
+/// <param name="StartRetainers">The retainers' part of <paramref name="StartAll"/> (as last seen); null: not known.</param>
+/// <param name="NowRetainers">The retainers' part of <paramref name="NowAll"/>; null: not known.</param>
 public sealed record StockGains(IReadOnlyDictionary<uint, int> StartAll, IReadOnlyDictionary<uint, int> StartHq,
-    IReadOnlyDictionary<uint, int>? NowAll, IReadOnlyDictionary<uint, int>? NowHq)
+    IReadOnlyDictionary<uint, int>? NowAll, IReadOnlyDictionary<uint, int>? NowHq,
+    IReadOnlyDictionary<uint, int>? StartRetainers = null, IReadOnlyDictionary<uint, int>? NowRetainers = null)
 {
     /// <summary>
     /// How many of an item were gained, all of them or (<paramref name="hqOnly"/>) the high-quality ones; never below 0.
-    /// High-quality ones count at most as many as were gained in all, so ones taken from a retainer (counted there
-    /// without their quality) are no gain.
+    /// The retainers are the only place quality isn't known: high-quality ones in the bags count less as many as left the
+    /// retainers, so high-quality ones taken from a retainer are no gain, whatever normal ones were used meanwhile.
     /// </summary>
     public int Of(uint itemId, bool hqOnly)
     {
-        var all = Gained(StartAll, NowAll, itemId);
-        return hqOnly ? Math.Min(all, Gained(StartHq, NowHq, itemId)) : all;
+        if (!hqOnly) return Gained(StartAll, NowAll, itemId);
+        var fromRetainers = StartRetainers == null || NowRetainers == null ? 0
+            : Math.Max(0, StartRetainers.GetValueOrDefault(itemId) - NowRetainers.GetValueOrDefault(itemId));
+        return Math.Max(0, Gained(StartHq, NowHq, itemId) - fromRetainers);
     }
 
     private static int Gained(IReadOnlyDictionary<uint, int> start, IReadOnlyDictionary<uint, int>? now, uint itemId)

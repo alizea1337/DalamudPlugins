@@ -143,8 +143,20 @@ public class PlanSettingsChangeTests
     {
         // The retainers aren't told apart by quality: 3 HQ bows taken from one show up as HQ in the bags only.
         var everywhere = new Dictionary<uint, int> { [Bow] = 3 };
-        var gains = new StockGains(everywhere, new Dictionary<uint, int>(), everywhere, new Dictionary<uint, int> { [Bow] = 3 });
+        var gains = new StockGains(everywhere, new Dictionary<uint, int>(), everywhere, new Dictionary<uint, int> { [Bow] = 3 },
+            StartRetainers: new Dictionary<uint, int> { [Bow] = 3 }, NowRetainers: new Dictionary<uint, int>());
         Assert.Equal(0, gains.Of(Bow, hqOnly: true));
+    }
+
+    [Fact]
+    public void High_quality_ones_made_while_normal_ones_were_used_up_are_still_a_gain()
+    {
+        // 4 HQ lumber ordered with a bow; 10 NQ in the bags at the start. The run crafts 4 HQ and the bow uses 4 NQ:
+        // the total stays at 10, but the 4 HQ ones are this run's and must not be crafted again on resuming.
+        var gains = new StockGains(new Dictionary<uint, int> { [Lumber] = 10 }, new Dictionary<uint, int>(),
+            new Dictionary<uint, int> { [Lumber] = 10 }, new Dictionary<uint, int> { [Lumber] = 4 },
+            StartRetainers: new Dictionary<uint, int>(), NowRetainers: new Dictionary<uint, int>());
+        Assert.Equal(4, gains.Of(Lumber, hqOnly: true));
     }
 
     [Fact]

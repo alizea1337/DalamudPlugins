@@ -39,16 +39,21 @@ internal static unsafe class Stock
     /// counts what it gained from these, so moving items between them is no gain. Null when the inventory can't be read.
     /// </summary>
     /// <param name="hq">Filled with the high-quality ones in the bags and saddlebag.</param>
-    public static Dictionary<uint, int>? Everywhere(Configuration config, Dictionary<uint, int> hq, bool withSaddlebag)
+    /// <param name="retainers">Filled with the retainers' part (quality isn't known there).</param>
+    public static Dictionary<uint, int>? Everywhere(Configuration config, Dictionary<uint, int> hq, Dictionary<uint, int> retainers, bool withSaddlebag)
     {
         hq.Clear();
+        retainers.Clear();
         var counts = new Dictionary<uint, int>();
         var manager = InventoryManager.Instance();
         if (manager == null) return null;
         Add(manager, Bags, counts, hq);
         if (withSaddlebag) Add(manager, Saddlebags, counts, hq);
         foreach (var (id, n) in RetainerCache.Totals(config))
+        {
             counts[id] = counts.GetValueOrDefault(id) + n;
+            retainers[id] = n;
+        }
         return counts;
     }
 
