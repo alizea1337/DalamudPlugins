@@ -11,9 +11,22 @@ internal readonly record struct GatheringSpot(uint Point, Vector3 At, uint AreaB
     public float? ApproachHeight(Vector3 stand) => Point != 0 ? stand.Y : null;
 }
 
+/// <summary>What comes after a round over a node's known spots found no node.</summary>
+internal enum SpotRound
+{
+    /// <summary>Another round over the spots.</summary>
+    Again,
+    /// <summary>The rounds are used up; at least one spot was reached and had no node.</summary>
+    NoNodeFound,
+    /// <summary>The rounds are used up and no trip to any spot got there.</summary>
+    NoneReached,
+}
+
 internal sealed class GatheringSpotSearch
 {
     private readonly HashSet<(uint Point, uint AreaBase, int X, int Z)> visited = new();
+    /// <summary>Spots arrived at (not just tried) since their node's rounds began.</summary>
+    private readonly HashSet<(uint Point, uint AreaBase, int X, int Z)> reached = new();
 
     public bool Visited(GatheringSpot spot) => visited.Contains(spot.Key);
 
@@ -23,7 +36,12 @@ internal sealed class GatheringSpotSearch
             .ThenBy(s => from is { } origin ? Vector3.DistanceSquared(origin, s.At) : 0f)
             .ToList();
 
-    public void Mark(GatheringSpot spot) => visited.Add(spot.Key);
+    /// <summary>The spot was looked at: arrived at with no node there, or (<paramref name="arrived"/> false) the trip to it failed.</summary>
+    public void Mark(GatheringSpot spot, bool arrived = true)
+    {
+        visited.Add(spot.Key);
+        if (arrived) reached.Add(spot.Key);
+    }
 
     public void Restart(IEnumerable<GatheringSpot> spots)
     {
@@ -33,31 +51,35 @@ internal sealed class GatheringSpotSearch
     public void Clear()
     {
         visited.Clear();
+        reached.Clear();
         emptyRounds.Clear();
     }
 
     /// <summary>
-    /// Rounds over every known spawn spot of a node group without finding the node, before the group is given up for a while. A node
-    /// whose item the game data ties to fewer spots than its group has (0.36.2 report: Birch Log, one of six) can be away from all of them;
-    /// starting over without a bound sent the gatherer back to the spot it stood on, again and again.
+    /// Rounds over every known spawn spot of a node without finding it, before it is given up. A node whose item the game data
+    /// ties to fewer spots than its group has (0.36.2 report: Birch Log, one of six) can be away from all of them; starting over
+    /// without a bound sent the gatherer back to the spot it stood on, again and again.
     /// </summary>
     public const int RoundsWithoutNode = 2;
 
-    private readonly Dictionary<uint, int> emptyRounds = new();
+    /// <summary>Empty rounds per item and node group (an item's spots are the group's points that give it).</summary>
+    private readonly Dictionary<(uint Item, uint Group), int> emptyRounds = new();
 
     /// <summary>
-    /// Every known spot of the group was looked at and none had the node: true and a new round over the spots, or false once
-    /// <see cref="RoundsWithoutNode"/> rounds found nothing (the caller gives the group up; a later try starts afresh).
+    /// Every known spot of the item's node was looked at and none had the node: <see cref="SpotRound.Again"/> and a new round
+    /// over the spots, or, once <see cref="RoundsWithoutNode"/> rounds found nothing, why it gives up (a later try starts afresh).
     /// </summary>
-    public bool StartAnotherRound(uint group, IEnumerable<GatheringSpot> spots)
+    public SpotRound StartAnotherRound(uint item, uint group, IReadOnlyCollection<GatheringSpot> spots)
     {
         Restart(spots);
-        var rounds = emptyRounds[group] = emptyRounds.GetValueOrDefault(group) + 1;
-        if (rounds < RoundsWithoutNode) return true;
-        emptyRounds.Remove(group);
-        return false;
+        var rounds = emptyRounds[(item, group)] = emptyRounds.GetValueOrDefault((item, group)) + 1;
+        if (rounds < RoundsWithoutNode) return SpotRound.Again;
+        emptyRounds.Remove((item, group));
+        var anyReached = spots.Any(s => reached.Contains(s.Key));
+        foreach (var spot in spots) reached.Remove(spot.Key);
+        return anyReached ? SpotRound.NoNodeFound : SpotRound.NoneReached;
     }
 
-    /// <summary>A node of the group was found (and opened): its empty rounds weren't in a row.</summary>
-    public void NodeFound(uint group) => emptyRounds.Remove(group);
+    /// <summary>The item's node was found (and opened): its empty rounds weren't in a row.</summary>
+    public void NodeFound(uint item, uint group) => emptyRounds.Remove((item, group));
 }
