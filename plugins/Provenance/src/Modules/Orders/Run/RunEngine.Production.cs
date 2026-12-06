@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core;
 using Provenance.Core.Data;
@@ -6,6 +7,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Combat;
 using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers;
 using Provenance.Core.Workers.Gathering;
@@ -36,6 +38,9 @@ internal sealed partial class RunEngine
         private bool pendingStart;
         private bool stoppingWithRod;
         private GatheringDeparture? departure;
+        /// <summary>A batch of crafting-log entries is running: a skipped recipe is left out instead of failing the run.</summary>
+        private bool batch;
+        private readonly Dictionary<uint, string> leftOut = new();
 
         public RecipeProduction(CoreContext core, IActivity owner)
         {
@@ -54,6 +59,8 @@ internal sealed partial class RunEngine
         public string? Failure { get; private set; }
         public bool OwnsSynthesis(uint itemId) => !Finished && run.Crafting && run.Crafter.SynthesisUnderWay
             && run.Crafter.Current?.Recipe.ItemId == itemId;
+        public IReadOnlyDictionary<uint, string> LeftOut => leftOut;
+        public uint CraftingRecipeId => !Finished && run.Active && run.Crafting ? run.Crafter.Current?.Recipe.RecipeId ?? 0 : 0;
         public string Status
         {
             get
@@ -75,6 +82,28 @@ internal sealed partial class RunEngine
 
         public void Begin(RecipeInfo recipe, int minimumQuality = 0)
         {
+            if (!Reset(isBatch: false)) return;
+            plans.PrepareRecipe(recipe, minimumQuality);
+            if (Blocks() is [var first, ..]) Failure = first.Reason;
+            else Start();
+        }
+
+        public void Begin(IReadOnlyList<RecipeInfo> recipes, bool handBackForWindows)
+        {
+            if (!Reset(isBatch: true)) return;
+            var name = recipes.Count == 1 ? plans.Catalog!.ItemName(recipes[0].ItemId) : L($"{recipes.Count} log entries");
+            var settled = PlanBlame.Settle(recipes, kept =>
+            {
+                plans.PrepareRecipes(kept, name);
+                return (plans.Plan, Blocks());
+            });
+            foreach (var (id, why) in settled.LeftOut) leftOut[id] = why;
+            if (settled.Failure != null || settled.Kept.Count == 0) Failure = settled.Failure ?? L("None of these entries can be made.");
+            else Start();
+        }
+
+        private bool Reset(bool isBatch)
+        {
             Cancel();
             Failure = null;
             NeedsReview = false;
@@ -82,23 +111,29 @@ internal sealed partial class RunEngine
             run.scripReview = null;
             stoppingWithRod = false;
             guard = new RecipeProductionGuard();
-            if (core.Activities.Current != owner || !owner.Working)
-            {
-                Failure = L("The expedition is no longer running.");
-                return;
-            }
-            plans.PrepareRecipe(recipe, minimumQuality);
-            if (plans.Plan.Missing.FirstOrDefault() is { } missing)
-                Failure = $"{plans.Catalog!.ItemName(missing.ItemId)}: {missing.ManualReason ?? L("get this material first")}.";
-            else if (plans.Readiness.FirstOrDefault(i => i.Blocking) is { } issue)
-                Failure = issue.Text;
-            else
-            {
-                run.startChecks.Invalidate();
-                pendingStart = true;
-                Finished = false;
-                Tick();
-            }
+            batch = isBatch;
+            leftOut.Clear();
+            if (core.Activities.Current == owner && owner.Working) return true;
+            Failure = L("The expedition is no longer running.");
+            return false;
+        }
+
+        // What stops the prepared plan: missing materials first (with their reason), then blocking readiness issues.
+        private List<(uint ItemId, string Reason)> Blocks()
+        {
+            var blocks = plans.Plan.Missing
+                .Select(m => (m.ItemId, $"{plans.Catalog!.ItemName(m.ItemId)}: {m.ManualReason ?? L("get this material first")}."))
+                .ToList();
+            blocks.AddRange(plans.Readiness.Where(i => i.Blocking).Select(i => (i.ItemId, i.Text)));
+            return blocks;
+        }
+
+        private void Start()
+        {
+            run.startChecks.Invalidate();
+            pendingStart = true;
+            Finished = false;
+            Tick();
         }
 
         public void Tick()
@@ -243,7 +278,14 @@ internal sealed partial class RunEngine
             if (run.scripReview != null) Failure = run.scripReview;
             else if (run.windDownNeedsReview) Failure = CheckFishingGear;
             else if (NeedsReview || run.Phase == RunPhase.Stopped) Failure = run.Detail;
-            else Failure = run.Crafter.History.FirstOrDefault(h => h.Skipped != null).Skipped;
+            else if (!batch) Failure = run.Crafter.History.FirstOrDefault(h => h.Skipped != null).Skipped;
+            else
+            {
+                // A batch goes on past a recipe it couldn't make: that entry alone is left out.
+                Failure = null;
+                foreach (var (job, _, skipped) in run.Crafter.History)
+                    if (skipped != null) leftOut.TryAdd(job.Recipe.RecipeId, skipped);
+            }
         }
 
         public void RequestStop(bool resumeAfterHunt = false)

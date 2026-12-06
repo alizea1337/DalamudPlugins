@@ -68,7 +68,8 @@ internal sealed class PlanService : IDisposable
     private readonly Task<GameCatalog> loading;
     private readonly PlanService? stockSource;
     private readonly Logic.Orders.Order? temporaryOrder;
-    private RecipeInfo? exactRecipe;
+    /// <summary>The recipes this production plan crafts once each (one, or a batch of crafting-log entries).</summary>
+    private IReadOnlyList<RecipeInfo>? exactRecipes;
     private int exactQuality;
     private Dictionary<uint, int> owned = new();
     /// <summary>The high-quality part of <see cref="owned"/> (bags and saddlebag).</summary>
@@ -110,16 +111,22 @@ internal sealed class PlanService : IDisposable
 
     public Logic.Orders.Order Order => temporaryOrder ?? config().Order;
 
-    public int? QualityFor(uint recipeId) => exactQuality > 0 && exactRecipe?.RecipeId == recipeId ? exactQuality : null;
+    public int? QualityFor(uint recipeId) => exactQuality > 0 && exactRecipes is [var only] && only.RecipeId == recipeId ? exactQuality : null;
 
     public void PrepareRecipe(RecipeInfo recipe, int minimumQuality = 0)
+        => Prepare([recipe], Catalog!.ItemName(recipe.ItemId), minimumQuality);
+
+    /// <summary>One synthesis of each recipe (crafting-log entries planned together); two recipes for one item throw.</summary>
+    public void PrepareRecipes(IReadOnlyList<RecipeInfo> recipes, string name) => Prepare(recipes, name, 0);
+
+    private void Prepare(IReadOnlyList<RecipeInfo> recipes, string name, int minimumQuality)
     {
         if (temporaryOrder == null) throw new InvalidOperationException("Recipe production needs its own plan.");
-        exactRecipe = recipe;
+        exactRecipes = recipes.ToList();
         exactQuality = Math.Max(0, minimumQuality);
-        temporaryOrder.Name = Catalog!.ItemName(recipe.ItemId);
+        temporaryOrder.Name = name;
         temporaryOrder.Lines.Clear();
-        temporaryOrder.Add(recipe.ItemId, 1, recipe.RecipeId, hq: false);
+        foreach (var recipe in recipes) temporaryOrder.Add(recipe.ItemId, 1, recipe.RecipeId, hq: false);
         // A previous synthesis can use the last of a material between the usual stock checks.
         stockSource!.RefreshStock();
         Invalidate();
@@ -449,8 +456,8 @@ internal sealed class PlanService : IDisposable
         if (temporaryOrder == null && order == config().Order && Services.PlayerState.IsLoaded)
             options = options with { TimedGatheringCharacter = Services.PlayerState.ContentId };
         if (runGains is { } gains) options = options with { TargetGained = gains.Of };
-        return exactRecipe != null && order == temporaryOrder
-            ? Planner.CraftOnce(exactRecipe, catalog, owned, options)
+        return exactRecipes != null && order == temporaryOrder
+            ? Planner.CraftEachOnce(exactRecipes, catalog, owned, options)
             : Planner.Build(order, catalog, owned, options);
     }
 

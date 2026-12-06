@@ -4432,5 +4432,7 @@
  "{0}× {1} already in your bags for about {2:N0} {3}": "{0}× {1} aus deinen Taschen für etwa {2:N0} {3}",
  "{0}× {1} (plus the {2} in your bags) for about {3:N0} {4}": "{0}× {1} (dazu die {2} in deinen Taschen) für etwa {3:N0} {4}",
  "All of them are already in your bags: the run only turns them in.": "Alle sind schon in deinen Taschen: Der Lauf gibt sie nur noch ab.",
- "Plus the {0} already in your bags, turned in with them (to gather them all instead, untick Inventory and crystals).": "Dazu die {0}, die schon in deinen Taschen sind; sie werden mit abgegeben (um stattdessen alle zu sammeln, nimm den Haken bei Inventar und Kristalle raus)."
+ "Plus the {0} already in your bags, turned in with them (to gather them all instead, untick Inventory and crystals).": "Dazu die {0}, die schon in deinen Taschen sind; sie werden mit abgegeben (um stattdessen alle zu sammeln, nimm den Haken bei Inventar und Kristalle raus).",
+ "{0} log entries": "{0} Logbuch-Einträge",
+ "None of these entries can be made.": "Keiner dieser Einträge lässt sich herstellen."
 }

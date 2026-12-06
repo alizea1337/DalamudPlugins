@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Provenance.Core.Logic.Catalog;
 
 namespace Provenance.Core.Workers;
@@ -7,6 +9,30 @@ internal interface IRecipeProduction
 {
     void StartSession();
     void Begin(RecipeInfo recipe, int minimumQuality = 0);
+
+    /// <summary>
+    /// One synthesis of each recipe in one run (a batch of crafting-log entries): shared materials are gathered once.
+    /// Recipes whose materials or crafts can't be had are left out (<see cref="LeftOut"/>), the rest go; it fails only
+    /// when none can go. With <paramref name="handBackForWindows"/> the run ends without a problem once only closed timed
+    /// nodes are left and the next one opens well beyond the lead (<see cref="WindowHandBack"/>).
+    /// </summary>
+    void Begin(IReadOnlyList<RecipeInfo> recipes, bool handBackForWindows)
+    {
+        if (recipes.Count != 1 || handBackForWindows) throw new NotSupportedException("This production crafts one recipe at a time.");
+        Begin(recipes[0]);
+    }
+
+    /// <summary>Recipes of the last batch that were left out (recipe id → why): before the start, or skipped by the crafter.</summary>
+    IReadOnlyDictionary<uint, string> LeftOut => EmptyLeftOut;
+
+    /// <summary>The last batch ended to wait elsewhere for a timed node: how long until it opens, and the items still to get.</summary>
+    (TimeSpan Wait, IReadOnlyCollection<uint> Items)? WindowHandBack => null;
+
+    /// <summary>The recipe being crafted right now, or 0.</summary>
+    uint CraftingRecipeId => 0;
+
+    private static readonly IReadOnlyDictionary<uint, string> EmptyLeftOut = new Dictionary<uint, string>();
+
     void Tick();
     bool PausedAfterHunt { get; }
     void ResumeHuntCheck();
