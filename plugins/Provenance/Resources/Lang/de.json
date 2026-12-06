@@ -4439,5 +4439,7 @@
  "Planning {0} entries together: {1}.": "{0} Einträge werden zusammen geplant: {1}.",
  "Recorded {0}.": "{0} ist im Logbuch eingetragen.",
  "{0} left out: {1}.": "{0} ausgelassen: {1}.",
- "Trying the failed batch's entries one at a time.": "Die Einträge, die zusammen gescheitert sind, werden jetzt einzeln versucht."
+ "Trying the failed batch's entries one at a time.": "Die Einträge, die zusammen gescheitert sind, werden jetzt einzeln versucht.",
+ "Heading back for {0}: the node opens at {1} local time.": "Es geht zurück für {0}: Der Sammelpunkt öffnet um {1} Uhr Ortszeit.",
+ "Only closed timed nodes left for {0}; the next opens at {1} local time. Working on other entries meanwhile.": "Für {0} sind nur noch geschlossene zeitliche Sammelpunkte übrig; der nächste öffnet um {1} Uhr Ortszeit. Bis dahin geht es mit anderen Einträgen weiter."
 }

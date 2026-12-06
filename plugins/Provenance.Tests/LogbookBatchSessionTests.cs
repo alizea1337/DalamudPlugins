@@ -14,7 +14,7 @@ public class LogbookBatchSessionTests
     private static readonly LogEntry File = new(11, 300, 9, 20, "Iron File");
     private static readonly LogEntry Saw = new(12, 301, 9, 21, "Iron Saw");
     private static readonly LogEntry Pick = new(13, 302, 9, 22, "Iron Pick");
-    private static readonly LogEntry Cane = new(14, 303, 9, 50, "Elder Cane");
+    private static readonly LogEntry Cane = new(5, 303, 9, 50, "Elder Cane");
 
     private static LogBatchFacts Needs(uint[] obtain, uint[]? timed = null, uint stack = 0) => new(null,
         obtain.Concat(timed ?? []).ToHashSet(), (timed ?? []).ToHashSet(), stack == 0 ? new HashSet<uint>() : new HashSet<uint> { stack }, 0);
@@ -233,6 +233,106 @@ public class LogbookBatchSessionTests
         seller.Finished = true;
         Frames(run, Now.AddMinutes(3), sell: true, free: 20);
         Assert.Equal(Ids(Saw, Pick), worker.Batches[1].Ids);
+    }
+
+    // The cane needs a timed node; the bags hold room for one new stack, so each entry goes alone.
+    private static (Worker Worker, LogSession Run) HandedBackForTheCane(DateTimeOffset? runUntil = null)
+    {
+        var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null) };
+        worker.Facts[Cane.Id] = Needs([], [TimedLog], stack: 900);
+        worker.Facts[File.Id] = Needs([Ore], stack: 901);
+        var run = Make(worker, Cane, File);
+        Frames(run, Now, runUntil);
+        worker.HandBack = (TimeSpan.FromMinutes(60), new[] { TimedLog });
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1), runUntil);
+        return (worker, run);
+    }
+
+    [Fact]
+    public void Waiting_for_a_timed_node_works_on_other_entries_meanwhile()
+    {
+        var (worker, run) = HandedBackForTheCane();
+
+        Assert.Equal(Ids(Cane), worker.Batches[0].Ids);
+        Assert.True(worker.Batches[0].HandBack);
+        Assert.Equal(Ids(File), worker.Batches[1].Ids);
+        Assert.Contains(run.TakeNotes(), n => n.StartsWith("Only closed timed nodes left for Elder Cane; the next opens at")
+                                              && n.EndsWith("Working on other entries meanwhile."));
+        Assert.Equal(0, run.Added);
+    }
+
+    [Fact]
+    public void Returns_to_the_parked_entries_before_their_node_opens()
+    {
+        var (worker, run) = HandedBackForTheCane();
+        // Opens at 1:01; the run sets off 2 minutes early and comes back 3 minutes before that.
+        Frames(run, Now.AddMinutes(55));
+        Assert.False(worker.Stopping);
+        Frames(run, Now.AddMinutes(56));
+        Assert.True(worker.Stopping);
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(57));
+
+        Assert.Equal(Ids(Cane), worker.Batches[2].Ids);
+        Assert.Contains(run.TakeNotes(), n => n.StartsWith("Heading back for Elder Cane: the node opens at"));
+    }
+
+    [Fact]
+    public void A_batch_started_for_a_due_window_is_not_handed_back_again()
+    {
+        var (worker, run) = HandedBackForTheCane();
+        Frames(run, Now.AddMinutes(56));
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(57));
+
+        Assert.Equal(Ids(Cane), worker.Batches[2].Ids);
+        Assert.False(worker.Batches[2].HandBack); // even though the file still waits in the queue
+    }
+
+    [Fact]
+    public void With_nothing_else_to_do_it_waits_and_says_when_the_window_opens()
+    {
+        var (worker, run) = HandedBackForTheCane();
+        worker.Credit[File.Id] = worker.Finished = true;
+        Frames(run, Now.AddMinutes(10));
+
+        Assert.True(run.Active && !run.Paused);
+        Assert.Equal(Now.AddMinutes(61), run.NextWindow);
+        Assert.StartsWith("Waiting for Elder Cane. The next window opens at", run.Status);
+        Assert.Equal(2, worker.Batches.Count);
+        Frames(run, Now.AddMinutes(56));
+        Assert.Equal(Ids(Cane), worker.Batches[2].Ids);
+        Assert.False(worker.Batches[2].HandBack);
+    }
+
+    [Fact]
+    public void A_window_beyond_the_run_time_limit_holds_with_the_reason()
+    {
+        var limit = Now.AddMinutes(50);
+        var (worker, run) = HandedBackForTheCane(limit);
+        worker.Credit[File.Id] = worker.Finished = true;
+        Frames(run, Now.AddMinutes(10), limit);
+
+        Assert.True(run.Paused);
+        Assert.StartsWith("The next window for Elder Cane opens at", run.Status);
+        Assert.EndsWith("beyond your run time limit.", run.Status);
+    }
+
+    [Fact]
+    public void Parked_entries_stay_parked_through_a_pause()
+    {
+        var (worker, run) = HandedBackForTheCane();
+        run.Pause(Now.AddMinutes(5));
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(6));
+        Assert.True(run.Paused);
+        run.Resume(Now.AddMinutes(7));
+        Frames(run, Now.AddMinutes(7));
+
+        Assert.Equal(Ids(File), worker.Batches[2].Ids);
+        Frames(run, Now.AddMinutes(56));
+        Assert.True(worker.Stopping);
     }
 
     private sealed class SaleVisit : ILogSaleVisit
