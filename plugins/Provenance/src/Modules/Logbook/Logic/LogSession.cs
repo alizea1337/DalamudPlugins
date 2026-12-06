@@ -364,6 +364,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var choice = LogBatch.Choose(probed, batcher.Limits(), due, dueItems, parkedItems, batcher.Zones);
         foreach (var (entry, why) in choice.Blocked)
         {
+            // Remembered until a resume, like an entry that failed: planning it again each survey would only say the same.
+            failed[entry] = why;
             RememberBlock(entry, why);
             parked.Remove(entry);
         }
