@@ -9,12 +9,6 @@ namespace Provenance.Core.UI.Tour;
 /// <summary>What the tour's checks look at, read live from the settings, the last character check and the plugins.</summary>
 internal static class TourFacts
 {
-    public static PluginPresence Vnav()
-    {
-        var installed = Services.PluginInterface.InstalledPlugins.FirstOrDefault(p => p.InternalName == TourChecks.Vnavmesh);
-        return installed == null ? PluginPresence.NotInstalled : installed.IsLoaded ? PluginPresence.Loaded : PluginPresence.Disabled;
-    }
-
     public static SetupFacts Read(CoreContext core)
     {
         var c = core.Config;
@@ -22,8 +16,6 @@ internal static class TourFacts
         var sec = c.Security;
         return new SetupFacts
         {
-            Vnav = Vnav(),
-            OwnNavigation = c.Navigation.UseOwn,
             Others = OtherPlugins.State,
             PauseOthers = sec.PauseOtherPlugins,
             CharacterChecked = profile != null,

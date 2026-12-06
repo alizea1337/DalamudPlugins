@@ -10,7 +10,6 @@ public class TourChecksTests
     /// <summary>A player with everything important set.</summary>
     private static readonly SetupFacts AllSet = new()
     {
-        Vnav = PluginPresence.Loaded,
         PauseOthers = true,
         CharacterChecked = true,
         CraftersWithGearset = 8,
@@ -41,12 +40,6 @@ public class TourChecksTests
     [Fact]
     public void KeepingCraftWhereItsSafeMeansNoCraftingPlaceIsMissing()
         => Assert.Empty(TourChecks.Missing(AllSet with { CraftPlaces = 0, KeptSafeCrafting = true }));
-
-    [Theory]
-    [InlineData(PluginPresence.NotInstalled)]
-    [InlineData(PluginPresence.Disabled)]
-    public void VnavmeshNotLoadedIsMissing(PluginPresence vnav)
-        => Assert.Equal(new[] { "the vnavmesh plugin" }, TourChecks.Missing(AllSet with { Vnav = vnav }));
 
     [Fact]
     public void YesAlreadyLoadedWithPausingOffIsMissing()
@@ -165,37 +158,22 @@ public class TourChecksTests
     public void EveryPluginHasALineEvenWhenNotLoaded()
     {
         var lines = TourChecks.PluginLines(AllSet);
-        Assert.Equal(new[] { "vnavmesh", "YesAlready", "TextAdvance", "Questionable" }, lines.Select(l => l.Plugin));
+        Assert.Equal(new[] { "YesAlready", "TextAdvance", "Questionable" }, lines.Select(l => l.Plugin));
         Assert.All(lines, l => Assert.True(l.Ok));
     }
 
     [Fact]
-    public void VnavmeshMissingIsACross()
+    public void NoNavigationPluginIsNeeded()
     {
-        var line = TourChecks.PluginLines(AllSet with { Vnav = PluginPresence.NotInstalled })[0];
-        Assert.False(line.Ok);
-        Assert.Equal("not installed", line.State);
-    }
-
-    [Theory]
-    [InlineData(PluginPresence.NotInstalled)]
-    [InlineData(PluginPresence.Disabled)]
-    public void WithOwnNavigationVnavmeshIsNotMissing(PluginPresence vnav)
-    {
-        var facts = AllSet with { Vnav = vnav, OwnNavigation = true };
-        Assert.Empty(TourChecks.Missing(facts));
-        var plugins = TourChecks.Summary(facts).Single(l => l.Part == "Plugins");
+        var plugins = TourChecks.Summary(AllSet).Single(l => l.Part == "Plugins");
         Assert.Equal(SummaryTone.Set, plugins.Tone);
-        Assert.DoesNotContain("vnavmesh", plugins.Text);
-        var line = TourChecks.PluginLines(facts)[0];
-        Assert.True(line.Ok);
-        Assert.Equal("not needed", line.State);
+        Assert.Equal("Provenance's own navigation moves a run", plugins.Text);
     }
 
     [Fact]
-    public void WithOwnNavigationPluginsNotPausedAreStillMissing()
+    public void PluginsNotPausedAreStillMissing()
         => Assert.Equal(SummaryTone.Missing,
-            TourChecks.Summary(AllSet with { OwnNavigation = true, PauseOthers = false, Others = new OtherPluginState(true, false, null, false, null) })
+            TourChecks.Summary(AllSet with { PauseOthers = false, Others = new OtherPluginState(true, false, null, false, null) })
                 .Single(l => l.Part == "Plugins").Tone);
 
     [Fact]

@@ -132,7 +132,6 @@ internal sealed unsafe class OwnNavigator : IDisposable
     public string Owner => "Provenance's";
     public string MapName => L("Provenance's map");
 
-    public bool Available => !disposed;
     public string? ReadinessProblem => maps.ReadinessProblem;
 
     /// <summary>The ground round the character is built (a path waits a bounded time for the rest).</summary>

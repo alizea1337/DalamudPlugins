@@ -26,11 +26,6 @@ internal enum SettingsSection
 /// <summary>One of the settings pages; which one is fixed when it's created.</summary>
 internal sealed class SettingsPage : Page
 {
-    private static (string InternalName, string Name, string Role)[] Dependencies => new[]
-    {
-        ("vnavmesh", "vnavmesh", L("Walks and flies to vendors, summoning bells, nodes, fishing spots and monsters.")),
-    };
-
     private readonly SettingsSection section;
 
     public SettingsPage(CoreContext core, SettingsSection section) : base(core) => this.section = section;
@@ -475,30 +470,6 @@ internal sealed class SettingsPage : Page
         {
             ImGui.Dummy(new Vector2(0, 2 * s));
             BellPicker();
-        }
-        Ui.EndCard();
-
-        // Plugins
-        Ui.BeginCard(width: w);
-        using (Ui.F.Strong.Push()) Ui.Text(L("Plugins Provenance works with"));
-        var ownNav = Config.Navigation.UseOwn;
-        Ui.Wrapped(ownNav ? L("Provenance's own navigation moves a run, so vnavmesh is only needed if you switch it off under Settings › Navigation.")
-                          : L("A run needs these installed and enabled. Planning works without them."));
-        ImGui.Dummy(new Vector2(0, 2 * s));
-        foreach (var dep in Dependencies)
-        {
-            var installed = Services.PluginInterface.InstalledPlugins.FirstOrDefault(p => p.InternalName == dep.InternalName);
-            var (label, color) = installed is { IsLoaded: true } ? (L($"loaded, {installed.Version}"), Palette.Accent)
-                : ownNav ? (L("not needed"), Palette.TextFaint)
-                : installed == null ? (L("not installed"), Palette.Danger)
-                : (L("installed but disabled"), Palette.Warn);
-            using (Ui.Group())
-            {
-                using (Ui.F.Strong.Push()) Ui.Text(dep.Name);
-                ImGui.SameLine(0, 10 * s);
-                Ui.Chip(label, color);
-                using (Ui.F.Small.Push()) Ui.Muted(dep.Role);
-            }
         }
         Ui.EndCard();
 
