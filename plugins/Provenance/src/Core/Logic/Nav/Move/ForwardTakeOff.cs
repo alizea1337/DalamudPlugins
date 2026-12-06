@@ -93,6 +93,7 @@ internal static class ForwardTakeOff
             var reached = spot + d * hop;
             if (maps.Lift(reached + Vector3.UnitY, AirMode.Fly) is not { } free || Flat(free - reached).Length() > LiftAcross
                 || free.Y - over.Y > hop * MathF.Tan(told) || !maps.AirTurnClear(over, free)) return null;
+            if (!GroundUnderHop(maps, spot, d, hop)) return null;
             lift = free;
         }
         foreach (var length in Lengths)
@@ -129,22 +130,72 @@ internal static class ForwardTakeOff
         return (room.At, Flat(room.At - from).Length());
     }
 
+    /// <summary>The ground under a forward take-off's hop is looked at this often (yalms along it).</summary>
+    private const float HopProbe = 1f;
+
+    /// <summary>Each look at the ground under the hop finds it at most this far above or below the one before (a slope, a kerb; not a drop).</summary>
+    private const float HopStep = 1f;
+
     /// <summary>
-    /// Whether a flight's way from the ramp's end turns back on the take-off (its first stretch of any length heading more than about
-    /// 120 degrees from the ramp): the straight-up take-off is taken instead, so the mount never sets off one way to come back.
+    /// Whether there is walkable ground all along the way a forward take-off covers before the mount flies (<paramref name="hop"/> yalms
+    /// from <paramref name="spot"/>), followed a yalm at a time, each within <see cref="HopStep"/> of the one before: a Manual hop whose
+    /// follow-up the game refuses comes down on it, so it must never lead off a cliff's edge or a ledge. A slope, a kerb or a low step it
+    /// hops over is ground too.
+    /// </summary>
+    private static bool GroundUnderHop(ITripMaps maps, Vector3 spot, Vector3 d, float hop)
+    {
+        var height = spot.Y;
+        for (var along = HopProbe; along < hop + HopProbe; along += HopProbe)
+        {
+            var at = (spot + d * MathF.Min(along, hop)) with { Y = height };
+            if (maps.WallDistance(at, RunClearance) is not { } under || MathF.Abs(under.At.Y - height) > HopStep) return false;
+            height = under.At.Y;
+        }
+        return true;
+    }
+
+    /// <summary>The first yalms (across) of a flight's way from the ramp's end that must keep heading on, not back (<see cref="DoublesBack"/>).</summary>
+    public const float OnwardWithin = 10f;
+
+    /// <summary>
+    /// A forward take-off is dropped for the straight-up one when its way (the take-off's corners and the flight from the ramp's end) is
+    /// this many yalms longer than the straight-up take-off's (a starting value: "a few").
+    /// </summary>
+    public const float MostAdded = 4f;
+
+    /// <summary>
+    /// Whether a flight's way from the ramp's end turns back on the take-off: within its first <see cref="OnwardWithin"/> yalms across, a
+    /// stretch (of half a yalm or more) or a point (a yalm or more from the ramp's end) heading more than 90 degrees from the ramp. The
+    /// straight-up take-off is taken instead, so the mount never sets off one way to come back.
     /// </summary>
     public static bool DoublesBack(TakeOffRamp ramp, IReadOnlyList<Vector3> corners, AirPath path)
     {
         var d = Flat(path.Points[0].Position - corners[ramp.Spot]);
         if (d.LengthSquared() < 1e-6f) return false;
         d = Vector3.Normalize(d);
-        foreach (var p in path.Points)
+        var gone = 0f;
+        for (var i = 1; i < path.Points.Count && gone < OnwardWithin; i++)
         {
-            var on = Flat(p.Position - path.Points[0].Position);
-            if (on.Length() < 3f) continue;
-            return Vector3.Dot(Vector3.Normalize(on), d) < -0.5f;
+            var piece = Flat(path.Points[i].Position - path.Points[i - 1].Position);
+            var size = piece.Length();
+            if (size >= 0.5f && Vector3.Dot(piece / size, d) < 0) return true;
+            var off = Flat(path.Points[i].Position - path.Points[0].Position);
+            if (off.Length() >= 1f && Vector3.Dot(Vector3.Normalize(off), d) < 0) return true;
+            gone += size;
         }
         return false;
+    }
+
+    /// <summary>
+    /// Whether a forward take-off's way adds more than <see cref="MostAdded"/> yalms over the straight-up take-off's: its corners from
+    /// where the character stands to the ramp's end and the flight from there (<paramref name="fromRamp"/>), against the climb to the free
+    /// point over the character (<paramref name="lifted"/>) and the flight from it (<paramref name="straightUp"/>).
+    /// </summary>
+    public static bool AddsTooMuch(IReadOnlyList<Vector3> corners, Vector3 rampEnd, AirPath fromRamp, Vector3 from, Vector3 lifted, float straightUp)
+    {
+        var ramp = fromRamp.Length + Vector3.Distance(corners[^1], rampEnd);
+        for (var i = 1; i < corners.Count; i++) ramp += Vector3.Distance(corners[i - 1], corners[i]);
+        return ramp > Vector3.Distance(from, lifted) + straightUp + MostAdded;
     }
 
     private static Vector3 Flat(Vector3 v) => new(v.X, 0, v.Z);

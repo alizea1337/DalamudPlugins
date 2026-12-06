@@ -60,15 +60,28 @@ public static class RiddenTurn
     public static float SteerRateFor(float peak) => MathF.Max(SteerRate, peak * 1.25f);
 
     /// <summary>
-    /// A cut this deep needs no look at the map: the curve stays inside the map's half-yalm margin from walls and ledges round
-    /// the two stretches, which the planner checked (measured at 12 yalms a second: the ride keeps within 0.47 of them). Every
-    /// cut the map shows room for is on top of it.
+    /// A cut this deep at a single corner needs no look at the map: the curve stays inside the map's half-yalm margin from walls and
+    /// ledges round the two stretches, which the planner checked (measured at 12 yalms a second: the ride keeps within 0.47 of them).
+    /// Every cut the map shows room for is on top of it. Not at a joined corner (<see cref="CornerAt"/>): its curve runs round the
+    /// apex where the stretches meet, outside the bevel's own corners, and can sit 0.76 outside the checked chords (<see cref="Safe"/>).
     /// </summary>
     public const float SafeCut = 0.35f;
 
+    /// <summary>The cut a corner may take without a look at the map: <see cref="SafeCut"/> at a single corner, none at a joined one.</summary>
+    public static float Safe(TurnCorner corner) => corner.First == corner.Last ? SafeCut : 0f;
+
+    /// <summary>A joined corner's curve shallower than this isn't looked for (it would barely turn in at all).</summary>
+    private const float LeastJoinedCut = 0.05f;
+
+    /// <summary>
+    /// A swung curve is checked this far clear on its outside too (the ride strays up to about half a yalm outside its line, and the
+    /// swing runs out into the open side, where nothing else was checked).
+    /// </summary>
+    public const float SwingClearance = 0.35f;
+
     /// <summary>
     /// The cuts the planner checks at a corner, shallowest first, each curve a whole line on walkable ground; the room is the
-    /// deepest that passed with all before it, plus <see cref="SafeCut"/> (at most 1.55: a 120-degree corner at 16 yalms a second).
+    /// deepest that passed with all before it, plus the corner's safe cut (<see cref="Safe"/>) (at most 1.55: a 120-degree corner at 16 yalms a second).
     /// </summary>
     public static readonly float[] Tries = [0.25f, 0.5f, 0.8f, 1.2f];
 
@@ -183,6 +196,26 @@ public static class RiddenTurn
     /// <summary>The swung curve's points (<see cref="Swing"/>).</summary>
     public static IReadOnlyList<Vector3> SwingCurve(Vector3 before, Vector3 corner, Vector3 after, float cut, float swing)
         => BuildSwing(before, corner, after, cut, swing).Points;
+
+    /// <summary>
+    /// The swung curve (<see cref="Swing"/>) moved <paramref name="by"/> further out, each point square to the curve's heading there, away
+    /// from the inside of the turn: what the curve's outside must keep clear of.
+    /// </summary>
+    public static IReadOnlyList<Vector3> SwingOutside(Vector3 before, Vector3 corner, Vector3 after, float cut, float swing, float by)
+    {
+        var (points, headings) = BuildSwing(before, corner, after, cut, swing);
+        // Which way the turn goes across (as the corner's side): the outside lies square to the heading on the other hand.
+        var a = Flat(corner - before);
+        var b = Flat(after - corner);
+        var turn = MathF.Sign(a.X * b.Z - a.Z * b.X);
+        var outside = new Vector3[points.Length];
+        for (var i = 0; i < points.Length; i++)
+        {
+            var u = Move.Heading.Direction(headings[i]);
+            outside[i] = points[i] + new Vector3(u.Z, 0, -u.X) * (turn * by);
+        }
+        return outside;
+    }
 
     /// <summary>How far before the corner the swung curve starts (<see cref="Swing"/>), and after it ends, along the way.</summary>
     public static float SwingLead(float turn, float cut, float swing)
@@ -388,11 +421,13 @@ public static class RiddenTurn
     /// The room to turn in at each sharp corner of a ridden walk (by index): the deepest cut whose curve the map shows as a whole
     /// line on walkable ground (<see cref="ITripMaps.GroundCurve"/>, every shallower one too), plus <see cref="SafeCut"/>. Pinned
     /// corners are never turned in (they are passed exactly), nor corners blunter than <see cref="SharpCorner"/> or sharper than
-    /// <see cref="SharpestCurved"/>; a curve must start and end on the stretches beside its corner. Corners with no room beyond
-    /// the safe cut are left out of <c>Inside</c>. Where the room inside is short of what the turn needs at a third over
+    /// <see cref="SharpestCurved"/>; a curve must start and end on the stretches beside its corner. Single corners with no room beyond
+    /// the safe cut are left out of <c>Inside</c>; a joined corner (<see cref="CornerAt"/>) with none, whose safe cut is no cut at all
+    /// (<see cref="Safe"/>), gets the curve its way before and after fits, up to the safe cut, when the map shows that whole (the room is
+    /// then that cut, nothing on top). Where the room inside is short of what the turn needs at a third over
     /// <paramref name="speed"/> (the plan's riding speed), the room to swing out is measured too (<c>Out</c>, <see cref="Swing"/>): the
     /// largest of <see cref="SwingTries"/> whose swung curve, its innermost point at the deepest cut found inside (at the corner for
-    /// a corner hugging a wall), the map shows whole, every smaller one too. <paramref name="budget"/> counts the corners still to
+    /// a corner hugging a wall), the map shows whole and <see cref="SwingClearance"/> clear on its outside, every smaller one too. <paramref name="budget"/> counts the corners still to
     /// be looked at for the plan.
     /// </summary>
     public static (IReadOnlyDictionary<int, float>? Inside, IReadOnlyDictionary<int, float>? Out) Room(ITripMaps maps, IReadOnlyList<Vector3> points,
@@ -416,14 +451,23 @@ public static class RiddenTurn
                 if (!Whole(maps, points, k, lead, Curve(k.Before, k.Apex, k.After, cut))) break;
                 best = cut;
             }
-            if (best > 0) (room ??= new())[k.First] = best + SafeCut;
-            if (k.Turn > SwingMost || best + SafeCut >= LeastCut(k.Turn, speed * SwingSpeedMargin)) continue;
+            // A checked curve: the safe cut deeper still keeps inside the map's margin of it. A joined corner with none gets no unchecked
+            // cut: the curve its way fits, up to the safe cut, checked on the map.
+            var shown = best > 0 ? best + SafeCut : Safe(k);
+            if (best <= 0 && k.First != k.Last)
+            {
+                var fits = MathF.Min(SafeCut, CutFor(k.Turn, MathF.Min(before, after)));
+                if (fits >= LeastJoinedCut && Whole(maps, points, k, Lead(k.Turn, fits), Curve(k.Before, k.Apex, k.After, fits))) shown = fits;
+            }
+            if (shown > 0 && (best > 0 || k.First != k.Last)) (room ??= new())[k.First] = shown;
+            if (k.Turn > SwingMost || shown >= LeastCut(k.Turn, speed * SwingSpeedMargin)) continue;
             var most = 0f;
             foreach (var wide in SwingTries)
             {
                 var lead = SwingLead(k.Turn, best + wide, wide);
                 if (lead > before || lead > after) break;
-                if (!Whole(maps, points, k, lead, SwingCurve(k.Before, k.Apex, k.After, best + wide, wide))) break;
+                if (!Whole(maps, points, k, lead, SwingCurve(k.Before, k.Apex, k.After, best + wide, wide))
+                    || !Whole(maps, points, k, lead, SwingOutside(k.Before, k.Apex, k.After, best + wide, wide, SwingClearance))) break;
                 most = wide;
             }
             if (most > 0) (swing ??= new())[k.First] = most;

@@ -420,14 +420,25 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     /// <summary>
     /// A forward take-off checked with the game's own collision ray: from the take-off spot (the character's feet, or the ground run's
     /// end) to the lift-off and on to the ramp's end (the ground run itself is the ground map's to judge: a ray along the ground would
-    /// catch on its own bumps). Where the ray finds it blocked, or the character has moved off where it was planned from, today's
-    /// straight-up start to the same ramp's end (<see cref="TakeOffRamp.Upward"/>), checked alike; where neither is clear, no flight.
+    /// catch on its own bumps). Where the ray finds it blocked, today's straight-up start to the same ramp's end
+    /// (<see cref="TakeOffRamp.Upward"/>), checked alike. A character that has moved off where it was planned from takes off from where it
+    /// is: to the lift-off (where that still lies ahead) and the ramp's end, or straight to the ramp's end, each checked by the ray from
+    /// there (never back to the free point over where it stood). Where none is clear, no flight.
     /// </summary>
     private TripPlan CheckRamp(Vector3 position, Func<Vector3, Vector3, bool> crossesSolid, TripLeg flight, TakeOffRamp ramp)
     {
         var points = flight.Points;
-        var moved = Vector2.Distance(new(position.X, position.Z), new(points[0].X, points[0].Z)) > RampMoved;
-        var open = !moved;
+        var (lift, end) = (points[ramp.Lift], points[ramp.End]);
+        if (Vector2.Distance(new(position.X, position.Z), new(points[0].X, points[0].Z)) > RampMoved)
+        {
+            var way = new Vector3(end.X - points[ramp.Spot].X, 0, end.Z - points[ramp.Spot].Z);
+            var ahead = way.LengthSquared() > 1e-6f && Vector3.Dot(new Vector3(lift.X - position.X, 0, lift.Z - position.Z), Vector3.Normalize(way)) >= 1f;
+            if (ahead && !crossesSolid(position, lift) && !crossesSolid(lift, end))
+                return TakingOffFrom(flight, ramp, [position, lift, end], ramp with { Spot = 0, End = 2, Run = 0, Upward = null });
+            if (!crossesSolid(position, end)) return TakingOffFrom(flight, ramp, [position, end], null);
+            return Fail(L("There is no clear way from here to the start of the flight."));
+        }
+        var open = true;
         for (var i = ramp.Spot; open && i < ramp.End; i++)
             open = !crossesSolid(i == 0 ? position : points[i], points[i + 1]);
         if (open)
@@ -439,21 +450,35 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
         if (ramp.Upward is not { } up || crossesSolid(position, up[1]) || crossesSolid(up[1], up[2]))
             return Fail(L("There is no clear way from here to the start of the flight."));
         // Straight up to the ramp's end: the take-off's corners give way to the free point over the character.
-        var shift = 2 - ramp.End;
-        var kept = new List<Vector3>(points.Count + shift) { position, up[1], up[2] };
+        return TakingOffFrom(flight, ramp, [position, up[1], up[2]], null);
+    }
+
+    /// <summary>
+    /// The plan with its first flight's take-off (every corner up to the ramp's end) given way to <paramref name="head"/>, which ends at the
+    /// ramp's end: the corners of the head after the first are pinned, as are the flight's own pinned corners after the ramp; the head
+    /// carries no cruise raise; the leg takes off as <paramref name="taking"/> says (null: not forward).
+    /// </summary>
+    private TripPlan TakingOffFrom(TripLeg flight, TakeOffRamp ramp, IReadOnlyList<Vector3> head, TakeOffRamp? taking)
+    {
+        var points = flight.Points;
+        var shift = head.Count - 1 - ramp.End;
+        var kept = new List<Vector3>(points.Count + shift);
+        kept.AddRange(head);
         for (var i = ramp.End + 1; i < points.Count; i++) kept.Add(points[i]);
-        var pinned = new HashSet<int> { 1, 2 };
+        var pinned = new HashSet<int>();
+        for (var i = 1; i < head.Count; i++) pinned.Add(i);
         foreach (var p in flight.Pinned)
             if (p > ramp.End) pinned.Add(p + shift);
         IReadOnlyList<float>? raised = null;
         if (flight.Raised is { } lifts)
         {
-            var lifted = new List<float>(kept.Count) { 0f, 0f, 0f };
+            var lifted = new List<float>(kept.Count);
+            for (var i = 0; i < head.Count; i++) lifted.Add(0f);
             for (var i = ramp.End + 1; i < lifts.Count; i++) lifted.Add(lifts[i]);
             raised = lifted;
         }
-        var upward = flight with { Points = kept, Pinned = pinned, Raised = raised, Ramp = null };
-        return Reestimated(new List<TripLeg>(Legs) { [0] = upward }, candidateFollows: true);
+        var taken = flight with { Points = kept, Pinned = pinned, Raised = raised, Ramp = taking };
+        return Reestimated(new List<TripLeg>(Legs) { [0] = taken }, candidateFollows: true);
     }
 
     private static bool OnSegment(Vector3 point, Vector3 from, Vector3 to)
@@ -1001,11 +1026,7 @@ public static class TripPlanner
         {
             cancel.ThrowIfCancellationRequested();
             if (free is not { } waypoint) continue;
-            var takeOff = new Departure([r.From], null);
-            AirPath? toWaypoint = null;
-            if (ForwardTakeOff.Plan(maps, r, made.Start, waypoint, model, variation) is var (corners, rampEnd, ramp)
-                && maps.Fly(rampEnd, waypoint, AirMode.Fly) is { Complete: true } fromRamp && !ForwardTakeOff.DoublesBack(ramp, corners, fromRamp))
-                (toWaypoint, takeOff) = (fromRamp, new Departure(corners, ramp));
+            var (toWaypoint, takeOff) = TakeOffTowards(maps, r, made.Start, waypoint, model, variation);
             toWaypoint ??= maps.Fly(made.Start, waypoint, AirMode.Fly);
             if (!toWaypoint.Complete) continue;
             var onward = maps.Fly(toWaypoint.Points[^1].Position, made.End, AirMode.Fly);
@@ -1316,11 +1337,7 @@ public static class TripPlanner
         }
         if (goal is not { } end) return (null, L("there's no open air near it that a flight reaches"), null);
         // From the ground: a forward take-off where its ramp fits, the flight searched from the ramp's end; else straight up.
-        var takeOff = new Departure([r.From], null);
-        AirPath? path = null;
-        if (mode == AirMode.Fly && ForwardTakeOff.Plan(maps, r, start, end, model, variation) is var (corners, rampEnd, ramp)
-            && maps.Fly(rampEnd, end, mode) is { Complete: true } fromRamp && !ForwardTakeOff.DoublesBack(ramp, corners, fromRamp))
-            (path, takeOff) = (fromRamp, new Departure(corners, ramp));
+        var (path, takeOff) = mode == AirMode.Fly ? TakeOffTowards(maps, r, start, end, model, variation) : (null, new Departure([r.From], null));
         path ??= maps.Fly(start, end, mode);
         if (!path.Complete)
             return (null, path.Reason switch
@@ -1331,6 +1348,27 @@ public static class TripPlanner
             }, null);
         var (plan, why) = await Finish(maps, r, path, mode, ground, cancel, turns, variation, takeOff).ConfigureAwait(false);
         return (plan, why, new FlightMade(start, end, mode, ground, path));
+    }
+
+    /// <summary>
+    /// How a flight from the ground towards <paramref name="toward"/> leaves (<see cref="ForwardTakeOff"/>): the forward take-off and the
+    /// flight from its ramp's end where the ramp fits, the flight keeps heading on for its first yalms (<see cref="ForwardTakeOff.DoublesBack"/>)
+    /// and the whole way adds no more than a few yalms over the straight-up take-off's (<see cref="ForwardTakeOff.AddsTooMuch"/>; the
+    /// straight-up flight is searched for that only when the ramp's way is longer than the straight line from the free point over the
+    /// character allows). Otherwise straight up: the flight searched from <paramref name="start"/> when it was searched already, else none
+    /// (the caller searches it).
+    /// </summary>
+    private static (AirPath? Path, Departure TakeOff) TakeOffTowards(ITripMaps maps, TripRequest r, Vector3 start, Vector3 toward, TripTimeModel model,
+        TripVariation variation)
+    {
+        var straight = new Departure([r.From], null);
+        if (ForwardTakeOff.Plan(maps, r, start, toward, model, variation) is not var (corners, rampEnd, ramp)
+            || maps.Fly(rampEnd, toward, AirMode.Fly) is not { Complete: true } fromRamp || ForwardTakeOff.DoublesBack(ramp, corners, fromRamp))
+            return (null, straight);
+        var forward = new Departure(corners, ramp);
+        if (!ForwardTakeOff.AddsTooMuch(corners, rampEnd, fromRamp, r.From, start, Vector3.Distance(start, toward))) return (fromRamp, forward);
+        var up = maps.Fly(start, toward, AirMode.Fly);
+        return up.Complete && ForwardTakeOff.AddsTooMuch(corners, rampEnd, fromRamp, r.From, start, up.Length) ? (up, straight) : (fromRamp, forward);
     }
 
     /// <summary>How a flight was made: the free point it set off from, the free point it flew to, how, and the character's ground.</summary>

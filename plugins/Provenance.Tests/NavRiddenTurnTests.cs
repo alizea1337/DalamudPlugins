@@ -111,11 +111,13 @@ public class NavRiddenTurnTests
             var k = RiddenTurn.CornerAt(leg.Points, corner, leg.Pinned)!.Value;
             foreach (var cut in RiddenTurn.Tries.Where(t => t <= room - RiddenTurn.SafeCut + 1e-3f))
                 lines.Add(RiddenTurn.Curve(k.Before, k.Apex, k.After, cut));
+            // A joined corner's curve its way fits, checked on its own.
+            if (k.First != k.Last && room <= RiddenTurn.SafeCut + 1e-3f) lines.Add(RiddenTurn.Curve(k.Before, k.Apex, k.After, room));
         }
         foreach (var (corner, wide) in leg.TurnOut)
         {
             var k = RiddenTurn.CornerAt(leg.Points, corner, leg.Pinned)!.Value;
-            var inside = leg.TurnRoom.TryGetValue(corner, out var room) ? room - RiddenTurn.SafeCut : 0f;
+            var inside = leg.TurnRoom.TryGetValue(corner, out var room) ? MathF.Max(room - RiddenTurn.SafeCut, 0f) : 0f;
             foreach (var swing in RiddenTurn.SwingTries.Where(t => t <= wide + 1e-3f))
                 lines.Add(RiddenTurn.SwingCurve(k.Before, k.Apex, k.After, inside + swing, swing));
         }
@@ -439,8 +441,63 @@ public class NavRiddenTurnTests
                     if (rider.Frames[i].Order.Move && rider.Frames[i - 1].Order.Move)
                         rates.Add(MathF.Abs(Heading.Wrap(rider.Frames[i].Order.Heading - rider.Frames[i - 1].Order.Heading)) / (float)rider.Frames[i].Dt);
                 Assert.InRange(rates.Max(), RiddenTurn.SteerRate + 10 * Deg, RiddenTurn.FastestRate * 1.25f + 5 * Deg);
+                Assert.Equal(1, FastTurns(rider));
                 Assert.True(Worst(rider, [points]) <= 0.5f);
             }
+    }
+
+    [Fact]
+    public void ABevelledCornerWithNoRoomShownIsNeverCutOnTheSafeCutAlone()
+    {
+        // The map's bevel: a 90-degree corner cut into two of 45 half a yalm apart, joined into one to turn at. The safe cut is safe only
+        // for a single corner (a joined corner's curve can sit 0.76 outside its chords): with no room shown, it is turned standing.
+        var points = new[] { Vector3.Zero, new Vector3(0, 0, 39.5f), new Vector3(0.5f, 0, 40), new Vector3(40, 0, 40) };
+        Assert.Equal(90 * Deg, RiddenTurn.CornerAt(points, 1, new HashSet<int>())!.Value.Turn, 2);
+        var r = Riding(points[0], points[^1]);
+        var plan = new TripPlan([new TripLeg(LegKind.Walk, points)], false, "", null) { Times = new TripTimeModel { RideSpeed = 12f } };
+        foreach (var exact in new[] { true, false })
+        {
+            var rider = Ride(new Trip(r, seed: 5, openAhead: null, exact: exact), plan, r, 12f, 30);
+            // Stood to turn at the bevel (at each of its two corners, as a passed bevel always was), nowhere else.
+            var stops = Stops(rider, points[^1]);
+            Assert.NotEmpty(stops);
+            Assert.All(stops, p => Assert.True(Vector3.Distance(p, points[1]) < 1.2f || Vector3.Distance(p, points[2]) < 1.2f, $"stood at {p}"));
+            Assert.All(rider.Frames, f => Assert.True(f.At.X <= 0.55f || f.At.Z >= 39.45f, $"cut the bevelled corner at {f.At} (exact {exact})"));
+        }
+    }
+
+    [Fact]
+    public void ACornerIsNotJoinedAcrossAPinnedOneWhenJudgingWhetherItWasPassedSharp()
+    {
+        // Two corners of 30 degrees a yalm and a half apart, the second pinned (a lift's lead-in): neither is sharp, and joined only across
+        // the pin would they be. The mount turns through both moving.
+        var c = new Vector3(0, 0, 40);
+        var d = c + new Vector3(MathF.Sin(30 * Deg), 0, MathF.Cos(30 * Deg)) * 1.5f;
+        var points = new[] { Vector3.Zero, c, d, d + new Vector3(MathF.Sin(60 * Deg), 0, MathF.Cos(60 * Deg)) * 40 };
+        var r = Riding(points[0], points[^1]);
+        var plan = new TripPlan([new TripLeg(LegKind.Walk, points) { Pinned = new HashSet<int> { 2 } }], false, "", null) { Times = new TripTimeModel { RideSpeed = 12f } };
+        var trip = new Trip(r, seed: 5, openAhead: null, exact: true);
+        var rider = Ride(trip, plan, r, 12f, 30);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Empty(Stops(rider, points[^1]));
+    }
+
+    [Fact]
+    public void ASwungCurveKeepsClearOfWhatLiesJustOutsideIt()
+    {
+        // A corner hugging a crate inside it swings out; a post a fifth of a yalm outside the widest swung curve leaves that one out (the
+        // ride strays up to about half a yalm outside its line), the narrower swings still fit.
+        var hugging = CrateInTheBend(12f);
+        hugging.Crate(new Vector3(0.35f, 0, 39.65f), 0.2f);
+        var r = Riding(hugging.Way[0], hugging.Way[^1]);
+        Assert.Equal(RiddenTurn.SwingTries[^1], Plan(hugging, r).Legs[0].TurnOut[1], 3);
+        var k = RiddenTurn.CornerAt(hugging.Way, 1, new HashSet<int>())!.Value;
+        var widest = RiddenTurn.SwingCurve(k.Before, k.Apex, k.After, RiddenTurn.SwingTries[^1], RiddenTurn.SwingTries[^1]);
+        var outermost = widest.MinBy(p => p.X);
+        var post = hugging;
+        post.Crate(outermost with { X = outermost.X - 0.3f }, 0.1f);
+        var room = Plan(post, r).Legs[0].TurnOut;
+        Assert.True(room.TryGetValue(1, out var swing) && swing < RiddenTurn.SwingTries[^1] && swing > 0, $"swing room {swing}");
     }
 
     [Theory]
@@ -530,6 +587,7 @@ public class NavRiddenTurnTests
         var maps = new RealMaps(ground);
         var r = Riding(StreetStart, StreetEnd);
         var swung = 0;
+        var fast = new List<int>();
         foreach (var (seed, exact) in new[] { (1, true), (1, false), (2, false), (3, false), (4, false) })
         {
             var plan = Plan(maps, r, speed, new TripVariation(seed, exact));
@@ -543,8 +601,29 @@ public class NavRiddenTurnTests
             Assert.True(stops.Count == 0, $"{speed} y/s, seed {seed} (exact {exact}): stood to turn at {string.Join(", ", stops)}");
             var nearest = rider.Frames.Min(f => ToBuildings(f.At));
             Assert.True(nearest >= 0.1f, $"{speed} y/s, seed {seed} (exact {exact}): {nearest:0.00} from a wall");
+            fast.Add(FastTurns(rider));
         }
         // In exact mode the corners hug the walls (nothing moves them off): those are the corners that swing out.
         Assert.True(swung >= 2, $"only {swung} corners swung out");
+        // The turns steered faster than the eased turn's own rate (the fallback up to 720 degrees a second, for a corner with no room
+        // inside or out to swing): how often it fires on this street, two corners a trip.
+        Assert.True(fast.Sum() <= FastestAllowed, $"{speed} y/s: {fast.Sum()} turns faster than the ordinary steering over {fast.Count} trips ({string.Join(", ", fast)})");
     }
+
+    /// <summary>The turns (runs of moving frames) a ride steered faster than the eased turn's own steering rate allows.</summary>
+    private static int FastTurns(Rider rider)
+    {
+        var (turns, inTurn) = (0, false);
+        for (var i = 1; i < rider.Frames.Count; i++)
+        {
+            var (a, b) = (rider.Frames[i - 1], rider.Frames[i]);
+            var fast = a.Order.Move && b.Order.Move && MathF.Abs(Heading.Wrap(b.Order.Heading - a.Order.Heading)) / (float)b.Dt > RiddenTurn.SteerRate + 10 * Deg;
+            if (fast && !inTurn) turns++;
+            inTurn = fast;
+        }
+        return turns;
+    }
+
+    /// <summary>The faster turns allowed over the street test's five trips (ten corners) at one speed.</summary>
+    private const int FastestAllowed = 0;
 }

@@ -159,6 +159,8 @@ public sealed partial class Trip
     private double triedAt;
     private enum Hop { None, Pressed, Crouching, Airborne, FollowUpIssued }
     private Hop hop;
+    /// <summary>A forward take-off's standing turn to face its way has begun, and is over (<see cref="FaceRamp"/>).</summary>
+    private bool rampTurning, rampFaced;
     private int airbornePresses;
     private double nextAirbornePress;
     private double pauseUntil;
@@ -749,6 +751,8 @@ public sealed partial class Trip
             Fail(L("The mount could not start taking off in time."), retryable: true);
             return TripOrder.Still();
         }
+        // Taking off forward: turned standing to face the ramp first (bounded), so the mount doesn't swing out sideways as it sets off.
+        if (ramp != null && tries == 0 && !rampFaced && FaceRamp(s, ramp) is { } turning) return turning;
         // Taking off forward after a ground run: ridden to the take-off spot first, no jump before it.
         if (ramp != null && tries == 0 && ramp.Spot > 0 && !AtTakeOffSpot(s.Position, ramp)) return OnTheRamp(s, ramp, TripPress.None, moving: true);
         // The Auto hint brings the next ground attempt forward. Give the last hop its full time to take off.
@@ -797,21 +801,60 @@ public sealed partial class Trip
     /// </summary>
     private TripOrder OnTheRamp(TripSense s, TakeOffRamp ramp, TripPress press, bool moving)
     {
+        var (heading, along, length) = RampHeading(s, ramp);
+        if (moving && along > length)
+        {
+            moving = false;
+            takeOffPlanned = false;
+        }
+        // The ground steering keeps the heading the mount was sent along, so the flight's steering starts from it.
+        Steer(s, false).Reset(heading);
+        return new TripOrder(moving, heading, RampPitch(ramp), press, false);
+    }
+
+    /// <summary>
+    /// The heading along a forward take-off's way from where the character stands (for a point <see cref="RampPull"/> ahead on it), how far
+    /// along it the character is, and its length across: the ground run while it lasts, then from the take-off spot to the ramp's end.
+    /// </summary>
+    private (float Heading, float Along, float Length) RampHeading(TripSense s, TakeOffRamp ramp)
+    {
         var points = legs[leg].Points;
         var (start, end) = (ramp.Spot > 0 && !AtTakeOffSpot(s.Position, ramp) ? points[0] : points[ramp.Spot], points[ramp.End]);
         var way = Flat(end - start);
         var d = way.LengthSquared() < 1e-6f ? Heading.Direction(s.Facing) : Vector3.Normalize(way);
         var along = Vector3.Dot(Flat(s.Position - start), d);
-        if (moving && along > way.Length())
-        {
-            moving = false;
-            takeOffPlanned = false;
-        }
-        var heading = Heading.Of(start + d * (MathF.Max(along, 0) + RampPull) - s.Position);
-        // The ground steering keeps the heading the mount was sent along, so the flight's steering starts from it.
-        Steer(s, false).Reset(heading);
-        return new TripOrder(moving, heading, RampPitch(ramp), press, false);
+        return (Heading.Of(start + d * (MathF.Max(along, 0) + RampPull) - s.Position), along, way.Length());
     }
+
+    /// <summary>
+    /// Before a forward take-off's first move: the mount turns standing, at the steering's own rate, until it faces the way within
+    /// <see cref="RampFacing"/> (or for <see cref="RampTurnMost"/> at most), so it sets off along the ramp instead of swinging out sideways
+    /// while it comes round. Null once it faces the way (and from then on in this take-off).
+    /// </summary>
+    private TripOrder? FaceRamp(TripSense s, TakeOffRamp ramp)
+    {
+        var wanted = RampHeading(s, ramp).Heading;
+        var steering = Steer(s, false);
+        if (!rampTurning)
+        {
+            rampTurning = true;
+            steering.Reset(s.Facing);
+        }
+        var (heading, _) = steering.Step(wanted, 0, (float)Frame(s));
+        if (MathF.Abs(Heading.Wrap(heading - wanted)) <= RampFacing || MathF.Abs(Heading.Wrap(s.Facing - wanted)) <= RampFacing
+            || s.Time - phaseSince >= RampTurnMost)
+        {
+            rampFaced = true;
+            return null;
+        }
+        return new TripOrder(false, heading, 0, TripPress.None, false);
+    }
+
+    /// <summary>A forward take-off sets off once the mount faces its way this nearly (a starting value).</summary>
+    private const float RampFacing = 25f * MathF.PI / 180f;
+
+    /// <summary>The standing turn before a forward take-off lasts this long at most (an about-turn at the steering's rate takes about half a second).</summary>
+    private const double RampTurnMost = 1.5;
 
     /// <summary>The pitch a forward take-off climbs at: its ramp's, and a little steeper (<see cref="ForwardTakeOff.ClimbExtraDegrees"/>).</summary>
     private float RampPitch(TakeOffRamp ramp)
@@ -1095,7 +1138,7 @@ public sealed partial class Trip
         if (turningStanding) return;
         var pins = legs[leg].Pinned;
         // A sharp corner passed at its point (not turned in for): turned standing there.
-        if (f.Next != cornerBefore && RiddenTurn.CornerAt(f.Points, cornerBefore, NoPins) is { Turn: > RiddenTurn.SharpCorner })
+        if (f.Next != cornerBefore && PassedTurn(f.Points, cornerBefore, pins) > RiddenTurn.SharpCorner)
         {
             curve = null;
             turningStanding = true;
@@ -1136,7 +1179,15 @@ public sealed partial class Trip
         Turn(f, k, RiddenTurn.Ride(k.Before, k.Apex, k.After, tight, RiddenTurn.SteerRateFor(peak)));
     }
 
-    private static readonly IReadOnlySet<int> NoPins = new HashSet<int>();
+    /// <summary>
+    /// How sharply the way turns at a corner just passed: a pinned corner on its own (passed exactly), any other as the turn-in judges it
+    /// (<see cref="RiddenTurn.CornerAt"/>, never joined across a pinned corner).
+    /// </summary>
+    private static float PassedTurn(IReadOnlyList<Vector3> points, int c, IReadOnlySet<int> pins)
+    {
+        if (c <= 0 || c >= points.Count - 1) return 0;
+        return pins.Contains(c) ? RiddenTurn.TurnAt(points[c - 1], points[c], points[c + 1]) : RiddenTurn.CornerAt(points, c, pins)?.Turn ?? 0;
+    }
 
     /// <summary>The turn at a corner starts on its curve: its corners (a bevelled corner has several) are left behind.</summary>
     private void Turn(PathFollower f, TurnCorner k, RiddenCurve on)
@@ -1149,13 +1200,13 @@ public sealed partial class Trip
     private const float SwingLate = 0.5f;
 
     /// <summary>
-    /// How deep a ridden corner may be cut at most: the map's room inside it (<see cref="TripLeg.TurnRoom"/>, else the safe cut), no
+    /// How deep a ridden corner may be cut at most: the map's room inside it (<see cref="TripLeg.TurnRoom"/>, else the corner's safe cut, <see cref="RiddenTurn.Safe"/>), no
     /// deeper than lets the turn end where the way stops running straight (<see cref="RiddenTurn.WayAfter"/>), and, where the way on
     /// also fits the next sharp corner's own least turn, leaving that much of it to it. The room is handed back too.
     /// </summary>
     private (float Most, float Room) TurnMost(PathFollower f, TripSense s, TurnCorner k)
     {
-        var room = legs[leg].TurnRoom.TryGetValue(k.First, out var shown) ? shown : RiddenTurn.SafeCut;
+        var room = legs[leg].TurnRoom.TryGetValue(k.First, out var shown) ? shown : RiddenTurn.Safe(k);
         var after = WayOn(f, s, k, RiddenTurn.LeastCut(k.Turn, rideSpeed));
         return (MathF.Min(room, RiddenTurn.CutFor(k.Turn, after)), room);
     }
@@ -1416,6 +1467,7 @@ public sealed partial class Trip
         phaseSince = now;
         tries = 0;
         hop = Hop.None;
+        rampTurning = rampFaced = false;
         StopStep();
         if (!double.IsNaN(now)) Hold(now);
     }

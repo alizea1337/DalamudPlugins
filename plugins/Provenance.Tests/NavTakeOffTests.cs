@@ -35,8 +35,14 @@ public class NavTakeOffTests
         public readonly List<Box3> Boxes = new();
         public int Flights;
 
+        /// <summary>A cliff's edge: no ground north of this (Z); null: ground everywhere.</summary>
+        public float? Edge;
+        /// <summary>The flight map's way between two points where it isn't the straight one (null: as below).</summary>
+        public Func<Vector3, Vector3, AirPath?>? Route;
+
         private bool Solid(Vector3 a, Vector3 b) => Boxes.Any(x => x.IntersectsSegment(a, b));
         private bool OnGround(Box3 box) => box.Min.Y <= 0.5f;
+        private bool PastEdge(Vector3 p) => Edge is { } edge && p.Z > edge;
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
             => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, new GroundPath(PathEnd.Complete, [from, to], polygons: 2)));
@@ -53,6 +59,7 @@ public class NavTakeOffTests
         public AirPath Fly(Vector3 from, Vector3 to, AirMode mode)
         {
             Flights++;
+            if (Route?.Invoke(from, to) is { } routed) return routed;
             // Up over the start to 30 first where the straight line isn't clear (as a search round a roof would).
             if (!Solid(from, to)) return AirPaths.Straight(from, to);
             var up = new Vector3(from.X, 30, from.Z);
@@ -63,15 +70,49 @@ public class NavTakeOffTests
         public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, point.Y <= depth + 1.5f ? 0f : null);
         public bool? SmallIsland(Vector3 point) => false;
         public bool AirTurnClear(Vector3 from, Vector3 to) => MathF.Min(from.Y, to.Y) >= 1.5f - 1e-3f && !Solid(from, to);
-        public bool GroundTurnClear(Vector3 from, Vector3 to) => !Boxes.Where(OnGround).Any(b => b.IntersectsSegment(from + Vector3.UnitY * 0.1f, to + Vector3.UnitY * 0.1f));
+        public bool GroundTurnClear(Vector3 from, Vector3 to)
+            => !PastEdge(from) && !PastEdge(to) && !Boxes.Where(OnGround).Any(b => b.IntersectsSegment(from + Vector3.UnitY * 0.1f, to + Vector3.UnitY * 0.1f));
 
         public WallRoom? WallDistance(Vector3 point, float reach)
         {
             var on = point with { Y = 0 };
-            return Boxes.Where(OnGround).Any(b => b.Holds(on + Vector3.UnitY * 0.1f)) ? null : new WallRoom(on, reach);
+            if (PastEdge(on)) return null;
+            var room = Edge is { } edge ? MathF.Min(reach, edge - on.Z) : reach;
+            // A low box (a kerb) has a top to stand on; a tall one is a wall.
+            var standing = Boxes.Where(OnGround).Where(b => b.Holds(on + Vector3.UnitY * 0.1f)).ToList();
+            if (standing.Count > 0) return standing.All(b => b.Max.Y <= 1f) ? new WallRoom(on with { Y = standing.Max(b => b.Max.Y) }, 0f) : null;
+            return new WallRoom(on, room);
         }
 
         public void Box(Vector3 low, Vector3 high) => Boxes.Add(new Box3(low, high));
+    }
+
+    /// <summary>A real built ground map: a floor at height 0 from 10 yalms behind the start to <paramref name="end"/> ahead (a cliff's edge there).</summary>
+    private static GroundMap Floor(float end)
+    {
+        var scene = new ZoneScene.Builder().Floor(-10, -10, 10, end, 0).Build();
+        var settings = GroundSettings.Game with { TileCells = 200, MaxEdgeLength = 0 };
+        var ground = new GroundMap(settings);
+        var tiles = new GroundTileBuilder(settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings)) ground.Add(tiles.Build(scene, tile));
+        return ground;
+    }
+
+    /// <summary>The open field's air over a real ground map's ground (the take-off's ground questions asked of the real map).</summary>
+    private sealed class OnGround(GroundMap ground) : ITripMaps
+    {
+        private readonly ITripMaps air = new Field();
+        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel) => air.Walk(from, to, cancel);
+        public Task<NavStatus> FlightReady(CancellationToken cancel) => air.FlightReady(cancel);
+        public Vector3? Lift(Vector3 point, AirMode mode) => air.Lift(point, mode);
+        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => air.AirNear(point, mode, from);
+        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => air.Fly(from, to, mode);
+        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => air.GroundUnder(point, depth);
+        public bool? SmallIsland(Vector3 point) => false;
+        public bool AirTurnClear(Vector3 from, Vector3 to) => air.AirTurnClear(from, to);
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => ground.GroundTurnClear(from, to);
+        public bool GroundPathClear(IReadOnlyList<Vector3> points) => ground.GroundPathClear(points);
+        public WallRoom? WallDistance(Vector3 point, float reach) => ground.WallDistance(point, reach);
     }
 
     private static readonly Vector3 Start = Vector3.Zero, Goal = new(0, 0, 200);
@@ -149,6 +190,70 @@ public class NavTakeOffTests
     }
 
     [Fact]
+    public void NoRampOffACliffEdgeWhereAManualHopWouldComeDownPastIt()
+    {
+        // A cliff's edge 3 yalms ahead: the take-off's 9 yalms would carry the mount over it on the hop, and a Manual hop whose follow-up
+        // the game refuses comes down where it is. No ramp: up over the start as before. Ground beyond the hop: the ramp as usual.
+        var cliff = new Field { Edge = 3f };
+        var r = FromTheGround();
+        var plan = Plan(cliff, r, TripVariation.ExactMode);
+        var flight = Flight(plan);
+        Assert.Null(flight.Ramp);
+        Assert.Equal(new Vector3(0, 1.5f, 0), flight.Points[1]);
+        Assert.NotNull(Flight(Plan(new Field { Edge = 10f }, r, TripVariation.ExactMode)).Ramp);
+        // Not one seed rides a ground run towards it either.
+        for (var seed = 1; seed <= 30; seed++) Assert.Null(Flight(Plan(cliff, r, new TripVariation(seed))).Ramp);
+        // The same on a real built ground map: a floor that ends 3 yalms ahead gives no ramp, one that runs on 12 does.
+        foreach (var (end, ramp) in new[] { (3.5f, false), (14f, true) })
+        {
+            using var ground = Floor(end);
+            Assert.Equal(ramp, Flight(Plan(new OnGround(ground), r, TripVariation.ExactMode)).Ramp != null);
+        }
+
+        // Manual, the follow-up refused: the mount takes off from where it stands and never goes over the edge.
+        var trip = new Trip(r, 3, openAhead: null, exact: true);
+        var pilot = new Pilot(r.From, 0f, manual: true) { RefuseFollowUps = 3 };
+        trip.Planned(plan, 0);
+        for (var i = 0; i < 6 / Frame && !trip.Over && !pilot.Flying; i++) pilot.Step(trip);
+        Assert.All(pilot.Frames, f => Assert.True(f.At.Z <= 3f, $"went over the edge to {f.At}"));
+    }
+
+    [Fact]
+    public void NoRampWhereTheFlightFromItsEndTurnsBackWithinTenYalmsOrItAddsMoreThanAFewYalms()
+    {
+        var r = FromTheGround();
+        var plain = Flight(Plan(new Field(), r, TripVariation.ExactMode));
+        var end = plain.Points[plain.Ramp!.End];
+        // From the ramp's end the flight map's way goes 2 yalms on, then turns 110 degrees (6 yalms sideways and back) before going on: no
+        // ramp, though no single stretch turns back by more than 120 degrees.
+        var turning = new Field();
+        turning.Route = (from, to) => Vector3.Distance(from, end) < 0.01f
+            ? new AirPath(AirEnd.Complete, AirReason.None,
+                [new AirPoint(from, AirMedium.Air), new AirPoint(from + new Vector3(0, 0, 2), AirMedium.Air),
+                 new AirPoint(from + new Vector3(5.6f, 0, 0), AirMedium.Air), new AirPoint(to, AirMedium.Air)],
+                2 + 6 + Vector3.Distance(from + new Vector3(5.6f, 0, 0), to), 4)
+            : null;
+        Assert.Null(Flight(Plan(turning, r, TripVariation.ExactMode)).Ramp);
+        // Turning under 60 degrees within the first ten yalms (and adding under 4 yalms): the ramp.
+        var gentle = new Field();
+        gentle.Route = (from, to) => Vector3.Distance(from, end) < 0.01f
+            ? new AirPath(AirEnd.Complete, AirReason.None,
+                [new AirPoint(from, AirMedium.Air), new AirPoint(from + new Vector3(3, 0, 2), AirMedium.Air), new AirPoint(to, AirMedium.Air)],
+                MathF.Sqrt(13) + Vector3.Distance(from + new Vector3(3, 0, 2), to), 3)
+            : null;
+        Assert.NotNull(Flight(Plan(gentle, r, TripVariation.ExactMode)).Ramp);
+
+        // Something in the air ahead above the straight-up line (from 30 yalms on, 7 to 12 up): the ramp's end is high enough that its
+        // flight has to go up and over it, 25 yalms more than the straight-up take-off's flight under it. Straight up instead.
+        var over = new Field();
+        over.Box(new Vector3(-10, 7, 30), new Vector3(10, 12, 40));
+        var flight = Flight(Plan(over, r, TripVariation.ExactMode));
+        Assert.Null(flight.Ramp);
+        Assert.Equal(new Vector3(0, 1.5f, 0), flight.Points[1]);
+        Assert.All(flight.Points, p => Assert.True(p.Y < 7f, $"went up over it at {p}"));
+    }
+
+    [Fact]
     public void APlanInTheAirNeverBuildsARamp()
     {
         var r = new TripRequest(new Vector3(0, 20, 0), Goal, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false) { ExactLanding = true };
@@ -201,6 +306,10 @@ public class NavTakeOffTests
         /// <summary>The game refuses this many jumps first (the press goes nowhere).</summary>
         public int RefuseJumps;
         public readonly List<(double T, Vector3 At, TripOrder Order, TripPhase Phase)> Frames = new();
+        /// <summary>The way it faced on each frame, as the trip saw it.</summary>
+        public readonly List<float> Facings = new();
+        /// <summary>The game refuses this many airborne follow-up jumps (Manual: the hop lands again on the ground).</summary>
+        public int RefuseFollowUps;
         private double? flyAt, hopFrom;
 
         public TripSense Sense() => new(T, At, Facing, Mounted: true, Flying, Diving: false, Busy: false, MoveState: Flying ? (byte)0 : MoveState,
@@ -210,6 +319,7 @@ public class NavTakeOffTests
         {
             var o = trip.Tick(Sense());
             Frames.Add((T, At, o, trip.Phase));
+            Facings.Add(Facing);
             if (o.Press == TripPress.Jump && !Flying)
             {
                 if (RefuseJumps > 0)
@@ -219,6 +329,11 @@ public class NavTakeOffTests
                 }
                 else if (!manual) flyAt ??= T + 0.6;
                 else if (MoveState == 0 && hopFrom == null) hopFrom = T;
+                else if (MoveState is 3 or 4 && RefuseFollowUps > 0)
+                {
+                    RefuseFollowUps--;
+                    trip.TakeOffJumpRefused();
+                }
                 else if (MoveState is 3 or 4) flyAt ??= T + 0.15;
             }
             if (hopFrom is { } h)
@@ -235,16 +350,19 @@ public class NavTakeOffTests
                 MoveState = 0;
                 At.Y = MathF.Max(At.Y, 1.5f);
             }
+            // The mount turns towards the heading it is told at the steering's own fastest rate (standing too), never at once, and
+            // moves the way it faces: told a heading far off its facing, it swings out sideways while it comes round.
+            var most = (Flying ? SteerLimits.Flying : SteerLimits.OnFoot).MaxTurn * (float)Frame;
+            Facing = Heading.Wrap(Facing + Math.Clamp(Heading.Wrap(o.Heading - Facing), -most, most));
             if (o.Move)
             {
-                var dir = Heading.Direction(o.Heading);
+                var dir = Heading.Direction(Facing);
                 if (Flying)
                 {
                     var pitch = ClimbCapDegrees is { } cap && o.Pitch < 85 * Deg ? MathF.Min(o.Pitch, cap * Deg) : o.Pitch;
                     At += new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (20f * (float)Frame);
                 }
                 else At += dir * (12f * (float)Frame);
-                Facing = o.Heading;
             }
             T += Frame;
         }
@@ -310,8 +428,18 @@ public class NavTakeOffTests
         AlongTheRamp(plan.Legs[0], pilot, $"{(manual ? "Manual" : "Auto")}, facing {facingDegrees}");
         // Manual: the second jump in the air, on the hop.
         Assert.Equal(manual ? 2 : 1, pilot.Frames.Count(f => f.Order.Press == TripPress.Jump));
-        // The take-off moves forward (what the take-off trace shows): moving along the ramp's heading on every frame of it.
-        Assert.All(pilot.Frames.Where(f => f.Phase == TripPhase.TakeOff && f.Order.Press == TripPress.None).Skip(1), f => Assert.True(f.Order.Move));
+        // The take-off moves forward (what the take-off trace shows): from the first jump, moving along the ramp's heading on every frame of it.
+        var jump = pilot.Frames.FindIndex(f => f.Order.Press == TripPress.Jump);
+        Assert.All(pilot.Frames.Skip(jump).Where(f => f.Phase == TripPhase.TakeOff && f.Order.Press == TripPress.None).Skip(1), f => Assert.True(f.Order.Move));
+        // Facing away, it first turned standing on the spot (not a yalm moved), and set off facing the ramp within 25 degrees (and the
+        // frame's turn the mount is behind its steering: 10 degrees at 300 a second).
+        Assert.All(pilot.Frames.Take(jump), f => Assert.False(f.Order.Move));
+        Assert.Equal(facingDegrees == 0, jump == 0);
+        var ramp = plan.Legs[0].Ramp!;
+        var along = Heading.Of(plan.Legs[0].Points[ramp.End] - plan.Legs[0].Points[ramp.Spot]);
+        Assert.True(MathF.Abs(Heading.Wrap(pilot.Frames[jump].Order.Heading - along)) <= 10 * Deg);
+        Assert.True(MathF.Abs(Heading.Wrap(pilot.Facings[jump] - along)) <= 35 * Deg + 1e-3f, $"set off facing {pilot.Facings[jump] / Deg:0}");
+        Assert.True(pilot.Frames[jump].T <= 1.5, $"turned for {pilot.Frames[jump].T:0.00} s");
     }
 
     [Theory]
@@ -388,8 +516,24 @@ public class NavTakeOffTests
         Assert.Equal(plan.Legs[0].Points.Skip(ramp.End).ToArray(), flight.Points.Skip(2).ToArray());
         Assert.Contains(1, flight.Pinned);
         Assert.Contains(2, flight.Pinned);
-        // Moved off where the take-off was planned from: straight up too.
-        Assert.Null(plan.CheckFlightStart(new Vector3(2, 0, -1), (_, _) => false).Legs[0].Ramp);
+        // Moved off where the take-off was planned from (2 yalms aside, 1 back): from where it is now to the lift-off and the ramp's end,
+        // checked by the ray from there, never back to the free point over where it stood.
+        var moved = new Vector3(2, 0, -1);
+        var lift = plan.Legs[0].Points[ramp.Lift];
+        var rays = new List<(Vector3, Vector3)>();
+        var on = plan.CheckFlightStart(moved, (a, b) => { rays.Add((a, b)); return false; }).Legs[0];
+        Assert.Equal(new[] { moved, lift, end }, on.Points.Take(3));
+        Assert.Equal(plan.Legs[0].Points.Skip(ramp.End + 1).ToArray(), on.Points.Skip(3).ToArray());
+        Assert.Equal(2, on.Ramp!.End);
+        Assert.Contains((moved, lift), rays);
+        Assert.DoesNotContain(on.Points, p => Vector3.Distance(p, new Vector3(0, 1.5f, 0)) < 0.01f);
+        // The ray from here to the lift-off blocked: straight on to the ramp's end.
+        var direct = plan.CheckFlightStart(moved, (a, b) => b == lift).Legs[0];
+        Assert.Null(direct.Ramp);
+        Assert.Equal(new[] { moved, end }, direct.Points.Take(2));
+        Assert.Contains(1, direct.Pinned);
+        // Both blocked from here: no flight.
+        Assert.NotNull(plan.CheckFlightStart(moved, (_, _) => true).Failure);
         // Both blocked: no flight from here (the navigator then asks for a way on the ground).
         Assert.NotNull(plan.CheckFlightStart(Start, (_, _) => true).Failure);
     }
