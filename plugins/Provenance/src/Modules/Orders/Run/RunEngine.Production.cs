@@ -60,6 +60,7 @@ internal sealed partial class RunEngine
         public bool OwnsSynthesis(uint itemId) => !Finished && run.Crafting && run.Crafter.SynthesisUnderWay
             && run.Crafter.Current?.Recipe.ItemId == itemId;
         public IReadOnlyDictionary<uint, string> LeftOut => leftOut;
+        public (TimeSpan Wait, IReadOnlyCollection<uint> Items)? WindowHandBack => run.WindowHandBack;
         public uint CraftingRecipeId => !Finished && run.Active && run.Crafting ? run.Crafter.Current?.Recipe.RecipeId ?? 0 : 0;
         public string Status
         {
@@ -82,7 +83,7 @@ internal sealed partial class RunEngine
 
         public void Begin(RecipeInfo recipe, int minimumQuality = 0)
         {
-            if (!Reset(isBatch: false)) return;
+            if (!Reset(isBatch: false, handBack: false)) return;
             plans.PrepareRecipe(recipe, minimumQuality);
             if (Blocks() is [var first, ..]) Failure = first.Reason;
             else Start();
@@ -90,7 +91,7 @@ internal sealed partial class RunEngine
 
         public void Begin(IReadOnlyList<RecipeInfo> recipes, bool handBackForWindows)
         {
-            if (!Reset(isBatch: true)) return;
+            if (!Reset(isBatch: true, handBackForWindows)) return;
             var name = recipes.Count == 1 ? plans.Catalog!.ItemName(recipes[0].ItemId) : L($"{recipes.Count} log entries");
             var settled = PlanBlame.Settle(recipes, kept =>
             {
@@ -102,7 +103,7 @@ internal sealed partial class RunEngine
             else Start();
         }
 
-        private bool Reset(bool isBatch)
+        private bool Reset(bool isBatch, bool handBack)
         {
             Cancel();
             Failure = null;
@@ -112,6 +113,8 @@ internal sealed partial class RunEngine
             stoppingWithRod = false;
             guard = new RecipeProductionGuard();
             batch = isBatch;
+            run.HandBackForWindows = handBack;
+            run.WindowHandBack = null;
             leftOut.Clear();
             if (core.Activities.Current == owner && owner.Working) return true;
             Failure = L("The expedition is no longer running.");
@@ -277,7 +280,7 @@ internal sealed partial class RunEngine
                 || run.Crafter.ResultNeedsReview || run.windDownNeedsReview || run.scripReview != null;
             if (run.scripReview != null) Failure = run.scripReview;
             else if (run.windDownNeedsReview) Failure = CheckFishingGear;
-            else if (NeedsReview || run.Phase == RunPhase.Stopped) Failure = run.Detail;
+            else if (NeedsReview || run.Phase == RunPhase.Stopped && run.WindowHandBack == null) Failure = run.Detail;
             else if (!batch) Failure = run.Crafter.History.FirstOrDefault(h => h.Skipped != null).Skipped;
             else
             {

@@ -101,6 +101,11 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// <summary>A hand-back to gathering is under way (crafter finishing its craft and leaving the log).</summary>
     private bool yielding;
 
+    /// <summary>Set by an expedition's production: end the run when only closed timed nodes are left for long (see <see cref="HostedWait"/>).</summary>
+    internal bool HandBackForWindows { get; set; }
+    /// <summary>The run ended to wait elsewhere for a timed node: the wait until it opens and the items still to get.</summary>
+    internal (TimeSpan Wait, IReadOnlyCollection<uint> Items)? WindowHandBack { get; set; }
+
     /// <summary>The crafter got this run's recipes; never build them twice (ordered items would be crafted again).</summary>
     private bool craftQueueBuilt;
     /// <summary>The crafting place was already gone to (or tried) for this stretch of crafting.</summary>

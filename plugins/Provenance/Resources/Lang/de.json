@@ -4434,5 +4434,6 @@
  "All of them are already in your bags: the run only turns them in.": "Alle sind schon in deinen Taschen: Der Lauf gibt sie nur noch ab.",
  "Plus the {0} already in your bags, turned in with them (to gather them all instead, untick Inventory and crystals).": "Dazu die {0}, die schon in deinen Taschen sind; sie werden mit abgegeben (um stattdessen alle zu sammeln, nimm den Haken bei Inventar und Kristalle raus).",
  "{0} log entries": "{0} Logbuch-Einträge",
- "None of these entries can be made.": "Keiner dieser Einträge lässt sich herstellen."
+ "None of these entries can be made.": "Keiner dieser Einträge lässt sich herstellen.",
+ "Only closed timed nodes left; the next opens at {0} local time. Handing back to the expedition meanwhile.": "Nur noch geschlossene zeitliche Sammelpunkte übrig; der nächste öffnet um {0} Uhr Ortszeit. Bis dahin geht es mit der Expedition weiter."
 }

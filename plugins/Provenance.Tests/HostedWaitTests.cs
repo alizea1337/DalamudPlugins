@@ -1,0 +1,46 @@
+using System;
+using Provenance.Core.Logic.Planning;
+using Provenance.Modules.Orders.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public sealed class HostedWaitTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
+    private static readonly TimeSpan Lead = TimeSpan.FromMinutes(2);
+
+    private static GatherDecision Decide(TimeSpan untilOpen, bool canCraft = false, bool ordinaryLeft = false)
+        => Interleave.Decide(
+            [
+                new ScheduledTarget(1, Supply.GatherTimed, 3, 0, untilOpen),
+                new ScheduledTarget(2, Supply.Gather, ordinaryLeft ? 4 : 0, 0),
+            ], Now, Lead, canCraft);
+
+    [Fact]
+    public void An_expedition_run_hands_back_when_only_closed_timed_nodes_remain_for_long()
+    {
+        Assert.True(HostedWait.ShouldHandBack(Decide(TimeSpan.FromMinutes(69)), workNow: false, Lead));
+    }
+
+    [Theory]
+    [InlineData(3)] // inside the lead plus the margin: going elsewhere and back isn't worth it
+    [InlineData(7)] // exactly lead + margin
+    public void It_keeps_waiting_when_the_window_is_within_the_lead_and_margin(int minutes)
+    {
+        Assert.False(HostedWait.ShouldHandBack(Decide(TimeSpan.FromMinutes(minutes)), workNow: false, Lead));
+    }
+
+    [Fact]
+    public void It_crafts_first_when_something_can_be_crafted_meanwhile()
+    {
+        Assert.False(HostedWait.ShouldHandBack(Decide(TimeSpan.FromMinutes(69), canCraft: true), workNow: false, Lead));
+    }
+
+    [Fact]
+    public void It_keeps_going_while_ordinary_materials_or_a_worker_still_have_work()
+    {
+        Assert.False(HostedWait.ShouldHandBack(Decide(TimeSpan.FromMinutes(69), ordinaryLeft: true), workNow: false, Lead));
+        Assert.False(HostedWait.ShouldHandBack(Decide(TimeSpan.FromMinutes(69)), workNow: true, Lead));
+    }
+}

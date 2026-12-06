@@ -219,6 +219,7 @@ internal sealed partial class RunEngine
         var (want, work) = WantedWorker();
         if (TickSwitch(want, busy)) return;
         KeepWorkerGoing();
+        if (WindowHandBackDue(decision, work || busy || Fish.Busy || Fish.HasWorkNow)) { HandBackForWindow(decision.NextWindow!.Value); return; }
         if (tripSpot == null && TickBetweenWindows(decision, work || busy || Fish.Busy || Fish.HasWorkNow)) return;
         if (TickNodeTrip(decision, busy)) return;
 
@@ -239,13 +240,15 @@ internal sealed partial class RunEngine
         Detail = Crafter.Status;
 
         if (Crafter.Failure is { } failure) { Stop(failure, true, now: true); return; }
-        if (Crafter.Finished) { if (Phase == RunPhase.Running) HandBackToGathering(log: true); return; }
+        // About to hand the character back to the expedition: no "back to gathering" line just before it.
+        var announce = !WindowHandBackDue(decision, Fish.Busy || Fish.HasWorkNow);
+        if (Crafter.Finished) { if (Phase == RunPhase.Running) HandBackToGathering(announce); return; }
 
         if (Crafter.IsPaused)
         {
             if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? L("Stopped."), pendingStopProblem, now: true); return; }
             if (Phase == RunPhase.Pausing) { Phase = RunPhase.Paused; Headline = L("Paused"); Detail = L("Resume to carry on."); Add(L("Paused."), false); return; }
-            if (yielding) { HandBackToGathering(log: true); return; }
+            if (yielding) { HandBackToGathering(announce); return; }
         }
 
         if (Phase != RunPhase.Running || yielding) return;
@@ -262,6 +265,21 @@ internal sealed partial class RunEngine
             return;
         }
         Headline = CraftingWhile();
+    }
+
+    /// <summary>
+    /// A run for an expedition that asked for it, with only closed timed nodes left and the next one opening well beyond
+    /// the lead: it hands the character back rather than stand there (the expedition works on other entries meanwhile).
+    /// </summary>
+    private bool WindowHandBackDue(GatherDecision decision, bool workNow)
+        => hosted && HandBackForWindows && tripSpot == null && Phase == RunPhase.Running
+           && HostedWait.ShouldHandBack(decision, workNow, TimeSpan.FromMinutes(Settings.TimedLeadMinutes));
+
+    private void HandBackForWindow(TimeSpan wait)
+    {
+        WindowHandBack = (wait, Targets.Where(t => Left(t) > 0).Select(t => t.ItemId).Distinct().ToList());
+        var opens = DateTimeOffset.Now.Add(wait).ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
+        Stop(L($"Only closed timed nodes left; the next opens at {opens} local time. Handing back to the expedition meanwhile."));
     }
 
     /// <summary>Back from crafting between windows (or a pause, a duty, a knock-out): whoever has work carries on.</summary>
