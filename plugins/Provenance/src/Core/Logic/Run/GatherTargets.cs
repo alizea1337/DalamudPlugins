@@ -18,6 +18,12 @@ public readonly record struct GatherTarget(uint ItemId, Supply Supply, int Remai
     public int PreviouslyGathered { get; init; }
 }
 
+/// <summary>Items gathered of the total the run gathers, and the kinds of material complete.</summary>
+public readonly record struct GatherProgress(int Got, int Total, int KindsDone, int Kinds)
+{
+    public float Fraction => Total > 0 ? Got / (float)Total : 1f;
+}
+
 public static class GatherTargets
 {
     /// <summary>Gathered by the run: nodes, fishing, and collectables gathered to be reduced.</summary>
@@ -39,6 +45,23 @@ public static class GatherTargets
     /// <summary>The gathering stage is done when the bags hold every target, exactly when GatherBuddy Reborn stops.</summary>
     public static bool AllDone(IEnumerable<GatherTarget> targets, Func<uint, int> bagCount)
         => targets.All(t => Left(t, bagCount) == 0);
+
+    /// <summary>
+    /// How far the gathering has come, counted in items rather than kinds ("6 of 159 gathered"), and how many kinds are complete.
+    /// The Run page and the compact card both show this, so they always agree.
+    /// </summary>
+    public static GatherProgress Progress(IReadOnlyCollection<GatherTarget> targets, Func<GatherTarget, int> left)
+    {
+        int got = 0, total = 0, kindsDone = 0;
+        foreach (var t in targets)
+        {
+            var l = left(t);
+            total += t.Remaining;
+            got += Math.Clamp(t.Remaining - l, 0, Math.Max(0, t.Remaining));
+            if (l == 0) kindsDone++;
+        }
+        return new GatherProgress(got, total, kindsDone, targets.Count);
+    }
 
     /// <summary>Replace reduction materials with their gatherable or catchable sources, preserving direct requests.</summary>
     public static List<GatherTarget> ExpandReductions(List<GatherTarget> targets, IGameCatalog catalog, bool fishForReduction,

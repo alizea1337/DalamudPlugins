@@ -63,9 +63,9 @@ internal sealed class RunCompact : ICompactView
             var targets = runs.Targets;
             if (targets.Count > 0)
             {
-                // Kinds of materials done: "2 of 3 gathered", "1 of 2 caught", "3 of 5 gathered or caught".
-                var got = targets.Count(t => runs.Left(t) == 0);
-                return new(dot, runs.Headline, runs.Detail, got / (float)targets.Count, L($"{got} of {targets.Count} {RunEngine.GotWord(targets)}") + TimeLeftText());
+                // Items, as the Run page counts them: "6 of 159 gathered", "3 of 10 caught". Read each frame, so it moves as items come in.
+                var p = GatherTargets.Progress(targets, runs.Left);
+                return new(dot, runs.Headline, runs.Detail, p.Fraction, L($"{p.Got:N0} of {p.Total:N0} {RunEngine.GotWord(targets)}") + TimeLeftText());
             }
             return new(dot, runs.Headline, runs.Detail, null, "");
         }

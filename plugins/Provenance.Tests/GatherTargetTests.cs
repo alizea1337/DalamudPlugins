@@ -70,4 +70,36 @@ public class GatherTargetTests
         Assert.Equal(2000, GatherTargets.Left(target, _ => 1000));
         Assert.Equal(0, GatherTargets.Left(target, _ => 3000));
     }
+
+    [Fact]
+    public void ProgressCountsItemsNotKinds()
+    {
+        // The tester's run: one material, 159 to gather, 6 in so far (153 still to get).
+        var ore = new GatherTarget(44233, Supply.GatherTimed, 159, 190);
+        var p = GatherTargets.Progress(new[] { ore }, _ => 153);
+        Assert.Equal(6, p.Got);
+        Assert.Equal(159, p.Total);
+        Assert.Equal(0, p.KindsDone);
+        Assert.Equal(6 / 159f, p.Fraction, 4);
+    }
+
+    [Fact]
+    public void ProgressAddsUpSeveralMaterialsAndCountsTheCompleteOnes()
+    {
+        var a = new GatherTarget(1, Supply.Gather, 10, 10);
+        var b = new GatherTarget(2, Supply.Fish, 5, 5);
+        var left = new Dictionary<uint, int> { [1] = 0, [2] = 3 };
+        var p = GatherTargets.Progress(new[] { a, b }, t => left[t.ItemId]);
+        Assert.Equal(12, p.Got);
+        Assert.Equal(15, p.Total);
+        Assert.Equal(1, p.KindsDone);
+    }
+
+    [Fact]
+    public void ProgressNeverCountsMoreThanTheTargetOrBelowNothing()
+    {
+        var a = new GatherTarget(1, Supply.Gather, 4, 4);
+        Assert.Equal(0, GatherTargets.Progress(new[] { a }, _ => 9).Got);
+        Assert.Equal(1f, GatherTargets.Progress(new GatherTarget[0], _ => 0).Fraction);
+    }
 }

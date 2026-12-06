@@ -8,6 +8,7 @@ using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
@@ -127,13 +128,11 @@ internal sealed class RunPage : Page
         if (targets.Count > 0)
         {
             // Counted in items, not kinds: "6 of 10 gathered" (or caught), plus how many kinds are complete when there are several.
-            var total = targets.Sum(t => t.Remaining);
-            var got = targets.Sum(t => Math.Max(0, t.Remaining - Runs.Left(t)));
-            var kindsDone = targets.Count(t => Runs.Left(t) == 0);
+            var p = GatherTargets.Progress(targets, Runs.Left);
             var onlyFish = targets.All(t => t.Supply == Supply.Fish);
-            Ui.Bar("##gatherprogress", total > 0 ? got / (float)total : 1f, Palette.SupplyColor(onlyFish ? Supply.Fish : Supply.Gather), barW, 8);
+            Ui.Bar("##gatherprogress", p.Fraction, Palette.SupplyColor(onlyFish ? Supply.Fish : Supply.Gather), barW, 8);
             var gotWord = RunEngine.GotWord(targets);
-            Ui.Muted(targets.Count > 1 ? L($"{got:N0} of {total:N0} {gotWord}, {kindsDone} of {targets.Count} materials complete") : L($"{got:N0} of {total:N0} {gotWord}"));
+            Ui.Muted(targets.Count > 1 ? L($"{p.Got:N0} of {p.Total:N0} {gotWord}, {p.KindsDone} of {p.Kinds} materials complete") : L($"{p.Got:N0} of {p.Total:N0} {gotWord}"));
         }
         var c = Runs.Crafter;
         if (Runs.Stage != RunStage.Learn && c.CraftsTotal > 0)
