@@ -37,6 +37,8 @@ public sealed class CraftWatch
     private bool miracleRoll;
     /// <summary>The last action used (null before the first).</summary>
     private SimAction? lastAction;
+    /// <summary>The condition the solve backing the rest priced the coming step at (Normal unless a re-plan was asked on it).</summary>
+    private CraftCondition backedCondition = CraftCondition.Normal;
 
     /// <param name="initialQuality">The quality the HQ ingredients start the craft with (raphael-cli's <c>initial_quality</c>).</param>
     /// <param name="recipeMaxQuality">The recipe's most quality (the game caps quality there).</param>
@@ -67,7 +69,38 @@ public sealed class CraftWatch
     public bool Miracle { get; set; }
 
     /// <summary>A confirmed Material Miracle can change the displayed condition without taking a step or ticking effects.</summary>
-    public void ConditionRerolled() => miracleRoll = true;
+    public void ConditionRerolled()
+    {
+        miracleRoll = true;
+        Unback();
+    }
+
+    /// <summary>
+    /// The rest of the rotation is backed by a solve from the state it assumed: Raphael's starting rotation, or the last
+    /// re-plan taken. A condition that changed what an action did, a cheap edit, a refused action or Material Miracle
+    /// leaves it unbacked until a re-plan is taken.
+    /// </summary>
+    public bool Backed { get; private set; } = true;
+
+    /// <summary>Re-plans asked on Normal steps that failed, timed out or weren't taken, in a row (since the last one taken).</summary>
+    public int FailedSolves { get; private set; }
+
+    /// <summary>The craft no longer stands where the rest of the rotation was worked out from.</summary>
+    public void Unback() => Backed = false;
+
+    /// <summary>A re-plan asked on a step with this condition failed, timed out or wasn't taken: counted, the rest stays as backed as it was.</summary>
+    public void SolveFailed(CraftCondition condition)
+    {
+        if (condition == CraftCondition.Normal) FailedSolves++;
+    }
+
+    /// <summary>Raphael's answer from this very state is the rest as it stands (it backs it, taken or not).</summary>
+    private void SolveTaken(CraftCondition condition)
+    {
+        Backed = true;
+        FailedSolves = 0;
+        backedCondition = condition;
+    }
 
     /// <summary>Which steps can improve the rotation: every Cosmic step, or an ordinary craft's Good and Excellent steps.</summary>
     public bool Special(CraftCondition c) => expert || ConditionReaction.IsSpecial(c) || Miracle && c >= CraftCondition.Centered;
@@ -190,6 +223,7 @@ public sealed class CraftWatch
     {
         if (Cheap(condition, rest) is not { } choice) return null;
         Count(condition);
+        Unback();
         return (choice.Rest.Select(RaphaelSim.Id).ToList(), choice);
     }
 
@@ -237,6 +271,8 @@ public sealed class CraftWatch
         if (quality < 0)
         {
             quality = Replanning.Quality(settings, predicted, actions, condition);
+            if (quality >= 0 && replanned.SequenceEqual(rest)) SolveTaken(condition);
+            else SolveFailed(condition);
             why = quality < 0 ? "the simulator says it doesn't finish" : "the simulator says the cheap reaction does as well, in as few actions";
             return null;
         }
@@ -245,6 +281,7 @@ public sealed class CraftWatch
             Count(condition);
             Replans++;
         }
+        SolveTaken(condition);
         return replanned.ToList();
     }
 
@@ -268,9 +305,20 @@ public sealed class CraftWatch
             Stop($"the simulator says {ConditionReaction.Name(a)} can't be used here");
             return;
         }
+        // Played on another condition than the backing solve priced: unbacked once that changed what the action did.
+        if (Backed && condition != backedCondition
+            && (!RaphaelSim.TryUse(predicted, a, backedCondition, settings, out var assumed) || !Same(assumed, next))) Unback();
+        if (RaphaelSim.UsesStep(a)) backedCondition = CraftCondition.Normal;
         predicted = next;
         miracleRoll = Miracle || !RaphaelSim.UsesStep(a) && miracleRoll;
         lastCondition = condition;
         lastAction = a;
     }
+
+    private static bool Same(in SimState a, in SimState b)
+        => a.Cp == b.Cp && a.Durability == b.Durability && a.Progress == b.Progress && a.Quality == b.Quality && a.InnerQuiet == b.InnerQuiet
+           && a.WasteNot == b.WasteNot && a.Innovation == b.Innovation && a.Veneration == b.Veneration && a.GreatStrides == b.GreatStrides
+           && a.MuscleMemory == b.MuscleMemory && a.Manipulation == b.Manipulation && a.TrainedPerfectionAvailable == b.TrainedPerfectionAvailable
+           && a.HeartAndSoulAvailable == b.HeartAndSoulAvailable && a.QuickInnovationAvailable == b.QuickInnovationAvailable
+           && a.TrainedPerfectionActive == b.TrainedPerfectionActive && a.HeartAndSoulActive == b.HeartAndSoulActive && a.Combo == b.Combo;
 }

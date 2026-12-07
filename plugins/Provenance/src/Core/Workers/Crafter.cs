@@ -1597,6 +1597,22 @@ internal sealed unsafe class Crafter
         var rest = rotation.GetRange(actionIndex, rotation.Count - actionIndex);
         // The step a re-plan already began with Heart and Soul or Quick Innovation: its actions stand.
         if (actionIndex <= replanCoversUntil || !w.CanReact(condition, rest)) return true;
+        // The rotation was worked out for other Steady Hand charges than the mission now lends (only a watched craft: one
+        // that uses the action has no watch, see the check before the synthesis starts).
+        if (Current.Cosmic && w.Backed && plannedFor is { } asked && SteadyHandFor(Current) != asked.SteadyHand)
+        {
+            w.Unback();
+            DebugLog.Write("crafter", $"step {actionIndex + 1}: the mission now lends {SteadyHandFor(Current)} Steady Hand, the rotation was planned with {asked.SteadyHand}");
+        }
+        // A Cosmic Normal step whose rest Raphael already solved from this state: nothing to ask.
+        switch (Replanning.ForStep(Current.Cosmic, condition, w.Backed, w.FailedSolves))
+        {
+            case ReplanStep.Follow:
+                return true;
+            case ReplanStep.Cheap:
+                CheapReaction(condition, $"{w.FailedSolves} re-plans on Normal steps failed in a row");
+                return true;
+        }
         var blocked = serveKey == null ? "not prepared for this rotation"
             : w.RestReachesCap(condition, rest) ? "the rotation already reaches the most quality it aims for"
             : Replanning.Blocked(w.Predicted, raphael.Server.NotReady(serveKey));
@@ -1643,6 +1659,7 @@ internal sealed unsafe class Crafter
             if (DateTime.UtcNow - since < Replanning.Wait) { Wait(0.05); return false; }
             replanning = null;
             raphael.Server.GiveUp(id);
+            w.SolveFailed(condition);
             CheapReaction(condition, $"no answer within {Replanning.Wait.TotalSeconds:0} seconds");
             return true;
         }
@@ -1651,6 +1668,7 @@ internal sealed unsafe class Crafter
         var waited = (int)(DateTime.UtcNow - since).TotalMilliseconds;
         if (a.Outcome != ServeOutcome.Solved)
         {
+            w.SolveFailed(condition);
             CheapReaction(condition, a.Outcome == ServeOutcome.NoSolution ? "Raphael found no rotation from here" : "Raphael failed: " + a.Error);
             return true;
         }

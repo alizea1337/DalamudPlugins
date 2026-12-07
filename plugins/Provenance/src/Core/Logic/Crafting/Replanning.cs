@@ -13,6 +13,9 @@ public sealed record ServeReady(int Ms, int InitialQuality, int RecipeMaxQuality
 public enum ServeOutcome { Solved, NoSolution, Error }
 public enum ReplanValidity { Current, ReadAgain, StepChanged }
 
+/// <summary>What a Cosmic step does about re-planning: ask Raphael, follow the rotation as it stands, or let the cheap reaction take it.</summary>
+public enum ReplanStep { Ask, Follow, Cheap }
+
 /// <summary>What raphael-cli's serve mode answered to one <c>solve</c>.</summary>
 /// <param name="Id">The request's id; 0 for an error that names none.</param>
 /// <param name="Ms">How long the solve took (-1 when it didn't say).</param>
@@ -120,6 +123,20 @@ public static class Replanning
     public static ReplanValidity CheckStep(int requestedStep, CraftReading requested, int step, CraftReading live)
         => step < 0 || step != requestedStep ? ReplanValidity.StepChanged
             : live == requested ? ReplanValidity.Current : ReplanValidity.ReadAgain;
+
+    /// <summary>Re-plans on Normal steps that may fail in a row before Normal steps stop asking for the rest of the craft.</summary>
+    public const int NormalStepRetries = 2;
+
+    /// <summary>
+    /// Whether to ask Raphael on a step the watch can react to. An ordinary craft, and a Cosmic step that isn't Normal, ask
+    /// as before. A Cosmic Normal step asks only when the rest of the rotation isn't backed by a solve from the state it
+    /// assumed (it would be the problem Raphael already solved otherwise), and after <see cref="NormalStepRetries"/> failed
+    /// solves in a row the cheap reaction takes Normal steps instead, so a broken solver can't bring back a wait on each.
+    /// </summary>
+    public static ReplanStep ForStep(bool cosmic, CraftCondition condition, bool backed, int failedSolves)
+        => !cosmic || condition != CraftCondition.Normal ? ReplanStep.Ask
+            : backed ? ReplanStep.Follow
+            : failedSolves >= NormalStepRetries ? ReplanStep.Cheap : ReplanStep.Ask;
 
     /// <summary>How long a step waits for Raphael's answer before the cheap reaction takes it.</summary>
     public static readonly TimeSpan Wait = TimeSpan.FromSeconds(6);
