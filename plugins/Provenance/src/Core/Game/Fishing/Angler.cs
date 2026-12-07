@@ -471,7 +471,7 @@ internal sealed unsafe class Angler : IDisposable
                     unknownPromptSince = null;
                     if (Interact.Yes())
                     {
-                        Services.Log.Debug("[Angler] Kept the catch at the collectable prompt");
+                        DebugLog.Write("fish", "kept the catch at the collectable question");
                         Lock(now);
                     }
                     return;

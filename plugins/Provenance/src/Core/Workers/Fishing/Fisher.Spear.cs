@@ -406,6 +406,7 @@ internal sealed unsafe partial class Fisher
         if (wanted.Count == 0 && fish != null) wanted = new List<FishInfo> { fish };
         // Gigged for aetherial reduction: as collectables.
         spear.Collect = current is { } ct && collect(ct.ItemId);
+        if (current is { } watched) WatchPlainCatches(watched.ItemId);
         spear.Begin(wanted);
         nodeGigs = 0;
         lastGigAt = DateTime.UtcNow;

@@ -125,6 +125,9 @@ internal sealed unsafe partial class Fisher : IDisposable
     // The run so far.
     private readonly Dictionary<uint, int> caught = new();
     private readonly Dictionary<uint, int> byCatch = new();
+    /// <summary>Fish caught for reduction that came in as normal fish (see <see cref="ObservePlainCatches"/>).</summary>
+    private readonly PlainCatchWatch plainCatches = new();
+    private DateTime plainCheckAt;
     /// <summary>Casts of the sessions at this spot that are over (see <see cref="CountSession"/>).</summary>
     private int castsAtSpot;
     /// <summary>The last session's casts are in <see cref="castsAtSpot"/>.</summary>
@@ -321,6 +324,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         bait = 0;
         caught.Clear();
         byCatch.Clear();
+        plainCatches.Clear();
         RestockBait = 0;
         sessionStart = null;
         castsAtSpot = nodesAtSpot = 0;
@@ -378,6 +382,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         // The angler and the spearfishing game need every frame while they work (and from the frame they start).
         if (OurAngler) angler.Tick();
         if (spear.Active || step == Step.Spear) spear.Tick();
+        ObservePlainCatches();
 
         switch (step)
         {
@@ -802,19 +807,64 @@ internal sealed unsafe partial class Fisher : IDisposable
 
     private void OnCaught(FishCatch c)
     {
-        if (!ProtectManualGear || angler.BelongsTo(gear) && gear.Owned == FishingGear.Rod) Landed(c.ItemId, c.Amount);
+        if (!ProtectManualGear || angler.BelongsTo(gear) && gear.Owned == FishingGear.Rod) Landed(c.ItemId, c.Amount, c.Collectable);
     }
 
-    private void OnSpearCaught(uint itemId, int amount) => Landed(itemId, amount);
+    private void OnSpearCaught(uint itemId, int amount) => Landed(itemId, amount, null);
 
-    private void Landed(uint itemId, int amount)
+    /// <param name="collectable">What the catch window said (null: not known, spearfishing).</param>
+    private void Landed(uint itemId, int amount, bool? collectable)
     {
         if (step is Step.Idle or Step.Paused or Step.Ending || itemId == 0 || amount <= 0) return;
+        DebugLog.Write("fish", $"caught {Name(itemId)} ({itemId}) x{amount}"
+            + (collectable is { } k ? k ? ", a collectable by the catch window" : ", a normal fish by the catch window" : "")
+            + $", Collector's Glove {(CollectOn ? "on" : "off")}{(collect(itemId) ? ", wanted as a collectable" : "")}");
         caught[itemId] = caught.GetValueOrDefault(itemId) + amount;
         // A catch shows the fish still bite here, and that the bait works.
         amissLeaves = 0;
         noBaitStreak = 0;
         if (!Needed(itemId)) byCatch[itemId] = byCatch.GetValueOrDefault(itemId) + amount;
+    }
+
+    /// <summary>
+    /// Fish caught for aetherial reduction have to come in as collectables. Once a second the bags say whether they did:
+    /// a collectable is logged with its collectability; a normal one goes to the by-catch clean-up, and the first time the
+    /// rod comes in so Collector's Glove is checked before the next cast; the second time in a row the fish is given up
+    /// for this run (<see cref="Problem"/> says why), rather than fishing on and using up bait for nothing reducible.
+    /// </summary>
+    private void ObservePlainCatches()
+    {
+        var now = DateTime.UtcNow;
+        if (now < plainCheckAt || plainCatches.Watched.Count == 0) return;
+        plainCheckAt = now.AddSeconds(1);
+        foreach (var id in plainCatches.Watched.ToList())
+        {
+            var collectables = GameState.Collectables(id);
+            var seen = plainCatches.Observe(id, GameState.BagCount(id, false), collectables.Count);
+            if (seen.NewCollectables > 0)
+                DebugLog.Write("fish", $"{Name(id)} ({id}): {seen.NewCollectables} more in the bags as collectables; collectability of those there: {string.Join(", ", collectables)}");
+            if (seen.NewPlain <= 0) continue;
+            byCatch[id] = byCatch.GetValueOrDefault(id) + seen.NewPlain;
+            DebugLog.Write("fish", $"[!] {Name(id)} ({id}): {seen.NewPlain} came in as normal fish, not collectables ({plainCatches.Plain(id)} this run); "
+                + $"Collector's Glove {(CollectOn ? "on" : "off")}, step {step}, {seen.Step}");
+            if (seen.Step == PlainCatchStep.None) continue;
+            log(seen.Step == PlainCatchStep.CheckGlove
+                    ? L($"{Name(id)} came in as a normal fish, which can't be reduced; checking Collector's Glove before the next cast.")
+                    : L($"{Name(id)} came in as a normal fish again, which can't be reduced: no more fishing for it in this run. Check that Collector's Glove stays on and that no other plugin answers the collectable question."),
+                seen.Step == PlainCatchStep.GiveUp);
+            // The rod comes in: choosing again checks the glove on the way to the next cast, or skips the fish given up.
+            if (step == Step.Fish && current?.ItemId == id && angler.Active && !switching)
+            {
+                switching = true;
+                angler.RequestStop();
+            }
+        }
+    }
+
+    /// <summary>Starts watching a fish caught for reduction for normal catches (see <see cref="ObservePlainCatches"/>).</summary>
+    private void WatchPlainCatches(uint itemId)
+    {
+        if (collect(itemId)) plainCatches.Watch(itemId, GameState.BagCount(itemId, false), GameState.Collectables(itemId).Count);
     }
 
     /// <summary>

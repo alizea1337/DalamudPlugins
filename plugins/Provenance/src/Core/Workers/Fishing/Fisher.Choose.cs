@@ -250,6 +250,8 @@ internal sealed partial class Fisher
     /// <summary>Why a target can't be fished at all (level, reach, actions, bait, no window within the forecast), or null.</summary>
     private string? Problem(uint itemId, int catches, Func<uint, bool>? canRestock = null, bool checkFunds = false)
     {
+        // Caught for reduction, it came in as normal fish (see ObservePlainCatches): fishing on would bring nothing reducible.
+        if (plainCatches.GaveUp(itemId)) return L("it came in as normal fish, not as collectables, and only collectables can be reduced");
         var p = Places(itemId);
         if (p.Blocker != null) return p.Blocker;
         if (p.Spots.All(x => IsBroken(x.Spot.Id)))

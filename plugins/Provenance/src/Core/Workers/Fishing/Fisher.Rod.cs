@@ -415,6 +415,7 @@ internal sealed unsafe partial class Fisher
         var t = current!.Value;
         var s = spot!;
         CountSession();
+        WatchPlainCatches(t.ItemId);
         angler.Begin(new AnglerJob(fish!, s, WeatherAt(s), bait, Data.Fish, () => left(t), Settings.UseBuffs, Settings.UseCordials)
         {
             // The fish living here let the angler tell a missing predator apart and hook a tug only the target has.
