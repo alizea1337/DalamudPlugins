@@ -106,6 +106,12 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     /// </summary>
     public Vector3? RefusedLanding { get; init; }
 
+    /// <summary>
+    /// A landing the game refused an earlier trip to the same place (null: none), handed on by the driver: kept away from as
+    /// <see cref="RefusedLanding"/> is, but the trip still has its own re-plan after a refusal of its own.
+    /// </summary>
+    public Vector3? RefusedBefore { get; init; }
+
     /// <summary>The draws for one kind of variation: they depend on the seed and the kind only.</summary>
     public TripRandom Stream(TripStream kind) => new(Seed, kind);
 

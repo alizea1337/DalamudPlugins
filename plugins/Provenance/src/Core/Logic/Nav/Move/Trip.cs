@@ -235,15 +235,18 @@ public sealed partial class Trip
     /// second refusal ends it (<see cref="TripVariation.RefusedLanding"/>).
     /// </summary>
     private Vector3? refusedLanding;
-    /// <summary>The refused landing before the one being got away from (handed in from an earlier trip, or none).</summary>
-    private Vector3? refusedPrior;
+    /// <summary>
+    /// A landing the game refused an earlier trip to the same place (null: none): only kept away from (<see cref="TripVariation.RefusedBefore"/>);
+    /// this trip's own refusals still get their re-plan and are the only ones it names.
+    /// </summary>
+    private readonly Vector3? refusedBefore;
     /// <summary>Still up after a refused landing: the way to land elsewhere is being worked out.</summary>
     private bool upAfterRefusal;
     /// <summary>The lowest the mount has been while landing, and when it last got lower (NaN: not landing yet).</summary>
     private float descentLow = float.NaN;
     private double descentAt = double.NaN;
 
-    /// <summary>The landing the game wouldn't set the mount down on (null: none): the driver hands it to its next trip to the same place.</summary>
+    /// <summary>The landing the game wouldn't set the mount down on this trip (null: none): the driver hands it to its next trip to the same place.</summary>
     internal Vector3? RefusedLanding => refusedLanding;
     /// <summary>The time real time was last counted up to (<see cref="Clock"/>), and whether the character was mounted then.</summary>
     private double clockAt = double.NaN;
@@ -289,7 +292,7 @@ public sealed partial class Trip
         Vector3? refusedBefore = null)
     {
         asides = this.asidesBefore = asidesBefore;
-        refusedLanding = refusedBefore;
+        this.refusedBefore = refusedBefore;
         this.request = request;
         variation = new TripVariation(seed, exact);
         rng = new Random(seed);
@@ -345,7 +348,7 @@ public sealed partial class Trip
         Keep = stuckReplan ? null : PassedThrough() ? Plain(Chosen) : Chosen, Through = stuckReplan || PassedThrough() ? null : through,
         TakeBest = stuckReplan, BowSide = bowSide, Raise = raise,
         RaisedBy = RaisedNow(), EndSpot = endSpot, Landing = landing, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
-        RefusedLanding = refusedLanding,
+        RefusedLanding = refusedLanding, RefusedBefore = refusedBefore,
     };
 
     /// <summary>
@@ -1169,7 +1172,6 @@ public sealed partial class Trip
                     : L($"The game wouldn't let the mount land at {NavText.Where(before)}, nor at {NavText.Where(spot)}."));
                 return TripOrder.Still();
             }
-            refusedPrior = refusedLanding;
             refusedLanding = spot;
             landing = null;
             upAfterRefusal = true;
@@ -1604,7 +1606,7 @@ public sealed partial class Trip
             // The mount came down after all, late: no refusal. The way on is worked out from the ground (a new request replaces the
             // one asked in the air, which would take off again).
             var spot = refusedLanding ?? s.Position;
-            (refusedLanding, refusedPrior, upAfterRefusal) = (refusedPrior, null, false);
+            (refusedLanding, upAfterRefusal) = (null, false);
             downElsewhere = true;
             Note = L($"Came down at {NavText.Where(s.Position)}, not on the landing spot {NavText.Where(spot)}; working out the way on from here.");
             Enter(TripPhase.Replanning, s.Time);

@@ -29,6 +29,7 @@ public sealed class TripCommand : ICommand
         + "--raised-by N (a re-plan in the air: how far the mount already cruised above the lowest line),\n"
         + "--landing x/y/z (the landing the trip drew; its re-plans land there again while it works), --exact-landing (a saved landing:\n"
         + "the first landing that works), --refused-landing x/y/z (a landing the game wouldn't set the mount down on: no landing near it),\n"
+        + "--refused-before x/y/z (one refused on an earlier trip to the same place: no landing near it either),\n"
         + "--ride-follows (a walk out of a building with a ride to follow: no Sprint),\n"
         + "--drop-extra (the plan in game dropped its extra candidate's search for time; the log's result line says so).";
 

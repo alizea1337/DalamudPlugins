@@ -1776,9 +1776,13 @@ public static class TripPlanner
     /// </summary>
     internal const float LandingRoom = 3f;
 
-    /// <summary>A landing near one the game refused this trip (<see cref="TripVariation.RefusedLanding"/>): never taken.</summary>
+    /// <summary>
+    /// A landing near one the game refused this trip or an earlier trip to the same place (<see cref="TripVariation.RefusedLanding"/>,
+    /// <see cref="TripVariation.RefusedBefore"/>): never taken.
+    /// </summary>
     internal static bool Refused(Vector3 landing, TripVariation variation)
-        => variation.RefusedLanding is { } refused && Vector3.Distance(landing, refused) < LandingChoice.AwayFromRefused;
+        => variation.RefusedLanding is { } refused && Vector3.Distance(landing, refused) < LandingChoice.AwayFromRefused
+            || variation.RefusedBefore is { } earlier && Vector3.Distance(landing, earlier) < LandingChoice.AwayFromRefused;
 
     /// <summary>
     /// Which landings one search of <see cref="Finish"/> takes: never one near a refused landing; roomy ones only (<see cref="LandingRoom"/>;

@@ -250,19 +250,23 @@ public class NavLandingSpotTests
     {
         var maps = new Field();
         var refused = new Vector3(0, 0, 0);
+        // Refused on this trip, or on an earlier trip to the same place: kept away from alike.
         foreach (var variation in new[] { new TripVariation(1), new TripVariation(1, Exact: true), new TripVariation(1) { TakeBest = true } })
-            for (var seed = 1; seed <= 20; seed++)
-            {
-                var v = variation with { Seed = seed, RefusedLanding = refused };
-                var plan = Plan(maps, FromAfar(), v);
-                var (landing, _) = Landed(plan);
-                Assert.True(Vector3.Distance(landing, refused) >= LandingChoice.AwayFromRefused, $"{v}: lands at {landing}");
-                Assert.True(TripPlanner.GetsThere(plan.Legs[^1].Points[^1], Goal, 1f), $"{v}: ends at {plan.Legs[^1].Points[^1]}");
-            }
+            foreach (var carried in new[] { false, true })
+                for (var seed = 1; seed <= 20; seed++)
+                {
+                    var v = carried ? variation with { Seed = seed, RefusedBefore = refused } : variation with { Seed = seed, RefusedLanding = refused };
+                    var plan = Plan(maps, FromAfar(), v);
+                    var (landing, _) = Landed(plan);
+                    Assert.True(Vector3.Distance(landing, refused) >= LandingChoice.AwayFromRefused, $"{v}: lands at {landing}");
+                    Assert.True(TripPlanner.GetsThere(plan.Legs[^1].Points[^1], Goal, 1f), $"{v}: ends at {plan.Legs[^1].Points[^1]}");
+                }
 
-        var line = TripReplay.Arguments(1191, FromAfar(), new TripVariation(5) { RefusedLanding = new Vector3(-216.5f, 31.39f, 123.34f) }, null);
+        var logged = new TripVariation(5) { RefusedLanding = new Vector3(-216.5f, 31.39f, 123.34f), RefusedBefore = new Vector3(-217f, 31.4f, 124f) };
+        var line = TripReplay.Arguments(1191, FromAfar(), logged, null);
         Assert.Contains("--refused-landing -216.5/31.39/123.34", line);
-        Assert.Equal(new Vector3(-216.5f, 31.39f, 123.34f), TripReplay.Read(line.Split(' ')).Variation.RefusedLanding);
+        Assert.Contains("--refused-before -217/31.4/124", line);
+        Assert.Equal(logged, TripReplay.Read(line.Split(' ')).Variation);
     }
 
     [Fact]

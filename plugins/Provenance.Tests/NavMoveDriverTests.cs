@@ -1187,12 +1187,12 @@ public class NavMoveDriverTests
         driver.Stop(now: t);
 
         driver.Go(Flying(spot + new Vector3(0.8f, 0, 0)), Zone, t);
-        Assert.Equal(spot, driver.Trip!.Variation.RefusedLanding);
+        Assert.Equal(spot, driver.Trip!.Variation.RefusedBefore);
         driver.Stop(now: t);
         driver.Go(Flying(spot + new Vector3(40, 0, 0)), Zone, t);
-        Assert.Null(driver.Trip!.Variation.RefusedLanding);
+        Assert.Null(driver.Trip!.Variation.RefusedBefore);
         driver.Stop(now: t);
         driver.Go(Flying(spot), Zone + 1, t);
-        Assert.Null(driver.Trip!.Variation.RefusedLanding);
+        Assert.Null(driver.Trip!.Variation.RefusedBefore);
     }
 }

@@ -1258,6 +1258,34 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void ASpotRefusedOnAnEarlierTripIsOnlyKeptAwayFromAndTheTripStillGetsItsOwnRePlan()
+    {
+        var earlier = new Vector3(-20, 0, 50);
+        var spot = new Vector3(0, 0, 50);
+        var sim = new Sim { Mounted = true, Flying = true, At = spot + new Vector3(0, TripPlanner.Hover, 0), LandWorks = false };
+        var r = new TripRequest(sim.At, spot, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+        var trip = new Trip(r, seed: 3, openAhead: null, refusedBefore: earlier);
+        Assert.Equal(earlier, trip.Variation.RefusedBefore);
+        Assert.Null(trip.Variation.RefusedLanding);
+        trip.Planned(new TripPlan(new[] { new TripLeg(LegKind.Fly, new[] { sim.At, sim.At }, AirMode.Fly, Land: true) }, false, "", null), sim.T);
+
+        // Refused here too: one re-plan of its own, the earlier spot still kept away from.
+        sim.Run(trip, 30, t => t.Phase is TripPhase.Replanning or TripPhase.Failed);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Equal(spot, trip.Variation.RefusedLanding);
+        Assert.Equal(earlier, trip.Variation.RefusedBefore);
+
+        // Refused again: the failure names this trip's two spots only.
+        var elsewhere = new Vector3(6, 0, 50);
+        trip.Planned(new TripPlan(new[] { new TripLeg(LegKind.Fly, new[] { sim.At, elsewhere + new Vector3(0, TripPlanner.Hover, 0) }, AirMode.Fly, Land: true) }, false, "", null), sim.T);
+        sim.Run(trip, 30);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("0, 0, 50", trip.Failure);
+        Assert.Contains("6, 0, 50", trip.Failure);
+        Assert.DoesNotContain("-20", trip.Failure);
+    }
+
+    [Fact]
     public void TwoRefusalsAtTheSamePlaceNameItOnce()
     {
         var spot = new Vector3(0, 0, 50);
