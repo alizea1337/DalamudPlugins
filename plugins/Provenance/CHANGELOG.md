@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.39.0
+
+**Crafter master missions in Cosmic Exploration, and crafting that keeps closer watch on the game**
+
+- **Crafter master missions.** Master missions for crafters (the Tool Mastery tab) appear under *Selected missions* and can be ticked. The loop takes a ticked one and crafts it piece by piece, reading the score, supplies and time left before each craft: it turns in after both targets, turns in at the first target when it can't reach the second, and gives the mission up cleanly when not even the first can be reached. A mission still running when you start is picked up.
+- **Food and medicine are confirmed.** Before crafting, Provenance checks that the food and medicine you picked are really in effect (HQ included). If it can't confirm them, the run stops with the reason instead of crafting without them.
+- **Cosmic crafts follow the game more closely.** Stellar Steady Hand must really be in effect before a chance action; Material Miracle is confirmed; the mission's charges are read live and shared between the Crafter page and the Cosmic loop, and checked right before a craft starts. A refused action asks for a fresh plan at once, and a craft no longer waits for a new plan on ordinary steps.
+- **Crafter page and Cosmic recipes.** The Crafter page now uses the running mission's Stellar Steady Hand and Material Miracle too.
+- **Cosmic expert conditions.** Cosmic crafts react to more of the conditions their recipes can roll (Good Omen, Robust and others).
+
 ## 0.38.0
 
 **Provenance's own navigation only: vnavmesh is no longer needed**
