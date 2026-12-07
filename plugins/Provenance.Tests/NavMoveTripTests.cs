@@ -26,6 +26,8 @@ public class NavMoveTripTests
         public float Facing;
         public float HorizontalTravel { get; private set; }
         public bool Mounted, Flying, InCombat;
+        /// <summary>Swimming under water: moves in three dimensions like flying.</summary>
+        public bool Diving;
         public float Speed = 6f;
         /// <summary>The game refuses these (a mount roulette that doesn't start, a jump that doesn't lift).</summary>
         public bool MountWorks = true, TakeOffWorks = true, LandWorks = true;
@@ -46,10 +48,15 @@ public class NavMoveTripTests
         public double SpeedUpSeconds;
         /// <summary>While the heading changes, the character goes at this share of its speed.</summary>
         public float TurnShare = 1f;
+        /// <summary>
+        /// The game's flight as seen in the take-off traces: full push along the heading carries the mount along it even while it
+        /// climbs or dives straight (more than a yalm across in a quarter of a second); up or down alone, no push (a lift), doesn't.
+        /// </summary>
+        public bool ClimbCarries;
         private double movingFor;
         private float lastHeading = float.NaN;
 
-        public TripSense Sense() => new(T, At, Facing, Mounted, Flying, Diving: false, Busy: PendingMount != null, InCombat: InCombat, ManualTakeOff: Manual);
+        public TripSense Sense() => new(T, At, Facing, Mounted, Flying, Diving: Diving, Busy: PendingMount != null, InCombat: InCombat, ManualTakeOff: Manual);
 
         public TripOrder Step(Trip trip)
         {
@@ -82,7 +89,8 @@ public class NavMoveTripTests
                 lastHeading = o.Heading;
                 var step = dir * (speed * (float)Frame);
                 var pitch = ClimbCapDegrees is { } cap ? MathF.Min(o.Pitch, cap * MathF.PI / 180) : o.Pitch;
-                if (Flying) step = new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (speed * (float)Frame);
+                if (Flying || Diving) step = new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (speed * (float)Frame);
+                if (Flying && ClimbCarries && !o.Lift && MathF.Abs(pitch) > 80 * MathF.PI / 180) step += dir * (0.8f * speed * (float)Frame);
                 var next = At + step;
                 if (WallAtZ is { } wall && next.Z > wall) next.Z = wall;
                 At = next;
@@ -743,6 +751,41 @@ public class NavMoveTripTests
         Assert.DoesNotContain(sim.Orders, order => order.Replan);
     }
 
+    [Fact]
+    public void ARampsEndReachedFromBelowIsClimbedAsALiftAndFlownOnWithoutHovering()
+    {
+        // Close under a forward take-off ramp's end the mount climbs straight to it: only up put in, the steering's pitch set for the
+        // way on, so it flies on once the end is reached (it pushed along its facing and hovered for its pitch before).
+        var spot = Vector3.Zero;
+        var end = new Vector3(6, 6, 0);
+        var points = new Vector3[] { spot, end, new(40, 9, 0) };
+        // Facing along the ramp, as a forward take-off does.
+        var sim = new Sim { At = new Vector3(6, 2, 0.3f), Mounted = true, Flying = true, Speed = 6f, Facing = Heading.Of(Vector3.UnitX), ClimbCarries = true };
+        var leg = new TripLeg(LegKind.Fly, points) { Ramp = new TakeOffRamp(0, 1, 0, 8.5f, null) };
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = sim.At, Flying = true }, new TripPlan([leg], false, "", null));
+
+        sim.Run(trip, 4, _ => sim.At.X > 12f);
+        Assert.True(sim.At.X > 12f, $"Did not fly on from the ramp's end, stopped at {sim.At}.");
+        var lastLift = sim.Orders.FindLastIndex(o => o.Lift);
+        Assert.True(lastLift >= 0, "Did not climb straight to the ramp's end.");
+        var held = sim.Orders.Skip(lastLift + 1).Take(30).Count(o => !o.Move);
+        Assert.True(held == 0, $"Hovered {held} frames after the climb to the ramp's end.");
+    }
+
+    [Fact]
+    public void AStraightDiveUnderWaterKeepsItsPush()
+    {
+        // Whether the game moves a swimmer on up or down alone is unconfirmed: under water a straight dive isn't put in as a lift.
+        var sim = new Sim { Mounted = true, Diving = true, Speed = 10f, Facing = 1.2f };
+        var goal = new Vector3(0, -30, 0);
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, goal], AirMode.Dive)], false, "", null);
+        var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { Diving = true }, plan);
+
+        sim.Run(trip, 6);
+        Assert.Contains(sim.Orders, o => o.Move && MathF.Abs(o.Pitch + MathF.PI / 2) < 0.001f);
+        Assert.DoesNotContain(sim.Orders, o => o.Lift);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(-1)]
@@ -760,6 +803,22 @@ public class NavMoveTripTests
         // Only up or down is put in: a push along the heading would carry the mount off the column.
         Assert.Contains(sim.Orders, o => o.Lift);
         Assert.All(sim.Orders.Where(o => o.Lift), o => Assert.Equal(sign * MathF.PI / 2, o.Pitch, 0.001f));
+    }
+
+    [Fact]
+    public void AStraightTakeOffClimbsInPlaceWithoutPushAsTheGameMovesIt()
+    {
+        // The game carries a mount pushed along its heading sideways even while it climbs straight: a straight climb is put in as up
+        // alone, so it climbs in place to its corner (the take-off from beside a node, from the tester's log, 12:44).
+        var points = new Vector3[] { new(0, 0, 0), new(0.3f, 3f, 0.2f), new(0.3f, 4.1f, 0.2f), new(12f, 38f, -26f) };
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 6f, Facing = -2.48f, ClimbCarries = true };
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null);
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = sim.At, Flying = true }, plan);
+
+        sim.Run(trip, 3, _ => sim.At.Y >= 4.1f);
+        Assert.True(sim.At.Y >= 4.1f, $"Did not climb to the corner, stopped at {sim.At}.");
+        Assert.Contains(sim.Orders, o => o.Lift);
+        Assert.InRange(Vector2.Distance(new(sim.At.X, sim.At.Z), new(0.3f, 0.2f)), 0f, 0.6f);
     }
 
     [Fact]

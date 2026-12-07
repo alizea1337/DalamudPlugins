@@ -1079,8 +1079,10 @@ public sealed partial class Trip
         var dt = (float)Frame(s);
         if (left <= RampUnder)
         {
-            steering.Reset(s.Facing, MathF.PI / 2);
-            return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false);
+            // Close under the ramp's end: straight up as at any corner above (SteerToCorner), only up put in, the steering's pitch set
+            // for the way on from the ramp's end so the mount flies on once it is reached instead of hovering for its pitch.
+            steering.Reset(s.Facing, PitchOnFrom(f));
+            return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false, Lift: !s.Diving);
         }
         var along = Vector3.Dot(Flat(s.Position - spot), d);
         var wanted = Heading.Of(spot + d * (along + RampPull) - s.Position);
@@ -1499,9 +1501,15 @@ public sealed partial class Trip
             // Directly above or below, any horizontal steering turns the mount back towards its own drift. The climb or dive is put in
             // straight (the order's pitch), while the steering's own pitch is set for the way on from the corner: set to the straight
             // climb, it came back from there once the corner was passed and the mount hovered half a second for it.
+            // Under water the dive keeps its push along the facing: whether the game moves a swimmer on up or down alone is unconfirmed.
             var vertical = MathF.CopySign(MathF.PI / 2, to.Y);
-            steering.Reset(s.Facing, PitchOnFrom(path));
             flightHeld = false;
+            if (s.Diving)
+            {
+                steering.Reset(s.Facing, vertical);
+                return new TripOrder(true, s.Facing, vertical, TripPress.None, false);
+            }
+            steering.Reset(s.Facing, PitchOnFrom(path));
             return new TripOrder(true, s.Facing, vertical, TripPress.None, false, Lift: true);
         }
 
