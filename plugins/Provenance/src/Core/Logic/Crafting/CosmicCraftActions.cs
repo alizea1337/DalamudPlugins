@@ -43,6 +43,14 @@ public readonly record struct CosmicCraftActions(int SteadyHand, int MaterialMir
         return Remaining(allowance, known ?? (useLiveCharges ? Math.Max(0, granted - uses) : allowance));
     }
 
+    /// <summary>
+    /// The charges a running craft may still count on, from the duty action slot's own count (<paramref name="live"/>);
+    /// null while the slot can't be read, as the balance can count a just-confirmed use twice for a moment and must not
+    /// take a charge from the rotation then.
+    /// </summary>
+    public static int? SeenMidCraft(int granted, int spent, bool useLiveCharges, int live)
+        => live < 0 ? null : Left(granted, spent, useLiveCharges, live, 0);
+
     /// <summary>The game is out of the action: the slot says none, or it can't be read and the balance says none.</summary>
     public static bool SteadyHandOut(int live, int balance) => live == 0 || live < 0 && balance <= 0;
 

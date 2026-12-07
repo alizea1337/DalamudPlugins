@@ -879,16 +879,11 @@ internal sealed unsafe class Crafter
     }
 
     /// <summary>
-    /// <see cref="SteadyHandLeft"/> mid-craft: the duty action slot's own count when it can be read, as the balance can
-    /// count a use twice for a moment (the slot already lower, the use just confirmed); a slot not yet lower only counts one
-    /// more, which never takes a charge from the rotation.
+    /// What a running craft may still count on, from the duty action slot only (<see cref="CosmicCraftActions.SeenMidCraft"/>):
+    /// null while it can't be read. A slot not yet lower after a use only counts one more, which never takes a charge.
     /// </summary>
-    private int SteadyHandNow(CraftJob job)
-    {
-        var live = DutyActions.Charges(StellarSteadyHand);
-        var balance = core.SteadyHand.Balance;
-        return CosmicCraftActions.Left(job.SteadyHand, SteadyHandUsed, job.UseLiveCharges, live >= 0 ? live : balance.Known, balance.Uses);
-    }
+    private int? SteadyHandSeen(CraftJob job)
+        => CosmicCraftActions.SeenMidCraft(job.SteadyHand, SteadyHandUsed, job.UseLiveCharges, DutyActions.Charges(StellarSteadyHand));
 
     /// <summary>
     /// The HQ ingredients a craft of this job gets, per ingredient of the recipe in its order (crystals left out, as
@@ -1699,7 +1694,7 @@ internal sealed unsafe class Crafter
         if (actionIndex <= replanCoversUntil || !w.CanReact(condition, rest)) return true;
         // The mission lends fewer Stellar Steady Hand charges than the rest of the rotation counts on (the player or
         // another craft used some): the prediction keeps what is left, so a re-plan or small edit spends no more.
-        if (Current.Cosmic && w.Predicted.SteadyHandCharges is var before && w.LimitSteadyHand(SteadyHandNow(Current)))
+        if (Current.Cosmic && SteadyHandSeen(Current) is { } seen && w.Predicted.SteadyHandCharges is var before && w.LimitSteadyHand(seen))
             DebugLog.Write("crafter", $"step {actionIndex + 1}: the mission now lends {w.Predicted.SteadyHandCharges} Steady Hand, the rest counted on {before}");
         // A Cosmic Normal step whose rest Raphael already solved from this state: nothing to ask.
         switch (Replanning.ForStep(Current.Cosmic, condition, w.Backed, w.FailedSolves))

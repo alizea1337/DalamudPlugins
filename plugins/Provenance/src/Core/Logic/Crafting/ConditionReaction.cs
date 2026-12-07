@@ -62,12 +62,12 @@ public static class CraftConditions
 public sealed record ReactionChoice(IReadOnlyList<SimAction> Rest, string Edit, int KeptQuality, int ChosenQuality, bool Added);
 
 /// <summary>
-/// The cheap reaction to Good, Excellent and Poor steps: the planned rotation stays, and on such a step one small edit is
-/// tried (Precise Touch, Tricks of the Trade or Intensive Synthesis in place of or before the planned action, or one of the
-/// next eight planned actions pulled forward: on a Poor step, a planned action that adds no quality before the touch that
-/// would lose half). Each is simulated under the step's condition with Normal steps after it (the step after an Excellent
-/// one is always Poor); the best final quality that still finishes wins, ties keep the plan. Quality above what the
-/// rotation aims for (the target of a collectable, the recipe's most) counts for nothing.
+/// The cheap reaction to Good, Excellent and Poor steps: the planned rotation stays, and on such a step one small edit
+/// is tried (Precise Touch, Tricks of the Trade or Intensive Synthesis in place of or before the planned action, or any
+/// one of the next eight planned actions pulled forward; on a Poor step only the pulled-forward ones can be used). Each
+/// is simulated under the step's condition with Normal steps after it (the step after an Excellent one is always Poor);
+/// the best final quality that still finishes wins, ties keep the plan. Quality above what the rotation aims for (the
+/// target of a collectable, the recipe's most) counts for nothing.
 /// </summary>
 public static class ConditionReaction
 {

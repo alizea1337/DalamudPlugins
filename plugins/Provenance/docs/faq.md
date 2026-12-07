@@ -246,13 +246,13 @@ craft as it stands, with that step's condition; a copy of Raphael kept running f
 cores) usually answers in well under a second. It uses up to about 2 GB of memory while the recipe is crafted, and
 stops when the recipe changes or the run ends. When it has no answer within 6 seconds, or Heart and Soul is active,
 the run tries a few small changes to the rest of the rotation instead: Precise Touch, Tricks of the Trade or
-Intensive Synthesis in place of the next action or before it, or one of the next actions brought forward (on a Poor
-step, say, a synthesis before the touch that would lose half). It works out each in a simulator and takes the one
-that ends with the most quality and still finishes the item; when nothing beats the plan, the plan stays. Raphael's
-new rotation is taken only when the simulator says it does better than those small changes, or as well in fewer
-actions; when the rotation already reaches full quality (or a collectable's target), Raphael isn't asked. The HQ
-chance on the Plan page counts only the small changes, so it's a floor. The setting applies to ordinary HQ crafts
-and collectables, and to Cosmic quality crafts whose conditions and actions the simulator supports. On those Cosmic
+Intensive Synthesis in place of the next action or before it, or any one of the next eight actions brought forward
+(on a Poor step only that last kind can be used). It works out each in a simulator and takes the one that ends with
+the most quality and still finishes the item; when nothing beats the plan, the plan stays. Raphael's new rotation
+is taken only when the simulator says it does better than those small changes, or as well in fewer actions; when
+the rotation already reaches full quality (or a collectable's target), Raphael isn't asked. The HQ chance on the
+Plan page counts only the small changes, so it's a floor. The setting applies to ordinary HQ crafts and
+collectables, and to Cosmic quality crafts whose conditions and actions the simulator supports. On those Cosmic
 crafts the Crafter checks each step, including Normal: a Normal step follows the rotation as long as Raphael worked
 it out from the craft as it stands, and asks Raphael again only once a condition, a small change or Material
 Miracle has moved the craft away from that. When the planned quality falls short, it can spend a remaining Material

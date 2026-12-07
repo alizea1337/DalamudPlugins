@@ -205,6 +205,20 @@ public sealed class SteadyHandSimTests
     }
 
     [Fact]
+    public void Mid_craft_only_a_read_duty_slot_takes_charges_from_the_rotation()
+    {
+        // The slot can't be read: the balance may count a use twice for a moment, so nothing is taken.
+        Assert.Null(CosmicCraftActions.SeenMidCraft(3, 1, useLiveCharges: false, live: -1));
+        Assert.Equal(1, CosmicCraftActions.SeenMidCraft(3, 1, useLiveCharges: false, live: 1));
+        Assert.Equal(0, CosmicCraftActions.SeenMidCraft(3, 1, useLiveCharges: false, live: 0));
+        // The job's own allowance still caps it.
+        Assert.Equal(2, CosmicCraftActions.SeenMidCraft(3, 1, useLiveCharges: false, live: 4));
+        Assert.Equal(3, CosmicCraftActions.SeenMidCraft(3, 1, useLiveCharges: true, live: 4));
+        // No allowance at all (a mission without Steady Hand): none.
+        Assert.Equal(0, CosmicCraftActions.SeenMidCraft(0, 0, useLiveCharges: false, live: 2));
+    }
+
+    [Fact]
     public void A_cheap_reaction_never_spends_a_Steady_Hand_charge_the_plan_didn_t()
     {
         var solution = RaphaelCli.ParseSolution(OneCharge)!;
