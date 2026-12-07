@@ -41,6 +41,12 @@ public sealed class MissionSelection
     /// <param name="golded">The mission is done in full (the game has it down as gold; Tool Mastery: <see cref="StandingOf"/>).</param>
     public bool IsSelected(uint mission, bool golded) => golded ? Ticked.Contains(mission) : !Unticked.Contains(mission);
 
+    /// <summary>The unlocked Master missions the class plan can rank and must reconsider when its ticks change.</summary>
+    public IEnumerable<uint> AvailableMasters(IEnumerable<CosmicMission> missions, int? toolStage, Func<CosmicMission, bool> doneInFull)
+        => toolStage == CosmicTools.FinalStage
+            ? missions.Where(m => m.Mastery && Listable(m) && IsSelected(m.Id, doneInFull(m))).Select(m => m.Id)
+            : Enumerable.Empty<uint>();
+
     /// <summary>
     /// Missions ticked while it wasn't known whether they were done in full (off the planet), until <see cref="Settle"/>
     /// learns it: already done in full then, the tick means "do it again"; not yet, it's a normal tick.
@@ -103,19 +109,20 @@ public sealed class MissionSelection
     /// <param name="completed">The game has it down as done.</param>
     /// <param name="golded">The game has it down as done on gold (for Tool Mastery only "done": it has no gold).</param>
     /// <param name="bestMasteryStage">Tool Mastery: the highest stage a reported run reached (<see cref="MissionRecord.BestMasteryStage"/>).</param>
-    /// <param name="stageUnread">Tool Mastery: a run was reported whose score couldn't be read; it counts as done in full, so it isn't redone forever.</param>
+    /// <param name="stageUnread">A mastery report had no readable score. Gatherers keep their existing completion rule. Crafters still need a recorded second target.</param>
     public static MissionStanding StandingOf(CosmicMission m, bool completed, bool golded, int bestMasteryStage, bool stageUnread = false)
         => m.Mastery
-            ? bestMasteryStage >= CosmicMission.TopMasteryStage || stageUnread ? MissionStanding.DoneInFull
-                : bestMasteryStage > 0 || completed || golded ? MissionStanding.Done : MissionStanding.NotDone
+            ? bestMasteryStage >= CosmicMission.TopMasteryStage || stageUnread && !m.IsCraft ? MissionStanding.DoneInFull
+                : bestMasteryStage > 0 || completed || golded || stageUnread ? MissionStanding.Done : MissionStanding.NotDone
             : golded ? MissionStanding.DoneInFull : completed ? MissionStanding.Done : MissionStanding.NotDone;
 
     /// <summary>
     /// A reported run did the mission in full: gold, or both mastery score targets. A mastery score of 0 wasn't read (a
-    /// mission can't be reported below the first target): it counts as done, so the mission isn't taken again and again.
+    /// mission can't be reported below the first target). A crafter needs a recorded second target, while an unread
+    /// gathering report keeps its existing completion rule.
     /// </summary>
     public static bool ReachedInFull(CosmicMission m, Tier tier, int missionScore)
-        => m.Mastery ? missionScore <= 0 || m.MasteryStage((uint)Math.Max(0, missionScore)) >= CosmicMission.TopMasteryStage : tier == Tier.Gold;
+        => m.Mastery ? missionScore <= 0 && !m.IsCraft || m.MasteryStage((uint)Math.Max(0, missionScore)) >= CosmicMission.TopMasteryStage : tier == Tier.Gold;
 
     /// <summary>The selector's badge for how far the mission has got, or null when it hasn't been done.</summary>
     public static string? Badge(CosmicMission m, MissionStanding standing, int bestMasteryStage, bool stageUnread = false) => standing switch
@@ -163,11 +170,11 @@ public sealed class MissionSelection
     public static TickedJudgement? JudgeTicked(Judgement? plain, Func<Judgement?>? withFood)
     {
         if (plain == null) return null;
-        if (plain.Tier == Tier.Gold) return new TickedJudgement(plain, false);
+        if (plain.Tier == Tier.Gold || plain.TargetsMastery) return new TickedJudgement(plain, false);
         if (withFood == null)
             return new TickedJudgement(plain with { Reason = L($"{plain.Reason}; food and medicine (Character page) or better gear would raise it") }, false);
         if (withFood() is not { } fed) return null;
-        if (fed.Tier == Tier.Gold) return new TickedJudgement(fed with { Reason = L($"{fed.Reason}, with your food and medicine") }, true);
+        if (fed.Tier == Tier.Gold || fed.TargetsMastery) return new TickedJudgement(fed with { Reason = L($"{fed.Reason}, with your food and medicine") }, true);
         return new TickedJudgement(plain with { Reason = L($"{plain.Reason}; with your food and medicine: {fed.Reason}") }, false);
     }
 
@@ -212,7 +219,7 @@ public sealed class MissionSelection
     /// </summary>
     public static List<CosmicMission> TickedButBlocked(IEnumerable<CosmicMission> missions, MissionSelection selection, Func<uint, bool> golded,
         Func<CosmicMission, string?> kindProblem)
-        => missions.Where(m => Listable(m) && !golded(m.Id) && selection.IsSelected(m.Id, false) && kindProblem(m) != null).ToList();
+        => missions.Where(m => Listable(m) && selection.IsSelected(m.Id, golded(m.Id)) && kindProblem(m) != null).ToList();
 
     /// <summary>
     /// The classes to work, in turn: only those with ticked missions left; a class whose last boards had none of them

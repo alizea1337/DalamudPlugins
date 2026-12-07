@@ -145,6 +145,19 @@ public sealed class MissionRecord
     public void Add(Tier tier, int credits, double seconds, int quality, int? score = null)
     {
         if (tier == Tier.None) return;
+        AddReward(tier, credits, seconds, score);
+        if (quality <= 0) return;
+        if (tier == Tier.Gold) MinGoldQuality = MinGoldQuality == 0 ? quality : Math.Min(MinGoldQuality, quality);
+        else MaxBelowGoldQuality = Math.Max(MaxBelowGoldQuality, quality);
+        if (tier >= Tier.Silver) MinSilverQuality = MinSilverQuality == 0 ? quality : Math.Min(MinSilverQuality, quality);
+        else MaxBelowSilverQuality = Math.Max(MaxBelowSilverQuality, quality);
+    }
+
+    /// <summary>A reported Tool Mastery run earns credits and class score without a bronze, silver or gold medal.</summary>
+    public void AddMasteryReward(int credits, double seconds, int? score) => AddReward(Tier.None, credits, seconds, score);
+
+    private void AddReward(Tier tier, int credits, double seconds, int? score)
+    {
         Runs[(int)tier]++;
         Credits[(int)tier] += credits;
         Seconds += seconds;
@@ -155,18 +168,17 @@ public sealed class MissionRecord
             Score[(int)tier] += earned;
             ScoreRuns[(int)tier]++;
         }
-        if (quality <= 0) return;
-        if (tier == Tier.Gold) MinGoldQuality = MinGoldQuality == 0 ? quality : Math.Min(MinGoldQuality, quality);
-        else MaxBelowGoldQuality = Math.Max(MaxBelowGoldQuality, quality);
-        if (tier >= Tier.Silver) MinSilverQuality = MinSilverQuality == 0 ? quality : Math.Min(MinSilverQuality, quality);
-        else MaxBelowSilverQuality = Math.Max(MaxBelowSilverQuality, quality);
     }
 }
 
-/// <param name="Tier">What the mission comes to with this gear, reliably (no lucky procs); None when it can't be finished.</param>
+/// <param name="Tier">The medal this gear reliably earns. A score-based Master mission and a mission it cannot finish have no medal.</param>
 /// <param name="Reason">Why, for the plan: "best rotation reaches 2,900 of 3,400 quality".</param>
 /// <param name="Seconds">How long a run of it takes.</param>
-public sealed record Judgement(Tier Tier, Basis Basis, string Reason, double Seconds);
+public sealed record Judgement(Tier Tier, Basis Basis, string Reason, double Seconds)
+{
+    /// <summary>A workable Tool Mastery mission earns a base reward by score and has no medal.</summary>
+    public bool TargetsMastery { get; init; }
+}
 
 /// <param name="CreditsPerHour">Cosmocredits per hour at <see cref="Judgement.Tier"/>.</param>
 /// <param name="Value">What the run is after, at that tier: Cosmocredits, useful research or class score.</param>
@@ -307,15 +319,16 @@ public static class CosmicPicker
         {
             var j = judge(m);
             if (j == null) { skipped.Add(new SkippedMission(m, StillWorking)); continue; }
-            if (j.Tier == Tier.None) { skipped.Add(new SkippedMission(m, j.Reason)); continue; }
+            if (j.Tier == Tier.None && !j.TargetsMastery) { skipped.Add(new SkippedMission(m, j.Reason)); continue; }
             var rec = record(m.Id);
             var seconds = rec is { Total: > 0 } ? rec.AverageSeconds : j.Seconds;
             var credits = Credits(m, j.Tier, rec);
-            var worth = value?.Invoke(m, j.Tier, rec) ?? credits;
+            // Goal weights use bronze for the base payout. The judgement and the reported run keep their actual tier.
+            var worth = value?.Invoke(m, j.TargetsMastery ? Tier.Bronze : j.Tier, rec) ?? credits;
             judged.Add(new MissionChoice(m, j, credits, seconds <= 0 ? 0 : credits * 3600 / seconds, worth, seconds <= 0 ? 0 : worth * 3600 / seconds));
         }
         var gold = judged.Where(c => c.Judgement.Tier == Tier.Gold).ToList();
-        var pool = anyTier ? judged.Where(c => c.Judgement.Tier >= Tier.Bronze && c.Value > 0).ToList()
+        var pool = anyTier ? judged.Where(c => c.Value > 0).ToList()
             : judged.Where(c => c.Mission.Mastery || (gold.Count > 0 ? c.Judgement.Tier == Tier.Gold : c.Judgement.Tier == Tier.Silver)).ToList();
         foreach (var c in judged.Except(pool))
             skipped.Add(new SkippedMission(c.Mission, anyTier ? L($"Brings nothing the goal still needs at the tier it reaches: {c.Judgement.Reason}")
@@ -325,6 +338,11 @@ public static class CosmicPicker
         return new MissionRanking(pool.OrderByDescending(c => c.ValuePerHour).ThenByDescending(c => c.Value).ThenByDescending(c => c.CreditsPerHour).ToList(), skipped,
             pool.Count > 0 && pool.All(c => !c.Mission.Mastery && c.Judgement.Tier == Tier.Silver));
     }
+
+    /// <summary>A feasible Tool Mastery mission earns its base reward after its first target, whatever the class.</summary>
+    public static Judgement JudgeMastery(CosmicMission mission, MissionRecord? record)
+        => new(Tier.None, Basis.Estimated, L("Base rewards after the first mastery score target"),
+            record is { Total: > 0 } ? record.AverageSeconds : mission.TimeLimitAt(uint.MaxValue)) { TargetsMastery = true };
 
     /// <summary>
     /// A gatherer's own mission judged (a miner's, a botanist's or a fisher's): kinds the loop doesn't do are skipped with
@@ -341,9 +359,7 @@ public static class CosmicPicker
     {
         var goal = mission.Goal;
         if (mission.WorkProblem is { } problem) return new Judgement(Tier.None, Basis.Estimated, problem, 0);
-        if (mission.Mastery)
-            return new Judgement(Tier.Bronze, Basis.Estimated, L("Base rewards after the first mastery score target"),
-                record is { Total: > 0 } ? record.AverageSeconds : mission.TimeLimitAt(uint.MaxValue));
+        if (mission.Mastery) return JudgeMastery(mission, record);
         if (!goal.Supported() && !goal.FisherSupported()) return new Judgement(Tier.None, Basis.Estimated, goal.SkipReason() ?? L("Not a gathering mission"), 0);
         var seconds = GatherSeconds(mission, record);
         var retry = false;

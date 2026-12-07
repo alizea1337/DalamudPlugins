@@ -42,6 +42,7 @@ internal sealed class CosmicPlanner
     private const int JudgeMost = 24;
 
     private readonly CoreContext core;
+    private readonly CosmicToolJournal toolJournal;
     private CosmicPlan? last;
     /// <summary>What the kept ranking was worked out for (planet, crafters, their levels and stats, food), when it started, and the ranking itself.</summary>
     private string? frozenKey;
@@ -65,7 +66,11 @@ internal sealed class CosmicPlanner
     private DateTime builtAt;
     private readonly Dictionary<uint, int> judgeLimit = new();
 
-    public CosmicPlanner(CoreContext core) => this.core = core;
+    public CosmicPlanner(CoreContext core, CosmicToolJournal toolJournal)
+        => (this.core, this.toolJournal) = (core, toolJournal);
+
+    public int? ToolStage(uint job) => Services.Framework.IsInFrameworkUpdateThread
+        ? CosmicResearch.Tool(job)?.Held : toolJournal.Reading(job).Record?.Tool?.Held;
 
     private static readonly uint[] Currencies = Planets.All.SelectMany(p => new[] { p.CreditItem(), p.Dronebit(), p.ExplorationToken() })
         .Append(Planets.Cosmocredit).Where(id => id != 0).Distinct().ToArray();
@@ -277,6 +282,8 @@ internal sealed class CosmicPlanner
         var jobs = string.Join(";", s.Classes.OrderBy(c => c).Select(c => profile?.Job(c) is { } j ? $"{c}:{j.Level}:{string.Join(",", j.Stats)}" : c.ToString()));
         var goal = s.Goal == CosmicGoal.ShoppingList && core.Plans.Catalog is { } catalog
             ? $"shopping:{ShoppingCurrency(s, catalog.Cosmic(), planet)}" : "";
+        if (s.Goal == CosmicGoal.SelectedMissions && core.Plans.Catalog is { } selected)
+            goal = $"selected:{string.Join(",", s.Classes.OrderBy(c => c).SelectMany(c => SelectedMasters(s, selected.Cosmic(), planet, c)))}";
         if (focus is { } f)
         {
             var research = s.Goal == CosmicGoal.Tools && CosmicResearch.Tool(f) is { } t ? $"{t.Held}:{string.Join(",", t.Current)}:{s.ToolTarget}" : "";
@@ -694,15 +701,16 @@ internal sealed class CosmicPlanner
         var list = new List<CosmicMission>();
         var settings = core.Config.Cosmic;
         var currency = settings.Goal == CosmicGoal.ShoppingList ? ShoppingCurrency(settings, data, planet) : 0;
+        var selectedMasters = settings.Goal == CosmicGoal.SelectedMissions ? SelectedMasters(settings, data, planet, classJob).ToHashSet() : null;
         foreach (var m in data.For(planet, classJob))
         {
             if (m.ClassJob != classJob || CosmicBoard.WorkProblem(m) != null) continue;
             // Some currencies are earned on special boards. An enabled source can guide the choice of class;
             // the live board still determines which missions can actually be accepted.
-            if (m.Kinds != MissionKind.None && (currency == 0 || currency == Planets.Cosmocredit ||
+            if (selectedMasters?.Contains(m.Id) != true && m.Kinds != MissionKind.None && (currency == 0 || currency == Planets.Cosmocredit ||
                 m.Is(MissionKind.TwoClass) || !settings.Allows(m) ||
                 !(m.Reward.TokenItem == currency || currency == planet.Dronebit() && m.Reward.Dronebits > 0) ||
-                m.Is(MissionKind.Master) && ranksKnown && CosmicResearch.Tool(classJob)?.Held != CosmicTools.FinalStage)) continue;
+                m.Is(MissionKind.Master) && ranksKnown && ToolStage(classJob) != CosmicTools.FinalStage)) continue;
             if (core.Config.Cosmic.NoExMissions && m.Rank > MissionRank.A)
             {
                 if (!closed.Any(c => c.Mission.Rank == m.Rank)) closed.Add(new SkippedMission(m, ExLeftOut));
@@ -718,8 +726,14 @@ internal sealed class CosmicPlanner
             }
             if (isOpen) list.Add(m);
         }
-        return list.OrderByDescending(m => m.Reward.Cosmocredits).ThenByDescending(m => m.Rank).ToList();
+        return list.OrderByDescending(m => settings.Goal == CosmicGoal.SelectedMissions && m.Mastery)
+            .ThenByDescending(m => m.Reward.Cosmocredits).ThenByDescending(m => m.Rank).ToList();
     }
+
+    private IEnumerable<uint> SelectedMasters(CosmicSettings settings, CosmicData data, Planet planet, uint job)
+        => planet == Planet.Auxesia && !settings.NoExMissions
+            ? settings.Selection.AvailableMasters(data.For(planet, job), ToolStage(job), DoneInFull)
+            : Enumerable.Empty<uint>();
 
     /// <summary>Different missions of a rank a class has done (or golded), on any planet.</summary>
     private int Count(CosmicData data, uint classJob, MissionRank rank, bool gold)
@@ -739,7 +753,12 @@ internal sealed class CosmicPlanner
             Record(m.Id)?.MasteryScoreUnread == true);
 
     /// <summary>Done in full, for the "Selected missions" ticks (gold, or both mastery score targets); false for a mission the data lacks.</summary>
-    public bool DoneInFull(CosmicMission m) => Standing(m) == MissionStanding.DoneInFull;
+    public bool DoneInFull(CosmicMission m)
+    {
+        if (!m.Mastery) return Game.Cosmic.Golded(m.Id);
+        var saved = Record(m.Id);
+        return MissionSelection.StandingOf(m, false, false, saved?.BestMasteryStage ?? 0, saved?.MasteryScoreUnread == true) == MissionStanding.DoneInFull;
+    }
 
     /// <inheritdoc cref="DoneInFull(CosmicMission)"/>
     public bool DoneInFull(uint mission) => core.Plans.Catalog?.Cosmic().Mission(mission) is { } m ? DoneInFull(m) : Game.Cosmic.Golded(mission);
@@ -793,6 +812,7 @@ internal sealed class CosmicPlanner
             final = task.Result;
         }
         if (final == null) return new Judgement(Tier.None, Basis.Estimated, L("Not a crafting mission"), 0);
+        if (m.Mastery) return CosmicPicker.JudgeMastery(m, Record(m.Id));
         var (tier, basis) = CosmicPicker.PredictCraft(final.FinalQuality, final.MaxQuality, Record(m.Id), m.Action == StellarAction.MaterialMiracle);
         var reason = final.MaxQuality <= 0 ? L("finishing is all it takes")
             : (final.FinalQuality >= final.MaxQuality

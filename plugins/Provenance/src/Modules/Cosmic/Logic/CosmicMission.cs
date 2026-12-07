@@ -272,7 +272,8 @@ public sealed record CosmicMission(
     /// <summary>What the mission scores (from its first objective); <see cref="GatherGoal.None"/> for crafting missions.</summary>
     public GatherGoal Goal => IsCraft ? GatherGoal.None : Objective?.Goal ?? GatherGoal.None;
 
-    public bool Mastery => Goal is GatherGoal.ToolMastery or GatherGoal.FishToolMastery;
+    public bool Mastery => Goal is GatherGoal.ToolMastery or GatherGoal.FishToolMastery
+        || IsCraft && Is(MissionKind.Master) && Objective?.Text == 309;
 
     /// <summary>The highest <see cref="MasteryStage"/>: both mastery score targets reached.</summary>
     public const int TopMasteryStage = 2;
@@ -292,7 +293,7 @@ public sealed record CosmicMission(
         _ => Goal,
     };
 
-    public string? WorkProblem => Mastery && !MasteryStagesKnown ? L("Its three Tool Mastery stages are missing or inconsistent")
+    public string? WorkProblem => (Is(MissionKind.Master) || Mastery) && (!Mastery || !MasteryStagesKnown) ? L("Its three Tool Mastery stages are missing or inconsistent")
         : Goal == GatherGoal.Reduction && Targets.Count != 1 ? L("Its reduced item is missing from the mission data") : null;
 
     /// <summary>The score for bronze (first objective); 0 where bronze is bringing the items asked for.</summary>
@@ -337,5 +338,5 @@ public sealed record CosmicMission(
     public bool Is(MissionKind kind) => (Kinds & kind) != 0;
 
     /// <summary>"B: Data Entry Paper".</summary>
-    public string Label => $"{Rank.Label()}: {Name}";
+    public string Label => Is(MissionKind.Master) ? Name : $"{Rank.Label()}: {Name}";
 }

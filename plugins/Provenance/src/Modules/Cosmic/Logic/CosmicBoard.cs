@@ -61,8 +61,7 @@ public static class CosmicBoard
     /// <summary>Why the loop can't do a mission at all, or null: it does crafting missions and the gatherers' and fishers' own kinds.</summary>
     public static string? WorkProblem(CosmicMission m)
     {
-        // A crafter's Tool Mastery mission is crafting for a score against the clock, repeated; the craft loop makes the asked item once.
-        if (m.IsCraft) return m.Is(MissionKind.Master) ? CraftMasteryLeftOut : null;
+        if (m.IsCraft) return m.WorkProblem;
         if (m.IsOwnMission) return null;
         return m.WorkProblem ?? m.Goal.SkipReason() ?? L("Not a kind of mission the run does");
     }
@@ -91,6 +90,10 @@ public static class CosmicBoard
             : toolStage == null ? L("The class's cosmic tool stage isn't known yet, and Tool Mastery needs the final one")
             : L("Tool Mastery opens once the class's cosmic tool is at its final stage");
 
+    /// <summary>The same tool and settings checks apply to taking a board mission and carrying on with it.</summary>
+    public static string? RunProblem(CosmicMission m, int? toolStage, MissionKind enabled, bool noEx, IReadOnlyCollection<uint> classes, bool ticked)
+        => MasteryProblem(m, toolStage) ?? KindProblem(m, enabled, noEx, classes, ticked);
+
     /// <summary>
     /// The choice from a ranked board (best first): with "Master missions" ticked, an available Tool Mastery mission goes
     /// before the rest (the player's deliberate choice, whatever it pays), as long as it brings something the goal
@@ -116,7 +119,6 @@ public static class CosmicBoard
 
     public static string AnotherClass => L("Another class's mission");
     public static string ExLeftOut => L("EX and EX+ missions are left out (Cosmic Exploration page)");
-    public static string CraftMasteryLeftOut => L("Crafters' Tool Mastery missions aren't done yet (miners', botanists' and fishers' are)");
 
     private static string KindNames(MissionKind kinds)
     {

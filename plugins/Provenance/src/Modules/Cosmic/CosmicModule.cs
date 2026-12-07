@@ -21,7 +21,7 @@ internal sealed class CosmicModule : IModule, IFrameObserver
     {
         this.core = core;
         ToolJournal = new(core.Config);
-        Planner = new CosmicPlanner(core);
+        Planner = new CosmicPlanner(core, ToolJournal);
         Loop = new CosmicRun(core, this, core.Angler);
         ReportSection = new CosmicReport(core, this);
         CompactView = new CosmicCompact(core, this);

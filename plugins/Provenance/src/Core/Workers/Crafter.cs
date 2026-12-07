@@ -206,6 +206,8 @@ internal sealed unsafe class Crafter
     public string CurrentAction { get; private set; } = "";
     public int ActionNumber => Math.Min(actionIndex, Steps.Count);
     public int ActionCount => Steps.Count;
+    /// <summary>The rotation ready for the next synthesis, including while its button is waiting to be pressed.</summary>
+    public int PlannedActionCount => macro.Count;
     /// <summary>The actions of the craft under way, or the rotation between crafts.</summary>
     private List<uint> Steps => MidCraft ? rotation : macro;
     public IReadOnlyList<CraftJob> Upcoming => pending.ToList();

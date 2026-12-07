@@ -434,11 +434,11 @@ internal sealed class CosmicData
         return ordered;
     }
 
-    /// <summary>The name without the level-sync glyph and the "EX: ", "EX+: " and "Master: " the rank already says.</summary>
+    /// <summary>The name without the level-sync glyph or a repeated EX rank. Tool Mastery keeps the game's own localised title.</summary>
     private static string CleanName(string name)
     {
         name = name.TrimStart('', ' ');
-        foreach (var prefix in new[] { "EX+: ", "EX: ", "Master: " })
+        foreach (var prefix in new[] { "EX+: ", "EX: " })
             if (name.StartsWith(prefix, StringComparison.Ordinal)) return name[prefix.Length..].Trim();
         return name.Trim();
     }

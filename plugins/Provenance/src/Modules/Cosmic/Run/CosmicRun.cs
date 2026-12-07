@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
@@ -26,7 +27,7 @@ namespace Provenance.Modules.Cosmic.Run;
 /// </summary>
 internal sealed unsafe class CosmicRun : IActivity
 {
-    private enum Step { Idle, Travel, Choose, SwitchJob, OpenBoard, ReadBoard, Accept, Gather, Craft, Stellar, Critical, SideActivity, Report, Abandon, Buy, Fortunes, Upgrade, Home, ToPlace, Finished }
+    private enum Step { Idle, Travel, Choose, SwitchJob, OpenBoard, ReadBoard, Accept, Gather, Craft, MasteryScore, Stellar, Critical, SideActivity, Report, Abandon, Buy, Fortunes, Upgrade, Home, ToPlace, Finished }
 
     /// <summary>For this mission the walk to a crafting place on the planet was made (or wasn't needed).</summary>
     private bool placeTried;
@@ -47,6 +48,10 @@ internal sealed unsafe class CosmicRun : IActivity
     /// <summary>Crafts beyond the ones the objective names, at most, while the score is short of gold.</summary>
     private const int MaxExtraCrafts = 8;
     private int extraCrafts;
+    private CraftMasterySession? craftMastery;
+    private StellarSession masteryIdentity;
+    private CosmicReadWait masteryReadWait = new();
+    private volatile ImmutableHashSet<uint> incompleteMastery = ImmutableHashSet<uint>.Empty;
     /// <summary>Stellar Steady Hand uses the mission still has (it lends them for all its crafts together).</summary>
     private int steadyHandLeft;
     /// <summary>Material Miracle uses the mission still has, and whether any was used on it (its record notes runs with it apart).</summary>
@@ -349,7 +354,7 @@ internal sealed unsafe class CosmicRun : IActivity
                 return L($"The active mission \"{existing.Name}\" needs to be completed by hand.");
             var enabled = existing.Is(MissionKind.Critical)
                 ? Settings.Has(CosmicExtra.RedAlerts) && Settings.Has(CosmicExtra.CriticalMissions)
-                : Settings.Allows(existing);
+                : BoardProblem(existing, Ticked(existing)) == null;
             if (CosmicGoals.AdoptionProblem(existing, Settings.Classes, enabled, AdvancesGoal(existing, data)) is { } why)
                 return L($"The mission \"{existing.Name}\" is already under way. {why}");
         }
@@ -363,6 +368,8 @@ internal sealed unsafe class CosmicRun : IActivity
         emptyBoards.Clear();
         fillers.Clear();
         shortOfGold.Clear();
+        incompleteMastery = ImmutableHashSet<uint>.Empty;
+        craftMastery = null;
         selectionMisses.Clear();
         boardsWithoutTicked = 0;
         masteryTabBroken = false;
@@ -541,6 +548,7 @@ internal sealed unsafe class CosmicRun : IActivity
                 case Step.Accept: Accept(); break;
                 case Step.Gather: TickGather(); break;
                 case Step.Craft: TickCraft(); break;
+                case Step.MasteryScore: CheckMasteryScore(); break;
                 case Step.Stellar: TickStellar(); break;
                 case Step.Critical: TickCritical(); break;
                 case Step.SideActivity: TickSideActivity(); break;
@@ -614,7 +622,7 @@ internal sealed unsafe class CosmicRun : IActivity
             {
                 classJob = m.ClassJob;
                 Mission = m;
-                expected = Tier.Bronze;
+                expected = m.Mastery ? Tier.None : Tier.Bronze;
                 resumed = true;
                 ResetMeasure();
                 LendMiracle(m);
@@ -627,7 +635,7 @@ internal sealed unsafe class CosmicRun : IActivity
             {
                 classJob = g.ClassJob;
                 Mission = g;
-                expected = Tier.Bronze;
+                expected = g.Mastery ? Tier.None : Tier.Bronze;
                 resumed = true;
                 ResetMeasure();
                 Log(L($"Carrying on with \"{g.Name}\", already under way."), false);
@@ -953,9 +961,9 @@ internal sealed unsafe class CosmicRun : IActivity
         var job = core.Plans.Profile?.Job(classJob);
         if (job == null) { Finish(L($"{CosmicPlanner.JobName(classJob)}'s stats aren't known. Check your character on the Character page."), true); return; }
         var selectedGoal = Settings.Goal == CosmicGoal.SelectedMissions;
-        bool Ticked(CosmicMission m) => selectedGoal && MissionSelection.Listable(m) && Settings.Selection.IsSelected(m.Id, module.Planner.DoneInFull(m));
         var board = CosmicBoard.Sort(offered, data.Mission, classJob, m => refused.Contains(m.Id) ? CosmicBoard.Refused
-            : CosmicBoard.MasteryProblem(m, CosmicResearch.Tool(m.ClassJob)?.Held) ?? Settings.KindProblem(m, Ticked(m)));
+            : incompleteMastery.Contains(m.Id) ? IncompleteMasteryReason
+            : BoardProblem(m, Ticked(m)));
         // Ticked missions are judged first, so their rotations are asked for (and worked out) before the rest of the board's.
         var candidates = selectedGoal ? MissionSelection.TickedFirst(board.Candidates, Ticked) : board.Candidates.ToList();
         var consumables = CosmicPlanner.InUse(core);
@@ -1071,7 +1079,8 @@ internal sealed unsafe class CosmicRun : IActivity
         Mission = best.Mission;
         expected = best.Judgement.Tier;
         eatForMission = selectedGoal && eatsFor.Contains(best.Mission.Id);
-        if (eatForMission) Log(L($"{best.Mission.Label}: gold needs your food and medicine, so they're used for this mission."), false);
+        if (eatForMission) Log(best.Mission.Mastery ? L($"{best.Mission.Label}: the recipe needs your food and medicine.")
+            : L($"{best.Mission.Label}: gold needs your food and medicine, so they're used for this mission."), false);
         gpReady = false;
         gpWaitSince = default;
         Status = L($"Taking {best.Mission.Label}");
@@ -1091,7 +1100,7 @@ internal sealed unsafe class CosmicRun : IActivity
             measureAt = default;
             streakBefore = Game.Cosmic.GoldStreak;
             LendMiracle(m);
-            Log(L($"Took {m.Label} (expecting {expected.Word()})."), false);
+            Log(m.Mastery ? L($"Took {m.Label}.") : L($"Took {m.Label} (expecting {expected.Word()})."), false);
             if (m.IsOwnMission)
             {
                 resumed = false;
@@ -1136,36 +1145,138 @@ internal sealed unsafe class CosmicRun : IActivity
     {
         // What the mission still lends, from the balance shared with the Crafter page (it may have used some already).
         var charges = m.Action == StellarAction.SteadyHand ? Math.Min(m.ActionCharges, core.SteadyHand.Balance.Left(m.ActionCharges)) : 0;
+        craftMastery = null;
         if (!m.Is(MissionKind.TwoClass))
         {
             extraCrafts = 0;
             roundScore = 0;
             steadyHandLeft = charges;
-        }
-        var jobs = MissionJobs(m, charges);
-        if (jobs.Count == 0) { Finish(L($"The recipes of \"{m.Name}\" weren't found."), true); return; }
-        if (!m.Is(MissionKind.TwoClass))
-        {
             missionStarted = DateTime.UtcNow;
             creditsBefore = Game.Cosmic.Credits;
             reportSent = false;
             reportedTier = Tier.None;
         }
+        if (m.Is(MissionKind.Master))
+        {
+            if (CosmicBoard.WorkProblem(m) is { } problem) { Finish(problem, true); return; }
+            craftMastery = new CraftMasterySession(m, missionStarted, Settings.Goal == CosmicGoal.SelectedMissions);
+            masteryIdentity = new(runCharacter, Services.ClientState.TerritoryType, m.Id, m.ClassJob);
+            masteryReadWait = new();
+            if (resumed) miracleLeft = 0;
+            Go(Step.MasteryScore);
+            return;
+        }
+        var jobs = MissionJobs(m, charges);
+        if (jobs.Count == 0) { Finish(L($"The recipes of \"{m.Name}\" weren't found."), true); return; }
         crafter.Begin(jobs);
         Go(Step.Craft);
     }
 
+    private static string IncompleteMasteryReason => L("The second mastery target was missed on this run");
+
+    private bool WaitForMasteryMission(CosmicMission m, bool closing = false)
+    {
+        var observed = StellarPlayer.Observe(masteryIdentity, masteryReadWait, out _);
+        if (observed == StellarObservation.Active) return false;
+        if (observed == StellarObservation.Wait)
+        {
+            Status = L("Waiting for the mission details");
+            Wait(0.3);
+            return true;
+        }
+        if (CraftMasterySession.StopWhenGone(observed, stopAfterCraft, reportSent))
+            Finish(L("Stopped."), false, missionLeft: false, closeMissionWindows: false);
+        else if (observed == StellarObservation.Expired)
+        {
+            if (!reportSent) incompleteMastery = incompleteMastery.Add(m.Id);
+            if (closing) return false;
+            crafter.Release("Tool Mastery mission ended");
+            Go(Step.Report);
+        }
+        else Finish(observed == StellarObservation.Unavailable ? L("The mission data could not be read in time.") : L("The active mission or class changed."),
+            true, missionLeft: false, closeMissionWindows: false);
+        return true;
+    }
+
+    // A resumed mission may have only seconds left. The time this run started cannot replace the game's clock.
+    private double? MasteryTimeLeft(CosmicMission m, uint score)
+        => TimeUp() ? 0 : resumed ? Game.Cosmic.GameSecondsLeft(m.TimeLimitAt(score)) : TimeLeft(m);
+
+    private void CheckMasteryScore()
+    {
+        var m = Mission!;
+        if (WaitForMasteryMission(m)) return;
+        if (stopAfterCraft) { Finish(L("Stopped."), false); return; }
+        var session = craftMastery!;
+        var now = DateTime.UtcNow;
+        var score = Game.Cosmic.Score;
+        var supplies = m.SuppliedItem != 0 && GameState.BagCount(m.SuppliedItem) >= m.Steps[0].IngredientAmount;
+        if (EndMasteryWork(m, session.Next(score, MasteryTimeLeft(m, score), supplies, now))) return;
+        // A score target replenishes the duty actions. Steady Hand comes from the balance shared with the Crafter page
+        // (the slot's count when it can be read, else the allowance less the uses confirmed); Material Miracle from its slot.
+        if (m.Action == StellarAction.SteadyHand) steadyHandLeft = core.SteadyHand.Balance.Left(m.ActionCharges);
+        if (m.Action == StellarAction.MaterialMiracle && DutyActions.Charges(CosmicData.MaterialMiracle) is >= 0 and var miracle)
+            miracleLeft = miracle;
+        var jobs = MissionJobs(m, steadyHandLeft);
+        if (jobs.Count == 0) { Finish(L($"The recipes of \"{m.Name}\" weren't found."), true); return; }
+        session.Started(score, now);
+        crafter.Begin(jobs);
+        Go(Step.Craft);
+    }
+
+    private bool EndMasteryWork(CosmicMission m, (MasteryCraftAction Action, string Reason) decision)
+    {
+        var (action, why) = decision;
+        if (action == MasteryCraftAction.Craft) return false;
+        if (action == MasteryCraftAction.Wait)
+        {
+            Status = L("Waiting for the mission details");
+            Wait(0.3);
+            return true;
+        }
+        crafter.Release("Tool Mastery crafting ended");
+        if (action == MasteryCraftAction.Leave) { Finish(why, true); return true; }
+        var score = craftMastery!.Score;
+        if (m.MasteryStage(score) < CosmicMission.TopMasteryStage && Settings.Goal == CosmicGoal.SelectedMissions)
+            incompleteMastery = incompleteMastery.Add(m.Id);
+        Log(L($"{m.Label}: {why} ({score:N0} points)."), action == MasteryCraftAction.Abandon);
+        if (action == MasteryCraftAction.Report) Go(Step.Report);
+        else
+        {
+            incompleteMastery = incompleteMastery.Add(m.Id);
+            StartAbandon(why, finish: false);
+        }
+        return true;
+    }
+
     private void TickCraft()
     {
+        if (craftMastery != null && WaitForMasteryMission(Mission!)) return;
+        if (craftMastery is { SynthesisWasStarted: false } preparing && !crafter.SynthesisUnderWay && !crafter.Finished)
+        {
+            if (stopAfterCraft) { Finish(L("Stopped."), false); return; }
+            var score = Game.Cosmic.Score;
+            var plannedSeconds = crafter.PlannedActionCount * Math.Max(3, core.Config.Timings.SecondsPerAction);
+            if (EndMasteryWork(Mission!, preparing.BeforeSynthesis(score, MasteryTimeLeft(Mission!, score), plannedSeconds, DateTime.UtcNow))) return;
+        }
         crafter.Tick();
+        if (craftMastery != null && crafter.SynthesisUnderWay) craftMastery.SynthesisStarted(DateTime.UtcNow);
         Status = crafter.Status.Length > 0 ? crafter.Status : L("Crafting");
-        if (crafter.IsPaused && stopAfterCraft) { Finish(L("Stopped."), false); return; }
+        if (stopAfterCraft && (crafter.IsPaused || craftMastery != null && crafter.Finished)) { Finish(L("Stopped."), false); return; }
         if (!crafter.Finished) return;
         if (crafter.Failure is { } why)
         {
             // Leave this mission with the player, rather than reporting it or spending another attempt.
             if (crafter.ResultNeedsReview) { Finish(why, true); return; }
             // Something to show for it: report that much; otherwise give the mission up.
+            if (craftMastery != null)
+            {
+                craftFailed = true;
+                incompleteMastery = incompleteMastery.Add(Mission!.Id);
+                craftMastery.Finished(DateTime.UtcNow, why);
+                Go(Step.MasteryScore);
+                return;
+            }
             if (Game.Cosmic.Rank > Tier.None)
             {
                 Log(L($"Crafting stopped early: {why} Reporting what's done."), true);
@@ -1179,6 +1290,12 @@ internal sealed unsafe class CosmicRun : IActivity
         steadyHandLeft = Math.Max(0, steadyHandLeft - crafter.SteadyHandUsed);
         if (crafter.MiracleUsed > 0) miracleUsed = true;
         miracleLeft = Math.Max(0, miracleLeft - crafter.MiracleUsed);
+        if (craftMastery != null)
+        {
+            craftMastery.Finished(DateTime.UtcNow);
+            Go(Step.MasteryScore);
+            return;
+        }
         // Short of gold with supplies left: one more of the final item (score adds up per item), while it still adds.
         if (Mission is { } more && !more.Is(MissionKind.TwoClass) && Game.Cosmic.ActiveMission == more.Id && Game.Cosmic.Rank < Tier.Gold)
         {
@@ -1361,6 +1478,7 @@ internal sealed unsafe class CosmicRun : IActivity
     private void TickAbandon()
     {
         var m = Mission;
+        if (m is { IsCraft: true, Mastery: true } && craftMastery != null && WaitForMasteryMission(m, closing: true)) return;
         if (m == null || Game.Cosmic.ActiveMission != m.Id)
         {
             if (m != null && m.IsOwnMission && !m.Mastery && recordAbandon && !resumed)
@@ -1380,7 +1498,7 @@ internal sealed unsafe class CosmicRun : IActivity
         }
         if (deadline != default && DateTime.UtcNow < deadline) { Wait(0.3); return; }
         // An own mission given up by its stop rules that has a medal by now (it can come a moment late): reported instead.
-        if (m.IsOwnMission && recordAbandon && tries == 0 && Game.Cosmic.CanReport(m))
+        if ((m.IsOwnMission && recordAbandon || m.IsCraft && m.Mastery) && tries == 0 && Game.Cosmic.CanReport(m))
         {
             Log(L($"{m.Label} reached its reporting target."), false);
             recordAbandon = false;
@@ -1454,6 +1572,7 @@ internal sealed unsafe class CosmicRun : IActivity
     private void Report()
     {
         var m = Mission!;
+        if (m.IsCraft && m.Mastery && craftMastery != null && WaitForMasteryMission(m, closing: true)) return;
         if (Game.Cosmic.ActiveMission != m.Id)
         {
             if (!reportSent)
@@ -1480,8 +1599,12 @@ internal sealed unsafe class CosmicRun : IActivity
                 if (bonus > 0) DebugLog.Write("cosmic", $"gold count {streakBefore} -> {Game.Cosmic.GoldStreak}: +{bonus:P0} on {gained} Cosmocredits, noted as {gained / (1 + bonus):0}");
                 // With Material Miracle the tier says what the rotation and its conditions came to together: noted apart.
                 var quality = craftFailed || !m.IsCraft ? 0 : crafter.LastQuality;
-                record.Add(tier, (int)Math.Round(Math.Max(0, gained) / (1 + bonus)), seconds, miracleUsed ? 0 : quality, scoreGained);
-                if (miracleUsed) record.AddMiracle(tier, quality);
+                if (m.Mastery) record.AddMasteryReward(Math.Max(0, gained), seconds, scoreGained);
+                else
+                {
+                    record.Add(tier, (int)Math.Round(Math.Max(0, gained) / (1 + bonus)), seconds, miracleUsed ? 0 : quality, scoreGained);
+                    if (miracleUsed) record.AddMiracle(tier, quality);
+                }
                 if (m.IsOwnMission && !m.Mastery && !gatherFailed) record.AddGatherRun(tier, reportedScore, seconds);
             }
             // Tool Mastery: the game keeps no best stage, so the one reported is noted (resumed runs count too: the score is the game's).
@@ -1490,9 +1613,13 @@ internal sealed unsafe class CosmicRun : IActivity
                 if (!Settings.Records.TryGetValue(m.Id, out var mastery)) Settings.Records[m.Id] = mastery = new MissionRecord();
                 mastery.NoteMastery(m, reportedScore);
                 DebugLog.Write("cosmic", $"Tool Mastery {m.Id}: score {reportedScore}, stage {m.MasteryStage((uint)Math.Max(0, reportedScore))}, best {mastery.BestMasteryStage}, unread {mastery.MasteryScoreUnread}");
-                // Unread, it counts as done (ReachedInFull), so the selection doesn't take it again and again.
+                // A crafter needs a confirmed second target. Gathering keeps its existing unread-score rule.
                 if (reportedScore <= 0)
-                    Log(L($"{m.Label}: its mastery score couldn't be read, so it counts as done under Selected missions; tick it to do it again."), true);
+                {
+                    if (m.IsCraft) incompleteMastery = incompleteMastery.Add(m.Id);
+                    Log(m.IsCraft ? L($"{m.Label}: its mastery score couldn't be read. Its tick stays set.")
+                        : L($"{m.Label}: its mastery score couldn't be read, so it counts as done under Selected missions; tick it to do it again."), true);
+                }
             }
             resumed = craftFailed = gatherFailed = false;
             Missions++;
@@ -1540,10 +1667,9 @@ internal sealed unsafe class CosmicRun : IActivity
         clearWaitSince = default;
         if (++tries > 4) { Finish(L($"Couldn't report the mission \"{m.Name}\"."), true); return; }
         reportedTier = m.Mastery ? Tier.None : Game.Cosmic.Rank;
-        reportedScore = (int)Game.Cosmic.Score;
+        reportedScore = (int)(m.IsCraft && m.Mastery ? Math.Max(craftMastery?.Score ?? 0, Game.Cosmic.Score) : Game.Cosmic.Score);
         Status = L("Reporting");
-        Game.Cosmic.Report(m.IsOwnMission, m);
-        reportSent = true;
+        reportSent |= Game.Cosmic.Report(m.IsOwnMission, m);
         deadline = DateTime.UtcNow.AddSeconds(5);
         Go(Step.Report, 0.5, keepDeadline: true);
     }
@@ -1873,7 +1999,14 @@ internal sealed unsafe class CosmicRun : IActivity
     /// a missing second class or a Tool Mastery mission's tool short of its final stage.
     /// </summary>
     public string? TickProblem(CosmicMission m)
-        => CosmicBoard.MasteryProblem(m, CosmicResearch.Tool(m.ClassJob)?.Held) ?? Settings.KindProblem(m, extrasOverridden: true);
+        => incompleteMastery.Contains(m.Id) ? IncompleteMasteryReason
+            : BoardProblem(m, ticked: true);
+
+    private bool Ticked(CosmicMission m) => Settings.Goal == CosmicGoal.SelectedMissions && MissionSelection.Listable(m)
+        && Settings.Selection.IsSelected(m.Id, module.Planner.DoneInFull(m));
+
+    private string? BoardProblem(CosmicMission m, bool ticked) => CosmicBoard.RunProblem(m,
+        m.Is(MissionKind.Master) ? module.Planner.ToolStage(m.ClassJob) : null, Settings.EnabledKinds(), Settings.NoExMissions, Settings.Classes, ticked);
 
     /// <summary>The closing words of "Selected missions": done on gold, and what's ticked but short of gold or still left out.</summary>
     private string SelectionDone()
@@ -1882,11 +2015,11 @@ internal sealed unsafe class CosmicRun : IActivity
             ? Settings.Classes.SelectMany(c => MissionSelection.TickedButBlocked(data.For(planet, c).Where(m => m.ClassJob == c), Settings.Selection,
                 module.Planner.DoneInFull, TickProblem)).Distinct().ToList()
             : new List<CosmicMission>();
-        if (shortOfGold.Count == 0 && blocked.Count == 0) return L("Every ticked mission is done on gold.");
+        if (shortOfGold.Count == 0 && blocked.Count == 0) return L("Every ticked mission reached its target.");
         var parts = new List<string>();
         if (shortOfGold.Count > 0) parts.Add(L($"{shortOfGold.Count} don't reach gold with this gear (see the log)"));
-        if (blocked.Count > 0) parts.Add(L($"{MissionSelection.Names(blocked)} can't be taken as things are set (see each one's note under Selected missions)"));
-        return L($"Every ticked mission the run can take is done on gold. Still ticked: {string.Join("; ", parts)}.");
+        if (blocked.Count > 0) parts.Add(L($"{MissionSelection.Names(blocked)} could not be taken or finished (see Selected missions)"));
+        return L($"Every other ticked mission reached its target. Still ticked: {string.Join("; ", parts)}.");
     }
 
     /// <summary>The Tool Mastery tab didn't behave like a board tab: it's left alone for the rest of the run.</summary>
