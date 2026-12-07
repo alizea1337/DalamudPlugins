@@ -106,5 +106,25 @@ public sealed class LinkReachCommand : ICommand
             var gets = TripPlanner.WalkGetsThere(path, to, range);
             return Task.FromResult(new LinkWalkAnswer(gets ? new LinkWalk(path.Corners.Count >= 2 ? path.Corners : new[] { from, from }, path.Length) : null, false));
         }
+
+        /// <summary>As the plugin's planner: a holder on no ground (a town's crystal on its base) is walked to the map's stand-ins round it.</summary>
+        public async Task<LinkWalkAnswer> WalkToHolder(Vector3 from, Vector3 holder, float range, float standInReach, CancellationToken cancel)
+        {
+            var plain = await Walk(from, holder, range, cancel);
+            if (plain.Way != null || standInReach <= TripPlanner.GoalSnapAcross) return plain;
+            var spots = map.NearestJoined(holder, TripPlanner.GoalSnapAcross, TripPlanner.GoalSnapRise, from, noPockets: true) is { } beside
+                ? new[] { beside }
+                : map.StandIns(holder, standInReach, TripPlanner.GoalSnapRise, from, holder, 3);
+            foreach (var at in spots)
+            {
+                var walk = await Walk(from, at, 0.5f, cancel);
+                if (walk.Way != null) return walk;
+            }
+            var path = map.FindPath(from, holder);
+            if (path is { End: PathEnd.Unreachable, Corners.Count: >= 2 } && path.CanTraverseLinks()
+                && TripPlanner.GetsThere(path.Corners[^1], holder, standInReach, TripPlanner.GoalSnapRise))
+                return new LinkWalkAnswer(new LinkWalk(path.Corners, path.Length), false);
+            return plain;
+        }
     }
 }

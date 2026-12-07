@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
 using Xunit;
@@ -70,6 +71,84 @@ public class NavGroundlessGoalTests
         var other = Plan(maps, OnFoot(new Vector3(30, 0, -2), 5));
         Assert.Null(other.Failure);
         Assert.True(other.Legs[^1].Points[^1].X > 0);
+    }
+
+    /// <summary>
+    /// The plaza with the crystal, and a second floor far off that no walk reaches; the town's aethernet joins them. The crystal is a
+    /// stop of it: the search's walk to it ends on the plaza's ground inside the crystal's reach (its base keeps the ground about 4.5
+    /// yalms off here, 8.2 in Solution Nine), not within the 3 yalms of a shard or an NPC, so the hop is taken from it.
+    /// </summary>
+    private static ZoneScene PlazaAndIsland() => new ZoneScene.Builder()
+        .Floor(-60, -60, -4, 60, 0)
+        .Floor(4, -60, 60, 60, 0)
+        .Floor(-4, -60, 4, -4, 0)
+        .Floor(-4, 4, 4, 60, 0)
+        .Block(new Vector3(-4, 0, -4), new Vector3(4, 10, 4))
+        .Floor(200, -30, 260, 30, 0)
+        .Build();
+
+    private static NavLink Hop(LinkTrigger trigger)
+        => new(0x8000_0001u, 128, LinkTableKind.Shard, new LinkHolder(trigger, 8), Crystal, new Vector3(230, 0, 0), 0, 2, 102, 0,
+            Array.Empty<uint>(), false, 0, false, 1, "");
+
+    [Fact]
+    public void TheHopFromATownsCrystalStartsOnTheGroundWithinItsReach()
+    {
+        using var ground = Ground(PlazaAndIsland());
+        var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
+        var r = new TripRequest(new Vector3(-20, 0, 3), new Vector3(240, 0, 10), 1, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
+
+        var plan = TripPlanner.Plan(maps, r, CancellationToken.None, new[] { Hop(LinkTrigger.Aetheryte) }, TripVariation.ExactMode).GetAwaiter().GetResult();
+
+        Assert.Null(plan.Failure);
+        var legs = plan.Legs.ToList();
+        var hop = legs.FindIndex(l => l.Kind == LegKind.Link);
+        Assert.True(hop > 0, "no hop on the way");
+        var start = legs[hop - 1].Points[^1];
+        Assert.InRange(Across(start, Crystal), 4f, LinkPlanner.CrystalReach);
+        Assert.True(plan.Legs[^1].Points[^1].X > 200, $"the way ends at {plan.Legs[^1].Points[^1]}");
+    }
+
+    /// <summary>
+    /// Kugane's kind: the base is low, so its own top (a small island the plaza doesn't join) is the ground nearest the crystal and the
+    /// plain walk ends at the base's foot, short of it: the hop is still taken from the plaza within the crystal's reach.
+    /// </summary>
+    [Fact]
+    public void TheHopFromACrystalOnALowBaseStartsAtTheBasesFoot()
+    {
+        var scene = new ZoneScene.Builder()
+            .Floor(-60, -60, -4, 60, 0)
+            .Floor(4, -60, 60, 60, 0)
+            .Floor(-4, -60, 4, -4, 0)
+            .Floor(-4, 4, 4, 60, 0)
+            .Block(new Vector3(-4, 0, -4), new Vector3(4, 2, 4))
+            .Floor(200, -30, 260, 30, 0)
+            .Build();
+        using var ground = Ground(scene);
+        var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
+        var r = new TripRequest(new Vector3(-20, 0, 3), new Vector3(240, 0, 10), 1, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
+
+        var plan = TripPlanner.Plan(maps, r, CancellationToken.None, new[] { Hop(LinkTrigger.Aetheryte) }, TripVariation.ExactMode).GetAwaiter().GetResult();
+
+        Assert.Null(plan.Failure);
+        var legs = plan.Legs.ToList();
+        var hop = legs.FindIndex(l => l.Kind == LegKind.Link);
+        Assert.True(hop > 0, "no hop on the way");
+        var start = legs[hop - 1].Points[^1];
+        Assert.True(start.Y < 1f, $"the walk ends on the base's top at {start}");
+        Assert.InRange(Across(start, Crystal), 4f, LinkPlanner.CrystalReach);
+    }
+
+    [Fact]
+    public void AnNpcOrObjectStandingOnNoGroundIsStillReachedOnlyWithinThreeYalms()
+    {
+        using var ground = Ground(PlazaAndIsland());
+        var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
+        var r = new TripRequest(new Vector3(-20, 0, 3), new Vector3(240, 0, 10), 1, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
+
+        var plan = TripPlanner.Plan(maps, r, CancellationToken.None, new[] { Hop(LinkTrigger.Npc) }, TripVariation.ExactMode).GetAwaiter().GetResult();
+
+        Assert.NotNull(plan.Failure);
     }
 
     [Fact]

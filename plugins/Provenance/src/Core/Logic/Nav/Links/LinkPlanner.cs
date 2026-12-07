@@ -25,6 +25,13 @@ public interface ILinkWalks
 {
     /// <summary>A walk from <paramref name="from"/> that ends within <paramref name="range"/> of <paramref name="to"/> (or right beside it), or none.</summary>
     Task<LinkWalkAnswer> Walk(Vector3 from, Vector3 to, float range, CancellationToken cancel);
+
+    /// <summary>
+    /// A walk to a link's holder: as <see cref="Walk"/>, and for a holder that stands on no ground of its own (a town's crystal on
+    /// its wide base) one that ends on ground within <paramref name="standInReach"/> of it across instead; 0: no such walk.
+    /// </summary>
+    Task<LinkWalkAnswer> WalkToHolder(Vector3 from, Vector3 holder, float range, float standInReach, CancellationToken cancel)
+        => Walk(from, holder, range, cancel);
 }
 
 /// <summary>A way through a zone: walk, link, walk … walk (one walk more than links; a walk may be nothing at all).</summary>
@@ -52,6 +59,12 @@ public static class LinkPlanner
     public const int MostWalks = 40;
     /// <summary>A walk to a link's holder ends this near it (an NPC behind a counter, a shard on its plinth).</summary>
     public const float HolderReach = 3f;
+    /// <summary>
+    /// A walk to an aetheryte holder that stands on no ground (a town's main crystal: its base keeps the plaza's ground about 4.5
+    /// yalms off, 8.2 in Solution Nine) may end on ground this far from it across instead, and up to 5 yalms below or above. The
+    /// game takes a town's aetheryte from about 11 yalms (research, nav-stage4 links.md); a starting value, to be checked in game.
+    /// </summary>
+    public const float CrystalReach = 9f;
 
     private const int Goal = -1;
 
@@ -88,12 +101,14 @@ public static class LinkPlanner
         private readonly Dictionary<(int Node, int Spot), LinkWalkAnswer> answers = new();
         public int Count => answers.Count;
 
-        public async Task<LinkWalkAnswer> Ask(int node, int spot, Vector3 from, Vector3 to, float range, CancellationToken cancel)
+        public async Task<LinkWalkAnswer> Ask(int node, int spot, Vector3 from, Vector3 to, float range, float standInReach, CancellationToken cancel)
         {
             if (node == 0 && spot == Goal && direct is { } known) return known;
             if (answers.TryGetValue((node, spot), out var previous)) return previous;
             if (answers.Count >= MostWalks) return default;
-            var way = await maps.Walk(from, to, range, cancel).ConfigureAwait(false);
+            var way = spot == Goal
+                ? await maps.Walk(from, to, range, cancel).ConfigureAwait(false)
+                : await maps.WalkToHolder(from, to, range, standInReach, cancel).ConfigureAwait(false);
             answers.Add((node, spot), way);
             return way;
         }
@@ -116,6 +131,10 @@ public static class LinkPlanner
             }
             spots[s].Links.Add(i);
         }
+
+        // How far from each spot its walk may end: a town's crystal on its base further than a shard or an NPC.
+        var standIn = spots.Select(s => links[s.Links[0]].Holder.Type == LinkTrigger.Aetheryte ? CrystalReach : 0f).ToArray();
+        float Reach(int s) => MathF.Max(HolderReach, standIn[s]);
 
         // Nodes: 0 the start, 1 + i where link i lands.
         var nodes = links.Count + 1;
@@ -146,7 +165,7 @@ public static class LinkPlanner
                 foreach (var l in spots[s].Links)
                     if (May(node, l)) cheapest = MathF.Min(cheapest, costs[l]);
                 if (cheapest == float.MaxValue) continue;
-                Push(new Step(node, s, cost[node] + MathF.Max(0, Vector3.Distance(here, spots[s].At) - HolderReach) + cheapest, false, null, -1));
+                Push(new Step(node, s, cost[node] + MathF.Max(0, Vector3.Distance(here, spots[s].At) - Reach(s)) + cheapest, false, null, -1));
             }
         }
 
@@ -161,7 +180,8 @@ public static class LinkPlanner
             {
                 // A bound: ask for the real walk (once for all of a spot's links).
                 var target = step.Spot == Goal ? to : spots[step.Spot].At;
-                var answer = await walks.Ask(step.Node, step.Spot, At(step.Node), target, step.Spot == Goal ? range : HolderReach, cancel).ConfigureAwait(false);
+                var answer = await walks.Ask(step.Node, step.Spot, At(step.Node), target, step.Spot == Goal ? range : HolderReach,
+                    step.Spot == Goal ? 0f : standIn[step.Spot], cancel).ConfigureAwait(false);
                 passing |= answer.Passing;
                 if (answer.Way is not { } way) continue;
                 if (avoidRepeated && way.CrossesRepeatedSpot) continue;

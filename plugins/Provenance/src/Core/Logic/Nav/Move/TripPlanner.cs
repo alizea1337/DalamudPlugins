@@ -1486,10 +1486,43 @@ public static class TripPlanner
             var (onFoot, reason, passing) = Judge(ground, to, range, maps, to == goal ? rise : BesideRise);
             if (!onFoot && to == goal && reason == ClosedGate) GoalBehindGate = true;
             if (!onFoot) return new LinkWalkAnswer(null, passing);
-            var points = ground.Corners.Count >= 2 ? ground.Corners : new[] { from, from };
-            return new LinkWalkAnswer(new LinkWalk(points, ground.Length)
-                { RoutingCost = ground.RoutingCost, CrossesRepeatedSpot = ground.CrossesRepeatedSpot, Crossings = ground.Links }, false);
+            return new LinkWalkAnswer(AsLinkWalk(ground, from), false);
         }
+
+        /// <summary>
+        /// The walk to an aetheryte holder the plain walk doesn't get to (a town's crystal: off the map over its wide base, or with the
+        /// base's own top, a small island the plaza doesn't join, nearest it) goes to the character's ground right beside it, else to the
+        /// map's stand-ins round it within <paramref name="standInReach"/> (<see cref="ITripMaps.StandIns"/>, nearest the character's side
+        /// first), the first one the character gets to. With none of those, the plain walk counts when it ends within that reach and 5 yalms up or down (Kugane:
+        /// the plaza's way ends 5 yalms across and 4 below the crystal). Any other holder as <see cref="Walk"/>.
+        /// </summary>
+        public async Task<LinkWalkAnswer> WalkToHolder(Vector3 from, Vector3 holder, float range, float standInReach, CancellationToken cancel)
+        {
+            var plain = await Walk(from, holder, range, cancel).ConfigureAwait(false);
+            if (plain.Way != null || plain.Passing || standInReach <= GoalSnapAcross) return plain;
+            var towards = new Vector2(from.X - holder.X, from.Z - holder.Z);
+            var lean = towards.LengthSquared() > 1e-4f ? holder + new Vector3(towards.X, 0, towards.Y) * (StandInLean / towards.Length()) : holder;
+            // Ground of the character's right beside it (the plain walk was aimed at the base's own top), else the stand-ins round it.
+            IEnumerable<Vector3> spots = maps.JoinedGroundNear(holder, GoalSnapAcross, GoalSnapRise, from) is { } beside
+                ? new[] { beside }
+                : maps.StandIns(holder, standInReach, GoalSnapRise, from, lean, StandInTries);
+            foreach (var at in spots)
+            {
+                var toStandIn = await maps.Walk(from, at, cancel).ConfigureAwait(false);
+                if (toStandIn.Status == NavStatus.NotReady) return new LinkWalkAnswer(null, true);
+                if (toStandIn.Value is not { } ground || !Judge(ground, at, Beside, maps).OnFoot) continue;
+                return new LinkWalkAnswer(AsLinkWalk(ground, from), false);
+            }
+            var walk = await maps.Walk(from, holder, cancel).ConfigureAwait(false);
+            if (walk.Value is { End: PathEnd.Unreachable, Corners.Count: >= 2 } short_ && short_.CanTraverseLinks()
+                && Near(short_.Corners[^1], holder, standInReach, GoalSnapRise))
+                return new LinkWalkAnswer(AsLinkWalk(short_, from), false);
+            return plain;
+        }
+
+        private static LinkWalk AsLinkWalk(GroundPath ground, Vector3 from)
+            => new(ground.Corners.Count >= 2 ? ground.Corners : new[] { from, from }, ground.Length)
+                { RoutingCost = ground.RoutingCost, CrossesRepeatedSpot = ground.CrossesRepeatedSpot, Crossings = ground.Links };
     }
 
     /// <summary>Flying or diving already: fly on (with how the flight was made, for a second one), or come down where the character is and walk.</summary>

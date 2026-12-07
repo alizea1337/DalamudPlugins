@@ -32,7 +32,11 @@ internal sealed unsafe partial class Travel
     /// <summary>The aetheryte menu's aethernet entry, should the game's own text for it not be readable.</summary>
     private static readonly string[] AethernetEntry = { "Aethernet", "Ätherytennetz", "Réseau de transport urbain", "都市転送網" };
     /// <summary>How close to walk to a main aetheryte (big, with a wide base) and to an aethernet shard (small).</summary>
-    private const float MainCrystalRange = 6f;
+    /// <remarks>
+    /// A main aetheryte: as far as the navigation's own walk to a town's crystal may end (its base keeps the ground 8.2 yalms off in
+    /// Solution Nine); nearer, the game's own reach check decides where the walk stops (<see cref="ReachFromHere"/>).
+    /// </remarks>
+    private const float MainCrystalRange = Logic.Nav.Links.LinkPlanner.CrystalReach;
     /// <summary>On the way to the Firmament (a retry goes back to Foundation's aetheryte menu).</summary>
     private bool viaFoundation;
 
