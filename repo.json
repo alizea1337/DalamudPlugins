@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Provenance's own navigation only: vnavmesh is no longer needed**\n\n- **No navigation plugin needed.** Provenance's own navigation always moves your character now. The *Use Provenance's own navigation* switch is gone from the Navigation page, and the tour and Settings page no longer list vnavmesh.\n- **If you had switched to vnavmesh,** Provenance's own navigation now moves your character instead; there is nothing to set, and vnavmesh can be uninstalled. If it is still installed and steers the character during one of Provenance's trips, Provenance notices and stops the trip with the reason.\n- **After a game update** that changes the game's movement, a run that moves the character doesn't start and says to wait for a Provenance update; the Navigation page says so straight away.\n- **Town aethernet from the main crystal.** Trips can now take the aethernet from a town's main crystal even where its base keeps the ground some yalms away (Solution Nine, Kugane, the Crystarium, Old Sharlayan and others).\n- **Fewer pointless retries when stuck.** A trip that already stepped aside and found a new way no longer asks for the same way again before the next step, and a hunt's walk keeps its one more try.\n- **Run page.** The travel tools show this zone's map (\"Map: Ready\", \"Map: 40%\").\r\n",
+    "Changelog": "**Crafter master missions in Cosmic Exploration, and crafting that keeps closer watch on the game**\n\n- **Crafter master missions.** Master missions for crafters (the Tool Mastery tab) appear under *Selected missions* and can be ticked. The loop takes a ticked one and crafts it piece by piece, reading the score, supplies and time left before each craft: it turns in after both targets, turns in at the first target when it can't reach the second, and gives the mission up cleanly when not even the first can be reached. A mission still running when you start is picked up.\n- **Food and medicine are confirmed.** Before crafting, Provenance checks that the food and medicine you picked are really in effect (HQ included). If it can't confirm them, the run stops with the reason instead of crafting without them.\n- **Cosmic crafts follow the game more closely.** Stellar Steady Hand must really be in effect before a chance action; Material Miracle is confirmed; the mission's charges are read live and shared between the Crafter page and the Cosmic loop, and checked right before a craft starts. A refused action asks for a fresh plan at once, and a craft no longer waits for a new plan on ordinary steps.\n- **Crafter page and Cosmic recipes.** The Crafter page now uses the running mission's Stellar Steady Hand and Material Miracle too.\n- **Cosmic expert conditions.** Cosmic crafts react to more of the conditions their recipes can roll (Good Omen, Robust and others).\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.38.0.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.38.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.38.0/latest.zip",
+    "AssemblyVersion": "0.39.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.39.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.39.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1796602988
+    "LastUpdate": 1796632834
   }
 ]
