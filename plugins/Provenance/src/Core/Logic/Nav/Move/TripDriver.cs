@@ -512,7 +512,7 @@ public sealed class TripDriver
         else
         {
             Failure = new NavFailure(t.Failure ?? L("Stopped."), t.FailureRetryable, MapRequest: t.FailureNeedsMap ? requestNumber : null,
-                MapAnswer: t.FailureMapAnswer, SteppedAside: t.Asides > 0);
+                MapAnswer: t.FailureMapAnswer, SteppedAside: t.SteppedAside);
             ended = new NavEnd(false, Failure);
         }
     }

@@ -124,6 +124,11 @@ internal sealed unsafe partial class Travel
     private DateTime nextTry;
     private uint arrivalLoad;
     private int stuckCount;
+    /// <summary>
+    /// Steps of the unsticking ladder skipped, not counted as getting stuck: 1 once the trip had already stepped aside and found a new
+    /// way itself (the ladder's "finding another way"). Fail-fast trips and the plain ladder go by <see cref="stuckCount"/> alone.
+    /// </summary>
+    private int ladderSkip;
     private Vector3? walkingTo;
     private readonly Queue<(DateTime At, Vector3 Pos)> trail = new();
     /// <summary>Since when the navigator has been working out the current path (standing still then isn't being stuck), and for how long that holds.</summary>
@@ -347,7 +352,7 @@ internal sealed unsafe partial class Travel
         this.variedEnd = variedEnd && saved == null;
         this.exactLanding = saved != null || exactLanding;
         exact = exactPosition;
-        stuckCount = 0;
+        stuckCount = ladderSkip = 0;
         Failure = null;
         StoppedByPlayer = false;
         SpotOutOfReach = false;
@@ -892,7 +897,7 @@ internal sealed unsafe partial class Travel
         if (stuckCount > 0 && unstuckUntil == default && Vector3.Distance(me, stuckAt) > HeadwayAfterStuck)
         {
             Note($"{what}: {Vector3.Distance(me, stuckAt):0} yalms on since getting stuck; the count starts over");
-            stuckCount = 0;
+            stuckCount = ladderSkip = 0;
         }
 
         // Indoors and under roofs: out of a building on foot first; to a target under a roof, by an open spot near it.
@@ -945,10 +950,12 @@ internal sealed unsafe partial class Travel
                         Note($"{what}: {Navigator.Name}: {ended.Text}");
                         GotStuck(me, target);
                         return;
-                    // The trip already stepped aside and worked out a new way: the unsticking starts at its second step.
+                    // The trip already stepped aside and worked out a new way: the unsticking ladder starts at its second step. Only the
+                    // ladder's step moves on; the stuck count doesn't (a fail-fast trip still gets its one more path, the plain ladder its
+                    // path again before the teleport).
                     case NavEndStep.UnstickPastNewWay:
                         Note($"{what}: {Navigator.Name}: {ended.Text} (it stepped aside and found a new way already; unsticking from the next step)");
-                        stuckCount = 1;
+                        ladderSkip = 1;
                         GotStuck(me, target);
                         return;
                     // The map's answer: jumping and side-stepping a few yalms would get the same one.
@@ -1271,7 +1278,8 @@ internal sealed unsafe partial class Travel
     /// </summary>
     private bool Unstuck(Vector3 me, Vector3 target)
     {
-        switch (stuckCount)
+        var step = stuckCount + ladderSkip;
+        switch (step)
         {
             case 1:
                 Status = L("Stuck; finding another way");
@@ -1288,7 +1296,6 @@ internal sealed unsafe partial class Travel
                 var back = Navigator.NearestPoint(me + away * 6f, 4, 10) ?? me + away * 6f;
                 MoveTo(back, flying, mayMount: false);
                 unstuckUntil = DateTime.UtcNow.AddSeconds(3);
-                stuckCount = 2;
                 return true;
             }
             case 3:
@@ -1303,12 +1310,12 @@ internal sealed unsafe partial class Travel
             }
             default:
                 // 4: teleport to the zone's aetheryte (when there is one), 5 and later: give up.
-                if (stuckCount == 4 && CanRecoverByTeleport)
+                if (step == 4 && CanRecoverByTeleport)
                 {
                     TeleportInZone();
                     return true;
                 }
-                if (stuckCount >= 4)
+                if (step >= 4)
                 {
                     FailToReach(inZoneTeleports > 0 ? L($"Got stuck on the way to {what}, even after jumping, backing off, side-stepping and teleporting{Reason()}. Move a bit and start again.") : L($"Got stuck on the way to {what}, even after jumping, backing off and side-stepping{Reason()}. Move a bit and start again."));
                     return true;

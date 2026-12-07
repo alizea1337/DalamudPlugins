@@ -78,14 +78,44 @@ public class NavGroundlessGoalTests
     /// stop of it: the search's walk to it ends on the plaza's ground inside the crystal's reach (its base keeps the ground about 4.5
     /// yalms off here, 8.2 in Solution Nine), not within the 3 yalms of a shard or an NPC, so the hop is taken from it.
     /// </summary>
-    private static ZoneScene PlazaAndIsland() => new ZoneScene.Builder()
-        .Floor(-60, -60, -4, 60, 0)
-        .Floor(4, -60, 60, 60, 0)
-        .Floor(-4, -60, 4, -4, 0)
-        .Floor(-4, 4, 4, 60, 0)
-        .Block(new Vector3(-4, 0, -4), new Vector3(4, 10, 4))
+    /// <param name="half">Half the base's width: the plaza's ground starts about half a yalm further out.</param>
+    private static ZoneScene PlazaAndIsland(float half = 4) => new ZoneScene.Builder()
+        .Floor(-60, -60, -half, 60, 0)
+        .Floor(half, -60, 60, 60, 0)
+        .Floor(-half, -60, half, -half, 0)
+        .Floor(-half, half, half, 60, 0)
+        .Block(new Vector3(-half, 0, -half), new Vector3(half, 10, half))
         .Floor(200, -30, 260, 30, 0)
         .Build();
+
+    private static TripPlan HopPlan(float half, LinkTrigger trigger = LinkTrigger.Aetheryte)
+    {
+        using var ground = Ground(PlazaAndIsland(half));
+        var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
+        var r = new TripRequest(new Vector3(-20, 0, 3), new Vector3(240, 0, 10), 1, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
+        return TripPlanner.Plan(maps, r, CancellationToken.None, new[] { Hop(trigger) }, TripVariation.ExactMode).GetAwaiter().GetResult();
+    }
+
+    /// <summary>Solution Nine's kind: the base keeps the plaza's ground 8.2 yalms off its middle; the hop is still taken from there.</summary>
+    [Fact]
+    public void TheHopFromACrystalWhoseGroundStartsEightYalmsOffIsTaken()
+    {
+        var plan = HopPlan(7.7f);
+        Assert.Null(plan.Failure);
+        var legs = plan.Legs.ToList();
+        var hop = legs.FindIndex(l => l.Kind == LegKind.Link);
+        Assert.True(hop > 0, "no hop on the way");
+        Assert.InRange(Across(legs[hop - 1].Points[^1], Crystal), 8f, LinkPlanner.CrystalReach);
+    }
+
+    /// <summary>A base wider than the crystal's reach: no walk ends near enough to take the hop, so there is no way.</summary>
+    [Fact]
+    public void ACrystalWhoseGroundStartsBeyondItsReachIsNoHop()
+    {
+        var plan = HopPlan(9.5f);
+        Assert.NotNull(plan.Failure);
+        Assert.DoesNotContain(plan.Legs, l => l.Kind == LegKind.Link);
+    }
 
     private static NavLink Hop(LinkTrigger trigger)
         => new(0x8000_0001u, 128, LinkTableKind.Shard, new LinkHolder(trigger, 8), Crystal, new Vector3(230, 0, 0), 0, 2, 102, 0,

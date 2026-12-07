@@ -265,7 +265,7 @@ public sealed partial class Trip
     /// </param>
     public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead, bool exact = false, int asidesBefore = 0)
     {
-        asides = asidesBefore;
+        asides = this.asidesBefore = asidesBefore;
         this.request = request;
         variation = new TripVariation(seed, exact);
         rng = new Random(seed);
@@ -403,6 +403,10 @@ public sealed partial class Trip
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
     private int asides;
+    private readonly int asidesBefore;
+
+    /// <summary>This trip stepped aside itself (not only an earlier trip to the same goal whose count it carries on).</summary>
+    internal bool SteppedAside => asides > asidesBefore;
 
     /// <summary>
     /// The kind of way the trip took: its first plan's, or the one a re-plan after getting stuck took (null until a way is

@@ -557,10 +557,12 @@ public class NavMoveDriverTests
 
     /// <summary>
     /// A walk that gets nowhere steps aside and plans again by itself before it stops: its failure says so, so Travel's unsticking
-    /// doesn't start with the same "find another way" again (0.37.x logs). A stop for another reason didn't step aside.
+    /// doesn't start with the same "find another way" again. The next trips to the same goal carry the count of steps aside on (exact
+    /// mode takes them left and right by turns), but one that stops without stepping aside itself (the map's answer, a knock-out) says
+    /// it didn't.
     /// </summary>
     [Fact]
-    public void AStuckStopAfterAStepAsideSaysItSteppedAside()
+    public void OnlyATripThatSteppedAsideItselfSaysSo()
     {
         var w = new World();
         var goal = new Vector3(0, 0, 30);
@@ -570,10 +572,20 @@ public class NavMoveDriverTests
         Assert.False(driver.Busy);
         Assert.True(driver.Failure!.SteppedAside, driver.Failure.Text);
 
-        var knocked = Walking(w, goal);
-        w.Step(knocked);
-        w.Step(knocked, w.See(knockedOut: true));
-        Assert.False(knocked.Failure!.SteppedAside);
+        // The same goal again, and the map says there is no way: no step aside of its own.
+        Assert.Equal(GoResult.Started, driver.Go(Request(w.At, goal), Zone, w.T).Result);
+        driver.Planned(TripPlan.Fail("No way there: the map has no ground near it.") with { MapAnswer = true }, w.T);
+        w.Step(driver);
+        Assert.False(driver.Busy);
+        Assert.False(driver.Failure!.SteppedAside, driver.Failure.Text);
+
+        // And again, knocked out on the way.
+        Assert.Equal(GoResult.Started, driver.Go(Request(w.At, goal), Zone, w.T).Result);
+        driver.Planned(Walk(w.At, goal), w.T);
+        w.Step(driver);
+        w.Step(driver, w.See(knockedOut: true));
+        Assert.False(driver.Busy);
+        Assert.False(driver.Failure!.SteppedAside, driver.Failure.Text);
     }
 
     [Fact]
