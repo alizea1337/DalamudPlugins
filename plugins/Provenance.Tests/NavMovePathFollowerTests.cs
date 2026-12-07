@@ -20,6 +20,20 @@ public class NavMovePathFollowerTests
     }
 
     [Fact]
+    public void AStraightClimbUnderWayHoldsWhileTheMountDriftsJustPastReach()
+    {
+        // Take-off straight up from beside a node: the corner sits just above, the hovering mount at the edge of reach. A climb that
+        // let go a tenth of a yalm past reach reset the steering to the facing each time it came back, so it never lined up.
+        var f = new PathFollower(new[] { new Vector3(-2, -3, 0), new Vector3(0, 0.3f, 0), new Vector3(0, 40, 0) }, flying: true, arrive: 1f);
+        Assert.False(f.CanPassVertically(new Vector3(0.1f, 0, 0.62f)));
+        Assert.True(f.CanPassVertically(new Vector3(0.1f, 0, 0.58f)));
+        Assert.True(f.CanPassVertically(new Vector3(0.1f, 0, 0.62f)));
+        Assert.True(f.CanPassVertically(new Vector3(0, 0, 1.4f)));
+        Assert.False(f.CanPassVertically(new Vector3(0, 0, 1.6f)));
+        Assert.False(f.CanPassVertically(new Vector3(0.1f, 0, 0.62f)));
+    }
+
+    [Fact]
     public void ACornerPassedBetweenTwoFramesIsLeftBehindEvenAtSpeed()
     {
         var f = new PathFollower(LShape, flying: false, arrive: 1f);

@@ -59,9 +59,28 @@ public sealed class PathFollower
 
     public Vector3 Target => points[Next];
 
-    /// <summary>A straight climb or dive from here passes within reach of the current corner.</summary>
+    /// <summary>
+    /// A straight climb or dive from here passes within reach of the current corner. Once one is under way for a corner it holds
+    /// while the mount stays within <see cref="VerticalHold"/> across of it: a mount drifting a tenth of a yalm past reach mid-climb
+    /// would otherwise be steered at a corner nearly straight above it, whose heading swings all the way round.
+    /// </summary>
     public bool CanPassVertically(Vector3 at)
-        => flying && Vector2.DistanceSquared(new(at.X, at.Z), new(Target.X, Target.Z)) <= reach * reach;
+    {
+        if (!flying) return false;
+        var within = verticalFor == Next ? MathF.Max(reach, VerticalHold) : reach;
+        if (Vector2.DistanceSquared(new(at.X, at.Z), new(Target.X, Target.Z)) <= within * within)
+        {
+            verticalFor = Next;
+            return true;
+        }
+        verticalFor = -1;
+        return false;
+    }
+
+    /// <summary>A straight climb or dive under way keeps on while the mount is this near its corner, across.</summary>
+    private const float VerticalHold = 1.5f;
+    /// <summary>The corner a straight climb or dive is under way for (-1: none).</summary>
+    private int verticalFor = -1;
 
     public Vector3 End => points[^1];
 

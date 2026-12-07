@@ -757,6 +757,36 @@ public class NavMoveTripTests
         sim.Run(trip, 6);
         Assert.Equal(TripPhase.Done, trip.Phase);
         Assert.All(sim.Orders.Where(o => o.Move), o => Assert.InRange(MathF.Abs(Heading.Wrap(o.Heading - facing)), 0f, 0.05f));
+        // Only up or down is put in: a push along the heading would carry the mount off the column.
+        Assert.Contains(sim.Orders, o => o.Lift);
+        Assert.All(sim.Orders.Where(o => o.Lift), o => Assert.Equal(sign * MathF.PI / 2, o.Pitch, 0.001f));
+    }
+
+    [Fact]
+    public void AFlightCornerTurnedHoveringSetsOffOnceWithoutJolting()
+    {
+        // Living Memory, a flight's descent and turn west near a node (from a tester's log, 15:24): at one bound for holding and
+        // setting off, the mount was held, sent on, held again a few frames apart at this corner.
+        var points = new Vector3[]
+        {
+            new(776.9f, 45.6f, -226.0f), new(777.0f, 45.7f, -227.9f), new(777.0f, 45.6f, -234.0f), new(775.1f, 42.2f, -238.0f),
+            new(757.2f, 34.6f, -244.7f), new(748.2f, 31.6f, -248.0f),
+        };
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f, Facing = MathF.PI };
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null);
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = sim.At, Flying = true }, plan);
+
+        sim.Run(trip, 6, t => t.Phase is TripPhase.Land or TripPhase.Done);
+        Assert.True(trip.Phase is TripPhase.Land or TripPhase.Done, $"Did not get through the corner, stopped at {sim.At}.");
+        // Between two holds the mount flies on for more than a jolt: a few frames' push between holds is the jerk seen in game.
+        var cruise = sim.Orders.SkipWhile(o => !o.Move).ToList();
+        var lastGo = cruise.FindLastIndex(o => o.Move);
+        var runs = new List<(bool Move, int Frames)>();
+        foreach (var o in cruise.Take(lastGo + 1))
+            if (runs.Count > 0 && runs[^1].Move == o.Move) runs[^1] = (o.Move, runs[^1].Frames + 1);
+            else runs.Add((o.Move, 1));
+        for (var i = 1; i < runs.Count - 1; i++)
+            if (runs[i].Move) Assert.True(runs[i].Frames >= 5, $"Flew on {runs[i].Frames} frames between two holds at the corner.");
     }
 
     [Theory]
