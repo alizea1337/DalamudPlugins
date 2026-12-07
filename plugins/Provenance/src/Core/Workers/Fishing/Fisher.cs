@@ -521,6 +521,9 @@ internal sealed unsafe partial class Fisher : IDisposable
         if (step == Step.Paused)
         {
             pausing = false;
+            // What the player fished or bought while the run was paused isn't the fisher's catch.
+            foreach (var id in plainCatches.Watched)
+                plainCatches.Rebase(id, GameState.BagCount(id, false), GameState.Collectables(id).Count);
             Go(Step.Choose);
             return;
         }
@@ -824,6 +827,9 @@ internal sealed unsafe partial class Fisher : IDisposable
         amissLeaves = 0;
         noBaitStreak = 0;
         if (!Needed(itemId)) byCatch[itemId] = byCatch.GetValueOrDefault(itemId) + amount;
+        // Meant as a collectable only when it was the fish being fished or the glove was on: by-catch caught with the glove
+        // off while another fish is fished comes in normal as it should.
+        if (current?.ItemId == itemId || CollectOn) plainCatches.Landed(itemId, amount);
     }
 
     /// <summary>

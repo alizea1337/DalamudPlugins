@@ -29,14 +29,17 @@ public class PlainCatchWatchTests
         var w = new PlainCatchWatch();
         w.Watch(Palate, plain: 3, collectables: 0); // the player's own normal ones stay out of it
         Assert.Equal(PlainCatchStep.None, w.Observe(Palate, 3, 0).Step);
+        w.Landed(Palate, 1);
         Assert.Equal(new PlainCatchObservation(0, 0, PlainCatchStep.None), w.Observe(Palate, 4, 0)); // seen, not yet sure
         Assert.Equal(new PlainCatchObservation(1, 0, PlainCatchStep.CheckGlove), w.Observe(Palate, 4, 0));
         Assert.False(w.GaveUp(Palate));
+        w.Landed(Palate, 1);
         w.Observe(Palate, 5, 0);
         Assert.Equal(new PlainCatchObservation(1, 0, PlainCatchStep.GiveUp), w.Observe(Palate, 5, 0));
         Assert.True(w.GaveUp(Palate));
         Assert.Equal(2, w.Plain(Palate));
         // Given up once: more normal ones are counted for the clean-up, nothing more to decide.
+        w.Landed(Palate, 1);
         w.Observe(Palate, 6, 0);
         Assert.Equal(new PlainCatchObservation(1, 0, PlainCatchStep.None), w.Observe(Palate, 6, 0));
         Assert.Equal(3, w.Plain(Palate));
@@ -47,6 +50,7 @@ public class PlainCatchWatchTests
     {
         var w = new PlainCatchWatch();
         w.Watch(Palate, 0, 0);
+        w.Landed(Palate, 1);
         w.Observe(Palate, 1, 0);
         Assert.Equal(new PlainCatchObservation(0, 1, PlainCatchStep.None), w.Observe(Palate, 0, 1));
         Assert.Equal(0, w.Plain(Palate));
@@ -57,6 +61,7 @@ public class PlainCatchWatchTests
     {
         var w = new PlainCatchWatch();
         w.Watch(Palate, 0, 0);
+        w.Landed(Palate, 2);
         w.Observe(Palate, 2, 0);
         Assert.Equal(new PlainCatchObservation(2, 0, PlainCatchStep.GiveUp), w.Observe(Palate, 2, 0));
     }
@@ -66,9 +71,12 @@ public class PlainCatchWatchTests
     {
         var w = new PlainCatchWatch();
         w.Watch(Palate, 0, 0);
+        w.Landed(Palate, 1);
         w.Observe(Palate, 1, 0);
         Assert.Equal(PlainCatchStep.CheckGlove, w.Observe(Palate, 1, 0).Step);
+        w.Landed(Palate, 1);
         Assert.Equal(PlainCatchStep.None, w.Observe(Palate, 1, 1).Step);
+        w.Landed(Palate, 1);
         w.Observe(Palate, 2, 1);
         Assert.Equal(PlainCatchStep.CheckGlove, w.Observe(Palate, 2, 1).Step);
         Assert.False(w.GaveUp(Palate));
@@ -82,6 +90,7 @@ public class PlainCatchWatchTests
         w.Watch(Palate, plain: 5, collectables: 4);
         // Reduced (collectables gone) and thrown away (normal ones gone): nothing came in.
         Assert.Equal(new PlainCatchObservation(0, 0, PlainCatchStep.None), w.Observe(Palate, 2, 0));
+        w.Landed(Palate, 1);
         w.Observe(Palate, 3, 0);
         Assert.Equal(new PlainCatchObservation(1, 0, PlainCatchStep.CheckGlove), w.Observe(Palate, 3, 0));
     }
@@ -91,6 +100,7 @@ public class PlainCatchWatchTests
     {
         var w = new PlainCatchWatch();
         w.Watch(Palate, 0, 0);
+        w.Landed(Palate, 1);
         w.Observe(Palate, 1, 0);
         Assert.Equal(new PlainCatchObservation(1, 0, PlainCatchStep.CheckGlove), w.Observe(Palate, 0, 0));
     }
@@ -101,14 +111,68 @@ public class PlainCatchWatchTests
         var w = new PlainCatchWatch();
         Assert.Equal(new PlainCatchObservation(0, 0, PlainCatchStep.None), w.Observe(Palate, 9, 9));
         w.Watch(Palate, 0, 0);
+        w.Landed(Palate, 1);
         w.Observe(Palate, 1, 0);
         w.Observe(Palate, 1, 0);
         w.Watch(Palate, 1, 0); // the next session for the same fish
+        w.Landed(Palate, 1);
         w.Observe(Palate, 2, 0);
         Assert.Equal(PlainCatchStep.GiveUp, w.Observe(Palate, 2, 0).Step);
         Assert.Contains(Palate, w.Watched);
         w.Clear();
         Assert.Empty(w.Watched);
+        Assert.False(w.GaveUp(Palate));
+    }
+
+    [Fact]
+    public void A_normal_one_nothing_landed_is_no_sign()
+    {
+        // By-catch with the glove off while another fish is fished, or one the player bought: no landing vouches for it.
+        var w = new PlainCatchWatch();
+        w.Watch(Palate, 0, 0);
+        w.Observe(Palate, 1, 0);
+        Assert.Equal(new PlainCatchObservation(0, 0, PlainCatchStep.None), w.Observe(Palate, 1, 0));
+        w.Observe(Palate, 3, 0);
+        Assert.Equal(PlainCatchStep.None, w.Observe(Palate, 3, 0).Step);
+        Assert.Equal(0, w.Plain(Palate));
+    }
+
+    [Fact]
+    public void A_landing_reported_after_the_fish_showed_still_vouches_for_it()
+    {
+        var w = new PlainCatchWatch();
+        w.Watch(Palate, 0, 0);
+        w.Observe(Palate, 1, 0); // in the bags before the catch was reported
+        w.Landed(Palate, 1);
+        Assert.Equal(new PlainCatchObservation(1, 0, PlainCatchStep.CheckGlove), w.Observe(Palate, 1, 0));
+    }
+
+    [Fact]
+    public void A_landing_whose_fish_never_shows_stops_vouching()
+    {
+        var w = new PlainCatchWatch();
+        w.Watch(Palate, 0, 0);
+        w.Landed(Palate, 1); // reduced or used up before a look saw it
+        for (var i = 0; i < PlainCatchWatch.LandingLooks; i++) w.Observe(Palate, 0, 0);
+        w.Observe(Palate, 1, 0); // the player's own, later
+        Assert.Equal(PlainCatchStep.None, w.Observe(Palate, 1, 0).Step);
+        Assert.Equal(0, w.Plain(Palate));
+    }
+
+    [Fact]
+    public void After_a_pause_the_count_starts_from_the_bags_as_they_are()
+    {
+        var w = new PlainCatchWatch();
+        w.Watch(Palate, 0, 0);
+        w.Landed(Palate, 1);
+        w.Observe(Palate, 1, 0);
+        w.Observe(Palate, 1, 0);
+        // Paused: the player fishes five normal ones by hand, with a landing the fisher heard of before the pause left over.
+        w.Landed(Palate, 1);
+        w.Rebase(Palate, plain: 6, collectables: 0);
+        w.Observe(Palate, 6, 0);
+        Assert.Equal(PlainCatchStep.None, w.Observe(Palate, 6, 0).Step);
+        Assert.Equal(1, w.Plain(Palate));
         Assert.False(w.GaveUp(Palate));
     }
 }
