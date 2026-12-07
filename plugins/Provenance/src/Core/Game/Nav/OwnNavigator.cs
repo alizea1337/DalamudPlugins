@@ -451,7 +451,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         {
             if (!hooks.Active) hooks.Enable(config.Navigation.TurnCamera);
             hooks.Camera(config.Navigation.TurnCamera);
-            hooks.Steer(order.Move, order.Heading, order.Pitch, order.Creep ? Trip.CreepInput : 1f);
+            hooks.Steer(order.Move, order.Heading, order.Pitch, order.Creep ? Trip.CreepInput : order.Lift ? 0f : 1f);
         }
         else Release();
         if (!Press(order.Press) && order.Press == TripPress.Jump && driver.Trip is { } jumping)
@@ -1084,7 +1084,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             if (sense.Time < flightTraceNext) return;
             flightTraceNext += FlightTraceEvery;
             flightTrace.Append(FormattableString.Invariant(
-                $" | {sense.Time - flightTraceFrom:0.00} {trip.Phase} {Spot(sense.Position)} f{sense.Facing:0.00} m{sense.MoveState}{(sense.Flying ? " fly" : "")} -> {(order.Creep ? "creep" : order.Move ? "go" : "hold")} h{order.Heading:0.00} p{order.Pitch:0.00}{(order.Press != TripPress.None ? " " + order.Press : "")}"));
+                $" | {sense.Time - flightTraceFrom:0.00} {trip.Phase} {Spot(sense.Position)} f{sense.Facing:0.00} m{sense.MoveState}{(sense.Flying ? " fly" : "")} -> {(order.Creep ? "creep" : !order.Move ? "hold" : order.Lift ? "lift" : "go")} h{order.Heading:0.00} p{order.Pitch:0.00}{(order.Press != TripPress.None ? " " + order.Press : "")}"));
             return;
         }
         Note("take-off trace (time, phase, place, facing, move state -> order):" + flightTrace);

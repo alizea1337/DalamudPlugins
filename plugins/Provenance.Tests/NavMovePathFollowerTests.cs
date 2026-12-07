@@ -20,6 +20,86 @@ public class NavMovePathFollowerTests
     }
 
     [Fact]
+    public void AStraightClimbUnderWayHoldsWhileTheMountDriftsJustPastReach()
+    {
+        // Take-off straight up from beside a node: the corner sits just above, the hovering mount at the edge of reach. A climb that
+        // let go a tenth of a yalm past reach reset the steering to the facing each time it came back, so it never lined up.
+        var f = new PathFollower(new[] { new Vector3(-2, -3, 0), new Vector3(0, 0.3f, 0), new Vector3(0, 40, 0) }, flying: true, arrive: 1f);
+        // One frame each, as the trip follows: the follower is moved on, then asked.
+        bool Frame(Vector3 at)
+        {
+            f.Advance(at, at);
+            return f.CanPassVertically(at, lift: true);
+        }
+        Assert.False(Frame(new Vector3(0.1f, 0, 0.62f)));
+        Assert.True(Frame(new Vector3(0.1f, 0, 0.58f)));
+        Assert.True(Frame(new Vector3(0.1f, 0, 0.62f)));
+        Assert.True(Frame(new Vector3(0, 0, 1.4f)));
+        Assert.False(Frame(new Vector3(0, 0, 1.6f)));
+        Assert.False(Frame(new Vector3(0.1f, 0, 0.62f)));
+    }
+
+    [Fact]
+    public void AStraightClimbHoldsOnlyWhileTheFollowerIsAskedEveryFrame()
+    {
+        // A frame steered some other way (a ramp's climb close under its end) ends the hold: a climb begun afterwards starts within
+        // reach again, not at the held 1.5 yalms.
+        var f = new PathFollower(new[] { new Vector3(-2, -3, 0), new Vector3(0, 0.3f, 0), new Vector3(0, 40, 0) }, flying: true, arrive: 1f);
+        var near = new Vector3(0.1f, 0, 0.58f);
+        var off = new Vector3(0, 0, 1.2f);
+        f.Advance(near, near);
+        Assert.True(f.CanPassVertically(near, lift: true));
+        f.Advance(off, off);
+        f.Advance(off, off);
+        Assert.False(f.CanPassVertically(off, lift: true));
+    }
+
+    [Fact]
+    public void AHeldClimbPassesItsCornerOnceItCrossesTheCornersHeight()
+    {
+        // A steep leg that isn't straight up (60 degrees), the mount pushed back 1.2 yalms off its corner towards the leg's start (by a
+        // cliff face): climbing past the corner's height it passes the corner, rather than turning to dive back down to it.
+        var f = new PathFollower(new[] { new Vector3(-10, -17, 0), new Vector3(0, 0, 0), new Vector3(30, 5, 0) }, flying: true, arrive: 1f);
+        var below = new Vector3(-0.5f, -0.5f, 0);
+        f.Advance(below, below);
+        Assert.True(f.CanPassVertically(below, lift: true));
+        var held = new Vector3(-1.2f, -0.2f, 0);
+        f.Advance(below, held);
+        Assert.True(f.CanPassVertically(held, lift: true));
+        Assert.Equal(1, f.Next);
+        f.Advance(held, new Vector3(-1.2f, 0.2f, 0));
+        Assert.Equal(2, f.Next);
+    }
+
+    [Fact]
+    public void AClimbOrDiveWithPushNeverHolds()
+    {
+        // Under water the dive pushes along the facing, which carries the diver off the corner: it is steered back from past reach.
+        var f = new PathFollower(new[] { new Vector3(-2, 3, 0), new Vector3(0, -0.3f, 0), new Vector3(0, -40, 0) }, flying: true, arrive: 1f);
+        var near = new Vector3(0.1f, 0, 0.58f);
+        var past = new Vector3(0.1f, 0, 0.62f);
+        f.Advance(near, near);
+        Assert.True(f.CanPassVertically(near));
+        f.Advance(near, past);
+        Assert.False(f.CanPassVertically(past));
+    }
+
+    [Fact]
+    public void AHeldClimbEndsTheLegOnlyWithinItsArrivalRange()
+    {
+        // The leg's last corner just above, the mount held 1.2 yalms off it: climbing past its height doesn't end the leg there.
+        var f = new PathFollower(new[] { new Vector3(-10, -17, 0), new Vector3(0, 0, 0) }, flying: true, arrive: 0.8f);
+        var below = new Vector3(-0.5f, -1.5f, 0);
+        f.Advance(below, below);
+        Assert.True(f.CanPassVertically(below, lift: true));
+        var held = new Vector3(-1.2f, -0.2f, 0);
+        f.Advance(below, held);
+        Assert.True(f.CanPassVertically(held, lift: true));
+        f.Advance(held, new Vector3(-1.2f, 0.2f, 0));
+        Assert.False(f.Arrived);
+    }
+
+    [Fact]
     public void ACornerPassedBetweenTwoFramesIsLeftBehindEvenAtSpeed()
     {
         var f = new PathFollower(LShape, flying: false, arrive: 1f);
