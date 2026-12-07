@@ -29,6 +29,23 @@ public readonly record struct CosmicCraftActions(int SteadyHand, int MaterialMir
     public static int Allowance(int granted, int spent, bool useLiveCharges)
         => useLiveCharges ? granted : Math.Max(0, granted - spent);
 
+    /// <summary>
+    /// The charges a craft may plan with. <paramref name="granted"/> is the job's allowance (the mission's, on the Crafter
+    /// page, whose batch follows refills: <paramref name="useLiveCharges"/>), <paramref name="spent"/> its uses this run;
+    /// <paramref name="known"/> and <paramref name="uses"/> are the shared balance's (<see cref="SteadyHandBalance"/>).
+    /// </summary>
+    public static int Left(int granted, int spent, bool useLiveCharges, int? known, int uses)
+    {
+        var allowance = Allowance(granted, spent, useLiveCharges);
+        if (allowance == 0) return 0;
+        // With no count read this attempt: the Crafter page's allowance less every confirmed use; the Cosmic loop's
+        // allowance already left out the uses before its crafts.
+        return Remaining(allowance, known ?? (useLiveCharges ? Math.Max(0, granted - uses) : allowance));
+    }
+
+    /// <summary>The game is out of the action: the slot says none, or it can't be read and the balance says none.</summary>
+    public static bool SteadyHandOut(int live, int balance) => live == 0 || live < 0 && balance <= 0;
+
     public static SteadyHandConfirmation ConfirmSteadyHand(int before, int step, bool effect, bool expired)
         => before >= 0 && step == before + 1 && effect ? SteadyHandConfirmation.Applied
             : expired ? SteadyHandConfirmation.Unconfirmed : SteadyHandConfirmation.Wait;

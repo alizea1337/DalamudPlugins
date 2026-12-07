@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Linq;
 using ECommons;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
-using FFXIVClientStructs.FFXIV.Client.Game.WKS;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.Crafting;
@@ -42,10 +41,7 @@ internal static unsafe class CraftingLog
     /// The mission under way (0: none), or null while the planet's state can't be read (not loaded yet, or left over from
     /// another zone), so a moment's unreadable state isn't taken for the mission ending.
     /// </summary>
-    public static uint? Mission
-        => WKSManager.Instance() is var manager && manager != null && manager->IsLoaded && manager->TerritoryId == Services.ClientState.TerritoryType
-            ? manager->State.CurrentMission.MissionUnitRowId
-            : WKSManager.Instance() == null ? 0u : null;
+    public static uint? Mission => Core.Game.SteadyHandWatch.Mission;
 
     private static readonly Dictionary<uint, IReadOnlyCollection<uint>> missionRecipes = new();
 

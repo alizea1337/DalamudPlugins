@@ -1134,7 +1134,8 @@ internal sealed unsafe class CosmicRun : IActivity
 
     private void BeginCraft(CosmicMission m)
     {
-        var charges = m.Action == StellarAction.SteadyHand ? m.ActionCharges : 0;
+        // What the mission still lends, from the balance shared with the Crafter page (it may have used some already).
+        var charges = m.Action == StellarAction.SteadyHand ? Math.Min(m.ActionCharges, core.SteadyHand.Balance.Left(m.ActionCharges)) : 0;
         if (!m.Is(MissionKind.TwoClass))
         {
             extraCrafts = 0;

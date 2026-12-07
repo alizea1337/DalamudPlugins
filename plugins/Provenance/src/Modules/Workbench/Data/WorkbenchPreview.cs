@@ -119,9 +119,10 @@ internal sealed class WorkbenchPreview(CoreContext core)
     private (string, uint, int) CosmicNow()
     {
         if (core.Plans.Catalog?.CosmicRecipe(Settings.Recipe) is not { } r) return ("", 0u, 0);
-        var mission = CraftingLog.ActiveMission;
+        // A moment the planet's state can't be read is no change of mission (as for the run).
+        if (CraftingLog.Mission is not { } mission) return cosmicSeen;
         var actions = CraftingLog.ActionsFor(mission, r.RecipeId);
-        var steady = actions.SteadyHand > 0 ? CosmicCraftActions.Remaining(actions.SteadyHand, DutyActions.Charges(CosmicCraftActions.SteadyHandId)) : 0;
+        var steady = actions.SteadyHand > 0 ? CosmicCraftActions.Remaining(actions.SteadyHand, core.SteadyHand.Balance.Left(actions.SteadyHand)) : 0;
         return (string.Join(",", r.Ingredients.Select(i => GameState.BagCount(i.ItemId))), mission, steady);
     }
 

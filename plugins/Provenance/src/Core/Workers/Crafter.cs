@@ -828,12 +828,20 @@ internal sealed unsafe class Crafter
     /// </summary>
     private int SteadyHandFor(CraftJob job)
     {
-        var allowance = CosmicCraftActions.Allowance(job.SteadyHand, SteadyHandUsed, job.UseLiveCharges);
-        if (allowance == 0) return 0;
-        var left = CosmicCraftActions.Remaining(allowance, DutyActions.Charges(StellarSteadyHand));
+        var left = SteadyHandLeft(job);
         if (!job.ShareSteadyHand) return left;
         var craftsLeft = job.Crafts - doneThisJob + pending.Where(j => j.ShareSteadyHand).Sum(j => j.Crafts);
         return SteadyHandSplit.ForCraft(left, craftsLeft);
+    }
+
+    /// <summary>
+    /// What the mission still lends this job, from the shared balance (<see cref="CoreContext.SteadyHand"/>): the duty
+    /// action slot's count when it can be read, else the last reliable count less the uses confirmed since.
+    /// </summary>
+    private int SteadyHandLeft(CraftJob job)
+    {
+        var balance = core.SteadyHand.Balance;
+        return CosmicCraftActions.Left(job.SteadyHand, SteadyHandUsed, job.UseLiveCharges, balance.Known, balance.Uses);
     }
 
     /// <summary>
@@ -1239,7 +1247,11 @@ internal sealed unsafe class Crafter
                 var confirmed = CosmicCraftActions.ConfirmSteadyHand(stepIndexBefore, stepIndex, active, DateTime.UtcNow >= deadline);
                 if (confirmed == SteadyHandConfirmation.Wait) { Wait(0.1); return; }
                 awaitingSteadyHand = false;
-                if (confirmed == SteadyHandConfirmation.Applied) SteadyHandUsed++;
+                if (confirmed == SteadyHandConfirmation.Applied)
+                {
+                    SteadyHandUsed++;
+                    core.SteadyHand.Balance.Spent();
+                }
                 else FinishWithoutSteadyHand();
             }
             else if (stepIndex == stepIndexBefore && DateTime.UtcNow < deadline) { Wait(0.1); return; }
@@ -1291,7 +1303,8 @@ internal sealed unsafe class Crafter
         }
         var (type, id) = CraftActions.For(raphaelId, job);
         CurrentAction = CraftActions.Name(raphaelId);
-        if (!GameState.CanUse(type, id) || raphaelId == StellarSteadyHand && DutyActions.Charges(StellarSteadyHand) <= 0)
+        // An unreadable slot (-1) doesn't block it while the shared balance still has charges: the game decides then.
+        if (!GameState.CanUse(type, id) || raphaelId == StellarSteadyHand && CosmicCraftActions.SteadyHandOut(DutyActions.Charges(StellarSteadyHand), SteadyHandLeft(Current)))
         {
             // The first action gets a little longer: the craft can take a moment to accept actions.
             if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(actionIndex == 0 ? 4 : 2);

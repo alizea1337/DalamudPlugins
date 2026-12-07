@@ -38,6 +38,7 @@ internal sealed class CoreContext
         Navigation = new Game.Nav.MapWatch(config);
         Mover = new Game.Nav.OwnNavigator(config, Navigation);
         reportSections.Add(Navigation);
+        observers.Add(SteadyHand);
     }
 
     /// <summary>Provenance's version, as in the window and the bug report: "1.2.3".</summary>
@@ -56,6 +57,12 @@ internal sealed class CoreContext
     /// (only one is under way at a time).
     /// </summary>
     public Angler Angler { get; }
+
+    /// <summary>
+    /// The active Cosmic mission's Stellar Steady Hand charges, shared by the Crafter page and the Cosmic loop (watched every
+    /// frame with the modules' observers).
+    /// </summary>
+    public SteadyHandWatch SteadyHand { get; } = new();
 
     /// <summary>"Go" on the Places page: the trip to one place, outside a run.</summary>
     public PlaceTest PlaceTest { get; }
@@ -116,7 +123,7 @@ internal sealed class CoreContext
     /// <summary>The modules' parts of the bug report, in the order the report has them.</summary>
     public IReadOnlyList<IReportSection> ReportSections => ReportOrder.Of(reportSections);
 
-    /// <summary>Every frame: the modules' own looks at the game, in the order the modules were added.</summary>
+    /// <summary>Every frame: the core's own looks at the game, then the modules', in the order the modules were added.</summary>
     public void Observe()
     {
         foreach (var observer in observers) observer.Observe();
