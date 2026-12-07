@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.39.1
+
+**Reacting to conditions with Stellar Steady Hand, Poor steps, and landing beside aetherytes**
+
+- **Cosmic crafts with Stellar Steady Hand react to conditions.** Provenance now works out Steady Hand and the actions it allows (Rapid Synthesis, Hasty Touch, Daring Touch), so these crafts react to Good, Excellent and the recipe's own conditions too, and new plans use the charges still left. A chance action is still only used while Steady Hand is really in effect.
+- **Poor steps.** Ordinary crafts now react to Poor steps as well as Good and Excellent (with *React to conditions* on): a planned action can be brought forward when that ends with more quality.
+- **Getting off the mount at an aetheryte.** Where there is no crafting place, the run sometimes landed on the aetheryte's base under the crystal, where the game won't let you get off, and stopped with "Couldn't get off the mount to craft." Landings now prefer open ground with room overhead; when the game refuses one, the mount lands once somewhere else, and only then does the trip stop with the reason.
+
 ## 0.39.0
 
 **Crafter master missions in Cosmic Exploration, and crafting that keeps closer watch on the game**
