@@ -68,12 +68,16 @@ public static class ServeProtocol
             CraftCondition.Robust => CraftCondition.Sturdy,
             _ => condition,
         };
+        // Only with Stellar Steady Hand in play, so a raphael-cli without these keys still answers every other craft.
+        var steady = st.SteadyHandCharges > 0 || st.SteadyHand > 0 || st.Expedience
+            ? string.Create(CultureInfo.InvariantCulture, $" stellar_steady_hand_charges={st.SteadyHandCharges} stellar_steady_hand={st.SteadyHand} expedience={B(st.Expedience)}")
+            : "";
         return string.Create(CultureInfo.InvariantCulture,
             $"solve {id} {wireCondition.ToString().ToLowerInvariant()} cp={st.Cp} durability={st.Durability} progress={st.Progress} quality={st.Quality} "
             + $"inner_quiet={st.InnerQuiet} waste_not={st.WasteNot} innovation={st.Innovation} veneration={st.Veneration} great_strides={st.GreatStrides} "
             + $"muscle_memory={st.MuscleMemory} manipulation={st.Manipulation} trained_perfection_available={B(st.TrainedPerfectionAvailable)} "
             + $"heart_and_soul_available={B(st.HeartAndSoulAvailable)} quick_innovation_available={B(st.QuickInnovationAvailable)} "
-            + $"trained_perfection_active={B(st.TrainedPerfectionActive)} heart_and_soul_active={B(st.HeartAndSoulActive)} combo={combo}");
+            + $"trained_perfection_active={B(st.TrainedPerfectionActive)} heart_and_soul_active={B(st.HeartAndSoulActive)} combo={combo}{steady}");
     }
 
     /// <summary>Reads <c>ready 1218 0 21200 "Settings { … }"</c>; null for any other line.</summary>
@@ -121,9 +125,9 @@ public static class ServeProtocol
 }
 
 /// <summary>
-/// Full re-planning on Good and Excellent steps: Raphael works out the rest of the rotation from the craft as it stands,
-/// with the step's condition. When it can't (or doesn't answer in time), the cheap reaction (<see cref="ConditionReaction"/>)
-/// takes the step.
+/// Full re-planning on Good, Excellent and Poor steps (every step of a Cosmic craft): Raphael works out the rest of the
+/// rotation from the craft as it stands, with the step's condition. When it can't (or doesn't answer in time), the cheap
+/// reaction (<see cref="ConditionReaction"/>) takes the step.
 /// </summary>
 public static class Replanning
 {

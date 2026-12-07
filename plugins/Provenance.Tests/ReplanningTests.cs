@@ -301,6 +301,38 @@ public class ReplanningTests
         lock (lines) Assert.Contains(lines, l => l.StartsWith("serve: prepared in", StringComparison.Ordinal));
     }
 
+    [SolverFact]
+    public async Task Re_plans_a_Steady_Hand_craft_with_the_charges_left()
+    {
+        var exe = Exe();
+        Assert.True(File.Exists(exe), "Required Raphael executable not found: " + (exe ?? "plugins/Provenance/Resources/raphael-cli.exe"));
+        // Captain's Survey Suit (mission 1536 lends Stellar Steady Hand).
+        var request = new RaphaelRequest(38214, 100, 5933, 5470, 676, true, false, null, SteadyHand: 3);
+        var solution = await SolveOnce(exe!, request);
+        var s = solution.Sim!;
+        Assert.Equal(3, s.SteadyHandCharges);
+        var watch = CraftWatch.For(s, solution.InitialQuality, solution.MaxQuality, solution.Actions, solution.FinalQuality, out var why, 995, expert: true);
+        Assert.True(watch != null, why);
+        var first = solution.Actions.ToList().IndexOf(CosmicCraftActions.SteadyHandId);
+        Assert.True(first >= 0, "Raphael's rotation uses Steady Hand");
+        // Just after the first Steady Hand: its effect is on, two charges are left, and the mission now lends only one.
+        foreach (var id in solution.Actions.Take(first + 1)) watch!.Used(id, CraftCondition.Normal);
+        Assert.True(watch!.LimitSteadyHand(1));
+        Assert.Equal(3, watch.Predicted.SteadyHand);
+
+        using var server = new RaphaelServer(() => exe, _ => { });
+        server.Prepare(request, s);
+        WaitUntil(() => server.NotReady(request.CacheKey) == null || server.Supported == false, TimeSpan.FromSeconds(120));
+        Assert.Null(server.NotReady(request.CacheKey));
+        var sent = server.Solve(request.CacheKey, watch.Predicted, CraftCondition.Good)!.Value;
+        var answer = await sent.Answer.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.True(answer.Outcome == ServeOutcome.Solved, answer.Error);
+        var actions = RaphaelSim.FromIds(answer.Actions)!;
+        // The answer plays from that very state (chance actions only under Steady Hand) and spends at most the one charge left.
+        Assert.True(Replanning.Quality(s, watch.Predicted, actions, CraftCondition.Good) >= 0);
+        Assert.True(actions.Count(a => a == SimAction.StellarSteadyHand) <= 1);
+    }
+
     [WindowsFact]
     public void A_raphael_cli_without_serve_falls_back_quietly()
     {

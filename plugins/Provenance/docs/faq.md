@@ -240,28 +240,33 @@ what would help.
 
 ### What does "Adapt to crafting conditions" do?
 
-Raphael plans a rotation as if every step were Normal. When a step comes up Good or Excellent, Raphael works out
-the rest of the rotation again from the craft as it stands, with that step's condition; a copy of Raphael kept
-running for the recipe (on half your CPU cores) usually answers in well under a second. It uses up to about 2 GB of
-memory while the recipe is crafted, and stops when the recipe changes or the run ends. When it has no answer
-within 6 seconds, or Heart and Soul is active, the run tries a few small changes to the rest of the rotation
-instead: Precise Touch, Tricks of the Trade or Intensive Synthesis in place of the next action or before it, or one
-of the next actions brought forward. It works out each in a simulator and takes the one that ends with the most
-quality and still finishes the item; when nothing beats the plan, the plan stays. Raphael's new rotation is taken
-only when the simulator says it does better than those small changes, or as well in fewer actions; when the rotation
-already reaches full quality (or a collectable's target), Raphael isn't asked. The HQ chance on the Plan page
-counts only the small changes, so it's a floor. The setting applies to ordinary HQ crafts and collectables, and to
-Cosmic quality crafts whose conditions and actions the simulator supports. On those Cosmic crafts the Crafter
-checks each step, including Normal: a Normal step follows the rotation as long as Raphael worked it out from the
-craft as it stands, and asks Raphael again only once a condition, a small change or Material Miracle has moved the
-craft away from that. When the planned quality falls short, it can spend a remaining Material Miracle charge from
-the active mission. Rotations that use Stellar Steady Hand follow the planned sequence; right before such a craft
-starts, the Crafter checks the mission still lends the charges it was planned with, and works the rotation out
-again if not. After every step it checks the game's numbers against the simulator's; at the first difference it
-stops reacting and plays the rest of the rotation as it stands. When the game refuses an action on a Cosmic craft
-(Heart and Soul, Quick Innovation or Trained Perfection), the Crafter asks Raphael again without it before going on;
-any other refusal, or one on another craft, ends the reacting and the craft goes on without that action. The run
-log says when a craft reacted and what quality it reached. Turn it off under Settings, Crafting.
+Raphael plans a rotation as if every step were Normal. When a step comes up Good, Excellent or Poor (Poor always
+follows Excellent and halves the quality a touch adds), Raphael works out the rest of the rotation again from the
+craft as it stands, with that step's condition; a copy of Raphael kept running for the recipe (on half your CPU
+cores) usually answers in well under a second. It uses up to about 2 GB of memory while the recipe is crafted, and
+stops when the recipe changes or the run ends. When it has no answer within 6 seconds, or Heart and Soul is active,
+the run tries a few small changes to the rest of the rotation instead: Precise Touch, Tricks of the Trade or
+Intensive Synthesis in place of the next action or before it, or one of the next actions brought forward (on a Poor
+step, say, a synthesis before the touch that would lose half). It works out each in a simulator and takes the one
+that ends with the most quality and still finishes the item; when nothing beats the plan, the plan stays. Raphael's
+new rotation is taken only when the simulator says it does better than those small changes, or as well in fewer
+actions; when the rotation already reaches full quality (or a collectable's target), Raphael isn't asked. The HQ
+chance on the Plan page counts only the small changes, so it's a floor. The setting applies to ordinary HQ crafts
+and collectables, and to Cosmic quality crafts whose conditions and actions the simulator supports. On those Cosmic
+crafts the Crafter checks each step, including Normal: a Normal step follows the rotation as long as Raphael worked
+it out from the craft as it stands, and asks Raphael again only once a condition, a small change or Material
+Miracle has moved the craft away from that. When the planned quality falls short, it can spend a remaining Material
+Miracle charge from the active mission. Rotations that use Stellar Steady Hand are followed the same way: the
+simulator knows Steady Hand and the actions it makes certain for its three steps (Rapid Synthesis, Hasty Touch,
+Daring Touch), and a new rotation may spend only the charges the craft still has, never more than the mission
+lends. A chance action goes to the game only while it shows Steady Hand active; otherwise the craft finishes with
+Basic Synthesis. Right before such a craft starts, the Crafter checks the mission still lends the charges it was
+planned with, and works the rotation out again if not. After every step it checks the game's numbers against the
+simulator's; at the first difference it stops reacting and plays the rest of the rotation as it stands. When the
+game refuses an action on a Cosmic craft (Heart and Soul, Quick Innovation or Trained Perfection), the Crafter asks
+Raphael again without it before going on; any other refusal, or one on another craft, ends the reacting and the
+craft goes on without that action. The run log says when a craft reacted and what quality it reached. Turn it off
+under Settings, Crafting.
 
 ### How do I craft one recipe many times without an order?
 

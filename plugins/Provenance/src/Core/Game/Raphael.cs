@@ -18,7 +18,7 @@ namespace Provenance.Core.Game;
 /// </summary>
 internal sealed class Raphael : IDisposable
 {
-    /// <summary>The one raphael-cli in serve mode, for re-planning on Good and Excellent steps.</summary>
+    /// <summary>The one raphael-cli in serve mode, for re-planning on Good, Excellent and Poor steps.</summary>
     public RaphaelServer Server { get; } = new(ExecutablePath, line => DebugLog.Write("raphael", line));
 
     public void Dispose() => Server.Dispose();
@@ -233,7 +233,7 @@ internal sealed class Raphael : IDisposable
 
     /// <summary>
     /// A realistic HQ chance for a solved rotation (<see cref="HqChance"/>: about 2,000 crafts with random conditions, with
-    /// the reactions to Good and Excellent steps or without), worked out in the background once per rotation. Null until
+    /// the reactions to Good, Excellent and Poor steps or without), worked out in the background once per rotation. Null until
     /// it's ready, or when the simulator can't follow the rotation.
     /// </summary>
     public HqEstimate? HqEstimateFor(RaphaelRequest request, RaphaelSolution solution, bool react)

@@ -183,7 +183,8 @@ The patch changes these raphael-rs files:
   `BumpPool` exported.
 - `raphael-cli/src/commands/serve.rs` (new), `raphael-cli/src/main.rs`,
   `raphael-cli/src/commands/mod.rs`: the `serve` command, a line protocol on stdin and stdout
-  (`prepare` with `solve`'s options, `solve` from a state and condition, `cancel`, `quit`).
+  (`prepare` with `solve`'s options, `solve` from a state and condition, including Stellar Steady
+  Hand's charges, its effect and Expedience, `cancel`, `quit`).
 - `raphael-cli/src/commands/solve.rs`: working out the settings from the options is moved into
   `setup`, so `serve` shares it; `solve`'s output is unchanged.
 
@@ -193,9 +194,10 @@ Adapted files:
   conditions, the quality and progress formulas, the HQ chance table), ported from raphael-rs at
   commit 9311b0d: `raphael-sim/src/state.rs`, `actions.rs`, `effects.rs`, `conditions.rs` and
   `settings.rs`, and `HQ_LOOKUP` in `raphael-data/src/lib.rs`. Changed to C#, and reduced to the
-  non-adversarial simulator on the conditions of a normal recipe, without Trained Eye, Rapid
-  Synthesis, Hasty Touch, Daring Touch, Stellar Steady Hand or backloaded progress. The values that
-  depend on the crafter's level are kept.
+  non-adversarial simulator, without Trained Eye or backloaded progress; Rapid Synthesis, Hasty
+  Touch and Daring Touch only under Stellar Steady Hand, as raphael-sim has them. Expert recipe
+  conditions (Centered, Sturdy, Pliant, Malleable, Primed, Good Omen, Robust) were added. The values
+  that depend on the crafter's level are kept.
 
 Copyright KonaeAkira and the raphael-rs contributors. Licensed under the Apache License, Version 2.0
 (<https://www.apache.org/licenses/LICENSE-2.0>); distributed on an "AS IS" basis, without warranties

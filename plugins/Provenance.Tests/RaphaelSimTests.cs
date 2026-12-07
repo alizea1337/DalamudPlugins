@@ -303,11 +303,12 @@ public class RaphaelSimTests
     }
 
     [Fact]
-    public void Only_good_and_excellent_steps_are_edited()
+    public void Normal_steps_are_not_edited()
     {
         var (s, rotation, _) = Rotations[0];
         var st = SimState.Start(s);
         Assert.Null(ConditionReaction.Choose(s, st, rotation, CraftCondition.Normal));
+        // A Poor step is edited only when that beats the plan (PoorStepTests); at the start nothing does.
         Assert.Null(ConditionReaction.Choose(s, st, rotation, CraftCondition.Poor));
     }
 
@@ -458,7 +459,8 @@ public class RaphaelSimTests
         foreach (var a in Enum.GetValues<SimAction>())
             Assert.Equal(a, RaphaelSim.FromId(RaphaelSim.Id(a)));
         Assert.Null(RaphaelSim.FromId(100283)); // Trained Eye: not simulated
-        Assert.Null(RaphaelSim.FromIds(new uint[] { 100001, 46843 })); // Stellar Steady Hand
+        // Stellar Steady Hand is simulated now, with the chance actions it makes certain (SteadyHandSimTests).
+        Assert.NotNull(RaphaelSim.FromIds(new uint[] { 100001, 46843 }));
     }
 
     [Fact]

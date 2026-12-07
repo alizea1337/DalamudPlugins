@@ -8,8 +8,9 @@ namespace Provenance.Core.Logic.Crafting;
 
 // Adapted from raphael-sim (raphael-rs by KonaeAkira, commit 9311b0d, Apache License 2.0):
 // raphael-sim/src/state.rs, actions.rs, effects.rs, settings.rs and the HQ table in raphael-data/src/lib.rs.
-// The deterministic actions and step effects used by Provenance, including expert recipe conditions.
-// Rotations that depend on Stellar Steady Hand, chance-based actions or Trained Eye remain outside this simulator.
+// The deterministic actions and step effects used by Provenance, including expert recipe conditions, and Stellar
+// Steady Hand with the chance actions it makes certain (Rapid Synthesis, Hasty Touch, Daring Touch). Chance actions
+// without Steady Hand and Trained Eye remain outside this simulator.
 
 /// <summary>A synthesis condition, numbered as the game's Synthesis window and RecipeLevelTable condition flags give it.</summary>
 public enum CraftCondition { Normal, Good, Excellent, Poor, Centered, Sturdy, Pliant, Malleable, Primed, GoodOmen, Robust }
@@ -21,6 +22,7 @@ public enum SimAction : byte
     Innovation, WasteNot2, ByregotsBlessing, PreciseTouch, MuscleMemory, CarefulSynthesis, Manipulation, PrudentTouch,
     AdvancedTouch, Reflect, PreparatoryTouch, Groundwork, DelicateSynthesis, IntensiveSynthesis, HeartAndSoul,
     PrudentSynthesis, TrainedFinesse, RefinedTouch, QuickInnovation, ImmaculateMend, TrainedPerfection,
+    StellarSteadyHand, RapidSynthesis, HastyTouch, DaringTouch,
 }
 
 public enum SimCombo : byte { None, SynthesisBegin, BasicTouch, StandardTouch }
@@ -34,6 +36,9 @@ public sealed record SimSettings(int MaxCp, int MaxDurability, int MaxProgress, 
 {
     /// <summary>The equipped tool grants 1.75 times quality on Good steps.</summary>
     public bool EnhancedGood { get; init; }
+
+    /// <summary>Stellar Steady Hand uses the craft starts with (a Cosmic Exploration mission's; raphael-cli's <c>stellar_steady_hand_charges</c>).</summary>
+    public int SteadyHandCharges { get; init; }
 
     /// <summary>
     /// Reads raphael-cli's <c>Settings { max_cp: 741, …, allowed_actions: ActionMask { disallowed_actions: [TrainedEye] }, … }</c>.
@@ -56,7 +61,10 @@ public sealed record SimSettings(int MaxCp, int MaxDurability, int MaxProgress, 
         var off = disallowed.Success
             ? disallowed.Groups[1].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet()
             : new HashSet<string>();
-        return new SimSettings(cp, dur, prog, qual, bp, bq, level, !off.Contains("Manipulation"), !off.Contains("HeartAndSoul"), !off.Contains("QuickInnovation"));
+        return new SimSettings(cp, dur, prog, qual, bp, bq, level, !off.Contains("Manipulation"), !off.Contains("HeartAndSoul"), !off.Contains("QuickInnovation"))
+        {
+            SteadyHandCharges = Field("stellar_steady_hand_charges") ?? 0,
+        };
     }
 }
 
@@ -67,6 +75,10 @@ public struct SimState
     public int InnerQuiet, WasteNot, Innovation, Veneration, GreatStrides, MuscleMemory, Manipulation;
     public bool TrainedPerfectionAvailable, HeartAndSoulAvailable, QuickInnovationAvailable, TrainedPerfectionActive, HeartAndSoulActive;
     public SimCombo Combo;
+    /// <summary>Stellar Steady Hand uses left, and the steps its effect still covers.</summary>
+    public int SteadyHandCharges, SteadyHand;
+    /// <summary>Hasty Touch's Expedience: Daring Touch can be used on the next step.</summary>
+    public bool Expedience;
 
     public static SimState Start(SimSettings s) => new()
     {
@@ -76,6 +88,7 @@ public struct SimState
         HeartAndSoulAvailable = s.HeartAndSoul,
         QuickInnovationAvailable = s.QuickInnovation,
         Combo = SimCombo.SynthesisBegin,
+        SteadyHandCharges = s.SteadyHandCharges,
     };
 
     public readonly bool IsFinal(SimSettings s) => Durability == 0 || Progress >= s.MaxProgress;
@@ -83,7 +96,8 @@ public struct SimState
     public override readonly string ToString()
         => $"progress {Progress}, quality {Quality}, durability {Durability}, CP {Cp}, Inner Quiet {InnerQuiet}, Innovation {Innovation}, Veneration {Veneration}, "
            + $"Great Strides {GreatStrides}, Waste Not {WasteNot}, Manipulation {Manipulation}, Muscle Memory {MuscleMemory}, combo {Combo}"
-           + (HeartAndSoulActive ? ", Heart and Soul" : "") + (TrainedPerfectionActive ? ", Trained Perfection" : "");
+           + (HeartAndSoulActive ? ", Heart and Soul" : "") + (TrainedPerfectionActive ? ", Trained Perfection" : "")
+           + (SteadyHandCharges > 0 || SteadyHand > 0 ? $", Steady Hand {SteadyHand} ({SteadyHandCharges} left)" : "") + (Expedience ? ", Expedience" : "");
 }
 
 /// <summary>raphael-sim's simulator: what an action does to a synthesis under a given condition.</summary>
@@ -101,6 +115,8 @@ public static class RaphaelSim
         [100323] = SimAction.DelicateSynthesis, [100315] = SimAction.IntensiveSynthesis, [100419] = SimAction.HeartAndSoul,
         [100427] = SimAction.PrudentSynthesis, [100435] = SimAction.TrainedFinesse, [100443] = SimAction.RefinedTouch,
         [100459] = SimAction.QuickInnovation, [100467] = SimAction.ImmaculateMend, [100475] = SimAction.TrainedPerfection,
+        [CosmicCraftActions.SteadyHandId] = SimAction.StellarSteadyHand, [100363] = SimAction.RapidSynthesis,
+        [100355] = SimAction.HastyTouch, [100451] = SimAction.DaringTouch,
     };
 
     private static readonly Dictionary<SimAction, uint> IdOf = ById.ToDictionary(kv => kv.Value, kv => kv.Key);
@@ -136,6 +152,7 @@ public static class RaphaelSim
         SimAction.Groundwork => 72, SimAction.DelicateSynthesis => 76, SimAction.IntensiveSynthesis => 78, SimAction.HeartAndSoul => 86,
         SimAction.PrudentSynthesis => 88, SimAction.TrainedFinesse => 90, SimAction.RefinedTouch => 92, SimAction.QuickInnovation => 96,
         SimAction.ImmaculateMend => 98, SimAction.TrainedPerfection => 100,
+        SimAction.StellarSteadyHand => 90, SimAction.RapidSynthesis => 9, SimAction.HastyTouch => 9, SimAction.DaringTouch => 96,
         _ => 100,
     };
 
@@ -162,7 +179,8 @@ public static class RaphaelSim
     {
         SimAction.BasicSynthesis or SimAction.BasicTouch or SimAction.StandardTouch or SimAction.ByregotsBlessing or SimAction.PreciseTouch
             or SimAction.MuscleMemory or SimAction.CarefulSynthesis or SimAction.AdvancedTouch or SimAction.Reflect
-            or SimAction.DelicateSynthesis or SimAction.IntensiveSynthesis or SimAction.RefinedTouch => 10,
+            or SimAction.DelicateSynthesis or SimAction.IntensiveSynthesis or SimAction.RefinedTouch
+            or SimAction.RapidSynthesis or SimAction.HastyTouch or SimAction.DaringTouch => 10,
         SimAction.PrudentTouch or SimAction.PrudentSynthesis => 5,
         SimAction.PreparatoryTouch or SimAction.Groundwork => 20,
         _ => 0,
@@ -224,16 +242,22 @@ public static class RaphaelSim
         SimAction.RefinedTouch => st.Combo == SimCombo.BasicTouch,
         SimAction.QuickInnovation => st.Innovation == 0 && st.QuickInnovationAvailable,
         SimAction.TrainedPerfection => st.TrainedPerfectionAvailable,
+        SimAction.StellarSteadyHand => st.SteadyHandCharges > 0,
+        // Chance actions only while Steady Hand makes them certain; Hasty Touch becomes Daring Touch under Expedience.
+        SimAction.RapidSynthesis => st.SteadyHand > 0,
+        SimAction.HastyTouch => st.SteadyHand > 0 && !st.Expedience,
+        SimAction.DaringTouch => st.SteadyHand > 0 && st.Expedience,
         _ => true,
     };
 
     /// <summary>Quality efficiency of the action in percent (0: no quality).</summary>
     private static int QualityModifier(in SimState st, SimAction a) => a switch
     {
-        SimAction.BasicTouch or SimAction.PrudentTouch or SimAction.DelicateSynthesis or SimAction.TrainedFinesse or SimAction.RefinedTouch => 100,
+        SimAction.BasicTouch or SimAction.PrudentTouch or SimAction.DelicateSynthesis or SimAction.TrainedFinesse or SimAction.RefinedTouch
+            or SimAction.HastyTouch => 100,
         SimAction.StandardTouch => 125,
         SimAction.ByregotsBlessing => 100 + 20 * st.InnerQuiet,
-        SimAction.PreciseTouch or SimAction.AdvancedTouch => 150,
+        SimAction.PreciseTouch or SimAction.AdvancedTouch or SimAction.DaringTouch => 150,
         SimAction.Reflect => 300,
         SimAction.PreparatoryTouch => 200,
         _ => 0,
@@ -249,6 +273,7 @@ public static class RaphaelSim
         SimAction.Groundwork => (s.JobLevel < 86 ? 300 : 360) / (DurabilityCost(st, 20, c) > st.Durability ? 2 : 1),
         SimAction.DelicateSynthesis => s.JobLevel < 94 ? 100 : 150,
         SimAction.IntensiveSynthesis => 400,
+        SimAction.RapidSynthesis => s.JobLevel < 63 ? 250 : 500,
         _ => 0,
     };
 
@@ -298,12 +323,12 @@ public static class RaphaelSim
         switch (a)
         {
             case SimAction.BasicSynthesis or SimAction.MuscleMemory or SimAction.CarefulSynthesis or SimAction.Groundwork
-                or SimAction.IntensiveSynthesis or SimAction.PrudentSynthesis:
+                or SimAction.IntensiveSynthesis or SimAction.PrudentSynthesis or SimAction.RapidSynthesis:
                 n.MuscleMemory = 0;
                 n.TrainedPerfectionActive = false;
                 break;
             case SimAction.BasicTouch or SimAction.StandardTouch or SimAction.PreciseTouch or SimAction.PrudentTouch
-                or SimAction.AdvancedTouch or SimAction.PreparatoryTouch or SimAction.RefinedTouch:
+                or SimAction.AdvancedTouch or SimAction.PreparatoryTouch or SimAction.RefinedTouch or SimAction.HastyTouch or SimAction.DaringTouch:
                 n.GreatStrides = 0;
                 n.TrainedPerfectionActive = false;
                 break;
@@ -330,6 +355,7 @@ public static class RaphaelSim
                 n.Innovation = 0;
                 break;
             case SimAction.TrainedPerfection: n.TrainedPerfectionAvailable = false; break;
+            case SimAction.StellarSteadyHand: n.SteadyHand = 0; break;
         }
         var usesStep = UsesStep(a);
         // The "first step" combo is really the step count, which these don't raise.
@@ -343,6 +369,8 @@ public static class RaphaelSim
             if (n.GreatStrides > 0) n.GreatStrides--;
             if (n.MuscleMemory > 0) n.MuscleMemory--;
             if (n.Manipulation > 0) n.Manipulation--;
+            if (n.SteadyHand > 0) n.SteadyHand--;
+            n.Expedience = false;
         }
 
         // The action's own change, then the effects it sets.
@@ -365,6 +393,8 @@ public static class RaphaelSim
                 n.InnerQuiet = Math.Min(10, n.InnerQuiet + 1);
                 break;
             case SimAction.ImmaculateMend: n.Durability = s.MaxDurability; break;
+            case SimAction.StellarSteadyHand: n.SteadyHandCharges--; break;
+            case SimAction.HastyTouch: n.Expedience = s.JobLevel >= LevelRequirement(SimAction.DaringTouch); break;
         }
         switch (a)
         {
@@ -380,6 +410,8 @@ public static class RaphaelSim
             case SimAction.HeartAndSoul: n.HeartAndSoulActive = true; break;
             case SimAction.QuickInnovation: n.Innovation = 1; break;
             case SimAction.TrainedPerfection: n.TrainedPerfectionActive = true; break;
+            // Covers the three steps after its own (raphael-sim sets 3 after the step's tick).
+            case SimAction.StellarSteadyHand: n.SteadyHand = 3; break;
         }
         // A Primed step: the status the action applies lasts two steps longer.
         if (c == CraftCondition.Primed)

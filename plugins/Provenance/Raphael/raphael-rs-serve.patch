@@ -12,10 +12,10 @@ index 7c0a3db..92db36d 100644
  #[derive(Copy, Clone, clap::ValueEnum, Debug)]
 diff --git a/raphael-cli/src/commands/serve.rs b/raphael-cli/src/commands/serve.rs
 new file mode 100644
-index 0000000..480cbb9
+index 0000000..ee22692
 --- /dev/null
 +++ b/raphael-cli/src/commands/serve.rs
-@@ -0,0 +1,361 @@
+@@ -0,0 +1,382 @@
 +//! `serve`: a long-running solver for re-planning the rest of a craft.
 +//!
 +//! A line protocol on stdin/stdout. Once started it prints `serve 1` (the protocol version). Then:
@@ -33,8 +33,11 @@ index 0000000..480cbb9
 +//!   excellent, poor, centered, sturdy, pliant, malleable, primed) and every later one is assumed
 +//!   Normal. `quality` doesn't count the initial quality (as the simulator has it). Effect
 +//!   durations go up to their Primed lengths (waste_not 10, innovation 6, veneration 6,
-+//!   great_strides 5, muscle_memory 7, manipulation 10). Answers `solved <id> <ms> [<action ids>]` (ids as `solve`'s
-+//!   `action_ids`), `nosolution <id> <ms>` or `error <id> <message>`.
++//!   great_strides 5, muscle_memory 7, manipulation 10). With Stellar Steady Hand in play the line
++//!   also has `stellar_steady_hand_charges=..` (uses left, at most the prepared settings' charges),
++//!   `stellar_steady_hand=..` (steps its effect still covers, at most 3) and `expedience=0|1`
++//!   (Daring Touch usable next step); each is 0 when left out. Answers `solved <id> <ms> [<action ids>]`
++//!   (ids as `solve`'s `action_ids`), `nosolution <id> <ms>` or `error <id> <message>`.
 +//! * `cancel <id>`: interrupts that solve if it is still running (it then answers `error <id> Interrupted`).
 +//! * `quit`, or the end of stdin: exits at once.
 +//!
@@ -300,7 +303,7 @@ index 0000000..480cbb9
 +        "primed" => Condition::Primed,
 +        other => return Err(format!("unknown condition '{other}'")),
 +    };
-+    const KEYS: [&str; 17] = [
++    const KEYS: [&str; 20] = [
 +        "cp",
 +        "durability",
 +        "progress",
@@ -318,8 +321,12 @@ index 0000000..480cbb9
 +        "trained_perfection_active",
 +        "heart_and_soul_active",
 +        "combo",
++        // Optional: Stellar Steady Hand (0 when left out).
++        "stellar_steady_hand_charges",
++        "stellar_steady_hand",
++        "expedience",
 +    ];
-+    let mut values: [Option<&str>; 17] = [None; 17];
++    let mut values: [Option<&str>; 20] = [None; 20];
 +    for word in words {
 +        let (key, value) = word
 +            .split_once('=')
@@ -341,6 +348,14 @@ index 0000000..480cbb9
 +        Ok(n)
 +    };
 +    let small = |i: usize, most: u16| number(i, most).map(|n| n as u8);
++    let optional_small = |i: usize, most: u16| match values[i] {
++        Some(_) => small(i, most),
++        None => Ok(0),
++    };
++    let optional_flag = |i: usize| match values[i] {
++        Some(value) => flag(value),
++        None => Ok(false),
++    };
 +    let combo = match get(16)? {
 +        "none" => Combo::None,
 +        "begin" => Combo::SynthesisBegin,
@@ -363,7 +378,13 @@ index 0000000..480cbb9
 +        .with_trained_perfection_active(flag(get(14)?)?)
 +        .with_heart_and_soul_active(flag(get(15)?)?)
 +        .with_special_quality_state(SpecialQualityState::Normal)
-+        .with_combo(combo);
++        .with_combo(combo)
++        .with_stellar_steady_hand_charges(optional_small(
++            17,
++            u16::from(settings.stellar_steady_hand_charges),
++        )?)
++        .with_stellar_steady_hand(optional_small(18, 3)?)
++        .with_expedience(optional_flag(19)?);
 +    let state = SimulationState {
 +        cp: number(0, settings.max_cp)?,
 +        durability: number(1, settings.max_durability)?,

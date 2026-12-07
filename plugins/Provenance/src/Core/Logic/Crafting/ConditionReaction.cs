@@ -53,7 +53,7 @@ public static class CraftConditions
     };
 }
 
-/// <summary>An edit to the rest of a rotation on a Good or Excellent step.</summary>
+/// <summary>An edit to the rest of a rotation on a Good, Excellent or Poor step.</summary>
 /// <param name="Rest">The rotation from this step on, with the edit (the craft ends where it finishes, which can be before its end).</param>
 /// <param name="Edit">What changed, for the debug log.</param>
 /// <param name="KeptQuality">The quality the rotation as planned reaches from here (this step's condition, then Normal steps, Poor after Excellent); -1 when it wouldn't finish.</param>
@@ -62,11 +62,12 @@ public static class CraftConditions
 public sealed record ReactionChoice(IReadOnlyList<SimAction> Rest, string Edit, int KeptQuality, int ChosenQuality, bool Added);
 
 /// <summary>
-/// The cheap reaction to Good and Excellent steps: the planned rotation stays, and on such a step one small edit is tried
-/// (Precise Touch, Tricks of the Trade or Intensive Synthesis in place of or before the planned action, or one of the next
-/// eight planned actions pulled forward). Each is simulated under the step's condition with Normal steps after it (the step
-/// after an Excellent one is always Poor); the best final quality that still finishes wins, ties keep the plan. Quality
-/// above what the rotation aims for (the target of a collectable, the recipe's most) counts for nothing.
+/// The cheap reaction to Good, Excellent and Poor steps: the planned rotation stays, and on such a step one small edit is
+/// tried (Precise Touch, Tricks of the Trade or Intensive Synthesis in place of or before the planned action, or one of the
+/// next eight planned actions pulled forward: on a Poor step, a planned action that adds no quality before the touch that
+/// would lose half). Each is simulated under the step's condition with Normal steps after it (the step after an Excellent
+/// one is always Poor); the best final quality that still finishes wins, ties keep the plan. Quality above what the
+/// rotation aims for (the target of a collectable, the recipe's most) counts for nothing.
 /// </summary>
 public static class ConditionReaction
 {
@@ -77,9 +78,12 @@ public static class ConditionReaction
     public static readonly SimAction[] Additions = { SimAction.PreciseTouch, SimAction.TricksOfTheTrade, SimAction.IntensiveSynthesis };
     // A Cosmic step can change progress, CP, durability or buff duration. Try the known actions once each;
     // the simulator rejects unavailable actions and plays the complete remaining rotation for each legal edit.
-    private static readonly SimAction[] ExpertAdditions = Enum.GetValues<SimAction>().Where(RaphaelSim.UsesStep).ToArray();
+    // Stellar Steady Hand is the mission's to lend: only Raphael's rotations spend its charges, a small edit never adds one.
+    private static readonly SimAction[] ExpertAdditions = Enum.GetValues<SimAction>()
+        .Where(a => RaphaelSim.UsesStep(a) && a != SimAction.StellarSteadyHand).ToArray();
 
-    public static bool IsSpecial(CraftCondition c) => c is CraftCondition.Good or CraftCondition.Excellent;
+    /// <summary>The steps of an ordinary craft worth an edit: Good and Excellent add quality, Poor halves it.</summary>
+    public static bool IsSpecial(CraftCondition c) => c is CraftCondition.Good or CraftCondition.Excellent or CraftCondition.Poor;
 
     /// <summary>
     /// The quality a rotation reaches from <paramref name="st"/> (capped at what it aims for), or -1 when an action can't be
@@ -153,7 +157,7 @@ public static class ConditionReaction
     }
 
     /// <summary>
-    /// The best finishing edit found by the bounded search. Ordinary recipes search Good and Excellent steps;
+    /// The best finishing edit found by the bounded search. Ordinary recipes search Good, Excellent and Poor steps;
     /// Cosmic recipes consider their current condition and the expanded action choices on each advancing step.
     /// </summary>
     public static ReactionChoice? Choose(SimSettings s, SimState st, IReadOnlyList<SimAction> rest, CraftCondition c, bool expert = false)
@@ -191,14 +195,14 @@ public static class ConditionReaction
     /// the planned 14,286." With steps Raphael re-planned (<paramref name="replanned"/> of them): "Reacted to 3 Good steps
     /// (2 re-planned): …". Null when it didn't react.
     /// </summary>
-    public static string? Summary(int good, int excellent, int finalQuality, int plannedQuality, int replanned = 0, int other = 0)
+    public static string? Summary(int good, int excellent, int finalQuality, int plannedQuality, int replanned = 0, int other = 0, int poor = 0)
     {
-        var total = good + excellent + other;
+        var total = good + excellent + poor + other;
         if (total == 0) return null;
-        static string Steps(int n, string what) => $"{n} {what} {(n == 1 ? "step" : "steps")}";
         var parts = new List<string>();
-        if (good > 0) parts.Add(Steps(good, "Good"));
-        if (excellent > 0) parts.Add(Steps(excellent, "Excellent"));
+        if (good > 0) parts.Add(good == 1 ? L("1 Good step") : L($"{good} Good steps"));
+        if (excellent > 0) parts.Add(excellent == 1 ? L("1 Excellent step") : L($"{excellent} Excellent steps"));
+        if (poor > 0) parts.Add(poor == 1 ? L("1 Poor step") : L($"{poor} Poor steps"));
         if (other > 0)
             parts.Add(parts.Count == 0
                 ? (other == 1 ? L("1 step") : L($"{other} steps"))
@@ -274,7 +278,7 @@ public static class HqChance
         return st;
     }
 
-    /// <summary>The rotation with the reactions to Good and Excellent steps under random conditions.</summary>
+    /// <summary>The rotation with the reactions to Good, Excellent and Poor steps under random conditions.</summary>
     public static SimState PlayReacting(SimSettings s, IReadOnlyList<SimAction> plan, Random rng)
         => PlayReacting(s, plan, c => CraftConditions.Next(c, rng.NextDouble(), s.JobLevel), out _);
 

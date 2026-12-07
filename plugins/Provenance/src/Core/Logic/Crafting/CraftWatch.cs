@@ -7,16 +7,16 @@ namespace Provenance.Core.Logic.Crafting;
 /// <summary>
 /// What the game shows at one step of a synthesis: the Synthesis window's progress, quality, durability and condition
 /// (see <see cref="CraftCondition"/> for the game's condition codes), the
-/// crafter's CP, and the crafting buffs on the player.
+/// crafter's CP, and the crafting buffs on the player (Stellar Steady Hand's effect too).
 /// </summary>
 public readonly record struct CraftReading(int Progress, int Quality, int Durability, int Cp, int ConditionCode,
     int InnerQuiet, int Innovation, int Veneration, int GreatStrides, int WasteNot, int Manipulation, int MuscleMemory,
-    bool HeartAndSoul, bool TrainedPerfection)
+    bool HeartAndSoul, bool TrainedPerfection, bool SteadyHand = false)
 {
     public override string ToString()
         => $"progress {Progress}, quality {Quality}, durability {Durability}, CP {Cp}, condition {ConditionCode}, Inner Quiet {InnerQuiet}, Innovation {Innovation}, "
            + $"Veneration {Veneration}, Great Strides {GreatStrides}, Waste Not {WasteNot}, Manipulation {Manipulation}, Muscle Memory {MuscleMemory}"
-           + (HeartAndSoul ? ", Heart and Soul" : "") + (TrainedPerfection ? ", Trained Perfection" : "");
+           + (HeartAndSoul ? ", Heart and Soul" : "") + (TrainedPerfection ? ", Trained Perfection" : "") + (SteadyHand ? ", Steady Hand" : "");
 }
 
 /// <summary>
@@ -59,9 +59,10 @@ public sealed class CraftWatch
     public string? Stopped { get; private set; }
     public int GoodReactions { get; private set; }
     public int ExcellentReactions { get; private set; }
-    /// <summary>Rotation changes on all conditions besides Good and Excellent.</summary>
+    public int PoorReactions { get; private set; }
+    /// <summary>Rotation changes on all conditions besides Good, Excellent and Poor.</summary>
     public int OtherReactions { get; private set; }
-    public int Reactions => GoodReactions + ExcellentReactions + OtherReactions;
+    public int Reactions => GoodReactions + ExcellentReactions + PoorReactions + OtherReactions;
 
     /// <summary>
     /// Material Miracle's timed status currently affects the craft's rolls.
@@ -87,6 +88,20 @@ public sealed class CraftWatch
 
     /// <summary>The craft no longer stands where the rest of the rotation was worked out from.</summary>
     public void Unback() => Backed = false;
+
+    /// <summary>
+    /// The mission lends this craft only <paramref name="left"/> Stellar Steady Hand charges now (another craft or the player
+    /// used some): the prediction keeps no more than that, and the rest, worked out with more, is unbacked. True when it
+    /// had more.
+    /// </summary>
+    public bool LimitSteadyHand(int left)
+    {
+        left = Math.Max(0, left);
+        if (!Active || predicted.SteadyHandCharges <= left) return false;
+        predicted.SteadyHandCharges = left;
+        Unback();
+        return true;
+    }
 
     /// <summary>A re-plan asked on a step with this condition failed, timed out or wasn't taken: counted, the rest stays as backed as it was.</summary>
     public void SolveFailed(CraftCondition condition)
@@ -122,7 +137,7 @@ public sealed class CraftWatch
         backedCondition = condition;
     }
 
-    /// <summary>Which steps can improve the rotation: every Cosmic step, or an ordinary craft's Good and Excellent steps.</summary>
+    /// <summary>Which steps can improve the rotation: every Cosmic step, or an ordinary craft's Good, Excellent and Poor steps.</summary>
     public bool Special(CraftCondition c) => expert || ConditionReaction.IsSpecial(c) || Miracle && c >= CraftCondition.Centered;
     /// <summary>Of the reactions, the ones where Raphael worked out the rest of the rotation afresh (<see cref="Replanning"/>).</summary>
     public int Replans { get; private set; }
@@ -225,6 +240,8 @@ public sealed class CraftWatch
         Check("Muscle Memory", r.MuscleMemory, p.MuscleMemory);
         if (r.HeartAndSoul != p.HeartAndSoulActive) diffs.Add($"Heart and Soul {(r.HeartAndSoul ? "on" : "off")}");
         if (r.TrainedPerfection != p.TrainedPerfectionActive) diffs.Add($"Trained Perfection {(r.TrainedPerfection ? "on" : "off")}");
+        // How many steps the game's Steady Hand still covers isn't read; on or off must agree (a chance action is only certain under it).
+        if (r.SteadyHand != p.SteadyHand > 0) diffs.Add($"Steady Hand {(r.SteadyHand ? "on" : "off")}");
         return diffs.Count == 0 ? null : string.Join(", ", diffs);
     }
 
@@ -263,6 +280,7 @@ public sealed class CraftWatch
     {
         if (condition == CraftCondition.Good) GoodReactions++;
         else if (condition == CraftCondition.Excellent) ExcellentReactions++;
+        else if (condition == CraftCondition.Poor) PoorReactions++;
         else OtherReactions++;
     }
 
@@ -340,5 +358,6 @@ public sealed class CraftWatch
            && a.WasteNot == b.WasteNot && a.Innovation == b.Innovation && a.Veneration == b.Veneration && a.GreatStrides == b.GreatStrides
            && a.MuscleMemory == b.MuscleMemory && a.Manipulation == b.Manipulation && a.TrainedPerfectionAvailable == b.TrainedPerfectionAvailable
            && a.HeartAndSoulAvailable == b.HeartAndSoulAvailable && a.QuickInnovationAvailable == b.QuickInnovationAvailable
-           && a.TrainedPerfectionActive == b.TrainedPerfectionActive && a.HeartAndSoulActive == b.HeartAndSoulActive && a.Combo == b.Combo;
+           && a.TrainedPerfectionActive == b.TrainedPerfectionActive && a.HeartAndSoulActive == b.HeartAndSoulActive && a.Combo == b.Combo
+           && a.SteadyHandCharges == b.SteadyHandCharges && a.SteadyHand == b.SteadyHand && a.Expedience == b.Expedience;
 }

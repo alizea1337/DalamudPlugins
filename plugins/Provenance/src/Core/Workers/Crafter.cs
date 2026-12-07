@@ -879,6 +879,18 @@ internal sealed unsafe class Crafter
     }
 
     /// <summary>
+    /// <see cref="SteadyHandLeft"/> mid-craft: the duty action slot's own count when it can be read, as the balance can
+    /// count a use twice for a moment (the slot already lower, the use just confirmed); a slot not yet lower only counts one
+    /// more, which never takes a charge from the rotation.
+    /// </summary>
+    private int SteadyHandNow(CraftJob job)
+    {
+        var live = DutyActions.Charges(StellarSteadyHand);
+        var balance = core.SteadyHand.Balance;
+        return CosmicCraftActions.Left(job.SteadyHand, SteadyHandUsed, job.UseLiveCharges, live >= 0 ? live : balance.Known, balance.Uses);
+    }
+
+    /// <summary>
     /// The HQ ingredients a craft of this job gets, per ingredient of the recipe in its order (crystals left out, as
     /// Raphael takes them): the HQ ones in the bags go in first (see <see cref="Ingredients"/>). Null when the craft
     /// doesn't aim for HQ.
@@ -1179,7 +1191,7 @@ internal sealed unsafe class Crafter
             miracleWaitUntil = default;
             miracleSubmittedAt = null;
             DebugLog.Write("crafter", $"synthesis started: recipe {Current!.Recipe.RecipeId}, craft {doneThisJob + 1} of {Current.Crafts}, rotation {macro.Count} steps; "
-                                      + (watch != null ? (Current.Cosmic ? "checking each Cosmic crafting step" : "reacting to Good and Excellent steps") : "not reacting: " + notWatching));
+                                      + (watch != null ? (Current.Cosmic ? "checking each Cosmic crafting step" : "reacting to Good, Excellent and Poor steps") : "not reacting: " + notWatching));
             Status = L($"Crafting {core.Plans.Catalog!.ItemName(Current!.Recipe.ItemId)}");
             Go(Step.Acting);
             return;
@@ -1241,7 +1253,7 @@ internal sealed unsafe class Crafter
 
     /// <summary>
     /// A Cosmic craft whose mission lends Stellar Steady Hand: the charges its rotation was worked out for against what the
-    /// mission lends now (a rotation that uses the action can't be re-planned once the craft runs). True to click Synthesize;
+    /// mission lends now (a re-plan mid-craft can only spend fewer, never more). True to click Synthesize;
     /// otherwise it went to work the rotation out again, or stopped with nothing used up (<see cref="SteadyHandOpening"/>).
     /// </summary>
     private bool SteadyHandChecked(CraftJob job)
@@ -1488,9 +1500,9 @@ internal sealed unsafe class Crafter
             // numbers hold as long as they matched the game's.
             var updated = seenStep != stepIndexBefore;
             var final = updated ? seenQuality : w.Active ? w.PredictedQuality : -1;
-            DebugLog.Write("crafter", $"reacted {w.GoodReactions}× on Good, {w.ExcellentReactions}× on Excellent, {w.OtherReactions}× on other steps ({w.Replans} re-planned); final quality {final} (window {seenQuality}{(updated ? "" : " from before the last action")}, "
+            DebugLog.Write("crafter", $"reacted {w.GoodReactions}× on Good, {w.ExcellentReactions}× on Excellent, {w.PoorReactions}× on Poor, {w.OtherReactions}× on other steps ({w.Replans} re-planned); final quality {final} (window {seenQuality}{(updated ? "" : " from before the last action")}, "
                                       + $"simulator {w.PredictedQuality}{(w.Active ? "" : ", stopped: " + w.Stopped)}), planned {rotationQuality}");
-            if (ConditionReaction.Summary(w.GoodReactions, w.ExcellentReactions, final, rotationQuality, w.Replans, w.OtherReactions) is { } reacted) log(reacted, false);
+            if (ConditionReaction.Summary(w.GoodReactions, w.ExcellentReactions, final, rotationQuality, w.Replans, w.OtherReactions, w.PoorReactions) is { } reacted) log(reacted, false);
         }
         if (Current.Cosmic && (macro.Contains(StellarSteadyHand) || Current.UseLiveCharges && Current.SteadyHand > 0)) macro.Clear();
         DebugLog.Write("crafter", $"crafted {name} ({doneThisJob} of {Current.Crafts}), {actionsUsed} actions, rotation quality {LastQuality}, Steady Hand used {SteadyHandUsed}");
@@ -1539,7 +1551,6 @@ internal sealed unsafe class Crafter
         var job = Current!;
         why = "";
         if (!core.Config.Crafting.ReactToConditions) { why = "turned off"; return false; }
-        if (macro.Contains(StellarSteadyHand)) { why = "the rotation uses Stellar Steady Hand"; return false; }
         if ((job.Quality ?? (job.Hq ? -1 : 0)) == 0) { why = "no quality wanted"; return false; }
         if (job.Cosmic ? !CraftConditions.SupportedMask(CraftActions.ConditionMask(job.Recipe.RecipeId)) : !CraftActions.NormalConditions(job.Recipe.RecipeId))
         { why = "unsupported recipe conditions"; return false; }
@@ -1621,7 +1632,8 @@ internal sealed unsafe class Crafter
             serveKey = null;
             return;
         }
-        serveRequest = asked with { Specialist = asked.Specialist && sim.HeartAndSoul, Manipulation = asked.Manipulation && sim.Manipulation, SteadyHand = 0 };
+        // The Steady Hand charges stay: a re-plan may spend those the craft still has (the solve line says how many).
+        serveRequest = asked with { Specialist = asked.Specialist && sim.HeartAndSoul, Manipulation = asked.Manipulation && sim.Manipulation };
         serveSim = sim;
         serveKey = serveRequest.CacheKey;
         raphael.Server.Prepare(serveRequest, sim, serveKey);
@@ -1658,7 +1670,7 @@ internal sealed unsafe class Crafter
     }
 
     /// <summary>
-    /// Before the next action: the game's numbers against the simulator's, then on a Good or Excellent step maybe a change to
+    /// Before the next action: the game's numbers against the simulator's, then on a Good, Excellent or Poor step maybe a change to
     /// the rest of the rotation. False while waiting a moment for numbers that differ (the buffs can lag behind the window).
     /// </summary>
     private bool WatchStep(AtkUnitBase* synth)
@@ -1685,13 +1697,10 @@ internal sealed unsafe class Crafter
         var rest = rotation.GetRange(actionIndex, rotation.Count - actionIndex);
         // The step a re-plan already began with Heart and Soul or Quick Innovation: its actions stand.
         if (actionIndex <= replanCoversUntil || !w.CanReact(condition, rest)) return true;
-        // The rotation was worked out for other Steady Hand charges than the mission now lends (only a watched craft: one
-        // that uses the action has no watch, see the check before the synthesis starts).
-        if (Current.Cosmic && w.Backed && plannedFor is { } asked && (PlansWithout(Current) ? 0 : SteadyHandFor(Current)) != asked.SteadyHand)
-        {
-            w.Unback();
-            DebugLog.Write("crafter", $"step {actionIndex + 1}: the mission now lends {SteadyHandFor(Current)} Steady Hand, the rotation was planned with {asked.SteadyHand}");
-        }
+        // The mission lends fewer Stellar Steady Hand charges than the rest of the rotation counts on (the player or
+        // another craft used some): the prediction keeps what is left, so a re-plan or small edit spends no more.
+        if (Current.Cosmic && w.Predicted.SteadyHandCharges is var before && w.LimitSteadyHand(SteadyHandNow(Current)))
+            DebugLog.Write("crafter", $"step {actionIndex + 1}: the mission now lends {w.Predicted.SteadyHandCharges} Steady Hand, the rest counted on {before}");
         // A Cosmic Normal step whose rest Raphael already solved from this state: nothing to ask.
         switch (Replanning.ForStep(Current.Cosmic, condition, w.Backed, w.FailedSolves))
         {
@@ -1904,7 +1913,7 @@ internal sealed unsafe class Crafter
         if (wasteNot == 0) wasteNot = Param(WasteNotStatus);
         return new CraftReading(progress, quality, durability, (int)(me?.CurrentCp ?? 0), condition, Param(InnerQuietStatus), Param(InnovationStatus),
             Param(VenerationStatus), Param(GreatStridesStatus), wasteNot, Param(ManipulationStatus), Param(MuscleMemoryStatus),
-            Has(HeartAndSoulStatus), Has(TrainedPerfectionStatus));
+            Has(HeartAndSoulStatus), Has(TrainedPerfectionStatus), Has(SteadyHandStatus));
     }
 
     /// <summary>The run log's note about a rotation that falls short of HQ, once its HQ chance is known (or after a few seconds without).</summary>
