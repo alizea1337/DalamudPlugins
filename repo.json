@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Cosmic picks you tick, the Crafter page and the Cosmic log, aethernet hops, and flying in Shaaloani**\n\n- **Cosmic Exploration: Selected missions.** A ticked mission is no longer passed over while its rotation is still being worked out (ticked ones are worked out first), or because weather missions are switched off. Master missions for miners, botanists and fishers can be ticked too. A ticked mission that falls short of gold is judged again with your food and medicine and the mission's Stellar Steady Hand, and they are used for it when that reaches gold; otherwise the message says how far it gets. Ticks set while away from the planet now behave as the page says.\n- **Food and medicine.** The Cosmic page has a plain *Use food and medicine* setting for every goal, and so does the Crafter page.\n- **Crafter page.** It follows the Cosmic crafting log as well as the normal one, and crafts that recipe while its mission is under way.\n- **Scrip exchange.** Everything bought from one exchange window is bought in one visit: the window stays open from one item to the next and closes once at the end.\n- **Aethernet in towns.** Whether to take the aethernet is now worked out by travel time instead of a rough rule, so Provenance hops in Solution Nine and wherever else it saves time. A hop that doesn't work walks on instead of ending the trip, and a crystal that would save time but isn't attuned is named in the debug log.\n- **Flying in Shaaloani and Urqopacha.** The flight map for these zones could not be made, so every trip there walked. It now builds. Every zone builds its flight map again once, on the first visit after the update.\n- **Bug reports** list the stats each crafter's Cosmic missions are judged with.\r\n",
+    "Changelog": "**Provenance's own navigation only: vnavmesh is no longer needed**\n\n- **No navigation plugin needed.** Provenance's own navigation always moves your character now. The *Use Provenance's own navigation* switch is gone from the Navigation page, and the tour and Settings page no longer list vnavmesh.\n- **If you had switched to vnavmesh,** Provenance's own navigation now moves your character instead; there is nothing to set, and vnavmesh can be uninstalled. If it is still installed and steers the character during one of Provenance's trips, Provenance notices and stops the trip with the reason.\n- **After a game update** that changes the game's movement, a run that moves the character doesn't start and says to wait for a Provenance update; the Navigation page says so straight away.\n- **Town aethernet from the main crystal.** Trips can now take the aethernet from a town's main crystal even where its base keeps the ground some yalms away (Solution Nine, Kugane, the Crystarium, Old Sharlayan and others).\n- **Fewer pointless retries when stuck.** A trip that already stepped aside and found a new way no longer asks for the same way again before the next step, and a hunt's walk keeps its one more try.\n- **Run page.** The travel tools show this zone's map (\"Map: Ready\", \"Map: 40%\").\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.37.2.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.37.2/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.37.2/latest.zip",
+    "AssemblyVersion": "0.38.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.38.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.38.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1796598824
+    "LastUpdate": 1796602988
   }
 ]
