@@ -11,7 +11,14 @@ namespace Provenance.Core.Logic.Crafting;
 public sealed record ServeReady(int Ms, int InitialQuality, int RecipeMaxQuality, SimSettings? Settings);
 
 public enum ServeOutcome { Solved, NoSolution, Error }
-public enum ReplanValidity { Current, ReadAgain, StepChanged }
+/// <summary>
+/// A re-plan's answer against the synthesis as it is now: the step and numbers it was asked for (current), the same step
+/// with other numbers (read again), the step data unreadable for a moment (read again next frame), or another step.
+/// </summary>
+public enum ReplanValidity { Current, ReadAgain, StepChanged, Unreadable }
+
+/// <summary>Whether a re-plan may be sent from the step as read: yes, wait a frame for readable step data, or not at all.</summary>
+public enum StepDispatch { Send, Wait, Skip }
 
 /// <summary>What a Cosmic step does about re-planning: ask Raphael, follow the rotation as it stands, or let the cheap reaction take it.</summary>
 public enum ReplanStep { Ask, Follow, Cheap }
@@ -120,9 +127,22 @@ public static class ServeProtocol
 /// </summary>
 public static class Replanning
 {
-    public static ReplanValidity CheckStep(int requestedStep, CraftReading requested, int step, CraftReading live)
-        => step < 0 || step != requestedStep ? ReplanValidity.StepChanged
+    /// <summary>How long unreadable step data is read again before deciding without it.</summary>
+    public static readonly TimeSpan StepReread = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The answer to a re-plan asked at step <paramref name="requestedStep"/> (read at dispatch, so valid) with
+    /// <paramref name="requested"/>, against the step now. A change needs a readable step that differs; step data unreadable
+    /// for <paramref name="unreadableFor"/> is read again until <see cref="StepReread"/>, and only then taken as changed.
+    /// </summary>
+    public static ReplanValidity CheckStep(int requestedStep, CraftReading requested, int step, CraftReading live, TimeSpan unreadableFor)
+        => step < 0 ? unreadableFor < StepReread ? ReplanValidity.Unreadable : ReplanValidity.StepChanged
+            : step != requestedStep ? ReplanValidity.StepChanged
             : live == requested ? ReplanValidity.Current : ReplanValidity.ReadAgain;
+
+    /// <summary>No solve is sent from an unreadable step: it's read again until <see cref="StepReread"/>, then the step goes without one.</summary>
+    public static StepDispatch DispatchStep(int step, TimeSpan unreadableFor)
+        => step >= 0 ? StepDispatch.Send : unreadableFor < StepReread ? StepDispatch.Wait : StepDispatch.Skip;
 
     /// <summary>Re-plans on Normal steps that may fail in a row before Normal steps stop asking for the rest of the craft.</summary>
     public const int NormalStepRetries = 2;

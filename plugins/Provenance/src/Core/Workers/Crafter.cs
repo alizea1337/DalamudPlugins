@@ -96,6 +96,8 @@ internal sealed unsafe class Crafter
     private (long Id, Task<ServeAnswer> Answer, DateTime Since, int Step, CraftReading Reading, bool Refusal)? replanning;
     /// <summary>A re-plan began with actions that take no step (Heart and Soul): the actions up to here are on its step still, not re-planned again.</summary>
     private int replanCoversUntil = -1;
+    /// <summary>Since when the Synthesis window's step number can't be read (default: it can).</summary>
+    private DateTime stepUnreadSince;
     /// <summary>The first action of the rotation a full re-plan wrote (-1: none this craft).</summary>
     private int replannedFrom = -1;
     /// <summary>The actions for this craft, including changes made for its live conditions.</summary>
@@ -1683,14 +1685,41 @@ internal sealed unsafe class Crafter
             : Replanning.Blocked(w.Predicted, raphael.Server.NotReady(serveKey));
         // Heart and Soul and Quick Innovation only with a Crafter's Delineation for each, and not after the game refused one.
         var from = Replanning.WithoutSpecialist(w.Predicted, specialistRefused || GameState.Delineations < DelineationsPerCraft);
+        // A Cosmic re-plan is checked against its step when it comes back: never sent from a step that can't be read.
+        var stepIndex = synth->AtkValues[15].Int;
+        if (blocked == null && Current.Cosmic)
+            switch (Replanning.DispatchStep(stepIndex, UnreadFor(stepIndex)))
+            {
+                case StepDispatch.Wait:
+                    // This step is read and checked again next frame.
+                    watchedAt = -1;
+                    Wait(0.05);
+                    return false;
+                case StepDispatch.Skip:
+                    blocked = "the synthesis step couldn't be read";
+                    break;
+            }
         if (blocked == null && raphael.Server.Solve(serveKey!, from, condition) is { } sent)
         {
-            replanning = (sent.Id, sent.Answer, DateTime.UtcNow, synth->AtkValues[15].Int, reading, false);
+            replanning = (sent.Id, sent.Answer, DateTime.UtcNow, stepIndex, reading, false);
             Wait(0.05);
             return false;
         }
         CheapReaction(condition, blocked ?? "Raphael is busy");
         return true;
+    }
+
+    /// <summary>How long the step number has been unreadable, counting this read (zero when it's readable).</summary>
+    private TimeSpan UnreadFor(int stepIndex)
+    {
+        var now = DateTime.UtcNow;
+        if (stepIndex >= 0)
+        {
+            stepUnreadSince = default;
+            return TimeSpan.Zero;
+        }
+        if (stepUnreadSince == default) stepUnreadSince = now;
+        return now - stepUnreadSince;
     }
 
     /// <summary>
@@ -1705,7 +1734,8 @@ internal sealed unsafe class Crafter
         if (Current!.Cosmic)
         {
             var liveStep = synth->AtkValuesCount > 15 ? synth->AtkValues[15].Int : -1;
-            var validity = Replanning.CheckStep(step, requested, liveStep, liveStep < 0 ? default : ReadStep(synth));
+            var validity = Replanning.CheckStep(step, requested, liveStep, liveStep < 0 ? default : ReadStep(synth), UnreadFor(liveStep));
+            if (validity == ReplanValidity.Unreadable) { Wait(0.05); return false; }
             if (validity != ReplanValidity.Current)
             {
                 raphael.Server.GiveUp(id);

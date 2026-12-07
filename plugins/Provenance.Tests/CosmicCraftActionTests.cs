@@ -1,3 +1,4 @@
+using System;
 using Provenance.Core.Logic.Crafting;
 using Xunit;
 
@@ -82,10 +83,11 @@ public class CosmicCraftActionTests
     public void UseASolverAnswerOnlyForTheStepAndReadingItWasRequestedFor()
     {
         var start = default(CraftReading) with { Quality = 200, Cp = 540, ConditionCode = 1 };
-        Assert.Equal(ReplanValidity.Current, Replanning.CheckStep(3, start, 3, start));
-        Assert.Equal(ReplanValidity.ReadAgain, Replanning.CheckStep(3, start, 3, start with { ConditionCode = 5 }));
-        Assert.Equal(ReplanValidity.ReadAgain, Replanning.CheckStep(3, start, 3, start with { Cp = 510 }));
-        Assert.Equal(ReplanValidity.StepChanged, Replanning.CheckStep(3, start, 4, start));
-        Assert.Equal(ReplanValidity.StepChanged, Replanning.CheckStep(3, start, -1, default));
+        Assert.Equal(ReplanValidity.Current, Replanning.CheckStep(3, start, 3, start, TimeSpan.Zero));
+        Assert.Equal(ReplanValidity.ReadAgain, Replanning.CheckStep(3, start, 3, start with { ConditionCode = 5 }, TimeSpan.Zero));
+        Assert.Equal(ReplanValidity.ReadAgain, Replanning.CheckStep(3, start, 3, start with { Cp = 510 }, TimeSpan.Zero));
+        Assert.Equal(ReplanValidity.StepChanged, Replanning.CheckStep(3, start, 4, start, TimeSpan.Zero));
+        // Unreadable step data is read again for a moment before it counts as a change (CraftStepReadTests).
+        Assert.Equal(ReplanValidity.StepChanged, Replanning.CheckStep(3, start, -1, default, Replanning.StepReread));
     }
 }
