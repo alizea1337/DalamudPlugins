@@ -94,6 +94,26 @@ public sealed class CraftWatch
         if (condition == CraftCondition.Normal) FailedSolves++;
     }
 
+    /// <summary>
+    /// The game refused this action: the prediction goes on without it and what it rules out (<see cref="Refusal.RuledOut"/>),
+    /// and the rest is unbacked. False, with nothing changed, when what it rules out isn't known.
+    /// </summary>
+    public bool RuleOut(uint raphaelId)
+    {
+        if (!Active || RaphaelSim.FromId(raphaelId) is not { } a || Refusal.RuledOut(predicted, a) is not { } adjusted) return false;
+        predicted = adjusted;
+        Unback();
+        return true;
+    }
+
+    /// <summary>Raphael's answer after a refusal replaced the rest of the rotation (<see cref="Refusal.Settle"/>).</summary>
+    public void RefusalReplanned(CraftCondition condition)
+    {
+        Count(condition);
+        Replans++;
+        SolveTaken(condition);
+    }
+
     /// <summary>Raphael's answer from this very state is the rest as it stands (it backs it, taken or not).</summary>
     private void SolveTaken(CraftCondition condition)
     {

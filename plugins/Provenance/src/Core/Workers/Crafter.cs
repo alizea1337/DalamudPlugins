@@ -89,8 +89,11 @@ internal sealed unsafe class Crafter
     private SimSettings? serveSim;
     /// <summary><see cref="serveRequest"/>'s key, worked out once (the serve process is kept alive with it every frame).</summary>
     private string? serveKey;
-    /// <summary>A re-plan sent to Raphael for the step at <see cref="actionIndex"/>, waited for up to <see cref="Replanning.Wait"/>.</summary>
-    private (long Id, Task<ServeAnswer> Answer, DateTime Since, int Step, CraftReading Reading)? replanning;
+    /// <summary>
+    /// A re-plan sent to Raphael for the step at <see cref="actionIndex"/>, waited for up to <see cref="Replanning.Wait"/>.
+    /// <c>Refusal</c>: asked because the game refused the action at <see cref="actionIndex"/> (<see cref="Refusal"/>).
+    /// </summary>
+    private (long Id, Task<ServeAnswer> Answer, DateTime Since, int Step, CraftReading Reading, bool Refusal)? replanning;
     /// <summary>A re-plan began with actions that take no step (Heart and Soul): the actions up to here are on its step still, not re-planned again.</summary>
     private int replanCoversUntil = -1;
     /// <summary>The first action of the rotation a full re-plan wrote (-1: none this craft).</summary>
@@ -1320,6 +1323,15 @@ internal sealed unsafe class Crafter
             // Not for an action a reaction put in: the plan itself is fine.
             var putIn = !fallback && (actionIndex == addedAt || replannedFrom >= 0 && actionIndex >= replannedFrom);
             if (!putIn) solveAgainAfterCraft = true;
+            // A Cosmic craft whose refusal the worker can model asks Raphael at once from the state without it; nothing of
+            // the old rest goes to the game until that is settled (ReplanArrived).
+            if (!fallback && RefusalReplan(raphaelId, synth))
+            {
+                log(L($"Couldn't use {CurrentAction} ({why}); going on without it."), true);
+                LastQuality = -1;
+                deadline = default;
+                return;
+            }
             StopWatching($"the game refused {CurrentAction}");
             DebugLog.Write("crafter", $"[!] step {actionIndex + 1}/{rotation.Count} {CurrentAction} ({id}) refused: {GameState.ActionStatus(type, id)}; "
                                       + $"step in the window {stepIndex}, animation lock {ActionManager.Instance()->AnimationLock:0.00}, specialist {GameState.SpecialistEquipped()}, "
@@ -1620,7 +1632,7 @@ internal sealed unsafe class Crafter
         var from = Replanning.WithoutSpecialist(w.Predicted, specialistRefused || GameState.Delineations < DelineationsPerCraft);
         if (blocked == null && raphael.Server.Solve(serveKey!, from, condition) is { } sent)
         {
-            replanning = (sent.Id, sent.Answer, DateTime.UtcNow, synth->AtkValues[15].Int, reading);
+            replanning = (sent.Id, sent.Answer, DateTime.UtcNow, synth->AtkValues[15].Int, reading, false);
             Wait(0.05);
             return false;
         }
@@ -1634,7 +1646,7 @@ internal sealed unsafe class Crafter
     /// </summary>
     private bool ReplanArrived(AtkUnitBase* synth)
     {
-        var (id, answer, since, step, requested) = replanning!.Value;
+        var (id, answer, since, step, requested, refusal) = replanning!.Value;
         var condition = (CraftCondition)requested.ConditionCode;
         var w = watch!;
         if (Current!.Cosmic)
@@ -1650,10 +1662,12 @@ internal sealed unsafe class Crafter
                     Fail(L("The synthesis step changed while planning. Finish this craft manually."), reviewResult: true);
                     return false;
                 }
+                if (refusal) { RefusalFallback("the game's numbers changed while planning"); return true; }
                 watchedAt = -1;
                 return true;
             }
         }
+        if (refusal) return RefusalArrived(id, answer, since, condition);
         if (!answer.IsCompleted)
         {
             if (DateTime.UtcNow - since < Replanning.Wait) { Wait(0.05); return false; }
@@ -1694,6 +1708,62 @@ internal sealed unsafe class Crafter
                                   + (changed ? $"{actions.Count} actions from here, {string.Join(" ", actions.Take(3).Select(CraftActions.Name))}…" : "the rotation stays")
                                   + $"; predicted quality {w.Shown(quality)}, cheap reaction {w.Shown(beaten)}");
         return true;
+    }
+
+    /// <summary>
+    /// The game refused the action at <see cref="actionIndex"/> of a Cosmic craft: when the worker can model the refusal and
+    /// the solver is ready, the watch goes on without it and Raphael is asked from the step as the game shows it, whatever
+    /// action comes next (a following one that takes no step, too). False: the guarded fallback takes it, as on any craft.
+    /// </summary>
+    private bool RefusalReplan(uint raphaelId, AtkUnitBase* synth)
+    {
+        if (watch is not { Active: true } w || RaphaelSim.FromId(raphaelId) is not { } refused) return false;
+        var modelled = Refusal.RuledOut(w.Predicted, refused) != null;
+        var ready = serveKey != null && Replanning.Blocked(w.Predicted, raphael.Server.NotReady(serveKey)) == null;
+        // The step was checked against the prediction before this action (watchedAt): that is the state asked from.
+        var stepIndex = synth->AtkValuesCount > 15 ? synth->AtkValues[15].Int : -1;
+        if (!Refusal.Replans(Current!.Cosmic, watchedAt == actionIndex && stepIndex >= 0, Essential.Contains(raphaelId), modelled, ready)) return false;
+        w.RuleOut(raphaelId);
+        var from = Replanning.WithoutSpecialist(w.Predicted, specialistRefused || GameState.Delineations < DelineationsPerCraft);
+        if (raphael.Server.Solve(serveKey!, from, stepCondition) is not { } sent) return false;
+        // A re-plan's cover of this step (Heart and Soul first) no longer stands.
+        replanCoversUntil = -1;
+        replanning = (sent.Id, sent.Answer, DateTime.UtcNow, stepIndex, ReadStep(synth), true);
+        DebugLog.Write("crafter", $"step {actionIndex + 1} is {stepCondition}: {CraftActions.Name(raphaelId)} refused, asking Raphael from {Replanning.Summary(w.Predicted, w.Settings)} without it");
+        return true;
+    }
+
+    /// <summary>Raphael's answer after a refusal (<see cref="Refusal.Settle"/>): true once it's settled.</summary>
+    private bool RefusalArrived(long id, Task<ServeAnswer> answer, DateTime since, CraftCondition condition)
+    {
+        var w = watch!;
+        var expired = DateTime.UtcNow - since >= Replanning.Wait || answer.IsCompleted && !answer.IsCompletedSuccessfully;
+        var oldTail = rotation.GetRange(actionIndex + 1, rotation.Count - actionIndex - 1);
+        var outcome = Refusal.Settle(w.Settings, w.Predicted, oldTail, answer.IsCompletedSuccessfully ? answer.Result : null, expired, condition);
+        if (outcome.Step == RefusalStep.Wait) { Wait(0.05); return false; }
+        replanning = null;
+        if (outcome.Step == RefusalStep.Skip)
+        {
+            raphael.Server.GiveUp(id);
+            RefusalFallback(outcome.Why);
+            return true;
+        }
+        rotation.RemoveRange(actionIndex, rotation.Count - actionIndex);
+        rotation.AddRange(outcome.Actions);
+        replannedFrom = replannedFrom < 0 ? actionIndex : Math.Min(replannedFrom, actionIndex);
+        var lead = RaphaelSim.FromIds(outcome.Actions) is { } sim ? Replanning.LeadingNonSteps(sim) : 0;
+        if (lead > 0) replanCoversUntil = actionIndex + lead;
+        w.RefusalReplanned(condition);
+        DebugLog.Write("crafter", $"step {actionIndex + 1} is {condition}: re-planned after the refusal in {(int)(DateTime.UtcNow - since).TotalMilliseconds} ms: "
+                                  + $"{outcome.Actions.Count} actions from here, {string.Join(" ", outcome.Actions.Take(3).Select(CraftActions.Name))}...; predicted quality {w.Shown(outcome.Quality)}");
+        return true;
+    }
+
+    /// <summary>The refusal's re-plan wasn't taken: stop following the craft and go on without the refused action, as on any craft.</summary>
+    private void RefusalFallback(string why)
+    {
+        StopWatching($"the game refused {CurrentAction}; its re-plan wasn't taken: {why}");
+        actionIndex++;
     }
 
     /// <summary>The cheap reaction (<see cref="ConditionReaction"/>) takes this step, with why it wasn't re-planned (debug log).</summary>
