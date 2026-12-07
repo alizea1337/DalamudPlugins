@@ -36,9 +36,16 @@ public class NavLandingSpotTests
         public Func<Vector3, float>? FloodCost;
         /// <summary>Every walk between two points goes this far out to the side halfway (0: straight).</summary>
         public float Detour;
+        /// <summary>The underside of what hangs over a point (null: open sky), as the flight map keeps its margin below it.</summary>
+        public Func<Vector3, float?> Overhead = _ => null;
         public int Walks, Flights, Flooded;
 
         private float GroundAt(Vector3 p) => Roof(p) ? 3f : 0f;
+
+        /// <summary>The flight map's room above a line: up to its margin (1.5) below what hangs over it; open sky can't tell.</summary>
+        public float? FreeHeight(Vector3 from, Vector3 to)
+            => MathF.Min(Overhead(from) ?? float.PositiveInfinity, Overhead(to) ?? float.PositiveInfinity) is var under && float.IsFinite(under)
+                ? MathF.Max(0, under - 1.5f - MathF.Max(from.Y, to.Y)) : null;
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
         {
@@ -168,6 +175,50 @@ public class NavLandingSpotTests
         var roofed = new Field { Roof = p => MathF.Abs(p.X) < 0.8f && MathF.Abs(p.Z) < 0.8f && p.Y > 0.5f };
         for (var seed = 1; seed <= 5; seed++)
             Assert.Equal(new Vector3(0, 0, -1.5f), Landed(Plan(roofed, FromAfar(), new TripVariation(seed, Exact: true))).Landing);
+    }
+
+    /// <summary>
+    /// Heritage Found's Electrope Strike aetheryte, as a report found it: the crystal's collider (one no mount lands on) hangs 3.7 yalms
+    /// over the base round it, so a mount that comes down beside the crystal can neither be set down nor climb straight out. Here
+    /// something hangs 3.7 up over everything within 3 yalms of the goal.
+    /// </summary>
+    private static Field UnderACrystal() => new() { Overhead = p => p.X * p.X + p.Z * p.Z < 9f ? 3.7f : null };
+
+    [Fact]
+    public void AMountIsNeverBroughtDownUnderSomethingHangingLowOverTheGroundEvenAtTheGoal()
+    {
+        var maps = UnderACrystal();
+        // A spot to craft at the aetheryte (within 7) and an NPC under the overhang itself (within 1): every way of choosing a landing.
+        foreach (var range in new[] { 7f, 1f })
+            foreach (var variation in new[] { new TripVariation(1), new TripVariation(1, Exact: true), new TripVariation(1) { TakeBest = true } })
+                for (var seed = 1; seed <= 20; seed++)
+                {
+                    var r = FromAfar() with { Range = range };
+                    var plan = Plan(maps, r, variation with { Seed = seed });
+                    var (landing, _) = Landed(plan);
+                    Assert.True(new Vector2(landing.X, landing.Z).Length() >= 3f, $"range {range}, {variation with { Seed = seed }}: lands under the overhang at {landing}");
+                    Assert.True(TripPlanner.GetsThere(plan.Legs[^1].Points[^1], Goal, r.Range), $"range {range}, seed {seed}: ends at {plan.Legs[^1].Points[^1]}");
+                }
+    }
+
+    [Fact]
+    public void AfterTheGameRefusedALandingNoPlanOfTheTripComesDownNearItAndTheReplayCarriesIt()
+    {
+        var maps = new Field();
+        var refused = new Vector3(0, 0, 0);
+        foreach (var variation in new[] { new TripVariation(1), new TripVariation(1, Exact: true), new TripVariation(1) { TakeBest = true } })
+            for (var seed = 1; seed <= 20; seed++)
+            {
+                var v = variation with { Seed = seed, RefusedLanding = refused };
+                var plan = Plan(maps, FromAfar(), v);
+                var (landing, _) = Landed(plan);
+                Assert.True(Vector3.Distance(landing, refused) >= LandingChoice.AwayFromRefused, $"{v}: lands at {landing}");
+                Assert.True(TripPlanner.GetsThere(plan.Legs[^1].Points[^1], Goal, 1f), $"{v}: ends at {plan.Legs[^1].Points[^1]}");
+            }
+
+        var line = TripReplay.Arguments(1191, FromAfar(), new TripVariation(5) { RefusedLanding = new Vector3(-216.5f, 31.39f, 123.34f) }, null);
+        Assert.Contains("--refused-landing -216.5/31.39/123.34", line);
+        Assert.Equal(new Vector3(-216.5f, 31.39f, 123.34f), TripReplay.Read(line.Split(' ')).Variation.RefusedLanding);
     }
 
     [Fact]

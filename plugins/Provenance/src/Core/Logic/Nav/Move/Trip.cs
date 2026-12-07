@@ -224,6 +224,13 @@ public sealed partial class Trip
     private int landedAway;
     /// <summary>Came down away from its spot: the way on from there is being worked out.</summary>
     private bool downElsewhere;
+    /// <summary>
+    /// The landing the game wouldn't set the mount down on (null: none so far): the trip works out a way to land elsewhere once, and a
+    /// second refusal ends it (<see cref="TripVariation.RefusedLanding"/>).
+    /// </summary>
+    private Vector3? refusedLanding;
+    /// <summary>Still up after a refused landing: the way to land elsewhere is being worked out.</summary>
+    private bool upAfterRefusal;
     /// <summary>The time real time was last counted up to (<see cref="Clock"/>), and whether the character was mounted then.</summary>
     private double clockAt = double.NaN;
     private bool clockMounted;
@@ -239,7 +246,7 @@ public sealed partial class Trip
         get
         {
             if (Over) return false;
-            if (Phase == TripPhase.Replanning) return downElsewhere || awaitFeet;
+            if (Phase == TripPhase.Replanning) return downElsewhere || upAfterRefusal || awaitFeet;
             if (Phase == TripPhase.Planning) return false;
             for (var i = leg; i < legs.Count; i++)
                 if (legs[i] is { Kind: LegKind.Fly, Land: true } or { Kind: LegKind.Crossing }) return true;
@@ -321,6 +328,7 @@ public sealed partial class Trip
         Keep = stuckReplan ? null : PassedThrough() ? Plain(Chosen) : Chosen, Through = stuckReplan || PassedThrough() ? null : through,
         TakeBest = stuckReplan, BowSide = bowSide, Raise = raise,
         RaisedBy = RaisedNow(), EndSpot = endSpot, Landing = landing, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
+        RefusedLanding = refusedLanding,
     };
 
     /// <summary>
@@ -507,6 +515,7 @@ public sealed partial class Trip
         if (plan.Note.Length > 0) Note = plan.Note;
         var again = Phase == TripPhase.Replanning;
         downElsewhere = false;
+        upAfterRefusal = false;
         var swap = unfinishedRetarget.HasValue;
         unfinishedRetarget = null;
         legs = plan.Legs;
@@ -1131,7 +1140,19 @@ public sealed partial class Trip
         var press = Try(s, LandTry, TripPress.Dismount);
         if (press == null)
         {
-            Fail(L($"Couldn't land at {NavText.Where(s.Position)}."));
+            // Still up after Dismount twice: the game won't set the mount down here (Heritage Found's aetheryte base). Bringing it down on
+            // the same spot again does nothing, so once the way is worked out again with no landing near this one.
+            if (refusedLanding is { } before)
+            {
+                Fail(L($"The game wouldn't let the mount land at {NavText.Where(before)}, nor at {NavText.Where(spot)}."));
+                return TripOrder.Still();
+            }
+            refusedLanding = spot;
+            landing = null;
+            upAfterRefusal = true;
+            Note = L($"The game wouldn't let the mount land at {NavText.Where(spot)}; landing elsewhere.");
+            Enter(TripPhase.Replanning, s.Time);
+            replanAsked = false;
             return TripOrder.Still();
         }
         if (press == TripPress.Dismount) LandPressed(s.Time);

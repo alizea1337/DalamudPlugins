@@ -31,6 +31,13 @@ public static class LandingChoice
     public const float AwayFromBlocked = 2f;
 
     /// <summary>
+    /// A landing the game wouldn't set the mount down on (<see cref="TripVariation.RefusedLanding"/>) keeps every later landing of the
+    /// trip at least this far from it, however it is chosen: what refused it (something hanging over the ground there) reaches round
+    /// it, and a mount is wide. A starting value.
+    /// </summary>
+    public const float AwayFromRefused = 4f;
+
+    /// <summary>
     /// With no landing under the flight's own end to fall back on (a roof or a ledge there), the draw leaves this many of the plan's
     /// landing checks to the search for the first spot that works.
     /// </summary>

@@ -1675,7 +1675,8 @@ public static class TripPlanner
         var below = end.Medium == AirMedium.Air ? maps.GroundUnder(end.Position, LandDepth) : new NavAnswer<float?>(NavStatus.Ready, null);
         if (!below.IsReady) return (NotAnswered(below.Status, L("the ground where the flight lands")), "");
         var airborneGoal = below.Value == null;
-        if (below.Value is { } floor)
+        // Ground the mount can't be brought down on (overhung, or refused before) is no landing: one is looked for nearby instead.
+        if (below.Value is { } floor && Landable(maps, end.Position, new Vector3(end.Position.X, floor, end.Position.Z), variation))
         {
             var landing = new Vector3(end.Position.X, floor, end.Position.Z);
             var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
@@ -1748,6 +1749,25 @@ public static class TripPlanner
     private sealed record Landed(Vector3 At, TripPlan Plan, float Walk);
 
     /// <summary>
+    /// The free air over a landing must reach at least this high above its ground, in yalms (the flight map keeps its margin, 1.5,
+    /// below whatever hangs overhead, so that is 4.5 clear). Less, and something hangs over the ground there: an aetheryte's crystal
+    /// over the base round it (Heritage Found's Electrope Strike: 3.7 clear) is a collider no mount is set down under. The game kept
+    /// the mount up there after Dismount, and it couldn't climb straight out either. A starting value.
+    /// </summary>
+    internal const float LandingRoom = 3f;
+
+    /// <summary>
+    /// Whether the mount can be brought down on <paramref name="landing"/> from the free air <paramref name="free"/> over it: enough
+    /// room overhead (<see cref="LandingRoom"/>; a map that can't tell counts as enough), and not near a landing the game refused this
+    /// trip (<see cref="TripVariation.RefusedLanding"/>).
+    /// </summary>
+    private static bool Landable(ITripMaps maps, Vector3 free, Vector3 landing, TripVariation variation)
+    {
+        if (variation.RefusedLanding is { } refused && Vector3.Distance(landing, refused) < LandingChoice.AwayFromRefused) return false;
+        return maps.FreeHeight(free, free) is not { } room || free.Y + room - landing.Y >= LandingRoom;
+    }
+
+    /// <summary>
     /// A landing on the goal's own ground: out along a walk from the goal (towards the character's ground), the first
     /// point with free air over it that the flight reaches and that comes down on that same ground, checked by a walk
     /// from it to the goal. Where the landing varies (<see cref="LandingVaries"/>) it is drawn among the spots instead
@@ -1783,7 +1803,7 @@ public static class TripPlanner
             if (!below.IsReady) { status = below.Status; continue; }
             if (below.Value is not { } floor || MathF.Abs(floor - at.Y) > level) continue;
             var landing = new Vector3(free.X, floor, free.Z);
-            if (tried.Exists(t => SameLanding(t, landing))) continue;
+            if (tried.Exists(t => SameLanding(t, landing)) || !Landable(maps, free, landing, variation)) continue;
             if (++checks > LandingChecks) break;
             var walk = await maps.WalkOnFloor(landing, r.To, cancel).ConfigureAwait(false);
             if (!walk.IsReady) { status = walk.Status; continue; }
@@ -1834,7 +1854,7 @@ public static class TripPlanner
             if (!below.IsReady) { status = below.Status; continue; }
             if (below.Value is not { } floor || MathF.Abs(floor - at.Y) > level) continue;
             var landing = new Vector3(free.X, floor, free.Z);
-            if (spots.Exists(s => SameLanding(s.Landing, landing))) continue;
+            if (spots.Exists(s => SameLanding(s.Landing, landing)) || !Landable(maps, free, landing, variation)) continue;
             var guess = along >= 0 ? along + Flat(free, at) : Flat(landing, r.To);
             spots.Add((landing, free, guess));
             cheapest = MathF.Min(cheapest, guess);

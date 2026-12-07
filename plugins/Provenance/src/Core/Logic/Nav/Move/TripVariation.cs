@@ -100,6 +100,12 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     /// </summary>
     public Vector3? BlockedLanding { get; init; }
 
+    /// <summary>
+    /// The landing the game wouldn't set the mount down on (null: none): Dismount was pressed over it and the mount stayed up. No later
+    /// plan of the trip comes down near it (<see cref="LandingChoice.AwayFromRefused"/>), however it chooses its landing.
+    /// </summary>
+    public Vector3? RefusedLanding { get; init; }
+
     /// <summary>The draws for one kind of variation: they depend on the seed and the kind only.</summary>
     public TripRandom Stream(TripStream kind) => new(Seed, kind);
 

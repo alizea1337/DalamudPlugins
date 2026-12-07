@@ -456,6 +456,9 @@ public class NavMoveTripTests
 
         var noLanding = new Sim { LandWorks = false, Manual = false };
         var landing = Started(noLanding, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
+        noLanding.Run(landing, 60, t => t.Phase == TripPhase.Replanning);
+        // Refused: tried once more elsewhere (the way down to it as the re-plan), refused again.
+        landing.Planned(new TripPlan(new[] { new TripLeg(LegKind.Fly, new[] { noLanding.At, new Vector3(6, TripPlanner.Hover, 200) }, AirMode.Fly, Land: true) }, false, "", null), noLanding.T);
         noLanding.Run(landing, 60);
         Assert.Equal(TripPhase.Failed, landing.Phase);
         Assert.NotNull(SampleOf(landing, MoveMeasure.TakeOffStandingAuto));
@@ -1178,13 +1181,43 @@ public class NavMoveTripTests
     }
 
     [Fact]
-    public void ALandingThatFailsTwiceEndsTheTripWithAReason()
+    public void ALandingTheGameRefusesIsTriedOnceElsewhereThenTheTripEndsWithAReason()
     {
+        // Dismount pressed twice over the spot and the mount stays up (Heritage Found's aetheryte base): the way is worked out again,
+        // with no landing near that spot, not brought down on it once more.
         var sim = new Sim { LandWorks = false };
         var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true), Flight());
-        sim.Run(trip, 90);
+        sim.Run(trip, 90, t => t.Phase == TripPhase.Replanning);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Equal(2, sim.Presses.Count(p => p == TripPress.Dismount));
+        Assert.Equal(new Vector3(0, 0, 200), trip.Variation.RefusedLanding);
+        Assert.Null(trip.Variation.Landing);
+        Assert.Contains("200", trip.Note);
+
+        // The second landing is refused too: the trip ends, naming both.
+        var elsewhere = new Vector3(6, 0, 200);
+        trip.Planned(new TripPlan(new[] { new TripLeg(LegKind.Fly, new[] { sim.At, elsewhere + new Vector3(0, TripPlanner.Hover, 0) }, AirMode.Fly, Land: true) }, false, "", null), sim.T);
+        sim.Run(trip, 60);
         Assert.Equal(TripPhase.Failed, trip.Phase);
-        Assert.Contains("land", trip.Failure);
+        Assert.Equal(4, sim.Presses.Count(p => p == TripPress.Dismount));
+        Assert.Contains("0, 0, 200", trip.Failure);
+        Assert.Contains("6, 0, 200", trip.Failure);
+    }
+
+    [Fact]
+    public void ALandingRefusedOnceAndTakenElsewhereEndsTheTripThere()
+    {
+        var sim = new Sim { LandWorks = false };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, range: 7f), Flight());
+        sim.Run(trip, 90, t => t.Phase == TripPhase.Replanning);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        sim.LandWorks = true;
+        var elsewhere = new Vector3(6, 0, 200);
+        trip.Planned(new TripPlan(new[] { new TripLeg(LegKind.Fly, new[] { sim.At, elsewhere + new Vector3(0, TripPlanner.Hover, 0) }, AirMode.Fly, Land: true) }, false, "", null), sim.T);
+        sim.Run(trip, 60);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.False(sim.Flying);
+        Assert.True(Vector3.Distance(sim.At, elsewhere) <= 1.5f, $"came down at {sim.At}");
     }
 
     [Fact]
