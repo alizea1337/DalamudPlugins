@@ -66,6 +66,18 @@ public class CosmicCraftActionTests
     public void SteadyHandRequiresItsSynthesisStepAndStatus(int before, int step, bool effect, bool expired, SteadyHandConfirmation expected)
         => Assert.Equal(expected, CosmicCraftActions.ConfirmSteadyHand(before, step, effect, expired));
 
+    [Theory]
+    [InlineData(100363u)] // Rapid Synthesis
+    [InlineData(100355u)] // Hasty Touch
+    [InlineData(100451u)] // Daring Touch
+    public void ChanceActionsNeedTheEffectOnTheirOwnStepEvenAfterAConfirmedOpener(uint action)
+    {
+        Assert.Equal(SteadyHandConfirmation.Applied, CosmicCraftActions.ConfirmSteadyHand(2, 3, true, false));
+        Assert.True(CosmicCraftActions.CanUseAtCurrentStep(action, steadyHandActive: true));
+        Assert.False(CosmicCraftActions.CanUseAtCurrentStep(action, steadyHandActive: false));
+        Assert.True(CosmicCraftActions.CanUseAtCurrentStep(100001, steadyHandActive: false)); // Basic Synthesis
+    }
+
     [Fact]
     public void UseASolverAnswerOnlyForTheStepAndReadingItWasRequestedFor()
     {

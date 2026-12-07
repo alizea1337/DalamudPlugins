@@ -2935,7 +2935,7 @@
  "The selected item needs a higher level or a saved gathering gearset.": "Der gewählte Gegenstand erfordert eine höhere Stufe oder ein gespeichertes Sammler-Ausrüstungsset.",
  "The selected recipe became unavailable.": "Das gewählte Rezept ist nicht mehr verfügbar.",
  "The selected recipe changed before synthesis.": "Das gewählte Rezept hat sich vor der Herstellung geändert.",
- "{0} did not take effect. Finishing with Basic Synthesis.": "„{0}“ wurde nicht wirksam. Die Herstellung wird mit der Basisherstellung beendet.",
+ "{0} is not active. Finishing with Basic Synthesis.": "„{0}“ ist nicht aktiv. Die Herstellung wird mit der Basisherstellung beendet.",
  "The synthesis step changed while planning. Finish this craft manually.": "Der Arbeitsschritt hat sich während der Planung geändert. Schließe diese Herstellung von Hand ab.",
  "The selected recipe is unavailable.": "Das gewählte Rezept ist nicht verfügbar.",
  "The selected record changed before appraisal.": "Die gewählte Aufzeichnung hat sich vor der Schätzung geändert.",

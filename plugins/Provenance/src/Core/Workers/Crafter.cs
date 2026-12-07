@@ -1235,7 +1235,7 @@ internal sealed unsafe class Crafter
         {
             if (awaitingSteadyHand)
             {
-                var active = Services.Objects.LocalPlayer?.StatusList.Any(s => s.StatusId == SteadyHandStatus) == true;
+                var active = HasStatus(SteadyHandStatus);
                 var confirmed = CosmicCraftActions.ConfirmSteadyHand(stepIndexBefore, stepIndex, active, DateTime.UtcNow >= deadline);
                 if (confirmed == SteadyHandConfirmation.Wait) { Wait(0.1); return; }
                 awaitingSteadyHand = false;
@@ -1284,6 +1284,11 @@ internal sealed unsafe class Crafter
             raphaelId = BasicSynthesis;
         }
 
+        if (Current.Cosmic && !fallback && !CosmicCraftActions.CanUseAtCurrentStep(raphaelId, HasStatus(SteadyHandStatus)))
+        {
+            FinishWithoutSteadyHand();
+            return;
+        }
         var (type, id) = CraftActions.For(raphaelId, job);
         CurrentAction = CraftActions.Name(raphaelId);
         if (!GameState.CanUse(type, id) || raphaelId == StellarSteadyHand && DutyActions.Charges(StellarSteadyHand) <= 0)
@@ -1339,7 +1344,7 @@ internal sealed unsafe class Crafter
 
     private void FinishWithoutSteadyHand()
     {
-        log(L($"{CurrentAction} did not take effect. Finishing with Basic Synthesis."), true);
+        log(L($"{CraftActions.Name(StellarSteadyHand)} is not active. Finishing with Basic Synthesis."), true);
         fallback = true;
         solveAgainAfterCraft = true;
         LastQuality = -1;
@@ -1469,7 +1474,7 @@ internal sealed unsafe class Crafter
         var now = DateTime.UtcNow;
         if (miracleWaitUntil == default) miracleWaitUntil = now.AddSeconds(5);
         var charges = DutyActions.Charges(MaterialMiracle);
-        var effect = MiracleActive();
+        var effect = HasStatus(MaterialMiracleStatus);
         var ready = miracleSubmittedAt == null && GameState.CanUse(ActionType.Action, MaterialMiracle);
         switch (MiracleOpening.Decide(miracleSubmittedAt, charges, effect, ready, now >= miracleWaitUntil))
         {
@@ -1499,7 +1504,7 @@ internal sealed unsafe class Crafter
         return true;
     }
 
-    private static bool MiracleActive() => Services.Objects.LocalPlayer?.StatusList.Any(s => s.StatusId == MaterialMiracleStatus) == true;
+    private static bool HasStatus(uint id) => Services.Objects.LocalPlayer?.StatusList.Any(s => s.StatusId == id) == true;
 
     /// <summary>
     /// Gets the serve process ready for this recipe's rotation (it prepares in the background; the same rotation again
@@ -1564,7 +1569,7 @@ internal sealed unsafe class Crafter
             return true;
         }
         var reading = ReadStep(synth);
-        if (Current!.Cosmic) w.Miracle = MiracleActive();
+        if (Current!.Cosmic) w.Miracle = HasStatus(MaterialMiracleStatus);
         if (w.Compare(reading, out var condition) is { } differs)
         {
             if (differsSince == default) differsSince = DateTime.UtcNow;

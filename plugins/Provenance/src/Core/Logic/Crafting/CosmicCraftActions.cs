@@ -32,6 +32,10 @@ public readonly record struct CosmicCraftActions(int SteadyHand, int MaterialMir
     public static SteadyHandConfirmation ConfirmSteadyHand(int before, int step, bool effect, bool expired)
         => before >= 0 && step == before + 1 && effect ? SteadyHandConfirmation.Applied
             : expired ? SteadyHandConfirmation.Unconfirmed : SteadyHandConfirmation.Wait;
+
+    // Raphael only plans Rapid Synthesis, Hasty Touch and Daring Touch while Steady Hand guarantees success.
+    public static bool CanUseAtCurrentStep(uint raphaelId, bool steadyHandActive)
+        => steadyHandActive || raphaelId is not (100363 or 100355 or 100451);
 }
 
 public enum SteadyHandConfirmation { Wait, Applied, Unconfirmed }
