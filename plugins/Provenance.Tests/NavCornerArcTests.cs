@@ -221,11 +221,15 @@ public class NavCornerArcTests
     {
         var asked = new List<(Vector3, Vector3)>();
         var (maps, r) = Zigzag(Moving.Flying);
-        // Something solid inside the first 90-degree bend, where its arc would pass, well clear of both legs: its arc doesn't fit there.
+        // Something solid inside the first 90-degree bend, along where every arc of it would pass (the full one and the smaller ones a
+        // corner the trip would stop at tries), well clear of both legs: no arc fits there.
         var (corner, inward, outward, turn) = CornerOf(AirZigzag, 3);
         var radius = WaypointTurns.Radius(Speed(Moving.Flying), flying: true);
-        var middle = corner + Vector3.Normalize(outward - inward) * radius * (1 / MathF.Cos(turn / 2) - 1);
-        var block = new Box3(middle - new Vector3(1.5f, 10, 1.5f), middle + new Vector3(1.5f, 10, 1.5f));
+        var bisector = Vector3.Normalize(outward - inward);
+        var full = radius * (1 / MathF.Cos(turn / 2) - 1);
+        var near = corner + bisector * (0.35f * full);
+        var far = corner + bisector * (1.2f * full);
+        var block = new Box3(Vector3.Min(near, far) - new Vector3(1f, 10, 1f), Vector3.Max(near, far) + new Vector3(1f, 10, 1f));
         maps.ClearAir = (a, b) =>
         {
             asked.Add((a, b));
@@ -443,6 +447,62 @@ public class NavCornerArcTests
             if (wide.Contains(flown[i])) continue;
             Assert.True(MathF.Acos(Math.Clamp(Vector3.Dot(a, b), -1, 1)) <= 10.5f * Deg, $"a chord turns too far at {flown[i]}");
             Assert.True(MathF.Abs(a.Y) <= 0.85f && MathF.Abs(b.Y) <= 0.85f, $"a chord is too steep at {flown[i]}");
+        }
+    }
+
+    [Fact]
+    public void AFlightCornerTheMountWouldStopAtIsRoundedEvenWhereItsLegIsShort()
+    {
+        // Garlemald (Issue #58, a tester's flight at 17:58): a 29-degree corner with a 7.8-yalm leg after it. An arc may use only half
+        // that leg, 3.9 yalms, under the 4 an air arc needed: the corner stayed, and beyond 25 degrees the trip held the mount to turn.
+        var turn = 29f * Deg;
+        var corner = new Vector3(0, 30, 77);
+        var on = new Vector3(MathF.Sin(turn), 0, MathF.Cos(turn));
+        Vector3[] way = [new(0, 30, 0), new(0, 30, 60), corner, corner + on * 7.8f, corner + on * 15.8f, corner + on * 60f];
+        var maps = new GivenMaps { FlyAnswer = (_, _) => new AirPath(AirEnd.Complete, AirReason.None, way.Select(p => new AirPoint(p, AirMedium.Air)).ToArray(), 0, 6) };
+        var flown = Assert.Single(Plan(maps, Request(Moving.Flying, way[0], way[^1])).Legs).Points;
+
+        Assert.DoesNotContain(corner, flown);
+        for (var i = 1; i < flown.Count - 1; i++)
+        {
+            // The flight's start is given twice (where it takes off from): no turn there.
+            if (flown[i] == flown[i - 1] || flown[i + 1] == flown[i]) continue;
+            var a = Vector3.Normalize(flown[i] - flown[i - 1]);
+            var b = Vector3.Normalize(flown[i + 1] - flown[i]);
+            Assert.True(MathF.Acos(Math.Clamp(Vector3.Dot(a, b), -1, 1)) <= 10.5f * Deg, $"turns too far at {flown[i]}: {string.Join(" > ", flown)}");
+        }
+    }
+
+    [Fact]
+    public void AFlightCornerTheMountWouldStopAtTakesASmallerArcWhereTheFullOneDoesntFit()
+    {
+        // Garlemald (Issue #58, a tester's flight at 17:58): a second flight's 29-degree corner beside something solid. Its arc cut too far
+        // inside the corner to be clear on the flight map, so the corner stayed and the trip held the mount there. A tighter arc keeps closer
+        // to the corner and fits.
+        var turn = 30f * Deg;
+        var corner = new Vector3(0, 30, 100);
+        var on = new Vector3(MathF.Sin(turn), 0, MathF.Cos(turn));
+        Vector3[] way = [new(0, 30, 0), new(0, 30, 50), corner, corner + on * 50, corner + on * 100];
+        var radius = WaypointTurns.Radius(Speed(Moving.Flying), flying: true);
+        // Inside the corner where the full arc's middle passes, clear of the corner and of where a smaller arc's middle passes.
+        var inside = Vector3.Normalize(on - Vector3.UnitZ);
+        var full = radius * (1 / MathF.Cos(turn / 2) - 1);
+        var block = new Box3(corner + inside * (0.92f * full) - new Vector3(0.05f, 5, 0.05f), corner + inside * (1.4f * full) + new Vector3(0.05f, 5, 0.05f));
+        var maps = new GivenMaps
+        {
+            FlyAnswer = (_, _) => new AirPath(AirEnd.Complete, AirReason.None, way.Select(p => new AirPoint(p, AirMedium.Air)).ToArray(), 0, 5),
+            ClearAir = (a, b) => !block.IntersectsSegment(a, b),
+        };
+        var flown = Assert.Single(Plan(maps, Request(Moving.Flying, way[0], way[^1])).Legs).Points;
+
+        Assert.DoesNotContain(corner, flown);
+        for (var i = 1; i < flown.Count; i++) Assert.False(block.IntersectsSegment(flown[i - 1], flown[i]), $"cuts through the block: {string.Join(" > ", flown)}");
+        for (var i = 1; i < flown.Count - 1; i++)
+        {
+            if (flown[i] == flown[i - 1] || flown[i + 1] == flown[i]) continue;
+            var a = Vector3.Normalize(flown[i] - flown[i - 1]);
+            var b = Vector3.Normalize(flown[i + 1] - flown[i]);
+            Assert.True(MathF.Acos(Math.Clamp(Vector3.Dot(a, b), -1, 1)) <= 10.5f * Deg, $"turns too far at {flown[i]}: {string.Join(" > ", flown)}");
         }
     }
 

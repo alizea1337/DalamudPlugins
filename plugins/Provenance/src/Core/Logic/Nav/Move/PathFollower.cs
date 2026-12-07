@@ -22,7 +22,7 @@ public sealed class PathFollower
     /// of a yalm (well inside the flight map's margin), while closing in on it from slightly beside it would swing the wanted
     /// heading past what the mount flies on at (it stops to turn).
     /// </summary>
-    private const float GentleReach = 1.5f;
+    internal const float GentleReach = 1.5f;
     private const float GentleTurn = 12f * MathF.PI / 180f;
 
     private readonly IReadOnlyList<Vector3> points;

@@ -395,6 +395,36 @@ public class NavSecondRouteTests
     }
 
     [Fact]
+    public void NoCornerASecondFlightKeepsExactTurnsInTheAir()
+    {
+        // Garlemald (Issue #58, a tester's flights at 18:18 and 18:19): a second flight's waypoint, where it turns aside, was the first
+        // corner of its air path after the take-off, a corner a flight keeps exact (pinned, for its first direction): no arc there, and
+        // beyond 25 degrees the trip held the mount to turn. The corners kept exact in the air run straight on; the turns can be rounded.
+        var sky = new Sky(new Box3(new Vector3(-6, -1, 52), new Vector3(6, 200, 68)));
+        var request = new TripRequest(Vector3.Zero, new Vector3(0, 0, 120), 1f, MayFly: true, MayMount: true, Mounted: true, Flying: false, Diving: false)
+            { ExactLanding = true };
+        var seconds = 0;
+        for (var seed = 1; seed <= 40; seed++)
+        {
+            var plan = Plan(sky, request, new TripVariation(seed));
+            if (plan.Kind != RouteKind.SecondFlight) continue;
+            seconds++;
+            var flight = Flight(plan);
+            var p = flight.Points;
+            // From the corner the take-off ends at (its ramp's end, or the top of the climb) to the one before the landing's hover.
+            for (var i = (flight.Ramp?.End ?? 1) + 1; i < p.Count - 2; i++)
+            {
+                if (!flight.Pinned.Contains(i)) continue;
+                var a = Vector3.Normalize(p[i] - p[i - 1]);
+                var b = Vector3.Normalize(p[i + 1] - p[i]);
+                var turn = MathF.Acos(Math.Clamp(Vector3.Dot(a, b), -1, 1)) * 180 / MathF.PI;
+                Assert.True(turn <= 1, $"seed {seed}: kept exact and turns {turn:0} degrees at {p[i]}: {string.Join(" > ", p)}");
+            }
+        }
+        Assert.True(seconds > 0, "no seed drew the second flight");
+    }
+
+    [Fact]
     public void ASecondFlightKeepsItsSideWhenItsDrawnLandingIsFlownToWithASearch()
     {
         // Real zones (navlab secondroutes, December 2026): a landing drawn off the flight's end that no straight hop reaches was flown to

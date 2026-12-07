@@ -425,6 +425,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
         if (planning != null && planningMaps is { WaitedForMap: true })
             driver.Trip?.UpdateRetargetWait(L("The map for the new destination was not ready in time."), needsMap: true);
         var sense = World();
+        // The trip as it was before this frame: one that ends on it still has its last debug lines to give (below).
+        var ticked = driver.Trip;
         var order = driver.Tick(sense);
         TraceFlightStart(sense.Character, order);
         if (order.Rejected is { } rejected) RejectCrossing(rejected);
@@ -443,15 +445,18 @@ internal sealed unsafe class OwnNavigator : IDisposable
                 Say(trip.Note);
             }
             if (trip.TakeCreepLine() is { } creep) Note(creep);
+            if (trip.TakeEaseLine() is { } ease) Note(ease);
             while (trip.TakeLedgeLine() is { } ledge) Note(ledge);
         }
+        else if (ticked?.TakeEaseLine() is { } last) Note(last);
         if (order.Plan is { } again) StartPlanning(again);
 
         if (order.Hooks)
         {
             if (!hooks.Active) hooks.Enable(config.Navigation.TurnCamera);
             hooks.Camera(config.Navigation.TurnCamera);
-            hooks.Steer(order.Move, order.Heading, order.Pitch, order.Creep ? Trip.CreepInput : order.Lift ? 0f : 1f);
+            // Eased through a corner: pushed only part of the way; the pitch is an angle (the fly input's Up), kept as it is.
+            hooks.Steer(order.Move, order.Heading, order.Pitch, order.Creep ? Trip.CreepInput : order.Lift ? 0f : order.Ease ? Trip.CornerPush : 1f);
         }
         else Release();
         if (!Press(order.Press) && order.Press == TripPress.Jump && driver.Trip is { } jumping)
@@ -1084,7 +1089,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             if (sense.Time < flightTraceNext) return;
             flightTraceNext += FlightTraceEvery;
             flightTrace.Append(FormattableString.Invariant(
-                $" | {sense.Time - flightTraceFrom:0.00} {trip.Phase} {Spot(sense.Position)} f{sense.Facing:0.00} m{sense.MoveState}{(sense.Flying ? " fly" : "")} -> {(order.Creep ? "creep" : !order.Move ? "hold" : order.Lift ? "lift" : "go")} h{order.Heading:0.00} p{order.Pitch:0.00}{(order.Press != TripPress.None ? " " + order.Press : "")}"));
+                $" | {sense.Time - flightTraceFrom:0.00} {trip.Phase} {Spot(sense.Position)} f{sense.Facing:0.00} m{sense.MoveState}{(sense.Flying ? " fly" : "")} -> {(order.Creep ? "creep" : !order.Move ? "hold" : order.Lift ? "lift" : order.Ease ? "ease" : "go")} h{order.Heading:0.00} p{order.Pitch:0.00}{(order.Press != TripPress.None ? " " + order.Press : "")}"));
             return;
         }
         Note("take-off trace (time, phase, place, facing, move state -> order):" + flightTrace);

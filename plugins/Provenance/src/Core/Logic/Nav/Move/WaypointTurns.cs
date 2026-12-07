@@ -28,8 +28,20 @@ internal static class WaypointTurns
     /// steering lets it keep flying (it stops to turn beyond 25 degrees).
     /// </summary>
     private const float AirStep = 10f * MathF.PI / 180f;
-    /// <summary>An arc trimming less than this from the corner changes nothing worth a corner.</summary>
+    /// <summary>
+    /// An arc trimming less than this from the corner changes nothing worth a corner. Not in the air at a corner turning more than
+    /// <see cref="Trip.FlightFacing"/>: kept, the trip slows the mount through it or stops it there to turn, so any shorter arc (a short leg beside it caps the
+    /// trim at half that leg) is still worth it. There the arc's own gentle chords bound it instead (<see cref="AirSteps"/>: a radius of
+    /// about 13 yalms at least), which is what lets a corner of 25 to about 30 degrees beside a leg under 8 yalms be rounded; a sharper
+    /// one needs a longer trim than 4 for its chords anyway.
+    /// </summary>
     private const float LeastGroundTrim = 1f, LeastAirTrim = 4f;
+    /// <summary>
+    /// An air arc at a corner beyond <see cref="Trip.FlightFacing"/> that isn't clear on the map (it cuts too far inside a corner beside
+    /// something solid), or starts too near the arc or corner before it, is tried again this much smaller, as long as its chords stay
+    /// gentle (<see cref="AirSteps"/>). A starting value; at the least air radius there is no room to shrink.
+    /// </summary>
+    private const float ArcShrink = 0.75f;
     /// <summary>A flight's corners lie at least this far apart across, or the mount may stop over one and climb or dive to it.</summary>
     private const float FlightGapAcross = 1.8f;
     /// <summary>Corners closer than this are the same corner.</summary>
@@ -128,7 +140,8 @@ internal static class WaypointTurns
         var turn = MathF.Acos(cosine);
         var half = MathF.Tan(turn / 2);
         var trim = MathF.Min(radius * half, 0.5f * MathF.Min(approach, departure));
-        if (trim < (flying ? LeastAirTrim : LeastGroundTrim)) return;
+        var stops = flying && turn > Trip.FlightFacing;
+        if (!stops && trim < (flying ? LeastAirTrim : LeastGroundTrim)) return;
         var enter = corner - along * trim;
         var leave = corner + away * trim;
 
@@ -137,14 +150,34 @@ internal static class WaypointTurns
             // Flight already eases into a heading. A close target or a steep shortcut through a rising switchback can force a hover.
             var chord = leave - enter;
             if (MathF.Abs(chord.Y) > MaxVerticalFraction * chord.Length()) return;
-            var joins = Vector3.DistanceSquared(previousTarget, enter) < Same * Same;
-            if (!joins && (Vector3.Dot(enter - previousTarget, along) <= 0 || !FlightGap(previousTarget, enter)) || !FlightGap(leave, after)) return;
-            // Chords too short to fly at gentle steps: fewer, longer ones would turn so far each that the mount stops to turn.
-            var steps = Steps(turn, AirStep);
-            if (AirSteps(turn, trim / half) < steps) return;
-            Circle(enter, leave, corner, along, away, turn, trim / half, steps, arc);
-            if (!Gaps(arc) || !Level(arc) || !Clear(arc, clear)) arc.Clear();
-            return;
+            // A corner the trip would slow or stop the mount at is worth a tighter arc where the full one doesn't fit (ArcShrink): smaller, it
+            // starts and ends nearer the corner and keeps closer to it inside. Only what a smaller arc can mend is tried again: room
+            // before and after it, and the map. Its chords' steepness and spacing only get worse smaller, and its chords too short to fly
+            // at gentle steps end the tries.
+            for (var shrunk = false; ; trim *= ArcShrink, shrunk = true)
+            {
+                enter = corner - along * trim;
+                leave = corner + away * trim;
+                // Chords too short to fly at gentle steps: fewer, longer ones would turn so far each that the mount stops to turn.
+                var steps = Steps(turn, AirStep);
+                if (AirSteps(turn, trim / half) < steps) return;
+                var joins = Vector3.DistanceSquared(previousTarget, enter) < Same * Same;
+                var room = (joins || Vector3.Dot(enter - previousTarget, along) > 0 && FlightGap(previousTarget, enter)) && FlightGap(leave, after);
+                if (room)
+                {
+                    Circle(enter, leave, corner, along, away, turn, trim / half, steps, arc);
+                    if (!Gaps(arc) || !Level(arc))
+                    {
+                        arc.Clear();
+                        return;
+                    }
+                    // The trip passes each point of an arc early (PathFollower's gentle reach) and heads for the next from there, a cut
+                    // inside the arc: on a tighter arc, beside something solid, that cut is asked of the map too.
+                    if (Clear(arc, clear) && (!shrunk || ClearAsCut(arc, clear))) return;
+                    arc.Clear();
+                }
+                if (!stops) return;
+            }
         }
 
         Circle(enter, leave, corner, along, away, turn, trim / half, Steps(turn, GroundStep), arc);
@@ -271,6 +304,22 @@ internal static class WaypointTurns
     {
         for (var i = 1; i < arc.Count; i++)
             if (!clear(arc[i - 1], arc[i])) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// The cuts the trip makes inside a curve are clear: it passes each point within <see cref="PathFollower.GentleReach"/> of it and
+    /// heads for the next point from there.
+    /// </summary>
+    private static bool ClearAsCut(List<Vector3> arc, Func<Vector3, Vector3, bool> clear)
+    {
+        for (var i = 1; i < arc.Count - 1; i++)
+        {
+            var back = arc[i - 1] - arc[i];
+            var length = back.Length();
+            if (length < Same) continue;
+            if (!clear(arc[i] + back * (MathF.Min(PathFollower.GentleReach, length) / length), arc[i + 1])) return false;
+        }
         return true;
     }
 }

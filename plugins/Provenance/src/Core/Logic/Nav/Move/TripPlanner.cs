@@ -1234,13 +1234,33 @@ public static class TripPlanner
             }
             var pulledLength = Length(pulled);
             if (best is { } shorter && shorter.Length <= pulledLength) continue;
-            var path = new AirPath(AirEnd.Complete, AirReason.None, pulled.Select(p => new AirPoint(p, AirMedium.Air)).ToList(), pulledLength,
+            var path = new AirPath(AirEnd.Complete, AirReason.None, StraightOn(pulled).Select(p => new AirPoint(p, AirMedium.Air)).ToList(), pulledLength,
                 toWaypoint.Settled + onward.Settled);
             best = (path, takeOff, pulledLength, waypoint);
         }
         if (best is not { } chosen) return new(null, why);
         var (plan, _) = await Finish(maps, r, chosen.Path, AirMode.Fly, made.Ground, cancel, turns, variation, chosen.TakeOff, keepSide: true).ConfigureAwait(false);
         return plan is { Failure: null } ? new(plan with { Through = chosen.Waypoint }, "") : new(null, "its landing didn't work out");
+    }
+
+    /// <summary>A second flight's first leg gets a corner of its own this far along (at most a third of the leg) (<see cref="StraightOn"/>).</summary>
+    private const float SecondFlightStraightOn = 3f;
+
+    /// <summary>
+    /// A second flight's corners with one more on its first leg, <see cref="SecondFlightStraightOn"/> along it: a flight keeps its first
+    /// corners exact (<see cref="Along"/>: the take-off and the check of the way to its first corner rest on them), and a second flight's
+    /// first corner after its start is where it turns aside, its waypoint, a turn the trip would stop the mount at with no arc there. The
+    /// corner on the first leg runs straight on, so the first direction stays as found and the waypoint is a corner like any other.
+    /// </summary>
+    private static IReadOnlyList<Vector3> StraightOn(IReadOnlyList<Vector3> corners)
+    {
+        if (corners.Count < 3) return corners;
+        var first = corners[1] - corners[0];
+        var length = first.Length();
+        if (length < 3f) return corners;
+        var on = new List<Vector3>(corners.Count + 1) { corners[0], corners[0] + first * (MathF.Min(SecondFlightStraightOn, length / 3) / length) };
+        on.AddRange(corners.Skip(1));
+        return on;
     }
 
     /// <summary>

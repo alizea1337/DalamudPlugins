@@ -71,8 +71,12 @@ public readonly record struct TripSense(double Time, Vector3 Position, float Fac
 /// A straight climb or dive in the air: only up or down is put in, no push along the heading, which would carry the mount off the
 /// corner it climbs to (a quarter of a second at full push takes it more than a yalm across, and it then turns back for it).
 /// </param>
+/// <param name="Ease">
+/// Eased through a flight's corner the trip would otherwise hold the mount at to turn (no arc rounds it): pushed only
+/// <see cref="Trip.CornerPush"/> of the way, climb or dive alike, so the mount slows and turns on instead of stopping in the air.
+/// </param>
 public readonly record struct TripOrder(bool Move, float Heading, float Pitch, TripPress Press, bool Replan, NavLink? Take = null,
-    GroundLink? Rejected = null, bool ObservedCrossingFailure = false, bool Creep = false, bool Lift = false)
+    GroundLink? Rejected = null, bool ObservedCrossingFailure = false, bool Creep = false, bool Lift = false, bool Ease = false)
 {
     public static TripOrder Still(TripPress press = TripPress.None) => new(false, 0, 0, press, false);
 }
@@ -120,6 +124,24 @@ public sealed partial class Trip
     /// (a slow walk, as a barely tilted stick does) is unconfirmed in game; a creep that turns nothing ends at its bound.
     /// </summary>
     public const float CreepInput = 0.1f;
+    /// <summary>
+    /// A flight's corner turning more than <see cref="FlightFacing"/> across (no arc could round it: something solid inside it) but no more
+    /// than <see cref="EaseMost"/>, and no more than <see cref="FlightFacing"/> up or down, is flown through at this share of the push
+    /// (<see cref="TripOrder.Ease"/>) until the mount faces its way, rather than held in the air to turn: only within
+    /// <see cref="EaseAfterCorner"/> of passing the corner, and once easing it goes on to <see cref="EaseStillMost"/>. While held or eased the
+    /// steering turns at its fastest, with no slow tail, about as the game turns the mount. Slowed so, it swings out about a yalm past the
+    /// corner, inside the room the flight map keeps round anything solid. Starting values: how slow the game flies a mount at this push
+    /// (the debug log's "eased through a corner" lines tell), and how far it swings, are for the game to confirm.
+    /// </summary>
+    public const float CornerPush = 0.35f;
+    internal const float EaseMost = 60f * MathF.PI / 180f, EaseStillMost = 75f * MathF.PI / 180f, EaseSlack = 10f * MathF.PI / 180f;
+    private const double EaseAfterCorner = 1.5;
+    /// <summary>
+    /// Only a corner this level or more (its way on, and the mount's steered pitch) is eased: whether the game's climb or dive slows
+    /// with the push is unconfirmed (a straight climb climbs with no push at all), and at full climbing rate a steeper one would leave
+    /// the flight map's 1.5 yalms over or under things in the half second an ease lasts. The ease's debug line tells how far it rose.
+    /// </summary>
+    private const float EaseLevel = 20f * MathF.PI / 180f;
     /// <summary>A creep's input points at most this far off the way the character faces (never behind it: no backing up).</summary>
     private const float CreepLead = 90f * MathF.PI / 180f;
     /// <summary>A creep ends after this long, or once this far from where it began (across), facing the way or not.</summary>
@@ -160,7 +182,7 @@ public sealed partial class Trip
     /// <summary>Steepest pitch while also travelling towards a corner horizontally.</summary>
     private const float SteepestPitch = 80f * MathF.PI / 180f;
     /// <summary>Hover until facing this close to the route or landing spot.</summary>
-    private const float FlightFacing = 25f * MathF.PI / 180f;
+    internal const float FlightFacing = 25f * MathF.PI / 180f;
     private static readonly float MinFlightAlignment = MathF.Cos(FlightFacing);
     /// <summary>A mount held to turn in the air (beyond <see cref="FlightFacing"/>) sets off again only once it faces its way this closely.</summary>
     private const float FlightResume = 15f * MathF.PI / 180f;
@@ -203,6 +225,14 @@ public sealed partial class Trip
     private bool flightHeld;
     /// <summary>The corner the last frame's lift climbed or dived to (-1: the last frame was no lift).</summary>
     private int liftFor = -1;
+    /// <summary>When the follower last left a corner behind (NaN: none on this leg), and whether the last frame eased through one.</summary>
+    private double cornerPassedAt = double.NaN;
+    private bool easing;
+    /// <summary>Where, when and facing which way the ease under way began, and the last one's debug-log line (<see cref="TakeEaseLine"/>).</summary>
+    private Vector3 easeFrom, easeAt;
+    private double easeSince, easeLast;
+    private float easeFacing, easeFacingNow;
+    private string? easeLine;
     /// <summary>The last frame's order was a creep.</summary>
     private bool crept;
     private int airbornePresses;
@@ -600,6 +630,7 @@ public sealed partial class Trip
         airGuard.Recovered(now);
         if (legs.Count == 0)
         {
+            EndEase("the trip is over");
             Phase = TripPhase.Done;
             return;
         }
@@ -680,6 +711,9 @@ public sealed partial class Trip
         triedAt += dt;
         pauseUntil += dt;
         if (!double.IsNaN(planSince)) planSince += dt;
+        // A wait (a talk, a cast) ends an ease, and the corner it was at is long past afterwards.
+        EndEase("waited");
+        cornerPassedAt = double.NaN;
         Hold(now);
         return TripOrder.Still();
     }
@@ -1038,6 +1072,30 @@ public sealed partial class Trip
         creepSince = double.NaN;
     }
 
+    /// <summary>
+    /// An ease through a corner is over: how far the mount really turned, in how long and over how much way (its speed: whether the game
+    /// slowed it), for the debug log (<see cref="TakeEaseLine"/>), so <see cref="CornerPush"/> can be tuned.
+    /// </summary>
+    private void EndEase(string how)
+    {
+        if (!easing) return;
+        // Up to its last eased frame (an ease ended by a new phase, a new leg or a wait has no frame of its own after it).
+        var turned = Heading.Wrap(easeFacingNow - easeFacing) * 180 / MathF.PI;
+        var seconds = easeLast - easeSince;
+        var way = Vector3.Distance(easeAt, easeFrom);
+        easeLine = FormattableString.Invariant(
+            $"eased through a corner ({how}): turned {turned:0} degrees in {seconds:0.00} s over {way:0.0} y ({(seconds > 0 ? way / seconds : 0):0.0} y/s), rose {easeAt.Y - easeFrom.Y:0.0} y");
+        easing = false;
+    }
+
+    /// <summary>The last ease's debug-log line (<see cref="EndEase"/>), once; null when said already or none has ended.</summary>
+    public string? TakeEaseLine()
+    {
+        var line = easeLine;
+        easeLine = null;
+        return line;
+    }
+
     /// <summary>The last creep's debug-log line (<see cref="EndCreep"/>), once; null when said already or none has ended.</summary>
     public string? TakeCreepLine()
     {
@@ -1089,6 +1147,8 @@ public sealed partial class Trip
                 return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false);
             }
             steering.Reset(s.Facing, PitchOnFrom(f));
+            // A lift like any other: the ramp's end it reaches is no corner turned at (Following's corner count).
+            liftFor = f.Next;
             return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false, Lift: true);
         }
         var along = Vector3.Dot(Flat(s.Position - spot), d);
@@ -1217,7 +1277,10 @@ public sealed partial class Trip
     {
         var f = follower!;
         var cornerBefore = f.Next;
+        var lifted = liftFor == cornerBefore;
         f.Advance(before, s.Position);
+        // A corner left behind by a straight climb or dive (a take-off straight up) is no corner turned at: the mount lines up there.
+        if (f.Next != cornerBefore) cornerPassedAt = lifted ? double.NaN : s.Time;
         if (!f.Flying) WatchWalkOff(s, f);
         if (f.OvershotStandingPosition)
         {
@@ -1292,7 +1355,8 @@ public sealed partial class Trip
             groundObservableSince = s.Time;
             return order;
         }
-        if (Phase == TripPhase.Cruise) Climbing(s, order);
+        // An eased frame climbs or dives slowed with the push: no sample of the mount's own climb.
+        if (Phase == TripPhase.Cruise) Climbing(s, order.Ease ? order with { Move = false } : order);
         if (!s.MayLearn || s.Occupied || s.Flying || s.Diving) groundObservableSince = s.Time;
         if (!f.Flying && (s.Occupied || s.Flying || s.Diving))
         {
@@ -1511,6 +1575,7 @@ public sealed partial class Trip
             // for it. Anywhere else (under water, or a mount come down onto water or ground mid-flight) it keeps its push along the
             // facing: whether the game moves a swimmer on up or down alone is unconfirmed, and walking or swimming takes no up at all.
             var vertical = MathF.CopySign(MathF.PI / 2, to.Y);
+            EndEase("climbs or dives straight");
             flightHeld = false;
             if (!s.Flying)
             {
@@ -1563,7 +1628,10 @@ public sealed partial class Trip
             creepSince = double.NaN;
         }
         var pitch = path.Flying ? Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch) : 0f;
-        var (heading, steeredPitch) = steering.Step(wanted, pitch, dt, path.Flying || curve == null ? 0 : curve.Rate);
+        // Held or eased in the air, the steering comes round at its fastest, with no slow tail (the game turns a mount about as fast):
+        // eased, a slow tail would carry the mount out wide of the way on.
+        var rate = path.Flying ? flightHeld && s.Flying ? SteerLimits.Flying.MaxTurn : 0 : curve == null ? 0 : curve.Rate;
+        var (heading, steeredPitch) = steering.Step(wanted, pitch, dt, rate);
         if (PreciseFinalCorner(path))
         {
             // On a narrow ledge, line up before walking the last short segment. Steer directly to its mapped end.
@@ -1578,6 +1646,32 @@ public sealed partial class Trip
             (MathF.Abs(Heading.Wrap(heading - wanted)) <= facing &&
              Vector3.Dot(Heading.Direction(heading, steeredPitch), to) >= to.Length() * (flightHeld ? MinResumeAlignment : MinFlightAlignment));
         flightHeld = path.Flying && !move;
+        // Held in the air just past a corner that turns only so far across, and hardly up or down: eased through instead (slowed,
+        // turning on), not stopped. A way that turns back on itself, a corner far into a climb or a dive (eased, the mount would run on
+        // under or over the way), lining up away from any corner, and everything under water or not flying turn hovering as before.
+        // Measured on the mount's real facing: held, it gets no input and so doesn't turn in game, whatever the steering has come to.
+        var across = MathF.Abs(Heading.Wrap(s.Facing - wanted));
+        var wayPitch = Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch);
+        var upOrDown = MathF.Abs(steeredPitch - wayPitch);
+        var level = MathF.Abs(wayPitch) <= EaseLevel && MathF.Abs(steeredPitch) <= EaseLevel;
+        var atCorner = easing || !double.IsNaN(cornerPassedAt) && s.Time - cornerPassedAt <= EaseAfterCorner;
+        // Once easing, full push comes back only when the mount itself faces its way too (it may turn slower than the steering eased).
+        var eases = flightHeld || easing && move && across > FlightResume;
+        if (eases && s.Flying && atCorner && level && across <= (easing ? EaseStillMost : EaseMost)
+            && upOrDown <= (easing ? FlightFacing + EaseSlack : FlightFacing))
+        {
+            flightHeld = true;
+            if (!easing) (easeFrom, easeSince, easeFacing) = (s.Position, s.Time, s.Facing);
+            (easeAt, easeLast, easeFacingNow) = (s.Position, s.Time, s.Facing);
+            easing = true;
+            return new TripOrder(true, heading, steeredPitch, TripPress.None, false, Ease: true);
+        }
+        if (easing)
+        {
+            EndEase(move ? "faces the way" : "held to turn after all");
+            // One ease a corner: held after it, the mount turns hovering there, not eased, held, eased again.
+            cornerPassedAt = double.NaN;
+        }
         return new TripOrder(move, heading, steeredPitch, TripPress.None, false);
     }
 
@@ -1710,6 +1804,7 @@ public sealed partial class Trip
                 Fail(pending.Reason, retryable: true);
                 return;
             }
+            EndEase("the trip is over");
             Phase = TripPhase.Done;
             return;
         }
@@ -1728,8 +1823,10 @@ public sealed partial class Trip
         steering = null;
         turningStanding = standingPinned = afterHitch = false;
         creepSince = double.NaN;
+        EndEase("the trip moved on");
         flightHeld = false;
         liftFor = -1;
+        cornerPassedAt = double.NaN;
         curve = null;
         Enter(phase, s?.Time ?? now);
     }
@@ -1813,8 +1910,10 @@ public sealed partial class Trip
         rampTurning = rampFaced = false;
         rampSide = 0;
         creepSince = double.NaN;
+        EndEase("the trip moved on");
         flightHeld = false;
         liftFor = -1;
+        cornerPassedAt = double.NaN;
         StopStep();
         if (!double.IsNaN(now)) Hold(now);
     }
@@ -1829,6 +1928,7 @@ public sealed partial class Trip
     private void Fail(string why, bool retryable = false, bool mapAnswer = false)
     {
         LedgeOutcome($"the trip stopped: {why}");
+        EndEase("the trip stopped");
         Failure = why;
         FailureRetryable = retryable;
         FailureMapAnswer = mapAnswer;

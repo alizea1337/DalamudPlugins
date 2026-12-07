@@ -69,8 +69,9 @@ public readonly record struct NavWorld(
 /// <param name="Take">Take this link now and say how it went (<see cref="TripDriver.LinkTaken"/>, <see cref="TripDriver.LinkFailed"/>).</param>
 /// <param name="Creep">The input is a creep (<see cref="TripOrder.Creep"/>): pushed only <see cref="Trip.CreepInput"/> of the way.</param>
 /// <param name="Lift">A straight climb or dive (<see cref="TripOrder.Lift"/>): only up or down is put in, no push along the heading.</param>
+/// <param name="Ease">Eased through a flight's corner (<see cref="TripOrder.Ease"/>): pushed only <see cref="Trip.CornerPush"/> of the way.</param>
 public readonly record struct DriverOrder(bool Hooks, bool Move, float Heading, float Pitch, TripPress Press, TripRequest? Plan, bool ResetIdle,
-    NavLink? Take = null, GroundLink? Rejected = null, bool ObservedCrossingFailure = false, bool Creep = false, bool Lift = false)
+    NavLink? Take = null, GroundLink? Rejected = null, bool ObservedCrossingFailure = false, bool Creep = false, bool Lift = false, bool Ease = false)
 {
     public static DriverOrder Off => default;
 }
@@ -433,6 +434,8 @@ public sealed class TripDriver
     {
         // Its ledge lines not yet said (a trip replaced or stopped mid-jump says how the jump ended there): said with the trip's end.
         while (t.TakeLedgeLine() is { } ledge) endedLedges.Add(ledge);
+        // So is an ease it was in (a trip stopped mid-corner, by the player or a failure).
+        if (t.TakeEaseLine() is { } ease) endedLedges.Add(ease);
         endedTimes = t.TimesLine;
         asides = t.Asides;
         if (t.RefusedLanding is { } spot) refused = (spot, territory, double.IsNaN(lastNow) ? 0 : lastNow);
@@ -508,7 +511,7 @@ public sealed class TripDriver
         // Watch for manual input even while the first flight turn holds the mount in place.
         hooks |= order.Move || t.Phase == TripPhase.Cruise;
         return new DriverOrder(hooks, hooks && order.Move, order.Heading, order.Pitch, order.Press, plan, w.InjectedLastFrame && moved,
-            order.Take, order.Rejected, order.ObservedCrossingFailure, order.Creep, order.Lift);
+            order.Take, order.Rejected, order.ObservedCrossingFailure, order.Creep, order.Lift, order.Ease);
     }
 
     /// <summary>The trip is over by itself (arrived, or failed on its own): said once, the hooks off.</summary>

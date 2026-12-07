@@ -53,7 +53,7 @@ public sealed partial class Trip
     private void WatchSpeed(TripSense s, TripOrder order, TripPhase began)
     {
         SpeedKind? kind = null;
-        if (order.Move && Phase == began && !s.Occupied && !s.Diving && !s.Swimming && !s.Sprinting)
+        if (order.Move && !order.Ease && Phase == began && !s.Occupied && !s.Diving && !s.Swimming && !s.Sprinting)
         {
             if (Phase == TripPhase.Walk && s.Mounted && !s.Flying && curve == null && !turningStanding) kind = s.Jogging ? SpeedKind.RideJogging : SpeedKind.Ride;
             else if (Phase == TripPhase.Cruise && s.Flying) kind = SpeedKind.Fly;

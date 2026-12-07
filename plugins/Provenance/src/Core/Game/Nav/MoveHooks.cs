@@ -246,7 +246,8 @@ internal sealed unsafe class MoveHooks : IDisposable
     /// <summary>What to put in this frame (and the next, at most): stamped with the game's frame.</summary>
     /// <param name="pushNow">
     /// How far the input is pushed (0 to 1), as a stick tilted that far gives it: below 1 only for a creep round on the spot
-    /// (<see cref="Trip.CreepInput"/>), as the game turns a character only while it gets movement input.
+    /// (<see cref="Trip.CreepInput"/>), as the game turns a character only while it gets movement input, for a flight eased through a
+    /// corner (<see cref="Trip.CornerPush"/>), and 0 for a straight climb or dive (only up or down put in).
     /// </param>
     public void Steer(bool moveNow, float headingNow, float pitchNow, float pushNow = 1f)
     {

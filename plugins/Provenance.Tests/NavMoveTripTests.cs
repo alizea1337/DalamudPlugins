@@ -88,6 +88,8 @@ public class NavMoveTripTests
                 movingFor += Frame;
                 var speed = Speed * (SpeedUpSeconds > 0 ? (float)Math.Min(1, movingFor / SpeedUpSeconds) : 1f);
                 if (!float.IsNaN(lastHeading) && MathF.Abs(Heading.Wrap(o.Heading - lastHeading)) > 0.5f * MathF.PI / 180) speed *= TurnShare;
+                // Eased through a corner: the push (and with it the climb or dive) is only part of the way, as the game moves it.
+                if (o.Ease) speed *= Trip.CornerPush;
                 lastHeading = o.Heading;
                 var step = dir * (speed * (float)Frame);
                 var pitch = ClimbCapDegrees is { } cap ? MathF.Min(o.Pitch, cap * MathF.PI / 180) : o.Pitch;
@@ -862,6 +864,96 @@ public class NavMoveTripTests
         Assert.True(sim.At.Y >= 4.1f, $"Did not climb to the corner, stopped at {sim.At}.");
         Assert.Contains(sim.Orders, o => o.Lift);
         Assert.InRange(Vector2.Distance(new(sim.At.X, sim.At.Z), new(0.3f, 0.2f)), 0f, 0.6f);
+    }
+
+    [Theory]
+    [InlineData(43f)]
+    [InlineData(55f)]
+    public void AFlightCornerNoArcRoundsIsFlownThroughEasedRatherThanHeldAt(float turn)
+    {
+        // Garlemald (Issue #58, a tester's flight at 18:32): a 43-degree corner beside something solid, where the flight map lets no arc
+        // round it. Beyond 25 degrees the trip held the mount in the air to turn, a stop mid-flight; eased instead, it slows and turns on.
+        var corner = new Vector3(0, 30, 60);
+        var on = new Vector3(MathF.Sin(turn * MathF.PI / 180), 0, MathF.Cos(turn * MathF.PI / 180));
+        var points = new Vector3[] { new(0, 30, 0), corner, corner + on * 60 };
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f, Facing = 0 };
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null);
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = sim.At, Flying = true }, plan);
+
+        sim.Run(trip, 10);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        // From setting off to arriving, never held.
+        var cruise = sim.Orders.SkipWhile(o => !o.Move).ToList();
+        Assert.All(cruise.Take(cruise.FindLastIndex(o => o.Move) + 1), o => Assert.True(o.Move, "held the mount at the corner"));
+        Assert.Contains(sim.Orders, o => o.Ease);
+        // Eased, it swings no wider than a yalm or so past the corner: it travels hardly more than the way's own length.
+        Assert.True(sim.HorizontalTravel <= 120 + 3, $"swung wide: {sim.HorizontalTravel:F1} yalms for 120");
+        // Said in the debug log: how far it turned, in how long, over how much way (the game's slowing shows there).
+        Assert.Contains("eased through a corner", trip.TakeEaseLine() ?? "");
+    }
+
+    [Fact]
+    public void AFlightCornerThatChangesItsPitchFarIsStillHeldAt()
+    {
+        // From level into a steep climb (57 degrees): eased on while its pitch is far off, the mount would fly on under the climbing way
+        // (the flight map keeps 1.5 yalms over and under things). It turns hovering there until its pitch is within 25 degrees.
+        var corner = new Vector3(0, 30, 60);
+        var points = new Vector3[] { new(0, 30, 0), corner, corner + new Vector3(0, MathF.Sin(1f), MathF.Cos(1f)) * 60 };
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f, Facing = 0 };
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null);
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = sim.At, Flying = true }, plan);
+
+        sim.Run(trip, 10);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Contains(sim.Orders.SkipWhile(o => !o.Move), o => !o.Move);
+        Assert.All(sim.Orders.Where(o => o.Ease), o => Assert.True(o.Pitch >= 1f - 25f * MathF.PI / 180 - 0.01f, $"eased with its pitch {o.Pitch:0.00} far off the climb"));
+    }
+
+    [Fact]
+    public void AFlightLiningUpForItsWayAwayFromACornerHoldsRatherThanEases()
+    {
+        // Setting off (or after a new way is worked out) 45 degrees off the way: no corner was passed, the mount turns hovering as before.
+        var points = new Vector3[] { new(0, 30, 0), new(0, 30, 120) };
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f, Facing = MathF.PI / 4 };
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null);
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = sim.At, Flying = true }, plan);
+
+        sim.Run(trip, 10);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.DoesNotContain(sim.Orders, o => o.Ease);
+    }
+
+    [Fact]
+    public void ATurnBackInFlightIsStillHeldAt()
+    {
+        // A corner the way turns back at (beyond EaseMost) is still turned hovering: eased through at speed it would swing out far.
+        var corner = new Vector3(0, 30, 60);
+        var points = new Vector3[] { new(0, 30, 0), corner, corner + new Vector3(MathF.Sin(2.1f), 0, MathF.Cos(2.1f)) * 60 };
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f, Facing = 0 };
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null);
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = sim.At, Flying = true }, plan);
+
+        sim.Run(trip, 10);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Contains(sim.Orders.SkipWhile(o => !o.Move), o => !o.Move);
+        // Held, the mount doesn't turn in game: however far the steering has come round, its real facing is still far off, so it isn't
+        // eased on once the steering is within reach either.
+        Assert.DoesNotContain(sim.Orders, o => o.Ease);
+    }
+
+    [Fact]
+    public void AStraightTakeOffLiningUpForItsWayHoldsRatherThanEases()
+    {
+        // Straight up to the point over the start, then 45 degrees off the way the mount faces: passing that point is no corner turned at.
+        var points = new Vector3[] { new(0, 30, 0), new(0, 35, 0), new(40, 35, 40) };
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f, Facing = 0 };
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null);
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = sim.At, Flying = true }, plan);
+
+        sim.Run(trip, 10);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Contains(sim.Orders, o => o.Lift);
+        Assert.DoesNotContain(sim.Orders, o => o.Ease);
     }
 
     [Fact]
