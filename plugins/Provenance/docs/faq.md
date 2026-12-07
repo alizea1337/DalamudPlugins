@@ -803,8 +803,8 @@ these itself:
   Their own settings stay as they are. With it off, YesAlready is still paused while custom deliveries are
   handed in.
 - AutoHook is switched off while a run fishes (it would hook the fish and keep or throw back collectables
-  itself) and switched back on afterwards. A run that fishes won't start while AutoHook is loaded but doesn't
-  answer, and stops if AutoHook is switched on again while it fishes.
+  itself) and switched back on afterwards, also after a crash (at the next start). If it can't be switched
+  off, or you switch it on again while the run fishes, the run stops, and it's left as you set it.
 - AutoRetainer is held back while a run is going (its Multi Mode and bell features would take the character
   away), and let go when the run pauses, finishes or stops.
 - Questionable, GatherBuddy Reborn's auto-gather and Artisan's lists and Endurance mode can't be paused from

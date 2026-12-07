@@ -296,6 +296,11 @@ public sealed class SecuritySettings
     /// </summary>
     public bool PauseOtherPlugins { get; set; } = true;
     /// <summary>
+    /// Provenance switched AutoHook off for a run that fishes and hasn't switched it back on yet. Kept in the file so a
+    /// crash, or Dalamud unloading AutoHook first, doesn't leave it off: it's switched back on once it's loaded again.
+    /// </summary>
+    public bool AutoHookSwitchedOff { get; set; }
+    /// <summary>
     /// While a run works (or Provenance's own movement moves the character), keep the game's inactivity timers at zero so
     /// the character isn't marked away or logged out for inactivity. Never for an idle player or one already away.
     /// </summary>

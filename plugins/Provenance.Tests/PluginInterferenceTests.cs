@@ -23,14 +23,10 @@ public class PluginInterferenceTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AFishingRunStartsWhenAutoHookCanBePaused(bool on)
+    // Not answering: it's paused blindly, and a pause that fails stops the run instead.
+    [InlineData(null)]
+    public void AutoHookNeverBlocksAStart(bool? on)
         => Assert.Null(PluginConflicts.StartBlocker(AutoHook(on), RunWork.Fishing));
-
-    [Fact]
-    public void AFishingRunWontStartWhenAutoHookDoesNotAnswer()
-        => Assert.Equal("AutoHook is loaded, but Provenance can't pause it while the run fishes (it doesn't answer). "
-                        + "Switch AutoHook off yourself for this run, or update it.",
-            PluginConflicts.StartBlocker(AutoHook(null), RunWork.Fishing));
 
     [Fact]
     public void ARunThatDoesNotFishIsLeftAloneByAutoHook()
@@ -86,6 +82,17 @@ public class PluginInterferenceTests
             PluginConflicts.StopReason(AutoHook(true), runWorking: true, RunWork.Fishing, autoHookPaused: true));
 
     [Fact]
+    public void AutoHookThatCouldNotBePausedStopsAFishingRun()
+    {
+        Assert.Equal("AutoHook couldn't be paused while the run fishes; it would hook the fish and keep or throw back the catches itself. "
+                     + "Switch it off yourself before starting again.",
+            PluginConflicts.StopReason(AutoHook(true), runWorking: true, RunWork.Fishing, autoHookPaused: true, autoHookPauseFailed: true));
+        Assert.NotNull(PluginConflicts.StopReason(AutoHook(null), runWorking: true, RunWork.Fishing, true, autoHookPauseFailed: true));
+        // Off after all (the player switched it off meanwhile): nothing in the way.
+        Assert.Null(PluginConflicts.StopReason(AutoHook(false), runWorking: true, RunWork.Fishing, true, autoHookPauseFailed: true));
+    }
+
+    [Fact]
     public void AutoHookOnBeforeItsPauseWasTriedIsNoReasonToStop()
         => Assert.Null(PluginConflicts.StopReason(AutoHook(true), runWorking: true, RunWork.Fishing, autoHookPaused: false));
 
@@ -117,16 +124,22 @@ public class PluginInterferenceTests
     public void AutoHookIsPausedOnceARunFishes()
         => Assert.Equal(PauseStep.Pause, PluginConflicts.AutoHookStep(fishing: true, AutoHook(true), paused: false));
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(null)]
-    public void AutoHookOffOrSilentIsNotTouched(bool? on)
-        => Assert.Equal(PauseStep.Keep, PluginConflicts.AutoHookStep(fishing: true, AutoHook(on), paused: false));
+    [Fact]
+    public void AutoHookOffIsNotTouched()
+        => Assert.Equal(PauseStep.Keep, PluginConflicts.AutoHookStep(fishing: true, AutoHook(false), paused: false));
 
     [Fact]
-    public void AutoHookSwitchedBackOnDuringTheRunIsNotFoughtOver()
-        // The run stops instead (StopReason); flipping AutoHook's own setting back and forth would fight the player.
-        => Assert.Equal(PauseStep.Keep, PluginConflicts.AutoHookStep(fishing: true, AutoHook(true), paused: true));
+    public void AutoHookThatDoesNotSayIsPausedBlindly()
+        => Assert.Equal(PauseStep.Pause, PluginConflicts.AutoHookStep(fishing: true, AutoHook(null), paused: false));
+
+    [Fact]
+    public void AutoHookSwitchedBackOnDuringTheRunIsTheirsAgain()
+        // The player took over: not switched off again (the run stops instead), nor switched on for them later.
+        => Assert.Equal(PauseStep.LetGo, PluginConflicts.AutoHookStep(fishing: true, AutoHook(true), paused: true));
+
+    [Fact]
+    public void AutoHookStillOffDuringTheRunStaysPaused()
+        => Assert.Equal(PauseStep.Keep, PluginConflicts.AutoHookStep(fishing: true, AutoHook(false), paused: true));
 
     [Fact]
     public void AutoHookSwitchedOnAfterItWasFoundOffIsNotPausedLate()
@@ -142,14 +155,15 @@ public class PluginInterferenceTests
         => Assert.Equal(PauseStep.LetGo, PluginConflicts.AutoHookStep(fishing: false, AutoHook(true), paused: true));
 
     [Fact]
-    public void AutoHookThatStopsAnsweringStaysPausedUntilItAnswers()
-        => Assert.Equal(PauseStep.Keep, PluginConflicts.AutoHookStep(fishing: false, AutoHook(null), paused: true));
+    public void AutoHookThatDoesNotSayIsSwitchedBackOnBlindly()
+        => Assert.Equal(PauseStep.Resume, PluginConflicts.AutoHookStep(fishing: false, AutoHook(null), paused: true));
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AnUnloadedAutoHookIsLetGo(bool fishing)
-        => Assert.Equal(PauseStep.LetGo, PluginConflicts.AutoHookStep(fishing, Nothing with { AutoHookOn = false }, paused: true));
+    public void APauseIsKeptWhileAutoHookIsNotLoaded(bool fishing)
+        // Unloaded before Provenance, or not loaded yet after a restart: it's switched back on once it's there.
+        => Assert.Equal(PauseStep.Keep, PluginConflicts.AutoHookStep(fishing, Nothing with { AutoHookOn = false }, paused: true));
 
     [Fact]
     public void AutoHookIsLeftAloneWithoutFishing()
@@ -221,11 +235,19 @@ public class PluginInterferenceTests
     }
 
     [Fact]
-    public void TheSecurityTabWarnsWhatCanNotBePaused()
+    public void TheSecurityTabSaysWhenAutoHookDoesNotAnswer()
     {
         var line = Assert.Single(PluginConflicts.Statuses(AutoHook(null), pauseOthers: true, default));
-        Assert.Equal(new PluginStatus("AutoHook", "not answering", StatusTone.Warning,
-            "Provenance can't pause it, so a run that fishes won't start while it's loaded. Switch it off yourself, or update it."), line);
+        Assert.Equal(new PluginStatus("AutoHook", "not answering", StatusTone.Plain,
+            "Provenance can't tell whether it's on. It's switched off while a run fishes all the same, and back on afterwards."), line);
+    }
+
+    [Fact]
+    public void TheSecurityTabWarnsWhenAutoHookCouldNotBeSwitchedBackOn()
+    {
+        var line = Assert.Single(PluginConflicts.Statuses(AutoHook(false), pauseOthers: true, default, new PluginPauses(true, false, AutoHookStuck: true)));
+        Assert.Equal(new PluginStatus("AutoHook", "still switched off", StatusTone.Warning,
+            "Provenance switched it off for a run and couldn't switch it back on. Switch it on yourself if you use it."), line);
     }
 
     [Fact]

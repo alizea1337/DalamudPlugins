@@ -5,6 +5,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core;
+using Provenance.Core.Game;
 using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.UI;
@@ -204,6 +205,9 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
             ImGui.EndDisabled();
             Ui.Wrapped(Config.Ocean.RubyRoute ? L("The Ruby route sails from Limsa Lominsa towards the Far East: Kugane, the Ruby Sea and One River.")
                 : L("The Indigo route sails the waters of La Noscea and beyond: Galadion Bay, the Rhotano Sea, the Bloodbrine and more."), Palette.TextMuted);
+            // Players may use AutoHook's own voyages otherwise: say why it goes off for Provenance's.
+            if (OtherPlugins.State.AutoHook)
+                Ui.Wrapped(L("AutoHook is paused during the voyage, as Provenance does the fishing, and switched back on afterwards."), Palette.TextMuted);
         }
         ImGui.Dummy(new Vector2(0, 6 * s));
         using (Ui.F.Strong.Push()) Ui.Text(L("Options"));

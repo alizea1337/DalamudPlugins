@@ -63,7 +63,8 @@ public enum RunWork
 }
 
 /// <summary>The plugins Provenance has paused itself right now (and so switches back on afterwards).</summary>
-public readonly record struct PluginPauses(bool AutoHook, bool AutoRetainer);
+/// <param name="AutoHookStuck">AutoHook is still off from Provenance's pause and switching it back on failed.</param>
+public readonly record struct PluginPauses(bool AutoHook, bool AutoRetainer, bool AutoHookStuck = false);
 
 /// <summary>What to do about a plugin Provenance pauses through its own call (AutoHook, AutoRetainer).</summary>
 public enum PauseStep
@@ -130,9 +131,9 @@ public static class PluginConflicts
 
     /// <summary>
     /// Why a run can't start because of another plugin, or null: one drives or works the character on its own
-    /// (Questionable, GatherBuddy Reborn's auto-gather, Artisan's list or Endurance), or the run fishes and AutoHook is
-    /// loaded but can't be paused (it doesn't answer). AutoHook that answers is paused while the run fishes, and
-    /// AutoRetainer is held back while any run works, so neither blocks.
+    /// (Questionable, GatherBuddy Reborn's auto-gather, Artisan's list or Endurance). AutoHook is paused while a run
+    /// fishes (blindly when it doesn't say whether it's on), and AutoRetainer is held back while any run works, so
+    /// neither blocks; a pause that fails stops the run instead (<see cref="StopReason"/>).
     /// </summary>
     /// <param name="work">What the run is about to do, from its plan.</param>
     public static string? StartBlocker(OtherPluginState s, RunWork work = RunWork.None)
@@ -140,26 +141,29 @@ public static class PluginConflicts
         if (s.QuestionableDrives) return QuestionableBlocksStart;
         if (s.AutoGatherDrives) return L("GatherBuddy Reborn's auto-gather is switched on and moves the character by itself; switch it off first.");
         if (s.ArtisanCrafts) return L("Artisan is crafting a list or in Endurance mode; stop it first.");
-        if ((work & RunWork.Fishing) != 0 && s.AutoHook && s.AutoHookOn == null)
-            return L("AutoHook is loaded, but Provenance can't pause it while the run fishes (it doesn't answer). Switch AutoHook off yourself for this run, or update it.");
         return null;
     }
 
     /// <summary>
     /// Why everything stops because of another plugin, or null: while a run works, Questionable, GatherBuddy Reborn's
-    /// auto-gather or Artisan starts, or AutoHook is on while the run fishes though Provenance paused it (or tried).
+    /// auto-gather or Artisan starts, or while the run fishes AutoHook couldn't be paused, or is on again though its
+    /// pause had its chance.
     /// </summary>
     /// <param name="working">What the working runs do (<see cref="ActivityHost.WorkingWork"/>).</param>
     /// <param name="autoHookPaused">
     /// Provenance has paused AutoHook for this fishing, or tried to: before that, AutoHook still being on is no reason
     /// (the pause comes the next frame).
     /// </param>
-    public static string? StopReason(OtherPluginState s, bool runWorking, RunWork working = RunWork.None, bool autoHookPaused = false)
+    /// <param name="autoHookPauseFailed">Switching AutoHook off for this fishing failed.</param>
+    public static string? StopReason(OtherPluginState s, bool runWorking, RunWork working = RunWork.None, bool autoHookPaused = false,
+        bool autoHookPauseFailed = false)
     {
         if (!runWorking) return null;
         if (s.QuestionableDrives) return QuestionableStarted;
         if (s.AutoGatherDrives) return L("GatherBuddy Reborn's auto-gather was switched on; two plugins can't drive the character at once.");
         if (s.ArtisanCrafts) return L("Artisan started crafting on its own; two plugins can't work the character at once.");
+        if ((working & RunWork.Fishing) != 0 && autoHookPauseFailed && s.AutoHook && s.AutoHookOn != false)
+            return L("AutoHook couldn't be paused while the run fishes; it would hook the fish and keep or throw back the catches itself. Switch it off yourself before starting again.");
         if ((working & RunWork.Fishing) != 0 && autoHookPaused && s.AutoHookActs)
             return L("AutoHook was switched on while the run fishes; it would hook the fish and keep or throw back the catches itself. Switch it off before starting again.");
         return null;
@@ -167,18 +171,25 @@ public static class PluginConflicts
 
     /// <summary>
     /// AutoHook's pause: switched off (its own on/off setting) once a run fishes, back on when no working run fishes
-    /// any more. Only what Provenance switched off is switched back on. Switched on during the fishing (after it was
-    /// paused, or found off), it isn't fought over: the run stops instead (<see cref="StopReason"/>).
+    /// any more. Only what Provenance switched off is switched back on. One that doesn't say whether it's on is switched
+    /// off (and back on) blindly. Switched on during the fishing (after it was paused, or found off), the player has taken
+    /// over: the pause is let go, so it isn't switched on for them later, and the run stops (<see cref="StopReason"/>).
+    /// While AutoHook isn't loaded, a pause is kept (Dalamud may unload it first, or load it later): it's switched back on
+    /// once it's there again.
     /// </summary>
     /// <param name="fishing">A working run fishes (or Provenance's rod is out).</param>
     /// <param name="paused">Provenance switched it off and hasn't switched it back on.</param>
     /// <param name="tried">The pause has had its chance for this fishing: AutoHook was paused, or tried, or found off.</param>
     public static PauseStep AutoHookStep(bool fishing, OtherPluginState s, bool paused, bool tried = false)
     {
-        if (!s.AutoHook) return paused ? PauseStep.LetGo : PauseStep.Keep;
-        if (fishing) return !paused && !tried && s.AutoHookOn == true ? PauseStep.Pause : PauseStep.Keep;
+        if (!s.AutoHook) return PauseStep.Keep;
+        if (fishing)
+        {
+            if (paused) return s.AutoHookOn == true ? PauseStep.LetGo : PauseStep.Keep;
+            return !tried && s.AutoHookOn != false ? PauseStep.Pause : PauseStep.Keep;
+        }
         if (!paused) return PauseStep.Keep;
-        return s.AutoHookOn switch { false => PauseStep.Resume, true => PauseStep.LetGo, null => PauseStep.Keep };
+        return s.AutoHookOn == true ? PauseStep.LetGo : PauseStep.Resume;
     }
 
     /// <summary>
@@ -262,13 +273,15 @@ public static class PluginConflicts
                     L("Provenance can't tell whether it's running, so stop it yourself before a run.")),
             });
         if (s.AutoHook)
-            list.Add(paused.AutoHook ? new PluginStatus(AutoHook, L("paused now"), StatusTone.Fine, L("Switched back on once the run stops fishing."))
+            list.Add(paused.AutoHookStuck ? new PluginStatus(AutoHook, L("still switched off"), StatusTone.Warning,
+                    L("Provenance switched it off for a run and couldn't switch it back on. Switch it on yourself if you use it."))
+                : paused.AutoHook ? new PluginStatus(AutoHook, L("paused now"), StatusTone.Fine, L("Switched back on once the run stops fishing."))
                 : s.AutoHookOn switch
                 {
                     true => new PluginStatus(AutoHook, L("paused while a run fishes"), StatusTone.Fine),
                     false => new PluginStatus(AutoHook, L("switched off"), StatusTone.Plain, L("It isn't in a run's way.")),
-                    null => new PluginStatus(AutoHook, L("not answering"), StatusTone.Warning,
-                        L("Provenance can't pause it, so a run that fishes won't start while it's loaded. Switch it off yourself, or update it.")),
+                    null => new PluginStatus(AutoHook, L("not answering"), StatusTone.Plain,
+                        L("Provenance can't tell whether it's on. It's switched off while a run fishes all the same, and back on afterwards.")),
                 });
         if (s.GatherBuddy)
             list.Add(s.AutoGatherOn switch

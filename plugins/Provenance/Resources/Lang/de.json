@@ -4648,7 +4648,6 @@
  "it came in as normal fish, not as collectables, and only collectables can be reduced": "er kam als normaler Fisch herein, nicht als Sammlerstück, und nur Sammlerstücke lassen sich extrahieren",
  "GatherBuddy Reborn's auto-gather is switched on and moves the character by itself; switch it off first.": "Die Auto-Sammeln-Funktion von GatherBuddy Reborn ist eingeschaltet und bewegt den Charakter selbst; schalte sie zuerst aus.",
  "Artisan is crafting a list or in Endurance mode; stop it first.": "Artisan stellt gerade eine Liste her oder ist im Ausdauermodus; stoppe es zuerst.",
- "AutoHook is loaded, but Provenance can't pause it while the run fishes (it doesn't answer). Switch AutoHook off yourself for this run, or update it.": "AutoHook ist geladen, aber Provenance kann es nicht pausieren, während der Lauf angelt (es antwortet nicht). Schalte AutoHook für diesen Lauf selbst aus oder aktualisiere es.",
  "GatherBuddy Reborn's auto-gather was switched on; two plugins can't drive the character at once.": "Die Auto-Sammeln-Funktion von GatherBuddy Reborn wurde eingeschaltet; zwei Plugins können den Charakter nicht gleichzeitig steuern.",
  "Artisan started crafting on its own; two plugins can't work the character at once.": "Artisan hat von selbst mit dem Herstellen begonnen; zwei Plugins können den Charakter nicht gleichzeitig bedienen.",
  "AutoHook was switched on while the run fishes; it would hook the fish and keep or throw back the catches itself. Switch it off before starting again.": "AutoHook wurde eingeschaltet, während der Lauf angelt; es würde die Fische selbst einholen und die Fänge selbst behalten oder zurückwerfen. Schalte es aus, bevor du wieder startest.",
@@ -4659,7 +4658,6 @@
  "Switched back on once the run stops fishing.": "Wird wieder eingeschaltet, sobald der Lauf nicht mehr angelt.",
  "paused while a run fishes": "pausiert, solange ein Lauf angelt",
  "It isn't in a run's way.": "Es stört keinen Lauf.",
- "Provenance can't pause it, so a run that fishes won't start while it's loaded. Switch it off yourself, or update it.": "Provenance kann es nicht pausieren, daher startet ein Lauf, der angelt, nicht, solange es geladen ist. Schalte es selbst aus oder aktualisiere es.",
  "auto-gather on": "Auto-Sammeln an",
  "A run won't start until it's switched off.": "Ein Lauf startet nicht, bis es ausgeschaltet ist.",
  "A run won't start while its auto-gather is on. If it's switched on during a run, the run stops.": "Ein Lauf startet nicht, solange sein Auto-Sammeln an ist. Wird es während eines Laufs eingeschaltet, stoppt der Lauf.",
@@ -4668,5 +4666,10 @@
  "A run won't start while it crafts a list or in Endurance mode. If it starts during a run, the run stops.": "Ein Lauf startet nicht, solange es eine Liste oder im Ausdauermodus herstellt. Beginnt es während eines Laufs, stoppt der Lauf.",
  "Provenance can't tell whether it's crafting, so stop its list or Endurance yourself before a run.": "Provenance kann nicht erkennen, ob es gerade herstellt, also stoppe seine Liste oder den Ausdauermodus vor einem Lauf selbst.",
  "Provenance can't pause it, so switch off its multi-mode yourself before a run.": "Provenance kann es nicht pausieren, also schalte seinen Multi-Modus vor einem Lauf selbst aus.",
- "None of the plugins that get in a run's way is loaded (YesAlready, TextAdvance, Questionable, AutoHook, GatherBuddy Reborn, Artisan, AutoRetainer).": "Keines der Plugins, die einen Lauf stören, ist geladen (YesAlready, TextAdvance, Questionable, AutoHook, GatherBuddy Reborn, Artisan, AutoRetainer)."
+ "None of the plugins that get in a run's way is loaded (YesAlready, TextAdvance, Questionable, AutoHook, GatherBuddy Reborn, Artisan, AutoRetainer).": "Keines der Plugins, die einen Lauf stören, ist geladen (YesAlready, TextAdvance, Questionable, AutoHook, GatherBuddy Reborn, Artisan, AutoRetainer).",
+ "AutoHook couldn't be paused while the run fishes; it would hook the fish and keep or throw back the catches itself. Switch it off yourself before starting again.": "AutoHook ließ sich nicht pausieren, während der Lauf angelt; es würde die Fische selbst einholen und die Fänge selbst behalten oder zurückwerfen. Schalte es selbst aus, bevor du wieder startest.",
+ "still switched off": "noch ausgeschaltet",
+ "Provenance switched it off for a run and couldn't switch it back on. Switch it on yourself if you use it.": "Provenance hat es für einen Lauf ausgeschaltet und konnte es nicht wieder einschalten. Schalte es selbst ein, wenn du es nutzt.",
+ "Provenance can't tell whether it's on. It's switched off while a run fishes all the same, and back on afterwards.": "Provenance kann nicht erkennen, ob es an ist. Es wird trotzdem ausgeschaltet, solange ein Lauf angelt, und danach wieder eingeschaltet.",
+ "AutoHook is paused during the voyage, as Provenance does the fishing, and switched back on afterwards.": "AutoHook wird während der Fahrt pausiert, da Provenance selbst angelt, und danach wieder eingeschaltet."
 }

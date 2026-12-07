@@ -26,7 +26,9 @@ namespace Provenance.Core.Game;
 /// licence), and the two questions asked, TextAdvance.IsEnabled and Questionable.IsRunning (Questionable is AGPL).
 /// The calls of AutoHook (Get/SetPluginState), AutoRetainer (Get/SetSuppressed), Artisan (IsListRunning,
 /// IsListPaused, GetEnduranceStatus; all three BSD-3) and GatherBuddy Reborn (IsAutoGatherEnabled, Apache-2.0) are
-/// their published IPC names, read from their sources.
+/// their published IPC names, read from their sources. AutoHook's auto-gig (spearfishing) stops with its on/off
+/// setting too (its gig module returns while the plugin is off), so its own SetAutoGigState isn't called: it has no
+/// getter, and switching it back on blindly would switch it on for players who keep it off.
 /// The plugins are looked at about once a second, and a plugin that isn't loaded is never asked (that throws); a
 /// question or a list that fails isn't tried again for a few seconds.
 /// </remarks>
@@ -58,8 +60,17 @@ internal static class OtherPlugins
     /// its chance for the fishing going on now (done, tried, or AutoHook found off), so AutoHook on is a reason to stop.
     /// </summary>
     private static bool autoHookPaused, autoHookTried;
+    /// <summary>Switching AutoHook off failed for the fishing going on now (the run stops), or switching it back on failed.</summary>
+    private static bool autoHookPauseFailed, autoHookStuck;
     /// <summary>Provenance holds AutoRetainer back and hasn't let go.</summary>
     private static bool autoRetainerPaused;
+    /// <summary>The settings (for the AutoHook pause kept in the file), from the first frame on.</summary>
+    private static Configuration? config;
+    /// <summary>
+    /// Calls made again and again: AutoHook switched back on after a failure, AutoRetainer held back again after
+    /// something lifted its hold (or a hold that failed). Logged once, then tried at most every 30 seconds.
+    /// </summary>
+    private static readonly RetryGate AutoHookRetry = new(TimeSpan.FromSeconds(30)), AutoRetainerRetry = new(TimeSpan.FromSeconds(30));
     /// <summary>Custom deliveries are being handed in (<see cref="HoldForHandIn"/>).</summary>
     private static bool handingIn;
 
@@ -70,7 +81,7 @@ internal static class OtherPlugins
     public static StopListHolds Held => new(YesAlreadyList.Held, TextAdvanceList.Held);
 
     /// <summary>The plugins Provenance has paused through their own call right now.</summary>
-    public static PluginPauses Paused => new(autoHookPaused, autoRetainerPaused);
+    public static PluginPauses Paused => new(autoHookPaused, autoRetainerPaused, autoHookStuck);
 
     /// <summary>
     /// Every frame, before the runs: "Provenance" goes into the stop lists, or out of them, the moment a run starts or
@@ -82,6 +93,12 @@ internal static class OtherPlugins
         try
         {
             var now = DateTime.UtcNow;
+            if (config == null)
+            {
+                config = core.Config;
+                // A pause from before a crash or a reload: switched back on once AutoHook is there and no run fishes.
+                autoHookPaused = config.Security.AutoHookSwitchedOff;
+            }
             var setting = core.Config.Security.PauseOtherPlugins;
             var working = core.Activities.AnyWorking;
             // Provenance's own rod counts too: a stopped run still reels in.
@@ -90,7 +107,7 @@ internal static class OtherPlugins
             if (!due && setting == pauseOthers && working == runWorking && fishes == fishing) return;
             pauseOthers = setting;
             runWorking = working;
-            if (fishes != fishing) autoHookTried = false;
+            if (fishes != fishing) autoHookTried = autoHookPauseFailed = false;
             fishing = fishes;
             if (due)
             {
@@ -98,7 +115,7 @@ internal static class OtherPlugins
                 Look(now);
             }
             Sync(now);
-            Pause();
+            Pause(now);
         }
         catch (Exception e)
         {
@@ -161,59 +178,89 @@ internal static class OtherPlugins
     /// (<see cref="PluginConflicts.AutoHookStep"/>, <see cref="PluginConflicts.AutoRetainerStep"/>). What a call
     /// changed is written into the known state at once, so the frame's later checks go by it.
     /// </summary>
-    private static void Pause()
+    private static void Pause(DateTime now)
     {
-        var s = State;
-        switch (PluginConflicts.AutoHookStep(fishing, s, autoHookPaused, autoHookTried))
+        switch (PluginConflicts.AutoHookStep(fishing, State, autoHookPaused, autoHookTried))
         {
             case PauseStep.Pause:
                 autoHookTried = true;
+                var blind = State.AutoHookOn == null;
                 if (Ipc.Action("AutoHook.SetPluginState", false))
                 {
-                    autoHookPaused = true;
+                    SetAutoHookPaused(true);
                     State = State with { AutoHookOn = false };
-                    DebugLog.Write("plugins", "AutoHook switched off: a run fishes");
+                    DebugLog.Write("plugins", blind ? "AutoHook switched off (it doesn't say whether it was on): a run fishes" : "AutoHook switched off: a run fishes");
                 }
-                else DebugLog.Write("plugins", "AutoHook couldn't be switched off");
+                else
+                {
+                    autoHookPauseFailed = true;
+                    DebugLog.Write("plugins", "[!] AutoHook couldn't be paused: its call failed");
+                }
                 break;
             case PauseStep.Resume:
+                if (!AutoHookRetry.Due(now)) break;
                 if (Ipc.Action("AutoHook.SetPluginState", true))
                 {
-                    autoHookPaused = false;
+                    SetAutoHookPaused(false);
+                    autoHookStuck = false;
+                    AutoHookRetry.Reset();
                     State = State with { AutoHookOn = true };
                     DebugLog.Write("plugins", "AutoHook switched back on: no run fishes");
                 }
+                else
+                {
+                    autoHookStuck = true;
+                    if (AutoHookRetry.Tried(now)) DebugLog.Write("plugins", "[!] AutoHook couldn't be switched back on; trying again every 30 s");
+                }
                 break;
             case PauseStep.LetGo:
-                autoHookPaused = false;
-                DebugLog.Write("plugins", "AutoHook let go (switched on again, or unloaded)");
+                SetAutoHookPaused(false);
+                autoHookStuck = false;
+                AutoHookRetry.Reset();
+                DebugLog.Write("plugins", "AutoHook let go: switched on again by the player (or another plugin)");
                 break;
         }
-        // Once AutoHook has answered during the fishing, the pause has had its chance: switched on after this, the run stops.
+        // Once AutoHook has had its pause for the fishing, it being on is the player's doing: the run stops (StopReason).
         if (fishing && (autoHookPaused || State.AutoHookOn != null)) autoHookTried = true;
 
         switch (PluginConflicts.AutoRetainerStep(runWorking, State, autoRetainerPaused))
         {
             case PauseStep.Pause:
+                if (!AutoRetainerRetry.Due(now)) break;
+                var again = autoRetainerPaused;
+                // Lifted by something else while held: put back, but at most every 30 s and logged once.
+                if (again && AutoRetainerRetry.Tried(now)) DebugLog.Write("plugins", "AutoRetainer's hold was lifted by something else; held back again (at most every 30 s)");
                 if (Ipc.Action("AutoRetainer.SetSuppressed", true))
                 {
                     autoRetainerPaused = true;
                     State = State with { AutoRetainerSuppressed = true };
-                    DebugLog.Write("plugins", "AutoRetainer held back: a run works");
+                    if (!again) DebugLog.Write("plugins", "AutoRetainer held back: a run works");
                 }
+                else if (AutoRetainerRetry.Tried(now)) DebugLog.Write("plugins", "[!] AutoRetainer couldn't be held back; trying again every 30 s");
                 break;
             case PauseStep.Resume:
                 if (Ipc.Action("AutoRetainer.SetSuppressed", false))
                 {
                     autoRetainerPaused = false;
+                    AutoRetainerRetry.Reset();
                     State = State with { AutoRetainerSuppressed = false };
                     DebugLog.Write("plugins", "AutoRetainer let go: no run works");
                 }
                 break;
             case PauseStep.LetGo:
                 autoRetainerPaused = false;
+                AutoRetainerRetry.Reset();
                 break;
         }
+    }
+
+    /// <summary>The AutoHook pause, also in the settings file, so it outlives a crash or AutoHook being unloaded first.</summary>
+    private static void SetAutoHookPaused(bool paused)
+    {
+        autoHookPaused = paused;
+        if (config == null || config.Security.AutoHookSwitchedOff == paused) return;
+        config.Security.AutoHookSwitchedOff = paused;
+        config.Save();
     }
 
     /// <summary>Each stop list gets the entry it should have now, or loses it; a change goes into the debug log.</summary>
@@ -252,7 +299,7 @@ internal static class OtherPlugins
 
     /// <summary>Why everything stops because of another plugin while a run works, or null.</summary>
     /// <param name="work">What the working runs do between them.</param>
-    public static string? StopReason(bool working, RunWork work) => PluginConflicts.StopReason(State, working, work, autoHookTried);
+    public static string? StopReason(bool working, RunWork work) => PluginConflicts.StopReason(State, working, work, autoHookTried, autoHookPauseFailed);
 
     /// <summary>The three plugins, the entries held and the setting in one line, for a bug report.</summary>
     public static string Describe(bool setting) => PluginConflicts.Describe(State, setting, Held);
@@ -267,11 +314,15 @@ internal static class OtherPlugins
         var now = DateTime.UtcNow;
         YesAlreadyList.Set(false, now);
         TextAdvanceList.Set(false, now);
-        // What Provenance paused goes back as it was, unless it was switched on again meanwhile.
+        // What Provenance paused goes back as it was, unless it was switched on again meanwhile. AutoHook already gone
+        // (Dalamud unloads plugins in its own order) keeps the pause in the settings file: switched on at the next load.
         try
         {
-            if (autoHookPaused && Ipc.IsLoaded(PluginConflicts.AutoHook) && Ipc.TryFunc<bool>("AutoHook.GetPluginState", out var on) && !on)
-                Ipc.Action("AutoHook.SetPluginState", true);
+            if (autoHookPaused && Ipc.IsLoaded(PluginConflicts.AutoHook))
+            {
+                var answered = Ipc.TryFunc<bool>("AutoHook.GetPluginState", out var on);
+                if ((answered && on) || Ipc.Action("AutoHook.SetPluginState", true)) SetAutoHookPaused(false);
+            }
             if (autoRetainerPaused && Ipc.IsLoaded(PluginConflicts.AutoRetainer))
                 Ipc.Action("AutoRetainer.SetSuppressed", false);
         }
@@ -279,7 +330,8 @@ internal static class OtherPlugins
         {
             Services.Log.Debug("Other plugins: {Message}", e.Message);
         }
-        autoHookPaused = autoHookTried = autoRetainerPaused = false;
+        autoHookPaused = autoHookTried = autoHookPauseFailed = autoHookStuck = autoRetainerPaused = false;
+        config = null;
     }
 
     /// <summary>A yes-or-no question to another plugin over IPC.</summary>
