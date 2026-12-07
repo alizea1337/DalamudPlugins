@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.39.2
+
+**Fish for reductions come in as collectables, and other plugins that would interfere are paused or named**
+
+- **Fishing for aetherial reduction.** Fish caught for a reduction (Purple Palate for aethersand, for example) could come in as plain fish, which can't be reduced, and the run fished on until the bait ran out. A plain catch now gets Collect checked before the next cast; a second one in a row drops that fish for the run with the reason. Every catch is now in the debug log.
+- **AutoHook is paused while a run fishes** (and on Ocean Fishing voyages): AutoHook answers the collectable question itself and turned these fish down. Provenance switches it off for the fishing and back on afterwards, also after a crash, and only if Provenance was the one that switched it off.
+- **AutoRetainer is held back during runs**, so Multi Mode can't log the character out or walk it away.
+- **GatherBuddy Reborn's auto-gather and Artisan's lists or Endurance** can't be paused from outside: a run won't start while one of them is at work, and stops if one starts. The Start button and the Security tab say which.
+
 ## 0.39.1
 
 **Reacting to conditions with Stellar Steady Hand, Poor steps, and landing beside aetherytes**
