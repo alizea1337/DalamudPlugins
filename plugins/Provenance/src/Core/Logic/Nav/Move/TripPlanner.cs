@@ -1544,7 +1544,9 @@ public static class TripPlanner
         }
         else note = flight == NavStatus.NoFlightMap ? L("This zone's flight map couldn't be made; landing here and going on the ground.") : L($"Landing here: {NoFlight(flight)}.");
         if (!r.Diving && !below.IsReady) return (NotAnswered(below.Status, L("the ground below you")), null);
-        if (below.Value is not { } floor || r.Diving) return (MapFailure(L($"Can't fly on or land here ({whyNotFly})."), flight == NavStatus.NotReady, goalSide: false), null);
+        // Straight down is no landing where the game refused one this trip: bringing the mount down there again does nothing.
+        if (below.Value is not { } floor || r.Diving || Refused(new Vector3(r.From.X, floor, r.From.Z), variation))
+            return (MapFailure(L($"Can't fly on or land here ({whyNotFly})."), flight == NavStatus.NotReady, goalSide: false), null);
         var landing = new Vector3(r.From.X, floor, r.From.Z);
         var down = new TripLeg(LegKind.Fly, new[] { r.From, landing + new Vector3(0, Hover, 0) }, AirMode.Fly, Land: true);
         var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
@@ -1668,6 +1670,17 @@ public static class TripPlanner
     private static async Task<(TripPlan? Plan, string Why)> Finish(ITripMaps maps, TripRequest r, AirPath air, AirMode mode, Vector3 ground, CancellationToken cancel,
         Turns turns, TripVariation variation, Departure takeOff, bool keepSide = false)
     {
+        // Roomy landings first; only where none works (or every one near is overhung) the tight ones, as before.
+        var roomy = new LandingRule(tight: false);
+        var first = await FinishWith(maps, r, air, mode, ground, cancel, turns, variation, takeOff, roomy, keepSide).ConfigureAwait(false);
+        if (!roomy.TooTightSeen || first.Plan is { Failure: null } or { Retryable: true }) return first;
+        var tight = await FinishWith(maps, r, air, mode, ground, cancel, turns, variation, takeOff, new LandingRule(tight: true), keepSide).ConfigureAwait(false);
+        return tight.Plan == null && first.Plan != null ? first : tight;
+    }
+
+    private static async Task<(TripPlan? Plan, string Why)> FinishWith(ITripMaps maps, TripRequest r, AirPath air, AirMode mode, Vector3 ground,
+        CancellationToken cancel, Turns turns, TripVariation variation, Departure takeOff, LandingRule rule, bool keepSide)
+    {
         Landed? joined = null;
         var end = air.Points[^1];
         var miss = Vector3.Distance(end.Position, r.To);
@@ -1675,8 +1688,10 @@ public static class TripPlanner
         var below = end.Medium == AirMedium.Air ? maps.GroundUnder(end.Position, LandDepth) : new NavAnswer<float?>(NavStatus.Ready, null);
         if (!below.IsReady) return (NotAnswered(below.Status, L("the ground where the flight lands")), "");
         var airborneGoal = below.Value == null;
+        // The ground under the flight's end refused this trip: where the goal can be reached from the air, the flight may end there.
+        var refusedBelow = below.Value is { } under && Refused(new Vector3(end.Position.X, under, end.Position.Z), variation);
         // Ground the mount can't be brought down on (overhung, or refused before) is no landing: one is looked for nearby instead.
-        if (below.Value is { } floor && Landable(maps, end.Position, new Vector3(end.Position.X, floor, end.Position.Z), variation))
+        if (below.Value is { } floor && rule.Allows(maps, end.Position, new Vector3(end.Position.X, floor, end.Position.Z), variation))
         {
             var landing = new Vector3(end.Position.X, floor, end.Position.Z);
             var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
@@ -1692,10 +1707,12 @@ public static class TripPlanner
 
         // The nearest free air can be across a floor from the goal. Look for a landing joined to it on foot (and where the landing
         // varies, more of them beside the one under the flight's end).
-        var approach = await OnTheGoalsGround(maps, r, air, mode, ground, cancel, turns, variation, joined, takeOff, keepSide).ConfigureAwait(false);
+        var approach = await OnTheGoalsGround(maps, r, air, mode, ground, cancel, turns, variation, rule, joined, takeOff, keepSide).ConfigureAwait(false);
         if (approach.Value is { } plan) return (plan, "");
         if (!approach.IsReady && (direct == null || direct.Failure != null)) return (NotAnswered(approach.Status, L("the ground near the goal")), "");
         if (direct != null) return (direct, "");
+        if (refusedBelow && miss <= MathF.Max(r.Range, Beside))
+            return (new TripPlan(new[] { Along(air, mode, null, turns, takeOff) }, !r.Mounted, "", null), "");
         return (null, L($"the nearest open air is {miss:0.0} yalms away and no landing with a walk to the goal was found"));
     }
 
@@ -1749,22 +1766,36 @@ public static class TripPlanner
     private sealed record Landed(Vector3 At, TripPlan Plan, float Walk);
 
     /// <summary>
-    /// The free air over a landing must reach at least this high above its ground, in yalms (the flight map keeps its margin, 1.5,
-    /// below whatever hangs overhead, so that is 4.5 clear). Less, and something hangs over the ground there: an aetheryte's crystal
-    /// over the base round it (Heritage Found's Electrope Strike: 3.7 clear) is a collider no mount is set down under. The game kept
-    /// the mount up there after Dismount, and it couldn't climb straight out either. A starting value.
+    /// A landing is roomy when the free air over it reaches at least this high above its ground, in yalms (the flight map keeps its
+    /// margin, 1.5, below whatever hangs overhead, so that is 4.5 clear). Less, and something hangs over the ground there: an
+    /// aetheryte's crystal over the base round it (Heritage Found's Electrope Strike: 3.7 clear) is a collider no mount is set down
+    /// under; the game kept the mount up there after Dismount, and it couldn't climb straight out either. The map can't tell such a
+    /// collider from a branch or an eave (it keeps no materials), so roomy landings are preferred and tight ones are still taken
+    /// where no roomy one works (<see cref="Finish"/>); a landing the game then refuses is tried once elsewhere (<see cref="Trip"/>).
+    /// A starting value.
     /// </summary>
     internal const float LandingRoom = 3f;
 
+    /// <summary>A landing near one the game refused this trip (<see cref="TripVariation.RefusedLanding"/>): never taken.</summary>
+    internal static bool Refused(Vector3 landing, TripVariation variation)
+        => variation.RefusedLanding is { } refused && Vector3.Distance(landing, refused) < LandingChoice.AwayFromRefused;
+
     /// <summary>
-    /// Whether the mount can be brought down on <paramref name="landing"/> from the free air <paramref name="free"/> over it: enough
-    /// room overhead (<see cref="LandingRoom"/>; a map that can't tell counts as enough), and not near a landing the game refused this
-    /// trip (<see cref="TripVariation.RefusedLanding"/>).
+    /// Which landings one search of <see cref="Finish"/> takes: never one near a refused landing; roomy ones only (<see cref="LandingRoom"/>;
+    /// a map that can't tell counts as roomy), unless <paramref name="tight"/>. Notes whether it left any out for lack of room.
     /// </summary>
-    private static bool Landable(ITripMaps maps, Vector3 free, Vector3 landing, TripVariation variation)
+    private sealed class LandingRule(bool tight)
     {
-        if (variation.RefusedLanding is { } refused && Vector3.Distance(landing, refused) < LandingChoice.AwayFromRefused) return false;
-        return maps.FreeHeight(free, free) is not { } room || free.Y + room - landing.Y >= LandingRoom;
+        public bool TooTightSeen { get; private set; }
+
+        /// <summary>Whether the mount may be brought down on <paramref name="landing"/> from the free air <paramref name="free"/> over it.</summary>
+        public bool Allows(ITripMaps maps, Vector3 free, Vector3 landing, TripVariation variation)
+        {
+            if (Refused(landing, variation)) return false;
+            if (tight || maps.FreeHeight(free, free) is not { } room || free.Y + room - landing.Y >= LandingRoom) return true;
+            TooTightSeen = true;
+            return false;
+        }
     }
 
     /// <summary>
@@ -1777,7 +1808,7 @@ public static class TripPlanner
     /// </summary>
     /// <param name="reached">The flight found to the free air nearest the goal (its first point is where the flight starts).</param>
     private static async Task<NavAnswer<TripPlan?>> OnTheGoalsGround(ITripMaps maps, TripRequest r, AirPath reached, AirMode mode, Vector3 ground, CancellationToken cancel,
-        Turns turns, TripVariation variation, Landed? joined, Departure takeOff, bool keepSide = false)
+        Turns turns, TripVariation variation, LandingRule rule, Landed? joined, Departure takeOff, bool keepSide = false)
     {
         var start = reached.Points[0].Position;
         var fromGoal = await maps.WalkOnFloor(r.To, ground, cancel).ConfigureAwait(false);
@@ -1789,7 +1820,7 @@ public static class TripPlanner
         var tried = new List<Vector3>();
         if (LandingVaries(r, variation))
         {
-            var drawn = await Drawn(maps, r, reached, mode, approach, variation, joined, turns, tried, takeOff, cancel, keepSide).ConfigureAwait(false);
+            var drawn = await Drawn(maps, r, reached, mode, approach, variation, rule, joined, turns, tried, takeOff, cancel, keepSide).ConfigureAwait(false);
             if (drawn.Plan != null) return new(NavStatus.Ready, drawn.Plan);
             if (joined != null) return new(NavStatus.Ready, joined.Plan);
             checks = drawn.Checks;
@@ -1803,7 +1834,7 @@ public static class TripPlanner
             if (!below.IsReady) { status = below.Status; continue; }
             if (below.Value is not { } floor || MathF.Abs(floor - at.Y) > level) continue;
             var landing = new Vector3(free.X, floor, free.Z);
-            if (tried.Exists(t => SameLanding(t, landing)) || !Landable(maps, free, landing, variation)) continue;
+            if (tried.Exists(t => SameLanding(t, landing)) || !rule.Allows(maps, free, landing, variation)) continue;
             if (++checks > LandingChecks) break;
             var walk = await maps.WalkOnFloor(landing, r.To, cancel).ConfigureAwait(false);
             if (!walk.IsReady) { status = walk.Status; continue; }
@@ -1831,8 +1862,8 @@ public static class TripPlanner
     /// The walks tried are handed back in <paramref name="tried"/>.
     /// </summary>
     private static async Task<(TripPlan? Plan, int Checks, NavStatus Status)> Drawn(ITripMaps maps, TripRequest r, AirPath reached, AirMode mode,
-        IReadOnlyList<Vector3> approach, TripVariation variation, Landed? joined, Turns turns, List<Vector3> tried, Departure takeOff, CancellationToken cancel,
-        bool keepSide = false)
+        IReadOnlyList<Vector3> approach, TripVariation variation, LandingRule rule, Landed? joined, Turns turns, List<Vector3> tried, Departure takeOff,
+        CancellationToken cancel, bool keepSide = false)
     {
         var start = reached.Points[0].Position;
         var status = NavStatus.Ready;
@@ -1854,7 +1885,7 @@ public static class TripPlanner
             if (!below.IsReady) { status = below.Status; continue; }
             if (below.Value is not { } floor || MathF.Abs(floor - at.Y) > level) continue;
             var landing = new Vector3(free.X, floor, free.Z);
-            if (spots.Exists(s => SameLanding(s.Landing, landing)) || !Landable(maps, free, landing, variation)) continue;
+            if (spots.Exists(s => SameLanding(s.Landing, landing)) || !rule.Allows(maps, free, landing, variation)) continue;
             var guess = along >= 0 ? along + Flat(free, at) : Flat(landing, r.To);
             spots.Add((landing, free, guess));
             cheapest = MathF.Min(cheapest, guess);

@@ -135,6 +135,12 @@ public sealed partial class Trip
     /// <summary>Getting back over the spot gets this long; then the mount is brought down where it is.</summary>
     private const double LandSettle = 6;
     /// <summary>
+    /// The mount counts as still coming down while it dropped this much (yalms) within the last <see cref="StillAfter"/> seconds: the
+    /// presses having run out then is no refusal yet. At most <see cref="LandLongest"/> seconds in all from the start of the landing.
+    /// </summary>
+    private const float Descending = 0.05f;
+    private const double StillAfter = 1, LandLongest = 30;
+    /// <summary>
     /// Down on the ground at most this far across and this far above or below the spot is down on it; further, the
     /// character came down elsewhere (drifted onto a roof or a ledge beside it) and the way on is worked out again.
     /// </summary>
@@ -229,8 +235,16 @@ public sealed partial class Trip
     /// second refusal ends it (<see cref="TripVariation.RefusedLanding"/>).
     /// </summary>
     private Vector3? refusedLanding;
+    /// <summary>The refused landing before the one being got away from (handed in from an earlier trip, or none).</summary>
+    private Vector3? refusedPrior;
     /// <summary>Still up after a refused landing: the way to land elsewhere is being worked out.</summary>
     private bool upAfterRefusal;
+    /// <summary>The lowest the mount has been while landing, and when it last got lower (NaN: not landing yet).</summary>
+    private float descentLow = float.NaN;
+    private double descentAt = double.NaN;
+
+    /// <summary>The landing the game wouldn't set the mount down on (null: none): the driver hands it to its next trip to the same place.</summary>
+    internal Vector3? RefusedLanding => refusedLanding;
     /// <summary>The time real time was last counted up to (<see cref="Clock"/>), and whether the character was mounted then.</summary>
     private double clockAt = double.NaN;
     private bool clockMounted;
@@ -270,9 +284,12 @@ public sealed partial class Trip
     /// The steps aside earlier trips took (a retry after one got stuck): exact mode goes on taking them left and right by
     /// turns, so a retry doesn't step into the same wall.
     /// </param>
-    public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead, bool exact = false, int asidesBefore = 0)
+    /// <param name="refusedBefore">A landing the game refused an earlier trip to the same place (null: none): no plan comes down near it.</param>
+    public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead, bool exact = false, int asidesBefore = 0,
+        Vector3? refusedBefore = null)
     {
         asides = this.asidesBefore = asidesBefore;
+        refusedLanding = refusedBefore;
         this.request = request;
         variation = new TripVariation(seed, exact);
         rng = new Random(seed);
@@ -1137,16 +1154,22 @@ public sealed partial class Trip
             var (heading, pitch) = Steer(s, true).Step(wanted, 0f, (float)Frame(s));
             return new TripOrder(MathF.Abs(Heading.Wrap(heading - wanted)) <= FlightFacing, heading, pitch, TripPress.None, false);
         }
+        // Still coming down (a high or slow descent): not refused yet, however long the presses ago, within a bound.
+        if (float.IsNaN(descentLow) || s.Position.Y < descentLow - Descending)
+            (descentLow, descentAt) = (s.Position.Y, s.Time);
         var press = Try(s, LandTry, TripPress.Dismount);
+        if (press == null && s.Time - descentAt < StillAfter && s.Time - phaseSince < LandLongest) return TripOrder.Still();
         if (press == null)
         {
             // Still up after Dismount twice: the game won't set the mount down here (Heritage Found's aetheryte base). Bringing it down on
             // the same spot again does nothing, so once the way is worked out again with no landing near this one.
             if (refusedLanding is { } before)
             {
-                Fail(L($"The game wouldn't let the mount land at {NavText.Where(before)}, nor at {NavText.Where(spot)}."));
+                Fail(NavText.Where(before) == NavText.Where(spot) ? L($"Couldn't land at {NavText.Where(spot)}")
+                    : L($"The game wouldn't let the mount land at {NavText.Where(before)}, nor at {NavText.Where(spot)}."));
                 return TripOrder.Still();
             }
+            refusedPrior = refusedLanding;
             refusedLanding = spot;
             landing = null;
             upAfterRefusal = true;
@@ -1576,6 +1599,18 @@ public sealed partial class Trip
             }
             awaitFeet = false;
         }
+        if (upAfterRefusal && !s.Flying && !s.Diving)
+        {
+            // The mount came down after all, late: no refusal. The way on is worked out from the ground (a new request replaces the
+            // one asked in the air, which would take off again).
+            var spot = refusedLanding ?? s.Position;
+            (refusedLanding, refusedPrior, upAfterRefusal) = (refusedPrior, null, false);
+            downElsewhere = true;
+            Note = L($"Came down at {NavText.Where(s.Position)}, not on the landing spot {NavText.Where(spot)}; working out the way on from here.");
+            Enter(TripPhase.Replanning, s.Time);
+            replanAsked = false;
+            return TripOrder.Still();
+        }
         if (s.Time - phaseSince > PlanLimit.TotalSeconds)
         {
             Fail(L("Working out a new way took too long."));
@@ -1720,6 +1755,7 @@ public sealed partial class Trip
         Phase = phase;
         phaseSince = now;
         tries = 0;
+        descentLow = float.NaN;
         hop = Hop.None;
         rampTurning = rampFaced = false;
         rampSide = 0;

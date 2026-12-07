@@ -1204,6 +1204,72 @@ public class NavMoveTripTests
         Assert.Contains("6, 0, 200", trip.Failure);
     }
 
+    /// <summary>A trip already over its landing spot, high up: the way down is all that is left.</summary>
+    private static (Sim Sim, Trip Trip) OverTheSpot(Vector3 spot, float height)
+    {
+        var sim = new Sim { Mounted = true, Flying = true, At = spot + new Vector3(0, height, 0), LandWorks = false };
+        var r = new TripRequest(sim.At, spot, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+        var leg = new TripLeg(LegKind.Fly, new[] { sim.At, spot + new Vector3(0, TripPlanner.Hover, 0) }, AirMode.Fly, Land: true);
+        return (sim, Started(sim, r, new TripPlan(new[] { leg }, false, "", null)));
+    }
+
+    [Fact]
+    public void ASlowDescentIsNoRefusal()
+    {
+        // Dismount brings the mount down slowly from 12 yalms up (15 s): the presses run out long before it is down.
+        var spot = new Vector3(0, 0, 50);
+        var (sim, trip) = OverTheSpot(spot, 12);
+        sim.Run(trip, 1, t => t.Phase == TripPhase.Land);
+        for (var end = sim.T + 40; sim.T < end && !trip.Over; )
+        {
+            sim.Step(trip);
+            if (sim.Presses.Contains(TripPress.Dismount) && sim.Flying)
+            {
+                sim.At.Y -= 0.8f * (float)Frame;
+                if (sim.At.Y <= 0) (sim.At.Y, sim.Flying) = (0, false);
+            }
+        }
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Null(trip.Variation.RefusedLanding);
+    }
+
+    [Fact]
+    public void AMountThatComesDownLateWhileTheWayIsWorkedOutAgainWorksTheWayOutFromTheGround()
+    {
+        var spot = new Vector3(0, 0, 50);
+        var (sim, trip) = OverTheSpot(spot, TripPlanner.Hover);
+        sim.Run(trip, 30, t => t.Phase == TripPhase.Replanning);
+        Assert.Equal(spot, trip.Variation.RefusedLanding);
+        sim.Step(trip);
+        Assert.True(sim.Orders[^1].Replan);
+
+        // Down after all: not refused; a new request from the ground replaces the one asked in the air.
+        (sim.Flying, sim.At.Y) = (false, 0);
+        sim.Step(trip);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Null(trip.Variation.RefusedLanding);
+        Assert.True(trip.Landing);
+        Assert.Contains("Came down", trip.Note);
+        sim.Step(trip);
+        Assert.True(sim.Orders[^1].Replan);
+        trip.Planned(Walk(sim.At, spot + new Vector3(0, 0, 0.5f)), sim.T);
+        sim.Run(trip, 10);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+    }
+
+    [Fact]
+    public void TwoRefusalsAtTheSamePlaceNameItOnce()
+    {
+        var spot = new Vector3(0, 0, 50);
+        var (sim, trip) = OverTheSpot(spot, TripPlanner.Hover);
+        sim.Run(trip, 30, t => t.Phase == TripPhase.Replanning);
+        var again = spot + new Vector3(0.3f, 0, 0);
+        trip.Planned(new TripPlan(new[] { new TripLeg(LegKind.Fly, new[] { sim.At, again + new Vector3(0, TripPlanner.Hover, 0) }, AirMode.Fly, Land: true) }, false, "", null), sim.T);
+        sim.Run(trip, 30);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(trip.Failure!, "0, 0, 50").Count);
+    }
+
     [Fact]
     public void ALandingRefusedOnceAndTakenElsewhereEndsTheTripThere()
     {

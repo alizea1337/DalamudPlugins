@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
@@ -1164,5 +1165,34 @@ public class NavMoveDriverTests
         var near = Request(Vector3.Zero, goal, 1);
         Assert.True(TripDriver.ReachesLatest(FlyTo(goal + new Vector3(0, 1.2f, 0)), near));
         Assert.False(TripDriver.ReachesLatest(FlyTo(goal + new Vector3(0, 2.5f, 0)), near));
+    }
+
+    [Fact]
+    public void ALandingTheGameRefusedIsHandedToTheNextTripToTheSamePlaceOnly()
+    {
+        // The crafter's own way down after a trip that couldn't land asks for the ground under the mount: the same spot.
+        var spot = new Vector3(0, 0, 50);
+        var hover = spot + new Vector3(0, TripPlanner.Hover, 0);
+        TripRequest Flying(Vector3 to) => new(hover, to, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+        var driver = new TripDriver();
+        driver.Go(Flying(spot), Zone, 0);
+        driver.Planned(new TripPlan(new[] { new TripLeg(LegKind.Fly, new[] { hover, hover }, AirMode.Fly, Land: true) }, false, "", null), 0);
+        var t = 0.0;
+        while (t < 30 && driver.Trip is { Phase: not TripPhase.Replanning })
+        {
+            driver.Tick(new NavWorld(new TripSense(t, hover, 0, Mounted: true, Flying: true, Diving: false, Busy: false), Zone));
+            t += Frame;
+        }
+        Assert.Equal(TripPhase.Replanning, driver.Trip!.Phase);
+        driver.Stop(now: t);
+
+        driver.Go(Flying(spot + new Vector3(0.8f, 0, 0)), Zone, t);
+        Assert.Equal(spot, driver.Trip!.Variation.RefusedLanding);
+        driver.Stop(now: t);
+        driver.Go(Flying(spot + new Vector3(40, 0, 0)), Zone, t);
+        Assert.Null(driver.Trip!.Variation.RefusedLanding);
+        driver.Stop(now: t);
+        driver.Go(Flying(spot), Zone + 1, t);
+        Assert.Null(driver.Trip!.Variation.RefusedLanding);
     }
 }

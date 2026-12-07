@@ -111,6 +111,12 @@ public sealed class TripDriver
     /// <summary>The character moved at least this since the last frame.</summary>
     private const float Moved = 0.02f;
     /// <summary>
+    /// A landing the game refused is handed to the next trip in the same zone whose goal lies this near it (yalms), within
+    /// <see cref="RefusedHold"/> seconds: the crafter's own way down to the nearest ground asks for the same spot again.
+    /// </summary>
+    private const float RefusedNear = 10f;
+    private const double RefusedHold = 300;
+    /// <summary>
     /// Asked again for a goal the last trip ended short of, from within this of where it ended and within
     /// <see cref="ShortHold"/>: no new trip (a caller asking every frame plans at most once a second).
     /// </summary>
@@ -130,6 +136,9 @@ public sealed class TripDriver
     /// </summary>
     private int asides;
     private Vector3? asidesGoal;
+    /// <summary>The last landing the game refused one of this driver's trips, its zone and when (null: none).</summary>
+    private (Vector3 Spot, uint Zone, double At)? refused;
+    private double lastNow = double.NaN;
     private Trip? trip;
     private ulong requestNumber;
     private ulong? playerWindowRequest;
@@ -253,7 +262,10 @@ public sealed class TripDriver
         talkSince = double.NaN;
         if (asidesGoal is not { } goal || Vector3.Distance(goal, r.To) > SameLeast) asides = 0;
         asidesGoal = r.To;
-        trip = new Trip(r, seeds.Next(), openAhead, Exact, asides);
+        Vector3? refusedBefore = refused is { } no && no.Zone == zone && now - no.At <= RefusedHold && Vector3.Distance(no.Spot, r.To) <= RefusedNear
+            ? no.Spot : null;
+        lastNow = now;
+        trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore);
         trip.Begin(now);
         return (GoResult.Started, r);
     }
@@ -422,6 +434,7 @@ public sealed class TripDriver
         while (t.TakeLedgeLine() is { } ledge) endedLedges.Add(ledge);
         endedTimes = t.TimesLine;
         asides = t.Asides;
+        if (t.RefusedLanding is { } spot) refused = (spot, territory, double.IsNaN(lastNow) ? 0 : lastNow);
         var parts = new List<string>();
         if (measures != null) parts.Add($"measured values used: {measures.Line()}; this trip's samples: {measures.Record(t.Samples)}");
         if (speeds != null) parts.Add($"speeds used: {speeds.Line(character, territory)}; this trip's speed samples: {speeds.Record(character, territory, t.SpeedSamples)}");
@@ -430,6 +443,7 @@ public sealed class TripDriver
 
     public DriverOrder Tick(NavWorld w)
     {
+        lastNow = w.Character.Time;
         var before = trip;
         var phase = before?.Phase;
         var order = Advance(w);

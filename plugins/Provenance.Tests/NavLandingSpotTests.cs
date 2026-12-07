@@ -202,6 +202,50 @@ public class NavLandingSpotTests
     }
 
     [Fact]
+    public void WhereEveryLandingNearIsTightTheMountStillComesDownNearTheGoalAsBefore()
+    {
+        // Branches 3.7 up over the whole field: no roomy landing anywhere, so the tight ones are taken (the map can't tell a branch
+        // from a crystal's collider; a real refusal is handled by the trip).
+        var maps = new Field { Overhead = _ => 3.7f };
+        foreach (var variation in new[] { new TripVariation(1), new TripVariation(1, Exact: true), new TripVariation(1) { TakeBest = true } })
+            for (var seed = 1; seed <= 10; seed++)
+            {
+                var plan = Plan(maps, FromAfar(), variation with { Seed = seed });
+                var (landing, walk) = Landed(plan);
+                Assert.True(walk <= LandingChoice.Window + 0.01f, $"seed {seed}: lands at {landing}, walks {walk:0.00}");
+                Assert.True(TripPlanner.GetsThere(plan.Legs[^1].Points[^1], Goal, 1f), $"seed {seed}: ends at {plan.Legs[^1].Points[^1]}");
+            }
+    }
+
+    [Fact]
+    public void WhereTheGroundUnderTheFlightsEndWasRefusedAndNoOtherLandingIsReachedTheFlightEndsInTheAirWithinRange()
+    {
+        // Only the air over the goal is reached; the ground under it refused the mount.
+        var maps = new Field { FlightReaches = p => new Vector2(p.X, p.Z).Length() < 0.5f };
+        var plan = Plan(maps, FromAfar() with { Range = 7f }, new TripVariation(3) { RefusedLanding = Goal });
+        Assert.Null(plan.Failure);
+        Assert.Single(plan.Legs);
+        Assert.Equal(LegKind.Fly, plan.Legs[0].Kind);
+        Assert.False(plan.Legs[0].Land);
+        Assert.True(Vector3.Distance(plan.Legs[0].Points[^1], Goal) <= 7f, $"ends at {plan.Legs[0].Points[^1]}");
+    }
+
+    [Fact]
+    public void InTheAirWithNoWayThroughItTheMountIsNotBroughtStraightDownOnARefusedLanding()
+    {
+        // No flight anywhere: the last resort comes down straight below, unless the game refused that spot this trip.
+        var maps = new Field { FlightReaches = _ => false };
+        var r = new TripRequest(new Vector3(0, 10, 0), new Vector3(0, 0, 60), 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+        var down = Plan(maps, r, new TripVariation(3));
+        Assert.Null(down.Failure);
+        Assert.Equal(new Vector3(0, 0, 0), down.Legs[0].Points[^1] - new Vector3(0, TripPlanner.Hover, 0));
+
+        var refused = Plan(maps, r, new TripVariation(3) { RefusedLanding = new Vector3(0, 0, 0) });
+        Assert.NotNull(refused.Failure);
+        Assert.DoesNotContain(refused.Legs, l => l.Land);
+    }
+
+    [Fact]
     public void AfterTheGameRefusedALandingNoPlanOfTheTripComesDownNearItAndTheReplayCarriesIt()
     {
         var maps = new Field();
