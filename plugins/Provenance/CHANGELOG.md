@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.38.0
+
+**Provenance's own navigation only: vnavmesh is no longer needed**
+
+- **No navigation plugin needed.** Provenance's own navigation always moves your character now. The *Use Provenance's own navigation* switch is gone from the Navigation page, and the tour and Settings page no longer list vnavmesh.
+- **If you had switched to vnavmesh,** Provenance's own navigation now moves your character instead; there is nothing to set, and vnavmesh can be uninstalled. If it is still installed and steers the character during one of Provenance's trips, Provenance notices and stops the trip with the reason.
+- **After a game update** that changes the game's movement, a run that moves the character doesn't start and says to wait for a Provenance update; the Navigation page says so straight away.
+- **Town aethernet from the main crystal.** Trips can now take the aethernet from a town's main crystal even where its base keeps the ground some yalms away (Solution Nine, Kugane, the Crystarium, Old Sharlayan and others).
+- **Fewer pointless retries when stuck.** A trip that already stepped aside and found a new way no longer asks for the same way again before the next step, and a hunt's walk keeps its one more try.
+- **Run page.** The travel tools show this zone's map ("Map: Ready", "Map: 40%").
+
 ## 0.37.2
 
 **Cosmic picks you tick, the Crafter page and the Cosmic log, aethernet hops, and flying in Shaaloani**
