@@ -224,6 +224,9 @@ internal sealed unsafe class CosmicRun : IActivity
     public bool ReelingIn => fisher.ReelingIn || gatherer.ReelingIn;
     /// <summary>The loop acts on its own right now (not paused).</summary>
     public bool Working => Active && !Paused;
+    /// <summary>With Fisher ticked the loop fishes (AutoHook is paused for it).</summary>
+    public RunWork Work => Active && Settings.Classes.Contains(FisherClass) ? RunWork.Fishing : RunWork.None;
+    private const uint FisherClass = 18;
     /// <summary>Paused: nothing moves until <see cref="Resume"/>.</summary>
     public bool Paused { get; private set; }
     /// <summary>Asked to pause while crafting: it pauses once the item under way is finished.</summary>
@@ -332,7 +335,8 @@ internal sealed unsafe class CosmicRun : IActivity
     {
         if (Active) return null;
         if (core.Activities.Blocker(this) is { } busy) return busy;
-        if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
+        // With Fisher ticked the loop fishes its missions: AutoHook is paused for it.
+        if (OtherPlugins.StartBlocker(Settings.Classes.Contains(FisherClass) ? RunWork.Fishing : RunWork.None, lookFirst: true) is { } inTheWay) return inTheWay;
         if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0 || Services.Objects.LocalPlayer == null) return L("Log in first.");
         if (Navigator.CantMove is { } cantMove) return cantMove;
         if (Data is not { } data) return L("Still reading the game data.");

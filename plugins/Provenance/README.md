@@ -397,9 +397,11 @@ AutoHook are no longer needed.
 
 Other automation plugins can get in a run's way. Provenance pauses YesAlready and TextAdvance by itself
 while a run is going (*Pause YesAlready and TextAdvance while a run is going*, Settings, Security) and
-lets them carry on when the run pauses, finishes or stops. Questionable can't be paused from outside, so
-a run won't start while it's running its quests, and a run under way stops when it starts. Anything else
-that acts by itself is yours to turn off for the run: the
+lets them carry on when the run pauses, finishes or stops. AutoHook is switched off while a run fishes and
+back on afterwards, and AutoRetainer is held back while a run is going. Questionable, GatherBuddy Reborn's
+auto-gather and Artisan's lists can't be paused from outside, so a run won't start while one of them is at
+work, and a run under way stops when one starts. Anything else that acts by itself is yours to turn off for
+the run: the
 [FAQ](docs/faq.md#which-plugins-get-in-provenances-way) lists what to look for.
 
 Orders with fish also need:

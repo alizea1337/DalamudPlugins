@@ -269,6 +269,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
     string IActivity.Name => "run";
     string IActivity.BusyMessage => L("An order run is going; stop it first.");
+    RunWork IActivity.Work => startChecks.Work;
     bool IActivity.Paused => Phase == RunPhase.Paused;
     void IActivity.Unload() => Dispose();
 

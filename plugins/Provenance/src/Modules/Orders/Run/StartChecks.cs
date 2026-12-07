@@ -48,7 +48,7 @@ internal sealed class StartChecks
     private int MinFreeSlots => core.Config.Security.MinFreeSlots;
     private Plan ActivePlan => activePlan();
 
-    public void Invalidate() => fishCheckedAt = huntCheckedAt = reachCheckedAt = default;
+    public void Invalidate() => fishCheckedAt = huntCheckedAt = reachCheckedAt = workCheckedAt = default;
 
     /// <summary>Why a run can't start now, or null when it can.</summary>
     /// <param name="active">A run is under way.</param>
@@ -57,7 +57,7 @@ internal sealed class StartChecks
         var plan = plans.Plan;
         if (active) return L("A run is already going.");
         if (core.Activities.Blocker(run) is { } busy) return busy;
-        if (OtherPlugins.StartBlocker() is { } inTheWay) return inTheWay;
+        if (OtherPlugins.StartBlocker(Work) is { } inTheWay) return inTheWay;
         if (StartRules.OrderBlocker(plans.Catalog != null, plans.Order.IsEmpty, plan.CanStart, plans.Ready,
                 plans.ScripPlan.Missing.Count == 0, plans.ScripTasks.Count) is { } order) return order;
         if (!Services.ClientState.IsLoggedIn) return L("Log in first.");
@@ -85,6 +85,24 @@ internal sealed class StartChecks
         => FullBags.AtStart(Stock.FreeSlots(), MinFreeSlots, ScripRounds, plans.CollectablesHeld, GameState.CurrencyCount, PlanService.ScripCap);
 
     private IReadOnlyList<ScripPool> ScripRounds => plans.ScripTasks.Count > 0 ? plans.ScripPools : Array.Empty<ScripPool>();
+
+    private DateTime workCheckedAt;
+    private RunWork work;
+
+    /// <summary>
+    /// Whether the order (or its collectables for scrips) is fished, or reduced from a fish the run may catch: AutoHook
+    /// is paused for such a run (and must answer to start one). Looked at every few seconds, as the plan changes little.
+    /// </summary>
+    public RunWork Work
+    {
+        get
+        {
+            if (DateTime.UtcNow - workCheckedAt < TimeSpan.FromSeconds(3) || plans.Catalog is not { } catalog) return work;
+            workCheckedAt = DateTime.UtcNow;
+            var lines = plans.Plan.Lines.Concat(plans.ScripTasks.Count > 0 ? plans.ScripPlan.Lines : Enumerable.Empty<PlanLine>());
+            return work = PlanWork.Of(lines.Where(l => l.Remaining > 0).Select(l => (l.ItemId, l.Supply)), catalog, core.Config.Fishing.FishForReduction);
+        }
+    }
 
     private DateTime fishCheckedAt;
     private string? fishResult;

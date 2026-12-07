@@ -35,6 +35,9 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     /// <summary>The crafting-log entries the run is working on together now (empty between batches).</summary>
     public IReadOnlyList<LogEntry> Planned => session?.Batch ?? [];
     public string? StatusLine => Active ? $"{KindName(Kind)} · {Status}" : null;
+    /// <summary>The Fishing log fishes (AutoHook is paused for it); the other two don't.</summary>
+    public RunWork Work => Active ? WorkOf(Kind) : RunWork.None;
+    private static RunWork WorkOf(LogKind kind) => kind == LogKind.Fishing ? RunWork.Fishing : RunWork.None;
 
     private static string KindName(LogKind kind) => kind switch { LogKind.Crafting => L("Crafting"), LogKind.Gathering => L("Gathering"), _ => L("Fishing") };
 
@@ -42,7 +45,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     {
         if (Active) return BusyMessage;
         if (core.Activities.Blocker(this) is { } busy) return busy;
-        if (OtherPlugins.StartBlocker(lookFirst: true) is { } conflict) return conflict;
+        if (OtherPlugins.StartBlocker(WorkOf(kind), lookFirst: true) is { } conflict) return conflict;
         if (core.PlaceTest.Running) return L("Finish the trip on the Places page first.");
         if (!LogbookCharacter.Ready || Services.Objects.LocalPlayer is not { } player) return L("Wait for your character to finish loading.");
         if (InDuty || player.IsDead) return L("Start Logbook outside a duty, with your character ready to act.");
@@ -165,7 +168,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         if (!Paused) return;
         if (outputs?.InventoryReady != true) { Services.Chat.PrintError("[Provenance] " + L("Wait for your bags to finish loading.")); return; }
         if (sales?.ResumeBlocker() is { } saleProblem) { Services.Chat.PrintError("[Provenance] " + saleProblem); return; }
-        if (OtherPlugins.StartBlocker(lookFirst: true) is { } conflict) { Note(conflict); Services.Chat.PrintError("[Provenance] " + conflict); return; }
+        if (OtherPlugins.StartBlocker(WorkOf(Kind), lookFirst: true) is { } conflict) { Note(conflict); Services.Chat.PrintError("[Provenance] " + conflict); return; }
         var free = Stock.FreeSlots();
         if (LogSession.InventoryBlocker(free, core.Config.Security.MinFreeSlots) is { } inventory &&
             !(core.Config.LogbookSellWhenLow && free < LogSession.SellBelowFreeSlots && (outputs?.HasOutputs == true || outputs?.HasPendingOutputs == true)))

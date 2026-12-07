@@ -47,13 +47,15 @@ internal sealed unsafe class Guard
     }
 
     /// <summary>
-    /// Questionable can't be paused from outside, so while a run works and it starts running its quests, everything
-    /// stops as with the tripwire (whatever the tripwire's settings). A run that isn't working is left as it is.
+    /// Questionable, GatherBuddy Reborn's auto-gather and Artisan's lists can't be paused from outside, so while a run
+    /// works and one of them starts, everything stops as with the tripwire (whatever the tripwire's settings); so too
+    /// when AutoHook is switched on while a run fishes. A run that isn't working is left as it is.
     /// </summary>
     private void WatchOtherPlugins()
     {
         var working = core.Activities.AnyWorking;
-        if (OtherPlugins.StopReason(working) is { } reason) StopAll(reason, "Questionable is running");
+        if (OtherPlugins.StopReason(working, core.Activities.WorkingWork) is { } reason)
+            StopAll(reason, "another plugin acts on its own: " + OtherPlugins.DescribeMore() + "; Questionable running " + OtherPlugins.State.QuestionableDrives);
     }
 
     /// <summary>

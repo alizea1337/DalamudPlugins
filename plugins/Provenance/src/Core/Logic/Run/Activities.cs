@@ -35,6 +35,12 @@ public interface IActivity
     /// <summary>A cutscene showing now may be skipped for it.</summary>
     bool SkipCutscenesNow => false;
 
+    /// <summary>
+    /// What it does, as planned at its start, that a plugin acting on its own would get in the way of (fishing:
+    /// AutoHook is paused while it works). None for an activity that never does such work.
+    /// </summary>
+    RunWork Work => RunWork.None;
+
     void Tick();
 
     /// <summary>Stops it. <paramref name="now"/>: at once, even where it would otherwise finish something first.</summary>
@@ -78,6 +84,9 @@ public sealed class ActivityHost
     public bool AnyActive => all.Any(a => a.Active);
 
     public bool AnyWorking => all.Any(a => a.Working);
+
+    /// <summary>What the working activities do between them (<see cref="IActivity.Work"/>).</summary>
+    public RunWork WorkingWork => all.Where(a => a.Working).Aggregate(RunWork.None, (work, a) => work | a.Work);
 
     public bool SkipCutscenesNow => all.Any(a => a.SkipCutscenesNow);
 

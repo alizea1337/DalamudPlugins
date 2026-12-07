@@ -244,17 +244,17 @@ internal static class SettingRows
     }
 
     /// <summary>
-    /// One row for each of the three plugins in a run's way that's loaded: its name, its state as a chip (an icon and
+    /// One row for each plugin in a run's way that's loaded: its name, its state as a chip (an icon and
     /// words, never the colour alone) and a sentence more where that helps. Names and states each keep to a column.
     /// </summary>
     public static void OtherPluginStatuses(bool pauseOthers)
     {
         var s = Ui.S;
-        var statuses = PluginConflicts.Statuses(OtherPlugins.State, pauseOthers, OtherPlugins.Held);
+        var statuses = PluginConflicts.Statuses(OtherPlugins.State, pauseOthers, OtherPlugins.Held, OtherPlugins.Paused);
         ImGui.Dummy(new Vector2(0, 2 * s));
         if (statuses.Count == 0)
         {
-            Ui.Wrapped(L("YesAlready, TextAdvance and Questionable aren't loaded, so none of them is in a run's way."), Palette.TextMuted);
+            Ui.Wrapped(L("None of the plugins that get in a run's way is loaded (YesAlready, TextAdvance, Questionable, AutoHook, GatherBuddy Reborn, Artisan, AutoRetainer)."), Palette.TextMuted);
             return;
         }
 

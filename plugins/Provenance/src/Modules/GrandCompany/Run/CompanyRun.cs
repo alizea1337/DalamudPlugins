@@ -39,6 +39,8 @@ internal sealed class CompanyRun : IActivity
     public string BusyMessage => L("The Grand Company expedition is running.");
     public bool Active => phase != Phase.Idle;
     public bool Working => Active && !Paused;
+    /// <summary>With provisioning missions the run may fish; it's known only once the board is read, so the setting at the start goes.</summary>
+    public RunWork Work => Active && provisioning ? RunWork.Fishing : RunWork.None;
     public bool Paused { get; private set; }
     public bool Pausing { get; private set; }
     public string Status { get; private set; } = "";
@@ -53,7 +55,8 @@ internal sealed class CompanyRun : IActivity
     {
         if (Active) return null;
         if (core.Activities.Blocker(this) is { } busy) return busy;
-        if (OtherPlugins.StartBlocker(lookFirst: true) is { } conflict) return conflict;
+        // Provisioning missions may ask for fish, which the preparation catches: AutoHook is paused for that.
+        if (OtherPlugins.StartBlocker(core.Config.GrandCompany.Provisioning ? RunWork.Fishing : RunWork.None, lookFirst: true) is { } conflict) return conflict;
         if (core.PlaceTest.Running) return L("Finish the trip on the Places page first.");
         if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.Objects.LocalPlayer == null)
             return L("Log in first.");

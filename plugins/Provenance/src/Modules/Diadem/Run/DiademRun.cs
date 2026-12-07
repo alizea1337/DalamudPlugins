@@ -52,6 +52,10 @@ internal sealed class DiademRun : IActivity
     public bool Active => step != Step.Idle;
     public bool Paused => false;
     public bool Working => Active;
+    /// <summary>Gathering a fish fishes (AutoHook is paused for it); the other goals don't.</summary>
+    public RunWork Work => Active ? WorkOf(goal, target) : RunWork.None;
+    private static RunWork WorkOf(DiademGoal goal, DiademTarget? target)
+        => goal == DiademGoal.Gather && target?.Job == FishAccess.Fisher ? RunWork.Fishing : RunWork.None;
     public bool ReelingIn => gatherer.ReelingIn;
     public string? StatusLine => Active ? Status : null;
     public string Status { get; private set; } = "";
@@ -97,6 +101,8 @@ internal sealed class DiademRun : IActivity
         if (goal == DiademGoal.Gather && target != null && !CanEquip(target)) return L("The selected item needs a higher level or a saved gathering gearset.");
         if (goal == DiademGoal.Gather && target != null && !HasBait(target))
             return L($"Bring {catalog.ItemName(target.Bait)} before setting off for {target.Name}.");
+        // Only now is it known whether the expedition fishes (AutoHook must then answer, to be paused).
+        if (WorkOf(goal, target) != RunWork.None && OtherPlugins.StartBlocker(WorkOf(goal, target)) is { } hook) return hook;
         rawAtStart = target == null ? 0 : GameState.BagCount(target.ItemId, false);
         if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots && goal != DiademGoal.Shopping)
             return L("Your bags have reached the free-slot limit in Settings.");

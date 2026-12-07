@@ -44,6 +44,7 @@ internal sealed class OceanRun(CoreContext core) : IActivity
     public bool Active => progress != null;
     public bool Paused => false;
     public bool Working => Active;
+    public RunWork Work => RunWork.Fishing;
     public bool ReelingIn => angler.ReelingIn;
     public string? StatusLine => Active ? Status : null;
     public string Status { get; private set; } = "";
@@ -72,7 +73,8 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         var guideIds = guide?.Missing;
         if (Active) return BusyMessage;
         if (core.Activities.Blocker(this) is { } busy) return busy;
-        if (OtherPlugins.StartBlocker(lookFirst: true) is { } other) return other;
+        // The voyage fishes with Provenance's own rod: AutoHook (whose own ocean trips players may use otherwise) is paused for it.
+        if (OtherPlugins.StartBlocker(RunWork.Fishing, lookFirst: true) is { } other) return other;
         if (core.PlaceTest.Running) return L("Finish the trip on the Places page first.");
         if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0
             || Loading || Services.Objects.LocalPlayer is not { IsDead: false }) return L("Wait for your character to finish loading.");
