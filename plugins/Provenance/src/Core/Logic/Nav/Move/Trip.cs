@@ -201,6 +201,8 @@ public sealed partial class Trip
     private double creepSince = double.NaN;
     /// <summary>The last flight order held the mount to turn towards its corner (<see cref="FlightResume"/>).</summary>
     private bool flightHeld;
+    /// <summary>The corner the last frame's lift climbed or dived to (-1: the last frame was no lift).</summary>
+    private int liftFor = -1;
     /// <summary>The last frame's order was a creep.</summary>
     private bool crept;
     private int airbornePresses;
@@ -1081,8 +1083,13 @@ public sealed partial class Trip
         {
             // Close under the ramp's end: straight up as at any corner above (SteerToCorner), only up put in, the steering's pitch set
             // for the way on from the ramp's end so the mount flies on once it is reached instead of hovering for its pitch.
+            if (!s.Flying)
+            {
+                steering.Reset(s.Facing, MathF.PI / 2);
+                return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false);
+            }
             steering.Reset(s.Facing, PitchOnFrom(f));
-            return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false, Lift: !s.Diving);
+            return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false, Lift: true);
         }
         var along = Vector3.Dot(Flat(s.Position - spot), d);
         var wanted = Heading.Of(spot + d * (along + RampPull) - s.Position);
@@ -1496,22 +1503,32 @@ public sealed partial class Trip
     {
         var steering = Steer(s, path.Flying);
         var dt = (float)Frame(s);
-        if (path.CanPassVertically(s.Position))
+        if (path.CanPassVertically(s.Position, lift: s.Flying))
         {
-            // Directly above or below, any horizontal steering turns the mount back towards its own drift. The climb or dive is put in
-            // straight (the order's pitch), while the steering's own pitch is set for the way on from the corner: set to the straight
-            // climb, it came back from there once the corner was passed and the mount hovered half a second for it.
-            // Under water the dive keeps its push along the facing: whether the game moves a swimmer on up or down alone is unconfirmed.
+            // Directly above or below, any horizontal steering turns the mount back towards its own drift. In the air the climb or dive
+            // is a lift: put in straight (the order's pitch, no push), while the steering's own pitch is set for the way on from the
+            // corner: set to the straight climb, it came back from there once the corner was passed and the mount hovered half a second
+            // for it. Anywhere else (under water, or a mount come down onto water or ground mid-flight) it keeps its push along the
+            // facing: whether the game moves a swimmer on up or down alone is unconfirmed, and walking or swimming takes no up at all.
             var vertical = MathF.CopySign(MathF.PI / 2, to.Y);
             flightHeld = false;
-            if (s.Diving)
+            if (!s.Flying)
             {
+                liftFor = -1;
                 steering.Reset(s.Facing, vertical);
                 return new TripOrder(true, s.Facing, vertical, TripPress.None, false);
             }
+            liftFor = path.Next;
             steering.Reset(s.Facing, PitchOnFrom(path));
             return new TripOrder(true, s.Facing, vertical, TripPress.None, false, Lift: true);
         }
+        if (liftFor == path.Next && path.Flying)
+        {
+            // A lift let go short of its corner (carried off it across): the steering's pitch, set for the way on from the corner, is
+            // set for the corner still ahead, so the mount doesn't hover for its pitch to come round.
+            steering.Reset(s.Facing, Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch));
+        }
+        liftFor = -1;
 
         if (!path.Flying && turningStanding)
         {
@@ -1712,6 +1729,7 @@ public sealed partial class Trip
         turningStanding = standingPinned = afterHitch = false;
         creepSince = double.NaN;
         flightHeld = false;
+        liftFor = -1;
         curve = null;
         Enter(phase, s?.Time ?? now);
     }
@@ -1796,6 +1814,7 @@ public sealed partial class Trip
         rampSide = 0;
         creepSince = double.NaN;
         flightHeld = false;
+        liftFor = -1;
         StopStep();
         if (!double.IsNaN(now)) Hold(now);
     }

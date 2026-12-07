@@ -60,18 +60,19 @@ public sealed class PathFollower
     public Vector3 Target => points[Next];
 
     /// <summary>
-    /// A straight climb or dive from here passes within reach of the current corner. Once one is under way for a corner it holds
-    /// while the mount stays within <see cref="VerticalHold"/> across of it: a mount drifting a tenth of a yalm past reach mid-climb
-    /// would otherwise be steered at a corner nearly straight above it, whose heading swings all the way round. The hold lasts only
-    /// while the follower is asked every frame (<see cref="Advance"/> counts them): a frame steered some other way (a ramp's climb)
-    /// ends it, so a climb begun afterwards starts within reach again. A held climb that crosses its corner's height passes the
-    /// corner (<see cref="Passed"/>).
+    /// A straight climb or dive from here passes within reach of the current corner. A lift (<paramref name="lift"/>: in the air,
+    /// only up or down put in) under way for a corner holds while the mount stays within <see cref="VerticalHold"/> across of it: a
+    /// mount drifting a tenth of a yalm past reach mid-climb would otherwise be steered at a corner nearly straight above it, whose
+    /// heading swings all the way round. The hold lasts only while the follower is asked every frame (<see cref="Advance"/> counts
+    /// them): a frame steered some other way (a ramp's climb) ends it, so a climb begun afterwards starts within reach again. A held
+    /// lift that crosses its corner's height passes the corner (<see cref="Passed"/>). A climb or dive with push along the facing
+    /// (under water) never holds: the push itself carries it off the corner, so it is steered back from past reach as before.
     /// </summary>
-    public bool CanPassVertically(Vector3 at)
+    public bool CanPassVertically(Vector3 at, bool lift = false)
     {
         if (!flying) return false;
-        var held = verticalFor == Next && verticalAsked == advanced - 1;
-        verticalAsked = advanced;
+        var held = lift && verticalFor == Next && verticalAsked == advanced - 1;
+        verticalAsked = lift ? advanced : -2;
         var within = held ? MathF.Max(reach, VerticalHold) : reach;
         if (Vector2.DistanceSquared(new(at.X, at.Z), new(Target.X, Target.Z)) <= within * within)
         {
@@ -150,9 +151,11 @@ public sealed class PathFollower
             return false;
         }
         if (!flying && MathF.Abs(corner.Y - now.Y) > FloorRise) return false;
-        // A straight climb or dive held past reach (on a steep leg that isn't quite straight, a mount kept off it by a cliff face)
-        // passes its corner once it crosses the corner's height: else it climbed past, turned to dive, and went up and down beside it.
-        if (verticalFor == Next && verticalAsked == advanced - 1 && (previous.Y - corner.Y) * (now.Y - corner.Y) <= 0 && previous.Y != now.Y
+        // A lift held past reach (on a steep leg that isn't quite straight, a mount kept off it by a cliff face) passes its corner
+        // once it crosses the corner's height: else it climbed past, turned to dive, and went up and down beside it. Not the last
+        // corner, which ends the leg only within the leg's own arrival range.
+        if (verticalFor == Next && verticalAsked == advanced - 1 && Next < points.Count - 1
+            && (previous.Y - corner.Y) * (now.Y - corner.Y) <= 0 && previous.Y != now.Y
             && Vector2.DistanceSquared(new(now.X, now.Z), new(corner.X, corner.Z)) <= VerticalHold * VerticalHold)
             return true;
         var within = flying && Next < points.Count - 1 && TurnAt(Next) <= GentleTurn ? MathF.Max(reach, GentleReach) : reach;

@@ -29,7 +29,7 @@ public class NavMovePathFollowerTests
         bool Frame(Vector3 at)
         {
             f.Advance(at, at);
-            return f.CanPassVertically(at);
+            return f.CanPassVertically(at, lift: true);
         }
         Assert.False(Frame(new Vector3(0.1f, 0, 0.62f)));
         Assert.True(Frame(new Vector3(0.1f, 0, 0.58f)));
@@ -48,10 +48,10 @@ public class NavMovePathFollowerTests
         var near = new Vector3(0.1f, 0, 0.58f);
         var off = new Vector3(0, 0, 1.2f);
         f.Advance(near, near);
-        Assert.True(f.CanPassVertically(near));
+        Assert.True(f.CanPassVertically(near, lift: true));
         f.Advance(off, off);
         f.Advance(off, off);
-        Assert.False(f.CanPassVertically(off));
+        Assert.False(f.CanPassVertically(off, lift: true));
     }
 
     [Fact]
@@ -62,13 +62,41 @@ public class NavMovePathFollowerTests
         var f = new PathFollower(new[] { new Vector3(-10, -17, 0), new Vector3(0, 0, 0), new Vector3(30, 5, 0) }, flying: true, arrive: 1f);
         var below = new Vector3(-0.5f, -0.5f, 0);
         f.Advance(below, below);
-        Assert.True(f.CanPassVertically(below));
+        Assert.True(f.CanPassVertically(below, lift: true));
         var held = new Vector3(-1.2f, -0.2f, 0);
         f.Advance(below, held);
-        Assert.True(f.CanPassVertically(held));
+        Assert.True(f.CanPassVertically(held, lift: true));
         Assert.Equal(1, f.Next);
         f.Advance(held, new Vector3(-1.2f, 0.2f, 0));
         Assert.Equal(2, f.Next);
+    }
+
+    [Fact]
+    public void AClimbOrDiveWithPushNeverHolds()
+    {
+        // Under water the dive pushes along the facing, which carries the diver off the corner: it is steered back from past reach.
+        var f = new PathFollower(new[] { new Vector3(-2, 3, 0), new Vector3(0, -0.3f, 0), new Vector3(0, -40, 0) }, flying: true, arrive: 1f);
+        var near = new Vector3(0.1f, 0, 0.58f);
+        var past = new Vector3(0.1f, 0, 0.62f);
+        f.Advance(near, near);
+        Assert.True(f.CanPassVertically(near));
+        f.Advance(near, past);
+        Assert.False(f.CanPassVertically(past));
+    }
+
+    [Fact]
+    public void AHeldClimbEndsTheLegOnlyWithinItsArrivalRange()
+    {
+        // The leg's last corner just above, the mount held 1.2 yalms off it: climbing past its height doesn't end the leg there.
+        var f = new PathFollower(new[] { new Vector3(-10, -17, 0), new Vector3(0, 0, 0) }, flying: true, arrive: 0.8f);
+        var below = new Vector3(-0.5f, -1.5f, 0);
+        f.Advance(below, below);
+        Assert.True(f.CanPassVertically(below, lift: true));
+        var held = new Vector3(-1.2f, -0.2f, 0);
+        f.Advance(below, held);
+        Assert.True(f.CanPassVertically(held, lift: true));
+        f.Advance(held, new Vector3(-1.2f, 0.2f, 0));
+        Assert.False(f.Arrived);
     }
 
     [Fact]

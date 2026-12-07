@@ -53,6 +53,8 @@ public class NavMoveTripTests
         /// climbs or dives straight (more than a yalm across in a quarter of a second); up or down alone, no push (a lift), doesn't.
         /// </summary>
         public bool ClimbCarries;
+        /// <summary>A lift is carried this far across a second (a cliff face it brushes pushes it off).</summary>
+        public Vector3 LiftDrift;
         private double movingFor;
         private float lastHeading = float.NaN;
 
@@ -91,6 +93,7 @@ public class NavMoveTripTests
                 var pitch = ClimbCapDegrees is { } cap ? MathF.Min(o.Pitch, cap * MathF.PI / 180) : o.Pitch;
                 if (Flying || Diving) step = new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (speed * (float)Frame);
                 if (Flying && ClimbCarries && !o.Lift && MathF.Abs(pitch) > 80 * MathF.PI / 180) step += dir * (0.8f * speed * (float)Frame);
+                if (o.Lift) step += LiftDrift * (float)Frame;
                 var next = At + step;
                 if (WallAtZ is { } wall && next.Z > wall) next.Z = wall;
                 At = next;
@@ -770,6 +773,46 @@ public class NavMoveTripTests
         Assert.True(lastLift >= 0, "Did not climb straight to the ramp's end.");
         var held = sim.Orders.Skip(lastLift + 1).Take(30).Count(o => !o.Move);
         Assert.True(held == 0, $"Hovered {held} frames after the climb to the ramp's end.");
+    }
+
+    [Fact]
+    public void AStraightClimbOffTheAirKeepsItsPush()
+    {
+        // A mount come down onto water or ground mid-flight (neither flying nor diving) takes no up at all: a straight climb is no lift
+        // there, it keeps its push along the facing as before.
+        var sim = new Sim { Mounted = true, Flying = true, Speed = 9f, Facing = 1.2f };
+        var goal = new Vector3(0, 30, 0);
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, goal])], false, "", null);
+        var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { Flying = true }, plan);
+
+        for (var i = 0; i < 3; i++) sim.Step(trip);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        Assert.Contains(sim.Orders, o => o.Lift);
+        sim.Flying = false;
+        var down = sim.Orders.Count;
+        for (var i = 0; i < 10; i++) sim.Step(trip);
+        var after = sim.Orders.Skip(down).ToList();
+        Assert.Contains(after, o => o.Move && MathF.Abs(o.Pitch - MathF.PI / 2) < 0.001f);
+        Assert.DoesNotContain(after, o => o.Lift);
+    }
+
+    [Fact]
+    public void ALiftCarriedOffItsCornerFliesOnToItWithoutHoveringForItsPitch()
+    {
+        // A straight climb brushing a cliff face is carried 1.5 yalms off its corner before it reaches the corner's height: steered
+        // across to the corner from there, it doesn't hover for its pitch (set for the way on during the lift) to come back up.
+        var points = new Vector3[] { new(0, 0, 0), new(0.3f, 9f, 0), new(0.3f, 10f, -30f) };
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 6f, Facing = -MathF.PI / 2, LiftDrift = new Vector3(2.5f, 0, 0) };
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null);
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = sim.At, Flying = true }, plan);
+
+        sim.Run(trip, 3, _ => sim.Orders.Count > 0 && !sim.Orders[^1].Lift && sim.Orders.Any(o => o.Lift));
+        Assert.Contains(sim.Orders, o => o.Lift);
+        Assert.True(sim.At.Y < 8.5f, $"Reached the corner's height before being carried off it, at {sim.At}.");
+        var letGo = sim.Orders.Count - 1;
+        sim.Run(trip, 1);
+        var held = sim.Orders.Skip(letGo).Take(15).Count(o => !o.Move);
+        Assert.True(held == 0, $"Hovered {held} frames after the lift let go short of its corner.");
     }
 
     [Fact]
