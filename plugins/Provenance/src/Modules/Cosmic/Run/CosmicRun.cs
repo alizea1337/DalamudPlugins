@@ -1191,11 +1191,12 @@ internal sealed unsafe class CosmicRun : IActivity
             if (!reportSent) incompleteMastery = incompleteMastery.Add(m.Id);
             if (closing) return false;
             // Ran out mid-synthesis: the craft under way ends first (bounded), so reporting and the board find no Synthesis window.
-            switch (craftMastery!.Expired(crafter.MidCraft || Interact.Ready("Synthesis") != null, DateTime.UtcNow))
+            switch (craftMastery!.Expired(crafter.SynthesisUnderWay || Interact.Ready("Synthesis") != null, DateTime.UtcNow))
             {
                 case MasteryExpiry.FinishCraft:
                     Status = L("The mission's time ran out; waiting for the craft under way to end");
-                    if (crafter.MidCraft) crafter.Tick();
+                    // Only a synthesis already pressed is played out: Synthesize is never pressed for an ended mission.
+                    if (crafter.SynthesisUnderWay) crafter.Tick();
                     else Wait(0.3);
                     return true;
                 case MasteryExpiry.GiveUp:
