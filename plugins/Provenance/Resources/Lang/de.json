@@ -916,6 +916,7 @@
  "Couldn't use {0} ({1}); going on without it.": "{0} ließ sich nicht einsetzen ({1}); mache ohne sie weiter.",
  "Couldn't verify that the offered item is the unprotected stack chosen from your bags.": "Es konnte nicht bestätigt werden, dass das angebotene Item der ungeschützte Stapel aus deinen Taschen ist.",
  "Couldn't verify the officer's seal reward and your available space.": "Die Siegelbelohnung des Offiziers und dein freier Platz konnten nicht bestätigt werden.",
+ "Couldn't work out a rotation for the {0} charges the mission still lends, so the craft didn't start.": "Für die {0}-Ladungen, die die Mission noch zur Verfügung stellt, ließ sich keine Rotation berechnen, daher hat die Herstellung nicht begonnen.",
  "Couldn't {0}. Details are in the Dalamud log.": "Das hat nicht geklappt: {0}. Einzelheiten stehen im Dalamud-Protokoll.",
  "Count not read yet ({0} deliveries needed)": "Anzahl noch nicht gelesen ({0} Lieferungen nötig)",
  "Count ordered items I already have": "Bestellte Gegenstände zählen, die ich schon habe",

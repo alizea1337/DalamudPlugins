@@ -122,6 +122,10 @@ internal sealed unsafe class Crafter
     private int stepIndexBefore = -1;
     private bool actionPending;
     private bool awaitingSteadyHand;
+    /// <summary>Fresh solves the Steady Hand check before Synthesize asked for this craft (<see cref="SteadyHandOpening"/>).</summary>
+    private int openingResolves;
+    /// <summary>The rotation in hand was worked out with no Steady Hand charges, as that check's last resort.</summary>
+    private bool openingWithout;
     private bool fallback;
     private int doneThisJob;
     private bool pauseRequested;
@@ -273,8 +277,15 @@ internal sealed unsafe class Crafter
         LastQuality = -1;
         SteadyHandUsed = 0;
         MiracleUsed = 0;
+        ForgetOpening();
         ForgetLive();
         Go(Step.NextRecipe);
+    }
+
+    private void ForgetOpening()
+    {
+        openingResolves = 0;
+        openingWithout = false;
     }
 
     private void ForgetLive()
@@ -466,6 +477,7 @@ internal sealed unsafe class Crafter
             doneThisJob = 0;
             preClickReplans = 0;
             macro.Clear();
+            ForgetOpening();
             ForgetLive();
             DropReplanner("another recipe");
         }
@@ -766,7 +778,7 @@ internal sealed unsafe class Crafter
             macroStats = stats;
             var request = new RaphaelRequest(r.RecipeId, GameState.JobLevel(r.Job.ClassJobId()), stats[0], stats[1], stats[2],
                 manipulation, specialist,
-                Current.Quality ?? (Current.Hq ? null : 0), hqIn, SteadyHandFor(Current),
+                Current.Quality ?? (Current.Hq ? null : 0), hqIn, openingWithout ? 0 : SteadyHandFor(Current),
                 Live: Current.LiveRecipe ? live : null);
             Status = L("Working out the rotation");
             DebugLog.Write("crafter", $"solve recipe {r.RecipeId} ({core.Plans.Catalog!.ItemName(r.ItemId)}), level {request.Level}, stats {request.Craftsmanship}/{request.Control}/{request.Cp}, "
@@ -785,6 +797,16 @@ internal sealed unsafe class Crafter
         if (!task.IsCompletedSuccessfully)
         {
             var why = task.Exception?.GetBaseException().Message ?? "cancelled";
+            // A solve the Steady Hand check asked for: the check decides what comes next (no charges, or stop before Synthesize).
+            if (openingResolves > 0)
+            {
+                DebugLog.Write("crafter", $"[!] the solve before Synthesize failed ({why}), Steady Hand {solvingFor?.SteadyHand}");
+                macro.Clear();
+                planned = null;
+                plannedFor = null;
+                Go(Step.Synthesize);
+                return;
+            }
             // No quality wanted: Basic Synthesis finishes the item just the same.
             if ((Current.Quality ?? (Current.Hq ? -1 : 0)) == 0)
             {
@@ -1128,6 +1150,7 @@ internal sealed unsafe class Crafter
             awaitingSteadyHand = false;
             fallback = false;
             stepIndexBefore = -1;
+            ForgetOpening();
             windowChecked = false;
             rotation = macro.ToList();
             rotationQuality = planned?.FinalQuality ?? -1;
@@ -1173,6 +1196,7 @@ internal sealed unsafe class Crafter
                 Go(Step.Solve);
                 return;
             }
+            if (!SteadyHandChecked(job)) return;
             var notebook = Addon(job.Cosmic ? CosmicNotebook : "RecipeNote");
             if (notebook != null && GenericHelpers.IsAddonReady(notebook))
             {
@@ -1203,6 +1227,35 @@ internal sealed unsafe class Crafter
             deadline = default;
         }
         Wait(0.3);
+    }
+
+    /// <summary>
+    /// A Cosmic craft whose mission lends Stellar Steady Hand: the charges its rotation was worked out for against what the
+    /// mission lends now (a rotation that uses the action can't be re-planned once the craft runs). True to click Synthesize;
+    /// otherwise it went to work the rotation out again, or stopped with nothing used up (<see cref="SteadyHandOpening"/>).
+    /// </summary>
+    private bool SteadyHandChecked(CraftJob job)
+    {
+        if (!job.Cosmic || job.SteadyHand <= 0 && !openingWithout) return true;
+        var plannedWith = planned != null && plannedFor is { } asked && macro.Count > 0 ? asked.SteadyHand : -1;
+        var balance = SteadyHandFor(job);
+        var next = SteadyHandOpening.Decide(plannedWith, balance, openingResolves, openingWithout);
+        if (next == OpeningStep.Proceed) return true;
+        DebugLog.Write("crafter", $"before Synthesize: rotation for {plannedWith} Steady Hand, the mission lends {balance} now; {next}");
+        if (next == OpeningStep.Stop)
+        {
+            CannotPrepare(L($"Couldn't work out a rotation for the {CraftActions.Name(StellarSteadyHand)} charges the mission still lends, so the craft didn't start."), onlyThisRecipe: true);
+            return false;
+        }
+        openingResolves++;
+        openingWithout = next == OpeningStep.SolveWithout;
+        EndResultWatch();
+        macro.Clear();
+        planned = null;
+        plannedFor = null;
+        DropReplanner("the Steady Hand charges changed before synthesis");
+        Go(Step.Solve);
+        return false;
     }
 
     private bool SelectedIngredientsFit()
