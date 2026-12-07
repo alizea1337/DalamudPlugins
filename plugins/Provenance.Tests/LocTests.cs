@@ -211,4 +211,13 @@ public class TranslationCoverageTests
         var wrong = German().Where(p => !Places(p.Key).SequenceEqual(Places(p.Value))).Select(p => $"{p.Key} -> {p.Value}").ToList();
         Assert.True(wrong.Count == 0, "These German texts drop or add a value place:\n" + string.Join("\n", wrong));
     }
+
+    [Fact]
+    public void Each_German_text_breaks_lines_where_its_English_text_does()
+    {
+        // A "\\n" in the JSON reaches the screen as the two characters \n instead of a line break.
+        var wrong = German().Where(p => p.Key.Count(c => c == '\n') != p.Value.Count(c => c == '\n') || p.Value.Contains("\\n"))
+            .Select(p => p.Key).ToList();
+        Assert.True(wrong.Count == 0, "These German texts break lines differently from the English:\n" + string.Join("\n", wrong));
+    }
 }

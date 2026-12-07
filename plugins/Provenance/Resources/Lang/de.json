@@ -1,5 +1,5 @@
 {
- "\nClick to open or close it.": "\\nKlicke, um es zu öffnen oder zu schließen.",
+ "\nClick to open or close it.": "\nKlicke, um es zu öffnen oder zu schließen.",
  "   ·   target {0:N0} ({1:N0} short)": "   ·   Ziel {0:N0} ({1:N0} fehlen)",
  "   ·   target {0:N0} met": "   ·   Ziel {0:N0} erreicht",
  "   ·   {0} of {1} used this week": "   ·   {0} von {1} diese Woche genutzt",
@@ -2117,7 +2117,7 @@
  "Provenance's crafting solver (raphael-cli.exe) is missing next to it, so the crafting dailies can't be done. Reinstalling Provenance brings it back.": "Der Herstellungs-Löser von Provenance (raphael-cli.exe) fehlt daneben, daher lassen sich die Herstellungs-Tagesquests nicht erledigen. Eine Neuinstallation von Provenance bringt ihn zurück.",
  "Provenance's crafting solver (raphael-cli.exe) is missing next to it. Reinstalling Provenance brings it back.": "Der Herstellungslöser von Provenance (raphael-cli.exe) fehlt neben dem Plugin. Eine Neuinstallation von Provenance bringt ihn zurück.",
  "Provenance's map": "die Provenance-Karte",
- "Provenance's map of this zone: {0}.\nClick to open the Navigation page.": "Provenances Karte dieses Gebiets: {0}.\\nKlicke, um die Seite Navigation zu öffnen.",
+ "Provenance's map of this zone: {0}.\nClick to open the Navigation page.": "Provenances Karte dieses Gebiets: {0}.\nKlicke, um die Seite Navigation zu öffnen.",
  "Provenance's movement isn't available.": "Provenances Bewegung ist nicht verfügbar.",
  "Provenance's movement stopped after an error in the game's input (the log has it).": "Die Bewegung von Provenance wurde nach einem Fehler in der Eingabe des Spiels gestoppt (das Protokoll enthält ihn).",
  "Provenance's navigation": "Provenance-Navigation",
