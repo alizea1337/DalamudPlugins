@@ -44,7 +44,7 @@ public sealed class CraftRefusalTests
         => Assert.Equal(replans, Refusal.Replans(cosmic, watching, essential, modelled, solverReady));
 
     [Fact]
-    public void A_refused_opener_followed_by_another_non_advancing_action_sends_nothing_from_the_old_tail_until_Raphael_answers()
+    public void After_a_refused_opener_the_settle_waits_without_an_answer_takes_a_valid_one_and_falls_back_once_the_wait_runs_out()
     {
         var adjusted = Refusal.RuledOut(SimState.Start(Short), SimAction.HeartAndSoul)!.Value;
         // Heart and Soul was refused; Quick Innovation, which takes no step either, came next.

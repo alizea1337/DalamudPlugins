@@ -118,7 +118,34 @@ public sealed class SteadyHandBalanceTests
         shared.Spent();                   // a confirmed use during the run
         shared.Observe(Me, Mission, -1, T0.AddSeconds(1));
         Assert.Equal(3, shared.Left(4)); // the preview, the slot unreadable on return
-        Assert.Equal(3, shared.Left(4)); // the Cosmic loop adopting the mission, not the row's 4
+        // The Cosmic loop adopting the mission budgets what the balance says, not the row's 4 ...
+        var budget = Math.Min(4, shared.Left(4));
+        Assert.Equal(3, budget);
+        // ... and its crafts plan with that reduced allowance (not a live-charges batch), the earlier use not taken off twice.
+        Assert.Equal(3, CosmicCraftActions.Left(budget, 0, useLiveCharges: false, shared.Known, shared.Uses));
+        Assert.Equal(2, CosmicCraftActions.Left(budget, 1, useLiveCharges: false, shared.Known, shared.Uses));
+    }
+
+    [Fact]
+    public void The_Cosmic_loop_on_a_mission_whose_slot_was_never_read_takes_the_Crafter_pages_use_off_once()
+    {
+        var shared = OnMission();
+        shared.Spent();
+        var budget = Math.Min(4, shared.Left(4));
+        Assert.Equal(3, budget);
+        Assert.Equal(3, CosmicCraftActions.Left(budget, 0, useLiveCharges: false, shared.Known, shared.Uses));
+    }
+
+    [Fact]
+    public void Each_new_attempt_has_its_own_number()
+    {
+        var b = OnMission(live: 2);
+        var first = b.Attempt;
+        b.Observe(Me, Mission, -1, T0.AddSeconds(1));
+        Assert.Equal(first, b.Attempt);
+        b.Observe(Me, 0, -1, T0.AddSeconds(2));
+        b.Observe(Me, Mission, -1, T0.AddSeconds(3));
+        Assert.NotEqual(first, b.Attempt);
     }
 
     [Fact]

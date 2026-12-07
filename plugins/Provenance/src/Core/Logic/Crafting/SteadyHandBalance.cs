@@ -25,6 +25,9 @@ public sealed class SteadyHandBalance
     /// <summary>The mission of the attempt followed (0: none).</summary>
     public uint Mission => mission;
 
+    /// <summary>Counts up whenever a new attempt starts (another mission, character, or the same mission taken again).</summary>
+    public int Attempt { get; private set; }
+
     /// <summary>Uses confirmed in this attempt.</summary>
     public int Uses { get; private set; }
 
@@ -71,6 +74,7 @@ public sealed class SteadyHandBalance
 
     private void Start(uint m)
     {
+        Attempt++;
         mission = m;
         unreadSince = default;
         observed = null;

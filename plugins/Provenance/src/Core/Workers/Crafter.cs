@@ -128,6 +128,11 @@ internal sealed unsafe class Crafter
     private int openingResolves;
     /// <summary>The rotation in hand was worked out with no Steady Hand charges, as that check's last resort.</summary>
     private bool openingWithout;
+    /// <summary>
+    /// The no-charge fallback was taken in this mission attempt (<see cref="SteadyHandBalance.Attempt"/>) at this balance:
+    /// later crafts keep it, rather than solve twice again each, until the balance changes.
+    /// </summary>
+    private (int Attempt, int Left)? withoutSteadyHand;
     private bool fallback;
     private int doneThisJob;
     private bool pauseRequested;
@@ -780,7 +785,7 @@ internal sealed unsafe class Crafter
             macroStats = stats;
             var request = new RaphaelRequest(r.RecipeId, GameState.JobLevel(r.Job.ClassJobId()), stats[0], stats[1], stats[2],
                 manipulation, specialist,
-                Current.Quality ?? (Current.Hq ? null : 0), hqIn, openingWithout ? 0 : SteadyHandFor(Current),
+                Current.Quality ?? (Current.Hq ? null : 0), hqIn, PlansWithout(Current) ? 0 : SteadyHandFor(Current),
                 Live: Current.LiveRecipe ? live : null);
             Status = L("Working out the rotation");
             DebugLog.Write("crafter", $"solve recipe {r.RecipeId} ({core.Plans.Catalog!.ItemName(r.ItemId)}), level {request.Level}, stats {request.Craftsmanship}/{request.Control}/{request.Cp}, "
@@ -1152,6 +1157,7 @@ internal sealed unsafe class Crafter
             awaitingSteadyHand = false;
             fallback = false;
             stepIndexBefore = -1;
+            stepUnreadSince = default;
             ForgetOpening();
             windowChecked = false;
             rotation = macro.ToList();
@@ -1238,11 +1244,17 @@ internal sealed unsafe class Crafter
     /// </summary>
     private bool SteadyHandChecked(CraftJob job)
     {
-        if (!job.Cosmic || job.SteadyHand <= 0 && !openingWithout) return true;
+        var without = PlansWithout(job);
+        if (!job.Cosmic || job.SteadyHand <= 0 && !without) return true;
         var plannedWith = planned != null && plannedFor is { } asked && macro.Count > 0 ? asked.SteadyHand : -1;
         var balance = SteadyHandFor(job);
-        var next = SteadyHandOpening.Decide(plannedWith, balance, openingResolves, openingWithout);
-        if (next == OpeningStep.Proceed) return true;
+        var next = SteadyHandOpening.Decide(plannedWith, balance, openingResolves, without);
+        if (next == OpeningStep.Proceed)
+        {
+            // The no-charge rotation starts: later crafts of this attempt keep to it while the balance stays as it is.
+            if (without && plannedWith == 0 && balance > 0) withoutSteadyHand = (core.SteadyHand.Balance.Attempt, SteadyHandLeft(job));
+            return true;
+        }
         DebugLog.Write("crafter", $"before Synthesize: rotation for {plannedWith} Steady Hand, the mission lends {balance} now; {next}");
         if (next == OpeningStep.Stop)
         {
@@ -1259,6 +1271,13 @@ internal sealed unsafe class Crafter
         Go(Step.Solve);
         return false;
     }
+
+    /// <summary>
+    /// This craft plans with no Steady Hand charges: the check before Synthesize chose that as its last resort, now or
+    /// earlier in this mission attempt at the same balance.
+    /// </summary>
+    private bool PlansWithout(CraftJob job)
+        => openingWithout || job.Cosmic && withoutSteadyHand is { } w && w.Attempt == core.SteadyHand.Balance.Attempt && w.Left == SteadyHandLeft(job);
 
     private bool SelectedIngredientsFit()
     {
@@ -1666,7 +1685,7 @@ internal sealed unsafe class Crafter
         if (actionIndex <= replanCoversUntil || !w.CanReact(condition, rest)) return true;
         // The rotation was worked out for other Steady Hand charges than the mission now lends (only a watched craft: one
         // that uses the action has no watch, see the check before the synthesis starts).
-        if (Current.Cosmic && w.Backed && plannedFor is { } asked && SteadyHandFor(Current) != asked.SteadyHand)
+        if (Current.Cosmic && w.Backed && plannedFor is { } asked && (PlansWithout(Current) ? 0 : SteadyHandFor(Current)) != asked.SteadyHand)
         {
             w.Unback();
             DebugLog.Write("crafter", $"step {actionIndex + 1}: the mission now lends {SteadyHandFor(Current)} Steady Hand, the rotation was planned with {asked.SteadyHand}");

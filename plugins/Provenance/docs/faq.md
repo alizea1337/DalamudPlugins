@@ -252,11 +252,15 @@ only when the simulator says it does better than those small changes, or as well
 already reaches full quality (or a collectable's target), Raphael isn't asked. The HQ chance on the Plan page
 counts only the small changes, so it's a floor. The setting applies to ordinary HQ crafts and collectables, and to
 Cosmic quality crafts whose conditions and actions the simulator supports. On those Cosmic crafts the Crafter
-checks each step, including Normal. When the planned quality falls short, it can spend a remaining Material Miracle
-charge from the active mission. Rotations that use Stellar Steady Hand follow the planned sequence.
-After every step it checks the game's numbers against the
-simulator's; at the first difference, or when the game refuses an action, it stops reacting and plays the rest of
-the rotation as it stands. The run
+checks each step, including Normal: a Normal step follows the rotation as long as Raphael worked it out from the
+craft as it stands, and asks Raphael again only once a condition, a small change or Material Miracle has moved the
+craft away from that. When the planned quality falls short, it can spend a remaining Material Miracle charge from
+the active mission. Rotations that use Stellar Steady Hand follow the planned sequence; right before such a craft
+starts, the Crafter checks the mission still lends the charges it was planned with, and works the rotation out
+again if not. After every step it checks the game's numbers against the simulator's; at the first difference it
+stops reacting and plays the rest of the rotation as it stands. When the game refuses an action on a Cosmic craft
+(Heart and Soul, Quick Innovation or Trained Perfection), the Crafter asks Raphael again without it before going on;
+any other refusal, or one on another craft, ends the reacting and the craft goes on without that action. The run
 log says when a craft reacted and what quality it reached. Turn it off under Settings, Crafting.
 
 ### How do I craft one recipe many times without an order?
