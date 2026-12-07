@@ -1482,15 +1482,25 @@ public sealed partial class Trip
         return null;
     }
 
+    /// <summary>The pitch of the way on from the corner being headed for (level after the last one), no steeper than <see cref="SteepestPitch"/>.</summary>
+    private static float PitchOnFrom(PathFollower path)
+    {
+        if (path.Next + 1 >= path.Points.Count) return 0;
+        var on = path.Points[path.Next + 1] - path.Target;
+        return on.LengthSquared() < 1e-6f ? 0 : Math.Clamp(Heading.Pitch(on), -SteepestPitch, SteepestPitch);
+    }
+
     private TripOrder SteerToCorner(TripSense s, PathFollower path, Vector3 to, float wanted)
     {
         var steering = Steer(s, path.Flying);
         var dt = (float)Frame(s);
         if (path.CanPassVertically(s.Position))
         {
-            // Directly above or below, any horizontal steering turns the mount back towards its own drift.
+            // Directly above or below, any horizontal steering turns the mount back towards its own drift. The climb or dive is put in
+            // straight (the order's pitch), while the steering's own pitch is set for the way on from the corner: set to the straight
+            // climb, it came back from there once the corner was passed and the mount hovered half a second for it.
             var vertical = MathF.CopySign(MathF.PI / 2, to.Y);
-            steering.Reset(s.Facing, vertical);
+            steering.Reset(s.Facing, PitchOnFrom(path));
             flightHeld = false;
             return new TripOrder(true, s.Facing, vertical, TripPress.None, false, Lift: true);
         }

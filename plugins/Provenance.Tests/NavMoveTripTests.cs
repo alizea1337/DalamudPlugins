@@ -763,6 +763,25 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void AStraightClimbInFlightFliesOnWithoutHoveringForItsPitch()
+    {
+        // Heritage Found, a climb up a cliff face on the way from a node (from a tester's log, 15:35): the corner lies almost
+        // straight above, the way on from it is nearly level. The steering's pitch, set to the straight climb, came back from it
+        // once the corner was passed, and the mount hovered half a second for it.
+        var points = new Vector3[] { new(-220.1f, 40f, -577.3f), new(-220.4f, 49.1f, -577.8f), new(-227.7f, 49.4f, -578.8f), new(-260f, 52f, -598f) };
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f, Facing = Heading.Of(points[2] - points[1]) };
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null);
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = sim.At, Flying = true }, plan);
+
+        sim.Run(trip, 4, _ => sim.At.X < -230f);
+        Assert.True(sim.At.X < -230f, $"Did not fly on from the climb, stopped at {sim.At}.");
+        var lastLift = sim.Orders.FindLastIndex(o => o.Lift);
+        Assert.True(lastLift >= 0, "Did not climb straight.");
+        var held = sim.Orders.Skip(lastLift + 1).Count(o => !o.Move);
+        Assert.True(held == 0, $"Hovered {held} frames after the climb.");
+    }
+
+    [Fact]
     public void AFlightCornerTurnedHoveringSetsOffOnceWithoutJolting()
     {
         // Living Memory, a flight's descent and turn west near a node (from a tester's log, 15:24): at one bound for holding and
