@@ -52,6 +52,7 @@ internal sealed class CosmicModule : IModule, IFrameObserver
         Planner.ObserveCharacter();
         ToolJournal.Observe(Planner.CurrentCharacter);
         Planner.ObserveClassPreview(ToolJournal.Live);
+        Planner.ObserveSelection();
         SettleTicks();
     }
 

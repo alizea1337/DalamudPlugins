@@ -84,6 +84,39 @@ internal sealed class CosmicPlanner
     private int previewRequests;
     private sealed record Preview(CosmicGoal Goal, CosmicPlan Plan);
     private volatile Preview? classPreview;
+    private volatile MissionSelectionSnapshot? selectionSnapshot;
+    private int selectionRequested;
+    private DateTime nextSelectionRead;
+
+    public MissionSelectionSnapshot? RequestSelection()
+    {
+        Interlocked.Exchange(ref selectionRequested, 1);
+        var snapshot = selectionSnapshot;
+        return snapshot?.PlanetSetting == core.Config.Cosmic.Planet ? snapshot : null;
+    }
+
+    public void ObserveSelection()
+    {
+        var requested = Interlocked.Exchange(ref selectionRequested, 0) != 0;
+        var prior = selectionSnapshot;
+        if (!requested && prior == null) return;
+        if (character == 0 || StellarPlayer.LoggedOut || !StellarPlayer.PlayerLoaded) { selectionSnapshot = null; return; }
+        var territory = Services.ClientState.TerritoryType;
+        var planetSetting = core.Config.Cosmic.Planet;
+        var known = Game.Cosmic.CurrentPlanet.HasValue && Game.Cosmic.MissionReadable;
+        if (prior != null && !prior.Matches(character, territory, planetSetting, known))
+        {
+            selectionSnapshot = null;
+            nextSelectionRead = default;
+        }
+        var now = DateTime.UtcNow;
+        if (!requested || now < nextSelectionRead) return;
+        nextSelectionRead = now.AddSeconds(1);
+        selectionSnapshot = core.Plans.Catalog is { } catalog && TargetPlanet(planetSetting) is { } planet
+            ? MissionSelectionSnapshot.Capture(character, territory, planetSetting, planet, known, catalog.Cosmic().Missions,
+                id => (Game.Cosmic.Completed(id), Game.Cosmic.Golded(id)), Record)
+            : null;
+    }
 
     // Drawing only asks for a preview. Plan() may read live research and must run on the framework thread.
     public CosmicPlan? RequestClassPreview(bool hints = false)
@@ -115,6 +148,8 @@ internal sealed class CosmicPlanner
         {
             characterStats = null;
             classPreview = null;
+            selectionSnapshot = null;
+            nextSelectionRead = default;
             LaunchToCheck = null;
             character = who;
             frozenKey = null;
@@ -161,9 +196,11 @@ internal sealed class CosmicPlanner
     public static bool ByClass(CosmicGoal goal) => goal is CosmicGoal.Tools or CosmicGoal.ClassScore or CosmicGoal.ClassLevel;
 
     /// <summary>The planet the loop works on: the one picked, else the one you're on, else the newest unlocked.</summary>
-    public static Planet? TargetPlanet(CosmicSettings s)
+    public static Planet? TargetPlanet(CosmicSettings s) => TargetPlanet(s.Planet);
+
+    private static Planet? TargetPlanet(int chosen)
     {
-        if (s.Planet is >= 0 and <= 3) return (Planet)s.Planet;
+        if (chosen is >= 0 and <= 3) return (Planet)chosen;
         return Game.Cosmic.CurrentPlanet ?? Game.Cosmic.Newest;
     }
 
@@ -746,11 +783,6 @@ internal sealed class CosmicPlanner
     }
 
     public MissionRecord? Record(uint mission) => core.Config.Cosmic.Records.GetValueOrDefault(mission);
-
-    /// <summary>How far a mission has got: the game's done and gold flags, and for Tool Mastery the best stage a reported run reached.</summary>
-    public MissionStanding Standing(CosmicMission m)
-        => MissionSelection.StandingOf(m, Game.Cosmic.Completed(m.Id), Game.Cosmic.Golded(m.Id), Record(m.Id)?.BestMasteryStage ?? 0,
-            Record(m.Id)?.MasteryScoreUnread == true);
 
     /// <summary>Done in full, for the "Selected missions" ticks (gold, or both mastery score targets); false for a mission the data lacks.</summary>
     public bool DoneInFull(CosmicMission m)

@@ -1998,15 +1998,21 @@ internal sealed unsafe class CosmicRun : IActivity
     /// Why a ticked mission still isn't taken: a tick overrides the extras, not red alerts, "Leave out EX and EX+ missions",
     /// a missing second class or a Tool Mastery mission's tool short of its final stage.
     /// </summary>
-    public string? TickProblem(CosmicMission m)
+    private string? TickProblem(CosmicMission m) => TickProblem(m, useJournal: false);
+
+    public string? TickProblem(CosmicMission m, bool useJournal)
         => incompleteMastery.Contains(m.Id) ? IncompleteMasteryReason
-            : BoardProblem(m, ticked: true);
+            : BoardProblem(m, ticked: true, useJournal);
 
     private bool Ticked(CosmicMission m) => Settings.Goal == CosmicGoal.SelectedMissions && MissionSelection.Listable(m)
         && Settings.Selection.IsSelected(m.Id, module.Planner.DoneInFull(m));
 
-    private string? BoardProblem(CosmicMission m, bool ticked) => CosmicBoard.RunProblem(m,
-        m.Is(MissionKind.Master) ? module.Planner.ToolStage(m.ClassJob) : null, Settings.EnabledKinds(), Settings.NoExMissions, Settings.Classes, ticked);
+    private string? BoardProblem(CosmicMission m, bool ticked, bool useJournal = false)
+    {
+        var tool = !m.Is(MissionKind.Master) ? null : useJournal
+            ? module.ToolJournal.Reading(m.ClassJob).Record?.Tool?.Held : module.Planner.ToolStage(m.ClassJob);
+        return CosmicBoard.RunProblem(m, tool, Settings.EnabledKinds(), Settings.NoExMissions, Settings.Classes, ticked);
+    }
 
     /// <summary>The closing words of "Selected missions": done on gold, and what's ticked but short of gold or still left out.</summary>
     private string SelectionDone()

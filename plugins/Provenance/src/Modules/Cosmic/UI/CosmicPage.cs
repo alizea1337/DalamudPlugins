@@ -419,28 +419,24 @@ internal sealed class CosmicPage : Page
         using (Ui.Setting(L("Missions to do on gold"), about))
             Ui.Wrapped(about, Palette.TextMuted);
         if (Ui.Collecting) return;
-        var data = Plans.Catalog?.Cosmic();
-        var planet = CosmicPlanner.TargetPlanet(S);
-        if (data == null || planet is not { } where) return;
+        if (module.Planner.RequestSelection() is not { } snapshot) return;
+        var where = snapshot.Planet;
         var classes = S.Classes.Where(c => c is >= 8 and <= 18).Distinct().OrderBy(c => c).ToList();
         if (classes.Count == 0)
         {
             Ui.Wrapped(L("Tick a class above to see its missions."), Palette.TextMuted);
             return;
         }
-        var known = Game.Cosmic.Loaded;
-        if (!known)
-            using (Ui.F.Small.Push()) Ui.Wrapped(L("Which missions are done on gold shows once you're on a planet; until then every mission counts as not done."), Palette.Warn);
+        if (!snapshot.FlagsKnown)
+            using (Ui.F.Small.Push()) Ui.Wrapped(L("Gold results appear on a Cosmic Exploration planet. You can see saved Master mission progress here too."), Palette.Warn);
         foreach (var job in classes)
         {
-            var missions = data.For(where, job).Where(m => m.ClassJob == job && MissionSelection.Listable(m))
-                .OrderByDescending(m => m.Rank).ThenBy(m => m.Id).ToList();
+            var missions = snapshot.For(job);
             if (missions.Count == 0) continue;
-            var planner = module.Planner;
-            var gold = missions.Count(m => !m.Mastery && planner.DoneInFull(m));
-            var ticked = missions.Count(m => S.Selection.IsSelected(m.Id, planner.DoneInFull(m)));
-            var masters = missions.Count(m => m.Mastery);
-            var mastered = missions.Count(m => m.Mastery && planner.DoneInFull(m));
+            var gold = missions.Count(r => !r.Mission.Mastery && r.Full);
+            var ticked = missions.Count(r => S.Selection.IsSelected(r.Mission.Id, r.Full));
+            var masters = missions.Count(r => r.Mission.Mastery);
+            var mastered = missions.Count(r => r.Mission.Mastery && r.Full);
             ImGui.Dummy(new Vector2(0, 4 * s));
             Ui.Chip(CosmicPlanner.JobName(job), Palette.ClassJobColor(job), job: job);
             ImGui.SameLine(0, 10 * s);
@@ -459,29 +455,29 @@ internal sealed class CosmicPage : Page
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
             if (Ui.LinkButton(L("Tick all not on gold"), Palette.Accent, FontAwesomeIcon.Check, null, "##seltick" + job))
             {
-                foreach (var m in missions) if (!planner.DoneInFull(m)) S.Selection.Set(m.Id, false, true);
+                foreach (var r in missions) if (!r.Full) S.Selection.Set(r.Mission.Id, false, true);
                 Config.Save();
             }
             ImGui.SameLine(0, 14 * s);
             if (Ui.LinkButton(L("Untick all"), Palette.TextMuted, null, null, "##selnone" + job))
             {
-                foreach (var m in missions) S.Selection.Set(m.Id, KnownInFull(m), false);
+                foreach (var r in missions) S.Selection.Set(r.Mission.Id, r.KnownFull, false);
                 Config.Save();
             }
             // The widest badge sets the room the labels leave free, so the checkboxes line up.
-            var chipSlot = missions.Select(m => planner.Standing(m) is var st && MissionSelection.Badge(m, st, BestStage(m), Unread(m)) is { } w
-                ? Ui.ChipWidth(w, st == MissionStanding.DoneInFull ? FontAwesomeIcon.Star : FontAwesomeIcon.Check) : 0f).DefaultIfEmpty(0f).Max();
-            foreach (var m in missions)
+            var chipSlot = missions.Select(r => r.Badge is { } w
+                ? Ui.ChipWidth(w, r.Full ? FontAwesomeIcon.Star : FontAwesomeIcon.Check) : 0f).DefaultIfEmpty(0f).Max();
+            foreach (var reading in missions)
             {
-                var standing = planner.Standing(m);
-                var full = standing == MissionStanding.DoneInFull;
+                var m = reading.Mission;
+                var full = reading.Full;
                 var on = S.Selection.IsSelected(m.Id, full);
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
                 var row = ImGui.GetCursorScreenPos();
                 var room = Ui.RemainingWidth();
                 // How far it has got, right-aligned on the label's line: gold or done without it; for a master mission the
                 // mastery score targets a reported run reached (the game keeps nothing finer).
-                if (MissionSelection.Badge(m, standing, BestStage(m), Unread(m)) is { } word)
+                if (reading.Badge is { } word)
                 {
                     var icon = full ? FontAwesomeIcon.Star : FontAwesomeIcon.Check;
                     float labelH;
@@ -492,28 +488,21 @@ internal sealed class CosmicPage : Page
                 }
                 // A tick overrides the extras, not red alerts, "Leave out EX and EX+ missions", a missing second class or a
                 // master mission's tool short of its final stage.
-                var note = full ? m.Mastery && BestStage(m) < CosmicMission.TopMasteryStage ? L("Done, but its mastery score couldn't be read. Tick it to do it again.")
+                var note = full ? m.Mastery && reading.BestStage < CosmicMission.TopMasteryStage ? L("Done, but its mastery score couldn't be read. Tick it to do it again.")
                         : m.Mastery ? L("Both mastery score targets reached already. Tick it to do it again; reaching both again unticks it.")
                         : L("Done on gold already. Tick it to do it again; the next gold unticks it.")
-                    : Loop.TickProblem(m) is { } off ? L($"Not taken even when ticked: {off}.")
-                    : m.Mastery && standing == MissionStanding.Done && BestStage(m) == 0 ? L("Done before, but Provenance didn't note which targets it reached, so it stays ticked.")
+                    : Loop.TickProblem(m, useJournal: true) is { } off ? L($"Not taken even when ticked: {off}.")
+                    : m.Mastery && reading.Standing == MissionStanding.Done && reading.BestStage == 0 ? L("Done before, but Provenance didn't note which targets it reached, so it stays ticked.")
                     : null;
                 ImGui.PushID("selm" + m.Id);
                 if (Ui.Checkbox(m.Label, ref on, note, search: false, width: (room - chipSlot - 12 * s) / s))
                 {
-                    S.Selection.Set(m.Id, KnownInFull(m), on);
+                    S.Selection.Set(m.Id, reading.KnownFull, on);
                     Config.Save();
                 }
                 ImGui.PopID();
             }
         }
-
-        int BestStage(CosmicMission m) => module.Planner.Record(m.Id)?.BestMasteryStage ?? 0;
-        bool Unread(CosmicMission m) => module.Planner.Record(m.Id)?.MasteryScoreUnread == true;
-
-        // Whether it's done in full, as far as it's known: gold shows only once the game has the planet's missions loaded,
-        // so a tick made before that holds whichever way it turns out.
-        bool? KnownInFull(CosmicMission m) => m.Mastery || known ? module.Planner.DoneInFull(m) : null;
     }
 
     /// <summary>The tool goal's target stage and the two upgrade settings.</summary>

@@ -276,4 +276,39 @@ public class CraftMasteryTests
         Assert.False(CraftMasterySession.StopWhenGone(expiry, stopRequested: false, reportSent: false));
         Assert.False(CraftMasterySession.StopWhenGone(expiry, stopRequested: true, reportSent: true));
     }
+
+    [Fact]
+    public void The_selector_captures_manual_gold_and_mastery_progress_once_per_row_and_discards_old_context()
+    {
+        var m = Mission();
+        var basic = m with { Id = 1300, Kinds = MissionKind.None, Gold = 100, Objectives = null };
+        var bronze = basic with { Id = 1301 };
+        var otherPlanet = basic with { Id = 200, Planet = Planet.Oizys };
+        var journal = new MissionRecord();
+        var reads = 0;
+        var snapshot = MissionSelectionSnapshot.Capture(1, 200, -1, Planet.Auxesia, true, [m, basic, bronze, otherPlanet],
+            id => { reads++; return (id == bronze.Id, id != bronze.Id); }, _ => journal);
+        Assert.True(snapshot.Matches(1, 200, -1, true));
+        Assert.False(snapshot.Matches(2, 200, -1, true));
+        Assert.False(snapshot.Matches(1, 201, -1, true));
+        Assert.False(snapshot.Matches(1, 200, (int)Planet.Oizys, true));
+        Assert.False(snapshot.Matches(1, 200, -1, false));
+        var rows = snapshot.For(m.ClassJob);
+        Assert.Equal(3, rows.Count);
+        var manual = Assert.Single(rows, r => r.Mission == m);
+        Assert.Equal(MissionStanding.Done, manual.Standing);
+        Assert.False(manual.Full);
+        Assert.True(Assert.Single(rows, r => r.Mission == basic).Full);
+        Assert.Equal(MissionStanding.Done, Assert.Single(rows, r => r.Mission == bronze).Standing);
+        Assert.Equal(3, reads);
+        journal.NoteMastery(m, 2500);
+        Assert.False(manual.Full);
+        var away = MissionSelectionSnapshot.Capture(1, 300, -1, Planet.Auxesia, false, [m, basic],
+            _ => throw new InvalidOperationException("flags unavailable"), _ => journal);
+        Assert.True(Assert.Single(away.For(m.ClassJob), r => r.Mission == m).Full);
+        Assert.Null(Assert.Single(away.For(m.ClassJob), r => r.Mission == basic).KnownFull);
+        var other = MissionSelectionSnapshot.Capture(2, 200, -1, Planet.Auxesia, true, [basic],
+            _ => (false, false), _ => null);
+        Assert.Equal(MissionStanding.NotDone, Assert.Single(other.For(m.ClassJob)).Standing);
+    }
 }
