@@ -456,6 +456,23 @@ public class CosmicSelectionTests
     }
 
     [Fact]
+    public void A_gatherers_master_reward_stays_at_the_base_values_until_a_reported_run_teaches_it()
+    {
+        var m = MinerMastery(1619, credits: 60);
+        var record = new MissionRecord();
+        record.NoteMastery(m, m.Objectives![0].Bronze);
+        Assert.Equal(60d, CosmicPicker.Credits(m, Tier.None, record));
+        Assert.Equal(0d, CosmicPicker.Score(m, Tier.None, record));
+        Assert.Equal(m.TimeLimitAt(uint.MaxValue), CosmicPicker.JudgeMastery(m, record).Seconds);
+        record.AddMasteryReward(72, 300, 44);
+        record.AddMasteryReward(84, 340, 52);
+        Assert.Equal(78d, CosmicPicker.Credits(m, Tier.None, record));
+        Assert.Equal(48d, CosmicPicker.Score(m, Tier.None, record));
+        Assert.Equal(320d, CosmicPicker.JudgeMastery(m, record).Seconds);
+        Assert.Equal(0, record.Runs[(int)Tier.Bronze]);
+    }
+
+    [Fact]
     public void A_mastery_run_notes_the_best_stage_it_reached()
     {
         var record = new MissionRecord();

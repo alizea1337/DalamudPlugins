@@ -428,6 +428,13 @@ public static class CosmicPicker
     }
 
     /// <summary>
+    /// The Stellar Steady Hand charges a judgement may count on. A Tool Mastery craft is repeated, and a later craft gets
+    /// only what the earlier ones left (a score target's refill isn't certain), so it's judged with none.
+    /// </summary>
+    public static int JudgedSteadyHand(CosmicMission mission)
+        => mission.Action != StellarAction.SteadyHand || mission.Mastery ? 0 : mission.ActionCharges;
+
+    /// <summary>
     /// The Stellar Steady Hand charges each craft of each step plans with: parts made first get none (only the final item's
     /// quality counts), and the final item's crafts share the charges out evenly (a craft can rely only on its own share;
     /// none when there are more crafts than charges).

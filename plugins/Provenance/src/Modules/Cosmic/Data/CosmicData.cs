@@ -181,7 +181,7 @@ internal sealed class CosmicData
         var holes = FishingHoles(evaluation);
         foreach (var row in Services.Data.GetExcelSheet<WKSMissionUnit>())
         {
-            var name = CleanName(row.Name.ExtractText());
+            var name = CosmicMission.CleanName(row.Name.ExtractText());
             if (name.Length == 0 || row.ClassJobCategory.Count == 0) continue;
             var first = row.ClassJobCategory[0].RowId;
             if (first is < 9 or > 19) continue;
@@ -432,15 +432,6 @@ internal sealed class CosmicData
             left.Remove(next);
         }
         return ordered;
-    }
-
-    /// <summary>The name without the level-sync glyph or a repeated EX rank. Tool Mastery keeps the game's own localised title.</summary>
-    private static string CleanName(string name)
-    {
-        name = name.TrimStart('', ' ');
-        foreach (var prefix in new[] { "EX+: ", "EX: " })
-            if (name.StartsWith(prefix, StringComparison.Ordinal)) return name[prefix.Length..].Trim();
-        return name.Trim();
     }
 
     private void IndexShop()

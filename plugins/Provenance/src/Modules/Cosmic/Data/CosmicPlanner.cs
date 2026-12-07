@@ -827,8 +827,9 @@ internal sealed class CosmicPlanner
         var steps = new List<int>(m.Steps.Count);
         RaphaelSolution? final = null;
         // The mission lends Stellar Steady Hand for all its crafts together: parts made first get none, the final item's
-        // crafts share them out, so each is judged with only its own share (reliably, as always).
-        var steadyHand = CosmicPicker.SteadyHandPerCraft(m, m.Action == StellarAction.SteadyHand ? m.ActionCharges : 0);
+        // crafts share them out, so each is judged with only its own share (reliably, as always). A Tool Mastery craft
+        // is judged with none: its later crafts get only what the earlier ones left.
+        var steadyHand = CosmicPicker.SteadyHandPerCraft(m, CosmicPicker.JudgedSteadyHand(m));
         for (var i = 0; i < m.Steps.Count; i++)
         {
             var step = m.Steps[i];

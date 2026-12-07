@@ -1190,6 +1190,18 @@ internal sealed unsafe class CosmicRun : IActivity
         {
             if (!reportSent) incompleteMastery = incompleteMastery.Add(m.Id);
             if (closing) return false;
+            // Ran out mid-synthesis: the craft under way ends first (bounded), so reporting and the board find no Synthesis window.
+            switch (craftMastery!.Expired(crafter.MidCraft || Interact.Ready("Synthesis") != null, DateTime.UtcNow))
+            {
+                case MasteryExpiry.FinishCraft:
+                    Status = L("The mission's time ran out; waiting for the craft under way to end");
+                    if (crafter.MidCraft) crafter.Tick();
+                    else Wait(0.3);
+                    return true;
+                case MasteryExpiry.GiveUp:
+                    Finish(L("The mission's time ran out during a craft, and the Synthesis window didn't close."), true, missionLeft: false, closeMissionWindows: false);
+                    return true;
+            }
             crafter.Release("Tool Mastery mission ended");
             Go(Step.Report);
         }
@@ -1200,7 +1212,7 @@ internal sealed unsafe class CosmicRun : IActivity
 
     // A resumed mission may have only seconds left. The time this run started cannot replace the game's clock.
     private double? MasteryTimeLeft(CosmicMission m, uint score)
-        => TimeUp() ? 0 : resumed ? Game.Cosmic.GameSecondsLeft(m.TimeLimitAt(score)) : TimeLeft(m);
+        => resumed ? Game.Cosmic.GameSecondsLeft(m.TimeLimitAt(score)) : TimeLeft(m);
 
     private void CheckMasteryScore()
     {
@@ -1210,8 +1222,8 @@ internal sealed unsafe class CosmicRun : IActivity
         var session = craftMastery!;
         var now = DateTime.UtcNow;
         var score = Game.Cosmic.Score;
-        var supplies = m.SuppliedItem != 0 && GameState.BagCount(m.SuppliedItem) >= m.Steps[0].IngredientAmount;
-        if (EndMasteryWork(m, session.Next(score, MasteryTimeLeft(m, score), supplies, now))) return;
+        var supplies = CraftMasterySession.HasSupplies(m, item => GameState.BagCount(item));
+        if (EndMasteryWork(m, session.Next(score, MasteryTimeLeft(m, score), supplies, now, TimeUp()))) return;
         // A score target replenishes the duty actions. Steady Hand comes from the balance shared with the Crafter page
         // (the slot's count when it can be read, else the allowance less the uses confirmed); Material Miracle from its slot.
         if (m.Action == StellarAction.SteadyHand) steadyHandLeft = core.SteadyHand.Balance.Left(m.ActionCharges);
@@ -1236,6 +1248,12 @@ internal sealed unsafe class CosmicRun : IActivity
         }
         crafter.Release("Tool Mastery crafting ended");
         if (action == MasteryCraftAction.Leave) { Finish(why, true); return true; }
+        // The run's time limit, below the first target: the mission stays under way for the player (Finish says so).
+        if (action == MasteryCraftAction.Stop)
+        {
+            Finish(L($"Stopped after {Settings.TimeLimitMinutes} minutes, as set, before {m.Label} reached its first target ({craftMastery!.Score:N0} points); it's left running."), false);
+            return true;
+        }
         var score = craftMastery!.Score;
         if (m.MasteryStage(score) < CosmicMission.TopMasteryStage && Settings.Goal == CosmicGoal.SelectedMissions)
             incompleteMastery = incompleteMastery.Add(m.Id);
@@ -1257,7 +1275,7 @@ internal sealed unsafe class CosmicRun : IActivity
             if (stopAfterCraft) { Finish(L("Stopped."), false); return; }
             var score = Game.Cosmic.Score;
             var plannedSeconds = crafter.PlannedActionCount * Math.Max(3, core.Config.Timings.SecondsPerAction);
-            if (EndMasteryWork(Mission!, preparing.BeforeSynthesis(score, MasteryTimeLeft(Mission!, score), plannedSeconds, DateTime.UtcNow))) return;
+            if (EndMasteryWork(Mission!, preparing.BeforeSynthesis(score, MasteryTimeLeft(Mission!, score), plannedSeconds, DateTime.UtcNow, TimeUp()))) return;
         }
         crafter.Tick();
         if (craftMastery != null && crafter.SynthesisUnderWay) craftMastery.SynthesisStarted(DateTime.UtcNow);
@@ -1498,7 +1516,8 @@ internal sealed unsafe class CosmicRun : IActivity
         }
         if (deadline != default && DateTime.UtcNow < deadline) { Wait(0.3); return; }
         // An own mission given up by its stop rules that has a medal by now (it can come a moment late): reported instead.
-        if ((m.IsOwnMission && recordAbandon || m.IsCraft && m.Mastery) && tries == 0 && Game.Cosmic.CanReport(m))
+        // A crafter's Master mission is checked on every try, right before abandoning: a late score may bring its first target.
+        if ((m.IsOwnMission && recordAbandon && tries == 0 || m is { IsCraft: true, Mastery: true }) && Game.Cosmic.CanReport(m))
         {
             Log(L($"{m.Label} reached its reporting target."), false);
             recordAbandon = false;

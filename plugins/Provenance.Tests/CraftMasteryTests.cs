@@ -27,7 +27,7 @@ public class CraftMasteryTests
     [Theory]
     [InlineData(1395u)]
     [InlineData(1536u)]
-    public void The_crafters_three_stage_mission_can_be_ticked_and_taken_on_its_own_board(uint id)
+    public void The_crafters_three_stage_mission_is_listed_ticked_and_passes_the_boards_final_tool_check(uint id)
     {
         var mission = Mission(id);
         var selected = new MissionSelection();
@@ -106,7 +106,8 @@ public class CraftMasteryTests
         session.Started(score, now);
         session.Finished(now.AddSeconds(50));
         Assert.Equal(MasteryCraftAction.Wait, session.Next(score, 150, true, now.AddSeconds(51)).Action);
-        Assert.Equal(end, session.Next(score, 145, true, now.AddSeconds(60)).Action);
+        Assert.Equal(MasteryCraftAction.Wait, session.Next(score, 140, true, now.AddSeconds(60)).Action);
+        Assert.Equal(end, session.Next(score, 130, true, now.AddSeconds(66)).Action);
     }
 
     [Fact]
@@ -197,7 +198,7 @@ public class CraftMasteryTests
     }
 
     [Fact]
-    public void The_frozen_basic_plan_changes_when_a_selected_master_opens_is_toggled_or_finishes()
+    public void The_masters_the_class_plan_counts_follow_the_final_tool_the_ticks_and_both_targets()
     {
         var m = Mission();
         var ticks = new MissionSelection();
@@ -252,7 +253,8 @@ public class CraftMasteryTests
         expired.Started(950, now);
         expired.Finished(now.AddSeconds(50));
         Assert.Equal(MasteryCraftAction.Wait, expired.Next(950, 0, false, now.AddSeconds(51)).Action);
-        Assert.Equal(MasteryCraftAction.Abandon, expired.Next(950, 0, false, now.AddSeconds(56)).Action);
+        Assert.Equal(MasteryCraftAction.Wait, expired.Next(950, 0, false, now.AddSeconds(60)).Action);
+        Assert.Equal(MasteryCraftAction.Abandon, expired.Next(950, 0, false, now.AddSeconds(66)).Action);
     }
 
     [Fact]
@@ -310,5 +312,84 @@ public class CraftMasteryTests
         var other = MissionSelectionSnapshot.Capture(2, 200, -1, Planet.Auxesia, true, [basic],
             _ => (false, false), _ => null);
         Assert.Equal(MissionStanding.NotDone, Assert.Single(other.For(m.ClassJob)).Standing);
+    }
+
+    [Fact]
+    public void Only_a_Master_craft_on_objective_text_309_is_a_crafters_Tool_Mastery_mission()
+    {
+        var m = Mission();
+        Assert.True(m.Mastery);
+        Assert.Null(m.WorkProblem);
+        var otherText = m with { Objectives = m.Objectives!.Select(o => o with { Text = 308 }).ToArray() };
+        Assert.False(otherText.Mastery);
+        Assert.NotNull(otherText.WorkProblem);
+        Assert.False(MissionSelection.Listable(otherText));
+        var ordinary = m with { Kinds = MissionKind.None };
+        Assert.False(ordinary.Mastery);
+        Assert.Null(ordinary.WorkProblem);
+        // A gatherer's Master-flagged row without a mastery objective keeps the rules it had: no new work problem.
+        var gatherer = m with
+        {
+            Steps = Array.Empty<MissionStep>(),
+            Objectives = new[] { new MissionObjective(101, GatherGoal.Items, 1, 100, 0, null, Array.Empty<MissionTarget>(), Array.Empty<uint>(), StellarAction.None, 0) },
+        };
+        Assert.False(gatherer.Mastery);
+        Assert.Null(gatherer.WorkProblem);
+    }
+
+    [Theory]
+    [InlineData(" Master: Improved Captain's Suits", "Master: Improved Captain's Suits")]
+    [InlineData("MEISTER: Verbesserte Kapitänsanzüge", "MEISTER: Verbesserte Kapitänsanzüge")]
+    [InlineData("EX+: Data Entry Paper", "Data Entry Paper")]
+    [InlineData("EX: Data Entry Paper ", "Data Entry Paper")]
+    [InlineData(" Data Entry Paper", "Data Entry Paper")]
+    public void Mission_names_lose_the_sync_glyph_and_the_EX_rank_but_keep_the_Master_title(string raw, string clean)
+        => Assert.Equal(clean, CosmicMission.CleanName(raw));
+
+    [Fact]
+    public void A_Master_craft_is_judged_without_Steady_Hand_a_later_craft_may_not_have()
+    {
+        var master = Mission(1536);
+        Assert.Equal(StellarAction.SteadyHand, master.Action);
+        Assert.Equal(0, CosmicPicker.JudgedSteadyHand(master));
+        Assert.Equal(4, CosmicPicker.JudgedSteadyHand(master with { Kinds = MissionKind.None, Objectives = null }));
+        Assert.Equal(0, CosmicPicker.JudgedSteadyHand(Mission(1395) with { Kinds = MissionKind.None, Objectives = null }));
+    }
+
+    [Fact]
+    public void A_recipe_without_a_supplied_item_never_runs_out_of_supplies()
+    {
+        var m = Mission();
+        Assert.True(CraftMasterySession.HasSupplies(m with { SuppliedItem = 0 }, _ => throw new InvalidOperationException("no bag read needed")));
+        Assert.False(CraftMasterySession.HasSupplies(m, _ => 0));
+        Assert.True(CraftMasterySession.HasSupplies(m, item => item == m.SuppliedItem ? 1 : 0));
+    }
+
+    [Fact]
+    public void The_runs_time_limit_reports_a_reached_target_and_otherwise_leaves_the_mission_running()
+    {
+        var now = DateTime.UnixEpoch;
+        var s = new CraftMasterySession(Mission(), now, bothTargetsOnly: true);
+        Assert.Equal(MasteryCraftAction.Stop, s.Next(400, 200, true, now, runOver: true).Action);
+        s.Started(400, now);
+        s.Finished(now.AddSeconds(40));
+        // A score still on its way is awaited first: it may bring the first target.
+        Assert.Equal(MasteryCraftAction.Wait, s.Next(400, 150, true, now.AddSeconds(41), runOver: true).Action);
+        Assert.Equal(MasteryCraftAction.Report, s.Next(1100, 150, true, now.AddSeconds(42), runOver: true).Action);
+        var before = new CraftMasterySession(Mission(), now, bothTargetsOnly: true);
+        before.Started(0, now);
+        Assert.Equal(MasteryCraftAction.Stop, before.BeforeSynthesis(0, 200, 30, now.AddSeconds(5), runOver: true).Action);
+    }
+
+    [Fact]
+    public void An_expiry_during_a_synthesis_waits_a_bounded_time_for_the_window_to_close()
+    {
+        var now = DateTime.UnixEpoch;
+        var s = new CraftMasterySession(Mission(), now, bothTargetsOnly: true);
+        Assert.Equal(MasteryExpiry.Proceed, s.Expired(false, now));
+        Assert.Equal(MasteryExpiry.FinishCraft, s.Expired(true, now.AddSeconds(1)));
+        Assert.Equal(MasteryExpiry.FinishCraft, s.Expired(true, now.AddSeconds(90)));
+        Assert.Equal(MasteryExpiry.GiveUp, s.Expired(true, now.AddSeconds(92)));
+        Assert.Equal(MasteryExpiry.Proceed, s.Expired(false, now.AddSeconds(93)));
     }
 }

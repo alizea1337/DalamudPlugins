@@ -293,7 +293,9 @@ public sealed record CosmicMission(
         _ => Goal,
     };
 
-    public string? WorkProblem => (Is(MissionKind.Master) || Mastery) && (!Mastery || !MasteryStagesKnown) ? L("Its three Tool Mastery stages are missing or inconsistent")
+    /// <remarks>A crafter's Master row needs the mastery objective (text 309); a gatherer's keeps the old rule (only broken stages).</remarks>
+    public string? WorkProblem => Mastery && !MasteryStagesKnown || IsCraft && Is(MissionKind.Master) && !Mastery
+            ? L("Its three Tool Mastery stages are missing or inconsistent")
         : Goal == GatherGoal.Reduction && Targets.Count != 1 ? L("Its reduced item is missing from the mission data") : null;
 
     /// <summary>The score for bronze (first objective); 0 where bronze is bringing the items asked for.</summary>
@@ -336,6 +338,18 @@ public sealed record CosmicMission(
     public MissionStep? Final => Steps.Count == 0 ? null : Steps[^1];
 
     public bool Is(MissionKind kind) => (Kinds & kind) != 0;
+
+    /// <summary>
+    /// A mission name as the sheet has it, without the level-sync glyph or a repeated "EX: "/"EX+: " (the rank says it).
+    /// A Tool Mastery title keeps its "Master: " (in every client language), which tells those rows apart.
+    /// </summary>
+    public static string CleanName(string name)
+    {
+        name = name.TrimStart('', ' ');
+        foreach (var prefix in new[] { "EX+: ", "EX: " })
+            if (name.StartsWith(prefix, StringComparison.Ordinal)) return name[prefix.Length..].Trim();
+        return name.Trim();
+    }
 
     /// <summary>"B: Data Entry Paper".</summary>
     public string Label => Is(MissionKind.Master) ? Name : $"{Rank.Label()}: {Name}";
