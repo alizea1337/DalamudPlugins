@@ -40,7 +40,7 @@ public sealed class RenderCommand : ICommand
     }
 
     /// <summary>The height map being drawn: per pixel the highest plain surface, and what special surfaces lie over it.</summary>
-    private sealed class Picture
+    internal sealed class Picture
     {
         private const byte Water = 1, FlyThrough = 2, Wall = 4, Edge = 8;
 

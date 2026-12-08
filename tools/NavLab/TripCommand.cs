@@ -31,7 +31,9 @@ public sealed class TripCommand : ICommand
         + "the first landing that works), --refused-landing x/y/z (a landing the game wouldn't set the mount down on: no landing near it),\n"
         + "--refused-before x/y/z (one refused on an earlier trip to the same place: no landing near it either),\n"
         + "--ride-follows (a walk out of a building with a ride to follow: no Sprint),\n"
-        + "--drop-extra (the plan in game dropped its extra candidate's search for time; the log's result line says so).";
+        + "--drop-extra (the plan in game dropped its extra candidate's search for time; the log's result line says so).\n"
+        + "--picture FILE.svg draws the planned way into one picture: from above (whole and its end close up) and from the side over the\n"
+        + "ground beneath it (whole, and its end at true scale), every leg and corner, the steps between legs dashed.";
 
     public int Run(string[] args, Bench bench)
     {
@@ -149,6 +151,14 @@ public sealed class TripCommand : ICommand
                 Console.WriteLine($"  landing -> goal's floor on foot: {walk}; joined: {walk.IsComplete}");
             }
         }
+        var pictureAt = Array.IndexOf(args, "--picture");
+        if (pictureAt >= 0)
+        {
+            if (pictureAt + 1 >= args.Length) throw new BenchException("--picture takes the file to write.");
+            var picture = args[pictureAt + 1];
+            TripPicture.Write(picture, scene, $"{zone.Territory} {zone.Name}: {Text.Show(from)} to {Text.Show(to)}", request, plan);
+            Console.WriteLine($"  picture -> {Path.GetFullPath(picture)}");
+        }
         return 0;
     }
 
@@ -157,7 +167,7 @@ public sealed class TripCommand : ICommand
     {
         "--around", "--whole", "--affinity", "--threads", "--tile", "--cs", "--ch", "--radius", "--slope", "--climb", "--placed-climb",
         "--footprint", "--partition", "--stage", "--no-stage", "--festivals", "--conditional", "--all-variants", "--cell", "--widen",
-        "--margin", "--gap", "--limit",
+        "--margin", "--gap", "--limit", "--picture",
     };
 
     /// <summary>The zone's links from the shipped table that the request names (the table is read only when it names some).</summary>

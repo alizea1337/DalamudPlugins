@@ -10,10 +10,14 @@ public static class Png
     private static readonly uint[] crcTable = MakeTable();
 
     /// <param name="rgb">Three bytes per pixel, row by row from the top.</param>
-    public static void Write(string path, int width, int height, byte[] rgb)
+    public static void Write(string path, int width, int height, byte[] rgb) => File.WriteAllBytes(path, Encode(width, height, rgb));
+
+    /// <summary>The PNG file's bytes, to write or to put into another file.</summary>
+    /// <param name="rgb">Three bytes per pixel, row by row from the top.</param>
+    public static byte[] Encode(int width, int height, byte[] rgb)
     {
         if (rgb.Length != width * height * 3) throw new ArgumentException("Three bytes per pixel.");
-        using var file = File.Create(path);
+        using var file = new MemoryStream();
         file.Write([0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A]);
 
         var header = new byte[13];
@@ -35,6 +39,7 @@ public static class Png
         }
         Chunk(file, "IDAT", packed.GetBuffer().AsSpan(0, (int)packed.Length));
         Chunk(file, "IEND", []);
+        return file.ToArray();
     }
 
     private static void Chunk(Stream file, string type, ReadOnlySpan<byte> data)
