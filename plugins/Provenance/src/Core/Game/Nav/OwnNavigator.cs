@@ -107,6 +107,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
     private ulong housingFor;
     /// <summary>Links whose menu entry wasn't found this session (and character): the second time they are bad links too.</summary>
     private readonly MenuMisses menuMisses = new();
+    /// <summary>Links whose holder refused every talk, counted the same way: passing once, ruled out the second time.</summary>
+    private readonly MenuMisses holderRefusals = new();
 
     public OwnNavigator(Configuration config, MapWatch navigation)
     {
@@ -520,10 +522,12 @@ internal sealed unsafe class OwnNavigator : IDisposable
         {
             taker = null;
             // Only the link's own failures keep it out for the session; a fight or another window doesn't.
-            var bad = step.Bad || step.EntryMissing && menuMisses.Missed(link.Id);
+            var refusedOut = step.HolderRefused && holderRefusals.Missed(link.Id);
+            var bad = step.Bad || refusedOut || step.EntryMissing && menuMisses.Missed(link.Id);
             if (bad) badLinks.Add(link.Id);
-            Note($"[!] {step.Failure} ({link}){(bad ? step.Bad ? "; not used again this session" : $"; its menu entry wasn't found {MenuMisses.MostMisses} times, not used again this session" : "")}");
-            driver.LinkFailed(step.Failure, Now, step.Bad, step.Retryable, step.LeftForPlayer);
+            Note($"[!] {step.Failure} ({link}){(bad ? step.Bad ? "; not used again this session" : refusedOut ? $"; its holder refused {MenuMisses.MostMisses} times, not used again this session" : $"; its menu entry wasn't found {MenuMisses.MostMisses} times, not used again this session" : "")}");
+            // A holder that keeps refusing is then the link's own failure: the trip asks once for a way without it.
+            driver.LinkFailed(step.Failure, Now, step.Bad || refusedOut, step.Retryable && !refusedOut, step.LeftForPlayer);
         }
     }
 
@@ -584,6 +588,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         housingFor = now;
         housingStops.Clear();
         menuMisses.Clear();
+        holderRefusals.Clear();
         return false;
     }
 

@@ -141,6 +141,21 @@ public class NavLinkTakeTests
         Assert.NotNull(s.Failure);
         Assert.False(s.Bad);
         Assert.True(s.Retryable);
+        Assert.True(s.HolderRefused);
+    }
+
+    [Fact]
+    public void A_talk_that_was_taken_once_then_refused_is_not_a_refusing_holder()
+    {
+        // Accepted first and nothing opened: the link's own failure, as before, even if the second talk was refused.
+        var g = new Game();
+        var take = new LinkTake(Lift, g.T, g.At);
+        g.Step(take);
+        g.AcceptsInteraction = false;
+        var s = g.Step(take);
+        for (var end = g.T + 20; g.T < end && s.Failure == null; ) s = g.Step(take);
+        Assert.True(s.Bad);
+        Assert.False(s.HolderRefused);
     }
 
     [Fact]

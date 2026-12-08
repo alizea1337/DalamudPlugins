@@ -795,10 +795,10 @@ public sealed partial class Trip
         return order;
     }
 
-    /// <summary>At a link: off the mount first (bounded), then the game side is asked to take it, every frame until it says how it went.</summary>
     /// <summary>When this Link phase last handed the link over (NaN, or before <c>phaseSince</c>: not in this phase).</summary>
     private double linkHandedAt = double.NaN;
 
+    /// <summary>At a link: off the mount first (bounded), then the game side is asked to take it, every frame until it says how it went.</summary>
     private TripOrder Linking(TripSense s)
     {
         Hold(s.Time);

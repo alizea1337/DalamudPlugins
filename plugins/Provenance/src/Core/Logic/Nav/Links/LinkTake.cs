@@ -60,8 +60,9 @@ public enum LinkEventState : byte { None, Taking, LeftForPlayer }
 /// The holder's menu had no entry for the link: not held against it once, but counted (<see cref="MenuMisses"/>), as a
 /// link whose entry is never found would otherwise be planned and fail on every trip.
 /// </param>
+/// <param name="HolderRefused">The game refused every talk to the holder: passing at first, counted for the session by the game side.</param>
 public readonly record struct LinkStep(LinkAct Act, bool Done = false, string? Failure = null, bool Bad = false, bool Retryable = false,
-    bool EntryMissing = false, bool LeftForPlayer = false)
+    bool EntryMissing = false, bool LeftForPlayer = false, bool HolderRefused = false)
 {
     public static LinkStep Wait => default;
 }
@@ -124,6 +125,7 @@ public sealed class LinkTake
     private LinkStep? end;
     private ulong actor;
     private bool refused;
+    private bool anyAccepted;
 
     public LinkTake(NavLink link, double now, Vector3 at)
     {
@@ -145,6 +147,7 @@ public sealed class LinkTake
     {
         actor = accepted && HasActor(holder) ? holder : 0;
         refused = !accepted;
+        anyAccepted |= accepted;
     }
 
     /// <summary>
@@ -247,9 +250,13 @@ public sealed class LinkTake
             var wait = refused ? RefusedWait : WindowWait;
             if (s.Time - lastClick < wait || s.Time - lastActivity < wait) return LinkStep.Wait;
         }
-        // Refused every time: the character couldn't talk just then (a passing lock), not the link's fault.
-        if (Tries >= MostTries && refused)
-            return Interrupted(L($"The game wouldn't let the character talk to {link.What}'s {Holder} just then"));
+        // Refused every time: the character couldn't talk just then (a passing lock), not the link's fault. The game side counts
+        // these per link, so a holder that always refuses is ruled out the second time.
+        if (Tries >= MostTries && !anyAccepted)
+        {
+            end = Interrupted(L($"The game wouldn't let the character talk to {link.What}'s {Holder} just then")) with { HolderRefused = true };
+            return end.Value;
+        }
         if (Tries >= MostTries)
             return Bad(talked ? L($"The game said no to {link.What} (a quest or the fare may be needed)") : L($"Talking to {link.What}'s {Holder} opened nothing"));
         // The holder only needs to be targetable for the interaction itself. Boarding can hide it.
