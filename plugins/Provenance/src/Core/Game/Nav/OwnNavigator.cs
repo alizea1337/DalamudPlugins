@@ -519,6 +519,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
             Note($"took {link.What}");
             // Said once it has happened (the fare is taken with the ride).
             if (link.Gil > 0) Echo.Print(L($"Took {link.What} ({link.Gil} gil): the quicker way there."));
+            // Taken: a refusal or a missing entry before was passing, so the counts start afresh.
+            holderRefusals.Forget(link.Id);
+            menuMisses.Forget(link.Id);
             driver.LinkTaken(Now, Services.Objects.LocalPlayer?.Position);
         }
         else if (step.Failure != null)

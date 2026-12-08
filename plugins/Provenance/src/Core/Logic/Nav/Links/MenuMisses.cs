@@ -21,6 +21,9 @@ public sealed class MenuMisses
         return count >= MostMisses;
     }
 
+    /// <summary>The link was taken since: what went wrong before passed, and its count starts afresh.</summary>
+    public void Forget(uint link) => counts.Remove(link);
+
     /// <summary>A new session or character: every count starts afresh.</summary>
     public void Clear() => counts.Clear();
 }

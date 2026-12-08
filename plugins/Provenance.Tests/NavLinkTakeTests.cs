@@ -598,6 +598,15 @@ public class NavLinkTakeTests
 public class NavLinkMenuMissesTests
 {
     [Fact]
+    public void A_link_taken_since_starts_its_count_afresh()
+    {
+        var misses = new MenuMisses();
+        Assert.False(misses.Missed(131092));
+        misses.Forget(131092);
+        Assert.False(misses.Missed(131092));
+    }
+
+    [Fact]
     public void AMenuEntryNotFoundTwiceInASessionMakesTheLinkBadOnceItsMissedASecondTime()
     {
         var misses = new MenuMisses();

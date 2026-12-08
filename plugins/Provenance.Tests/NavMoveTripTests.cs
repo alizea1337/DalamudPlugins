@@ -1823,6 +1823,20 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void A_link_stops_waiting_for_a_busy_character_after_a_while()
+    {
+        // A cast that goes on and on (the player's, another plugin's) doesn't keep the character at the link for minutes:
+        // the link is handed over and the take deals with the holder's answer.
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift());
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        TripOrder o = default;
+        for (var i = 0; i < 400 && o.Take == null; i++) o = trip.Tick(sim.Sense() with { Time = sim.T += 0.05, Busy = true });
+        Assert.Same(Lift, o.Take);
+        Assert.InRange(sim.T, 0, 30);
+    }
+
+    [Fact]
     public void A_link_already_handed_over_stays_handed_over_through_a_busy_frame()
     {
         // Busy after the talk (a cast, a mount flag during the ride) must not drop the take under way: a new one starts over.

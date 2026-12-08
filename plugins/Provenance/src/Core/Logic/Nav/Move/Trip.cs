@@ -102,6 +102,8 @@ public sealed partial class Trip
     private const double LoadingAllowance = 60;
     /// <summary>Each try of mounting, taking off and landing gets this long; there are two tries.</summary>
     private const double MountTry = 5, TakeOffTry = 3, LandTry = 4;
+    /// <summary>At a link, a busy character (getting off the mount) is waited for this long at most; then the link is handed over anyway.</summary>
+    private const double LinkBusyWait = 10;
     private const int Tries = 2;
     /// <summary>A second jump this long into a take-off try (the first may only hop).</summary>
     private const double SecondJump = 1.2;
@@ -820,7 +822,7 @@ public sealed partial class Trip
         }
         // The mount flag goes before getting off has finished, and a holder talked to meanwhile says no (seen at a cosmoliner).
         // Only before the handover: once the take is under way, a busy frame (a cast, the ride's own flags) must not drop it.
-        if (s.Busy && !(linkHandedAt >= phaseSince)) return TripOrder.Still();
+        if (s.Busy && !(linkHandedAt >= phaseSince) && s.Time - phaseSince < LinkBusyWait) return TripOrder.Still();
         linkHandedAt = s.Time;
         LinkHandedOver(s.Time);
         return new TripOrder(false, 0, 0, TripPress.None, false, link);
