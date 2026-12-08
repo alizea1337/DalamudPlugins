@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Fish for reductions come in as collectables, and other plugins that would interfere are paused or named**\n\n- **Fishing for aetherial reduction.** Fish caught for a reduction (Purple Palate for aethersand, for example) could come in as plain fish, which can't be reduced, and the run fished on until the bait ran out. A plain catch now gets Collect checked before the next cast; a second one in a row drops that fish for the run with the reason. Every catch is now in the debug log.\n- **AutoHook is paused while a run fishes** (and on Ocean Fishing voyages): AutoHook answers the collectable question itself and turned these fish down. Provenance switches it off for the fishing and back on afterwards, also after a crash, and only if Provenance was the one that switched it off.\n- **AutoRetainer is held back during runs**, so Multi Mode can't log the character out or walk it away.\n- **GatherBuddy Reborn's auto-gather and Artisan's lists or Endurance** can't be paused from outside: a run won't start while one of them is at work, and stops if one starts. The Start button and the Security tab say which.\r\n",
+    "Changelog": "**Cosmoliners and lifts taken reliably, steadier flying**\n\n- **Taking a cosmoliner right after getting off the mount.** The shard was spoken to while the character was still getting off, the game said no, and the run stood there until it counted as stuck, then tried again in a loop. Provenance now waits until the character is off the mount, tries again after 2 seconds if the game still says no, and standing at a cosmoliner, lift or shard no longer counts as being stuck.\n- **A cosmoliner that keeps saying no.** The first time it stays on offer; if it happens again in the same session, the trip goes another way instead. Taking it successfully clears that.\n- **A ride under way is no longer started over** when the character is busy for a moment, or when the ground along the route changes, during the ride.\n- **Flying:** steadier straight climbs and turns in the air (thanks to VelvetFFXIV).\n- **German texts:** two tooltips showed `\\n` instead of a line break.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.39.2.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.39.2/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.39.2/latest.zip",
+    "AssemblyVersion": "0.39.3.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.39.3/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.39.3/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1796650536
+    "LastUpdate": 1796763382
   }
 ]
