@@ -796,6 +796,9 @@ public sealed partial class Trip
     }
 
     /// <summary>At a link: off the mount first (bounded), then the game side is asked to take it, every frame until it says how it went.</summary>
+    /// <summary>When this Link phase last handed the link over (NaN, or before <c>phaseSince</c>: not in this phase).</summary>
+    private double linkHandedAt = double.NaN;
+
     private TripOrder Linking(TripSense s)
     {
         Hold(s.Time);
@@ -816,7 +819,9 @@ public sealed partial class Trip
             return TripOrder.Still(press.Value);
         }
         // The mount flag goes before getting off has finished, and a holder talked to meanwhile says no (seen at a cosmoliner).
-        if (s.Busy) return TripOrder.Still();
+        // Only before the handover: once the take is under way, a busy frame (a cast, the ride's own flags) must not drop it.
+        if (s.Busy && !(linkHandedAt >= phaseSince)) return TripOrder.Still();
+        linkHandedAt = s.Time;
         LinkHandedOver(s.Time);
         return new TripOrder(false, 0, 0, TripPress.None, false, link);
     }

@@ -1823,6 +1823,17 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void A_link_already_handed_over_stays_handed_over_through_a_busy_frame()
+    {
+        // Busy after the talk (a cast, a mount flag during the ride) must not drop the take under way: a new one starts over.
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift());
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        Assert.Same(Lift, trip.Tick(sim.Sense() with { Time = sim.T += 0.05 }).Take);
+        Assert.Same(Lift, trip.Tick(sim.Sense() with { Time = sim.T += 0.05, Busy = true }).Take);
+    }
+
+    [Fact]
     public void ALinkThatFailsAsksOnceForAWayWithoutItThenTheReasonEndsTheTrip()
     {
         var sim = new Sim();

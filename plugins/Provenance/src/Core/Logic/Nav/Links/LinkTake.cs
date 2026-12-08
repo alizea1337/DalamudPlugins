@@ -247,6 +247,9 @@ public sealed class LinkTake
             var wait = refused ? RefusedWait : WindowWait;
             if (s.Time - lastClick < wait || s.Time - lastActivity < wait) return LinkStep.Wait;
         }
+        // Refused every time: the character couldn't talk just then (a passing lock), not the link's fault.
+        if (Tries >= MostTries && refused)
+            return Interrupted(L($"The game wouldn't let the character talk to {link.What}'s {Holder} just then"));
         if (Tries >= MostTries)
             return Bad(talked ? L($"The game said no to {link.What} (a quest or the fare may be needed)") : L($"Talking to {link.What}'s {Holder} opened nothing"));
         // The holder only needs to be targetable for the interaction itself. Boarding can hide it.

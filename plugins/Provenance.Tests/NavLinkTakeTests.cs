@@ -131,6 +131,19 @@ public class NavLinkTakeTests
     }
 
     [Fact]
+    public void A_holder_that_keeps_refusing_ends_the_take_as_passing_not_as_a_bad_link()
+    {
+        // A refusal says the character couldn't talk just then (still getting off the mount, a short lock): the link stays offered.
+        var g = new Game { AcceptsInteraction = false };
+        var take = new LinkTake(Lift, g.T, g.At);
+        var s = g.Step(take);
+        for (var end = g.T + 10; g.T < end && s.Failure == null; ) s = g.Step(take);
+        Assert.NotNull(s.Failure);
+        Assert.False(s.Bad);
+        Assert.True(s.Retryable);
+    }
+
+    [Fact]
     public void NothingIsSentWhileTheGameIsBetweenSceneSteps()
     {
         var g = new Game();

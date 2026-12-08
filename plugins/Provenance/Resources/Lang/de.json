@@ -2575,6 +2575,7 @@
  "Talking to your company's personnel officer": "Gespräch mit dem Personaloffizier deiner Gesellschaft",
  "Talking to {0}": "Spreche mit {0}",
  "Talking to {0}'s {1} opened nothing": "{0}: Das Ansprechen von {1} hat nichts geöffnet",
+ "The game wouldn't let the character talk to {0}'s {1} just then": "{0}: Das Spiel hat das Ansprechen von {1} gerade nicht zugelassen",
  "Target level": "Zielstufe",
  "Target something first.": "Wähle zuerst etwas an.",
  "Target the NPC or object (or stand next to it, within {0:0} yalms) first.": "Wähle zuerst den NPC oder das Objekt an (oder stell dich direkt daneben, höchstens {0:0} Yalm entfernt).",
