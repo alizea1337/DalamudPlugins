@@ -1810,6 +1810,19 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void A_link_waits_until_getting_off_the_mount_has_finished()
+    {
+        // Seen at a cosmoliner: the mount flag went before the getting-off had finished, and the holder said no to the talk.
+        var sim = new Sim();
+        var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift(mountFirst: true));
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        sim.Step(trip);
+        sim.Mounted = false;
+        for (var i = 0; i < 10; i++) Assert.Null(trip.Tick(sim.Sense() with { Time = sim.T += 0.05, Busy = true }).Take);
+        Assert.Same(Lift, trip.Tick(sim.Sense() with { Time = sim.T += 0.05 }).Take);
+    }
+
+    [Fact]
     public void ALinkThatFailsAsksOnceForAWayWithoutItThenTheReasonEndsTheTrip()
     {
         var sim = new Sim();

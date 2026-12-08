@@ -81,6 +81,8 @@ public sealed class LinkTake
     public const double HolderWait = 3;
     /// <summary>A talk opens a window (or something happens) within this, else it is tried again.</summary>
     public const double WindowWait = 6;
+    /// <summary>A talk the game refused opened nothing: it is tried again after this, well inside the trip's stuck watch.</summary>
+    public const double RefusedWait = 2;
     /// <summary>After the answer, the character is put down at the far end within this (loading screens included).</summary>
     public const double ArriveWait = 45;
     /// <summary>A window outside this interaction (a party invite, another plugin's) is left up for the player this long at most.</summary>
@@ -121,6 +123,7 @@ public sealed class LinkTake
     private double movedAt;
     private LinkStep? end;
     private ulong actor;
+    private bool refused;
 
     public LinkTake(NavLink link, double now, Vector3 at)
     {
@@ -138,7 +141,11 @@ public sealed class LinkTake
     public NavLink? InteractedLink => actor != 0 ? link : null;
 
     /// <summary>The game accepted or refused the interaction requested by <see cref="LinkAct.Interact"/>.</summary>
-    public void InteractionResult(ulong holder, bool accepted) => actor = accepted && HasActor(holder) ? holder : 0;
+    public void InteractionResult(ulong holder, bool accepted)
+    {
+        actor = accepted && HasActor(holder) ? holder : 0;
+        refused = !accepted;
+    }
 
     /// <summary>
     /// The game side couldn't do the step asked for: the take ends with this. <paramref name="bad"/>: the link's own
@@ -235,7 +242,11 @@ public sealed class LinkTake
             answeredAt = double.NaN;
             if (Tries >= MostTries) return Bad(L($"{Capital(link.What)} didn't take the character across"));
         }
-        else if (!double.IsNaN(lastClick) && (s.Time - lastClick < WindowWait || s.Time - lastActivity < WindowWait)) return LinkStep.Wait;
+        else if (!double.IsNaN(lastClick))
+        {
+            var wait = refused ? RefusedWait : WindowWait;
+            if (s.Time - lastClick < wait || s.Time - lastActivity < wait) return LinkStep.Wait;
+        }
         if (Tries >= MostTries)
             return Bad(talked ? L($"The game said no to {link.What} (a quest or the fare may be needed)") : L($"Talking to {link.What}'s {Holder} opened nothing"));
         // The holder only needs to be targetable for the interaction itself. Boarding can hide it.

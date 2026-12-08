@@ -117,6 +117,20 @@ public class NavLinkTakeTests
     }
 
     [Fact]
+    public void A_talk_the_game_refused_is_tried_again_before_the_trip_counts_as_stuck()
+    {
+        // A refused talk opens nothing, so waiting the window's full time for it only lets the trip's stuck watch end the take.
+        var g = new Game { AcceptsInteraction = false };
+        var take = new LinkTake(Lift, g.T, g.At);
+        Assert.Equal(LinkAct.Interact, g.Step(take).Act);
+        g.AcceptsInteraction = true;
+        var asked = g.T;
+        Assert.Equal(LinkAct.Interact, g.Until(take, LinkAct.Interact, 4).Act);
+        // The trip's stuck watch ended the take about 5 s after a refused talk (cosmoliner log, 2026-12-08).
+        Assert.InRange(g.T - asked, LinkTake.RefusedWait, 4);
+    }
+
+    [Fact]
     public void NothingIsSentWhileTheGameIsBetweenSceneSteps()
     {
         var g = new Game();

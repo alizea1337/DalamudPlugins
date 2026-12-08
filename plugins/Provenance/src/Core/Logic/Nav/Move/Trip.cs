@@ -815,6 +815,8 @@ public sealed partial class Trip
             }
             return TripOrder.Still(press.Value);
         }
+        // The mount flag goes before getting off has finished, and a holder talked to meanwhile says no (seen at a cosmoliner).
+        if (s.Busy) return TripOrder.Still();
         LinkHandedOver(s.Time);
         return new TripOrder(false, 0, 0, TripPress.None, false, link);
     }
