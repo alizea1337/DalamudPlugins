@@ -779,7 +779,9 @@ internal sealed unsafe partial class Travel
             Fail(L("the transport left a window open for you to answer."));
             return;
         }
-        if (transport == LinkEventState.Taking)
+        // At a link the take bounds its own time (getting off the mount, a refused talk tried again): standing there isn't
+        // being stuck, and the stuck watch would otherwise end the take before its second talk.
+        if (transport == LinkEventState.Taking || Navigator.AtLinkFor(walkLeg.Request))
         {
             trail.Clear();
             return;

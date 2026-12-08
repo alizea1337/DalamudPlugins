@@ -187,6 +187,12 @@ public sealed class TripDriver
             ? LinkEventState.Taking : LinkEventState.None;
     }
 
+    /// <summary>
+    /// This request's trip is at a link, its holder talked to or not yet: the take bounds that time itself (getting off the
+    /// mount, a refused talk), so standing there is no sign of being stuck.
+    /// </summary>
+    public bool AtLinkFor(ulong? request) => request.HasValue && request == requestNumber && trip is { Over: false, Phase: TripPhase.Link };
+
     public bool Pathfinding => trip is { Phase: TripPhase.Planning or TripPhase.Replanning };
 
     /// <summary>Why the last trip ended without arriving; kept until a new trip starts.</summary>

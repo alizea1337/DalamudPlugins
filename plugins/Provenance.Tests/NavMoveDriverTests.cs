@@ -1034,6 +1034,28 @@ public class NavMoveDriverTests
     }
 
     [Fact]
+    public void A_trip_at_a_link_says_so_before_the_holder_has_taken_the_talk()
+    {
+        // The travel layer's stuck watch is held off from the stop at the link on: getting off the mount and a refused
+        // talk are the take's to bound, not a sign of being stuck (cosmoliner log, 2026-12-08).
+        var holder = new Vector3(-172.84f, -47.62f, -297.97f);
+        var arrival = new Vector3(-26.87f, -132.95f, -454.79f);
+        var lift = new NavLink(131510, 959, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2013248), holder, arrival,
+            131510, 0, 0, 0, Array.Empty<uint>(), false, 0, false, 0, "");
+        var d = new TripDriver();
+        d.Go(Request(holder, new Vector3(-691, -153, -707)), 959, 0);
+        var request = d.ActiveRequest;
+        Assert.False(d.AtLinkFor(request));
+        d.Planned(new TripPlan([TripLeg.Taking(lift), new TripLeg(LegKind.Walk, [arrival, new Vector3(-691, -153, -707)])], false, "", null), 0);
+        d.Tick(new NavWorld(new TripSense(0, holder, 0, false, false, false, false), 959));
+        Assert.True(d.AtLinkFor(request));
+        Assert.False(d.AtLinkFor(request + 1));
+        Assert.False(d.AtLinkFor(null));
+        d.LinkTaken(2, arrival);
+        Assert.False(d.AtLinkFor(request));
+    }
+
+    [Fact]
     public void TheBestwaysBurrowTransportOwnsTheQuestEventFromInteractionUntilArrival()
     {
         var holder = new Vector3(-172.84f, -47.62f, -297.97f);

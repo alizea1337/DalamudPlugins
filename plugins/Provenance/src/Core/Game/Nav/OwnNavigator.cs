@@ -161,6 +161,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     public LinkEventState LinkEventFor(ulong request) => driver.LinkEventFor(request, taker?.InteractedLink);
 
+    public bool AtLinkFor(ulong request) => driver.AtLinkFor(request);
+
     public bool Pathfinding => driver.Pathfinding;
     public string? RouteMapStatus { get; private set; }
     public Vector3? ResolvedFloor => driver.Trip is { Over: false, Request: { FloorHint: not null } request } ? request.To : null;
@@ -420,8 +422,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
                 && travelling.MapChanged(Now))
             {
                 routeGround = null;
-                // An outstanding retarget was also planned against the previous geometry.
-                CancelPlanning();
+                // An outstanding retarget was also planned against the previous geometry. A link under way is kept: the trip
+                // works the way out again only once across (MapChanged), and a new taker would no longer know its holder.
+                CancelPlanning(keepLink: travelling.Phase == TripPhase.Link);
             }
         }
         if (planning != null && planningMaps is { WaitedForMap: true })
