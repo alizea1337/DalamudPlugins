@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.39.3
+
+**Cosmoliners and lifts taken reliably, steadier flying**
+
+- **Taking a cosmoliner right after getting off the mount.** The shard was spoken to while the character was still getting off, the game said no, and the run stood there until it counted as stuck, then tried again in a loop. Provenance now waits until the character is off the mount, tries again after 2 seconds if the game still says no, and standing at a cosmoliner, lift or shard no longer counts as being stuck.
+- **A cosmoliner that keeps saying no.** The first time it stays on offer; if it happens again in the same session, the trip goes another way instead. Taking it successfully clears that.
+- **A ride under way is no longer started over** when the character is busy for a moment, or when the ground along the route changes, during the ride.
+- **Flying:** steadier straight climbs and turns in the air (thanks to VelvetFFXIV).
+- **German texts:** two tooltips showed `\n` instead of a line break.
+
 ## 0.39.2
 
 **Fish for reductions come in as collectables, and other plugins that would interfere are paused or named**
