@@ -193,6 +193,7 @@ internal sealed unsafe partial class Travel
     /// <summary>Issuing paths without moving counts as stuck after <see cref="StuckAfter"/> and this much more.</summary>
     private static readonly TimeSpan IdleGrace = TimeSpan.FromSeconds(2);
 
+    // NAV-LEGACY W7: reach check before a long walk (vnavmesh walked into island shores); own trip answers 'No way there' itself. See .scratch/nav-cut/leftovers.md.
     /// <summary>
     /// A long walk to an NPC in the same zone: the walking path the map finds, asked once before the walk. When it
     /// ends far short of the target (an island the quest's ride took the character to, Moonshade Isle), the trip
@@ -819,6 +820,7 @@ internal sealed unsafe partial class Travel
             if (ArriveHere(me, target, seen, flat, $"arrived, {flat:0.0} yalms from the target")) return;
             // Walking on: within the trip's reach, not yet the game's (an NPC behind a counter).
         }
+        // NAV-LEGACY W8: 'right above or below the target' block (vnavmesh stopped under/over raised targets). See .scratch/nav-cut/leftovers.md.
         // (Heading for the open spot near a target under a roof: the way in is on foot from there, not down through the roof.)
         if (flat <= range + 2f && rise > maxRise && !HeadingForLanding && !ownLanding)
         {
@@ -919,6 +921,7 @@ internal sealed unsafe partial class Travel
             return;
         }
 
+        // NAV-LEGACY W17: Travel overrides the own trip's goal with its own landing spot under a roof. See .scratch/nav-cut/leftovers.md.
         // (Re)issue the walk when idle, or when the real target came into view somewhere else. Heading for the open spot
         // near a target under a roof, that spot is where it goes.
         var landing = LandingSpot;
@@ -1085,6 +1088,7 @@ internal sealed unsafe partial class Travel
         }
         else pathfindSince = default;
 
+        // NAV-LEGACY W5: Travel's own stuck watch (vnavmesh never noticed being stuck); own StuckGuard judges first. See .scratch/nav-cut/leftovers.md.
         // Stuck: barely moved in the last few seconds while a path is running.
         trail.Enqueue((now, me));
         while (trail.Count > 0 && now - trail.Peek().At > StuckAfter) trail.Dequeue();
@@ -1150,6 +1154,7 @@ internal sealed unsafe partial class Travel
     /// </summary>
     private bool ArriveHere(Vector3 me, Vector3 target, Vector3? seen, float flat, string arrived)
     {
+        // NAV-LEGACY W20/W9: air-arrival landing fallbacks (vnavmesh arrived hovering). See .scratch/nav-cut/leftovers.md.
         // In the air beside it with no floor right below at its height: getting off here would drop the character beside it.
         if (LandFirst(me, target, seen)) return true;
         // Still in the air beside an NPC: the game won't talk from up there ("Target is too far below you"); land first.
@@ -1222,6 +1227,7 @@ internal sealed unsafe partial class Travel
             FailToReach(L($"Got stuck on the way to {what}{Reason()}."));
             return;
         }
+        // NAV-LEGACY W20: land where stuck beside a covered target (vnavmesh rubbed along walls). See .scratch/nav-cut/leftovers.md.
         // Stuck in the air near a target under a roof (rubbing along its wall): come down right here and walk in.
         if (LandWhereStuck(me, target)) return;
         if (AdvancedUnstuck && Unstuck(me, target)) return;
@@ -1234,6 +1240,7 @@ internal sealed unsafe partial class Travel
         if (stuckCount >= 3) FailToReach(L($"Got stuck on the way to {what}. {Navigator.Name} can't find a way there from here{Reason()}; move a bit and start again."));
     }
 
+    // NAV-LEGACY W9: Dismount presses on an air arrival (vnavmesh arrived hovering); own Trip.Land does this. See .scratch/nav-cut/leftovers.md.
     /// <summary>
     /// Arrived in the air beside the target: Dismount lands (the first press brings the mount down, it doesn't get off),
     /// pressed again every 1.5 seconds, for at most <see cref="AirArrivalPatience"/>. True while it takes the tick.
@@ -1274,6 +1281,7 @@ internal sealed unsafe partial class Travel
         return true;
     }
 
+    // NAV-LEGACY W6: unstuck ladder (vnavmesh had no recovery); own trip steps aside and re-plans itself. See .scratch/nav-cut/leftovers.md.
     /// <summary>
     /// Escalating steps before the teleport: 1 path again, 2 jump and back off a few yalms, 3 side-step
     /// to a random walkable spot nearby. Later steps fall through to the teleport and then giving up.
@@ -1326,6 +1334,7 @@ internal sealed unsafe partial class Travel
         }
     }
 
+    // NAV-LEGACY W7: reach check, see reachPath. See .scratch/nav-cut/leftovers.md.
     /// <summary>
     /// Asks the navigator for the walking path, once per trip: for a long walk to an NPC (the buildings rules on), when a
     /// teleport is allowed and the zone has an aetheryte to teleport to.
@@ -1341,6 +1350,7 @@ internal sealed unsafe partial class Travel
         reachSince = DateTime.UtcNow;
     }
 
+    // NAV-LEGACY W7: reach check, see reachPath. See .scratch/nav-cut/leftovers.md.
     /// <summary>
     /// The walking path, once the navigator has it: when it ends far short of the target and an aetheryte of the zone stands
     /// nearer the target than that, teleport there (once per trip). True while it takes the tick.
@@ -1579,6 +1589,7 @@ internal sealed unsafe partial class Travel
     /// <summary>How close (straight line) a raised target must be to be tried from below.</summary>
     private const float RaisedReach = 5f;
 
+    // NAV-LEGACY W8: walks to the floor at a raised target's height (vnavmesh didn't find stairs). See .scratch/nav-cut/leftovers.md.
     /// <summary>
     /// Where to walk to reach a target above or below: on foot below a raised one (a hut floor, a platform), the walkable
     /// floor at its own height, so the trip goes round by the stairs or ramp instead of stopping at the nearest point it

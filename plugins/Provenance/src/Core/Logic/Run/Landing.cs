@@ -59,6 +59,7 @@ public static class Landing
     /// <summary>The distance on the ground (height left out).</summary>
     public static float Flat(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
 
+    // NAV-LEGACY W19: low-hover landing. See .scratch/nav-cut/leftovers.md.
     /// <summary>Hovering this close above the floor point (or below it), a flight doesn't touch down by itself: Dismount lands.</summary>
     public const float LowHover = 3f;
     /// <summary>Along the walk out of a building, the points looked at are this far apart.</summary>
@@ -66,6 +67,7 @@ public static class Landing
     /// <summary>The landing spot is this far past the first open point, so it isn't under the eaves.</summary>
     public const float PastDoor = 2f;
 
+    // NAV-LEGACY W17: door path; NOTICE.md GatherBuddy credit goes with it. See .scratch/nav-cut/leftovers.md.
     /// <summary>
     /// Where the walk to a target under a roof comes out into the open: following the walking path from the target back
     /// towards its start, the first point with no roof over it, then <see cref="PastDoor"/> further out (or the first
@@ -102,6 +104,7 @@ public static class Landing
     }
 }
 
+// NAV-LEGACY W17: landing search for a covered target. See .scratch/nav-cut/leftovers.md.
 /// <summary>
 /// The search for a spot to land near a target under a roof, one ring per step so the game isn't asked about every
 /// point in one frame: each sample is snapped to the walkable mesh, kept when it's near the target's height and open to

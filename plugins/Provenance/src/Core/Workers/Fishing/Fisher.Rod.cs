@@ -320,6 +320,7 @@ internal sealed unsafe partial class Fisher
         Go(Step.Face);
     }
 
+    // NAV-LEGACY W22: fly-down steps after failed Dismount presses (vnavmesh hover); keep the presses. See .scratch/nav-cut/leftovers.md.
     /// <summary>
     /// Lands and gets off the mount (the gatherer's way): GeneralAction 23 up to eight times; after two presses
     /// in the air change nothing, fly down onto the ground at the stand, then below the player, and press again.

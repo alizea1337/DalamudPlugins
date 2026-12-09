@@ -170,6 +170,7 @@ internal sealed unsafe partial class Travel
     /// <summary>Walking out of a building, or the rest of the way on foot after coming down: no mount, no flying.</summary>
     private bool StayOnFoot => walkingOut || onFootRest;
 
+    // NAV-LEGACY W17: covered-target landing search and door path (vnavmesh landed on roofs). See .scratch/nav-cut/leftovers.md.
     /// <summary>Mounted, on the way to a target under a roof (it's reached by the open spot near it, then on foot).</summary>
     private bool HeadingForLanding => IndoorsApplies && roofOverTarget == true && !onFootRest && Services.Condition[ConditionFlag.Mounted];
 
@@ -204,6 +205,7 @@ internal sealed unsafe partial class Travel
         if (!IndoorsApplies) return false;
         var now = DateTime.UtcNow;
 
+        // NAV-LEGACY W16: walk out of a building before mounting (vnavmesh flew into ceilings). See .scratch/nav-cut/leftovers.md.
         if (!startLooked)
         {
             startLooked = true;
@@ -288,6 +290,7 @@ internal sealed unsafe partial class Travel
         // Far on foot: the mount-up comes first, then the open spot near it.
         if (!mounted) return false;
 
+        // NAV-LEGACY W17: landing search for a covered target; own planner picks the landing itself. See .scratch/nav-cut/leftovers.md.
         // Around the target's real position as the roof check saw it (a new check, when it moved far, starts a new search).
         landingSearch ??= new LandingSearch(roofFor);
         if (!landingSearch.Done)
@@ -329,6 +332,7 @@ internal sealed unsafe partial class Travel
         return false;
     }
 
+    // NAV-LEGACY W20: air-arrival fallback. See .scratch/nav-cut/leftovers.md.
     /// <summary>
     /// A walkable floor point near the target to come down on when Dismount won't land where the character hovers: the
     /// floor at the target when it's a yalm or more away from here, else the nearest walkable point of a 3-yalm ring
@@ -345,6 +349,7 @@ internal sealed unsafe partial class Travel
         return best;
     }
 
+    // NAV-LEGACY W20: air-arrival fallback. See .scratch/nav-cut/leftovers.md.
     /// <summary>
     /// Stuck on a mount near a target under a roof (the flight to the spot outside its door rubbed along a wall): come
     /// down on the floor right below, when it's open sky here and that floor is at about the target's level, and walk
@@ -359,6 +364,7 @@ internal sealed unsafe partial class Travel
         return true;
     }
 
+    // NAV-LEGACY W17: door path for a covered target. See .scratch/nav-cut/leftovers.md.
     /// <summary>
     /// The walking path from the open spot to the target, asked of the navigator in the background (once per target), and
     /// where it comes out into the open: the door. Bounded by <see cref="DoorPatience"/>; without an answer the open spot
@@ -401,6 +407,7 @@ internal sealed unsafe partial class Travel
         else Note($"{what}: the walk in from the open spot has no open point near its door; landing at the open spot");
     }
 
+    // NAV-LEGACY W20: air-arrival fallback. See .scratch/nav-cut/leftovers.md.
     /// <summary>
     /// Arriving in the air beside the target (not right above it): getting off drops straight down, so when there's no
     /// floor right below at the target's height (a platform's edge, the water below), the floor at the target is come
@@ -439,6 +446,7 @@ internal sealed unsafe partial class Travel
         return floorAtTarget;
     }
 
+    // NAV-LEGACY W20: air-arrival fallback. See .scratch/nav-cut/leftovers.md.
     /// <summary>The floor below the character: at the target's height first (not the roof over it), else whatever is below.</summary>
     private static Vector3? FloorBelow(Vector3 me, Vector3 target)
         => Navigator.NearestPoint(new Vector3(me.X, target.Y, me.Z), 4f, Landing.MaxHeightOff) ?? Navigator.NearestPoint(me, 4f, 80f);
@@ -473,6 +481,7 @@ internal sealed unsafe partial class Travel
         else EndDescent(at);
     }
 
+    // NAV-LEGACY W19: low-hover Dismount, drop and re-path parts (vnavmesh kept hovering); keep GettingOff. See .scratch/nav-cut/leftovers.md.
     /// <summary>Coming down and getting off. True while it takes the tick.</summary>
     private bool TickDescent(Vector3 me)
     {

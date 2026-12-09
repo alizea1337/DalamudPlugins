@@ -904,6 +904,7 @@ internal sealed unsafe class Gatherer
         Wait(0.5);
     }
 
+    // NAV-LEGACY W22: fly-down steps after failed Dismount presses (vnavmesh hover); keep the presses. See .scratch/nav-cut/leftovers.md.
     /// <summary>
     /// Lands and gets off the mount. The game won't land against a wall or over a ledge: after two
     /// presses that change nothing, fly down onto the walkable ground below, then onto ground a few
