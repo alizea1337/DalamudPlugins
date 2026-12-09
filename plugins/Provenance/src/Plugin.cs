@@ -330,6 +330,11 @@ public sealed class Plugin : IDalamudPlugin
             case "bugreport":
             {
                 var (text, lines, length) = Core.Data.BugReport.BuildCompressed(Context);
+                if (Core.Game.ReportClipboard.Copy(text) != null)
+                {
+                    Services.Chat.Print("[Provenance] " + L($"Bug report copied as a file ({lines:N0} lines in {Core.Data.BugReport.Size(length)}). Paste it into Discord, or drop it on a GitHub issue."));
+                    return;
+                }
                 ImGuiCopy(text);
                 Services.Chat.Print("[Provenance] " + L($"Bug report copied to the clipboard ({lines:N0} lines in {Core.Data.BugReport.Size(length)}). Paste all of it into your report."));
                 return;

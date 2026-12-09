@@ -511,14 +511,16 @@ internal sealed class SettingsPage : Page
     }
 
     /// <summary>The last copy of the bug report: when, how long, and whether the GitHub form was opened with it.</summary>
-    private (DateTime At, int Lines, int Length, bool Opened)? reportCopied;
+    private (DateTime At, int Lines, int Length, bool Opened, bool AsFile)? reportCopied;
 
     /// <summary>Copies what Provenance knows right now, to paste into a bug report.</summary>
     private void CopyBugReport(bool opened)
     {
         var (text, lines, length) = Data.BugReport.BuildCompressed(Context);
-        ImGui.SetClipboardText(text);
-        reportCopied = (DateTime.UtcNow, lines, length, opened);
+        // The GitHub form takes text; Discord gets a file under its own name (no "replace message.txt" question).
+        var asFile = !opened && Game.ReportClipboard.Copy(text) != null;
+        if (!asFile) ImGui.SetClipboardText(text);
+        reportCopied = (DateTime.UtcNow, lines, length, opened, asFile);
     }
 
     private void DrawBugReport(float w)
@@ -526,7 +528,7 @@ internal sealed class SettingsPage : Page
         var s = Ui.S;
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text(L("Bug report"));
-        Ui.Wrapped(L("Copies what Provenance knows right now: the settings, the order and its plan, what the run is doing and its log, the gathering nodes around you and where you stand. Your character's name, world and retainers aren't in it. It's compressed into one block of letters, about seven times shorter, with nothing left out; paste all of it. Open on GitHub also opens a new bug report with the plugin and version filled in, to paste it into. For Discord, copying is enough: a long one becomes a text file."));
+        Ui.Wrapped(L("Copies what Provenance knows right now: the settings, the order and its plan, what the run is doing and its log, the gathering nodes around you and where you stand. Your character's name, world and retainers aren't in it. It's compressed into one block of letters, about seven times shorter, with nothing left out; paste all of it. Open on GitHub also opens a new bug report with the plugin and version filled in, to paste it into. Copy bug report puts the report on the clipboard as a file: paste it into Discord to attach it, or drop it on a GitHub issue."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         var lineStart = ImGui.GetCursorScreenPos().X;
         if (Ui.Button(L("Copy bug report"), Ui.Kind.Secondary, FontAwesomeIcon.Bug, id: "##bugreport"))
@@ -541,7 +543,8 @@ internal sealed class SettingsPage : Page
         if (reportCopied is { } copied && DateTime.UtcNow - copied.At < TimeSpan.FromSeconds(copied.Opened ? 12 : 6))
         {
             var size = L($"{copied.Lines:N0} lines in {Data.BugReport.Size(copied.Length)}");
-            var note = copied.Opened ? L($"Copied, {size}. Paste it into the page that just opened.") : L($"Copied, {size}");
+            var note = copied.Opened ? L($"Copied, {size}. Paste it into the page that just opened.")
+                : copied.AsFile ? L($"Copied as a file, {size}. Paste it into Discord or drop it on a GitHub issue.") : L($"Copied, {size}");
             // Beside the buttons when it fits; on the line below when the card is narrow or the text large.
             var width = 18 * s + ImGui.CalcTextSize(note).X;
             if (ImGui.GetItemRectMax().X - lineStart + 12 * s + width <= Ui.CardInnerWidth)
