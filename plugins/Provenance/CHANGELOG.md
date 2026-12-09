@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.4
+
+**The bug report pastes into Discord as its own file**
+
+- **Copy bug report** (Settings, the bug button in the sidebar and `/prov bugreport`) now puts the report on the clipboard as a file named `Provenance-bugreport-<version>-<date>-<time>.txt`, saved in the plugin's `logs` folder. Pasted into Discord it is attached under that name, so a second report no longer asks to replace `message.txt`. If the file can't be copied, the text is copied as before. Open on GitHub still copies the text. Report files older than 3 days are deleted.
+
 ## 0.39.3
 
 **Cosmoliners and lifts taken reliably, steadier flying**
