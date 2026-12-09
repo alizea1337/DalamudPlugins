@@ -535,7 +535,9 @@ internal sealed class MainWindow : Window
         ImGui.SetCursorScreenPos(bmin);
         if (ImGui.InvisibleButton("##sidebarbugreport", new Vector2(d)))
         {
-            ImGui.SetClipboardText(Data.BugReport.BuildCompressed(core).Text);
+            var report = Data.BugReport.BuildCompressed(core).Text;
+            // A file under its own name pastes into Discord as that file, not as "message.txt".
+            if (Game.ReportClipboard.Copy(report) == null) ImGui.SetClipboardText(report);
             reportCopiedAt = DateTime.UtcNow;
         }
         var hovered = ImGui.IsItemHovered();
