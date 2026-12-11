@@ -436,6 +436,23 @@ public class NavSecondRouteTests
         Assert.All(second.Points.Where(p => p.Position.Z is > 85 and < 115), p => Assert.True(p.Position.X < 0));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADrawnLandingBehindTheEndDropsTheOvershootOnlyWhenTheShortcutIsClear(bool obstructed)
+    {
+        var before = new Vector3(0, 4, 176);
+        var end = new Vector3(0, 4, 200);
+        var free = new Vector3(1, 4, 198.5f);
+        var sky = new Sky(obstructed ? new Box3(new(0.35f, 0, 188), new(0.75f, 8, 193)) : null);
+        var reached = new AirPath(AirEnd.Complete, AirReason.None,
+            [new(before, AirMedium.Air), new(end, AirMedium.Air)], Vector3.Distance(before, end), 2);
+
+        var route = TripPlanner.FlightTo(sky, reached, free, AirMode.Fly);
+        Assert.Equal(obstructed ? new[] { before, end, free } : new[] { before, free }, route.Points.Select(p => p.Position));
+        Assert.Equal(obstructed ? reached.Length + Vector3.Distance(end, free) : Vector3.Distance(before, free), route.Length, 3);
+    }
+
     [Fact]
     public void ASecondFlightsSearchesCanBeStoppedByItsOwnTime()
     {

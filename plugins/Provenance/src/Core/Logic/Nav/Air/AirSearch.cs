@@ -23,6 +23,19 @@ internal sealed class AirSearch
     /// <summary>How many corners ahead the tightening of a finished path looks.</summary>
     private const int Ahead = 48;
     /// <summary>
+    /// A finished path that steps aside round something it skims (<see cref="Over"/>) is tried straight over it instead, at most this
+    /// many corners on, turned across at least <see cref="OverTurn"/> on the way, raised by up to <see cref="OverLift"/> yalms in
+    /// steps of <see cref="OverStep"/>. Starting values: in Garlemald the step aside was round a part a few yalms taller than what the
+    /// way skimmed; how high a mount is better sent than round is for the game to confirm.
+    /// </summary>
+    private const int OverReach = 6;
+    private const float OverTurn = 15f * MathF.PI / 180f, OverLift = 8f, OverStep = 1f;
+    /// <summary>
+    /// No corner of the way taken over a hook turns more than this (across and up together): clear of the 25 degrees beyond which the
+    /// trip slows or holds the mount to turn (<c>Trip.FlightFacing</c>), so the way over is flown at full speed. A starting value.
+    /// </summary>
+    private const float OverKink = 20f * MathF.PI / 180f;
+    /// <summary>
     /// How much more the way still to go counts than the way already made. Above 1 the search goes for the goal
     /// rather than weighing every other way round first: far fewer places settled, a path a little less than the
     /// shortest (and pulled tight afterwards anyway).
@@ -373,6 +386,8 @@ internal sealed class AirSearch
         Tighten(points);
         Tighten(points);
         Unique(points);
+        Over(points);
+        Unique(points);
         Shorten(points);
         if (!Free(points)) points = found;
         var length = 0f;
@@ -419,6 +434,101 @@ internal sealed class AirSearch
             i = next;
         }
         points.RemoveRange(kept, points.Count - kept);
+    }
+
+    /// <summary>
+    /// Takes a path straight over what it steps aside round. The search keeps to the map's free space, which keeps its margin round
+    /// everything solid in whole cells: a way skimming the top of something, with a part of it a little taller, goes round that part,
+    /// a hook of corners turning one way and back that the mount slows or stops at each turn of. Where the corners between two corners turn across
+    /// (<see cref="OverTurn"/>), the straight way across between those two is tried at the hook's height and a little higher (two
+    /// corners on it, level), lowest first. It is taken only when every leg of it is free, it is shorter than the hook, and no corner
+    /// of it turns more than <see cref="OverKink"/> (the two it rejoins no more than they turned before, or <see cref="OverTurn"/>): so a hook goes, a real turn
+    /// round something stays as it was, and no corner the mount would slow or stop at is made. The path's first and last points stay where they
+    /// are (a take-off and a landing are joined there). Each hook is raised once: the search goes on after the corners it put in.
+    /// </summary>
+    private void Over(List<AirPoint> points)
+    {
+        for (var i = 0; i < points.Count - 2; i++)
+        {
+            for (var j = Math.Min(points.Count - 1, i + OverReach); j > i + 1; j--)
+            {
+                if (!SameMedium(points, Math.Max(0, i - 1), j) || points[i].Medium == AirMedium.Water || !TurnsAcross(points, i, j)) continue;
+                if (OverHook(points, i, j) is not { } over) continue;
+                points.RemoveRange(i + 1, j - i - 1);
+                points.InsertRange(i + 1, over);
+                i += over.Length - 1;
+                break;
+            }
+        }
+    }
+
+    /// <summary>Whether a corner between <paramref name="from"/> and <paramref name="to"/> turns across by <see cref="OverTurn"/> or more.</summary>
+    private static bool TurnsAcross(List<AirPoint> points, int from, int to)
+    {
+        for (var k = from + 1; k < to; k++)
+        {
+            var a = Across(points[k].Position - points[k - 1].Position);
+            var b = Across(points[k + 1].Position - points[k].Position);
+            if (a.LengthSquared() < 0.01f || b.LengthSquared() < 0.01f) continue;
+            if (MathF.Abs(MathF.Atan2(a.X * b.Y - a.Y * b.X, Vector2.Dot(a, b))) >= OverTurn) return true;
+        }
+        return false;
+    }
+
+    private static Vector2 Across(Vector3 v) => new(v.X, v.Z);
+
+    /// <summary>The turn at a corner from one leg to the next, in radians (0 where a leg has no length).</summary>
+    private static float Turn(Vector3 into, Vector3 outOf)
+    {
+        if (into.LengthSquared() < 1e-4f || outOf.LengthSquared() < 1e-4f) return 0;
+        return MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(into), Vector3.Normalize(outOf)), -1f, 1f));
+    }
+
+    /// <summary>
+    /// The corners of the straight way across from corner <paramref name="from"/> to corner <paramref name="to"/>, as high as the highest
+    /// corner between them or a little higher, free, shorter than those corners and turning nowhere more than <see cref="OverKink"/>
+    /// (at the two corners it rejoins, no more than they turned before or <see cref="OverTurn"/>); null where none is.
+    /// </summary>
+    private AirPoint[]? OverHook(List<AirPoint> points, int from, int to)
+    {
+        Vector3 a = points[from].Position, b = points[to].Position;
+        var line = Across(b - a);
+        var lineSquared = line.LengthSquared();
+        if (lineSquared < 1f) return null;
+        float first = 1, last = 0, top = float.MinValue;
+        for (var k = from + 1; k < to; k++)
+        {
+            var t = Math.Clamp(Vector2.Dot(Across(points[k].Position - a), line) / lineSquared, 0f, 1f);
+            first = MathF.Min(first, t);
+            last = MathF.Max(last, t);
+            top = MathF.Max(top, points[k].Position.Y);
+        }
+        var hook = 0f;
+        for (var k = from + 1; k <= to; k++) hook += Vector3.Distance(points[k - 1].Position, points[k].Position);
+        // The path's first corner has no leg before it (a take-off joins there, straight up or along its ramp): nothing to keep at it.
+        Vector3? before = from > 0 ? points[from - 1].Position : null;
+        Vector3? after = to + 1 < points.Count ? points[to + 1].Position : null;
+        var turnedAtA = before is { } prior ? MathF.Max(OverTurn, Turn(a - prior, points[from + 1].Position - a)) : float.MaxValue;
+        var turnedAtB = after is { } next ? MathF.Max(OverTurn, Turn(b - points[to - 1].Position, next - b)) : float.MaxValue;
+        // Across, the straight way; up, from the hook's own highest corner (the straight way between the two ends can lie far below
+        // it, where the way climbed over something before the hook).
+        for (var lift = 0f; lift <= OverLift; lift += OverStep)
+        {
+            Vector3 p = Vector3.Lerp(a, b, first), q = Vector3.Lerp(a, b, last);
+            p.Y = q.Y = top + lift;
+            var length = Vector3.Distance(a, p) + Vector3.Distance(p, q) + Vector3.Distance(q, b);
+            if (length >= hook) continue;
+            var single = Vector3.DistanceSquared(p, q) < 0.01f;
+            var corners = single ? new[] { a, p, b } : new[] { a, p, q, b };
+            if (before is { } previous && Turn(a - previous, corners[1] - a) > turnedAtA) continue;
+            if (after is { } beyond && Turn(b - corners[^2], beyond - b) > turnedAtB) continue;
+            var sharp = false;
+            for (var k = 1; k < corners.Length - 1; k++) sharp |= Turn(corners[k] - corners[k - 1], corners[k + 1] - corners[k]) > OverKink;
+            if (sharp) continue;
+            if (map.Sight(a, p, false) && (single || map.Sight(p, q, false)) && map.Sight(q, b, false))
+                return single ? [new AirPoint(p, AirMedium.Air)] : [new AirPoint(p, AirMedium.Air), new AirPoint(q, AirMedium.Air)];
+        }
+        return null;
     }
 
     private static bool SameMedium(List<AirPoint> points, int from, int to)
