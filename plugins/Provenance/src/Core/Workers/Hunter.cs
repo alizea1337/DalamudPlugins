@@ -36,7 +36,10 @@ internal sealed unsafe class Hunter
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
     // A spawn area the map has no way to is left for the next one at once (0.37.0 report: the unsticking walked to and fro).
-    private readonly Travel travel = new() { GiveUpOnMapAnswer = true };
+    // A hunt is already in its destination zone when trying alternate spawn areas/floors. Do not spend gil to
+    // restart any of those routes inside the zone: a fresh Travel.GoTo would get a new teleport budget every time.
+    // The initial teleport into a different zone is unaffected.
+    private readonly Travel travel = new() { GiveUpOnMapAnswer = true, AllowInZoneTeleport = false };
     private readonly Queue<HuntOrder> orders = new();
     private readonly HashSet<ulong> givenUp = new();
     private readonly Func<uint, int> count;

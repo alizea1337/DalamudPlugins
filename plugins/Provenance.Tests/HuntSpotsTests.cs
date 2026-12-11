@@ -30,6 +30,14 @@ public sealed class HuntSpotsTests
     }
 
     [Fact]
+    public void One_unreachable_area_does_not_restart_the_whole_search_after_its_alternate_floor_fails()
+    {
+        var trips = TripsWhenNoneArrives(new HuntSpots(1));
+
+        Assert.Equal(new List<(int, bool)> { (0, false), (0, true) }, trips);
+    }
+
+    [Fact]
     public void Giving_up_says_whether_no_area_was_reached_or_the_monster_wasnt_found()
     {
         var unreachable = new HuntSpots(2);
