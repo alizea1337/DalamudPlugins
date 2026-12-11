@@ -36,7 +36,8 @@ internal sealed unsafe class Shopper
     private DateTime waitUntil;
     private DateTime deadline;
     private int menuTry;
-    private int talkTries;
+    private readonly VendorTalkBudget talkBudget = new();
+    private ulong talkActor;
     private bool pauseRequested;
     /// <summary>Leaving a vendor that turned the shopper away: by when its windows must be gone, else the shopper fails.</summary>
     private DateTime leaveBy;
@@ -117,7 +118,7 @@ internal sealed unsafe class Shopper
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId)?.Position, variedEnd: true);
         failureWindow.Reset();
         menuTry = 0;
-        talkTries = 0;
+        StopTalkApproach();
         step = Step.Travel;
     }
 
@@ -143,7 +144,7 @@ internal sealed unsafe class Shopper
                 travel.Tick();
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed) { FailAtStop(travel.Failure!, travel.SpotOutOfReach && !travel.StoppedByPlayer ? VendorStopFailure.OutOfReach : VendorStopFailure.Other); return; }
-                if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(15); }
+                if (travel.Current == Travel.State.Arrived) { step = Step.Talk; talkBudget.Start(DateTime.UtcNow); }
                 return;
 
             case Step.Talk:
@@ -213,17 +214,30 @@ internal sealed unsafe class Shopper
     private void Talk()
     {
         var offer = Stop.First().Offer;
-        if (failureWindow.Open()) { step = Step.Buying; return; }
-        if (Interact.Menu() != null) { step = Step.Menu; return; }
-        if (Interact.SkipTalk()) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline) { FailAtStop(L($"{offer.NpcName} didn't answer."), VendorStopFailure.Refused); return; }
+        if (failureWindow.Open()) { StopTalkApproach(); step = Step.Buying; return; }
+        if (Interact.Menu() != null) { StopTalkApproach(); step = Step.Menu; return; }
+        if (Interact.SkipTalk()) { StopTalkApproach(); Wait(0.3); return; }
+        if (talkBudget.Expired(DateTime.UtcNow)) { FailAtStop(L($"{offer.NpcName} didn't answer."), VendorStopFailure.Refused); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId);
         if (npc == null) { FailAtStop(L($"Couldn't find {offer.NpcName} here."), VendorStopFailure.Refused); return; }
         Status = L($"Talking to {offer.NpcName}");
         if (Interact.Refusal(npc) is { } why) { FailAtStop(L($"Couldn't talk to {offer.NpcName}: {why}."), VendorStopFailure.Refused); return; }
-        if (++talkTries > 6) { FailAtStop(L($"Couldn't talk to {offer.NpcName}."), VendorStopFailure.Refused); return; }
-        if (Interact.With(npc)) failureWindow.Contacted(npc.GameObjectId);
-        Wait(1);
+        if (talkBudget.ClicksUsed) { FailAtStop(L($"Couldn't talk to {offer.NpcName}."), VendorStopFailure.Refused); return; }
+        if (talkActor != npc.GameObjectId)
+        {
+            StopTalkApproach();
+            talkActor = npc.GameObjectId;
+        }
+        var result = Interact.TryStart(npc);
+        talkBudget.Observe(result);
+        if (result == true) failureWindow.Contacted(npc.GameObjectId);
+        Wait(result.HasValue ? 1 : 0.3);
+    }
+
+    private void StopTalkApproach()
+    {
+        if (talkActor != 0) Interact.StopApproach(talkActor);
+        talkActor = 0;
     }
 
     /// <summary>Picks the shop by name; when the names don't match, tries the entries one by one.</summary>
@@ -344,6 +358,7 @@ internal sealed unsafe class Shopper
     /// </summary>
     private void FailAtStop(string message, VendorStopFailure why)
     {
+        StopTalkApproach();
         var npc = Stop.First().Offer;
         var left = Stop.Where(p => Bought(p.ItemId) < p.Amount).ToList();
         if (why != VendorStopFailure.Other) turnedAway.Add(npc.NpcId);
@@ -370,6 +385,7 @@ internal sealed unsafe class Shopper
 
     private void Fail(string message)
     {
+        StopTalkApproach();
         spending?.Cancel(declined: false, this);
         travel.Cancel();
         Status = message;
