@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
 using Xunit;
@@ -93,6 +94,29 @@ public class SavedZoneMapsTests
         Assert.True(main[0] is { } same && float.IsFinite(same));
         Assert.Equal(float.PositiveInfinity, main[1]);
         Assert.Null(main[2]);
+    }
+
+    [Theory]
+    [InlineData(LinkTableKind.Lift, true)]
+    [InlineData(LinkTableKind.Elevator, true)]
+    [InlineData(LinkTableKind.Shard, false)]
+    public async Task ASeparatedStopHasATimeViaALiftButNotViaAnotherShard(LinkTableKind kind, bool reachable)
+    {
+        var store = new MemoryStore();
+        store.Files[133] = Saved(133, 60, 60, pen: true);
+        using var saved = Maps(store, 64L << 20);
+        var zone = saved.Get(133)!;
+        var maps = new NoSmallIslands(new LoadedTripMaps(zone.Ground, zone.Air, zone.Fixes));
+        var from = new Vector3(48, 0, 8);
+        var goal = new Vector3(0, 0, 50);
+        var link = new NavLink(1, 133, kind, default, new Vector3(45, 0, 8), new Vector3(0, 0, 12),
+            1, 0, 0, 0, [], false, 0, false, 0, "test transfer");
+
+        var seconds = await MapTravelTimes.Estimate(maps, p => zone.Ground.Nearest(p, 6, 50, walkOnly: true), [from],
+            goal, 2f, mayFly: false, new TripTimeModel(), CancellationToken.None, mayMount: false, links: [link]);
+        Assert.NotNull(seconds[0]);
+        Assert.Equal(reachable, float.IsFinite(seconds[0]!.Value));
+        if (reachable) Assert.True(seconds[0] > 0);
     }
 
     /// <summary>A saved map whose every piece of ground counts as main ground, not a small island.</summary>

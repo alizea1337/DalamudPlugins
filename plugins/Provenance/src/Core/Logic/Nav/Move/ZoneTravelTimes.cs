@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 
 namespace Provenance.Core.Logic.Nav.Move;
@@ -29,7 +30,7 @@ public sealed class ZoneTravelTimes(NavMaps maps, Action<string> log)
     /// zone allows riding (a town doesn't: its times are walked).
     /// </summary>
     public Task<IReadOnlyList<float?>?> Estimate(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly, TripTimeModel times,
-        CancellationToken cancel, bool mayMount = true)
+        CancellationToken cancel, bool mayMount = true, IReadOnlyList<NavLink>? links = null)
         => Task.Run(async () =>
         {
             await gate.WaitAsync(cancel).ConfigureAwait(false);
@@ -41,7 +42,7 @@ public sealed class ZoneTravelTimes(NavMaps maps, Action<string> log)
                     NavMaps.AskBuiltTilesOnly();
                     var live = new NavTripMaps(maps, LiveWait);
                     return await MapTravelTimes.Estimate(live, p => maps.Nearest(p, SnapAcross, SnapRise, walkOnly: true) is { IsReady: true, Value: { } at } ? at : null,
-                        froms, goal, range, mayFly, times, cancel, mayMount).ConfigureAwait(false);
+                        froms, goal, range, mayFly, times, cancel, mayMount, links).ConfigureAwait(false);
                 }
                 if (maps.SavedMaps.Get(zone) is not { } loaded) return null;
                 var saved = new LoadedTripMaps(loaded.Ground, loaded.Air, loaded.Fixes);

@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav.Links;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -23,8 +25,11 @@ public static class MapTravelTimes
     /// <param name="mayFly">The character may fly in the zone (its flight is unlocked there): the plan flies where that is quicker.</param>
     /// <param name="mayMount">The zone allows riding: the plan rides where that is quicker (a town's streets are walked).</param>
     public static async Task<IReadOnlyList<float?>> Estimate(ITripMaps maps, Func<Vector3, Vector3?> onGround, IReadOnlyList<Vector3> froms, Vector3 goal,
-        float range, bool mayFly, TripTimeModel times, CancellationToken cancel, bool mayMount = true)
+        float range, bool mayFly, TripTimeModel times, CancellationToken cancel, bool mayMount = true, IReadOnlyList<NavLink>? links = null)
     {
+        // This estimate prices the legs before and after aethernet hops. Let the planner account for
+        // changes of floor, not another hop that the caller won't take on those legs.
+        var lifts = links?.Where(link => link.Kind is LinkTableKind.Lift or LinkTableKind.Elevator).ToArray();
         var seconds = new float?[froms.Count];
         if (onGround(goal) is not { } to) return seconds;
         for (var i = 0; i < froms.Count; i++)
@@ -35,7 +40,7 @@ public static class MapTravelTimes
             {
                 ExactLanding = true,
             };
-            var plan = await TripPlanner.Plan(maps, request, cancel, variation: TripVariation.ExactMode, times: times).ConfigureAwait(false);
+            var plan = await TripPlanner.Plan(maps, request, cancel, links: lifts, variation: TripVariation.ExactMode, times: times).ConfigureAwait(false);
             if (plan.Failure != null)
             {
                 if (!plan.Retryable && OnMainGround(maps, from, to)) seconds[i] = float.PositiveInfinity;
