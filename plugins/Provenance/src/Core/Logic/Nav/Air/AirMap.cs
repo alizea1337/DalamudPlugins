@@ -331,7 +331,17 @@ public sealed class AirMap
     /// it. Pockets (regions smaller than <see cref="AirSettings.SnapRegion"/>) are passed over. False when nothing
     /// free lies within <see cref="AirSettings.SnapReach"/>.
     /// </summary>
-    public bool Snap(Vector3 point, AirMode mode, out Vector3 free) => Snap(point, mode, -1, -1, out free);
+    public bool Snap(Vector3 point, AirMode mode, out Vector3 free)
+    {
+        // A character already in mapped water is evidence that this place is usable, even if its water
+        // region is small. The guessing rule still applies when the point isn't already inside that medium.
+        if (mode == AirMode.Dive && Locate(point, AirMode.Dive) >= 0)
+        {
+            free = point;
+            return true;
+        }
+        return Snap(point, mode, -1, -1, out free);
+    }
 
     /// <summary>
     /// The nearest free position to a point that a path moving this way can reach from <paramref name="reachableFrom"/>
