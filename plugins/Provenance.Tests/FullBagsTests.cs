@@ -118,7 +118,7 @@ public class FullBagsTests
     [Fact]
     public void A_turn_in_the_scrip_cap_cut_short_stops_naming_the_cap()
     {
-        Assert.Equal("Your scrips reached their cap at the appraiser, and your bags still have 2 or fewer free slots. Spend some scrips or free up some slots, then start again.",
+        Assert.Equal("A scrip cap or weekly limit blocked a turn-in, and your bags still have 2 or fewer free slots. Free up some slots or spend scrips if at the cap, then start again.",
             FullBags.AfterTurnIn(1, MinFree, capped: true));
         // Capped, but enough went in to get above the limit: on with the run.
         Assert.Null(FullBags.AfterTurnIn(5, MinFree, capped: true));

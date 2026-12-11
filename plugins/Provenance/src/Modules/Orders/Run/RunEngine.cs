@@ -366,7 +366,6 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         leftoverTurnIn = false;
         scripCutShort = false;
         restocks.Clear();
-        extrasCrafted = false;
         pendingEnd = null;
         startedAt = Services.Objects.LocalPlayer is { } me ? (Services.ClientState.TerritoryType, me.Position) : null;
         randomCraftPlace = null;
@@ -408,8 +407,6 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// <summary>Restocks of scrip bait this run, per bait: a cap keeps a restock that brings none from going round for ever.</summary>
     private readonly Dictionary<uint, int> restocks = new();
     private const int MaxRestocks = 3;
-
-    private bool extrasCrafted;
 
     /// <summary>
     /// The run started with the bags at the free-slot limit to turn in the collectables in them first (see

@@ -18,7 +18,7 @@ namespace Provenance.Core.Workers;
 /// <summary>
 /// Turns collectables in for scrips at a collectable appraiser: travel there, talk, then in the
 /// appraiser window pick the job tab, the item's row and submit, one collectable at a time. A yes/no
-/// prompt right after submitting means the scrips are capped: answer no and stop. The window
+/// prompt right after submitting means a cap or limit: answer no and move on to another currency. The window
 /// callbacks follow GatherBuddy Reborn's collectable turn-in (Apache-2.0). Ticked on the framework thread.
 /// </summary>
 internal sealed unsafe class Appraiser
@@ -46,6 +46,8 @@ internal sealed unsafe class Appraiser
     private bool closingSent;
     /// <summary>0: pick the tab, 1: pick the row, 2: submit.</summary>
     private int phase;
+    private Func<uint, bool>? covered;
+    private DateTime limitDismissalBy;
 
     public Appraiser(CoreContext core, Action<string, bool> log)
     {
@@ -63,10 +65,12 @@ internal sealed unsafe class Appraiser
     /// <summary>Why nothing could be turned in (collectability too low), when that was the case.</summary>
     public string? Problem { get; private set; }
 
-    /// <summary>Turns in every collectable of these items that is in the bags.</summary>
-    public void Begin(IEnumerable<uint> collectables)
+    /// <summary>Turns in collectables of these items until the bags or the round have enough.</summary>
+    public void Begin(IEnumerable<uint> collectables, Func<uint, bool>? enoughOfCurrency = null)
     {
         failureWindow.Reset();
+        covered = enoughOfCurrency;
+        limitDismissalBy = default;
         items.Clear();
         Failure = null;
         NeedsReview = false;
@@ -197,6 +201,17 @@ internal sealed unsafe class Appraiser
         // The game's question when the scrips are capped (Addon 5452, or 5451 for a weekly limit): no, and turning in
         // stops. Any other Yes/No is left for the player, and turning in stops with the reason.
         var question = Interact.Ready("SelectYesno");
+        if (limitDismissalBy != default)
+        {
+            if (Interact.IsOpen("SelectYesno"))
+            {
+                if (DateTime.UtcNow >= limitDismissalBy)
+                    Fail(L($"Stopped turning in: {Questions.UnclickableReason}."), leaveWindow: true);
+                else Wait(0.3);
+                return;
+            }
+            limitDismissalBy = default;
+        }
         if (question != null)
         {
             if (receipt == null) { Fail(L($"Stopped turning in: {Questions.NotOursReason}."), leaveWindow: true); return; }
@@ -205,8 +220,18 @@ internal sealed unsafe class Appraiser
             {
                 case QuestionAnswer.Answered:
                     Capped = true;
-                    log(L("Your scrips are at their cap; stopped turning in."), true);
-                    Close();
+                    // The refused submission is no longer pending. Leave that currency's items in the bags;
+                    // another currency can still pay and may be the one that frees enough slots.
+                    var refused = items[0];
+                    var currency = catalog.Collectable(refused)?.Currency;
+                    items.RemoveAll(i => i == refused || currency is { } blocked && catalog.Collectable(i)?.Currency == blocked);
+                    receipt = null;
+                    phase = 0;
+                    selectingItem = 0;
+                    tries = 0;
+                    Problem = L("The appraiser reached a scrip cap or weekly limit for one currency.");
+                    log(Problem, true);
+                    limitDismissalBy = DateTime.UtcNow.AddSeconds(8);
                     Wait(0.5);
                     return;
                 case QuestionAnswer.NotOurs: Fail(L($"Stopped turning in: {Questions.NotOursReason}."), leaveWindow: true); return;
@@ -236,7 +261,8 @@ internal sealed unsafe class Appraiser
             return;
         }
 
-        items.RemoveAll(i => Eligible(i) == 0);
+        items.RemoveAll(i => Eligible(i) == 0 ||
+            catalog.Collectable(i) is { } candidate && covered?.Invoke(candidate.Currency) == true);
         if (items.Count == 0) { Close(); return; }
         var item = items[0];
         if (selectingItem != item) { selectingItem = item; phase = 0; tries = 0; }
