@@ -60,6 +60,7 @@ internal sealed class QuestTravel
     public State Current { get; private set; } = State.Idle;
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
+    public bool SteeringConflict => Current == State.Failed && travel.SteeringConflict;
     public bool Done => Current is State.Arrived or State.Failed;
     /// <summary>A giver trip controls its landing and final walk until it arrives.</summary>
     public bool VisitingGiver => giver != 0;
@@ -143,18 +144,18 @@ internal sealed class QuestTravel
         switch (Current)
         {
             case State.Travelling:
+                travel.Tick();
+                Status = travel.Status;
+                if (travel.Current == Travel.State.Failed)
+                {
+                    if (travel.SteeringConflict || !FollowMovedGiver()) Fail(travel.Failure ?? L("the trip failed"));
+                    return;
+                }
                 // A phased giver may first appear after the flight has started.
                 if (giverLanding.HasValue && DateTime.UtcNow >= nextGiverCheck && TransportEvent == LinkEventState.None)
                 {
                     nextGiverCheck = DateTime.UtcNow.AddSeconds(0.5);
                     if (FollowMovedGiver()) return;
-                }
-                travel.Tick();
-                Status = travel.Status;
-                if (travel.Current == Travel.State.Failed)
-                {
-                    if (!FollowMovedGiver()) Fail(travel.Failure ?? L("the trip failed"));
-                    return;
                 }
                 if (travel.Current == Travel.State.Arrived) Plan(afterTrip: true);
                 return;

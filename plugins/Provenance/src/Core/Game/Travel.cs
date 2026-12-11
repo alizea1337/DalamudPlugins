@@ -242,6 +242,9 @@ internal sealed unsafe partial class Travel
     /// zone), not for something that would stop any trip (the player, a teleport, a timeout): another place may still do.
     /// </summary>
     public bool SpotOutOfReach { get; private set; }
+
+    /// <summary>The trip yielded its movement to another controller; do not retry until deliberately resumed.</summary>
+    public bool SteeringConflict { get; private set; }
     public bool Done => Current is State.Arrived or State.Failed;
     public bool Moving => Current == State.Walking || (Current is State.ToCrystal or State.ToFirmament && crystalTrip?.Moving == true);
 
@@ -355,7 +358,7 @@ internal sealed unsafe partial class Travel
         stuckCount = ladderSkip = 0;
         Failure = null;
         StoppedByPlayer = false;
-        SpotOutOfReach = false;
+        SpotOutOfReach = SteeringConflict = false;
         walkingTo = null;
         mountUntil = default;
         trail.Clear();
@@ -544,14 +547,24 @@ internal sealed unsafe partial class Travel
             case State.ToCrystal:
                 crystalTrip!.Tick();
                 Status = crystalTrip.Status;
-                if (crystalTrip.Current == State.Failed) { HopFailed(crystalTrip.Failure!); return; }
+                if (crystalTrip.Current == State.Failed)
+                {
+                    if (crystalTrip.SteeringConflict) FailSteeringConflict(crystalTrip.Failure!);
+                    else HopFailed(crystalTrip.Failure!);
+                    return;
+                }
                 if (crystalTrip.Current == State.Arrived) { StartAethernet(); }
                 return;
 
             case State.ToFirmament:
                 crystalTrip!.Tick();
                 Status = crystalTrip.Status;
-                if (crystalTrip.Current == State.Failed) { Fail(crystalTrip.Failure!); return; }
+                if (crystalTrip.Current == State.Failed)
+                {
+                    if (crystalTrip.SteeringConflict) FailSteeringConflict(crystalTrip.Failure!);
+                    else Fail(crystalTrip.Failure!);
+                    return;
+                }
                 if (crystalTrip.Current == State.Arrived) { tries = 0; Enter(State.FirmamentMenu, 25); }
                 return;
 
@@ -773,6 +786,13 @@ internal sealed unsafe partial class Travel
     private void Walk(Vector3? position)
     {
         if (position is not { } me) return;
+        // Outside input was on our request. Stop before any arrival check or moving-target replan,
+        // which would otherwise start a fresh request while the other controller is still active.
+        if (Navigator.Failure is { } interrupted && walkLeg.Owns(interrupted.SteeringRequest))
+        {
+            FailSteeringConflict(interrupted.Text);
+            return;
+        }
         var transport = TransportEvent;
         if (transport == LinkEventState.LeftForPlayer)
         {
@@ -1839,6 +1859,12 @@ internal sealed unsafe partial class Travel
     {
         Fail(message);
         SpotOutOfReach = true;
+    }
+
+    private void FailSteeringConflict(string message)
+    {
+        SteeringConflict = true;
+        Fail(message);
     }
 
     private void Fail(string message)

@@ -10,6 +10,18 @@ namespace Provenance.Tests;
 public class TribeMountTargetTests
 {
     [Theory]
+    [InlineData(true, 24u, false, true)]
+    [InlineData(true, 24u, true, false)]
+    [InlineData(true, 99u, false, false)]
+    [InlineData(false, 24u, false, false)]
+    public void OnlyTheMountedGroundQuestMountForcesGroundTravel(bool mounted, uint mount, bool canFly, bool forceGround)
+    {
+        var script = new QuestScript { Mount = new(24, 0, 0, 0, false, canFly) };
+        var snapshot = new StepSnapshot { Mounted = mounted, Mount = mount };
+        Assert.Equal(forceGround, StepRules.RidingGroundQuestMount(script, snapshot));
+    }
+
+    [Theory]
     [InlineData(66797u, 1, 1, 2)]
     [InlineData(66797u, 2, 1, 3)]
     [InlineData(66797u, 3, 0, 2)] // Recorded journal 100001300080 after credit at the first Destination.

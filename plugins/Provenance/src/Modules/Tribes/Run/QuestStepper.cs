@@ -694,8 +694,8 @@ internal sealed unsafe class QuestStepper
         { Act(p, snap); return; }
         var to = p.Target?.Position ?? p.Spot ?? snap.Player;
         travel.OnFoot = p.OnFoot;
-        travel.NoFly = p.NoFly;
-        travel.KeepMount = StepRules.RidingQuestMount(script!, snap);
+        travel.NoFly = p.NoFly || StepRules.RidingGroundQuestMount(script!, snap);
+        travel.KeepMount = ridingOwn;
         var target = p.Target;
         var enemy = p.Enemy;
         // For a step done at someone (talk, emote, item), the trip ends a little inside the reach: ending right on its
@@ -724,6 +724,11 @@ internal sealed unsafe class QuestStepper
     {
         Status = travel.Status;
         var p = plan!;
+        if (travel.SteeringConflict)
+        {
+            AskUser(L($"{travel.Failure} Stop the other movement, then resume."));
+            return;
+        }
         if (!travel.AtPortal && !(travel.Current == QuestTravel.State.Failed && Navigator.Failure?.ByPlayer == true)
             && snap.AdvancedFrom(approachSequence))
         {
