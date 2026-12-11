@@ -299,29 +299,36 @@ public class ComboChainTests
 public class MobPickTests
 {
     [Fact]
-    public void A_monster_near_the_character_counts_even_outside_the_saved_area()
+    public void An_attackable_monster_outside_an_inaccurate_saved_area_is_a_valid_fallback()
     {
-        var m = new MobSeen(true, false, false, FromSpot: 200, FromMe: 30);
-        Assert.True(MobPick.Takes(m, radius: 10));
+        var seen = new[] { (Npc: "distant", Seen: new MobSeen(true, false, false, 300, 100)) };
+        Assert.Equal("distant", Assert.Single(MobPick.Ranked(seen, radius: 10)));
     }
 
     [Fact]
-    public void A_monster_in_the_area_counts_even_far_from_the_character()
-        => Assert.True(MobPick.Takes(new MobSeen(true, false, false, FromSpot: 40, FromMe: 90), radius: 10));
+    public void Local_targets_are_preferred_and_the_nearest_local_target_is_first()
+    {
+        var seen = new[] {
+            (Npc: "distant", Seen: new MobSeen(true, false, false, 300, 60)),
+            (Npc: "by spawn", Seen: new MobSeen(true, false, false, 40, 90)),
+            (Npc: "by character", Seen: new MobSeen(true, false, false, 300, 30))
+        };
+        Assert.Equal(["by character", "by spawn", "distant"], MobPick.Ranked(seen, radius: 10));
+    }
 
     [Fact]
     public void Busy_given_up_or_unattackable_monsters_dont_count()
     {
-        Assert.False(MobPick.Takes(new MobSeen(true, true, false, 5, 5), 10));
-        Assert.False(MobPick.Takes(new MobSeen(true, false, true, 5, 5), 10));
-        Assert.False(MobPick.Takes(new MobSeen(false, false, false, 5, 5), 10));
+        Assert.False(MobPick.Takes(new MobSeen(true, true, false, 5, 5)));
+        Assert.False(MobPick.Takes(new MobSeen(true, false, true, 5, 5)));
+        Assert.False(MobPick.Takes(new MobSeen(false, false, false, 5, 5)));
     }
 
     [Fact]
     public void The_reason_counts_every_monster_seen()
     {
         MobSeen[] seen = [new(true, true, false, 5, 5), new(true, false, false, 300, 100), new(true, false, false, 300, 100), new(false, false, false, 5, 5)];
-        Assert.Equal("4 seen: 1 in a fight, 2 too far from the spawn area, 1 not attackable", MobPick.Why(seen, 10));
-        Assert.Equal("", MobPick.Why([], 10));
+        Assert.Equal("4 seen: 2 to fight, 1 in a fight, 1 not attackable", MobPick.Why(seen));
+        Assert.Equal("", MobPick.Why([]));
     }
 }
