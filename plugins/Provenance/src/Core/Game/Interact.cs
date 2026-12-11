@@ -14,6 +14,7 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
+using static Provenance.Core.Logic.Text.Loc;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace Provenance.Core.Game;
@@ -215,10 +216,16 @@ internal static unsafe class Interact
 
     /// <summary>
     /// The clicks on this NPC or object were given up on (the game kept refusing, nowhere nearer to try from): why,
-    /// in plain words, for the caller's own failure message. Null when they weren't.
+    /// in plain words, for the caller's own failure message. Outside an activity, sitting also holds the click back.
     /// </summary>
     public static string? Refusal(IGameObject o)
-        => Services.Objects.LocalPlayer is { } me ? Tries.GivenUp(o.GameObjectId, me.Position, DateTime.UtcNow, OnMount) : null;
+    {
+        if (activities?.AnyWorking != true && Seat.Current() != null) return L("you are sitting");
+        return Services.Objects.LocalPlayer is { } me ? Tries.GivenUp(o.GameObjectId, me.Position, DateTime.UtcNow, OnMount) : null;
+    }
+
+    private static ActivityHost? activities;
+    public static void WatchActivities(ActivityHost host) => activities = host;
 
     /// <summary>Stops the guarded walk for this interaction when its window opens or the visit ends.</summary>
     public static void StopApproach(ulong actor)
@@ -243,6 +250,7 @@ internal static unsafe class Interact
     /// <summary>Plugin.cs, on unload.</summary>
     public static void Forget()
     {
+        activities = null;
         if (!listening) return;
         listening = false;
         Services.Chat.LogMessage -= OnLogMessage;

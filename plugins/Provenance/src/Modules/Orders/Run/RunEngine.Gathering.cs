@@ -197,7 +197,7 @@ internal sealed partial class RunEngine
         }
 
         var busy = Services.Condition[ConditionFlag.Gathering] || Services.Condition[ConditionFlag.ExecutingGatheringAction]
-                   || Services.Condition[ConditionFlag.Fishing] || (worker == Worker.Fish ? Fish.Busy : UpkeepOpen);
+                   || Services.Condition[ConditionFlag.Fishing] || (worker == Worker.Fish ? Fish.Busy : Gather.UpkeepBusy || UpkeepOpen);
         WatchStrayNode();
         switch (Phase)
         {

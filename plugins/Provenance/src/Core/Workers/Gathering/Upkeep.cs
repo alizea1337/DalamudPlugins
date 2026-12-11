@@ -219,7 +219,8 @@ internal sealed unsafe class Upkeep
     public void Cancel()
     {
         if (step == Step.Idle) return;
-        if (step is Step.Materia or Step.Closing) CloseMateriaWindows();
+        var now = DateTime.UtcNow;
+        if (extraction.UnderWay(now) || extraction.Closing(now)) CloseMateriaWindows();
         if (step == Step.Reduce) CloseReductionWindows();
         extraction.End();
         step = Step.Idle;
