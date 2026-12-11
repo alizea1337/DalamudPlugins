@@ -68,8 +68,8 @@ internal sealed partial class TourView
                 if (!c.Places.List.Any(p => p.CraftHere)) Tour.KeptSafeCrafting = true;
             });
         list[(int)TourStep.Supplies] = new StepInfo(() => L("Supplies"),
-            () => L("What a run counts as yours, when it stops for bag space, how it keeps your gear repaired, and what it eats and drinks."),
-            DrawSupplies, () => L($"Stops at {Recommended.MinFreeSlots} free slots, repairs below {Recommended.RepairBelow}%, counts the saddlebag and retainers, drinks cordials, and picks the best food and medicine at your stats once your character is checked."), () =>
+            () => L("What a run counts as yours, when it stops for bag space, how it repairs gear before crafting, and what it eats and drinks."),
+            DrawSupplies, () => L($"Stops at {Recommended.MinFreeSlots} free slots, repairs before crafting below {Recommended.RepairBelow}%, counts the saddlebag and retainers, drinks cordials, and picks the best food and medicine at your stats once your character is checked."), () =>
             {
                 c.Security.MinFreeSlots = Recommended.MinFreeSlots;
                 c.Crafting.RepairBelow = Recommended.RepairBelow;
