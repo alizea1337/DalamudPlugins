@@ -226,17 +226,6 @@ internal sealed partial class RunEngine
 
     private void Finish()
     {
-        if (!hosted && scripPhase && !extrasCrafted && ExtraCollectables() is { Count: > 0 } extra)
-        {
-            // Leftover materials make more collectables: craft them before going to the appraiser.
-            extrasCrafted = true;
-            Crafter.Begin(extra);
-            Crafter.FinalPass();
-            Stage = RunStage.Craft;
-            Headline = L("Crafting more collectables");
-            Add(L($"Materials left for {extra.Sum(j => j.Crafts)} more {core.Plans.Catalog!.ItemName(extra[0].Recipe.ItemId)}; crafting them too."), false);
-            return;
-        }
         if (scripPhase) { StartTurnIn(); return; }
         CancelNodeTrip();
         Gather.Pause();

@@ -91,12 +91,12 @@ public static class FullBags
     public static bool SlotStop(int freeSlots, int minFree, bool turningInFirst) => freeSlots <= minFree && !turningInFirst;
 
     /// <summary>After that first turn-in: why the run stops when the bags are still at the limit, or null to go on.</summary>
-    /// <param name="capped">The appraiser stopped because the scrips reached their cap.</param>
+    /// <param name="capped">The appraiser refused a turn-in because of a scrip cap or weekly limit.</param>
     public static string? AfterTurnIn(int freeSlots, int minFree, bool capped)
     {
         if (freeSlots > minFree) return null;
         if (capped)
-            return L($"Your scrips reached their cap at the appraiser, and your bags still have {minFree} or fewer free slots. Spend some scrips or free up some slots, then start again.");
+            return L($"A scrip cap or weekly limit blocked a turn-in, and your bags still have {minFree} or fewer free slots. Free up some slots or spend scrips if at the cap, then start again.");
         return L($"Turned in the collectables, but your bags still have {minFree} or fewer free slots. Free up some slots, then start again.");
     }
 }

@@ -120,7 +120,10 @@ internal sealed partial class RunEngine
         Gather.Pause();
         Gather.Stop();
         StopFisher();
-        plans.Rebuild();
+        // This is a mid-order replan, not a fresh order. Keep the original stock baseline, as on Resume.
+        if (!hosted) plans.StockAtRunStart = stockAtRunStart;
+        plans.RebuildCountingScripsAgain();
+        ResetForNextPlan();
         scripPhase = plans.ScripTasks.Count > 0;
         bookStop = false;
         Add(scripPhase ? L($"Out of {ItemName(bait)}: earning scrips, then buying more at the scrip exchange.") : L($"Out of {ItemName(bait)}: buying more at the scrip exchange."), false);
@@ -287,20 +290,6 @@ internal sealed partial class RunEngine
         Add(L($"{ItemName(before)}'s node is closed (opens in {opens}); gathering {ItemName(item)} meanwhile."), false);
     }
 
-    /// <summary>More of each scrip collectable the bags still hold every ingredient for (at most 20).</summary>
-    private List<CraftJob> ExtraCollectables()
-    {
-        var catalog = plans.Catalog!;
-        var jobs = new List<CraftJob>();
-        foreach (var task in plans.ScripTasks.Where(t => t.Option.Crafted))
-        {
-            if (catalog.RecipesFor(task.Option.ItemId).FirstOrDefault() is not { } recipe) continue;
-            var more = recipe.Ingredients.Min(i => GameState.BagCount(i.ItemId) / Math.Max(1, i.Amount));
-            if (more > 0) jobs.Add(new CraftJob(recipe, Math.Min(20, more), false, task.Option.HighCollectability * 10));
-        }
-        return jobs;
-    }
-
     /// <summary>Collectables made: take them (those of the scrip round, or <paramref name="items"/>) to an appraiser.</summary>
     /// <param name="why">The log line, when it isn't that the collectables are done.</param>
     private void StartTurnIn(IReadOnlyList<uint>? items = null, string? why = null)
@@ -312,7 +301,12 @@ internal sealed partial class RunEngine
         Stage = RunStage.TurnIn;
         placeTried = false; // the next round's crafting goes back to a crafting place
         Headline = L("Turning in collectables");
-        TurnIn.Begin(items ?? plans.ScripTasks.Select(t => t.Option.ItemId).ToList());
+        // A planned turn-in need not spend every held collectable. Keep leftovers for the next order, unless this visit
+        // is the dropped-round cleanup (explicit items) or turning in more is still necessary to free bag slots.
+        var budget = items == null ? AppraisalBudget.For(plans.ScripPools, GameState.CurrencyCount, PlanService.ScripCap) : null;
+        TurnIn.Begin(items ?? plans.ScripTasks.Select(t => t.Option.ItemId).ToList(),
+            budget == null ? null : currency => budget.Covered(currency, GameState.CurrencyCount(currency),
+                turnInFirst && Stock.FreeSlots() <= MinFreeSlots));
         Add(why ?? L("Collectables done; turning them in for scrips."), false);
     }
 
@@ -346,7 +340,6 @@ internal sealed partial class RunEngine
         scripPhase = false;
         plans.Rebuild();
         ResetForNextPlan();
-        extrasCrafted = false;
         var stillShort = plans.ScripTasks.Count > 0;
         var cutShort = scripCutShort;
         scripCutShort = false;
