@@ -2111,12 +2111,13 @@ public static class TripPlanner
     /// </summary>
     /// <param name="startMaps">
     /// The maps, for a path from where the character stands (or right below it); null for one from a landing the planner chose,
-    /// which a step aside doesn't move.
+    /// which a step aside doesn't move. With maps present, an unanswered island check is not evidence that the start is on
+    /// the main ground.
     /// </param>
     private static bool GoalSide(GroundPath ground, ITripMaps? startMaps)
         => ground.End == PathEnd.GoalOffMesh
            || ground.End is not (PathEnd.StartOffMesh or PathEnd.NeedsTiles) && ground.Corners.Count > 0 && ground.CanTraverseLinks()
-              && startMaps?.SmallIsland(ground.Corners[0]) != true;
+              && (startMaps is null || startMaps.SmallIsland(ground.Corners[0]) == false);
 
     private static TripPlan NotAnswered(NavStatus status, string what) => status switch
     {

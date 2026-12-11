@@ -33,7 +33,7 @@ public class NavMoveTripPlannerTests
         public Func<Vector3, float?> GroundUnderAnswer = _ => 0f;
         public Func<Vector3, NavStatus> GroundStatus = _ => NavStatus.Ready;
         /// <summary>Ground that is a small island of its own (a roof, a ledge): none unless told.</summary>
-        public Func<Vector3, bool> SmallIslandAnswer = _ => false;
+        public Func<Vector3, bool?> SmallIslandAnswer = _ => false;
         public Func<Vector3, Vector3, bool> ClosedGate = (_, _) => false;
         public Func<Vector3, Vector3, bool> ClearGround = (_, _) => false;
         public Func<Vector3, Vector3, bool> ClearAir = (_, _) => false;
@@ -2043,6 +2043,22 @@ public class NavMoveTripPlannerTests
             Flight = NavStatus.NoFlightMap,
             WalkAnswer = (a, _) => Ready(new GroundPath(PathEnd.Unreachable, [a, new Vector3(0.5f, 0, 0.5f)])),
             SmallIslandAnswer = p => Vector3.Distance(p, start) < 1f,
+        };
+
+        var plan = Plan(maps, Request(new Vector3(0, 0, 100)));
+
+        Assert.Contains("short of it", plan.Failure);
+        Assert.False(plan.MapAnswer);
+    }
+
+    [Fact]
+    public void An_unanswered_start_island_check_does_not_make_an_incomplete_way_a_map_answer()
+    {
+        var maps = new FakeMaps
+        {
+            Flight = NavStatus.NoFlightMap,
+            WalkAnswer = (from, _) => Ready(new GroundPath(PathEnd.Unreachable, [from, from + Vector3.UnitZ])),
+            SmallIslandAnswer = _ => null,
         };
 
         var plan = Plan(maps, Request(new Vector3(0, 0, 100)));
