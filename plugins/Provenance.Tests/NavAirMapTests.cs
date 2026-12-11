@@ -81,6 +81,46 @@ public class NavAirMapTests
         Assert.True(path.Length > 40 && path.Length < 90, $"length {path.Length}");
     }
 
+    /// <summary>The largest turn across (in degrees) at any corner of a path, legs shorter than a third of a yalm passed over.</summary>
+    private static double LargestTurnAcross(AirPath path)
+    {
+        var p = Corners(path);
+        var largest = 0.0;
+        for (var i = 1; i < p.Count - 1; i++)
+        {
+            var a = new Vector2(p[i].X - p[i - 1].X, p[i].Z - p[i - 1].Z);
+            var b = new Vector2(p[i + 1].X - p[i].X, p[i + 1].Z - p[i].Z);
+            if (a.Length() < 0.3f || b.Length() < 0.3f) continue;
+            largest = Math.Max(largest, Math.Abs(Math.Atan2(a.X * b.Y - a.Y * b.X, Vector2.Dot(a, b))) * 180 / Math.PI);
+        }
+        return largest;
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(3f)]
+    public void AWayThatSkimsAnObstaclesTopClimbsOverItsTallerPartRatherThanSteppingRoundIt(float rise)
+    {
+        // A wall across the whole zone, a part of it a few yalms taller where the straight way crosses (Issue #58: in Garlemald the
+        // way stepped sideways round the taller part of a structure it skimmed, a hook the mount stopped twice for). A few yalms higher,
+        // the straight way is free.
+        var scene = Ground(0, 120).Block(new Vector3(40, 0, 0), new Vector3(56, 10, 120))
+            .Block(new Vector3(44, 10, 30), new Vector3(52, 10 + rise, 38)).Build();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 from = new(5, 8, 30), to = new(115, 6, 31);
+        var path = map.Find(from, to);
+
+        Sound(scene, map, path, from, to);
+        Assert.True(LargestTurnAcross(path) <= 10, $"steps round it: {string.Join(" > ", Corners(path))}");
+        // Over it with no corner the trip would hold the mount at (more than 25 degrees, across and up together).
+        var p = Corners(path);
+        for (var i = 1; i < p.Count - 1; i++)
+        {
+            var turn = Math.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(p[i] - p[i - 1]), Vector3.Normalize(p[i + 1] - p[i])), -1f, 1f)) * 180 / Math.PI;
+            Assert.True(turn <= 25, $"turns {turn:0} degrees at {p[i]}: {string.Join(" > ", p)}");
+        }
+    }
+
     [Fact]
     public void ALowWallIsFlownOver()
     {

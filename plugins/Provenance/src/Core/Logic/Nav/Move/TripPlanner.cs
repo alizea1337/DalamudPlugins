@@ -1958,8 +1958,24 @@ public static class TripPlanner
         if (reached is { Complete: true, Points.Count: > 1 } && reached.Points[^1] is { Medium: AirMedium.Air } end)
         {
             if (Vector3.DistanceSquared(end.Position, free) < 1e-4f) return reached;
-            // A short hop only, and no steeper than any stretch of a flight may be.
+            // A spot drawn just behind the end can make a short hop turn the mount back before it lands.
+            // Replace the overshoot only if the previous air corner sees the new end directly; otherwise
+            // keep the verified flight and its usual approach checks.
             var hop = free - end.Position;
+            var prior = reached.Points[^2];
+            if (prior.Medium == AirMedium.Air && Flat(end.Position, free) <= 2f)
+            {
+                var inStep = new Vector2(end.Position.X - prior.Position.X, end.Position.Z - prior.Position.Z);
+                var back = new Vector2(hop.X, hop.Z);
+                var direct = free - prior.Position;
+                if (Vector2.Dot(inStep, back) < -0.5f * inStep.Length() * back.Length()
+                    && direct.LengthSquared() > 1e-4f && MathF.Abs(direct.Y) <= WaypointTurns.MaxVerticalFraction * direct.Length()
+                    && maps.AirTurnClear(prior.Position, free))
+                    return new AirPath(AirEnd.Complete, AirReason.None,
+                        [.. reached.Points.Take(reached.Points.Count - 1), new AirPoint(free, AirMedium.Air)],
+                        reached.Length - Vector3.Distance(prior.Position, end.Position) + direct.Length(), reached.Settled);
+            }
+            // A short hop only, and no steeper than any stretch of a flight may be.
             if (hop.Length() <= StraightHop && MathF.Abs(hop.Y) <= WaypointTurns.MaxVerticalFraction * hop.Length() && maps.AirTurnClear(end.Position, free))
                 return new AirPath(AirEnd.Complete, AirReason.None, [.. reached.Points, new AirPoint(free, AirMedium.Air)],
                     reached.Length + Vector3.Distance(end.Position, free), reached.Settled);
