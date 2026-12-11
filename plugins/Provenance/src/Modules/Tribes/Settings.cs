@@ -21,9 +21,13 @@ public sealed class TribeSettings
     /// <summary>
     /// Hand in a daily even when the game warns that Allagan Tomestones would be lost (a character at the tomestone cap):
     /// the warning is answered Yes when it lists only tomestones and reputation. Off: only a warning about reputation
-    /// alone is answered; anything else stops the run to ask.
+    /// alone is answered unless Company Seal losses were separately allowed; other losses stop the run to ask.
     /// </summary>
     public bool HandInLosingTomestones { get; set; }
+    /// <summary>At a daily's report, allow Company Seals to be lost only if the warning also lists Reputation.</summary>
+    public bool HandInLosingSeals { get; set; }
+    /// <summary>Include otherwise hidden unrecognised question text in debugging output. Off by default.</summary>
+    public bool LogUnrecognisedQuestions { get; set; }
     /// <summary>The stat wanted from a materia reward, at any grade. Zero uses the usual reward order.</summary>
     public uint PreferredMateriaStat { get; set; }
     /// <summary>

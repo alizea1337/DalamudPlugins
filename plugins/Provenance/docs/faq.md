@@ -768,10 +768,16 @@ the chosen item.
 
 The game warns before a hand-in whose rewards you can't all receive. The run answers that warning itself only
 when the reward lost is reputation (a society's bar is full). With *Hand in even when tomestones would be lost*
-(off to start) it also answers when only Allagan Tomestones and reputation would be lost. If Company Seals or
-anything else would be lost, it stops and asks you.
+(off to start) it also accepts the loss of Allagan Tomestones. *Hand in at full reputation even when Company
+Seals would be lost* (off to start) allows seals only if the daily is at its report and the warning also lists
+Reputation as lost. Mixed warnings must meet the conditions for both currencies. An unrecognised reward always
+needs your decision.
 
-### What does the bug report option on the Tribes page do?
+### What do the bug report options on the Tribes page do?
+
+*Include unrecognised question text in Tribes bug reports* is off by default. It records text in diagnostics
+when the active run pauses on an unrecognised question. This can include player names; review before sharing.
+Known reward warnings can be logged without turning it on.
 
 With *Note what the run would do while I do society quests myself (for bug reports)*, while you do a society
 quest by hand and no Provenance run is going, the debug log notes what the run would do, with no player names.

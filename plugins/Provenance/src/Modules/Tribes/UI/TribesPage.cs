@@ -428,9 +428,23 @@ internal sealed class TribesPage : Page
         }
         v = S.HandInLosingTomestones;
         if (Ui.Checkbox(L("Hand in even when tomestones would be lost"), ref v,
-                L("For when your Allagan Tomestones are at the cap: the game warns before a hand-in that would lose some, and the run stops to ask you. On: the run hands in anyway when only tomestones or reputation would be lost. If Company Seals or anything else would be lost, it still asks.")))
+                L("Allow Allagan Tomestones to be lost when handing in a daily. Company Seals have a separate option; other rewards still need your approval.")))
         {
             S.HandInLosingTomestones = v;
+            Config.Save();
+        }
+        v = S.HandInLosingSeals;
+        if (Ui.Checkbox(L("Hand in at full reputation even when Company Seals would be lost"), ref v,
+                L("Allow Company Seals to be lost when the hand-in warning also lists Reputation. Tomestones need their own option; anything else still asks.")))
+        {
+            S.HandInLosingSeals = v;
+            Config.Save();
+        }
+        v = S.LogUnrecognisedQuestions;
+        if (Ui.Checkbox(L("Include unrecognised question text in Tribes bug reports"), ref v,
+                L("For debugging only. Questions can contain player names. Review the report before sharing it.")))
+        {
+            S.LogUnrecognisedQuestions = v;
             Config.Save();
         }
         DrawPreferredMateria();

@@ -48,7 +48,10 @@ internal enum StepperState
 /// objectives first and turns them in together afterwards (Begin again without it for the report).
 /// </param>
 /// <param name="Carryover">The batch's hand-in evidence when this daily was accepted before the reset.</param>
-internal sealed record StepOptions(bool PauseForCutscenes, bool LeaveOutSay, uint CombatJob = 0, bool TomestonesLost = false, bool StopAtReport = false, CarryoverHandIn? Carryover = null);
+/// <param name="SealsLost">Whether to hand in a daily at full reputation even when Company Seals would be lost.</param>
+/// <param name="LogUnrecognisedQuestions">Whether to include the text of unrecognised questions in diagnostics.</param>
+internal sealed record StepOptions(bool PauseForCutscenes, bool LeaveOutSay, uint CombatJob = 0, bool TomestonesLost = false, bool StopAtReport = false,
+    CarryoverHandIn? Carryover = null, bool SealsLost = false, bool LogUnrecognisedQuestions = false);
 
 /// <summary>What the quest wants crafted.</summary>
 /// <param name="Product">The item to craft (its recipe for <paramref name="ClassJob"/>, the class the quest was accepted as).</param>
@@ -1754,8 +1757,10 @@ internal sealed unsafe class QuestStepper
         {
             // The quest's own question from whoever the step talks to (a transport ride, "Ride the elbst to Moonshade Isle?").
             var own = phase == Phase.Settle && QuestSteps.Sequence(script!.Quest) is { } sequence && StepRules.OwnQuestion(script, sequence, plan, question);
+            var losses = StepRules.RewardLosses(question, QuestSteps.RewardWarning);
+            var sealsAllowed = options.SealsLost && QuestSteps.Sequence(script!.Quest) == 255;
             if (own || StepRules.KnownQuestion(question, QuestSteps.KnownQuestions)
-                || StepRules.RewardLossAccepted(question, QuestSteps.RewardWarning, options.TomestonesLost))
+                || StepRules.RewardLossAccepted(losses, options.TomestonesLost, sealsAllowed))
             {
                 if (QuestSteps.Yes())
                 {
@@ -1768,10 +1773,18 @@ internal sealed unsafe class QuestStepper
                 Wait(0.8);
                 return true;
             }
-            // An unrecognised prompt may contain a player name. Only record the setting.
-            if (question.Split('\n')[0].Trim() is var first && QuestSteps.RewardWarning.Split('\n')[0].Trim() == first)
-                Note($"reward warning not answered: setting {options.TomestonesLost}");
-            AskUser(L($"Paused because {Questions.NotOursReason}. Resume afterwards."));
+            var knownRewardText = losses != StepRules.RewardLoss.None && (losses & StepRules.RewardLoss.Unrecognised) == 0;
+            Note(QuestWindowLog.HeldQuestion(question, knownRewardText, options.LogUnrecognisedQuestions));
+            var reason = losses switch
+            {
+                StepRules.RewardLoss.None => L($"Paused because {Questions.NotOursReason}. Resume afterwards."),
+                _ when (losses & StepRules.RewardLoss.Unrecognised) != 0
+                    => L("Paused at the reward warning because it lists an unrecognised reward. Answer it, then resume."),
+                _ when (losses & StepRules.RewardLoss.Seals) != 0 && (!sealsAllowed || (losses & StepRules.RewardLoss.Reputation) == 0)
+                    => L("Paused at the reward warning because Company Seals would be lost. Answer it, then resume."),
+                _ => L("Paused at the reward warning because Allagan Tomestones would be lost. Answer it, then resume."),
+            };
+            AskUser(reason);
             return true;
         }
 

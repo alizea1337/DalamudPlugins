@@ -17,4 +17,14 @@ internal static class QuestWindowLog
 
     public static string Question(string text, IEnumerable<string> known)
         => StepRules.KnownQuestion(text, known) ? "known Yes/No question open" : "unrecognised Yes/No question open";
+
+    /// <summary>Keep unrelated player text out of bug reports unless the player opts in.</summary>
+    public static string HeldQuestion(string text, bool knownRewardText, bool includeUnrecognisedText)
+    {
+        if (!knownRewardText && !includeUnrecognisedText) return "prompt text withheld (unrecognised dialogue logging is off)";
+        var line = string.Join(" | ", text.Split('\n').Select(part => part.Trim()).Where(part => part.Length > 0));
+        const int Limit = 512;
+        if (line.Length > Limit) line = line[..Limit] + "…";
+        return $"prompt: [{line}]";
+    }
 }

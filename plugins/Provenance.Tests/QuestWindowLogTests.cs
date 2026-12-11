@@ -30,4 +30,21 @@ public class QuestWindowLogTests
         Assert.DoesNotContain("Private Sender", filled);
         Assert.DoesNotContain("Private Sender", foreign);
     }
+
+    [Fact]
+    public void HeldUnrecognisedQuestionTextIsOptInAndSingleLine()
+    {
+        const string question = "Join Private Sender's party?\r\n  Accept?";
+        var hidden = QuestWindowLog.HeldQuestion(question, knownRewardText: false, includeUnrecognisedText: false);
+        Assert.DoesNotContain("Private Sender", hidden);
+        var optedIn = QuestWindowLog.HeldQuestion(question, knownRewardText: false, includeUnrecognisedText: true);
+        Assert.Equal("prompt: [Join Private Sender's party? | Accept?]", optedIn);
+        Assert.True(QuestWindowLog.HeldQuestion(new string('x', 5000), false, true).Length < 550);
+    }
+
+    [Fact]
+    public void HeldRecognisedRewardWarningLogsItsTextWithoutOptingIn()
+    {
+        Assert.Contains("Company Seals", QuestWindowLog.HeldQuestion("Reward warning\nCompany Seals", true, false));
+    }
 }

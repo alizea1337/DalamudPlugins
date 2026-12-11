@@ -1491,6 +1491,35 @@ public class StepRulesTests
     public void WithTheSettingOnTheRewardWarningIsAnsweredWhenOnlyTomestonesAndReputationAreLost(string prompt, bool yes)
         => Assert.Equal(yes, StepRules.RewardLossAccepted(prompt, RewardWarning, tomestonesToo: true));
 
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, true, true, false)]
+    public void HardToPortOnlyAllowsTheCombinedWarningWithBothOptionsAndAFullSociety(bool reputation, bool tomestones, bool seals, bool yes)
+    {
+        var prompt = reputation ? RewardWarning : RewardWarning.Replace("  Reputation\n", "");
+        Assert.Equal(yes, StepRules.RewardLossAccepted(prompt, RewardWarning, tomestones, seals));
+    }
+
+    [Fact]
+    public void AnUnrecognisedRewardIsNeverAutomaticallyAccepted()
+    {
+        var unexpected = RewardWarning.Replace("  Reputation", "  Gil\n  Reputation");
+        Assert.Equal(StepRules.RewardLoss.Seals | StepRules.RewardLoss.Tomestones | StepRules.RewardLoss.Reputation | StepRules.RewardLoss.Unrecognised,
+            StepRules.RewardLosses(unexpected, RewardWarning));
+        Assert.False(StepRules.RewardLossAccepted(unexpected, RewardWarning, tomestonesToo: true, sealsWithReputation: true));
+    }
+
+    [Fact]
+    public void TheSealsOptionIsIndependentOfTheTomestonesOption()
+    {
+        var sealsAndReputation = RewardWarning.Replace("  Allagan Tomestones\n", "");
+        Assert.True(StepRules.RewardLossAccepted(sealsAndReputation, RewardWarning, tomestonesToo: false, sealsWithReputation: true));
+        Assert.False(StepRules.RewardLossAccepted(sealsAndReputation, RewardWarning, tomestonesToo: true));
+        Assert.Equal(StepRules.RewardLoss.None, StepRules.RewardLosses("Do you still wish to proceed?", RewardWarning));
+    }
+
     [Fact]
     public void WithTheSettingOffTomestonesLostAreThePlayersCall()
     {
