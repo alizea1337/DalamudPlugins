@@ -950,6 +950,19 @@ public static class TripPlanner
             else if (second is { Why.Length: > 0 }) ways.Passed.Add($"{RouteChoice.Name(RouteKind.SecondGround)}: {second.Why}");
         }
         if (ways.Found.Count > 0) return null;
+        // An NPC behind a counter can be reachable from the edge of the ground, outside the walk's
+        // shortened range but inside the caller's interaction range. Walk to that edge only as a
+        // last resort. Keep the original goal so the driver reports a short arrival and Travel
+        // still checks whether the game actually lets the character interact from there.
+        if (r.VariedEnd && !r.PreciseEnd && r.EndRange > r.Range && !passing
+            && why != ClosedGate && ground.End == PathEnd.Unreachable && corners.Count >= 2
+            && ground.CanTraverseLinks() && UpOnALedge(maps, ground, r.To) == null
+            && Vector3.Distance(corners[^1], r.FloorHint ?? r.To) <= r.EndRange
+            && (variation.BlockedEnd is not { } blocked || Vector3.Distance(corners[^1], blocked) >= EndSpot.AwayFromBlocked))
+        {
+            ways.Add(RouteKind.Ground, Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns));
+            return null;
+        }
         if (failure != null) return MapFailure(failure, passing, goalSide);
         return MapFailure(L($"No way there: {why}."), passing, goalSide);
     }

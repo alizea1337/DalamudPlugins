@@ -80,6 +80,36 @@ public class NavMoveTripPlannerTests
     private static TripPlan Plan(FakeMaps maps, TripRequest r, params NavLink[] links)
         => TripPlanner.Plan(maps, r, CancellationToken.None, links).GetAwaiter().GetResult();
 
+    [Theory]
+    [InlineData(3f, true, false, false, true)]
+    [InlineData(3.6f, true, false, false, false)]
+    [InlineData(3f, false, false, false, false)]
+    [InlineData(3f, true, true, false, false)]
+    [InlineData(3f, true, false, true, false)]
+    public void AnExchangeCanWalkToTheEdgeWithinInteractionsRange(float shortBy, bool varied, bool precise, bool gate, bool succeeds)
+    {
+        var request = Request(new Vector3(0, 0, 30), range: 2.5f, mayMount: false)
+            with { VariedEnd = varied, EndRange = 3.5f, PreciseEnd = precise };
+        var edge = request.To - Vector3.UnitZ * shortBy;
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (_, _) => Ready(new GroundPath(PathEnd.Unreachable, [request.From, edge], polygons: 2)),
+            ClosedGate = (from, to) => gate && from == edge && to == request.To,
+        };
+        var plan = Plan(maps, request);
+        if (!succeeds)
+        {
+            Assert.NotNull(plan.Failure);
+            return;
+        }
+        Assert.Null(plan.Failure);
+        Assert.Null(plan.EndSpot);
+        Assert.Equal(edge, Assert.Single(plan.Legs).Points[^1]);
+        var trip = new Trip(request, 0, openAhead: null);
+        trip.Planned(plan, 0);
+        Assert.Equal(shortBy, trip.ShortBy);
+    }
+
     private static NavFailure FinishPendingTileQuery(TripDriver driver, double now)
     {
         var trip = driver.Trip!;
