@@ -365,6 +365,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         scripRounds = 0;
         leftoverTurnIn = false;
         scripCutShort = false;
+        scripYieldForRoom = false;
         restocks.Clear();
         pendingEnd = null;
         startedAt = Services.Objects.LocalPlayer is { } me ? (Services.ClientState.TerritoryType, me.Position) : null;
@@ -454,9 +455,11 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         var player = Services.Objects.LocalPlayer;
         if (player == null) return; // zoning
         if (HandleKnockOut(player.IsDead)) return;
-        if (FullBags.SlotStop(Stock.FreeSlots(), MinFreeSlots, turnInFirst && Stage == RunStage.TurnIn) && Phase != RunPhase.Stopping && !ExtractingMateria)
-        { Stop(L($"Only {MinFreeSlots} inventory slots left."), true); return; }
         if (HandleDuty()) return;
+        var bagsFull = FullBags.SlotStop(Stock.FreeSlots(), MinFreeSlots, turnInFirst && Stage == RunStage.TurnIn);
+        if (Phase == RunPhase.Running && (bagsFull || scripYieldForRoom) && TryTurnInForCraftRoom()) return;
+        if (bagsFull && Phase != RunPhase.Stopping && !ExtractingMateria)
+        { Stop(L($"Only {MinFreeSlots} inventory slots left."), true); return; }
         var maxMinutes = core.Config.Security.MaxRunMinutes;
         if (maxMinutes > 0 && StartedAt is { } began && DateTime.Now - began > TimeSpan.FromMinutes(maxMinutes) && Phase == RunPhase.Running)
         {

@@ -53,6 +53,18 @@ public class FullBagsTests
     }
 
     [Fact]
+    public void Crafted_collectables_can_free_slots_before_the_rest_of_a_round()
+    {
+        var crafted = Sand with { Crafted = true };
+        var pool = new ScripPool(Purple, 200, new[] { new ScripTask(crafted, 8, 160) });
+        var bags = Bags((crafted.ItemId, 3, 620));
+
+        Assert.Equal(FullBagsStart.TurnInFirst, FullBags.AtStart(2, MinFree, new[] { pool }, bags, NoScrips, Cap));
+        Assert.False(FullBags.SlotStop(2, MinFree, turningInFirst: true));
+        Assert.Null(FullBags.AfterTurnIn(5, MinFree, capped: false));
+    }
+
+    [Fact]
     public void Full_bags_with_nothing_that_pays_block_the_start_with_the_reason()
     {
         // Below the appraiser's minimum (500) they pay nothing and stay in the bags.

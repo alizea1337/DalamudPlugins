@@ -189,6 +189,31 @@ internal sealed partial class RunEngine
 
     /// <summary>The round ended because the bags were nearly full of collectables (see <see cref="ScripRoundEnd"/>).</summary>
     private bool scripCutShort;
+    private bool scripYieldForRoom;
+
+    /// <summary>Finish an in-flight synthesis and free space at the appraiser, before building the rest of the round.</summary>
+    private bool TryTurnInForCraftRoom()
+    {
+        if (!scripPhase || !Crafting || Crafter.Failure != null || ExtractingMateria) return false;
+        if (!scripYieldForRoom)
+        {
+            scripLook = default; // Count the latest completed craft, not a snapshot taken before its result.
+            if (FullBags.AtStart(Stock.FreeSlots(), MinFreeSlots, plans.ScripPools, ScripBags,
+                    GameState.CurrencyCount, PlanService.ScripCap) != FullBagsStart.TurnInFirst) return false;
+            scripYieldForRoom = true;
+        }
+
+        if (!Crafter.Finished && !Crafter.IsPaused)
+        {
+            Crafter.RequestYield();
+            return true;
+        }
+        scripYieldForRoom = false;
+        scripCutShort = true;
+        turnInFirst = true; // Bypass the slot guard only on the appraiser trip, and check again after it.
+        StartTurnIn(why: L("The bags are nearly full of collectables; turning these in first."));
+        return true;
+    }
 
     /// <summary>The round's end was said in the log (enough scrips, or the bags full).</summary>
     private bool scripEndSaid;
@@ -376,6 +401,7 @@ internal sealed partial class RunEngine
     private void ResetForNextPlan()
     {
         consumed.Clear();
+        scripYieldForRoom = false;
         craftingBetween = false;
         yielding = false;
         NextWindow = null;
