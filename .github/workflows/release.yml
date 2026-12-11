@@ -169,7 +169,7 @@ jobs:
           # Another tag may have published meanwhile. Re-apply this entry to the new feed,
           # never force-push or cancel a queued release.
           for ($attempt = 1; $attempt -le 5; $attempt++) {
-            & (Join-Path $env:GITHUB_WORKSPACE 'scripts/Update-RepoJson.ps1') -RepoJsonPath (Join-Path $PWD 'repo.json') -ManifestPath $env:MANIFEST -DownloadUrl $url -Changelog $changelog -Testing:($env:TESTING -eq 'True')
+            & (Join-Path $env:GITHUB_WORKSPACE '.release-tooling/scripts/Update-RepoJson.ps1') -RepoJsonPath (Join-Path $PWD 'repo.json') -ManifestPath $env:MANIFEST -DownloadUrl $url -Changelog $changelog -Testing:($env:TESTING -eq 'True')
             git add -- repo.json
             if ($LASTEXITCODE -ne 0) { throw 'Could not stage repo.json' }
             git diff --cached --quiet
