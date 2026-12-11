@@ -1566,7 +1566,10 @@ public static class TripPlanner
     {
         var mode = r.Diving ? AirMode.Either : AirMode.Fly;
         var lifted = r.InAir ? r.From : r.From + new Vector3(0, 1, 0);
-        if (maps.Lift(lifted, mode) is not { } start) return (null, L("there's no open air to take off into here"), null);
+        // The current medium is known when already diving. An air-only start on the far side of the
+        // surface would skip the transition, even though the rest of the route may surface and fly.
+        if (maps.Lift(lifted, r.Diving ? AirMode.Dive : mode) is not { } start)
+            return (null, r.Diving ? L("there's no mapped water where you're diving") : L("there's no open air to take off into here"), null);
         var goal = maps.AirNear(r.To + new Vector3(0, 1, 0), mode, start);
         if (goal == null && !r.Diving)
         {

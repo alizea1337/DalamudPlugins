@@ -3,6 +3,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Air;
 using Xunit;
@@ -497,6 +501,30 @@ public class NavAirMapTests
         Assert.True(path.Points.Count > 2);
         Assert.All(path.Points, p => Assert.True(p.Medium == AirMedium.Water && p.Position.Y <= 9.5f + 0.001f));
         Assert.Equal(AirReason.GoalNotFree, map.Find(from, new Vector3(50, 14, 30), AirMode.Dive).Reason);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATripFromAnAlreadyOccupiedSmallWaterRegionCanStayBelowOrSurface(bool surface)
+    {
+        var scene = Ground().Floor(8, 8, 24, 24, 11, DiveWater).Build();
+        var map = AirMapBuilder.Build(scene, new AirSettings { SnapRegion = int.MaxValue });
+        Vector3 from = new(12, 4, 12), to = new(20, surface ? 15 : 5, 20);
+        Assert.True(map.RegionAt(from) >= 0);
+        Assert.False(map.Snap(from, AirMode.Either, out _));
+
+        using var ground = new GroundMap(GroundSettings.Game);
+        var maps = new LoadedTripMaps(ground, map, ZoneFixes.Empty);
+        var request = new TripRequest(from, to, 1.5f, MayFly: true, MayMount: true, Mounted: true, Flying: false, Diving: true);
+        var trip = await TripPlanner.Plan(maps, request, CancellationToken.None);
+        Assert.Null(trip.Failure);
+        var leg = Assert.Single(trip.Legs);
+        Assert.Equal(AirMode.Either, leg.Mode);
+        Assert.Equal(from, leg.Points[0]);
+        Assert.InRange(Vector3.Distance(leg.Points[^1], to), 0, request.Range);
+        Assert.Equal(surface ? AirMedium.Air : AirMedium.Water, map.Regions[map.RegionAt(leg.Points[^1])].Medium);
+        Assert.False(leg.Land);
     }
 
     [Fact]
