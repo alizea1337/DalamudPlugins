@@ -1195,7 +1195,7 @@ internal sealed unsafe class Crafter
         {
             // Also runs on a retry, but never once the synthesis window has opened.
             var job = Current!;
-            if (result != null) { Fail(L("Couldn't confirm that synthesis started. Check your materials before starting again."), reviewResult: true); return; }
+            if (result != null) { Fail(UnconfirmedSynthesis(), reviewResult: true); return; }
             if (GameState.CurrentJob != job.Recipe.Job.ClassJobId()) { RecoverRecipeJob(); return; }
             var servingDue = job.UseConsumables && NextServing(report: false) != null;
             var start = CraftStartCheck.Decide(plannedFor, GameState.LiveStats(Discipline.Hand), job.UseConsumables, preClickReplans, servingDue);
@@ -1218,6 +1218,12 @@ internal sealed unsafe class Crafter
             if (notebook != null && GenericHelpers.IsAddonReady(notebook))
             {
                 if (SelectedRecipe() != job.Recipe.RecipeId) { Fail(L("The selected recipe changed before synthesis.")); return; }
+                // A planner or a preceding craft can change what remains available after ingredient selection.
+                if (Missing(job) != null)
+                {
+                    Go(Step.Ingredients); // Report the missing ingredient or defer this recipe if more is still coming.
+                    return;
+                }
                 var button = job.Cosmic ? new AddonMaster.WKSRecipeNotebook(notebook).SynthesizeButton
                     : new AddonMaster.RecipeNote(notebook).Addon->SynthesizeButton;
                 if (notebook->IsVisible && button != null && button->AtkResNode != null && button->IsEnabled && button->AtkResNode->IsVisible())
@@ -1239,8 +1245,8 @@ internal sealed unsafe class Crafter
         }
         if (DateTime.UtcNow > deadline)
         {
-            if (result != null) { Fail(L("Couldn't confirm that synthesis started. Check your materials before starting again."), reviewResult: true); return; }
-            if (++attempts > 2) { Fail(L("The synthesis didn't start.")); return; }
+            if (result != null) { Fail(UnconfirmedSynthesis(), reviewResult: true); return; }
+            if (++attempts > 2) { Fail(UnconfirmedSynthesis()); return; }
             deadline = default;
         }
         Wait(0.3);
@@ -1996,6 +2002,13 @@ internal sealed unsafe class Crafter
     }
 
     // ------------------------------------------------------------------ helpers
+
+    private string UnconfirmedSynthesis()
+    {
+        var recipe = Current!.Recipe;
+        var name = core.Plans.Catalog!.ItemName(recipe.ItemId);
+        return CraftStartCheck.Unconfirmed(name, recipe.RecipeId, recipe.Job.ClassJobId(), GameState.CurrentJob);
+    }
 
     private void RecoverRecipeJob()
     {

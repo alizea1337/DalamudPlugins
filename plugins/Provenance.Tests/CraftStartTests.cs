@@ -8,6 +8,18 @@ public class CraftStartTests
     private static readonly RaphaelRequest Plan = new(1, 100, 5400, 5100, 620, true, false, null);
 
     [Theory]
+    [InlineData(11u, "recipe 1239, GSM")]
+    [InlineData(0u, "recipe 1239, GSM")]
+    [InlineData(9u, "expected GSM, equipped BSM")]
+    public void Unconfirmed_synthesis_names_the_recipe_and_only_reports_an_observed_job_mismatch(uint actual, string expected)
+    {
+        var reason = CraftStartCheck.Unconfirmed("Electrum Alembic", 1239, 11, actual);
+        Assert.Contains("Electrum Alembic", reason);
+        Assert.Contains(expected, reason);
+        Assert.Contains("selected ingredients", reason);
+    }
+
+    [Theory]
     [InlineData(5400, 5100, 620, true, 2, CraftStart.Click)]
     [InlineData(5399, 5100, 620, true, 0, CraftStart.CheckConsumables)]
     [InlineData(5400, 5099, 620, false, 0, CraftStart.Solve)]
