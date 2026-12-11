@@ -1,0 +1,42 @@
+using System;
+using System.Text;
+
+namespace Provenance.Core.Logic.Nav.Move;
+
+/// <summary>The first six seconds of take-off and flight, at four samples a second. A report copied immediately can read
+/// the samples already gathered without ending the recording; the full trace is still written to the log on completion.</summary>
+internal sealed class TakeOffTrace
+{
+    private const string Label = "take-off trace (time, phase, place, facing, move state -> order)";
+    private const double Duration = 6, Every = 0.25;
+    private readonly StringBuilder samples = new();
+    private double from = -1, next;
+
+    public string? Pending => from >= 0 && samples.Length > 0 ? Label + " (pending):" + samples : null;
+
+    public string? Sample(TripPhase? phase, TripSense sense, DriverOrder order)
+    {
+        if (from < 0)
+        {
+            if (phase != TripPhase.TakeOff) return null;
+            from = next = sense.Time;
+            samples.Clear();
+        }
+        if (phase != null && sense.Time - from <= Duration)
+        {
+            if (sense.Time < next) return null;
+            next = sense.Time + Every;
+            var at = sense.Position;
+            var input = order.Creep ? "creep" : !order.Move ? "hold" : order.Lift ? "lift" : "go";
+            var control = sense.ManualTakeOff switch { true => " manual", false => " auto", _ => "" };
+            var press = order.Press != TripPress.None ? " " + order.Press : "";
+            samples.Append(FormattableString.Invariant(
+                $" | {sense.Time - from:0.00} {phase} ({at.X:0.0} {at.Y:0.0} {at.Z:0.0}) f{sense.Facing:0.00} m{sense.MoveState}{(sense.Flying ? " fly" : "")}{control} -> {input} h{order.Heading:0.00} p{order.Pitch:0.00}{press}"));
+            return null;
+        }
+        var line = Label + ":" + samples;
+        from = -1;
+        samples.Clear();
+        return line;
+    }
+}

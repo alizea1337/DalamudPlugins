@@ -224,10 +224,11 @@ internal sealed unsafe class OwnNavigator : IDisposable
         set => driver.Exact = value;
     }
 
-    /// <summary>One line for the bug report: the movement hooks, the camera setting, the trip now or how the last one ended.</summary>
+    /// <summary>Movement state for a bug report, including an early copy of any take-off trace still being sampled.</summary>
     public string Report(bool turnCamera)
         => $"Own movement: hooks {(hooks.Ready ? "found" : hooks.Failure != null ? "missing" : "not set up yet")}{(hooks.Ready && !hooks.HasCamera ? ", no camera hook" : "")}, "
-           + $"camera turning {(turnCamera ? "on" : "off")}, exact mode {(driver.Exact ? "on" : "off")}; trip: {RouteMapStatus ?? (driver.Trip is { Over: false } t ? t.Phase.ToString() : "none")}; last: {lastOutcome}";
+           + $"camera turning {(turnCamera ? "on" : "off")}, exact mode {(driver.Exact ? "on" : "off")}; trip: {RouteMapStatus ?? (driver.Trip is { Over: false } t ? t.Phase.ToString() : "none")}; last: {lastOutcome}"
+           + (flightTrace.Pending is { } pending ? "\n" + pending : "");
 
     public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact)
         => Go(destination, fly, MoveToRange, mayMount, announce: floor == RouteFloor.Flag, floor: floor);
@@ -1081,31 +1082,12 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     private static string Spot(Vector3 p) => FormattableString.Invariant($"({p.X:0.0} {p.Y:0.0} {p.Z:0.0})");
 
-    // The first seconds of a flight, four samples a second, written to the debug log as one line: where the mount was,
-    // which way it faced and what it was told. A report then shows a take-off that wanders before it sets off.
-    private const double FlightTraceFor = 6, FlightTraceEvery = 0.25;
-    private readonly System.Text.StringBuilder flightTrace = new();
-    private double flightTraceFrom = -1, flightTraceNext;
+    private readonly TakeOffTrace flightTrace = new();
 
     private void TraceFlightStart(TripSense sense, DriverOrder order)
     {
-        var trip = driver.Trip;
-        if (flightTraceFrom < 0)
-        {
-            if (trip is not { Over: false, Phase: TripPhase.TakeOff }) return;
-            flightTraceFrom = flightTraceNext = sense.Time;
-            flightTrace.Clear();
-        }
-        if (trip is { Over: false } && sense.Time - flightTraceFrom <= FlightTraceFor)
-        {
-            if (sense.Time < flightTraceNext) return;
-            flightTraceNext += FlightTraceEvery;
-            flightTrace.Append(FormattableString.Invariant(
-                $" | {sense.Time - flightTraceFrom:0.00} {trip.Phase} {Spot(sense.Position)} f{sense.Facing:0.00} m{sense.MoveState}{(sense.Flying ? " fly" : "")} -> {(order.Creep ? "creep" : !order.Move ? "hold" : order.Lift ? "lift" : "go")} h{order.Heading:0.00} p{order.Pitch:0.00}{(order.Press != TripPress.None ? " " + order.Press : "")}"));
-            return;
-        }
-        Note("take-off trace (time, phase, place, facing, move state -> order):" + flightTrace);
-        flightTraceFrom = -1;
+        if (flightTrace.Sample(driver.Trip is { Over: false } t ? t.Phase : null, sense, order) is { } line)
+            Note(line);
     }
 
     public void Dispose()
