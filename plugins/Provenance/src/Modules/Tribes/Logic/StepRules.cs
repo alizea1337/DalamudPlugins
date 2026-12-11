@@ -1475,37 +1475,42 @@ public static class StepRules
         m.Answers[key] = (times + 1, index, m.Signature);
     }
 
-    /// <summary>
-    /// A Yes/No question is one of the known ones: equal to a known text, or to a known text with an empty
-    /// “” in it where the game fills in a name ("Commence “…”?").
-    /// </summary>
-    /// <summary>
-    /// The game's warning before a reward it can't give (Addon 4609: "Warning: You will not be able to receive all the
-    /// following:", the rewards one per line, "Do you still wish to proceed?"), when the only one lost is the last of the
-    /// template's list, Reputation: a daily handed in with the society's bar full. Seals or tomestones lost are the
-    /// player's call (see <see cref="RewardLossAccepted"/> for the setting that takes tomestones too).
-    /// </summary>
+    [Flags]
+    internal enum RewardLoss { None = 0, Reputation = 1, Tomestones = 2, Seals = 4, Unrecognised = 8 }
+
+    /// <summary>The game's reward warning (Addon 4609) when only a full society's reputation would be lost.</summary>
     public static bool OnlyReputationLost(string prompt, string template) => RewardLossAccepted(prompt, template, false);
 
-    /// <summary>
-    /// The reward warning (Addon 4609) is answered Yes: what it lists as lost is Reputation only, or, with
-    /// <paramref name="tomestonesToo"/> (the Tribes setting "Hand in even when tomestones would be lost"), Allagan
-    /// Tomestones and Reputation only. The template's lines name the three rewards in the client's language, in its
-    /// order: Company Seals, Allagan Tomestones, Reputation. Company Seals, or anything the template doesn't name, are
-    /// always the player's call.
-    /// </summary>
-    public static bool RewardLossAccepted(string prompt, string template, bool tomestonesToo)
+    public static bool RewardLossAccepted(string prompt, string template, bool tomestonesToo, bool sealsWithReputation = false)
+        => RewardLossAccepted(RewardLosses(prompt, template), tomestonesToo, sealsWithReputation);
+
+    internal static bool RewardLossAccepted(RewardLoss losses, bool tomestonesToo, bool sealsWithReputation)
     {
-        static List<string> Lines(string s) => s.Replace("\r", "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+        if (losses == RewardLoss.None) return false;
+        var allowed = RewardLoss.Reputation;
+        if (tomestonesToo) allowed |= RewardLoss.Tomestones;
+        if (sealsWithReputation && (losses & RewardLoss.Reputation) != 0) allowed |= RewardLoss.Seals;
+        return (losses & ~allowed) == 0;
+    }
+
+    /// <summary>
+    /// Match both fixed lines of Addon 4609 and classify the listed rewards in the client's language. The
+    /// full template lists Company Seals, Allagan Tomestones and Reputation, in that order. Unknown rewards
+    /// always require a decision, even if all known reward losses were opted into.
+    /// </summary>
+    internal static RewardLoss RewardLosses(string prompt, string template)
+    {
+        static string[] Lines(string s) => s.Replace("\r", "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+        static bool Same(string a, string b) => a.Equals(b, StringComparison.CurrentCultureIgnoreCase);
         var t = Lines(template);
         var p = Lines(prompt);
-        if (t.Count < 3 || p.Count < 3) return false;
-        var reputation = t[^2];
-        // The tomestones' line comes right before Reputation's in the template (seals, tomestones, reputation).
-        var tomestones = tomestonesToo && t.Count >= 5 ? t[^3] : null;
-        bool Same(string a, string b) => a.Equals(b, StringComparison.CurrentCultureIgnoreCase);
-        if (!Same(p[0], t[0]) || !Same(p[^1], t[^1])) return false;
-        return p.Skip(1).Take(p.Count - 2).All(l => Same(l, reputation) || (tomestones != null && Same(l, tomestones)));
+        if (t.Length < 3 || p.Length < 3 || !Same(p[0], t[0]) || !Same(p[^1], t[^1])) return RewardLoss.None;
+        var losses = RewardLoss.None;
+        foreach (var line in p[1..^1])
+            losses |= Same(line, t[^2]) ? RewardLoss.Reputation
+                : t.Length == 5 && Same(line, t[^3]) ? RewardLoss.Tomestones
+                : t.Length == 5 && Same(line, t[^4]) ? RewardLoss.Seals : RewardLoss.Unrecognised;
+        return losses;
     }
 
     /// <summary>

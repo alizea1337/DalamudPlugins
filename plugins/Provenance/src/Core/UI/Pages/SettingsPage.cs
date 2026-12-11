@@ -528,7 +528,7 @@ internal sealed class SettingsPage : Page
         var s = Ui.S;
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text(L("Bug report"));
-        Ui.Wrapped(L("Copies what Provenance knows right now: the settings, the order and its plan, what the run is doing and its log, the gathering nodes around you and where you stand. Your character's name, world and retainers aren't in it. It's compressed into one block of letters, about seven times shorter, with nothing left out; paste all of it. Open on GitHub also opens a new bug report with the plugin and version filled in, to paste it into. Copy bug report puts the report on the clipboard as a file: paste it into Discord to attach it, or drop it on a GitHub issue."));
+        Ui.Wrapped(L("Copies what Provenance knows right now: the settings, the order and its plan, what the run is doing and its log, the gathering nodes around you and where you stand. Your character's name, world and retainers aren't added to the report. If you enabled unrecognised Tribes question logging, questions can contain player names. It's compressed into one block of letters, about seven times shorter, with nothing left out; paste all of it. Open on GitHub also opens a new bug report with the plugin and version filled in, to paste it into. Copy bug report puts the report on the clipboard as a file: paste it into Discord to attach it, or drop it on a GitHub issue."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         var lineStart = ImGui.GetCursorScreenPos().X;
         if (Ui.Button(L("Copy bug report"), Ui.Kind.Secondary, FontAwesomeIcon.Bug, id: "##bugreport"))
