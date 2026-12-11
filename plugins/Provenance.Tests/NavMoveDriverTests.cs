@@ -642,9 +642,15 @@ public class NavMoveDriverTests
         var w = new World();
         var d = Walking(w, new Vector3(0, 0, 30));
         w.Step(d);
+        var request = d.ActiveRequest;
+        var travel = new Provenance.Core.Logic.Run.TravelLeg(request);
         w.Step(d, w.See(input: InputSeen.Other));
         Assert.Contains("another plugin", d.Failure!.Text);
         Assert.False(d.Failure.ByPlayer);
+        Assert.NotNull(request);
+        Assert.Null(d.ActiveRequest);
+        Assert.True(travel.Owns(d.Failure.SteeringRequest));
+        Assert.False(new Provenance.Core.Logic.Run.TravelLeg(request + 1).Owns(d.Failure.SteeringRequest));
     }
 
     [Fact]

@@ -639,6 +639,10 @@ public static class StepRules
     /// <summary>Riding the mount the quest lends (its action is the weapon then, and getting off would lose it).</summary>
     public static bool RidingQuestMount(QuestScript q, StepSnapshot s) => q.Mount is { } qm && s.Mounted && s.Mount == qm.Mount;
 
+    /// <summary>Every approach while riding a ground-only quest mount stays on the ground, regardless of the step kind.</summary>
+    public static bool RidingGroundQuestMount(QuestScript q, StepSnapshot s)
+        => q.Mount is { CanFly: false } && RidingQuestMount(q, s);
+
     /// <summary>On the quest's mount, or carrying what the quest hands over: another quest's trip would lose either.</summary>
     public static bool HoldsQuestThings(QuestScript q, StepSnapshot s)
         => RidingQuestMount(q, s) || q.CarryStatus != 0 && s.Statuses.Contains(q.CarryStatus);
