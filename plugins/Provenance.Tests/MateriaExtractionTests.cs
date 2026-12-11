@@ -92,4 +92,15 @@ public class MateriaExtractionTests
         Assert.True(e.Closing(At(12)));
         Assert.False(e.Closing(At(13.5)));
     }
+
+    [Fact]
+    public void CancellingAnExtractionAlsoEndsItsClosingWindow()
+    {
+        var e = new MateriaExtraction();
+        e.Start(At(0), pieces: 1);
+        e.BeginClosing(At(10));
+        Assert.True(e.Closing(At(11)));
+        e.End();
+        Assert.False(e.Closing(At(11)));
+    }
 }

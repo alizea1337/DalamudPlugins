@@ -140,6 +140,7 @@ public sealed class Plugin : IDalamudPlugin
         Plans.RunCrafting = () => Runs.Active && Runs.Crafting;
         guard = new Core.Workers.Guard(Context);
         posture = new Core.Workers.Posture(Context);
+        Core.Game.Interact.WatchActivities(Activities);
         Core.Game.Travel.Landings = () => Config.Landings;
         // A teleport's time goes into the movement values measured on this PC.
         Core.Game.Travel.Measured = Context.Navigation.Experience.Measured;

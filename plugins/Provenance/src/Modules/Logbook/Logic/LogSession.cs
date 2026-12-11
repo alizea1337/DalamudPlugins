@@ -342,13 +342,14 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (picked.Count == 0)
         {
             // Due entries first, whatever their rank: a group that went to wait is never left behind by a long queue.
+            var seen = new HashSet<LogEntry>();
             foreach (var waiting in dueReady)
-                if (worker.Recorded(waiting.Entry) == false) picked.Add(waiting);
+                if (seen.Add(waiting.Entry) && worker.Recorded(waiting.Entry) == false) picked.Add(waiting);
             dueReady.Clear();
             while (picked.Count < BatchCandidates && ready.TryDequeue(out var entry, out var rank))
             {
                 consumed = true;
-                if (worker.Recorded(entry) == false) picked.Add((entry, rank));
+                if (seen.Add(entry) && worker.Recorded(entry) == false) picked.Add((entry, rank));
             }
         }
         // Planning each candidate takes a moment: a few per tick, like the survey.
@@ -374,7 +375,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         var chosen = choice.Entries.ToHashSet();
         var startWith = probed.Where(c => chosen.Contains(c.Entry)).OrderBy(c => choice.Entries.ToList().IndexOf(c.Entry)).ToList();
-        var ranks = picked.ToDictionary(p => p.Entry, p => p.Rank);
+        var ranks = new Dictionary<LogEntry, Rank>(picked.Count);
+        foreach (var (entry, rank) in picked) ranks.TryAdd(entry, rank);
         if (chosen.Count > 0)
             foreach (var (entry, rank) in picked)
                 if (!chosen.Contains(entry) && choice.Blocked.All(b => b.Entry != entry)) ready.Enqueue(entry, rank);

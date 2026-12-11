@@ -90,6 +90,16 @@ public class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void Duplicate_survey_entries_are_planned_only_once()
+    {
+        var worker = new Worker();
+        var run = Make(worker, File, File, Saw);
+        Frames(run, Now);
+
+        Assert.Equal(Ids(File, Saw), Assert.Single(worker.Batches).Ids);
+    }
+
+    [Fact]
     public void Each_entry_in_a_batch_counts_as_recorded_as_soon_as_the_game_confirms_it()
     {
         var worker = new Worker();
