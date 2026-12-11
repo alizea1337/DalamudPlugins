@@ -377,17 +377,24 @@ internal sealed unsafe class Hunter
         Status = L($"Looking for {spot.Name} ({Got(Current)}/{Current.Goal.Amount} {Name(Current.ItemId)})");
         if (Services.ClientState.TerritoryType != spot.TerritoryId) { StartTravel(); return; }
         if (Chocobos()) return;
-        // Every monster of the kind within reach: the ones in or near the spawn area, or simply near the character (the
-        // saved area can sit at the edge of where they roam).
+        // Prefer monsters near the saved area or the character, but don't discard an eligible matching monster
+        // already loaded by the game just because its saved spawn area was inaccurate.
         var kind = MobPick.OfKind(Services.Objects.OfType<IBattleNpc>(), spot.NameId, n => n.NameId,
             n => new MobSeen(OffensiveTarget(n), n.StatusFlags.HasFlag(StatusFlags.InCombat), givenUp.Contains(n.GameObjectId),
                 Vector2.Distance(new Vector2(n.Position.X, n.Position.Z), spot.Position), Vector3.Distance(n.Position, me.Position)));
-        var mob = kind.Where(k => MobPick.Takes(k.Seen, spot.Radius)).OrderBy(k => k.Seen.FromMe).Select(k => k.Npc).FirstOrDefault();
+        var mob = MobPick.Ranked(kind, spot.Radius).FirstOrDefault();
         if (mob != null) { Engage(mob, defend: false); return; }
-        if (DateTime.UtcNow - stepSince > SearchFor)
+        var now = DateTime.UtcNow;
+        if (now - stepSince > SearchFor)
         {
+            if (spots.WaitForRespawn(now))
+            {
+                Status = L($"Waiting for {spot.Name} to respawn");
+                Wait(0.25);
+                return;
+            }
             DebugLog.Write("hunt", $"no {spot.Name} to fight near the spawn area in zone {spot.TerritoryId}"
-                + (kind.Count == 0 ? " (none in sight)" : $": {MobPick.Why(kind.Select(k => k.Seen).ToList(), spot.Radius)}") + "; trying the next spot");
+                + (kind.Count == 0 ? " (none in sight)" : $": {MobPick.Why(kind.Select(k => k.Seen).ToList())}") + "; trying the next spot");
             NextSpot(me);
         }
     }

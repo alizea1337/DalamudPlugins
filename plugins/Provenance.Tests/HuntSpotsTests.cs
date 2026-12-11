@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Provenance.Core.Logic.Combat;
 using Xunit;
@@ -74,4 +75,22 @@ public sealed class HuntSpotsTests
 
         Assert.Equal(6, searches);
     }
+
+    [Fact]
+    public void After_a_sweep_there_is_one_local_respawn_wait_with_a_fixed_deadline()
+    {
+        var start = new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
+        var spots = new HuntSpots(2);
+        Assert.False(spots.WaitForRespawn(start));
+        Assert.True(spots.NotFound());
+
+        Assert.True(spots.WaitForRespawn(start));
+        Assert.True(spots.WaitForRespawn(start + HuntSpots.RespawnSearch - TimeSpan.FromSeconds(1)));
+        Assert.False(spots.WaitForRespawn(start + HuntSpots.RespawnSearch));
+
+        Assert.True(spots.NotFound());
+        Assert.True(spots.NotFound());
+        Assert.False(spots.WaitForRespawn(start.AddMinutes(5)));
+    }
+
 }

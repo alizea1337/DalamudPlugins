@@ -3221,6 +3221,7 @@
  "Waiting for navigation to the ship's rail": "Warte auf die Navigation zur Reling des Schiffs",
  "Waiting for pilot selection": "Warte auf die Pilotenauswahl",
  "Waiting for registration at {0:HH:mm}": "Warte auf die Anmeldung um {0:HH:mm} Uhr",
+ "Waiting for {0} to respawn": "Warte, bis {0} wieder erscheint",
  "Waiting for the appraiser to show {0}.": "Warte, bis der Schätzmeister {0} anzeigt.",
  "Waiting for the cast to finish": "Warte, bis der Zauber fertig ist",
  "Waiting for the current mech operation to end": "Warte, bis der aktuelle Mecha-Einsatz endet",

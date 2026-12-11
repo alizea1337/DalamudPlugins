@@ -37,8 +37,8 @@ public sealed class HuntEngagementTests
     {
         var seen = MobPick.OfKind(new[] { (Id: 12991u, Distance: 130), (Id: 1u, Distance: 10) },
             12991, m => m.Id, m => new MobSeen(true, false, false, m.Distance, m.Distance));
-        Assert.True(MobPick.Takes(Assert.Single(seen).Seen, 98));
-        Assert.Equal("1 seen: 1 to fight", MobPick.Why(seen.Select(m => m.Seen).ToList(), 98));
+        Assert.True(MobPick.Takes(Assert.Single(seen).Seen));
+        Assert.Equal("1 seen: 1 to fight", MobPick.Why(seen.Select(m => m.Seen).ToList()));
     }
 
     [Theory]

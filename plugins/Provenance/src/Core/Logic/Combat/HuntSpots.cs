@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Provenance.Core.Logic.Combat;
@@ -13,10 +14,23 @@ internal sealed class HuntSpots(int count)
 {
     /// <summary>Rounds over the areas that are reached, searching each, before the hunt gives up on finding the monster.</summary>
     public const int Rounds = 3;
+    /// <summary>One extra local wait per drop order, rather than doing nothing at every empty spot.</summary>
+    public static readonly TimeSpan RespawnSearch = TimeSpan.FromSeconds(90);
 
     private readonly HashSet<int> lost = new();
     private readonly HashSet<int> fromAbove = new();
     private int index;
+    private (int Visit, DateTime Until)? respawn;
+
+    /// <summary>Once the normal search is empty, the last reachable spot of a sweep gets one bounded local respawn window.</summary>
+    public bool WaitForRespawn(DateTime now)
+    {
+        if (respawn is { } started) return index == started.Visit && now < started.Until;
+        for (var next = Spot + 1; next < count; next++)
+            if (!lost.Contains(next)) return false;
+        respawn = (index, now + RespawnSearch);
+        return true;
+    }
 
     /// <summary>The area to go to (an index into the order's spawn areas).</summary>
     public int Spot => index % count;
