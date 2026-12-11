@@ -970,8 +970,14 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// </summary>
     public Task<IReadOnlyList<float?>?>? TravelTimes(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly, CancellationToken cancel,
         bool mayMount = true, TripTimeModel? times = null)
-        => maps.Enabled ? travelTimes.Estimate(zone, goal, range, froms, mayFly, times ?? TimesIn(zone), cancel,
-            mayMount: mayMount && MayRideIn(zone)) : null;
+    {
+        if (!maps.Enabled) return null;
+        // Availability (quests, bad links and live holders) is read on the framework thread.
+        var links = zone == Services.ClientState.TerritoryType && Services.Objects.LocalPlayer is { } me
+            ? UsableLinks(zone, me.Position) : null;
+        return travelTimes.Estimate(zone, goal, range, froms, mayFly, times ?? TimesIn(zone), cancel,
+            mayMount: mayMount && MayRideIn(zone), links: links);
+    }
 
     /// <summary>The zone allows riding (its <c>TerritoryType</c> row says so; none: not, as for the trips themselves).</summary>
     public static bool MayRideIn(uint zone) => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(zone)?.Mount ?? false;
