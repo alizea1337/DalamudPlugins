@@ -1,9 +1,22 @@
+using Provenance.Core.Logic.Character;
+using static Provenance.Core.Logic.Text.Loc;
+
 namespace Provenance.Core.Logic.Crafting;
 
 public enum CraftStart { Click, CheckConsumables, Solve, Stop }
 
 internal static class CraftStartCheck
 {
+    /// <summary>A submitted craft is not clicked again on this evidence; the message names the exact recipe and job.</summary>
+    public static string Unconfirmed(string recipeName, uint recipeId, uint expectedJob, uint actualJob)
+    {
+        var expected = ClassJobs.Abbreviation(expectedJob);
+        if (actualJob == 0 || actualJob == expectedJob)
+            return L($"Couldn't confirm that synthesis started for {recipeName} (recipe {recipeId}, {expected}). Check the selected ingredients and crafting log before resuming.");
+        var actual = ClassJobs.Abbreviation(actualJob);
+        return L($"Couldn't confirm that synthesis started for {recipeName} (recipe {recipeId}): expected {expected}, equipped {actual}. Check the gearset and selected ingredients before resuming.");
+    }
+
     public static bool IngredientsFit(int amount, (int Nq, int Hq) selected, (int Nq, int Hq) available) =>
         selected.Nq + selected.Hq == amount && selected.Nq <= available.Nq && selected.Hq <= available.Hq;
 
