@@ -146,8 +146,6 @@ internal sealed unsafe class Angler : IDisposable
     private const int MaxFailedCasts = 3, MaxUnknownTugs = 3, MaxBaitTries = 5, MaxSwimbaitTries = 2, MaxIntuitionMisses = 3;
     /// <summary>The Addon row of the question asked when a fish can be kept as a collectable ("Preserve the following item with a collectability of …?").</summary>
     private const uint CollectableQuestion = 3815;
-    /// <summary>A yes/no that isn't the collectable question, up while the catch waits for one: past this the session stops.</summary>
-    private static readonly TimeSpan UnknownPromptLimit = TimeSpan.FromSeconds(15);
 
     private static readonly uint[] FisherActions =
     {
@@ -202,8 +200,7 @@ internal sealed unsafe class Angler : IDisposable
     private int swimbaitTries;
     private DateTime lockUntil;
     private DateTime nextDecision;
-    /// <summary>Since when a yes/no other than the collectable question is up at the collectable step (null: none).</summary>
-    private DateTime? unknownPromptSince;
+    private readonly CollectablePromptWait promptWait = new();
     private (RodMove Move, DateTime At, DateTime Until)? scheduled;
 
     // The rod, followed across sessions (a cast and its catch are the game's, whoever started them).
@@ -474,20 +471,21 @@ internal sealed unsafe class Angler : IDisposable
             var known = CollectablePrompt(job?.MinimumCollectability, out var keep);
             if (known == true && (keep ? Interact.Yes() : Interact.No()))
             {
-                unknownPromptSince = null;
+                promptWait.Reset();
                 DebugLog.Write("fish", keep ? "kept the collectable catch" : "declined a catch below the appraiser's minimum");
                 Lock(now);
                 return;
             }
-            unknownPromptSince ??= now;
-            if (now - unknownPromptSince > UnknownPromptLimit)
+            var wait = promptWait.Observe(now, known);
+            if (wait.Warn) Services.Log.Warning("[Angler] Unrecognised yes/no after a catch, left alone");
+            if (wait.Expired)
             {
-                unknownPromptSince = null;
+                promptWait.Reset();
                 Fail(L("A yes/no Provenance doesn't know is up after a catch; answer it, then start again."));
             }
             return;
         }
-        unknownPromptSince = null;
+        promptWait.Reset();
 
         if (scheduled is { } plannedMove)
         {
@@ -1007,7 +1005,7 @@ internal sealed unsafe class Angler : IDisposable
         scheduled = null;
         lockUntil = DateTime.MinValue;
         nextDecision = DateTime.MinValue;
-        unknownPromptSince = null;
+        promptWait.Reset();
         WaitingForWindow = false;
         WaitingForGp = false;
     }

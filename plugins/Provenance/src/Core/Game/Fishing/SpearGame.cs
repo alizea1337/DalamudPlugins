@@ -76,7 +76,7 @@ internal sealed unsafe class SpearGame
     public bool Collect { get; set; }
     public int? MinimumCollectability { get; set; }
     public bool PromptFailed { get; private set; }
-    private DateTime? waitingForAnswer;
+    private readonly CollectablePromptWait promptWait = new();
     /// <summary>Gigs thrown since <see cref="Begin"/>.</summary>
     public int Gigs { get; private set; }
     /// <summary>Fish caught since <see cref="Begin"/>, wanted or not.</summary>
@@ -121,7 +121,7 @@ internal sealed unsafe class SpearGame
         stopped = false;
         seenOpen = false;
         collectToggled = false;
-        waitingForAnswer = null;
+        promptWait.Reset();
         PromptFailed = false;
         Finished = false;
         closedAt = null;
@@ -376,16 +376,18 @@ internal sealed unsafe class SpearGame
     private bool KeepCollectable()
     {
         var known = Angler.CollectablePrompt(MinimumCollectability, out var keep);
-        if (known == null) { waitingForAnswer = null; return false; }
+        if (known == null) { promptWait.Reset(); return false; }
         if (known == true && (keep ? Interact.Yes() : Interact.No()))
         {
-            waitingForAnswer = null;
+            promptWait.Reset();
             blockUntil = Environment.TickCount64 + rng.Next(MinDelayMs, MaxDelayMs + 1);
             return true;
         }
         if (MinimumCollectability == null) return false;
-        waitingForAnswer ??= DateTime.UtcNow;
-        PromptFailed = DateTime.UtcNow - waitingForAnswer > TimeSpan.FromSeconds(15);
+        // Block further gigs while the scrip catch is unresolved.
+        var wait = promptWait.Observe(DateTime.UtcNow, known);
+        if (wait.Warn) Services.Log.Warning("[Spearfishing] Unrecognised yes/no after a catch, left alone");
+        PromptFailed = wait.Expired;
         return true;
     }
 

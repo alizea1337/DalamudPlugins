@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Planning;
@@ -8,10 +9,36 @@ namespace Provenance.Tests;
 
 public class FishCollectabilityTests
 {
+    [Fact]
+    public void An_unknown_question_warns_once_even_if_the_window_was_slow_to_load()
+    {
+        var wait = new CollectablePromptWait();
+        var start = DateTime.UnixEpoch;
+        Assert.Equal((false, false), wait.Observe(start, null));
+        Assert.Equal((true, false), wait.Observe(start.AddSeconds(3), false));
+        Assert.Equal((false, false), wait.Observe(start.AddSeconds(4), false));
+        Assert.Equal((false, true), wait.Observe(start.AddSeconds(16), false));
+        wait.Reset();
+        Assert.Equal((false, false), wait.Observe(start.AddSeconds(20), true));
+        Assert.Equal((true, false), wait.Observe(start.AddSeconds(21), false));
+    }
+
     [Theory]
     [InlineData("Preserve with 310?", 311, false)]
     [InlineData("Preserve with 311?", 311, true)]
     [InlineData("Preserve with 500?", 311, true)]
+    [InlineData("Preserve with 1,000?", 1000, true)]
+    [InlineData("Preserve with 1.000?", 1001, false)]
+    [InlineData("Preserve with 1\u202f234?", 1234, true)]
+    [InlineData("Preserve with 1\u00a0234?", 1235, false)]
+    [InlineData("Preserve with 1000?", 1000, true)]
+    [InlineData("Preserve with 1,00?", 100, null)]
+    [InlineData("Preserve with 1 00?", 100, null)]
+    [InlineData("Preserve with 1  00?", 100, null)]
+    [InlineData("Preserve with 1, 000?", 100, null)]
+    [InlineData("Preserve with 1..000?", 100, null)]
+    [InlineData("Preserve with 1,0.00?", 100, null)]
+    [InlineData("Preserve with 1,000.5?", 100, null)]
     [InlineData("Preserve with no value?", 311, null)]
     [InlineData("Another prompt: Preserve with 100?", 311, null)]
     [InlineData("Preserve with 300? Discard it?", 311, null)]
