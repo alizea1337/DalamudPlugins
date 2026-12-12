@@ -52,6 +52,11 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// it runs out (Action 3's text; checked against the game's data in December 2026).
     /// </summary>
     private const uint JogStatus = 4209;
+    /// <summary>
+    /// Stellar Sprint, the Cosmic zones' own sprint (Status sheet row 4398: "Movement speed is increased."; checked against the game's data
+    /// in December 2026). It speeds the walk like Sprint, so it counts as Sprint for the trip's timing and for not pressing Sprint again.
+    /// </summary>
+    private const uint StellarSprintStatus = 4398;
     /// <summary>MoveTo arrives this near.</summary>
     private const float MoveToRange = 0.6f;
     /// <summary>"Ready" when the ground this far round the character is built.</summary>
@@ -690,7 +695,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             Swimming: c[ConditionFlag.Swimming],
             // Asked only while the trip walks on foot, the one time it may press Sprint.
             SprintReady: driver.Trip is { Phase: TripPhase.Walk } && !state.Mounted && SprintReady(),
-            Sprinting: driver.Busy && HasStatus(me, SprintStatus),
+            Sprinting: driver.Busy && (HasStatus(me, SprintStatus) || HasStatus(me, StellarSprintStatus)),
             Jogging: driver.Busy && HasStatus(me, JogStatus));
         var frame = MoveHooks.Frame;
         return new NavWorld(sense, Services.ClientState.TerritoryType,
@@ -969,7 +974,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         return TimesIn(zone) with
         {
             SprintSeconds = !fighting && SprintReady() ? TripTimeModel.SprintDuration : 0,
-            Jogging = !fighting && (HasStatus(me, JogStatus) || HasStatus(me, SprintStatus)),
+            Jogging = !fighting && (HasStatus(me, JogStatus) || HasStatus(me, SprintStatus) || HasStatus(me, StellarSprintStatus)),
         };
     }
 
