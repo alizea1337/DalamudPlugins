@@ -11,6 +11,20 @@ namespace Provenance.Tests;
 
 public class SourcePreferenceTests
 {
+    [Fact]
+    public void ALaterLineAskingForAnotherWayThanTheFirstThatAsksIsOverridden()
+    {
+        const SourcePreference A = SourcePreference.Auto, G = SourcePreference.Gather, B = SourcePreference.Buy;
+        Assert.False(SourceChoice.Overridden([G, B], 0));
+        Assert.True(SourceChoice.Overridden([G, B], 1));
+        Assert.False(SourceChoice.Overridden([G, G], 1));
+        // Auto asks for nothing: neither overridden nor deciding.
+        Assert.False(SourceChoice.Overridden([A, B], 1));
+        Assert.False(SourceChoice.Overridden([G, A], 1));
+        Assert.True(SourceChoice.Overridden([A, G, B], 2));
+        Assert.False(SourceChoice.Overridden([B], 0));
+    }
+
     private static readonly Dictionary<uint, int> Nothing = new();
 
     // Copper Ingot: crafted, and (set per test) sold or gathered too.

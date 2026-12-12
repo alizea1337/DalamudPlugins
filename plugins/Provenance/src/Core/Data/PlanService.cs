@@ -427,6 +427,10 @@ internal sealed class PlanService : IDisposable
         var now = DateTimeOffset.UtcNow;
         var trip = config().Timings.SecondsPerFishingTrip;
         var options = OptionsFor(catalog);
+        // The same for every candidate.
+        var timings = config().Timings;
+        var collectableInputs = CollectableInputsFor(config());
+        var fishInputs = FishInputsFor();
         foreach (var task in Logic.Scrips.ScripPlanner.Candidates(currency, missing, catalog.Collectables, JobLevel, o => CanEarnWith(o, catalog), CollectablesHeld).Take(40))
         {
             var plan = Logic.Scrips.ScripPlanner.PlanRound(new[] { task }, catalog, owned, options);
@@ -444,7 +448,7 @@ internal sealed class PlanService : IDisposable
                          + fish.Sum(l => (trip + l.Remaining * CatchSeconds(l.ItemId) + (Outlook(l.ItemId)?.OpensIn(now)?.TotalSeconds ?? 0)) / 5.0);
             // The time estimate (rotations at their typical length: no solving for candidates that may not be picked),
             // in effort points of five seconds; no estimate keeps the rough count above and ranks after the estimated ones.
-            var seconds = Estimator.Estimate(plan, config().Timings, (_, _) => null, _ => false, CollectableInputsFor(config()), FishInputsFor()).Total.TotalSeconds;
+            var seconds = Estimator.Estimate(plan, timings, (_, _) => null, _ => false, collectableInputs, fishInputs).Total.TotalSeconds;
             // The estimate doesn't model timed nodes' waits: allow for them (ScripPool.TimedNodeWaitSeconds each).
             seconds = Logic.Scrips.ScripPool.WithTimedWait(seconds, plan.Lines.Count(l => l.Supply == Supply.GatherTimed && l.Remaining > 0));
             if (seconds > 0) effort = seconds / 5.0;

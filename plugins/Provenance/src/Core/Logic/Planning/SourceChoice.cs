@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Orders;
 using static Provenance.Core.Logic.Text.Loc;
@@ -32,6 +33,18 @@ public static class SourceChoice
             default:
                 return new(null, null);
         }
+    }
+
+    /// <summary>
+    /// Whether the line at <paramref name="index"/> among one item's lines (in order) asks for a way the plan won't follow: the first
+    /// line that asks for something decides for the item (see <see cref="Planner"/>), so a later one asking for another way is overridden.
+    /// </summary>
+    public static bool Overridden(IReadOnlyList<SourcePreference> sources, int index)
+    {
+        if (sources[index] == SourcePreference.Auto) return false;
+        for (var i = 0; i < index; i++)
+            if (sources[i] != SourcePreference.Auto) return sources[i] != sources[index];
+        return false;
     }
 
     /// <summary>The short note under a plan row when the preference could not be followed: "Prefers buying, not possible: no gil vendor sells it".</summary>

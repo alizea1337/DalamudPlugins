@@ -28,7 +28,8 @@ internal static class PhoenixWelcome
             Trail(dl, centre, extent, seconds, pose.Bird);
             Fly(dl, bird, MathF.Min(size, window.X * .22f) * pose.Depth, pose, (float)seconds);
         }
-        if (pose.Logo > 0) PhoenixLogo.Draw(dl, centre, size, pose.Logo);
+        // Until the artwork's texture has loaded, the gold letter stands in for it.
+        if (pose.Logo > 0 && !PhoenixLogo.Draw(dl, centre, size, pose.Logo)) Letter(dl, centre, size, pose.Logo);
         if (reduce) return;
 
         var after = seconds - WelcomeFlight.Landing;

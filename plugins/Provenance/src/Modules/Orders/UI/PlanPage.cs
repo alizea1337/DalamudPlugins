@@ -749,10 +749,15 @@ internal sealed class PlanPage : Page
         EnsureTexts();
         orderBuffer.Clear();
         orderBuffer.AddRange(Config.Order.Lines); // a copy: a click may remove a line while the rows are drawn
-        foreach (var orderLine in orderBuffer)
+        waysDrawn.Clear();
+        // The same for every row: worked out once per frame.
+        var modeW = Math.Max(Ui.ToggleChipWidth(L("Make more")), Ui.ToggleChipWidth(L("Restock to")));
+        var sourceW = SourceChipWidth;
+        for (var index = 0; index < orderBuffer.Count; index++)
         {
+            var orderLine = orderBuffer[index];
             var line = plan[orderLine.ItemId];
-            var mt = MakingTextsFor(orderLine, line);
+            var mt = MakingTextsFor(orderLine, line, index);
             var start = ImGui.GetCursorScreenPos();
             var h = 44 * s;
             var dl = ImGui.GetWindowDrawList();
@@ -760,30 +765,36 @@ internal sealed class PlanPage : Page
             Ui.DrawItemIcon(dl, catalog.ItemIcon(orderLine.ItemId), start + new Vector2(0, (h - 32 * s) / 2), 32 * s);
             var tx = start.X + 44 * s;
             var qtyW = 104 * s;
-            var modeW = Math.Max(Ui.ToggleChipWidth(L("Make more")), Ui.ToggleChipWidth(L("Restock to")));
             var modeX = start.X + inner - qtyW - 40 * s - modeW - 6 * s;
-            var sourceX = modeX - SourceChipWidth - 6 * s;
+            var sourceX = modeX - sourceW - 6 * s;
             var controlsX = sourceX;
             if (line?.Recipe is { CanHq: true }) controlsX -= 70 * s;
             var restock = orderLine.Mode == OrderMode.RestockTo;
             using (Ui.F.Strong.Push())
                 PlanItemNameAt(catalog.ItemName(orderLine.ItemId), new Vector2(tx, start.Y + 4 * s), controlsX - 6 * s, Palette.Text);
             ImGui.SetCursorScreenPos(new Vector2(tx, start.Y + 24 * s));
+            // The chips never run under the controls on the right: what doesn't fit is cut off (the warnings come before the estimate).
+            var chipsRight = controlsX - 6 * s;
+            if (chipsRight > tx) ImGui.PushClipRect(new Vector2(tx, start.Y + 20 * s), new Vector2(chipsRight, start.Y + h), true);
+            var overridden = SourceChoice.Overridden(SourcesOfItem(orderBuffer, orderLine.ItemId, orderLine, out var position), position);
             if (line?.Recipe is { } r)
             {
                 Ui.Chip(mt.Level!, Palette.JobColor(r.Job));
                 if (line.Crafts == 0) { ImGui.SameLine(0, 6 * s); Ui.Chip(restock ? L("already stocked") : L("covered by what you own"), Palette.Accent); }
                 else if (r.Yield > 1) { ImGui.SameLine(0, 6 * s); Ui.Chip(mt.Makes!, Palette.TextMuted); }
-                ReadyChip(orderLine.ItemId);
                 PreferenceChip(line);
+                OverriddenChip(overridden);
+                ReadyChip(orderLine.ItemId);
             }
             else if (line != null)
             {
                 Ui.Chip(Palette.SupplyLabel(line.Supply), Palette.SupplyColor(line.Supply));
                 if (restock && line.Remaining == 0) { ImGui.SameLine(0, 6 * s); Ui.Chip(L("already stocked"), Palette.Accent); }
-                ReadyChip(orderLine.ItemId);
                 PreferenceChip(line);
+                OverriddenChip(overridden);
+                ReadyChip(orderLine.ItemId);
             }
+            if (chipsRight > tx) ImGui.PopClipRect();
 
             if (line?.Recipe is { CanHq: true })
             {
@@ -821,7 +832,8 @@ internal sealed class PlanPage : Page
                 Changed();
             }
             ImGui.SetCursorScreenPos(new Vector2(start.X, start.Y + h + 4 * s));
-            DrawWays(plan, catalog, orderLine.ItemId, line);
+            // One list per item, under its first line: the same item's other lines would share its ids and its open state.
+            if (waysDrawn.Add(orderLine.ItemId)) DrawWays(plan, catalog, orderLine.ItemId, line);
         }
         DrawCraftPlace(plan);
         Ui.EndCard();
@@ -841,11 +853,29 @@ internal sealed class PlanPage : Page
         _ => L("The plan chooses how to get this item. Click to prefer gathering, buying or crafting it."),
     };
 
-    private MakingTexts MakingTextsFor(OrderLine orderLine, PlanLine? line)
+    private readonly HashSet<uint> waysDrawn = new();
+    private readonly List<SourcePreference> sourceBuffer = new();
+
+    /// <summary>The source preferences of the lines of one item, in order; <paramref name="position"/> is where <paramref name="own"/> stands among them.</summary>
+    private IReadOnlyList<SourcePreference> SourcesOfItem(List<OrderLine> lines, uint itemId, OrderLine own, out int position)
     {
-        var key = (orderLine.ItemId, orderLine.RecipeId);
+        sourceBuffer.Clear();
+        position = 0;
+        foreach (var l in lines)
+        {
+            if (l.ItemId != itemId) continue;
+            if (ReferenceEquals(l, own)) position = sourceBuffer.Count;
+            sourceBuffer.Add(l.Source);
+        }
+        return sourceBuffer;
+    }
+
+    /// <summary>A line's id texts: the line's place in the order is in them, so two lines of one item never share an id.</summary>
+    private MakingTexts MakingTextsFor(OrderLine orderLine, PlanLine? line, int index)
+    {
+        var key = (orderLine.ItemId, orderLine.RecipeId, index);
         if (makingTexts.TryGetValue(key, out var texts)) return texts;
-        var suffix = orderLine.ItemId + "_" + orderLine.RecipeId;
+        var suffix = orderLine.ItemId + "_" + orderLine.RecipeId + "_" + index;
         return makingTexts[key] = new MakingTexts(
             line?.Recipe is { } r ? L($"{r.Job.Abbreviation()} level {r.Level}") : null,
             line?.Recipe is { Yield: > 1 } && line.Crafts > 0 ? L($"{line.Crafts} crafts make {line.Produced}") : null,
@@ -912,6 +942,15 @@ internal sealed class PlanPage : Page
         ImGui.SameLine(0, 6 * Ui.S);
         Ui.Chip(L("Preferred way not possible"), Palette.Warn, FontAwesomeIcon.ExclamationTriangle);
         Ui.Tooltip(note + ".");
+    }
+
+    /// <summary>A chip on a line whose own way is not followed: an earlier line of the item asks for another one.</summary>
+    private static void OverriddenChip(bool overridden)
+    {
+        if (!overridden) return;
+        ImGui.SameLine(0, 6 * Ui.S);
+        Ui.Chip(L("Overridden by the first line"), Palette.Warn, FontAwesomeIcon.ExclamationTriangle);
+        Ui.Tooltip(L("Another line of this item comes first and asks for a different way, so the plan follows that one."));
     }
 
     /// <summary>"ready in about 12 min", counted from the start of the run in the order it works.</summary>
@@ -1029,7 +1068,7 @@ internal sealed class PlanPage : Page
     private sealed record MakingTexts(string? Level, string? Makes, string HqId, string ModeId, string SourceId, string QuantityId, string RemoveId);
 
     private readonly Dictionary<uint, RowTexts> rowTexts = new();
-    private readonly Dictionary<(uint Item, uint Recipe), MakingTexts> makingTexts = new();
+    private readonly Dictionary<(uint Item, uint Recipe, int Line), MakingTexts> makingTexts = new();
     private readonly List<OrderLine> orderBuffer = new();
     private Plan? textsPlan;
     private OrderEstimate? textsEstimate;
