@@ -457,16 +457,17 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         if (player == null) return; // zoning
         if (HandleKnockOut(player.IsDead)) return;
         if (HandleDuty()) return;
-        var bagsFull = FullBags.SlotStop(Stock.FreeSlots(), MinFreeSlots, turnInFirst && Stage == RunStage.TurnIn);
-        if (Phase == RunPhase.Running && (bagsFull || scripYieldForRoom) && TryTurnInForCraftRoom()) return;
-        if (bagsFull && Phase != RunPhase.Stopping && !ExtractingMateria)
-        { Stop(L($"Only {MinFreeSlots} inventory slots left."), true); return; }
         var maxMinutes = core.Config.Security.MaxRunMinutes;
         if (maxMinutes > 0 && StartedAt is { } began && DateTime.Now - began > TimeSpan.FromMinutes(maxMinutes) && Phase == RunPhase.Running)
         {
             Stop(L($"The run reached its time limit of {maxMinutes} minutes (Security tab)."), true);
             return;
         }
+
+        var bagsFull = FullBags.SlotStop(Stock.FreeSlots(), MinFreeSlots, turnInFirst && Stage == RunStage.TurnIn);
+        if (Phase == RunPhase.Running && (bagsFull || scripYieldForRoom) && TryTurnInForCraftRoom()) return;
+        if (bagsFull && Phase != RunPhase.Stopping && !(scripYieldForRoom && Phase is RunPhase.Pausing or RunPhase.Paused) && !ExtractingMateria)
+        { Stop(L($"Only {MinFreeSlots} inventory slots left."), true); return; }
 
         switch (Stage)
         {

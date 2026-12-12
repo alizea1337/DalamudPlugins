@@ -195,19 +195,26 @@ internal sealed partial class RunEngine
     /// <summary>Finish an in-flight synthesis and free space at the appraiser, before building the rest of the round.</summary>
     private bool TryTurnInForCraftRoom()
     {
-        if (!scripPhase || !Crafting || Crafter.Failure != null || ExtractingMateria) return false;
+        if (!scripPhase || !Crafting || ExtractingMateria) return false;
+        if (Crafter.Failure is { } failure)
+        {
+            Stop(failure, true, now: true);
+            return true;
+        }
         if (!scripYieldForRoom)
         {
             scripLook = default; // Count the latest completed craft, not a snapshot taken before its result.
             if (FullBags.AtStart(Stock.FreeSlots(), MinFreeSlots, plans.ScripPools, ScripBags,
                     GameState.CurrencyCount, PlanService.ScripCap) != FullBagsStart.TurnInFirst) return false;
-            scripYieldForRoom = true;
         }
-
-        if (!Crafter.Finished && !Crafter.IsPaused)
+        switch (FullBags.BeforeCraftTurnIn(Crafter.Finished, Crafter.IsPaused, scripYieldForRoom))
         {
-            Crafter.RequestYield();
-            return true;
+            case CraftRoomStep.Yield:
+                scripYieldForRoom = true;
+                Crafter.RequestYield();
+                return true;
+            case CraftRoomStep.Wait:
+                return true;
         }
         scripYieldForRoom = false;
         scripCutShort = true;

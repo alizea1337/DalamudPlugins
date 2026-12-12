@@ -18,6 +18,9 @@ public enum FullBagsStart
     AtCap,
 }
 
+/// <summary>Whether the crafter has released its log and stance for travel to the appraiser.</summary>
+internal enum CraftRoomStep { Yield, Wait, TurnIn }
+
 /// <summary>
 /// Bags at the free-slot limit when an order run starts. Collectables don't stack, so bags full of ones the scrip round
 /// turns in free their slots at the appraiser: the run may start when that gets the bags above the limit, turns those
@@ -86,6 +89,13 @@ public static class FullBags
 
     /// <summary>Why the run can't start with the bags full.</summary>
     public static string Reason(int minFree) => L($"Your inventory has {minFree} or fewer free slots.");
+
+    internal static CraftRoomStep BeforeCraftTurnIn(bool finished, bool paused, bool yieldRequested)
+    {
+        if (finished) return CraftRoomStep.TurnIn;
+        if (!yieldRequested) return CraftRoomStep.Yield;
+        return paused ? CraftRoomStep.TurnIn : CraftRoomStep.Wait;
+    }
 
     /// <summary>The run's free-slot stop applies now: not on the way to the appraiser and at it, when the run started full to turn in first.</summary>
     public static bool SlotStop(int freeSlots, int minFree, bool turningInFirst) => freeSlots <= minFree && !turningInFirst;

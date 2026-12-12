@@ -65,6 +65,17 @@ public class FullBagsTests
     }
 
     [Fact]
+    public void Bag_turn_in_waits_for_the_crafter_to_yield_and_close_its_log()
+    {
+        // A regular pause can leave the log open. Ask for the hand-off even if already paused.
+        Assert.Equal(CraftRoomStep.Yield, FullBags.BeforeCraftTurnIn(false, true, false));
+        // A craft in flight and its closing log keep getting their ticks, without another yield request.
+        Assert.Equal(CraftRoomStep.Wait, FullBags.BeforeCraftTurnIn(false, false, true));
+        Assert.Equal(CraftRoomStep.TurnIn, FullBags.BeforeCraftTurnIn(false, true, true));
+        Assert.Equal(CraftRoomStep.TurnIn, FullBags.BeforeCraftTurnIn(true, false, false));
+    }
+
+    [Fact]
     public void Full_bags_with_nothing_that_pays_block_the_start_with_the_reason()
     {
         // Below the appraiser's minimum (500) they pay nothing and stay in the bags.
