@@ -210,6 +210,8 @@ public sealed partial class Trip
     /// <summary>The last frame's order was a creep.</summary>
     private bool crept;
     private double shortStepSince = double.NaN;
+    private int shortStepCorner;
+    private float shortStepGap;
     private int airbornePresses;
     private double nextAirbornePress;
     private double pauseUntil;
@@ -1341,7 +1343,10 @@ public sealed partial class Trip
                 && rideSpeed * FrameSoFar(s) > Across(s.Position, f.Target) + CreepCorridor
                 && f.TurnAt(f.Next) > RiddenTurn.SharpCorner)
             {
-                if (double.IsNaN(shortStepSince)) shortStepSince = s.Time;
+                // At 5 fps the last two yalms can take longer than a second at reduced input.
+                var gap = Across(s.Position, f.Target);
+                if (double.IsNaN(shortStepSince) || shortStepCorner != f.Next || gap <= shortStepGap - .1f)
+                    (shortStepSince, shortStepCorner, shortStepGap) = (s.Time, f.Next, gap);
                 if (s.Time - shortStepSince >= 1)
                 {
                     NoHeadway = true;

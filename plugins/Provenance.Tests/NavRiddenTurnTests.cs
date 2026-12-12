@@ -495,6 +495,20 @@ public class NavRiddenTurnTests
     }
 
     [Fact]
+    public void ShortStrideAtFiveFramesPerSecondCanCloseTwoYalms()
+    {
+        var points = new[] { Vector3.Zero, new Vector3(0, 0, 26), new Vector3(24, 0, 26) };
+        var r = Riding(points[0], points[^1]);
+        var trip = new Trip(r, seed: 5, openAhead: null, exact: true);
+        var plan = new TripPlan([new TripLeg(LegKind.Walk, points) { Pinned = new HashSet<int> { 1 } }], false, "", null)
+            { Times = new TripTimeModel { RideSpeed = 12 } };
+        var rider = Ride(trip, plan, r, 12, 5);
+        Assert.Contains(rider.Frames, f => f.Order.Creep && MathF.Abs(f.At.Z - 24) < .01f);
+        Assert.False(trip.NoHeadway);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+    }
+
+    [Fact]
     public void ShortStrideAtASharpCornerPausesWhileTalkingAndStillBoundsAStalledMount()
     {
         var points = new[] { Vector3.Zero, new Vector3(0, 0, 30), new Vector3(40, 0, 30) };
