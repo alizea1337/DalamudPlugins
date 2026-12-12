@@ -272,7 +272,7 @@ internal sealed partial class RunEngine
         if (Phase != RunPhase.Running || yielding) return;
         // The fisher wants to be at the water early (its lead, the predators for Fisher's Intuition).
         var fishCalls = Fish.HasWorkNow;
-        if (decision.Mode != GatherMode.CraftMeanwhile || fishCalls || Crafter.WaitingForReadyRecipe || Crafter.Finished)
+        if (decision.YieldCrafting(Crafter.CraftsDone >= Crafter.CraftsTotal, fishCalls, Crafter.WaitingForReadyRecipe))
         {
             yielding = true;
             Crafter.RequestYield();

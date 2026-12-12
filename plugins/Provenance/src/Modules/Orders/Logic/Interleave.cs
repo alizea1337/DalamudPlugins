@@ -28,7 +28,13 @@ public readonly record struct ScheduledTarget(uint ItemId, Supply Supply, int Le
     public bool Timed => Wait != null || (Supply == Supply.GatherTimed && Mask != 0);
 }
 
-public sealed record GatherDecision(GatherMode Mode, TimeSpan? NextWindow);
+public sealed record GatherDecision(GatherMode Mode, TimeSpan? NextWindow)
+{
+    // After the last item there's no ready recipe, but the crafter still has to finish the batch.
+    // Let it extract materia if the gatherer would only be waiting.
+    public bool YieldCrafting(bool batchDone, bool fishCalls, bool waitingForRecipe)
+        => fishCalls || waitingForRecipe || Mode == GatherMode.Gather || Mode == GatherMode.Wait && !batchDone;
+}
 
 /// <summary>Decides whether to keep gathering, craft while waiting for timed nodes, or just wait.</summary>
 public static class Interleave

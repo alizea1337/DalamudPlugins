@@ -85,6 +85,18 @@ public class TimingTests
     }
 
     [Fact]
+    public void A_finished_batch_yields_to_a_due_window_but_can_extract_before_idle_waiting()
+    {
+        var targets = new[] { new ScheduledTarget(2, Supply.GatherTimed, 3, NineToNoon) };
+        var idle = Interleave.Decide(targets, AtEorzeaHour(1), TimeSpan.FromMinutes(2), canCraft: false);
+        Assert.False(idle.YieldCrafting(batchDone: true, fishCalls: false, waitingForRecipe: false));
+        Assert.True(idle.YieldCrafting(batchDone: true, fishCalls: true, waitingForRecipe: false));
+        Assert.True(idle.YieldCrafting(batchDone: false, fishCalls: false, waitingForRecipe: true));
+        var due = Interleave.Decide(targets, AtEorzeaHour(8.5), TimeSpan.FromMinutes(2), canCraft: false);
+        Assert.True(due.YieldCrafting(batchDone: true, fishCalls: false, waitingForRecipe: false));
+    }
+
+    [Fact]
     public void Hand_back_before_the_window_opens()
     {
         var targets = new[] { new ScheduledTarget(2, Supply.GatherTimed, 3, NineToNoon) };
