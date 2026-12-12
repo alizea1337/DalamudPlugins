@@ -36,7 +36,7 @@ internal sealed unsafe class Hunter
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
     // A spawn area the map has no way to is left for the next one at once (0.37.0 report: the unsticking walked to and fro).
-    private readonly Travel travel = new() { GiveUpOnMapAnswer = true };
+    private readonly Travel travel = new() { GiveUpOnMapAnswer = true, AllowRecoveryTeleport = false };
     private readonly HuntRouteFailures failedRoutes = new();
     private bool firstTrip;
     private readonly Queue<HuntOrder> orders = new();
@@ -348,6 +348,7 @@ internal sealed unsafe class Hunter
         var now = DateTime.UtcNow;
         while (failedRoutes.Avoid(Spot.TerritoryId, Spot.Position, now))
         {
+            DebugLog.Write("hunt", $"skipping recently unreachable spawn area in zone {Spot.TerritoryId} at {Spot.Position}");
             if (!spots.TravelFailed(false)) { NoSpotLeft(); return; }
         }
         var spot = Spot;

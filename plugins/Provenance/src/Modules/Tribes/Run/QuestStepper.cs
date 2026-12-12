@@ -1777,7 +1777,7 @@ internal sealed unsafe class QuestStepper
                 Wait(0.8);
                 return true;
             }
-            Note(losses == StepRules.RewardLoss.None ? "unrecognised Yes/No question, left for the player" : $"held reward warning: {losses}");
+            Note(losses == StepRules.RewardLoss.None ? $"held Yes/No question: {QuestWindowLog.HeldQuestion(question, script!.MenuPrompts)}" : $"held reward warning: {losses}");
             var reason = losses switch
             {
                 StepRules.RewardLoss.None => L($"Paused because {Questions.NotOursReason}. Resume afterwards."),

@@ -6,6 +6,14 @@ namespace Provenance.Tests;
 public class QuestWindowLogTests
 {
     [Fact]
+    public void HeldQuestionOnlyQuotesAQuestionFromTheQuestSheet()
+    {
+        string[] sheet = ["Enter the workshop?"];
+        Assert.Equal("Enter the workshop?", QuestWindowLog.HeldQuestion("ENTER THE WORKSHOP?", sheet));
+        Assert.Equal("?", QuestWindowLog.HeldQuestion("Join Private Sender's party?", sheet));
+    }
+
+    [Fact]
     public void MixedMenuReportsOnlyTextFromTheWatchedQuest()
     {
         var quest = new QuestScript { Name = "Sold Out", MenuPrompts = ["What will you do?"], MenuAnswers = ["Take the parcel"] };

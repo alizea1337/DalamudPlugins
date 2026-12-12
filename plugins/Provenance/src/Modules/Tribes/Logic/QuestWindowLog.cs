@@ -15,6 +15,14 @@ internal static class QuestWindowLog
         return $"menu \"{Label(prompt)}\": [{string.Join(" / ", entries.Select(Label))}]";
     }
 
+    /// <summary>Report the matching sheet entry. Live dialogue may contain private names.</summary>
+    public static string HeldQuestion(string text, IEnumerable<string> questPrompts)
+    {
+        var asked = StepRules.Normal(text);
+        return questPrompts.FirstOrDefault(prompt => asked.Length > 0
+            && asked.Equals(StepRules.Normal(prompt), StringComparison.CurrentCultureIgnoreCase)) ?? "?";
+    }
+
     public static string Question(string text, IEnumerable<string> known)
         => StepRules.KnownQuestion(text, known) ? "known Yes/No question open" : "unrecognised Yes/No question open";
 }

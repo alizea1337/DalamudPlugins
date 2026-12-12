@@ -775,7 +775,7 @@ needs your decision.
 
 ### What do the bug report options on the Tribes page do?
 
-Known reward warnings can be logged without turning it on.
+A held reward warning is logged with the rewards it lists. Other held questions appear by their quest text when it matches the game data.
 
 With *Note what the run would do while I do society quests myself (for bug reports)*, while you do a society
 quest by hand and no Provenance run is going, the debug log notes what the run would do, with no player names.

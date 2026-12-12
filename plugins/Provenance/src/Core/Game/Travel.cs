@@ -300,7 +300,9 @@ internal sealed unsafe partial class Travel
     /// <summary>The aetheryte this trip last teleported to (into the zone, or within it); null before any.</summary>
     private uint? teleportedTo;
 
-    private bool CanRecoverByTeleport => AllowInZoneTeleport && !OnFoot && !aethernetOnly && inZoneTeleports == 0
+    public bool AllowRecoveryTeleport { get; init; } = true;
+
+    private bool CanRecoverByTeleport => AllowRecoveryTeleport && AllowInZoneTeleport && !OnFoot && !aethernetOnly && inZoneTeleports == 0
         && Teleporter.NearestTo(territory, null) != null;
 
     /// <summary>
@@ -1362,7 +1364,7 @@ internal sealed unsafe partial class Travel
     private void StartReachCheck(Vector3 me, float walk)
     {
         reachChecked = true;
-        if (!RoofAware || !AllowInZoneTeleport || OnFoot || KeepMount || FailFast || aethernetOnly || walk <= ReachCheckFrom) return;
+        if (!RoofAware || !AllowRecoveryTeleport || !AllowInZoneTeleport || OnFoot || KeepMount || FailFast || aethernetOnly || walk <= ReachCheckFrom) return;
         if (Services.ClientState.TerritoryType != territory || Teleporter.NearestTo(territory, null) == null) return;
         // A trip that may fly isn't bound to the walking path (the island zones are flown across).
         if (!NoFly && MayFlyHere()) return;
