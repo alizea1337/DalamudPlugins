@@ -86,6 +86,55 @@ public class NavRiddenTurnTests
         }
     }
 
+    private static Trip RidingToSpot(Vector3 spot)
+    {
+        var request = Riding(Vector3.Zero, spot + Vector3.UnitZ * 2) with { VariedEnd = true, EndRange = 3.5f };
+        var trip = new Trip(request, 5, openAhead: null, exact: true);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, spot])], false, "", null) { EndSpot = spot }, 0);
+        return trip;
+    }
+
+    [Theory]
+    [InlineData(0.55f, 60)]
+    [InlineData(1.2f, 10)]
+    [InlineData(2.5f, 5)]
+    [InlineData(1.2f, 15, 180f)]
+    public void ARiderWhoPassedBesideAVariedSpotReturnsWithoutCircling(float beside, int fps, float? turnDegrees = null)
+    {
+        var spot = new Vector3(0, 0, 20);
+        var trip = RidingToSpot(spot);
+        Assert.True(trip.ToEndSpot);
+
+        // A late frame carries the mount from just before the spot to just beyond, out of its half-yalm reach.
+        var rider = new Rider(new Vector3(beside, 0, 19.3f), 0, 12);
+        rider.Step(trip, 1d / fps);
+        rider.At = new Vector3(beside, 0, 20.7f);
+        rider.Facing = 0;
+        rider.TurnRate = turnDegrees * Deg;
+        var miss = Vector3.Distance(rider.At, spot);
+        for (var i = 0; i < fps * 3 && !trip.Over; i++) rider.Step(trip, 1d / fps);
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.True(Vector3.Distance(rider.At, spot) <= 0.5f, $"stopped {rider.At} for {spot}");
+        Assert.All(rider.Frames.Skip(1), frame => Assert.True(Vector3.Distance(frame.At, spot) <= miss + (turnDegrees == null ? 0.1f : GroundSettings.Game.AgentRadius),
+            $"rode out to {frame.At} from a miss of {miss}"));
+    }
+
+    [Fact]
+    public void ABlockedCorrectionBesideAVariedSpotStopsInsteadOfCirclingOrAcceptingIt()
+    {
+        var spot = new Vector3(0, 0, 20);
+        var trip = RidingToSpot(spot);
+        var rider = new Rider(new Vector3(1, 0, 19.3f), 0, 0);
+        rider.Step(trip, 0.1);
+        rider.At = new Vector3(1, 0, 20.7f);
+        for (var i = 0; i < 13 && !trip.Over; i++) rider.Step(trip, 0.1);
+
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.True(trip.FailureRetryable);
+        Assert.True(trip.NoHeadway);
+    }
+
     /// <summary>Rides a trip to its end (or to <paramref name="until"/>); <paramref name="hitchAfter"/> turning frames, one frame of <paramref name="hitch"/> s.</summary>
     private static Rider Ride(Trip trip, TripPlan plan, TripRequest r, float speed, int framesPerSecond, int hitchAfter = -1, Func<Trip, bool>? until = null,
         double hitch = 0.1, float? turnRate = null)

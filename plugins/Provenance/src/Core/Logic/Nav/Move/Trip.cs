@@ -157,6 +157,8 @@ public sealed partial class Trip
     /// the goal itself is out of reach (behind a counter), that end is as close as the map gets and is walked to.
     /// </summary>
     private const float EndArrive = 0.5f;
+    /// <summary>After a close miss of a varied end, turn back at reduced input within this distance.</summary>
+    private const float SpotCorrectionRange = 3f;
     private const float SurfaceBeside = 2.5f;
     private const double SurfaceLimit = 2;
     private double? surfacingSince;
@@ -1360,9 +1362,11 @@ public sealed partial class Trip
             var gap = Across(s.Position, f.Target);
             // At a hairpin that cannot take a curve, leave room to turn. A full stride to the apex
             // would use up the creep's clearance before a slowly turning mount could face the exit.
-            if (curve == null && !turningStanding && f.Next < f.Points.Count - 1
+            var shortCorner = f.Next < f.Points.Count - 1
                 && (stride > gap + CreepCorridor && f.TurnAt(f.Next) > RiddenTurn.SharpCorner
-                    || stride > f.Reach && stride + f.Reach >= gap && f.TurnAt(f.Next) > RiddenTurn.SharpestCurved))
+                    || stride > f.Reach && stride + f.Reach >= gap && f.TurnAt(f.Next) > RiddenTurn.SharpestCurved);
+            var correctSpot = ReturningToSpot(f, s.Position, gap);
+            if (curve == null && !turningStanding && (shortCorner || correctSpot))
             {
                 // At 5 fps the last two yalms can take longer than a second at reduced input.
                 if (double.IsNaN(shortStepSince) || shortStepCorner != f.Next || gap <= shortStepGap - .1f)
@@ -1370,7 +1374,7 @@ public sealed partial class Trip
                 if (s.Time - shortStepSince >= 1)
                 {
                     NoHeadway = true;
-                    Fail(L("Took too long to get there."));
+                    Fail(L("Took too long to get there."), retryable: correctSpot);
                     return TripOrder.Still();
                 }
                 Frame(s);
@@ -1624,8 +1628,8 @@ public sealed partial class Trip
 
     private TripOrder SteerToCorner(TripSense s, PathFollower path, Vector3 to, float wanted)
     {
-        // An ordinary walk starts along the first checked segment. Easing from the facing at full
-        // speed would take a character facing away several yalms off the path before turning back.
+        // Request the first checked heading immediately on ordinary ground legs. A mount may
+        // still take time to turn, but the steering adds no extra swing from the old facing.
         var ordinaryWalk = !path.Flying && !walkingToLaunch && !PreciseFinalCorner(path);
         var steering = Steer(s, path.Flying, ordinaryWalk ? wanted : null);
         var dt = (float)Frame(s);
@@ -1870,6 +1874,18 @@ public sealed partial class Trip
         => legs[leg] is { Kind: LegKind.Fly, Land: true } && f.Next == f.Points.Count - 1 && Across(at, f.End) <= LandOver && at.Y >= f.End.Y - TripPlanner.Hover;
 
     private static float Across(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
+
+    // A varied spot has no early stop at the goal. After riding past it, easing round at full
+    // speed can circle it. Keep the reduced input through the turn until the spot is reached.
+    private bool ReturningToSpot(PathFollower path, Vector3 at, float gap)
+    {
+        if (!ToEndSpot || leg != legs.Count - 1 || walkingToLaunch || request.PreciseEnd
+            || path.Next == 0 || path.Next != path.Points.Count - 1 || MathF.Abs(at.Y - path.End.Y) > PathFollower.FloorRise)
+            return false;
+        if (shortStepCorner == path.Next && !double.IsNaN(shortStepSince)) return true;
+        var approach = (path.End - path.Points[^2]) with { Y = 0 };
+        return gap <= SpotCorrectionRange && Vector3.Dot(approach, path.End - at) <= 0;
+    }
 
     private bool PreciseFinalCorner(PathFollower f)
         => request.PreciseEnd && !f.Flying && leg == legs.Count - 1 && f.Next == f.Points.Count - 1;
