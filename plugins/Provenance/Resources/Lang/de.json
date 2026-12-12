@@ -4682,5 +4682,11 @@
  "Allow Company Seals to be lost when the hand-in warning also lists Reputation. Tomestones need their own option; anything else still asks.": "Staatstaler dürfen verloren gehen, wenn die Abgabewarnung auch Ansehen nennt. Für Allagische Steine gibt es eine eigene Option; bei anderen Belohnungen wirst du gefragt.",
  "Paused at the reward warning because it lists an unrecognised reward. Answer it, then resume.": "Bei der Belohnungswarnung pausiert, weil sie eine unbekannte Belohnung nennt. Beantworte sie und setze den Lauf fort.",
  "Paused at the reward warning because Company Seals would be lost. Answer it, then resume.": "Bei der Belohnungswarnung pausiert, weil Staatstaler verloren gehen würden. Beantworte sie und setze den Lauf fort.",
- "Paused at the reward warning because Allagan Tomestones would be lost. Answer it, then resume.": "Bei der Belohnungswarnung pausiert, weil Allagische Steine verloren gehen würden. Beantworte sie und setze den Lauf fort."
+ "Paused at the reward warning because Allagan Tomestones would be lost. Answer it, then resume.": "Bei der Belohnungswarnung pausiert, weil Allagische Steine verloren gehen würden. Beantworte sie und setze den Lauf fort.",
+ "Order queue ({0})": "Auftragswarteschlange ({0})",
+ "After the current order finishes, the run starts the next one in this list.": "Nach Abschluss des aktuellen Auftrags beginnt der nächste Auftrag in dieser Liste.",
+ "Add a favourite order": "Favorisierten Auftrag hinzufügen",
+ "Remove from the queue": "Aus der Warteschlange entfernen",
+ "Order queue stopped": "Auftragswarteschlange angehalten",
+ "Couldn't start {0}: {1}": "{0} konnte nicht gestartet werden: {1}"
 }

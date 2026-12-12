@@ -14,6 +14,7 @@ public sealed class Configuration : IPluginConfiguration
     public int Version { get; set; } = 1;
 
     public Order Order { get; set; } = new();
+    public Modules.Orders.Logic.OrderQueue OrderQueue { get; set; } = new();
     /// <summary>Orders saved to use again (Browse, Favourites), newest first.</summary>
     public List<Modules.Orders.Logic.FavouriteOrder> Favourites { get; set; } = new();
     public StockSettings Stock { get; set; } = new();
@@ -130,6 +131,8 @@ public sealed class Configuration : IPluginConfiguration
         c.Places ??= new();
         c.Places.List ??= new();
         c.Favourites ??= new();
+        c.OrderQueue ??= new();
+        c.OrderQueue.Pending ??= new();
         c.Security ??= new();
         c.Navigation ??= new();
         if (!Enum.IsDefined(c.Navigation.BuildSpeed)) c.Navigation.BuildSpeed = Core.Logic.Nav.Maps.MapBuildSpeed.Normal;

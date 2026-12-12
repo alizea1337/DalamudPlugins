@@ -24,6 +24,25 @@ public sealed class FavouriteOrder
     public Order ToOrder() => new() { Name = Name, Lines = Favourites.CopyLines(Lines) };
 }
 
+public sealed class OrderQueue
+{
+    public List<Order> Pending { get; set; } = new();
+
+    public void Add(FavouriteOrder favourite)
+    {
+        var order = favourite.ToOrder();
+        if (!order.IsEmpty) Pending.Add(order);
+    }
+
+    public Order? TakeNext()
+    {
+        if (Pending.Count == 0) return null;
+        var next = Pending[0];
+        Pending.RemoveAt(0);
+        return next;
+    }
+}
+
 public static class Favourites
 {
     public static FavouriteOrder SaveOrder(List<FavouriteOrder> favourites, Order order, DateTime nowUtc)

@@ -184,6 +184,7 @@ internal sealed partial class RunEngine
     /// a neutral headline and no line of its own (the expedition says why).</param>
     private void StopRun(string? reason, bool problem, bool now, bool handBack)
     {
+        continueQueueFor = null;
         if (!Active) return;
         reason ??= L("Stopped.");
         // A craft or a materia extraction between crafts under way finishes first (no lost materials, no window left open).
@@ -259,7 +260,7 @@ internal sealed partial class RunEngine
                 ? L($"Done, but {skipped.Count} recipe was skipped: {skippedList}.")
                 : L($"Done, but {skipped.Count} recipes were skipped: {skippedList}.");
         var headline = skipped.Count > 0 ? L("Order not finished") : L("Order done");
-        if (!hosted && Home.Begin(core.Config.AfterOrder, startedAt))
+        if (!hosted && (skipped.Count > 0 || core.Config.OrderQueue.Pending.Count == 0) && Home.Begin(core.Config.AfterOrder, startedAt))
         {
             pendingEnd = (headline, detail, skipped.Count > 0);
             Stage = RunStage.Return;
@@ -291,6 +292,8 @@ internal sealed partial class RunEngine
             plans.Invalidate();
         }
         Phase = phase;
+        continueQueueFor = !hosted && phase == RunPhase.Finished && !problem && core.Config.OrderQueue.Pending.Count > 0
+            && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : null;
         EndedAt = DateTime.Now;
         Headline = headline;
         Detail = detail;

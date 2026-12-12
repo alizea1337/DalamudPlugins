@@ -115,6 +115,7 @@ internal sealed class PlanPage : Page
             if (Config.Order.IsEmpty) { DrawSections(catalog); return; }
             ImGui.Dummy(new Vector2(0, 8 * Ui.S));
         }
+        DrawQueue();
         if (Config.Order.IsEmpty)
         {
             DrawEmpty();
@@ -249,6 +250,43 @@ internal sealed class PlanPage : Page
     private static string CordialCount(int n) => n == 1 ? L("one cordial") : L($"{n} cordials");
 
     private static string CraftCount(int crafts) => crafts == 1 ? L("1 craft") : L($"{crafts} crafts");
+
+    private void DrawQueue()
+    {
+        var queue = Config.OrderQueue;
+        if (Config.Favourites.Count == 0 && queue.Pending.Count == 0) return;
+        if (!ImGui.CollapsingHeader(L($"Order queue ({queue.Pending.Count})") + "###orderQueue")) return;
+        Ui.Wrapped(L("After the current order finishes, the run starts the next one in this list."), Palette.TextMuted);
+        if (Config.Favourites.Count > 0 && ImGui.BeginCombo("##queueOrder", L("Add a favourite order")))
+        {
+            foreach (var favourite in Config.Favourites)
+                if (ImGui.Selectable(favourite.Name + "##queue" + favourite.Id))
+                {
+                    if (Config.Order.IsEmpty && !module.Runs.Active)
+                    {
+                        Config.Order = favourite.ToOrder();
+                        Changed();
+                    }
+                    else
+                    {
+                        queue.Add(favourite);
+                        Config.Save();
+                    }
+                }
+            ImGui.EndCombo();
+        }
+        for (var i = 0; i < queue.Pending.Count; i++)
+        {
+            if (Ui.IconButton("##dequeue" + i, FontAwesomeIcon.Times, L("Remove from the queue")))
+            {
+                queue.Pending.RemoveAt(i);
+                Config.Save();
+                break;
+            }
+            ImGui.SameLine();
+            Ui.Wrapped($"{i + 1}. {queue.Pending[i].Name}");
+        }
+    }
 
     private void DrawOrderHeader()
     {

@@ -108,7 +108,7 @@ Pick the left stamp for second to fourth prize, the right side for a chance at f
 
 ### Can I queue several orders?
 
-Not yet: a run takes one order at a time. A queue of orders is on the to-do list.
+On **Plan**, open **Order queue** and add favourite orders in the order you want to run them. With an empty order, the first favourite becomes the current one. Start the current order as usual. The queue keeps a copy of each favourite. A failed or stopped order holds the remaining queue for you. The time, gil and knock-out limits cover the whole queue, and the trip home follows the last order.
 
 ## Orders & planning
 

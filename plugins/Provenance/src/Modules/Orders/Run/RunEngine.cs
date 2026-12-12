@@ -317,11 +317,14 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     public void Start()
     {
         // A run the player starts gives every vendor its chance again (a hosted batch keeps its expedition's list).
+        continueQueueFor = null;
         Shopper.ForgetTurnedAway();
         if (TryStart() is { } why) Notify(L($"Can't start: {why}"), true);
     }
 
-    private string? TryStart()
+    private ulong? continueQueueFor;
+
+    private string? TryStart(bool queued = false)
     {
         // Questionable as it is this moment: StartBlocker goes by the last look (the pages ask it every frame).
         OtherPlugins.Look();
@@ -341,14 +344,14 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         log.Clear();
         FailedItems = [];
         consumed.Clear();
-        knockOuts = 0;
+        if (!queued) knockOuts = 0;
         knockedOut = false;
         pausedForDuty = false;
         pendingStop = null;
         craftingBetween = false;
         yielding = false;
         NextWindow = null;
-        StartedAt = DateTime.Now;
+        if (!queued) StartedAt = DateTime.Now;
         EndedAt = null;
         Detail = "";
         Targets = Array.Empty<GatherTarget>();
@@ -369,14 +372,14 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         restocks.Clear();
         extrasCrafted = false;
         pendingEnd = null;
-        startedAt = Services.Objects.LocalPlayer is { } me ? (Services.ClientState.TerritoryType, me.Position) : null;
+        if (!queued) startedAt = Services.Objects.LocalPlayer is { } me ? (Services.ClientState.TerritoryType, me.Position) : null;
         randomCraftPlace = null;
         core.PlaceWatch.CraftCache = null;
         placeTried = false;
         placeBetween = false;
         gatheringWait.Reset();
         tripGear.Reset();
-        if (!hosted) startGil = GameState.BagCount(1);
+        if (!hosted && !queued) startGil = GameState.BagCount(1);
         Core.Game.Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Core.Game.Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         scripPhase = plans.ScripTasks.Count > 0;
@@ -422,6 +425,26 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     public void Tick()
     {
         if (fishWindDownUntil != default) TickFishWindDown();
+        if (continueQueueFor is { } character)
+        {
+            continueQueueFor = null;
+            if (Phase == RunPhase.Finished && Services.ClientState.IsLoggedIn && Services.PlayerState.ContentId == character
+                && !core.Activities.AnyActive
+                && core.Config.OrderQueue.TakeNext() is { } nextOrder)
+            {
+                core.Config.Order = nextOrder;
+                core.Changed();
+                plans.RebuildCountingScripsAgain();
+                startChecks.Invalidate();
+                var max = core.Config.Security.MaxRunMinutes;
+                var reason = max > 0 && StartedAt is { } start && DateTime.Now - start >= TimeSpan.FromMinutes(max)
+                    ? L($"The run reached its time limit of {max} minutes (Security tab).")
+                    : TryStart(queued: true);
+                if (reason != null)
+                    End(RunPhase.Stopped, L("Order queue stopped"), L($"Couldn't start {nextOrder.Name}: {reason}"), true);
+            }
+            return;
+        }
         if (!Active) return;
 
         // The crafter, the gatherer and the fisher need every frame; the checks below only twice a second.

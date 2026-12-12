@@ -12,6 +12,24 @@ public class FavouritesTests
     private static readonly Dictionary<uint, string> Names = new() { [1] = "Caramel Popcorn", [2] = "Sungilt Aethersand", [3] = "Flint Corn" };
 
     [Fact]
+    public void Queued_orders_keep_independent_copies_in_order_through_a_reload()
+    {
+        var queue = new OrderQueue();
+        var favourite = Favourites.OfItem(9, 3, 42, true, "Tools", DateTime.UnixEpoch);
+        queue.Add(favourite);
+        favourite.Lines[0].Quantity = 7;
+        queue.Add(favourite);
+        favourite.Lines.Clear();
+        queue = System.Text.Json.JsonSerializer.Deserialize<OrderQueue>(System.Text.Json.JsonSerializer.Serialize(queue))!;
+
+        var first = queue.TakeNext();
+        Assert.Equal("Tools", first!.Name);
+        var line = Assert.Single(first.Lines);
+        Assert.Equal((9u, 3, 42u, true), (line.ItemId, line.Quantity, line.RecipeId, line.Hq));
+        Assert.Equal(7, Assert.Single(queue.TakeNext()!.Lines).Quantity);
+        Assert.Null(queue.TakeNext());
+    }
+    [Fact]
     public void A_starred_item_is_a_favourite_of_its_own()
     {
         var f = Favourites.OfItem(1, 0, 37825, true, "Caramel Popcorn", new System.DateTime(2026, 11, 20));
