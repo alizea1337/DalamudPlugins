@@ -49,7 +49,7 @@ public enum InputSeen : byte
 /// <param name="Present">Logged in, the character there.</param>
 /// <param name="Loading">Between areas.</param>
 /// <param name="Talking">Busy with an event or someone's talk: the trip waits (a minute at most).</param>
-/// <param name="Casting">Casting: nothing moves (the trip waits).</param>
+/// <param name="Casting">Casting: nothing moves (a minute at most, shared with talking).</param>
 /// <param name="Refusal">A state navigation doesn't move the character in (PvP, a duty, crafting, gathering, fishing).</param>
 /// <param name="InjectedLastFrame">The hooks put the trip's input in on the last frame.</param>
 public readonly record struct NavWorld(
@@ -108,8 +108,8 @@ public enum GoResult : byte
 /// </summary>
 public sealed class TripDriver
 {
-    /// <summary>A trip waits this long at most while the character talks to someone.</summary>
-    public static readonly TimeSpan TalkLimit = TimeSpan.FromMinutes(1);
+    /// <summary>A trip waits this long at most while the character talks to someone or casts.</summary>
+    public static readonly TimeSpan BusyLimit = TimeSpan.FromMinutes(1);
     /// <summary>A trip asked for again to within its range of the same place (at least this, at most <see cref="SameMost"/>) carries on.</summary>
     private const float SameLeast = 0.75f, SameMost = 3f;
     /// <summary>A new goal this near the old one re-aims the trip going on instead of starting a new one.</summary>
@@ -154,7 +154,7 @@ public sealed class TripDriver
     private ulong? playerWindowRequest;
     private uint territory;
     private bool hooks;
-    private double talkSince = double.NaN;
+    private double busySince = double.NaN;
     private Vector3? lastPosition;
     private NavEnd? ended;
     private string? endedTimes;
@@ -279,7 +279,7 @@ public sealed class TripDriver
         Short = null;
         territory = zone;
         this.character = character;
-        talkSince = double.NaN;
+        busySince = double.NaN;
         if (asidesGoal is not { } goal || Vector3.Distance(goal, r.To) > SameLeast) asides = 0;
         asidesGoal = r.To;
         Vector3? refusedBefore = refused is { } no && no.Zone == zone && now - no.At <= RefusedHold && Vector3.Distance(no.Spot, r.To) <= RefusedNear
@@ -508,19 +508,19 @@ public sealed class TripDriver
         // Talking to someone or casting: the trip waits, its clocks with it (a link's talk is the link's own).
         if ((w.Talking || w.Casting) && !linking)
         {
-            if (w.Talking)
+            if (double.IsNaN(busySince)) busySince = s.Time;
+            if (s.Time - busySince > BusyLimit.TotalSeconds)
             {
-                if (double.IsNaN(talkSince)) talkSince = s.Time;
-                if (s.Time - talkSince > TalkLimit.TotalSeconds)
-                {
-                    End(new NavFailure(L("The character stayed busy talking to someone; the trip stopped."), Retryable: true), s.Time);
-                    return DriverOrder.Off;
-                }
+                var reason = w.Talking
+                    ? L("The character stayed busy talking to someone; the trip stopped.")
+                    : L("The trip stopped because the character was still casting after a minute.");
+                End(new NavFailure(reason, Retryable: true), s.Time);
+                return DriverOrder.Off;
             }
             t.Wait(s, talking: w.Talking);
             return new DriverOrder(hooks, false, 0, 0, TripPress.None, null, false);
         }
-        talkSince = double.NaN;
+        busySince = double.NaN;
 
         var order = t.Tick(s with { MayLearn = s.MayLearn && w.InjectedLastFrame });
         if (t.Over)

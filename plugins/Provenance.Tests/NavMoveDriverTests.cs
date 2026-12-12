@@ -733,6 +733,23 @@ public class NavMoveDriverTests
         Assert.True(d.Failure!.Retryable);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CastingCannotHoldTheTripIndefinitelyEvenIfTheBusyReasonChanges(bool talkingFirst)
+    {
+        var w = new World();
+        var d = Walking(w, new Vector3(0, 0, 30));
+        w.Step(d);
+        for (var i = 0; i < 30 * 65 && d.Busy; i++)
+        {
+            var talk = talkingFirst && i < 30 * 30;
+            Assert.False(w.Step(d, w.See(talking: talk, casting: !talk)).Move);
+        }
+        Assert.False(d.Busy);
+        Assert.True(d.Failure!.Retryable);
+    }
+
     [Fact]
     public void NothingMovesDuringACast()
     {
