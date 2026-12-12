@@ -50,7 +50,7 @@ public sealed record PlannerOptions
     /// Items from aetherial reduction may come from fished collectables too (and those fish bring their bait). Off:
     /// only gathered ones count, and an item only reduced from fish is got by hand.
     /// </summary>
-    public bool FishForReduction { get; init; } = true;
+    public bool FishForReduction { get; init; } = false;
 
     /// <summary>
     /// Bait a run can buy at a scrip exchange: the scrips are at hand, or it can earn them. Such bait is planned as an

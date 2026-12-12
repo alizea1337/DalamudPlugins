@@ -174,8 +174,9 @@ the side* turn this off.
 
 Waiting for a fish's time or weather window held whole runs up for the sake of one reduction. Since 0.21.4
 reduction uses gathered collectables and fish without a window; an item that only comes from timed fish is
-one to get yourself, and the plan says so. *Fish for aetherial reduction* (Settings, Fishing) leaves fish out
-of reduction altogether.
+one to get yourself, and the plan says so. *Fish for aetherial reduction* (Settings, Fishing) is off by default, so
+reduction uses gathered collectables only: a catch can take hours of bad luck and the plan can't tell how long, while
+gathering can be planned. Turn it on to let runs fish for reduction too.
 
 ### Where are node positions stored, and are they uploaded?
 

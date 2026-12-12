@@ -355,6 +355,13 @@ public class PlannerTests
     }
 
     [Fact]
+    public void Fishing_for_a_reduction_is_off_unless_asked_for()
+    {
+        // A fish can take hours of bad luck; gathering can be planned. Fishing for reduction stays an opt-in.
+        Assert.False(new PlannerOptions().FishForReduction);
+    }
+
+    [Fact]
     public void Fish_caught_for_a_reduction_bring_their_bait_unless_fishing_for_it_is_off()
     {
         const uint Sand = 46246, Quartz = 46247, Palate = 46249, Maggots = 43858;

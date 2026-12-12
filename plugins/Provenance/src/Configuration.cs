@@ -261,7 +261,7 @@ public sealed class FishingSettings
     /// Fish for items from aetherial reduction too, not only gather for them. Off: only gathered collectables are
     /// reduced, and an item that only comes from fish is one to get yourself.
     /// </summary>
-    public bool FishForReduction { get; set; } = true;
+    public bool FishForReduction { get; set; } = false;
 }
 
 /// <summary>Provenance's navigation, on the Navigation page: how it builds the maps and what it shows while it moves the character.</summary>
