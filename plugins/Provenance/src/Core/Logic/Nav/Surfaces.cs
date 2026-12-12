@@ -59,7 +59,8 @@ public static class Surfaces
     /// <summary>
     /// On an invisible collider: the game switches it on and off (<b>trust</b>). On water: one can dive through
     /// (<b>trust</b>). On ordinary meshes the bit is common too (3% of all triangles, among them whole stretches
-    /// of ground, rocks and trees) and can't mean either: what it is for there is not known.
+    /// of ground, rocks and trees) and can't mean either: what it is for there is not known. Another bot's collision flag names (read in
+    /// December 2026, unverified here) call 0x400 "doors", which would fit the switched colliders.
     /// </summary>
     public const ulong Switched = 0x400;
     /// <summary>All of these bits together mark the top of water. <b>seen</b>: the rivers and lakes of the Forelands, as flat sheets.</summary>
@@ -70,7 +71,8 @@ public static class Surfaces
     /// <summary>
     /// Three bits (0x1000, 0x2000, 0x4000) that vary the way the game editor's three kinds of collision (camera,
     /// character, line of sight) would; 99.7% of all triangles carry 0x2000, the rest is far scenery. Our own reading,
-    /// not proven: nothing acts on which is which. Used only to tell a mark for fishing (none of them) from a surface.
+    /// not proven: nothing acts on which is which. Used only to tell a mark for fishing (none of them) from a surface. Another bot's names for
+    /// two of them (unverified here): 0x2000 "hit boundaries", 0x4000 "pass-through boundaries"; its 0x10_0000 is called "safety ledge".
     /// </summary>
     public const ulong CollisionKinds = 0x7000;
 
