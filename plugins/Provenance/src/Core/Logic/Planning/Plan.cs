@@ -158,6 +158,16 @@ public sealed class PlanLine
     /// </summary>
     public bool Hq { get; internal set; }
 
+    /// <summary>HQ items to keep for the order itself, excluding demand as a material.</summary>
+    public int HqTarget { get; internal set; }
+    /// <summary>How many syntheses must come out HQ after eligible stock and recipe yield.</summary>
+    public int RequiredHqCrafts { get; internal set; }
+    internal int? ExtraHq { get; set; }
+
+    /// <summary>Freeze this count when the queue starts. A Make More line must leave a net gain.</summary>
+    public int HqToKeepInBags(int inBags, int inSaddlebag)
+        => ExtraHq is { } extra ? inBags + extra : Math.Max(0, HqTarget - inSaddlebag);
+
     /// <summary>Total amount the order consumes or delivers.</summary>
     public int Needed { get; internal set; }
     /// <summary>Taken from items already owned.</summary>

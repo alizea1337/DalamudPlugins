@@ -2,17 +2,22 @@ namespace Provenance.Core.Logic.Crafting;
 
 public enum CraftSource { None, Self, Other }
 public enum CraftOutcome { Unknown, Created, Failed }
-public enum ResultStep { Wait, Count, Failed, Unconfirmed }
+public enum ResultStep { Wait, Count, Failed, Unconfirmed, QualityMiss }
 
-internal sealed class CraftResult(uint expectedItem, uint expectedRecipe)
+internal sealed class CraftResult(uint expectedItem, uint expectedRecipe, int? requiredCount = null)
 {
     public bool MatchesRecipe(uint activeRecipe) => activeRecipe != 0 && activeRecipe == expectedRecipe;
 
     public CraftOutcome Outcome { get; private set; }
-    public ResultStep Resolve(bool busy, bool notebookSettled, bool timedOut)
+    public ResultStep Resolve(bool busy, bool notebookSettled, bool timedOut, int? qualifiedCount = null)
     {
         if (Outcome == CraftOutcome.Failed && (!busy || timedOut)) return ResultStep.Failed;
-        if (!busy && notebookSettled && Outcome == CraftOutcome.Created) return ResultStep.Count;
+        if (!busy && notebookSettled && Outcome == CraftOutcome.Created)
+        {
+            // The chat event can arrive before the item does. Old stock is included in requiredCount.
+            if (requiredCount == null || qualifiedCount >= requiredCount) return ResultStep.Count;
+            if (timedOut && qualifiedCount != null) return ResultStep.QualityMiss;
+        }
         return timedOut ? ResultStep.Unconfirmed : ResultStep.Wait;
     }
 

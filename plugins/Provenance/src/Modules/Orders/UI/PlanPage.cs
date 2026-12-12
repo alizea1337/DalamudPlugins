@@ -789,7 +789,7 @@ internal sealed class PlanPage : Page
             {
                 ImGui.SetCursorScreenPos(new Vector2(controlsX, start.Y + (h - 30 * s) / 2));
                 if (Ui.ToggleChip(mt.HqId, "HQ", Palette.Accent, orderLine.Hq)) { orderLine.Hq = !orderLine.Hq; Changed(); }
-                Ui.Tooltip(orderLine.Hq ? L("Crafted aiming for high quality, with HQ ingredients (the crafted ones are made HQ too).") : L("Crafted with the fastest rotation, normal quality."));
+                Ui.Tooltip(orderLine.Hq ? L("Uses HQ ingredients when available. The order stops if a required item comes out normal quality.") : L("Crafted with the fastest rotation, normal quality."));
             }
             ImGui.SetCursorScreenPos(new Vector2(sourceX, start.Y + (h - 30 * s) / 2));
             var preference = orderLine.Source;

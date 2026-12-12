@@ -39,7 +39,11 @@ namespace Provenance.Core.Workers;
 /// <param name="ShareSteadyHand">A Cosmic mission's final item: its crafts share the Stellar Steady Hand charges out (<see cref="SteadyHandSplit"/>); otherwise a craft may plan with all that are left.</param>
 /// <param name="UseLiveCharges">A standalone Cosmic batch follows duty actions replenished when a mission reaches a score target.</param>
 internal sealed record CraftJob(RecipeInfo Recipe, int Crafts, bool Hq, int? Quality = null, bool Cosmic = false, int SteadyHand = 0, bool UseConsumables = true,
-    bool LiveRecipe = false, int MaterialMiracle = 0, bool ShareSteadyHand = false, bool UseLiveCharges = false);
+    bool LiveRecipe = false, int MaterialMiracle = 0, bool ShareSteadyHand = false, bool UseLiveCharges = false,
+    bool RequireHq = false, int MinimumCollectability = 0)
+{
+    public bool CheckOutput => RequireHq || MinimumCollectability > 0;
+}
 
 /// <summary>
 /// Crafts a queue of recipes, one synthesis at a time: right job and gearset, repair, food and
@@ -512,7 +516,9 @@ internal sealed unsafe class Crafter
         if (Missing(Current) is { } missing)
         {
             var reason = L($"missing {missing.Amount}× {catalog.ItemName(missing.ItemId)} in your bags");
-            log(L($"Skipped {catalog.ItemName(Current.Recipe.ItemId)}: {reason}."), true);
+            var message = L($"Skipped {catalog.ItemName(Current.Recipe.ItemId)}: {reason}.");
+            if (Current.CheckOutput) { Fail(message); return; }
+            log(message, true);
             History.Add((Current, doneThisJob, reason));
             CraftsTotal -= Current.Crafts - doneThisJob;
             Current = null;
@@ -858,6 +864,9 @@ internal sealed unsafe class Crafter
         if (solvingFor is { } asked)
             LastSolve = $"{name} (recipe {r.RecipeId}{(Current.Hq ? ", HQ" : "")}): Craftsmanship {asked.Craftsmanship}, Control {asked.Control}, CP {asked.Cp}, level {asked.Level}, "
                         + $"HQ ingredients {(asked.AnyHqIngredients ? string.Join("/", asked.HqIngredients!) : "none")}, {solution.Actions.Count} steps, quality {solution.FinalQuality} of {solution.MaxQuality}";
+        // A Normal-condition projection cannot certify the item that will land in the bags.
+        if (Current.RequireHq && solution.ReachesMax && warnedOnce.Add("HQ result"))
+            log(L("Full quality is predicted under normal conditions. A poor step can change the result. The order stops if a required item comes out NQ."), false);
         // Aiming for HQ but even the best rotation falls short: say so once, with what would help.
         if (Current.Hq && Current.Quality == null && !Current.Cosmic && solution is { ReachesMax: false, MaxQuality: > 0, FinalQuality: >= 0 }
             && warnedOnce.Add($"quality {r.RecipeId} {solution.FinalQuality}"))
@@ -865,8 +874,10 @@ internal sealed unsafe class Crafter
             var allHq = macroHq != null && Current.Recipe.Ingredients.Where(i => !Items.IsCrystal(i.ItemId)).Select(i => i.Amount).SequenceEqual(macroHq);
             var head = L($"{name}: the best rotation reaches {solution.FinalQuality:N0} of {solution.MaxQuality:N0} quality");
             var hint = allHq ? L("Food and medicine (Character page) or better gear raise it.") : L("More HQ ingredients, food and medicine (Character page) or better gear raise it.");
-            // How often it comes out HQ with Good and Excellent steps is worked out in the background; said once it's known.
-            if (solvingFor is { } asked2 && solution.Simulable && CraftActions.NormalConditions(r.RecipeId))
+            // A required result needs its warning before the click. Optional estimates can wait.
+            if (Current.RequireHq)
+                log(L($"{head}. HQ is uncertain. An NQ result will stop this order. {hint}"), true);
+            else if (solvingFor is { } asked2 && solution.Simulable && CraftActions.NormalConditions(r.RecipeId))
                 qualityNote = (asked2, solution, head, hint, core.Config.Crafting.ReactToConditions, DateTime.UtcNow);
             else log(L($"{head}, so it comes out HQ only sometimes. {hint}"), true);
         }
@@ -1096,7 +1107,9 @@ internal sealed unsafe class Crafter
                 return;
             }
             var reason = L($"ran out of {catalog.ItemName(missing.ItemId)}");
-            log(L($"Stopped crafting {catalog.ItemName(Current.Recipe.ItemId)} after {doneThisJob}: {reason}."), true);
+            var message = L($"Stopped crafting {catalog.ItemName(Current.Recipe.ItemId)} after {doneThisJob}: {reason}.");
+            if (Current.CheckOutput) { Fail(message); return; }
+            log(message, true);
             History.Add((Current, doneThisJob, reason));
             CraftsTotal -= Current.Crafts - doneThisJob;
             Current = null;
@@ -1247,13 +1260,19 @@ internal sealed unsafe class Crafter
                     : new AddonMaster.RecipeNote(notebook).Addon->SynthesizeButton;
                 if (notebook->IsVisible && button != null && button->AtkResNode != null && button->IsEnabled && button->AtkResNode->IsVisible())
                 {
-                    if (AvailableIngredient != null && !SelectedIngredientsFit())
+                    if ((AvailableIngredient != null || job.RequireHq) && !SelectedIngredientsFit(job))
                     {
                         if (++preClickReplans > 2) { Fail(L("The selected ingredients keep changing. Check the recipe before starting again.")); return; }
                         Go(Step.Ingredients);
                         return;
                     }
-                    result = new CraftResult(job.Recipe.ItemId, job.Recipe.RecipeId);
+                    var before = QualifiedCount(job);
+                    if (job.CheckOutput && before == null)
+                    {
+                        Fail(L("Couldn't check your bags before crafting. Check your inventory and try again."));
+                        return;
+                    }
+                    result = new CraftResult(job.Recipe.ItemId, job.Recipe.RecipeId, before + Math.Max(1, job.Recipe.Yield));
                     Services.Chat.LogMessage += OnCraftLog;
                     button->ClickAddonButton(notebook);
                 }
@@ -1313,15 +1332,32 @@ internal sealed unsafe class Crafter
     private bool PlansWithout(CraftJob job)
         => openingWithout || job.Cosmic && withoutSteadyHand is { } w && w.Attempt == core.SteadyHand.Balance.Attempt && w.Left == SteadyHandLeft(job);
 
-    private bool SelectedIngredientsFit()
+    private static int? QualifiedCount(CraftJob job)
     {
+        if (!job.CheckOutput) return null;
+        var inv = InventoryManager.Instance();
+        if (inv == null) return null;
+        for (var bag = InventoryType.Inventory1; bag <= InventoryType.Inventory4; bag++)
+        {
+            var page = inv->GetInventoryContainer(bag);
+            if (page == null || !page->IsLoaded) return null;
+        }
+        return job.RequireHq ? GameState.BagCount(job.Recipe.ItemId, true)
+            : GameState.Collectables(job.Recipe.ItemId).Count(value => value >= job.MinimumCollectability);
+    }
+
+    private bool SelectedIngredientsFit(CraftJob job)
+    {
+        if (job.RequireHq && (macroHq == null || HqIngredients(job) is not { } now || !macroHq.SequenceEqual(now))) return false;
         var entry = SelectedEntry();
         if (entry == null) return false;
         foreach (ref readonly var item in entry->Ingredients)
         {
             if (item.ItemId == 0 || item.Amount == 0) continue;
+            var hq = IngredientCount(item.ItemId, true);
+            int? planned = job.RequireHq ? Math.Min(item.Amount, hq) : null;
             if (!CraftStartCheck.IngredientsFit(item.Amount, (item.NQCount, item.HQCount),
-                    (IngredientCount(item.ItemId, false), IngredientCount(item.ItemId, true)))) return false;
+                    (IngredientCount(item.ItemId, false), hq), planned)) return false;
         }
         return true;
     }
@@ -1495,10 +1531,18 @@ internal sealed unsafe class Crafter
         // shorter grace period; the game still has the full eight seconds to report a result.
         var cosmic = Current!.Cosmic;
         var settled = Ready(cosmic ? CosmicNotebook : "RecipeNote") || now >= (cosmic ? deadline.AddSeconds(-6.5) : deadline);
-        switch (result!.Resolve(busy, settled, now >= deadline))
+        var count = !busy && settled && result!.Outcome == CraftOutcome.Created ? QualifiedCount(Current) : null;
+        switch (result!.Resolve(busy, settled, now >= deadline, count))
         {
             case ResultStep.Wait: Wait(0.2); return;
             case ResultStep.Count: break;
+            case ResultStep.QualityMiss:
+                var item = core.Plans.Catalog!.ItemName(Current.Recipe.ItemId);
+                Fail(Current.RequireHq
+                    ? L($"Crafted {item}, but couldn't confirm the required HQ quantity. Check your bags before restarting the order.")
+                    : L($"Crafted {item}, but couldn't confirm collectability of at least {Current.MinimumCollectability}. Check your bags before restarting."),
+                    reviewResult: true);
+                return;
             case ResultStep.Failed: Fail(L("The synthesis failed or was cancelled. Check your materials before starting again."), reviewResult: true); return;
             default: Fail(L("Couldn't confirm the craft result. Check the item before starting again."), reviewResult: true); return;
         }

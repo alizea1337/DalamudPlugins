@@ -5,6 +5,42 @@ namespace Provenance.Tests;
 
 public class CraftResultTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_unfinished_rotation_has_no_HQ_chance_even_with_starting_quality(bool react)
+    {
+        var s = RaphaelSimTests.Rotations[0].Item1;
+        var estimate = HqChance.Estimate(s, s.MaxQuality / 2, s.MaxQuality, [SimAction.BasicTouch], react, 10);
+        Assert.Equal(0, estimate.HqPercent);
+        Assert.Equal(0, estimate.MeanQuality);
+    }
+
+    [Fact]
+    public void Required_HQ_selection_must_match_the_actual_solver_input()
+    {
+        Assert.True(CraftStartCheck.IngredientsFit(3, (1, 2), (5, 5), plannedHq: 2));
+        Assert.False(CraftStartCheck.IngredientsFit(3, (2, 1), (5, 5), plannedHq: 2));
+        Assert.False(CraftStartCheck.IngredientsFit(3, (0, 3), (5, 5), plannedHq: 2));
+        Assert.True(CraftStartCheck.IngredientsFit(3, (3, 0), (5, 5)));
+    }
+
+    [Fact]
+    public void Required_output_waits_for_the_whole_new_yield_and_the_success_message()
+    {
+        var attempt = new CraftResult(42, 123, requiredCount: 8); // five in stock, yield three
+        Assert.Equal(ResultStep.Wait, attempt.Resolve(false, true, false, 8));
+        attempt.Observe(1158, 42, CraftSource.None);
+        Assert.Equal(ResultStep.Wait, attempt.Resolve(false, true, false, 5));
+        Assert.Equal(ResultStep.Wait, attempt.Resolve(false, true, false, 7));
+        Assert.Equal(ResultStep.Wait, attempt.Resolve(true, true, false, 8));
+        Assert.Equal(ResultStep.Count, attempt.Resolve(false, true, false, 8));
+        Assert.Equal(ResultStep.QualityMiss, attempt.Resolve(false, true, true, 5));
+        Assert.Equal(ResultStep.Unconfirmed, attempt.Resolve(false, true, true, null));
+        attempt.Observe(5914, 42, CraftSource.None);
+        Assert.Equal(ResultStep.Failed, attempt.Resolve(false, true, true, 8));
+    }
+
     [Fact]
     public void An_attempt_only_accepts_its_dispatched_recipe_even_for_the_same_product()
     {

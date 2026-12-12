@@ -241,11 +241,16 @@ stats is ready at once next time.
 
 ### Why are the materials under an HQ item made HQ too?
 
-NQ ingredients pull the quality down: a hard recipe made from NQ materials can't reach full quality. So the
-crafted materials under an HQ item are made HQ, only the HQ ones you own count for them, and HQ ingredients go
-in first. When even the best rotation falls short, the Plan page and the run log say how far it gets and
-estimate how often the item comes out HQ with the Good and Excellent steps that come along; the run log also says
-what would help.
+HQ ingredients give a craft a head start on quality. Provenance uses them first and aims for HQ when making
+parts for an HQ item. The plan counts only HQ stock for these parts. Food and medicine follow your crafting
+settings. If the planned rotation falls short of full quality, check the Plan page for an estimated HQ chance
+and the run log for ways to improve it.
+
+### What happens if an HQ order produces a normal-quality item?
+
+Provenance checks your bags after each required HQ craft. If it cannot confirm the new HQ items, the order
+stops before spending more materials. Check your bags before restarting. A full-quality prediction assumes
+normal conditions, and a Poor step can change the result. Workbench's "Aim for high quality" remains optional.
 
 ### What does "Adapt to crafting conditions" do?
 

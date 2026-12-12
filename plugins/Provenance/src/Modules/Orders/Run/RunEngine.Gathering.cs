@@ -50,7 +50,7 @@ internal sealed partial class RunEngine
 
         // The crafter gets the whole order now, so it can work between timed nodes and fish windows.
         var jobs = CraftJobs();
-        Crafter.Begin(jobs, betweenWindows: true);
+        BeginCrafts(jobs, betweenWindows: true);
         craftQueueBuilt = true;
         Crafter.RequestPause();
 

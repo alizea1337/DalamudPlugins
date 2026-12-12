@@ -249,6 +249,7 @@ public static class HqChance
         for (var i = 0; i < crafts; i++)
         {
             var st = react ? PlayReacting(s, plan, rng) : PlayFixed(s, plan, rng);
+            if (st.Progress < s.MaxProgress) continue; // Failed crafts stay in the denominator.
             var final = Math.Min(recipeMaxQuality, initialQuality + Math.Min(st.Quality, s.MaxQuality));
             hq += RaphaelSim.HqPercent(final, recipeMaxQuality);
             quality += final;

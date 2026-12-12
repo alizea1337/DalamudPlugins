@@ -17,8 +17,9 @@ internal static class CraftStartCheck
         return L($"Couldn't confirm that synthesis started for {recipeName} (recipe {recipeId}): expected {expected}, equipped {actual}. Check the gearset and selected ingredients before resuming.");
     }
 
-    public static bool IngredientsFit(int amount, (int Nq, int Hq) selected, (int Nq, int Hq) available) =>
-        selected.Nq + selected.Hq == amount && selected.Nq <= available.Nq && selected.Hq <= available.Hq;
+    public static bool IngredientsFit(int amount, (int Nq, int Hq) selected, (int Nq, int Hq) available, int? plannedHq = null) =>
+        selected.Nq + selected.Hq == amount && selected.Nq <= available.Nq && selected.Hq <= available.Hq
+        && (plannedHq == null || selected.Hq == plannedHq);
 
     public static CraftStart Decide(RaphaelRequest? plan, int[] stats, bool mayRenew, int replans, bool servingDue = false)
     {

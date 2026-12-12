@@ -218,7 +218,11 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         this.plans = plans;
         this.vendorSpending = vendorSpending;
         hosted = owner != null;
-        Crafter = new Crafter(core, Add);
+        Crafter = new Crafter(core, Add)
+        {
+            AvailableIngredient = (id, hq) => Math.Max(0, GameState.BagCount(id, hq)
+                - (hq && !scripPhase ? reservedHq.GetValueOrDefault(id) : 0)),
+        };
         Crafter.Crafted += OnCrafted;
         Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         Retainers = new RetainerRun(core, Add);

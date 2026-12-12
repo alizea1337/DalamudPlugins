@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Linq;
 using ECommons;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.Workers;
@@ -11,6 +13,25 @@ namespace Provenance.Modules.Orders.Run;
 // The order run: the crafting stage.
 internal sealed partial class RunEngine
 {
+    private readonly Dictionary<uint, int> reservedHq = new();
+
+    // Freeze before crafting. Recomputing on every synthesis would reserve newly made parts as well.
+    private void BeginCrafts(List<CraftJob> jobs, bool betweenWindows = false)
+    {
+        reservedHq.Clear();
+        if (!scripPhase)
+        {
+            Dictionary<uint, int>? saddlebag = null;
+            foreach (var id in jobs.SelectMany(j => j.Recipe.Ingredients).Select(i => i.ItemId).Distinct())
+            {
+                if (ActivePlan[id] is not { HqTarget: > 0 } line) continue;
+                if (core.Config.Stock.Saddlebag) saddlebag ??= Stock.SaddlebagHq();
+                reservedHq[id] = line.HqToKeepInBags(GameState.BagCount(id, true), saddlebag?.GetValueOrDefault(id) ?? 0);
+            }
+        }
+        Crafter.Begin(jobs, betweenWindows);
+    }
+
     /// <summary>
     /// Recipes to craft; what the plan makes in high quality (ordered items marked HQ and the crafted materials
     /// below them) gets a quality rotation, everything else the fastest.
@@ -18,11 +39,25 @@ internal sealed partial class RunEngine
     private List<CraftJob> CraftJobs()
     {
         var catalog = core.Plans.Catalog!;
-        return ActivePlan.CraftSteps.Where(l => l.Recipe != null && l.Crafts > 0)
-            .Select(l => scripPhase && l.IsTarget && catalog.Collectable(l.ItemId) is { } c
-                // Collectables: quality for the top collectability (collectability is quality / 10).
-                ? new CraftJob(l.Recipe!, l.Crafts, false, c.HighCollectability * 10)
-                : new CraftJob(l.Recipe!, l.Crafts, !scripPhase && l.Hq, !scripPhase && l.IsTarget ? plans.QualityFor(l.Recipe!.RecipeId) : null)).ToList();
+        var jobs = new List<CraftJob>();
+        foreach (var line in ActivePlan.CraftSteps)
+        {
+            if (line.Recipe is not { } recipe || line.Crafts <= 0) continue;
+            if (scripPhase && line.IsTarget && catalog.Collectable(line.ItemId) is { } c)
+            {
+                // Aim for the top tier but accept any item the appraiser can take.
+                jobs.Add(new CraftJob(recipe, line.Crafts, false, c.HighCollectability * 10, MinimumCollectability: c.LowCollectability));
+                continue;
+            }
+
+            // A recipe can also supply parts, ordinary lines and spare units from a multi-item yield.
+            var strict = scripPhase ? 0 : line.RequiredHqCrafts;
+            if (strict > 0) jobs.Add(new CraftJob(recipe, strict, true, RequireHq: true));
+            if (line.Crafts > strict)
+                jobs.Add(new CraftJob(recipe, line.Crafts - strict, !scripPhase && line.Hq,
+                    !scripPhase && line.IsTarget ? plans.QualityFor(recipe.RecipeId) : null));
+        }
+        return jobs;
     }
 
     /// <summary>Everything gathered: craft whatever is left (or all of it when nothing was gathered).</summary>
@@ -65,7 +100,7 @@ internal sealed partial class RunEngine
         {
             var jobs = CraftJobs();
             if (jobs.Count == 0) { Finish(); return; }
-            Crafter.Begin(jobs);
+            BeginCrafts(jobs);
             craftQueueBuilt = true;
             var craftItems = jobs.Sum(j => j.Crafts);
             Add(jobs.Count == 1 ? L($"Crafting {craftItems} items across {jobs.Count} recipe.") : L($"Crafting {craftItems} items across {jobs.Count} recipes."), false);

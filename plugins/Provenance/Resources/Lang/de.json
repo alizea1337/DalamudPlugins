@@ -968,7 +968,7 @@
  "Crafted ({0}) and not sold for gil; a run buys bait but doesn't craft it": "Wird ({0}) hergestellt und nicht für Gil verkauft; ein Lauf kauft Köder, stellt ihn aber nicht her",
  "Crafted ({0}) only after the fishing, so the run can't cast the ones it makes": "Wird ({0}) erst nach dem Angeln hergestellt, daher kann der Lauf die hergestellten nicht auswerfen",
  "Crafted ({0}) only after the fishing, so the run can't cast the ones it makes, and its vendor price {1:N0} gil is above your cap of {2:N0}": "Wird ({0}) erst nach dem Angeln hergestellt, daher kann der Lauf die hergestellten nicht auswerfen, und sein Händlerpreis von {1:N0} Gil liegt über deiner Grenze von {2:N0}",
- "Crafted aiming for high quality, with HQ ingredients (the crafted ones are made HQ too).": "Wird auf hohe Qualität hergestellt, mit HQ-Zutaten (die hergestellten werden ebenfalls in HQ gefertigt).",
+ "Uses HQ ingredients when available. The order stops if a required item comes out normal quality.": "Verwendet HQ-Zutaten, wenn vorhanden. Der Auftrag stoppt, wenn ein in HQ benötigter Gegenstand nur normale Qualität erreicht.",
  "Crafted with the fastest rotation, normal quality.": "Wird mit der schnellsten Rotation in normaler Qualität hergestellt.",
  "Crafted {0} ({1} of {2}).": "{0} hergestellt ({1} von {2}).",
  "Crafter and gatherer societies": "Handwerker- und Sammler-Stammesvölker",
@@ -4796,5 +4796,10 @@
  "Gathers this item when a node gives it, even if it could be bought or crafted. Click to change.": "Sammelt diesen Gegenstand, wenn ein Sammelpunkt ihn liefert, auch wenn er sich kaufen oder herstellen ließe. Klicke zum Ändern.",
  "Buys this item when a vendor sells it within your price cap, even if it could be crafted. Click to change.": "Kauft diesen Gegenstand, wenn ein Händler ihn innerhalb deiner Preisgrenze verkauft, auch wenn er sich herstellen ließe. Klicke zum Ändern.",
  "Crafts this item when you can use its recipe, even if it could be bought or gathered. Click to change.": "Stellt diesen Gegenstand her, wenn du sein Rezept nutzen kannst, auch wenn er sich kaufen oder sammeln ließe. Klicke zum Ändern.",
- "The plan chooses how to get this item. Click to prefer gathering, buying or crafting it.": "Der Plan wählt, wie dieser Gegenstand beschafft wird. Klicke, um Sammeln, Kaufen oder Herstellen zu bevorzugen."
+ "The plan chooses how to get this item. Click to prefer gathering, buying or crafting it.": "Der Plan wählt, wie dieser Gegenstand beschafft wird. Klicke, um Sammeln, Kaufen oder Herstellen zu bevorzugen.",
+ "{0}. HQ is uncertain. An NQ result will stop this order. {1}": "{0}. HQ ist unsicher. Bei einem NQ-Ergebnis stoppt dieser Auftrag. {1}",
+ "Couldn't check your bags before crafting. Check your inventory and try again.": "Das Inventar konnte vor der Herstellung nicht geprüft werden. Prüfe dein Inventar und versuche es erneut.",
+ "Crafted {0}, but couldn't confirm the required HQ quantity. Check your bags before restarting the order.": "{0} hergestellt, aber die benötigte HQ-Menge konnte nicht bestätigt werden. Prüfe dein Inventar, bevor du den Auftrag neu startest.",
+ "Crafted {0}, but couldn't confirm collectability of at least {1}. Check your bags before restarting.": "{0} hergestellt, aber ein Sammlerwert von mindestens {1} konnte nicht bestätigt werden. Prüfe dein Inventar vor dem Neustart.",
+ "Full quality is predicted under normal conditions. A poor step can change the result. The order stops if a required item comes out NQ.": "Bei normalem Zustand wird volle Qualität erwartet. Ein schlechter Zustand kann das Ergebnis ändern. Bei einem NQ-Ergebnis für einen in HQ benötigten Gegenstand stoppt der Auftrag."
 }

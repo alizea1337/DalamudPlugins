@@ -25,6 +25,46 @@ public class PlannerTests
     }
 
     [Fact]
+    public void HQ_reservations_protect_net_gains_and_credit_saddlebag_restock()
+    {
+        var order = OrderOf((Bow, 1), (Lumber, 1));
+        var options = new PlannerOptions { HqOwned = id => id == Lumber ? 2 : 0 };
+        var makeMore = Build(order, options: options)[Lumber]!;
+        Assert.Equal(2, makeMore.HqToKeepInBags(1, 1));
+        var replanned = Build(order, options: options with { TargetGained = (_, _) => 1 })[Lumber]!;
+        Assert.Equal(2, replanned.HqToKeepInBags(2, 0));
+        order.Lines.Single(l => l.ItemId == Lumber).Mode = OrderMode.RestockTo;
+        var restock = Build(order, options: options)[Lumber]!;
+        Assert.Equal(0, restock.HqToKeepInBags(1, 1));
+        Assert.Equal(1, restock.HqToKeepInBags(2, 0));
+    }
+
+    [Fact]
+    public void Only_outstanding_HQ_targets_are_required_even_when_also_used_as_parts()
+    {
+        var order = OrderOf((Bow, 2), (Rivets, 1));
+        order.Add(Rivets, 5, hq: false);
+        var plan = Build(order);
+        Assert.Equal(0, plan[Lumber]!.RequiredHqCrafts);
+        Assert.Equal(3, plan[Rivets]!.Crafts); // eight needed, three per synthesis
+        Assert.Equal(1, plan[Rivets]!.RequiredHqCrafts);
+        Assert.Equal(1, plan[Rivets]!.HqTarget);
+        Assert.Equal(2, plan[Bow]!.RequiredHqCrafts);
+    }
+
+    [Fact]
+    public void Stock_covers_HQ_restock_but_not_HQ_make_more()
+    {
+        var order = OrderOf((Rivets, 4));
+        order.Add(Rivets, 2, hq: true, mode: OrderMode.RestockTo);
+        order.Add(Rivets, 5, hq: false, mode: OrderMode.RestockTo);
+        var plan = Build(order, options: new PlannerOptions { HqOwned = _ => 6 });
+        Assert.Equal(2, plan[Rivets]!.RequiredHqCrafts);
+        var covered = Build(order, options: new PlannerOptions { HqOwned = _ => 6, CountOwnedTargets = true });
+        Assert.Equal(0, covered[Rivets]!.RequiredHqCrafts);
+    }
+
+    [Fact]
     public void Expands_the_full_tree_with_yields()
     {
         // 2 bows: 4 lumber (12 logs, 4 wind), 2 rivets -> 1 craft yields 3 (1 ingot -> 2 ore, 1 fire; +1 fire)

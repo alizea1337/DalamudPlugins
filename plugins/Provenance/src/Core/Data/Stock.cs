@@ -66,6 +66,15 @@ internal static unsafe class Stock
         return container != null && container->IsLoaded;
     }
 
+    /// <summary>HQ stock outside the main bags that can satisfy a restock line.</summary>
+    public static Dictionary<uint, int> SaddlebagHq()
+    {
+        var hq = new Dictionary<uint, int>();
+        var manager = InventoryManager.Instance();
+        if (manager != null) Add(manager, Saddlebags, new(), hq);
+        return hq;
+    }
+
     /// <summary>Bags and saddlebag only (what a craft or a vendor can use without visiting a retainer).</summary>
     public static Dictionary<uint, int> OnHand(Configuration config)
     {

@@ -338,6 +338,18 @@ public static class Planner
 
             if (line.Supply != Supply.Craft || line.Recipe == null) return;
             line.Crafts = (line.Remaining + line.Recipe.Yield - 1) / line.Recipe.Yield;
+            if (line.IsTarget && line.Hq && exact == null)
+            {
+                var hq = targets.Where(t => t.ItemId == id && t.Hq);
+                line.HqTarget = hq.Sum(t => t.Quantity);
+                var covered = line.FromStock;
+                if (!options.CountOwnedTargets && restock.Contains(id))
+                    covered = Math.Min(covered, hq.Where(t => t.Mode == OrderMode.RestockTo).Sum(t => t.Quantity));
+                var outstanding = Math.Max(0, line.HqTarget - covered);
+                if (!options.CountOwnedTargets && hq.Any(t => t.Mode == OrderMode.MakeMore))
+                    line.ExtraHq = outstanding;
+                line.RequiredHqCrafts = Math.Min(line.Crafts, (outstanding + line.Recipe.Yield - 1) / line.Recipe.Yield);
+            }
             foreach (var ing in line.Recipe.Ingredients)
                 demand[ing.ItemId] = demand.GetValueOrDefault(ing.ItemId) + line.Crafts * ing.Amount;
         }
