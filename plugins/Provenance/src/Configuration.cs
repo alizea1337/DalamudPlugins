@@ -223,6 +223,8 @@ public sealed class RunSettings
     public int TimedLeadMinutes { get; set; } = 2;
     /// <summary>Set out for a timed node within the gathering lead and wait somewhere safe during longer gaps.</summary>
     public bool TravelAhead { get; set; } = true;
+    /// <summary>While flying or walking to a gathering spot, call it empty as soon as the nearby object table shows no node, instead of landing first.</summary>
+    public bool CheckNodesFromTheAir { get; set; } = true;
     /// <summary>After gathering, throw away what came in over the order's amount (normal quality, main bags).</summary>
     public bool DiscardExtras { get; set; } = true;
     /// <summary>With <see cref="DiscardExtras"/>: also throw away extras of items that only grow on timed nodes.</summary>

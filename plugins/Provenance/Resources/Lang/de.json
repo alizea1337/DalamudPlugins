@@ -1355,6 +1355,8 @@
  "Go here when a run ends": "Hierhin gehen, wenn ein Lauf endet",
  "Go to the nearest place": "Zum nächsten Ort gehen",
  "Go to the next timed node while waiting": "Beim Warten zum nächsten zeitlichen Sammelpunkt gehen",
+ "Check nodes from the air": "Sammelpunkte aus der Luft prüfen",
+ "On the way to a gathering spot, a spot with no node near it is skipped without landing there. Only counts once you are close enough to see the spot, and for timed nodes only after their time has come. Off: the run always goes to the spot first.": "Auf dem Weg zu einer Sammelstelle wird eine Stelle ohne Sammelpunkt in der Nähe übersprungen, ohne dort zu landen. Zählt erst, wenn du nah genug bist, um die Stelle zu sehen, und bei zeitlichen Sammelpunkten erst, wenn ihre Zeit gekommen ist. Aus: Der Lauf geht immer erst zur Stelle.",
  "Go works on the Places page, once the tour is over.": "„Los“ funktioniert auf der Seite „Orte“, sobald die Einführung vorbei ist.",
  "Goal": "Ziel",
  "Goal reached: every ticked class has {0:N0} class score or more.": "Ziel erreicht: Jede gewählte Klasse hat {0:N0} Klassenpunkte oder mehr.",

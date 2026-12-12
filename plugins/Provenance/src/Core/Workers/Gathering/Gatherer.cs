@@ -102,6 +102,13 @@ internal sealed unsafe class Gatherer
     private readonly GatheringDrops drops = new();
     private GatheringSpot spot;
     private (ulong Id, GatheringSpot Spot)? liveDestination;
+    /// <summary>The air check of the trip under way (one per trip to a spot; see <see cref="CheckFromAir"/>).</summary>
+    private AirCheck? air;
+    /// <summary>Since when the object table has been usable on this trip's side of the last loading screen; null while it isn't.</summary>
+    private DateTime? airSettledSince;
+    private DateTime airLastLook;
+    private uint airLoads;
+    private readonly SampleLimit rangeSamples = new(TimeSpan.FromSeconds(5));
     private int interactTries;
     /// <summary>When the first try to open the node at this visit was made (not counting a wait for GP); null before.</summary>
     private DateTime? openingSince;
@@ -732,6 +739,7 @@ internal sealed unsafe class Gatherer
         var stand = Catalog.Gather.StandFor(spot.Point, spot.At);
         var range = AntEggLedge.IsNode(spot.Point, spot.At) ? AntEggLedge.HandoffRange : 2.8f;
         // An ordinary node (stood beside, not at a recorded stand) is left from a varied spot on the side the trip comes from.
+        air = null;
         travel.GoTo(L($"the {Catalog.ItemName(current!.Value.ItemId)} node"), node.TerritoryId, new Vector2(stand.X, stand.Z), range,
             VisibleStand, spot.ApproachHeight(stand), variedEnd: stand == spot.At);
         Go(Step.Travel);
@@ -777,7 +785,11 @@ internal sealed unsafe class Gatherer
             Go(Step.Choose, 2);
             return;
         }
-        if (travel.Current != Travel.State.Arrived) return;
+        if (travel.Current != Travel.State.Arrived)
+        {
+            CheckFromAir(me);
+            return;
+        }
         if (visit?.OpensAt is { } opens && opens > DateTimeOffset.UtcNow)
         {
             Status = L($"Waiting for {Catalog.ItemName(current!.Value.ItemId)}. The node opens at {opens.LocalDateTime:g} local time.");
@@ -785,6 +797,7 @@ internal sealed unsafe class Gatherer
             return;
         }
         var live = LiveNode();
+        LogRangeSample(me, live);
         if (ConfirmEmptySite)
         {
             // A just-closed object may still be despawning or may still have swings after an interruption.
@@ -804,12 +817,14 @@ internal sealed unsafe class Gatherer
                     FailedTimedSpot(liveDestination?.Spot ?? spot, L($"Couldn't reach the {Catalog.ItemName(current!.Value.ItemId)} spawn spot."));
                     return;
                 case SpotArrival.Empty:
+                    DebugLog.Write("gather", $"landed check: no node of group {node.BaseId} at the spot, calling it empty (timed)");
                     NextSpot();
                     return;
             }
         }
         else if (live == null || Across(live.Position, me.Position) >= NodeHere)
         {
+            DebugLog.Write("gather", $"landed check: no node of group {node!.BaseId} at the spot, calling it empty");
             MarkTravelledSpot();
             NextSpot();
             return;
@@ -826,6 +841,49 @@ internal sealed unsafe class Gatherer
             return;
         }
         Go(Step.Approach);
+    }
+
+    /// <summary>
+    /// While a trip to a spot is under way, calls the spot empty from the object table once the character is near it and no node
+    /// of the group shows (see <see cref="AirCheck"/>), so the run skips it without landing. Every doubt (loading, cutscene,
+    /// another zone, the table not settled, a timed window not past its spawn grace, a node in the table at all) leaves the trip alone.
+    /// </summary>
+    private void CheckFromAir(IGameObject me)
+    {
+        if (!core.Config.Run.CheckNodesFromTheAir || node == null || area != null || visit != null || liveDestination != null) return;
+        var c = Services.Condition;
+        var now = DateTime.UtcNow;
+        var usable = Services.ClientState.TerritoryType == node.TerritoryId && !GameState.AreaLoads.Loading
+            && !c[ConditionFlag.BetweenAreas] && !c[ConditionFlag.BetweenAreas51]
+            && !c[ConditionFlag.OccupiedInCutSceneEvent] && !c[ConditionFlag.WatchingCutscene] && !c[ConditionFlag.WatchingCutscene78];
+        // Frames the worker skipped (a loading screen, a pause) mean the table was not watched: start the settling over.
+        if (!usable || airLoads != GameState.AreaLoads.Sequence || now - airLastLook > TimeSpan.FromSeconds(1)) airSettledSince = null;
+        airLoads = GameState.AreaLoads.Sequence;
+        airLastLook = now;
+        if (!usable) return;
+        airSettledSince ??= now;
+        air ??= new AirCheck([spot.At]);
+        if (!air.InRange(me.Position)) return;
+        var seen = Services.Objects.Any(o => o.ObjectKind == ObjectKind.GatheringPoint && nodePoints.Contains(o.BaseId));
+        var age = node.Timed ? AirCheck.WindowAge(node.Mask, DateTimeOffset.UtcNow) : null;
+        if (air.Observe(me.Position, seen, now - airSettledSince, age) != AirVerdict.Empty) return;
+        DebugLog.Write("gather", $"air check: no node of group {node.BaseId} in the object table, {Across(me.Position, spot.At):0} yalms from its spot "
+            + $"(item {current!.Value.ItemId}, timed {node.Timed}, window open {age?.TotalSeconds:0} s); calling the spot empty without landing");
+        travel.Cancel();
+        Navigator.Stop();
+        if (ConfirmEmptySite) TimedWindows.ObserveEmpty(node, spot, DateTimeOffset.UtcNow, true, false);
+        else MarkTravelledSpot();
+        NextSpot();
+    }
+
+    /// <summary>Debug line for tuning <see cref="AirCheck.Range"/>: how near the nearest gathering object was when the trip landed.</summary>
+    private void LogRangeSample(IGameObject me, IGameObject? live)
+    {
+        if (!rangeSamples.Allow(DateTime.UtcNow)) return;
+        var nearest = Services.Objects.Where(o => o.ObjectKind == ObjectKind.GatheringPoint)
+            .Select(o => (float?)Across(o.Position, me.Position)).Min();
+        DebugLog.Write("gather", $"air range: landed {(live != null && Across(live.Position, me.Position) < NodeHere ? "with" : "without")} a node of group {node!.BaseId} here; "
+            + $"nearest gathering object {(nearest is { } d ? $"{d:0.0} yalms" : "none in the table")}, air check range {AirCheck.Range:0}");
     }
 
     private void WaitForSkippedNode()
