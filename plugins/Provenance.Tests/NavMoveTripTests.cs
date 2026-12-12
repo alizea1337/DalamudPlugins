@@ -1003,6 +1003,28 @@ public class NavMoveTripTests
         Assert.True(trip.FailureRetryable);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWideArrivalRangeCannotSkipTheOpeningWhenDivingClearsEarly(bool positionCatchesUp)
+    {
+        var sim = new Sim { Diving = true, Speed = 5f };
+        var goal = new Vector3(0, 7, 0);
+        var leg = new TripLeg(LegKind.Fly, [Vector3.Zero, goal], AirMode.Dive) { Surface = true };
+        var trip = Started(sim, Request(goal, mayFly: true, range: 5f) with { Diving = true, MayMount = false },
+            new TripPlan([leg], false, "", null));
+        sim.Run(trip, 2, _ => sim.At.Y >= goal.Y - 3);
+        sim.Diving = false;
+        sim.Speed = 0;
+        Assert.False(sim.Step(trip).Move);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+
+        if (positionCatchesUp) sim.At = goal + Vector3.UnitY;
+        sim.Run(trip, 3);
+        Assert.Equal(positionCatchesUp ? TripPhase.Done : TripPhase.Failed, trip.Phase);
+        if (!positionCatchesUp) Assert.True(trip.FailureRetryable);
+    }
+
     [Fact]
     public void CrossingTheWaterlineAfterCorrectingBesideItDoesNotDiveBackDown()
     {

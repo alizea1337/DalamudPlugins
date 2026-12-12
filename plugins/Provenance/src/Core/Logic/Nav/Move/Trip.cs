@@ -1301,11 +1301,11 @@ public sealed partial class Trip
         }
         // A swimmer can be within reach of the surface and still under water. Follow the route into
         // the mapped crossing before pushing straight up, then wait for the game to report surfacing.
-        var surfacing = legs[leg].Surface && s.Diving;
-        // Beside the mapped opening, correct the offset before rising. Once started, keep the same
-        // deadline through the rise: surfacing may carry us above the end before the diving flag clears.
-        if (surfacingSince.HasValue || surfacing && (f.Arrived || f.Next == f.Points.Count - 1
-            && s.Position.Y >= f.End.Y && Vector3.Distance(s.Position, f.End) <= SurfaceBeside))
+        var surface = legs[leg].Surface;
+        // The diving flag may clear before the position catches up. On the final approach,
+        // either event starts the same deadline, independent of the caller's arrival range.
+        if (surface && (surfacingSince.HasValue || f.Arrived || f.Next == f.Points.Count - 1
+            && (!s.Diving || s.Position.Y >= f.End.Y && Vector3.Distance(s.Position, f.End) <= SurfaceBeside)))
         {
             surfacingSince ??= s.Time;
             if (s.Time - surfacingSince.Value >= SurfaceLimit)
@@ -1315,14 +1315,14 @@ public sealed partial class Trip
             }
             // A cleared diving flag alone cannot confirm surfacing below the mapped opening.
             // Wait under the same deadline for the position or flag to catch up.
-            if (!surfacing && s.Position.Y < f.End.Y - f.Arrive) return TripOrder.Still();
+            if (!s.Diving && s.Position.Y < f.End.Y - f.Arrive) return TripOrder.Still();
             // The rise needs close alignment. Once out, accept the next leg's boarding range.
-            var across = surfacing ? f.Reach : MathF.Max(f.Reach, f.Arrive);
+            var across = s.Diving ? f.Reach : MathF.Max(f.Reach, f.Arrive);
             if (Across(s.Position, f.End) > across)
                 return new TripOrder(true, Heading.Of(f.End - s.Position), 0, TripPress.None, false);
-            if (surfacing) return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false);
+            if (s.Diving) return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false);
         }
-        if (f.Arrived || surfacingSince.HasValue || !surfacing && AtTheGoal(f, s.Position) || OverTheSpot(f, s.Position))
+        if (surface ? surfacingSince.HasValue : f.Arrived || AtTheGoal(f, s.Position) || OverTheSpot(f, s.Position))
         {
             var current = legs[leg];
             if (current.Kind == LegKind.Fly && current.Land)
