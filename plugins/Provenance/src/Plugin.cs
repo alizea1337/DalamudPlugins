@@ -554,6 +554,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnUpdate(Dalamud.Plugin.Services.IFramework framework)
     {
+        Core.Game.FrameLag.Note(framework.UpdateDelta);
         try
         {
             var player = Services.Objects.LocalPlayer;

@@ -725,7 +725,7 @@ internal sealed unsafe partial class Travel
                     WalkInstead("its cast was cut short");
                     return;
                 }
-                if (!loaded && !Services.Condition[ConditionFlag.Casting] && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(30))
+                if (!loaded && !Services.Condition[ConditionFlag.Casting] && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(FrameLag.Bound(30)))
                 {
                     // Nothing happened (cast interrupted, window closed); try again.
                     teleportClock.CutShort();
@@ -1833,6 +1833,8 @@ internal sealed unsafe partial class Travel
         // Each walk starts afresh where the character is now (after a teleport, at the aetheryte).
         if (next == State.Walking) ResetIndoors(trip: false);
         Current = next;
+        // The waits for a loading screen and a teleport stretch while the game runs slowly (never more than three times).
+        if (next is State.Arriving or State.WaitingForMap) seconds = FrameLag.Bound(seconds);
         deadline = DateTime.UtcNow.AddSeconds(seconds);
         nextTry = default;
     }
