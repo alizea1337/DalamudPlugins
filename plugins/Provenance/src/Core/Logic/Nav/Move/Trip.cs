@@ -1301,7 +1301,7 @@ public sealed partial class Trip
         var surfacing = legs[leg].Surface && s.Diving;
         // Beside the mapped opening, correct the offset before rising. Once started, keep the same
         // deadline through the rise: surfacing may carry us above the end before the diving flag clears.
-        if (surfacing && (f.Arrived || surfacingSince.HasValue || f.Next == f.Points.Count - 1
+        if (surfacingSince.HasValue || surfacing && (f.Arrived || f.Next == f.Points.Count - 1
             && s.Position.Y >= f.End.Y && Vector3.Distance(s.Position, f.End) <= 2.5f))
         {
             surfacingSince ??= s.Time;
@@ -1310,12 +1310,12 @@ public sealed partial class Trip
                 Fail(L("Took too long to get there."), retryable: true);
                 return TripOrder.Still();
             }
-            // Passing the final corner can leave us beside the mapped opening.
-            if (Across(s.Position, f.End) > 0.6f)
+            // The diving flag can clear before the horizontal correction has finished.
+            if (Across(s.Position, f.End) > f.Reach)
                 return new TripOrder(true, Heading.Of(f.End - s.Position), 0, TripPress.None, false);
-            return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false);
+            if (surfacing) return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false);
         }
-        if (f.Arrived || !surfacing && (surfacingSince.HasValue || AtTheGoal(f, s.Position)) || OverTheSpot(f, s.Position))
+        if (f.Arrived || surfacingSince.HasValue || !surfacing && AtTheGoal(f, s.Position) || OverTheSpot(f, s.Position))
         {
             var current = legs[leg];
             if (current.Kind == LegKind.Fly && current.Land)

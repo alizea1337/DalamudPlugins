@@ -931,6 +931,32 @@ public class NavMoveTripTests
         Assert.Equal(TripPhase.Done, trip.Phase);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SurfacingBesideTheOpeningStillNeedsABoundedHorizontalCorrection(bool reachesOpening)
+    {
+        var sim = new Sim { Diving = true, Speed = 5f };
+        var goal = new Vector3(0, 7, 0);
+        var leg = new TripLeg(LegKind.Fly, [Vector3.Zero, goal], AirMode.Dive) { Surface = true };
+        var trip = Started(sim, Request(goal, mayFly: true, range: 1.5f) with { Diving = true, MayMount = false },
+            new TripPlan([leg], false, "", null));
+        sim.Run(trip, 2, _ => sim.At.Y >= 4);
+        sim.At = goal + 2.4f * Vector3.UnitX;
+        sim.Step(trip);
+        sim.Diving = false;
+        sim.At = goal + new Vector3(2.3f, 2, 0);
+        var correct = sim.Step(trip);
+        Assert.False(trip.Over);
+        Assert.True(correct.Move);
+        Assert.Equal(0f, correct.Pitch);
+        Assert.True(Heading.Direction(correct.Heading).X < 0);
+        if (reachesOpening) sim.At = goal + 2 * Vector3.UnitY;
+        else sim.Speed = 0;
+        sim.Run(trip, 3);
+        Assert.Equal(reachesOpening ? TripPhase.Done : TripPhase.Failed, trip.Phase);
+    }
+
     [Fact]
     public void CrossingTheWaterlineAfterCorrectingBesideItDoesNotDiveBackDown()
     {
