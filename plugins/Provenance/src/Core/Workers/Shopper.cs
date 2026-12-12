@@ -148,7 +148,7 @@ internal sealed unsafe class Shopper
                 travel.Tick();
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed) { FailAtStop(travel.Failure!, travel.SpotOutOfReach && !travel.StoppedByPlayer ? VendorStopFailure.OutOfReach : VendorStopFailure.Other); return; }
-                if (travel.Current == Travel.State.Arrived) BeginTalk(Step.Talk);
+                if (travel.Current == Travel.State.Arrived) { talkBudget.Start(DateTime.UtcNow); step = Step.Talk; }
                 return;
 
             case Step.Talk:
@@ -214,13 +214,6 @@ internal sealed unsafe class Shopper
 
     /// <summary>How long leaving a vendor's windows may take before the shopper gives up.</summary>
     private static readonly TimeSpan LeaveWithin = TimeSpan.FromSeconds(5);
-
-    // A fresh approach after travelling or leaving a shop. Switching between dialogue and menus keeps its deadline.
-    private void BeginTalk(Step first)
-    {
-        talkBudget.Start(DateTime.UtcNow);
-        step = first;
-    }
 
     private void Talk()
     {
@@ -301,7 +294,12 @@ internal sealed unsafe class Shopper
         var shopAddon = Interact.Ready("Shop");
         if (shopAddon == null)
         {
-            if (Interact.Menu() != null) { BeginTalk(Step.Menu); return; }
+            if (Interact.Menu() != null)
+            {
+                talkBudget.ReturnedToMenu(menuTry, DateTime.UtcNow);
+                step = Step.Menu;
+                return;
+            }
             Wait(0.2);
             return;
         }
@@ -314,8 +312,13 @@ internal sealed unsafe class Shopper
         if (index < 0)
         {
             // Wrong shop of this NPC: close it and try the next menu entry.
+            if (!talkBudget.TryAnotherShop(menuTry, DateTime.UtcNow))
+            {
+                FailAtStop(L($"Couldn't find the right shop at {Stop.First().Offer.NpcName}."), VendorStopFailure.Refused);
+                return;
+            }
             Interact.Close("Shop");
-            BeginTalk(Step.Talk);
+            step = Step.Talk;
             Wait(0.8);
             return;
         }

@@ -9,8 +9,33 @@ internal sealed class VendorTalkBudget
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
     private DateTime deadline;
     private int clicks;
+    private int lastWrongShop;
+    private int lastMenuReturn;
 
     public void Start(DateTime now)
+    {
+        lastMenuReturn = -1;
+        lastWrongShop = 0;
+        Renew(now);
+    }
+
+    // A vendor can sell through several menus. Reopening the same directly accessed shop cannot advance the search.
+    public bool TryAnotherShop(int menuAttempt, DateTime now)
+    {
+        if (menuAttempt <= lastWrongShop) return false;
+        lastWrongShop = menuAttempt;
+        Renew(now);
+        return true;
+    }
+
+    public void ReturnedToMenu(int menuAttempt, DateTime now)
+    {
+        if (menuAttempt <= lastMenuReturn) return;
+        lastMenuReturn = menuAttempt;
+        Renew(now);
+    }
+
+    private void Renew(DateTime now)
     {
         deadline = now + Patience;
         clicks = 0;

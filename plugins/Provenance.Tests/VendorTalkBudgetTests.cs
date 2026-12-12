@@ -7,6 +7,21 @@ namespace Provenance.Tests;
 public sealed class VendorTalkBudgetTests
 {
     [Fact]
+    public void OnlyANewMenuEntryAllowsTryingAnotherShop()
+    {
+        var budget = new VendorTalkBudget();
+        var now = DateTime.UnixEpoch;
+        budget.Start(now);
+        Assert.False(budget.TryAnotherShop(0, now.AddMinutes(2)));
+        Assert.True(budget.TryAnotherShop(1, now.AddMinutes(2)));
+        Assert.False(budget.Expired(now.AddMinutes(2)));
+        Assert.False(budget.TryAnotherShop(1, now.AddMinutes(3)));
+        Assert.True(budget.TryAnotherShop(2, now.AddMinutes(3)));
+        budget.Start(now.AddMinutes(4));
+        Assert.True(budget.TryAnotherShop(1, now.AddMinutes(4)));
+    }
+
+    [Fact]
     public void GuardPollsDoNotSpendTheClicksNeededAfterWalkAroundTheCounter()
     {
         var budget = new VendorTalkBudget();
