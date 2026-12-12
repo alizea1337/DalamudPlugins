@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.41.0
+
+**Swimming, landing at nodes, and gathering tours by travel time**
+
+- **Swimming.** Underwater gathering and fishing nodes are reached by swimming without getting back on the mount, and the swim ends at the waterline. A swimmer drifting past the last corner re-centres before rising, and a fishing stand on dry land is reached from the surface by walking.
+- **Landing at nodes and stands.** Gathering and fishing now plan a connected route to the standing place instead of guessing landing offsets, with one more bounded try when the first landing fails. A target under a roof is reached on foot after landing, and an NPC on a raised floor is tried from below within reach.
+- **Islands.** A goal on a separate island is recognised with one walk, and the trip says so at once.
+- **Teleports.** When every mapped way to the goal is blocked, Provenance says so before it teleports and waits a moment, instead of teleporting silently. Late map answers no longer trigger this warning.
+- **Gathering tours.** Nearby nodes are visited in the order that takes the least travel time on Provenance's map; a stop that cannot be reached is left to last. If the map answers too slowly, the old order is kept.
+- **Limsa Lominsa.** After changing zones the trip no longer walks back to the old crystal.
+- **Refused take-offs.** One alternate launch point is tried before the trip fails.
+- **German texts:** the teleport warning is updated.
+
+Some flight and landing helpers from the old navigation were removed; they are covered by the new routes. Please report any node where the character hovers or gets stuck.
+
 ## 0.40.0
 
 **Many fixes for crafting, scrips, vendors, hunts and flying, plus queued orders and instance hopping (testing release)**
