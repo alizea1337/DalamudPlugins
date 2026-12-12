@@ -179,21 +179,36 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
         // turn) leaves the walk no sharper there, so it may stay.
         const float least = WaypointTurns.LeastGroundStretch;
         return shorterSquared < least * least && 2 * dot * oldSize < oldDot * size
-            && SharpestNear(way, i) < SharpestNear(original, i);
+            && !EasesNeighbour(original, way, i);
     }
 
-    /// <summary>The cosine of the sharpest turn at corners <paramref name="i"/> - 1 to <paramref name="i"/> + 1 (1 when none turns).</summary>
-    private static float SharpestNear(IReadOnlyList<Vector3> points, int i)
+    /// <summary>
+    /// Whether the new turn at corner <paramref name="i"/> eases a neighbouring corner and leaves corners
+    /// <paramref name="i"/> - 1 to <paramref name="i"/> + 1 no sharper than the map's own walk there.
+    /// </summary>
+    private static bool EasesNeighbour(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> way, int i)
     {
-        var least = 1f;
-        for (var k = Math.Max(1, i - 1); k <= Math.Min(points.Count - 2, i + 1); k++)
+        var eased = false;
+        var sharpestNow = 1f;
+        var sharpestBefore = 1f;
+        for (var k = Math.Max(1, i - 1); k <= Math.Min(way.Count - 2, i + 1); k++)
         {
-            var a = Level(points[k] - points[k - 1]);
-            var b = Level(points[k + 1] - points[k]);
-            var size = a.Length() * b.Length();
-            if (size >= 1e-6f) least = MathF.Min(least, Vector3.Dot(a, b) / size);
+            var now = Cosine(way, k);
+            var before = Cosine(original, k);
+            sharpestNow = MathF.Min(sharpestNow, now);
+            sharpestBefore = MathF.Min(sharpestBefore, before);
+            eased |= k != i && now > before;
         }
-        return least;
+        return eased && sharpestNow >= sharpestBefore;
+    }
+
+    /// <summary>The cosine of the turn at corner <paramref name="i"/> (1 for a step of no length).</summary>
+    private static float Cosine(IReadOnlyList<Vector3> points, int i)
+    {
+        var a = Level(points[i] - points[i - 1]);
+        var b = Level(points[i + 1] - points[i]);
+        var size = a.Length() * b.Length();
+        return size < 1e-6f ? 1 : Vector3.Dot(a, b) / size;
     }
 
     private static bool Zigzag(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> way, int i, bool rejoining = false)
