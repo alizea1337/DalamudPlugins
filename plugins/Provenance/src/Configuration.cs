@@ -130,6 +130,7 @@ public sealed class Configuration : IPluginConfiguration
         c.CraftingSpot ??= new();
         c.Places ??= new();
         c.Places.List ??= new();
+        c.Places.HomeBells ??= new();
         c.Favourites ??= new();
         c.OrderQueue ??= new();
         c.OrderQueue.Pending ??= new();

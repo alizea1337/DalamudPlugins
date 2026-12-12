@@ -20,3 +20,17 @@ internal static class HomeBellChoice
         return best;
     }
 }
+
+/// <summary>Allow furnishings and event objects to load after arriving, until a bell is found or the wait expires.</summary>
+internal sealed class BellArrival
+{
+    private DateTime until;
+    public void Begin(DateTime now) => until = now.AddSeconds(5);
+    public void Reset() => until = default;
+    public bool Waiting(bool found, DateTime now)
+    {
+        if (!found && now < until) return true;
+        Reset();
+        return false;
+    }
+}

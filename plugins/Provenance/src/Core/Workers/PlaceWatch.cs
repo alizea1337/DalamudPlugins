@@ -62,6 +62,19 @@ internal sealed class PlaceWatch
     public void MarkInnClosed(uint npc) => closedInns.Add(npc);
 
     private DateTime nextBellCheck;
+    private readonly Dictionary<(ulong Character, EstateAddress Address), DateTime> unavailableBells = new();
+
+    internal void DeferBell(EstateAddress address)
+        => unavailableBells[(Services.PlayerState.ContentId, address)] = DateTime.UtcNow.AddMinutes(10);
+
+    internal bool BellDeferred(EstateAddress address)
+    {
+        var key = (Services.PlayerState.ContentId, address);
+        if (!unavailableBells.TryGetValue(key, out var until)) return false;
+        if (DateTime.UtcNow < until) return true;
+        unavailableBells.Remove(key);
+        return false;
+    }
 
     /// <summary>Remember a bell after seeing it inside a verified personal estate or apartment.</summary>
     internal unsafe void ObserveBell()
@@ -75,8 +88,10 @@ internal sealed class PlaceWatch
         if (home?.Address is not { World: > 0 } address) return;
         var known = core.Config.Places.HomeBells;
         var id = Services.PlayerState.ContentId;
-        if (known.TryGetValue(id, out var seen) && seen.Contains(address)) return;
+        if (known.TryGetValue(id, out var seen) && seen?.Contains(address) == true && !BellDeferred(address)) return;
         if (!Services.Objects.Any(o => IsFurnishedBell(o, catalog))) return;
+        unavailableBells.Remove((id, address));
+        if (seen?.Contains(address) == true) return;
         if (seen == null) known[id] = seen = new();
         seen.Add(address);
         core.Config.Save();

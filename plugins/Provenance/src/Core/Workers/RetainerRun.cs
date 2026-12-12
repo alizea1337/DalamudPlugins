@@ -56,7 +56,8 @@ internal sealed unsafe class RetainerRun
     private readonly Homecoming home;
     private EstateAddress? chosenHome;
     private bool lookedForHome;
-    private DateTime findBellBy;
+    private bool listRetried;
+    private readonly BellArrival arrival = new();
 
     public RetainerRun(CoreContext core, Action<string, bool> log)
     {
@@ -72,6 +73,7 @@ internal sealed unsafe class RetainerRun
 
     public void Begin(IEnumerable<(ulong Retainer, string Name, List<(uint Item, int Amount)> Items)> retainers)
     {
+        listRetried = false;
         work.Clear();
         foreach (var r in retainers.Where(r => r.Items.Count > 0)) work.Enqueue(r);
         current = null;
@@ -79,9 +81,8 @@ internal sealed unsafe class RetainerRun
         Failure = null;
         IsPaused = false;
         pauseRequested = false;
-        travelledByTeleport = lookedForHome = false;
-        chosenHome = null;
-        findBellBy = default;
+        ResetBellSearch();
+        waitUntil = default;
         step = work.Count == 0 ? Step.Done : Step.FindBell;
     }
 
@@ -92,7 +93,15 @@ internal sealed unsafe class RetainerRun
         pauseRequested = false;
         if (!IsPaused) return;
         IsPaused = false;
+        ResetBellSearch();
         step = Step.FindBell;
+    }
+
+    private void ResetBellSearch()
+    {
+        travelledByTeleport = lookedForHome = false;
+        chosenHome = null;
+        arrival.Reset();
     }
 
     public void Cancel()
@@ -123,7 +132,7 @@ internal sealed unsafe class RetainerRun
                     return;
                 }
                 step = Step.FindBell;
-                findBellBy = DateTime.UtcNow.AddSeconds(5);
+                arrival.Begin(DateTime.UtcNow);
                 return;
             case Step.City:
             case Step.Travel:
@@ -138,7 +147,7 @@ internal sealed unsafe class RetainerRun
                 if (travel.Current != Travel.State.Arrived) return;
                 if (step == Step.City)
                 {
-                    findBellBy = DateTime.UtcNow.AddSeconds(5);
+                    arrival.Begin(DateTime.UtcNow);
                     step = Step.FindBell;
                     return;
                 }
@@ -151,7 +160,20 @@ internal sealed unsafe class RetainerRun
             case Step.Dismiss: Dismiss(); return;
             case Step.CloseList:
                 Interact.Close("RetainerList");
-                if (Interact.IsOpen("RetainerList")) { Wait(0.3); return; }
+                if (Interact.IsOpen("RetainerList"))
+                {
+                    if (DateTime.UtcNow >= deadline) Fail(L("Close the retainer list, then start again."));
+                    else Wait(0.3);
+                    return;
+                }
+                if (pauseRequested)
+                {
+                    IsPaused = true;
+                    pauseRequested = false;
+                    Status = L("Paused");
+                    return;
+                }
+                if (current != null || work.Count > 0) { ResetBellSearch(); step = Step.FindBell; return; }
                 step = Step.Done;
                 Status = L("Took everything out");
                 return;
@@ -187,13 +209,13 @@ internal sealed unsafe class RetainerRun
             }
             var localTime = bell != null && Interact.Distance(bell) < 120
                 ? TripTime.Seconds(new Trip(WalkYalms: Interact.Distance(bell))) : double.PositiveInfinity;
-            if (core.Config.Places.HomeBells.TryGetValue(Services.PlayerState.ContentId, out var known))
+            if (core.Config.Places.HomeBells.TryGetValue(Services.PlayerState.ContentId, out var known) && known != null)
             {
                 var homes = Teleporter.Homes(unlocked);
                 var options = new List<(EstateAddress, double)>();
                 foreach (var ticket in homes.Where(PlaceWatch.PersonalHome))
                 {
-                    if (ticket.Address is not { } address || !known.Contains(address) || address.World != me.CurrentWorld.RowId) continue;
+                    if (ticket.Address is not { } address || !known.Contains(address) || core.PlaceWatch.BellDeferred(address) || address.World != me.CurrentWorld.RowId) continue;
                     var place = PlaceCapture.FromHome(ticket, address.World);
                     if (PlaceReach.InPlace(place)) continue; // Its actual bell is already included in the local walk.
                     var (why, trip) = PlaceReach.TripTo(core, place, core.Plans.Catalog, me, unlocked, homes);
@@ -209,16 +231,13 @@ internal sealed unsafe class RetainerRun
                         step = Step.Home;
                         return;
                     }
+                    core.PlaceWatch.DeferBell(picked);
+                    chosenHome = null;
                 }
             }
             if (cityTime < localTime) bell = null;
         }
-        if (findBellBy != default && bell == null)
-        {
-            if (DateTime.UtcNow < findBellBy) { Wait(0.3); return; }
-            if (chosenHome is { } visited && core.Config.Places.HomeBells.TryGetValue(Services.PlayerState.ContentId, out var known)
-                && known.Remove(visited)) core.Config.Save();
-        }
+        if (arrival.Waiting(bell != null, DateTime.UtcNow)) { Wait(0.3); return; }
         if (bell != null && Interact.Distance(bell) < 120)
         {
             var pos = bell.Position;
@@ -231,8 +250,9 @@ internal sealed unsafe class RetainerRun
 
     private void StartCity()
     {
+        if (chosenHome is { } inaccessible) core.PlaceWatch.DeferBell(inaccessible);
         chosenHome = null;
-        findBellBy = default;
+        arrival.Reset();
         if (travelledByTeleport) { Fail(L("There's no summoning bell near the aetheryte set in Settings; pick another one.")); return; }
         var aetheryte = core.Config.Run.BellAetheryte;
         var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Aetheryte>().GetRowOrDefault(aetheryte);
@@ -247,7 +267,12 @@ internal sealed unsafe class RetainerRun
     {
         if (Interact.Ready("RetainerList") != null) { Go(Step.PickRetainer, 10); return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline) { Fail(L("The summoning bell didn't open.")); return; }
+        if (DateTime.UtcNow > deadline)
+        {
+            if (chosenHome.HasValue) StartCity();
+            else Fail(L("The summoning bell didn't open."));
+            return;
+        }
         var bell = Bell();
         if (bell == null) { StartCity(); return; }
         Status = L("Using the summoning bell");
@@ -257,17 +282,22 @@ internal sealed unsafe class RetainerRun
             else Fail(L($"Couldn't use the summoning bell: {why}."));
             return;
         }
-        if (tries >= 5) { Fail(L("Couldn't use the summoning bell.")); return; }
+        if (tries >= 5)
+        {
+            if (chosenHome.HasValue) StartCity();
+            else Fail(L("Couldn't use the summoning bell."));
+            return;
+        }
         if (Interact.TryStart(bell).HasValue) tries++;
         Wait(1.2);
     }
 
     private void PickRetainer()
     {
-        if (pauseRequested) { step = Step.CloseList; IsPaused = true; pauseRequested = false; Status = L("Paused"); return; }
+        if (pauseRequested) { Go(Step.CloseList, 10); return; }
         if (current == null)
         {
-            if (!work.TryDequeue(out var next)) { step = Step.CloseList; return; }
+            if (!work.TryDequeue(out var next)) { Go(Step.CloseList, 10); return; }
             current = next;
             number = 0;
             movedThisRetainer = new Dictionary<uint, int>();
@@ -275,10 +305,17 @@ internal sealed unsafe class RetainerRun
         var list = Interact.Ready("RetainerList");
         if (list == null)
         {
-            if (DateTime.UtcNow > deadline) { step = Step.FindBell; tries = 0; }
+            if (DateTime.UtcNow > deadline)
+            {
+                if (listRetried) { Fail(L("The summoning bell didn't open.")); return; }
+                listRetried = true;
+                ResetBellSearch();
+                step = Step.FindBell;
+            }
             Wait(0.3);
             return;
         }
+        listRetried = false;
         var rm = RetainerManager.Instance();
         for (uint i = 0; i < rm->GetRetainerCount(); i++)
         {
@@ -340,7 +377,11 @@ internal sealed unsafe class RetainerRun
             foreach (var page in pages)
             {
                 var c = inv->GetInventoryContainer(page);
-                if (c == null || !c->IsLoaded) continue;
+                if (c == null || !c->IsLoaded)
+                {
+                    if (DateTime.UtcNow >= deadline) Fail(L("Could not read the retainer inventory."));
+                    return;
+                }
                 for (var s = 0; s < c->Size; s++)
                 {
                     var slot = c->GetInventorySlot(s);
@@ -389,7 +430,7 @@ internal sealed unsafe class RetainerRun
         foreach (var bag in Bags)
         {
             var c = inv->GetInventoryContainer(bag);
-            if (c == null) continue;
+            if (c == null || !c->IsLoaded) continue;
             for (var s = 0; s < c->Size; s++)
                 if (c->GetInventorySlot(s) is var slot && slot != null && slot->GetBaseItemId() == 0) return (bag, s);
         }
