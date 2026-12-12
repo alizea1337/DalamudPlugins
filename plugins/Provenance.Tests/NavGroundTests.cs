@@ -14,6 +14,17 @@ public class NavGroundTests
     /// <summary>The game's settings with tiles of 16 yalms, so that small worlds still have several tiles.</summary>
     private static readonly GroundSettings Small = GroundSettings.Game with { TileCells = 80 };
 
+    [Fact]
+    public void GameKeepsTwoCellsOfRoomAndRetiresTheOldThreeCellTiles()
+    {
+        var settings = GroundSettings.Game;
+        Assert.Equal(0.4f, settings.WalkableRadiusCells * settings.CellSize);
+        Assert.Equal(2, settings.WalkableRadiusCells);
+        var old = settings with { AgentRadius = 0.5f };
+        var scene = new ZoneScene.Builder().Floor(0, 0, 32, 32, 0).Build();
+        Assert.NotEqual(TileFingerprint.Of(scene, default, old), TileFingerprint.Of(scene, default, settings));
+    }
+
     private static GroundMap BuildAll(ZoneScene scene, GroundSettings? settings = null, Func<TileCoord, bool>? which = null)
     {
         settings ??= Small;
@@ -143,14 +154,22 @@ public class NavGroundTests
     {
         var builder = new ZoneScene.Builder().Floor(0, 0, 24, 24, -8.05f);
         // Planters 2.5 by 1.3 along z = 12, from wall to wall but for a gap of 2.4 between x = 10.8 and 13.2.
-        for (var x = 0.8f; x < 10; x += 2.5f) builder.Block(new Vector3(x - 0.8f, -8.05f, 11.4f), new Vector3(x + 1.7f, -7.51f, 12.7f));
+        for (var x = 10.8f; x > 0; x -= 2.5f) builder.Block(new Vector3(x - 2.5f, -8.05f, 11.4f), new Vector3(x, -7.51f, 12.7f));
         for (var x = 13.2f; x < 24; x += 2.5f) builder.Block(new Vector3(x, -8.05f, 11.4f), new Vector3(x + 2.5f, -7.51f, 12.7f));
         using var map = BuildAll(builder.Build());
 
         var path = map.FindPath(new Vector3(4, -8.05f, 4), new Vector3(4, -8.05f, 20));
         Assert.Equal(PathEnd.Complete, path.End);
         Assert.All(path.Corners, c => Assert.True(c.Y < -7.8f, $"over a planter at {c}"));
-        Assert.Contains(path.Corners, c => c.X >= 10.5f && c.X <= 13.5f && c.Z > 11.4f && c.Z < 12.7f);
+        // The two corners can lie outside the planter row. Check the actual crossing at
+        // both edges and throughout the gap, including the character's clearance.
+        for (var z = 11.4f; z <= 12.71f; z += 0.1f)
+        {
+            var crossings = path.Corners.Zip(path.Corners.Skip(1))
+                .Where(pair => pair.First.Z <= z && pair.Second.Z > z)
+                .Select(pair => Vector3.Lerp(pair.First, pair.Second, (z - pair.First.Z) / (pair.Second.Z - pair.First.Z)));
+            Assert.InRange(Assert.Single(crossings).X, 11.1f, 12.9f);
+        }
     }
 
     /// <summary>The town's own floors are not small: a placed deck 0.45 up, and stairs of placed pieces, are walked.</summary>
@@ -557,12 +576,13 @@ public class NavGroundTests
     [Fact]
     public void TheGroundJoinedRoundAPointLeavesOutOtherIslandsAndWhatIsFar()
     {
-        // The street (0 to 30) and, three yalms below, a stream nobody gets down to; the street goes on east to 90.
+        // A wall separates the street from the stream three yalms below. Its top must not be
+        // flush with the street, or it is itself a walkable extension when two cells are trimmed.
         var scene = new ZoneScene.Builder()
             .Floor(0, 0, 90, 10, 3)
             .Floor(0, 12, 30, 20, 0, Surfaces.Water)
             .Floor(0, 12, 30, 20, -0.3f)
-            .Block(new Vector3(0, -1, 10), new Vector3(30, 3, 12))
+            .Block(new Vector3(0, -1, 10), new Vector3(30, 5, 12))
             .Build();
         using var map = BuildAll(scene);
 

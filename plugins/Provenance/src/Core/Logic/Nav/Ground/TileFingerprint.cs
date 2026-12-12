@@ -62,8 +62,9 @@ public static class TileFingerprint
     /// and water is dropped only under the terrain's own ground. 6: no water or ground is dropped for lying under the
     /// terrain (the terrain holds one-sided bridges and arches with air under them; Western La Noscea). 7: the tile
     /// carries proven jump and drop links, with the collision on both sides of a ledge in its source box.
+    /// 8: two cells of wall clearance. Reject saved three-cell maps even for travel estimates outside the zone.
     /// </summary>
-    public const int BuilderVersion = 7;
+    public const int BuilderVersion = 8;
 
     /// <summary>
     /// The builds of the DotRecast libraries that make and hold the tiles: another release may build differently. Their

@@ -14,6 +14,7 @@ public class NavYardOverlayTests
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
     private static readonly Vector3 Spot = new(8, 0, 8);
     private static readonly YardVisit Visit = new(340, 0, 2);
+    private const float GateRadius = 0.5f;
     private static readonly GroundSettings Settings = GroundSettings.Game with { TileCells = 80 };
 
     private static YardSnapshot Yard(YardVisit visit, params YardRecord[] records)
@@ -143,7 +144,7 @@ public class NavYardOverlayTests
                     var p = Vector3.Lerp(a, b, (float)n / samples);
                     var distance = new Vector2(MathF.Max(0, opening / 2 - MathF.Abs(p.X)),
                         MathF.Max(0, MathF.Abs(p.Z) - 0.25f)).Length();
-                    Assert.True(distance >= Settings.AgentRadius - 0.0001f, $"Only {distance:F4} yalms of clearance beside the gatepost.");
+                    Assert.True(distance >= GateRadius - 0.0001f, $"Only {distance:F4} yalms of clearance beside the gatepost.");
                 }
             }
         }
@@ -202,7 +203,7 @@ public class NavYardOverlayTests
             rules: new NavRules { Links = GroundLinkUse.WalkOver });
         Assert.Equal(PathEnd.Complete, path.End);
         Assert.Empty(path.Links);
-        Assert.Contains(path.Corners, p => MathF.Abs(p.X - Spot.X) >= 2.5f + Settings.AgentRadius - 0.01f);
+        Assert.Contains(path.Corners, p => MathF.Abs(p.X - Spot.X) >= 2.5f + GateRadius - 0.01f);
         Assert.Null(maps.Ground.HeightAt(Spot.X + 1.25f, Spot.Z + 0.65f, 3f, within: 0.2f));
     }
 

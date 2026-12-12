@@ -251,7 +251,7 @@ public class NavRiddenTurnTests
             Assert.Equal(TripPhase.Done, trip.Phase);
             var creeps = rider.Frames.Where(f => f.Order.Creep).ToList();
             Assert.NotEmpty(creeps);
-            Assert.All(creeps, f => Assert.True(Beside(maps.Way, f.At) <= 0.5f,
+            Assert.All(creeps, f => Assert.True(Beside(maps.Way, f.At) <= GroundSettings.Game.AgentRadius,
                 $"crept {Beside(maps.Way, f.At):0.00} off the way at {f.At} ({turnDegrees} degrees a second, exact {exact})"));
         }
     }
@@ -287,14 +287,14 @@ public class NavRiddenTurnTests
             Assert.True(Vector3.Distance(stop, maps.Way[2]) < 1.2f, $"stood at {stop} (exact {exact})");
             var lines = Checked(leg);
             var worstFrame = rider.Frames.Where(f => f.Leg == 0).MaxBy(f => lines.Min(l => Beside(l, f.At)));
-            Assert.True(Worst(rider, lines) <= 0.5f, $"{Worst(rider, lines):0.00} outside the checked lines at {worstFrame.At} (exact {exact})");
+            Assert.True(Worst(rider, lines) <= GroundSettings.Game.AgentRadius, $"{Worst(rider, lines):0.00} outside the checked lines at {worstFrame.At} (exact {exact})");
         }
     }
 
     /// <summary>
     /// The bends a ridden walk meets (a corner beside a crate the arc can't pass, two plain corners on legs of 8 and 6 yalms) at 20,
     /// 30 and 60 frames a second, at 12 and 16 yalms a second, with and without one long frame (0.1 s) in the middle of a turn: the
-    /// ride never leaves the map's half-yalm margin of the lines the planner checked.
+    /// ride never leaves the map's wall margin of the lines the planner checked.
     /// </summary>
     [Theory]
     [InlineData(20, 9f, false)]
@@ -327,7 +327,7 @@ public class NavRiddenTurnTests
                     Assert.Equal(TripPhase.Done, trip.Phase);
                     if (hitch) Assert.Contains(rider.Frames, f => f.Dt == 0.1);
                     var worst = Worst(rider, Checked(leg));
-                    Assert.True(worst <= 0.5f, $"{framesPerSecond} fps at {speed} y/s (hitch {hitch}, exact {exact}): {worst:0.00} outside the checked lines");
+                    Assert.True(worst <= GroundSettings.Game.AgentRadius, $"{framesPerSecond} fps at {speed} y/s (hitch {hitch}, exact {exact}): {worst:0.00} outside the checked lines");
                     for (var i = 1; i < rider.Frames.Count; i++)
                         Assert.All(maps.Crates, c => Assert.False(c.IntersectsSegment(rider.Frames[i - 1].At, rider.Frames[i].At), $"through a crate at {rider.Frames[i].At}"));
                 }
@@ -486,12 +486,30 @@ public class NavRiddenTurnTests
             Assert.Equal(TripPhase.Done, trip.Phase);
             Assert.Empty(Stops(rider, points[^1]));
             var worst = Worst(rider, Checked(walk));
-            Assert.True(worst <= 0.5f, $"{speed} y/s, {framesPerSecond} fps (exact {exact}): {worst:0.00} outside the checked lines");
+            Assert.True(worst <= GroundSettings.Game.AgentRadius, $"{speed} y/s, {framesPerSecond} fps (exact {exact}): {worst:0.00} outside the checked lines");
             // It really swung out (to the -x side before the corner), and cut inside the corner by no more than the safe cut and a little.
             Assert.Contains(rider.Frames, f => f.At.X < -0.3f && f.At.Z < 40);
             var inside = rider.Frames.Where(f => f.At.X > 0 && f.At.Z < 40).Select(f => MathF.Min(f.At.X, 40 - f.At.Z)).DefaultIfEmpty(0).Max();
             Assert.True(inside <= RiddenTurn.SafeCut + 0.15f, $"cut {inside:0.00} inside the corner (exact {exact})");
         }
+    }
+
+    [Fact]
+    public void ShortStrideAtASharpCornerPausesWhileTalkingAndStillBoundsAStalledMount()
+    {
+        var points = new[] { Vector3.Zero, new Vector3(0, 0, 30), new Vector3(40, 0, 30) };
+        var trip = new Trip(Riding(points[0], points[^1]), seed: 5, openAhead: null, exact: true);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, points)], false, "", null)
+            { Times = new TripTimeModel { RideSpeed = 16 } }, 0);
+        var rider = new Rider(Vector3.Zero, 0, 16);
+        for (var i = 0; i < 19; i++) rider.Step(trip, 0.1);
+        Assert.True(rider.Frames[^1].Order.Creep);
+        var paused = new TripSense(rider.T + 2, rider.At, rider.Facing, true, false, false, false);
+        trip.Wait(paused, talking: true);
+        Assert.True(trip.Tick(paused with { Time = paused.Time + 0.1 }).Creep);
+        for (var i = 2; i < 14 && !trip.Over; i++) trip.Tick(paused with { Time = paused.Time + i * 0.1 });
+        Assert.True(trip.NoHeadway);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
     }
 
     [Fact]
@@ -516,7 +534,7 @@ public class NavRiddenTurnTests
                         rates.Add(MathF.Abs(Heading.Wrap(rider.Frames[i].Order.Heading - rider.Frames[i - 1].Order.Heading)) / (float)rider.Frames[i].Dt);
                 Assert.InRange(rates.Max(), RiddenTurn.SteerRate + 10 * Deg, RiddenTurn.FastestRate * 1.25f + 5 * Deg);
                 Assert.Equal(1, FastTurns(rider));
-                Assert.True(Worst(rider, [points]) <= 0.5f);
+                Assert.True(Worst(rider, [points]) <= GroundSettings.Game.AgentRadius);
             }
     }
 

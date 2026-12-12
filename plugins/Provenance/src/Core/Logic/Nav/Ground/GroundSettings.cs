@@ -21,15 +21,15 @@ public enum GroundPartition : byte
 }
 
 /// <summary>
-/// The numbers a ground map is built with. The defaults are the game's own (the <c>default</c> row of its
-/// <c>RecastNavimesh</c> sheet, which its tools built the meshes for monsters and companions with): a character two
-/// yalms tall and half a yalm wide that steps up 0.6 yalms and walks slopes up to 56 degrees, on cells a fifth of a
+/// The numbers a ground map is built with. The game's RecastNavimesh defaults with two cells of wall clearance
+/// instead of rounding its half-yalm radius up to three. A character two yalms tall steps up 0.6 yalms
+/// and walks slopes up to 56 degrees, on cells a fifth of a
 /// yalm wide and high. Everything but <see cref="SwimCost"/> goes into each tile's fingerprint, so changing a number
 /// rebuilds every tile.
 /// </summary>
 public sealed record GroundSettings
 {
-    /// <summary>The game's own settings, with tiles of <see cref="TileCells"/> cells (32 yalms).</summary>
+    /// <summary>Provenance's ground settings, with tiles of <see cref="TileCells"/> cells (32 yalms).</summary>
     public static GroundSettings Game { get; } = new();
 
     /// <summary>Width of a cell along X and Z, in yalms.</summary>
@@ -39,7 +39,7 @@ public sealed record GroundSettings
     /// <summary>The room a character needs above the floor.</summary>
     public float AgentHeight { get; init; } = 2.0f;
     /// <summary>How far walkable ground keeps from walls and edges.</summary>
-    public float AgentRadius { get; init; } = 0.5f;
+    public float AgentRadius { get; init; } = 0.4f;
     /// <summary>The highest step a character walks up (or down) without a jump.</summary>
     public float AgentClimb { get; init; } = 0.6f;
     /// <summary>
@@ -65,8 +65,9 @@ public sealed record GroundSettings
     public int RegionMergeSize { get; init; } = 20;
     /// <summary>The longest edge of a polygon along a wall, in yalms (0: no limit).</summary>
     public float MaxEdgeLength { get; init; } = 12f;
-    /// <summary>How far, in cells, a polygon's outline may stray from the true edge of the walkable surface.</summary>
-    public float MaxEdgeError { get; init; } = 1.4f;
+    /// <summary>Limit contour simplification to 0.16 yalms on the standard grid. Larger cuts can lose a corner's
+    /// clearance on the two-cell map, leaving no validated turn at riding speed.</summary>
+    public float MaxEdgeError { get; init; } = 0.8f;
     /// <summary>The most corners a polygon has (Detour's limit is 6).</summary>
     public int VertsPerPoly { get; init; } = 6;
     /// <summary>How far apart, in cells, the height of a polygon is sampled for its detail mesh.</summary>

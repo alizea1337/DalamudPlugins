@@ -22,12 +22,14 @@ internal sealed class WardGround(ZoneScene scene, List<TileCoord> tiles, GroundS
 
     private static GroundSettings ForGardenGates(GroundSettings settings)
     {
-        // A 1.12-yalm opening fits the character, but eroding a 0.2-yalm grid rounds the radius up to 0.6.
+        // Gateposts need the full half-yalm body radius. The fine grid fits a 1.12-yalm opening
+        // without letting the character squeeze through a gap narrower than its body.
         // Keep tile edges, region sizes and height sampling at the same world positions as the ordinary map.
         var factor = 1;
         while (factor < 4 && settings.CellSize / factor > 0.05f) factor *= 2;
         return settings with
         {
+            AgentRadius = Math.Max(settings.AgentRadius, 0.5f),
             CellSize = settings.CellSize / factor,
             TileCells = settings.TileCells * factor,
             RegionMinSize = settings.RegionMinSize * factor,
@@ -77,7 +79,7 @@ internal sealed class WardGround(ZoneScene scene, List<TileCoord> tiles, GroundS
             if (piece.GardenGateForward is not { } forward) continue;
             gateKeys.Add(piece.Key);
             // Half a radius along the approach keeps diagonal turns clear without closing paths alongside the posts.
-            var approach = ground.AgentRadius * 0.5f;
+            var approach = gateGround.AgentRadius * 0.5f;
             for (var side = -1; side <= 1; side += 2)
             {
                 var key = Fnv.Start();

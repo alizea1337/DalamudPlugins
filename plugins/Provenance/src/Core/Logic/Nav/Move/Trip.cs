@@ -209,6 +209,7 @@ public sealed partial class Trip
     private int liftFor = -1;
     /// <summary>The last frame's order was a creep.</summary>
     private bool crept;
+    private double shortStepSince = double.NaN;
     private int airbornePresses;
     private double nextAirbornePress;
     private double pauseUntil;
@@ -686,6 +687,7 @@ public sealed partial class Trip
         deadline += dt;
         phaseSince += dt;
         triedAt += dt;
+        shortStepSince += dt;
         surfacingSince += dt;
         pauseUntil += dt;
         if (!double.IsNaN(planSince)) planSince += dt;
@@ -1292,6 +1294,24 @@ public sealed partial class Trip
                 return TripOrder.Still();
             }
             RiddenCorner(f, s, cornerBefore);
+            // At low frame rates one full stride can carry a mount past a sharp corner
+            // and outside the map margin. Close the last gap with reduced input instead.
+            if (curve == null && !turningStanding && f.Next < f.Points.Count - 1
+                && rideSpeed * FrameSoFar(s) > Across(s.Position, f.Target) + CreepCorridor
+                && f.TurnAt(f.Next) > RiddenTurn.SharpCorner)
+            {
+                if (double.IsNaN(shortStepSince)) shortStepSince = s.Time;
+                if (s.Time - shortStepSince >= 1)
+                {
+                    NoHeadway = true;
+                    Fail(L("Took too long to get there."));
+                    return TripOrder.Still();
+                }
+                Frame(s);
+                guard.Hold(s.Time);
+                return Creep(s, Heading.Of(f.Target - s.Position));
+            }
+            else shortStepSince = double.NaN;
         }
         if (s.Time < pauseUntil)
         {
@@ -1592,7 +1612,9 @@ public sealed partial class Trip
             }
             // Stopped after a long frame mid-curve, beside the way: it sets off straight for the way on, not a few degrees off it, which
             // would carry it further out.
-            steering.Reset(afterHitch ? wanted : standingPinned ? on : s.Facing);
+            // A creep can also end at the clearance limit before the mount faces the exit.
+            // Resume on the checked segment rather than carrying the old heading into the wall.
+            steering.Reset(afterHitch ? wanted : on);
             turningStanding = standingPinned = afterHitch = false;
             creepSince = double.NaN;
         }
@@ -1620,13 +1642,13 @@ public sealed partial class Trip
     /// passed within the follower's reach of it, so a mount turned to the way's far end would ride on beside it all the way). Null where
     /// the way on is shorter than that.
     /// </summary>
-    private const float WayPull = 4f;
+    private const float WayPull = 2f;
 
     /// <summary>
     /// A creep at a ridden corner keeps within this of the way (in or on, across): the lines the planner checked keep the map's margin
-    /// off the edge of walkable ground (the game's 0.5), and a creep never comes nearer the real wall than that. A starting value.
+    /// off the edge of walkable ground (0.4 yalms), and a creep never comes nearer the real wall than that. A starting value.
     /// </summary>
-    private const float CreepCorridor = 0.45f;
+    private const float CreepCorridor = 0.35f;
 
     /// <summary>How far, across, <paramref name="at"/> lies off the way round the corner last passed: the stretch into it and the stretch on.</summary>
     private static float BesideTheWay(PathFollower f, Vector3 at)
@@ -1761,7 +1783,7 @@ public sealed partial class Trip
         follower = new PathFollower(current.Points, current.Kind == LegKind.Fly, arrive, preciseEnd: precise);
         steering = null;
         turningStanding = standingPinned = afterHitch = false;
-        creepSince = double.NaN;
+        shortStepSince = creepSince = double.NaN;
         flightHeld = false;
         liftFor = -1;
         curve = null;
@@ -1847,7 +1869,7 @@ public sealed partial class Trip
         hop = Hop.None;
         rampTurning = rampFaced = false;
         rampSide = 0;
-        creepSince = double.NaN;
+        shortStepSince = creepSince = double.NaN;
         flightHeld = false;
         liftFor = -1;
         StopStep();

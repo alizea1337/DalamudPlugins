@@ -207,13 +207,13 @@ public class NavSecondRouteTests
         Assert.Contains("second ground: it only swings wide of the first", RouteChoice.Line(one));
 
         // A wall with a narrow gap at its north end (too narrow to swing wide in) and open ground round its south end: round the south
-        // is another way, but far outside the leeway. (From 30 yalms out: from 20, with the avoid line's cost as tuned on real zones, the
+        // is another way, but far outside the leeway. (From 38 yalms out: from 30, with the avoid line's cost as tuned on real zones, the
         // search keeps to the gap, and the way round the south isn't looked at.)
         using var slow = Build(new ZoneScene.Builder()
             .Floor(-60, -60, 60, 60, 0)
             .Block(new Vector3(-0.5f, 0, 10), new Vector3(0.5f, 6, 52))
             .Build());
-        var far = Plan(new GroundMaps(slow), OnFoot(new Vector3(-30, 0, 50), new Vector3(30, 0, 50)), new TripVariation(3));
+        var far = Plan(new GroundMaps(slow), OnFoot(new Vector3(-38, 0, 50), new Vector3(38, 0, 50)), new TripVariation(3));
         Assert.Equal(RouteKind.Ground, far.Kind);
         Assert.DoesNotContain(far.Candidates, c => c.Kind == RouteKind.SecondGround);
         Assert.Contains("second ground: slower than the leeway", RouteChoice.Line(far));

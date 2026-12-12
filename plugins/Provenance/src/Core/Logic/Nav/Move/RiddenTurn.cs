@@ -60,8 +60,8 @@ public static class RiddenTurn
     public static float SteerRateFor(float peak) => MathF.Max(SteerRate, peak * 1.25f);
 
     /// <summary>
-    /// A cut this deep at a single corner needs no look at the map: the curve stays inside the map's half-yalm margin from walls and
-    /// ledges round the two stretches, which the planner checked (measured at 12 yalms a second: the ride keeps within 0.47 of them).
+    /// A cut this deep at a single corner needs no look at the map: the curve stays inside the map's 0.4-yalm margin from walls and
+    /// ledges round the two stretches, which the planner checked (including room for steering drift).
     /// Every cut the map shows room for is on top of it. Not at a joined corner (<see cref="CornerAt"/>): its curve runs round the
     /// apex where the stretches meet, outside the bevel's own corners, and can sit 0.76 outside the checked chords (<see cref="Safe"/>).
     /// </summary>

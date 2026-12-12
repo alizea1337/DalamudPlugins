@@ -21,12 +21,12 @@ namespace Provenance.Tests;
 public class NavWallOffsetTests
 {
     /// <summary>The map keeps this far off real walls already: its edge is the "wall" its answers measure to.</summary>
-    private const float Radius = 0.5f;
+    private const float Radius = 0.4f;
     /// <summary>
-    /// How far the map's edge really lies inside a wall's face: the radius in whole cells of 0.2 (0.6), and up to a cell more
+    /// How far the map's edge really lies inside a wall's face: the radius in whole cells of 0.2 (0.4), and up to a cell more
     /// where the wall's face falls inside a cell.
     /// </summary>
-    private const float LeastMargin = 0.55f, MostMargin = 0.85f;
+    private const float LeastMargin = 0.35f, MostMargin = 0.65f;
 
     /// <summary>A distance the map measures to its edge, for a point <paramref name="fromFace"/> yalms from a wall's face.</summary>
     private static void FromFace(float fromFace, float measured)
@@ -364,7 +364,7 @@ public class NavWallOffsetTests
         .Block(new Vector3(-2, 0, 0), new Vector3(0, 2, 24))
         .Block(new Vector3(-2, 0, 22), new Vector3(24, 2, 24))
         .Block(new Vector3(22, 0, 18), new Vector3(24, 2, 24))
-        .Block(new Vector3(1.8f, 0, 0), new Vector3(22, 2, 20.2f))
+        .Block(new Vector3(1.4f, 0, 0), new Vector3(22, 2, 20.6f))
         .Build();
 
     [Fact]

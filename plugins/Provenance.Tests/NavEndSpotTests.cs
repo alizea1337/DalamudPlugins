@@ -419,7 +419,7 @@ public class NavEndSpotTests
         // spot. The trip then walks to that nearest ground itself, not stopping short of it at its usual distance from the goal.
         using var ground = Build(OpenWithCliff());
         var maps = new RealMaps(ground);
-        var node = new Vector3(1.2f, 1f, 0);
+        var node = new Vector3(1.4f, 1f, 0);
         var nearest = Way(Plan(maps, ToAnNpc(new Vector3(-30, 0, 2), node with { X = 0.1f }, 1.8f) with { VariedEnd = false }, TripVariation.ExactMode))[^1];
         Assert.True(2.8f - EndSpot.Inside - Across(nearest, node) < EndSpot.LeastRadius, "the test's node leaves room for a circle");
         var moved = ToAnNpc(new Vector3(-30, 0, 2), nearest, 1.8f) with { EndRange = 2.8f, FloorHint = node };
@@ -439,7 +439,7 @@ public class NavEndSpotTests
         // way at its usual distance, nearly 3 yalms from the node, where the game refuses the click.
         using var ground = Build(OpenWithCliff());
         var maps = new RealMaps(ground);
-        var node = new Vector3(0.1f, 2f, 0);
+        var node = new Vector3(0.3f, 2f, 0);
         var nearest = Way(Plan(maps, ToAnNpc(new Vector3(-30, 0, 2), node, 1.8f) with { VariedEnd = false }, TripVariation.ExactMode))[^1];
         Assert.True(Across(nearest, node) > EndSpot.OffGround, "the test's node isn't off the ground");
         var moved = ToAnNpc(new Vector3(-30, 0, 2), nearest, 1.8f) with { EndRange = 2.8f, FloorHint = node };

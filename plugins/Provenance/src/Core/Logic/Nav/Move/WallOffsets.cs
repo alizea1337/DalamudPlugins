@@ -6,7 +6,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 
 /// <summary>
 /// Keeps a walk's corners off the walls, the first step of the humanising pass. The ground search pulls a walk tight, so each
-/// corner hugs the edge of walkable ground on the inside of its turn, half a yalm from the real wall. Each corner moves out
+/// corner hugs the edge of walkable ground on the inside of its turn, 0.4 yalms from the real wall. Each corner moves out
 /// along its bisector, away from the wall it wraps, until it is a random <see cref="Least"/> to <see cref="Most"/> yalms off
 /// the real wall: never past the middle of the room on that side, so a passage too narrow for <see cref="Least"/> keeps its
 /// corners. The moved corner must be on the ground that far from every wall, and both pieces of the walk to and from it must

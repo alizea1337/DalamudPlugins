@@ -81,7 +81,10 @@ public static class TravelTimeGrid
             if (flying)
             {
                 var start = Flat(from);
-                flown = grid.Fill(ground, (_, point) => TravelTimes.Straight(Vector2.Distance(start, point), model, mayFly: true));
+                // Do not price a short straight walk through a wall as a flight. Near the crystal
+                // the walking layer already has the route round it.
+                flown = grid.Fill(ground, (_, point) => model.MountSeconds + model.TakeOffSeconds
+                    + model.LandSeconds + Vector2.Distance(start, point) / model.FlySpeed);
                 for (var i = 0; i < flown.Length; i++) flown[i] = Math.Min(flown[i], walked[i]);
             }
             made.Add(new ZoneTimeGrid.AetheryteTimes(id, from, walked, flown));
