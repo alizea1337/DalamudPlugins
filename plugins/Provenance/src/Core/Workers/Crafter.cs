@@ -633,7 +633,11 @@ internal sealed unsafe class Crafter
     {
         if (materia.EligibleLast(DateTime.UtcNow, GameState.CurrentJob, Current?.Recipe.Job.ClassJobId()) is not { } last)
             return false;
-        if (MountedOrFlying) return false;
+        if (MountedOrFlying)
+        {
+            if (core.Config.Run.ExtractMateria) DebugLog.Write("crafter", "skipped materia check while mounted or flying");
+            return false;
+        }
         return extraction.MateriaDueBeforeCraft(last, next == null ? null : (next.Recipe.RecipeId, next.Cosmic),
             afterGathering: Current != null);
     }
@@ -659,7 +663,9 @@ internal sealed unsafe class Crafter
             // Mounting can finish between starting extraction and its first tick.
             extraction.Tick(yieldAfterPiece: leaveStanceOnPause || MountedOrFlying);
             if (extraction.MateriaPending) { Status = extraction.Status; return; }
-            materia.End(DateTime.UtcNow, Gathering.Upkeep.FullySpiritbonded() > 0);
+            if (extraction.MateriaHandedOff && !leaveStanceOnPause)
+                DebugLog.Write("crafter", "stopped materia extraction after mounting");
+            materia.End(DateTime.UtcNow, Gathering.Upkeep.FullySpiritbonded() > 0, extraction.MateriaHandedOff);
             AfterMateria();
             return;
         }

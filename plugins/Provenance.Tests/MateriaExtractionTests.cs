@@ -105,6 +105,24 @@ public class MateriaExtractionTests
     }
 
     [Fact]
+    public void A_handoff_survives_window_cleanup_but_never_carries_over_to_a_new_attempt()
+    {
+        var e = new MateriaExtraction();
+        e.Start(At(0), pieces: 2);
+        Assert.Equal(MateriaHandoff.Close, e.Handoff(At(1), pieces: 2, requested: true));
+        e.BeginClosing(At(1));
+        e.End();
+        Assert.True(e.HandedOff);
+        e.Start(At(3), pieces: 2);
+        Assert.False(e.HandedOff);
+        e.Confirmed(At(4), pieces: 2);
+        Assert.Equal(MateriaHandoff.Wait, e.Handoff(At(5), pieces: 2, requested: true));
+        Assert.False(e.HandedOff);
+        Assert.Equal(MateriaHandoff.Close, e.Handoff(At(6), pieces: 1, requested: true));
+        Assert.True(e.HandedOff);
+    }
+
+    [Fact]
     public void TheWaitForAPiecesMateriaIsBounded()
     {
         var e = new MateriaExtraction();

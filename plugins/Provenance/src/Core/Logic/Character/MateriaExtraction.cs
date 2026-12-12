@@ -29,6 +29,9 @@ public sealed class MateriaExtraction
     /// <summary>Pieces whose spiritbond reset during this extraction (a click the game didn't act on counts for nothing).</summary>
     public int Extracted { get; private set; }
 
+    /// <summary>The attempt closed early to hand over. Keep the outcome through window cleanup.</summary>
+    internal bool HandedOff { get; private set; }
+
     public void Start(DateTime now, int pieces)
     {
         started = true;
@@ -37,6 +40,7 @@ public sealed class MateriaExtraction
         confirmedAt = null;
         closeUntil = null;
         Extracted = 0;
+        HandedOff = false;
     }
 
     /// <summary>The owning worker must still tick this attempt through timeout and window cleanup.
@@ -72,7 +76,9 @@ public sealed class MateriaExtraction
     internal MateriaHandoff Handoff(DateTime now, int pieces, bool requested)
     {
         if (!requested) return MateriaHandoff.Continue;
-        return AwaitingResult(now, pieces) ? MateriaHandoff.Wait : MateriaHandoff.Close;
+        if (AwaitingResult(now, pieces)) return MateriaHandoff.Wait;
+        HandedOff = true;
+        return MateriaHandoff.Close;
     }
 
     /// <summary>Over (or cancelled): no longer under way.</summary>

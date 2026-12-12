@@ -60,6 +60,7 @@ internal sealed unsafe class Upkeep
     /// </summary>
     public bool Extracting => step == Step.Materia && extraction.UnderWay(DateTime.UtcNow);
     public bool MateriaPending => extraction.Pending;
+    public bool MateriaHandedOff => extraction.HandedOff;
     public string Status { get; private set; } = "";
 
     /// <summary>Equipped pieces at 100% spiritbond.</summary>

@@ -28,10 +28,11 @@ internal sealed class CraftMateria
         return equippedJob == (resumingJob ?? lastJob) ? last : null;
     }
 
-    public void End(DateTime now, bool piecesLeft)
+    public void End(DateTime now, bool piecesLeft, bool handedOff = false)
     {
-        if (piecesLeft) retryAt = now.AddMinutes(5);
-        last = null;
+        if (!piecesLeft) last = null;
+        // A handoff is not a failure. Still check the gear, space and setting again on resume.
+        retryAt = piecesLeft && !handedOff ? now.AddMinutes(5) : default;
         AfterGathering = false;
     }
 }
