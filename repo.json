@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Cosmic progress now belongs to each character**\n\n- **Cosmic.** Mastery and progress for Cosmic exploration are now kept per character. The first character that loads after this update takes over what Provenance had saved before; a second character starts empty and loses nothing. If you play an alt first, the alt gets the old data and your main starts fresh. The old shared Master ticks are removed, so going back to an older version loses them.\n- **For developers.** NavLab can time the ground-map build and list routes between zones. This does not change the plugin.\r\n",
+    "Changelog": "**Fishing for scrips, as an option**\n\n- **Fishing.** When scrips are short, the run can now fish for collectable fish and hand them in at the appraiser. It is off by default: turn on \"Fish for collectable scrips\" under Settings, Fishing. It is untested and can take a long time.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.42.1.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.42.1/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.42.1/latest.zip",
+    "AssemblyVersion": "0.42.2.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.42.2/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.42.2/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1797089116
+    "LastUpdate": 1797089610
   }
 ]
