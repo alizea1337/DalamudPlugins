@@ -114,7 +114,9 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
                 if (Zigzag(points, moved, k, rejoining: true)) continue;
                 if (maps.GroundTurnClear(points[k], moved[k + 1])) break;
             }
-            // The turn just before the restored point can now form a zigzag with the one before it.
+            // The turn just before the restored point can now form a zigzag with the one before it, and a
+            // corner whose turn was let stand for easing a neighbour reads two points either side: start again
+            // at the first corner that can see the restored point.
             i = Math.Max(0, first - 3);
         }
         return moved;
@@ -150,7 +152,8 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
         return null;
     }
 
-    private static bool SpoilsTurn(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> way, int i)
+    /// <summary>Whether the move round corner <paramref name="i"/> spoils the turn there and one of the moves has to go.</summary>
+    internal static bool SpoilsTurn(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> way, int i)
     {
         // Each rollback must restore at least one changed point, even when the map itself turns back.
         if (way[i - 1] == original[i - 1] && way[i] == original[i] && way[i + 1] == original[i + 1]) return false;
@@ -175,40 +178,46 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
         // A single step can swing sideways even at the start or within a bend. If the
         // original step was too short for an arc, keep at least half the original forward
         // component of the heading (cosine). Cross-multiply to handle zero lengths.
-        // A sharper corner that takes the turn off a sharper neighbour (two bends sharing one
-        // turn) leaves the walk no sharper there, so it may stay.
+        // A sharper corner may stay when its own move takes the turn off a neighbour (two bends
+        // sharing one turn) and no corner beside it ends up sharper than the map's sharpest there.
         const float least = WaypointTurns.LeastGroundStretch;
         return shorterSquared < least * least && 2 * dot * oldSize < oldDot * size
             && !EasesNeighbour(original, way, i);
     }
 
     /// <summary>
-    /// Whether the new turn at corner <paramref name="i"/> eases a neighbouring corner and leaves corners
-    /// <paramref name="i"/> - 1 to <paramref name="i"/> + 1 no sharper than the map's own walk there.
+    /// Whether moving corner <paramref name="i"/> eases a neighbouring corner (compared with the same walk with only that
+    /// corner put back), leaves corners <paramref name="i"/> - 1 to <paramref name="i"/> + 1 no sharper than the map's
+    /// sharpest there, and makes no short left-right. False beside a step of no length.
     /// </summary>
     private static bool EasesNeighbour(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> way, int i)
     {
+        if (Zigzag(original, way, i - 1) || Zigzag(original, way, i)) return false;
         var eased = false;
         var sharpestNow = 1f;
         var sharpestBefore = 1f;
         for (var k = Math.Max(1, i - 1); k <= Math.Min(way.Count - 2, i + 1); k++)
         {
-            var now = Cosine(way, k);
-            var before = Cosine(original, k);
+            if (Cosine(way[k - 1], way[k], way[k + 1]) is not { } now
+                || Cosine(original[k - 1], original[k], original[k + 1]) is not { } before) return false;
             sharpestNow = MathF.Min(sharpestNow, now);
             sharpestBefore = MathF.Min(sharpestBefore, before);
-            eased |= k != i && now > before;
+            if (k == i) continue;
+            var without = k < i
+                ? Cosine(way[k - 1], way[k], original[i])
+                : Cosine(original[i], way[k], way[k + 1]);
+            eased |= without is { } put && now > put;
         }
         return eased && sharpestNow >= sharpestBefore;
     }
 
-    /// <summary>The cosine of the turn at corner <paramref name="i"/> (1 for a step of no length).</summary>
-    private static float Cosine(IReadOnlyList<Vector3> points, int i)
+    /// <summary>The cosine of the turn at <paramref name="corner"/>, or null when a step has no length.</summary>
+    private static float? Cosine(Vector3 before, Vector3 corner, Vector3 after)
     {
-        var a = Level(points[i] - points[i - 1]);
-        var b = Level(points[i + 1] - points[i]);
+        var a = Level(corner - before);
+        var b = Level(after - corner);
         var size = a.Length() * b.Length();
-        return size < 1e-6f ? 1 : Vector3.Dot(a, b) / size;
+        return size < 1e-6f ? null : Vector3.Dot(a, b) / size;
     }
 
     private static bool Zigzag(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> way, int i, bool rejoining = false)

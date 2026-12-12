@@ -618,6 +618,42 @@ public class NavWallOffsetTests
         Assert.True(Sharpest(way) >= Sharpest(raw), $"sharper than the map's own walk: {string.Join(" ", way)}");
     }
 
+    // Corner 2 sits between a 10-yalm and a 0.6-yalm step; only it moved. On the map it turns 35 degrees and the
+    // next corner 76: moving it to 66 eases the next to 46, so the walk is no sharper there.
+    private static readonly Vector3[] SharedBend = [new(0, 0, 0), new(10, 0, 0), new(20, 0, 0), new(20.491f, 0, -0.344f),
+        new(16.908f, 0, -9.68f), new(13.324f, 0, -19.016f)];
+
+    [Fact]
+    public void AShortBendMaySharpenWhenItsOwnMoveEasesTheSharperNextCorner()
+    {
+        Vector3[] way = [.. SharedBend];
+        way[2] = new(20.249f, 0, 0.175f);
+        Assert.False(WallOffsets.SpoilsTurn(SharedBend, way, 2));
+    }
+
+    [Fact]
+    public void AShortBendMayNotSharpenPastTheSharpestCornerBesideIt()
+    {
+        // The next corner turns 60 on the map. Moving corner 2 to 75 eases it to 20, but 75 is sharper than anything there was.
+        Vector3[] original = [new(0, 0, 0), new(10, 0, 0), new(20, 0, 0), new(20.491f, 0, -0.344f), new(19.62f, 0, -10.306f),
+            new(18.748f, 0, -20.268f)];
+        Vector3[] way = [.. original];
+        way[2] = new(20.375f, 0, 0.078f);
+        Assert.True(WallOffsets.SpoilsTurn(original, way, 2));
+    }
+
+    [Fact]
+    public void EasingTheNextCornerDoesNotExcuseAShortLeftRightBeforeIt()
+    {
+        // Corner 2 sharpens from 45 to 75 and eases the 76-degree corner after it by a fraction, but the straight corner
+        // before it swings 30 degrees the other way across a 1.5-yalm step.
+        Vector3[] original = [new(0, 0, 0), new(10, 0, 0), new(11.5f, 0, 0), new(12.207f, 0, -0.707f), new(7.057f, 0, -9.279f),
+            new(1.906f, 0, -17.85f)];
+        Vector3[] way = [.. original];
+        way[2] = new(10.959f, 0, 0.549f);
+        Assert.True(WallOffsets.SpoilsTurn(original, way, 2));
+    }
+
     /// <summary>The cosine of a walk's sharpest turn.</summary>
     private static float Sharpest(IReadOnlyList<Vector3> way)
     {
