@@ -729,6 +729,9 @@ public class NavMapsTests
         var answer = await maps.FlyPath(new Vector3(8, 5, 8), new Vector3(50, 5, 50), AirMode.Fly, Long);
         Assert.Equal(NavStatus.Ready, answer.Status);
         Assert.True(answer.Value!.Complete);
+        var shown = Assert.IsType<MapPath>(maps.LastPath);
+        Assert.True(shown.Flying);
+        Assert.Equal(answer.Value.Points.Select(p => p.Position), shown.Points);
     }
 
     [Fact]

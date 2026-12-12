@@ -78,9 +78,10 @@ public interface INavMaps
     /// <summary>A path on the ground. Waits up to <paramref name="wait"/> (at most a minute) for the tiles it needs.</summary>
     Task<NavAnswer<GroundPath?>> FindPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel = default);
 
-    /// <summary>A path through the air or water. Waits up to <paramref name="wait"/> (at most a minute) for the flight map.</summary>
+    /// <summary>A standalone air or water query that draws its result. Waits up to <paramref name="wait"/>
+    /// (at most a minute) for the flight map. A trip checks its candidates on the air map directly.</summary>
     Task<NavAnswer<AirPath?>> FlyPath(Vector3 from, Vector3 to, AirMode mode, TimeSpan wait, CancellationToken cancel = default);
 
-    /// <summary>The last path asked for, for drawing; null before the first.</summary>
+    /// <summary>The chosen trip or standalone path to draw. Null when there is no drawable leg.</summary>
     MapPath? LastPath { get; }
 }

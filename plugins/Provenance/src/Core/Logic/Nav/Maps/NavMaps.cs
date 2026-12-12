@@ -288,7 +288,8 @@ public sealed class NavMaps : INavMaps, IDisposable
 
     public MapPath? LastPath => lastPath;
 
-    /// <summary>A trip's whole way, for "Show the path and map" (it replaces the last path asked for).</summary>
+    /// <summary>Replace the displayed path with the chosen trip. A transfer with no drawable leg
+    /// passes null to clear the previous trip, so a stale route cannot appear during the ride.</summary>
     public void Show(MapPath? path) => lastPath = path;
 
     /// <summary>Visits still stopping (for tests and the bug report).</summary>
