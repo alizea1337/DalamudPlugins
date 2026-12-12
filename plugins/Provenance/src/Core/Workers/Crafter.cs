@@ -54,6 +54,7 @@ internal sealed unsafe class Crafter
 
     private const uint BasicSynthesis = 100001;
     private const uint RepairAction = 6;
+    private CraftRepair? repairGuard;
 
     private readonly CoreContext core;
     private Raphael raphael => core.Raphael;
@@ -420,6 +421,9 @@ internal sealed unsafe class Crafter
                 Pause();
                 return;
             }
+            // A synthesis already in progress must finish before changing jobs, closing the notebook
+            // or touching Repair. Our own Acting and WaitResult steps must keep running.
+            if (step is Step.SwitchJob or Step.LeaveStance or Step.Repair && WaitForSynthesis()) return;
             // Crafting: the serve process stays (it ends a few minutes after the last tick in a pause, and when the run stops).
             if (serveKey != null && !WaitingForReadyRecipe)
             {
@@ -535,11 +539,23 @@ internal sealed unsafe class Crafter
         Go(Step.SwitchJob);
     }
 
+    private bool WaitForSynthesis()
+    {
+        var now = DateTime.UtcNow;
+        if (now < waitUntil) return false;
+        var ready = (repairGuard ??= new()).Check(now, result != null, Visible("Synthesis"), Visible("SynthesisSimple"),
+            Services.Condition[ConditionFlag.ExecutingCraftingAction]);
+        if (ready == RepairReadiness.Ready) return false;
+        if (ready == RepairReadiness.TimedOut) { Fail(L("A synthesis is still open. Finish it before starting again.")); return true; }
+        Status = L("Finish your current synthesis first.");
+        Wait(0.2);
+        return true;
+    }
+
     /// <summary>Closes the recipe log so the job can change, items can be used or gear repaired.</summary>
     private void LeaveStance()
     {
-        var synthesising = Services.Condition[ConditionFlag.ExecutingCraftingAction] || Visible("Synthesis");
-        if (!synthesising && !InStanceOrLog)
+        if (!InStanceOrLog)
         {
             if (afterLeave == Step.Paused) { Status = L("Paused"); CurrentAction = ""; }
             Go(afterLeave);
@@ -548,10 +564,9 @@ internal sealed unsafe class Crafter
         if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(10);
         if (DateTime.UtcNow >= deadline)
         {
-            Fail(synthesising ? L("A synthesis is still open. Finish it before starting again.") : L("Couldn't close the crafting log."));
+            Fail(L("Couldn't close the crafting log."));
             return;
         }
-        if (synthesising) { Wait(0.3); return; }
         if (Addon("RecipeNote") is var note && note != null) note->Close(true);
         if (Addon(CosmicNotebook) is var cosmic && cosmic != null) cosmic->Close(true);
         Wait(0.5);
@@ -2223,6 +2238,7 @@ internal sealed unsafe class Crafter
             DropReplanner(next == Step.Finished ? "all crafts done" : "crafting stopped");
         }
         step = next;
+        repairGuard = null;
         preparation = null;
         submittedSetup = null;
         retryingSetup = false;
