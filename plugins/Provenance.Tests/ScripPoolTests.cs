@@ -48,6 +48,31 @@ public class ScripPoolTests
     }
 
     [Fact]
+    public void The_work_limit_never_compares_an_estimate_with_a_rough_count()
+    {
+        // 100 points of time against a rough count of 1 per scrip: not the same unit, so the rough one can't join by the limit.
+        var rough = Candidate(Log, 3712, 1, zones: 11) with { Estimated = false };
+        var pool = ScripPool.Choose(Purple, 3712, new[] { Candidate(Sand, 3712, 100, zones: 10), rough }, Empty, Plenty)!;
+        Assert.Equal(new uint[] { 2 }, Kinds(pool));
+        // Only unestimated ones: they are compared by their rough count among themselves, as before.
+        var roughOnly = ScripPool.Choose(Purple, 3712, new[]
+        {
+            Candidate(Sand, 3712, 10, zones: 10) with { Estimated = false },
+            Candidate(Log, 3712, 20, zones: 11) with { Estimated = false },
+            Candidate(Rock, 3712, 90, zones: 12) with { Estimated = false },
+        }, Empty, Plenty)!;
+        Assert.Equal(new uint[] { 2, 3 }, Kinds(roughOnly));
+    }
+
+    [Fact]
+    public void A_timed_item_adds_its_wait_to_an_estimate_and_no_estimate_stays_none()
+    {
+        Assert.Equal(300 + 2 * ScripPool.TimedNodeWaitSeconds, ScripPool.WithTimedWait(300, 2));
+        Assert.Equal(300, ScripPool.WithTimedWait(300, 0));
+        Assert.Equal(0, ScripPool.WithTimedWait(0, 3));
+    }
+
+    [Fact]
     public void Purple_scrips_can_be_earned_with_several_gathered_collectables_at_once()
     {
         var pool = ScripPool.Choose(Purple, 3712, new[]

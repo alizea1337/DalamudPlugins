@@ -445,6 +445,8 @@ internal sealed class PlanService : IDisposable
             // The time estimate (rotations at their typical length: no solving for candidates that may not be picked),
             // in effort points of five seconds; no estimate keeps the rough count above and ranks after the estimated ones.
             var seconds = Estimator.Estimate(plan, config().Timings, (_, _) => null, _ => false, CollectableInputsFor(config()), FishInputsFor()).Total.TotalSeconds;
+            // The estimate doesn't model timed nodes' waits: allow for them (ScripPool.TimedNodeWaitSeconds each).
+            seconds = Logic.Scrips.ScripPool.WithTimedWait(seconds, plan.Lines.Count(l => l.Supply == Supply.GatherTimed && l.Remaining > 0));
             if (seconds > 0) effort = seconds / 5.0;
             var timed = plan[task.Option.ItemId]?.Supply == Supply.GatherTimed;
             var zones = catalog.GatherPoints(task.Option.ItemId).Select(p => p.TerritoryId).ToHashSet();

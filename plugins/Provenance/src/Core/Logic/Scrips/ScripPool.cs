@@ -81,6 +81,16 @@ public sealed record ScripPool(uint Currency, int Missing, IReadOnlyList<ScripTa
     public const double SlowestAllowed = 3.0;
 
     /// <summary>
+    /// Seconds a timed node adds to a candidate's estimate: the time estimate doesn't model waiting for a window or the
+    /// walk to a node that spawns on the clock, so each timed item gets the old fixed allowance (60 s) on top.
+    /// </summary>
+    public const double TimedNodeWaitSeconds = 60;
+
+    /// <summary>The estimate for a candidate with <paramref name="timedNodes"/> timed items: no estimate (zero or less) stays none.</summary>
+    public static double WithTimedWait(double seconds, int timedNodes)
+        => seconds > 0 ? seconds + timedNodes * TimedNodeWaitSeconds : seconds;
+
+    /// <summary>
     /// Free slots kept above the run's "stop at free slots" setting while gathering collectables: a node is finished
     /// once opened and hands out a few more, so the round ends with this much room left.
     /// </summary>
@@ -124,10 +134,12 @@ public sealed record ScripPool(uint Currency, int Missing, IReadOnlyList<ScripTa
         var gathered = order.Where(c => !c.Task.Option.Crafted).ToList();
         var chosen = new List<ScripCandidate> { best };
         if (best.Timed && gathered.FirstOrDefault(c => !c.Timed) is { } normal) chosen.Add(normal);
+        // Effort of an estimated candidate (time) and of an unestimated one (rough count) are different units: the work
+        // limit only compares like with like, so the best's own group is the one that can join by it.
         var limit = best.EffortPerScrip * SlowestAllowed;
         while (chosen.Count < MaxKinds)
         {
-            var left = gathered.Where(c => !chosen.Contains(c) && c.EffortPerScrip <= limit).ToList();
+            var left = gathered.Where(c => !chosen.Contains(c) && c.Estimated == best.Estimated && c.EffortPerScrip <= limit).ToList();
             if (left.Count == 0) break;
             var least = left[0].EffortPerScrip;
             var zones = chosen.SelectMany(c => c.Zones).ToHashSet();
