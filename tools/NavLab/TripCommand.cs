@@ -116,6 +116,7 @@ public sealed class TripCommand : ICommand
         if (plan.Failure != null)
         {
             Console.WriteLine($"  failed: {plan.Failure}");
+            Console.WriteLine($"  map answer: {plan.MapAnswer}, retryable: {plan.Retryable}");
             return 1;
         }
         if (plan.Note.Length > 0) Console.WriteLine($"  note: {plan.Note}");
@@ -133,8 +134,10 @@ public sealed class TripCommand : ICommand
             {
                 proof ??= new AirProof(scene);
                 var check = proof.Check(leg.Points);
+                var where = check.Crossings > 0 ? $", first crossing at {Text.Show(check.Worst)}"
+                    : check.Clearance < 1f ? $", closest at {Text.Show(check.Worst)}" : "";
                 Console.WriteLine($"    against zone triangles: solid crossings {check.Crossings}, samples inside ground {check.UnderGround}, "
-                    + $"clearance {check.Clearance:0.00}{(check.Clearance >= 3f ? "+" : "")} yalms");
+                    + $"clearance {check.Clearance:0.00}{(check.Clearance >= 3f ? "+" : "")} yalms{where}");
             }
         }
         var goalFloor = ground.Nearest(to, 2f, 3f, walkOnly: true);
