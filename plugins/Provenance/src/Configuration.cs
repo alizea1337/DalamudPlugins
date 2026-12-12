@@ -213,6 +213,7 @@ public sealed class BrowseSettings
 [Serializable]
 public sealed class RunSettings
 {
+    public int CrowdedSpotPlayers { get; set; }
     /// <summary>Craft what already can be crafted while only closed timed nodes are left.</summary>
     public bool CraftWhileWaiting { get; set; } = true;
     /// <summary>Real minutes before a timed node opens to hand back to gathering.</summary>

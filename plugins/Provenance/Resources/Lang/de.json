@@ -4688,5 +4688,13 @@
  "Add a favourite order": "Favorisierten Auftrag hinzufügen",
  "Remove from the queue": "Aus der Warteschlange entfernen",
  "Order queue stopped": "Auftragswarteschlange angehalten",
- "Couldn't start {0}: {1}": "{0} konnte nicht gestartet werden: {1}"
+ "Couldn't start {0}: {1}": "{0} konnte nicht gestartet werden: {1}",
+ "Offer another instance at crowded nodes": "Bei vollen Sammelstellen eine andere Instanz anbieten",
+ "How many other players within 20 yalms of a regular gathering node trigger an offer. Use /prov instance to accept. Each zone gets at most one offer per hour.": "Ab wie vielen anderen Spielern im Umkreis von 20 Yalmen einer normalen Sammelstelle ein Wechsel angeboten wird. Mit /prov instance nimmst du an. Pro Gebiet gibt es höchstens ein Angebot pro Stunde.",
+ "{0} players near this node. Use /prov instance within 15 seconds to travel to the aetheryte and try another instance, or wait to keep gathering here.": "{0} Spieler in der Nähe dieser Sammelstelle. Mit /prov instance reist du innerhalb von 15 Sekunden zum Ätheryten, um die Instanz zu wechseln. Warte, um hier weiterzusammeln.",
+ "No instance change is being offered.": "Zurzeit wird kein Instanzwechsel angeboten.",
+ "Waiting for the area instance to change": "Warte auf den Instanzwechsel",
+ "The instance change could not be confirmed. Close any open menu before resuming.": "Der Instanzwechsel konnte nicht bestätigt werden. Schließe offene Menüs, bevor du fortfährst.",
+ "off": "aus",
+ "the aetheryte": "den Ätheryten"
 }

@@ -589,6 +589,10 @@ internal sealed class SettingsPage : Page
         ImGui.Dummy(new Vector2(0, 2 * s));
         Ui.BeginCard(width: w);
         var rs = Config.Run;
+        var nearby = rs.CrowdedSpotPlayers;
+        if (Ui.SliderSetting(L("Offer another instance at crowded nodes"), "##crowdedPlayers", ref nearby, 0, 30,
+                nearby == 0 ? L("off") : "%d", L("How many other players within 20 yalms of a regular gathering node trigger an offer. Use /prov instance to accept. Each zone gets at most one offer per hour.")))
+        { rs.CrowdedSpotPlayers = nearby; Config.Save(); }
         var v = rs.CraftWhileWaiting;
         if (Ui.Checkbox(L("Craft while waiting for timed nodes and fish windows"), ref v)) { rs.CraftWhileWaiting = v; Config.Save(); }
         v = rs.TravelAhead;

@@ -59,6 +59,7 @@ internal sealed unsafe class Gatherer
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
     private readonly Travel travel = new();
+    private readonly InstanceTrip instanceTrip;
     private readonly TimedNodeGear timedGear = new();
     public TimedNodeWindows TimedWindows { get; } = new();
     private DateTimeOffset? rareOpenedAt;
@@ -137,6 +138,7 @@ internal sealed unsafe class Gatherer
     {
         this.core = core;
         this.log = log;
+        instanceTrip = new InstanceTrip(core);
         upkeep = new Upkeep(core, log, automaticReduction);
     }
 
@@ -218,6 +220,7 @@ internal sealed unsafe class Gatherer
     public void Begin(IEnumerable<GatherTarget> gatherTargets, Func<GatherTarget, int> leftOf, Func<IReadOnlySet<uint>> collectablesNeeded,
         Func<IReadOnlySet<uint>>? reduceNow = null, IReadOnlyDictionary<uint, GatherArea>? gatherAreas = null, GatherVisit? visit = null)
     {
+        instanceTrip.Cancel();
         this.visit = visit;
         visitClick = default;
         targets = gatherTargets.Where(t => t.Supply != Supply.Fish).ToList();
@@ -277,6 +280,7 @@ internal sealed unsafe class Gatherer
 
     public void Pause()
     {
+        instanceTrip.Cancel();
         // Nothing half-done stays behind (its windows, or the run's slot stop waiting on an extraction).
         upkeep.Cancel();
         if (step == Step.Idle) return;
@@ -297,6 +301,7 @@ internal sealed unsafe class Gatherer
 
     public void Stop()
     {
+        instanceTrip.Cancel();
         upkeep.Cancel();
         ObserveGatheringSlot?.Invoke(0);
         if (wasOnNode && !OnNode) NodeClosed();
@@ -362,6 +367,15 @@ internal sealed unsafe class Gatherer
                 return;
             }
             if (protect && (access == NodeAccess.Pending || open && !OnNode)) return;
+        }
+        if (instanceTrip.Busy)
+        {
+            if (finishOnly) { instanceTrip.Cancel(); return; }
+            instanceTrip.Tick();
+            Status = instanceTrip.Status;
+            if (instanceTrip.Failure is { } reason) Fail(reason);
+            else if (!instanceTrip.Busy) Go(instanceTrip.Departed ? Step.Buffs : Step.Approach);
+            return;
         }
         if (DateTime.UtcNow < waitUntil) return;
         LearnVisibleNodes();
@@ -785,6 +799,11 @@ internal sealed unsafe class Gatherer
         approachWalks = 0;
         landPresses = landMoves = 0;
         mustLand = landingForCordial = noCordialThisVisit = false;
+        if (live != null && node is { Timed: false } && area == null && visit == null && instanceTrip.Offer(live.Position))
+        {
+            Status = instanceTrip.Status;
+            return;
+        }
         Go(Step.Approach);
     }
 
@@ -1347,6 +1366,7 @@ internal sealed unsafe class Gatherer
 
     private void Fail(string message)
     {
+        instanceTrip.Cancel();
         Failure = message;
         Status = message;
         travel.Cancel();

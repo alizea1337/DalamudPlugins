@@ -348,6 +348,10 @@ public sealed class Plugin : IDalamudPlugin
                 return;
             case "landing": LandingCommand(rest); return;
             case "nav": NavCommand(rest); return;
+            case "instance":
+                if (Context.OfferedInstanceTrip is { } offered) offered.Accept();
+                else Services.Chat.Print("[Provenance] " + L("No instance change is being offered."));
+                return;
             case "selfcheck": Core.Game.SelfCheck.Command(Context); return;
         }
         switch (trimmed.ToLowerInvariant())

@@ -26,6 +26,9 @@ internal sealed class CoreContext
     private readonly List<IPlanSection> planSections = new();
     private readonly List<ISelfCheckPart> selfChecks = new();
 
+    internal Logic.Gathering.CrowdChoice InstanceOffers { get; } = new();
+    internal Workers.Gathering.InstanceTrip? OfferedInstanceTrip { get; set; }
+
     public CoreContext(Configuration config, PlanService plans, Raphael raphael, ActivityHost activities, Angler angler)
     {
         Config = config;

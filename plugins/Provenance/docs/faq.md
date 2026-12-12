@@ -110,6 +110,10 @@ Pick the left stamp for second to fourth prize, the right side for a chance at f
 
 On **Plan**, open **Order queue** and add favourite orders in the order you want to run them. With an empty order, the first favourite becomes the current one. Start the current order as usual. The queue keeps a copy of each favourite. A failed or stopped order holds the remaining queue for you. The time, gil and knock-out limits cover the whole queue, and the trip home follows the last order.
 
+### Can I switch instances at a crowded gathering node?
+
+In Settings, under **Gathering**, set **Offer another instance at crowded nodes** to the number of nearby players that should trigger an offer. The default is off. At ordinary gathering nodes in a public instance, Provenance counts other players within 20 yalms. Use **/prov instance** within 15 seconds to accept the trip to the aetheryte. Ignoring the offer keeps you at the node. After a successful switch, gathering resumes for the same item. Each zone gets at most one offer per hour.
+
 ## Orders & planning
 
 ### What does "Get these yourself" mean?
