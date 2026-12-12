@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Smoother walking and flying, fewer wrong turns**\n\n- **Walking.** Routes no longer double back at close corners or when the spot you stop at varies. The first steps and slow turns now follow the route, and arrival at the target is checked more strictly.\n- **Flying.** Landings and re-joins during a flight are checked for clear space. If you change the target mid-flight, the plan is re-made without cutting through corners.\n- **Water, lifts and crystals.** Surfacing next to an opening is timed only beside it. Lift boarding and crystal approaches are judged by the spot you actually board from, and side ledges that cannot be reached on foot are rejected.\n- **Route display.** Walking and flying legs are drawn as separate lines, with no line across a lift or ferry. A late route search no longer replaces the route on screen.\n- **Waiting.** Casting and talking during travel are limited to the usual one minute.\r\n",
+    "Changelog": "**Repairs after the last craft, materia at recipe changes, smoother lines along walls**\n\n- **Repairs.** Automatic repairs wait for normal or quick synthesis to finish. Provenance checks gear between crafts and after the last item. A pause or gathering window requested during that last craft waits for any repair due.\n- If the final repair fails, the finished recipe still counts. Resuming the run no longer repeats that repair warning.\n- **Repeat crafts.** If the selected ingredients run out, Provenance switches between normal and HQ ingredients in the open recipe. If the game keeps rejecting the replacement, the run stops with a message.\n- **Materia.** Provenance checks for materia when the recipe changes, before waiting for materials and when crafting ends. After gathering or fishing, it checks the gear of the crafting job it equips next. If crafting is finished, it stays on the gathering job.\n- **Walking.** Keeping off walls no longer turns gentle bends into short zigzags, for example riding past the market board in the Lavender Beds.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.43.0.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.43.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.43.0/latest.zip",
+    "AssemblyVersion": "0.44.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.44.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.44.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1797096882
+    "LastUpdate": 1797115529
   }
 ]
