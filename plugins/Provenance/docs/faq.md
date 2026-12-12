@@ -108,7 +108,7 @@ Pick the left stamp for second to fourth prize, the right side for a chance at f
 
 ### Can I queue several orders?
 
-On **Plan**, open **Order queue** and add favourite orders in the order you want to run them. With an empty order, the first favourite becomes the current one. Start the current order as usual. The queue keeps a copy of each favourite. A failed or stopped order holds the remaining queue for you. The time, gil and knock-out limits cover the whole queue, and the trip home follows the last order.
+On **Plan**, open **Order queue** and add favourite orders in the order you want to run them. With an empty order, the first favourite becomes the current one. Start the current order as usual. The queue keeps a copy of each favourite. A failed or stopped order holds the remaining queue for you. The time, gil and knock-out limits cover the whole queue. A pause at the end of an order holds the queue. Use **Load next order** on Plan to continue when ready. The trip home follows the last order, or a blocked order when the character can still travel safely.
 
 ### Can I switch instances at a crowded gathering node?
 

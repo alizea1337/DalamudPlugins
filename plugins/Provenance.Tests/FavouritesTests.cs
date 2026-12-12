@@ -11,6 +11,52 @@ public class FavouritesTests
 {
     private static readonly Dictionary<uint, string> Names = new() { [1] = "Caramel Popcorn", [2] = "Sungilt Aethersand", [3] = "Flint Corn" };
 
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    public void Only_a_successful_running_player_order_continues(bool running, bool hosted, bool failed, bool expected)
+    {
+        var queue = new OrderQueue();
+        queue.Add(Favourites.OfItem(9, 3, 42, true, "Tools", DateTime.UnixEpoch));
+        Assert.Equal(expected, queue.ShouldContinue(running, hosted, failed));
+    }
+
+    [Fact]
+    public void Queued_orders_share_the_first_orders_clock_spending_and_knockouts()
+    {
+        var limits = new OrderRunLimits();
+        var now = DateTime.UnixEpoch;
+        limits.Start(false, now, 1000);
+        limits.KnockOut();
+        limits.Start(true, now.AddMinutes(4), 960);
+        Assert.Equal(60, limits.GilLeft(100, 960));
+        Assert.Equal(1, limits.KnockOuts);
+        Assert.False(limits.Expired(5, now.AddMinutes(4)));
+        Assert.True(limits.Expired(5, now.AddMinutes(5)));
+        limits.Start(false, now.AddMinutes(6), 960);
+        Assert.Equal(100, limits.GilLeft(100, 960));
+        Assert.Equal(0, limits.KnockOuts);
+        Assert.False(limits.Expired(5, now.AddMinutes(6)));
+    }
+
+    [Fact]
+    public void An_expired_queue_keeps_its_next_order_and_an_unready_order_stays_loaded_for_repair()
+    {
+        var queue = new OrderQueue();
+        queue.Add(Favourites.OfItem(9, 3, 42, true, "Tools", DateTime.UnixEpoch));
+        var refreshed = false;
+        void Prepare(Order order) => refreshed = order.Name == "Tools";
+        string? Start() => refreshed ? "missing book" : null;
+        Assert.NotNull(queue.Advance("time limit", Prepare, Start));
+        Assert.False(refreshed);
+        Assert.Single(queue.Pending);
+        Assert.Equal("missing book", queue.Advance(null, Prepare, Start));
+        Assert.True(refreshed);
+        Assert.Empty(queue.Pending);
+    }
+
     [Fact]
     public void Queued_orders_keep_independent_copies_in_order_through_a_reload()
     {

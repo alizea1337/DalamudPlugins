@@ -1,6 +1,10 @@
 using System;
 using System.Linq;
 using ECommons;
+using Dalamud.Game.ClientState.Conditions;
+using Provenance.Core.Data;
+using Provenance.Core.Logic.Run;
+using Provenance.Core.Logic.Scrips;
 using Provenance.Core.Game;
 using Provenance.Core.Workers;
 using static Provenance.Core.Logic.Text.Loc;
@@ -83,7 +87,7 @@ internal sealed partial class RunEngine
         else if (Stage == RunStage.Return && wasPaused && !Home.Begin(core.Config.AfterOrder, startedAt) && pendingEnd is { } end)
         {
             pendingEnd = null;
-            End(RunPhase.Finished, end.Headline, end.Detail, end.Problem);
+            End(end.Phase, end.Headline, end.Detail, end.Problem);
             return;
         }
         else if (Stage == RunStage.Gather && wasPaused) HandBackToGathering(log: false);
@@ -260,15 +264,66 @@ internal sealed partial class RunEngine
                 ? L($"Done, but {skipped.Count} recipe was skipped: {skippedList}.")
                 : L($"Done, but {skipped.Count} recipes were skipped: {skippedList}.");
         var headline = skipped.Count > 0 ? L("Order not finished") : L("Order done");
-        if (!hosted && (skipped.Count > 0 || core.Config.OrderQueue.Pending.Count == 0) && Home.Begin(core.Config.AfterOrder, startedAt))
+        var running = Phase == RunPhase.Running;
+        var advance = core.Config.OrderQueue.ShouldContinue(running, hosted, skipped.Count > 0);
+        if (!advance && running && !hosted && ReturnAfterOrder(RunPhase.Finished, headline, detail, skipped.Count > 0)) return;
+        End(RunPhase.Finished, headline, detail, skipped.Count > 0);
+        if (advance) continueQueueFor = Services.PlayerState.ContentId;
+    }
+
+    private bool ReturnAfterOrder(RunPhase endPhase, string headline, string detail, bool problem)
+    {
+        if (!Home.Begin(core.Config.AfterOrder, startedAt)) return false;
+        pendingEnd = (endPhase, headline, detail, problem);
+        Stage = RunStage.Return;
+        Phase = RunPhase.Running;
+        Headline = L($"{headline}; heading back");
+        Detail = detail;
+        Add(detail, problem);
+        return true;
+    }
+
+    private void AdvanceQueue(ulong character)
+    {
+        var queue = core.Config.OrderQueue;
+        var interruption = QueueInterruption(character);
+        var emptied = queue.Pending.Count == 0;
+        var reason = queue.Advance(interruption, next =>
         {
-            pendingEnd = (headline, detail, skipped.Count > 0);
-            Stage = RunStage.Return;
-            Headline = L($"{headline}; heading back");
-            Add(detail, skipped.Count > 0);
+            core.Config.Order = next;
+            core.Changed();
+            plans.RebuildCountingScripsAgain();
+            startChecks.Invalidate();
+        }, () => TryStart(queued: true) is { } why ? L($"Couldn't start {plans.Order.Name}: {why}") : null);
+        if (reason == null)
+        {
+            // The player may have removed the last entry after the preceding order finished.
+            if (emptied && CanReturnFromQueue())
+                ReturnAfterOrder(RunPhase.Finished, Headline, Detail, false);
             return;
         }
-        End(RunPhase.Finished, headline, detail, skipped.Count > 0);
+        var headline = L("Order queue stopped");
+        // Ownership and security checks take precedence over a return trip. A recipe that
+        // cannot start still honours the configured destination when travel is safe.
+        if (interruption == null && CanReturnFromQueue() && ReturnAfterOrder(RunPhase.Stopped, headline, reason, true)) return;
+        End(RunPhase.Stopped, headline, reason, true);
+    }
+
+    private bool CanReturnFromQueue() =>
+        !GameState.AreaLoads.Loading && Services.Objects.LocalPlayer is { IsDead: false } && !InDuty && !Scene.Busy
+        && !Services.Condition[ConditionFlag.InCombat] && !Services.Condition[ConditionFlag.Fishing]
+        && Navigator.CantMove == null && OtherPlugins.StartBlocker(RunWork.None) == null
+        && !FullBags.SlotStop(Stock.FreeSlots(), MinFreeSlots, false) && GilLeft is not <= 0;
+
+    private string? QueueInterruption(ulong character)
+    {
+        if (!Services.ClientState.IsLoggedIn) return L("You logged out.");
+        if (!Services.PlayerState.IsLoaded || character == 0 || Services.PlayerState.ContentId != character)
+            return L("The character who started this order is no longer available.");
+        if (core.Activities.Blocker(this) is { } busy) return busy;
+        var max = core.Config.Security.MaxRunMinutes;
+        return limits.Expired(max, DateTime.Now)
+            ? L($"The run reached its time limit of {max} minutes (Security tab).") : null;
     }
 
     /// <summary>The trip after the order: when it's over (or failed), the run ends with the order's result.</summary>
@@ -278,7 +333,7 @@ internal sealed partial class RunEngine
         if (!Home.Finished || pendingEnd is not { } end) return;
         if (Home.Failure is { } why) Add(L($"Couldn't get back: {why}"), true);
         pendingEnd = null;
-        End(RunPhase.Finished, end.Headline, end.Detail, end.Problem);
+        End(end.Phase, end.Headline, end.Detail, end.Problem);
     }
 
     private void End(RunPhase phase, string headline, string detail, bool problem, bool log = true)
@@ -292,8 +347,7 @@ internal sealed partial class RunEngine
             plans.Invalidate();
         }
         Phase = phase;
-        continueQueueFor = !hosted && phase == RunPhase.Finished && !problem && core.Config.OrderQueue.Pending.Count > 0
-            && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : null;
+        continueQueueFor = null;
         EndedAt = DateTime.Now;
         Headline = headline;
         Detail = detail;

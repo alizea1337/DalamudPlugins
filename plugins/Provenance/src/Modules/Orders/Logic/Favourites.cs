@@ -34,6 +34,15 @@ public sealed class OrderQueue
         if (!order.IsEmpty) Pending.Add(order);
     }
 
+    public bool ShouldContinue(bool running, bool hosted, bool failed) => running && !hosted && !failed && Pending.Count > 0;
+
+    public string? Advance(string? interruption, Action<Order> prepare, Func<string?> start)
+    {
+        if (interruption != null || TakeNext() is not { } next) return interruption;
+        prepare(next);
+        return start();
+    }
+
     public Order? TakeNext()
     {
         if (Pending.Count == 0) return null;

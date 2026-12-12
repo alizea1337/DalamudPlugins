@@ -257,7 +257,7 @@ internal sealed class PlanService : IDisposable
 
     /// <summary>
     /// Rebuilds now and counts the collectables of a run's scrip round again for what's missing under the current
-    /// settings (<see cref="Logic.Scrips.ScripHold"/>). Only the run asks for this, when it plans again on resuming;
+    /// settings (<see cref="Logic.Scrips.ScripHold"/>). The run asks for fresh stock and readiness on resume and before a queued start;
     /// an ordinary rebuild never changes a round under way.
     /// </summary>
     public void RebuildCountingScripsAgain()
@@ -265,6 +265,8 @@ internal sealed class PlanService : IDisposable
         // A stock source switched a moment ago: plan with what the new settings count, not the last second's snapshot.
         if (Services.ClientState.IsLoggedIn) (stockSource ?? this).RefreshStock();
         Rebuild(recountScrips: true);
+        if (Catalog is { } catalog)
+            Readiness = Data.Readiness.Check(Plan, catalog, Profile, config(), RotationProblem, Outlook, QualityNote, Order);
     }
 
     /// <summary>The settings that change what a plan asks for.</summary>

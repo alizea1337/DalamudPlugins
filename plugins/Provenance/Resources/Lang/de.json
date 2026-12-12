@@ -4716,5 +4716,8 @@
  "Waiting for the area instance to change": "Warte auf den Instanzwechsel",
  "The instance change could not be confirmed. Close any open menu before resuming.": "Der Instanzwechsel konnte nicht bestätigt werden. Schließe offene Menüs, bevor du fortfährst.",
  "off": "aus",
- "the aetheryte": "den Ätheryten"
+ "the aetheryte": "den Ätheryten",
+ "Load next order": "Nächsten Auftrag laden",
+ "The character who started this order is no longer available.": "Der Charakter, der diesen Auftrag begonnen hat, ist nicht mehr verfügbar.",
+ "Put the next queued order on Plan so you can check and start it.": "Lädt den nächsten Auftrag aus der Warteschlange auf die Planseite, damit du ihn prüfen und starten kannst."
 }

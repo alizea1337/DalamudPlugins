@@ -22,18 +22,18 @@ internal sealed partial class RunEngine
                 if (Stage == RunStage.Hunt) Hunt.InterruptQuiet(CalmInterruption.Knockout);
                 knockedOut = true;
                 knockedOutAt = DateTime.UtcNow;
-                knockOuts++;
+                limits.KnockOut();
                 Gather.Pause();
                 if (Stage == RunStage.Gather) Fish.Pause();
                 CancelNodeTrip();
                 Navigator.Stop();
-                if (knockOuts > MaxKnockOuts)
+                if (limits.KnockOuts > MaxKnockOuts)
                 {
-                    Stop(L($"Knocked out {knockOuts} times; stopping."), true, now: true);
+                    Stop(L($"Knocked out {limits.KnockOuts} times; stopping."), true, now: true);
                     return true;
                 }
                 Headline = L("Knocked out");
-                Add(L($"Knocked out ({knockOuts} of {MaxKnockOuts}); getting back up, then carrying on."), true);
+                Add(L($"Knocked out ({limits.KnockOuts} of {MaxKnockOuts}); getting back up, then carrying on."), true);
             }
             // Give a party member a moment to raise, then take a raise or the home point: only the game's own questions
             // for those (a party invite or anything else is left alone), and never longer than the limit.

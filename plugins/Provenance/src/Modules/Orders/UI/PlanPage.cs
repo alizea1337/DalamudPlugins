@@ -275,6 +275,13 @@ internal sealed class PlanPage : Page
                 }
             ImGui.EndCombo();
         }
+        if (queue.Pending.Count > 0 && (Config.Order.IsEmpty || module.Runs.Phase == Run.RunPhase.Finished)
+            && !module.Runs.Active && Ui.Button(L("Load next order"), Ui.Kind.Secondary, FontAwesomeIcon.FolderOpen,
+                tooltip: L("Put the next queued order on Plan so you can check and start it.")))
+        {
+            Config.Order = queue.TakeNext()!;
+            Changed();
+        }
         for (var i = 0; i < queue.Pending.Count; i++)
         {
             if (Ui.IconButton("##dequeue" + i, FontAwesomeIcon.Times, L("Remove from the queue")))

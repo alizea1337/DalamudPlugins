@@ -63,8 +63,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// </summary>
     private bool ExtractingMateria => Gather.ExtractingMateria || Fish.ExtractingMateria || Crafter.ExtractingMateria;
     private int MaxKnockOuts => core.Config.Security.MaxKnockOuts;
-    /// <summary>Gil in the bags when the run started, for the Security tab's spending limit.</summary>
-    private long startGil;
+    /// <summary>Time, gil and knockouts carried across the orders in this run.</summary>
+    private readonly OrderRunLimits limits = new();
 
     /// <summary>Gil a vendor stop may still spend under the Security tab's limit; null when there's no limit.</summary>
     private long? GilLeft
@@ -73,7 +73,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         {
             var limit = core.Config.Security.MaxGilPerRun;
             if (vendorSpending != null) return vendorSpending.Remaining(limit);
-            return limit > 0 ? Math.Max(0, limit - (startGil - GameState.BagCount(1))) : null;
+            return limit > 0 ? limits.GilLeft(limit, GameState.BagCount(1)) : null;
         }
     }
 
@@ -142,7 +142,6 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private readonly ExtrasCleanup cleanup;
     private bool cleaning;
 
-    private int knockOuts;
     private bool knockedOut;
     private DateTime knockedOutAt;
     private DateTime revivedAt;
@@ -240,7 +239,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private string? headline;
     public string Headline { get => headline ?? L("Not running"); private set => headline = value; }
     public string Detail { get; private set; } = "";
-    public DateTime? StartedAt { get; private set; }
+    public DateTime? StartedAt => limits.StartedAt;
     public DateTime? EndedAt { get; private set; }
     public IReadOnlyList<GatherTarget> Targets { get; private set; } = Array.Empty<GatherTarget>();
     public Crafter Crafter { get; }
@@ -260,7 +259,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// <summary>Where the run was started (for "back to where the run started").</summary>
     private (uint Territory, System.Numerics.Vector3 Position)? startedAt;
     /// <summary>The finished order's result, shown once the trip home is over.</summary>
-    private (string Headline, string Detail, bool Problem)? pendingEnd;
+    private (RunPhase Phase, string Headline, string Detail, bool Problem)? pendingEnd;
     /// <summary>The learn stage is buying books at exchanges before reading them.</summary>
     private bool buyingBooks;
     public IReadOnlyList<RunLogEntry> Log => log;
@@ -337,21 +336,20 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             if (plans.StockAtRunStart != null) plans.StockAtRunStart = null;
             stockAtRunStart = plans.StockEverywhere();
             core.Config.LastLoop = "order";
-            DebugLog.BeginSession("order");
+            if (!queued) DebugLog.BeginSession("order");
         }
         DebugLog.Write("run", $"order \"{plans.Order.Name}\": " + string.Join(", ", plans.Order.Lines.Select(l => $"{l.Quantity}x {l.ItemId}{(l.Hq ? " HQ" : "")}")));
 
-        log.Clear();
+        if (!queued) log.Clear();
         FailedItems = [];
         consumed.Clear();
-        if (!queued) knockOuts = 0;
         knockedOut = false;
         pausedForDuty = false;
         pendingStop = null;
         craftingBetween = false;
         yielding = false;
         NextWindow = null;
-        if (!queued) StartedAt = DateTime.Now;
+        limits.Start(queued, DateTime.Now, hosted || queued ? 0 : GameState.BagCount(1));
         EndedAt = null;
         Detail = "";
         Targets = Array.Empty<GatherTarget>();
@@ -379,7 +377,6 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         placeBetween = false;
         gatheringWait.Reset();
         tripGear.Reset();
-        if (!hosted && !queued) startGil = GameState.BagCount(1);
         Core.Game.Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Core.Game.Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         scripPhase = plans.ScripTasks.Count > 0;
@@ -428,21 +425,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         if (continueQueueFor is { } character)
         {
             continueQueueFor = null;
-            if (Phase == RunPhase.Finished && Services.ClientState.IsLoggedIn && Services.PlayerState.ContentId == character
-                && !core.Activities.AnyActive
-                && core.Config.OrderQueue.TakeNext() is { } nextOrder)
-            {
-                core.Config.Order = nextOrder;
-                core.Changed();
-                plans.RebuildCountingScripsAgain();
-                startChecks.Invalidate();
-                var max = core.Config.Security.MaxRunMinutes;
-                var reason = max > 0 && StartedAt is { } start && DateTime.Now - start >= TimeSpan.FromMinutes(max)
-                    ? L($"The run reached its time limit of {max} minutes (Security tab).")
-                    : TryStart(queued: true);
-                if (reason != null)
-                    End(RunPhase.Stopped, L("Order queue stopped"), L($"Couldn't start {nextOrder.Name}: {reason}"), true);
-            }
+            if (Phase == RunPhase.Finished) AdvanceQueue(character);
             return;
         }
         if (!Active) return;
@@ -481,7 +464,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         if (HandleKnockOut(player.IsDead)) return;
         if (HandleDuty()) return;
         var maxMinutes = core.Config.Security.MaxRunMinutes;
-        if (maxMinutes > 0 && StartedAt is { } began && DateTime.Now - began > TimeSpan.FromMinutes(maxMinutes) && Phase == RunPhase.Running)
+        if (limits.Expired(maxMinutes, DateTime.Now) && Phase == RunPhase.Running)
         {
             Stop(L($"The run reached its time limit of {maxMinutes} minutes (Security tab)."), true);
             return;
