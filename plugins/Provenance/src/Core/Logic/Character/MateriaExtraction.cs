@@ -68,7 +68,6 @@ public sealed class MateriaExtraction
         started = false;
         confirmedAt = null;
         closeUntil = null;
-        closeUntil = null;
     }
 
     /// <summary>Over, with its windows still to close for <see cref="CloseFor"/>.</summary>

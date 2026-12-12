@@ -775,8 +775,6 @@ needs your decision.
 
 ### What do the bug report options on the Tribes page do?
 
-*Include unrecognised question text in Tribes bug reports* is off by default. It records text in diagnostics
-when the active run pauses on an unrecognised question. This can include player names; review before sharing.
 Known reward warnings can be logged without turning it on.
 
 With *Note what the run would do while I do society quests myself (for bug reports)*, while you do a society

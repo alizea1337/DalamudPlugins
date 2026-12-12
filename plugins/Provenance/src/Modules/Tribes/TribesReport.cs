@@ -36,7 +36,7 @@ internal sealed class TribesReport : IReportSection
             r.Line($"State from the game: {(ready ? "yes" : "no")}, seed {Game.Tribes.Seed}, {Game.Tribes.AllowancesLeft} of {Game.Tribes.DailyAllowance} allowances left, "
                    + $"day {Game.Tribes.DayNumber}, resets {Game.Tribes.NextReset:yyyy-MM-dd HH:mm}");
             var t = core.Config.Tribes;
-            r.Line($"Settings: goal {t.Goal?.ToString() ?? "automatic"}, left out [{string.Join(",", t.LeftOut)}], pause for cutscenes {t.PauseForCutscenes}, leave out /say {t.LeaveOutSay}, hand in losing tomestones {t.HandInLosingTomestones}, allow losing seals at full reputation {t.HandInLosingSeals}, log unrecognised questions {t.LogUnrecognisedQuestions}");
+            r.Line($"Settings: goal {t.Goal?.ToString() ?? "automatic"}, left out [{string.Join(",", t.LeftOut)}], pause for cutscenes {t.PauseForCutscenes}, leave out /say {t.LeaveOutSay}, hand in losing tomestones {t.HandInLosingTomestones}, allow losing seals at full reputation {t.HandInLosingSeals}");
             if (ready)
             {
                 var accepted = Game.Tribes.Accepted(tribes);

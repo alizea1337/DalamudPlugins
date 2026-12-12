@@ -317,8 +317,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
     about reputation alone is always answered); *Hand in at full reputation even when Company Seals would
     be lost* (off to start), which only covers warnings listing Reputation at the daily's report. A
     warning listing both Company Seals and Tomestones needs both settings. Unrecognised rewards still
-    need the player's decision. *Include unrecognised question text in Tribes bug reports* (off to start)
-    includes otherwise hidden text for debugging; it may contain player names, so check before sharing; and
+    need the player's decision; and
     *Note what the run would do while I do society quests myself (for bug reports)* (on to start, and only
     active once you've opened the Tribes page). While you do a society quest by hand and no Provenance run is
     going, it notes in the debug log what the run would do, with no player names. Bug reports carry it, which

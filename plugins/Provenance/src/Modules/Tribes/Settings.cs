@@ -26,8 +26,6 @@ public sealed class TribeSettings
     public bool HandInLosingTomestones { get; set; }
     /// <summary>At a daily's report, allow Company Seals to be lost only if the warning also lists Reputation.</summary>
     public bool HandInLosingSeals { get; set; }
-    /// <summary>Include otherwise hidden unrecognised question text in debugging output. Off by default.</summary>
-    public bool LogUnrecognisedQuestions { get; set; }
     /// <summary>The stat wanted from a materia reward, at any grade. Zero uses the usual reward order.</summary>
     public uint PreferredMateriaStat { get; set; }
     /// <summary>

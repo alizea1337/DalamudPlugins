@@ -1511,7 +1511,7 @@ internal sealed unsafe class TribeRun : IActivity
             if (reporting) batch.TurningIn(TurnInOf(row).Npc);
             // The combat job (Settings, Monster drops) is for a fight of a quest accepted as a crafter (the Ixal's).
             stepper.Begin(row, new StepOptions(Settings.PauseForCutscenes, Settings.LeaveOutSay, core.Config.Combat.ClassJob, Settings.HandInLosingTomestones,
-                StopAtReport: !reporting, Carryover: carryover, SealsLost: Settings.HandInLosingSeals, LogUnrecognisedQuestions: Settings.LogUnrecognisedQuestions));
+                StopAtReport: !reporting, Carryover: carryover, SealsLost: Settings.HandInLosingSeals));
             Log(reporting ? L($"Turning in \"{pq.Quest.Name}\".") : L($"Working on \"{pq.Quest.Name}\" ({pq.Quest.Number})."), false);
             return;
         }

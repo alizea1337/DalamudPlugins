@@ -440,13 +440,6 @@ internal sealed class TribesPage : Page
             S.HandInLosingSeals = v;
             Config.Save();
         }
-        v = S.LogUnrecognisedQuestions;
-        if (Ui.Checkbox(L("Include unrecognised question text in Tribes bug reports"), ref v,
-                L("For debugging only. Questions can contain player names. Review the report before sharing it.")))
-        {
-            S.LogUnrecognisedQuestions = v;
-            Config.Save();
-        }
         DrawPreferredMateria();
         v = S.WatchByHand;
         if (Ui.Checkbox(L("Note what the run would do while I do society quests myself"), ref v,

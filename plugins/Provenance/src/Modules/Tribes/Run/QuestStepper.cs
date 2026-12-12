@@ -49,9 +49,8 @@ internal enum StepperState
 /// </param>
 /// <param name="Carryover">The batch's hand-in evidence when this daily was accepted before the reset.</param>
 /// <param name="SealsLost">Whether to hand in a daily at full reputation even when Company Seals would be lost.</param>
-/// <param name="LogUnrecognisedQuestions">Whether to include the text of unrecognised questions in diagnostics.</param>
 internal sealed record StepOptions(bool PauseForCutscenes, bool LeaveOutSay, uint CombatJob = 0, bool TomestonesLost = false, bool StopAtReport = false,
-    CarryoverHandIn? Carryover = null, bool SealsLost = false, bool LogUnrecognisedQuestions = false);
+    CarryoverHandIn? Carryover = null, bool SealsLost = false);
 
 /// <summary>What the quest wants crafted.</summary>
 /// <param name="Product">The item to craft (its recipe for <paramref name="ClassJob"/>, the class the quest was accepted as).</param>
@@ -1778,8 +1777,7 @@ internal sealed unsafe class QuestStepper
                 Wait(0.8);
                 return true;
             }
-            var knownRewardText = losses != StepRules.RewardLoss.None && (losses & StepRules.RewardLoss.Unrecognised) == 0;
-            Note(QuestWindowLog.HeldQuestion(question, knownRewardText, options.LogUnrecognisedQuestions));
+            Note(losses == StepRules.RewardLoss.None ? "unrecognised Yes/No question, left for the player" : $"held reward warning: {losses}");
             var reason = losses switch
             {
                 StepRules.RewardLoss.None => L($"Paused because {Questions.NotOursReason}. Resume afterwards."),
