@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.42.1
+
+**Cosmic progress now belongs to each character**
+
+- **Cosmic.** Mastery and progress for Cosmic exploration are now kept per character. The first character that loads after this update takes over what Provenance had saved before; a second character starts empty and loses nothing. If you play an alt first, the alt gets the old data and your main starts fresh. The old shared Master ticks are removed, so going back to an older version loses them.
+- **For developers.** NavLab can time the ground-map build and list routes between zones. This does not change the plugin.
+
 ## 0.42.0
 
 **Gathering that skips empty spots, GP kept for timed nodes, per-line order choices, and many navigation and crafting fixes**
