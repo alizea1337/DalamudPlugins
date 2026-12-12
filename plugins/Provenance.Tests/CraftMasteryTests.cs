@@ -1,6 +1,6 @@
 using System;
 using System.Linq;
-using System.Text.Json;
+using Newtonsoft.Json;
 using Provenance.Modules.Cosmic.Logic;
 using Xunit;
 
@@ -344,7 +344,7 @@ public class CraftMasteryTests
         Assert.False(selection.IsSelected(first, suits, true));
         selection.MasteryHistory.Report(second, suits, 1050);
 
-        var saved = JsonSerializer.Deserialize<MissionSelection>(JsonSerializer.Serialize(selection))!;
+        var saved = JsonConvert.DeserializeObject<MissionSelection>(JsonConvert.SerializeObject(selection))!;
         MissionSelectionRow[] Offline(ulong owner) => MissionSelectionSnapshot.Capture(owner, 300, -1, Planet.Auxesia, false, [suits, captains],
             _ => throw new InvalidOperationException(), saved.MasteryHistory).For(suits.ClassJob).ToArray();
         Assert.Equal([MissionStanding.DoneInFull, MissionStanding.Done], Offline(first).Select(r => r.Standing));
@@ -358,11 +358,11 @@ public class CraftMasteryTests
     public void Unowned_legacy_scores_stay_in_the_save_without_completing_a_character_s_mission()
     {
         var m = Mission(1535);
-        var old = JsonSerializer.Deserialize<MissionRecord>("""{"BestMasteryStage":2,"MasteryScoreUnread":true,"Runs":[1,0,0,0],"Credits":[150,0,0,0]}""")!;
+        var old = JsonConvert.DeserializeObject<MissionRecord>("""{"BestMasteryStage":2,"MasteryScoreUnread":true,"Runs":[1,0,0,0],"Credits":[150,0,0,0]}""")!;
         Assert.Equal(2, old.BestMasteryStage);
         Assert.True(old.MasteryScoreUnread);
         Assert.Equal(150, CosmicPicker.Credits(m, Tier.None, old));
-        var selection = JsonSerializer.Deserialize<MissionSelection>("""{"Ticked":[1535],"Unticked":[]}""")!;
+        var selection = JsonConvert.DeserializeObject<MissionSelection>("""{"Ticked":[1535],"Unticked":[]}""")!;
         foreach (var owner in new ulong[] { 0, 1, 2 })
         {
             var history = selection.MasteryHistory.For(owner, m.Id);
