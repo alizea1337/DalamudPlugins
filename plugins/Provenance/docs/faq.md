@@ -308,7 +308,9 @@ times as much. When the quickest is on a timed node, the quickest one from a nor
 can gather one), so the run doesn't stand waiting for one window. It gathers whichever it can now, preferring
 open timed nodes, and the round ends as soon as the collectables in your bags pay what is short. Collectables of
 these kinds you already have count too (while *Inventory and crystals* counts as stock). Crafted scrips still use
-one recipe, and fish are not used.
+one recipe. Fishing and spearfishing can join a gathering round when your Fisher can reach the spot and use
+Collector's Glove. The fisher checks each catch against the appraiser's minimum and declines to preserve
+fish below it. Only fish that pay scrips count towards the round.
 
 If every node left is closed for a long while and what you have gathered would already buy something, the run
 turns it in early, buys, and starts the next round.

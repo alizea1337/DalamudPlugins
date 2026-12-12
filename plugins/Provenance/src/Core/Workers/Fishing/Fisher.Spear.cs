@@ -405,6 +405,7 @@ internal sealed unsafe partial class Fisher
     {
         if (wanted.Count == 0 && fish != null) wanted = new List<FishInfo> { fish };
         // Gigged for aetherial reduction: as collectables.
+        spear.MinimumCollectability = minimumCollectability;
         spear.Collect = current is { } ct && collect(ct.ItemId);
         if (current is { } watched) WatchPlainCatches(watched.ItemId);
         spear.Begin(wanted);
@@ -423,6 +424,7 @@ internal sealed unsafe partial class Fisher
     /// </summary>
     private void SpearTick()
     {
+        if (spear.PromptFailed) { Fail(L("A yes/no Provenance doesn't know is up after a catch; answer it, then start again.")); return; }
         var now = DateTime.UtcNow;
         if (spear.Gigs != nodeGigs)
         {

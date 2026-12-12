@@ -431,7 +431,9 @@ internal sealed class PlanService : IDisposable
         var timings = config().Timings;
         var collectableInputs = CollectableInputsFor(config());
         var fishInputs = FishInputsFor();
-        foreach (var task in Logic.Scrips.ScripPlanner.Candidates(currency, missing, catalog.Collectables, JobLevel, o => CanEarnWith(o, catalog), CollectablesHeld).Take(40))
+        // Fish have their own shortlist so adding high-reward catches cannot displace the existing land and craft options.
+        var candidates = Logic.Scrips.ScripPlanner.Candidates(currency, missing, catalog.Collectables, JobLevel, o => CanEarnWith(o, catalog), CollectablesHeld);
+        foreach (var task in candidates.GroupBy(t => t.Option.ClassJobId == FishAccess.Fisher).SelectMany(g => g.Take(40)))
         {
             var plan = Logic.Scrips.ScripPlanner.PlanRound(new[] { task }, catalog, owned, options);
             if (plan.Missing.Count > 0 || plan.Learn.Count > 0) continue;
@@ -454,18 +456,29 @@ internal sealed class PlanService : IDisposable
             if (seconds > 0) effort = seconds / 5.0;
             var timed = plan[task.Option.ItemId]?.Supply == Supply.GatherTimed;
             var zones = catalog.GatherPoints(task.Option.ItemId).Select(p => p.TerritoryId).ToHashSet();
+            if (task.Option.ClassJobId == FishAccess.Fisher && Outlook(task.Option.ItemId) is { } waters)
+            {
+                // A round cannot earn the same scrips it first needs to buy its own bait.
+                if (plan.Lines.Any(l => l.Supply == Supply.Exchange && l.Remaining > 0 && BookOffer(l.ItemId) is { } bait
+                        && GameState.CurrencyCount(bait.CurrencyItemId) < (long)l.Remaining * bait.Cost)) continue;
+                if (task.Count > 0 && plan[task.Option.ItemId]?.Supply != Supply.Fish) continue;
+                zones.UnionWith(waters.Spots.Select(s => s.TerritoryId));
+                timed = waters.Restricted;
+            }
             list.Add(new Logic.Scrips.ScripCandidate(task, effort, timed, zones, seconds > 0));
         }
         return list;
     }
 
-    /// <summary>A collectable the character can make or gather now: level, book, stats and folklore all fine; no fishing.</summary>
+    /// <summary>A collectable the character can make or gather now: level, book, stats, folklore and fishing access checked.</summary>
     private bool CanEarnWith(Logic.Scrips.CollectableOption o, GameCatalog catalog)
     {
         if (stockSource?.NeedsCollectable(o.ItemId) == true) return false;
         // The order wants it as itself: none of it goes to the appraiser.
         if (Order.Lines.Any(l => l.ItemId == o.ItemId && l.Quantity > 0)) return false;
-        if (o.ClassJobId == 18) return false;
+        if (o.ClassJobId == FishAccess.Fisher)
+            return Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded
+                && FishAccess.Learned(FishAccess.Collect, JobLevel(FishAccess.Fisher)) && FishProblem(o.ItemId) == null;
         if (o.Crafted)
         {
             var recipe = catalog.RecipesFor(o.ItemId).FirstOrDefault();

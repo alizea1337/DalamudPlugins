@@ -103,6 +103,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     private Func<IReadOnlySet<uint>> reduceNow = () => new HashSet<uint>();
     /// <summary>Fish caught as collectables (for aetherial reduction), with Collector's Glove on.</summary>
     private Func<uint, bool> collect = _ => false;
+    private Func<uint, int>? minimumCollectability;
     private int collectTries;
     /// <summary>Kept from <see cref="Begin"/> for the contract; no mooch is reported through it (see <see cref="OnUsedAsBait"/> for why).</summary>
     private Action<uint, int> consumed = (_, _) => { };
@@ -286,10 +287,11 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// <param name="consumed">Called when fish the run counts leave the bags as bait (mooch, swimbait): item id, amount.</param>
     /// <param name="reduceNow">Collectables caught to be reduced; reduced between catches as soon as they're in the bags.</param>
     /// <param name="collect">Fish to catch as collectables (for aetherial reduction): Collector's Glove goes on for them.</param>
+    /// <param name="minimumCollectability">Scrip minimum by caught item, including by-catch. Zero keeps any rating.</param>
     /// <param name="restockable">Bait the run can buy more of at a scrip exchange (paying or earning the scrips).</param>
     public void Begin(IEnumerable<GatherTarget> targets, Func<GatherTarget, int> left, Func<IReadOnlySet<uint>> neededCollectables, Action<uint, int> consumed,
         Func<IReadOnlySet<uint>>? reduceNow = null, Func<uint, bool>? collect = null, Func<uint, bool>? restockable = null,
-        bool allowUpkeep = true)
+        bool allowUpkeep = true, Func<uint, int>? minimumCollectability = null)
     {
         if (ManualGear) { Fail(L("Finish your current fishing session before resuming.")); return; }
         this.restockable = restockable ?? (_ => false);
@@ -300,6 +302,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         this.consumed = consumed;
         this.reduceNow = reduceNow ?? (() => new HashSet<uint>());
         this.collect = collect ?? (_ => false);
+        this.minimumCollectability = minimumCollectability;
         collectTries = 0;
         travel.Cancel();
         shopper.Cancel();
@@ -870,7 +873,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// <summary>Starts watching a fish caught for reduction for normal catches (see <see cref="ObservePlainCatches"/>).</summary>
     private void WatchPlainCatches(uint itemId)
     {
-        if (collect(itemId)) plainCatches.Watch(itemId, GameState.BagCount(itemId, false), GameState.Collectables(itemId).Count);
+        if (collect(itemId) && (minimumCollectability?.Invoke(itemId) ?? 0) == 0) plainCatches.Watch(itemId, GameState.BagCount(itemId, false), GameState.Collectables(itemId).Count);
     }
 
     /// <summary>

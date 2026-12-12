@@ -74,6 +74,9 @@ internal sealed record AnglerJob(
     /// </summary>
     public uint FallbackBait { get; init; } = FishAccess.VersatileLure;
 
+    /// <summary>The appraiser's minimum for each fish this round will turn in; other catches are kept as usual.</summary>
+    public Func<uint, int>? MinimumCollectability { get; init; }
+
     /// <summary>A worker that protects manual casts records each accepted cast before waiting for the game's stance.</summary>
     public FishingGearOwnership? Ownership { get; init; }
 
@@ -354,60 +357,60 @@ internal sealed unsafe class Angler : IDisposable
         nextDecision = DateTime.MinValue;
     }
 
-    /// <summary>
-    /// The fixed pieces of the game's collectable question (Addon sheet, in the game's language; the game fills in the
-    /// collectability between them), with their spaces taken out. Empty when it can't be read.
-    /// </summary>
-    private static readonly Lazy<string[]> CollectableText = new(() =>
+    /// <summary>The whole localised Addon question with its single numeric argument; formatting carries no text.</summary>
+    private static readonly Lazy<FishCollectability?> CollectableText = new(() =>
     {
         try
         {
             var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRowOrDefault(CollectableQuestion);
-            if (row == null) return Array.Empty<string>();
-            var pieces = new List<string>();
-            var piece = new System.Text.StringBuilder();
+            if (row == null) return null;
+            var text = new System.Text.StringBuilder();
+            string? before = null;
             foreach (var payload in row.Value.Text)
             {
                 if (payload.Type == Lumina.Text.ReadOnly.ReadOnlySePayloadType.Text)
+                    text.Append(System.Text.Encoding.UTF8.GetString(payload.Body.Span));
+                else if (payload.MacroCode == Lumina.Text.Payloads.MacroCode.Num)
                 {
-                    piece.Append(System.Text.Encoding.UTF8.GetString(payload.Body.Span));
-                    continue;
+                    if (before != null) return null;
+                    before = text.ToString();
+                    text.Clear();
                 }
-                pieces.Add(Squash(piece.ToString()));
-                piece.Clear();
+                else if (payload.MacroCode is not (Lumina.Text.Payloads.MacroCode.ColorType or Lumina.Text.Payloads.MacroCode.EdgeColorType
+                    or Lumina.Text.Payloads.MacroCode.NewLine or Lumina.Text.Payloads.MacroCode.NonBreakingSpace)) return null;
             }
-            pieces.Add(Squash(piece.ToString()));
-            // The question itself: the first piece long enough to tell it apart (the lines under it may sit in their own text).
-            return pieces.Where(x => x.Length >= 6).Take(1).ToArray();
+            return before == null ? null : new FishCollectability(before, text.ToString());
         }
         catch (Exception e)
         {
             Services.Log.Warning(e, "[Angler] Couldn't read the collectable question");
-            return Array.Empty<string>();
+            return null;
         }
     });
 
-    private static string Squash(string text) => new(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
+    internal static bool? CollectablePrompt() => CollectablePrompt(null, out _);
 
-    /// <summary>
-    /// Whether the yes/no up (and ready) is the game's collectable question: true, false (another question), or null (none
-    /// ready yet). A question whose text can't be read, or a game text that can't be read, isn't answered.
-    /// </summary>
-    internal static bool? CollectablePrompt()
+    /// <summary>Null while no prompt is ready, false when unrecognised. The fish in SelectYesno can be by-catch.</summary>
+    internal static bool? CollectablePrompt(Func<uint, int>? minimum, out bool keep)
     {
-        var yesno = Interact.Ready("SelectYesno");
-        if (yesno == null) return null;
-        var known = CollectableText.Value;
-        if (known.Length == 0) return false;
-        try
+        keep = true;
+        var window = Interact.Ready("SelectYesno");
+        if (window == null) return null;
+        if (CollectableText.Value is not { } question) return false;
+        var threshold = 0;
+        if (minimum != null)
         {
-            var text = Squash(new AddonMaster.SelectYesno((nint)yesno).Text);
-            return known.All(k => text.Contains(k, StringComparison.Ordinal));
+            const int itemSlot = 14;
+            if (window->AtkValues == null || window->AtkValuesCount <= itemSlot
+                || window->AtkValues[itemSlot].Type != FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.UInt) return false;
+            var (id, _) = RodHooks.BaseId(window->AtkValues[itemSlot].UInt);
+            if (id == 0 || Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(id) is not { IsCollectable: true }) return false;
+            threshold = minimum(id);
         }
-        catch (Exception)
-        {
-            return false;
-        }
+        var prompt = new AddonMaster.SelectYesno((nint)window).Text;
+        if (question.Keep(prompt, threshold) is not { } answer) return false;
+        keep = answer;
+        return true;
     }
 
     /// <summary>The Cast action can be used where the player stands.</summary>
@@ -465,28 +468,21 @@ internal sealed unsafe class Angler : IDisposable
         if (read.State == FishingState.ConfirmingCollectable)
         {
             if (now < lockUntil) return;
-            switch (CollectablePrompt())
+            var known = CollectablePrompt(job?.MinimumCollectability, out var keep);
+            if (known == true && (keep ? Interact.Yes() : Interact.No()))
             {
-                case true:
-                    unknownPromptSince = null;
-                    if (Interact.Yes())
-                    {
-                        DebugLog.Write("fish", "kept the catch at the collectable question");
-                        Lock(now);
-                    }
-                    return;
-                case false:
-                    if (unknownPromptSince == null) Services.Log.Warning("[Angler] A yes/no that isn't the collectable question is up at the catch; left alone");
-                    unknownPromptSince ??= now;
-                    if (now - unknownPromptSince > UnknownPromptLimit)
-                    {
-                        unknownPromptSince = null;
-                        Fail(L("A yes/no Provenance doesn't know is up after a catch; answer it, then start again."));
-                    }
-                    return;
-                default:
-                    return;
+                unknownPromptSince = null;
+                DebugLog.Write("fish", keep ? "kept the collectable catch" : "declined a catch below the appraiser's minimum");
+                Lock(now);
+                return;
             }
+            unknownPromptSince ??= now;
+            if (now - unknownPromptSince > UnknownPromptLimit)
+            {
+                unknownPromptSince = null;
+                Fail(L("A yes/no Provenance doesn't know is up after a catch; answer it, then start again."));
+            }
+            return;
         }
         unknownPromptSince = null;
 
