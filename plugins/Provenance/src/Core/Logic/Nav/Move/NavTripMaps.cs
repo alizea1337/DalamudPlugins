@@ -112,6 +112,8 @@ public sealed class NavTripMaps : ITripMaps
 
     public Vector3? Lift(Vector3 point, AirMode mode) => maps.Air is { } air && air.Snap(point, mode, out var free) ? free : null;
 
+    public Vector3? DiveSurface(Vector3 free) => maps.Air?.DiveSurface(free);
+
     public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from)
         => maps.Air is { } air && air.Snap(point, mode, from, out var free) ? free : null;
 

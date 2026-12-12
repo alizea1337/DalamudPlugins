@@ -212,6 +212,17 @@ public sealed class AirMap
         return LowOf(place) - Settings.Margin;
     }
 
+    /// <summary>The waterline of a paired air and water column, between its two clearance margins.</summary>
+    internal Vector3? DiveSurface(Vector3 free)
+    {
+        var here = Locate(free, AirMode.Either);
+        if (here < 0) return null;
+        var other = Through(here, ColumnAt(free.X, free.Z));
+        if (other < 0) return null;
+        var y = (HighOf(Math.Min(here, other)) + LowOf(Math.Max(here, other))) / 2;
+        return new Vector3(free.X, y, free.Z);
+    }
+
     /// <summary>Whether a path that moves this way can lead from one region to the other.</summary>
     public bool Joined(int regionA, int regionB, AirMode mode)
     {

@@ -177,7 +177,7 @@ public sealed record TripTimeModel
 
     /// <summary>
     /// Whether the character is on its mount along each leg of a plan, by the rules <see cref="Estimate"/> prices it by: mounted at
-    /// the start or mounting first, on for every flight, off after a link and after a jump or a drop that isn't safe mounted.
+    /// the start or mounting first, on for every flight except a swim, off after a link and after a jump or a drop that isn't safe mounted.
     /// </summary>
     internal static bool[] MountedOn(TripPlan plan, TripRequest request)
     {
@@ -186,7 +186,7 @@ public sealed record TripTimeModel
         for (var i = 0; i < on.Length; i++)
         {
             var leg = plan.Legs[i];
-            if (leg.Kind == LegKind.Fly) mounted = true;
+            if (leg.RequiresMount) mounted = true;
             on[i] = mounted;
             if (leg.Kind == LegKind.Link) mounted = false;
             else if (leg is { Kind: LegKind.Crossing, Crossing: { } crossing } && !crossing.MountedSafe && crossing.Kind is LinkKind.Jump or LinkKind.Drop)
@@ -228,7 +228,7 @@ public sealed record TripTimeModel
             switch (leg.Kind)
             {
                 case LegKind.Fly:
-                    if (!mounted)
+                    if (leg.RequiresMount && !mounted)
                     {
                         times.Add(TripTimeKind.Mount, MountSeconds);
                         mounted = true;

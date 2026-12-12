@@ -137,7 +137,7 @@ public readonly record struct RouteRisk(float Jumps = 0, float Drops = 0, float 
         foreach (var leg in plan.Legs)
             switch (leg.Kind)
             {
-                case LegKind.Fly:
+                case LegKind.Fly when leg.RequiresMount:
                     mounted = true;
                     break;
                 case LegKind.Link when mounted:

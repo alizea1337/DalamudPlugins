@@ -815,16 +815,44 @@ public class NavMoveTripTests
         Assert.True(held == 0, $"Hovered {held} frames after the lift let go short of its corner.");
     }
 
-    [Fact]
-    public void AStraightDiveUnderWaterKeepsItsPush()
+    [Theory]
+    [InlineData(1.5f, true)]
+    [InlineData(5f, true)]
+    [InlineData(1.5f, false)]
+    public void ASwimmerMustSurfaceBeforeTheTripIsDone(float range, bool surfaces)
+    {
+        var sim = new Sim { Diving = true, Speed = 5f };
+        var goal = new Vector3(0, 7, 0);
+        var leg = new TripLeg(LegKind.Fly, [Vector3.Zero, new(0, 5.5f, 0), goal], AirMode.Dive) { Surface = true };
+        var request = Request(goal, mayFly: true, range: range) with { Diving = true, MayMount = false };
+        var trip = Started(sim, request, new TripPlan([leg], false, "", null));
+
+        sim.Run(trip, 4, _ => sim.At.Y >= goal.Y);
+        Assert.False(trip.Over);
+        Assert.True(sim.At.Y >= goal.Y);
+        sim.At = goal;
+        sim.Speed = 0;
+        sim.Diving = !surfaces;
+        sim.Run(trip, 3);
+        Assert.Equal(surfaces ? TripPhase.Done : TripPhase.Failed, trip.Phase);
+        Assert.Empty(sim.Presses);
+        Assert.DoesNotContain(sim.Orders, o => o.Lift);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AStraightDiveUnderWaterKeepsItsPush(bool mounted)
     {
         // Whether the game moves a swimmer on up or down alone is unconfirmed: under water a straight dive isn't put in as a lift.
-        var sim = new Sim { Mounted = true, Diving = true, Speed = 10f, Facing = 1.2f };
+        var sim = new Sim { Mounted = mounted, Diving = true, Speed = 10f, Facing = 1.2f };
         var goal = new Vector3(0, -30, 0);
         var plan = new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, goal], AirMode.Dive)], false, "", null);
-        var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { Diving = true }, plan);
+        var trip = Started(sim, Request(goal, mayFly: true, mounted: mounted) with { Diving = true, MayMount = mounted }, plan);
 
         sim.Run(trip, 6);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.DoesNotContain(sim.Orders, o => o.Press == TripPress.Mount);
         Assert.Contains(sim.Orders, o => o.Move && MathF.Abs(o.Pitch + MathF.PI / 2) < 0.001f);
         Assert.DoesNotContain(sim.Orders, o => o.Lift);
     }

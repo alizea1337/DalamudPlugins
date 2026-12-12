@@ -38,6 +38,9 @@ public interface ITripMaps
     /// <summary>The free space nearest a point that a flight from <paramref name="from"/> can reach.</summary>
     Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from);
 
+    /// <summary>The waterline paired with this free point, if the map permits crossing it.</summary>
+    Vector3? DiveSurface(Vector3 free) => null;
+
     /// <summary>A flight between two free points.</summary>
     AirPath Fly(Vector3 from, Vector3 to, AirMode mode);
 
@@ -248,6 +251,12 @@ public enum LegKind : byte { Walk, Fly, Link, Crossing }
 public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMode Mode = AirMode.Fly, bool Land = false, NavLink? Link = null, int Drop = -1,
     GroundLink? Crossing = null)
 {
+    /// <summary>An unmounted swim that ends by crossing the waterline.</summary>
+    public bool Surface { get; init; }
+
+    /// <summary>Water-only legs can be swum unmounted.</summary>
+    internal bool RequiresMount => Kind == LegKind.Fly && Mode != AirMode.Dive;
+
     /// <summary>A link taken, from its holder's spot to where it puts the character.</summary>
     public static TripLeg Taking(NavLink link) => new(LegKind.Link, new[] { link.From, link.To }, Link: link);
 
@@ -1577,13 +1586,18 @@ public static class TripPlanner
     private static async Task<(TripPlan? Plan, string Why, FlightMade? Made)> Flown(ITripMaps maps, TripRequest r, Vector3 ground, CancellationToken cancel, Turns turns,
         TripVariation variation, TripTimeModel model)
     {
-        var mode = r.Diving ? AirMode.Either : AirMode.Fly;
+        // Spearfishing closes the last few yalms unmounted. A swimmer cannot fly over a gap in the water.
+        var swimming = r.Diving && !r.Mounted && !r.MayMount;
+        var mode = swimming ? AirMode.Dive : r.Diving ? AirMode.Either : AirMode.Fly;
         var lifted = r.InAir ? r.From : r.From + new Vector3(0, 1, 0);
         // The current medium is known when already diving. An air-only start on the far side of the
         // surface would skip the transition, even though the rest of the route may surface and fly.
         if (maps.Lift(lifted, r.Diving ? AirMode.Dive : mode) is not { } start)
             return (null, r.Diving ? L("there's no mapped water where you're diving") : L("there's no open air to take off into here"), null);
-        var goal = maps.AirNear(r.To + new Vector3(0, 1, 0), mode, start);
+        var goal = maps.AirNear(swimming ? r.To : r.To + Vector3.UnitY, mode, start);
+        var surface = swimming && goal is { } water ? SurfaceGoal(maps, water, r) : null;
+        if (swimming && surface == null && (goal == null || Vector3.Distance(goal.Value, r.To) > r.Range))
+            return (null, L("the flight map found no route"), null);
         if (goal == null && !r.Diving)
         {
             // Under water: a dive may reach it.
@@ -1610,6 +1624,8 @@ public static class TripPlanner
                 AirReason.SearchLimit => L("the flight search gave up"),
                 _ => L("the flight map found no route"),
             }, null);
+        if (swimming)
+            return (new TripPlan([Along(path, mode, null, turns, takeOff, surface)], false, "", null), "", null);
         var (plan, why) = await Finish(maps, r, path, mode, ground, cancel, turns, variation, takeOff).ConfigureAwait(false);
         return (plan, why, new FlightMade(start, end, mode, ground, path));
     }
@@ -1651,13 +1667,14 @@ public static class TripPlanner
     /// straight above the start) and the first flight direction after them, used to join a moving trip; the corner over the landing
     /// (its final hover is mandatory) and every corner where the flight goes into or out of water.
     /// </summary>
-    private static TripLeg Along(AirPath path, AirMode mode, Vector3? landing, Turns turns, Departure takeOff)
+    private static TripLeg Along(AirPath path, AirMode mode, Vector3? landing, Turns turns, Departure takeOff, Vector3? surface = null)
     {
         var before = takeOff.Corners.Count;
         var points = new List<Vector3>(path.Points.Count + before + 1);
         points.AddRange(takeOff.Corners);
         foreach (var p in path.Points) points.Add(p.Position);
         if (landing is { } at) points.Add(at + new Vector3(0, Hover, 0));
+        if (surface is { } top) points.Add(top);
         var pinned = new HashSet<int>();
         for (var i = 1; i < points.Count - 1; i++)
         {
@@ -1666,7 +1683,8 @@ public static class TripPlanner
             if (j < 2 || j >= path.Points.Count - 1 || path.Points[j - 1].Medium != path.Points[j].Medium || path.Points[j].Medium != path.Points[j + 1].Medium)
                 pinned.Add(i);
         }
-        return new TripLeg(LegKind.Fly, points, mode, Land: landing.HasValue) { Turn = turns.Flying, Pinned = pinned, Ramp = takeOff.Ramp };
+        return new TripLeg(LegKind.Fly, points, mode, Land: landing.HasValue)
+            { Turn = turns.Flying, Pinned = pinned, Ramp = takeOff.Ramp, Surface = surface.HasValue };
     }
 
     /// <summary>
@@ -1694,6 +1712,11 @@ public static class TripPlanner
         return tight.Plan == null && first.Plan != null ? first : tight;
     }
 
+    // Only the waterline itself is a surface destination. Never use a swim as a landing for a goal on shore.
+    private static Vector3? SurfaceGoal(ITripMaps maps, Vector3 free, TripRequest request)
+        => maps.DiveSurface(free) is { } top && MathF.Abs(top.Y - request.To.Y) <= 0.25f
+            && Vector3.Distance(top, request.To) <= MathF.Min(request.Range, Beside) ? top : null;
+
     private static async Task<(TripPlan? Plan, string Why)> FinishWith(ITripMaps maps, TripRequest r, AirPath air, AirMode mode, Vector3 ground,
         CancellationToken cancel, Turns turns, TripVariation variation, Departure takeOff, LandingRule rule, bool keepSide)
     {
@@ -1703,6 +1726,8 @@ public static class TripPlanner
         TripPlan? direct = null;
         var below = end.Medium == AirMedium.Air ? maps.GroundUnder(end.Position, LandDepth) : new NavAnswer<float?>(NavStatus.Ready, null);
         if (!below.IsReady) return (NotAnswered(below.Status, L("the ground where the flight lands")), "");
+        if (below.Value == null && end.Medium == AirMedium.Air && SurfaceGoal(maps, end.Position, r) is { } top)
+            below = new NavAnswer<float?>(NavStatus.Ready, top.Y);
         var airborneGoal = below.Value == null;
         // The ground under the flight's end refused this trip: where the goal can be reached from the air, the flight may end there.
         var refusedBelow = below.Value is { } under && Refused(new Vector3(end.Position.X, under, end.Position.Z), variation);

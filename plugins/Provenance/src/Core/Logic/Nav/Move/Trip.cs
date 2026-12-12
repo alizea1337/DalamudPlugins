@@ -157,6 +157,8 @@ public sealed partial class Trip
     /// the goal itself is out of reach (behind a counter), that end is as close as the map gets and is walked to.
     /// </summary>
     private const float EndArrive = 0.5f;
+    private const double SurfaceLimit = 2;
+    private double? surfacingSince;
     /// <summary>The trip's time limit: this, plus three times the time its length takes at <see cref="SlowSpeed"/>.</summary>
     private const double BaseLimit = 30, SlowSpeed = 5, LongestLimit = 900;
     /// <summary>Steepest pitch while also travelling towards a corner horizontally.</summary>
@@ -680,6 +682,7 @@ public sealed partial class Trip
         deadline += dt;
         phaseSince += dt;
         triedAt += dt;
+        surfacingSince += dt;
         pauseUntil += dt;
         if (!double.IsNaN(planSince)) planSince += dt;
         Hold(now);
@@ -1233,7 +1236,20 @@ public sealed partial class Trip
             Fail(L("Moved past the standing position."));
             return TripOrder.Still();
         }
-        if (f.Arrived || AtTheGoal(f, s.Position) || OverTheSpot(f, s.Position))
+        // A swimmer can be within reach of the surface and still under water. Follow the route into
+        // the mapped crossing before pushing straight up, then wait for the game to report surfacing.
+        var surfacing = legs[leg].Surface && s.Diving;
+        if (surfacing && f.Arrived)
+        {
+            surfacingSince ??= s.Time;
+            if (s.Time - surfacingSince.Value >= SurfaceLimit || Across(s.Position, f.End) > 0.6f)
+            {
+                Fail(L("Took too long to get there."), retryable: true);
+                return TripOrder.Still();
+            }
+            return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false);
+        }
+        if (f.Arrived || !surfacing && AtTheGoal(f, s.Position) || OverTheSpot(f, s.Position))
         {
             var current = legs[leg];
             if (current.Kind == LegKind.Fly && current.Land)
@@ -1816,6 +1832,7 @@ public sealed partial class Trip
         if (phase is TripPhase.StepAside or TripPhase.Replanning) LedgeOutcome("a new way was worked out before it came down");
         Phase = phase;
         phaseSince = now;
+        surfacingSince = null;
         tries = 0;
         descentLow = float.NaN;
         hop = Hop.None;

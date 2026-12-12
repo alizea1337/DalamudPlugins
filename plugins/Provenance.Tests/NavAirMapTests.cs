@@ -568,6 +568,51 @@ public class NavAirMapTests
     }
 
     [Fact]
+    public async Task ASpearfishingApproachSwimsToTheNodeWithoutRemountingOrFlying()
+    {
+        var map = AirMapBuilder.Build(Ground().Floor(8, 8, 24, 24, 11, DiveWater).Build());
+        using var ground = new GroundMap(GroundSettings.Game);
+        var maps = new LoadedTripMaps(ground, map, ZoneFixes.Empty);
+        var request = new TripRequest(new(12, 8, 12), new(12, 3, 12), 1.5f,
+            MayFly: true, MayMount: false, Mounted: false, Flying: false, Diving: true);
+        var trip = await TripPlanner.Plan(maps, request, CancellationToken.None);
+        Assert.Null(trip.Failure);
+        Assert.False(trip.MountFirst);
+        Assert.Equal(0.0, trip.Estimate![TripTimeKind.Mount]);
+        Assert.Equal(0f, trip.Risk.Mounted);
+        var leg = Assert.Single(trip.Legs);
+        Assert.Equal(AirMode.Dive, leg.Mode);
+        Assert.False(leg.Land);
+        Assert.InRange(Vector3.Distance(leg.Points[^1], request.To), 0, request.Range);
+
+        var above = await TripPlanner.Plan(maps, request with { To = new(12, 15, 12) }, CancellationToken.None);
+        Assert.NotNull(above.Failure);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ATripCanEndOnTheMappedWaterSurface(bool mounted)
+    {
+        var scene = Ground().Floor(8, 8, 24, 24, 11, DiveWater).Build();
+        var map = AirMapBuilder.Build(scene);
+        using var ground = new GroundMap(GroundSettings.Game);
+        var builder = new GroundTileBuilder(ground.Settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, ground.Settings))
+            ground.Add(builder.Build(scene, tile));
+        var maps = new LoadedTripMaps(ground, map, ZoneFixes.Empty);
+        var request = new TripRequest(new(12, 4, 12), new(18, 11, 12), 1.5f,
+            MayFly: true, MayMount: mounted, Mounted: mounted, Flying: false, Diving: true);
+        var trip = await TripPlanner.Plan(maps, request, CancellationToken.None);
+        Assert.Null(trip.Failure);
+        Assert.False(trip.MountFirst);
+        var leg = Assert.Single(trip.Legs);
+        Assert.Equal(mounted, leg.Land);
+        Assert.Equal(!mounted, leg.Surface);
+        Assert.InRange(Vector3.Distance(leg.Points[^1], request.To), 0, request.Range);
+    }
+
+    [Fact]
     public void FlyingOrDivingCrossesTheWatersTopOnce()
     {
         var scene = Sea();
