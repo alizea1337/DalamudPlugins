@@ -41,6 +41,9 @@ public sealed class PlainCatchWatch
         public int? LastPaying;
         /// <summary>Normal ones seen at the last look, not yet sure: the game may still turn them into collectables.</summary>
         public int Pending;
+        // A rated fish may also appear one look before its landing. A paying arrival already reset the streak.
+        public int PendingRated;
+        public bool PendingPaid;
         /// <summary>Landings meant as collectables whose fish haven't been matched with an arrival yet, and for how many looks.</summary>
         public int Landed, LandedLooks;
         public bool GaveUp;
@@ -80,7 +83,8 @@ public sealed class PlainCatchWatch
         e.LastPlain = plain;
         e.LastCollectables = collectables;
         e.LastPaying = paying;
-        e.Pending = e.Landed = e.LandedLooks = 0;
+        e.Pending = e.PendingRated = e.Landed = e.LandedLooks = 0;
+        e.PendingPaid = false;
     }
 
     /// <summary>
@@ -93,6 +97,8 @@ public sealed class PlainCatchWatch
         if (!fish.TryGetValue(itemId, out var e)) return default;
         var newCollectables = System.Math.Max(0, collectables - e.LastCollectables);
         var turned = System.Math.Min(e.Pending, System.Math.Min(newCollectables, System.Math.Max(0, e.LastPlain - plain)));
+        var late = System.Math.Min(e.PendingRated, e.Landed);
+        e.Landed -= late;
         var newPlain = System.Math.Min(e.Pending - turned, e.Landed);
         var caughtCollectables = System.Math.Min(e.Landed - newPlain, newCollectables);
         // Each normal one counted, and each collectable that came, used up a landing; one that never shows stops vouching.
@@ -106,7 +112,9 @@ public sealed class PlainCatchWatch
         {
             e.LastPaying = count;
             if (count > prior) e.InARow = 0;
-            else e.InARow += newPlain + caughtCollectables;
+            else e.InARow += newPlain + caughtCollectables + (e.PendingPaid ? 0 : late);
+            e.PendingRated = newCollectables - caughtCollectables;
+            e.PendingPaid = count > prior;
             if (e.GaveUp || e.InARow < ScripLimit) return new(newPlain, newCollectables, PlainCatchStep.None);
             e.GaveUp = true;
             return new(newPlain, newCollectables, PlainCatchStep.GiveUp);

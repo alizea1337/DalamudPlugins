@@ -19,6 +19,24 @@ public class FishCollectabilityTests
         => Assert.Equal(expected, new FishCollectability("Preserve with ", "?").Keep(text, minimum));
 
     [Fact]
+    public void Scrip_bags_can_update_one_look_before_the_landing()
+    {
+        var watch = new PlainCatchWatch();
+        watch.Watch(42, 0, 0, 0);
+        PlainCatchStep Catch(int total)
+        {
+            watch.Observe(42, 0, total, 1);
+            watch.Landed(42, 1);
+            var step = watch.Observe(42, 0, total, 1).Step;
+            for (int i = 0; i < PlainCatchWatch.LandingLooks; i++) watch.Observe(42, 0, total, 1);
+            return step;
+        }
+        // The first catch pays, only the following ones count towards the limit.
+        for (int i = 1; i <= PlainCatchWatch.ScripLimit; i++) Assert.Equal(PlainCatchStep.None, Catch(i));
+        Assert.Equal(PlainCatchStep.GiveUp, Catch(PlainCatchWatch.ScripLimit + 1));
+    }
+
+    [Fact]
     public void Repeated_unpaid_fish_are_bounded_but_a_paying_catch_resets_the_count()
     {
         var watch = new PlainCatchWatch();
