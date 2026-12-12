@@ -1507,7 +1507,7 @@ internal sealed unsafe class Crafter
         log(L($"Crafted {name} ({doneThisJob} of {Current.Crafts})."), false);
         var latestQuality = seenStep > stepIndexBefore ? seenQuality : -1;
         DebugLog.Write("crafter", $"quality evidence: recipe {Current.Recipe.RecipeId}, planned {rotationQuality}, "
-            + $"recipe maximum {planned?.MaxQuality ?? -1}, last observed {seenQuality} at step {seenStep}, confirmed final {latestQuality}");
+            + $"solver quality target {planned?.MaxQuality ?? -1}, last observed {seenQuality} at step {seenStep}, confirmed final {latestQuality}");
         if (watch is { } w)
         {
             watch = null;
