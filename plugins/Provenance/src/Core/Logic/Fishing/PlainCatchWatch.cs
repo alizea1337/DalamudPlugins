@@ -29,6 +29,8 @@ public sealed class PlainCatchWatch
 {
     /// <summary>Normal catches in a row (no collectable between them) that give a fish up.</summary>
     public const int GiveUpAfter = 2;
+    // Low ratings are expected occasionally. Bound consecutive non-paying catches per scrip target.
+    public const int ScripLimit = 6;
 
     /// <summary>Looks a landing may wait for its fish to show in the bags before it no longer vouches for one.</summary>
     public const int LandingLooks = 3;
@@ -36,6 +38,7 @@ public sealed class PlainCatchWatch
     private sealed class Entry
     {
         public int LastPlain, LastCollectables, InARow, Plain;
+        public int? LastPaying;
         /// <summary>Normal ones seen at the last look, not yet sure: the game may still turn them into collectables.</summary>
         public int Pending;
         /// <summary>Landings meant as collectables whose fish haven't been matched with an arrival yet, and for how many looks.</summary>
@@ -51,9 +54,9 @@ public sealed class PlainCatchWatch
     public void Clear() => fish.Clear();
 
     /// <summary>Starts watching a fish with what the bags hold now; a fish already watched keeps its count.</summary>
-    public void Watch(uint itemId, int plain, int collectables)
+    public void Watch(uint itemId, int plain, int collectables, int? paying = null)
     {
-        if (!fish.ContainsKey(itemId)) fish[itemId] = new Entry { LastPlain = plain, LastCollectables = collectables };
+        if (!fish.ContainsKey(itemId)) fish[itemId] = new Entry { LastPlain = plain, LastCollectables = collectables, LastPaying = paying };
     }
 
     /// <summary>
@@ -71,11 +74,12 @@ public sealed class PlainCatchWatch
     /// Starts afresh from what the bags hold now, keeping the counts: after a pause, what came and went meanwhile (the
     /// player's own fishing or shopping) isn't the fisher's.
     /// </summary>
-    public void Rebase(uint itemId, int plain, int collectables)
+    public void Rebase(uint itemId, int plain, int collectables, int? paying = null)
     {
         if (!fish.TryGetValue(itemId, out var e)) return;
         e.LastPlain = plain;
         e.LastCollectables = collectables;
+        e.LastPaying = paying;
         e.Pending = e.Landed = e.LandedLooks = 0;
     }
 
@@ -84,22 +88,32 @@ public sealed class PlainCatchWatch
     /// after it came in, unless it went again as a collectable came (turned into one at the game's question), and only
     /// as far as a landing vouches for it (the catch has surely been reported by then, whichever came first).
     /// </summary>
-    public PlainCatchObservation Observe(uint itemId, int plain, int collectables)
+    public PlainCatchObservation Observe(uint itemId, int plain, int collectables, int? paying = null)
     {
         if (!fish.TryGetValue(itemId, out var e)) return default;
         var newCollectables = System.Math.Max(0, collectables - e.LastCollectables);
         var turned = System.Math.Min(e.Pending, System.Math.Min(newCollectables, System.Math.Max(0, e.LastPlain - plain)));
         var newPlain = System.Math.Min(e.Pending - turned, e.Landed);
+        var caughtCollectables = System.Math.Min(e.Landed - newPlain, newCollectables);
         // Each normal one counted, and each collectable that came, used up a landing; one that never shows stops vouching.
         e.Landed = System.Math.Max(0, e.Landed - newPlain - newCollectables);
         if (e.Landed > 0 && ++e.LandedLooks >= LandingLooks) e.Landed = e.LandedLooks = 0;
         e.Pending = System.Math.Max(0, plain - e.LastPlain);
         e.LastPlain = plain;
         e.LastCollectables = collectables;
+        e.Plain += newPlain;
+        if (paying is { } count && e.LastPaying is { } prior)
+        {
+            e.LastPaying = count;
+            if (count > prior) e.InARow = 0;
+            else e.InARow += newPlain + caughtCollectables;
+            if (e.GaveUp || e.InARow < ScripLimit) return new(newPlain, newCollectables, PlainCatchStep.None);
+            e.GaveUp = true;
+            return new(newPlain, newCollectables, PlainCatchStep.GiveUp);
+        }
         // A collectable shows the glove works: a normal one before it was a one-off.
         if (newCollectables > 0) e.InARow = 0;
         if (newPlain == 0) return new(0, newCollectables, PlainCatchStep.None);
-        e.Plain += newPlain;
         e.InARow += newPlain;
         if (e.GaveUp) return new(newPlain, newCollectables, PlainCatchStep.None);
         if (e.InARow < GiveUpAfter) return new(newPlain, newCollectables, PlainCatchStep.CheckGlove);

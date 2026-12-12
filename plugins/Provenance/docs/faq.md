@@ -309,8 +309,8 @@ can gather one), so the run doesn't stand waiting for one window. It gathers whi
 open timed nodes, and the round ends as soon as the collectables in your bags pay what is short. Collectables of
 these kinds you already have count too (while *Inventory and crystals* counts as stock). Crafted scrips still use
 one recipe. Fishing and spearfishing can join a gathering round when your Fisher can reach the spot and use
-Collector's Glove. The fisher checks each catch against the appraiser's minimum and declines to preserve
-fish below it. Only fish that pay scrips count towards the round.
+Collector's Glove. The fisher declines a collectable only when its rating falls short for every possible
+collectable at that spot. When a catch could be useful by-catch, the fisher keeps it. Only fish that pay scrips count towards the round.
 
 If every node left is closed for a long while and what you have gathered would already buy something, the run
 turns it in early, buys, and starts the next round.

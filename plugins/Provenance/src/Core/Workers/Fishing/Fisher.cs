@@ -104,6 +104,16 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// <summary>Fish caught as collectables (for aetherial reduction), with Collector's Glove on.</summary>
     private Func<uint, bool> collect = _ => false;
     private Func<uint, int>? minimumCollectability;
+
+    private int? MinimumAt(FishingSpotInfo? location)
+    {
+        if (minimumCollectability is not { } minimum) return null;
+        if (location == null) return 0;
+        var items = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>();
+        var possible = Data.FishAt(location.Id).Select(f => f.ItemId)
+            .Where(id => minimum(id) > 0 || items.GetRowOrDefault(id)?.IsCollectable != false);
+        return FishCollectability.SpotMinimum(possible.Select(minimum));
+    }
     private int collectTries;
     /// <summary>Kept from <see cref="Begin"/> for the contract; no mooch is reported through it (see <see cref="OnUsedAsBait"/> for why).</summary>
     private Action<uint, int> consumed = (_, _) => { };
@@ -526,7 +536,7 @@ internal sealed unsafe partial class Fisher : IDisposable
             pausing = false;
             // What the player fished or bought while the run was paused isn't the fisher's catch.
             foreach (var id in plainCatches.Watched)
-                plainCatches.Rebase(id, GameState.BagCount(id, false), GameState.Collectables(id).Count);
+                WatchPlainCatches(id, rebase: true);
             Go(Step.Choose);
             return;
         }
@@ -849,7 +859,21 @@ internal sealed unsafe partial class Fisher : IDisposable
         foreach (var id in plainCatches.Watched.ToList())
         {
             var collectables = GameState.Collectables(id);
-            var seen = plainCatches.Observe(id, GameState.BagCount(id, false), collectables.Count);
+            var paying = Paying(id, collectables);
+            var seen = plainCatches.Observe(id, GameState.BagCount(id, false), collectables.Count, paying);
+            if (paying != null)
+            {
+                if (seen.Step == PlainCatchStep.GiveUp)
+                {
+                    NoteUnreachable(id, UnpaidFish());
+                    if (step == Step.Fish && current?.ItemId == id && angler.Active && !switching)
+                    {
+                        switching = true;
+                        angler.RequestStop();
+                    }
+                }
+                continue;
+            }
             if (seen.NewCollectables > 0)
                 DebugLog.Write("fish", $"{Name(id)} ({id}): {seen.NewCollectables} more in the bags as collectables; collectability of those there: {string.Join(", ", collectables)}");
             if (seen.NewPlain <= 0) continue;
@@ -870,10 +894,18 @@ internal sealed unsafe partial class Fisher : IDisposable
         }
     }
 
-    /// <summary>Starts watching a fish caught for reduction for normal catches (see <see cref="ObservePlainCatches"/>).</summary>
-    private void WatchPlainCatches(uint itemId)
+    private static string UnpaidFish() => L($"{PlainCatchWatch.ScripLimit} catches in a row earned no scrips");
+
+    private int? Paying(uint id, List<int> ratings)
+        => minimumCollectability?.Invoke(id) is > 0 and var minimum ? ratings.Count(r => r >= minimum) : null;
+
+    private void WatchPlainCatches(uint itemId, bool rebase = false)
     {
-        if (collect(itemId) && (minimumCollectability?.Invoke(itemId) ?? 0) == 0) plainCatches.Watch(itemId, GameState.BagCount(itemId, false), GameState.Collectables(itemId).Count);
+        if (!collect(itemId)) return;
+        var ratings = GameState.Collectables(itemId);
+        var plain = GameState.BagCount(itemId, false);
+        if (rebase) plainCatches.Rebase(itemId, plain, ratings.Count, Paying(itemId, ratings));
+        else plainCatches.Watch(itemId, plain, ratings.Count, Paying(itemId, ratings));
     }
 
     /// <summary>

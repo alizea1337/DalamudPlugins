@@ -405,7 +405,7 @@ internal sealed unsafe partial class Fisher
     {
         if (wanted.Count == 0 && fish != null) wanted = new List<FishInfo> { fish };
         // Gigged for aetherial reduction: as collectables.
-        spear.MinimumCollectability = minimumCollectability;
+        spear.MinimumCollectability = MinimumAt(pool ?? spot);
         spear.Collect = current is { } ct && collect(ct.ItemId);
         if (current is { } watched) WatchPlainCatches(watched.ItemId);
         spear.Begin(wanted);
@@ -469,6 +469,8 @@ internal sealed unsafe partial class Fisher
     /// <summary>Why to leave the open node now (for the run log), or null to keep gigging.</summary>
     private string? WhyLeave(DateTime now)
     {
+        if (current is { } t && minimumCollectability?.Invoke(t.ItemId) > 0 && plainCatches.GaveUp(t.ItemId))
+            return UnpaidFish();
         var at = pool ?? spot;
         var where = at != null ? SpotName(at) : L("the spearfishing spot");
         if (at != null && SpotNodes.NoneBite(wanted, Data.WeatherTable(at.TerritoryId), DateTimeOffset.UtcNow))

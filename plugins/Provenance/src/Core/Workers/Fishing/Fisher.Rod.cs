@@ -437,7 +437,7 @@ internal sealed unsafe partial class Fisher
             // A predator whose own bait isn't in the bags may be fished with Versatile Lure only when the setting allows it.
             FallbackBait = CanSubstituteBait ? FishAccess.VersatileLure : 0,
             Ownership = ProtectManualGear ? gear : null,
-            MinimumCollectability = minimumCollectability,
+            MinimumCollectability = MinimumAt(s),
         });
         sessionCounted = false;
         // Fishing with its own bait: learn how much of it a catch really takes (see LearnBait).

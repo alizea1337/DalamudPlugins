@@ -74,7 +74,7 @@ internal sealed unsafe class SpearGame
     /// <see cref="Begin"/>. Off by default, so the fish come in as normal items (what an order counts).
     /// </summary>
     public bool Collect { get; set; }
-    public Func<uint, int>? MinimumCollectability { get; set; }
+    public int? MinimumCollectability { get; set; }
     public bool PromptFailed { get; private set; }
     private DateTime? waitingForAnswer;
     /// <summary>Gigs thrown since <see cref="Begin"/>.</summary>

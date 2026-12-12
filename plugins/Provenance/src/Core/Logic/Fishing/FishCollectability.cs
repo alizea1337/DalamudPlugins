@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
@@ -14,10 +15,13 @@ internal sealed class FishCollectability(string before, string after)
 
     // Ordinary fishing has no rating threshold. Use the same game-text fragment as before.
     public static bool OrdinaryQuestion(string fragment, string prompt)
-        {
+    {
         var known = Compact(fragment);
         return known.Length >= 6 && Compact(prompt).Contains(known, StringComparison.Ordinal);
     }
+
+    /// <summary>The dialog gives a rating, but no verified fish identity. A zero protects ordinary by-catch.</summary>
+    public static int SpotMinimum(IEnumerable<int> minimums) => Math.Max(0, minimums.DefaultIfEmpty(0).Min());
 
     public bool? Keep(string prompt, int minimum)
     {

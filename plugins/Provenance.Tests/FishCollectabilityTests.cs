@@ -19,6 +19,41 @@ public class FishCollectabilityTests
         => Assert.Equal(expected, new FishCollectability("Preserve with ", "?").Keep(text, minimum));
 
     [Fact]
+    public void Repeated_unpaid_fish_are_bounded_but_a_paying_catch_resets_the_count()
+    {
+        var watch = new PlainCatchWatch();
+        watch.Watch(42, 0, 0, paying: 0);
+        int plain = 0, total = 0, paying = 0;
+        PlainCatchStep Catch(bool normal, bool qualifies)
+        {
+            watch.Landed(42, 1);
+            if (normal) plain++; else total++;
+            if (qualifies) paying++;
+            var first = watch.Observe(42, plain, total, paying);
+            var next = watch.Observe(42, plain, total, paying);
+            return normal ? next.Step : first.Step;
+        }
+        for (int i = 1; i < PlainCatchWatch.ScripLimit; i++) Assert.Equal(PlainCatchStep.None, Catch(true, false));
+        Assert.Equal(PlainCatchStep.None, Catch(false, true));
+        for (int i = 1; i < PlainCatchWatch.ScripLimit; i++) Assert.Equal(PlainCatchStep.None, Catch(false, false));
+        Assert.Equal(PlainCatchStep.GiveUp, Catch(true, false));
+        Assert.True(watch.GaveUp(42));
+        Assert.False(watch.GaveUp(43));
+    }
+
+    [Fact]
+    public void Only_decline_when_every_possible_collectable_at_the_spot_falls_short()
+    {
+        var question = new FishCollectability("Preserve with ", "?");
+        var minimum = FishCollectability.SpotMinimum([310, 490]);
+        Assert.False(question.Keep("Preserve with 309?", minimum));
+        Assert.True(question.Keep("Preserve with 310?", minimum));
+        Assert.Equal(0, FishCollectability.SpotMinimum([310, 0])); // ordinary collectable by-catch
+        Assert.Equal(0, FishCollectability.SpotMinimum([]));
+        Assert.Equal(0, FishCollectability.SpotMinimum([310, -1]));
+    }
+
+    [Fact]
     public void Ordinary_collectable_sessions_keep_the_recognised_question_without_reading_a_rating()
     {
         Assert.True(FishCollectability.OrdinaryQuestion("Preserve the following item", "Preserve the following item with an unknown rating?"));

@@ -4802,5 +4802,6 @@
  "Couldn't keep the HQ items reserved for this order. Check the selected ingredients.": "Die für diesen Auftrag reservierten HQ-Gegenstände konnten nicht zurückgelegt werden. Prüfe die ausgewählten Zutaten.",
  "Full quality is predicted under normal conditions. A poor step can change the result. The order stops if a required item comes out NQ.": "Bei normalem Zustand wird volle Qualität erwartet. Ein schlechter Zustand kann das Ergebnis ändern. Bei einem NQ-Ergebnis für einen in HQ benötigten Gegenstand stoppt der Auftrag.",
  "Overridden by the first line": "Von der ersten Zeile überschrieben",
- "Another line of this item comes first and asks for a different way, so the plan follows that one.": "Eine andere Zeile dieses Gegenstands steht davor und wünscht einen anderen Weg, deshalb folgt der Plan dieser."
+ "Another line of this item comes first and asks for a different way, so the plan follows that one.": "Eine andere Zeile dieses Gegenstands steht davor und wünscht einen anderen Weg, deshalb folgt der Plan dieser.",
+ "{0} catches in a row earned no scrips": "{0} Fänge in Folge brachten keine Scheine"
 }

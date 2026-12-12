@@ -74,8 +74,8 @@ internal sealed record AnglerJob(
     /// </summary>
     public uint FallbackBait { get; init; } = FishAccess.VersatileLure;
 
-    /// <summary>The appraiser's minimum for each fish this round will turn in; other catches are kept as usual.</summary>
-    public Func<uint, int>? MinimumCollectability { get; init; }
+    /// <summary>The lowest applicable threshold among possible collectables here.</summary>
+    public int? MinimumCollectability { get; init; }
 
     /// <summary>A worker that protects manual casts records each accepted cast before waiting for the game's stance.</summary>
     public FishingGearOwnership? Ownership { get; init; }
@@ -400,7 +400,7 @@ internal sealed unsafe class Angler : IDisposable
     internal static bool? CollectablePrompt() => CollectablePrompt(null, out _);
 
     /// <summary>Null while no prompt is ready, false when unrecognised. The fish in SelectYesno can be by-catch.</summary>
-    internal static bool? CollectablePrompt(Func<uint, int>? minimum, out bool keep)
+    internal static bool? CollectablePrompt(int? minimum, out bool keep)
     {
         keep = true;
         var window = Interact.Ready("SelectYesno");
@@ -411,13 +411,7 @@ internal sealed unsafe class Angler : IDisposable
         var (fragment, question) = CollectableText.Value;
         if (minimum == null) return FishCollectability.OrdinaryQuestion(fragment, prompt);
         if (question == null) return false;
-        const int itemSlot = 14;
-        if (window->AtkValues == null || window->AtkValuesCount <= itemSlot
-            || window->AtkValues[itemSlot].Type != FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.UInt) return false;
-        var (id, _) = RodHooks.BaseId(window->AtkValues[itemSlot].UInt);
-        if (id == 0 || Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(id) is not { IsCollectable: true }) return false;
-        var threshold = minimum(id);
-        if (question.Keep(prompt, threshold) is not { } answer) return false;
+        if (question.Keep(prompt, minimum.Value) is not { } answer) return false;
         keep = answer;
         return true;
     }
