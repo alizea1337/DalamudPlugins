@@ -6,6 +6,18 @@ namespace Provenance.Tests;
 
 public class TourMotionTests
 {
+    [Fact]
+    public void PhoenixLightRunsOnceAndStopsImmediatelyWithReducedMotion()
+    {
+        Assert.Equal((0f, 0f), TourMotion.Phoenix(0, false));
+        var (trace, sparks) = TourMotion.Phoenix(.35, false);
+        Assert.Equal(.5f, trace, 3);
+        Assert.True(sparks > 0);
+        Assert.Equal((1f, 0f), TourMotion.Phoenix(.35, true));
+        Assert.Equal((1f, 0f), TourMotion.Phoenix(2, false));
+        Assert.Equal((1f, 0f), TourMotion.Phoenix(300, false));
+    }
+
     // ------------------------------------------------------------------ between steps
 
     [Fact]

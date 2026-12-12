@@ -490,12 +490,8 @@ internal sealed class MainWindow : Window
         var w = SidebarWidth * s;
         dl.AddRectFilled(pos, pos + new Vector2(w, size.Y), Palette.U32(Palette.Surface), 16 * s, ImDrawFlags.RoundCornersLeft);
 
-        // Wordmark: a small source -> product mark, the same curve the plan tree uses.
         var h = TopBarHeight * s;
-        var mark = pos + new Vector2(26 * s, h / 2 + 1 * s);
-        dl.AddBezierCubic(mark + new Vector2(0, -6 * s), mark + new Vector2(0, 4 * s), mark + new Vector2(4 * s, 6 * s), mark + new Vector2(12 * s, 6 * s), Palette.U32(Palette.WithAlpha(Palette.Accent, 0.7f)), 2f * s);
-        dl.AddCircleFilled(mark + new Vector2(0, -7 * s), 3.5f * s, Palette.U32(Palette.SupplyColor(Logic.Planning.Supply.Gather)));
-        dl.AddCircleFilled(mark + new Vector2(14 * s, 6 * s), 4.5f * s, Palette.U32(Palette.Accent));
+        PhoenixLogo.Draw(dl, pos + new Vector2(28 * s, h / 2), 32 * s);
         using (Ui.F.Title.Push())
             dl.AddText(pos + new Vector2(48 * s, (h - ImGui.GetTextLineHeight()) / 2), Palette.U32(Palette.Text), "Provenance");
 

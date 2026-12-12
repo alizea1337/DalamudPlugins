@@ -102,9 +102,12 @@ public static class TourMotion
         return (Clamp01(x), Clamp01(y), Clamp01(alpha));
     }
 
-    /// <summary>The faint glow under the welcome's button: a slow breath, or steady with "Reduce motion".</summary>
-    public static float Glow(double seconds, bool reduceMotion)
-        => reduceMotion ? 0.8f : 0.7f + 0.3f * (float)Math.Sin(seconds * 1.6);
+    /// <summary>One sweep across the gold stroke and the brightness of its trailing sparks.</summary>
+    public static (float Trace, float Sparks) Phoenix(double seconds, bool reduceMotion)
+    {
+        if (reduceMotion) return (1f, 0f);
+        return (Smooth(seconds / NameSeconds), Smooth(seconds / 0.18) * (1f - Smooth((seconds - NameSeconds) / 0.45)));
+    }
 
     /// <summary>A number from 0 to 1 that only depends on <paramref name="n"/>.</summary>
     private static float Hash(int n)

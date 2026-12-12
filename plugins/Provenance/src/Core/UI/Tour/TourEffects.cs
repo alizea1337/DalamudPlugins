@@ -72,6 +72,35 @@ internal static class TourEffects
         }
     }
 
+    public static void Phoenix(ImDrawListPtr dl, Vector2 centre, float size, double seconds, bool reduceMotion)
+    {
+        PhoenixLogo.Draw(dl, centre, size);
+        var (trace, sparks) = TourMotion.Phoenix(seconds, reduceMotion);
+        if (sparks <= 0) return;
+
+        // Follow the gold swash from the lower left up around the bowl of the P.
+        Vector2 Stroke(float t)
+        {
+            var u = 1 - t;
+            return centre + size * (u * u * new Vector2(-0.15f, 0.29f)
+                + 2 * u * t * new Vector2(-0.12f, 0.18f) + t * t * new Vector2(0.27f, 0.1f));
+        }
+
+        var head = Stroke(trace);
+        SoftLight(dl, head, size * 0.24f, Palette.Gold, sparks);
+        for (var i = 0; i < 12; i++)
+        {
+            var angle = i * 2.4f;
+            var direction = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+            var reach = (0.13f + 0.04f * (i % 4)) * size;
+            var t = Math.Clamp((float)seconds - i * 0.024f, 0f, 1f);
+            var point = Stroke(MathF.Max(0, trace - i * 0.025f)) + direction * (reach * t);
+            var colour = Palette.U32(Palette.WithAlpha(Palette.Gold, sparks * (1 - t)));
+            dl.AddLine(point - direction * (reach * t * 0.28f), point, colour, Ui.S);
+            dl.AddCircleFilled(point, 1.4f * Ui.S, colour, 8);
+        }
+    }
+
     /// <summary>A faint glow sitting under a pill button between <paramref name="min"/> and <paramref name="max"/>.</summary>
     public static void GlowUnder(ImDrawListPtr dl, Vector2 min, Vector2 max, float strength)
     {

@@ -233,16 +233,17 @@ internal sealed partial class TourView
         using (Ui.F.Display.Push()) { var z = ImGui.CalcTextSize("Provenance"); nameW = z.X; nameH = z.Y; }
         using (Ui.F.Title.Push()) { var z = ImGui.CalcTextSize(tagline); tagW = z.X; tagH = z.Y; }
         using (Ui.F.Body.Push()) { var z = ImGui.CalcTextSize(subline); subW = z.X; subH = z.Y; }
-        var markH = 30 * s;
         var buttonH = 34 * s;
-        var total = markH + 14 * s + nameH + 12 * s + tagH + 8 * s + subH + 34 * s + buttonH + 12 * s + buttonH;
+        var contentH = 14 * s + nameH + 12 * s + tagH + 8 * s + subH + 34 * s + buttonH + 12 * s + buttonH;
+        var markH = Math.Clamp(size.Y - contentH - (HeaderHeight + 20) * s, 30 * s, 112 * s);
+        var total = contentH + markH;
         var cx = pos.X + size.X / 2;
         var y = pos.Y + MathF.Max(HeaderHeight * s, (size.Y - total) / 2 - 12 * s);
 
         // The name, with the mark over it: fades and grows in about its middle.
         var w0 = TourMotion.Welcome(seconds, 0, reduce);
         var first = dl.VtxBuffer.Size;
-        DrawMark(dl, new Vector2(cx - 9 * s, y + markH / 2), 1.7f);
+        TourEffects.Phoenix(dl, new Vector2(cx, y + markH / 2), markH, seconds, reduce);
         y += markH + 14 * s;
         using (Ui.F.Display.Push()) dl.AddText(new Vector2(cx - nameW / 2, y), Palette.U32(Palette.Text), "Provenance");
         TourEffects.Transform(dl, first, Vector2.Zero, w0.Alpha, w0.Scale, new Vector2(cx, y + nameH / 2));
@@ -267,7 +268,7 @@ internal sealed partial class TourView
         var start = L("Get started");
         var startW = Ui.ButtonWidth(start, FontAwesomeIcon.ArrowRight) + 28 * s;
         var startMin = new Vector2(cx - startW / 2, y);
-        TourEffects.GlowUnder(dl, startMin, startMin + new Vector2(startW, buttonH), TourMotion.Glow(seconds, reduce));
+        TourEffects.GlowUnder(dl, startMin, startMin + new Vector2(startW, buttonH), 0.8f);
         ImGui.SetCursorScreenPos(startMin);
         if (Ui.Button(start, Ui.Kind.Primary, FontAwesomeIcon.ArrowRight, startW, id: "##tourstart")) Next();
         y += buttonH + 12 * s;
@@ -294,16 +295,6 @@ internal sealed partial class TourView
         TourEffects.Transform(dl, first, new Vector2(0, w3.Rise * 12 * s), w3.Alpha);
     }
 
-    /// <summary>Provenance's mark (a source curving into a product), as in the sidebar, <paramref name="scale"/> times its size.</summary>
-    private static void DrawMark(ImDrawListPtr dl, Vector2 at, float scale)
-    {
-        var k = Ui.S * scale;
-        dl.AddBezierCubic(at + new Vector2(0, -6 * k), at + new Vector2(0, 4 * k), at + new Vector2(4 * k, 6 * k), at + new Vector2(12 * k, 6 * k),
-            Palette.U32(Palette.WithAlpha(Palette.Accent, 0.7f)), 2f * k);
-        dl.AddCircleFilled(at + new Vector2(0, -7 * k), 3.5f * k, Palette.U32(Palette.SupplyColor(Logic.Planning.Supply.Gather)));
-        dl.AddCircleFilled(at + new Vector2(14 * k, 6 * k), 4.5f * k, Palette.U32(Palette.Accent));
-    }
-
     // ------------------------------------------------------------------ a step
 
     private void DrawStep(Vector2 pos, Vector2 size, TourStep step, double seconds)
@@ -314,7 +305,7 @@ internal sealed partial class TourView
 
         // Top: the mark and name, where the step is, and the bar filling along the bottom edge.
         var h = HeaderHeight * s;
-        DrawMark(dl, pos + new Vector2(26 * s, h / 2 + 1 * s), 1f);
+        PhoenixLogo.Draw(dl, pos + new Vector2(28 * s, h / 2), 32 * s);
         using (Ui.F.Title.Push())
             dl.AddText(pos + new Vector2(48 * s, (h - ImGui.GetTextLineHeight()) / 2), Palette.U32(Palette.Text), "Provenance");
         using (Ui.F.Small.Push())

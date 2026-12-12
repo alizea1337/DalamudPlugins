@@ -108,11 +108,7 @@ internal sealed class CompactCard
     {
         var pad = Pad * s;
         var x0 = pos.X + pad;
-        var mark = pos + new Vector2(pad + 2 * s, 24 * s);
-        dl.AddBezierCubic(mark + new Vector2(0, -5 * s), mark + new Vector2(0, 3 * s), mark + new Vector2(3 * s, 5 * s), mark + new Vector2(10 * s, 5 * s),
-            Palette.U32(Palette.WithAlpha(Palette.Accent, 0.7f)), 1.8f * s);
-        dl.AddCircleFilled(mark + new Vector2(0, -6 * s), 3 * s, Palette.U32(Palette.SupplyColor(Logic.Planning.Supply.Gather)));
-        dl.AddCircleFilled(mark + new Vector2(12 * s, 5 * s), 3.8f * s, Palette.U32(Palette.Accent));
+        PhoenixLogo.Draw(dl, new Vector2(x0 + 9 * s, pos.Y + 24 * s), 24 * s);
         using (Ui.F.Strong.Push())
             dl.AddText(new Vector2(x0 + 24 * s, pos.Y + 24 * s - ImGui.GetTextLineHeight() / 2), Palette.U32(Palette.Text), "Provenance");
         ImGui.SetCursorScreenPos(new Vector2(pos.X + size.X - pad - 58 * s, pos.Y + 10 * s));

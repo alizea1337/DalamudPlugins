@@ -29,6 +29,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Visible>false</Visible>
     </Content>
+    <EmbeddedResource Include="images/icon.png" LogicalName="Provenance.Phoenix.png" />
     <EmbeddedResource Include="Resources/Lang/de.json" LogicalName="Provenance.Resources.Lang.de.json" />
     <EmbeddedResource Include="Resources/vendors.json" LogicalName="Provenance.Resources.vendors.json" />
     <EmbeddedResource Include="Resources/mobs.json" LogicalName="Provenance.Resources.mobs.json" />

@@ -1,0 +1,16 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+
+namespace Provenance.Core.UI;
+
+/// <summary>The same transparent phoenix as the plugin listing. Dalamud owns the shared texture.</summary>
+internal static class PhoenixLogo
+{
+    public static void Draw(ImDrawListPtr dl, Vector2 centre, float size)
+    {
+        var image = Services.Textures.GetFromManifestResource(typeof(PhoenixLogo).Assembly, "Provenance.Phoenix.png").GetWrapOrDefault();
+        if (image == null) return;
+        var half = new Vector2(size / 2);
+        dl.AddImage(image.Handle, centre - half, centre + half, Vector2.Zero, Vector2.One, uint.MaxValue);
+    }
+}
