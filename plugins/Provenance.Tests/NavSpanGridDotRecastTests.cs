@@ -123,6 +123,23 @@ public class NavSpanGridDotRecastTests
     }
 
     [Fact]
+    public void WatershedBlurIncludesDiagonalsAndWallsAcrossAFlatTile()
+    {
+        var grid = new SpanGrid();
+        grid.Reset(Size, Size, 0, 0, 0, Cell, Cell);
+        for (var z = 0; z < Size; z++)
+            for (var x = 0; x < Size; x++)
+                if (x != 4 || z != 4) grid.Add(x, z, 0, 1, 20, Climb);
+
+        var field = grid.ToCompact(Height, Climb, 2, 100, RcRecast.RC_NULL_AREA);
+        RcRegions.BuildDistanceField(new RcContext(), field);
+        var expected = (int[])field.dist.Clone();
+        Assert.True(field.maxDistance > 2);
+        new WatershedDistances().Build(field);
+        Assert.Equal(expected, field.dist[..field.spanCount]);
+    }
+
+    [Fact]
     public void ReusedWatershedDistancesMatchDotRecastAcrossDifferentTiles()
     {
         var buffers = new WatershedDistances();
