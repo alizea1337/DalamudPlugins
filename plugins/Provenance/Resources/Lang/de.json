@@ -3261,6 +3261,8 @@
  "Waiting for {0} to respawn": "Warte, bis {0} wieder erscheint",
  "Waiting for the appraiser to show {0}.": "Warte, bis der Schätzmeister {0} anzeigt.",
  "Waiting for the cast to finish": "Warte, bis der Zauber fertig ist",
+ "The server is too busy to leave the area. Trying again in {0:0} seconds ({1} of {2}).": "Der Server ist zu ausgelastet, um das Gebiet zu verlassen. Neuer Versuch in {0:0} Sekunden ({1} von {2}).",
+ "The server stayed too busy to leave the area after {0} tries.": "Der Server blieb nach {0} Versuchen zu ausgelastet, um das Gebiet zu verlassen.",
  "Waiting for the current mech operation to end": "Warte, bis der aktuelle Mecha-Einsatz endet",
  "Waiting for the drone's marked site": "Warte auf den markierten Ort der Drohne",
  "Waiting for the fight to be over": "Warte, bis der Kampf vorbei ist",

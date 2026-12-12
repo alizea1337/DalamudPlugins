@@ -122,6 +122,10 @@ internal sealed unsafe partial class Travel
     private DateTime walkDeadline;
     private DateTime nextTry;
     private uint arrivalLoad;
+    /// <summary>The server-load refusals of this trip's teleports and zone changes (<see cref="CongestionRetry"/>).</summary>
+    private readonly CongestionRetry congestion = new();
+    private long arrivingAt;
+    private bool watchingCongestion;
     private int stuckCount;
     /// <summary>
     /// Steps of the unsticking ladder skipped, not counted as getting stuck: 1 once the trip had already stepped aside and found a new
@@ -462,6 +466,7 @@ internal sealed unsafe partial class Travel
 
     public void Cancel()
     {
+        WatchCongestion(false);
         otherLaunch = null;
         teleportClock.CutShort();
         teleportAsk?.Cancel();
@@ -686,6 +691,7 @@ internal sealed unsafe partial class Travel
                 if (loaded && Services.ClientState.TerritoryType == territory && player != null)
                 {
                     forceTeleport = false;
+                    congestion.Reset();
                     // The choice's teleport within the zone counts as the trip's one: stuck later, the rescue doesn't teleport again.
                     if (inZoneChoice) inZoneTeleports++;
                     inZoneChoice = false;
@@ -697,6 +703,23 @@ internal sealed unsafe partial class Travel
                 // The choice's teleport within the zone, its cast cut short: the trip walks on now, not after the arrival's wait. Only once
                 // the clock says no cast runs any more: a casting flag that flickered mid-cast drops the measurement, but the teleport may
                 // still come.
+                // The game refused to leave the area under heavy server load: asked again a few times, 5 seconds apart, then given up.
+                if (!loaded && CongestionWatch.SeenSince(arrivingAt))
+                {
+                    teleportClock.CutShort();
+                    if (inZoneChoice) { WalkInstead("the server was too busy"); return; }
+                    var answer = congestion.Seen(Seconds);
+                    if (answer.Action == CongestionAction.GiveUp)
+                    {
+                        Fail(L($"The server stayed too busy to leave the area after {CongestionRetry.Tries} tries."));
+                        return;
+                    }
+                    Note($"{what}: the game refused to leave the area (server load); try {answer.Try} of {CongestionRetry.Tries} again in {CongestionRetry.Spacing:0} s");
+                    AskAgain();
+                    nextTry = DateTime.UtcNow.AddSeconds(CongestionRetry.Spacing);
+                    Status = L($"The server is too busy to leave the area. Trying again in {CongestionRetry.Spacing:0} seconds ({answer.Try} of {CongestionRetry.Tries}).");
+                    return;
+                }
                 if (!loaded && inZoneChoice && teleportClock.CastStopped(Seconds))
                 {
                     WalkInstead("its cast was cut short");
@@ -712,14 +735,7 @@ internal sealed unsafe partial class Travel
                         return;
                     }
                     Note($"{what}: no loading screen came (cast interrupted or window closed); trying again");
-                    if (viaFoundation && Services.ClientState.TerritoryType == Foundation) { tries = 0; Enter(State.FirmamentMenu, 25); }
-                    else if (hopTo != 0)
-                    {
-                        // Tried again from the first word: its time starts there again.
-                        hopTalkAt = double.NaN;
-                        StartAethernet();
-                    }
-                    else Enter(State.Teleporting, 20);
+                    AskAgain();
                     return;
                 }
                 if (DateTime.UtcNow > deadline)
@@ -1786,11 +1802,32 @@ internal sealed unsafe partial class Travel
         return true;
     }
 
+    /// <summary>Asks for the move again from its first step (a cast cut short, a refusal under server load).</summary>
+    private void AskAgain()
+    {
+        if (viaFoundation && Services.ClientState.TerritoryType == Foundation) { tries = 0; Enter(State.FirmamentMenu, 25); }
+        else if (hopTo != 0)
+        {
+            // Tried again from the first word: its time starts there again.
+            hopTalkAt = double.NaN;
+            StartAethernet();
+        }
+        else Enter(State.Teleporting, 20);
+    }
+
+    private void WatchCongestion(bool on)
+    {
+        if (on == watchingCongestion) return;
+        watchingCongestion = on;
+        if (on) CongestionWatch.Start(); else CongestionWatch.Stop();
+    }
+
     private void Enter(State next, double seconds = 20)
     {
         if (next != Current) Note($"{what}: {Current} -> {next}");
         if (next != State.Walking) pathFailNoted = false;
-        if (next == State.Arriving) arrivalLoad = GameState.AreaLoads.Sequence;
+        if (next == State.Arriving) { arrivalLoad = GameState.AreaLoads.Sequence; arrivingAt = Environment.TickCount64; }
+        WatchCongestion(next == State.Arriving);
         walkLeg.ResetIdle();
         standstill.Reset();
         // Each walk starts afresh where the character is now (after a teleport, at the aetheryte).
@@ -1815,6 +1852,7 @@ internal sealed unsafe partial class Travel
 
     private void Fail(string message)
     {
+        WatchCongestion(false);
         teleportClock.CutShort();
         Note($"[!] {what}: {message}");
         Failure = message;

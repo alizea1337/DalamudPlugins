@@ -637,6 +637,8 @@ public sealed class Plugin : IDalamudPlugin
         Core.Game.Travel.GilLeft = null;
         try { Core.Game.Interact.Forget(); }
         catch (Exception e) { Services.Log.Error(e, "Couldn't stop listening for the game's refusals to talk"); }
+        try { Core.Game.CongestionWatch.Forget(); }
+        catch (Exception e) { Services.Log.Error(e, "Couldn't stop listening for the game's server-load refusals"); }
         // The fishing hooks go once every activity has let go: the order run's fisher and the Cosmic loop fish with them.
         try { angler.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Couldn't remove the fishing hooks"); }
