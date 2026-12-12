@@ -336,7 +336,7 @@ public class LogbookBatchSessionTests
     }
 
     [Fact]
-    public void A_shared_failure_stops_after_each_recipe_has_been_tried_once()
+    public void A_shared_failure_stops_after_two_recipes_failed_alone_the_same_way()
     {
         var worker = new Worker();
         var run = Make(worker, File, Saw, Pick);
@@ -352,13 +352,26 @@ public class LogbookBatchSessionTests
         worker.Failure = "Your Blacksmith gearset is missing.";
         worker.Finished = true;
         Frames(run, Now.AddMinutes(3));
-        Assert.Equal(Ids(Pick), worker.Batches.Last().Ids);
-        worker.Failure = "Your Blacksmith gearset is missing.";
-        worker.Finished = true;
-        Frames(run, Now.AddMinutes(4));
-        Assert.Equal(4, worker.Batches.Count);
+        // File and Saw failed alone the same way: Pick is not tried.
+        Assert.Equal(3, worker.Batches.Count);
         Assert.True(run.Paused);
         Assert.Contains("gearset is missing", run.Status);
+    }
+
+    [Fact]
+    public void Entries_that_fail_alone_for_different_reasons_are_each_tried()
+    {
+        var worker = new Worker();
+        var run = Make(worker, File, Saw, Pick);
+        Frames(run, Now);
+        for (var i = 1; i <= 3; i++)
+        {
+            worker.Failure = $"Reason {i}.";
+            worker.Finished = true;
+            Frames(run, Now.AddMinutes(i));
+        }
+        Assert.Equal(Ids(Pick), worker.Batches.Last().Ids);
+        Assert.Equal(4, worker.Batches.Count);
     }
 
     [Fact]

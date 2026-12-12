@@ -13,6 +13,13 @@ public class AirCheckTests
 
     private static Vector3 At(float x, float z) => new(x, 80, z);
 
+    /// <summary>Two looks <see cref="AirCheck.Dwell"/> apart, as a node's absence has to hold: the second one's verdict.</summary>
+    private static AirVerdict Held(AirCheck air, Vector3 me, TimeSpan? settled, TimeSpan? age)
+    {
+        air.Observe(me, false, settled, age);
+        return air.Observe(me, false, settled + AirCheck.Dwell, age);
+    }
+
     [Fact]
     public void AVisibleNodeIsPresentWhateverElseIsTrue()
     {
@@ -25,14 +32,14 @@ public class AirCheckTests
     public void NoNodeWithinRangeOfTheOnePositionIsEmpty()
     {
         var air = new AirCheck([Spot]);
-        Assert.Equal(AirVerdict.Empty, air.Observe(At(120, 100), nodeSeen: false, Settled, null));
+        Assert.Equal(AirVerdict.Empty, Held(air, At(120, 100), Settled, null));
     }
 
     [Fact]
     public void RangeIsHorizontalAndIgnoresHeight()
     {
         var air = new AirCheck([Spot]);
-        Assert.Equal(AirVerdict.Empty, air.Observe(new Vector3(100, 400, 130), false, Settled, null));
+        Assert.Equal(AirVerdict.Empty, Held(air, new Vector3(100, 400, 130), Settled, null));
     }
 
     [Fact]
@@ -45,6 +52,35 @@ public class AirCheckTests
     }
 
     [Fact]
+    public void OneFrameWithoutTheNodeIsNotEnoughItMustHoldForTheDwell()
+    {
+        var air = new AirCheck([Spot]);
+        Assert.Equal(AirVerdict.Unknown, air.Observe(At(110, 100), false, Settled, null));
+        Assert.Equal(AirVerdict.Unknown, air.Observe(At(110, 100), false, Settled + AirCheck.Dwell - TimeSpan.FromMilliseconds(1), null));
+        Assert.Equal(AirVerdict.Empty, air.Observe(At(110, 100), false, Settled + AirCheck.Dwell, null));
+    }
+
+    [Fact]
+    public void AnyUnknownFrameOrASeenNodeStartsTheDwellOver()
+    {
+        foreach (var breaker in new Func<AirCheck, AirVerdict>[]
+        {
+            a => a.Observe(At(110, 100), false, null, null),
+            a => a.Observe(At(110, 100), false, TimeSpan.FromSeconds(1), null),
+            a => a.Observe(At(110, 100), false, Settled + TimeSpan.FromSeconds(1), TimeSpan.Zero),
+            a => a.Observe(At(500, 500), false, Settled + TimeSpan.FromSeconds(1), null),
+            a => a.Observe(At(110, 100), true, Settled + TimeSpan.FromSeconds(1), null),
+        })
+        {
+            var air = new AirCheck([Spot]);
+            air.Observe(At(110, 100), false, Settled, null);
+            breaker(air);
+            Assert.Equal(AirVerdict.Unknown, air.Observe(At(110, 100), false, Settled + AirCheck.Dwell, null));
+            Assert.Equal(AirVerdict.Empty, air.Observe(At(110, 100), false, Settled + AirCheck.Dwell + AirCheck.Dwell, null));
+        }
+    }
+
+    [Fact]
     public void SeveralPositionsAreEmptyOnlyOnceEachWasCovered()
     {
         var far = new Vector3(300, 0, 100);
@@ -52,14 +88,14 @@ public class AirCheckTests
         Assert.Equal(AirVerdict.Unknown, air.Observe(At(110, 100), false, Settled, null));
         // Back out of both ranges: what was covered stays covered.
         Assert.Equal(AirVerdict.Unknown, air.Observe(At(200, 100), false, Settled, null));
-        Assert.Equal(AirVerdict.Empty, air.Observe(At(290, 100), false, Settled, null));
+        Assert.Equal(AirVerdict.Empty, Held(air, At(290, 100), Settled, null));
     }
 
     [Fact]
     public void SeveralPositionsInOneRangeAreCoveredTogether()
     {
         var air = new AirCheck([Spot, new Vector3(120, 0, 100)]);
-        Assert.Equal(AirVerdict.Empty, air.Observe(At(110, 100), false, Settled, null));
+        Assert.Equal(AirVerdict.Empty, Held(air, At(110, 100), Settled, null));
     }
 
     [Fact]
@@ -76,7 +112,7 @@ public class AirCheckTests
         var air = new AirCheck([Spot]);
         Assert.Equal(AirVerdict.Unknown, air.Observe(At(110, 100), false, null, null));
         Assert.Equal(AirVerdict.Unknown, air.Observe(At(110, 100), false, AirCheck.Settle - TimeSpan.FromMilliseconds(1), null));
-        Assert.Equal(AirVerdict.Empty, air.Observe(At(110, 100), false, AirCheck.Settle, null));
+        Assert.Equal(AirVerdict.Empty, Held(air, At(110, 100), AirCheck.Settle, null));
     }
 
     [Fact]
@@ -86,7 +122,7 @@ public class AirCheckTests
         // Window closed (age zero) or only just opened.
         Assert.Equal(AirVerdict.Unknown, air.Observe(At(110, 100), false, Settled, TimeSpan.Zero));
         Assert.Equal(AirVerdict.Unknown, air.Observe(At(110, 100), false, Settled, AirCheck.SpawnGrace - TimeSpan.FromSeconds(1)));
-        Assert.Equal(AirVerdict.Empty, air.Observe(At(110, 100), false, Settled, AirCheck.SpawnGrace));
+        Assert.Equal(AirVerdict.Empty, Held(air, At(110, 100), Settled, AirCheck.SpawnGrace));
     }
 
     [Fact]

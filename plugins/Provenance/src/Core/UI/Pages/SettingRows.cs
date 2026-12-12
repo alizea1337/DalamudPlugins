@@ -61,7 +61,22 @@ internal static class SettingRows
         { cr.RepairBelow = repair; core.Config.Save(); }
     }
 
-    private static string[] GpModes => new[] { L("Wait for full rotation"), L("Gather at once with the GP you have"), L("Never wait or use cordials") };
+    private static string[]? gpModes;
+    private static Provenance.Core.Logic.Text.UiLanguage gpModesLanguage;
+
+    /// <summary>The three modes' texts, made once per language.</summary>
+    private static string[] GpModes
+    {
+        get
+        {
+            if (gpModes == null || gpModesLanguage != Current)
+            {
+                gpModes = new[] { L("Wait for full rotation"), L("Gather at once with the GP you have"), L("Never wait or use cordials") };
+                gpModesLanguage = Current;
+            }
+            return gpModes;
+        }
+    }
 
     /// <summary>What a regular collectable node does short of GP: one choice (saved as the two settings), and under it drinking cordials.</summary>
     public static void CollectableGp(CoreContext core, bool tour = false)

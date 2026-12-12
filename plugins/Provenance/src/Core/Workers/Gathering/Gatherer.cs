@@ -868,7 +868,9 @@ internal sealed unsafe class Gatherer
         airSettledSince ??= now;
         air ??= new AirCheck([spot.At]);
         if (!air.InRange(me.Position)) return;
-        var seen = Services.Objects.Any(o => o.ObjectKind == ObjectKind.GatheringPoint && nodePoints.Contains(o.BaseId));
+        var seen = false;
+        foreach (var o in Services.Objects)
+            if (o.ObjectKind == ObjectKind.GatheringPoint && nodePoints.Contains(o.BaseId)) { seen = true; break; }
         var age = node.Timed ? AirCheck.WindowAge(node.Mask, DateTimeOffset.UtcNow) : null;
         if (air.Observe(me.Position, seen, now - airSettledSince, age) != AirVerdict.Empty) return;
         DebugLog.Write("gather", $"air check: no node of group {node.BaseId} in the object table, {Across(me.Position, spot.At):0} yalms from its spot "
@@ -1407,7 +1409,7 @@ internal sealed unsafe class Gatherer
     // ------------------------------------------------------------------ GP kept for the next timed node
 
     /// <summary>The plan's timed item whose window opens first, and in how long; null when none is up (set by the order run).</summary>
-    public Func<(uint ItemId, TimeSpan OpensIn)?>? NextTimedWindow { get; set; }
+    public Func<Func<uint, bool>, (uint ItemId, TimeSpan OpensIn)?>? NextTimedWindow { get; set; }
     private (DateTime At, uint Gp, GpReserve Reserve, string? Note) reserveAt;
 
     /// <summary>
@@ -1423,7 +1425,9 @@ internal sealed unsafe class Gatherer
         var now = DateTime.UtcNow;
         if (now - reserveAt.At < TimeSpan.FromSeconds(1) && reserveAt.Gp == gp) { note = reserveAt.Note; return reserveAt.Reserve; }
         var reserve = GpReserve.Free(gp);
-        if (NextTimedWindow() is { } next && TimedRotationNeed(next.ItemId, (int)p.MaxGp) is { } need)
+        // The earliest window among the items this job gathers at a timed node: another job's earlier node must not hide it.
+        var job = GameState.CurrentJob;
+        if (NextTimedWindow(item => HasTimedPoint(item, job)) is { } next && TimedRotationNeed(next.ItemId, (int)p.MaxGp) is { } need)
         {
             reserve = TimedGpReserve.Decide(true, next.OpensIn, need, gp, (int)p.MaxGp);
             var opens = (DateTimeOffset.UtcNow + (next.OpensIn > TimeSpan.Zero ? next.OpensIn : TimeSpan.Zero)).LocalDateTime.ToString("t", Culture);
@@ -1454,7 +1458,7 @@ internal sealed unsafe class Gatherer
     {
         var job = GameState.CurrentJob;
         var points = Catalog.GatherPoints(item);
-        if (!points.Any(pt => pt.Timed && pt.ClassJobId == job)) return null;
+        if (!HasTimedPoint(item, job)) return null;
         var level = GameState.JobLevel(job);
         var stats = GameState.LiveStats(Discipline.Land);
         var key = (item, job, level, maxGp, stats[0], stats[1]);
@@ -1465,11 +1469,18 @@ internal sealed unsafe class Gatherer
             var cts = new CancellationTokenSource(NeedSolveLimit);
             solve = GatherSolver.SolveAsync(input, cts.Token).ContinueWith(
                 t => TimedGpReserve.RotationNeed(t.Result, input.Learned, input.GpRegenPerHit), TaskScheduler.Default);
-            solve.ContinueWith(_ => cts.Dispose(), TaskScheduler.Default);
+            solve.ContinueWith(t =>
+            {
+                cts.Dispose();
+                if (!t.IsCompletedSuccessfully)
+                    DebugLog.Write("gather", $"timed node reserve: the rotation need of item {item} (job {job}, level {level}) wasn't solved ({(t.IsFaulted ? "faulted" : "over the limit")}); no GP is kept for it");
+            }, TaskScheduler.Default);
             timedNeeds[key] = solve;
         }
         return solve.IsCompletedSuccessfully ? solve.Result : null;
     }
+
+    private bool HasTimedPoint(uint item, uint job) => Catalog.GatherPoints(item).Any(pt => pt.Timed && pt.ClassJobId == job);
 
     private static readonly TimeSpan NeedSolveLimit = TimeSpan.FromSeconds(5);
     private readonly Dictionary<(uint Item, uint Job, int Level, int MaxGp, int Gathering, int Perception), Task<int>> timedNeeds = new();

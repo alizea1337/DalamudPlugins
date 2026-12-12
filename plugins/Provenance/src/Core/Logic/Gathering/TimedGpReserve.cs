@@ -29,6 +29,18 @@ public static class TimedGpReserve
 {
     public static readonly TimeSpan Horizon = TimeSpan.FromMinutes(15);
 
+    /// <summary>
+    /// The item whose window opens first among the <paramref name="windows"/> that <paramref name="counts"/> (the current job's own
+    /// timed items: an earlier node of another job must not hide a later one this job can still use); null when none.
+    /// </summary>
+    public static (uint ItemId, TimeSpan OpensIn)? Earliest(IEnumerable<(uint ItemId, TimeSpan OpensIn)> windows, Func<uint, bool> counts)
+    {
+        (uint, TimeSpan)? next = null;
+        foreach (var w in windows)
+            if (counts(w.ItemId) && (next == null || w.OpensIn < next.Value.Item2)) next = w;
+        return next;
+    }
+
     /// <param name="enabled">The setting.</param>
     /// <param name="opensIn">When the plan's next timed node opens (zero or less: now); null when none is in the plan.</param>
     /// <param name="need">GP the timed node's rotation needs at the start, with full GP available.</param>

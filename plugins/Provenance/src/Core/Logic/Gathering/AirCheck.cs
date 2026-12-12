@@ -38,30 +38,40 @@ internal sealed class AirCheck(IReadOnlyList<Vector3> positions)
     /// </summary>
     public static readonly TimeSpan SpawnGrace = TimeSpan.FromSeconds(10 * Eorzea.RealSecondsPerHour / 60);
 
-    private readonly bool[] covered = new bool[positions.Count];
+    /// <summary>
+    /// The absence must hold this long, frame after frame in range with the table settled, before the spot is called empty: objects
+    /// stream in over some seconds after a teleport, and one frame without the node proves little. Any unknown frame starts it over.
+    /// </summary>
+    public static readonly TimeSpan Dwell = TimeSpan.FromSeconds(2);
 
+    private readonly bool[] covered = new bool[positions.Count];
+    private TimeSpan? absentSince;
+
+    /// <summary>The character is within <see cref="Range"/> of one of the positions (covered or not): the table is worth looking at.</summary>
     public bool InRange(Vector3 me)
     {
-        for (var i = 0; i < covered.Length; i++)
-            if (!covered[i] && Across(me, positions[i]) <= Range) return true;
+        for (var i = 0; i < positions.Count; i++)
+            if (Across(me, positions[i]) <= Range) return true;
         return false;
     }
 
     /// <param name="nodeSeen">Any object of the node's group is in the table, targetable or not.</param>
-    /// <param name="settledFor">How long the table has been usable; null while loading, between areas, in a cutscene, dead or in another zone.</param>
+    /// <param name="settledFor">How long the table has been usable (also the clock of <see cref="Dwell"/>); null while loading, between areas, in a cutscene, dead or in another zone.</param>
     /// <param name="windowAge">Timed nodes: how long the window has been open (zero while closed); null for nodes without a window.</param>
     public AirVerdict Observe(Vector3 me, bool nodeSeen, TimeSpan? settledFor, TimeSpan? windowAge)
     {
-        if (nodeSeen) return AirVerdict.Present;
-        if (settledFor is not { } settled || settled < Settle) return AirVerdict.Unknown;
-        if (windowAge is { } age && age < SpawnGrace) return AirVerdict.Unknown;
+        if (nodeSeen) { absentSince = null; return AirVerdict.Present; }
+        if (settledFor is not { } settled || settled < Settle || windowAge is { } age && age < SpawnGrace) { absentSince = null; return AirVerdict.Unknown; }
         var all = true;
+        var near = false;
         for (var i = 0; i < covered.Length; i++)
         {
-            if (Across(me, positions[i]) <= Range) covered[i] = true;
+            if (Across(me, positions[i]) <= Range) covered[i] = near = true;
             all &= covered[i];
         }
-        return all && covered.Length > 0 ? AirVerdict.Empty : AirVerdict.Unknown;
+        if (!near) { absentSince = null; return AirVerdict.Unknown; }
+        if (absentSince is not { } since || settled < since) absentSince = since = settled;
+        return all && settled - since >= Dwell ? AirVerdict.Empty : AirVerdict.Unknown;
     }
 
     /// <summary>How long the node's window has been open: zero while closed, null when it has no window to wait for.</summary>

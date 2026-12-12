@@ -355,13 +355,15 @@ internal sealed class GameCatalog : IGameCatalog
     public IReadOnlyList<GatherPoint> GatherPoints(uint itemId) => gatherPoints.TryGetValue(itemId, out var l) ? l : Array.Empty<GatherPoint>();
 
     private readonly Dictionary<uint, IReadOnlyList<string>> nodeBonusLines = new();
+    private Provenance.Core.Logic.Text.UiLanguage nodeBonusLanguage;
 
     /// <summary>
     /// What the nodes of an item grant at certain Gathering, Perception or max GP (GatheringPointBonus rows), as plain lines.
-    /// Read once per item, on first ask.
+    /// Read once per item, on first ask; the texts are in the language of the first ask, so a language change starts the cache over.
     /// </summary>
     public IReadOnlyList<string> NodeBonusLines(uint itemId)
     {
+        if (nodeBonusLanguage != Provenance.Core.Logic.Text.Loc.Current) { nodeBonusLines.Clear(); nodeBonusLanguage = Provenance.Core.Logic.Text.Loc.Current; }
         if (nodeBonusLines.TryGetValue(itemId, out var known)) return known;
         var bonuses = Services.Data.GetExcelSheet<Lumina.Excel.RawRow>(name: "GatheringPointBonus");
         var points = Services.Data.GetExcelSheet<GatheringPoint>();

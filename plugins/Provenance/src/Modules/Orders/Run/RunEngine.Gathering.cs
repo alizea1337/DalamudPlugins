@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers;
@@ -347,15 +348,14 @@ internal sealed partial class RunEngine
         return Interleave.Decide(targets, now, TimeSpan.FromMinutes(Settings.TimedLeadMinutes), allowed);
     }
 
-    /// <summary>The timed item still to gather whose window opens first (open now: zero), for the gatherer's GP reserve; null when none.</summary>
-    private (uint ItemId, TimeSpan OpensIn)? NextTimedWindow()
+    /// <summary>The timed item still to gather whose window opens first among those <paramref name="counts"/> (open now: zero), for the gatherer's GP reserve; null when none.</summary>
+    private (uint ItemId, TimeSpan OpensIn)? NextTimedWindow(Func<uint, bool> counts)
     {
         var now = DateTimeOffset.UtcNow;
-        (uint, TimeSpan)? next = null;
+        var windows = new List<(uint, TimeSpan)>();
         foreach (var t in workTargets)
-            if (Timed(t) && Reachable(t) && WorkLeft(t) > 0 && LandWait(t.ItemId, now) is { } wait && (next == null || wait < next.Value.Item2))
-                next = (t.ItemId, wait);
-        return next;
+            if (Timed(t) && Reachable(t) && WorkLeft(t) > 0 && LandWait(t.ItemId, now) is { } wait) windows.Add((t.ItemId, wait));
+        return TimedGpReserve.Earliest(windows, counts);
     }
 
     private bool Reachable(GatherTarget t)

@@ -7,6 +7,15 @@ namespace Provenance.Tests;
 
 public class TimedGpReserveTests
 {
+    [Fact]
+    public void TheEarliestWindowIsTakenAmongTheCurrentJobsItemsOnly()
+    {
+        (uint, TimeSpan)[] windows = [(1, TimeSpan.FromMinutes(2)), (2, TimeSpan.FromMinutes(8)), (3, TimeSpan.FromMinutes(5))];
+        Assert.Equal(3u, TimedGpReserve.Earliest(windows, id => id != 1)!.Value.ItemId);
+        Assert.Equal(1u, TimedGpReserve.Earliest(windows, _ => true)!.Value.ItemId);
+        Assert.Null(TimedGpReserve.Earliest(windows, _ => false));
+    }
+
     private static readonly TimeSpan Soon = TimeSpan.FromMinutes(5);
 
     [Fact]

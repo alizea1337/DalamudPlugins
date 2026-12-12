@@ -61,6 +61,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private readonly List<LogBatchCandidate> probed = [];
     /// <summary>A failed batch's entries, tried one at a time.</summary>
     private readonly Queue<LogEntry> retryAlone = new();
+    /// <summary>The failure of the last entry tried alone and how many tried alone in a row failed with it (see <see cref="SoloFailuresBeforeStop"/>).</summary>
+    private string? soloReason;
+    private int soloFailures;
+    /// <summary>The same failure on this many entries tried alone in a row is the run's, not the entries': the rest are not tried.</summary>
+    internal const int SoloFailuresBeforeStop = 2;
     /// <summary>Entries waiting for a timed node a batch handed back for: when to go back, when it opens, the items it waits for.</summary>
     private readonly Dictionary<LogEntry, (DateTimeOffset Due, DateTimeOffset Opens, IReadOnlyCollection<uint> Items)> parked = [];
     /// <summary>Parked entries the survey found due: they go to the front of the next batch's candidates, whatever their rank.</summary>
@@ -537,6 +542,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 notes.Add(L($"{entry.Name} left out: {why.TrimEnd('.')}."));
             }
         open.RemoveAll(e => leftOut.ContainsKey(e.Id));
+        if (failure == null) { soloReason = null; soloFailures = 0; }
         if (handedBack is { } back && failure == null && open.Count > 0)
         {
             Park(open, back, batcher.TimedLead);
@@ -575,7 +581,18 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 foreach (var entry in open) retryAlone.Enqueue(entry);
                 notes.Add(L("Trying the failed batch's entries one at a time."));
             }
-            else failed[open[0]] = failure;
+            else
+            {
+                failed[open[0]] = failure;
+                // Two entries alone failed the same way: the cause is the run's (a missing gearset, no gil), so the rest aren't tried.
+                soloFailures = failure == soloReason ? soloFailures + 1 : 1;
+                soloReason = failure;
+                if (soloFailures >= SoloFailuresBeforeStop)
+                {
+                    foreach (var rest in retryAlone) failed[rest] = failure;
+                    retryAlone.Clear();
+                }
+            }
             AfterBatch();
             return;
         }
@@ -708,6 +725,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (!Paused) return;
         failed.Clear();
         retryAlone.Clear();
+        soloReason = null;
+        soloFailures = 0;
         if (pausedHunt is { } entry)
         {
             pausedHunt = null;
