@@ -310,7 +310,8 @@ public sealed class AirMap
             room = MathF.Min(room, here);
             if (last) return true;
             // The same corner can be one X step but several Z steps away. Adding those steps
-            // rounds differently. Treat a sub-millionth of a yalm even across a zone as a tie.
+            // rounds differently. Within 1e-10 of the line's length, check all four columns
+            // conservatively, including near misses.
             const double tie = 1e-10;
             if (tx + tie < tz)
             {

@@ -290,6 +290,9 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     /// </summary>
     internal IReadOnlySet<int> Pinned { get; init; } = NoPins;
 
+    /// <summary>The first air corner pinned only to retain the departure direction, safe to leave behind on rejoining.</summary>
+    internal Vector3? FirstDirection { get; init; }
+
     private static readonly IReadOnlySet<int> NoPins = new HashSet<int>();
 
     /// <summary>
@@ -495,7 +498,12 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
                 var lastAir = p.Count - (flight.Land ? 2 : 1);
                 if (lastAir >= 2 && OnSegment(position, p[1], p[2], drift) && airClear(position, p[2])) first = 2;
                 else if (lastAir >= 3 && Vector3.Dot(position - p[2], p[2] - p[1]) >= 0
-                    && OnSegment(position, p[2], p[3], drift) && airClear(position, p[3])) first = 3;
+                    && OnSegment(position, p[2], p[3], drift))
+                {
+                    // A required corner stays on the route even if we drifted past it.
+                    var join = flight.Pinned.Contains(2) && flight.FirstDirection != p[2] ? 2 : 3;
+                    if (airClear(position, p[join])) first = join;
+                }
             }
         }
         if (Vector3.DistanceSquared(position, flight.Points[first]) > 0.0001f && crossesSolid(position, flight.Points[first]))
@@ -503,7 +511,7 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
         if (flight.Points[0] == position) return this;
         var points = new List<Vector3>(flight.Points.Count) { position };
         for (var i = first; i < flight.Points.Count; i++) points.Add(flight.Points[i]);
-        // The points left out had no lift (the flight's start and its first corners are pinned).
+        // Keep the lift of each remaining point. The new start is the character's actual position.
         IReadOnlyList<float>? raised = null;
         if (flight.Raised is { } lifts)
         {
@@ -512,7 +520,10 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
             raised = kept;
         }
         var pinned = first == 1 ? flight.Pinned : flight.Pinned.Where(i => i >= first).Select(i => i - first + 1).ToHashSet();
-        var legs = new List<TripLeg>(Legs) { [0] = flight with { Points = points, Pinned = pinned, Raised = raised } };
+        var legs = new List<TripLeg>(Legs)
+        {
+            [0] = flight with { Points = points, Pinned = pinned, Raised = raised, FirstDirection = first == 1 ? flight.FirstDirection : null },
+        };
         // The first leg's length changed: its time and the estimate with it, and the candidate it was chosen as.
         return Reestimated(legs, candidateFollows: true);
     }
@@ -1745,7 +1756,10 @@ public static class TripPlanner
                 pinned.Add(i);
         }
         return new TripLeg(LegKind.Fly, points, mode, Land: landing.HasValue)
-            { Turn = turns.Flying, Pinned = pinned, Ramp = takeOff.Ramp, Surface = surface.HasValue };
+        {
+            Turn = turns.Flying, Pinned = pinned, Ramp = takeOff.Ramp, Surface = surface.HasValue,
+            FirstDirection = mode == AirMode.Fly && before == 1 && path.Points.Count > 2 ? points[2] : null,
+        };
     }
 
     /// <summary>

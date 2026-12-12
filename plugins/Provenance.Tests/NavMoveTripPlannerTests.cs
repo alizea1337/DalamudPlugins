@@ -1302,7 +1302,7 @@ public class NavMoveTripPlannerTests
         var first = new Vector3(0, 20, 15);
         var goal = new Vector3(0, 20, 40);
         var flight = new TripLeg(LegKind.Fly, [start, start, first, goal])
-            { Pinned = new HashSet<int> { 1, 2 }, Raised = [0, 0, 0, 0] };
+            { Pinned = new HashSet<int> { 1, 2 }, FirstDirection = first, Raised = [0, 0, 0, 0] };
         var plan = new TripPlan([flight], false, "", null);
         var request = Request(goal, mayFly: true, mounted: true) with { From = here, Flying = true };
         var clear = plan.CheckDeparture(request, (_, _) => false, out _, (_, _) => true);
@@ -1311,10 +1311,56 @@ public class NavMoveTripPlannerTests
         Assert.Equal(expectedZ, leg.Points[1].Z);
         Assert.Equal(leg.Points.Count, leg.Raised!.Count);
         Assert.Equal(moved < 15 ? new[] { 1 } : [], leg.Pinned);
+        Assert.Null(leg.FirstDirection);
         Assert.NotNull(plan.CheckDeparture(request, (_, _) => true, out _, (_, _) => true).Failure);
         Assert.Equal(start, plan.CheckDeparture(request, (_, _) => false, out _, (_, _) => false).Legs[0].Points[1]);
         var crossing = plan with { Legs = [flight with { Mode = AirMode.Either }] };
         Assert.Equal(start, crossing.CheckDeparture(request, (_, _) => false, out _, (_, _) => true).Legs[0].Points[1]);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AFlightOnlySkipsAnUnpinnedCornerOnACheckedApproach(bool pinned, bool turns)
+    {
+        var start = new Vector3(0, 20, 0);
+        var bend = new Vector3(0, 20, 15);
+        var next = turns ? new Vector3(20, 20, 15) : new Vector3(0, 20, 35);
+        var goal = new Vector3(20, 18, 30);
+        var here = turns ? new Vector3(3, 20, 15.7f) : new Vector3(0.7f, 20, 18);
+        var flight = new TripLeg(LegKind.Fly, [start, start, bend, next, goal])
+            { Pinned = pinned ? new HashSet<int> { 1, 2, 3 } : new HashSet<int> { 1, 3 }, Raised = [0, 0, 0, 0, 0] };
+        var plan = new TripPlan([flight], false, "", null);
+        var target = pinned ? bend : next;
+        var clear = plan.CheckFlightStart(here, (_, _) => false, (a, b) => a == here && b == target);
+        var leg = Assert.Single(clear.Legs);
+        Assert.Equal(pinned ? new[] { here, bend, next, goal } : [here, next, goal], leg.Points);
+        Assert.Equal(pinned ? new[] { 1, 2 } : [1], leg.Pinned);
+        Assert.Equal(leg.Points.Count, leg.Raised!.Count);
+        Assert.NotNull(plan.CheckFlightStart(here, (_, b) => b == target, (_, _) => true).Failure);
+        Assert.Equal(start, plan.CheckFlightStart(here, (_, _) => false, (_, _) => false).Legs[0].Points[1]);
+    }
+
+    [Fact]
+    public void TheFirstDirectionPinnedByThePlannerDoesNotForceAFlightBackAroundABend()
+    {
+        var start = new Vector3(0, 20, 0);
+        var bend = new Vector3(0, 20, 15);
+        var goal = new Vector3(20, 20, 15);
+        var maps = new FakeMaps
+        {
+            GroundUnderAnswer = _ => null,
+            FlyAnswer = (a, b) => new AirPath(AirEnd.Complete, AirReason.None,
+                [new(a, AirMedium.Air), new(bend, AirMedium.Air), new(b, AirMedium.Air)], 35, 1),
+        };
+        var plan = Plan(maps, Request(goal, mayFly: true, mounted: true) with { From = start, Flying = true });
+        var flight = Assert.Single(plan.Legs);
+        Assert.Contains(2, flight.Pinned);
+        Assert.Equal(bend, flight.Points[2]);
+        var here = new Vector3(3, 20, 15.7f);
+        var clear = plan.CheckFlightStart(here, (_, _) => false, (a, b) => a == here && b == flight.Points[3]);
+        Assert.Equal(new[] { here, flight.Points[3] }, Assert.Single(clear.Legs).Points);
     }
 
     [Fact]

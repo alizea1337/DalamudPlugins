@@ -451,6 +451,45 @@ public class NavSecondRouteTests
         Assert.Equal(Vector3.Distance(before, free), route.Length, 3);
     }
 
+    [Fact]
+    public void ABlockedLandingHopSearchesForAClearApproachWithTheOwnersToken()
+    {
+        var before = new Vector3(0, 4, 176);
+        var end = new Vector3(0, 4, 200);
+        var free = new Vector3(0, 4, 208);
+        var sky = new Sky(new Box3(new(-1, 0, 203), new(1, 12, 205)));
+        Assert.False(sky.AirTurnClear(end, free));
+        using var owner = new CancellationTokenSource();
+
+        var route = TripPlanner.FlightTo(sky, AirPaths.Straight(before, end), free, AirMode.Fly, cancel: owner.Token);
+
+        Assert.Equal(1, sky.Flights);
+        Assert.Equal(owner.Token, Assert.Single(sky.Tokens));
+        Assert.Equal(before, route.Points[0].Position);
+        Assert.Equal(free, route.Points[^1].Position);
+        for (var i = 1; i < route.Points.Count; i++)
+            Assert.True(sky.AirTurnClear(route.Points[i - 1].Position, route.Points[i].Position));
+    }
+
+    [Fact]
+    public void AForwardLandingKeepsTheClearHopWhenTheLowDiagonalBrushesGround()
+    {
+        var before = new Vector3(0, 4, 176);
+        var end = new Vector3(0, 4, 200);
+        var free = new Vector3(1, 4, 202);
+        var sky = new Sky(new Box3(new(1.85f, 0, 188), new(2f, 2.6f, 193)));
+        Assert.False(sky.AirTurnClear(before, free));
+        Assert.True(sky.AirTurnClear(before, free + Vector3.UnitY));
+        Assert.True(sky.AirTurnClear(before, end));
+        Assert.True(sky.AirTurnClear(end, free));
+
+        var route = TripPlanner.FlightTo(sky, AirPaths.Straight(before, end), free, AirMode.Fly);
+
+        Assert.Equal([before, end, free], route.Points.Select(p => p.Position));
+        Assert.Equal(Vector3.Distance(before, end) + Vector3.Distance(end, free), route.Length, 3);
+        Assert.Equal(0, sky.Flights);
+    }
+
     [Theory]
     [InlineData(0, 0)]
     [InlineData(2.6f, 1)]
