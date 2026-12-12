@@ -22,6 +22,25 @@ public sealed class CraftRepairTests
         Assert.Equal(RepairReadiness.Ready, repair.Check(Start.AddSeconds(41), false, false, false, false));
     }
 
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void A_blocked_handover_keeps_the_job_until_timeout_then_archives_only_the_confirmed_recipe(bool synthesis, bool quick, bool executing)
+    {
+        var guard = new CraftRepair();
+        var finished = CraftRepair.Handoff(2, 2, pauseRequested: true);
+        RepairReadiness Check(DateTime now, CraftHandoff handoff)
+            => guard.Check(now, false, synthesis, quick, executing, handoff);
+
+        var deadline = Start.AddMinutes(5);
+        Assert.Equal(RepairReadiness.Wait, Check(Start, finished));
+        Assert.Equal(RepairReadiness.Wait, Check(deadline.AddMilliseconds(-1), finished));
+        Assert.Equal(RepairReadiness.ArchiveAndFail, Check(deadline, finished));
+        Assert.Equal(RepairReadiness.TimedOut, Check(deadline, CraftRepair.Handoff(1, 2, pauseRequested: true)));
+        Assert.Equal(RepairReadiness.TimedOut, Check(deadline, CraftRepair.Handoff(2, null, pauseRequested: true)));
+    }
+
     [Fact]
     public void The_idle_log_can_be_closed_immediately_but_an_unfinished_synthesis_never_authorises_a_repair()
     {
@@ -32,6 +51,15 @@ public sealed class CraftRepairTests
         Assert.Equal(RepairReadiness.Wait, repair.Check(Start.AddSeconds(1.4), false, false, false, true));
         Assert.Equal(RepairReadiness.TimedOut, repair.Check(Start.AddMinutes(5).AddSeconds(1), false, true, false, false));
     }
+
+    [Theory]
+    [InlineData(true, true, true, false)]   // A stop supersedes a yield during the craft or its final repair.
+    [InlineData(true, false, true, true)]   // A soft pause keeps the requested handover.
+    [InlineData(true, true, false, true)]   // An extraction in progress keeps its own handover.
+    [InlineData(false, true, true, false)]
+    [InlineData(false, false, false, false)]
+    public void Only_stopping_a_craft_cancels_an_existing_handover(bool requested, bool stopping, bool finishing, bool keep)
+        => Assert.Equal(keep, CraftRepair.KeepHandover(requested, stopping, finishing));
 
     [Fact]
     public void A_pending_pause_or_gathering_window_waits_for_the_last_repair_only()
@@ -46,23 +74,57 @@ public sealed class CraftRepairTests
     [InlineData(0, 0)]
     [InlineData(20, 20)]
     [InlineData(20, 100)]
-    public void Stopping_after_the_last_confirmed_piece_can_archive_even_with_an_open_synthesis(int threshold, int condition)
+    public void Pausing_after_the_last_piece_with_no_repair_due_archives_before_checking_for_synthesis(int threshold, int condition)
     {
         var next = CraftRepair.Next(threshold, condition, recipeDone: true);
-        Assert.True(CraftRepair.CanArchiveOnPause(next, pauseRequested: true, leaveStanceOnPause: false));
+        var step = CraftRepair.AfterCraft(next, pauseRequested: true, leaveStanceOnPause: false,
+            () => throw new InvalidOperationException("A plain pause must not start a synthesis wait."));
+        Assert.Equal(RepairStep.ArchiveAndPause, step);
     }
 
     [Fact]
-    public void Only_a_plain_pause_can_archive_without_waiting_for_synthesis()
+    public void A_repair_handover_or_continuation_still_waits_for_quick_synthesis()
     {
+        var guard = new CraftRepair();
+        bool Busy() => guard.Check(Start, false, false, true, false) == RepairReadiness.Wait;
         var repair = CraftRepair.Next(20, 19, recipeDone: true);
         var repeat = CraftRepair.Next(20, 20, recipeDone: false);
         var finished = CraftRepair.Next(20, 20, recipeDone: true);
-        Assert.False(CraftRepair.CanArchiveOnPause(repair, pauseRequested: true, leaveStanceOnPause: false));
-        Assert.False(CraftRepair.CanArchiveOnPause(repeat, pauseRequested: true, leaveStanceOnPause: false));
-        Assert.False(CraftRepair.CanArchiveOnPause(repeat, pauseRequested: false, leaveStanceOnPause: false));
-        Assert.False(CraftRepair.CanArchiveOnPause(finished, pauseRequested: false, leaveStanceOnPause: false));
-        Assert.False(CraftRepair.CanArchiveOnPause(finished, pauseRequested: true, leaveStanceOnPause: true));
+        Assert.Equal(RepairStep.Wait, CraftRepair.AfterCraft(repair, pauseRequested: true, leaveStanceOnPause: false, Busy));
+        Assert.Equal(RepairStep.Wait, CraftRepair.AfterCraft(repeat, pauseRequested: true, leaveStanceOnPause: false, Busy));
+        Assert.Equal(RepairStep.Wait, CraftRepair.AfterCraft(repeat, pauseRequested: false, leaveStanceOnPause: false, Busy));
+        Assert.Equal(RepairStep.Wait, CraftRepair.AfterCraft(finished, pauseRequested: false, leaveStanceOnPause: false, Busy));
+        Assert.Equal(RepairStep.Wait, CraftRepair.AfterCraft(finished, pauseRequested: true, leaveStanceOnPause: true, Busy));
+    }
+
+    [Fact]
+    public void Settling_the_window_releases_the_original_repair_handover_or_repeat()
+    {
+        var guard = new CraftRepair();
+        var now = Start;
+        bool Busy() => guard.Check(now, false, false, now == Start, false) != RepairReadiness.Ready;
+        Assert.Equal(RepairStep.Wait, CraftRepair.AfterCraft(RepairStep.Repair, true, false, Busy));
+        now = Start.AddMilliseconds(599);
+        Assert.Equal(RepairStep.Wait, CraftRepair.AfterCraft(RepairStep.Repair, true, false, Busy));
+        now = Start.AddMilliseconds(600);
+        Assert.Equal(RepairStep.Repair, CraftRepair.AfterCraft(RepairStep.Repair, true, false, Busy));
+        Assert.Equal(RepairStep.NextRecipe, CraftRepair.AfterCraft(RepairStep.NextRecipe, true, true, Busy));
+        Assert.Equal(RepairStep.Ready, CraftRepair.AfterCraft(RepairStep.Ready, false, false, Busy));
+    }
+
+    [Fact]
+    public void A_stop_can_supersede_a_waiting_handover_even_at_the_synthesis_deadline()
+    {
+        var guard = new CraftRepair();
+        var now = Start;
+        var leave = true;
+        var next = CraftRepair.Next(20, 20, recipeDone: true);
+        bool Busy() => guard.Check(now, false, true, false, false) != RepairReadiness.Ready;
+        Assert.Equal(RepairStep.Wait, CraftRepair.AfterCraft(next, true, leave, Busy));
+        now = Start.AddMinutes(5);
+        leave = CraftRepair.KeepHandover(leave, stopping: true, finishing: true);
+        Assert.Equal(RepairStep.ArchiveAndPause, CraftRepair.AfterCraft(next, true, leave, Busy));
+        Assert.Equal(RepairReadiness.TimedOut, guard.Check(now, false, true, false, false));
     }
 
     [Fact]

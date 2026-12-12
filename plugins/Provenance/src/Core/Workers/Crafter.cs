@@ -329,7 +329,7 @@ internal sealed unsafe class Crafter
     {
         pauseRequested = true;
         // A stop cancels a pending handover. There is no gathering job to close the log for.
-        if (stopping && FinishingCraft) leaveStanceOnPause = false;
+        leaveStanceOnPause = CraftRepair.KeepHandover(leaveStanceOnPause, stopping, FinishingCraft);
     }
 
     /// <summary>Pause after the current craft and close the crafting log, so gathering can take over.</summary>
@@ -500,15 +500,18 @@ internal sealed unsafe class Crafter
 
     // ------------------------------------------------------------------ steps
 
+    private void ArchiveFinishedRecipe()
+    {
+        if (Current == null || Handoff != CraftHandoff.FinishRecipe) return;
+        History.Add((Current, doneThisJob, null));
+        Current = null;
+        core.Config.Save();
+    }
+
     private void NextRecipe()
     {
         // Archive even a failed final repair before pausing. Resume must never retry it.
-        if (Current != null && Handoff == CraftHandoff.FinishRecipe)
-        {
-            History.Add((Current, doneThisJob, null));
-            Current = null;
-            core.Config.Save();
-        }
+        ArchiveFinishedRecipe();
         if (pauseRequested) { Pause(); return; }
         if (Current == null)
         {
@@ -569,9 +572,15 @@ internal sealed unsafe class Crafter
         // Acting and WaitResult own our synthesis. The pending-result check is defensive
         // in case a future setup path reaches this guard before the window is visible.
         var ready = (repairGuard ??= new()).Check(now, result != null, Visible("Synthesis"), Visible("SynthesisSimple"),
-            Services.Condition[ConditionFlag.ExecutingCraftingAction]);
+            Services.Condition[ConditionFlag.ExecutingCraftingAction], Handoff);
         if (ready == RepairReadiness.Ready) return false;
-        if (ready == RepairReadiness.TimedOut) { Fail(L("A synthesis is still open. Finish it before starting again.")); return true; }
+        if (ready is RepairReadiness.TimedOut or RepairReadiness.ArchiveAndFail)
+        {
+            // Keep the job while a repair or handover is pending. A timeout ends that wait for good.
+            if (ready == RepairReadiness.ArchiveAndFail) ArchiveFinishedRecipe();
+            Fail(L("A synthesis is still open. Finish it before starting again."));
+            return true;
+        }
         Status = L("Finish your current synthesis first.");
         Wait(0.2);
         return true;
@@ -1679,16 +1688,16 @@ internal sealed unsafe class Crafter
         var sameJob = GameState.CurrentJob == Current!.Recipe.Job.ClassJobId();
         var threshold = sameJob ? core.Config.Crafting.RepairBelow : 0;
         var condition = threshold > 0 ? GameState.LowestGearCondition() : 100;
-        var repair = CraftRepair.Next(threshold, condition, doneThisJob >= Current.Crafts);
-        var archiveOnPause = CraftRepair.CanArchiveOnPause(repair, pauseRequested, leaveStanceOnPause);
-        if (!archiveOnPause && WaitForSynthesis()) return;
+        var plan = CraftRepair.Next(threshold, condition, doneThisJob >= Current.Crafts);
+        var repair = CraftRepair.AfterCraft(plan, pauseRequested, leaveStanceOnPause, WaitForSynthesis);
+        if (repair == RepairStep.Wait) return;
 
-        if (repair == RepairStep.NextRecipe)
+        if (repair is RepairStep.NextRecipe or RepairStep.ArchiveAndPause)
         {
             if (!sameJob && core.Config.Crafting.RepairBelow > 0)
                 DebugLog.Write("crafter", "skipped final repair check after a job change");
             // Archive and pause together so a resume cannot start new work past the synthesis check.
-            if (archiveOnPause) NextRecipe();
+            if (repair == RepairStep.ArchiveAndPause) NextRecipe();
             else Go(Step.NextRecipe);
             return;
         }

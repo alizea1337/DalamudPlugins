@@ -2,9 +2,9 @@ using System;
 
 namespace Provenance.Core.Logic.Crafting;
 
-internal enum RepairStep { Ready, Repair, NextRecipe, Warn, Fail }
+internal enum RepairStep { Ready, Repair, NextRecipe, Warn, Fail, Wait, ArchiveAndPause }
 internal enum CraftHandoff { Continue, FinishRecipe, Pause }
-internal enum RepairReadiness { Ready, Wait, TimedOut }
+internal enum RepairReadiness { Ready, Wait, TimedOut, ArchiveAndFail }
 
 internal sealed class CraftRepair
 {
@@ -30,6 +30,9 @@ internal sealed class CraftRepair
     public static CraftHandoff Handoff(int done, int? total, bool pauseRequested)
         => done >= total ? CraftHandoff.FinishRecipe : pauseRequested ? CraftHandoff.Pause : CraftHandoff.Continue;
 
+    public static bool KeepHandover(bool requested, bool stopping, bool finishing)
+        => requested && !(stopping && finishing);
+
     private static bool Due(int threshold, float condition) => threshold > 0 && condition < threshold;
 
     // A paused player may have mounted or changed job. There is no craft left to dismount for or defer.
@@ -39,14 +42,18 @@ internal sealed class CraftRepair
         => Due(threshold, condition) ? RepairStep.Repair : recipeDone ? RepairStep.NextRecipe : RepairStep.Ready;
 
     // A plain pause needs no game input. A handover to gathering may have to close the log.
-    public static bool CanArchiveOnPause(RepairStep next, bool pauseRequested, bool leaveStanceOnPause)
-        => next == RepairStep.NextRecipe && pauseRequested && !leaveStanceOnPause;
+    public static RepairStep AfterCraft(RepairStep next, bool pauseRequested, bool leaveStanceOnPause, Func<bool> waitForSynthesis)
+    {
+        if (next == RepairStep.NextRecipe && pauseRequested && !leaveStanceOnPause) return RepairStep.ArchiveAndPause;
+        return waitForSynthesis() ? RepairStep.Wait : next;
+    }
 
     // Before more pieces, stop on a failed repair. A different recipe checks its own gear after switching jobs.
     public static RepairStep Failure(bool recipeDone) => recipeDone ? RepairStep.Warn : RepairStep.Fail;
 
     // Crafting stance alone also covers the idle notebook, which can safely close for a repair.
-    public RepairReadiness Check(DateTime now, bool pending, bool synthesis, bool quick, bool executing)
+    public RepairReadiness Check(DateTime now, bool pending, bool synthesis, bool quick, bool executing,
+        CraftHandoff handoff = CraftHandoff.Continue)
     {
         if (pending || synthesis || quick || executing)
         {
@@ -54,6 +61,7 @@ internal sealed class CraftRepair
             resumeAt = now.AddSeconds(0.6);
         }
         if (now >= resumeAt) return RepairReadiness.Ready;
-        return now >= giveUpAt ? RepairReadiness.TimedOut : RepairReadiness.Wait;
+        if (now < giveUpAt) return RepairReadiness.Wait;
+        return handoff == CraftHandoff.FinishRecipe ? RepairReadiness.ArchiveAndFail : RepairReadiness.TimedOut;
     }
 }
