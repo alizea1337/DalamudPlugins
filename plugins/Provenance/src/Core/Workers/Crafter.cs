@@ -1761,7 +1761,7 @@ internal sealed unsafe class Crafter
         var left = rotation.Count - actionIndex - (refusal ? 1 : 0);
         if (raphael.Server.Solve(serveKey!, from, condition) is not { } sent)
         {
-            LogReplan(step, condition, left, "refused (request not sent)", started, Stopwatch.GetTimestamp());
+            DebugLog.Write("crafter", $"re-plan step {step}, {condition}, {left} actions left: refused (request not sent)");
             return false;
         }
         replanning = new(sent.Id, sent.Answer, DateTime.UtcNow, step, reading, refusal, started, left);
