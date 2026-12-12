@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.44.1
+
+**Pausing after the last craft no longer waits**
+
+- **Crafting.** Pausing or stopping after the last item, with no repair due, now pauses straight away instead of waiting on an open crafting window. Stopping while the run was about to hand over to gathering no longer keeps that handover.
+
 ## 0.44.0
 
 **Repairs after the last craft, materia at recipe changes, smoother lines along walls**
