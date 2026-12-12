@@ -137,10 +137,20 @@ public static class Replanning
     /// <summary>How long unreadable step data is read again before deciding without it.</summary>
     public static readonly TimeSpan StepReread = TimeSpan.FromSeconds(1);
 
-    /// <summary>A lower step never confirms an action. Heart and Soul and Quick Innovation can leave it unchanged.</summary>
+    /// <summary>
+    /// A lower step never confirms an action. Heart and Soul and Quick Innovation can leave it unchanged. A step that stays
+    /// unreadable (-1) until the wait ends is unknown, not changed: the craft goes on as before the check existed.
+    /// </summary>
     public static ReplanValidity AfterAction(int before, int step, bool expired)
         => step <= before && !expired ? ReplanValidity.Unreadable
-            : step < before ? ReplanValidity.StepChanged : ReplanValidity.Current;
+            : step < before && step >= 0 ? ReplanValidity.StepChanged : ReplanValidity.Current;
+
+    /// <summary>
+    /// <see cref="CheckStepNumber"/> for the guard just before an action is sent: a step that stayed unreadable (-1) for
+    /// <see cref="StepReread"/> is unknown, so the action goes on; a readable step that differs is still a change.
+    /// </summary>
+    public static ReplanValidity GuardStep(int requestedStep, int step, TimeSpan unreadableFor)
+        => step < 0 && unreadableFor >= StepReread ? ReplanValidity.Current : CheckStepNumber(requestedStep, step, unreadableFor);
 
     /// <summary>An advancing step invalidates the plan immediately. A missing or older display can lag briefly.</summary>
     public static ReplanValidity CheckStepNumber(int requestedStep, int step, TimeSpan unreadableFor)

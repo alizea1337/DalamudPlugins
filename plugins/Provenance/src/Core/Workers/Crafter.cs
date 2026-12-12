@@ -1442,7 +1442,7 @@ internal sealed unsafe class Crafter
         // Action readiness can take several seconds after WatchStep. Never act on a different step.
         if (watch is { Active: true } && watchedAt == actionIndex && watchedStep >= 0)
         {
-            var check = Replanning.CheckStepNumber(watchedStep, stepIndex, UnreadFor(stepIndex, watchedStep));
+            var check = Replanning.GuardStep(watchedStep, stepIndex, UnreadFor(stepIndex, watchedStep));
             if (check == ReplanValidity.Unreadable) { Wait(0.05); return; }
             if (check == ReplanValidity.StepChanged)
             {
@@ -1496,14 +1496,17 @@ internal sealed unsafe class Crafter
             if (!putIn) solveAgainAfterCraft = true;
             // A craft whose refusal the worker can model asks Raphael at once from the state without it; nothing of
             // the old rest goes to the game until that is settled (ReplanArrived).
-            if (!fallback && RefusalReplan(raphaelId, synth))
+            var ruledOut = false;
+            if (!fallback && RefusalReplan(raphaelId, synth, out ruledOut))
             {
                 log(L($"Couldn't use {CurrentAction} ({why}); going on without it."), true);
                 LastQuality = -1;
                 deadline = default;
                 return;
             }
-            StopWatching($"the game refused {CurrentAction}");
+            // A prediction that already went on without the refused action (no time left to ask Raphael) stays in use for a rotation that
+            // goes on without it; the watch keeps reacting to the steps after it.
+            if (!ruledOut || Essential.Contains(raphaelId)) StopWatching($"the game refused {CurrentAction}");
             DebugLog.Write("crafter", $"[!] step {actionIndex + 1}/{rotation.Count} {CurrentAction} ({id}) refused: {GameState.ActionStatus(type, id)}; "
                                       + $"step in the window {stepIndex}, animation lock {ActionManager.Instance()->AnimationLock:0.00}, specialist {GameState.SpecialistEquipped()}, "
                                       + $"delineations {GameState.Delineations}; "
@@ -1970,8 +1973,10 @@ internal sealed unsafe class Crafter
     /// the solver is ready, the watch goes on without it and Raphael is asked from the step as the game shows it, whatever
     /// action comes next (a following one that takes no step, too). False: the guarded fallback takes it, as on any craft.
     /// </summary>
-    private bool RefusalReplan(uint raphaelId, AtkUnitBase* synth)
+    /// <param name="ruledOut">The watch's prediction went on without the refused action (true even when no re-plan was sent).</param>
+    private bool RefusalReplan(uint raphaelId, AtkUnitBase* synth, out bool ruledOut)
     {
+        ruledOut = false;
         if (watch is not { Active: true } w || RaphaelSim.FromId(raphaelId) is not { } refused) return false;
         var modelled = Refusal.RuledOut(w.Predicted, refused) != null;
         var ready = serveKey != null && Replanning.Blocked(w.Predicted, raphael.Server.NotReady(serveKey)) == null;
@@ -1979,6 +1984,7 @@ internal sealed unsafe class Crafter
         var stepIndex = synth->AtkValuesCount > 15 ? synth->AtkValues[15].Int : -1;
         if (!Refusal.Replans(watchedAt == actionIndex && stepIndex >= 0 && stepIndex == watchedStep, Essential.Contains(raphaelId), modelled, ready)) return false;
         if (ReadStep(synth) != watchedReading || !w.RuleOut(raphaelId)) return false;
+        ruledOut = true;
         var from = Replanning.WithoutSpecialist(w.Predicted, specialistRefused || GameState.Delineations < DelineationsPerCraft);
         w.ActionBudget = RemainingActions();
         var tail = rotation.GetRange(actionIndex + 1, rotation.Count - actionIndex - 1);

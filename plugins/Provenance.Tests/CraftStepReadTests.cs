@@ -19,7 +19,11 @@ public sealed class CraftStepReadTests
         Assert.Equal(ReplanValidity.Current, Replanning.AfterAction(5, 6, false));
         Assert.Equal(ReplanValidity.Current, Replanning.AfterAction(5, 5, true)); // non-step actions
         Assert.Equal(ReplanValidity.StepChanged, Replanning.AfterAction(5, 4, true));
-        Assert.Equal(ReplanValidity.StepChanged, Replanning.AfterAction(5, -1, true));
+        Assert.Equal(ReplanValidity.Current, Replanning.AfterAction(5, -1, true)); // unreadable to the end: unknown, go on
+        Assert.Equal(ReplanValidity.Unreadable, Replanning.GuardStep(5, -1, TimeSpan.Zero));
+        Assert.Equal(ReplanValidity.Current, Replanning.GuardStep(5, -1, Replanning.StepReread));
+        Assert.Equal(ReplanValidity.StepChanged, Replanning.GuardStep(5, 6, TimeSpan.Zero));
+        Assert.Equal(ReplanValidity.StepChanged, Replanning.GuardStep(5, 4, Replanning.StepReread));
     }
 
     [Fact]
