@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -36,6 +37,36 @@ public static class LandingChoice
     /// it, and a mount is wide. A starting value.
     /// </summary>
     public const float AwayFromRefused = 4f;
+
+    /// <summary>
+    /// A landing keeps at least this far from another player standing near the goal, across (the end spot's rule,
+    /// <see cref="EndSpot.AwayFromOthers"/>): the mount comes down on a free spot rather than on someone.
+    /// </summary>
+    public const float AwayFromOthers = EndSpot.AwayFromOthers;
+
+    /// <summary>Whether another player stands within <see cref="AwayFromOthers"/> of <paramref name="landing"/> (across, on about its level).</summary>
+    public static bool Crowded(Vector3 landing, IReadOnlyList<Vector3> others)
+    {
+        foreach (var other in others)
+        {
+            var dx = landing.X - other.X;
+            var dz = landing.Z - other.Z;
+            if (dx * dx + dz * dz < AwayFromOthers * AwayFromOthers && System.MathF.Abs(landing.Y - other.Y) <= TripPlanner.BesideRise) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Closes the open spots another player stands on (<paramref name="crowded"/>), but only while some other spot stays open: when every
+    /// spot left is occupied the choice is as it was (a crowd never fails a trip).
+    /// </summary>
+    public static void LeaveCrowded(IReadOnlyList<bool> crowded, bool[] open)
+    {
+        var free = false;
+        for (var i = 0; i < open.Length; i++) free |= open[i] && !crowded[i];
+        if (!free) return;
+        for (var i = 0; i < open.Length; i++) if (crowded[i]) open[i] = false;
+    }
 
     /// <summary>
     /// With no landing under the flight's own end to fall back on (a roof or a ledge there), the draw leaves this many of the plan's

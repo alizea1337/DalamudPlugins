@@ -297,7 +297,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving)
             { PreciseEnd = preciseEnd, VariedEnd = variedWithin > 0 && !preciseEnd, EndRange = preciseEnd ? 0 : variedWithin, ExactLanding = exactLanding, RideFollows = rideFollows && (row?.Mount ?? false), Floor = floor, MapWaitSeconds = mapWaitSeconds,
               Rise = preciseEnd ? TripPlanner.BesideRise : rise,
-              Occupied = variedWithin > 0 && !preciseEnd ? PlayersNear(to, variedWithin + OccupiedReach) : Array.Empty<Vector3>() };
+              Occupied = preciseEnd ? Array.Empty<Vector3>() : PlayersNear(to, MathF.Max(variedWithin, 0f) + OccupiedReach + LandingReach) };
         // A cast refuses only a new trip: the one going on may be casting its own mount.
         var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy), waitingForMap: RouteMapStatus != null,
             character: NavigationExperience.Character);
@@ -723,6 +723,12 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     /// <summary>How far past the caller's reach another player still counts for a varied end spot, in yalms.</summary>
     private const float OccupiedReach = 2f;
+
+    /// <summary>
+    /// Another player this much further out still counts, for a flight's landing (<see cref="LandingChoice.Crowded"/>): landings lie on
+    /// the goal's ground up to the walking window and the search across from it away from the goal.
+    /// </summary>
+    private const float LandingReach = 12f;
 
     /// <summary>
     /// Where other players stand within <paramref name="reach"/> of <paramref name="goal"/>, across: positions only, no names (they

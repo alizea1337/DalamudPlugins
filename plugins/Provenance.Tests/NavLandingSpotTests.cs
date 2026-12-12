@@ -206,6 +206,55 @@ public class NavLandingSpotTests
     }
 
     [Fact]
+    public void ALandingWithAnotherPlayerOnItIsLeftOutWhileAFreeOneWorks()
+    {
+        var maps = new Field();
+        // Someone stands on the spot under the flight's end (the goal) and on another cheap spot.
+        var crowd = new[] { Goal, new Vector3(1f, 0, 0), new Vector3(0, 0, -1f) };
+        var r = FromAfar() with { Occupied = crowd };
+        for (var seed = 1; seed <= 60; seed++)
+        {
+            var (landing, walk) = Landed(Plan(maps, r, new TripVariation(seed)));
+            Assert.False(LandingChoice.Crowded(landing, crowd), $"seed {seed}: lands at {landing}");
+            Assert.True(walk <= LandingChoice.Window + 0.01f, $"seed {seed}: walks {walk:0.00}");
+        }
+    }
+
+    [Fact]
+    public void WhereEveryLandingIsOccupiedTheChoiceIsAsItWasAndNothingFails()
+    {
+        var maps = new Field();
+        var crowd = new List<Vector3>();
+        for (var x = -20; x <= 20; x++)
+            for (var z = -20; z <= 20; z++) crowd.Add(new Vector3(x, 0, z));
+        var plain = FromAfar();
+        var full = plain with { Occupied = crowd };
+        for (var seed = 1; seed <= 20; seed++)
+        {
+            var with = Plan(maps, full, new TripVariation(seed));
+            Assert.Null(with.Failure);
+            Assert.Equal(Landed(Plan(maps, plain, new TripVariation(seed))).Landing, Landed(with).Landing);
+        }
+    }
+
+    [Fact]
+    public void CrowdedLandingsAreClosedOnlyWhileAFreeOneStaysOpen()
+    {
+        Vector3[] others = [new(10, 0, 10)];
+        Assert.True(LandingChoice.Crowded(new Vector3(10.5f, 0, 10), others));
+        Assert.False(LandingChoice.Crowded(new Vector3(12f, 0, 10), others));
+        Assert.False(LandingChoice.Crowded(new Vector3(10.5f, 8f, 10), others));
+
+        var open = new[] { true, true, false };
+        LandingChoice.LeaveCrowded([true, false, false], open);
+        Assert.Equal([false, true, false], open);
+
+        open = [true, true, false];
+        LandingChoice.LeaveCrowded([true, true, false], open);
+        Assert.Equal([true, true, false], open);
+    }
+
+    [Fact]
     public void ExactModeAnExactEndAndASavedLandingLandOnTheFirstSpotAsBefore()
     {
         var maps = new Field();

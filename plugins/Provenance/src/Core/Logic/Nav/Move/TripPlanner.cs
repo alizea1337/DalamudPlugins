@@ -219,7 +219,8 @@ public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool May
     public float EndRange { get; init; }
     /// <summary>
     /// Where other players stand near the goal (positions only, never who): a varied end spot keeps <see cref="EndSpot.AwayFromOthers"/>
-    /// from each, so the character doesn't end on top of someone queuing at the same NPC or node. Empty: nobody (exact mode too).
+    /// from each, so the character doesn't end on top of someone queuing at the same NPC or node, and a drawn flight landing keeps clear of them
+    /// too (<see cref="LandingChoice.Crowded"/>) while another landing works. Empty: nobody (exact mode too).
     /// </summary>
     public IReadOnlyList<Vector3> Occupied { get; init; } = Array.Empty<Vector3>();
     /// <summary>The range a varied end spot keeps inside: the caller's own (<see cref="EndRange"/>), never less than the trip's.</summary>
@@ -1986,6 +1987,8 @@ public static class TripPlanner
         }
         if (!open.Any(o => o)) return (null, 0, status);
         var best = Enumerable.Range(0, costs.Length).Where(i => open[i]).Min(i => costs[i]);
+        // A spot another player stands on is left for the free ones; the window stays anchored at the cheapest spot there is.
+        if (r.Occupied.Count > 0) LandingChoice.LeaveCrowded(spots.ConvertAll(s => LandingChoice.Crowded(s.Landing, r.Occupied)), open);
         var keep = variation.Landing is { } kept ? spots.FindIndex(s => SameLanding(s.Landing, kept)) : -1;
         if (keep >= 0 && (!open[keep] || costs[keep] > best + LandingChoice.Window)) keep = -1;
         var draws = variation.At(TripStream.Landing, r.To);
