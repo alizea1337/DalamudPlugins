@@ -231,6 +231,18 @@ public class NavRiddenTurnTests
     }
 
     [Theory]
+    [InlineData(5, 60f)]
+    [InlineData(6, 60f)]
+    [InlineData(7, 60f)]
+    [InlineData(8, 60f)]
+    [InlineData(9, 60f)]
+    [InlineData(10, 60f)]
+    [InlineData(11, 60f)]
+    [InlineData(12, 60f)]
+    [InlineData(13, 60f)]
+    [InlineData(14, 60f)]
+    [InlineData(15, 60f)]
+    [InlineData(16, 60f)]
     [InlineData(30, 60f)]
     [InlineData(30, 120f)]
     [InlineData(60, 90f)]
@@ -251,6 +263,10 @@ public class NavRiddenTurnTests
             Assert.Equal(TripPhase.Done, trip.Phase);
             var creeps = rider.Frames.Where(f => f.Order.Creep).ToList();
             Assert.NotEmpty(creeps);
+            // The final creep's result is first seen on the frame that resumes riding.
+            foreach (var (before, after) in rider.Frames.Zip(rider.Frames.Skip(1)))
+                if (before.Order.Creep) Assert.True(Beside(maps.Way, after.At) <= GroundSettings.Game.AgentRadius,
+                    $"creep left the margin at {after.At} ({framesPerSecond} fps, exact {exact})");
             Assert.All(creeps, f => Assert.True(Beside(maps.Way, f.At) <= GroundSettings.Game.AgentRadius,
                 $"crept {Beside(maps.Way, f.At):0.00} off the way at {f.At} ({turnDegrees} degrees a second, exact {exact})"));
         }

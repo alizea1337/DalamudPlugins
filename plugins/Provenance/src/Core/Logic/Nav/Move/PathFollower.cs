@@ -47,6 +47,9 @@ public sealed class PathFollower
         Arrived = points.Count == 1 && !preciseEnd;
     }
 
+    /// <summary>How close a ground stride can leave the character and still pass a corner.</summary>
+    internal float Reach => reach;
+
     /// <summary>The corner being headed for.</summary>
     public int Next { get; private set; }
 
@@ -73,7 +76,7 @@ public sealed class PathFollower
         if (!flying) return false;
         var held = lift && verticalFor == Next && verticalAsked == advanced - 1;
         verticalAsked = lift ? advanced : -2;
-        var within = held ? MathF.Max(reach, VerticalHold) : reach;
+        var within = held ? MathF.Max(reach, VerticalHold) : Next == points.Count - 1 ? MathF.Min(reach, arrive) : reach;
         if (Vector2.DistanceSquared(new(at.X, at.Z), new(Target.X, Target.Z)) <= within * within)
         {
             verticalFor = Next;
@@ -151,14 +154,21 @@ public sealed class PathFollower
             return false;
         }
         if (!flying && MathF.Abs(corner.Y - now.Y) > FloorRise) return false;
+        // The leg ends only inside its own arrival range, even if a long frame went right through it.
+        // Passing beside the next corner is enough to turn, but not enough to start a link or land.
+        if (Next == points.Count - 1)
+        {
+            // If a lift drifted past the end, steer back horizontally instead of bobbing beside it.
+            if (verticalFor == Next && (previous.Y - corner.Y) * (now.Y - corner.Y) <= 0) verticalFor = -1;
+            return Length(ToSegment(corner, previous, now) - corner) <= arrive;
+        }
         // A lift held past reach (on a steep leg that isn't quite straight, a mount kept off it by a cliff face) passes its corner
-        // once it crosses the corner's height: else it climbed past, turned to dive, and went up and down beside it. Not the last
-        // corner, which ends the leg only within the leg's own arrival range.
-        if (verticalFor == Next && verticalAsked == advanced - 1 && Next < points.Count - 1
+        // once it crosses the corner's height: else it climbed past, turned to dive, and went up and down beside it.
+        if (verticalFor == Next && verticalAsked == advanced - 1
             && (previous.Y - corner.Y) * (now.Y - corner.Y) <= 0 && previous.Y != now.Y
             && Vector2.DistanceSquared(new(now.X, now.Z), new(corner.X, corner.Z)) <= VerticalHold * VerticalHold)
             return true;
-        var within = flying && Next < points.Count - 1 && TurnAt(Next) <= GentleTurn ? MathF.Max(reach, GentleReach) : reach;
+        var within = flying && TurnAt(Next) <= GentleTurn ? MathF.Max(reach, GentleReach) : reach;
         if (Length(ToSegment(corner, previous, now) - corner) <= within) return true;
         if (Next == 0) return false;
         // Run on past it: beyond the corner along the way to it, and not far beside that way.

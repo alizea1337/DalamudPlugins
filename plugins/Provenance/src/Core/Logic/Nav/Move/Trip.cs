@@ -1299,7 +1299,10 @@ public sealed partial class Trip
         // A swimmer can be within reach of the surface and still under water. Follow the route into
         // the mapped crossing before pushing straight up, then wait for the game to report surfacing.
         var surfacing = legs[leg].Surface && s.Diving;
-        if (surfacing && f.Arrived)
+        // Beside the mapped opening, correct the offset before rising. Once started, keep the same
+        // deadline through the rise: surfacing may carry us above the end before the diving flag clears.
+        if (surfacing && (f.Arrived || surfacingSince.HasValue || f.Next == f.Points.Count - 1
+            && s.Position.Y >= f.End.Y && Vector3.Distance(s.Position, f.End) <= 2.5f))
         {
             surfacingSince ??= s.Time;
             if (s.Time - surfacingSince.Value >= SurfaceLimit)
@@ -1312,7 +1315,7 @@ public sealed partial class Trip
                 return new TripOrder(true, Heading.Of(f.End - s.Position), 0, TripPress.None, false);
             return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false);
         }
-        if (f.Arrived || !surfacing && AtTheGoal(f, s.Position) || OverTheSpot(f, s.Position))
+        if (f.Arrived || !surfacing && (surfacingSince.HasValue || AtTheGoal(f, s.Position)) || OverTheSpot(f, s.Position))
         {
             var current = legs[leg];
             if (current.Kind == LegKind.Fly && current.Land)
@@ -1348,12 +1351,15 @@ public sealed partial class Trip
             RiddenCorner(f, s, cornerBefore);
             // At low frame rates one full stride can carry a mount past a sharp corner
             // and outside the map margin. Close the last gap with reduced input instead.
+            var stride = rideSpeed * FrameSoFar(s);
+            var gap = Across(s.Position, f.Target);
+            // At a hairpin that cannot take a curve, leave room to turn. A full stride to the apex
+            // would use up the creep's clearance before a slowly turning mount could face the exit.
             if (curve == null && !turningStanding && f.Next < f.Points.Count - 1
-                && rideSpeed * FrameSoFar(s) > Across(s.Position, f.Target) + CreepCorridor
-                && f.TurnAt(f.Next) > RiddenTurn.SharpCorner)
+                && (stride > gap + CreepCorridor && f.TurnAt(f.Next) > RiddenTurn.SharpCorner
+                    || stride > f.Reach && stride + f.Reach >= gap && f.TurnAt(f.Next) > RiddenTurn.SharpestCurved))
             {
                 // At 5 fps the last two yalms can take longer than a second at reduced input.
-                var gap = Across(s.Position, f.Target);
                 if (double.IsNaN(shortStepSince) || shortStepCorner != f.Next || gap <= shortStepGap - .1f)
                     (shortStepSince, shortStepCorner, shortStepGap) = (s.Time, f.Next, gap);
                 if (s.Time - shortStepSince >= 1)
@@ -1613,7 +1619,10 @@ public sealed partial class Trip
 
     private TripOrder SteerToCorner(TripSense s, PathFollower path, Vector3 to, float wanted)
     {
-        var steering = Steer(s, path.Flying);
+        // An ordinary walk starts along the first checked segment. Easing from the facing at full
+        // speed would take a character facing away several yalms off the path before turning back.
+        var ordinaryWalk = !path.Flying && !walkingToLaunch && !PreciseFinalCorner(path);
+        var steering = Steer(s, path.Flying, ordinaryWalk ? wanted : null);
         var dt = (float)Frame(s);
         if (path.CanPassVertically(s.Position, lift: s.Flying))
         {
@@ -1662,7 +1671,7 @@ public sealed partial class Trip
                     creepBeside = BesideTheWay(path, s.Position);
                 }
                 var faces = MathF.Abs(Heading.Wrap(on - s.Facing)) <= RiddenFacing;
-                var step = rideSpeed * CreepInput * (float)Math.Max(FrameSoFar(s), 1 / 60.0);
+                var step = rideSpeed * CreepInput * MathF.Max(dt, 1 / 60f);
                 var outside = BesideTheWay(path, s.Position) + step > MathF.Max(CreepCorridor, creepBeside);
                 if (!faces && !outside && s.Time - creepSince < CreepMost && Across(s.Position, creepFrom) < CreepFarthest)
                     return Creep(s, on);
@@ -1878,13 +1887,13 @@ public sealed partial class Trip
         return Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(goal.X, goal.Z)) <= finalArrive && MathF.Abs(at.Y - goal.Y) <= rise;
     }
 
-    private Steering Steer(TripSense s, bool inAir)
+    private Steering Steer(TripSense s, bool inAir, float? initialHeading = null)
     {
         if (steering == null || steeringInAir != inAir)
         {
             // Exact mode steers without the wander, so two trips of the same way move alike.
             steering = new Steering(inAir ? SteerLimits.Flying : SteerLimits.OnFoot, rng.Next(), wobble: !variation.Exact);
-            steering.Reset(s.Facing);
+            steering.Reset(initialHeading ?? s.Facing);
             steeringInAir = inAir;
         }
         return steering;

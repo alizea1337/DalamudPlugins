@@ -334,6 +334,24 @@ public class NavMoveTripTests
         }
     }
 
+    [Theory]
+    [InlineData(false, 6f)]
+    [InlineData(true, 12f)]
+    public void FacingAwayAtTheStartNeverTakesAFullStrideOffThePath(bool mounted, float speed)
+    {
+        var sim = new Sim { Facing = MathF.PI, Mounted = mounted, Speed = speed };
+        var goal = 20 * Vector3.UnitZ;
+        var trip = new Trip(Request(goal, mounted: mounted), seed: 3, openAhead: null, exact: true);
+        trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+        for (var i = 0; i < 180 && !trip.Over; i++)
+        {
+            sim.Step(trip);
+            Assert.True(sim.At.Z >= 0, $"Stepped away from the goal to {sim.At}");
+            Assert.InRange(MathF.Abs(sim.At.X), 0, 0.4f);
+        }
+        Assert.Equal(TripPhase.Done, trip.Phase);
+    }
+
     [Fact]
     public void TurnsAreGradualNeverASnap()
     {
@@ -910,6 +928,25 @@ public class NavMoveTripTests
         Assert.True(sim.At.Y > goal.Y);
         sim.Diving = false;
         sim.Run(trip, 1);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+    }
+
+    [Fact]
+    public void CrossingTheWaterlineAfterCorrectingBesideItDoesNotDiveBackDown()
+    {
+        var sim = new Sim { Diving = true, Speed = 5f };
+        var goal = new Vector3(0, 7, 0);
+        var leg = new TripLeg(LegKind.Fly, [Vector3.Zero, goal], AirMode.Dive) { Surface = true };
+        var trip = Started(sim, Request(goal, mayFly: true) with { Diving = true, MayMount = false },
+            new TripPlan([leg], false, "", null));
+        sim.Run(trip, 2, _ => sim.At.Y >= 4);
+        sim.At = goal + Vector3.UnitX;
+        sim.Step(trip);
+        sim.At = goal + 0.55f * Vector3.UnitX;
+        Assert.True(sim.Step(trip).Pitch > 1f);
+        sim.At = goal + 2 * Vector3.UnitY;
+        sim.Diving = false;
+        sim.Step(trip);
         Assert.Equal(TripPhase.Done, trip.Phase);
     }
 

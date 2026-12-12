@@ -85,6 +85,21 @@ public class NavMovePathFollowerTests
     }
 
     [Fact]
+    public void AFinalLiftThatDriftedOutsideTheArrivalRangeMustSteerBack()
+    {
+        var f = new PathFollower([Vector3.Zero, 10 * Vector3.UnitY], flying: true, arrive: 0.5f);
+        f.Advance(Vector3.Zero, Vector3.Zero);
+        Assert.True(f.CanPassVertically(Vector3.Zero, lift: true));
+        var beside = new Vector3(1.2f, 9.5f, 0);
+        f.Advance(Vector3.Zero, beside);
+        Assert.True(f.CanPassVertically(beside, lift: true));
+        var above = beside + Vector3.UnitY;
+        f.Advance(beside, above);
+        Assert.False(f.Arrived);
+        Assert.False(f.CanPassVertically(above, lift: true));
+    }
+
+    [Fact]
     public void AHeldClimbEndsTheLegOnlyWithinItsArrivalRange()
     {
         // The leg's last corner just above, the mount held 1.2 yalms off it: climbing past its height doesn't end the leg there.
@@ -97,6 +112,22 @@ public class NavMovePathFollowerTests
         Assert.True(f.CanPassVertically(held, lift: true));
         f.Advance(held, new Vector3(-1.2f, 0.2f, 0));
         Assert.False(f.Arrived);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PassingBesideTheFinalPointDoesNotFinishTheLeg(bool flying)
+    {
+        var direction = flying ? Vector3.UnitY : Vector3.UnitZ;
+        var end = 10 * direction;
+        var f = new PathFollower([Vector3.Zero, end], flying, arrive: 0.5f);
+        var beside = end + 1.2f * Vector3.UnitX;
+        f.Advance(beside - 0.2f * direction, beside + 0.2f * direction);
+        Assert.False(f.Arrived);
+        // A long frame through the arrival range still counts.
+        f.Advance(end - direction, end + direction);
+        Assert.True(f.Arrived);
     }
 
     [Fact]
