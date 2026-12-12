@@ -9,6 +9,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Estimating;
+using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
@@ -755,21 +756,25 @@ internal sealed class PlanPage : Page
             Ui.DrawItemIcon(dl, catalog.ItemIcon(orderLine.ItemId), start + new Vector2(0, (h - 32 * s) / 2), 32 * s);
             var tx = start.X + 44 * s;
             var qtyW = 104 * s;
-            var controlsX = start.X + inner - qtyW - 40 * s;
+            var modeW = Math.Max(Ui.ToggleChipWidth(L("Make more")), Ui.ToggleChipWidth(L("Restock to")));
+            var modeX = start.X + inner - qtyW - 40 * s - modeW - 6 * s;
+            var controlsX = modeX;
             if (line?.Recipe is { CanHq: true }) controlsX -= 70 * s;
+            var restock = orderLine.Mode == OrderMode.RestockTo;
             using (Ui.F.Strong.Push())
                 PlanItemNameAt(catalog.ItemName(orderLine.ItemId), new Vector2(tx, start.Y + 4 * s), controlsX - 6 * s, Palette.Text);
             ImGui.SetCursorScreenPos(new Vector2(tx, start.Y + 24 * s));
             if (line?.Recipe is { } r)
             {
                 Ui.Chip(L($"{r.Job.Abbreviation()} level {r.Level}"), Palette.JobColor(r.Job));
-                if (line.Crafts == 0) { ImGui.SameLine(0, 6 * s); Ui.Chip(L("covered by what you own"), Palette.Accent); }
+                if (line.Crafts == 0) { ImGui.SameLine(0, 6 * s); Ui.Chip(restock ? L("already stocked") : L("covered by what you own"), Palette.Accent); }
                 else if (r.Yield > 1) { ImGui.SameLine(0, 6 * s); Ui.Chip(L($"{line.Crafts} crafts make {line.Produced}"), Palette.TextMuted); }
                 ReadyChip(orderLine.ItemId);
             }
             else if (line != null)
             {
                 Ui.Chip(Palette.SupplyLabel(line.Supply), Palette.SupplyColor(line.Supply));
+                if (restock && line.Remaining == 0) { ImGui.SameLine(0, 6 * s); Ui.Chip(L("already stocked"), Palette.Accent); }
                 ReadyChip(orderLine.ItemId);
             }
 
@@ -779,11 +784,20 @@ internal sealed class PlanPage : Page
                 if (Ui.ToggleChip("##hq" + orderLine.ItemId + "_" + orderLine.RecipeId, "HQ", Palette.Accent, orderLine.Hq)) { orderLine.Hq = !orderLine.Hq; Changed(); }
                 Ui.Tooltip(orderLine.Hq ? L("Crafted aiming for high quality, with HQ ingredients (the crafted ones are made HQ too).") : L("Crafted with the fastest rotation, normal quality."));
             }
+            ImGui.SetCursorScreenPos(new Vector2(modeX, start.Y + (h - 30 * s) / 2));
+            if (Ui.ToggleChip("##mode" + orderLine.ItemId + "_" + orderLine.RecipeId, restock ? L("Restock to") : L("Make more"), Palette.Accent, restock))
+            {
+                orderLine.Mode = restock ? OrderMode.MakeMore : OrderMode.RestockTo;
+                Changed();
+            }
+            Ui.Tooltip(restock
+                ? L("Makes only what is missing so you hold this many in total. Click to make this many on top of what you hold instead.")
+                : L("Makes this many on top of what you already hold. Click to restock to this many in total instead."));
             ImGui.SetCursorScreenPos(new Vector2(start.X + inner - qtyW - 40 * s, start.Y + (h - 30 * s) / 2));
             var qty = orderLine.Quantity;
             ImGui.SetNextItemWidth(qtyW);
             if (ImGui.InputInt("##tq" + orderLine.ItemId + "_" + orderLine.RecipeId, ref qty, 1, 10)) { orderLine.Quantity = Math.Clamp(qty, 1, 9999); Changed(); }
-            Ui.Tooltip(L("How many to make"));
+            Ui.Tooltip(restock ? L("How many to hold in total") : L("How many to make"));
             ImGui.SetCursorScreenPos(new Vector2(start.X + inner - 30 * s, start.Y + (h - 30 * s) / 2));
             if (Ui.IconButton("##rm" + orderLine.ItemId + "_" + orderLine.RecipeId, FontAwesomeIcon.TrashAlt, L("Remove from the order"), Ui.Kind.Danger))
             {

@@ -63,7 +63,7 @@ public static class Favourites
     }
 
     public static List<OrderLine> CopyLines(IEnumerable<OrderLine> lines)
-        => lines.Where(l => l.Quantity > 0).Select(l => new OrderLine(l.ItemId, l.Quantity, l.RecipeId, l.Hq)).ToList();
+        => lines.Where(l => l.Quantity > 0).Select(l => new OrderLine(l.ItemId, l.Quantity, l.RecipeId, l.Hq, l.Mode)).ToList();
 
     /// <summary>
     /// Teamcraft's "Copy as text": one "10x Item Name" per item, the lines of one item summed (quality and recipe
@@ -96,9 +96,9 @@ public static class Favourites
     /// <summary>The same items in the same amounts, quality and recipe, whatever the order of the lines.</summary>
     public static bool SameLines(IEnumerable<OrderLine> a, IEnumerable<OrderLine> b)
     {
-        static IEnumerable<(uint, uint, bool, int)> Key(IEnumerable<OrderLine> lines)
-            => lines.Where(l => l.Quantity > 0).GroupBy(l => (l.ItemId, l.RecipeId, l.Hq)).Select(g => (g.Key.ItemId, g.Key.RecipeId, g.Key.Hq, g.Sum(l => l.Quantity)))
-                .OrderBy(x => x.ItemId).ThenBy(x => x.RecipeId).ThenBy(x => x.Hq);
+        static IEnumerable<(uint, uint, bool, OrderMode, int)> Key(IEnumerable<OrderLine> lines)
+            => lines.Where(l => l.Quantity > 0).GroupBy(l => (l.ItemId, l.RecipeId, l.Hq, l.Mode)).Select(g => (g.Key.ItemId, g.Key.RecipeId, g.Key.Hq, g.Key.Mode, g.Sum(l => l.Quantity)))
+                .OrderBy(x => x.ItemId).ThenBy(x => x.RecipeId).ThenBy(x => x.Hq).ThenBy(x => x.Mode);
         return Key(a).SequenceEqual(Key(b));
     }
 }

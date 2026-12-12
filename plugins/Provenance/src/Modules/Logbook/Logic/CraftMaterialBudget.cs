@@ -85,6 +85,7 @@ internal sealed class CraftMaterialBudget
         var creditedFirstCrafts = new HashSet<uint>();
         bool valid = true;
         bool notebook = false;
+        var restocked = order.Lines.Where(l => l.Mode == OrderMode.RestockTo).Select(l => l.ItemId).ToHashSet();
 
         // The player can start the queued order before the next first craft. Reserve its materials first.
         // HQ demands have first claim on HQ stock; ordinary demands may use either quality.
@@ -93,7 +94,7 @@ internal sealed class CraftMaterialBudget
             if (line.ItemId == 0 || line.Quantity <= 0) continue;
             var recipe = line.RecipeId == 0 ? RecipeFor(line.ItemId) : (exactRecipe ?? catalog.Recipe)(line.RecipeId);
             if (line.RecipeId != 0 && recipe?.ItemId != line.ItemId) return null;
-            Request(line.ItemId, line.Quantity, recipe, line.Hq, options.CountOwnedTargets, useSurplus: line.RecipeId == 0);
+            Request(line.ItemId, line.Quantity, recipe, line.Hq, options.CountOwnedTargets || line.Mode == OrderMode.RestockTo, useSurplus: line.RecipeId == 0);
         }
 
         // The ordinary order combines equal item IDs, while explicit or blocked recipes can have other
@@ -137,7 +138,7 @@ internal sealed class CraftMaterialBudget
         {
             var orderUse = notebook ? default : planned.GetValueOrDefault(id);
             bool requireHq = (wantHq || orderUse.Hq) && recipe?.CanHq == true;
-            if (useStock && (!orderUse.IsTarget || options.CountOwnedTargets))
+            if (useStock && (!orderUse.IsTarget || options.CountOwnedTargets || restocked.Contains(id)))
             {
                 int all = bags.GetValueOrDefault(id) - result.Needed(id);
                 int high = availableHq.GetValueOrDefault(id);

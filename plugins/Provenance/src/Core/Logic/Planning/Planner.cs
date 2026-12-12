@@ -61,6 +61,10 @@ public static class Planner
         var booksToLearn = orderedBooks.Where(l => options.BookLearned!(l.ItemId) == false).Select(l => l.ItemId).Distinct().ToList();
         if (targets.Count == 0 && booksToLearn.Count == 0) return Plan.Empty;
 
+        // Items with a "restock to" line count what is held like the "count finished items" setting does, for that
+        // item only: the line asks for the total, so the stock is taken off. (An item with both kinds of line counts it once.)
+        var restock = targets.Where(t => t.Mode == OrderMode.RestockTo).Select(t => t.ItemId).ToHashSet();
+
         var lines = new Dictionary<uint, PlanLine>();
         var postOrder = new List<uint>();
         var learn = new Dictionary<uint, List<uint>>(); // book or tome item -> items that need it
@@ -231,7 +235,8 @@ public static class Planner
             // Order items are made or gathered on top of what's already owned ("2000 more"), unless the
             // user asks to count them. Materials always use what's owned first. Bait only counts what the
             // run can cast with.
-            var ignoreStock = line.IsTarget && (exact != null || !options.CountOwnedTargets);
+            var countTarget = options.CountOwnedTargets || restock.Contains(id);
+            var ignoreStock = line.IsTarget && (exact != null || !countTarget);
             // Made in high quality: only the HQ ones owned count (NQ ones would pull the quality down).
             var hqOnly = line.Hq && options.HqOwned != null;
             var held = Math.Max(0, isBait && options.BaitOnHand != null ? options.BaitOnHand(id)
@@ -301,7 +306,7 @@ public static class Planner
                 line.TimedProgress = (int)Math.Clamp(gathered, 0, needed - missingMaterials);
                 line.FromStock = Math.Max(0, line.TimedProgress - ordered);
             }
-            if (line.IsTarget && options.CountOwnedTargets && options.OwnedForTarget != null)
+            if (line.IsTarget && countTarget && options.OwnedForTarget != null)
             {
                 var orderedQuantity = targets.Where(t => t.ItemId == id).Sum(t => t.Quantity);
                 var targetShortage = Math.Max(0, orderedQuantity - options.OwnedForTarget(id));
