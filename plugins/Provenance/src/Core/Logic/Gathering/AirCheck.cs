@@ -1,0 +1,93 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Provenance.Core.Logic.Timing;
+
+namespace Provenance.Core.Logic.Gathering;
+
+/// <summary>What the object table says about a node from where the character is.</summary>
+internal enum AirVerdict
+{
+    /// <summary>Nothing to conclude (too far, still loading, window not settled, other positions uncovered).</summary>
+    Unknown,
+    /// <summary>A node of the group is in the table (targetable or not): arrive and gather as usual.</summary>
+    Present,
+    /// <summary>No node while the character was in range of every position: the spot is empty, no landing needed.</summary>
+    Empty,
+}
+
+/// <summary>
+/// Calls a spawn spot empty from the air: the game keeps only objects near the player, so a node's absence counts only
+/// while the character is within <see cref="Range"/> of the spot. One instance per visit of a spot; it remembers which of
+/// the spot's positions the character has been in range of with the node absent.
+/// </summary>
+internal sealed class AirCheck(IReadOnlyList<Vector3> positions)
+{
+    /// <summary>
+    /// Horizontal yalms within which an absent node means an empty spot. A starting value, not measured: the debug log's
+    /// "air range" lines (nearest gathering object when landing) are for tuning it. Keep it conservative.
+    /// </summary>
+    public const float Range = 40f;
+
+    /// <summary>The object table must have been usable this long (since the last loading screen) before absence counts.</summary>
+    public static readonly TimeSpan Settle = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// A timed node may show in the table only some Eorzean minutes after its window opens (the other bot waits 5 with several
+    /// search points and 10 with one); the larger value, never earlier.
+    /// </summary>
+    public static readonly TimeSpan SpawnGrace = TimeSpan.FromSeconds(10 * Eorzea.RealSecondsPerHour / 60);
+
+    private readonly bool[] covered = new bool[positions.Count];
+
+    public bool InRange(Vector3 me)
+    {
+        for (var i = 0; i < covered.Length; i++)
+            if (!covered[i] && Across(me, positions[i]) <= Range) return true;
+        return false;
+    }
+
+    /// <param name="nodeSeen">Any object of the node's group is in the table, targetable or not.</param>
+    /// <param name="settledFor">How long the table has been usable; null while loading, between areas, in a cutscene, dead or in another zone.</param>
+    /// <param name="windowAge">Timed nodes: how long the window has been open (zero while closed); null for nodes without a window.</param>
+    public AirVerdict Observe(Vector3 me, bool nodeSeen, TimeSpan? settledFor, TimeSpan? windowAge)
+    {
+        if (nodeSeen) return AirVerdict.Present;
+        if (settledFor is not { } settled || settled < Settle) return AirVerdict.Unknown;
+        if (windowAge is { } age && age < SpawnGrace) return AirVerdict.Unknown;
+        var all = true;
+        for (var i = 0; i < covered.Length; i++)
+        {
+            if (Across(me, positions[i]) <= Range) covered[i] = true;
+            all &= covered[i];
+        }
+        return all && covered.Length > 0 ? AirVerdict.Empty : AirVerdict.Unknown;
+    }
+
+    /// <summary>How long the node's window has been open: zero while closed, null when it has no window to wait for.</summary>
+    public static TimeSpan? WindowAge(uint mask, DateTimeOffset now)
+    {
+        if ((mask & Eorzea.AllHours) == Eorzea.AllHours || (mask & Eorzea.AllHours) == 0) return null;
+        var hour = Eorzea.Hour(now);
+        var whole = (int)hour;
+        if (!Eorzea.IsUp(mask, now)) return TimeSpan.Zero;
+        var back = 0;
+        while (back < 23 && (mask & (1u << ((whole - back - 1 + 48) % 24))) != 0) back++;
+        return TimeSpan.FromSeconds((hour - (whole - back)) * Eorzea.RealSecondsPerHour);
+    }
+
+    private static float Across(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
+}
+
+/// <summary>Lets a debug line through at most once per interval.</summary>
+internal sealed class SampleLimit(TimeSpan every)
+{
+    private DateTime last = DateTime.MinValue;
+
+    public bool Allow(DateTime now)
+    {
+        if (last != DateTime.MinValue && now - last < every) return false;
+        last = now;
+        return true;
+    }
+}

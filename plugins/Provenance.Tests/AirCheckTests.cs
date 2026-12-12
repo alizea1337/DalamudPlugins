@@ -1,0 +1,132 @@
+using System;
+using System.Numerics;
+using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Logic.Timing;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class AirCheckTests
+{
+    private static readonly Vector3 Spot = new(100, 0, 100);
+    private static readonly TimeSpan Settled = TimeSpan.FromSeconds(10);
+
+    private static Vector3 At(float x, float z) => new(x, 80, z);
+
+    [Fact]
+    public void AVisibleNodeIsPresentWhateverElseIsTrue()
+    {
+        var air = new AirCheck([Spot]);
+        Assert.Equal(AirVerdict.Present, air.Observe(At(110, 100), nodeSeen: true, null, null));
+        Assert.Equal(AirVerdict.Present, air.Observe(At(900, 900), nodeSeen: true, Settled, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void NoNodeWithinRangeOfTheOnePositionIsEmpty()
+    {
+        var air = new AirCheck([Spot]);
+        Assert.Equal(AirVerdict.Empty, air.Observe(At(120, 100), nodeSeen: false, Settled, null));
+    }
+
+    [Fact]
+    public void RangeIsHorizontalAndIgnoresHeight()
+    {
+        var air = new AirCheck([Spot]);
+        Assert.Equal(AirVerdict.Empty, air.Observe(new Vector3(100, 400, 130), false, Settled, null));
+    }
+
+    [Fact]
+    public void NoNodeBeyondTheRangeSaysNothing()
+    {
+        var air = new AirCheck([Spot]);
+        Assert.Equal(AirVerdict.Unknown, air.Observe(At(100 + AirCheck.Range + 1, 100), false, Settled, null));
+        Assert.False(air.InRange(At(100 + AirCheck.Range + 1, 100)));
+        Assert.True(air.InRange(At(100 + AirCheck.Range - 1, 100)));
+    }
+
+    [Fact]
+    public void SeveralPositionsAreEmptyOnlyOnceEachWasCovered()
+    {
+        var far = new Vector3(300, 0, 100);
+        var air = new AirCheck([Spot, far]);
+        Assert.Equal(AirVerdict.Unknown, air.Observe(At(110, 100), false, Settled, null));
+        // Back out of both ranges: what was covered stays covered.
+        Assert.Equal(AirVerdict.Unknown, air.Observe(At(200, 100), false, Settled, null));
+        Assert.Equal(AirVerdict.Empty, air.Observe(At(290, 100), false, Settled, null));
+    }
+
+    [Fact]
+    public void SeveralPositionsInOneRangeAreCoveredTogether()
+    {
+        var air = new AirCheck([Spot, new Vector3(120, 0, 100)]);
+        Assert.Equal(AirVerdict.Empty, air.Observe(At(110, 100), false, Settled, null));
+    }
+
+    [Fact]
+    public void ANodeSeenLaterIsPresentEvenAfterCoveringAPosition()
+    {
+        var air = new AirCheck([Spot, new Vector3(300, 0, 100)]);
+        air.Observe(At(110, 100), false, Settled, null);
+        Assert.Equal(AirVerdict.Present, air.Observe(At(250, 100), true, Settled, null));
+    }
+
+    [Fact]
+    public void LoadingOrUnsettledTableIsUnknownAndCoversNothing()
+    {
+        var air = new AirCheck([Spot]);
+        Assert.Equal(AirVerdict.Unknown, air.Observe(At(110, 100), false, null, null));
+        Assert.Equal(AirVerdict.Unknown, air.Observe(At(110, 100), false, AirCheck.Settle - TimeSpan.FromMilliseconds(1), null));
+        Assert.Equal(AirVerdict.Empty, air.Observe(At(110, 100), false, AirCheck.Settle, null));
+    }
+
+    [Fact]
+    public void ATimedNodeIsNotCalledEmptyBeforeItsWindowAndSpawnGrace()
+    {
+        var air = new AirCheck([Spot]);
+        // Window closed (age zero) or only just opened.
+        Assert.Equal(AirVerdict.Unknown, air.Observe(At(110, 100), false, Settled, TimeSpan.Zero));
+        Assert.Equal(AirVerdict.Unknown, air.Observe(At(110, 100), false, Settled, AirCheck.SpawnGrace - TimeSpan.FromSeconds(1)));
+        Assert.Equal(AirVerdict.Empty, air.Observe(At(110, 100), false, Settled, AirCheck.SpawnGrace));
+    }
+
+    [Fact]
+    public void SpawnGraceIsTenEorzeanMinutes()
+        => Assert.Equal(10 * 175.0 / 60, AirCheck.SpawnGrace.TotalSeconds, 6);
+
+    [Fact]
+    public void WindowAgeCountsFromTheStartOfTheRunOfUpHours()
+    {
+        const uint mask = (1u << 8) | (1u << 9);
+        // Eorzea hour 9.5 = 9.5 * 175 real seconds into a day; the window opened at hour 8.
+        var now = DateTimeOffset.FromUnixTimeSeconds((long)(9.5 * 175) + 24 * 175 * 1000);
+        var age = AirCheck.WindowAge(mask, now);
+        Assert.NotNull(age);
+        Assert.Equal(1.5 * 175, age!.Value.TotalSeconds, 0);
+    }
+
+    [Fact]
+    public void WindowAgeIsZeroWhileClosedAndNullWithoutAWindow()
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds((long)(3.5 * 175));
+        Assert.Equal(TimeSpan.Zero, AirCheck.WindowAge(1u << 8, now));
+        Assert.Null(AirCheck.WindowAge(Eorzea.AllHours, now));
+    }
+
+    [Fact]
+    public void WindowAgeWrapsPastMidnight()
+    {
+        const uint mask = (1u << 23) | 1u;
+        var now = DateTimeOffset.FromUnixTimeSeconds((long)(0.5 * 175) + 24 * 175 * 1000);
+        Assert.Equal(1.5 * 175, AirCheck.WindowAge(mask, now)!.Value.TotalSeconds, 0);
+    }
+
+    [Fact]
+    public void LandedSamplesAreRateLimited()
+    {
+        var limit = new SampleLimit(TimeSpan.FromSeconds(5));
+        var t = DateTime.UnixEpoch;
+        Assert.True(limit.Allow(t));
+        Assert.False(limit.Allow(t.AddSeconds(4)));
+        Assert.True(limit.Allow(t.AddSeconds(5)));
+    }
+}
