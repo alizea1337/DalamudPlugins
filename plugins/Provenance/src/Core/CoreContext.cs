@@ -20,6 +20,9 @@ namespace Provenance.Core;
 /// </summary>
 internal sealed class CoreContext
 {
+    private readonly List<IClassExperience> experienceSources = new();
+    internal IReadOnlyList<IClassExperience> ExperienceSources => experienceSources;
+
     private readonly List<IFrameObserver> observers = new();
     private readonly List<IReportSection> reportSections = new();
     private readonly List<ICompactView> compactViews = new();
@@ -107,6 +110,7 @@ internal sealed class CoreContext
     public void Add(IModule module)
     {
         Activities.Add(module.Activity);
+        if (module is IClassExperience experience) experienceSources.Add(experience);
         if (module.Observer is { } observer) observers.Add(observer);
         if (module.ReportSection is { } section) reportSections.Add(section);
         if (module.CompactView is { } compact) compactViews.Add(compact);

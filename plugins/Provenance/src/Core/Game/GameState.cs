@@ -111,6 +111,17 @@ internal static unsafe class GameState
         return ps == null ? new int[3] : ids.Select(i => ps->Attributes[i]).ToArray();
     }
 
+    // MaxExpansion is the highest licensed ExVersion row. ARR caps at 50, each expansion adds ten levels.
+    public static int CraftingAndGatheringLevelCap
+    {
+        get
+        {
+            var player = GamePlayerState.Instance();
+            return player == null ? Logic.Character.ClassLevelPlan.LevelCap
+                : Math.Min(Logic.Character.ClassLevelPlan.LevelCap, 50 + 10 * (int)player->MaxExpansion);
+        }
+    }
+
     public static int JobLevel(uint classJob) => Data.PlanService.JobLevel(classJob);
 
     /// <summary>The soul crystal slot holds a specialist soul.</summary>

@@ -7,6 +7,14 @@ using Provenance.Core.UI.Pages;
 
 namespace Provenance.Core;
 
+/// <summary>An available source of experience for a chosen class. Read on the framework thread.</summary>
+internal interface IClassExperience
+{
+    ExperienceActivity? ForClass(uint job, int level);
+}
+
+internal sealed record ExperienceActivity(string Description, Page Page, bool Daily);
+
 /// <summary>
 /// One of Provenance's activity modules as the core sees it: the order run, Cosmic Exploration, the custom
 /// deliveries, the allied societies. The core knows no module by name; a module plugs into the core's connection

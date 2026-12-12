@@ -105,6 +105,7 @@ public sealed class CharacterProfile
     public DateTime CheckedAtUtc { get; set; }
     public uint CheckedClassJob { get; set; }
 
+    public ClassLevelPlan LevelPlan { get; set; } = new();
     public List<JobStats> Jobs { get; set; } = new();
     /// <summary>Player's unbuffed stat targets per job. Zero leaves a stat to the automatic plan.</summary>
     public Dictionary<uint, MeldStats> MeldTargets { get; set; } = new();

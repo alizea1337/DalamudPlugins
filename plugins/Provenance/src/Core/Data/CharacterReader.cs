@@ -33,6 +33,7 @@ internal static unsafe class CharacterReader
             Name = Services.PlayerState.CharacterName,
             World = Services.PlayerState.HomeWorld.ValueNullable?.Name.ExtractText() ?? "",
             CheckedAtUtc = DateTime.UtcNow,
+            LevelPlan = previous?.LevelPlan ?? new(),
             MeldTargets = previous?.MeldTargets ?? new(),
             BaseStats = previous?.BaseStats != null ? new Dictionary<string, int[]>(previous.BaseStats) : new(),
         };
