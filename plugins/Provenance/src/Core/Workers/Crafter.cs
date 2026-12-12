@@ -645,7 +645,9 @@ internal sealed unsafe class Crafter
     private void AfterMateria()
     {
         if (pauseRequested) Pause();
-        else Go(Current == null ? Step.NextRecipe : Step.Repair);
+        else if (Current == null) Go(Step.NextRecipe);
+        else if (GameState.CurrentJob != Current.Recipe.Job.ClassJobId()) RecoverRecipeJob();
+        else Go(Step.Repair);
     }
 
     private void EndOfQueue()
@@ -660,12 +662,13 @@ internal sealed unsafe class Crafter
     {
         if (extraction.MateriaPending)
         {
-            // Mounting can finish between starting extraction and its first tick.
-            extraction.Tick(yieldAfterPiece: leaveStanceOnPause || MountedOrFlying);
+            // Mounting or a manual class change can finish between starting extraction and its first tick.
+            var changed = materia.EligibleLast(DateTime.UtcNow, GameState.CurrentJob, Current?.Recipe.Job.ClassJobId()) == null;
+            extraction.Tick(yieldAfterPiece: leaveStanceOnPause || MountedOrFlying, jobChanged: changed);
             if (extraction.MateriaPending) { Status = extraction.Status; return; }
             if (extraction.MateriaHandedOff && !leaveStanceOnPause)
-                DebugLog.Write("crafter", "stopped materia extraction after mounting");
-            materia.End(DateTime.UtcNow, Gathering.Upkeep.FullySpiritbonded() > 0, extraction.MateriaHandedOff);
+                DebugLog.Write("crafter", "stopped materia extraction after mounting or changing job");
+            materia.End(DateTime.UtcNow, changed ? null : Gathering.Upkeep.FullySpiritbonded() > 0, extraction.MateriaHandedOff);
             AfterMateria();
             return;
         }

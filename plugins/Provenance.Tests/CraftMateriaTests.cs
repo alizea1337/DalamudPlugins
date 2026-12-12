@@ -22,6 +22,18 @@ public sealed class CraftMateriaTests
     }
 
     [Fact]
+    public void A_job_change_during_extraction_keeps_the_pending_check_for_the_intended_gear()
+    {
+        var gear = new CraftMateria();
+        gear.Confirmed(12, 8, cosmic: false);
+        gear.HandBack();
+        // Another job with no full pieces was equipped just as the windows closed.
+        gear.End(Now, piecesLeft: null, handedOff: true);
+        Assert.Null(gear.EligibleLast(Now, 16, 8));
+        Assert.Equal((12u, false), gear.EligibleLast(Now, 8, 8));
+    }
+
+    [Fact]
     public void Unfinished_gear_is_remembered_but_the_same_failure_cannot_loop()
     {
         var gear = new CraftMateria();

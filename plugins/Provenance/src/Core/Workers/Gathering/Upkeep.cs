@@ -252,7 +252,7 @@ internal sealed unsafe class Upkeep
         return next == MateriaStep.Extract;
     }
 
-    public void Tick(bool yieldAfterPiece = false)
+    public void Tick(bool yieldAfterPiece = false, bool jobChanged = false)
     {
         var now = DateTime.UtcNow;
         if (step == Step.Idle) return;
@@ -272,7 +272,7 @@ internal sealed unsafe class Upkeep
             case Step.Materia:
             {
                 var pieces = FullySpiritbonded();
-                switch (extraction.Handoff(now, pieces, yieldAfterPiece))
+                switch (extraction.Handoff(now, jobChanged ? null : pieces, yieldAfterPiece))
                 {
                     case MateriaHandoff.Wait: Wait(0.3); return;
                     case MateriaHandoff.Close: EndExtraction(); return;
@@ -358,7 +358,7 @@ internal sealed unsafe class Upkeep
     /// <summary>Says how many pieces gave materia; <see cref="Finish"/> closes the extraction's windows.</summary>
     private void EndExtraction()
     {
-        extraction.Observe(FullySpiritbonded());
+        // Handoff or AwaitingResult already observed the last count from the original gear.
         var n = extraction.Extracted;
         if (n > 0) log(n == 1 ? L($"Extracted materia from {n} piece of gear.") : L($"Extracted materia from {n} pieces of gear."), false);
         Finish(null);

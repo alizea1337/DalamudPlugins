@@ -72,11 +72,11 @@ public sealed class MateriaExtraction
         return confirmedAt is { } at && pieces >= piecesAtConfirm && now - at < ResultArrives;
     }
 
-    /// <summary>When a gathering window is due, wait only for a piece already confirmed.</summary>
-    internal MateriaHandoff Handoff(DateTime now, int pieces, bool requested)
+    /// <summary>A handoff or a change of gear (unknown piece count) waits only for an already confirmed piece.</summary>
+    internal MateriaHandoff Handoff(DateTime now, int? pieces, bool requested)
     {
-        if (!requested) return MateriaHandoff.Continue;
-        if (AwaitingResult(now, pieces)) return MateriaHandoff.Wait;
+        if (!requested && pieces != null) return MateriaHandoff.Continue;
+        if (AwaitingResult(now, pieces ?? lastPieces)) return MateriaHandoff.Wait;
         HandedOff = true;
         return MateriaHandoff.Close;
     }

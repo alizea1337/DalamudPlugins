@@ -123,6 +123,17 @@ public class MateriaExtractionTests
     }
 
     [Fact]
+    public void A_different_gearset_cannot_confirm_materia_that_never_arrived()
+    {
+        var e = new MateriaExtraction();
+        e.Start(At(0), pieces: 4);
+        e.Confirmed(At(1), pieces: 4);
+        Assert.Equal(MateriaHandoff.Wait, e.Handoff(At(2), pieces: null, requested: false));
+        Assert.Equal(MateriaHandoff.Close, e.Handoff(At(7), pieces: null, requested: false));
+        Assert.Equal(0, e.Extracted);
+    }
+
+    [Fact]
     public void TheWaitForAPiecesMateriaIsBounded()
     {
         var e = new MateriaExtraction();
