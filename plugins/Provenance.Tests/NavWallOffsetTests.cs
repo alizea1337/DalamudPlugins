@@ -551,6 +551,20 @@ public class NavWallOffsetTests
     }
 
     [Fact]
+    public void AShortStepBetweenTwoTurnsInTheSameDirectionCannotSwingSideways()
+    {
+        // Limsa, walk 10. The first turn sharpened from 28 to 76 degrees without ever reversing.
+        Vector3[] raw = [new(-406, 3.8f, 69.8f), new(-406.6f, 3.8f, 49.2f),
+            new(-406.4f, 4, 48.8f), new(-400.6f, 5, 48.8f)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, raw))
+        {
+            Room = (_, _, _) => new SideRoom(1.23564f, 4f),
+        };
+        var way = new WallOffsets(maps, new TripVariation(10)).Move(raw, new HashSet<int> { 2 });
+        Assert.Equal(raw, way);
+    }
+
+    [Fact]
     public void AShortFirstStepCannotTurnSidewaysEvenWithoutANeighbouringBend()
     {
         // Zone 956, walk 61. The walk starts just 0.2 yalms from the first corner.
@@ -569,7 +583,22 @@ public class NavWallOffsetTests
             new(334f, 84.8822f, -300.7f)];
         var maps = new CornerWalls(new GroundPath(PathEnd.Complete, raw));
         var way = new WallOffsets(maps, new TripVariation(119)).Move(raw, new HashSet<int> { 3 });
+        NoSharpTurns(way.Take(4).ToArray());
         Assert.Equal(raw[3..], way.Skip(3));
+    }
+
+    [Fact]
+    public void AReconnectedOffsetCannotStretchAShortBendIntoASwitchback()
+    {
+        // Both corners moved away from the same wall. Keeping the last one alone
+        // would stretch the 1.69-yalm step to 2.2 and leave a 56-degree turn.
+        Vector3[] raw = [new(4, 0, 0), new(6.75f, 0, 0), new(8, 0, 0), new(9.68f, 0, 0.1766f),
+            new(17.68f, 0, 3.3766f)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, raw))
+        {
+            Room = (_, _, _) => new SideRoom(2.35f, 4f),
+        };
+        NoSharpTurns(new WallOffsets(maps, new TripVariation(1)).Move(raw, new HashSet<int>()));
     }
 
     [Fact]

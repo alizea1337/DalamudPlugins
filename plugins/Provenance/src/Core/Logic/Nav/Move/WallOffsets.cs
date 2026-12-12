@@ -111,7 +111,7 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
                 moved[k] = points[k];
                 if (moved[k + 1] == points[k + 1]) break;
                 // Splitting a bend round one obstacle can introduce a new left-right at the join.
-                if (Zigzag(points, moved, k) && !Opposite(points, k)) continue;
+                if (Zigzag(points, moved, k, rejoining: true)) continue;
                 if (maps.GroundTurnClear(points[k], moved[k + 1])) break;
             }
             // The turn just before the restored point can now form a zigzag with the one before it.
@@ -179,19 +179,20 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
         return shorterSquared < least * least && 2 * dot * oldSize < oldDot * size;
     }
 
-    private static bool Zigzag(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> way, int i)
+    private static bool Zigzag(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> way, int i, bool rejoining = false)
     {
-        if (i < 1 || i + 2 >= way.Count) return false;
-        if (!Opposite(way, i)) return false;
+        if (i < 1 || i + 2 >= way.Count || Side(way, i) * Side(way, i + 1) >= 0) return false;
         const float least = WaypointTurns.LeastGroundStretch;
-        if (Vector3.DistanceSquared(way[i], way[i + 1]) < least * least) return true;
-        // Even one offset can drag a short step sideways past the minimum arc length.
-        // Reject that zigzag unless both original corners turned the same way round an obstacle.
-        return Vector3.DistanceSquared(original[i], original[i + 1]) < least * least
-            && Side(original, i) * Side(original, i + 1) <= 0;
+        var shortNow = Vector3.DistanceSquared(way[i], way[i + 1]) < least * least;
+        var shortBefore = Vector3.DistanceSquared(original[i], original[i + 1]) < least * least;
+        var originalSides = Side(original, i) * Side(original, i + 1);
+        // A new connection must not introduce a reversal, even if keeping just the
+        // far offset pulls a short step sideways past the minimum arc length.
+        if (rejoining) return originalSides >= 0 && (shortNow || shortBefore);
+        // On the first pass, reject a stretched zigzag unless both original corners
+        // turned the same way round an obstacle.
+        return shortNow || shortBefore && originalSides <= 0;
     }
-
-    private static bool Opposite(IReadOnlyList<Vector3> way, int i) => Side(way, i) * Side(way, i + 1) < 0;
 
     private static Vector3 Level(Vector3 v) => v with { Y = 0 };
 
