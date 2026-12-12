@@ -814,12 +814,13 @@ internal sealed class PlanPage : Page
     private readonly HashSet<uint> waysOpen = new();
     private readonly Dictionary<uint, IReadOnlyList<SourceOption>> waysCache = new();
     private Plan? waysPlan;
+    private Provenance.Core.Logic.Text.UiLanguage waysLanguage;
 
-    /// <summary>A line's "ways to get it" list, shown when opened; worked out once per plan and kept.</summary>
+    /// <summary>A line's "ways to get it" list, shown when opened; worked out once per plan and language and kept.</summary>
     private void DrawWays(Plan plan, GameCatalog catalog, uint itemId, PlanLine? line)
     {
         if (line == null || line.Supply == Supply.Learn) return;
-        if (!ReferenceEquals(waysPlan, plan)) { waysPlan = plan; waysCache.Clear(); }
+        if (!ReferenceEquals(waysPlan, plan) || waysLanguage != Provenance.Core.Logic.Text.Loc.Current) { waysPlan = plan; waysLanguage = Provenance.Core.Logic.Text.Loc.Current; waysCache.Clear(); }
         var open = waysOpen.Contains(itemId);
         if (Ui.LinkButton(open ? L("Hide ways to get it") : L("Ways to get it"), Palette.TextMuted, open ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronRight, id: "##ways" + itemId))
         {
