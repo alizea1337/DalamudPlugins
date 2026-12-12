@@ -69,6 +69,17 @@ public class SourceOptionsTests
     }
 
     [Fact]
+    public void The_craft_line_shows_the_recipe_the_planner_picked()
+    {
+        var c = new FakeCatalog();
+        var other = c.AddRecipe(FakeCatalog.Lumber, Job.Weaver, 40, yield: 1, (FakeCatalog.Log, 1));
+        var line = Assert.Single(SourceOptions.For(FakeCatalog.Lumber, c, Supply.Craft, new PlannerOptions(), other), o => o.Kind == SourceKind.Craft);
+        Assert.Contains("level 40", line.Reason);
+        var fallback = Assert.Single(Of(c, FakeCatalog.Lumber, Supply.Craft), o => o.Kind == SourceKind.Craft);
+        Assert.Contains("level 1", fallback.Reason);
+    }
+
+    [Fact]
     public void Craft_chosen_when_a_recipe_is_usable()
     {
         var list = Of(new FakeCatalog(), FakeCatalog.Lumber, Supply.Craft);

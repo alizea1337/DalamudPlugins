@@ -17,7 +17,8 @@ public sealed record SourceOption(SourceKind Kind, string Label, bool Chosen, st
 /// <summary>Every way the catalog knows to get an item, with the plan's choice marked and the reason each other way is not used.</summary>
 public static class SourceOptions
 {
-    public static IReadOnlyList<SourceOption> For(uint itemId, IGameCatalog catalog, Supply chosen, PlannerOptions options)
+    /// <param name="chosenRecipe">The recipe the planner picked, shown on the crafting line; the lowest-level one when not given.</param>
+    public static IReadOnlyList<SourceOption> For(uint itemId, IGameCatalog catalog, Supply chosen, PlannerOptions options, RecipeInfo? chosenRecipe = null)
     {
         var src = catalog.Sources(itemId);
         var picked = Kind(chosen);
@@ -28,7 +29,7 @@ public static class SourceOptions
         {
             if (picked == SourceKind.Craft)
             {
-                var r = recipes.OrderBy(x => x.Level).First();
+                var r = chosenRecipe ?? recipes.OrderBy(x => x.Level).ThenBy(x => x.RecipeId).First();
                 list.Add(new SourceOption(SourceKind.Craft, Label(SourceKind.Craft), true, L($"{r.Job.Abbreviation()} recipe, level {r.Level}")));
             }
             else

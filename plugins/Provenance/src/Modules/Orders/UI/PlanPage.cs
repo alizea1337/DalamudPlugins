@@ -746,9 +746,13 @@ internal sealed class PlanPage : Page
         SectionHeader(L("Making"), FontAwesomeIcon.Box, Palette.Accent, Config.Order.Lines.Count == 1 ? L("1 item") : L($"{Config.Order.Lines.Count} items"));
         var inner = Ui.CardInnerWidth;
 
-        foreach (var orderLine in Config.Order.Lines.ToList())
+        EnsureTexts();
+        orderBuffer.Clear();
+        orderBuffer.AddRange(Config.Order.Lines); // a copy: a click may remove a line while the rows are drawn
+        foreach (var orderLine in orderBuffer)
         {
             var line = plan[orderLine.ItemId];
+            var mt = MakingTextsFor(orderLine, line);
             var start = ImGui.GetCursorScreenPos();
             var h = 44 * s;
             var dl = ImGui.GetWindowDrawList();
@@ -766,9 +770,9 @@ internal sealed class PlanPage : Page
             ImGui.SetCursorScreenPos(new Vector2(tx, start.Y + 24 * s));
             if (line?.Recipe is { } r)
             {
-                Ui.Chip(L($"{r.Job.Abbreviation()} level {r.Level}"), Palette.JobColor(r.Job));
+                Ui.Chip(mt.Level!, Palette.JobColor(r.Job));
                 if (line.Crafts == 0) { ImGui.SameLine(0, 6 * s); Ui.Chip(restock ? L("already stocked") : L("covered by what you own"), Palette.Accent); }
-                else if (r.Yield > 1) { ImGui.SameLine(0, 6 * s); Ui.Chip(L($"{line.Crafts} crafts make {line.Produced}"), Palette.TextMuted); }
+                else if (r.Yield > 1) { ImGui.SameLine(0, 6 * s); Ui.Chip(mt.Makes!, Palette.TextMuted); }
                 ReadyChip(orderLine.ItemId);
             }
             else if (line != null)
@@ -781,11 +785,11 @@ internal sealed class PlanPage : Page
             if (line?.Recipe is { CanHq: true })
             {
                 ImGui.SetCursorScreenPos(new Vector2(controlsX, start.Y + (h - 30 * s) / 2));
-                if (Ui.ToggleChip("##hq" + orderLine.ItemId + "_" + orderLine.RecipeId, "HQ", Palette.Accent, orderLine.Hq)) { orderLine.Hq = !orderLine.Hq; Changed(); }
+                if (Ui.ToggleChip(mt.HqId, "HQ", Palette.Accent, orderLine.Hq)) { orderLine.Hq = !orderLine.Hq; Changed(); }
                 Ui.Tooltip(orderLine.Hq ? L("Crafted aiming for high quality, with HQ ingredients (the crafted ones are made HQ too).") : L("Crafted with the fastest rotation, normal quality."));
             }
             ImGui.SetCursorScreenPos(new Vector2(modeX, start.Y + (h - 30 * s) / 2));
-            if (Ui.ToggleChip("##mode" + orderLine.ItemId + "_" + orderLine.RecipeId, restock ? L("Restock to") : L("Make more"), Palette.Accent, restock))
+            if (Ui.ToggleChip(mt.ModeId, restock ? L("Restock to") : L("Make more"), Palette.Accent, restock))
             {
                 orderLine.Mode = restock ? OrderMode.MakeMore : OrderMode.RestockTo;
                 Changed();
@@ -796,10 +800,10 @@ internal sealed class PlanPage : Page
             ImGui.SetCursorScreenPos(new Vector2(start.X + inner - qtyW - 40 * s, start.Y + (h - 30 * s) / 2));
             var qty = orderLine.Quantity;
             ImGui.SetNextItemWidth(qtyW);
-            if (ImGui.InputInt("##tq" + orderLine.ItemId + "_" + orderLine.RecipeId, ref qty, 1, 10)) { orderLine.Quantity = Math.Clamp(qty, 1, 9999); Changed(); }
+            if (ImGui.InputInt(mt.QuantityId, ref qty, 1, 10)) { orderLine.Quantity = Math.Clamp(qty, 1, 9999); Changed(); }
             Ui.Tooltip(restock ? L("How many to hold in total") : L("How many to make"));
             ImGui.SetCursorScreenPos(new Vector2(start.X + inner - 30 * s, start.Y + (h - 30 * s) / 2));
-            if (Ui.IconButton("##rm" + orderLine.ItemId + "_" + orderLine.RecipeId, FontAwesomeIcon.TrashAlt, L("Remove from the order"), Ui.Kind.Danger))
+            if (Ui.IconButton(mt.RemoveId, FontAwesomeIcon.TrashAlt, L("Remove from the order"), Ui.Kind.Danger))
             {
                 Config.Order.Lines.Remove(orderLine);
                 Changed();
@@ -810,6 +814,20 @@ internal sealed class PlanPage : Page
         DrawCraftPlace(plan);
         Ui.EndCard();
     }
+
+    private MakingTexts MakingTextsFor(OrderLine orderLine, PlanLine? line)
+    {
+        var key = (orderLine.ItemId, orderLine.RecipeId);
+        if (makingTexts.TryGetValue(key, out var texts)) return texts;
+        var suffix = orderLine.ItemId + "_" + orderLine.RecipeId;
+        return makingTexts[key] = new MakingTexts(
+            line?.Recipe is { } r ? L($"{r.Job.Abbreviation()} level {r.Level}") : null,
+            line?.Recipe is { Yield: > 1 } && line.Crafts > 0 ? L($"{line.Crafts} crafts make {line.Produced}") : null,
+            "##hq" + suffix, "##mode" + suffix, "##tq" + suffix, "##rm" + suffix);
+    }
+
+    private readonly Dictionary<uint, string> waysIds = new();
+    private string WaysId(uint itemId) => waysIds.TryGetValue(itemId, out var id) ? id : waysIds[itemId] = "##ways" + itemId;
 
     private readonly HashSet<uint> waysOpen = new();
     private readonly Dictionary<uint, IReadOnlyList<SourceOption>> waysCache = new();
@@ -822,14 +840,14 @@ internal sealed class PlanPage : Page
         if (line == null || line.Supply == Supply.Learn) return;
         if (!ReferenceEquals(waysPlan, plan) || waysLanguage != Provenance.Core.Logic.Text.Loc.Current) { waysPlan = plan; waysLanguage = Provenance.Core.Logic.Text.Loc.Current; waysCache.Clear(); }
         var open = waysOpen.Contains(itemId);
-        if (Ui.LinkButton(open ? L("Hide ways to get it") : L("Ways to get it"), Palette.TextMuted, open ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronRight, id: "##ways" + itemId))
+        if (Ui.LinkButton(open ? L("Hide ways to get it") : L("Ways to get it"), Palette.TextMuted, open ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronRight, id: WaysId(itemId)))
         {
             if (!waysOpen.Remove(itemId)) waysOpen.Add(itemId);
             open = !open;
         }
         if (!open) return;
         if (!waysCache.TryGetValue(itemId, out var ways))
-            waysCache[itemId] = ways = SourceOptions.For(itemId, catalog, line.Supply, Plans.OptionsFor(catalog));
+            waysCache[itemId] = ways = SourceOptions.For(itemId, catalog, line.Supply, Plans.OptionsFor(catalog), line.Recipe);
         var s = Ui.S;
         foreach (var w in ways)
         {
@@ -925,24 +943,25 @@ internal sealed class PlanPage : Page
         var have = line.Covered;
         var need = line.Needed;
         var done = line.Remaining == 0;
-        var count = $"{have}/{need}";
+        var texts = RowTextsFor(line);
+        var count = texts.Count;
         var cw = ImGui.CalcTextSize(count).X;
         var right = start.X + width;
         var barW = 110 * s;
         var barX = right - MathF.Max(cw, 52 * s) - 12 * s - barW;
-        var leftText = done ? L("done") : L($"{line.Remaining:N0} left");
+        var leftText = texts.Left;
         float lw;
         using (Ui.F.Strong.Push()) lw = ImGui.CalcTextSize(leftText).X;
         var leftX = barX - 14 * s - lw;
         var nameHovered = PlanItemNameAt(name, new Vector2(tx, textY), leftX - 8 * s, done ? Palette.TextMuted : Palette.Text);
 
         // Detail chips: how it is obtained when that needs saying, as much of it as fits before the counts.
-        FitChips(Chips(line, catalog), chipX, start.Y + (h - 20 * s) / 2, leftX - 12 * s);
+        FitChips(ChipsFor(line, catalog, texts), chipX, start.Y + (h - 20 * s) / 2, leftX - 12 * s);
 
         dl.AddText(new Vector2(right - cw, textY), Palette.U32(done ? Palette.Accent : Palette.TextMuted), count);
         var color = line.Supply == Supply.Craft && line.Recipe != null ? Palette.JobColor(line.Recipe.Job) : Palette.SupplyColor(line.Supply);
         ImGui.SetCursorScreenPos(new Vector2(barX, start.Y + (h - 6 * s) / 2));
-        Ui.Bar("##bar" + line.ItemId, need == 0 ? 1f : have / (float)need, done ? Palette.Accent : color, barW);
+        Ui.Bar(texts.BarId, need == 0 ? 1f : have / (float)need, done ? Palette.Accent : color, barW);
         using (Ui.F.Strong.Push())
             dl.AddText(new Vector2(leftX, textY), Palette.U32(done ? Palette.Accent : Palette.Text), leftText);
 
@@ -954,6 +973,55 @@ internal sealed class PlanPage : Page
 
     /// <summary>A detail chip: its text from the fullest form to the shortest, its colour, and the icon leading it.</summary>
     private readonly record struct ChipText(string[] Forms, Vector4 Color, FontAwesomeIcon? Icon = null);
+
+    /// <summary>What a material row draws that only changes when the plan does: its counts and its chips that stay put.</summary>
+    private sealed class RowTexts(string count, string left, string barId)
+    {
+        public string Count { get; } = count;
+        public string Left { get; } = left;
+        public string BarId { get; } = barId;
+        /// <summary>Chips that don't change with the clock or the stock; null until first drawn (or for a line that has live ones).</summary>
+        public List<ChipText>? Chips;
+    }
+
+    /// <summary>The "Making" row's texts and control ids, built once per plan and language.</summary>
+    private sealed record MakingTexts(string? Level, string? Makes, string HqId, string ModeId, string QuantityId, string RemoveId);
+
+    private readonly Dictionary<uint, RowTexts> rowTexts = new();
+    private readonly Dictionary<(uint Item, uint Recipe), MakingTexts> makingTexts = new();
+    private readonly List<OrderLine> orderBuffer = new();
+    private Plan? textsPlan;
+    private OrderEstimate? textsEstimate;
+    private Provenance.Core.Logic.Text.UiLanguage textsLanguage;
+
+    /// <summary>Drops the cached row texts when the plan, the time estimate or the language is not the one they were built for.</summary>
+    private void EnsureTexts()
+    {
+        var plan = Plans.Plan;
+        var language = Provenance.Core.Logic.Text.Loc.Current;
+        if (ReferenceEquals(textsPlan, plan) && ReferenceEquals(textsEstimate, currentEstimate) && textsLanguage == language) return;
+        textsPlan = plan;
+        textsEstimate = currentEstimate;
+        textsLanguage = language;
+        rowTexts.Clear();
+        makingTexts.Clear();
+    }
+
+    private RowTexts RowTextsFor(PlanLine line)
+    {
+        EnsureTexts();
+        if (rowTexts.TryGetValue(line.ItemId, out var texts)) return texts;
+        return rowTexts[line.ItemId] = new RowTexts($"{line.Covered}/{line.Needed}",
+            line.Remaining == 0 ? L("done") : L($"{line.Remaining:N0} left"), "##bar" + line.ItemId);
+    }
+
+    /// <summary>The row's chips: the ones that depend on the clock or the stock are worked out every frame, the others once per plan.</summary>
+    private List<ChipText> ChipsFor(PlanLine line, GameCatalog catalog, RowTexts texts)
+    {
+        var live = line.Supply is Supply.GatherTimed or Supply.Fish or Supply.Exchange;
+        if (live) return Chips(line, catalog);
+        return texts.Chips ??= Chips(line, catalog);
+    }
 
     /// <summary>The detail chips of a material row, most important first.</summary>
     private List<ChipText> Chips(PlanLine line, GameCatalog catalog)
@@ -1079,9 +1147,10 @@ internal sealed class PlanPage : Page
     private static void FitChips(IReadOnlyList<ChipText> chips, float x, float y, float maxX)
     {
         var gap = 6 * Ui.S;
+        Span<int> forms = stackalloc int[chips.Count];
         for (var count = chips.Count; count > 0; count--)
         {
-            var forms = new int[count];
+            forms.Clear();
             while (true)
             {
                 var total = -gap;
