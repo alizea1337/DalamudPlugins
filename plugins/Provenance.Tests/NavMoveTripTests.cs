@@ -982,6 +982,81 @@ public class NavMoveTripTests
         Assert.Equal(expected, trip.Phase);
     }
 
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(5f)]
+    public void LosingTheDiveFlagFarFromTheSurfaceOpeningDoesNotStartTheRiseDeadline(float rise)
+    {
+        var sim = new Sim { Diving = true, Speed = 5f };
+        var goal = new Vector3(0, rise, 30);
+        var leg = new TripLeg(LegKind.Fly, [sim.At, goal], AirMode.Dive) { Surface = true };
+        var trip = Started(sim, Request(goal, mayFly: true) with { Diving = true, MayMount = false },
+            new TripPlan([leg], false, "", null));
+
+        // A two-point leg is already on its last segment while the opening is still far away.
+        sim.Run(trip, 1);
+        Assert.True(goal.Z - sim.At.Z > 20);
+        sim.Diving = false;
+        var before = sim.At.Z;
+        sim.Run(trip, 0.1);
+        sim.Diving = true;
+        Assert.True(sim.At.Z > before);
+        sim.Run(trip, 3);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        Assert.True(goal.Z - sim.At.Z > 5);
+
+        sim.Run(trip, 4, _ => sim.At.Z >= goal.Z - 0.6f && sim.At.Y >= goal.Y);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        sim.Diving = false;
+        sim.Step(trip);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+    }
+
+    [Fact]
+    public void ABrieflyClearedDivingFlagDeepUnderTheOpeningDoesNotTimeOutTheClimb()
+    {
+        var sim = new Sim { Diving = true, Speed = 5f };
+        var goal = new Vector3(0, 30, 0);
+        var leg = new TripLeg(LegKind.Fly, [sim.At, goal], AirMode.Dive) { Surface = true };
+        var trip = Started(sim, Request(goal, mayFly: true) with { Diving = true, MayMount = false },
+            new TripPlan([leg], false, "", null));
+
+        sim.Run(trip, 1);
+        Assert.True(goal.Y - sim.At.Y > 20);
+        sim.Diving = false;
+        Assert.False(sim.Step(trip).Move);
+        sim.Diving = true;
+        sim.Run(trip, 3);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        Assert.InRange(sim.At.Y, 19, 21);
+
+        sim.Run(trip, 4, _ => sim.At.Y >= goal.Y);
+        sim.Diving = false;
+        sim.Step(trip);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+    }
+
+    [Fact]
+    public void DriftingAwayFromTheOpeningLeavesTheRiseCheckUntilTheSwimmerReturns()
+    {
+        var sim = new Sim { Diving = true, Speed = 5f };
+        var goal = new Vector3(0, 7, 0);
+        var leg = new TripLeg(LegKind.Fly, [sim.At, goal], AirMode.Dive) { Surface = true };
+        var trip = Started(sim, Request(goal, mayFly: true) with { Diving = true, MayMount = false },
+            new TripPlan([leg], false, "", null));
+
+        sim.Run(trip, 2, _ => sim.At.Y >= goal.Y);
+        Assert.True(sim.Step(trip).Pitch > 0);
+        // The last waypoint has already been passed, but the current carries us off it.
+        sim.At = goal - Vector3.UnitZ * 20;
+        sim.Diving = false;
+        sim.Run(trip, 3);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        Assert.True(sim.At.Z > -10);
+        sim.Run(trip, 3);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+    }
+
     [Fact]
     public void ClearingTheDivingFlagBelowTheOpeningCannotFinishTheTrip()
     {

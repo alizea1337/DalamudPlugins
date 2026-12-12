@@ -159,6 +159,7 @@ public sealed partial class Trip
     private const float EndArrive = 0.5f;
     /// <summary>After a close miss of a varied end, turn back at reduced input within this distance.</summary>
     private const float SpotCorrectionRange = 3f;
+    /// <summary>The rise check applies within this horizontal distance of the mapped opening.</summary>
     private const float SurfaceBeside = 2.5f;
     private const double SurfaceLimit = 2;
     private double? surfacingSince;
@@ -1299,13 +1300,14 @@ public sealed partial class Trip
             Fail(L("Moved past the standing position."));
             return TripOrder.Still();
         }
-        // A swimmer can be within reach of the surface and still under water. Follow the route into
-        // the mapped crossing before pushing straight up, then wait for the game to report surfacing.
+        // The last segment may cover the whole swim. Only time the rise at the opening.
+        // Arrived stays set after a crossing, so check the current position even after drifting away.
         var surface = legs[leg].Surface;
-        // The diving flag may clear before the position catches up. On the final approach,
-        // either event starts the same deadline, independent of the caller's arrival range.
-        if (surface && (surfacingSince.HasValue || f.Arrived || f.Next == f.Points.Count - 1
-            && (!s.Diving || s.Position.Y >= f.End.Y && Vector3.Distance(s.Position, f.End) <= SurfaceBeside)))
+        var atOpening = surface && (f.Arrived || f.Next == f.Points.Count - 1)
+            && Across(s.Position, f.End) <= SurfaceBeside
+            && (!s.Diving || s.Position.Y >= f.End.Y - f.Arrive);
+        if (!atOpening) surfacingSince = null;
+        else
         {
             surfacingSince ??= s.Time;
             if (s.Time - surfacingSince.Value >= SurfaceLimit)
@@ -1313,8 +1315,8 @@ public sealed partial class Trip
                 Fail(L("Took too long to get there."), retryable: true);
                 return TripOrder.Still();
             }
-            // A cleared diving flag alone cannot confirm surfacing below the mapped opening.
-            // Wait under the same deadline for the position or flag to catch up.
+            // The diving flag can clear before the position catches up. Surface swimming ignores
+            // pitch, so pushing up here could send the character forwards out of the opening.
             if (!s.Diving && s.Position.Y < f.End.Y - f.Arrive) return TripOrder.Still();
             // The rise needs close alignment. Once out, accept the next leg's boarding range.
             var across = s.Diving ? f.Reach : MathF.Max(f.Reach, f.Arrive);
@@ -1322,7 +1324,7 @@ public sealed partial class Trip
                 return new TripOrder(true, Heading.Of(f.End - s.Position), 0, TripPress.None, false);
             if (s.Diving) return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false);
         }
-        if (surface ? surfacingSince.HasValue : f.Arrived || AtTheGoal(f, s.Position) || OverTheSpot(f, s.Position))
+        if (surface ? atOpening : f.Arrived || AtTheGoal(f, s.Position) || OverTheSpot(f, s.Position))
         {
             var current = legs[leg];
             if (current.Kind == LegKind.Fly && current.Land)
