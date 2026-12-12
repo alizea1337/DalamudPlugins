@@ -1391,10 +1391,13 @@ public static class TripPlanner
     {
         if (ground.End != PathEnd.Unreachable || ground.Corners.Count == 0) return null;
         var end = ground.Corners[^1];
-        if (end.Y - goal.Y <= GroundPath.BesideAbove || maps.SmallIsland(end) != true) return null;
+        if (!AboveOnIsland(maps, end, goal)) return null;
         var above = end.Y - goal.Y;
         return L($"the way ends on a roof or ledge {above:0} yalms above it");
     }
+
+    private static bool AboveOnIsland(ITripMaps maps, Vector3 end, Vector3 goal)
+        => end.Y - goal.Y > GroundPath.BesideAbove && maps.SmallIsland(end) == true;
 
     private static float Flat(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
 
@@ -1568,12 +1571,15 @@ public static class TripPlanner
             {
                 var toStandIn = await maps.Walk(from, at, cancel).ConfigureAwait(false);
                 if (toStandIn.Status == NavStatus.NotReady) return new LinkWalkAnswer(null, true);
-                if (toStandIn.Value is not { } ground || !Judge(ground, at, Beside, maps).OnFoot) continue;
+                // Reaching a substitute on the roof does not put the holder below within reach.
+                if (toStandIn.Value is not { } ground || !Judge(ground, at, Beside, maps).OnFoot
+                    || AboveOnIsland(maps, ground.Corners[^1], holder)) continue;
                 return new LinkWalkAnswer(AsLinkWalk(ground, from), false);
             }
             var walk = await maps.Walk(from, holder, cancel).ConfigureAwait(false);
             if (walk.Value is { End: PathEnd.Unreachable, Corners.Count: >= 2 } short_ && short_.CanTraverseLinks()
-                && Near(short_.Corners[^1], holder, standInReach, GoalSnapRise))
+                && Near(short_.Corners[^1], holder, standInReach, GoalSnapRise)
+                && UpOnALedge(maps, short_, holder) == null)
                 return new LinkWalkAnswer(AsLinkWalk(short_, from), false);
             return plain;
         }

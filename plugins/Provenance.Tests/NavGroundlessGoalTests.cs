@@ -146,6 +146,25 @@ public class NavGroundlessGoalTests
         Assert.DoesNotContain(plan.Legs, l => l.Kind == LegKind.Link);
     }
 
+    [Theory]
+    [InlineData(1f)] // The roof is close enough to be offered as a substitute.
+    [InlineData(5f)] // Only the last-resort walk is within crystal range.
+    public async Task ACrystalAcrossAWallCannotBeUsedFromASideRoof(float crystalX)
+    {
+        var scene = new ZoneScene.Builder()
+            .Floor(-8, -5, 0, 5, 2.6f)
+            .Floor(0.3f, -10, 20, 10, 0)
+            .Block(new Vector3(0, 0, -12), new Vector3(0.3f, 9, 12))
+            .Floor(200, -30, 260, 30, 0).Build();
+        using var ground = Ground(scene);
+        var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
+        var request = OnFoot(new Vector3(-5, 2.6f, 0), 1) with { To = new Vector3(240, 0, 10), WalkOff = false };
+        var hop = Hop(LinkTrigger.Aetheryte) with { From = new Vector3(crystalX, 0, 0) };
+        var plan = await TripPlanner.Plan(maps, request, default, [hop]);
+        Assert.NotNull(plan.Failure);
+        Assert.DoesNotContain(plan.Legs, leg => leg.Link != null);
+    }
+
     private static NavLink Hop(LinkTrigger trigger)
         => new(0x8000_0001u, 128, LinkTableKind.Shard, new LinkHolder(trigger, 8), Crystal, new Vector3(230, 0, 0), 0, 2, 102, 0,
             Array.Empty<uint>(), false, 0, false, 1, "");
