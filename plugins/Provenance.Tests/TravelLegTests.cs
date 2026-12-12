@@ -10,6 +10,15 @@ namespace Provenance.Tests;
 public class TravelLegTests
 {
     [Theory]
+    [InlineData(128, 129, 128, true)]  // Limsa: already on the Upper Decks
+    [InlineData(129, 129, 128, false)] // still approaching the main crystal
+    [InlineData(132, 129, 128, false)] // teleport to the crystal still needed
+    [InlineData(128, 128, 128, false)] // shortcut inside the zone
+    [InlineData(0, 129, 128, false)]
+    public void SkipOnlyTheCrystalLeftBehindAfterCrossingZones(uint here, uint crystal, uint destination, bool skip)
+        => Assert.Equal(skip, TravelLeg.SkipCrystal(here, crystal, destination));
+
+    [Theory]
     [InlineData("worker", true)]
     [InlineData("completion", true)]
     [InlineData("coverage", true)]

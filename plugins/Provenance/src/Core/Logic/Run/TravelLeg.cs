@@ -18,6 +18,9 @@ internal sealed class TravelLeg(ulong? request = null)
     private (Vector3 From, DateTime Since)? movementIdle;
     private (Vector3 From, DateTime Since)? retryIdle;
 
+    /// <summary>A crossing has already taken us past the source crystal. Same-zone shortcuts still need their shard.</summary>
+    public static bool SkipCrystal(uint here, uint crystal, uint destination) => here == destination && crystal != destination;
+
     public void ResetIdle() => movementIdle = retryIdle = null;
 
     private void BeginPlanning()

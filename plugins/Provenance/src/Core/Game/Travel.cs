@@ -495,6 +495,18 @@ internal sealed unsafe partial class Travel
             Note($"{what}: teleport not timed: {notTimed}");
         if (GameState.AreaLoads.Loading) return;
         var player = Services.Objects.LocalPlayer;
+        // A zone line can take us to the destination while approaching the source crystal (Limsa).
+        // Never project the old crystal onto the new zone's floor or count the crossing as a timed hop.
+        if (Current is State.ToCrystal or State.ToFirmament && crystalTrip is { } approach
+            && TravelLeg.SkipCrystal(Services.ClientState.TerritoryType, approach.territory, territory))
+        {
+            approach.Cancel();
+            crystalTrip = null;
+            hopTo = 0;
+            viaFoundation = false;
+            Enter(State.WaitingForMap, 90);
+            return;
+        }
         switch (Current)
         {
             case State.Teleporting:
