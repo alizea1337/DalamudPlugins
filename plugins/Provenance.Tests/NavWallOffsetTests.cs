@@ -446,7 +446,10 @@ public class NavWallOffsetTests
         /// <summary>The room beside a stretch (plenty both ways, unless told).</summary>
         public Func<Vector3, Vector3, float, SideRoom?> Room = (_, _, reach) => new SideRoom(reach, reach);
 
-        public float ToCorner(Vector3 p) => walk.Corners.Min(c => Vector3.Distance(c, p));
+        /// <summary>The corners that stand at a wall (all of them, unless told).</summary>
+        public IReadOnlyList<Vector3>? Walls;
+
+        public float ToCorner(Vector3 p) => (Walls ?? walk.Corners).Min(c => Vector3.Distance(c, p));
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel) => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, walk));
         public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(NavStatus.NoFlightMap);
@@ -599,6 +602,33 @@ public class NavWallOffsetTests
             Room = (_, _, _) => new SideRoom(2.35f, 4f),
         };
         NoSharpTurns(new WallOffsets(maps, new TripVariation(1)).Move(raw, new HashSet<int>()));
+    }
+
+    [Fact]
+    public void ASharperCornerThatTakesTheTurnOffASharperNeighbourKeepsItsOffset()
+    {
+        // Zone 340, walk 7. Only the corner before a 0.6-yalm step stands at a wall. Moving it sharpens it from 35 degrees,
+        // but the 76-degree corner after the step eases: the walk is no sharper there than before.
+        Vector3[] raw = [new(9.8f, 2.8f, 196.8f), new(3.2f, 2.8f, 197.2f), new(2.6f, 2.8f, 197.2f), new(-0.8f, 2.2f, 196.2f),
+            new(-8, 0.8f, 191.2f), new(-8.6f, 0.6f, 191.2f), new(-8.8f, 0.2f, 192), new(-10.4f, 0.2f, 214.6f),
+            new(-10.4f, 0.2f, 216.8f), new(-9.2f, 0.2f, 234.8f), new(-2, 0.73f, 241.3f)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, raw)) { Walls = [raw[4]] };
+        var way = new WallOffsets(maps, new TripVariation(7)).Move(raw, new HashSet<int>());
+        Assert.NotEqual(raw[4], way[4]);
+        Assert.True(Sharpest(way) >= Sharpest(raw), $"sharper than the map's own walk: {string.Join(" ", way)}");
+    }
+
+    /// <summary>The cosine of a walk's sharpest turn.</summary>
+    private static float Sharpest(IReadOnlyList<Vector3> way)
+    {
+        var least = 1f;
+        for (var i = 1; i < way.Count - 1; i++)
+        {
+            var incoming = (way[i] - way[i - 1]) with { Y = 0 };
+            var outgoing = (way[i + 1] - way[i]) with { Y = 0 };
+            least = MathF.Min(least, Vector3.Dot(incoming, outgoing) / (incoming.Length() * outgoing.Length()));
+        }
+        return least;
     }
 
     [Fact]

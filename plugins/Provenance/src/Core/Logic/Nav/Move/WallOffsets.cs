@@ -175,8 +175,25 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
         // A single step can swing sideways even at the start or within a bend. If the
         // original step was too short for an arc, keep at least half the original forward
         // component of the heading (cosine). Cross-multiply to handle zero lengths.
+        // A sharper corner that takes the turn off a sharper neighbour (two bends sharing one
+        // turn) leaves the walk no sharper there, so it may stay.
         const float least = WaypointTurns.LeastGroundStretch;
-        return shorterSquared < least * least && 2 * dot * oldSize < oldDot * size;
+        return shorterSquared < least * least && 2 * dot * oldSize < oldDot * size
+            && SharpestNear(way, i) < SharpestNear(original, i);
+    }
+
+    /// <summary>The cosine of the sharpest turn at corners <paramref name="i"/> - 1 to <paramref name="i"/> + 1 (1 when none turns).</summary>
+    private static float SharpestNear(IReadOnlyList<Vector3> points, int i)
+    {
+        var least = 1f;
+        for (var k = Math.Max(1, i - 1); k <= Math.Min(points.Count - 2, i + 1); k++)
+        {
+            var a = Level(points[k] - points[k - 1]);
+            var b = Level(points[k + 1] - points[k]);
+            var size = a.Length() * b.Length();
+            if (size >= 1e-6f) least = MathF.Min(least, Vector3.Dot(a, b) / size);
+        }
+        return least;
     }
 
     private static bool Zigzag(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> way, int i, bool rejoining = false)
