@@ -488,6 +488,26 @@ public class NavWallOffsetTests
     }
 
     [Fact]
+    public void OffsetsAtCloselySpacedCornersDoNotMakeThePathDoubleBack()
+    {
+        // Limsa Lower Decks. The middle corner is only 0.2 yalms from the next one.
+        Vector3[] raw = [new(-395.1f, 3.2f, 77.4f), new(-397.8f, 3.4f, 73.6f), new(-398.2f, 3.8f, 73f),
+            new(-398.2f, 3.8f, 72.8f), new(-387f, 6f, 50.4f)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, raw));
+        foreach (var seed in Enumerable.Range(1, 100))
+        {
+            // A neighbouring corner can be fixed at a crossing or have no room to move.
+            var way = new WallOffsets(maps, new TripVariation(seed)).Move(raw, new HashSet<int> { 1, 3 });
+            for (var i = 1; i < way.Count - 1; i++)
+            {
+                var incoming = (way[i] - way[i - 1]) with { Y = 0 };
+                var outgoing = (way[i + 1] - way[i]) with { Y = 0 };
+                Assert.True(Vector3.Dot(incoming, outgoing) >= 0, $"seed {seed}: {string.Join(" ", way)}");
+            }
+        }
+    }
+
+    [Fact]
     public void ACornerOnAVertexOfTheMapIsStillMeasuredAndMoved()
     {
         // A ray that starts exactly on a corner of the walk (a vertex of the map) finds no room at all; from just off it, plenty.

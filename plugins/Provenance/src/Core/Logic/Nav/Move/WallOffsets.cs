@@ -89,7 +89,23 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
             moved ??= new List<Vector3>(points);
             moved[i] = at;
         }
-        return moved ?? points;
+        if (moved == null) return points;
+
+        // Judge neighbouring corners together. Moving the first one alone can briefly turn back
+        // towards the wall until the next corner moves out too. Restore a whole run on failure:
+        // every segment then stays either the checked offset or the map's original segment.
+        for (var i = 1; i < moved.Count - 1; i++)
+        {
+            if (!DoublesBack(points, moved, i)) continue;
+            var first = i;
+            while (first > 1 && moved[first - 1] != points[first - 1]) first--;
+            var last = i;
+            while (last + 1 < moved.Count && moved[last + 1] != points[last + 1]) last++;
+            for (var k = first; k <= last; k++) moved[k] = points[k];
+            // Restoring the first changed corner can change the turn at its neighbour.
+            i = Math.Max(0, first - 2);
+        }
+        return moved;
     }
 
     /// <summary>Where a corner goes to keep <paramref name="keep"/> yalms off the real wall, or null when it stays.</summary>
@@ -120,6 +136,22 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
                 return there.At;
         }
         return null;
+    }
+
+    private static bool DoublesBack(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> way, int i)
+    {
+        // Each rollback must restore at least one changed point, even when the map itself turns back.
+        if (way[i - 1] == original[i - 1] && way[i] == original[i] && way[i + 1] == original[i + 1]) return false;
+        var a = Level(way[i] - way[i - 1]);
+        var b = Level(way[i + 1] - way[i]);
+        var dot = Vector3.Dot(a, b);
+        if (dot >= 0) return false;
+        var oldA = Level(original[i] - original[i - 1]);
+        var oldB = Level(original[i + 1] - original[i]);
+        // Protect short stretches. A wide bend can still take its normal offset and be rounded.
+        if (oldA.LengthSquared() > Together * Together && oldB.LengthSquared() > Together * Together) return false;
+        // Compare turn cosines without dividing by the length of a possibly collapsed stretch.
+        return dot * (oldA.Length() * oldB.Length()) < Vector3.Dot(oldA, oldB) * (a.Length() * b.Length());
     }
 
     private static Vector3 Level(Vector3 v) => v with { Y = 0 };

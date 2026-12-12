@@ -115,6 +115,37 @@ public class NavEndSpotTests
 
     private static readonly Vector3 Goal = Vector3.Zero;
 
+    [Fact]
+    public async Task ASpotBeyondACrossingCannotSendThePlayerBackOverIt()
+    {
+        using var ground = Build(OpenWithDeck());
+        var maps = new RealMaps(ground) { Random = (_, _, _, _) => new(-2, 0, 0) };
+        var r = ToAnNpc(new(-12, 0, 0), Goal) with { EndRange = 3.5f };
+        var walk = new TripLeg(LegKind.Walk, [r.From, new(-1, 0, 0), Goal]) { Pinned = new HashSet<int> { 0, 1 } };
+        var plan = new TripPlan([walk], false, "", null);
+        var placed = await EndSpot.Place(maps, r, plan, new TripVariation(1), CancellationToken.None);
+        Assert.Null(placed.EndSpot);
+        Assert.Equal(walk.Points, Way(placed));
+    }
+
+    [Theory]
+    [InlineData(7, 5, 118)]
+    [InlineData(6, 4, 109)]
+    public void ASpotBeforeTheLastCornerDoesNotMakeTheWalkDoubleBack(float x, float z, int seed)
+    {
+        var scene = new ZoneScene.Builder().Floor(-40, -40, 40, 40, 0)
+            .Block(new Vector3(-5, 0, -5), new Vector3(5, 5, 5)).Build();
+        using var ground = Build(scene);
+        var maps = new RealMaps(ground);
+        var r = ToAnNpc(new(-20, 0, 4), new(x, 0, z)) with { EndRange = 3.5f };
+        var plan = Plan(maps, r, new TripVariation(seed));
+        var way = Way(plan);
+        Assert.Equal(Assert.NotNull(plan.EndSpot), way[^1]);
+        Assert.True(ground.GroundPathClear(way));
+        for (var i = 1; i < way.Count - 1; i++)
+            Assert.True(Vector3.Dot(way[i] - way[i - 1], way[i + 1] - way[i]) >= 0, string.Join(" ", way));
+    }
+
     [Theory]
     [InlineData(-30f, 0f)]
     [InlineData(0f, 30f)]
