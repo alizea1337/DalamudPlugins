@@ -15,9 +15,9 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <param name="MapAnswer">The planner found no way to the goal on the map: asked again from about here, it says the same.</param>
 /// <param name="SteeringRequest">The route that yielded to outside movement input, if any.</param>
 /// <param name="SteppedAside">Before it stopped, the trip stepped aside and worked out a new way on its own (its stuck guard).</param>
-/// <param name="NoHeadway">The character could not move on, including a ground start blocked on a prop.</param>
+/// <param name="NoHeadway">The character could not move on, including a ground start blocked on a prop. A mounted corner times out by progress: its clock starts over whenever the gap to the corner closes (or the corner changes), so short strides at a low frame rate still count.</param>
 /// <param name="LandingRefused">Both attempts to find a landing ended with the mount still in the air.</param>
-/// <param name="TakeOffRefused">Both launch attempts failed on known ground.</param>
+/// <param name="TakeOffRefused">The game refused a launch on known ground. Travel owns the one retry, even after a pre-flight walk to a clear take-off; the ground fallback plan after that walk is limited to one plan, so a second refusal ends the trip.</param>
 public sealed record NavFailure(string Text, bool Retryable = false, bool ByPlayer = false, ulong? MapRequest = null, bool MapAnswer = false,
     bool SteppedAside = false, ulong? SteeringRequest = null, bool NoHeadway = false, bool LandingRefused = false, bool TakeOffRefused = false)
 {

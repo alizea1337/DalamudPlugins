@@ -90,6 +90,9 @@ public static class ZoneLinks
         }
         // Solution Nine has no Warp rows for these rides. LVD_Path in the installed zone layout
         // pairs each trigger (49) with a path (65) and a landing (40). Return pads are offset.
+        // Confirmed in game (#75): only the east outbound ride, 10611851. The other three lanes (10611861, 10611862,
+        // 10611864) are derived from the same layout data and the offset of the return pads, and have not been ridden yet:
+        // a missed lane there is reported by LinkTake as "put the character down elsewhere", which is how a wrong one shows.
         if (territory == 1186)
         {
             Pad(10611851, new(146.6f, .55f, 5), new(220, 60.7f, 5));

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Links;
 using Xunit;
@@ -68,6 +69,44 @@ public class NavLinkTakeTests
             Assert.Equal(LinkStep.Wait, game.Step(missed));
             game.T = 15;
             var failure = game.Step(missed);
+            Assert.True(failure.Bad);
+            Assert.Contains("elsewhere", failure.Failure);
+        }
+    }
+
+    [Fact]
+    public void SolutionNinePadLandingZoneEndsJustOutsideItsTolerance()
+    {
+        var lanes = ZoneLinks.Of(new LinkTable([], []), 1186).Where(l => l.Holder.Type == LinkTrigger.Pad).ToList();
+        Assert.Equal(4, lanes.Count);
+        foreach (var lane in lanes)
+        {
+            Assert.True(lane.NearPadLanding(lane.To + new Vector3(4.9f, 3.9f, 0)));
+            Assert.False(lane.NearPadLanding(lane.To + new Vector3(5.1f, 0, 0)));
+            Assert.False(lane.NearPadLanding(lane.To + new Vector3(0, 0, -5.1f)));
+            Assert.False(lane.NearPadLanding(lane.To + new Vector3(0, 4.1f, 0)));
+            // Another lane's landing is never this lane's.
+            foreach (var other in lanes.Where(o => o.Id != lane.Id))
+                Assert.False(lane.NearPadLanding(other.To), $"{lane.Id} accepted the landing of {other.Id}");
+        }
+    }
+
+    [Fact]
+    public void SolutionNinePadLandingJustOutsideTheToleranceIsAMissedLane()
+    {
+        var east = Assert.Single(ZoneLinks.Of(new LinkTable([], []), 1186), p => p.Id == 10611851);
+        var other = Assert.Single(ZoneLinks.Of(new LinkTable([], []), 1186), p => p.Id == 10611861);
+        var game = new Game { Holder = false };
+        foreach (var at in new[] { east.To + new Vector3(5.2f, 0, 0), east.To + new Vector3(0, 4.2f, 0), other.From })
+        {
+            var take = new LinkTake(east, 0, east.From);
+            game.At = at;
+            game.T = 4;
+            Assert.Equal(LinkStep.Wait, game.Step(take));
+            game.T = 5;
+            Assert.Equal(LinkStep.Wait, game.Step(take));
+            game.T = 15;
+            var failure = game.Step(take);
             Assert.True(failure.Bad);
             Assert.Contains("elsewhere", failure.Failure);
         }
