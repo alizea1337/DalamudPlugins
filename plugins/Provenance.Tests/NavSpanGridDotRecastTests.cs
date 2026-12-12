@@ -123,6 +123,22 @@ public class NavSpanGridDotRecastTests
     }
 
     [Fact]
+    public void ReusedWatershedDistancesMatchDotRecastAcrossDifferentTiles()
+    {
+        var buffers = new WatershedDistances();
+        foreach (var seed in new[] { 1, 5, 2, 1 })
+        {
+            var (ours, theirs) = Fixture(seed);
+            var expected = RcCompacts.BuildCompactHeightfield(new RcContext(), Height, Climb, theirs);
+            RcRegions.BuildDistanceField(new RcContext(), expected);
+            var field = ours.ToCompact(Height, Climb, 2, 100, RcRecast.RC_NULL_AREA);
+            buffers.Build(field);
+            Assert.Equal(expected.maxDistance, field.maxDistance);
+            Assert.Equal(expected.dist, field.dist[..field.spanCount]);
+        }
+    }
+
+    [Fact]
     public void ACompactFieldHandedOutLosesItsCellsWhenTheNextIsMade()
     {
         var (ours, _) = Fixture(1);

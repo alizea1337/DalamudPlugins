@@ -240,6 +240,9 @@ asks to mark):
   out from a finished tile's polygons and detail mesh instead of from the build's own arrays, so that a saved tile can
   leave the tree out and build it again when it is read; the tree itself is DotRecast's `DtNavMeshBuilder.Subdivide`.
 
+The watershed blur in `src/Core/Logic/Nav/Ground/WatershedDistances.cs` is adapted from
+`RcRegions.BoxBlur` in DotRecast 2026.3.1 (16976369). It reuses worker-owned distance arrays across tiles.
+
 ## Nunito
 
 <https://github.com/googlefonts/nunito>, SIL Open Font License 1.1 (`Resources/Fonts/LICENSE-Nunito.txt`).

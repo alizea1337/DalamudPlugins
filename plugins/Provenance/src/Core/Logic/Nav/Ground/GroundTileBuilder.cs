@@ -420,7 +420,7 @@ public sealed class GroundTileBuilder
                 RcRegions.BuildLayerRegions(context, compact, s.RegionMinSize * s.RegionMinSize);
                 break;
             default:
-                RcRegions.BuildDistanceField(context, compact);
+                distances.Build(compact);
                 RcRegions.BuildRegions(context, compact, s.RegionMinSize * s.RegionMinSize, s.RegionMergeSize * s.RegionMergeSize);
                 break;
         }
@@ -443,6 +443,7 @@ public sealed class GroundTileBuilder
         }
     }
 
+    private readonly WatershedDistances distances = new();
     private bool detailDropped;
 
     /// <summary>For tests: makes cutting into regions fail for the partitions it says yes to, as DotRecast sometimes does.</summary>
