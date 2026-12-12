@@ -252,7 +252,7 @@ internal sealed unsafe class Upkeep
         return next == MateriaStep.Extract;
     }
 
-    public void Tick()
+    public void Tick(bool yieldAfterPiece = false)
     {
         var now = DateTime.UtcNow;
         if (step == Step.Idle) return;
@@ -272,6 +272,11 @@ internal sealed unsafe class Upkeep
             case Step.Materia:
             {
                 var pieces = FullySpiritbonded();
+                switch (extraction.Handoff(now, pieces, yieldAfterPiece))
+                {
+                    case MateriaHandoff.Wait: Wait(0.3); return;
+                    case MateriaHandoff.Close: EndExtraction(); return;
+                }
                 if (Interact.Ready("MaterializeDialog") is var dialog && dialog != null)
                 {
                     extraction.Confirmed(now, pieces);

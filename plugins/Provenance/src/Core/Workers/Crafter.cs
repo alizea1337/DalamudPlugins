@@ -431,7 +431,8 @@ internal sealed unsafe class Crafter
                 else if (!raphael.Server.KeepAlive(serveKey)) raphael.Server.Prepare(serveRequest!, serveSim!, serveKey);
             }
             if (DateTime.UtcNow < waitUntil) return;
-            if (step is Step.SwitchJob or Step.Repair or Step.Materia or Step.Consumables or Step.OpenRecipe or Step.Ingredients or Step.Synthesize && GetOffMount()) return;
+            // Extraction is optional and has no current recipe to defer if dismounting fails.
+            if (step is Step.SwitchJob or Step.Repair or Step.Consumables or Step.OpenRecipe or Step.Ingredients or Step.Synthesize && GetOffMount()) return;
             // Seated, the game won't open the crafting log: the character stands up first (the activities wait meanwhile).
             if (step is Step.SwitchJob or Step.Repair or Step.Materia or Step.OpenRecipe or Step.Synthesize && Seat.StandFirst("crafting")) return;
             if (WaitingForReadyRecipe)
@@ -632,6 +633,7 @@ internal sealed unsafe class Crafter
     // A gathering window may have changed the equipped gear since the last craft.
     private bool MateriaNow(CraftJob? next = null)
         => lastCraft is { } last && DateTime.UtcNow >= materiaRetryAt && GameState.CurrentJob == last.Recipe.Job.ClassJobId()
+            && !Services.Condition[ConditionFlag.Mounted] && !Services.Condition[ConditionFlag.InFlight]
             && extraction.MateriaDueBeforeCraft((last.Recipe.RecipeId, last.Cosmic),
                 next == null ? null : (next.Recipe.RecipeId, next.Cosmic));
 
@@ -654,7 +656,7 @@ internal sealed unsafe class Crafter
     {
         if (extraction.MateriaPending)
         {
-            extraction.Tick();
+            extraction.Tick(yieldAfterPiece: leaveStanceOnPause);
             if (extraction.MateriaPending) { Status = extraction.Status; return; }
             if (Gathering.Upkeep.FullySpiritbonded() > 0) materiaRetryAt = DateTime.UtcNow + MateriaRetry;
             AfterMateria();

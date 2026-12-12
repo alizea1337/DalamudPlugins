@@ -2,6 +2,8 @@ using System;
 
 namespace Provenance.Core.Logic.Character;
 
+internal enum MateriaHandoff { Continue, Wait, Close }
+
 /// <summary>
 /// One materia extraction's progress: its time limit, the pieces it has done, the wait for the last piece's materia, and
 /// the few seconds its windows get to close afterwards. It counts as under way only within its time limit, so a run that
@@ -64,6 +66,13 @@ public sealed class MateriaExtraction
     {
         Observe(pieces);
         return confirmedAt is { } at && pieces >= piecesAtConfirm && now - at < ResultArrives;
+    }
+
+    /// <summary>When a gathering window is due, wait only for a piece already confirmed.</summary>
+    internal MateriaHandoff Handoff(DateTime now, int pieces, bool requested)
+    {
+        if (!requested) return MateriaHandoff.Continue;
+        return AwaitingResult(now, pieces) ? MateriaHandoff.Wait : MateriaHandoff.Close;
     }
 
     /// <summary>Over (or cancelled): no longer under way.</summary>

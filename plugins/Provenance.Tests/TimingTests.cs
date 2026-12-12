@@ -89,11 +89,14 @@ public class TimingTests
     {
         var targets = new[] { new ScheduledTarget(2, Supply.GatherTimed, 3, NineToNoon) };
         var idle = Interleave.Decide(targets, AtEorzeaHour(1), TimeSpan.FromMinutes(2), canCraft: false);
-        Assert.False(idle.YieldCrafting(batchDone: true, fishCalls: false, waitingForRecipe: false));
-        Assert.True(idle.YieldCrafting(batchDone: true, fishCalls: true, waitingForRecipe: false));
-        Assert.True(idle.YieldCrafting(batchDone: false, fishCalls: false, waitingForRecipe: true));
+        // The last ingredients can be gone before the result message arrives.
+        Assert.False(idle.YieldCrafting(craftsLeft: 1, synthesising: true, fishCalls: false, waitingForRecipe: false));
+        Assert.True(idle.YieldCrafting(craftsLeft: 2, synthesising: true, fishCalls: false, waitingForRecipe: false));
+        Assert.False(idle.YieldCrafting(craftsLeft: 0, synthesising: false, fishCalls: false, waitingForRecipe: false));
+        Assert.True(idle.YieldCrafting(craftsLeft: 0, synthesising: false, fishCalls: true, waitingForRecipe: false));
+        Assert.True(idle.YieldCrafting(craftsLeft: 1, synthesising: false, fishCalls: false, waitingForRecipe: true));
         var due = Interleave.Decide(targets, AtEorzeaHour(8.5), TimeSpan.FromMinutes(2), canCraft: false);
-        Assert.True(due.YieldCrafting(batchDone: true, fishCalls: false, waitingForRecipe: false));
+        Assert.True(due.YieldCrafting(craftsLeft: 0, synthesising: false, fishCalls: false, waitingForRecipe: false));
     }
 
     [Fact]

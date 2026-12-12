@@ -260,19 +260,23 @@ internal sealed partial class RunEngine
         if (Crafter.Failure is { } failure) { Stop(failure, true, now: true); return; }
         // About to hand the character back to the expedition: no "back to gathering" line just before it.
         var announce = !WindowHandBackDue(decision, WantedWorker().Work || Fish.Busy || Fish.HasWorkNow);
-        if (Crafter.Finished) { if (Phase == RunPhase.Running) HandBackToGathering(announce); return; }
-
-        if (Crafter.IsPaused)
+        // The log can finish closing just as the player asks to pause.
+        if (Crafter.Finished || Crafter.IsPaused)
         {
             if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? L("Stopped."), pendingStopProblem, now: true); return; }
             if (Phase == RunPhase.Pausing) { Phase = RunPhase.Paused; Headline = L("Paused"); Detail = L("Resume to carry on."); Add(L("Paused."), false); return; }
-            if (yielding) { HandBackToGathering(announce); return; }
+            if (Crafter.Finished || yielding)
+            {
+                if (Phase == RunPhase.Running) HandBackToGathering(announce);
+                return;
+            }
         }
 
         if (Phase != RunPhase.Running || yielding) return;
         // The fisher wants to be at the water early (its lead, the predators for Fisher's Intuition).
         var fishCalls = Fish.HasWorkNow;
-        if (decision.YieldCrafting(Crafter.CraftsDone >= Crafter.CraftsTotal, fishCalls, Crafter.WaitingForReadyRecipe))
+        if (decision.YieldCrafting(Crafter.CraftsTotal - Crafter.CraftsDone, Crafter.SynthesisUnderWay,
+                fishCalls, Crafter.WaitingForReadyRecipe))
         {
             yielding = true;
             Crafter.RequestYield();

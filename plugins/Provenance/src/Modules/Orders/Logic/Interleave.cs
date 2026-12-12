@@ -32,8 +32,12 @@ public sealed record GatherDecision(GatherMode Mode, TimeSpan? NextWindow)
 {
     // After the last item there's no ready recipe, but the crafter still has to finish the batch.
     // Let it extract materia if the gatherer would only be waiting.
-    public bool YieldCrafting(bool batchDone, bool fishCalls, bool waitingForRecipe)
-        => fishCalls || waitingForRecipe || Mode == GatherMode.Gather || Mode == GatherMode.Wait && !batchDone;
+    public bool YieldCrafting(int craftsLeft, bool synthesising, bool fishCalls, bool waitingForRecipe)
+    {
+        if (fishCalls || waitingForRecipe || Mode == GatherMode.Gather) return true;
+        // The last ingredients can leave the bags before the result is counted.
+        return Mode == GatherMode.Wait && craftsLeft > (synthesising ? 1 : 0);
+    }
 }
 
 /// <summary>Decides whether to keep gathering, craft while waiting for timed nodes, or just wait.</summary>

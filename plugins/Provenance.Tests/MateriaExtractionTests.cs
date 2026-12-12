@@ -89,6 +89,22 @@ public class MateriaExtractionTests
     }
 
     [Fact]
+    public void A_due_gathering_window_only_waits_for_the_confirmed_piece()
+    {
+        var e = new MateriaExtraction();
+        e.Start(At(0), pieces: 10);
+        Assert.Equal(MateriaHandoff.Close, e.Handoff(At(0.5), pieces: 10, requested: true));
+        Assert.Equal(MateriaHandoff.Continue, e.Handoff(At(0.5), pieces: 10, requested: false));
+        e.Confirmed(At(1), pieces: 10);
+        Assert.Equal(MateriaHandoff.Wait, e.Handoff(At(2), pieces: 10, requested: true));
+        Assert.Equal(MateriaHandoff.Close, e.Handoff(At(3), pieces: 9, requested: true));
+        e.BeginClosing(At(3));
+        Assert.Equal(1, e.Extracted);
+        Assert.False(e.UnderWay(At(4)));
+        Assert.True(e.Closing(At(4)));
+    }
+
+    [Fact]
     public void TheWaitForAPiecesMateriaIsBounded()
     {
         var e = new MateriaExtraction();
