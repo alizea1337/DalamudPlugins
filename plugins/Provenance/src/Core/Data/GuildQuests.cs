@@ -19,13 +19,13 @@ internal sealed class GuildQuests
             var name = names.GetRowOrDefault(q.IssuerStart.RowId)?.Singular.ExtractText() ?? "";
             var place = q.IssuerLocation.ValueNullable?.Territory.ValueNullable?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
             // The eight "My First..." crafter quests each ask for exactly one ordinary item in RITEM0.
-            var starterItem = q.RowId is 65741 or 65745 or 65790 or 65810 or 65828 or 66071 or 66113 or 66146
+            var starterItem = GuildQuestProgress.SingleDelivery(q.RowId, q.IssuerStart.RowId, q.TargetEnd.RowId)
                 ? q.QuestParams.Where(p => p.ScriptInstruction.ExtractText() == "RITEM0").Select(p => p.ScriptArg).FirstOrDefault() : 0;
             return new(q.RowId, q.Name.ExtractText(), q.ClassJobLevel[0], q.PreviousQuest.Where(p => p.RowId != 0).Select(p => p.RowId).ToArray(),
                 name, place, starterItem, q.ClassJobCategory0.RowId == 1);
         }
-        quests = Services.Data.GetExcelSheet<Quest>().Where(q => q.JournalGenre.RowId is >= 165 and <= 175 && !q.Name.IsEmpty)
-            .GroupBy(q => q.JournalGenre.RowId - 157).ToDictionary(g => g.Key, g => g.OrderBy(q => q.SortKey).ThenBy(q => q.RowId).Select(Read).ToArray());
+        quests = Services.Data.GetExcelSheet<Quest>().Where(q => GuildQuestProgress.JobForGenre(q.JournalGenre.RowId) != 0 && !q.Name.IsEmpty)
+            .GroupBy(q => GuildQuestProgress.JobForGenre(q.JournalGenre.RowId)).ToDictionary(g => g.Key, g => g.OrderBy(q => q.SortKey).ThenBy(q => q.RowId).Select(Read).ToArray());
     }
 
     internal unsafe GuildQuestProgress? Read(uint job, int level)

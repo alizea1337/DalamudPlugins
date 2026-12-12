@@ -103,6 +103,7 @@ public sealed class CharacterProfile
     public string Name { get; set; } = "";
     public string World { get; set; } = "";
     public DateTime CheckedAtUtc { get; set; }
+    public uint CheckedClassJob { get; set; }
 
     public List<JobStats> Jobs { get; set; } = new();
     /// <summary>Player's unbuffed stat targets per job. Zero leaves a stat to the automatic plan.</summary>

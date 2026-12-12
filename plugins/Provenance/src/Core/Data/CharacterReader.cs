@@ -39,6 +39,7 @@ internal static unsafe class CharacterReader
 
         // The player object is the reliable source for the job being played right now.
         var currentJob = Services.Objects.LocalPlayer?.ClassJob.RowId ?? (uint)ps->CurrentClassJobId;
+        profile.CheckedClassJob = currentJob;
         var buffed = Services.Objects.LocalPlayer?.StatusList.Any(st => st.StatusId is WellFed or Medicated) ?? false;
         var notes = new List<string>();
 

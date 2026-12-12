@@ -21,13 +21,22 @@ internal sealed partial class CharacterPage
     private static readonly uint[] GuildJobs = [.. ClassJobs.Crafters, .. ClassJobs.Gatherers];
     private List<DropdownItem>? guildJobItems;
     private uint guildJob = 8;
+    private ulong guildCharacter;
+    private bool journalUnavailable;
     private JournalReading? journal;
     private Task<JournalReading?>? pendingJournal;
     private DateTime nextJournal;
 
     private void DrawGuildQuests(CharacterProfile profile, GameCatalog catalog)
     {
-        SectionTitle(L("Class quests"));
+        if (guildCharacter != profile.ContentId)
+        {
+            guildCharacter = profile.ContentId;
+            guildJob = GuildQuestProgress.DefaultJob(profile.CheckedClassJob);
+            journal = null;
+            nextJournal = default;
+        }
+        SectionTitle(L("Crafting and gathering class quests"));
         if (Ui.DropdownField("##guildquestjob", SettingRows.JobName(guildJob), L("Choose a class"), Math.Min(ImGui.GetContentRegionAvail().X, 340 * Ui.S), job: guildJob))
             guildJobItems = GuildJobs.Select(j => new DropdownItem(SettingRows.JobName(j), Job: j)).ToList();
         var pick = Ui.DropdownList("##guildquestjob", guildJobItems, Array.IndexOf(GuildJobs, guildJob), L("Choose a class"));
@@ -40,6 +49,7 @@ internal sealed partial class CharacterPage
         if (pendingJournal is { IsCompleted: true } read)
         {
             journal = read.IsCompletedSuccessfully ? read.Result : null;
+            journalUnavailable = journal == null;
             if (read.IsFaulted) Services.Log.Debug(read.Exception, "Could not read the class quest journal");
             pendingJournal = null;
         }
@@ -51,12 +61,12 @@ internal sealed partial class CharacterPage
         }
         if (journal is not { } entry || entry.Character != profile.ContentId || entry.Job != guildJob)
         {
-            Ui.Wrapped(L("Waiting for the quest journal."), Palette.TextMuted);
+            Ui.Wrapped(journalUnavailable ? L("Log in and choose Check character to read your class quests.") : L("Waiting for the quest journal."), Palette.TextMuted);
             return;
         }
         if (entry.Progress.Quest is not { } quest)
         {
-            Ui.Wrapped(L("All guild quests for this class are complete."), Palette.Accent);
+            Ui.Wrapped(L("You have completed this class quest line."), Palette.Accent);
             return;
         }
         using (Ui.F.Strong.Push()) Ui.Wrapped(quest.Name, Palette.Text);
