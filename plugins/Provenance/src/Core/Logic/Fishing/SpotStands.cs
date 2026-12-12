@@ -29,7 +29,8 @@ public static class SpotStands
     public static float Across(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
 
     /// <summary>Standing on the stand: within <see cref="StandRange"/> across and <see cref="StandHeight"/> up or down.</summary>
-    public static bool At(Vector3 me, Vector3 stand) => Across(me, stand) <= StandRange && MathF.Abs(me.Y - stand.Y) <= StandHeight;
+    public static bool At(Vector3 me, Vector3 stand, bool inWater = false)
+        => !inWater && Across(me, stand) <= StandRange && MathF.Abs(me.Y - stand.Y) <= StandHeight;
 
     /// <summary>The angle between two facings in radians, 0 to π (wrapping around).</summary>
     public static float AngleBetween(float a, float b)

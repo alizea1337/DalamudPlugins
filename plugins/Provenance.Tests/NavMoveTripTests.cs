@@ -815,6 +815,25 @@ public class NavMoveTripTests
         Assert.True(held == 0, $"Hovered {held} frames after the lift let go short of its corner.");
     }
 
+    [Fact]
+    public void PassingBesideTheWaterlineCorrectsTheOffsetBeforeRising()
+    {
+        var sim = new Sim { Diving = true, Speed = 5f };
+        var goal = new Vector3(0, 7, 0);
+        var leg = new TripLeg(LegKind.Fly, [Vector3.Zero, goal], AirMode.Dive) { Surface = true };
+        var trip = Started(sim, Request(goal, mayFly: true) with { Diving = true, MayMount = false },
+            new TripPlan([leg], false, "", null));
+        sim.Run(trip, 2, _ => sim.At.Y >= 4);
+        sim.At = goal + Vector3.UnitX;
+        sim.Run(trip, 0.6);
+        Assert.False(trip.Over);
+        Assert.True(Math.Abs(sim.At.X) < 0.6f);
+        Assert.True(sim.At.Y > goal.Y);
+        sim.Diving = false;
+        sim.Run(trip, 1);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+    }
+
     [Theory]
     [InlineData(1.5f, true)]
     [InlineData(5f, true)]

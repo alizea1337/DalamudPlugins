@@ -1246,11 +1246,14 @@ public sealed partial class Trip
         if (surfacing && f.Arrived)
         {
             surfacingSince ??= s.Time;
-            if (s.Time - surfacingSince.Value >= SurfaceLimit || Across(s.Position, f.End) > 0.6f)
+            if (s.Time - surfacingSince.Value >= SurfaceLimit)
             {
                 Fail(L("Took too long to get there."), retryable: true);
                 return TripOrder.Still();
             }
+            // Passing the final corner can leave us beside the mapped opening.
+            if (Across(s.Position, f.End) > 0.6f)
+                return new TripOrder(true, Heading.Of(f.End - s.Position), 0, TripPress.None, false);
             return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false);
         }
         if (f.Arrived || !surfacing && AtTheGoal(f, s.Position) || OverTheSpot(f, s.Position))

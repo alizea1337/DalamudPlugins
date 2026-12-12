@@ -1601,7 +1601,26 @@ public static class TripPlanner
         var goal = maps.AirNear(swimming ? r.To : r.To + Vector3.UnitY, mode, start);
         var surface = swimming && goal is { } water ? SurfaceGoal(maps, water, r) : null;
         if (swimming && surface == null && (goal == null || Vector3.Distance(goal.Value, r.To) > r.Range))
+        {
+            // A dry stand can be beyond the last water cell. Cross only a mapped surface
+            // that joins a complete walk, never a floor snapped to the seabed or a pier above.
+            foreach (var column in goal is { } near && near != start ? new[] { near, start } : new[] { start })
+            {
+                if (maps.DiveSurface(column) is not { } top) continue;
+                var walk = await maps.WalkOnFloor(top, r.To, cancel).ConfigureAwait(false);
+                if (!walk.IsReady || walk.Value?.End == PathEnd.NeedsTiles)
+                    return (NotAnswered(walk.IsReady ? NavStatus.NotReady : walk.Status, L("the ground near the goal")), "", null);
+                if (walk.Value is not { End: PathEnd.Complete, Corners.Count: > 1 } shore
+                    || Vector3.Distance(shore.Corners[0], top) > 1f
+                    || Vector3.Distance(shore.Corners[^1], r.To) > r.Range
+                    || !JudgeLandingWalk(shore, r, maps).OnFoot
+                    || maps.Fly(start, column, AirMode.Dive, cancel) is not { Complete: true } dive) continue;
+                var legs = new List<TripLeg> { Along(dive, AirMode.Dive, null, turns, new Departure([r.From], null), top) };
+                AddGround(legs, shore.Corners, shore.Links, r, turns.Running);
+                return (new TripPlan(legs, false, "", null), "", null);
+            }
             return (null, L("the flight map found no route"), null);
+        }
         if (goal == null && !r.Diving)
         {
             // Under water: a dive may reach it.

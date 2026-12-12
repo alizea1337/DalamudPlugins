@@ -589,6 +589,28 @@ public class NavAirMapTests
         Assert.NotNull(above.Failure);
     }
 
+    [Fact]
+    public async Task AFreeSwimmerCanSurfaceAndWalkToAJoinedStand()
+    {
+        var scene = Ground().Floor(8, 8, 24, 24, 11, DiveWater).Floor(24, 8, 40, 24, 11).Build();
+        var map = AirMapBuilder.Build(scene);
+        using var ground = new GroundMap(GroundSettings.Game);
+        var builder = new GroundTileBuilder(ground.Settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, ground.Settings))
+            ground.Add(builder.Build(scene, tile));
+        var maps = new LoadedTripMaps(ground, map, ZoneFixes.Empty);
+        var request = new TripRequest(new(12, 4, 12), new(32, 11, 12), 1.5f,
+            MayFly: true, MayMount: false, Mounted: false, Flying: false, Diving: true);
+        var trip = await TripPlanner.Plan(maps, request, CancellationToken.None);
+        Assert.Null(trip.Failure);
+        Assert.False(trip.MountFirst);
+        Assert.Equal(2, trip.Legs.Count);
+        Assert.True(trip.Legs[0].Surface);
+        Assert.Equal(AirMode.Dive, trip.Legs[0].Mode);
+        Assert.Equal(LegKind.Walk, trip.Legs[1].Kind);
+        Assert.InRange(Vector3.Distance(trip.Legs[1].Points[^1], request.To), 0, request.Range);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

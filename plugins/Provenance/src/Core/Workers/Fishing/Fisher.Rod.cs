@@ -306,20 +306,25 @@ internal sealed unsafe partial class Fisher
     {
         var c = Services.Condition;
         if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { Land(); return; }
-        if (!SpotStands.At(me.Position, standPos))
+        var inWater = c[ConditionFlag.Swimming] || c[ConditionFlag.Diving];
+        if (!SpotStands.At(me.Position, standPos, inWater))
         {
             if (Navigator.Busy) { Status = L("Walking onto the place to stand"); return; }
             Navigator.Stop();
             if (standWalks > 0 && Navigator.Failure is { Retryable: false } navWhy) { StandFailed(L($"Couldn't step onto the place to stand at {SpotName(spot!)}: {navWhy.Text.TrimEnd('.')}")); return; }
-            if (++standWalks > 3) { StandFailed(L($"Couldn't step onto the place to stand at {SpotName(spot!)}")); return; }
+            if (++standWalks > 3)
+            {
+                StandFailed(inWater ? L($"The place to stand at {SpotName(spot!)} is in the water")
+                    : L($"Couldn't step onto the place to stand at {SpotName(spot!)}"));
+                return;
+            }
             Status = L("Walking onto the place to stand");
-            Navigator.MoveTo(standPos, c[ConditionFlag.Diving], mayMount: false);
+            if (inWater) Navigator.MoveCloseTo(standPos, c[ConditionFlag.Diving], 0.5f, mayMount: false);
+            else Navigator.MoveTo(standPos, false, mayMount: false);
             Wait(0.5);
             return;
         }
         Navigator.Stop();
-        // Nobody casts while swimming.
-        if (c[ConditionFlag.Swimming] || c[ConditionFlag.Diving]) { StandFailed(L($"The place to stand at {SpotName(spot!)} is in the water")); return; }
         faceTries = 0;
         Go(Step.Face);
     }

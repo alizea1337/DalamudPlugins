@@ -45,6 +45,7 @@ public class SpotStandsTests
     {
         var stand = new Vector3(10, 5, 10);
         Assert.True(SpotStands.At(new Vector3(11, 5.5f, 10.5f), stand));
+        Assert.False(SpotStands.At(new Vector3(11, 5.5f, 10.5f), stand, inWater: true));
         Assert.False(SpotStands.At(new Vector3(12, 5, 10), stand));       // 2 yalms across
         Assert.False(SpotStands.At(new Vector3(10, 1, 10), stand));       // under the pier
         Assert.Equal(5f, SpotStands.Across(new Vector3(0, 100, 0), new Vector3(3, -7, 4)), 3);
