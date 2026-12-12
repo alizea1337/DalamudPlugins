@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Fishing for scrips, as an option**\n\n- **Fishing.** When scrips are short, the run can now fish for collectable fish and hand them in at the appraiser. It is off by default: turn on \"Fish for collectable scrips\" under Settings, Fishing. It is untested and can take a long time.\r\n",
+    "Changelog": "**Smoother walking and flying, fewer wrong turns**\n\n- **Walking.** Routes no longer double back at close corners or when the spot you stop at varies. The first steps and slow turns now follow the route, and arrival at the target is checked more strictly.\n- **Flying.** Landings and re-joins during a flight are checked for clear space. If you change the target mid-flight, the plan is re-made without cutting through corners.\n- **Water, lifts and crystals.** Surfacing next to an opening is timed only beside it. Lift boarding and crystal approaches are judged by the spot you actually board from, and side ledges that cannot be reached on foot are rejected.\n- **Route display.** Walking and flying legs are drawn as separate lines, with no line across a lift or ferry. A late route search no longer replaces the route on screen.\n- **Waiting.** Casting and talking during travel are limited to the usual one minute.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.42.2.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.42.2/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.42.2/latest.zip",
+    "AssemblyVersion": "0.43.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.43.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.43.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1797089610
+    "LastUpdate": 1797096882
   }
 ]
