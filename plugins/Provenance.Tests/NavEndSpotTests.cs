@@ -116,6 +116,21 @@ public class NavEndSpotTests
     private static readonly Vector3 Goal = Vector3.Zero;
 
     [Fact]
+    public async Task TheSpotSectorFollowsTheRetainedApproachWhenTheLastBendIsReplaced()
+    {
+        using var ground = Build(OpenWithDeck());
+        var spot = new Vector3(-2, 0, 0);
+        var maps = new RealMaps(ground) { Random = (_, _, _, _) => spot };
+        var r = ToAnNpc(new(-12, 0, 0), Goal) with { EndRange = 3.5f };
+        // This bend is inside the draw radius. Once replaced, it cannot define the approach from the north.
+        var walk = new TripLeg(LegKind.Walk, [r.From, new(0, 0, -1.5f), Goal]);
+        var placed = await EndSpot.Place(maps, r, new TripPlan([walk], false, "", null), new TripVariation(1), default);
+
+        Assert.Equal(spot, placed.EndSpot);
+        Assert.Equal(spot, Way(placed)[^1]);
+    }
+
+    [Fact]
     public async Task ASpotBeyondACrossingCannotSendThePlayerBackOverIt()
     {
         using var ground = Build(OpenWithDeck());

@@ -122,14 +122,17 @@ internal static class EndSpot
             // No room for a varied spot. Where the ground stops short of the goal, its end is the nearest ground: walked to the end,
             // not stopped short of it at the trip's usual distance from the goal.
             return Across(end, target) > OffGround ? plan with { EndSpot = end } : plan;
+        // A spot can lie behind corners inside the circle. Rejoin before them without passing
+        // a fixed crossing. If the earlier point is behind a wall, the last bend still determines
+        // which side of the goal we approach from.
         var from = points.Count - 2;
         while (from > 0 && !last.Pinned.Contains(from) && Across(points[from], end) < ApproachLeast) from--;
-        var back = Flat(points[from] - end);
+        var approach = from;
+        while (from > 0 && !last.Pinned.Contains(from) && Across(points[from], end) < radius) from--;
+        if (from != approach && maps.GroundTurnClear(points[from], end)) approach = from;
+        var back = Flat(points[approach] - end);
         if (back.LengthSquared() < 1e-6f) return plan;
         back = Vector3.Normalize(back);
-        // A drawn spot can lie behind a corner still inside the circle. Rejoin before those
-        // corners so the walk reaches the spot without passing it, keeping crossing ends fixed.
-        while (from > 0 && !last.Pinned.Contains(from) && Across(points[from], end) < radius) from--;
         var replaced = 0f;
         for (var i = from + 1; i < points.Count; i++) replaced += Vector3.Distance(points[i - 1], points[i]);
 
@@ -199,7 +202,8 @@ internal static class EndSpot
         var walk = await maps.Walk(start, spot, cancel).ConfigureAwait(false);
         if (!walk.IsReady || walk.Value is not { End: PathEnd.Complete, Corners.Count: >= 2 } path || path.Links.Count > 0
             || Across(path.Corners[^1], spot) > 0.05f || MathF.Abs(path.Corners[^1].Y - spot.Y) > 0.5f || path.Length > longest) return null;
-        // A fixed approach can still end inside the circle. Try another spot instead of reversing there.
+        // The retained prefix ends at start. Reject a first step back along its last segment.
+        // If no spot fits, Place keeps the original walk.
         if (from > 0 && Vector3.Dot(Flat(start - last.Points[from - 1]), Flat(path.Corners[1] - start)) < 0) return null;
         var points = new List<Vector3>(from + path.Corners.Count);
         for (var i = 0; i <= from; i++) points.Add(last.Points[i]);
