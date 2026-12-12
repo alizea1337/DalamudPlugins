@@ -62,6 +62,9 @@ public interface ITripMaps
     /// </summary>
     bool? SmallIsland(Vector3 point);
 
+    /// <summary>Also rule out broad islands when the map knows their extent.</summary>
+    bool? SmallIsland(Vector3 point, float maxSpan) => SmallIsland(point);
+
     bool QuestGateAhead(Vector3 from, Vector3 to) => false;
 
     /// <summary>Whether this exact segment can be walked on the intended floor while respecting the route's obstacles.</summary>
@@ -848,7 +851,7 @@ public static class TripPlanner
         if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return NotAnswered(walk.Status, L("the ground"));
         var (onFoot, why, passing) = Judge(ground, r.To, r.Range, maps, r.Rise);
         if (onFoot && UpOnALedge(maps, ground, r.To) is { } ledge) (onFoot, why) = (false, ledge);
-        var goalSide = GoalSide(ground, maps);
+        var goalSide = GoalSide(ground, maps, r);
         var corners = ground.Corners;
         var drop = -1;
         var length = ground.Corners.Count > 0 ? ground.Length : Vector3.Distance(r.From, r.To);
@@ -2184,10 +2187,19 @@ public static class TripPlanner
     /// which a step aside doesn't move. With maps present, an unanswered island check is not evidence that the start is on
     /// the main ground.
     /// </param>
-    private static bool GoalSide(GroundPath ground, ITripMaps? startMaps)
-        => ground.End == PathEnd.GoalOffMesh
-           || ground.End is not (PathEnd.StartOffMesh or PathEnd.NeedsTiles) && ground.Corners.Count > 0 && ground.CanTraverseLinks()
-              && (startMaps is null || startMaps.SmallIsland(ground.Corners[0]) == false);
+    /// <param name="walk">The original trip, only for a walk from the character.</param>
+    private static bool GoalSide(GroundPath ground, ITripMaps? startMaps, TripRequest? walk = null)
+    {
+        if (ground.End == PathEnd.GoalOffMesh) return true;
+        var path = ground.Corners;
+        if (ground.End is PathEnd.StartOffMesh or PathEnd.NeedsTiles || path.Count == 0 || !ground.CanTraverseLinks()) return false;
+        if (startMaps == null) return true;
+        // Moonshade Isle has only 244 polygons. At the shore even a one-yalm walk ends hundreds
+        // of yalms short. Use the span of the connected ground, independent of where the walk began.
+        var farShort = walk is { MayFly: false } && ground.End == PathEnd.Unreachable
+            && Flat(path[^1], walk.To) > MathF.Max(50f, 2 * walk.Range);
+        return startMaps.SmallIsland(path[0], farShort ? 50f : float.PositiveInfinity) == false;
+    }
 
     private static TripPlan NotAnswered(NavStatus status, string what) => status switch
     {

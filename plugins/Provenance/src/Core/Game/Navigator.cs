@@ -26,8 +26,6 @@ internal static class Navigator
 
     /// <summary>For messages: "Provenance's navigation".</summary>
     public static string Name => own?.Name ?? L("Provenance's navigation");
-    /// <summary>For messages: "Provenance's".</summary>
-    public static string Owner => own?.Owner ?? "Provenance's";
     /// <summary>For messages: "Provenance's map".</summary>
     public static string MapName => own?.MapName ?? L("Provenance's map");
 

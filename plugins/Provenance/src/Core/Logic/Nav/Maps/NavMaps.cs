@@ -581,11 +581,11 @@ public sealed class NavMaps : INavMaps, IDisposable
     /// Whether the ground at a point is a small island of its own (a roof, a ledge, the top of a crate), counted over the
     /// tiles built round it.
     /// </summary>
-    public NavAnswer<bool> SmallIsland(Vector3 point)
+    public NavAnswer<bool> SmallIsland(Vector3 point, float maxSpan = float.PositiveInfinity)
     {
         if (Unanswerable(out var s) is { } why) return new(why, false);
         if (!Built(s!, Area.Round(point, SmallIslandAround))) return new(NavStatus.NotReady, false);
-        return new(NavStatus.Ready, s!.Ground.SmallIsland(point));
+        return new(NavStatus.Ready, s!.Ground.SmallIsland(point, maxSpan));
     }
 
     /// <summary>The tiles this far round a point are built before its island is counted (a small island lies within them).</summary>

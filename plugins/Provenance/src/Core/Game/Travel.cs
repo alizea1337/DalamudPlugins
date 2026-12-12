@@ -193,15 +193,6 @@ internal sealed unsafe partial class Travel
     /// <summary>Issuing paths without moving counts as stuck after <see cref="StuckAfter"/> and this much more.</summary>
     private static readonly TimeSpan IdleGrace = TimeSpan.FromSeconds(2);
 
-    // NAV-LEGACY W7: reach check before a long walk (vnavmesh walked into island shores); own trip answers 'No way there' itself. See .scratch/nav-cut/leftovers.md.
-    /// <summary>
-    /// A long walk to an NPC in the same zone: the walking path the map finds, asked once before the walk. When it
-    /// ends far short of the target (an island the quest's ride took the character to, Moonshade Isle), the trip
-    /// teleports to the zone's aetheryte nearest the target instead of walking into the shore.
-    /// </summary>
-    private System.Threading.Tasks.Task<List<Vector3>>? reachPath;
-    private DateTime reachSince;
-    private bool reachChecked;
     /// <summary>
     /// A teleport within the zone the character is already in (to get unstuck, or off an island): the teleport goes
     /// ahead instead of taking "already in the zone" as arrived. Cleared once the teleport's loading screen is over.
@@ -228,9 +219,6 @@ internal sealed unsafe partial class Travel
     private const float HeadwayAfterStuck = 20f;
     private DateTime lastIssue;
     private Vector3? lastIssuedTo;
-    private const float ReachCheckFrom = 80f;
-    private const float ReachShort = 50f;
-    private static readonly TimeSpan ReachPatience = TimeSpan.FromSeconds(8);
 
     public State Current { get; private set; } = State.Idle;
     public string Status { get; private set; } = "";
@@ -389,8 +377,6 @@ internal sealed unsafe partial class Travel
         airArrivalMoved = false;
         lastPath = null;
         pathFailNoted = false;
-        reachPath = null;
-        reachChecked = false;
         forceTeleport = false;
         inZoneTeleports = 0;
         teleportedTo = null;
@@ -756,7 +742,6 @@ internal sealed unsafe partial class Travel
                     {
                         var walk = Vector2.Distance(new Vector2(player.Position.X, player.Position.Z), approx);
                         if (walk > 80) Note($"{what}: walking {walk:0} yalms ({(hopped ? "after the aethernet" : "no aethernet hop is quicker here")})");
-                        if (!reachChecked) StartReachCheck(player.Position, walk);
                     }
                     Enter(State.Walking);
                     return;
@@ -831,7 +816,6 @@ internal sealed unsafe partial class Travel
         var marker = seen == null ? MarkerForArrival(me, guess, active, ground) : null;
         var target = seen ?? marker ?? guess;
         Status = L($"Walking to {what}");
-        if (reachPath != null && TickReach(me, target)) return;
 
         // Coming down onto a floor point (an open spot near a target under a roof, the floor at a raised target): that first.
         if (descent != Descent.None && TickDescent(me)) return;
@@ -1368,65 +1352,6 @@ internal sealed unsafe partial class Travel
         }
     }
 
-    // NAV-LEGACY W7: reach check, see reachPath. See .scratch/nav-cut/leftovers.md.
-    /// <summary>
-    /// Asks the navigator for the walking path, once per trip: for a long walk to an NPC (the buildings rules on), when a
-    /// teleport is allowed and the zone has an aetheryte to teleport to.
-    /// </summary>
-    private void StartReachCheck(Vector3 me, float walk)
-    {
-        reachChecked = true;
-        if (!RoofAware || !AllowRecoveryTeleport || !AllowInZoneTeleport || OnFoot || KeepMount || FailFast || aethernetOnly || walk <= ReachCheckFrom) return;
-        if (Services.ClientState.TerritoryType != territory || Teleporter.NearestTo(territory, null) == null) return;
-        // A trip that may fly isn't bound to the walking path (the island zones are flown across).
-        if (!NoFly && MayFlyHere()) return;
-        reachPath = Navigator.GroundPath(me, Approximate(me));
-        reachSince = DateTime.UtcNow;
-    }
-
-    // NAV-LEGACY W7: reach check, see reachPath. See .scratch/nav-cut/leftovers.md.
-    /// <summary>
-    /// The walking path, once the navigator has it: when it ends far short of the target and an aetheryte of the zone stands
-    /// nearer the target than that, teleport there (once per trip). True while it takes the tick.
-    /// </summary>
-    private bool TickReach(Vector3 me, Vector3 target)
-    {
-        var task = reachPath!;
-        if (!task.IsCompleted)
-        {
-            if (DateTime.UtcNow - reachSince < ReachPatience)
-            {
-                Status = L($"Working out the way to {what}");
-                return true;
-            }
-            reachPath = null;
-            Note($"{what}: {Navigator.Name} didn't work out the walking path in {ReachPatience.TotalSeconds:0} seconds; walking");
-            return false;
-        }
-        reachPath = null;
-        if (!task.IsCompletedSuccessfully || task.Result is not { } path) return false;
-        // No path at all (the start is off the mesh, say): that says nothing about the way there.
-        if (path.Count == 0)
-        {
-            Note($"{what}: {Navigator.Name} gave no walking path from {Where(me)}; walking");
-            return false;
-        }
-        var end = path[^1];
-        var shortBy = Vector2.Distance(new Vector2(end.X, end.Z), new Vector2(target.X, target.Z));
-        if (shortBy <= Math.Max(ReachShort, range * 2)) return false;
-        var dest = Teleporter.NearestTo(territory, target);
-        if (dest == null || Teleporter.Position(dest.AetheryteId) is not { } crystal
-            || Vector2.Distance(new Vector2(crystal.X, crystal.Z), new Vector2(target.X, target.Z)) >= shortBy)
-        {
-            Note($"{what}: {Navigator.Owner} walking path ends {shortBy:0} yalms short of it, at {Where(end)}, and no aetheryte here is nearer; walking as far as it goes");
-            return false;
-        }
-        Note($"{what}: no way there on foot from here ({Navigator.Owner} walking path ends {shortBy:0} yalms short of it, at {Where(end)}); teleporting to {dest.Name} instead");
-        Navigator.Stop();
-        TeleportInZone();
-        return true;
-    }
-
     /// <summary>
     /// Teleports to the zone's aetheryte nearest the target, also when the character is in that zone already (the
     /// Teleporting step would otherwise take that as arrived). Bounded as any teleport: refused past its time, the trip fails.
@@ -1642,8 +1567,6 @@ internal sealed unsafe partial class Travel
     }
 
     private bool raisedNoted;
-
-    private Vector3 Approximate(Vector3 me) => FloorNear(new Vector3(approx.X, approxHeight ?? me.Y, approx.Y));
 
     /// <summary>
     /// The walkable point a trip goes for near a spot (the nearest on the map's ground to it, or the spot itself when

@@ -133,7 +133,6 @@ internal sealed unsafe class OwnNavigator : IDisposable
     public event Action<NavFailure>? StoppedByPlayer;
 
     public string Name => L("Provenance's navigation");
-    public string Owner => "Provenance's";
     public string MapName => L("Provenance's map");
 
     public string? ReadinessProblem => maps.ReadinessProblem;

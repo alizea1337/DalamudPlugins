@@ -564,7 +564,7 @@ public sealed class GroundMap : IDisposable
     /// Whether the ground nearest <paramref name="point"/> is a small island of its own: fewer polygons joined on foot
     /// than a closed pocket has (<see cref="PocketLimit"/>). False off the map.
     /// </summary>
-    public bool SmallIsland(Vector3 point) => Island(point, PocketLimit, null) is > 0 and < PocketLimit;
+    public bool SmallIsland(Vector3 point, float maxSpan = float.PositiveInfinity) => Island(point, PocketLimit, null, maxSpan) is > 0 and < PocketLimit;
 
     /// <summary>
     /// The corners of every polygon on the island <see cref="Reachable"/> counts (up to <paramref name="limit"/>
@@ -635,21 +635,33 @@ public sealed class GroundMap : IDisposable
         return sent;
     }
 
-    private int Island(Vector3 point, int limit, List<Vector3>? corners)
-        => Read((point, limit, corners), static (map, s, q) => map.Flood(s, q.point, q.limit, q.corners));
+    private int Island(Vector3 point, int limit, List<Vector3>? corners, float maxSpan = float.PositiveInfinity)
+        => Read((point, limit, corners, maxSpan), static (map, s, q) => map.Flood(s, q.point, q.limit, q.corners, q.maxSpan));
 
-    private int Flood(Searcher s, Vector3 point, int limit, List<Vector3>? corners)
+    private int Flood(Searcher s, Vector3 point, int limit, List<Vector3>? corners, float maxSpan)
     {
         {
             if (!Locate(s, point, 1f, Settings.AgentHeight, out var start, out _)) return 0;
             var seen = new HashSet<long> { start };
             var queue = new Queue<long>();
             queue.Enqueue(start);
+            var low = new Vector3(float.PositiveInfinity);
+            var high = new Vector3(float.NegativeInfinity);
             while (queue.Count > 0 && seen.Count < limit)
             {
                 mesh.GetTileAndPolyByRefUnsafe(queue.Dequeue(), out var tile, out var poly);
-                if (corners != null)
-                    for (var v = 0; v < poly.vertCount; v++) corners.Add(Corner(tile.data, poly.verts[v]));
+                if (corners != null || float.IsFinite(maxSpan))
+                {
+                    for (var v = 0; v < poly.vertCount; v++)
+                    {
+                        var vertex = Corner(tile.data, poly.verts[v]);
+                        corners?.Add(vertex);
+                        low = Vector3.Min(low, vertex);
+                        high = Vector3.Max(high, vertex);
+                    }
+                    // A broad island is already too big for a step aside, even with very few polygons.
+                    if (high.X - low.X > maxSpan || high.Z - low.Z > maxSpan) return limit;
+                }
                 for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
                 {
                     var next = tile.links[k].refs;

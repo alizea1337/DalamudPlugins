@@ -2062,6 +2062,26 @@ public class NavMoveTripPlannerTests
         Assert.True(short_.MapAnswer);
     }
 
+    [Theory]
+    [InlineData(72, 2, true)]
+    [InlineData(72, 70, true)]
+    [InlineData(6, 2, false)]
+    public async Task A_long_island_allows_rescue_even_at_the_shore_but_a_prop_keeps_recovery(int width, int x, bool rescue)
+    {
+        // Moonshade Isle has only 244 polygons. At its shore the partial path is just one yalm.
+        var scene = new ZoneScene.Builder().Floor(0, 0, width, 8, 0).Floor(200, 0, 220, 8, 0).Build();
+        using var ground = new GroundMap(GroundSettings.Game);
+        var builder = new GroundTileBuilder(GroundSettings.Game);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, GroundSettings.Game)) ground.Add(builder.Build(scene, tile));
+        var start = new Vector3(x, 0, 4);
+        Assert.True(ground.SmallIsland(start));
+        var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
+        var plan = await TripPlanner.Plan(maps, Request(new Vector3(210, 0, 4)) with { From = start }, CancellationToken.None);
+
+        Assert.Contains("short of it", plan.Failure);
+        Assert.Equal(rescue, plan.MapAnswer);
+    }
+
     [Fact]
     public void Standing_on_a_small_island_of_its_own_is_no_map_answer_even_when_the_way_ends_short()
     {
