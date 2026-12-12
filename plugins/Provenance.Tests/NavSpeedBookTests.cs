@@ -27,6 +27,23 @@ public class NavSpeedBookTests
     }
 
     [Fact]
+    public void FootJogChangesOnlyTheJogEstimateForThatCharacterAndZone()
+    {
+        var book = new SpeedBook();
+        var times = new TripTimeModel();
+        var jog = new SpeedSample(SpeedKind.Jog, 8, 4);
+        book.Record(1, 2, [jog]);
+        book.Record(1, 2, [jog]);
+
+        var measured = book.Apply(times, 1, 2);
+        Assert.Equal(8f, measured.JogSpeed);
+        Assert.Equal(times.RunSpeed, measured.RunSpeed);
+        Assert.Equal(times.RideSpeed, measured.RideSpeed);
+        Assert.Equal(times.JogSpeed, book.Apply(times, 2, 2).JogSpeed);
+        Assert.Equal(times.JogSpeed, book.Apply(times, 1, 3).JogSpeed);
+    }
+
+    [Fact]
     public void ASteadyStraightRideGivesSamplesOfItsSpeed()
     {
         var watch = new SpeedWatch();

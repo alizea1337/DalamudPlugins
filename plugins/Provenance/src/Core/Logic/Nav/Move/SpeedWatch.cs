@@ -15,6 +15,8 @@ public enum SpeedKind : byte
     /// known (no session measures it), so the debug log shows both and the book uses this only where no ride without Jog is measured.
     /// </summary>
     RideJogging,
+    /// <summary>Jogging on foot, after Sprint has expired.</summary>
+    Jog,
 }
 
 /// <summary>One steady stretch: how fast the character went along it, and for how long.</summary>

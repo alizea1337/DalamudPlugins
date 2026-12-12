@@ -6,7 +6,7 @@ using System.Linq;
 namespace Provenance.Core.Logic.Nav.Move;
 
 /// <summary>A zone's riding and flying speeds for one character (null: not known).</summary>
-public readonly record struct ZoneSpeeds(float? Ride, float? Fly);
+public readonly record struct ZoneSpeeds(float? Ride, float? Fly, float? Jog = null);
 
 /// <summary>What a ride's median did to the speed kept.</summary>
 public enum SpeedVerdict : byte
@@ -75,19 +75,29 @@ public sealed partial class SpeedBook
     }
 
     /// <summary>The speed assumed before a zone is measured: the time model's starting values.</summary>
-    public static float Assumed(SpeedKind kind) => kind == SpeedKind.Fly ? TripTimeModel.StartingFlySpeed : TripTimeModel.StartingRideSpeed;
+    public static float Assumed(SpeedKind kind) => kind switch
+    {
+        SpeedKind.Jog => TripTimeModel.StartingJogSpeed,
+        SpeedKind.Fly => TripTimeModel.StartingFlySpeed,
+        _ => TripTimeModel.StartingRideSpeed,
+    };
 
     /// <summary>
     /// The band a speed stays in, in yalms a second: riding from below the plain mount's 9 to above the upgraded 12, flying round
     /// the logs' 19 to 21; wide enough for any mount, narrow enough that a walk on the mount or a ride on a moving platform is left out.
     /// </summary>
-    public static (float Low, float High) Band(SpeedKind kind) => kind == SpeedKind.Fly ? (10f, 32f) : (6f, 20f);
+    public static (float Low, float High) Band(SpeedKind kind) => kind switch
+    {
+        SpeedKind.Jog => (5f, 10f),
+        SpeedKind.Fly => (10f, 32f),
+        _ => (6f, 20f),
+    };
 
     /// <summary>The speeds measured for this character in this zone (null where none has been).</summary>
     /// <remarks>The riding speed is the one measured without Jog where there is one, else the one with Jog (<see cref="SpeedKind.RideJogging"/>).</remarks>
     public ZoneSpeeds Measured(ulong character, uint zone)
     {
-        lock (gate) return new ZoneSpeeds(RideValue(character, zone), Value(character, zone, SpeedKind.Fly));
+        lock (gate) return new ZoneSpeeds(RideValue(character, zone), Value(character, zone, SpeedKind.Fly), Value(character, zone, SpeedKind.Jog));
     }
 
     private float? RideValue(ulong character, uint zone) => Value(character, zone, SpeedKind.Ride) ?? Value(character, zone, SpeedKind.RideJogging);
@@ -100,7 +110,7 @@ public sealed partial class SpeedBook
     {
         lock (gate)
             return entries.Where(e => e.Key.Character == character && e.Value.Rides > 0).Select(e => e.Key.Zone).Distinct().OrderBy(z => z)
-                .Select(z => (z, new ZoneSpeeds(RideValue(character, z), Value(character, z, SpeedKind.Fly)))).ToList();
+                .Select(z => (z, new ZoneSpeeds(RideValue(character, z), Value(character, z, SpeedKind.Fly), Value(character, z, SpeedKind.Jog)))).ToList();
     }
 
     /// <summary>
@@ -113,6 +123,7 @@ public sealed partial class SpeedBook
         return times with
         {
             RideSpeed = measured.Ride ?? unmeasured.Ride ?? times.RideSpeed,
+            JogSpeed = measured.Jog ?? times.JogSpeed,
             FlySpeed = measured.Fly ?? unmeasured.Fly ?? times.FlySpeed,
         };
     }
@@ -231,10 +242,10 @@ public sealed partial class SpeedBook
         return sorted.Length % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
     }
 
-    private static string Name(SpeedKind kind) => kind switch { SpeedKind.Fly => "fly", SpeedKind.RideJogging => "ride with Jog", _ => "ride" };
+    private static string Name(SpeedKind kind) => kind switch { SpeedKind.Jog => "jog", SpeedKind.Fly => "fly", SpeedKind.RideJogging => "ride with Jog", _ => "ride" };
 
     /// <summary>Every kind the book keeps, in the order the log lists them.</summary>
-    private static readonly SpeedKind[] Kinds = [SpeedKind.Ride, SpeedKind.RideJogging, SpeedKind.Fly];
+    private static readonly SpeedKind[] Kinds = [SpeedKind.Ride, SpeedKind.RideJogging, SpeedKind.Fly, SpeedKind.Jog];
 
     private static string N(float value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 }

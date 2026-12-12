@@ -56,6 +56,7 @@ public sealed partial class Trip
         if (order.Move && Phase == began && !s.Occupied && !s.Diving && !s.Swimming && !s.Sprinting)
         {
             if (Phase == TripPhase.Walk && s.Mounted && !s.Flying && curve == null && !turningStanding) kind = s.Jogging ? SpeedKind.RideJogging : SpeedKind.Ride;
+            else if (Phase == TripPhase.Walk && s.Jogging && !s.Mounted && !s.Flying && curve == null && !turningStanding) kind = SpeedKind.Jog;
             else if (Phase == TripPhase.Cruise && s.Flying) kind = SpeedKind.Fly;
         }
         if (speedWatch.Frame(s.Time, s.Position, kind) is { } sample) speedSamples.Add(sample);
