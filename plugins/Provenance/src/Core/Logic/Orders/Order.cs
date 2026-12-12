@@ -31,6 +31,9 @@ public sealed class OrderLine
     /// <summary>Keeps the file as before for the default mode (picked up by the JSON writer).</summary>
     public bool ShouldSerializeMode() => Mode != OrderMode.MakeMore;
 
+    /// <summary>What a bug report or run log adds after the line's text so a replay keeps the mode: empty for make more.</summary>
+    public string ModeNote() => Mode == OrderMode.RestockTo ? ", restock to" : "";
+
     public OrderLine() { }
 
     public OrderLine(uint itemId, int quantity, uint recipeId = 0, bool hq = true, OrderMode mode = OrderMode.MakeMore)

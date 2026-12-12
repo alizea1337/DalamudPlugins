@@ -83,6 +83,13 @@ public class RestockOrderTests
     }
 
     [Fact]
+    public void The_report_note_names_a_restock_line_and_leaves_make_more_as_before()
+    {
+        Assert.Equal(", restock to", new OrderLine(Bow, 4, mode: OrderMode.RestockTo).ModeNote());
+        Assert.Equal("", new OrderLine(Bow, 4).ModeNote());
+    }
+
+    [Fact]
     public void Restock_counts_only_hq_stock_for_an_hq_line()
     {
         var options = new PlannerOptions { HqOwned = _ => 1 };
