@@ -111,8 +111,10 @@ public sealed class TeleportAsk
             tableLate = table is { IsCompleted: false };
             if (late) cancel.Cancel();
         }
-        var map = !late && mapTimes is { IsCompletedSuccessfully: true, Result: { } answered } ? answered : null;
-        NoMappedRoute = here == null && options.Count > 0 && asked.Count == options.Count
+        // A result racing with cancellation may still inform this pick. Only a timely
+        // answer can hold the player here for the no-route warning.
+        var map = mapTimes is { IsCompletedSuccessfully: true, Result: { } answered } ? answered : null;
+        NoMappedRoute = !late && now <= until && here == null && options.Count > 0 && asked.Count == options.Count
             && map?.Count == asked.Count && map.All(t => t == float.PositiveInfinity);
         // Never pay for a known dead end as a shortcut, or choose it ahead of a route the map found.
         // On entering another zone we still need a destination when the saved map found no route.

@@ -507,7 +507,7 @@ internal sealed unsafe partial class Travel
                 if (noMappedRoute)
                 {
                     // The choice is cached. Hold once so the player can stop before spending gil, even if a cast needs a retry.
-                    Status = L("The saved map found no route from any unlocked aetheryte. Teleporting in 3 seconds to check the area.");
+                    Status = L("Provenance's map shows no route from any unlocked aetheryte. Teleporting in 3 seconds to check the area.");
                     Note("No route on the saved map from any unlocked aetheryte; checking the live map after teleporting.");
                     nextTry = DateTime.UtcNow.AddSeconds(3);
                     return;

@@ -105,6 +105,30 @@ public class TeleportAskTests
     }
 
     [Fact]
+    public void AResultDuringCancellationCanChooseACrystalButCannotTriggerAWarning()
+    {
+        TeleportAsk Race(params float?[] values)
+        {
+            var answer = new TaskCompletionSource<IReadOnlyList<float?>?>();
+            return TeleportAsk.ToAnotherZone([At(1, 299, 0), At(2, 100, 0)], new(300, 0, 0), Times, false,
+                (_, token) =>
+                {
+                    token.Register(() => answer.SetResult(values));
+                    return answer.Task;
+                }, null, 0);
+        }
+
+        Assert.Equal(2u, Race(90, 4).Tick(TeleportAsk.MapWait)!.Chosen!.Id);
+        var completed = TeleportAsk.ToAnotherZone([At(1, 299, 0)], new(300, 0, 0), Times, false,
+            (_, _) => Task.FromResult<IReadOnlyList<float?>?>([float.PositiveInfinity]), null, 0);
+        Assert.NotNull(completed.Tick(TeleportAsk.MapWait + 1)!.Chosen);
+        Assert.False(completed.NoMappedRoute);
+        var blocked = Race(float.PositiveInfinity, float.PositiveInfinity);
+        Assert.NotNull(blocked.Tick(TeleportAsk.MapWait)!.Chosen);
+        Assert.False(blocked.NoMappedRoute);
+    }
+
+    [Fact]
     public void TheMapsTimesAreWaitedForABoundedTimeThenTheStraightLineDecides()
     {
         var goal = new Vector3(300, 0, 0);
