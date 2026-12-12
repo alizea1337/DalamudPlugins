@@ -85,7 +85,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   best gearset, with repairs, your food and medicine, and a Raphael rotation for your live stats
   (best quality for HQ items, with HQ ingredients first; the crafted materials under an HQ item are
   made HQ too, everything else gets the fastest rotation). With *Extract materia* on, Provenance extracts
-  materia from gear at 100% spiritbond when the recipe changes or crafting ends.
+  materia from gear at 100% spiritbond when the recipe changes, before waiting for materials or when crafting ends.
+  After gathering or fishing, it checks the next crafting job's gear when crafting resumes.
   With *Adapt to crafting conditions*
   on by default, the Crafter checks every step of supported recipes. Raphael can plan the remaining
   actions again when conditions change the outcome or the game refuses a supported action. If Raphael

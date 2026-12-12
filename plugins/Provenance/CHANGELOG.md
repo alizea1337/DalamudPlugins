@@ -1,9 +1,9 @@
 # Changelog
 
-**Unreleased**
+**Unreleased crafting changes**
 
 - **Repeat crafts.** If the selected ingredients run out, Provenance switches between normal and HQ ingredients in the open recipe. If the game keeps rejecting the replacement, the run stops with a message.
-- **Materia.** Extraction waits until the recipe changes or crafting ends. If gathering or fishing takes priority, Provenance checks the crafting gear again when you return.
+- **Materia.** Provenance checks for materia when the recipe changes, before waiting for materials and when crafting ends. After gathering or fishing, it checks the gear of the crafting job it equips next. If crafting is finished, it stays on the gathering job.
 
 ## 0.43.0
 

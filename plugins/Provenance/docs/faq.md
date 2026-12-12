@@ -228,9 +228,10 @@ home world before using that place.
 
 ### How does an order pick up a craft after a gathering window?
 
-The order waits for the result of any synthesis already under way, closes the crafting log and switches to gathering. When
-crafting resumes, it equips the unfinished recipe's job and carries on with the remaining batch. If gathering
-interrupted materia extraction, Provenance checks the crafting gear again once it's equipped.
+The order waits for the current synthesis to finish, closes the crafting log and switches to gathering.
+When crafting resumes, it equips the job for the next available recipe. With *Extract materia* on, it checks
+that job's gear before the first craft. Pieces worn only by the previous job wait until that job is equipped
+again in the same order. If no crafts remain, Provenance stays on the gathering job.
 If a gearset is missing, it can make other recipes between windows or during the final crafting pass. It keeps materials
 reserved for the unfinished work. The run log says which job or recipe needs attention.
 
