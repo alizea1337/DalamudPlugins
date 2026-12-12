@@ -43,6 +43,25 @@ public sealed class MissionSelection
 
     public CosmicMasteryHistory MasteryHistory { get; set; } = new();
 
+    public bool MasteryImported { get; set; }
+
+    /// <summary>Claim shared Master scores and choices once. Normal mission choices and reward estimates stay shared.</summary>
+    public bool ImportMastery(ulong owner, IReadOnlyCollection<CosmicMission> missions, IReadOnlyDictionary<uint, MissionRecord> records)
+    {
+        if (MasteryImported || owner == 0 || !missions.Any(m => m.Mastery)) return false;
+        foreach (var m in missions.Where(m => m.Mastery))
+        {
+            var record = records.GetValueOrDefault(m.Id);
+            bool? tick = Ticked.Remove(m.Id) ? true : null;
+            if (Unticked.Remove(m.Id)) tick = false;
+            TickedBeforeKnown.Remove(m.Id);
+            if (record != null || tick != null)
+                MasteryHistory.Import(owner, m.Id, record?.BestMasteryStage ?? 0, record?.MasteryScoreUnread ?? false, tick);
+        }
+        MasteryImported = true;
+        return true;
+    }
+
     public bool IsSelected(ulong owner, CosmicMission mission, bool full)
     {
         if (mission.Mastery)

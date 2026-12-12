@@ -21,6 +21,14 @@ public sealed class CosmicMasteryHistory
         lock (sync) return Characters.GetValueOrDefault(owner)?.GetValueOrDefault(mission) ?? default;
     }
 
+    internal void Import(ulong owner, uint mission, int stage, bool unread, bool? tick)
+        => Update(owner, mission, prior => prior with
+        {
+            BestStage = Math.Max(prior.BestStage, stage),
+            Unread = prior.Unread || (prior.BestStage == 0 && unread),
+            Ticked = prior.Ticked ?? (prior.CompletedHere ? null : tick),
+        });
+
     public void SetTick(ulong owner, uint mission, bool on) => Update(owner, mission, progress => progress with { Ticked = on });
 
     public MasteryProgress Report(ulong owner, CosmicMission mission, int score)

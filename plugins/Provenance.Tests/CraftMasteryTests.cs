@@ -355,6 +355,38 @@ public class CraftMasteryTests
     }
 
     [Fact]
+    public void Legacy_mastery_goes_once_to_the_first_loaded_character_including_explicit_ticks()
+    {
+        var m = Mission(1535);
+        var other = Mission(1536);
+        var selection = new MissionSelection();
+        selection.Set(m.Id, true, true);
+        selection.Set(other.Id, false, false);
+        selection.Set(99, false, false);
+        var records = new System.Collections.Generic.Dictionary<uint, MissionRecord>
+        {
+            [m.Id] = new() { BestMasteryStage = 2 },
+            [other.Id] = new() { MasteryScoreUnread = true },
+        };
+        Assert.False(selection.ImportMastery(0, [m, other], records));
+        Assert.False(selection.ImportMastery(41, [], records));
+        Assert.True(selection.ImportMastery(41, [m, other], records));
+        var saved = JsonConvert.DeserializeObject<MissionSelection>(JsonConvert.SerializeObject(selection))!;
+        Assert.False(saved.ImportMastery(82, [m, other], records));
+        Assert.Equal(2, saved.MasteryHistory.For(41, m.Id).BestStage);
+        Assert.True(saved.MasteryHistory.For(41, other.Id).Unread);
+        Assert.True(saved.IsSelected(41, m, true));
+        Assert.False(saved.IsSelected(41, other, false));
+        Assert.Equal(default, saved.MasteryHistory.For(82, m.Id));
+        Assert.False(saved.IsSelected(82, m, true));
+        Assert.True(saved.IsSelected(82, other, false));
+        Assert.False(saved.IsSelected(99, false));
+        saved.MasteryHistory.Report(41, m, 2500);
+        Assert.False(saved.ImportMastery(41, [m, other], records));
+        Assert.False(saved.IsSelected(41, m, true));
+    }
+
+    [Fact]
     public void Unowned_legacy_scores_stay_in_the_save_without_completing_a_character_s_mission()
     {
         var m = Mission(1535);

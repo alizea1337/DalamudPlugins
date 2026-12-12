@@ -56,6 +56,11 @@ internal sealed class CosmicModule : IModule, IFrameObserver, IClassExperience
     public void Observe()
     {
         Planner.ObserveCharacter();
+        var settings = core.Config.Cosmic;
+        if (!settings.Selection.MasteryImported && !Game.StellarPlayer.LoggedOut && Game.StellarPlayer.PlayerLoaded
+            && Planner.CurrentCharacter != 0 && core.Plans.Catalog is { } catalog
+            && settings.Selection.ImportMastery(Planner.CurrentCharacter, catalog.Cosmic().Missions, settings.Records))
+            core.Config.Save();
         ToolJournal.Observe(Planner.CurrentCharacter);
         Planner.ObserveClassPreview(ToolJournal.Live);
         Planner.ObserveSelection();
