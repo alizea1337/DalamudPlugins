@@ -421,6 +421,24 @@ public class NavSprintTests
 
     // The speed book.
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnFootOnlyJogIsMeasured(bool sprinting)
+    {
+        var goal = new Vector3(0, 0, 100);
+        var player = new Sim { Jogging = true, SprintReady = false, Sprinting = sprinting, SprintUntil = 100 };
+        var trip = Started(OnFoot(goal), Walk(Vector3.Zero, goal));
+        player.Run(trip, 30);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        if (sprinting) Assert.Empty(trip.SpeedSamples);
+        else
+        {
+            Assert.NotEmpty(trip.SpeedSamples);
+            Assert.All(trip.SpeedSamples, s => Assert.Equal(SpeedKind.Jog, s.Kind));
+        }
+    }
+
     [Fact]
     public void TheSpeedBookTakesNoSprintingStretch()
     {

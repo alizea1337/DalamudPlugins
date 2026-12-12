@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
-/// <summary>A zone's riding and flying speeds for one character (null: not known).</summary>
+/// <summary>A zone's riding, flying and on-foot Jog speeds for one character (null: not known).</summary>
 public readonly record struct ZoneSpeeds(float? Ride, float? Fly, float? Jog = null);
 
 /// <summary>What a ride's median did to the speed kept.</summary>
@@ -123,7 +123,7 @@ public sealed partial class SpeedBook
         return times with
         {
             RideSpeed = measured.Ride ?? unmeasured.Ride ?? times.RideSpeed,
-            JogSpeed = measured.Jog ?? times.JogSpeed,
+            JogSpeed = measured.Jog ?? unmeasured.Jog ?? times.JogSpeed,
             FlySpeed = measured.Fly ?? unmeasured.Fly ?? times.FlySpeed,
         };
     }

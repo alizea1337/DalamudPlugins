@@ -77,10 +77,11 @@ public static class SpeedEstimate
     private static ZoneSpeeds For(ulong character, uint zone, SpeedBook book, Func<uint, RideUnlock?> unlockOf)
     {
         var others = book.Zones(character).Where(z => z.Zone != zone).ToList();
+        var jog = Median(others.Select(z => z.Speeds.Jog));
         var fly = Median(others.Select(z => z.Speeds.Fly));
-        if (Read(unlockOf, zone) is not { } here) return new ZoneSpeeds(null, fly);
+        if (Read(unlockOf, zone) is not { } here) return new ZoneSpeeds(null, fly, jog);
         var ride = Median(others.Where(z => z.Speeds.Ride is { } speed && Read(unlockOf, z.Zone) == here && Fits(speed, here)).Select(z => z.Speeds.Ride));
-        return new ZoneSpeeds(ride ?? (here == RideUnlock.All ? null : WithoutRidingMap), fly);
+        return new ZoneSpeeds(ride ?? (here == RideUnlock.All ? null : WithoutRidingMap), fly, jog);
     }
 
     /// <summary>
