@@ -62,11 +62,7 @@ internal sealed partial class RunEngine
             Stop(L($"Can't get {ItemName(orphan.ItemId)}: the collectables it's reduced from are on the order as themselves. Get it yourself."), true, now: true);
             return;
         }
-        var fishMinimums = plans.ScripTasks.Where(t => scripPhase && t.Option.ClassJobId == Core.Data.FishAccess.Fisher)
-            .ToDictionary(t => t.Option.ItemId, t => t.Option.LowCollectability);
-        Fish.Begin(workTargets.Where(t => t.Supply == Supply.Fish), GathererLeft, NeededCollectables, OnUsedAsBait, ReduceNow,
-            id => reduceFor.ContainsKey(id) || fishMinimums.ContainsKey(id), CanRestock,
-            minimumCollectability: fishMinimums.Count == 0 ? null : id => fishMinimums.GetValueOrDefault(id));
+        Fish.Begin(workTargets.Where(t => t.Supply == Supply.Fish), GathererLeft, NeededCollectables, OnUsedAsBait, ReduceNow, reduceFor.ContainsKey, CanRestock);
         fishBegun = true;
         landActiveSince = DateTime.UtcNow;
         UpdateFishWaits();

@@ -107,7 +107,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   (with one from a normal node when the quickest is a timed one and your jobs can gather one): the run
   gathers whichever it can now and ends the round as soon as the collectables in your bags pay what is
   short. Collectables don't stack, so a round ends early when the bags are nearly full, and the next
-  round earns the rest. Crafted scrips still use one recipe. Open-water and spearfishing catches can also earn gathering scrips. The fisher checks each catch against its appraiser minimum.
+  round earns the rest. Crafted scrips still use one recipe. Fish are not used for scrips.
 - **Monster drops**: items only monsters drop are farmed with a basic combo on the combat job picked
   in Settings, in its highest item level gearset, one monster at a time. With Gysahl Greens in your
   bags the chocobo is called and put in the stance you pick (attacker by default). Spawn areas
