@@ -309,13 +309,16 @@ public sealed class AirMap
             if (here < 0) return false;
             room = MathF.Min(room, here);
             if (last) return true;
-            if (tx < tz)
+            // The same corner can be one X step but several Z steps away. Adding those steps
+            // rounds differently. Treat a sub-millionth of a yalm even across a zone as a tie.
+            const double tie = 1e-10;
+            if (tx + tie < tz)
             {
                 cx += sx;
                 t = tx;
                 tx = --nx > 0 ? tx + wx : double.PositiveInfinity;
             }
-            else if (tz < tx)
+            else if (tz + tie < tx)
             {
                 cz += sz;
                 t = tz;

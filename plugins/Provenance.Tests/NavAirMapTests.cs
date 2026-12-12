@@ -57,6 +57,28 @@ public class NavAirMapTests
         Assert.True(proof.Clearance >= Clearance, $"comes within {proof.Clearance} of something solid at {proof.Worst}");
     }
 
+    [Theory]
+    [InlineData(2f, 38f)]
+    [InlineData(1.5f, 27.5f)]
+    public void ALineGrazingAClosedGridCornerChecksBothAdjacentColumns(float cell, float corner)
+    {
+        var scene = Ground(size: 60 * cell)
+            .Block(new(20 * cell + 0.2f, 0, 20 * cell + 0.2f), new(30 * cell, 40, 30 * cell)).Build();
+        var map = AirMapBuilder.Build(scene, new AirSettings { Cell = cell });
+        var a = new Vector3(corner - cell / 2, 15, corner + 3.5f * cell);
+        var b = new Vector3(corner + cell / 2, 15, corner - 3.5f * cell);
+        // Crossing one column boundary in X and seven in Z, the fourth Z step touches
+        // the blocked cell at the very same time as the X step.
+        Assert.Equal(-1, map.RegionAt((a + b) / 2));
+        Assert.False(map.Clear(a, b));
+        Assert.False(map.Clear(b, a));
+        Assert.Null(map.FreeAbove(a, b));
+        var detour = map.Find(a, b);
+        Sound(scene, map, detour, a, b);
+        Assert.True(detour.Points.Count > 2);
+        Assert.True(map.Clear(a - Vector3.UnitX * 0.01f, b - Vector3.UnitX * 0.01f));
+    }
+
     [Fact]
     public void OverAFlatFloorThePathIsOneStraightLeg()
     {
