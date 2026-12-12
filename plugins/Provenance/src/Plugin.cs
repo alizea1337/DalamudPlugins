@@ -67,6 +67,7 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>Debug only, idle until typed: <c>/prov nav probe</c> and <c>/prov nav jumplog</c> (stage 4's measurements).</summary>
     private readonly Core.Game.Nav.NavProbe probe = new();
     private readonly Core.Game.Nav.JumpLog jumpLog = new();
+    private readonly Core.Game.Nav.NavSoak soak = new();
     private bool overlayFailed;
 
     private readonly WindowSystem windows = new("Provenance");
@@ -392,6 +393,7 @@ public sealed class Plugin : IDalamudPlugin
     /// </summary>
     private void StopCommand()
     {
+        if (soak.On) { soak.Abort("/prov stop"); return; }
         var walking = Navigator.Busy;
         if (walking) Navigator.Stop();
         // A trip from the Places page never runs alongside an activity; its own status there says it was stopped.
@@ -416,6 +418,7 @@ public sealed class Plugin : IDalamudPlugin
         var what = words.Length > 1 ? words[1] : "";
         if (verb == "probe") { probe.Command(what); return; }
         if (verb == "jumplog") { jumpLog.Toggle(); return; }
+        if (verb == "soak") { SoakCommand(words.Skip(1).ToArray()); return; }
         if (verb == "exact") { ExactCommand(what); return; }
         if (verb != "go" || what is not ("flag" or "target"))
         {
@@ -450,6 +453,15 @@ public sealed class Plugin : IDalamudPlugin
             Services.Chat.Print("[Provenance] " + (fly ? L($"Working out the way to {goal} (it flies where that's worth it). /prov nav stop stops.") : L($"Working out the way to {goal}. /prov nav stop stops.")));
         }
         else Services.Chat.PrintError("[Provenance] " + (Context.Mover.Failure?.Text ?? L("Couldn't start the trip.")));
+    }
+
+    /// <summary>/prov nav soak (a developer command, English only like jumplog): see <see cref="Core.Game.Nav.NavSoak"/>.</summary>
+    private void SoakCommand(string[] words)
+    {
+        if (words.Length == 1 && words[0] == "stop") { soak.Abort("asked to stop"); return; }
+        var (asked, error) = Core.Logic.Nav.Move.SoakArgs.Parse(words);
+        if (asked == null) { Services.Chat.Print("[Provenance] " + error); return; }
+        soak.Start(Context.Mover, asked, Activities.Current is { Working: true } || PlaceTest.Running);
     }
 
     /// <summary>
@@ -515,12 +527,14 @@ public sealed class Plugin : IDalamudPlugin
         {
             probe.Tick();
             jumpLog.Tick();
+            soak.Tick();
         }
         catch (Exception e)
         {
             Services.Log.Error(e, "Navigation probe failed");
             probe.Command("stop");
             if (jumpLog.On) jumpLog.Toggle();
+            soak.Abort("a fault (the log has it)");
         }
     }
 

@@ -142,6 +142,14 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <summary>The player stopped a trip (moved the character, or asked): the activity it served stops too.</summary>
     public event Action<NavFailure>? StoppedByPlayer;
 
+    /// <summary>A trip ended by itself or by a failure (not a plain stop), with the seed of its plans (<c>/prov nav soak</c> reads it).</summary>
+    public event Action<NavEnd, int?>? TripEnded;
+
+    private int? lastPlanSeed;
+
+    /// <summary>The seed of the plans of the latest trip (null before the first plan).</summary>
+    public int? PlanSeed => lastPlanSeed;
+
     public string Name => L("Provenance's navigation");
     public string MapName => L("Provenance's map");
 
@@ -510,6 +518,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             }
             announce = false;
             if (end.Failure is { ByPlayer: true } mine) StoppedByPlayer?.Invoke(mine);
+            TripEnded?.Invoke(end, lastPlanSeed);
         }
         NoteTimes();
     }
@@ -1066,6 +1075,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
     {
         var p = maps.Progress;
         planningReplay = TripReplay.Arguments(saidZone, request, variation, links, times);
+        lastPlanSeed = variation.Seed;
         Note($"plan asked: seed {variation.Seed}, exact mode {(variation.Exact ? "on" : "off")}"
              + (variation.TakeBest ? ", the best way (after getting stuck)" : variation.Keep is { } keep ? $", keeps the {keep.ToString().ToLowerInvariant()} way" : "")
              + $", map of zone {p.Territory} at revision {planningRevision} ({p.TilesDone}/{p.TilesTotal} tiles, flight {p.Flight}), {links.Count} usable link(s)"
