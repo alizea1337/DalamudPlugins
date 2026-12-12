@@ -7,6 +7,33 @@ namespace Provenance.Tests;
 public class TourMotionTests
 {
     [Fact]
+    public void PhoenixCrossesBothSidesThenLandsOnceAboveTheGoldLetter()
+    {
+        var left = false;
+        var right = false;
+        var previous = WelcomeFlight.At(0, false);
+        for (var frame = 1; frame <= 480; ++frame)
+        {
+            var t = frame / 60.0;
+            var pose = WelcomeFlight.At(t, false);
+            Assert.InRange(pose.X, -.48f, .48f);
+            Assert.InRange(pose.Y, -.36f, .2f);
+            Assert.InRange(Math.Abs(pose.X - previous.X), 0f, .025f);
+            Assert.InRange(pose.Logo, previous.Logo, 1f);
+            Assert.Equal(WelcomeFlight.At(9, false), WelcomeFlight.At(t, true));
+            left |= pose.X < -.3f && pose.Bird > .5f;
+            right |= pose.X > .3f && pose.Bird > .5f;
+            previous = pose;
+        }
+        Assert.True(left && right);
+        Assert.True(WelcomeFlight.At(4, false).Bird > .5f);
+        Assert.Equal(0f, previous.Bird);
+        Assert.Equal(1f, previous.Logo);
+        Assert.Equal(0f, previous.X);
+        Assert.True(previous.Y < 0);
+    }
+
+    [Fact]
     public void PhoenixLightRunsOnceAndStopsImmediatelyWithReducedMotion()
     {
         Assert.Equal((0f, 0f), TourMotion.Phoenix(0, false));

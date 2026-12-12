@@ -45,37 +45,9 @@ internal static class TourEffects
         }
     }
 
-    /// <summary>
-    /// The welcome's aether: a few large soft lights in the accent wandering slowly over <paramref name="min"/> to
-    /// <paramref name="max"/>, and fine motes of it in between. Faded in with <paramref name="alpha"/>.
-    /// </summary>
-    public static void Aether(ImDrawListPtr dl, Vector2 min, Vector2 max, double seconds, bool reduceMotion, float alpha)
+    public static void GoldSweep(ImDrawListPtr dl, Vector2 centre, float size, double seconds)
     {
-        if (alpha <= 0.01f) return;
-        var s = Ui.S;
-        var size = max - min;
-        var accent = Palette.Accent;
-        for (var i = 0; i < TourMotion.Motes; i++)
-        {
-            var (x, y, a) = TourMotion.Mote(i, seconds, reduceMotion);
-            var radius = (150f + 50f * (i % 3)) * s;
-            SoftLight(dl, min + new Vector2(x * size.X, y * size.Y), radius, accent, 0.22f * a * alpha);
-        }
-        // The fine motes: small, brighter, on loops of their own.
-        for (var i = 0; i < 18; i++)
-        {
-            var (x, y, a) = TourMotion.Mote(100 + i, seconds * 1.6, reduceMotion);
-            var p = min + new Vector2(x * size.X, y * size.Y);
-            var r = (1.2f + (i % 3) * 0.6f) * s;
-            dl.AddCircleFilled(p, r * 3f, Palette.U32(Palette.WithAlpha(accent, 0.06f * a * alpha)), 12);
-            dl.AddCircleFilled(p, r, Palette.U32(Palette.WithAlpha(accent, 0.45f * a * alpha)), 12);
-        }
-    }
-
-    public static void Phoenix(ImDrawListPtr dl, Vector2 centre, float size, double seconds, bool reduceMotion)
-    {
-        PhoenixLogo.Draw(dl, centre, size);
-        var (trace, sparks) = TourMotion.Phoenix(seconds, reduceMotion);
+        var (trace, sparks) = TourMotion.Phoenix(seconds, false);
         if (sparks <= 0) return;
 
         // Follow the gold swash from the lower left up around the bowl of the P.

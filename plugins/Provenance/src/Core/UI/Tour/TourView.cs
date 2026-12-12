@@ -224,9 +224,6 @@ internal sealed partial class TourView
         var s = Ui.S;
         var reduce = Ui.ReduceMotion;
         var dl = ImGui.GetWindowDrawList();
-        // The light comes up with the name and keeps drifting while the welcome is open.
-        TourEffects.Aether(dl, pos, pos + size, seconds, reduce, Math.Clamp((float)seconds / 1.2f, 0f, 1f));
-
         var tagline = L("Turns a Teamcraft list into finished items, from the crystals up.");
         var subline = L("A few short steps set it up for your character.");
         float nameH, nameW, tagH, tagW, subH, subW;
@@ -234,16 +231,15 @@ internal sealed partial class TourView
         using (Ui.F.Title.Push()) { var z = ImGui.CalcTextSize(tagline); tagW = z.X; tagH = z.Y; }
         using (Ui.F.Body.Push()) { var z = ImGui.CalcTextSize(subline); subW = z.X; subH = z.Y; }
         var buttonH = 34 * s;
-        var contentH = 14 * s + nameH + 12 * s + tagH + 8 * s + subH + 34 * s + buttonH + 12 * s + buttonH;
-        var markH = Math.Clamp(size.Y - contentH - (HeaderHeight + 20) * s, 30 * s, 112 * s);
+        var contentH = 14 * s + nameH + 12 * s + tagH + 8 * s + subH + 34 * s + buttonH + 12 * s + buttonH + (18 + 32) * s;
+        var markH = Math.Clamp(size.Y - contentH - (HeaderHeight + 20) * s, 30 * s, 240 * s);
         var total = contentH + markH;
         var cx = pos.X + size.X / 2;
         var y = pos.Y + MathF.Max(HeaderHeight * s, (size.Y - total) / 2 - 12 * s);
 
-        // The name, with the mark over it: fades and grows in about its middle.
+        PhoenixWelcome.Draw(dl, pos, size, new Vector2(cx, y + markH / 2), markH, seconds, reduce);
         var w0 = TourMotion.Welcome(seconds, 0, reduce);
         var first = dl.VtxBuffer.Size;
-        TourEffects.Phoenix(dl, new Vector2(cx, y + markH / 2), markH, seconds, reduce);
         y += markH + 14 * s;
         using (Ui.F.Display.Push()) dl.AddText(new Vector2(cx - nameW / 2, y), Palette.U32(Palette.Text), "Provenance");
         TourEffects.Transform(dl, first, Vector2.Zero, w0.Alpha, w0.Scale, new Vector2(cx, y + nameH / 2));
@@ -262,9 +258,7 @@ internal sealed partial class TourView
         TourEffects.Transform(dl, first, new Vector2(0, w2.Rise * 12 * s), w2.Alpha);
         y += subH + 34 * s;
 
-        // The buttons last, a faint glow under the first.
-        var w3 = TourMotion.Welcome(seconds, 3, reduce);
-        first = dl.VtxBuffer.Size;
+        // Keep the controls visible and usable throughout the flight.
         var start = L("Get started");
         var startW = Ui.ButtonWidth(start, FontAwesomeIcon.ArrowRight) + 28 * s;
         var startMin = new Vector2(cx - startW / 2, y);
@@ -292,7 +286,6 @@ internal sealed partial class TourView
             core.Config.Save();
             Data.Translations.Apply(win.Language);
         }
-        TourEffects.Transform(dl, first, new Vector2(0, w3.Rise * 12 * s), w3.Alpha);
     }
 
     // ------------------------------------------------------------------ a step
