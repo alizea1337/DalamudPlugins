@@ -1,13 +1,14 @@
 # Changelog
-**Unreleased repair changes**
+
+## 0.44.0
+
+**Repairs after the last craft, materia at recipe changes, smoother lines along walls**
 
 - **Repairs.** Automatic repairs wait for normal or quick synthesis to finish. Provenance checks gear between crafts and after the last item. A pause or gathering window requested during that last craft waits for any repair due.
 - If the final repair fails, the finished recipe still counts. Resuming the run no longer repeats that repair warning.
-
-**Unreleased crafting changes**
-
 - **Repeat crafts.** If the selected ingredients run out, Provenance switches between normal and HQ ingredients in the open recipe. If the game keeps rejecting the replacement, the run stops with a message.
 - **Materia.** Provenance checks for materia when the recipe changes, before waiting for materials and when crafting ends. After gathering or fishing, it checks the gear of the crafting job it equips next. If crafting is finished, it stays on the gathering job.
+- **Walking.** Keeping off walls no longer turns gentle bends into short zigzags, for example riding past the market board in the Lavender Beds.
 
 ## 0.43.0
 
