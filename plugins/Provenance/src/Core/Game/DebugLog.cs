@@ -66,6 +66,7 @@ internal static class DebugLog
                 current = null;
             }
         }
+        EmptySpotEvidence.Log.Clear(); // the report's empty-spot evidence belongs to this run
         Write("session", $"{what} started, Provenance {CoreContext.Version}");
     }
 

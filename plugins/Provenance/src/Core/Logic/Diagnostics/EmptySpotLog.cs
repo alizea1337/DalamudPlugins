@@ -51,6 +51,9 @@ public sealed class EmptySpotLog(int capacity = EmptySpotLog.DefaultCapacity)
         while (events.Count > capacity) events.Dequeue();
     }
 
+    /// <summary>Forgets every event: a new run reports its own empty spots only.</summary>
+    public void Clear() => events.Clear();
+
     /// <summary>One line per event, oldest first; nothing when there are none.</summary>
     public IReadOnlyList<string> Lines() => events.Select(Format).ToList();
 

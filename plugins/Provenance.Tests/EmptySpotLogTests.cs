@@ -18,6 +18,16 @@ public class EmptySpotLogTests
     public void EmptyLogPrintsNothing() => Assert.Empty(new EmptySpotLog().Lines());
 
     [Fact]
+    public void ClearForgetsEveryEvent()
+    {
+        var log = new EmptySpotLog();
+        log.Add(Event());
+        log.Clear();
+        Assert.Equal(0, log.Count);
+        Assert.Empty(log.Lines());
+    }
+
+    [Fact]
     public void KeepsTheLastEventsOldestFirst()
     {
         var log = new EmptySpotLog(3);
