@@ -667,6 +667,23 @@ public class NavMapsTests
     }
 
     [Fact]
+    public async Task PlanningAnotherCandidateCannotReplaceTheDisplayedTrip()
+    {
+        using var maps = new Setup().Maps();
+        var from = new Vector3(8, 0, 8);
+        var to = new Vector3(56, 0, 56);
+        maps.Enter(Zone(), from);
+        Assert.True((await maps.FindPath(from, to, Long)).IsReady);
+        var chosen = new MapPath([from, to], false, DateTime.UtcNow);
+        maps.Show(chosen);
+        var search = new NavTripMaps(maps);
+        Assert.True((await search.Walk(to, from, default)).IsReady);
+        Assert.Same(chosen, maps.LastPath);
+        Assert.True((await search.WalkOnFloor(to, from, default)).IsReady);
+        Assert.Same(chosen, maps.LastPath);
+    }
+
+    [Fact]
     public async Task APathWaitsForItsTilesWithinTheBound()
     {
         var setup = new Setup();

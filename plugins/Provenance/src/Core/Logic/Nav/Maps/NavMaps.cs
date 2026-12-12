@@ -638,6 +638,15 @@ public sealed class NavMaps : INavMaps, IDisposable
     private Task<NavAnswer<GroundPath?>> QueryGroundPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel, GroundLinkUse links, TripSnapshot? trip = null,
         AvoidLine? avoid = null)
     {
+        NavAnswer<GroundPath?> Answer(GroundPath path)
+        {
+            // Only standalone queries publish their result. A trip publishes its chosen legs together,
+            // even if an alternative or a landing check finishes later.
+            if (trip == null && avoid == null && path.Corners.Count > 0)
+                lastPath = new MapPath(path.Corners, false, DateTime.UtcNow);
+            return new NavAnswer<GroundPath?>(NavStatus.Ready, path);
+        }
+
         GroundPath? last = null;
         NavRules? rules = null;
         MapSession? visited = null;
@@ -652,7 +661,7 @@ public sealed class NavMaps : INavMaps, IDisposable
                 if (avoid != null) rules = rules with { Avoid = avoid };
             }
             var path = s.Ground.FindPath(from, to, rules: rules);
-            if (path.End != PathEnd.NeedsTiles) return avoid == null ? Answer(path) : new NavAnswer<GroundPath?>(NavStatus.Ready, path);
+            if (path.End != PathEnd.NeedsTiles) return Answer(path);
             var waiting = path.Needed.Where(s.Pending).ToList();
             // Tiles outside the zone are never built: the search has gone as far as it can (as it has for a question on built tiles only).
             if (waiting.Count == 0 || builtOnly.Value) return Answer(Settle(s, path, from));
@@ -713,12 +722,6 @@ public sealed class NavMaps : INavMaps, IDisposable
                 return new NavAnswer<T?>(NavStatus.NotReady, null);
             }
         });
-    }
-
-    private NavAnswer<GroundPath?> Answer(GroundPath path)
-    {
-        if (path.Corners.Count > 0) lastPath = new MapPath(path.Corners, false, DateTime.UtcNow);
-        return new NavAnswer<GroundPath?>(NavStatus.Ready, path);
     }
 
     /// <summary>A search that wants only tiles outside the zone ends as it would with them built (they hold nothing).</summary>
