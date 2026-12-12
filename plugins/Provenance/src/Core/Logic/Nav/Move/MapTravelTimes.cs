@@ -43,10 +43,10 @@ public static class MapTravelTimes
             var plan = await TripPlanner.Plan(maps, request, cancel, links: lifts, variation: TripVariation.ExactMode, times: times).ConfigureAwait(false);
             if (plan.Failure != null)
             {
-                if (!plan.Retryable && OnMainGround(maps, from, to)) seconds[i] = float.PositiveInfinity;
+                if (plan.MapAnswer && OnMainGround(maps, from, to)) seconds[i] = float.PositiveInfinity;
                 continue;
             }
-            if (plan.Legs.Count == 0 || plan.Legs[^1].Points.Count == 0) continue;
+            if (plan.Unbuilt || plan.Legs.Count == 0 || plan.Legs[^1].Points.Count == 0) continue;
             if (!TripPlanner.GetsThere(plan.Legs[^1].Points[^1], to, request.Range))
             {
                 if (OnMainGround(maps, from, to)) seconds[i] = float.PositiveInfinity;

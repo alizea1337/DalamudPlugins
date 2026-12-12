@@ -504,12 +504,20 @@ internal sealed unsafe partial class Travel
                     Enter(State.WaitingForMap, 90);
                     return;
                 }
-                var dest = TeleportDestination();
+                var dest = TeleportDestination(out var noMappedRoute);
                 if (dest == null)
                 {
                     // The teleport choice is waiting for the map's times (a bounded wait, TeleportAsk.MapWait).
                     if (teleportAsk != null) { Status = L($"Choosing the aetheryte in {Place(territory)}"); return; }
                     FailToReach(L($"No unlocked aetheryte leads to {Place(territory)}."));
+                    return;
+                }
+                if (noMappedRoute)
+                {
+                    // The choice is cached. Hold once so the player can stop before spending gil, even if a cast needs a retry.
+                    Status = L("The saved map found no route from any unlocked aetheryte. Teleporting in 3 seconds to check the area.");
+                    Note("No route on the saved map from any unlocked aetheryte; checking the live map after teleporting.");
+                    nextTry = DateTime.UtcNow.AddSeconds(3);
                     return;
                 }
                 // Another cast running, or just ended (its loading screen may still come): asked for now, the teleport would be
@@ -1370,8 +1378,9 @@ internal sealed unsafe partial class Travel
     /// before); for another zone, the choice (<see cref="TeleportAsk"/>) by the quickest way from each unlocked aetheryte to the goal (the
     /// zone's saved map, the shipped table, the straight line), asked here and waited for a bounded time. Null while it waits, or where no aetheryte leads there.
     /// </summary>
-    private Teleporter.Destination? TeleportDestination()
+    private Teleporter.Destination? TeleportDestination(out bool noMappedRoute)
     {
+        noMappedRoute = false;
         if (teleportTo != null) return teleportTo;
         // The rescue, and a zone only an estate leads to (no public aetheryte unlocked): the nearest to the goal, exactly as before.
         var before = new Vector3(approx.X, 0, approx.Y);
@@ -1389,6 +1398,7 @@ internal sealed unsafe partial class Travel
         }
         if (teleportAsk.Tick(Seconds) is not { } pick) return null;
         Note($"{what}: {teleportAsk.Line}");
+        noMappedRoute = teleportAsk.NoMappedRoute;
         teleportAsk = null;
         teleportTo = pick.Chosen is { } chosen ? unlocked.FirstOrDefault(d => d.AetheryteId == chosen.Id) : null;
         return teleportTo ??= Teleporter.NearestTo(territory, before);

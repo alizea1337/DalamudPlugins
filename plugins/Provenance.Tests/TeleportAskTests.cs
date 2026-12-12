@@ -58,6 +58,53 @@ public class TeleportAskTests
     }
 
     [Fact]
+    public void ADisconnectedCrystalNeverBeatsOneWithAMappedRoute()
+    {
+        var goal = new Vector3(300, 0, 0);
+        var options = new[] { At(1, 299, 0), At(2, 100, 0) };
+        var map = new Estimator(p => p.X > 200 ? float.PositiveInfinity : 40f);
+        var ask = TeleportAsk.ToAnotherZone(options, goal, Times, false, map.Ask, null, 0);
+
+        var pick = ask.Tick(0)!;
+        Assert.Equal(2u, pick.Chosen!.Id);
+        Assert.Contains("no way from there", pick.Considered[0].LeftOut);
+    }
+
+    [Fact]
+    public void WarnBeforeTeleportingOnlyIfEveryUnlockedCrystalHasAnExplicitNoRoute()
+    {
+        var options = new[] { At(1, 299, 0), At(2, 100, 0) };
+        var goal = new Vector3(300, 0, 0);
+        TeleportAsk Check(IReadOnlyList<TeleportOption> places, params float?[] estimates)
+        {
+            var ask = TeleportAsk.ToAnotherZone(places, goal, Times, false,
+                (_, _) => Task.FromResult<IReadOnlyList<float?>?>(estimates), null, 0);
+            Assert.False(ask.NoMappedRoute);
+            Assert.NotNull(ask.Tick(0)!.Chosen);
+            return ask;
+        }
+
+        // A saved map can lack a ferry or a new entrance. Warn, but allow a check in the live zone.
+        var blocked = Check(options, float.PositiveInfinity, float.PositiveInfinity);
+        Assert.True(blocked.NoMappedRoute);
+        Assert.False(Check(options, float.PositiveInfinity, null).NoMappedRoute);
+        Assert.False(Check(options, float.PositiveInfinity, 4f).NoMappedRoute);
+        Assert.False(Check(options, float.PositiveInfinity).NoMappedRoute);
+        Assert.False(Check([options[0], options[1] with { At = null }], float.PositiveInfinity).NoMappedRoute);
+    }
+
+    [Fact]
+    public void DontPayForAShortcutTheMapCannotConnect()
+    {
+        var map = new Estimator(p => p.X < 1 ? 70f : float.PositiveInfinity);
+        var ask = TeleportAsk.InThisZone([At(1, 650, 0)], Vector3.Zero, new Vector3(600, 0, 0), Times,
+            false, null, map.Ask, null, 0)!;
+
+        Assert.Null(ask.Tick(0)!.Chosen);
+        Assert.False(ask.NoMappedRoute);
+    }
+
+    [Fact]
     public void TheMapsTimesAreWaitedForABoundedTimeThenTheStraightLineDecides()
     {
         var goal = new Vector3(300, 0, 0);

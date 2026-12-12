@@ -75,6 +75,18 @@ public class SavedZoneMapsTests
     }
 
     [Fact]
+    public async Task LosingTheMapDuringAnEstimateDoesNotDeclareTheGoalUnreachable()
+    {
+        using var ground = new GroundMap(Settings);
+        var maps = new NoSmallIslands(new LoadedTripMaps(ground, null, ZoneFixes.Empty), NavStatus.NotMapped);
+
+        var times = await MapTravelTimes.Estimate(maps, p => p, [Vector3.Zero], new Vector3(0, 0, 50),
+            2f, false, new TripTimeModel(), CancellationToken.None);
+
+        Assert.Null(Assert.Single(times));
+    }
+
+    [Fact]
     public void TheMapSaysNoWayApartFromCantTell()
     {
         var store = new MemoryStore();
@@ -138,10 +150,11 @@ public class SavedZoneMapsTests
     }
 
     /// <summary>A saved map whose every piece of ground counts as main ground, not a small island.</summary>
-    private sealed class NoSmallIslands(LoadedTripMaps inner) : ITripMaps
+    private sealed class NoSmallIslands(LoadedTripMaps inner, NavStatus status = NavStatus.Ready) : ITripMaps
     {
         public bool? SmallIsland(Vector3 point) => false;
-        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel) => inner.Walk(from, to, cancel);
+        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
+            => status == NavStatus.Ready ? inner.Walk(from, to, cancel) : Task.FromResult(new NavAnswer<GroundPath?>(status, null));
         public Task<NavAnswer<GroundPath?>> WalkOnFloor(Vector3 from, Vector3 to, CancellationToken cancel) => inner.WalkOnFloor(from, to, cancel);
         public Task<NavAnswer<GroundPath?>> WalkAvoiding(Vector3 from, Vector3 to, IReadOnlyList<Vector3> avoid, CancellationToken cancel)
             => inner.WalkAvoiding(from, to, avoid, cancel);

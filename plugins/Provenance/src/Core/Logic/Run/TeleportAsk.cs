@@ -91,6 +91,10 @@ public sealed class TeleportAsk
     /// <summary>The choice, once made (null while it waits for the map's times).</summary>
     public TeleportPick? Pick { get; private set; }
 
+    /// <summary>Before entering a zone, the saved map found no way from any unlocked crystal. A warning only:
+    /// the live layout and available transport may differ. Missing positions or unanswered searches stay unknown.</summary>
+    public bool NoMappedRoute { get; private set; }
+
     /// <summary>For the debug log: the choice, and whether the map's times and the table came in time.</summary>
     public string Line => (Pick?.Line ?? "teleport choice not made yet")
         + (late ? FormattableString.Invariant($" (the map didn't answer within {MapWait:0} s)") : "")
@@ -107,12 +111,17 @@ public sealed class TeleportAsk
             tableLate = table is { IsCompleted: false };
             if (late) cancel.Cancel();
         }
-        var map = mapTimes is { IsCompletedSuccessfully: true, Result: { } answered } ? answered : null;
-        // The map's "no way from there" (+infinity) is left to the next source here, as before the map could say it.
+        var map = !late && mapTimes is { IsCompletedSuccessfully: true, Result: { } answered } ? answered : null;
+        NoMappedRoute = here == null && options.Count > 0 && asked.Count == options.Count
+            && map?.Count == asked.Count && map.All(t => t == float.PositiveInfinity);
+        // Never pay for a known dead end as a shortcut, or choose it ahead of a route the map found.
+        // On entering another zone we still need a destination when the saved map found no route.
+        var excludeBlocked = here != null || map?.Take(asked.Count).Any(t => t is { } time && float.IsFinite(time)) == true;
         Func<TeleportOption, TravelTime?>? fromMap = map == null ? null : o =>
         {
             var i = asked.IndexOf(o);
-            return i >= 0 && i < map.Count && map[i] is { } s && float.IsFinite(s) ? new TravelTime(s, TravelSource.Map) : null;
+            if (i < 0 || i >= map.Count || map[i] is not { } s) return null;
+            return float.IsFinite(s) || excludeBlocked && float.IsPositiveInfinity(s) ? new TravelTime(s, TravelSource.Map) : null;
         };
         var fromTable = table is { IsCompletedSuccessfully: true, Result: { } shipped } ? TravelTimes.TableAmong(options, shipped) : null;
         var timeFrom = TravelTimes.InOrder(fromMap, fromTable, TravelTimes.StraightTo(goal, times, mayFly, mayMount));
