@@ -57,6 +57,31 @@ public class RestockOrderTests
         Assert.Equal(2, Plan(OrderMode.RestockTo, 5, 3, new PlannerOptions { CountOwnedTargets = true }).Remaining);
     }
 
+    private static PlanLine Mixed(int makeMore, int restockTo, int stock, PlannerOptions? options = null)
+    {
+        var order = new Order();
+        order.Add(Bow, makeMore, mode: OrderMode.MakeMore);
+        order.Add(Bow, restockTo, mode: OrderMode.RestockTo);
+        return Planner.Build(order, Catalog, new Dictionary<uint, int> { [Bow] = stock }, options ?? new PlannerOptions())[Bow]!;
+    }
+
+    [Theory]
+    [InlineData(12, 10)]   // the restock share is covered by stock; make more still makes its 10
+    [InlineData(3, 12)]    // 10 + (5 - 3)
+    [InlineData(0, 15)]
+    public void A_restock_line_takes_stock_only_off_its_own_share(int stock, int remaining)
+    {
+        var line = Mixed(10, 5, stock);
+        Assert.Equal(remaining, line.Remaining);
+        Assert.Equal(remaining, line.Crafts);
+    }
+
+    [Fact]
+    public void Mixed_lines_count_the_stock_once_with_the_global_setting_on()
+    {
+        Assert.Equal(3, Mixed(10, 5, 12, new PlannerOptions { CountOwnedTargets = true }).Remaining);
+    }
+
     [Fact]
     public void Restock_counts_only_hq_stock_for_an_hq_line()
     {

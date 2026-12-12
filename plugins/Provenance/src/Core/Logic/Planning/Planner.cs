@@ -62,8 +62,10 @@ public static class Planner
         if (targets.Count == 0 && booksToLearn.Count == 0) return Plan.Empty;
 
         // Items with a "restock to" line count what is held like the "count finished items" setting does, for that
-        // item only: the line asks for the total, so the stock is taken off. (An item with both kinds of line counts it once.)
-        var restock = targets.Where(t => t.Mode == OrderMode.RestockTo).Select(t => t.ItemId).ToHashSet();
+        // item only: the line asks for the total, so the stock is taken off. An item with both kinds of line makes what its
+        // make-more lines ask plus what its restock lines still miss: the stock only covers the restock share (see Settle).
+        var restockTotal = targets.Where(t => t.Mode == OrderMode.RestockTo).GroupBy(t => t.ItemId).ToDictionary(g => g.Key, g => g.Sum(t => t.Quantity));
+        var restock = restockTotal.Keys.ToHashSet();
 
         var lines = new Dictionary<uint, PlanLine>();
         var postOrder = new List<uint>();
@@ -246,6 +248,10 @@ public static class Planner
             var stock = !ignoreStock ? held
                 : exact == null && options.TargetGained is { } gained ? Math.Clamp(gained(id, hqOnly), 0, held)
                 : 0;
+            // Make-more lines never take stock off: with both kinds on one item, only the restock lines' share can be covered.
+            if (line.IsTarget && exact == null && !options.CountOwnedTargets && restockTotal.TryGetValue(id, out var restockShare)
+                && targets.Any(t => t.ItemId == id && t.Mode == OrderMode.MakeMore))
+                stock = Math.Min(stock, restockShare);
             var needed = other;
             if (isBait)
             {
