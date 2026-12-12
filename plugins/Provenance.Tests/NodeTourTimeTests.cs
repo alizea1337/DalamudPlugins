@@ -119,11 +119,17 @@ public class NodeTourTimeTests
             goal == Stops[0] ? pending.Task : Task.FromResult<IReadOnlyList<float?>?>([1, 2]), cache);
         Assert.True(first.TryOrder(Now.AddSeconds(1), Vector3.Zero, Stops, out var order));
         Assert.Null(order);
+        var requested = 0;
         var next = new NodeTourAsk(Vector3.Zero, Stops, Now.AddSeconds(1), (goal, from, _) =>
         {
+            requested += from.Count;
             Assert.Equal(goal == Stops[0] ? 2 : 1, from.Count);
             return Task.FromResult<IReadOnlyList<float?>?>(from.Select(_ => (float?)1).ToArray());
         }, cache);
+        Assert.True(next.TryOrder(Now.AddSeconds(1), Vector3.Zero, Stops, out var recovered));
+        Assert.Equal(3, requested);
+        // Both initial legs cost one. The cached X -> Z costs two, so visit Z first.
+        Assert.Equal(new[] { 1, 0 }, recovered);
         next.Cancel();
     }
 
