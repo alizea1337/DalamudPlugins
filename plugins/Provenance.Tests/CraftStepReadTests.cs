@@ -4,11 +4,33 @@ using Xunit;
 
 namespace Provenance.Tests;
 
-/// <summary>The synthesis step a Cosmic re-plan was asked for, read at dispatch and again when the answer comes.</summary>
+/// <summary>The synthesis step a re-plan was asked for, read at dispatch and again when the answer comes.</summary>
 public sealed class CraftStepReadTests
 {
     private static readonly CraftReading Seen = default(CraftReading) with { Progress = 800, Quality = 200, Cp = 540, ConditionCode = 1 };
     private static readonly TimeSpan Moment = TimeSpan.FromMilliseconds(300);
+
+    [Fact]
+    public void A_previous_action_cannot_be_confirmed_by_an_older_or_missing_step()
+    {
+        Assert.Equal(ReplanValidity.Unreadable, Replanning.AfterAction(5, -1, false));
+        Assert.Equal(ReplanValidity.Unreadable, Replanning.AfterAction(5, 4, false));
+        Assert.Equal(ReplanValidity.Unreadable, Replanning.AfterAction(5, 5, false));
+        Assert.Equal(ReplanValidity.Current, Replanning.AfterAction(5, 6, false));
+        Assert.Equal(ReplanValidity.Current, Replanning.AfterAction(5, 5, true)); // non-step actions
+        Assert.Equal(ReplanValidity.StepChanged, Replanning.AfterAction(5, 4, true));
+        Assert.Equal(ReplanValidity.StepChanged, Replanning.AfterAction(5, -1, true));
+    }
+
+    [Fact]
+    public void A_lagging_display_gets_one_bounded_reread_but_a_manual_advance_invalidates_the_plan()
+    {
+        Assert.Equal(ReplanValidity.Unreadable, Replanning.CheckStep(5, Seen, 4, Seen, Moment));
+        Assert.Equal(ReplanValidity.Current, Replanning.CheckStep(5, Seen, 5, Seen, TimeSpan.Zero));
+        Assert.Equal(ReplanValidity.StepChanged, Replanning.CheckStep(5, Seen, 4, Seen, Replanning.StepReread));
+        Assert.Equal(ReplanValidity.StepChanged, Replanning.CheckStep(5, Seen, 6, Seen, TimeSpan.Zero));
+    }
+
 
     [Fact]
     public void Unreadable_step_data_on_return_is_read_again_for_a_moment()

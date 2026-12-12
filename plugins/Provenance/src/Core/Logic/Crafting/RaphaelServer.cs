@@ -9,14 +9,32 @@ using System.Threading.Tasks;
 
 namespace Provenance.Core.Logic.Crafting;
 
+/// <summary>One restart per run of consecutive failures. Preparing alone does not prove that solving works.</summary>
+internal sealed class ReplanRetry
+{
+    private bool used;
+
+    public bool TryReserve()
+    {
+        if (used) return false;
+        used = true;
+        return true;
+    }
+
+    public void Answered(ServeOutcome outcome, bool cancelled)
+    {
+        if (!cancelled && outcome == ServeOutcome.Solved) used = false;
+    }
+}
+
 /// <summary>
-/// The one long-running raphael-cli in serve mode (<see cref="ServeProtocol"/>) that re-plans the rest of a craft on Good
-/// and Excellent steps. Prepared for one recipe at one set of stats and HQ ingredients (the request's
+/// The one long-running raphael-cli in serve mode (<see cref="ServeProtocol"/>) that re-plans the remaining actions
+/// during synthesis. Prepared for one recipe at one set of stats and HQ ingredients (the request's
 /// <see cref="RaphaelRequest.CacheKey"/>); asked for another, it ends the old process first, so there is never more than
 /// one. It ends after a few minutes without use, and with the plugin; a job object kills it with the game should the game
 /// end without unloading Provenance, and caps its memory (<see cref="MemoryLimit"/>). It uses half the logical cores, at
 /// below-normal priority. Every wait is bounded: starting, preparing, each re-plan (the crafter gives up after
-/// <see cref="Replanning.Wait"/>). A process that crashes or is slow to start gets one more try for its recipe.
+/// <see cref="Replanning.Wait"/>). A transient failure gets one more try until the solver answers successfully.
 /// </summary>
 public sealed class RaphaelServer : IDisposable
 {
@@ -36,6 +54,8 @@ public sealed class RaphaelServer : IDisposable
     /// flat. Past the limit it ends, and that recipe goes on with the cheap reaction (after one more try).
     /// </summary>
     public const long MemoryLimit = 3L << 30;
+
+    private static readonly TimeSpan IdlePoll = TimeSpan.FromSeconds(15);
 
     private enum State { Off, Starting, Ready, Failed }
 
@@ -59,13 +79,12 @@ public sealed class RaphaelServer : IDisposable
     private int generation;
     private State state = State.Off;
     private string failure = "";
-    /// <summary>The one more try was used for <see cref="key"/>.</summary>
-    private bool retried;
+    private ReplanRetry recovery = new();
     private TaskCompletionSource<string>? startupLine;
     /// <summary>The process running now said <see cref="ServeProtocol.Hello"/>.</summary>
     private bool helloSeen;
     private long nextId;
-    private (long Id, TaskCompletionSource<ServeAnswer> Answer, DateTime Cancelled)? pending;
+    private (long Id, TaskCompletionSource<ServeAnswer> Answer, long? Cancelled)? pending;
     /// <summary>The raphael-cli (path, size, time) found to have no serve mode: not tried again.</summary>
     private string unsupportedExe = "";
     private readonly Timer idleTimer;
@@ -77,7 +96,7 @@ public sealed class RaphaelServer : IDisposable
     {
         this.executable = executable;
         this.log = log;
-        idleTimer = new Timer(_ => CheckIdle(), null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+        idleTimer = new Timer(_ => CheckIdle(), null, IdlePoll, IdlePoll);
     }
 
     /// <summary>Whether the raphael-cli in use has the serve mode: null until it was started once.</summary>
@@ -120,7 +139,6 @@ public sealed class RaphaelServer : IDisposable
             {
                 Touch();
                 if (!(wantsRetry && state == State.Failed && Now >= Interlocked.Read(ref retryAfterTicks))) return;
-                retried = true;
                 wantsRetry = false;
                 Note("serve: one more try for this recipe");
             }
@@ -129,7 +147,7 @@ public sealed class RaphaelServer : IDisposable
                 // A live process for another request isn't replaced this soon after it started.
                 if (state is State.Starting or State.Ready && Now < Interlocked.Read(ref noStartBeforeTicks)) return;
                 EndLocked("another recipe or other stats");
-                retried = false;
+                recovery = new();
                 wantsRetry = false;
             }
             DetachLocked();
@@ -197,8 +215,10 @@ public sealed class RaphaelServer : IDisposable
     {
         lock (gate)
         {
-            if (pending is not { } p || p.Id != id || p.Cancelled != default) return;
-            pending = p with { Cancelled = DateTime.UtcNow };
+            if (pending is not { } p || p.Id != id || p.Cancelled.HasValue) return;
+            pending = p with { Cancelled = Stopwatch.GetTimestamp() };
+            // Check this cancellation at its deadline instead of waiting for the next 15-second idle poll.
+            idleTimer.Change(CancelTimeout, IdlePoll);
             try
             {
                 process?.StandardInput.WriteLine(ServeProtocol.Cancel(id));
@@ -247,8 +267,14 @@ public sealed class RaphaelServer : IDisposable
             lock (gate)
             {
                 if (state == State.Off) return;
-                if (pending is { Cancelled: var c } && c != default && DateTime.UtcNow - c > CancelTimeout)
+                if (pending is { Cancelled: long c })
                 {
+                    var remaining = CancelTimeout - Stopwatch.GetElapsedTime(c);
+                    if (remaining > TimeSpan.Zero)
+                    {
+                        idleTimer.Change(remaining + TimeSpan.FromMilliseconds(1), IdlePoll);
+                        return;
+                    }
                     FailLocked("a cancelled re-plan didn't end", retry: true);
                     return;
                 }
@@ -313,7 +339,7 @@ public sealed class RaphaelServer : IDisposable
     /// <summary>Stops the process and keeps the key, so the same request isn't tried again (but once, when <paramref name="retry"/>).</summary>
     private void FailLocked(string why, bool retry)
     {
-        wantsRetry = retry && !retried;
+        wantsRetry = retry && recovery.TryReserve();
         Interlocked.Exchange(ref retryAfterTicks, Now + RetryDelay.Ticks);
         Note($"serve: no re-planning for this recipe{(wantsRetry ? " for now" : "")}: {why}");
         DetachLocked();
@@ -561,6 +587,7 @@ public sealed class RaphaelServer : IDisposable
                 Note("serve: an answer nobody waits for: " + line);
                 return;
             }
+            recovery.Answered(answer.Outcome, p.Cancelled.HasValue);
             pending = null;
             Touch();
             p.Answer.TrySetResult(answer with { ReceivedAt = Stopwatch.GetTimestamp() });

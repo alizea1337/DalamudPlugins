@@ -102,7 +102,7 @@ internal sealed unsafe class Crafter
     private bool timingCraft;
     /// <summary>A re-plan began with actions that take no step (Heart and Soul): the actions up to here are on its step still, not re-planned again.</summary>
     private int replanCoversUntil = -1;
-    /// <summary>Since when the Synthesis window's step number can't be read (default: it can).</summary>
+    /// <summary>Since when the Synthesis window's step number has been missing or behind (default: it can).</summary>
     private DateTime stepUnreadSince;
     /// <summary>The first action of the rotation a full re-plan wrote (-1: none this craft).</summary>
     private int replannedFrom = -1;
@@ -1392,7 +1392,6 @@ internal sealed unsafe class Crafter
         if (result?.MatchesRecipe(ActiveRecipe()) != true) { Fail(L("Couldn't confirm the active recipe before using a crafting action."), reviewResult: true); return; }
 
         var stepIndex = synth->AtkValuesCount > 15 ? synth->AtkValues[15].Int : -1;
-        if (stepIndex >= 0) stepUnreadSince = default;
         if (actionPending)
         {
             if (awaitingSteadyHand)
@@ -1408,7 +1407,16 @@ internal sealed unsafe class Crafter
                 }
                 else FinishWithoutSteadyHand();
             }
-            else if (stepIndex == stepIndexBefore && DateTime.UtcNow < deadline) { Wait(0.1); return; }
+            else
+            {
+                var check = Replanning.AfterAction(stepIndexBefore, stepIndex, DateTime.UtcNow >= deadline);
+                if (check == ReplanValidity.Unreadable) { Wait(0.1); return; }
+                if (check == ReplanValidity.StepChanged && watch is { Active: true })
+                {
+                    Fail(L("The synthesis step changed while planning. Finish this craft manually."), reviewResult: true);
+                    return;
+                }
+            }
             actionPending = false; // applied, or timed out and we move on
         }
         // Sitting down at the start of a craft, and every action's animation, lock actions for a moment; one sent then is
@@ -1432,11 +1440,15 @@ internal sealed unsafe class Crafter
         if (watch is { Active: true } && !fallback && actionIndex < rotation.Count && watchedAt != actionIndex && !WatchStep(synth)) return;
 
         // Action readiness can take several seconds after WatchStep. Never act on a different step.
-        if (watch is { Active: true } && watchedAt == actionIndex && watchedStep >= 0 && stepIndex != watchedStep)
+        if (watch is { Active: true } && watchedAt == actionIndex && watchedStep >= 0)
         {
-            if (stepIndex < 0 && UnreadFor(stepIndex) < Replanning.StepReread) { Wait(0.05); return; }
-            Fail(L("The synthesis step changed while planning. Finish this craft manually."), reviewResult: true);
-            return;
+            var check = Replanning.CheckStepNumber(watchedStep, stepIndex, UnreadFor(stepIndex, watchedStep));
+            if (check == ReplanValidity.Unreadable) { Wait(0.05); return; }
+            if (check == ReplanValidity.StepChanged)
+            {
+                Fail(L("The synthesis step changed while planning. Finish this craft manually."), reviewResult: true);
+                return;
+            }
         }
 
         var job = Current!.Recipe.Job.ClassJobId();
@@ -1872,11 +1884,11 @@ internal sealed unsafe class Crafter
         timingCraft = false;
     }
 
-    /// <summary>How long the step number has been unreadable, counting this read (zero when it's readable).</summary>
-    private TimeSpan UnreadFor(int stepIndex)
+    /// <summary>How long the step number has been missing or behind the expected step, counting this read (zero when it's readable).</summary>
+    private TimeSpan UnreadFor(int stepIndex, int minimum = 0)
     {
         var now = DateTime.UtcNow;
-        if (stepIndex >= 0)
+        if (stepIndex >= minimum)
         {
             stepUnreadSince = default;
             return TimeSpan.Zero;
@@ -1895,7 +1907,7 @@ internal sealed unsafe class Crafter
         var condition = (CraftCondition)requested.ConditionCode;
         var w = watch!;
         var liveStep = synth->AtkValuesCount > 15 ? synth->AtkValues[15].Int : -1;
-        var validity = Replanning.CheckStep(step, requested, liveStep, liveStep < 0 ? default : ReadStep(synth), UnreadFor(liveStep));
+        var validity = Replanning.CheckStep(step, requested, liveStep, liveStep < 0 ? default : ReadStep(synth), UnreadFor(liveStep, step));
         if (validity == ReplanValidity.Unreadable) { Wait(0.05); return false; }
         if (validity != ReplanValidity.Current)
         {

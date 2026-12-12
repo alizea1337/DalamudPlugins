@@ -137,15 +137,21 @@ public static class Replanning
     /// <summary>How long unreadable step data is read again before deciding without it.</summary>
     public static readonly TimeSpan StepReread = TimeSpan.FromSeconds(1);
 
-    /// <summary>
-    /// The answer to a re-plan asked at step <paramref name="requestedStep"/> (read at dispatch, so valid) with
-    /// <paramref name="requested"/>, against the step now. A change needs a readable step that differs; step data unreadable
-    /// for <paramref name="unreadableFor"/> is read again until <see cref="StepReread"/>, and only then taken as changed.
-    /// </summary>
+    /// <summary>A lower step never confirms an action. Heart and Soul and Quick Innovation can leave it unchanged.</summary>
+    public static ReplanValidity AfterAction(int before, int step, bool expired)
+        => step <= before && !expired ? ReplanValidity.Unreadable
+            : step < before ? ReplanValidity.StepChanged : ReplanValidity.Current;
+
+    /// <summary>An advancing step invalidates the plan immediately. A missing or older display can lag briefly.</summary>
+    public static ReplanValidity CheckStepNumber(int requestedStep, int step, TimeSpan unreadableFor)
+        => step == requestedStep ? ReplanValidity.Current
+            : step < requestedStep && unreadableFor < StepReread ? ReplanValidity.Unreadable : ReplanValidity.StepChanged;
+
     public static ReplanValidity CheckStep(int requestedStep, CraftReading requested, int step, CraftReading live, TimeSpan unreadableFor)
-        => step < 0 ? unreadableFor < StepReread ? ReplanValidity.Unreadable : ReplanValidity.StepChanged
-            : step != requestedStep ? ReplanValidity.StepChanged
-            : live == requested ? ReplanValidity.Current : ReplanValidity.ReadAgain;
+    {
+        var validity = CheckStepNumber(requestedStep, step, unreadableFor);
+        return validity == ReplanValidity.Current && live != requested ? ReplanValidity.ReadAgain : validity;
+    }
 
     /// <summary>No solve is sent from an unreadable step: it's read again until <see cref="StepReread"/>, then the step goes without one.</summary>
     public static StepDispatch DispatchStep(int step, TimeSpan unreadableFor)

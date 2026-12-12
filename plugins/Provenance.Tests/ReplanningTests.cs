@@ -13,6 +13,21 @@ namespace Provenance.Tests;
 /// <summary>Full re-planning on Good and Excellent steps: the serve protocol, the choice between it and the cheap reaction, and the process.</summary>
 public class ReplanningTests
 {
+    [Fact]
+    public void Only_a_live_solution_restores_one_restart_after_a_stuck_cancel()
+    {
+        var retry = new ReplanRetry();
+        Assert.True(retry.TryReserve());
+        Assert.False(retry.TryReserve());
+        retry.Answered(ServeOutcome.Solved, cancelled: true);
+        retry.Answered(ServeOutcome.Error, cancelled: false);
+        retry.Answered(ServeOutcome.NoSolution, cancelled: false);
+        Assert.False(retry.TryReserve());
+        retry.Answered(ServeOutcome.Solved, cancelled: false);
+        Assert.True(retry.TryReserve());
+        Assert.False(retry.TryReserve());
+    }
+
     private static readonly RaphaelRequest Request = new(38104, 100, 5844, 5182, 572, true, false, null);
 
     [Fact]
