@@ -53,21 +53,21 @@ public static class Refusal
     /// <param name="adjusted">The state with the refusal applied (<see cref="RuledOut"/>).</param>
     /// <param name="oldTail">The old rest of the rotation after the refused action.</param>
     /// <param name="answer">Raphael's answer, null while there is none.</param>
-    /// <param name="expired"><see cref="Replanning.Wait"/> has passed.</param>
-    public static RefusalOutcome Settle(SimSettings s, SimState adjusted, IReadOnlyList<uint> oldTail, ServeAnswer? answer, bool expired, CraftCondition c)
+    /// <param name="expired">The step's wait limit has passed.</param>
+    public static RefusalOutcome Settle(SimSettings s, SimState adjusted, IReadOnlyList<uint> oldTail, ServeAnswer? answer, bool expired, CraftCondition c, int budget = int.MaxValue)
     {
         if (answer == null)
-            return expired ? Skipped($"no answer within {Replanning.Wait.TotalSeconds:0} seconds") : new(RefusalStep.Wait, Array.Empty<uint>(), -1, "");
+            return expired ? Skipped("the re-plan wait expired") : new(RefusalStep.Wait, Array.Empty<uint>(), -1, "");
         if (answer.Outcome != ServeOutcome.Solved)
             return Skipped(answer.Outcome == ServeOutcome.NoSolution ? "Raphael found no rotation from here" : "Raphael failed: " + answer.Error);
         if (RaphaelSim.FromIds(answer.Actions) is not { } actions) return Skipped("it has an action the simulator doesn't know");
         // An old rest with an action the simulator doesn't know can't be judged: the answer is measured against nothing.
         var old = RaphaelSim.FromIds(oldTail) ?? new List<SimAction>();
-        var quality = Replanning.Accept(s, adjusted, old, actions, c, null, out _);
+        var quality = Replanning.Accept(s, adjusted, old, actions, c, null, out _, budget);
         if (quality >= 0) return new(RefusalStep.Replace, answer.Actions.ToList(), quality, "");
         return Skipped(Replanning.Quality(s, adjusted, actions, c) < 0
             ? "the simulator says it doesn't finish"
-            : "the simulator says the rest without the refused action does as well, in as few actions");
+            : "the re-plan does not improve the finish within the action budget");
     }
 
     private static RefusalOutcome Skipped(string why) => new(RefusalStep.Skip, Array.Empty<uint>(), -1, why);

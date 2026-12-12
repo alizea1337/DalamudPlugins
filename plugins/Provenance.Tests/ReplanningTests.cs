@@ -35,11 +35,11 @@ public class ReplanningTests
         var watch = new CraftWatch(s with { MaxProgress = 1 }, 0, s.MaxQuality, 995, true) { ActionBudget = 1 };
         var ids = touch.Select(RaphaelSim.Id).ToList();
         Assert.Equal(TimeSpan.Zero, watch.SolveWait(normal, ids, 3));
-        Assert.Equal(Replanning.Wait, watch.SolveWait(normal, ids.Take(1).ToList(), 3));
+        Assert.Equal(TimeSpan.Zero, watch.SolveWait(normal, ids.Take(1).ToList(), 3));
         // Full CP lets Delicate Synthesis finish and gain quality in the same action.
         Assert.Equal(RaphaelSim.Id(SimAction.DelicateSynthesis), watch.React(normal, ids)!.Value.Actions[0]);
         watch.ActionBudget = 3;
-        Assert.Equal(TimeSpan.FromSeconds(3), watch.SolveWait(normal, ids, 3));
+        Assert.Equal(TimeSpan.FromSeconds(1.5), watch.SolveWait(normal, ids, 3));
         Assert.True(ConditionReaction.Choose(s, st, finish, normal, true, 2)!.ChosenQuality > 0);
         Assert.Equal(0, ConditionReaction.Choose(s, st, touch, normal, true, 1)!.ChosenQuality);
     }
@@ -50,10 +50,16 @@ public class ReplanningTests
         var s = RaphaelSimTests.Rotations[0].Item1 with { MaxProgress = 1 };
         var watch = new CraftWatch(s, 0, s.MaxQuality, 995, true) { ActionBudget = 3 };
         var plan = new[] { SimAction.BasicTouch, SimAction.BasicSynthesis, SimAction.Observe }.Select(RaphaelSim.Id).ToList();
-        Assert.Equal(TimeSpan.FromSeconds(3), watch.SolveWait(CraftCondition.Normal, plan, 2.6));
+        Assert.Equal(TimeSpan.FromSeconds(1.5), watch.SolveWait(CraftCondition.Normal, plan, 2.6));
         watch.ActionBudget = 2;
         Assert.Equal(TimeSpan.Zero, watch.SolveWait(CraftCondition.Normal, plan, 3));
-        Assert.Equal(Replanning.Wait, watch.SolveWait(CraftCondition.Normal, plan.Take(1).ToList(), 3));
+        Assert.Equal(TimeSpan.FromSeconds(1.5), watch.SolveWait(CraftCondition.Normal, plan.Take(1).ToList(), 3));
+        Assert.Equal(ReplanStep.Follow, watch.PlanStep(true, CraftCondition.Normal, plan, 3).Step);
+        watch.ActionBudget = 1;
+        Assert.Equal(ReplanStep.Cheap, watch.PlanStep(true, CraftCondition.Normal, plan, 3).Step);
+        // A whole-second server clock can overstate the remaining time by almost one second.
+        watch.ActionBudget = 4;
+        Assert.Equal(TimeSpan.FromSeconds(4.5), watch.SolveWait(CraftCondition.Normal, plan, 3));
         watch.ActionBudget = int.MaxValue;
         Assert.Equal(Replanning.Wait, watch.SolveWait(CraftCondition.Normal, plan, 3));
     }

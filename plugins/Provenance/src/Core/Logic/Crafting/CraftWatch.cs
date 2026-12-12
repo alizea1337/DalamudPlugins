@@ -274,15 +274,37 @@ public sealed class CraftWatch
     /// <summary>Remaining actions estimated from the current mission timer. Unrestricted without a timer.</summary>
     public int ActionBudget { get; set; } = int.MaxValue;
 
-    /// <summary>Give the solver only whole spare actions worth of time. Keep the full rescue wait without a known finish.</summary>
-    public TimeSpan SolveWait(CraftCondition condition, IReadOnlyList<uint> rest, double secondsPerAction)
+    /// <summary>Keep a known finish that exactly fits. Only rush a plan that actually overruns.</summary>
+    public (ReplanStep Step, TimeSpan Wait) PlanStep(bool cosmic, CraftCondition condition, IReadOnlyList<uint> rest, double secondsPerAction)
     {
+        var step = Replanning.ForStep(cosmic, condition, Backed, FailedSolves);
+        var wait = SolveWait(condition, rest, secondsPerAction, out var fitsExactly);
+        if (wait > TimeSpan.Zero) return (step, wait);
+        return (fitsExactly ? ReplanStep.Follow : ReplanStep.Cheap, wait);
+    }
+
+    public TimeSpan SolveWait(CraftCondition condition, IReadOnlyList<uint> rest, double secondsPerAction)
+        => SolveWait(condition, rest, secondsPerAction, out _);
+
+    private TimeSpan SolveWait(CraftCondition condition, IReadOnlyList<uint> rest, double secondsPerAction, out bool fitsExactly)
+    {
+        fitsExactly = false;
+        if (ActionBudget == int.MaxValue) return Replanning.Wait;
+        // The server clock is in whole seconds. Leave another half second to poll and dispatch.
+        const double dispatchMargin = 1.5;
         var perAction = Math.Max(3, secondsPerAction);
-        if ((ActionBudget - rest.Count) * perAction >= Replanning.Wait.TotalSeconds
-            || RaphaelSim.FromIds(rest) is not { } plan
-            || Replanning.Quality(settings, predicted, plan, condition, out var used) < 0) return Replanning.Wait;
-        var spare = Math.Max(0, ActionBudget - used);
-        return TimeSpan.FromSeconds(Math.Min(Replanning.Wait.TotalSeconds, spare * perAction));
+        if ((ActionBudget - rest.Count) * perAction >= Replanning.Wait.TotalSeconds + dispatchMargin)
+            return Replanning.Wait;
+        // A rescue without a known finish must still leave time for at least one action.
+        var used = 1;
+        if (RaphaelSim.FromIds(rest) is { } plan
+            && Replanning.Quality(settings, predicted, plan, condition, out var count) >= 0)
+        {
+            used = count;
+            fitsExactly = used == ActionBudget;
+        }
+        var spare = (ActionBudget - used) * perAction - dispatchMargin;
+        return TimeSpan.FromSeconds(Math.Clamp(spare, 0, Replanning.Wait.TotalSeconds));
     }
 
     /// <summary>What the cheap reaction would do on this step (nothing counted).</summary>

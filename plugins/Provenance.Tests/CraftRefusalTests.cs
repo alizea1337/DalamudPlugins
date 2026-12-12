@@ -16,6 +16,15 @@ public sealed class CraftRefusalTests
     private static ServeAnswer Solved(params uint[] actions) => new(1, ServeOutcome.Solved, 40, actions, "");
 
     [Fact]
+    public void Refusal_cannot_spend_the_finish_on_a_longer_rotation()
+    {
+        var adjusted = Refusal.RuledOut(SimState.Start(Short), SimAction.HeartAndSoul)!.Value;
+        var answer = Solved(BasicTouch, BasicSynthesis);
+        Assert.Equal(RefusalStep.Skip, Refusal.Settle(Short, adjusted, [BasicSynthesis], answer, false, CraftCondition.Normal, 1).Step);
+        Assert.Equal(RefusalStep.Replace, Refusal.Settle(Short, adjusted, [BasicSynthesis], answer, false, CraftCondition.Normal, 2).Step);
+    }
+
+    [Fact]
     public void A_refused_specialist_action_rules_out_both_and_Trained_Perfection_only_itself()
     {
         var start = SimState.Start(Short);

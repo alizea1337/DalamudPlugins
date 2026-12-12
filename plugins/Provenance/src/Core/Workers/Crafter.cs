@@ -1730,19 +1730,13 @@ internal sealed unsafe class Crafter
         if (Current.Cosmic && SteadyHandSeen(Current) is { } seen && w.Predicted.SteadyHandCharges is var before && w.LimitSteadyHand(seen))
             DebugLog.Write("crafter", $"step {actionIndex + 1}: the mission now lends {w.Predicted.SteadyHandCharges} Steady Hand, the rest counted on {before}");
         w.ActionBudget = RemainingActions();
-        var waitLimit = w.SolveWait(condition, rest, core.Config.Timings.SecondsPerAction);
-        if (waitLimit == TimeSpan.Zero)
-        {
-            CheapReaction(condition, "no spare action on the mission clock");
-            return true;
-        }
-        // A Cosmic Normal step whose rest Raphael already solved from this state: nothing to ask.
-        switch (Replanning.ForStep(Current.Cosmic, condition, w.Backed, w.FailedSolves))
+        var (decision, waitLimit) = w.PlanStep(Current.Cosmic, condition, rest, core.Config.Timings.SecondsPerAction);
+        switch (decision)
         {
             case ReplanStep.Follow:
                 return true;
             case ReplanStep.Cheap:
-                CheapReaction(condition, $"{w.FailedSolves} re-plans on Normal steps failed in a row");
+                CheapReaction(condition, waitLimit == TimeSpan.Zero ? "mission time is short" : $"{w.FailedSolves} re-plans on Normal steps failed in a row");
                 return true;
         }
         var blocked = serveKey == null ? "not prepared for this rotation"
@@ -1773,7 +1767,7 @@ internal sealed unsafe class Crafter
         return true;
     }
 
-    private bool SendReplan(in SimState from, CraftCondition condition, int step, CraftReading reading, bool refusal, TimeSpan? waitLimit = null)
+    private bool SendReplan(in SimState from, CraftCondition condition, int step, CraftReading reading, bool refusal, TimeSpan waitLimit)
     {
         var started = Stopwatch.GetTimestamp();
         var left = rotation.Count - actionIndex - (refusal ? 1 : 0);
@@ -1782,7 +1776,7 @@ internal sealed unsafe class Crafter
             DebugLog.Write("crafter", $"re-plan step {step}, {condition}, {left} actions left: refused (request not sent)");
             return false;
         }
-        replanning = new(sent.Id, sent.Answer, DateTime.UtcNow, step, reading, refusal, started, left, waitLimit ?? Replanning.Wait);
+        replanning = new(sent.Id, sent.Answer, DateTime.UtcNow, step, reading, refusal, started, left, waitLimit);
         return true;
     }
 
@@ -1861,7 +1855,7 @@ internal sealed unsafe class Crafter
                 return true;
             }
         }
-        if (refusal) return RefusalArrived(id, answer, since, condition);
+        if (refusal) return RefusalArrived(id, answer, since, condition, waitLimit);
         if (!answer.IsCompleted && DateTime.UtcNow - since < waitLimit) { Wait(0.05); return false; }
         w.ActionBudget = RemainingActions();
         if (!answer.IsCompleted)
@@ -1919,7 +1913,10 @@ internal sealed unsafe class Crafter
         if (!Refusal.Replans(Current!.Cosmic, watchedAt == actionIndex && stepIndex >= 0, Essential.Contains(raphaelId), modelled, ready)) return false;
         w.RuleOut(raphaelId);
         var from = Replanning.WithoutSpecialist(w.Predicted, specialistRefused || GameState.Delineations < DelineationsPerCraft);
-        if (!SendReplan(from, stepCondition, stepIndex, ReadStep(synth), true)) return false;
+        w.ActionBudget = RemainingActions();
+        var tail = rotation.GetRange(actionIndex + 1, rotation.Count - actionIndex - 1);
+        var waitLimit = w.SolveWait(stepCondition, tail, core.Config.Timings.SecondsPerAction);
+        if (waitLimit == TimeSpan.Zero || !SendReplan(from, stepCondition, stepIndex, ReadStep(synth), true, waitLimit)) return false;
         // A re-plan's cover of this step (Heart and Soul first) no longer stands.
         replanCoversUntil = -1;
         DebugLog.Write("crafter", $"step {actionIndex + 1} is {stepCondition}: {CraftActions.Name(raphaelId)} refused, asking Raphael from {Replanning.Summary(w.Predicted, w.Settings)} without it");
@@ -1927,16 +1924,17 @@ internal sealed unsafe class Crafter
     }
 
     /// <summary>Raphael's answer after a refusal (<see cref="Refusal.Settle"/>): true once it's settled.</summary>
-    private bool RefusalArrived(long id, Task<ServeAnswer> answer, DateTime since, CraftCondition condition)
+    private bool RefusalArrived(long id, Task<ServeAnswer> answer, DateTime since, CraftCondition condition, TimeSpan waitLimit)
     {
         var w = watch!;
-        var expired = DateTime.UtcNow - since >= Replanning.Wait || answer.IsCompleted && !answer.IsCompletedSuccessfully;
+        var expired = DateTime.UtcNow - since >= waitLimit || answer.IsCompleted && !answer.IsCompletedSuccessfully;
         var oldTail = rotation.GetRange(actionIndex + 1, rotation.Count - actionIndex - 1);
         var received = answer.IsCompletedSuccessfully ? answer.Result : null;
-        var outcome = Refusal.Settle(w.Settings, w.Predicted, oldTail, received, expired, condition);
+        if (received != null) w.ActionBudget = RemainingActions();
+        var outcome = Refusal.Settle(w.Settings, w.Predicted, oldTail, received, expired, condition, w.ActionBudget);
         if (outcome.Step == RefusalStep.Wait) { Wait(0.05); return false; }
         if (received != null) RecordAnswer(received);
-        else EndReplan(answer.IsFaulted || answer.IsCanceled ? "refused" : "no answer within 6 seconds");
+        else EndReplan(answer.IsFaulted || answer.IsCanceled ? "refused" : $"no answer within {waitLimit.TotalSeconds:0.##} seconds");
         if (outcome.Step == RefusalStep.Skip)
         {
             raphael.Server.GiveUp(id);
