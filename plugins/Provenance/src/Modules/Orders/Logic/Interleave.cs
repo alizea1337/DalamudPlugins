@@ -30,13 +30,14 @@ public readonly record struct ScheduledTarget(uint ItemId, Supply Supply, int Le
 
 public sealed record GatherDecision(GatherMode Mode, TimeSpan? NextWindow)
 {
-    // After the last item there's no ready recipe, but the crafter still has to finish the batch.
-    // Let it extract materia if the gatherer would only be waiting.
-    public bool YieldCrafting(int craftsLeft, bool synthesising, bool fishCalls, bool waitingForRecipe)
+    public bool YieldCrafting(int craftsLeft, bool synthesising, bool fishCalls, bool waitingForRecipe, bool craftWhileWaiting)
     {
         if (fishCalls || waitingForRecipe || Mode == GatherMode.Gather) return true;
-        // The last ingredients can leave the bags before the result is counted.
-        return Mode == GatherMode.Wait && craftsLeft > (synthesising ? 1 : 0);
+        // Bags can look empty before the result arrives. Let the crafter settle the result and
+        // extract before it reports a material wait, even if other recipes remain in the queue.
+        if (craftWhileWaiting || Mode == GatherMode.CraftMeanwhile) return false;
+        // The player turned crafting off. Still finish the very last craft and its extraction.
+        return craftsLeft > (synthesising ? 1 : 0);
     }
 }
 

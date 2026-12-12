@@ -90,13 +90,36 @@ public class TimingTests
         var targets = new[] { new ScheduledTarget(2, Supply.GatherTimed, 3, NineToNoon) };
         var idle = Interleave.Decide(targets, AtEorzeaHour(1), TimeSpan.FromMinutes(2), canCraft: false);
         // The last ingredients can be gone before the result message arrives.
-        Assert.False(idle.YieldCrafting(craftsLeft: 1, synthesising: true, fishCalls: false, waitingForRecipe: false));
-        Assert.True(idle.YieldCrafting(craftsLeft: 2, synthesising: true, fishCalls: false, waitingForRecipe: false));
-        Assert.False(idle.YieldCrafting(craftsLeft: 0, synthesising: false, fishCalls: false, waitingForRecipe: false));
-        Assert.True(idle.YieldCrafting(craftsLeft: 0, synthesising: false, fishCalls: true, waitingForRecipe: false));
-        Assert.True(idle.YieldCrafting(craftsLeft: 1, synthesising: false, fishCalls: false, waitingForRecipe: true));
+        Assert.False(idle.YieldCrafting(craftsLeft: 1, synthesising: true, fishCalls: false, waitingForRecipe: false, craftWhileWaiting: false));
+        Assert.True(idle.YieldCrafting(craftsLeft: 2, synthesising: true, fishCalls: false, waitingForRecipe: false, craftWhileWaiting: false));
+        Assert.False(idle.YieldCrafting(craftsLeft: 0, synthesising: false, fishCalls: false, waitingForRecipe: false, craftWhileWaiting: false));
+        Assert.True(idle.YieldCrafting(craftsLeft: 0, synthesising: false, fishCalls: true, waitingForRecipe: false, craftWhileWaiting: false));
+        Assert.True(idle.YieldCrafting(craftsLeft: 1, synthesising: false, fishCalls: false, waitingForRecipe: true, craftWhileWaiting: false));
         var due = Interleave.Decide(targets, AtEorzeaHour(8.5), TimeSpan.FromMinutes(2), canCraft: false);
-        Assert.True(due.YieldCrafting(craftsLeft: 0, synthesising: false, fishCalls: false, waitingForRecipe: false));
+        Assert.True(due.YieldCrafting(craftsLeft: 0, synthesising: false, fishCalls: false, waitingForRecipe: false, craftWhileWaiting: false));
+    }
+
+    [Fact]
+    public void Losing_the_last_ingredients_can_finish_extraction_before_an_idle_wait()
+    {
+        var idle = new GatherDecision(GatherMode.Wait, TimeSpan.FromMinutes(8));
+        // A second recipe is queued, but its materials are missing. Neither the last action nor
+        // the extraction following it should be interrupted just because the bags changed.
+        Assert.False(idle.YieldCrafting(2, synthesising: true, fishCalls: false, waitingForRecipe: false, craftWhileWaiting: true));
+        Assert.False(idle.YieldCrafting(1, synthesising: false, fishCalls: false, waitingForRecipe: false, craftWhileWaiting: true));
+        Assert.True(idle.YieldCrafting(1, synthesising: false, fishCalls: false, waitingForRecipe: true, craftWhileWaiting: true));
+        Assert.True(idle.YieldCrafting(1, synthesising: false, fishCalls: true, waitingForRecipe: false, craftWhileWaiting: true));
+        var due = new GatherDecision(GatherMode.Gather, TimeSpan.Zero);
+        Assert.True(due.YieldCrafting(1, synthesising: false, fishCalls: false, waitingForRecipe: false, craftWhileWaiting: true));
+    }
+
+    [Fact]
+    public void Craft_meanwhile_keeps_crafting_unless_fishing_calls_or_no_recipe_is_ready()
+    {
+        var meanwhile = new GatherDecision(GatherMode.CraftMeanwhile, TimeSpan.FromMinutes(8));
+        Assert.False(meanwhile.YieldCrafting(2, synthesising: false, fishCalls: false, waitingForRecipe: false, craftWhileWaiting: true));
+        Assert.True(meanwhile.YieldCrafting(2, synthesising: false, fishCalls: true, waitingForRecipe: false, craftWhileWaiting: true));
+        Assert.True(meanwhile.YieldCrafting(2, synthesising: false, fishCalls: false, waitingForRecipe: true, craftWhileWaiting: true));
     }
 
     [Fact]

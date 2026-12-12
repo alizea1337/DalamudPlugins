@@ -493,6 +493,7 @@ internal sealed unsafe class Crafter
             {
                 var blocked = availability.BlockedReason;
                 if (!availability.BetweenWindows && blocked != null) { Fail(blocked); return; }
+                if (MateriaNow()) { Go(Step.Materia); return; }
                 Status = blocked == null ? L("Waiting for materials") : L("Waiting for the next gathering or fishing window");
                 CurrentAction = "";
                 Go(Step.WaitingForReadyRecipe);

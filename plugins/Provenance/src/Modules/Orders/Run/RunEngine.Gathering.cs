@@ -276,7 +276,7 @@ internal sealed partial class RunEngine
         // The fisher wants to be at the water early (its lead, the predators for Fisher's Intuition).
         var fishCalls = Fish.HasWorkNow;
         if (decision.YieldCrafting(Crafter.CraftsTotal - Crafter.CraftsDone, Crafter.SynthesisUnderWay,
-                fishCalls, Crafter.WaitingForReadyRecipe))
+                fishCalls, Crafter.WaitingForReadyRecipe, Settings.CraftWhileWaiting))
         {
             yielding = true;
             Crafter.RequestYield();
