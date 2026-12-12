@@ -190,11 +190,11 @@ internal sealed unsafe class Crafter
         extraction = new Gathering.Upkeep(core, log, automaticReduction: false);
     }
 
-    /// <summary>Materia extraction between crafts: the gatherer's, with its bag-space rule.</summary>
+    /// <summary>Extract when the recipe changes or crafting ends, using the gatherer's bag-space rule.</summary>
     private readonly Gathering.Upkeep extraction;
     private CraftMateria materia = new();
 
-    /// <summary>Extracting materia between crafts right now: the bags change under it, and it keeps above the free-slot limit itself.</summary>
+    /// <summary>Extraction manages its own free-slot limit while the bags are changing.</summary>
     public bool ExtractingMateria => extraction.Extracting;
 
     public CraftJob? Current { get; private set; }

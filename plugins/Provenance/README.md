@@ -84,8 +84,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
 - **Run (crafting)**: after gathering, every recipe is crafted, intermediates first, on the job's
   best gearset, with repairs, your food and medicine, and a Raphael rotation for your live stats
   (best quality for HQ items, with HQ ingredients first; the crafted materials under an HQ item are
-  made HQ too, everything else gets the fastest rotation). *Extract materia* waits until the recipe changes
-  or the batch ends. With *Adapt to crafting conditions*
+  made HQ too, everything else gets the fastest rotation). With *Extract materia* on, Provenance extracts
+  materia from gear at 100% spiritbond when the recipe changes or crafting ends.
+  With *Adapt to crafting conditions*
   on by default, the Crafter checks every step of supported recipes. Raphael can plan the remaining
   actions again when conditions change the outcome or the game refuses a supported action. If Raphael
   takes more than six seconds on a condition change, the Crafter checks for a smaller edit that improves

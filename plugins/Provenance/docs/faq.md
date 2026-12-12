@@ -229,8 +229,9 @@ home world before using that place.
 ### How does an order pick up a craft after a gathering window?
 
 The order waits for the result of any synthesis already under way, closes the crafting log and switches to gathering. When
-crafting resumes, it equips the unfinished recipe's job and carries on with the remaining batch. If a gearset
-is missing, it can make other recipes between windows or during the final crafting pass. It keeps materials
+crafting resumes, it equips the unfinished recipe's job and carries on with the remaining batch. If gathering
+interrupted materia extraction, Provenance checks the crafting gear again once it's equipped.
+If a gearset is missing, it can make other recipes between windows or during the final crafting pass. It keeps materials
 reserved for the unfinished work. The run log says which job or recipe needs attention.
 
 ### Where do the crafting rotations come from?
@@ -292,9 +293,9 @@ what's in your bags: parts the recipe needs are crafted first from bag materials
 or fetched from your retainers or saddlebag. When the bags hold too little, the page says what's missing and Start
 stays grey. It crafts where you stand, with repairs, materia extraction, food and medicine as for an order.
 
-With *Extract materia* on, Provenance waits for a recipe change or the end of the batch to extract materia.
-This keeps the crafting log open even when the same recipe has both HQ and ordinary items to make.
-Gear at 100% spiritbond gains no further spiritbond while it waits.
+With *Extract materia* on, Provenance extracts materia when the recipe changes or crafting ends.
+It skips extraction between repeats, even when the same recipe has both HQ and ordinary items to make.
+Gear at 100% spiritbond gains no further spiritbond while it waits for extraction.
 
 ## Scrips
 

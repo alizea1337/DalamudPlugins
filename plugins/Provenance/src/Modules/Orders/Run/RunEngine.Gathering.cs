@@ -136,7 +136,7 @@ internal sealed partial class RunEngine
         if (Targets.All(t => Left(t) == 0))
         {
             SayScripRoundEnd();
-            if (craftingBetween && (Crafter.MidCraft || Crafter.ExtractingMateria)) return; // let the craft (or the extraction between crafts) finish first
+            if (craftingBetween && (Crafter.MidCraft || Crafter.ExtractingMateria)) return; // let the active craft or extraction finish first
             // The amount is in, but the fish on the line is landed and the rod comes in first.
             if (!craftingBetween && !FisherIn())
             {

@@ -13,9 +13,8 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Core.Workers.Gathering;
 
 /// <summary>
-/// Between nodes (and, for the crafter, between crafts): extract materia from fully spiritbonded gear (never down to the
-/// run's free-slot limit), and aetherially reduce spare collectables when the bags fill up (never collectables the order or
-/// the scrip earning still needs).
+/// Extract materia between nodes, when the recipe changes or when crafting ends, respecting the free-slot limit.
+/// Reduce spare collectables when the bags fill up, keeping any needed for the order or for scrips.
 /// Window handling follows GatherBuddy Reborn's Spiritbond and Purify parts (Apache-2.0).
 /// </summary>
 internal sealed unsafe class Upkeep
@@ -181,7 +180,7 @@ internal sealed unsafe class Upkeep
         return action == MateriaStep.Extract;
     }
 
-    /// <summary>Starts materia extraction alone, with no reduction (between crafts, out of the crafting log). True when it started.</summary>
+    /// <summary>Starts extraction outside the crafting log, without reduction. True when it started.</summary>
     public bool BeginMateria()
     {
         if (Busy) return Extracting;
