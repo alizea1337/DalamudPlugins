@@ -15,6 +15,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.WKS;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Common.Component.BGCollision;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
@@ -977,6 +978,19 @@ internal sealed unsafe class OwnNavigator : IDisposable
             ? Services.Objects.LocalPlayer?.Position : null);
         return travelTimes.Estimate(zone, goal, range, froms, mayFly, times ?? TimesIn(zone), cancel,
             mayMount: mayMount && MayRideIn(zone), links: links);
+    }
+
+    /// <summary>Snapshot the character and links once on the framework thread for the whole tour.</summary>
+    public NodeTourAsk? NodeTimes(Vector3 start, Vector3[] points, float range)
+    {
+        var zone = Services.ClientState.TerritoryType;
+        if (!maps.Enabled || maps.Territory != zone || !Ready) return null;
+        var links = UsableLinks(zone, start);
+        var times = TimesIn(zone);
+        var ride = MayRideIn(zone);
+        var fly = ride && Travel.MayFlyHere();
+        return new NodeTourAsk(start, points, DateTime.UtcNow, (goal, from, cancel) =>
+            travelTimes.Estimate(zone, goal, range, from, fly, times, cancel, ride, links, nodeTour: true));
     }
 
     /// <summary>The zone allows riding (its <c>TerritoryType</c> row says so; none: not, as for the trips themselves).</summary>

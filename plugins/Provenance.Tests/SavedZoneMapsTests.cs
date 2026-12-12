@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
@@ -42,6 +43,27 @@ public class SavedZoneMapsTests
 
     private static SavedZoneMaps Maps(MemoryStore store, long budget, List<string>? log = null)
         => new(store, Settings, NavFixTable.Empty, budget, line => log?.Add(line));
+
+    [Fact]
+    public async Task NodeTourVisitsTheFurtherStandFirstWhenAWallBlocksTheShortcut()
+    {
+        var store = new MemoryStore();
+        store.Files[132] = Saved(132, 60, 60, wall: true);
+        using var saved = Maps(store, 64L << 20);
+        var zone = saved.Get(132)!;
+        var maps = new LoadedTripMaps(zone.Ground, zone.Air, zone.Fixes);
+        var start = new Vector3(0, 0, 17);
+        Vector3[] stops = [new(0, 0, 25), new(20, 0, 17)];
+        var columns = new Dictionary<Vector3, IReadOnlyList<float?>>();
+        for (var i = 0; i < stops.Length; i++)
+            columns[stops[i]] = await MapTravelTimes.Estimate(maps, p => zone.Ground.Nearest(p, 6, 5, walkOnly: true),
+                [start, stops[1 - i]], stops[i], 2f, false, new TripTimeModel(), CancellationToken.None, mayMount: false);
+
+        var ask = new NodeTourAsk(start, stops, DateTime.UnixEpoch,
+            (goal, _, _) => Task.FromResult<IReadOnlyList<float?>?>(columns[goal]));
+        Assert.True(ask.TryOrder(DateTime.UnixEpoch, start, stops, out var order));
+        Assert.Equal(new[] { 1, 0 }, order);
+    }
 
     [Fact]
     public void AZonesSavedMapGivesARealPlanTimeFromEachPointAndNoneWhereThePlanFails()

@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using Provenance.Core.Game.Nav;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Move;
 using static Provenance.Core.Logic.Text.Loc;
@@ -131,6 +132,20 @@ internal static class Navigator
     public static Task<IReadOnlyList<float?>?>? TravelTimes(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly,
         CancellationToken cancel, bool mayMount = true, TripTimeModel? times = null)
         => own?.TravelTimes(zone, goal, range, froms, mayFly, cancel, mayMount, times);
+
+    /// <summary>False while comparing the remaining stops. A missing order preserves the caller's priorities.</summary>
+    public static bool TryNodeOrder(ref NodeTourAsk? pending, Vector3 start, Vector3[] points, float range, out int[]? order)
+    {
+        order = null;
+        if (points.Length is >= 2 and <= NodeTour.ExactLimit)
+        {
+            pending ??= own?.NodeTimes(start, points, range);
+            if (pending != null && !pending.TryOrder(System.DateTime.UtcNow, start, points, out order)) return false;
+        }
+        pending?.Cancel();
+        pending = null;
+        return true;
+    }
 
     /// <summary>The time model for trips in a zone (the values measured on this PC and the zone's speeds).</summary>
     public static TripTimeModel TimesIn(uint zone) => own?.TimesIn(zone) ?? TripTimeModel.Starting;

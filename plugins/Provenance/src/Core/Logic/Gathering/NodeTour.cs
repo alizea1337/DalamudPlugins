@@ -7,8 +7,7 @@ namespace Provenance.Core.Logic.Gathering;
 /// <summary>
 /// The order to visit gathering points in for the least travel: from where the character is, through every point not
 /// used up, without coming back. Exact (every order weighed, by dynamic programming) up to <see cref="ExactLimit"/>
-/// points; above that nearest neighbour, then 2-opt until no swap shortens it. Distances are straight lines in 3D (the
-/// character flies between a stellar mission's points). Pure.
+/// points; above that nearest neighbour, then 2-opt until no swap shortens it. Use planned seconds when known, otherwise straight lines in 3D.
 /// </summary>
 public static class NodeTour
 {
@@ -25,8 +24,21 @@ public static class NodeTour
         for (var i = 0; i < points.Count; i++)
             if (skip == null || !Contains(skip, i)) left.Add(i);
         if (left.Count <= 1) return left.ToArray();
-        var order = left.Count <= ExactLimit ? Exact(start, points, left) : TwoOpt(start, points, NearestNeighbour(start, points, left));
-        return order;
+        if (left.Count > ExactLimit) return TwoOpt(start, points, NearestNeighbour(start, points, left));
+        return Exact(left, (i, j) => Vector3.Distance(i < 0 ? start : points[i], points[j])) ?? left.ToArray();
+    }
+
+    /// <summary>
+    /// Directed travel seconds to each point. Row zero starts at the player, row i + 1 at point i.
+    /// Infinity blocks a leg. No complete tour or more than ten points leaves the caller's order in place.
+    /// </summary>
+    public static int[]? ByTime(float[,] seconds)
+    {
+        var count = seconds.GetLength(1);
+        if (count is 0 or > ExactLimit || seconds.GetLength(0) != count + 1) return null;
+        var left = new List<int>(count);
+        for (var i = 0; i < count; i++) left.Add(i);
+        return Exact(left, (i, j) => seconds[i + 1, j]);
     }
 
     /// <summary>Length of the path from <paramref name="start"/> through <paramref name="order"/>.</summary>
@@ -64,7 +76,7 @@ public static class NodeTour
     }
 
     /// <summary>Held-Karp over the open path: best[mask, last] = shortest path from start through mask ending at last.</summary>
-    private static int[] Exact(Vector3 start, IReadOnlyList<Vector3> points, List<int> left)
+    private static int[]? Exact(List<int> left, Func<int, int, float> cost)
     {
         var n = left.Count;
         var full = (1 << n) - 1;
@@ -75,7 +87,7 @@ public static class NodeTour
                 best[m, j] = float.PositiveInfinity;
         for (var j = 0; j < n; j++)
         {
-            best[1 << j, j] = Vector3.Distance(start, points[left[j]]);
+            best[1 << j, j] = cost(-1, left[j]);
             from[1 << j, j] = -1;
         }
         for (var m = 1; m <= full; m++)
@@ -86,7 +98,7 @@ public static class NodeTour
                 {
                     if ((m & (1 << k)) != 0) continue;
                     var next = m | (1 << k);
-                    var d = best[m, j] + Vector3.Distance(points[left[j]], points[left[k]]);
+                    var d = best[m, j] + cost(left[j], left[k]);
                     if (d < best[next, k] - 1e-4f)
                     {
                         best[next, k] = d;
@@ -97,6 +109,7 @@ public static class NodeTour
         var last = 0;
         for (var j = 1; j < n; j++)
             if (best[full, j] < best[full, last] - 1e-4f) last = j;
+        if (!float.IsFinite(best[full, last])) return null;
         var order = new int[n];
         var mask = full;
         for (var pos = n - 1; pos >= 0; pos--)

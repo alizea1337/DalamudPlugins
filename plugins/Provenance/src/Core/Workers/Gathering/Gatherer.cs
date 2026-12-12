@@ -42,7 +42,7 @@ internal sealed record GatherVisit(uint BaseId, uint Territory, Vector3 Position
 /// </summary>
 internal sealed unsafe class Gatherer
 {
-    private enum Step { Idle, Paused, Choose, Gear, Buffs, Travel, Approach, Interact, Upkeep }
+    private enum Step { Idle, Paused, Choose, Gear, Buffs, CompareSpots, Travel, Approach, Interact, Upkeep }
 
     private const uint LandOrDismount = 23;
     /// <summary>A node this close counts as the one at this spot; the last yalms are walked.</summary>
@@ -87,6 +87,7 @@ internal sealed unsafe class Gatherer
     private GatherPoint? node;
     /// <summary>All GatheringPoint rows of the chosen node (base): the node spawns at one of them at a time.</summary>
     private HashSet<uint> nodePoints = new();
+    private NodeTourAsk? nodeTimes;
     private readonly GatheringSpotSearch spotSearch = new();
     /// <summary>Node groups (bases) given up on for a while: no landing next to the node, or it won't open.</summary>
     private readonly Dictionary<uint, DateTime> givenUp = new();
@@ -280,6 +281,7 @@ internal sealed unsafe class Gatherer
 
     public void Pause()
     {
+        CancelTour();
         instanceTrip.Cancel();
         // Nothing half-done stays behind (its windows, or the run's slot stop waiting on an extraction).
         upkeep.Cancel();
@@ -301,6 +303,7 @@ internal sealed unsafe class Gatherer
 
     public void Stop()
     {
+        CancelTour();
         instanceTrip.Cancel();
         upkeep.Cancel();
         ObserveGatheringSlot?.Invoke(0);
@@ -395,7 +398,7 @@ internal sealed unsafe class Gatherer
         }
 
         if (finishOnly && step != Step.Upkeep) return;
-        if (node is { Timed: true } timed && step is Step.Gear or Step.Buffs or Step.Travel or Step.Approach or Step.Interact)
+        if (node is { Timed: true } timed && step is Step.Gear or Step.Buffs or Step.CompareSpots or Step.Travel or Step.Approach or Step.Interact)
         {
             if (!OnGatheringWorld(timed))
             {
@@ -430,6 +433,9 @@ internal sealed unsafe class Gatherer
             case Step.Choose: Choose(); return;
             case Step.Gear: Gear(); return;
             case Step.Buffs: Buffs(); return;
+            case Step.CompareSpots:
+                if (nodeTimes?.Waiting(DateTime.UtcNow) != true) NextSpot();
+                return;
             case Step.Travel: TravelTick(me); return;
             case Step.Approach: ApproachTick(me); return;
             case Step.Interact: InteractTick(me); return;
@@ -706,7 +712,21 @@ internal sealed unsafe class Gatherer
                 }
                 open = spotSearch.Remaining(spots, from);
             }
-            spot = open[0];
+            // Only compare recorded stands within the current zone. Quest searches and timed sweeps
+            // keep their own order, and a visible node still interrupts the comparison above.
+            var first = 0;
+            if (inZone && area == null && !ConfirmEmptySite && open.Count is >= 2 and <= NodeTour.ExactLimit)
+            {
+                var stands = open.Select(s => Catalog.Gather.StandFor(s.Point, s.At)).ToArray();
+                var handoff = open.Any(s => AntEggLedge.IsNode(s.Point, s.At)) ? AntEggLedge.HandoffRange : 2.8f;
+                if (!Navigator.TryNodeOrder(ref nodeTimes, me, stands, handoff, out var order))
+                {
+                    if (step != Step.CompareSpots) Go(Step.CompareSpots);
+                    return;
+                }
+                if (order != null) first = order[0];
+            }
+            spot = open[first];
         }
         var stand = Catalog.Gather.StandFor(spot.Point, spot.At);
         var range = AntEggLedge.IsNode(spot.Point, spot.At) ? AntEggLedge.HandoffRange : 2.8f;
@@ -1368,6 +1388,7 @@ internal sealed unsafe class Gatherer
 
     private void Fail(string message)
     {
+        CancelTour();
         instanceTrip.Cancel();
         Failure = message;
         Status = message;
@@ -1376,8 +1397,15 @@ internal sealed unsafe class Gatherer
         step = Step.Idle;
     }
 
+    private void CancelTour()
+    {
+        nodeTimes?.Cancel();
+        nodeTimes = null;
+    }
+
     private void Go(Step next, double wait = 0)
     {
+        if (next != Step.CompareSpots) CancelTour();
         if (next == Step.Gear && node is { Timed: true }) timedGear.Reset();
         if (next != Step.Interact) EndGpWait();
         step = next;

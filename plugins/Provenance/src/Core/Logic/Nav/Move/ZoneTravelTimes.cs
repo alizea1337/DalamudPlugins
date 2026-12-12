@@ -30,7 +30,7 @@ public sealed class ZoneTravelTimes(NavMaps maps, Action<string> log)
     /// zone allows riding (a town doesn't: its times are walked).
     /// </summary>
     public Task<IReadOnlyList<float?>?> Estimate(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly, TripTimeModel times,
-        CancellationToken cancel, bool mayMount = true, IReadOnlyList<NavLink>? links = null)
+        CancellationToken cancel, bool mayMount = true, IReadOnlyList<NavLink>? links = null, bool nodeTour = false)
         => Task.Run(async () =>
         {
             await gate.WaitAsync(cancel).ConfigureAwait(false);
@@ -41,9 +41,11 @@ public sealed class ZoneTravelTimes(NavMaps maps, Action<string> log)
                     // The trip's own plan may be waiting for tiles: these questions (far aetherytes) never put theirs first.
                     NavMaps.AskBuiltTilesOnly();
                     var live = new NavTripMaps(maps, LiveWait);
-                    return await MapTravelTimes.Estimate(live, p => maps.Nearest(p, SnapAcross, SnapRise, walkOnly: true) is { IsReady: true, Value: { } at } ? at : null,
+                    return await MapTravelTimes.Estimate(live, p => maps.Nearest(p, SnapAcross, nodeTour ? 5f : SnapRise, walkOnly: true) is { IsReady: true, Value: { } at } ? at : null,
                         froms, goal, range, mayFly, times, cancel, mayMount, links).ConfigureAwait(false);
                 }
+                // Gathering stands have known heights and belong to this visit only.
+                if (nodeTour) return null;
                 if (maps.SavedMaps.Get(zone) is not { } loaded) return null;
                 var saved = new LoadedTripMaps(loaded.Ground, loaded.Air, loaded.Fixes);
                 return await MapTravelTimes.Estimate(saved, p => loaded.Ground.Nearest(p, SnapAcross, SnapRise, walkOnly: true),

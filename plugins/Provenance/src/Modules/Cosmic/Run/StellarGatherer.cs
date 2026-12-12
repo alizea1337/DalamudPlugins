@@ -60,6 +60,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     private CosmicMission mission = null!;
     private CosmicRoute? route;
     private readonly List<RouteNode> points = new();
+    private NodeTourAsk? nodeTimes;
     private MissionRoute tour = new(Array.Empty<Vector3>());
     /// <summary>
     /// What the local clock counts the mission's time limit from: when it was taken (<see cref="takenExact"/>), or when the
@@ -206,8 +207,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     {
         var m = mission;
         reduction?.Resume();
-        travel.Cancel();
-        Navigator.Stop();
+        StopTravel();
         plan = null;
         solving = null;
         target = -1;
@@ -221,8 +221,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         if (step is not (Step.Idle or Step.Done) && reduction != null) gathering.CloseReduction = true;
         if (gathering.Opening.Confirmed || gathering.Opening.PendingUntil > DateTimeOffset.UtcNow)
             gathering.Departure ??= new GatheringDeparture(DateTimeOffset.UtcNow, gathering.Opening);
-        travel.Cancel();
-        Navigator.Stop();
+        StopTravel();
         if (!Finished) step = Step.Idle;
     }
 
@@ -348,8 +347,17 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
             .FirstOrDefault();
     }
 
+    private void StopTravel()
+    {
+        nodeTimes?.Cancel();
+        nodeTimes = null;
+        travel.Cancel();
+        Navigator.Stop();
+    }
+
     private void Choose(IGameObject me)
     {
+        if (nodeTimes?.Waiting(DateTime.UtcNow) == true) return;
         if (points.Count == 0) { StartSearch(); return; }
         // Used up: a point in view whose node isn't targetable, or that isn't there at all though it would show from here
         // (only judged with Prospect / Triangulate on, without which the points don't show).
@@ -365,8 +373,11 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
                 DebugLog.Write("stellar", $"point {i} ({points[i].Id}) skipped: {(live != null ? "used up (not targetable)" : "not there")}");
             }
         }
-        var next = tour.Next(me.Position);
-        if (next < 0)
+        var order = tour.Order(me.Position);
+        var landings = order.Select(i => points[i].Landing).ToArray();
+        if (!Navigator.TryNodeOrder(ref nodeTimes, me.Position, landings, 3f, out var timed)) return;
+        if (timed != null) order = timed.Select(i => order[i]).ToArray();
+        if (order.Length == 0)
         {
             emptyRounds = openedThisRound == 0 ? emptyRounds + 1 : 0;
             DebugLog.Write("stellar", $"round {tour.Rounds} done: {openedThisRound} opened, empty rounds {emptyRounds}");
@@ -376,8 +387,8 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
             Wait(1);
             return;
         }
-        target = next;
-        DebugLog.Write("stellar", $"next point {target} ({points[target].Id}); order [{string.Join(",", tour.Order(me.Position))}], round {tour.Rounds}");
+        target = order[0];
+        DebugLog.Write("stellar", $"next point {target} ({points[target].Id}); order [{string.Join(",", order)}], round {tour.Rounds}");
         var landing = points[target].Landing;
         var dest = landing;
         travel.GoTo(L("a gathering point"), mission.Planet.Territory(), new Vector2(landing.X, landing.Z), 3f, () => dest, landing.Y);
@@ -886,8 +897,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
     {
         var live = StellarPlayer.Read();
         if (session.SamePlace(live) && (live.Mission == 0 || live.Mission == session.Mission)) reduction?.Close();
-        travel.Cancel();
-        Navigator.Stop();
+        StopTravel();
         pending = result;
         pendingReason = why;
         gathering.Departure ??= new GatheringDeparture(DateTimeOffset.UtcNow, gathering.Opening);
@@ -931,8 +941,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
 
     private void Finish(StellarResult result, string why)
     {
-        travel.Cancel();
-        Navigator.Stop();
+        StopTravel();
         Outcome = result;
         Reason = why;
         step = Step.Done;
