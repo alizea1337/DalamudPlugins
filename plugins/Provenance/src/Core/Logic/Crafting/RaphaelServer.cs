@@ -328,7 +328,7 @@ public sealed class RaphaelServer : IDisposable
         helloSeen = false;
         startupLine?.TrySetResult("");
         startupLine = null;
-        if (pending is { } p) p.Answer.TrySetResult(new ServeAnswer(p.Id, ServeOutcome.Error, -1, Array.Empty<uint>(), "the solver ended"));
+        if (pending is { } p) p.Answer.TrySetResult(new ServeAnswer(p.Id, ServeOutcome.Error, -1, Array.Empty<uint>(), "the solver ended") { ReceivedAt = Stopwatch.GetTimestamp() });
         pending = null;
         if (process is not { } proc) return;
         process = null;
@@ -563,7 +563,7 @@ public sealed class RaphaelServer : IDisposable
             }
             pending = null;
             Touch();
-            p.Answer.TrySetResult(answer);
+            p.Answer.TrySetResult(answer with { ReceivedAt = Stopwatch.GetTimestamp() });
         }
         Flush();
     }

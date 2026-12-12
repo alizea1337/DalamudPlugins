@@ -28,7 +28,10 @@ public enum ReplanStep { Ask, Follow, Cheap }
 /// <param name="Ms">How long the solve took (-1 when it didn't say).</param>
 /// <param name="Actions">The rest of the rotation, as Raphael's action ids (empty unless solved).</param>
 /// <param name="Error">The error line (empty unless an error).</param>
-public sealed record ServeAnswer(long Id, ServeOutcome Outcome, int Ms, IReadOnlyList<uint> Actions, string Error);
+public sealed record ServeAnswer(long Id, ServeOutcome Outcome, int Ms, IReadOnlyList<uint> Actions, string Error)
+{
+    internal long ReceivedAt { get; init; }
+}
 
 /// <summary>
 /// raphael-cli's serve mode (Provenance's patch of raphael-rs, see NOTICE.md): a line protocol on stdin and stdout. It

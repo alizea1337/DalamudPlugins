@@ -282,6 +282,7 @@ public class ReplanningTests
         // A few actions in, a Good step: the answer beats or matches the cheap reaction, within the crafter's wait.
         var plan = RaphaelSim.FromIds(solution.Actions)!;
         var st = RaphaelSim.Play(s, SimState.Start(s), plan.Take(6))!.Value;
+        var started = Stopwatch.GetTimestamp();
         var sent = server.Solve(Request.CacheKey, st, CraftCondition.Good)!.Value;
         // One at a time.
         Assert.Null(server.Solve(Request.CacheKey, st, CraftCondition.Good));
@@ -289,6 +290,7 @@ public class ReplanningTests
         var answer = await sent.Answer.WaitAsync(Replanning.Wait);
         Assert.Equal(ServeOutcome.Solved, answer.Outcome);
         Assert.Equal(sent.Id, answer.Id);
+        Assert.InRange(answer.ReceivedAt, started, Stopwatch.GetTimestamp());
         var rest = plan.Skip(6).ToList();
         var cheap = ConditionReaction.Choose(s, st, rest, CraftCondition.Good);
         var q = Replanning.Quality(s, st, RaphaelSim.FromIds(answer.Actions)!, CraftCondition.Good);

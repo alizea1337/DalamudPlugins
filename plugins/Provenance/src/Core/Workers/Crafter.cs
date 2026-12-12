@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using Dalamud.Game.Chat;
@@ -93,7 +94,11 @@ internal sealed unsafe class Crafter
     /// A re-plan sent to Raphael for the step at <see cref="actionIndex"/>, waited for up to <see cref="Replanning.Wait"/>.
     /// <c>Refusal</c>: asked because the game refused the action at <see cref="actionIndex"/> (<see cref="Refusal"/>).
     /// </summary>
-    private (long Id, Task<ServeAnswer> Answer, DateTime Since, int Step, CraftReading Reading, bool Refusal)? replanning;
+    private readonly record struct PendingReplan(long Id, Task<ServeAnswer> Answer, DateTime Since, int Step, CraftReading Reading,
+        bool Refusal, long Started, int ActionsLeft);
+    private PendingReplan? replanning;
+    private readonly List<double> replanTimes = new();
+    private bool timingCraft;
     /// <summary>A re-plan began with actions that take no step (Heart and Soul): the actions up to here are on its step still, not re-planned again.</summary>
     private int replanCoversUntil = -1;
     /// <summary>Since when the Synthesis window's step number can't be read (default: it can).</summary>
@@ -279,7 +284,8 @@ internal sealed unsafe class Crafter
         macroHq = null;
         planned = null;
         plannedFor = null;
-        replanning = null;
+        EndReplan("dropped (new crafting list)");
+        SummariseReplans();
         DropReplanner("a new crafting list");
         watch = null;
         qualityNote = null;
@@ -1176,7 +1182,9 @@ internal sealed unsafe class Crafter
             addedAt = -1;
             // A re-plan still out from a craft that ended early: its answer isn't wanted.
             if (replanning is { } stale) raphael.Server.GiveUp(stale.Id);
-            replanning = null;
+            EndReplan("dropped (new synthesis)");
+            SummariseReplans();
+            timingCraft = watch != null;
             replanCoversUntil = -1;
             replannedFrom = -1;
             if (watch != null) WarmReplanner();
@@ -1317,7 +1325,7 @@ internal sealed unsafe class Crafter
             if (replanning is { } gone)
             {
                 raphael.Server.GiveUp(gone.Id);
-                replanning = null;
+                EndReplan("dropped (craft ended)");
             }
             Go(Step.WaitResult);
             return;
@@ -1505,6 +1513,7 @@ internal sealed unsafe class Crafter
                                       + $"simulator {w.PredictedQuality}{(w.Active ? "" : ", stopped: " + w.Stopped)}), planned {rotationQuality}");
             if (ConditionReaction.Summary(w.GoodReactions, w.ExcellentReactions, final, rotationQuality, w.Replans, w.OtherReactions, w.PoorReactions) is { } reacted) log(reacted, false);
         }
+        SummariseReplans();
         if (Current.Cosmic && (macro.Contains(StellarSteadyHand) || Current.UseLiveCharges && Current.SteadyHand > 0)) macro.Clear();
         DebugLog.Write("crafter", $"crafted {name} ({doneThisJob} of {Current.Crafts}), {actionsUsed} actions, rotation quality {LastQuality}, Steady Hand used {SteadyHandUsed}");
         Crafted?.Invoke(Current.Recipe);
@@ -1658,8 +1667,9 @@ internal sealed unsafe class Crafter
         if (replanning is { } waiting)
         {
             raphael.Server.GiveUp(waiting.Id);
-            replanning = null;
+            EndReplan("dropped (run ended)");
         }
+        SummariseReplans();
         DropReplanner(why);
     }
 
@@ -1730,14 +1740,60 @@ internal sealed unsafe class Crafter
                     blocked = "the synthesis step couldn't be read";
                     break;
             }
-        if (blocked == null && raphael.Server.Solve(serveKey!, from, condition) is { } sent)
+        if (blocked == null && SendReplan(from, condition, stepIndex, reading, false))
         {
-            replanning = (sent.Id, sent.Answer, DateTime.UtcNow, stepIndex, reading, false);
             Wait(0.05);
             return false;
         }
         CheapReaction(condition, blocked ?? "Raphael is busy");
         return true;
+    }
+
+    private bool SendReplan(in SimState from, CraftCondition condition, int step, CraftReading reading, bool refusal)
+    {
+        var started = Stopwatch.GetTimestamp();
+        var left = rotation.Count - actionIndex - (refusal ? 1 : 0);
+        if (raphael.Server.Solve(serveKey!, from, condition) is not { } sent)
+        {
+            LogReplan(step, condition, left, "refused (request not sent)", started, Stopwatch.GetTimestamp());
+            return false;
+        }
+        replanning = new(sent.Id, sent.Answer, DateTime.UtcNow, step, reading, refusal, started, left);
+        return true;
+    }
+
+    private void RecordAnswer(ServeAnswer answer)
+    {
+        // The process reader timestamps receipt. Waiting for the framework thread to poll can add several frames.
+        var elapsed = Stopwatch.GetElapsedTime(replanning!.Value.Started, answer.ReceivedAt);
+        var outcome = answer.Outcome != ServeOutcome.Solved ? $"refused ({answer.Outcome})"
+            : elapsed <= Replanning.Wait ? "answered in time" : "answered after the wait limit";
+        EndReplan(outcome, answer.ReceivedAt);
+    }
+
+    private void EndReplan(string outcome, long? ended = null)
+    {
+        if (replanning is not { } request) return;
+        LogReplan(request.Step, (CraftCondition)request.Reading.ConditionCode, request.ActionsLeft,
+            outcome, request.Started, ended ?? Stopwatch.GetTimestamp());
+        replanning = null;
+    }
+
+    private void LogReplan(int step, CraftCondition condition, int left, string outcome, long started, long ended)
+    {
+        var ms = Stopwatch.GetElapsedTime(started, ended).TotalMilliseconds;
+        replanTimes.Add(ms);
+        DebugLog.Write("crafter", $"re-plan step {step}, {condition}, {left} actions left: {outcome}, {ms:0.0} ms");
+    }
+
+    private void SummariseReplans()
+    {
+        if (!timingCraft && replanTimes.Count == 0) return;
+        DebugLog.Write("crafter", ReplanTiming.Summary(replanTimes) is { } t
+            ? $"re-plans: {t.Count}, min {t.Min:0.0} ms, median {t.Median:0.0} ms, max {t.Max:0.0} ms"
+            : "re-plans: 0");
+        replanTimes.Clear();
+        timingCraft = false;
     }
 
     /// <summary>How long the step number has been unreadable, counting this read (zero when it's readable).</summary>
@@ -1759,7 +1815,7 @@ internal sealed unsafe class Crafter
     /// </summary>
     private bool ReplanArrived(AtkUnitBase* synth)
     {
-        var (id, answer, since, step, requested, refusal) = replanning!.Value;
+        var (id, answer, since, step, requested, refusal, _, _) = replanning!.Value;
         var condition = (CraftCondition)requested.ConditionCode;
         var w = watch!;
         if (Current!.Cosmic)
@@ -1770,7 +1826,7 @@ internal sealed unsafe class Crafter
             if (validity != ReplanValidity.Current)
             {
                 raphael.Server.GiveUp(id);
-                replanning = null;
+                EndReplan(validity == ReplanValidity.StepChanged ? "dropped (step changed)" : "dropped (step readings changed)");
                 if (validity == ReplanValidity.StepChanged)
                 {
                     Fail(L("The synthesis step changed while planning. Finish this craft manually."), reviewResult: true);
@@ -1785,15 +1841,14 @@ internal sealed unsafe class Crafter
         if (!answer.IsCompleted)
         {
             if (DateTime.UtcNow - since < Replanning.Wait) { Wait(0.05); return false; }
-            replanning = null;
+            EndReplan("no answer within 6 seconds");
             raphael.Server.GiveUp(id);
             w.SolveFailed(condition);
             CheapReaction(condition, $"no answer within {Replanning.Wait.TotalSeconds:0} seconds");
             return true;
         }
-        replanning = null;
         var a = answer.Result;
-        var waited = (int)(DateTime.UtcNow - since).TotalMilliseconds;
+        RecordAnswer(a);
         if (a.Outcome != ServeOutcome.Solved)
         {
             w.SolveFailed(condition);
@@ -1804,7 +1859,7 @@ internal sealed unsafe class Crafter
         var state = Replanning.Summary(w.Predicted, w.Settings);
         if (w.Replan(condition, rest, a.Actions, out var quality, out var beaten, out var why) is not { } actions)
         {
-            DebugLog.Write("crafter", $"step {actionIndex + 1} is {condition}: re-planned in {waited} ms ({state}), not taken: {why} "
+            DebugLog.Write("crafter", $"step {actionIndex + 1} is {condition}: re-planned ({state}), not taken: {why} "
                                       + $"(predicted quality {w.Shown(quality)}, cheap reaction {w.Shown(beaten)})");
             CheapReaction(condition, "the re-plan wasn't taken");
             return true;
@@ -1818,7 +1873,7 @@ internal sealed unsafe class Crafter
             var lead = RaphaelSim.FromIds(actions) is { } sim ? Replanning.LeadingNonSteps(sim) : 0;
             if (lead > 0) replanCoversUntil = actionIndex + lead;
         }
-        DebugLog.Write("crafter", $"step {actionIndex + 1} is {condition}: re-planned in {waited} ms (Raphael {a.Ms} ms; {state}): "
+        DebugLog.Write("crafter", $"step {actionIndex + 1} is {condition}: re-planned (Raphael {a.Ms} ms; {state}): "
                                   + (changed ? $"{actions.Count} actions from here, {string.Join(" ", actions.Take(3).Select(CraftActions.Name))}…" : "the rotation stays")
                                   + $"; predicted quality {w.Shown(quality)}, cheap reaction {w.Shown(beaten)}");
         return true;
@@ -1839,10 +1894,9 @@ internal sealed unsafe class Crafter
         if (!Refusal.Replans(Current!.Cosmic, watchedAt == actionIndex && stepIndex >= 0, Essential.Contains(raphaelId), modelled, ready)) return false;
         w.RuleOut(raphaelId);
         var from = Replanning.WithoutSpecialist(w.Predicted, specialistRefused || GameState.Delineations < DelineationsPerCraft);
-        if (raphael.Server.Solve(serveKey!, from, stepCondition) is not { } sent) return false;
+        if (!SendReplan(from, stepCondition, stepIndex, ReadStep(synth), true)) return false;
         // A re-plan's cover of this step (Heart and Soul first) no longer stands.
         replanCoversUntil = -1;
-        replanning = (sent.Id, sent.Answer, DateTime.UtcNow, stepIndex, ReadStep(synth), true);
         DebugLog.Write("crafter", $"step {actionIndex + 1} is {stepCondition}: {CraftActions.Name(raphaelId)} refused, asking Raphael from {Replanning.Summary(w.Predicted, w.Settings)} without it");
         return true;
     }
@@ -1853,9 +1907,11 @@ internal sealed unsafe class Crafter
         var w = watch!;
         var expired = DateTime.UtcNow - since >= Replanning.Wait || answer.IsCompleted && !answer.IsCompletedSuccessfully;
         var oldTail = rotation.GetRange(actionIndex + 1, rotation.Count - actionIndex - 1);
-        var outcome = Refusal.Settle(w.Settings, w.Predicted, oldTail, answer.IsCompletedSuccessfully ? answer.Result : null, expired, condition);
+        var received = answer.IsCompletedSuccessfully ? answer.Result : null;
+        var outcome = Refusal.Settle(w.Settings, w.Predicted, oldTail, received, expired, condition);
         if (outcome.Step == RefusalStep.Wait) { Wait(0.05); return false; }
-        replanning = null;
+        if (received != null) RecordAnswer(received);
+        else EndReplan(answer.IsFaulted || answer.IsCanceled ? "refused" : "no answer within 6 seconds");
         if (outcome.Step == RefusalStep.Skip)
         {
             raphael.Server.GiveUp(id);
@@ -1868,7 +1924,7 @@ internal sealed unsafe class Crafter
         var lead = RaphaelSim.FromIds(outcome.Actions) is { } sim ? Replanning.LeadingNonSteps(sim) : 0;
         if (lead > 0) replanCoversUntil = actionIndex + lead;
         w.RefusalReplanned(condition);
-        DebugLog.Write("crafter", $"step {actionIndex + 1} is {condition}: re-planned after the refusal in {(int)(DateTime.UtcNow - since).TotalMilliseconds} ms: "
+        DebugLog.Write("crafter", $"step {actionIndex + 1} is {condition}: re-planned after the refusal: "
                                   + $"{outcome.Actions.Count} actions from here, {string.Join(" ", outcome.Actions.Take(3).Select(CraftActions.Name))}...; predicted quality {w.Shown(outcome.Quality)}");
         return true;
     }
@@ -2066,7 +2122,12 @@ internal sealed unsafe class Crafter
     private void Go(Step next, bool keepWait = false)
     {
         if (next == Step.Finished) Status = L("All crafts done");
-        if (next is Step.Finished or Step.Failed) DropReplanner(next == Step.Finished ? "all crafts done" : "crafting stopped");
+        if (next is Step.Finished or Step.Failed)
+        {
+            EndReplan("dropped (crafting stopped)");
+            SummariseReplans();
+            DropReplanner(next == Step.Finished ? "all crafts done" : "crafting stopped");
+        }
         step = next;
         preparation = null;
         submittedSetup = null;
