@@ -1292,6 +1292,31 @@ public class NavMoveTripPlannerTests
         Assert.Equal(underDeck, clear.Legs[0].Points[1]);
     }
 
+    [Theory]
+    [InlineData(6f, 15f)]
+    [InlineData(17f, 40f)]
+    public void ADriftingFlightRejoinsAheadOnlyOnACheckedAirSegment(float moved, float expectedZ)
+    {
+        var start = new Vector3(0, 20, 0);
+        var here = new Vector3(0.7f, 20, moved);
+        var first = new Vector3(0, 20, 15);
+        var goal = new Vector3(0, 20, 40);
+        var flight = new TripLeg(LegKind.Fly, [start, start, first, goal])
+            { Pinned = new HashSet<int> { 1, 2 }, Raised = [0, 0, 0, 0] };
+        var plan = new TripPlan([flight], false, "", null);
+        var request = Request(goal, mayFly: true, mounted: true) with { From = here, Flying = true };
+        var clear = plan.CheckDeparture(request, (_, _) => false, out _, (_, _) => true);
+        var leg = Assert.Single(clear.Legs);
+        Assert.Equal(here, leg.Points[0]);
+        Assert.Equal(expectedZ, leg.Points[1].Z);
+        Assert.Equal(leg.Points.Count, leg.Raised!.Count);
+        Assert.Equal(moved < 15 ? new[] { 1 } : [], leg.Pinned);
+        Assert.NotNull(plan.CheckDeparture(request, (_, _) => true, out _, (_, _) => true).Failure);
+        Assert.Equal(start, plan.CheckDeparture(request, (_, _) => false, out _, (_, _) => false).Legs[0].Points[1]);
+        var crossing = plan with { Legs = [flight with { Mode = AirMode.Either }] };
+        Assert.Equal(start, crossing.CheckDeparture(request, (_, _) => false, out _, (_, _) => true).Legs[0].Points[1]);
+    }
+
     [Fact]
     public void AReplannedFlightContinuesAheadWhenTheCharacterIsAlreadyOnItsFirstSegment()
     {

@@ -799,7 +799,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         var state = State();
         var request = original with { To = planningOwner.FloorHint != null ? planningOwner.To : original.To,
             From = player.Position, Mounted = state.Mounted, Flying = state.Flying, Diving = state.Diving };
-        plan = plan.CheckDeparture(request, FlightStartBlocked, out var walk);
+        plan = plan.CheckDeparture(request, FlightStartBlocked, out var walk, (a, b) => planningMaps?.AirTurnClear(a, b) == true);
         if (walk != null && ReferenceEquals(live.Request, planningOwner) && !Services.Condition[ConditionFlag.Swimming]
             && live.LaunchApproach(request, from => OpenGroundNear(from, null, launch: true)) is { } approach)
         {

@@ -437,6 +437,21 @@ public class NavSecondRouteTests
     }
 
     [Theory]
+    [InlineData(0, 197)]
+    [InlineData(0, 195.5f)]
+    [InlineData(3, 200)]
+    [InlineData(2, 198)]
+    public void AShortClearLandingApproachDoesNotAddASidewaysHookOrDoubleBack(float x, float z)
+    {
+        var before = new Vector3(0, 4, 176);
+        var end = new Vector3(0, 4, 200);
+        var free = new Vector3(x, 4, z);
+        var route = TripPlanner.FlightTo(new Sky(), AirPaths.Straight(before, end), free, AirMode.Fly);
+        Assert.Equal([before, free], route.Points.Select(p => p.Position));
+        Assert.Equal(Vector3.Distance(before, free), route.Length, 3);
+    }
+
+    [Theory]
     [InlineData(0, 0)]
     [InlineData(2.6f, 1)]
     [InlineData(8, 2)]
@@ -467,14 +482,18 @@ public class NavSecondRouteTests
     }
 
     [Fact]
-    public void ASecondFlightsSearchesCanBeStoppedByItsOwnTime()
+    public async Task ASecondFlightsSearchesCanBeStoppedByItsOwnTime()
     {
         // The second flight is an extra search, dropped when its share of the plan's time runs out: its flight searches get its own
         // token, so a search still running then stops instead of keeping a core busy for nothing.
         var sky = new Sky();
-        var plan = Plan(sky, Afar(), new TripVariation(3));
+        using var owner = new CancellationTokenSource();
+        var plan = await TripPlanner.Plan(sky, Afar(), owner.Token, variation: new TripVariation(3));
         Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.SecondFlight);
         Assert.NotEmpty(sky.Tokens);
+        Assert.Equal(sky.Flights, sky.Tokens.Count);
+        Assert.Contains(owner.Token, sky.Tokens);
+        Assert.Contains(sky.Tokens, t => t != owner.Token);
         Assert.All(sky.Tokens, t => Assert.True(t.CanBeCanceled));
     }
 
