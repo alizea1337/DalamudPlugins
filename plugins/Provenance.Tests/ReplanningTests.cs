@@ -16,6 +16,60 @@ public class ReplanningTests
     private static readonly RaphaelRequest Request = new(38104, 100, 5844, 5182, 572, true, false, null);
 
     [Fact]
+    public void Mission_time_protects_a_finish_from_extra_touches()
+    {
+        var s = RaphaelSimTests.Rotations[0].Item1;
+        var st = SimState.Start(s);
+        st.Progress = s.MaxProgress - 1;
+        st.Cp = 18; // Enough for Basic Touch, short of Delicate Synthesis.
+        var finish = new[] { SimAction.BasicSynthesis };
+        var touch = new[] { SimAction.BasicTouch, SimAction.BasicSynthesis };
+        const CraftCondition normal = CraftCondition.Normal;
+        Assert.True(Replanning.Accept(s, st, finish, touch, normal, null, out _, 2) > 0);
+        Assert.Equal(-1, Replanning.Accept(s, st, finish, touch, normal, null, out _, 1));
+        Assert.Equal(0, Replanning.Accept(s, st, touch, finish, normal, null, out _, 1));
+        Assert.Equal(0, Replanning.Accept(s, st, touch, finish, normal, null, out _, 0));
+        Assert.Equal(-1, Replanning.Accept(s, st, finish, [SimAction.BasicTouch], normal, null, out _, 0));
+        Assert.Equal(0, Replanning.Accept(s, st, touch, [.. finish, SimAction.BasicTouch], normal, null, out _, 1));
+        Assert.Null(ConditionReaction.Choose(s, st, finish, normal, true, 1));
+        var watch = new CraftWatch(s with { MaxProgress = 1 }, 0, s.MaxQuality, 995, true) { ActionBudget = 1 };
+        var ids = touch.Select(RaphaelSim.Id).ToList();
+        Assert.Equal(TimeSpan.Zero, watch.SolveWait(normal, ids, 3));
+        Assert.Equal(Replanning.Wait, watch.SolveWait(normal, ids.Take(1).ToList(), 3));
+        // Full CP lets Delicate Synthesis finish and gain quality in the same action.
+        Assert.Equal(RaphaelSim.Id(SimAction.DelicateSynthesis), watch.React(normal, ids)!.Value.Actions[0]);
+        watch.ActionBudget = 3;
+        Assert.Equal(TimeSpan.FromSeconds(3), watch.SolveWait(normal, ids, 3));
+        Assert.True(ConditionReaction.Choose(s, st, finish, normal, true, 2)!.ChosenQuality > 0);
+        Assert.Equal(0, ConditionReaction.Choose(s, st, touch, normal, true, 1)!.ChosenQuality);
+    }
+
+    [Fact]
+    public void Pending_solve_only_gets_the_time_spare_before_a_known_finish()
+    {
+        var s = RaphaelSimTests.Rotations[0].Item1 with { MaxProgress = 1 };
+        var watch = new CraftWatch(s, 0, s.MaxQuality, 995, true) { ActionBudget = 3 };
+        var plan = new[] { SimAction.BasicTouch, SimAction.BasicSynthesis, SimAction.Observe }.Select(RaphaelSim.Id).ToList();
+        Assert.Equal(TimeSpan.FromSeconds(3), watch.SolveWait(CraftCondition.Normal, plan, 2.6));
+        watch.ActionBudget = 2;
+        Assert.Equal(TimeSpan.Zero, watch.SolveWait(CraftCondition.Normal, plan, 3));
+        Assert.Equal(Replanning.Wait, watch.SolveWait(CraftCondition.Normal, plan.Take(1).ToList(), 3));
+        watch.ActionBudget = int.MaxValue;
+        Assert.Equal(Replanning.Wait, watch.SolveWait(CraftCondition.Normal, plan, 3));
+    }
+
+    [Fact]
+    public void Mission_budget_rounds_down_and_leaves_unknown_timers_unrestricted()
+    {
+        Assert.Equal(2, Replanning.ActionBudget(8.9, 2.6));
+        Assert.Equal(5, Replanning.ActionBudget(87, 3, 2, 10, 6));
+        Assert.Equal(int.MaxValue, Replanning.ActionBudget(null, 3, 2, 10, 6));
+        Assert.Equal(1, Replanning.ActionBudget(7, 4));
+        Assert.Equal(0, Replanning.ActionBudget(-1, 3));
+        Assert.Equal(int.MaxValue, Replanning.ActionBudget(null, 3));
+    }
+
+    [Fact]
     public void Prepare_takes_solve_s_options()
     {
         Assert.Equal("prepare --recipe-id 38104 --level 100 --stats 5844 5182 572 --manipulation", ServeProtocol.Prepare(Request));

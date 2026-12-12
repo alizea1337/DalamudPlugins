@@ -183,7 +183,12 @@ internal sealed unsafe class CosmicRun : IActivity
     {
         this.core = core;
         this.module = module;
-        crafter = new Crafter(core, Log);
+        crafter = new Crafter(core, Log)
+        {
+            MissionSecondsLeft = () => Mission is { } m && Game.Cosmic.ActiveMission == m.Id
+                ? CraftTimeLeft(m, Game.Cosmic.Score) - StellarGathering.ReportMarginSeconds
+                : null,
+        };
         buyer = new BookBuyer(core, Log) { BeforeExchange = SavePurchase };
         fortunes = new FortuneDrawer(Log);
         gatherer = new CosmicGatherer(core, Log, angler);
@@ -1216,7 +1221,7 @@ internal sealed unsafe class CosmicRun : IActivity
     }
 
     // A resumed mission may have only seconds left. The time this run started cannot replace the game's clock.
-    private double? MasteryTimeLeft(CosmicMission m, uint score)
+    private double? CraftTimeLeft(CosmicMission m, uint score)
         => resumed ? Game.Cosmic.GameSecondsLeft(m.TimeLimitAt(score)) : TimeLeft(m);
 
     private void CheckMasteryScore()
@@ -1228,7 +1233,7 @@ internal sealed unsafe class CosmicRun : IActivity
         var now = DateTime.UtcNow;
         var score = Game.Cosmic.Score;
         var supplies = CraftMasterySession.HasSupplies(m, item => GameState.BagCount(item));
-        if (EndMasteryWork(m, session.Next(score, MasteryTimeLeft(m, score), supplies, now, TimeUp()))) return;
+        if (EndMasteryWork(m, session.Next(score, CraftTimeLeft(m, score), supplies, now, TimeUp()))) return;
         // A score target replenishes the duty actions. Steady Hand comes from the balance shared with the Crafter page
         // (the slot's count when it can be read, else the allowance less the uses confirmed); Material Miracle from its slot.
         if (m.Action == StellarAction.SteadyHand) steadyHandLeft = core.SteadyHand.Balance.Left(m.ActionCharges);
@@ -1280,7 +1285,7 @@ internal sealed unsafe class CosmicRun : IActivity
             if (stopAfterCraft) { Finish(L("Stopped."), false); return; }
             var score = Game.Cosmic.Score;
             var plannedSeconds = crafter.PlannedActionCount * Math.Max(3, core.Config.Timings.SecondsPerAction);
-            if (EndMasteryWork(Mission!, preparing.BeforeSynthesis(score, MasteryTimeLeft(Mission!, score), plannedSeconds, DateTime.UtcNow, TimeUp()))) return;
+            if (EndMasteryWork(Mission!, preparing.BeforeSynthesis(score, CraftTimeLeft(Mission!, score), plannedSeconds, DateTime.UtcNow, TimeUp()))) return;
         }
         crafter.Tick();
         if (craftMastery != null && crafter.SynthesisUnderWay) craftMastery.SynthesisStarted(DateTime.UtcNow);

@@ -95,7 +95,7 @@ internal sealed unsafe class Crafter
     /// <c>Refusal</c>: asked because the game refused the action at <see cref="actionIndex"/> (<see cref="Refusal"/>).
     /// </summary>
     private readonly record struct PendingReplan(long Id, Task<ServeAnswer> Answer, DateTime Since, int Step, CraftReading Reading,
-        bool Refusal, long Started, int ActionsLeft);
+        bool Refusal, long Started, int ActionsLeft, TimeSpan WaitLimit);
     private PendingReplan? replanning;
     private readonly List<double> replanTimes = new();
     private bool timingCraft;
@@ -213,6 +213,17 @@ internal sealed unsafe class Crafter
     public int ActionCount => Steps.Count;
     /// <summary>The rotation ready for the next synthesis, including while its button is waiting to be pressed.</summary>
     public int PlannedActionCount => macro.Count;
+
+    /// <summary>Time available for the current synthesis, sampled on the framework thread.</summary>
+    public Func<double?>? MissionSecondsLeft { get; init; }
+
+    private int RemainingActions()
+    {
+        if (MissionSecondsLeft?.Invoke() is not { } seconds) return int.MaxValue;
+        var timings = core.Config.Timings;
+        return Replanning.ActionBudget(seconds, timings.SecondsPerAction, Current!.Crafts - doneThisJob - 1,
+            PlannedActionCount, timings.SecondsBetweenCrafts);
+    }
     /// <summary>The actions of the craft under way, or the rotation between crafts.</summary>
     private List<uint> Steps => MidCraft ? rotation : macro;
     public IReadOnlyList<CraftJob> Upcoming => pending.ToList();
@@ -1718,6 +1729,13 @@ internal sealed unsafe class Crafter
         // another craft used some): the prediction keeps what is left, so a re-plan or small edit spends no more.
         if (Current.Cosmic && SteadyHandSeen(Current) is { } seen && w.Predicted.SteadyHandCharges is var before && w.LimitSteadyHand(seen))
             DebugLog.Write("crafter", $"step {actionIndex + 1}: the mission now lends {w.Predicted.SteadyHandCharges} Steady Hand, the rest counted on {before}");
+        w.ActionBudget = RemainingActions();
+        var waitLimit = w.SolveWait(condition, rest, core.Config.Timings.SecondsPerAction);
+        if (waitLimit == TimeSpan.Zero)
+        {
+            CheapReaction(condition, "no spare action on the mission clock");
+            return true;
+        }
         // A Cosmic Normal step whose rest Raphael already solved from this state: nothing to ask.
         switch (Replanning.ForStep(Current.Cosmic, condition, w.Backed, w.FailedSolves))
         {
@@ -1746,7 +1764,7 @@ internal sealed unsafe class Crafter
                     blocked = "the synthesis step couldn't be read";
                     break;
             }
-        if (blocked == null && SendReplan(from, condition, stepIndex, reading, false))
+        if (blocked == null && SendReplan(from, condition, stepIndex, reading, false, waitLimit))
         {
             Wait(0.05);
             return false;
@@ -1755,7 +1773,7 @@ internal sealed unsafe class Crafter
         return true;
     }
 
-    private bool SendReplan(in SimState from, CraftCondition condition, int step, CraftReading reading, bool refusal)
+    private bool SendReplan(in SimState from, CraftCondition condition, int step, CraftReading reading, bool refusal, TimeSpan? waitLimit = null)
     {
         var started = Stopwatch.GetTimestamp();
         var left = rotation.Count - actionIndex - (refusal ? 1 : 0);
@@ -1764,7 +1782,7 @@ internal sealed unsafe class Crafter
             DebugLog.Write("crafter", $"re-plan step {step}, {condition}, {left} actions left: refused (request not sent)");
             return false;
         }
-        replanning = new(sent.Id, sent.Answer, DateTime.UtcNow, step, reading, refusal, started, left);
+        replanning = new(sent.Id, sent.Answer, DateTime.UtcNow, step, reading, refusal, started, left, waitLimit ?? Replanning.Wait);
         return true;
     }
 
@@ -1773,7 +1791,7 @@ internal sealed unsafe class Crafter
         // The process reader timestamps receipt. Waiting for the framework thread to poll can add several frames.
         var elapsed = Stopwatch.GetElapsedTime(replanning!.Value.Started, answer.ReceivedAt);
         var outcome = answer.Outcome != ServeOutcome.Solved ? $"refused ({answer.Outcome})"
-            : elapsed <= Replanning.Wait ? "answered in time" : "answered after the wait limit";
+            : elapsed <= replanning.Value.WaitLimit ? "answered in time" : "answered after the wait limit";
         EndReplan(outcome, answer.ReceivedAt);
     }
 
@@ -1821,7 +1839,7 @@ internal sealed unsafe class Crafter
     /// </summary>
     private bool ReplanArrived(AtkUnitBase* synth)
     {
-        var (id, answer, since, step, requested, refusal, _, _) = replanning!.Value;
+        var (id, answer, since, step, requested, refusal, _, _, waitLimit) = replanning!.Value;
         var condition = (CraftCondition)requested.ConditionCode;
         var w = watch!;
         if (Current!.Cosmic)
@@ -1844,13 +1862,14 @@ internal sealed unsafe class Crafter
             }
         }
         if (refusal) return RefusalArrived(id, answer, since, condition);
+        if (!answer.IsCompleted && DateTime.UtcNow - since < waitLimit) { Wait(0.05); return false; }
+        w.ActionBudget = RemainingActions();
         if (!answer.IsCompleted)
         {
-            if (DateTime.UtcNow - since < Replanning.Wait) { Wait(0.05); return false; }
-            EndReplan("no answer within 6 seconds");
+            EndReplan($"no answer within {waitLimit.TotalSeconds:0.##} seconds");
             raphael.Server.GiveUp(id);
             w.SolveFailed(condition);
-            CheapReaction(condition, $"no answer within {Replanning.Wait.TotalSeconds:0} seconds");
+            CheapReaction(condition, $"no answer within {waitLimit.TotalSeconds:0.##} seconds");
             return true;
         }
         var a = answer.Result;

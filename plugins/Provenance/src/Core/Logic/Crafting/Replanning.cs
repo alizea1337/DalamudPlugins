@@ -213,21 +213,41 @@ public static class Replanning
         return st;
     }
 
+    /// <summary>Estimate from the mission clock using the same three-second floor as the pre-craft check.</summary>
+    public static int ActionBudget(double? seconds, double secondsPerAction, int repeats = 0, int plannedActions = 0, double between = 0)
+    {
+        if (seconds is not { } left || !double.IsFinite(left) || !double.IsFinite(secondsPerAction) || !double.IsFinite(between)) return int.MaxValue;
+        var perAction = Math.Max(3, secondsPerAction);
+        // Only reserve a rotation for the same recipe. Later recipes can need quite different plans.
+        left -= Math.Max(0, repeats) * (plannedActions * perAction + Math.Max(0, between));
+        return (int)Math.Clamp(left / perAction, 0, int.MaxValue);
+    }
+
+    // Never trade a finish for a partial craft. When time is short, get back within budget
+    // or minimise the overrun. Among fitting plans, maximise quality then save actions.
+    internal static bool Better(int quality, int used, int otherQuality, int otherUsed, int budget)
+    {
+        if (quality < 0) return false;
+        if (otherQuality < 0) return true;
+        if (used != otherUsed && Math.Max(used, otherUsed) > budget) return used < otherUsed;
+        return quality > otherQuality || quality == otherQuality && used < otherUsed;
+    }
+
     /// <summary>
-    /// Whether Raphael's new rest of the rotation is taken: it must finish, and by the simulator's count end with more
-    /// quality than the cheap reaction would (or the plan, when the cheap reaction keeps it), or as much in fewer actions.
+    /// Whether Raphael's new rest of the rotation is taken: it must finish and beat the local choice on
+    /// estimated overrun, then quality, then actions used.
     /// Returns its quality, or -1 when it isn't taken.
     /// </summary>
     /// <param name="rest">The rotation from this step on as it stands.</param>
     /// <param name="cheap">What the cheap reaction would do here (null: keep the plan).</param>
     public static int Accept(SimSettings s, in SimState st, IReadOnlyList<SimAction> rest, IReadOnlyList<SimAction> replanned, CraftCondition c,
-        ReactionChoice? cheap, out int beaten)
+        ReactionChoice? cheap, out int beaten, int budget = int.MaxValue)
     {
         beaten = Quality(s, st, cheap?.Rest ?? rest, c, out var otherUsed);
         if (cheap != null) beaten = cheap.ChosenQuality;
         var used = 0;
         var q = replanned.Count == 0 ? -1 : Quality(s, st, replanned, c, out used);
-        return q >= 0 && (q > beaten || q == beaten && used < otherUsed) ? q : -1;
+        return Better(q, used, beaten, otherUsed, budget) ? q : -1;
     }
 
     /// <summary>

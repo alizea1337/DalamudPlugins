@@ -66,7 +66,8 @@ public sealed record ReactionChoice(IReadOnlyList<SimAction> Rest, string Edit, 
 /// is tried (Precise Touch, Tricks of the Trade or Intensive Synthesis in place of or before the planned action, or any
 /// one of the next eight planned actions pulled forward; on a Poor step only the pulled-forward ones can be used). Each
 /// is simulated under the step's condition with Normal steps after it (the step after an Excellent one is always Poor);
-/// the best final quality that still finishes wins, ties keep the plan. Quality above what the rotation aims for (the
+/// the best final quality that still finishes wins. Ordinary ties keep the plan. Cosmic edits prefer a finish
+/// within the mission budget and break quality ties by speed. Quality above what the rotation aims for (the
 /// target of a collectable, the recipe's most) counts for nothing.
 /// </summary>
 public static class ConditionReaction
@@ -99,13 +100,6 @@ public static class ConditionReaction
             if (RaphaelSim.UsesStep(plan[i])) c = CraftConditions.AfterStep(c);
         }
         return st.Progress >= s.MaxProgress ? Math.Min(st.Quality, s.MaxQuality) : -1;
-    }
-
-    /// <summary>The quality a candidate reaches: its first action under <paramref name="c"/>, the rest after it; -2 when its first action can't be used here.</summary>
-    private static int Evaluate(SimSettings s, in SimState st, IReadOnlyList<SimAction> candidate, CraftCondition c)
-    {
-        if (candidate.Count == 0 || !RaphaelSim.UsesStep(candidate[0]) || !RaphaelSim.TryUse(st, candidate[0], c, s, out var n)) return -2;
-        return FinalQuality(s, n, candidate, 1, CraftConditions.AfterStep(c));
     }
 
     /// <summary>A replacement, an insertion, an action brought forward, or two planned actions exchanged.</summary>
@@ -160,21 +154,23 @@ public static class ConditionReaction
     /// The best finishing edit found by the bounded search. Ordinary recipes search Good, Excellent and Poor steps;
     /// Cosmic recipes consider their current condition and the expanded action choices on each advancing step.
     /// </summary>
-    public static ReactionChoice? Choose(SimSettings s, SimState st, IReadOnlyList<SimAction> rest, CraftCondition c, bool expert = false)
+    public static ReactionChoice? Choose(SimSettings s, SimState st, IReadOnlyList<SimAction> rest, CraftCondition c, bool expert = false, int budget = int.MaxValue)
     {
         if (!(expert || IsSpecial(c)) || rest.Count == 0 || !RaphaelSim.UsesStep(rest[0])) return null;
-        var kept = Evaluate(s, st, rest, c);
+        var kept = Replanning.Quality(s, st, rest, c, out var bestUsed);
         var bestQuality = kept;
         (Candidate Edit, List<SimAction> Actions)? best = null;
         foreach (var cand in Candidates(rest, expert, c))
         {
             var actions = cand.Apply(rest);
-            var q = Evaluate(s, st, actions, c);
+            if (!RaphaelSim.UsesStep(actions[0])) continue;
+            var q = Replanning.Quality(s, st, actions, c, out var used);
             // Only an edit that still finishes the item.
-            if (q > bestQuality && q >= 0)
+            if (expert ? Replanning.Better(q, used, bestQuality, bestUsed, budget) : q > bestQuality && q >= 0)
             {
                 best = (cand, actions);
                 bestQuality = q;
+                bestUsed = used;
             }
         }
         return best is { } b ? new ReactionChoice(b.Actions, b.Edit.Describe(rest), kept, bestQuality, b.Edit.Pulled == 0) : null;

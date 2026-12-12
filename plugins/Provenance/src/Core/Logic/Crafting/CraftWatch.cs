@@ -271,10 +271,24 @@ public sealed class CraftWatch
     public bool RestReachesCap(CraftCondition condition, IReadOnlyList<uint> rest)
         => RaphaelSim.FromIds(rest) is { } plan && Replanning.Quality(settings, predicted, plan, condition) >= settings.MaxQuality;
 
+    /// <summary>Remaining actions estimated from the current mission timer. Unrestricted without a timer.</summary>
+    public int ActionBudget { get; set; } = int.MaxValue;
+
+    /// <summary>Give the solver only whole spare actions worth of time. Keep the full rescue wait without a known finish.</summary>
+    public TimeSpan SolveWait(CraftCondition condition, IReadOnlyList<uint> rest, double secondsPerAction)
+    {
+        var perAction = Math.Max(3, secondsPerAction);
+        if ((ActionBudget - rest.Count) * perAction >= Replanning.Wait.TotalSeconds
+            || RaphaelSim.FromIds(rest) is not { } plan
+            || Replanning.Quality(settings, predicted, plan, condition, out var used) < 0) return Replanning.Wait;
+        var spare = Math.Max(0, ActionBudget - used);
+        return TimeSpan.FromSeconds(Math.Min(Replanning.Wait.TotalSeconds, spare * perAction));
+    }
+
     /// <summary>What the cheap reaction would do on this step (nothing counted).</summary>
     private ReactionChoice? Cheap(CraftCondition condition, IReadOnlyList<uint> rest)
         => !Active || !Special(condition) || RaphaelSim.FromIds(rest) is not { } plan ? null
-            : ConditionReaction.Choose(settings, predicted, plan, condition, expert || Miracle);
+            : ConditionReaction.Choose(settings, predicted, plan, condition, expert || Miracle, ActionBudget);
 
     private void Count(CraftCondition condition)
     {
@@ -305,13 +319,15 @@ public sealed class CraftWatch
             why = "it has an action the simulator doesn't know";
             return null;
         }
-        quality = Replanning.Accept(settings, predicted, plan, actions, condition, Cheap(condition, rest), out beaten);
+        quality = Replanning.Accept(settings, predicted, plan, actions, condition, Cheap(condition, rest), out beaten, ActionBudget);
         if (quality < 0)
         {
             quality = Replanning.Quality(settings, predicted, actions, condition);
             if (quality >= 0 && replanned.SequenceEqual(rest)) SolveTaken(condition);
             else SolveFailed(condition);
-            why = quality < 0 ? "the simulator says it doesn't finish" : "the simulator says the cheap reaction does as well, in as few actions";
+            why = quality < 0 ? "the simulator says it doesn't finish"
+                : quality > beaten ? "the longer re-plan exceeds the mission time budget"
+                : "the simulator says the cheap reaction does as well, in as few actions";
             return null;
         }
         if (!replanned.SequenceEqual(rest))
