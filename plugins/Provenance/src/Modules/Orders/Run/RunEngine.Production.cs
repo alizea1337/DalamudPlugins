@@ -174,7 +174,8 @@ internal sealed partial class RunEngine
             if (postDrop && run.Hunt.CheckDeadline(scene ? CalmInterruption.Unobserved : null)) { HoldHuntFailure(); return; }
             // Only asked once a stop is pending: it scans the object table.
             var defending = guard.Stopping && run.Active && run.Stage == RunStage.Hunt && run.Hunt.Defending;
-            var decision = guard.Next(DateTime.UtcNow, scene, synthesis, fishing, postDrop, defending);
+            var decision = guard.Next(DateTime.UtcNow, scene, synthesis, fishing, postDrop, defending,
+                finalRepair: run.Active && run.Crafting && run.Crafter.FinalRepairPending);
             if (decision == ProductionAction.FinishHunt)
             {
                 run.Hunt.RequestPause();
@@ -320,7 +321,8 @@ internal sealed partial class RunEngine
                 if (run.Stage == RunStage.Gather) departure = run.Gather.StopAtNode(DateTimeOffset.UtcNow, run.worker == Worker.Land);
                 if (run.Stage == RunStage.ToPlace || run.placeBetween) run.Home.Cancel();
             }
-            if (run.Active && run.Crafting && run.Crafter.SynthesisUnderWay) run.Crafter.RequestPause();
+            if (run.Active && run.Crafting && (run.Crafter.SynthesisUnderWay || run.Crafter.FinalRepairPending))
+                run.Crafter.RequestPause();
             stoppingWithRod = run.ReelingIn || (run.fishBegun && run.Fish.HandlingCatch && run.Fish.GearOut);
             if (stoppingWithRod && !run.ReelingIn) run.Fish.RequestPause();
             Tick();

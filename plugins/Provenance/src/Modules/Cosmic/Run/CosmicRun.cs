@@ -455,7 +455,7 @@ internal sealed unsafe class CosmicRun : IActivity
             Finish(reason, problem);
             return;
         }
-        if (Crafting && crafter.MidCraft && !problem && !Paused)
+        if (Crafting && crafter.FinishingCraft && !problem && !Paused)
         {
             stopAfterCraft = true;
             crafter.RequestPause();

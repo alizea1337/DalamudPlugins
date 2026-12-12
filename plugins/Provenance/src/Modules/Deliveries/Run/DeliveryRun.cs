@@ -207,7 +207,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     {
         reason ??= L("Stopped.");
         if (!Active) return;
-        if (step == Step.Craft && crafter.MidCraft && !problem && !Paused)
+        if (step == Step.Craft && crafter.FinishingCraft && !problem && !Paused)
         {
             stopReason = reason;
             crafter.RequestPause();

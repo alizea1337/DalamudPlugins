@@ -32,12 +32,18 @@ internal sealed class RecipeProductionGuard
         => defending || postDrop ? ProductionAction.Wait : ProductionAction.Stop;
 
     /// <param name="defending">The hunter is fighting off something that attacked the party (only read once a stop is asked for).</param>
-    public ProductionAction Next(DateTime now, bool sceneBusy, bool synthesis, bool fishing, bool postDrop = false, bool defending = false)
+    public ProductionAction Next(DateTime now, bool sceneBusy, bool synthesis, bool fishing, bool postDrop = false, bool defending = false, bool finalRepair = false)
     {
         // Leaving an attacker mid-fight would let a trip, a job change or a sale start in combat, so before the last drop a stop
         // waits for that fight, within the same two-minute stop deadline (the hunter's own limit on one fight is two minutes too).
         var fight = Stopping && defending && !postDrop && !synthesis && !fishing;
-        if (Stopping && !synthesis && !fishing && !postDrop && !fight) return ProductionAction.Stop;
+        if (Stopping && !synthesis && !fishing && !postDrop && !fight)
+        {
+            // The result already counted. Allow its repair within the original stop deadline
+            // without treating the item as unconfirmed if time runs out.
+            if (!finalRepair || now >= stopBy) return ProductionAction.Stop;
+            return sceneBusy ? ProductionAction.Wait : ProductionAction.FinishCraft;
+        }
         if (now >= stopBy) return postDrop ? ProductionAction.HuntTimedOut : fight ? ProductionAction.FightTimedOut : ProductionAction.StopTimedOut;
         if (sceneBusy)
         {

@@ -191,14 +191,14 @@ internal sealed partial class RunEngine
         continueQueueFor = null;
         if (!Active) return;
         reason ??= L("Stopped.");
-        // A craft or a materia extraction between crafts under way finishes first (no lost materials, no window left open).
-        if (!now && Crafting && (Crafter.MidCraft || Crafter.ExtractingMateria))
+        // Allow a craft, its final repair or materia extraction to finish before a normal stop.
+        if (!now && Crafting && (Crafter.FinishingCraft || Crafter.ExtractingMateria))
         {
             pendingStop = reason;
             pendingStopProblem = problem;
             Crafter.RequestPause();
             Phase = RunPhase.Stopping;
-            if (Crafter.MidCraft)
+            if (Crafter.FinishingCraft)
             {
                 Headline = L("Stopping after this craft");
                 Add(L("Stopping once the current craft is finished."), problem);

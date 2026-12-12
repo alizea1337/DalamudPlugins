@@ -116,6 +116,25 @@ public sealed class RecipeProductionGuardTests
     }
 
     [Fact]
+    public void Stopping_after_the_last_result_keeps_ticking_the_repair_without_reopening_synthesis()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start);
+        Assert.Equal(ProductionAction.FinishCraft, guard.Next(Start, false, synthesis: true, fishing: false));
+        Assert.Equal(ProductionAction.FinishCraft, guard.Next(Start.AddSeconds(1), false, false, false, finalRepair: true));
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start.AddSeconds(2), true, false, false, finalRepair: true));
+        Assert.Equal(ProductionAction.Stop, guard.Next(Start.AddSeconds(3), false, false, false, finalRepair: false));
+    }
+
+    [Fact]
+    public void The_final_repair_cannot_extend_the_stop_deadline_or_invalidate_a_confirmed_result()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start);
+        Assert.Equal(ProductionAction.Stop, guard.Next(Start.AddMinutes(2), true, false, false, finalRepair: true));
+    }
+
+    [Fact]
     public void Stopping_an_errand_releases_it_immediately_even_in_a_busy_scene()
     {
         var guard = new RecipeProductionGuard();

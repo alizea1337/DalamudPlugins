@@ -297,7 +297,7 @@ internal sealed unsafe class TribeRun : IActivity
     {
         if (!Active) return;
         reason ??= L("Stopped.");
-        if (crafting && crafter.MidCraft && !problem && !Paused)
+        if (crafting && crafter.FinishingCraft && !problem && !Paused)
         {
             stopReason = reason;
             crafter.RequestPause();
