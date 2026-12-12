@@ -322,7 +322,7 @@ internal sealed partial class RunEngine
                 if (run.Stage == RunStage.ToPlace || run.placeBetween) run.Home.Cancel();
             }
             if (run.Active && run.Crafting && (run.Crafter.SynthesisUnderWay || run.Crafter.FinalRepairPending))
-                run.Crafter.RequestPause();
+                run.Crafter.RequestPause(stopping: true);
             stoppingWithRod = run.ReelingIn || (run.fishBegun && run.Fish.HandlingCatch && run.Fish.GearOut);
             if (stoppingWithRod && !run.ReelingIn) run.Fish.RequestPause();
             Tick();

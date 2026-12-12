@@ -42,6 +42,29 @@ public sealed class CraftRepairTests
         Assert.Equal(RepairStep.Repair, CraftRepair.Next(20, 19, recipeDone: true));
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(20, 20)]
+    [InlineData(20, 100)]
+    public void Stopping_after_the_last_confirmed_piece_can_archive_even_with_an_open_synthesis(int threshold, int condition)
+    {
+        var next = CraftRepair.Next(threshold, condition, recipeDone: true);
+        Assert.True(CraftRepair.CanArchiveOnPause(next, pauseRequested: true, leaveStanceOnPause: false));
+    }
+
+    [Fact]
+    public void Only_a_plain_pause_can_archive_without_waiting_for_synthesis()
+    {
+        var repair = CraftRepair.Next(20, 19, recipeDone: true);
+        var repeat = CraftRepair.Next(20, 20, recipeDone: false);
+        var finished = CraftRepair.Next(20, 20, recipeDone: true);
+        Assert.False(CraftRepair.CanArchiveOnPause(repair, pauseRequested: true, leaveStanceOnPause: false));
+        Assert.False(CraftRepair.CanArchiveOnPause(repeat, pauseRequested: true, leaveStanceOnPause: false));
+        Assert.False(CraftRepair.CanArchiveOnPause(repeat, pauseRequested: false, leaveStanceOnPause: false));
+        Assert.False(CraftRepair.CanArchiveOnPause(finished, pauseRequested: false, leaveStanceOnPause: false));
+        Assert.False(CraftRepair.CanArchiveOnPause(finished, pauseRequested: true, leaveStanceOnPause: true));
+    }
+
     [Fact]
     public void A_failed_final_repair_is_archived_before_pausing_and_cannot_repeat_on_resume()
     {

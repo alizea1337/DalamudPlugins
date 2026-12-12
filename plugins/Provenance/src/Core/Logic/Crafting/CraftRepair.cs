@@ -30,13 +30,17 @@ internal sealed class CraftRepair
     public static CraftHandoff Handoff(int done, int? total, bool pauseRequested)
         => done >= total ? CraftHandoff.FinishRecipe : pauseRequested ? CraftHandoff.Pause : CraftHandoff.Continue;
 
-    public static bool Due(int threshold, float condition) => threshold > 0 && condition < threshold;
+    private static bool Due(int threshold, float condition) => threshold > 0 && condition < threshold;
 
     // A paused player may have mounted or changed job. There is no craft left to dismount for or defer.
     public static bool SkipFinal(bool recipeDone, bool sameJob, bool mounted) => recipeDone && (!sameJob || mounted);
 
     public static RepairStep Next(int threshold, float condition, bool recipeDone)
         => Due(threshold, condition) ? RepairStep.Repair : recipeDone ? RepairStep.NextRecipe : RepairStep.Ready;
+
+    // A plain pause needs no game input. A handover to gathering may have to close the log.
+    public static bool CanArchiveOnPause(RepairStep next, bool pauseRequested, bool leaveStanceOnPause)
+        => next == RepairStep.NextRecipe && pauseRequested && !leaveStanceOnPause;
 
     // Before more pieces, stop on a failed repair. A different recipe checks its own gear after switching jobs.
     public static RepairStep Failure(bool recipeDone) => recipeDone ? RepairStep.Warn : RepairStep.Fail;

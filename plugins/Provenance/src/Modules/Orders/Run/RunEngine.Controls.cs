@@ -196,7 +196,7 @@ internal sealed partial class RunEngine
         {
             pendingStop = reason;
             pendingStopProblem = problem;
-            Crafter.RequestPause();
+            Crafter.RequestPause(stopping: !handBack);
             Phase = RunPhase.Stopping;
             if (Crafter.FinishingCraft)
             {

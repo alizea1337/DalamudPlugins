@@ -325,7 +325,12 @@ internal sealed unsafe class Crafter
     }
 
     /// <summary>Pause after the craft that's under way (or right away between crafts).</summary>
-    public void RequestPause() => pauseRequested = true;
+    public void RequestPause(bool stopping = false)
+    {
+        pauseRequested = true;
+        // A stop cancels a pending handover. There is no gathering job to close the log for.
+        if (stopping && FinishingCraft) leaveStanceOnPause = false;
+    }
 
     /// <summary>Pause after the current craft and close the crafting log, so gathering can take over.</summary>
     public void RequestYield()
@@ -1669,20 +1674,28 @@ internal sealed unsafe class Crafter
     private void AfterCraft()
     {
         if (Handoff == CraftHandoff.Pause) { Pause(); return; }
-        if (WaitForSynthesis()) return;
-        if (GameState.CurrentJob != Current!.Recipe.Job.ClassJobId())
+
+        // Only a counted synthesis reaches this point, after the inventory and gear have had time to settle.
+        var sameJob = GameState.CurrentJob == Current!.Recipe.Job.ClassJobId();
+        var threshold = sameJob ? core.Config.Crafting.RepairBelow : 0;
+        var condition = threshold > 0 ? GameState.LowestGearCondition() : 100;
+        var repair = CraftRepair.Next(threshold, condition, doneThisJob >= Current.Crafts);
+        var archiveOnPause = CraftRepair.CanArchiveOnPause(repair, pauseRequested, leaveStanceOnPause);
+        if (!archiveOnPause && WaitForSynthesis()) return;
+
+        if (repair == RepairStep.NextRecipe)
         {
-            if (FinalRepairPending && core.Config.Crafting.RepairBelow > 0)
+            if (!sameJob && core.Config.Crafting.RepairBelow > 0)
                 DebugLog.Write("crafter", "skipped final repair check after a job change");
-            Go(doneThisJob < Current.Crafts ? Step.SwitchJob : Step.NextRecipe);
+            // Archive and pause together so a resume cannot start new work past the synthesis check.
+            if (archiveOnPause) NextRecipe();
+            else Go(Step.NextRecipe);
             return;
         }
-        // Only a counted synthesis reaches this point, after the inventory and gear have had time to settle.
-        var threshold = core.Config.Crafting.RepairBelow;
-        if (threshold > 0 && CraftRepair.Due(threshold, GameState.LowestGearCondition())) { Go(Step.Repair); return; }
+        if (!sameJob) { Go(Step.SwitchJob); return; }
+        if (repair == RepairStep.Repair) { Go(Step.Repair); return; }
         // A dropped rotation (the mission's Steady Hand uses changed) is worked out again before the next craft.
-        var next = doneThisJob >= Current.Crafts ? Step.NextRecipe
-            : RefreshDue() ? Step.Consumables
+        var next = RefreshDue() ? Step.Consumables
             : macro.Count == 0 ? Step.Solve : Step.Ingredients;
         Go(next, keepWait: true);
     }
