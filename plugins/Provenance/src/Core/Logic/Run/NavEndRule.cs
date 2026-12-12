@@ -1,8 +1,10 @@
+using Provenance.Core.Logic.Nav.Move;
+
 namespace Provenance.Core.Logic.Run;
 
 /// <summary>What Travel does after Provenance's own navigation ended a walk without arriving.</summary>
 /// <remarks><see cref="UnstickPastNewWay"/>: the unsticking, starting past its first step (another way), which the trip already took.</remarks>
-internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, UnstickPastNewWay, TeleportAndAskAgain, GiveUp }
+internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, UnstickPastNewWay, TeleportAndAskAgain, OtherLaunch, LandNearby, GiveUp }
 
 /// <summary>
 /// The navigator's reason decides. A passing one (the map still being built, a zone change) is asked again. A stop on the way
@@ -17,6 +19,17 @@ internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, UnstickPastNewWay
 /// </summary>
 internal static class NavEndRule
 {
+    public static NavEndStep After(NavFailure failure, bool giveUpOnMapAnswer, bool canTeleport, bool unsticking, bool triedLaunch)
+    {
+        if (!failure.ByPlayer && !failure.Retryable)
+        {
+            if (failure.TakeOffRefused) return triedLaunch ? NavEndStep.GiveUp : NavEndStep.OtherLaunch;
+            if (failure.LandingRefused) return NavEndStep.LandNearby;
+        }
+        return After(failure.ByPlayer, failure.Retryable, failure.MapAnswer, giveUpOnMapAnswer, canTeleport,
+            unsticking, failure.SteppedAside, failure.NoHeadway);
+    }
+
     /// <param name="steppedAside">The trip stepped aside and planned again on its own before it stopped (<see cref="Nav.Move.NavFailure.SteppedAside"/>).</param>
     public static NavEndStep After(bool byPlayer, bool retryable, bool mapAnswer, bool giveUpOnMapAnswer, bool canTeleport, bool unsticking = false,
         bool steppedAside = false, bool noHeadway = false)

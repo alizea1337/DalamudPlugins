@@ -9,6 +9,19 @@ namespace Provenance.Tests;
 
 public class TravelLegTests
 {
+    [Fact]
+    public void OnlyANearbyRaisedTargetMayBeCheckedFromBelowAfterTheWalk()
+    {
+        static bool Check(float rise, NavFailure? failure = null) =>
+            TravelLeg.CheckFromBelow(Vector3.Zero, new(3, rise, 0), 2, failure);
+        Assert.True(Check(4));
+        Assert.True(Check(4, new("no stairs", MapAnswer: true)));
+        Assert.False(Check(4, new("stop", ByPlayer: true)));
+        Assert.False(Check(4, new("wait", Retryable: true)));
+        Assert.False(Check(-4));
+        Assert.False(Check(2));
+        Assert.False(Check(5));
+    }
     [Theory]
     [InlineData(128, 129, 128, true)]  // Limsa: already on the Upper Decks
     [InlineData(129, 129, 128, false)] // still approaching the main crystal

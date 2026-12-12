@@ -57,6 +57,15 @@ public static class Landing
         }
     }
 
+    public static Vector3? OpenApproach(Vector3 floor, IEnumerable<Vector3> candidates,
+        Func<Vector3, bool> roofOver, Func<Vector3, Vector3, bool> walkable)
+    {
+        foreach (var spot in candidates)
+            if (MathF.Abs(spot.Y - floor.Y) <= 2f && Flat(spot, floor) >= 3f
+                && walkable(spot, floor) && walkable(floor, spot) && !roofOver(spot)) return spot;
+        return null;
+    }
+
     /// <summary>The character is right above the spot: getting off in the air brings it straight down onto it.</summary>
     public static bool RightAboveIt(Vector3 me, Vector3 spot) => Flat(me, spot) < RightAbove;
 

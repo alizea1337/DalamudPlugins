@@ -1200,6 +1200,22 @@ public class NavMoveDriverTests
     }
 
     [Fact]
+    public void TwoRefusedTakeOffsReachTravelAsALaunchFailureOnly()
+    {
+        var goal = new Vector3(0, 0, 100);
+        var driver = new TripDriver();
+        driver.Go(new TripRequest(Vector3.Zero, goal, 1, true, true, true, false, false), Zone, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, goal])], false, "", null), 0);
+        for (double t = 0; t < 30 && driver.Busy; t += Frame)
+            driver.Tick(new NavWorld(new TripSense(t, Vector3.Zero, 0, Mounted: true, Flying: false, Diving: false, Busy: false), Zone));
+        Assert.False(driver.Busy);
+        Assert.True(driver.Failure!.TakeOffRefused, driver.Failure.Text);
+        Assert.False(driver.Failure.LandingRefused);
+        Assert.False(driver.Failure.NoHeadway);
+        Assert.False(driver.Failure.Retryable);
+    }
+
+    [Fact]
     public void TwoRefusedLandingsAskForAirRecoveryOnly()
     {
         var spot = new Vector3(0, 0, 50);

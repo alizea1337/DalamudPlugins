@@ -949,7 +949,9 @@ internal sealed unsafe class Gatherer
     {
         if (Navigator.Busy) { Status = L("Flying down to the ground"); return; }
         var inFlight = Services.Condition[ConditionFlag.InFlight];
-        switch (landing.Next(inFlight, me.Position.Y - live.Position.Y > 3f, landingForCordial))
+        var alternate = landing.CanTryFloor(inFlight, Navigator.Failure)
+            ? Navigator.OpenGroundNear(Catalog.Gather.StandFor(live.BaseId, live.Position)) : null;
+        switch (landing.Next(inFlight, me.Position.Y - live.Position.Y > 3f, landingForCordial, floorAvailable: alternate.HasValue))
         {
             case LandingStep.Press:
                 Status = inFlight ? L("Landing") : L("Dismounting");
@@ -961,6 +963,12 @@ internal sealed unsafe class Gatherer
                 DebugLog.Write("gather", "landing fallback: routing to the node's stand");
                 Status = L("Flying down to the node");
                 Navigator.MoveTo(Catalog.Gather.StandFor(live.BaseId, live.Position), true, mayMount: false);
+                Wait(0.5);
+                return;
+            case LandingStep.RouteToFloor:
+                DebugLog.Write("gather", "landing fallback: trying open ground joined to the stand");
+                Status = L("Flying down to the ground");
+                Navigator.MoveCloseTo(alternate!.Value, true, 1f, mayMount: false, exactLanding: true);
                 Wait(0.5);
                 return;
             case LandingStep.Fail:

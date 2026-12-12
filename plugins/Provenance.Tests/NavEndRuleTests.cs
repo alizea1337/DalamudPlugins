@@ -1,3 +1,4 @@
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Run;
 using Xunit;
 
@@ -5,6 +6,21 @@ namespace Provenance.Tests;
 
 public sealed class NavEndRuleTests
 {
+    [Fact]
+    public void OnlyAnExhaustedLaunchGetsOneAlternateTakeOffPoint()
+    {
+        static NavEndStep Next(NavFailure failure, bool tried = false) =>
+            NavEndRule.After(failure, false, true, false, tried);
+        var refused = new NavFailure("launch", TakeOffRefused: true);
+        Assert.Equal(NavEndStep.OtherLaunch, Next(refused));
+        Assert.Equal(NavEndStep.GiveUp, Next(refused, true));
+        Assert.Equal(NavEndStep.StoppedByPlayer, Next(refused with { ByPlayer = true }));
+        Assert.Equal(NavEndStep.AskAgain, Next(new("unknown footing", Retryable: true)));
+        Assert.Equal(NavEndStep.GiveUp, Next(new("mount")));
+        Assert.Equal(NavEndStep.GiveUp, Next(new("deadline")));
+        Assert.Equal(NavEndStep.LandNearby, Next(new("landing", LandingRefused: true)));
+    }
+
     [Fact]
     public void A_hunt_told_by_the_map_there_is_no_way_to_its_spawn_area_gives_up_at_once()
     {

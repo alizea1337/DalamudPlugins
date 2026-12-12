@@ -1,3 +1,4 @@
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Run;
 using Xunit;
 
@@ -16,6 +17,25 @@ public class WorkerLandingTests
         Assert.True(landing.WaitForRoute(true));
         Assert.False(landing.WaitForRoute(false));
         Assert.Equal(LandingStep.Fail, landing.Next(inFlight: true));
+    }
+
+    [Fact]
+    public void AnAirborneArrivalMayTryOneJoinedAlternativeUnlessStopped()
+    {
+        var landing = new WorkerLanding();
+        Assert.Equal(LandingStep.RouteToStand, landing.Next(true, high: true));
+        Assert.False(landing.CanTryFloor(true, new NavFailure("stop", ByPlayer: true)));
+        Assert.False(landing.CanTryFloor(true, new NavFailure("steering", SteeringRequest: 1)));
+        Assert.False(landing.CanTryFloor(true, new NavFailure("input fault")));
+        Assert.False(landing.CanTryFloor(true, new NavFailure("wait", Retryable: true)));
+        Assert.True(landing.CanTryFloor(true, new NavFailure("air", LandingRefused: true)));
+        Assert.True(landing.CanTryFloor(true, new NavFailure("no route", MapAnswer: true)));
+        Assert.False(landing.CanTryFloor(inFlight: false, failure: null));
+        Assert.True(landing.CanTryFloor(inFlight: true, failure: null));
+        Assert.Equal(LandingStep.RouteToFloor, landing.Next(true, floorAvailable: true));
+        Assert.True(landing.WaitForRoute(true));
+        Assert.False(landing.CanTryFloor(inFlight: true, failure: null));
+        Assert.Equal(LandingStep.Fail, landing.Next(true, floorAvailable: true));
     }
 
     [Fact]

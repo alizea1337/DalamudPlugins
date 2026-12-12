@@ -180,6 +180,9 @@ internal sealed unsafe partial class Travel
     private bool flying;
     /// <summary>An unstuck move (backing off, side-stepping) is playing out until then.</summary>
     private DateTime unstuckUntil;
+    private bool checkedBelow;
+    private bool triedLaunch;
+    private Vector3? otherLaunch;
     private static readonly Random Rng = new();
 
     /// <summary>The last walk or flight target written to the debug log (a new line only for a new target).</summary>
@@ -346,6 +349,9 @@ internal sealed unsafe partial class Travel
         SpotOutOfReach = SteeringConflict = false;
         walkingTo = null;
         mountUntil = default;
+        checkedBelow = triedLaunch = false;
+        otherLaunch = null;
+        unstuckUntil = default;
         walkDeadline = DateTime.UtcNow.AddMinutes(5);
         hopFrom = hopTo = 0;
         hopped = !useAethernet;
@@ -793,6 +799,27 @@ internal sealed unsafe partial class Travel
             FailSteeringConflict(interrupted.Text);
             return;
         }
+        if (otherLaunch is { } launch)
+        {
+            if (Navigator.Busy && DateTime.UtcNow < unstuckUntil) return;
+            otherLaunch = null;
+            unstuckUntil = default;
+            var failure = Navigator.Failure;
+            var reached = !Navigator.Busy && failure == null && Vector3.Distance(me, launch) <= 2f;
+            Navigator.Stop();
+            walkingTo = null;
+            if (failure is { ByPlayer: true })
+            {
+                StoppedByPlayer = true;
+                Fail(L($"Stopped by you: {failure.Text}"));
+                return;
+            }
+            if (!reached)
+            {
+                FailToReach(failure?.Text ?? lastNavFailure!.Text);
+                return;
+            }
+        }
         var transport = TransportEvent;
         if (transport == LinkEventState.LeftForPlayer)
         {
@@ -940,6 +967,26 @@ internal sealed unsafe partial class Travel
         var retarget = walkingTo is { } w && (foundTarget || walkLeg.GoalMoved(w, dest, routeFloor, 3));
         if (!Navigator.Busy || retarget)
         {
+            if (!hoverChecked && !retarget && walkingTo != null && !walkingOut && seen.HasValue
+                && Navigator.Failure == null && ApproachingCover && Services.Condition[ConditionFlag.InFlight]
+                && flat <= StuckLandWithin && LandWhereStuck(me, target)) return;
+            // Once the approach ends, ask the game once before abandoning an NPC on a dais.
+            if (!checkedBelow && !retarget && walkingTo != null && !walkingOut && seen.HasValue && !KeepMount
+                && !Services.Condition[ConditionFlag.Mounted] && !Services.Condition[ConditionFlag.Diving]
+                && !Services.Condition[ConditionFlag.InFlight] && !Services.Condition[ConditionFlag.Swimming]
+                && TravelLeg.CheckFromBelow(me, target, maxRise, Navigator.Failure))
+            {
+                checkedBelow = true;
+                if (Interact.At(target) is { ObjectKind: ObjectKind.EventNpc or ObjectKind.EventObj or ObjectKind.Aetheryte } raised
+                    && Interact.InReach(raised) == true)
+                {
+                    Navigator.Stop();
+                    Note($"{what}: the game allows interaction from below");
+                    Current = State.Arrived;
+                    Status = L($"Arrived at {what}");
+                    return;
+                }
+            }
             // A passing reason gets a bounded retry. A blocked start or movement stall can benefit from
             // stepping aside. Other terminal failures stop here, including a knock-out or an input fault.
             if (walkingTo != null && !retarget && Navigator.Failure is { } ended && !ReferenceEquals(ended, lastNavFailure))
@@ -947,9 +994,21 @@ internal sealed unsafe partial class Travel
                 lastNavFailure = ended;
                 // Unsticking has begun while the trip is stuck at least once and hasn't made real headway since (the count starts over
                 // after HeadwayAfterStuck yalms, above); until then a map answer goes on with the unsticking.
-                switch (NavEndRule.After(ended.ByPlayer, ended.Retryable, ended.MapAnswer, GiveUpOnMapAnswer, MapAnswerTeleport, unsticking: stuckCount > 0,
-                            steppedAside: ended.SteppedAside, noHeadway: ended.NoHeadway))
+                switch (NavEndRule.After(ended, GiveUpOnMapAnswer, MapAnswerTeleport, stuckCount > 0, triedLaunch))
                 {
+                    case NavEndStep.OtherLaunch:
+                        triedLaunch = true;
+                        if (!FailFast && !KeepMount && !NoFly && MayMount && Services.Condition[ConditionFlag.Mounted]
+                            && !Services.Condition[ConditionFlag.InFlight] && !Services.Condition[ConditionFlag.Diving]
+                            && Navigator.OpenGroundNear(me) is { } alternate
+                            && MoveTo(alternate, false, mayMount: false, within: 1f))
+                        {
+                            otherLaunch = alternate;
+                            unstuckUntil = DateTime.UtcNow.AddSeconds(4);
+                            Note($"{what}: take-off refused, walking to open ground at {Where(alternate)} once");
+                            return;
+                        }
+                        goto case NavEndStep.GiveUp;
                     case NavEndStep.StoppedByPlayer:
                         StoppedByPlayer = true;
                         Fail(L($"Stopped by you: {ended.Text}"));
@@ -971,9 +1030,10 @@ internal sealed unsafe partial class Travel
                         Note($"{what}: {Navigator.Name}: {ended.Text} (the map's answer from here; starting over from the zone's aetheryte instead of unsticking)");
                         TeleportInZone();
                         return;
+                    case NavEndStep.LandNearby:
+                        if (Services.Condition[ConditionFlag.InFlight] && LandWhereStuck(me, target)) return;
+                        goto case NavEndStep.GiveUp;
                     case NavEndStep.GiveUp:
-                        // Both landing spots failed. Beside a roof, try the open floor directly below once.
-                        if (ended.LandingRefused && Services.Condition[ConditionFlag.InFlight] && LandWhereStuck(me, target)) return;
                         Note($"{what}: {Navigator.Name}: {ended.Text} (giving up without unsticking)");
                         FailToReach(ended.Text);
                         return;

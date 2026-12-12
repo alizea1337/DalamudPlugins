@@ -725,6 +725,7 @@ public class NavMoveTripTests
 
         Assert.Equal(TripPhase.Mount, trip.Phase);
         sim.Run(trip, 20);
+        Assert.False(trip.TakeOffRefused);
         Assert.Equal(TripPhase.Failed, trip.Phase);
         Assert.Equal(2, sim.Presses.Count(p => p == TripPress.Mount));
         Assert.DoesNotContain(sim.Orders, o => o.Move);
@@ -1063,6 +1064,7 @@ public class NavMoveTripTests
         var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, mounted: true), Flight(false));
         var unknown = sim.Sense() with { MoveState = 6 };
         Assert.Equal(TripPress.None, trip.Tick(unknown).Press);
+        Assert.False(trip.TakeOffRefused);
         Assert.Equal(TripPhase.Failed, trip.Phase);
         Assert.True(trip.FailureRetryable);
         Assert.Contains("ground", trip.Failure);
@@ -1093,6 +1095,7 @@ public class NavMoveTripTests
         sim.Run(trip, 60);
         Assert.Equal(TripPhase.Failed, trip.Phase);
         Assert.Contains("take off", trip.Failure);
+        Assert.True(trip.TakeOffRefused);
         Assert.InRange(sim.Presses.Count(p => p == TripPress.Jump), 2, 4);
     }
 
@@ -1598,6 +1601,7 @@ public class NavMoveTripTests
             trip.Tick(new TripSense(t, new Vector3(0, 0, z), 0, false, false, false, false));
             t += Frame;
         }
+        Assert.False(trip.TakeOffRefused);
         Assert.Equal(TripPhase.Failed, trip.Phase);
         Assert.Contains("too long", trip.Failure);
     }

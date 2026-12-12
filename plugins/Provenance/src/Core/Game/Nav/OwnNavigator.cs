@@ -355,6 +355,22 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     public Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => GroundNear(near, halfXz, halfY);
 
+    // A single short ring, only on built ground with a direct walk back to the stand.
+    public Vector3? OpenGroundNear(Vector3 stand, Vector3? below)
+    {
+        if (maps.Nearest(stand, 2, 2, walkOnly: true) is not { IsReady: true, Value: { } floor }) return null;
+        IEnumerable<Vector3> Candidates()
+        {
+            if (below is { } first) yield return first;
+            foreach (var sample in Logic.Run.Landing.Ring(floor, 6f))
+                if (maps.Nearest(sample, 2, 2, walkOnly: true) is { IsReady: true, Value: { } spot })
+                    yield return spot;
+        }
+        var snapshot = maps.SnapshotTrip();
+        return Logic.Run.Landing.OpenApproach(floor, Candidates(), Travel.RoofOver,
+            (a, b) => maps.GroundTurnClear(snapshot, a, b));
+    }
+
     public Vector3? CoveredFloor(Vector3 guess)
     {
         if (Services.Objects.LocalPlayer is not { } me) return null;

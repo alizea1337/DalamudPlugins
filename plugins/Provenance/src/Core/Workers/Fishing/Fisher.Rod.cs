@@ -334,7 +334,9 @@ internal sealed unsafe partial class Fisher
     {
         if (Navigator.Busy) { Status = L("Flying down to the ground"); return; }
         var inFlight = Services.Condition[ConditionFlag.InFlight];
-        switch (landing.Next(inFlight))
+        var alternate = landing.CanTryFloor(inFlight, Navigator.Failure)
+            ? Navigator.OpenGroundNear(standPos) : null;
+        switch (landing.Next(inFlight, floorAvailable: alternate.HasValue))
         {
             case LandingStep.Press:
                 Status = inFlight ? L("Landing") : L("Dismounting");
@@ -346,6 +348,12 @@ internal sealed unsafe partial class Fisher
                 DebugLog.Write("fish", "landing fallback: routing to the fishing stand");
                 Status = L("Flying down to the ground");
                 Navigator.MoveTo(standPos, true, mayMount: false);
+                Wait(0.5);
+                return;
+            case LandingStep.RouteToFloor:
+                DebugLog.Write("fish", "landing fallback: trying open ground joined to the stand");
+                Status = L("Flying down to the ground");
+                Navigator.MoveCloseTo(alternate!.Value, true, 1f, mayMount: false, exactLanding: true);
                 Wait(0.5);
                 return;
             case LandingStep.Fail:

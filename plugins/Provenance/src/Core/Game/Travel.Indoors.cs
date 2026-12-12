@@ -76,6 +76,7 @@ internal sealed unsafe partial class Travel
     /// <summary>Coming down didn't work: from here on as before (never getting off in the air beside the target, though).</summary>
     private bool indoorsOff;
     private bool landFirstLooked;
+    private bool hoverChecked;
     private bool dropRefusedNoted;
     private Descent descent;
     private Vector3 descentTo;
@@ -101,6 +102,7 @@ internal sealed unsafe partial class Travel
         onFootRest = false;
         indoorsOff = false;
         landFirstLooked = false;
+        hoverChecked = false;
         dropRefusedNoted = false;
         descent = Descent.None;
     }
@@ -167,7 +169,7 @@ internal sealed unsafe partial class Travel
         => Services.Condition[ConditionFlag.InFlight] && !Landing.RightAboveIt(me, spot);
 
     /// <summary>Something solid straight above the spot (a roof, a ceiling, a floor above), looking up from above head height.</summary>
-    private static bool RoofOver(Vector3 at)
+    internal static bool RoofOver(Vector3 at)
         => BGCollisionModule.RaycastMaterialFilter(at + new Vector3(0, Landing.RoofLookFrom, 0), Vector3.UnitY, out _, Landing.RoofLookUp);
 
     /// <summary>Whether a roof is over the target: looked at when its real position is first in view (again only when it moved far).</summary>
@@ -296,9 +298,19 @@ internal sealed unsafe partial class Travel
     /// </summary>
     private bool LandWhereStuck(Vector3 me, Vector3 target)
     {
+        if (!hoverChecked && ApproachingCover && descent == Descent.None && Services.Condition[ConditionFlag.InFlight]
+            && Landing.Flat(me, target) <= StuckLandWithin)
+        {
+            hoverChecked = true;
+            if (Navigator.OpenGroundNear(target, FloorBelow(me, target)) is { } open)
+            {
+                StartDescent(open, $"coming down on open ground at {Where(open)}, then walking under cover");
+                return true;
+            }
+        }
         if (!IndoorsApplies || roofOverTarget != true || onFootRest || descent != Descent.None) return false;
         if (!Services.Condition[ConditionFlag.Mounted] || Landing.Flat(me, target) > StuckLandWithin || RoofOver(me)) return false;
-        if (FloorBelow(me, target) is not { } below || MathF.Abs(below.Y - target.Y) > Landing.MaxHeightOff) return false;
+        if (FloorBelow(me, target) is not { } below || MathF.Abs(below.Y - target.Y) > Landing.MaxHeightOff || RoofOver(below)) return false;
         StartDescent(below, $"stuck {Landing.Flat(me, target):0} yalms from the target under a roof; coming down right here at {Where(below)}, then walking in");
         return true;
     }

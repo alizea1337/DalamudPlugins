@@ -451,6 +451,7 @@ public sealed partial class Trip
     /// <summary>This trip stepped aside itself (not only an earlier trip to the same goal whose count it carries on).</summary>
     internal bool SteppedAside => asides > asidesBefore;
     internal bool NoHeadway { get; private set; }
+    internal bool TakeOffRefused { get; private set; }
     internal bool LandingRefused { get; private set; }
 
     /// <summary>
@@ -914,6 +915,7 @@ public sealed partial class Trip
         var press = Try(s with { Busy = s.Busy || s.MoveState != 0 }, interval, TripPress.Jump);
         if (press == null)
         {
+            TakeOffRefused = true;
             Fail(L($"Couldn't take off at {NavText.Where(s.Position)} (the game didn't let the mount fly)."));
             return TripOrder.Still();
         }

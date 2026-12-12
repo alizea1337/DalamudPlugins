@@ -10,6 +10,19 @@ namespace Provenance.Tests;
 public class LandingTests
 {
     [Fact]
+    public void AnIdleHoverCanUseOnlyAnOpenFloorJoinedToTheTarget()
+    {
+        var stand = Vector3.Zero;
+        var high = new Vector3(2, 6, 0);
+        var open = new Vector3(6, 0, 0);
+        var covered = new Vector3(2, 0, 0);
+        var disconnected = new Vector3(4, 0, 0);
+        Vector3? Find(params Vector3[] candidates) => Landing.OpenApproach(stand, candidates,
+            p => p == covered, (a, b) => a != disconnected);
+        Assert.Null(Find(high, covered, disconnected));
+        Assert.Equal(open, Find(high, covered, disconnected, open));
+    }
+    [Fact]
     public void WalkToResearchingwayUsesTheIndoorRouteOnlyWhenItReachesHisStand()
     {
         var from = new Vector3(-11, 1.9f, 12);

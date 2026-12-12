@@ -104,7 +104,10 @@ internal static class Navigator
         return own?.MoveCloseTo(destination, fly, range, mayMount, preciseEnd, mapWaitSeconds, floor, variedWithin, exactLanding, rideFollows, rise) ?? false;
     }
 
-    /// <summary>Closest point on the walkable map to a spot (height guessed from where the player stands).</summary>
+    /// <summary>An open alternative with a short dry walk back to the stand.</summary>
+    public static Vector3? OpenGroundNear(Vector3 stand, Vector3? below = null) => own?.OpenGroundNear(stand, below);
+
+    /// <summary>Closest point on the walkable map to a spot.</summary>
     public static Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => own?.NearestPoint(near, halfXz, halfY);
 
     public static void Stop() => own?.Stop();

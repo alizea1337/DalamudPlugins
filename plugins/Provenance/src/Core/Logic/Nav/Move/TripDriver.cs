@@ -17,8 +17,9 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <param name="SteppedAside">Before it stopped, the trip stepped aside and worked out a new way on its own (its stuck guard).</param>
 /// <param name="NoHeadway">The character could not move on, including a ground start blocked on a prop.</param>
 /// <param name="LandingRefused">Both attempts to find a landing ended with the mount still in the air.</param>
+/// <param name="TakeOffRefused">Both launch attempts failed on known ground.</param>
 public sealed record NavFailure(string Text, bool Retryable = false, bool ByPlayer = false, ulong? MapRequest = null, bool MapAnswer = false,
-    bool SteppedAside = false, ulong? SteeringRequest = null, bool NoHeadway = false, bool LandingRefused = false)
+    bool SteppedAside = false, ulong? SteeringRequest = null, bool NoHeadway = false, bool LandingRefused = false, bool TakeOffRefused = false)
 {
     public bool MapExpiredFor(ulong? request) => Retryable && MapRequest.HasValue && MapRequest == request;
 }
@@ -536,7 +537,8 @@ public sealed class TripDriver
         else
         {
             Failure = new NavFailure(t.Failure ?? L("Stopped."), t.FailureRetryable, MapRequest: t.FailureNeedsMap ? requestNumber : null,
-                MapAnswer: t.FailureMapAnswer, SteppedAside: t.SteppedAside, NoHeadway: t.NoHeadway, LandingRefused: t.LandingRefused);
+                MapAnswer: t.FailureMapAnswer, SteppedAside: t.SteppedAside, NoHeadway: t.NoHeadway, LandingRefused: t.LandingRefused,
+                TakeOffRefused: t.TakeOffRefused);
             ended = new NavEnd(false, Failure);
         }
     }

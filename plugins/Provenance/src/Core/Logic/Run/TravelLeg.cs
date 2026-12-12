@@ -117,6 +117,10 @@ internal sealed class TravelLeg(ulong? request = null)
         return (Owns(activeRequest) && !planning || completed) ? ground ?? followedGoal ?? guess : null;
     }
 
+    public static bool CheckFromBelow(Vector3 me, Vector3 target, float maxRise, NavFailure? failure)
+        => failure is null or { MapAnswer: true, ByPlayer: false, Retryable: false }
+            && target.Y - me.Y > maxRise && Vector3.DistanceSquared(me, target) <= 25f;
+
     public static bool NeedsDescent(bool inFlight, bool diving, bool ownLanding, bool approachingCover,
         float flat, float range, float rise, float maxRise)
         => inFlight && !diving && !ownLanding && !approachingCover && flat <= range + 2f && rise > maxRise;
