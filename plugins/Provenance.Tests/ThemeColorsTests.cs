@@ -6,9 +6,9 @@ namespace Provenance.Tests;
 public class ThemeColorsTests
 {
     [Fact]
-    public void EmberIsTheDefaultAndReadableAcrossControlStates()
+    public void EmberIsReadableAcrossControlStates()
     {
-        var t = ThemeColors.Default;
+        var t = ThemeColors.PhoenixEmber;
         Assert.Equal(0xFFB347u, t.Accent);
         Assert.Equal(0xFFCA70u, t.AccentHover);
         Assert.Equal(0x171419u, t.Window);
@@ -30,26 +30,25 @@ public class ThemeColorsTests
     {
         var old = new ThemePicks();
         var ember = new ThemePicks();
-        ember.Reset(ThemeColors.Default);
-        Assert.True(old.Matches(ThemeColors.SeaGlass));
-        Assert.False(old.UseSeaGlass(null));
+        ember.Reset(ThemeColors.PhoenixEmber);
+        Assert.True(old.Matches(ThemeColors.For(null)));
         old.Accent = 0x123456;
-        Assert.True(old.UseSeaGlass(null));
-        Assert.False(old.UseSeaGlass(false));
+        Assert.Same(ThemeColors.Default, ThemeColors.For(null));
+        Assert.Same(ThemeColors.PhoenixEmber, ThemeColors.For(false));
         ember.Text = 0xEEEEEE;
-        Assert.False(ember.Matches(ThemeColors.Default));
-        ember.Reset(ThemeColors.Default);
-        Assert.True(ember.Matches(ThemeColors.Default));
+        Assert.False(ember.Matches(ThemeColors.PhoenixEmber));
+        ember.Reset(ThemeColors.PhoenixEmber);
+        Assert.True(ember.Matches(ThemeColors.PhoenixEmber));
         Assert.Equal(0x123456u, old.Accent);
-        old.Reset(ThemeColors.SeaGlass);
-        Assert.True(old.UseSeaGlass(true));
+        old.Reset(ThemeColors.Default);
+        Assert.True(old.Matches(ThemeColors.For(true)));
         Assert.Equal(0x86D0C2u, old.Accent);
     }
 
     [Fact]
-    public void FirstColoursComeOutAsTheyAlwaysWere()
+    public void DefaultSeaGlassRetainsItsOriginalColours()
     {
-        var t = ThemeColors.SeaGlass;
+        var t = ThemeColors.Default;
         Assert.Equal(0x171A21u, t.Window);
         Assert.Equal(0x1F232Cu, t.Surface);
         Assert.Equal(0x282D38u, t.Raised);

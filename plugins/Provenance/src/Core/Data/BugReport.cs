@@ -54,7 +54,7 @@ internal static class BugReport
             Line("No character name, world or retainer names are in this report.");
             Line($"Interface scale {core.Config.Window.Scale}%, text size {core.Config.Window.TextScale}%, Dalamud scale {Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale:0.00}; fonts: {UI.Ui.F.Describe()}");
             var colors = core.Config.Window.ActiveColors();
-            if (core.Config.Window.SeaGlass == true) Line("Theme: Sea Glass");
+            if (core.Config.Window.SeaGlass == false) Line("Theme: Phoenix Ember");
             if (!colors.Matches(core.Config.Window.ThemeDefaults()))
                 Line($"Colours: accent {Logic.Appearance.ThemeColors.ToHex(colors.Accent)}, background {Logic.Appearance.ThemeColors.ToHex(colors.Background)}, "
                      + $"cards {Logic.Appearance.ThemeColors.ToHex(colors.Cards)}, text {Logic.Appearance.ThemeColors.ToHex(colors.Text)}");

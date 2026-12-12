@@ -95,7 +95,6 @@ public sealed class Configuration : IPluginConfiguration
         if (c.Window.TextScale <= 0) c.Window.TextScale = c.Window.Scale;
         c.Window.Colors ??= new();
         c.Window.EmberColors ??= WindowSettings.NewEmberColors();
-        c.Window.SeaGlass = c.Window.Colors.UseSeaGlass(c.Window.SeaGlass);
         c.Cosmic ??= new();
         c.Cosmic.Classes ??= new();
         c.Cosmic.Shopping ??= new();
@@ -527,15 +526,15 @@ public sealed class WindowSettings
     /// <summary>Keep the original settings under their saved name for Sea Glass.</summary>
     public ColorSettings Colors { get; set; } = new();
     public ColorSettings EmberColors { get; set; } = NewEmberColors();
-    public bool? SeaGlass { get; set; }
+    public bool? SeaGlass { get; set; } = true;
 
-    public ColorSettings ActiveColors() => SeaGlass == true ? Colors : EmberColors;
-    public ThemeColors ThemeDefaults() => SeaGlass == true ? ThemeColors.SeaGlass : ThemeColors.Default;
+    public ColorSettings ActiveColors() => SeaGlass == false ? EmberColors : Colors;
+    public ThemeColors ThemeDefaults() => ThemeColors.For(SeaGlass);
 
     internal static ColorSettings NewEmberColors()
     {
         var colors = new ColorSettings();
-        colors.Reset(ThemeColors.Default);
+        colors.Reset(ThemeColors.PhoenixEmber);
         return colors;
     }
 

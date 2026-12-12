@@ -410,8 +410,6 @@ internal sealed class RunPage : Page
         Ui.Icon(FontAwesomeIcon.Hammer, Palette.Accent);
         ImGui.SameLine(0, 10 * s);
         using (Ui.F.Strong.Push()) Ui.Text(L("Crafting"));
-        ImGui.SameLine(0, 10 * s);
-        Ui.Muted(L("rotations by Raphael"));
         ImGui.Dummy(new Vector2(0, 2 * s));
 
         if (c.Current is { } cur)
@@ -538,7 +536,7 @@ internal sealed class RunPage : Page
         var combatJob = Config.Combat.ClassJob == 0 ? L("the combat job picked in Settings") : Core.Logic.Character.ClassJobs.Abbreviation(Config.Combat.ClassJob);
         var dropDetail = dropItems > 0 ? L($"{dropItems} items from monsters, fought as {combatJob}.") : L("No monster drops needed.");
         var craftDetail = crafts > 0
-            ? L($"{crafts} crafts with Raphael rotations, ingredients first.")
+            ? L($"{crafts} crafts, ingredients first.")
               + (Config.Places.List.Any(p => p.CraftHere) ? " " + PlaceChoice.OrderCraftRule(Config.Places.WhenNoPlace, Config.Places.RandomOrderCraftingPlace) : "")
             : L("Nothing to craft.");
         var steps = new (FontAwesomeIcon Icon, string Title, string Detail, bool Active, bool Available)[]

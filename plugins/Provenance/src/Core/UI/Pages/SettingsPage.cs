@@ -241,22 +241,22 @@ internal sealed class SettingsPage : Page
     // mean warnings and problems); the greys come in matching sets, so a background and cards of one name fit.
     private static ColorSwatch[] AccentSwatches => new ColorSwatch[]
     {
-        new(ThemeColors.Default.Accent, L("Phoenix Ember")), new(ThemeColors.SeaGlass.Accent, L("Sea Glass")), new(0x93C5F0, L("Sky")), new(0xB7A6F0, L("Lavender")),
+        new(ThemeColors.Default.Accent, L("Sea Glass")), new(ThemeColors.PhoenixEmber.Accent, L("Phoenix Ember")), new(0x93C5F0, L("Sky")), new(0xB7A6F0, L("Lavender")),
         new(0xE3A9C8, L("Orchid")), new(0xE9A3B8, L("Rose")), new(0xF2B880, L("Peach")), new(0x9FD39A, L("Leaf")),
     };
     private static ColorSwatch[] BackgroundSwatches => new ColorSwatch[]
     {
-        new(ThemeColors.Default.Window, L("Phoenix Ember")), new(ThemeColors.SeaGlass.Window, L("Sea Glass")), new(0x18181B, L("Graphite")), new(0x11141B, L("Ink")),
+        new(ThemeColors.Default.Window, L("Sea Glass")), new(ThemeColors.PhoenixEmber.Window, L("Phoenix Ember")), new(0x18181B, L("Graphite")), new(0x11141B, L("Ink")),
         new(0x1B1722, L("Plum")), new(0x141B1A, L("Pine")), new(0x1C1916, L("Mocha")),
     };
     private static ColorSwatch[] CardSwatches => new ColorSwatch[]
     {
-        new(ThemeColors.Default.Surface, L("Phoenix Ember")), new(ThemeColors.SeaGlass.Surface, L("Sea Glass")), new(0x232327, L("Graphite")), new(0x191D27, L("Ink")),
+        new(ThemeColors.Default.Surface, L("Sea Glass")), new(ThemeColors.PhoenixEmber.Surface, L("Phoenix Ember")), new(0x232327, L("Graphite")), new(0x191D27, L("Ink")),
         new(0x25202D, L("Plum")), new(0x1C2523, L("Pine")), new(0x27221E, L("Mocha")),
     };
     private static ColorSwatch[] TextSwatches => new ColorSwatch[]
     {
-        new(ThemeColors.Default.Text, L("Phoenix Ember")), new(ThemeColors.SeaGlass.Text, L("Sea Glass")), new(0xF4F5F7, L("Bright white")), new(0xEFE8DC, L("Warm white")),
+        new(ThemeColors.Default.Text, L("Sea Glass")), new(ThemeColors.PhoenixEmber.Text, L("Phoenix Ember")), new(0xF4F5F7, L("Bright white")), new(0xEFE8DC, L("Warm white")),
         new(0xD5DCE6, L("Soft grey")),
     };
 
@@ -273,11 +273,11 @@ internal sealed class SettingsPage : Page
             colors.Reset(defaults);
             Config.Save();
         }
-        var classic = window.SeaGlass == true;
-        if (Ui.Checkbox(L("Use the original Sea Glass colours"), ref classic,
-                L("Switch off for the warm colours of Phoenix Ember. Each theme remembers your colour choices.")))
+        var ember = window.SeaGlass == false;
+        if (Ui.Checkbox(L("Use Phoenix Ember colours"), ref ember,
+                L("Switch off to return to Sea Glass. Each theme remembers your colour choices.")))
         {
-            window.SeaGlass = classic;
+            window.SeaGlass = !ember;
             Config.Save();
         }
         ImGui.Dummy(new Vector2(0, 4 * s));

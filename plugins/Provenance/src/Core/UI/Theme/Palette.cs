@@ -34,13 +34,13 @@ internal static class Palette
 
     private static (uint, uint, uint, uint, bool)? applied;
 
-    static Palette() => Apply(ThemeColors.DefaultAccent, ThemeColors.DefaultBackground, ThemeColors.DefaultCards, ThemeColors.DefaultText, false);
+    static Palette() => Apply(ThemeColors.DefaultAccent, ThemeColors.DefaultBackground, ThemeColors.DefaultCards, ThemeColors.DefaultText, true);
 
     /// <summary>The colours picked in the settings; set by the window each frame, worked out again only when they change.</summary>
     public static void Apply(WindowSettings window)
     {
         var colors = window.ActiveColors();
-        Apply(colors.Accent, colors.Background, colors.Cards, colors.Text, window.SeaGlass == true);
+        Apply(colors.Accent, colors.Background, colors.Cards, colors.Text, window.SeaGlass != false);
     }
 
     private static void Apply(uint accent, uint background, uint cards, uint text, bool seaGlass)

@@ -224,8 +224,6 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
         Ui.Icon(FontAwesomeIcon.Magic, Palette.Accent);
         ImGui.SameLine(0, 10 * s);
         using (Ui.F.Strong.Push()) Ui.Text(L("What the solver would do"));
-        ImGui.SameLine(0, 10 * s);
-        Ui.Muted(L("rotations by Raphael"));
         ImGui.Dummy(new Vector2(0, 2 * s));
         if (Preview.Solver is { } solver)
         {
