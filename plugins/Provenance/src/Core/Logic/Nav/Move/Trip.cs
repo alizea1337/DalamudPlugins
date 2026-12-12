@@ -570,6 +570,7 @@ public sealed partial class Trip
         if (plan.Note.Length > 0) Note = plan.Note;
         // The short approach cannot set the time budget for the whole journey.
         var again = Phase == TripPhase.Replanning && !walkingToLaunch;
+        GroundAfterLaunch = false; // Only the immediate fallback plan must stay on the ground.
         walkingToLaunch = plan.WalkToLaunch;
         triedLaunch |= walkingToLaunch;
         downElsewhere = false;
@@ -935,7 +936,8 @@ public sealed partial class Trip
         var press = Try(s with { Busy = s.Busy || s.MoveState != 0 }, interval, TripPress.Jump);
         if (press == null)
         {
-            TakeOffRefused = !triedLaunch;
+            // Travel owns the one retry after a refused jump, even after a pre-flight detour.
+            TakeOffRefused = true;
             Fail(L($"Couldn't take off at {NavText.Where(s.Position)} (the game didn't let the mount fly)."));
             return TripOrder.Still();
         }

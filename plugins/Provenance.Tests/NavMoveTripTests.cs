@@ -6,6 +6,7 @@ using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Move;
+using Provenance.Core.Logic.Run;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -151,8 +152,28 @@ public class NavMoveTripTests
         sim.Run(trip, NavTripMaps.Budget.TotalSeconds - 0.1);
         Assert.Equal(TripPhase.Replanning, trip.Phase);
         trip.Planned(Walk(sim.At, goal), sim.T);
+        Assert.False(trip.GroundAfterLaunch);
         Assert.True(trip.TimeLimit > 80);
         Assert.Equal(TripPhase.Walk, trip.Phase);
+    }
+
+    [Fact]
+    public void RefusalAfterLaunchWalkStillAllowsTravelOneAlternate()
+    {
+        var sim = new Sim { Mounted = true, TakeOffWorks = false };
+        var r = Request(new Vector3(0, 0, 200), mayFly: true, mounted: true);
+        var trip = new Trip(r, seed: 3, openAhead: null);
+        var spot = new Vector3(0, 0, 6);
+        trip.Planned(trip.LaunchApproach(r, _ => spot)!, 0);
+        sim.Run(trip, 7, _ => sim.Orders.Last().Replan);
+        Assert.True(sim.Orders.Last().Replan);
+        Assert.False(trip.GroundAfterLaunch);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Fly, [sim.At, new Vector3(0, 30, 100), r.To], AirMode.Fly, Land: true)], false, "", null), sim.T);
+        sim.Run(trip, 60);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        var failure = new NavFailure(trip.Failure!, trip.FailureRetryable, TakeOffRefused: trip.TakeOffRefused);
+        Assert.Equal(NavEndStep.OtherLaunch, NavEndRule.After(failure, false, false, false, triedLaunch: false));
+        Assert.Equal(NavEndStep.GiveUp, NavEndRule.After(failure, false, false, false, triedLaunch: true));
     }
 
     [Fact]
