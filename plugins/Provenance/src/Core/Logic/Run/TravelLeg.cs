@@ -133,7 +133,7 @@ internal sealed class TravelLeg(ulong? request = null)
     /// A flight of Provenance's own navigation lands on the first spot that works, not on one drawn among several
     /// (<see cref="TripRequest.ExactLanding"/>), when the trip heads for a spot to land on: one of its own
     /// (<paramref name="ownSpot"/>: a landing the player saved, or the spot the caller lands at, such as a tribe's quest giver's), or the
-    /// open spot beside a target under a roof, or the spot at its door (<paramref name="openSpot"/>).
+    /// open spot outside a building (<paramref name="openSpot"/>).
     /// </summary>
     public static bool LandsExactly(bool ownSpot, bool openSpot) => ownSpot || openSpot;
 }

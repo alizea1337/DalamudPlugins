@@ -5,10 +5,7 @@ using System.Numerics;
 namespace Provenance.Core.Logic.Run;
 
 /// <summary>
-/// Getting down to a target under a roof, or up on a raised floor, without dropping beside it: where to land near a
-/// covered target (an open spot on the walkable mesh around it, so the character walks in through the door instead of
-/// landing on the roof or outside the walls), and when getting off in the air is safe (only right above the spot: the
-/// mount comes straight down).
+/// Walking out from under a roof, recognising a covered walk and getting off safely above a floor.
 /// </summary>
 public static class Landing
 {
@@ -62,51 +59,10 @@ public static class Landing
     // NAV-LEGACY W19: low-hover landing. See .scratch/nav-cut/leftovers.md.
     /// <summary>Hovering this close above the floor point (or below it), a flight doesn't touch down by itself: Dismount lands.</summary>
     public const float LowHover = 3f;
-    /// <summary>Along the walk out of a building, the points looked at are this far apart.</summary>
-    public const float DoorStep = 1f;
-    /// <summary>The landing spot is this far past the first open point, so it isn't under the eaves.</summary>
-    public const float PastDoor = 2f;
-
-    // NAV-LEGACY W17: door path; NOTICE.md GatherBuddy credit goes with it. See .scratch/nav-cut/leftovers.md.
-    /// <summary>
-    /// Where the walk to a target under a roof comes out into the open: following the walking path from the target back
-    /// towards its start, the first point with no roof over it, then <see cref="PastDoor"/> further out (or the first
-    /// open point, when the path ends sooner). The path is the walking path (no flying) from an open spot to the target,
-    /// so it goes through the door. Null when the whole path is covered. The idea of landing on the walking path, and
-    /// walking the rest, is GatherBuddyReborn's (Apache-2.0).
-    /// </summary>
-    /// <param name="path">The walking path, from its start to the target.</param>
-    /// <param name="roofOver">Something solid is over the point.</param>
-    public static Vector3? DoorOut(IReadOnlyList<Vector3> path, Func<Vector3, bool> roofOver)
-    {
-        if (path.Count < 2) return null;
-        Vector3? outside = null;
-        var outsideAt = 0f;
-        var walked = 0f;
-        for (var i = path.Count - 1; i > 0; i--)
-        {
-            var a = path[i];
-            var b = path[i - 1];
-            var length = Vector3.Distance(a, b);
-            for (var t = 0f; t < length; t += DoorStep)
-            {
-                var p = Vector3.Lerp(a, b, t / length);
-                if (outside == null)
-                {
-                    if (!roofOver(p)) { outside = p; outsideAt = walked + t; }
-                }
-                else if (walked + t - outsideAt >= PastDoor) return p;
-            }
-            walked += length;
-        }
-        if (outside != null) return walked - outsideAt >= PastDoor ? path[0] : outside;
-        return roofOver(path[0]) ? null : path[0];
-    }
 }
 
-// NAV-LEGACY W17: landing search for a covered target. See .scratch/nav-cut/leftovers.md.
 /// <summary>
-/// The search for a spot to land near a target under a roof, one ring per step so the game isn't asked about every
+/// The search for an open spot to walk to from under a roof, one ring per step so the game isn't asked about every
 /// point in one frame: each sample is snapped to the walkable mesh, kept when it's near the target's height and open to
 /// the sky, and the search stops at the first ring that has one, taking the one nearest the target (a farther ring's
 /// spots are farther away).

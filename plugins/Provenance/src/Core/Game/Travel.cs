@@ -17,7 +17,7 @@ namespace Provenance.Core.Game;
 /// city's aethernet when a shard is much closer to the target than walking, then walk.
 /// Watches for getting stuck: no progress for a few seconds means retry, then teleport to the zone's
 /// nearest aetheryte and retry, then give up with a clear message. Indoors and raised targets have their own
-/// rules (Travel.Indoors.cs): out of a building on foot first, a target under a roof by an open spot near it, and
+/// rules (Travel.Indoors.cs): out of a building on foot first, the planner finds a landing for a covered target, and
 /// never getting off in the air beside a target. Ticked on the framework thread.
 /// </summary>
 internal sealed unsafe partial class Travel
@@ -295,7 +295,7 @@ internal sealed unsafe partial class Travel
 
     /// <summary>
     /// The rules for buildings and raised floors (Travel.Indoors.cs): out of a building on foot first, a target under a
-    /// roof reached by an open spot near it, and never getting off in the air beside the target. For trips to NPCs
+    /// roof reached on foot after landing, and never getting off in the air beside the target. For trips to NPCs
     /// (quest NPCs, vendors, appraisers, delivery clients turn it on); off, a trip goes exactly as it always did
     /// (gathering under tree canopies, cliff nodes).
     /// </summary>
@@ -319,7 +319,7 @@ internal sealed unsafe partial class Travel
     /// <param name="variedEnd">
     /// The trip may end anywhere inside its range (an NPC, a vendor, an ordinary gathering node): Provenance's own navigation then
     /// ends at a varied spot on the side it arrives from. Never for a spot to stand on (a fishing stand, a recorded stand), and
-    /// never on the way to a saved landing, an open spot near a target under a roof or out of a building.
+    /// never on the way to a saved landing, a walk out of a building.
     /// </param>
     public void GoTo(string description, uint territoryId, Vector2 approximateXz, float withinYalms, Func<Vector3?>? exactPosition, float? height = null,
         bool useAethernet = true, bool useSavedLanding = true, bool variedEnd = false, bool exactLanding = false)
@@ -766,7 +766,7 @@ internal sealed unsafe partial class Travel
     public static bool OwnTripLanding => Navigator.Busy && (Navigator.Landing || Services.Condition[ConditionFlag.InFlight]);
 
     /// <summary>Keep the navigator's request ID so a transport event on this walk can run until its own deadline.</summary>
-    /// <param name="openSpot">The walk heads for the open spot near a target under a roof (or its door), or out of a building: a flight lands on it as found.</param>
+    /// <param name="openSpot">The walk heads for the open spot outside a building.</param>
     /// <param name="rideFollows">Travel mounts up straight after this walk (a walk out of a building): no Sprint on it.</param>
     /// <param name="rise">How far above or below the destination the walk counts as there (<see cref="WalkRise"/>); 0: the navigator's usual.</param>
     private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null,
@@ -840,7 +840,7 @@ internal sealed unsafe partial class Travel
         }
         // NAV-LEGACY W8: 'right above or below the target' block (vnavmesh stopped under/over raised targets). See .scratch/nav-cut/leftovers.md.
         // (Heading for the open spot near a target under a roof: the way in is on foot from there, not down through the roof.)
-        if (flat <= range + 2f && rise > maxRise && !HeadingForLanding && !ownLanding)
+        if (flat <= range + 2f && rise > maxRise && !ApproachingCover && !ownLanding)
         {
             if (landingSince == default)
             {
@@ -922,7 +922,7 @@ internal sealed unsafe partial class Travel
             stuckCount = ladderSkip = 0;
         }
 
-        // Indoors and under roofs: out of a building on foot first; to a target under a roof, by an open spot near it.
+        // Indoors and under roofs: out of a building on foot first; walk in when close to the target.
         if (Indoors(me, target, seen.HasValue)) return;
 
         // A long way in an open zone: mount up first (not while walking out of a building or the rest on foot).
@@ -939,16 +939,13 @@ internal sealed unsafe partial class Travel
             return;
         }
 
-        // NAV-LEGACY W17: Travel overrides the own trip's goal with its own landing spot under a roof. See .scratch/nav-cut/leftovers.md.
-        // (Re)issue the walk when idle, or when the real target came into view somewhere else. Heading for the open spot
-        // near a target under a roof, that spot is where it goes.
-        var landing = LandingSpot;
+        // Plan to the goal itself so the flight and final walk use the same connected ground.
         // Walking out of a building: to the open spot nearest to where the walk out started, when one was found.
         var outSpot = walkingOut ? walkOutTo : null;
         // A ready floor can settle arrival before a trip starts. A route still starts from the original marker.
-        var follow = !walkingOut && landing == null;
+        var follow = !walkingOut;
         var routeFloor = follow && seen == null ? RouteFloor.Nearby : RouteFloor.Exact;
-        var dest = outSpot ?? landing ?? (routeFloor == RouteFloor.Nearby && ground == null ? guess : target);
+        var dest = outSpot ?? (routeFloor == RouteFloor.Nearby && ground == null ? guess : target);
         var foundTarget = follow && seen.HasValue && walkLeg.FollowsMarker(active);
         var retarget = walkingTo is { } w && (foundTarget || walkLeg.GoalMoved(w, dest, routeFloor, 3));
         if (!Navigator.Busy || retarget)
@@ -997,7 +994,7 @@ internal sealed unsafe partial class Travel
             // (an NPC behind a counter): asked again, the way would be the same. With the NPC or object in view, the game
             // decides: there when it lets the character interact from here, otherwise that is the answer, with the
             // reason. A bare spot (nothing standing there) goes on as before: asked again, then the usual recoveries.
-            if (walkingTo is { } was && !retarget && outSpot == null && landing == null && seen is { } spot && Navigator.Short is { } near
+            if (walkingTo is { } was && !retarget && outSpot == null && seen is { } spot && Navigator.Short is { } near
                 && Vector3.Distance(near.Goal, was) <= 1f && Vector3.Distance(near.End, me) <= 1.5f && Interact.At(spot) is { } there)
             {
                 Navigator.Stop();
@@ -1030,7 +1027,7 @@ internal sealed unsafe partial class Travel
             // Travel's rule says not yet (its way ends at the nearest ground, a step outside the range): after a couple of
             // them, there when the character stands within the range and the navigator's stopping margin (the game decides about
             // the interaction), otherwise stuck. Never asked for on end (0.36.1 report: 16 s of 0-yalm walks at Foundation's aetheryte).
-            if (!retarget && walkingTo != null && outSpot == null && landing == null)
+            if (!retarget && walkingTo != null && outSpot == null)
             {
                 switch (standstill.Next(me, dest, target, range, arrivalRise))
                 {
@@ -1053,10 +1050,10 @@ internal sealed unsafe partial class Travel
             if (retarget && !foundTarget && !(walkLeg.Owns(active) && Navigator.Pathfinding)) Navigator.Stop();
             flying = MayMount && (Services.Condition[ConditionFlag.InFlight] || !NoFly &&
                 MayFlyHere());
-            if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : landing != null ? LandingSpotWithin : WalkWithin,
+            if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : WalkWithin,
                 floor: routeFloor, followTarget: follow,
-                variedEnd: variedEnd && outSpot == null && landing == null, openSpot: outSpot != null || landing != null,
-                rise: outSpot == null && landing == null ? WalkRise : 0f,
+                variedEnd: variedEnd && outSpot == null, openSpot: outSpot != null,
+                rise: outSpot == null ? WalkRise : 0f,
                 rideFollows: walkingOut && !OnFoot && !onFootRest && Vector3.Distance(me, target) > RideFrom))
             {
                 walkingTo = dest;
@@ -1067,7 +1064,7 @@ internal sealed unsafe partial class Travel
                 noPath = false;
                 // A line per new target, not per re-issue.
                 if (lastPath is not { } lp || Vector3.Distance(lp, dest) > 3)
-                    Note($"{what}: {(flying ? "flying" : StayOnFoot ? "walking on foot" : "walking")} to {(outSpot != null ? "the nearest open spot, out of the building, " : landing != null ? "the open spot near it, " : "")}{Where(dest)}, {Vector3.Distance(me, dest):0} yalms from {Where(me)}"
+                    Note($"{what}: {(flying ? "flying" : StayOnFoot ? "walking on foot" : "walking")} to {(outSpot != null ? "the nearest open spot, out of the building, " : "")}{Where(dest)}, {Vector3.Distance(me, dest):0} yalms from {Where(me)}"
                          + (!flying && Services.Condition[ConditionFlag.Mounted] ? $" (mounted, flight: {FlightStatus()})" : ""));
                 lastPath = dest;
             }
@@ -1200,7 +1197,7 @@ internal sealed unsafe partial class Travel
 
     private Logic.Run.ReachStep ReachFromHere(Vector3? seen, float flat)
     {
-        if (walkingOut || LandingSpot != null || seen is not { } spot
+        if (walkingOut || seen is not { } spot
             || Interact.At(spot) is not { ObjectKind: ObjectKind.EventNpc or ObjectKind.EventObj or ObjectKind.Aetheryte } there)
             return Logic.Run.ReachStep.Stop;
         // The game's check, asked at most a few times a second (it reads the character and the object afresh).

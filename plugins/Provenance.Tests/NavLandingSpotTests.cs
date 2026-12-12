@@ -36,6 +36,7 @@ public class NavLandingSpotTests
         public Func<Vector3, float>? FloodCost;
         /// <summary>Every walk between two points goes this far out to the side halfway (0: straight).</summary>
         public float Detour;
+        public bool NorthDoor;
         /// <summary>The underside of what hangs over a point (null: open sky), as the flight map keeps its margin below it.</summary>
         public Func<Vector3, float?> Overhead = _ => null;
         public int Walks, Flights, Flooded;
@@ -54,6 +55,16 @@ public class NavLandingSpotTests
             var joined = Roof(from) == Roof(to);
             var side = Vector3.Normalize(Vector3.Cross(to - from + new Vector3(1e-3f, 0, 0), Vector3.UnitY));
             Vector3[] way = Detour > 0 && Vector3.Distance(from, to) > 0.1f ? [from, (from + to) / 2 + side * Detour, to] : [from, to];
+            // The only way through a 24-yalm building is the door opposite the approach.
+            if (NorthDoor && joined && (from == Goal || to == Goal))
+            {
+                var outside = from == Goal ? to : from;
+                if (outside.Z < 12f)
+                {
+                    way = [Goal, new(0, 0, 16), new(16, 0, 16), new(16, 0, outside.Z), outside];
+                    if (to == Goal) Array.Reverse(way);
+                }
+            }
             return Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready,
                 new GroundPath(joined ? PathEnd.Complete : PathEnd.Unreachable, joined ? way : [from], polygons: 2)));
         }
@@ -102,6 +113,50 @@ public class NavLandingSpotTests
         var landing = flight.Points[^1] - new Vector3(0, TripPlanner.Hover, 0);
         var walk = plan.Legs.Skip(1).Sum(l => l.Length);
         return (landing, walk);
+    }
+
+    [Theory]
+    [InlineData(12f)]
+    [InlineData(3f)]
+    public void AFlightToACoveredGoalEndsOutsideAndWalksToTheOriginalGoal(float roofRadius)
+    {
+        var maps = new Field { Roof = p => p.Y > 0.5f && MathF.Abs(p.X) < roofRadius && MathF.Abs(p.Z) < roofRadius };
+        var plan = Plan(maps, FromAfar(), new TripVariation(1, Exact: true));
+
+        var (landing, walk) = Landed(plan);
+        Assert.Equal(0f, landing.Y);
+        Assert.True(landing.Z <= -roofRadius, $"landed at {landing}");
+        Assert.True(walk >= roofRadius);
+        Assert.Equal(Goal, plan.Legs[^1].Points[^1]);
+    }
+
+    [Fact]
+    public void AFlightFromBehindTheBuildingLandsAtTheDoorOnTheOtherSide()
+    {
+        var maps = new Field
+        {
+            NorthDoor = true,
+            Roof = p => p.Y > 0.5f && MathF.Abs(p.X) < 12 && MathF.Abs(p.Z) < 12,
+        };
+
+        var plan = Plan(maps, FromAfar(), new TripVariation(1, Exact: true));
+
+        var (landing, walk) = Landed(plan);
+        Assert.Equal(new Vector3(0.5f, 0, 16f), landing);
+        Assert.Equal(Vector3.Distance(Goal, landing), walk, 2);
+        Assert.Equal(Goal, plan.Legs[^1].Points[^1]);
+    }
+
+    [Fact]
+    public void AShortApproachCanLandBesideTheGoalWithoutAnExtraWalk()
+    {
+        var maps = new Field { Roof = p => p.Y > 0.5f && MathF.Abs(p.X) < 0.8f && MathF.Abs(p.Z) < 0.8f };
+        var plan = Plan(maps, FromAfar(), new TripVariation(1, Exact: true));
+
+        var (landing, walk) = Landed(plan);
+        Assert.Equal(new Vector3(0, 0, -1.5f), landing);
+        Assert.Equal(0f, walk);
+        Assert.True(TripPlanner.GetsThere(landing, Goal, FromAfar().Range));
     }
 
     [Fact]

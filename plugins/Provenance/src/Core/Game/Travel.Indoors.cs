@@ -15,8 +15,7 @@ namespace Provenance.Core.Game;
 /// walls, and getting off in the air drops the character straight down (into the water below a platform). So:
 /// <list type="bullet">
 /// <item>with own navigation a covered ground route stays on foot. Other trips starting under a roof walk out before mounting;</item>
-/// <item>a target under a roof is never flown at: the character comes down on an open spot of the walkable mesh near it
-/// (<see cref="LandingSearch"/>), gets off on the ground and walks in, and the trip finds the door or the stairs;</item>
+/// <item>the planner joins a landing to the real target with a walk, including under roofs;</item>
 /// <item>getting off in the air happens only right above the spot; beside the target, the character comes down on the
 /// floor at it first (also when it arrives in the air with no floor right below at the target's height).</item>
 /// </list>
@@ -41,30 +40,21 @@ internal sealed unsafe partial class Travel
     private static readonly TimeSpan LandAgainAfter = TimeSpan.FromSeconds(1.5);
     /// <summary>Landed and still mounted: Dismount again after this long.</summary>
     private static readonly TimeSpan GetOffAgainAfter = TimeSpan.FromSeconds(1.5);
-    /// <summary>The walking path to a covered target: waited for at most this long, then the open spot as found is used.</summary>
-    private static readonly TimeSpan DoorPatience = TimeSpan.FromSeconds(6);
-    /// <summary>How close to the open spot near a covered target to fly, and within how far of it the coming down starts.</summary>
-    private const float LandingSpotWithin = 1f;
+    /// <summary>Time allowed for a covered walk before looking for a way outside.</summary>
+    private static readonly TimeSpan IndoorPatience = TimeSpan.FromSeconds(6);
+    /// <summary>How close a low hover has to be for the dismount retry.</summary>
     private const float LandingSpotReach = 2.5f;
-    /// <summary>No open spot near a covered target: the flight comes down once it's this close (on the ground).</summary>
-    private const float NoSpotLandWithin = 30f;
+    /// <summary>Maximum distance for a recovery descent beside a covered target.</summary>
+    private const float StuckLandWithin = 30f;
     /// <summary>Arriving in the air beside the target: a floor right below within this much of the target's height is its floor.</summary>
     private const float FloorBelowWithin = 1.5f;
 
-    // The trip: the target's roof (once its real position is in view) and the open spot near it.
+    // The target's roof and floor once its real position is in view.
     private bool? roofOverTarget;
     private Vector3 roofFor;
-    private LandingSearch? landingSearch;
     private bool floorLooked;
     private Vector3 floorFor;
     private Vector3? floorAtTarget;
-    // The walk in from the open spot (GatherBuddyReborn's idea, Apache-2.0): the walking path to the target goes
-    // through the door, so the landing is where that path comes out into the open.
-    private Task<List<Vector3>>? doorPath;
-    private DateTime doorSince;
-    private bool doorDone;
-    private Vector3? doorSpot;
-
     // The walk (from the start of each, after a teleport too).
     private bool startLooked;
     private bool walkingOut;
@@ -99,10 +89,8 @@ internal sealed unsafe partial class Travel
         if (trip)
         {
             roofOverTarget = null;
-            landingSearch = null;
             floorLooked = false;
             floorAtTarget = null;
-            ResetDoor();
         }
         startLooked = false;
         walkingOut = false;
@@ -115,13 +103,6 @@ internal sealed unsafe partial class Travel
         landFirstLooked = false;
         dropRefusedNoted = false;
         descent = Descent.None;
-    }
-
-    private void ResetDoor()
-    {
-        doorPath = null;
-        doorDone = false;
-        doorSpot = null;
     }
 
     // Asked once per walk. A missing, partial or late path leaves the usual walk-out available.
@@ -140,7 +121,7 @@ internal sealed unsafe partial class Travel
             }
         }
         if (indoorPath is not { } task) return false;
-        if (!task.IsCompleted && now - indoorPathSince < DoorPatience)
+        if (!task.IsCompleted && now - indoorPathSince < IndoorPatience)
         {
             Status = L($"Checking the walk to {what}");
             return true;
@@ -170,12 +151,8 @@ internal sealed unsafe partial class Travel
     /// <summary>Walking out of a building, or the rest of the way on foot after coming down: no mount, no flying.</summary>
     private bool StayOnFoot => walkingOut || onFootRest;
 
-    // NAV-LEGACY W17: covered-target landing search and door path (vnavmesh landed on roofs). See .scratch/nav-cut/leftovers.md.
-    /// <summary>Mounted, on the way to a target under a roof (it's reached by the open spot near it, then on foot).</summary>
-    private bool HeadingForLanding => IndoorsApplies && roofOverTarget == true && !onFootRest && Services.Condition[ConditionFlag.Mounted];
-
-    /// <summary>Where the path goes instead of the target: the open spot near a covered target while mounted; null otherwise.</summary>
-    private Vector3? LandingSpot => HeadingForLanding && landingSearch is { Done: true, Found: { } spot } ? doorSpot ?? spot : null;
+    /// <summary>Do not force a descent through the roof while approaching a covered goal.</summary>
+    private bool ApproachingCover => IndoorsApplies && roofOverTarget == true && !onFootRest && Services.Condition[ConditionFlag.Mounted];
 
     /// <summary>In the air and not right above the spot: getting off here would drop the character beside it.</summary>
     private static bool InAirBeside(Vector3 me, Vector3 spot)
@@ -191,14 +168,11 @@ internal sealed unsafe partial class Travel
         if (!IndoorsApplies || roofOverTarget != null && Vector3.Distance(roofFor, real) <= 5f) return;
         roofFor = real;
         roofOverTarget = RoofOver(real);
-        landingSearch = null;
-        ResetDoor();
         Note($"{what}: {(roofOverTarget == true ? "a roof over the target" : "the target is in the open")} at {Where(real)}");
     }
 
     /// <summary>
-    /// Out of a building on foot first; a target under a roof by the open spot near it (searched a ring per frame), or,
-    /// riding on the ground or on foot close to it, straight in on foot. True when it took the tick.
+    /// Walk out before mounting, or approach a nearby covered target on foot. True when it took the tick.
     /// </summary>
     private bool Indoors(Vector3 me, Vector3 target, bool targetInView)
     {
@@ -225,7 +199,7 @@ internal sealed unsafe partial class Travel
         {
             if (targetInView && roofOverTarget == true && !Services.Condition[ConditionFlag.InFlight]
                 && TryIndoorWalk(me, target, now)) return true;
-            // The open spot nearest to here first, a ring per frame (as for the spot near a covered target).
+            // The open spot nearest to here first, a ring per frame.
             if (outSearch is { Done: false })
             {
                 outSearch.Step(p => Navigator.NearestPoint(p, 3f, 10f), RoofOver);
@@ -274,8 +248,7 @@ internal sealed unsafe partial class Travel
         var mounted = Services.Condition[ConditionFlag.Mounted];
         var away = Vector3.Distance(me, target);
 
-        // Close by on the ground at about its level (riding or on foot): straight in on foot; the trip finds the door. Up
-        // on its roof (an earlier leg came down there), mounted, the way in is by the open spot near it.
+        // Close by on the ground at about its level: straight in on foot.
         if (!Services.Condition[ConditionFlag.InFlight] && away <= RideFrom && me.Y - target.Y <= MaxRise)
         {
             if (mounted)
@@ -287,48 +260,7 @@ internal sealed unsafe partial class Travel
             Note($"{what}: the target is under a roof {away:0} yalms away; walking in on foot");
             return false;
         }
-        // Far on foot: the mount-up comes first, then the open spot near it.
-        if (!mounted) return false;
-
-        // NAV-LEGACY W17: landing search for a covered target; own planner picks the landing itself. See .scratch/nav-cut/leftovers.md.
-        // Around the target's real position as the roof check saw it (a new check, when it moved far, starts a new search).
-        landingSearch ??= new LandingSearch(roofFor);
-        if (!landingSearch.Done)
-        {
-            landingSearch.Step(p => Navigator.NearestPoint(p, 3f, 10f), RoofOver);
-            if (landingSearch.Done)
-                Note(landingSearch.Found is { } f
-                    ? $"{what}: the target is under a roof: landing {Vector3.Distance(f, roofFor):0} yalms away at {Where(f)}, then walking in"
-                      + $" ({landingSearch.Rings} rings, {landingSearch.Lookups} mesh lookups, {landingSearch.RoofChecks} roof checks)"
-                    : $"{what}: the target is under a roof and no open spot within {Landing.Radii[^1]:0} yalms ({landingSearch.Covered} covered, {landingSearch.OffLevel} on another level);"
-                      + $" flying as close as it goes, then coming down there and walking in");
-            return true;
-        }
-
-        if (landingSearch.Found is { } spot)
-        {
-            // Where the walk in from the spot comes out of the building: the landing moves there (LandingSpot).
-            if (!doorDone) LookForDoor(spot);
-            var landAt = doorSpot ?? spot;
-            // On the way the path goes to the spot; there, come down and get off (once the walk in is known, or given up).
-            if (Landing.Flat(me, landAt) > LandingSpotReach) return false;
-            if (!doorDone) return true;
-            StartDescent(landAt, $"at the {(doorSpot != null ? "spot outside the door" : "open spot")} {Where(landAt)}; coming down, then walking in");
-            return true;
-        }
-
-        // No open spot near it: fly on as usual and come down where the flight gets close or ends; riding on the ground
-        // goes in on the ground.
-        if (!Services.Condition[ConditionFlag.InFlight]) return false;
-        var ended = walkingTo != null && !Navigator.Busy;
-        if (Landing.Flat(me, target) > NoSpotLandWithin && !ended) return false;
-        if (FloorBelow(me, target) is { } below)
-        {
-            StartDescent(below, $"{(ended ? "the flight ended" : "close to the target")} {Landing.Flat(me, target):0} yalms from it; coming down at {Where(below)}, then walking in");
-            return true;
-        }
-        indoorsOff = true;
-        Note($"{what}: no floor found below {Where(me)} to come down on; going on as before");
+        // Leave the flight and its joined walk to the planner, even when the target comes into view mid-flight.
         return false;
     }
 
@@ -351,60 +283,17 @@ internal sealed unsafe partial class Travel
 
     // NAV-LEGACY W20: air-arrival fallback. See .scratch/nav-cut/leftovers.md.
     /// <summary>
-    /// Stuck on a mount near a target under a roof (the flight to the spot outside its door rubbed along a wall): come
+    /// Stuck on a mount near a target under a roof: come
     /// down on the floor right below, when it's open sky here and that floor is at about the target's level, and walk
     /// the rest. True when it started that.
     /// </summary>
     private bool LandWhereStuck(Vector3 me, Vector3 target)
     {
         if (!IndoorsApplies || roofOverTarget != true || onFootRest || descent != Descent.None) return false;
-        if (!Services.Condition[ConditionFlag.Mounted] || Landing.Flat(me, target) > NoSpotLandWithin || RoofOver(me)) return false;
+        if (!Services.Condition[ConditionFlag.Mounted] || Landing.Flat(me, target) > StuckLandWithin || RoofOver(me)) return false;
         if (FloorBelow(me, target) is not { } below || MathF.Abs(below.Y - target.Y) > Landing.MaxHeightOff) return false;
         StartDescent(below, $"stuck {Landing.Flat(me, target):0} yalms from the target under a roof; coming down right here at {Where(below)}, then walking in");
         return true;
-    }
-
-    // NAV-LEGACY W17: door path for a covered target. See .scratch/nav-cut/leftovers.md.
-    /// <summary>
-    /// The walking path from the open spot to the target, asked of the navigator in the background (once per target), and
-    /// where it comes out into the open: the door. Bounded by <see cref="DoorPatience"/>; without an answer the open spot
-    /// as found is used.
-    /// </summary>
-    private void LookForDoor(Vector3 spot)
-    {
-        var now = DateTime.UtcNow;
-        if (doorPath == null)
-        {
-            doorSince = now;
-            doorPath = Navigator.GroundPath(spot, roofFor);
-            if (doorPath == null)
-            {
-                doorDone = true;
-                Note($"{what}: the walk in from the open spot can't be asked of the navigator; landing there");
-            }
-            return;
-        }
-        if (!doorPath.IsCompleted)
-        {
-            if (now - doorSince <= DoorPatience) return;
-            doorDone = true;
-            Note($"{what}: the walk in from the open spot took longer than {DoorPatience.TotalSeconds:0} seconds to work out; landing there");
-            return;
-        }
-        doorDone = true;
-        if (!doorPath.IsCompletedSuccessfully || doorPath.Result is not { Count: >= 2 } path)
-        {
-            Note($"{what}: no walk in from the open spot {Where(spot)}; landing there");
-            return;
-        }
-        if (Landing.DoorOut(path, RoofOver) is { } outside && Navigator.NearestPoint(outside, 2f, 3f) is { } door
-            && MathF.Abs(door.Y - roofFor.Y) <= Landing.MaxHeightOff && !RoofOver(door))
-        {
-            doorSpot = door;
-            Note($"{what}: the walk in from the open spot is {path.Count} points long and comes out of the building at {Where(door)},"
-                 + $" {Vector3.Distance(door, roofFor):0} yalms from the target; landing there");
-        }
-        else Note($"{what}: the walk in from the open spot has no open point near its door; landing at the open spot");
     }
 
     // NAV-LEGACY W20: air-arrival fallback. See .scratch/nav-cut/leftovers.md.
