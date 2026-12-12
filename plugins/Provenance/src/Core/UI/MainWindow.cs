@@ -248,7 +248,7 @@ internal sealed class MainWindow : Window
         // The interface size: layout and window change at once, the fonts for the size are built meanwhile (the
         // text is stretched to the size until they're ready, see Draw).
         // The colours picked in the settings, for everything drawn from here on.
-        Palette.Apply(core.Config.Window.Colors);
+        Palette.Apply(core.Config.Window);
         Ui.Scale = core.Config.Window.ScaleFactor;
         Ui.TextScale = core.Config.Window.TextScaleFactor;
         Ui.F.SetScale(Ui.TextScale, Ui.Scale);

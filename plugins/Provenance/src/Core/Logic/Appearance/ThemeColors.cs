@@ -12,10 +12,10 @@ public sealed record ThemeColors(
     uint Window, uint Surface, uint Raised, uint RaisedHover, uint Scrim,
     uint Text, uint TextMuted, uint TextFaint)
 {
-    public const uint DefaultAccent = 0x86D0C2;
-    public const uint DefaultBackground = 0x171A21;
-    public const uint DefaultCards = 0x1F232C;
-    public const uint DefaultText = 0xE7EAF0;
+    public const uint DefaultAccent = 0xFFB347;
+    public const uint DefaultBackground = 0x171419;
+    public const uint DefaultCards = 0x211D23;
+    public const uint DefaultText = 0xF5F0E8;
 
     /// <summary>Contrast the window's text needs to read well (WCAG AA for body text).</summary>
     public const double ReadableContrast = 4.5;
@@ -23,10 +23,11 @@ public sealed record ThemeColors(
     public const double VisibleContrast = 3.0;
 
     public static ThemeColors Default { get; } = From(DefaultAccent, DefaultBackground, DefaultCards, DefaultText);
+    public static ThemeColors SeaGlass { get; } = From(0x86D0C2, 0x171A21, 0x1F232C, 0xE7EAF0, seaGlass: true);
 
     /// <param name="background">Behind the cards.</param>
     /// <param name="cards">Cards, the sidebar and the bottom bar.</param>
-    public static ThemeColors From(uint accent, uint background, uint cards, uint text)
+    public static ThemeColors From(uint accent, uint background, uint cards, uint text, bool seaGlass = false)
     {
         accent &= 0xFFFFFF;
         background &= 0xFFFFFF;
@@ -39,16 +40,16 @@ public sealed record ThemeColors(
         return new ThemeColors(
             accent,
             // A bright accent can't get brighter on hover, so it darkens instead.
-            Step(accent, 0x160C0E, accentLight > 0.75 ? -1 : 1),
+            !seaGlass && accent == DefaultAccent ? 0xFFCA70u : Step(accent, 0x160C0E, accentLight > 0.75 ? -1 : 1),
             OnAccentFor(accent),
             background,
             cards,
-            Step(cards, 0x090A0C, toText),
-            Step(cards, 0x121418, toText),
+            Step(cards, seaGlass ? 0x090A0Cu : 0x0F0C0Au, toText),
+            Step(cards, seaGlass ? 0x121418u : 0x201916u, toText),
             Mix(background, 0x000000, 0.55),
             text,
-            Step(text, 0x4D483F, -toText),
-            Step(text, 0x7C776D, -toText));
+            Step(text, seaGlass ? 0x4D483Fu : 0x394141u, -toText),
+            Step(text, seaGlass ? 0x7C776Du : 0x706F6Au, -toText));
     }
 
     /// <summary>Text drawn on the accent (primary buttons, a ticked box): a deep shade of it, or a pale one on a dark accent.</summary>
@@ -113,5 +114,28 @@ public sealed record ThemeColors(
             return (uint)Math.Clamp((int)Math.Round(x + (y - x) * t, MidpointRounding.AwayFromZero), 0, 255) << shift;
         }
         return Channel(16) | Channel(8) | Channel(0);
+    }
+}
+
+/// <summary>One set of saved colours. The original fields default to Sea Glass for older files.</summary>
+public class ThemePicks
+{
+    public uint Accent { get; set; } = ThemeColors.SeaGlass.Accent;
+    public uint Background { get; set; } = ThemeColors.SeaGlass.Window;
+    public uint Cards { get; set; } = ThemeColors.SeaGlass.Surface;
+    public uint Text { get; set; } = ThemeColors.SeaGlass.Text;
+
+    public bool Matches(ThemeColors theme)
+        => Accent == theme.Accent && Background == theme.Window && Cards == theme.Surface && Text == theme.Text;
+
+    // A player who customised the old theme keeps it until they explicitly change themes.
+    public bool UseSeaGlass(bool? saved) => saved ?? !Matches(ThemeColors.SeaGlass);
+
+    public void Reset(ThemeColors theme)
+    {
+        Accent = theme.Accent;
+        Background = theme.Window;
+        Cards = theme.Surface;
+        Text = theme.Text;
     }
 }

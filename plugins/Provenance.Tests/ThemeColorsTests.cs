@@ -6,9 +6,50 @@ namespace Provenance.Tests;
 public class ThemeColorsTests
 {
     [Fact]
-    public void FirstColoursComeOutAsTheyAlwaysWere()
+    public void EmberIsTheDefaultAndReadableAcrossControlStates()
     {
         var t = ThemeColors.Default;
+        Assert.Equal(0xFFB347u, t.Accent);
+        Assert.Equal(0xFFCA70u, t.AccentHover);
+        Assert.Equal(0x171419u, t.Window);
+        Assert.Equal(0x211D23u, t.Surface);
+        Assert.Equal(0x30292Du, t.Raised);
+        Assert.Equal(0xF5F0E8u, t.Text);
+        Assert.Equal(0xBCAFA7u, t.TextMuted);
+        foreach (var bg in new[] { t.Window, t.Surface, t.Raised, t.RaisedHover })
+        {
+            Assert.True(ThemeColors.Contrast(t.TextMuted, bg) >= ThemeColors.ReadableContrast);
+            Assert.True(ThemeColors.Contrast(t.Accent, bg) >= ThemeColors.ReadableContrast);
+        }
+        Assert.True(ThemeColors.Contrast(t.OnAccent, t.Accent) >= 7);
+        Assert.True(ThemeColors.Contrast(t.OnAccent, t.AccentHover) >= 7);
+    }
+
+    [Fact]
+    public void ExistingCustomColoursSurviveSwitchingAndResettingEmber()
+    {
+        var old = new ThemePicks();
+        var ember = new ThemePicks();
+        ember.Reset(ThemeColors.Default);
+        Assert.True(old.Matches(ThemeColors.SeaGlass));
+        Assert.False(old.UseSeaGlass(null));
+        old.Accent = 0x123456;
+        Assert.True(old.UseSeaGlass(null));
+        Assert.False(old.UseSeaGlass(false));
+        ember.Text = 0xEEEEEE;
+        Assert.False(ember.Matches(ThemeColors.Default));
+        ember.Reset(ThemeColors.Default);
+        Assert.True(ember.Matches(ThemeColors.Default));
+        Assert.Equal(0x123456u, old.Accent);
+        old.Reset(ThemeColors.SeaGlass);
+        Assert.True(old.UseSeaGlass(true));
+        Assert.Equal(0x86D0C2u, old.Accent);
+    }
+
+    [Fact]
+    public void FirstColoursComeOutAsTheyAlwaysWere()
+    {
+        var t = ThemeColors.SeaGlass;
         Assert.Equal(0x171A21u, t.Window);
         Assert.Equal(0x1F232Cu, t.Surface);
         Assert.Equal(0x282D38u, t.Raised);

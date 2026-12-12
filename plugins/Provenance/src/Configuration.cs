@@ -94,6 +94,8 @@ public sealed class Configuration : IPluginConfiguration
         c.Window ??= new();
         if (c.Window.TextScale <= 0) c.Window.TextScale = c.Window.Scale;
         c.Window.Colors ??= new();
+        c.Window.EmberColors ??= WindowSettings.NewEmberColors();
+        c.Window.SeaGlass = c.Window.Colors.UseSeaGlass(c.Window.SeaGlass);
         c.Cosmic ??= new();
         c.Cosmic.Classes ??= new();
         c.Cosmic.Shopping ??= new();
@@ -518,8 +520,20 @@ public sealed class WindowSettings
     /// before it existed, where the interface size set the text too; it starts at that size then (see Load).
     /// </summary>
     public int TextScale { get; set; } = -1;
-    /// <summary>The window's colours (accent, background, cards, text).</summary>
+    /// <summary>Keep the original settings under their saved name for Sea Glass.</summary>
     public ColorSettings Colors { get; set; } = new();
+    public ColorSettings EmberColors { get; set; } = NewEmberColors();
+    public bool? SeaGlass { get; set; }
+
+    public ColorSettings ActiveColors() => SeaGlass == true ? Colors : EmberColors;
+    public ThemeColors ThemeDefaults() => SeaGlass == true ? ThemeColors.SeaGlass : ThemeColors.Default;
+
+    internal static ColorSettings NewEmberColors()
+    {
+        var colors = new ColorSettings();
+        colors.Reset(ThemeColors.Default);
+        return colors;
+    }
 
     /// <summary>The interface scale as a factor (1 = 100%), kept within what the settings offer.</summary>
     public float ScaleFactor => Math.Clamp(Scale, 50, 200) / 100f;
@@ -528,25 +542,4 @@ public sealed class WindowSettings
 }
 
 /// <summary>The four colours picked on the Interface page, as 0xRRGGBB; the other shades are worked out from them.</summary>
-public sealed class ColorSettings
-{
-    /// <summary>Primary buttons, switches, the open page, progress.</summary>
-    public uint Accent { get; set; } = ThemeColors.DefaultAccent;
-    /// <summary>The window behind the cards.</summary>
-    public uint Background { get; set; } = ThemeColors.DefaultBackground;
-    /// <summary>Cards, the sidebar and the bottom bar; fields and buttons are a shade of it.</summary>
-    public uint Cards { get; set; } = ThemeColors.DefaultCards;
-    /// <summary>The text; muted and faint text are shades of it.</summary>
-    public uint Text { get; set; } = ThemeColors.DefaultText;
-
-    public bool IsDefault => Accent == ThemeColors.DefaultAccent && Background == ThemeColors.DefaultBackground
-                             && Cards == ThemeColors.DefaultCards && Text == ThemeColors.DefaultText;
-
-    public void Reset()
-    {
-        Accent = ThemeColors.DefaultAccent;
-        Background = ThemeColors.DefaultBackground;
-        Cards = ThemeColors.DefaultCards;
-        Text = ThemeColors.DefaultText;
-    }
-}
+public sealed class ColorSettings : ThemePicks;

@@ -8,7 +8,7 @@ using Provenance.Core.Logic.Planning;
 namespace Provenance.Core.UI.Theme;
 
 /// <summary>
-/// Colour tokens. One cool slate grey family, one accent (sea glass) spent on primary actions, the active
+/// Colour tokens. Phoenix Ember or Sea Glass, one accent spent on primary actions, the active
 /// tab and progress. Crafters take the colour of their material; sources have their own pastel set.
 /// Accent, background, cards and text can be picked (Settings, Interface); the other greys follow them
 /// (<see cref="ThemeColors"/>).
@@ -32,19 +32,23 @@ internal static class Palette
     /// <summary>Text drawn on top of the accent.</summary>
     public static Vector4 OnAccent { get; private set; }
 
-    private static (uint, uint, uint, uint)? applied;
+    private static (uint, uint, uint, uint, bool)? applied;
 
-    static Palette() => Apply(ThemeColors.DefaultAccent, ThemeColors.DefaultBackground, ThemeColors.DefaultCards, ThemeColors.DefaultText);
+    static Palette() => Apply(ThemeColors.DefaultAccent, ThemeColors.DefaultBackground, ThemeColors.DefaultCards, ThemeColors.DefaultText, false);
 
     /// <summary>The colours picked in the settings; set by the window each frame, worked out again only when they change.</summary>
-    public static void Apply(ColorSettings colors) => Apply(colors.Accent, colors.Background, colors.Cards, colors.Text);
-
-    private static void Apply(uint accent, uint background, uint cards, uint text)
+    public static void Apply(WindowSettings window)
     {
-        var key = (accent, background, cards, text);
+        var colors = window.ActiveColors();
+        Apply(colors.Accent, colors.Background, colors.Cards, colors.Text, window.SeaGlass == true);
+    }
+
+    private static void Apply(uint accent, uint background, uint cards, uint text, bool seaGlass)
+    {
+        var key = (accent, background, cards, text, seaGlass);
         if (applied == key) return;
         applied = key;
-        var t = ThemeColors.From(accent, background, cards, text);
+        var t = ThemeColors.From(accent, background, cards, text, seaGlass);
         Window = Hex(t.Window);
         Surface = Hex(t.Surface);
         Raised = Hex(t.Raised);

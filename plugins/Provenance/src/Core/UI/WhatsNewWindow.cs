@@ -49,7 +49,7 @@ internal sealed class WhatsNewWindow : Window
     public override void PreDraw()
     {
         // Like the main window: the player's colours and sizes, also while that window is closed.
-        Palette.Apply(config.Window.Colors);
+        Palette.Apply(config.Window);
         Ui.Scale = config.Window.ScaleFactor;
         Ui.TextScale = config.Window.TextScaleFactor;
         Ui.F.SetScale(Ui.TextScale, Ui.Scale);

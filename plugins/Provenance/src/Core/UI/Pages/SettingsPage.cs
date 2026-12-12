@@ -241,22 +241,22 @@ internal sealed class SettingsPage : Page
     // mean warnings and problems); the greys come in matching sets, so a background and cards of one name fit.
     private static ColorSwatch[] AccentSwatches => new ColorSwatch[]
     {
-        new(ThemeColors.DefaultAccent, L("Sea glass, the first colour")), new(0x93C5F0, L("Sky")), new(0xB7A6F0, L("Lavender")),
+        new(ThemeColors.Default.Accent, L("Phoenix Ember")), new(ThemeColors.SeaGlass.Accent, L("Sea Glass")), new(0x93C5F0, L("Sky")), new(0xB7A6F0, L("Lavender")),
         new(0xE3A9C8, L("Orchid")), new(0xE9A3B8, L("Rose")), new(0xF2B880, L("Peach")), new(0x9FD39A, L("Leaf")),
     };
     private static ColorSwatch[] BackgroundSwatches => new ColorSwatch[]
     {
-        new(ThemeColors.DefaultBackground, L("Slate, the first colour")), new(0x18181B, L("Graphite")), new(0x11141B, L("Ink")),
+        new(ThemeColors.Default.Window, L("Phoenix Ember")), new(ThemeColors.SeaGlass.Window, L("Sea Glass")), new(0x18181B, L("Graphite")), new(0x11141B, L("Ink")),
         new(0x1B1722, L("Plum")), new(0x141B1A, L("Pine")), new(0x1C1916, L("Mocha")),
     };
     private static ColorSwatch[] CardSwatches => new ColorSwatch[]
     {
-        new(ThemeColors.DefaultCards, L("Slate, the first colour")), new(0x232327, L("Graphite")), new(0x191D27, L("Ink")),
+        new(ThemeColors.Default.Surface, L("Phoenix Ember")), new(ThemeColors.SeaGlass.Surface, L("Sea Glass")), new(0x232327, L("Graphite")), new(0x191D27, L("Ink")),
         new(0x25202D, L("Plum")), new(0x1C2523, L("Pine")), new(0x27221E, L("Mocha")),
     };
     private static ColorSwatch[] TextSwatches => new ColorSwatch[]
     {
-        new(ThemeColors.DefaultText, L("Cool white, the first colour")), new(0xF4F5F7, L("Bright white")), new(0xEFE8DC, L("Warm white")),
+        new(ThemeColors.Default.Text, L("Phoenix Ember")), new(ThemeColors.SeaGlass.Text, L("Sea Glass")), new(0xF4F5F7, L("Bright white")), new(0xEFE8DC, L("Warm white")),
         new(0xD5DCE6, L("Soft grey")),
     };
 
@@ -264,14 +264,23 @@ internal sealed class SettingsPage : Page
     private void DrawColors(float w)
     {
         var s = Ui.S;
-        var colors = Config.Window.Colors;
+        var window = Config.Window;
+        var colors = window.ActiveColors();
+        var defaults = window.ThemeDefaults();
         Ui.BeginCard(width: w);
-        if (CardHeader(L("Colours"), !colors.IsDefault, L("Accent, background, cards and text back to the first colours. Sizes and Reduce motion stay as they are."), "##resetcolors"))
+        if (CardHeader(L("Colours"), !colors.Matches(defaults), L("Restore the four colours of this theme. Your other theme stays as it is."), "##resetcolors"))
         {
-            colors.Reset();
+            colors.Reset(defaults);
             Config.Save();
         }
-        ImGui.Dummy(new Vector2(0, 2 * s));
+        var classic = window.SeaGlass == true;
+        if (Ui.Checkbox(L("Use the original Sea Glass colours"), ref classic,
+                L("Switch off for the warm colours of Phoenix Ember. Each theme remembers your colour choices.")))
+        {
+            window.SeaGlass = classic;
+            Config.Save();
+        }
+        ImGui.Dummy(new Vector2(0, 4 * s));
 
         var inner = Ui.CardInnerWidth;
         var columns = inner >= 460 * s ? 2 : 1;
@@ -291,13 +300,13 @@ internal sealed class SettingsPage : Page
             save = i switch
             {
                 0 => ColorCell(L("Accent"), L("Primary buttons, switches, the open page and progress."), "##accent", colors.Accent, v => colors.Accent = v,
-                    ThemeColors.DefaultAccent, AccentSwatches, fieldW, colW),
+                    defaults.Accent, AccentSwatches, fieldW, colW),
                 1 => ColorCell(L("Background"), L("The window behind the cards."), "##background", colors.Background, v => colors.Background = v,
-                    ThemeColors.DefaultBackground, BackgroundSwatches, fieldW, colW),
+                    defaults.Window, BackgroundSwatches, fieldW, colW),
                 2 => ColorCell(L("Cards"), L("Cards, the sidebar and the bottom bar. Fields and buttons are a shade of it."), "##cards", colors.Cards, v => colors.Cards = v,
-                    ThemeColors.DefaultCards, CardSwatches, fieldW, colW),
+                    defaults.Surface, CardSwatches, fieldW, colW),
                 _ => ColorCell(L("Text"), L("Muted text and hints are shades of it."), "##text", colors.Text, v => colors.Text = v,
-                    ThemeColors.DefaultText, TextSwatches, fieldW, colW),
+                    defaults.Text, TextSwatches, fieldW, colW),
             };
             rowBottom = MathF.Max(rowBottom, ImGui.GetItemRectMax().Y);
             if (save) Config.Save();

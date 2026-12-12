@@ -53,8 +53,9 @@ internal static class BugReport
             Line($"Version {CoreContext.Version}, game language {Services.ClientState.ClientLanguage}, made {DateTime.Now:yyyy-MM-dd HH:mm} local ({now:HH:mm} UTC), Eorzea {EorzeaTime(now)}");
             Line("No character name, world or retainer names are in this report.");
             Line($"Interface scale {core.Config.Window.Scale}%, text size {core.Config.Window.TextScale}%, Dalamud scale {Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale:0.00}; fonts: {UI.Ui.F.Describe()}");
-            var colors = core.Config.Window.Colors;
-            if (!colors.IsDefault)
+            var colors = core.Config.Window.ActiveColors();
+            if (core.Config.Window.SeaGlass == true) Line("Theme: Sea Glass");
+            if (!colors.Matches(core.Config.Window.ThemeDefaults()))
                 Line($"Colours: accent {Logic.Appearance.ThemeColors.ToHex(colors.Accent)}, background {Logic.Appearance.ThemeColors.ToHex(colors.Background)}, "
                      + $"cards {Logic.Appearance.ThemeColors.ToHex(colors.Cards)}, text {Logic.Appearance.ThemeColors.ToHex(colors.Text)}");
         });
