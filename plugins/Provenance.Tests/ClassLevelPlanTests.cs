@@ -6,6 +6,21 @@ namespace Provenance.Tests;
 
 public sealed class ClassLevelPlanTests
 {
+    [Theory]
+    [InlineData(20, 100, true, true, false)]
+    [InlineData(50, 50, true, true, true)]
+    [InlineData(50, 50, false, false, true)]
+    [InlineData(20, 100, false, false, false)]
+    [InlineData(19, 100, false, true, false)]
+    public void The_level_plan_shows_open_quests_even_at_its_target_or_expansion_cap(
+        int level, int accountCap, bool open, bool expected, bool targetAboveCap)
+    {
+        var goal = new ClassLevelPlan { Target = targetAboveCap ? 60 : 20 };
+        foreach (var state in open ? new[] { GuildQuestState.Available, GuildQuestState.Accepted }
+                                  : new[] { GuildQuestState.NeedsLevel, GuildQuestState.NeedsQuest, GuildQuestState.Complete })
+            Assert.Equal(expected, goal.ShowQuest(level, accountCap, state));
+    }
+
     [Fact]
     public void Reloaded_goal_reassesses_the_next_activity_as_a_class_unlocks_or_levels_up()
     {

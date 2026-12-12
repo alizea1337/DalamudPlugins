@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using static Provenance.Core.Logic.Text.Loc;
 using Provenance.Core;
 using Provenance.Core.Game;
@@ -30,10 +29,10 @@ internal sealed class GrandCompanyModule : IModule, IFrameObserver, IClassExperi
 
     public ExperienceActivity? ForClass(uint job, int level)
     {
-        // A board saved from an earlier visit can include a delivery the player has since handed in.
-        var request = CompanyMissions.Read()?.Requests.FirstOrDefault(r => r.JobId == job && r.Experience > 0);
+        if (character == 0 || character != Services.PlayerState.ContentId) return null;
+        var request = Preview?.Day.ExperienceRequest(job, CompanyMissions.CurrentCompany, GameState.ServerTime());
         return request != null && core.Plans.Catalog is { } catalog
-            ? new(L($"Deliver {request.Quantity} × {catalog.ItemName(request.ItemId)} to your Grand Company for {request.Experience:N0} EXP."), Page, true) : null;
+            ? new(L($"Your last visit showed a Grand Company request for {request.Quantity} × {catalog.ItemName(request.ItemId)} worth {request.Experience:N0} EXP."), Page, true) : null;
     }
 
     public string Name => "GrandCompany";
@@ -60,7 +59,7 @@ internal sealed class GrandCompanyModule : IModule, IFrameObserver, IClassExperi
         nextRead = DateTime.UtcNow.AddSeconds(1);
         var live = CompanyMissions.Read();
         var day = live ?? Preview?.Day;
-        if (day == null || day.Company != CompanyMissions.CurrentCompany || GameState.ServerTime() >= day.Reset.ToUnixTimeSeconds())
+        if (day == null || !day.Current(CompanyMissions.CurrentCompany, GameState.ServerTime()))
         {
             Preview = null;
             return;

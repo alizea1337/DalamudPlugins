@@ -369,7 +369,7 @@
  "Crafting {0}× {1} from your bags.": "Stelle {0}× {1} aus deinen Taschen her.",
  "Crafts the recipe from your bags, the parts it needs first.": "Stellt das Rezept aus deinen Taschen her, die nötigen Zwischenteile zuerst.",
  "Deliver one {0} to {1} in {2}.": "Liefere {0} (1 Stück) bei {1} in {2} ab.",
- "Deliver {0} × {1} to your Grand Company for {2:N0} EXP.": "Liefere {0} × {1} für {2:N0} EP bei deiner Staatlichen Gesellschaft ab.",
+ "Your last visit showed a Grand Company request for {0} × {1} worth {2:N0} EXP.": "Bei deinem letzten Besuch verlangte deine Staatliche Gesellschaft {0} × {1} für {2:N0} EP.",
  "Done: crafted {0}× {1}.": "Fertig: {0}× {1} hergestellt.",
  "Ends the crafting.": "Beendet das Herstellen.",
  "Enough for 1 craft": "Genug für 1 Herstellung",

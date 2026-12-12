@@ -90,7 +90,7 @@ internal sealed partial class CharacterPage
         if (enabled)
         {
             DrawLevelStep(goal, entry);
-            if (entry.Level >= goal.Target || entry.Level >= entry.Cap) return;
+            if (!goal.ShowQuest(entry.Level, entry.Cap, entry.Progress.State)) return;
         }
         if (entry.Progress.Quest is not { } quest)
         {

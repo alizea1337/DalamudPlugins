@@ -9,6 +9,9 @@ public sealed class ClassLevelPlan
     public int Target { get; set; }
     public const int LevelCap = 100;
 
+    internal bool ShowQuest(int level, int accountCap, GuildQuestState state)
+        => state is GuildQuestState.Available or GuildQuestState.Accepted || (level < Target && level < accountCap);
+
     internal LevelPlanStep Next(int level, GuildQuestState quest, bool activityAvailable, int accountCap = LevelCap)
     {
         if (level >= Target) return LevelPlanStep.Done;

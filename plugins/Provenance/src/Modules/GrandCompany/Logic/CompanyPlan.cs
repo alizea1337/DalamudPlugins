@@ -8,7 +8,14 @@ namespace Provenance.Modules.GrandCompany.Logic;
 public sealed record CompanyRequest(uint JobId, uint ItemId, int Quantity, bool Bonus, int Seals, int Experience);
 
 /// <summary>The personnel officer's outstanding requests, valid until the next company allowance.</summary>
-public sealed record CompanyDay(byte Company, DateTimeOffset Reset, IReadOnlyList<CompanyRequest> Requests);
+public sealed record CompanyDay(byte Company, DateTimeOffset Reset, IReadOnlyList<CompanyRequest> Requests)
+{
+    internal bool Current(byte company, long serverTime)
+        => company == Company && serverTime > 0 && serverTime < Reset.ToUnixTimeSeconds();
+
+    internal CompanyRequest? ExperienceRequest(uint job, byte company, long serverTime)
+        => Current(company, serverTime) ? Requests.FirstOrDefault(r => r.JobId == job && r.Experience > 0) : null;
+}
 
 public enum CompanyStep { HandIn, Prepare, Done, Short, Changed }
 

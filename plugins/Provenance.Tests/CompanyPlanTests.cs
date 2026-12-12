@@ -14,6 +14,18 @@ public class CompanyPlanTests
     private static CompanyDay Day(params CompanyRequest[] rows) => new(1, Reset, rows);
 
     [Fact]
+    public void The_last_officer_visit_only_suggests_experience_for_the_current_company_day_and_job()
+    {
+        var day = Day(Carpenter, Miner with { Experience = 0 });
+        var before = Reset.AddSeconds(-1).ToUnixTimeSeconds();
+        Assert.Equal(Carpenter, day.ExperienceRequest(8, 1, before));
+        Assert.Null(day.ExperienceRequest(8, 2, before));
+        Assert.Null(day.ExperienceRequest(8, 1, Reset.ToUnixTimeSeconds()));
+        Assert.Null(day.ExperienceRequest(16, 1, before));
+        Assert.Null(day.ExperienceRequest(18, 1, before));
+    }
+
+    [Fact]
     public void At_the_officer_hand_in_a_ready_request_before_leaving_to_get_the_rest()
     {
         var day = Day(Carpenter, Miner, Fisher);
