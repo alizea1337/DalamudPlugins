@@ -66,6 +66,17 @@ public class ScripHeldCollectablesTests
         Assert.Equal(720, task.Expected);
     }
 
+    [Theory]
+    [InlineData(0, 20, 12, 0)]  // The held items cover a turn-in-only round.
+    [InlineData(2, 20, 3, 3)]   // Three slots remain above the run's stop threshold.
+    [InlineData(2, 2, 10, 2)]   // Only two more recipes have all their materials.
+    [InlineData(2, 70, 30, 20)] // Keep the existing per-round limit.
+    public void Spare_materials_only_extend_a_planned_craft(int planned, int materials, int slots, int expected)
+    {
+        var task = new ScripTask(RarefiedOre with { Crafted = true }, planned, 120);
+        Assert.Equal(expected, task.ExtraCrafts(materials, slots));
+    }
+
     [Fact]
     public void The_collectable_already_in_the_bags_is_the_easier_pick()
     {

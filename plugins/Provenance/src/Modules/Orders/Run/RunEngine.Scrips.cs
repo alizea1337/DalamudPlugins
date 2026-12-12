@@ -188,6 +188,7 @@ internal sealed partial class RunEngine
     private (DateTime At, Dictionary<uint, List<int>>? Bags, int Free) scripLook;
 
     /// <summary>The round ended because the bags were nearly full of collectables (see <see cref="ScripRoundEnd"/>).</summary>
+    private bool extrasCrafted;
     private bool scripCutShort;
     private bool scripYieldForRoom;
 
@@ -315,6 +316,24 @@ internal sealed partial class RunEngine
         Add(L($"{ItemName(before)}'s node is closed (opens in {opens}); gathering {ItemName(item)} meanwhile."), false);
     }
 
+    /// <summary>More of each scrip collectable the bags still hold every ingredient for (at most 20).</summary>
+    private List<CraftJob> ExtraCollectables()
+    {
+        var catalog = plans.Catalog!;
+        var jobs = new List<CraftJob>();
+        var spareSlots = Stock.FreeSlots() - MinFreeSlots;
+        foreach (var task in plans.ScripTasks.Where(t => t.Option.Crafted && t.Count > 0))
+        {
+            if (catalog.RecipesFor(task.Option.ItemId).FirstOrDefault() is not { } recipe) continue;
+            var materialsFor = recipe.Ingredients.Min(i => GameState.BagCount(i.ItemId) / Math.Max(1, i.Amount));
+            var more = task.ExtraCrafts(materialsFor, spareSlots);
+            if (more == 0) continue;
+            jobs.Add(new CraftJob(recipe, more, false, task.Option.HighCollectability * 10));
+            spareSlots -= more;
+        }
+        return jobs;
+    }
+
     /// <summary>Collectables made: take them (those of the scrip round, or <paramref name="items"/>) to an appraiser.</summary>
     /// <param name="why">The log line, when it isn't that the collectables are done.</param>
     private void StartTurnIn(IReadOnlyList<uint>? items = null, string? why = null)
@@ -401,6 +420,7 @@ internal sealed partial class RunEngine
     private void ResetForNextPlan()
     {
         consumed.Clear();
+        extrasCrafted = false;
         scripYieldForRoom = false;
         craftingBetween = false;
         yielding = false;

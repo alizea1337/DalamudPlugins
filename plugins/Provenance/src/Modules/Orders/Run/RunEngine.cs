@@ -367,6 +367,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         scripCutShort = false;
         scripYieldForRoom = false;
         restocks.Clear();
+        extrasCrafted = false;
         pendingEnd = null;
         startedAt = Services.Objects.LocalPlayer is { } me ? (Services.ClientState.TerritoryType, me.Position) : null;
         randomCraftPlace = null;

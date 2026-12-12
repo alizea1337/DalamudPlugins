@@ -19,7 +19,12 @@ public sealed record CollectableOption(
 /// <param name="Count">How many more to make or gather.</param>
 /// <param name="Expected">What the round pays at least: the ones in the bags at their collectability, the new ones at the lowest reward.</param>
 /// <param name="Held">Ones already in the bags that the appraiser takes: they count toward the scrips and are turned in with the new ones.</param>
-public sealed record ScripTask(CollectableOption Option, int Count, int Expected, int Held = 0);
+public sealed record ScripTask(CollectableOption Option, int Count, int Expected, int Held = 0)
+{
+    /// <summary>Spare materials can extend a planned craft, within the room left for unstackable collectables.</summary>
+    public int ExtraCrafts(int materialsFor, int spareSlots)
+        => Count > 0 && Option.Crafted ? Math.Clamp(Math.Min(materialsFor, spareSlots), 0, 20) : 0;
+}
 
 /// <summary>Picks the collectable to earn missing scrips with. Pure, so it is tested without the game.</summary>
 public static class ScripPlanner
