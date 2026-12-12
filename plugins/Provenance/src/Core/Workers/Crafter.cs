@@ -74,10 +74,7 @@ internal sealed unsafe class Crafter
     private int attempts;
     private int preClickReplans;
     private CraftResult? result;
-    /// <summary>Clicks that change the quality mix of an already full ingredient slot.</summary>
-    private int swaps;
-    /// <summary>A failed optional HQ upgrade can be skipped. An unavailable or reserved selection must be corrected.</summary>
-    private const int MaxSwaps = 20;
+    private IngredientSwaps swaps;
     private Task<RaphaelSolution>? solving;
     private RaphaelRequest? solvingFor;
     private List<uint> macro = new();
@@ -1122,21 +1119,7 @@ internal sealed unsafe class Crafter
             if (ing.ItemId == 0 || ing.Amount == 0) continue;
             var pick = CraftStartCheck.Pick(ing.Amount, (ing.NQCount, ing.HQCount),
                 (IngredientCount(ing.ItemId, false), IngredientCount(ing.ItemId, true)), hqFirst);
-            if (pick == IngredientPick.Ready) continue;
-            var full = ing.NQCount + ing.HQCount >= ing.Amount;
-            if (pick == IngredientPick.UpgradeHq && (swaps >= MaxSwaps || warnedOnce.Contains("hq swap")))
-            {
-                if (warnedOnce.Add("hq swap"))
-                    log(L("The NQ ingredients the game put in didn't swap for HQ ones, so this craft starts with less quality."), true);
-                continue;
-            }
-            if (full && swaps >= MaxSwaps)
-            {
-                Fail(AvailableIngredient != null ? L("Couldn't leave the ingredients reserved for hand-in in your bags.")
-                    : reservedHq?.GetValueOrDefault(ing.ItemId) > 0 ? L("Couldn't keep the HQ items reserved for this order. Check the selected ingredients.")
-                    : L("Couldn't fill in the ingredients."));
-                return;
-            }
+            if (pick == IngredientPick.Ready || pick == IngredientPick.UpgradeHq && warnedOnce.Contains("hq swap")) continue;
             if (Scene.Busy)
             {
                 if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(30);
@@ -1144,16 +1127,26 @@ internal sealed unsafe class Crafter
                 return;
             }
             deadline = default;
+            if (!swaps.TrySpend(pick))
+            {
+                if (pick == IngredientPick.UpgradeHq)
+                {
+                    warnedOnce.Add("hq swap");
+                    log(L("The NQ ingredients the game put in didn't swap for HQ ones, so this craft starts with less quality."), true);
+                    continue;
+                }
+                Fail(AvailableIngredient != null ? L("Couldn't leave the ingredients reserved for hand-in in your bags.")
+                    : reservedHq?.GetValueOrDefault(ing.ItemId) > 0 ? L("Couldn't keep the HQ items reserved for this order. Check the selected ingredients.")
+                    : L("Couldn't fill in the ingredients."));
+                return;
+            }
             if (++attempts > 60) { Fail(L("Couldn't fill in the ingredients.")); return; }
-            if (full) swaps++;
-            var hq = pick is IngredientPick.Hq or IngredientPick.UpgradeHq;
+            var hq = pick is IngredientPick.Hq or IngredientPick.UpgradeHq or IngredientPick.SwapToHq;
             if (Addon("RecipeNote") is var note && note != null)
                 new AddonMaster.RecipeNote((nint)note).Material((uint)i, hq);
             Wait(0.15);
             return;
         }
-        attempts = 0;
-        swaps = 0;
         Go(Step.Synthesize);
     }
 
@@ -2210,7 +2203,7 @@ internal sealed unsafe class Crafter
         retryingSetup = false;
         if (next is not (Step.OpenRecipe or Step.Ingredients)) missionSetup = null;
         deadline = default;
-        if (next is not Step.Ingredients) { attempts = 0; swaps = 0; }
+        if (next is not Step.Ingredients) { attempts = 0; swaps = default; }
         if (!keepWait) waitUntil = DateTime.UtcNow;
     }
 

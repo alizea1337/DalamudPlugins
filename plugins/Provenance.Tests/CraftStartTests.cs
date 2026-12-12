@@ -32,8 +32,8 @@ public class CraftStartTests
     [Fact]
     public void Repeating_a_recipe_replaces_the_quality_used_up_by_the_previous_craft()
     {
-        Assert.Equal(IngredientPick.Hq, CraftStartCheck.Pick(1, (1, 0), (0, 2), hqFirst: false));
-        Assert.Equal(IngredientPick.Nq, CraftStartCheck.Pick(1, (0, 1), (2, 0), hqFirst: true));
+        Assert.Equal(IngredientPick.SwapToHq, CraftStartCheck.Pick(1, (1, 0), (0, 2), hqFirst: false));
+        Assert.Equal(IngredientPick.SwapToNq, CraftStartCheck.Pick(1, (0, 1), (2, 0), hqFirst: true));
         Assert.Equal(IngredientPick.Ready, CraftStartCheck.Pick(1, (1, 0), (2, 0), hqFirst: true));
     }
 
@@ -52,9 +52,22 @@ public class CraftStartTests
     {
         Assert.Equal(IngredientPick.Ready, CraftStartCheck.Pick(2, (2, 0), (2, 1), hqFirst: false));
         Assert.Equal(IngredientPick.UpgradeHq, CraftStartCheck.Pick(2, (2, 0), (2, 1), hqFirst: true));
-        Assert.Equal(IngredientPick.Hq, CraftStartCheck.Pick(2, (2, 0), (1, 1), hqFirst: true));
-        Assert.Equal(IngredientPick.Nq, CraftStartCheck.Pick(2, (0, 2), (1, 1), hqFirst: true));
+        Assert.Equal(IngredientPick.SwapToHq, CraftStartCheck.Pick(2, (2, 0), (1, 1), hqFirst: true));
+        Assert.Equal(IngredientPick.SwapToNq, CraftStartCheck.Pick(2, (0, 2), (1, 1), hqFirst: true));
         Assert.Equal(IngredientPick.Ready, CraftStartCheck.Pick(2, (1, 1), (1, 1), hqFirst: true));
+    }
+
+    [Fact]
+    public void Failed_optional_upgrades_cannot_spend_the_attempts_to_fix_an_unavailable_selection()
+    {
+        var swaps = new IngredientSwaps();
+        var optional = CraftStartCheck.Pick(1, (1, 0), (1, 1), hqFirst: true);
+        for (var i = 0; i < 20; i++) Assert.True(swaps.TrySpend(optional));
+        Assert.False(swaps.TrySpend(optional));
+        var required = CraftStartCheck.Pick(1, (1, 0), (0, 1), hqFirst: false);
+        for (var i = 0; i < 20; i++) Assert.True(swaps.TrySpend(required));
+        Assert.False(swaps.TrySpend(required));
+        Assert.True(swaps.TrySpend(CraftStartCheck.Pick(1, (0, 0), (1, 0), hqFirst: false)));
     }
 
     [Fact]

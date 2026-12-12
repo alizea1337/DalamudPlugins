@@ -8,7 +8,22 @@ namespace Provenance.Core.Logic.Crafting;
 
 public enum CraftStart { Click, CheckConsumables, Solve, Stop }
 
-internal enum IngredientPick { Ready, Nq, Hq, UpgradeHq }
+internal enum IngredientPick { Ready, Nq, Hq, UpgradeHq, SwapToNq, SwapToHq }
+
+/// <summary>One synthesis. Optional upgrades must leave attempts for corrections in later slots.</summary>
+internal struct IngredientSwaps
+{
+    private const int MaxSwaps = 20;
+    private int upgrades;
+    private int corrections;
+
+    public bool TrySpend(IngredientPick pick) => pick switch
+    {
+        IngredientPick.UpgradeHq => ++upgrades <= MaxSwaps,
+        IngredientPick.SwapToNq or IngredientPick.SwapToHq => ++corrections <= MaxSwaps,
+        _ => true,
+    };
+}
 
 internal static class CraftStartCheck
 {
@@ -30,11 +45,12 @@ internal static class CraftStartCheck
     public static IngredientPick Pick(int amount, (int Nq, int Hq) selected, (int Nq, int Hq) available, bool hqFirst)
     {
         // The log can retain a selection whose last copy went into the previous craft.
-        if (selected.Nq > available.Nq) return IngredientPick.Hq;
-        if (selected.Hq > available.Hq) return IngredientPick.Nq;
-
         if (selected.Nq + selected.Hq >= amount)
+        {
+            if (selected.Nq > available.Nq) return IngredientPick.SwapToHq;
+            if (selected.Hq > available.Hq) return IngredientPick.SwapToNq;
             return hqFirst && selected.Nq > 0 && selected.Hq < available.Hq ? IngredientPick.UpgradeHq : IngredientPick.Ready;
+        }
         var hq = hqFirst ? selected.Hq < available.Hq : selected.Nq >= available.Nq;
         return hq ? IngredientPick.Hq : IngredientPick.Nq;
     }
