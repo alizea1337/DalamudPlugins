@@ -447,6 +447,7 @@ internal sealed unsafe partial class Travel
                 if (descentPaths < DescentPaths)
                 {
                     descentPaths++;
+                    Note($"descent retry {descentPaths} of {DescentPaths}");
                     MoveTo(descentTo, true);
                 }
                 return true;
