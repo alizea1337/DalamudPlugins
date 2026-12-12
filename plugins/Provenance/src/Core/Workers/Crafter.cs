@@ -264,6 +264,11 @@ internal sealed unsafe class Crafter
     /// <summary>The synthesis button was pressed and its result is still outstanding.</summary>
     public bool SynthesisUnderWay => MidCraft && result != null;
 
+    private CraftHandoff Handoff => CraftRepair.Handoff(doneThisJob, Current?.Crafts, pauseRequested);
+    /// <summary>A final result is counted but its repair and handover still need ticks.</summary>
+    public bool FinalRepairPending => !Finished && Handoff == CraftHandoff.FinishRecipe;
+    public bool FinishingCraft => MidCraft || FinalRepairPending;
+
     public void Begin(IEnumerable<CraftJob> jobs, bool betweenWindows = false, IReadOnlyDictionary<uint, int>? keepHq = null)
     {
         reservedHq = keepHq;
@@ -338,7 +343,7 @@ internal sealed unsafe class Crafter
         {
             if (serving?.Expired(DateTime.UtcNow) == true) serving = null;
             preClickReplans = 0;
-            var next = Current == null ? Step.NextRecipe : doneThisJob < Current.Crafts ? Step.SwitchJob : Step.AfterCraft;
+            var next = Current != null && doneThisJob < Current.Crafts ? Step.SwitchJob : Step.NextRecipe;
             if (step == Step.LeaveStance) afterLeave = next;
             else Go(next);
         }
@@ -417,9 +422,13 @@ internal sealed unsafe class Crafter
             if (pauseRequested && (step is Step.SwitchJob or Step.Consumables or Step.Solve or Step.OpenRecipe or Step.Ingredients
                 || step == Step.Repair && deadline == default || step == Step.Materia && !extraction.MateriaPending || step == Step.Synthesize && result == null))
             {
-                solving = null;
-                Pause();
-                return;
+                // After a final result, the repair still gets its first input before we hand over.
+                if (!FinalRepairPending)
+                {
+                    solving = null;
+                    Pause();
+                    return;
+                }
             }
             // Crafting: the serve process stays (it ends a few minutes after the last tick in a pause, and when the run stops).
             if (serveKey != null && !WaitingForReadyRecipe)
@@ -433,6 +442,7 @@ internal sealed unsafe class Crafter
                     GameState.CurrentJob == Current.Recipe.Job.ClassJobId(),
                     Services.Condition[ConditionFlag.Mounted] || Services.Condition[ConditionFlag.InFlight]))
             {
+                DebugLog.Write("crafter", "skipped final repair while mounted, flying or on a different job");
                 Go(Step.NextRecipe);
                 return;
             }
@@ -487,13 +497,14 @@ internal sealed unsafe class Crafter
 
     private void NextRecipe()
     {
-        if (pauseRequested) { Pause(); return; }
-        if (Current != null && doneThisJob >= Current.Crafts)
+        // Archive even a failed final repair before pausing. Resume must never retry it.
+        if (Current != null && Handoff == CraftHandoff.FinishRecipe)
         {
             History.Add((Current, doneThisJob, null));
             Current = null;
             core.Config.Save();
         }
+        if (pauseRequested) { Pause(); return; }
         if (Current == null)
         {
             if (pending.Count == 0)
@@ -550,6 +561,8 @@ internal sealed unsafe class Crafter
     {
         var now = DateTime.UtcNow;
         if (now < waitUntil) return true;
+        // Acting and WaitResult own our synthesis. The pending-result check is defensive
+        // in case a future setup path reaches this guard before the window is visible.
         var ready = (repairGuard ??= new()).Check(now, result != null, Visible("Synthesis"), Visible("SynthesisSimple"),
             Services.Condition[ConditionFlag.ExecutingCraftingAction]);
         if (ready == RepairReadiness.Ready) return false;
@@ -639,7 +652,7 @@ internal sealed unsafe class Crafter
             return;
         }
         if (InStanceOrLog) { afterLeave = Step.Repair; Go(Step.LeaveStance); return; }
-        var guard = repairGuard!;
+        var guard = repairGuard ??= new();
         if (!guard.Started)
         {
             Status = L("Repairing gear");
@@ -1648,17 +1661,19 @@ internal sealed unsafe class Crafter
         // The delineations ran low: the next craft's rotation leaves the specialist actions out.
         // (A re-plan may have put them in this craft's rotation too: the next one is worked out again then, without them.)
         if ((macro.Any(SpecialistActions.Contains) || rotation.Any(SpecialistActions.Contains)) && GameState.Delineations < DelineationsPerCraft) macro.Clear();
-        if (pauseRequested) { Pause(); return; }
+        if (Handoff == CraftHandoff.Pause) { Pause(); return; }
         Wait(0.6);
         Go(Step.AfterCraft, keepWait: true);
     }
 
     private void AfterCraft()
     {
-        if (pauseRequested) { Pause(); return; }
+        if (Handoff == CraftHandoff.Pause) { Pause(); return; }
         if (WaitForSynthesis()) return;
         if (GameState.CurrentJob != Current!.Recipe.Job.ClassJobId())
         {
+            if (FinalRepairPending && core.Config.Crafting.RepairBelow > 0)
+                DebugLog.Write("crafter", "skipped final repair check after a job change");
             Go(doneThisJob < Current.Crafts ? Step.SwitchJob : Step.NextRecipe);
             return;
         }

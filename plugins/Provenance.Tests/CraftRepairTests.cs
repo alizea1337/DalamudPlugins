@@ -34,6 +34,25 @@ public sealed class CraftRepairTests
     }
 
     [Fact]
+    public void A_pending_pause_or_gathering_window_waits_for_the_last_repair_only()
+    {
+        Assert.Equal(CraftHandoff.Pause, CraftRepair.Handoff(1, 2, pauseRequested: true));
+        Assert.Equal(CraftHandoff.Continue, CraftRepair.Handoff(1, 2, pauseRequested: false));
+        Assert.Equal(CraftHandoff.FinishRecipe, CraftRepair.Handoff(2, 2, pauseRequested: true));
+        Assert.Equal(RepairStep.Repair, CraftRepair.Next(20, 19, recipeDone: true));
+    }
+
+    [Fact]
+    public void A_failed_final_repair_is_archived_before_pausing_and_cannot_repeat_on_resume()
+    {
+        Assert.Equal(RepairStep.Warn, CraftRepair.Failure(recipeDone: true));
+        Assert.Equal(CraftHandoff.FinishRecipe, CraftRepair.Handoff(1, 1, pauseRequested: true));
+        // NextRecipe archives the completed job and clears Current, leaving no target count.
+        Assert.Equal(CraftHandoff.Pause, CraftRepair.Handoff(1, null, pauseRequested: true));
+        Assert.Equal(CraftHandoff.Continue, CraftRepair.Handoff(1, null, pauseRequested: false));
+    }
+
+    [Fact]
     public void Repair_after_the_last_confirmed_item_then_advance_without_repeating_it()
     {
         Assert.Equal(RepairStep.Repair, CraftRepair.Next(20, 19.9f, recipeDone: true));

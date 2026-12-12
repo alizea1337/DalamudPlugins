@@ -3,6 +3,7 @@ using System;
 namespace Provenance.Core.Logic.Crafting;
 
 internal enum RepairStep { Ready, Repair, NextRecipe, Warn, Fail }
+internal enum CraftHandoff { Continue, FinishRecipe, Pause }
 internal enum RepairReadiness { Ready, Wait, TimedOut }
 
 internal sealed class CraftRepair
@@ -11,7 +12,7 @@ internal sealed class CraftRepair
     private DateTime resumeAt;
     private DateTime startBy;
 
-    // A busy scene or refused action can delay the first input. A pause can still cancel during that wait.
+    // A busy scene or refused action can delay the first input. Repeats can still pause before it.
     public bool Started => startBy != default;
 
     public RepairReadiness BeforeInput(DateTime now, bool sceneBusy, DateTime deadline)
@@ -23,6 +24,11 @@ internal sealed class CraftRepair
 
     // Only the first submitted input starts the confirmation window. Retries never extend it.
     public static DateTime OnInput(DateTime now, DateTime deadline) => deadline == default ? now.AddSeconds(15) : deadline;
+
+    // A confirmed last result keeps its job until the optional repair is settled and the job
+    // is archived. With no current job (null total), a pending pause can take effect.
+    public static CraftHandoff Handoff(int done, int? total, bool pauseRequested)
+        => done >= total ? CraftHandoff.FinishRecipe : pauseRequested ? CraftHandoff.Pause : CraftHandoff.Continue;
 
     public static bool Due(int threshold, float condition) => threshold > 0 && condition < threshold;
 
