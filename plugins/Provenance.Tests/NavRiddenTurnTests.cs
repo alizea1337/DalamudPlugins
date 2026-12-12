@@ -86,12 +86,27 @@ public class NavRiddenTurnTests
         }
     }
 
-    private static Trip RidingToSpot(Vector3 spot)
+    private static Trip RidingToSpot(Vector3 spot, bool repeatEnd = false)
     {
         var request = Riding(Vector3.Zero, spot + Vector3.UnitZ * 2) with { VariedEnd = true, EndRange = 3.5f };
         var trip = new Trip(request, 5, openAhead: null, exact: true);
-        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, spot])], false, "", null) { EndSpot = spot }, 0);
+        var walk = new TripLeg(LegKind.Walk, repeatEnd ? [request.From, spot, spot] : [request.From, spot]);
+        trip.Planned(new TripPlan([walk], false, "", null) { EndSpot = spot }, 0);
         return trip;
+    }
+
+    [Theory]
+    [InlineData(0f, 19.45f, false)]
+    [InlineData(1.2f, 20.7f, true)]
+    public void RepeatingTheLastPointStillDistinguishesApproachFromOvershoot(float x, float z, bool overshot)
+    {
+        var trip = RidingToSpot(new Vector3(0, 0, 20), repeatEnd: true);
+        // The intermediate point can pass at 0.6 yalms while the end still needs 0.5.
+        var order = trip.Tick(new TripSense(0, new Vector3(x, 0, z), 0, true, false, false, false));
+
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+        Assert.True(order.Move);
+        Assert.Equal(overshot, order.Creep);
     }
 
     [Theory]
@@ -279,22 +294,18 @@ public class NavRiddenTurnTests
         }
     }
 
+    public static TheoryData<int, float> HairpinRates()
+    {
+        var rates = new TheoryData<int, float>();
+        for (var fps = 5; fps <= 16; fps++) rates.Add(fps, 60f);
+        rates.Add(30, 60f);
+        rates.Add(30, 120f);
+        rates.Add(60, 90f);
+        return rates;
+    }
+
     [Theory]
-    [InlineData(5, 60f)]
-    [InlineData(6, 60f)]
-    [InlineData(7, 60f)]
-    [InlineData(8, 60f)]
-    [InlineData(9, 60f)]
-    [InlineData(10, 60f)]
-    [InlineData(11, 60f)]
-    [InlineData(12, 60f)]
-    [InlineData(13, 60f)]
-    [InlineData(14, 60f)]
-    [InlineData(15, 60f)]
-    [InlineData(16, 60f)]
-    [InlineData(30, 60f)]
-    [InlineData(30, 120f)]
-    [InlineData(60, 90f)]
+    [MemberData(nameof(HairpinRates))]
     public void ACreepRoundAHairpinStaysWithinTheMarginOfTheWay(int framesPerSecond, float turnDegrees)
     {
         // A hairpin (165 degrees, too sharp for a curve) is passed at its point and turned standing by a creep. A mount that comes round
@@ -588,6 +599,7 @@ public class NavRiddenTurnTests
         Assert.True(trip.Tick(paused with { Time = paused.Time + 0.1 }).Creep);
         for (var i = 2; i < 14 && !trip.Over; i++) trip.Tick(paused with { Time = paused.Time + i * 0.1 });
         Assert.True(trip.NoHeadway);
+        Assert.False(trip.FailureRetryable);
         Assert.Equal(TripPhase.Failed, trip.Phase);
     }
 

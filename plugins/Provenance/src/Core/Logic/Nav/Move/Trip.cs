@@ -1376,6 +1376,8 @@ public sealed partial class Trip
                 if (s.Time - shortStepSince >= 1)
                 {
                     NoHeadway = true;
+                    // A fresh plan may choose a different end spot. At a blocked corner let
+                    // NavEndRule use its no-headway recovery instead of asking for the same route.
                     Fail(L("Took too long to get there."), retryable: correctSpot);
                     return TripOrder.Still();
                 }
@@ -1885,8 +1887,14 @@ public sealed partial class Trip
             || path.Next == 0 || path.Next != path.Points.Count - 1 || MathF.Abs(at.Y - path.End.Y) > PathFollower.FloorRise)
             return false;
         if (shortStepCorner == path.Next && !double.IsNaN(shortStepSince)) return true;
-        var approach = (path.End - path.Points[^2]) with { Y = 0 };
-        return gap <= SpotCorrectionRange && Vector3.Dot(approach, path.End - at) <= 0;
+        if (gap > SpotCorrectionRange) return false;
+        // A repeated end point has no direction. Use the last real ground segment.
+        for (var i = path.Next - 1; i >= 0; i--)
+        {
+            var approach = (path.End - path.Points[i]) with { Y = 0 };
+            if (approach.LengthSquared() > 1e-4f) return Vector3.Dot(approach, path.End - at) <= 0;
+        }
+        return false;
     }
 
     private bool PreciseFinalCorner(PathFollower f)
