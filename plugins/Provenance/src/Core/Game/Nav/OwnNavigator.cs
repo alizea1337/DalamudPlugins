@@ -563,7 +563,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// done, a town's stops attuned, a district's stop not seen locked, a Cosmic stop from its grade on, the holder there
     /// when it should be in sight; none in a fight or a duty.
     /// </summary>
-    private IReadOnlyList<NavLink> UsableLinks(uint zone, Vector3 me)
+    private IReadOnlyList<NavLink> UsableLinks(uint zone, Vector3? me)
     {
         var all = LinksOf(zone);
         if (all.Count == 0) return all;
@@ -576,7 +576,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             Attuned = row => ui != null && ui->IsAetheryteUnlocked(row),
             HousingAttuned = place => SameCharacter() && housingStops.TryGetValue((zone, place), out var open) ? open : null,
             Grade = all.Any(l => l.Grade > 0) ? Grade(zone) : null,
-            HolderMissing = l => Vector3.Distance(me, l.From) <= HolderSeenWithin && LinkHolders.Find(l) == null,
+            HolderMissing = l => me is { } position && Vector3.Distance(position, l.From) <= HolderSeenWithin && LinkHolders.Find(l) == null,
             Fighting = c[ConditionFlag.InCombat],
             InDuty = c[ConditionFlag.BoundByDuty] || c[ConditionFlag.BoundByDuty56] || c[ConditionFlag.BoundByDuty95],
             CosmicZone = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(zone)?.TerritoryIntendedUse.RowId == CosmicUse,
@@ -974,8 +974,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
     {
         if (!maps.Enabled) return null;
         // Availability (quests, bad links and live holders) is read on the framework thread.
-        var links = zone == Services.ClientState.TerritoryType && Services.Objects.LocalPlayer is { } me
-            ? UsableLinks(zone, me.Position) : null;
+        var links = UsableLinks(zone, zone == Services.ClientState.TerritoryType
+            ? Services.Objects.LocalPlayer?.Position : null);
         return travelTimes.Estimate(zone, goal, range, froms, mayFly, times ?? TimesIn(zone), cancel,
             mayMount: mayMount && MayRideIn(zone), links: links);
     }

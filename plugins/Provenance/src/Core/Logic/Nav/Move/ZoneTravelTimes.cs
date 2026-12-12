@@ -47,7 +47,7 @@ public sealed class ZoneTravelTimes(NavMaps maps, Action<string> log)
                 if (maps.SavedMaps.Get(zone) is not { } loaded) return null;
                 var saved = new LoadedTripMaps(loaded.Ground, loaded.Air, loaded.Fixes);
                 return await MapTravelTimes.Estimate(saved, p => loaded.Ground.Nearest(p, SnapAcross, SnapRise, walkOnly: true),
-                    froms, goal, range, mayFly, times, cancel, mayMount).ConfigureAwait(false);
+                    froms, goal, range, mayFly, times, cancel, mayMount, links).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

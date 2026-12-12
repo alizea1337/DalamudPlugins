@@ -119,6 +119,24 @@ public class SavedZoneMapsTests
         if (reachable) Assert.True(seconds[0] > 0);
     }
 
+    [Fact]
+    public async Task ATeleportEstimateOnASavedMapIncludesAnAvailableLift()
+    {
+        var store = new MemoryStore();
+        store.Files[133] = Saved(133, 60, 60, pen: true);
+        using var maps = new NavMaps(new MapEnvironment { Files = _ => null, Store = store, Ground = Settings });
+        var estimates = new ZoneTravelTimes(maps, _ => { });
+        var from = new Vector3(48, 0, 8);
+        var goal = new Vector3(0, 0, 50);
+        var lift = new NavLink(1, 133, LinkTableKind.Lift, default, new Vector3(45, 0, 8), new Vector3(0, 0, 12),
+            1, 0, 0, 0, [], false, 0, false, 0, "test lift");
+
+        var seconds = await estimates.Estimate(133, goal, 2, [from], false, new TripTimeModel(), CancellationToken.None,
+            mayMount: false, links: [lift]);
+
+        Assert.True(seconds?[0] is > 0 and < float.PositiveInfinity);
+    }
+
     /// <summary>A saved map whose every piece of ground counts as main ground, not a small island.</summary>
     private sealed class NoSmallIslands(LoadedTripMaps inner) : ITripMaps
     {
