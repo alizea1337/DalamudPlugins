@@ -442,9 +442,13 @@ internal sealed class PlanService : IDisposable
                          + plan.Lines.Where(l => l.Supply == Supply.Vendor).Sum(l => 2.0)
                          + plan.Lines.Where(l => l.Supply is Supply.Gather && Items.IsCrystal(l.ItemId)).Sum(l => l.Remaining) * 0.1
                          + fish.Sum(l => (trip + l.Remaining * CatchSeconds(l.ItemId) + (Outlook(l.ItemId)?.OpensIn(now)?.TotalSeconds ?? 0)) / 5.0);
+            // The time estimate (rotations at their typical length: no solving for candidates that may not be picked),
+            // in effort points of five seconds; no estimate keeps the rough count above and ranks after the estimated ones.
+            var seconds = Estimator.Estimate(plan, config().Timings, (_, _) => null, _ => false, CollectableInputsFor(config()), FishInputsFor()).Total.TotalSeconds;
+            if (seconds > 0) effort = seconds / 5.0;
             var timed = plan[task.Option.ItemId]?.Supply == Supply.GatherTimed;
             var zones = catalog.GatherPoints(task.Option.ItemId).Select(p => p.TerritoryId).ToHashSet();
-            list.Add(new Logic.Scrips.ScripCandidate(task, effort, timed, zones));
+            list.Add(new Logic.Scrips.ScripCandidate(task, effort, timed, zones, seconds > 0));
         }
         return list;
     }

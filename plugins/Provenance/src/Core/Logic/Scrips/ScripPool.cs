@@ -10,7 +10,8 @@ namespace Provenance.Core.Logic.Scrips;
 /// <param name="Effort">The work for that count, in points of about five seconds (a gathered item is one).</param>
 /// <param name="Timed">Its node is a timed one: it can only be gathered while its window is open.</param>
 /// <param name="Zones">Where it is gathered, so kinds in one zone are planned together.</param>
-public sealed record ScripCandidate(ScripTask Task, double Effort, bool Timed, IReadOnlySet<uint> Zones)
+/// <param name="Estimated">The effort comes from the time estimate; without one it is a rough count and the candidate ranks after the estimated ones.</param>
+public sealed record ScripCandidate(ScripTask Task, double Effort, bool Timed, IReadOnlySet<uint> Zones, bool Estimated = true)
 {
     /// <summary>Work per scrip it pays: the candidates cover the same shortfall, but not all to the scrip.</summary>
     public double EffortPerScrip => Effort / Math.Max(1, Task.Expected);
@@ -111,7 +112,8 @@ public sealed record ScripPool(uint Currency, int Missing, IReadOnlyList<ScripTa
     {
         if (missing <= 0 || ranked.Count == 0) return null;
         inBags ??= _ => Array.Empty<int>();
-        var order = ranked.Select((c, i) => (c, i)).OrderBy(x => x.c.EffortPerScrip).ThenBy(x => x.i).Select(x => x.c).ToList();
+        // Scrips per minute of making or gathering; the planner's order (fewest items) breaks ties and orders the unestimated.
+        var order = ScripRanking.ByScripsPerMinute(ranked, c => c.Estimated ? c.Effort * 5 : null, c => c.Task.Expected).ToList();
         var best = order[0];
         if (best.Task.Option.Crafted)
         {

@@ -40,6 +40,14 @@ public class ScripPoolTests
     private static uint[] Kinds(ScripPool pool) => pool.Kinds.Select(k => k.Option.ItemId).ToArray();
 
     [Fact]
+    public void A_candidate_without_a_time_estimate_is_chosen_after_the_estimated_ones()
+    {
+        var rough = Candidate(Sand, 3712, 1) with { Estimated = false };   // looks quickest, but has no estimate
+        var pool = ScripPool.Choose(Purple, 3712, new[] { rough, Candidate(Ingot, 3712, 500) }, Empty, Plenty)!;
+        Assert.Equal(new uint[] { 9 }, Kinds(pool));
+    }
+
+    [Fact]
     public void Purple_scrips_can_be_earned_with_several_gathered_collectables_at_once()
     {
         var pool = ScripPool.Choose(Purple, 3712, new[]
