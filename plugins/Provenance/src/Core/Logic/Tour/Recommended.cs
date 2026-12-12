@@ -23,7 +23,7 @@ public static class Recommended
     // Supplies
     public const int MinFreeSlots = 2;
     public const int RepairBelow = 20;
-    public const bool WaitForCollectableGp = true;
+    public const Gathering.CollectableGpMode CollectableGp = Gathering.CollectableGpMode.WaitForFullRotation;
     public const bool GatheringCordials = true;
     public const bool FishingCordials = true;
     public const bool Saddlebag = true;

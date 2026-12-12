@@ -4,6 +4,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Text;
 using Provenance.Core.Logic.Tour;
 using Provenance.Core.UI.Pages;
@@ -75,7 +76,7 @@ internal sealed partial class TourView
                 c.Crafting.RepairBelow = Recommended.RepairBelow;
                 c.Stock.Saddlebag = Recommended.Saddlebag;
                 c.Stock.Retainers = Recommended.Retainers;
-                c.Run.WaitForCollectableGp = Recommended.WaitForCollectableGp;
+                (c.Run.WaitForCollectableGp, c.Run.SkipCollectableGpWait) = CollectableGpModes.Settings(Recommended.CollectableGp);
                 c.Run.UseCordials = Recommended.GatheringCordials;
                 c.Fishing.UseCordials = Recommended.FishingCordials;
                 if (core.Main.Page<CharacterPage>() is not { } character) return;

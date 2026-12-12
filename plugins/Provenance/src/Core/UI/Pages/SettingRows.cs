@@ -5,6 +5,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Tour;
 using Provenance.Core.UI.Theme;
@@ -60,26 +61,34 @@ internal static class SettingRows
         { cr.RepairBelow = repair; core.Config.Save(); }
     }
 
-    /// <summary>Waiting for GP before collectables, and under it drinking cordials instead.</summary>
+    private static string[] GpModes => new[] { L("Wait for full rotation"), L("Gather at once with the GP you have"), L("Never wait or use cordials") };
+
+    /// <summary>What a regular collectable node does short of GP: one choice (saved as the two settings), and under it drinking cordials.</summary>
     public static void CollectableGp(CoreContext core, bool tour = false)
     {
         var s = Ui.S;
         var rs = core.Config.Run;
-        var v = rs.WaitForCollectableGp;
-        if (Ui.Checkbox(L("Wait for GP before collectables"), ref v, L("The top reward needs the full collectable rotation (Scrutiny, Solid Reason), which takes 600 GP. On regular nodes the run waits next to the node until the GP is back; timed nodes are never waited for."),
-                tag: Ui.Recommendation(tour, v, Recommended.WaitForCollectableGp)))
-        { rs.WaitForCollectableGp = v; core.Config.Save(); }
-        using var waiting = Ui.Reveal(rs.WaitForCollectableGp, Ui.Last);
-        if (!waiting) return;
+        var modes = GpModes;
+        var mode = (int)CollectableGpModes.Of(rs.WaitForCollectableGp, rs.SkipCollectableGpWait);
+        var text = L("Wait for full rotation: the top reward needs the full collectable rotation (Scrutiny, Solid Reason), which takes 600 GP. On regular nodes the run waits next to the node until the GP is back; timed nodes are never waited for. Gather at once: each collectable node uses the best rotation your current GP affords, and a cordial is still drunk when one is ready. Gathers faster, but each node yields less. Never wait: no waiting, and no cordials for GP.");
+        using (Ui.Setting(L("GP before collectables"), text))
+        {
+            Ui.Text(L("GP before collectables"));
+            if (Ui.Segmented("##collectablegp", modes, ref mode))
+            {
+                (rs.WaitForCollectableGp, rs.SkipCollectableGpWait) = CollectableGpModes.Settings((CollectableGpMode)mode);
+                core.Config.Save();
+            }
+            Ui.Tag(Ui.Recommendation(tour, mode == (int)CollectableGpMode.WaitForFullRotation, modes[(int)CollectableGpMode.WaitForFullRotation]));
+            Ui.Wrapped(text, Palette.TextMuted);
+        }
+        using var cordials = Ui.Reveal(CollectableGpModes.UsesCordials((CollectableGpMode)mode), Ui.Last);
+        if (!cordials) return;
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
-        v = rs.UseCordials;
+        var v = rs.UseCordials;
         if (Ui.Checkbox(L("Drink cordials instead of waiting"), ref v, L("Uses a Hi-Cordial, Cordial or Watered Cordial from your bags, the smallest that fills the gap, whenever one is off cooldown. Never buys any."),
                 tag: Ui.Recommendation(tour, v, Recommended.GatheringCordials)))
         { rs.UseCordials = v; core.Config.Save(); }
-        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
-        v = rs.SkipCollectableGpWait;
-        if (Ui.Checkbox(L("Gather at once with the GP you have"), ref v, L("Doesn't wait for the full rotation: each collectable node uses the best rotation your current GP affords, and a cordial is still drunk when one is ready. Gathers faster, but each node yields less.")))
-        { rs.SkipCollectableGpWait = v; core.Config.Save(); }
     }
 
     public static void FishingCordials(CoreContext core, bool tour = false)
