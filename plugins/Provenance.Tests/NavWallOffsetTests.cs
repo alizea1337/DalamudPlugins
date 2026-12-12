@@ -505,6 +505,19 @@ public class NavWallOffsetTests
         NoSharpTurns(way);
     }
 
+    [Theory]
+    [InlineData(1117428601)]
+    [InlineData(144787397)]
+    public void OneOffsetCannotTurnANearlyStraightStepIntoALongerZigzag(int seed)
+    {
+        // Only the second corner moves. It pulls a 1.6-yalm step past the two-yalm
+        // minimum for an arc, but the resulting turn still cannot be rounded at riding speed.
+        Vector3[] raw = [new(0, 0, 0), new(8, 0, 0), new(9.6f, 0, 0.06f), new(17.6f, 0, 3.06f)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, raw));
+        var request = OnFoot(raw[0], raw[^1]) with { MayMount = true, Mounted = true };
+        NoSharpTurns(Walk(Plan(maps, request, new TripVariation(seed))));
+    }
+
     [Fact]
     public void MovingBothEndsOfAShortStretchApartCannotIntroduceASharpSwitchback()
     {

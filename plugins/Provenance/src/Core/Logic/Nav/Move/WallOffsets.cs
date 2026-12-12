@@ -167,10 +167,10 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
         if (Side(way, i) * Side(way, i + 1) >= 0) return false;
         const float least = WaypointTurns.LeastGroundStretch;
         if (Vector3.DistanceSquared(way[i], way[i + 1]) < least * least) return true;
-        // The two offsets of an existing S-bend can lengthen the short step between
-        // them without giving a mount room to turn.
+        // Even a single offset can lengthen a short step without leaving room to turn.
+        // Allow the extra length where both original corners wrap the same obstacle.
         return Vector3.DistanceSquared(original[i], original[i + 1]) < least * least
-            && Side(original, i) * Side(original, i + 1) < 0;
+            && Side(original, i) * Side(original, i + 1) <= 0;
     }
 
     private static Vector3 Level(Vector3 v) => v with { Y = 0 };
