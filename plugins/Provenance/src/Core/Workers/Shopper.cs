@@ -34,7 +34,6 @@ internal sealed unsafe class Shopper
     private Dictionary<uint, int> startCounts = new();
     private Step step = Step.Idle;
     private DateTime waitUntil;
-    private DateTime deadline;
     private int menuTry;
     private readonly VendorTalkBudget talkBudget = new();
     private ulong talkActor;
@@ -138,6 +137,11 @@ internal sealed unsafe class Shopper
             return;
         }
         if (Finished || IsPaused || DateTime.UtcNow < waitUntil) return;
+        if ((step is Step.Talk or Step.Menu) && talkBudget.Expired(DateTime.UtcNow) && !failureWindow.Open())
+        {
+            FailAtStop(L($"{Stop.First().Offer.NpcName} didn't answer."), VendorStopFailure.Refused);
+            return;
+        }
         switch (step)
         {
             case Step.Travel:
@@ -217,7 +221,6 @@ internal sealed unsafe class Shopper
         if (failureWindow.Open()) { StopTalkApproach(); step = Step.Buying; return; }
         if (Interact.Menu() != null) { StopTalkApproach(); step = Step.Menu; return; }
         if (Interact.SkipTalk()) { StopTalkApproach(); Wait(0.3); return; }
-        if (talkBudget.Expired(DateTime.UtcNow)) { FailAtStop(L($"{offer.NpcName} didn't answer."), VendorStopFailure.Refused); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId);
         if (npc == null) { FailAtStop(L($"Couldn't find {offer.NpcName} here."), VendorStopFailure.Refused); return; }
         Status = L($"Talking to {offer.NpcName}");
@@ -306,7 +309,6 @@ internal sealed unsafe class Shopper
             // Wrong shop of this NPC: close it and try the next menu entry.
             Interact.Close("Shop");
             step = Step.Talk;
-            deadline = DateTime.UtcNow.AddSeconds(15);
             Wait(0.8);
             return;
         }
@@ -336,7 +338,6 @@ internal sealed unsafe class Shopper
         spending?.Order(next.ItemId, GameState.BagCount(next.ItemId), amount, items[index].CostAmount, DateTime.UtcNow, this);
         items[index].Select(amount);
         log(L($"Bought {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)} from {next.Offer.NpcName}."), false);
-        deadline = DateTime.UtcNow.AddSeconds(6);
         Wait(1.2);
     }
 

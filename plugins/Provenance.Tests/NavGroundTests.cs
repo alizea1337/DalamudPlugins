@@ -690,23 +690,12 @@ public class NavGroundTests
         using var map = BuildAll(Clutter());
         var p = new Vector3(20, 1, 20);
         const int lookups = 1000;
-        const int samples = 5;
+        // Warm both call sites before measuring. Every measured lookup must stay allocation-free.
+        for (var warmup = 0; warmup < 5; warmup++) RunLookups(map, p, lookups);
+        var before = GC.GetAllocatedBytesForCurrentThread();
         RunLookups(map, p, lookups);
-
-        // Require repeatable zero-allocation steady state, without failing on an isolated
-        // runtime warm-up sample. A fixed per-lookup allocation still fails every sample.
-        var cleanSamples = 0;
-        var leastAllocated = long.MaxValue;
-        for (var sample = 0; sample < samples; sample++)
-        {
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            RunLookups(map, p, lookups);
-            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            leastAllocated = Math.Min(leastAllocated, allocated);
-            if (allocated == 0 && ++cleanSamples == 2) return;
-        }
-
-        Assert.Fail($"Only {cleanSamples} of {samples} samples allocated no bytes; best sample allocated {leastAllocated} bytes over {lookups} lookup pairs.");
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0L, allocated);
 
         static void RunLookups(GroundMap map, Vector3 p, int iterations)
         {
