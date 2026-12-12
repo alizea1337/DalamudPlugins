@@ -450,6 +450,8 @@ public sealed partial class Trip
 
     /// <summary>This trip stepped aside itself (not only an earlier trip to the same goal whose count it carries on).</summary>
     internal bool SteppedAside => asides > asidesBefore;
+    internal bool NoHeadway { get; private set; }
+    internal bool LandingRefused { get; private set; }
 
     /// <summary>
     /// The kind of way the trip took: its first plan's, or the one a re-plan after getting stuck took (null until a way is
@@ -544,6 +546,7 @@ public sealed partial class Trip
             }
             // Only the first plan's: a re-plan comes after getting stuck, a landing away from its spot or a link's detour, where the
             // usual unsticking still applies.
+            NoHeadway = plan.StartBlocked;
             Fail(plan.Failure, plan.Retryable, plan.MapAnswer && Ways == 0);
             return;
         }
@@ -1198,6 +1201,7 @@ public sealed partial class Trip
             // the same spot again does nothing, so once the way is worked out again with no landing near this one.
             if (refusedLanding is { } before)
             {
+                LandingRefused = true;
                 Fail(NavText.Where(before) == NavText.Where(spot) ? L($"Couldn't land at {NavText.Where(spot)}")
                     : L($"The game wouldn't let the mount land at {NavText.Where(before)}, nor at {NavText.Where(spot)}."));
                 return TripOrder.Still();
@@ -1348,8 +1352,8 @@ public sealed partial class Trip
                 Enter(TripPhase.StepAside, s.Time);
                 return TripOrder.Still();
             case StuckVerdict.Fail:
-                if (observed && observedRecovery is { } recovery && MathF.Abs(Heading.Wrap(wanted - recovery.Heading)) <= MathF.PI / 2
-                    && guard.Cause is StuckCause.NoHeadway or StuckCause.BlockedWhereOpen)
+                NoHeadway = guard.Cause is StuckCause.NoHeadway or StuckCause.BlockedWhereOpen;
+                if (NoHeadway && observed && observedRecovery is { } recovery && MathF.Abs(Heading.Wrap(wanted - recovery.Heading)) <= MathF.PI / 2)
                     GroundFailure = (guard.Cause, wanted);
                 Fail(guard.Cause switch
                 {

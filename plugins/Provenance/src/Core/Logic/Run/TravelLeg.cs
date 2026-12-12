@@ -117,6 +117,10 @@ internal sealed class TravelLeg(ulong? request = null)
         return (Owns(activeRequest) && !planning || completed) ? ground ?? followedGoal ?? guess : null;
     }
 
+    public static bool NeedsDescent(bool inFlight, bool diving, bool ownLanding, bool approachingCover,
+        float flat, float range, float rise, float maxRise)
+        => inFlight && !diving && !ownLanding && !approachingCover && flat <= range + 2f && rise > maxRise;
+
     public static bool InArrivalRange(Vector3 me, Vector3 target, float range, float? maxRise)
         => Vector2.DistanceSquared(new(me.X, me.Z), new(target.X, target.Z)) <= range * range
             && (maxRise == null || Math.Abs(me.Y - target.Y) <= maxRise);

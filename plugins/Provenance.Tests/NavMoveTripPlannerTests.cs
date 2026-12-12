@@ -2058,6 +2058,7 @@ public class NavMoveTripPlannerTests
             Request(goal));
 
         Assert.True(offMap.MapAnswer, offMap.Failure);
+        Assert.False(offMap.StartBlocked);
         Assert.Contains("short of it", short_.Failure);
         Assert.True(short_.MapAnswer);
     }
@@ -2080,6 +2081,7 @@ public class NavMoveTripPlannerTests
 
         Assert.Contains("short of it", plan.Failure);
         Assert.Equal(rescue, plan.MapAnswer);
+        Assert.Equal(!rescue, plan.StartBlocked);
     }
 
     [Fact]
@@ -2099,6 +2101,7 @@ public class NavMoveTripPlannerTests
 
         Assert.Contains("short of it", plan.Failure);
         Assert.False(plan.MapAnswer);
+        Assert.True(plan.StartBlocked);
     }
 
     [Fact]
@@ -2115,6 +2118,7 @@ public class NavMoveTripPlannerTests
 
         Assert.Contains("short of it", plan.Failure);
         Assert.False(plan.MapAnswer);
+        Assert.True(plan.StartBlocked);
     }
 
     [Fact]

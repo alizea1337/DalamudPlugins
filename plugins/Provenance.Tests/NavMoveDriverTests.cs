@@ -572,6 +572,8 @@ public class NavMoveDriverTests
             if (w.Step(driver, moves: false).Plan != null) driver.Planned(Walk(w.At, goal), w.T);
         Assert.False(driver.Busy);
         Assert.True(driver.Failure!.SteppedAside, driver.Failure.Text);
+        Assert.True(driver.Failure.NoHeadway);
+        Assert.False(driver.Failure.LandingRefused);
 
         // The same goal again, and the map says there is no way: no step aside of its own.
         Assert.Equal(GoResult.Started, driver.Go(Request(w.At, goal), Zone, w.T).Result);
@@ -579,6 +581,7 @@ public class NavMoveDriverTests
         w.Step(driver);
         Assert.False(driver.Busy);
         Assert.False(driver.Failure!.SteppedAside, driver.Failure.Text);
+        Assert.False(driver.Failure.NoHeadway);
 
         // And again, knocked out on the way.
         Assert.Equal(GoResult.Started, driver.Go(Request(w.At, goal), Zone, w.T).Result);
@@ -587,6 +590,7 @@ public class NavMoveDriverTests
         w.Step(driver, w.See(knockedOut: true));
         Assert.False(driver.Busy);
         Assert.False(driver.Failure!.SteppedAside, driver.Failure.Text);
+        Assert.False(driver.Failure.NoHeadway);
     }
 
     [Fact]
@@ -1193,6 +1197,26 @@ public class NavMoveDriverTests
         var near = Request(Vector3.Zero, goal, 1);
         Assert.True(TripDriver.ReachesLatest(FlyTo(goal + new Vector3(0, 1.2f, 0)), near));
         Assert.False(TripDriver.ReachesLatest(FlyTo(goal + new Vector3(0, 2.5f, 0)), near));
+    }
+
+    [Fact]
+    public void TwoRefusedLandingsAskForAirRecoveryOnly()
+    {
+        var spot = new Vector3(0, 0, 50);
+        var hover = spot + new Vector3(0, TripPlanner.Hover, 0);
+        var driver = new TripDriver();
+        driver.Go(new TripRequest(hover, spot, 1, true, true, true, true, false), Zone, 0);
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, [hover, hover], AirMode.Fly, Land: true)], false, "", null);
+        driver.Planned(plan, 0);
+        for (double t = 0; t < 60 && driver.Busy; t += Frame)
+        {
+            var order = driver.Tick(new NavWorld(new TripSense(t, hover, 0, Mounted: true, Flying: true, Diving: false, Busy: false), Zone));
+            if (order.Plan != null) driver.Planned(plan, t);
+        }
+        Assert.False(driver.Busy);
+        Assert.True(driver.Failure!.LandingRefused, driver.Failure.Text);
+        Assert.False(driver.Failure.NoHeadway);
+        Assert.False(driver.Failure.Retryable);
     }
 
     [Fact]

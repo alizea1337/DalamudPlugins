@@ -15,10 +15,9 @@ namespace Provenance.Core.Game;
 /// <summary>
 /// Gets the character to a spot: teleport to the zone when needed, wait for the zone's map, take the
 /// city's aethernet when a shard is much closer to the target than walking, then walk.
-/// Watches for getting stuck: no progress for a few seconds means retry, then teleport to the zone's
-/// nearest aetheryte and retry, then give up with a clear message. Indoors and raised targets have their own
-/// rules (Travel.Indoors.cs): out of a building on foot first, the planner finds a landing for a covered target, and
-/// never getting off in the air beside a target. Ticked on the framework thread.
+/// The active trip checks progress. Travel bounds repeated requests that get nowhere and handles recoverable stops.
+/// A covered start may need a walk outside before take-off. The planner finds the landing and the route up to a
+/// raised target. Ticked on the framework thread.
 /// </summary>
 internal sealed unsafe partial class Travel
 {
@@ -87,8 +86,8 @@ internal sealed unsafe partial class Travel
     private readonly TeleportClock teleportClock = new();
     private static double Seconds => Environment.TickCount64 / 1000.0;
     private const uint Jump = 2;
-    /// <summary>Further than this, mount up first (where the zone allows mounts).</summary>
-    private const float RideFrom = 40f;
+    /// <summary>Beyond this a ride may follow a walk outside, or the mount may be needed to confirm flight.</summary>
+    private const float RideFrom = TripPlanner.RideFrom;
     private const uint MountRoulette = 9;
     /// <summary>General action "Dismount" (from the air it lands first).</summary>
     private const uint Dismount = 23;
@@ -130,9 +129,6 @@ internal sealed unsafe partial class Travel
     /// </summary>
     private int ladderSkip;
     private Vector3? walkingTo;
-    private readonly Queue<(DateTime At, Vector3 Pos)> trail = new();
-    /// <summary>Since when the navigator has been working out the current path (standing still then isn't being stuck), and for how long that holds.</summary>
-    private DateTime pathfindSince;
     /// <remarks>Provenance's own navigation works a way out within <see cref="Logic.Nav.Move.Trip.PlanLimit"/> (38 s), inside this.</remarks>
     private static readonly TimeSpan PathfindPatience = TimeSpan.FromSeconds(40);
     /// <summary>Areas without an aetheryte: teleport to the city's crystal, then take the aethernet.</summary>
@@ -278,11 +274,9 @@ internal sealed unsafe partial class Travel
     public bool AllowInZoneTeleport { get; set; } = true;
 
     /// <summary>
-    /// A map answer may start the trip over from the zone's aetheryte: as a rescue may, but not for a trip that fails fast (not
-    /// worth a teleport), keeps its mount (a teleport drops a quest mount) or already came by a teleport to the aetheryte the rescue
-    /// would take (the one nearest the goal): it would start from the same place.
+    /// A map answer can use the usual rescue, unless the trip just came from the same aetheryte.
     /// </summary>
-    private bool MapAnswerTeleport => CanRecoverByTeleport && !FailFast && !KeepMount
+    private bool MapAnswerTeleport => CanRecoverByTeleport
         && teleportedTo != Teleporter.NearestTo(territory, new Vector3(approx.X, 0, approx.Y))?.AetheryteId;
 
     /// <summary>The aetheryte this trip last teleported to (into the zone, or within it); null before any.</summary>
@@ -290,7 +284,7 @@ internal sealed unsafe partial class Travel
 
     public bool AllowRecoveryTeleport { get; init; } = true;
 
-    private bool CanRecoverByTeleport => AllowRecoveryTeleport && AllowInZoneTeleport && !OnFoot && !aethernetOnly && inZoneTeleports == 0
+    private bool CanRecoverByTeleport => AllowRecoveryTeleport && AllowInZoneTeleport && !OnFoot && !KeepMount && !FailFast && !aethernetOnly && inZoneTeleports == 0
         && Teleporter.NearestTo(territory, null) != null;
 
     /// <summary>
@@ -352,7 +346,6 @@ internal sealed unsafe partial class Travel
         SpotOutOfReach = SteeringConflict = false;
         walkingTo = null;
         mountUntil = default;
-        trail.Clear();
         walkDeadline = DateTime.UtcNow.AddMinutes(5);
         hopFrom = hopTo = 0;
         hopped = !useAethernet;
@@ -369,7 +362,6 @@ internal sealed unsafe partial class Travel
         viaFoundation = false;
         firmamentHop = false;
         landingSince = default;
-        raisedNoted = false;
         dismountTried = false;
         airArrivalSince = default;
         airArrivalPress = default;
@@ -807,11 +799,10 @@ internal sealed unsafe partial class Travel
             Fail(L("the transport left a window open for you to answer."));
             return;
         }
-        // At a link the take bounds its own time (getting off the mount, a refused talk tried again): standing there isn't
-        // being stuck, and the stuck watch would otherwise end the take before its second talk.
+        // A link bounds its own waits, including a refused talk tried again.
         if (transport == LinkEventState.Taking || Navigator.AtLinkFor(walkLeg.Request))
         {
-            trail.Clear();
+            walkLeg.ResetIdle();
             return;
         }
         var seen = exact?.Invoke();
@@ -846,9 +837,9 @@ internal sealed unsafe partial class Travel
             if (ArriveHere(me, target, seen, flat, $"arrived, {flat:0.0} yalms from the target")) return;
             // Walking on: within the trip's reach, not yet the game's (an NPC behind a counter).
         }
-        // NAV-LEGACY W8: 'right above or below the target' block (vnavmesh stopped under/over raised targets). See .scratch/nav-cut/leftovers.md.
-        // (Heading for the open spot near a target under a roof: the way in is on foot from there, not down through the roof.)
-        if (flat <= range + 2f && rise > maxRise && !ApproachingCover && !ownLanding)
+        // Leave stairs and ramps to the ground route. Only recover a flight that ended in the air near the target.
+        if (TravelLeg.NeedsDescent(Services.Condition[ConditionFlag.InFlight], Services.Condition[ConditionFlag.Diving],
+            ownLanding, ApproachingCover, flat, range, rise, maxRise))
         {
             if (landingSince == default)
             {
@@ -861,19 +852,8 @@ internal sealed unsafe partial class Travel
                     StartDescent(floor, $"in the air {flat:0.0} yalms beside the target, not right above it; coming down on the floor at it, {Where(floor)}, then walking");
                     return;
                 }
-                var goal = RaisedGoal(me, target, maxRise);
-                MoveTo(goal, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving], MayMount);
-                walkingTo = goal;
-                return;
-            }
-            // On foot below a raised target and no way up found in a while: close enough to use or talk from here, try it.
-            if (!Services.Condition[ConditionFlag.Mounted] && me.Y < target.Y && DateTime.UtcNow - landingSince > RaisedPatience
-                && Vector3.Distance(me, target) <= RaisedReach)
-            {
-                Navigator.Stop();
-                Note($"{what}: no way up found to the target {rise:0} yalms above in {RaisedPatience.TotalSeconds:0} seconds; {Vector3.Distance(me, target):0.0} yalms away, trying it from here");
-                Current = State.Arrived;
-                Status = L($"Arrived at {what}");
+                MoveTo(target, true, MayMount);
+                walkingTo = target;
                 return;
             }
             // Flying and still above it after a while: land (dismounting brings the mount straight down), then walk the
@@ -903,9 +883,8 @@ internal sealed unsafe partial class Travel
             }
             if (!Navigator.Busy && DateTime.UtcNow - landingSince > TimeSpan.FromSeconds(2))
             {
-                var goal = RaisedGoal(me, target, maxRise);
-                MoveTo(goal, Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving], MayMount);
-                walkingTo = goal;
+                MoveTo(target, true, MayMount);
+                walkingTo = target;
             }
             if (DateTime.UtcNow - landingSince > TimeSpan.FromSeconds(30)) { Navigator.Stop(); FailToReach(L($"Couldn't get down (or up) to {what}.")); }
             return;
@@ -920,7 +899,6 @@ internal sealed unsafe partial class Travel
             unstuckUntil = default;
             Navigator.Stop();
             walkingTo = null;
-            trail.Clear();
         }
 
         // Real headway since the last time stuck: an occasional stall on a long trip doesn't count towards giving up.
@@ -931,15 +909,19 @@ internal sealed unsafe partial class Travel
         }
 
         // Indoors and under roofs: out of a building on foot first; walk in when close to the target.
-        if (Indoors(me, target, seen.HasValue)) return;
+        if (Indoors(me, target)) return;
 
-        // A long way in an open zone: mount up first (not while walking out of a building or the rest on foot).
+        // Let the planner choose when to mount. If flight is unconfirmed, check again mounted before
+        // asking for a long route. Story zones can allow flight without an aether current set.
         if (mountUntil != default)
         {
             if (!Services.Condition[ConditionFlag.Mounted] && DateTime.UtcNow < mountUntil) return;
             mountUntil = default;
         }
-        else if (!OnFoot && !StayOnFoot && !Navigator.Busy && !Services.Condition[ConditionFlag.Mounted] && Vector3.Distance(me, target) > RideFrom && TryMount())
+        else if (MayMount && !NoFly && !KeepMount && !Navigator.Busy && walkingTo == null && !Services.Condition[ConditionFlag.Mounted]
+            && !Services.Condition[ConditionFlag.Diving] && Vector3.Distance(me, target) > RideFrom
+            && Nav.OwnNavigator.MayRideIn(territory) && !MayFlyHere()
+            && TryMount())
         {
             mountUntil = DateTime.UtcNow.AddSeconds(4);
             Status = L("Mounting up");
@@ -948,7 +930,7 @@ internal sealed unsafe partial class Travel
         }
 
         // Plan to the goal itself so the flight and final walk use the same connected ground.
-        // Walking out of a building: to the open spot nearest to where the walk out started, when one was found.
+        // Walking out of a building: the first open point on our walk, or a nearby opening.
         var outSpot = walkingOut ? walkOutTo : null;
         // A ready floor can settle arrival before a trip starts. A route still starts from the original marker.
         var follow = !walkingOut;
@@ -958,17 +940,15 @@ internal sealed unsafe partial class Travel
         var retarget = walkingTo is { } w && (foundTarget || walkLeg.GoalMoved(w, dest, routeFloor, 3));
         if (!Navigator.Busy || retarget)
         {
-            // Provenance's own navigation ended the trip it was given with a reason. Stopped by the player: so is this trip.
-            // Passing (a zone change, the map still being built): asked again below, bounded by the watch for paths that get
-            // nowhere. A real "can't get there": the usual recoveries (another way, unsticking, the zone's aetheryte), with
-            // the reason in the end.
+            // A passing reason gets a bounded retry. A blocked start or movement stall can benefit from
+            // stepping aside. Other terminal failures stop here, including a knock-out or an input fault.
             if (walkingTo != null && !retarget && Navigator.Failure is { } ended && !ReferenceEquals(ended, lastNavFailure))
             {
                 lastNavFailure = ended;
                 // Unsticking has begun while the trip is stuck at least once and hasn't made real headway since (the count starts over
                 // after HeadwayAfterStuck yalms, above); until then a map answer goes on with the unsticking.
                 switch (NavEndRule.After(ended.ByPlayer, ended.Retryable, ended.MapAnswer, GiveUpOnMapAnswer, MapAnswerTeleport, unsticking: stuckCount > 0,
-                            steppedAside: ended.SteppedAside))
+                            steppedAside: ended.SteppedAside, noHeadway: ended.NoHeadway))
                 {
                     case NavEndStep.StoppedByPlayer:
                         StoppedByPlayer = true;
@@ -992,7 +972,9 @@ internal sealed unsafe partial class Travel
                         TeleportInZone();
                         return;
                     case NavEndStep.GiveUp:
-                        Note($"{what}: {Navigator.Name}: {ended.Text} (the map's answer from here; giving up without unsticking)");
+                        // Both landing spots failed. Beside a roof, try the open floor directly below once.
+                        if (ended.LandingRefused && Services.Condition[ConditionFlag.InFlight] && LandWhereStuck(me, target)) return;
+                        Note($"{what}: {Navigator.Name}: {ended.Text} (giving up without unsticking)");
                         FailToReach(ended.Text);
                         return;
                 }
@@ -1021,14 +1003,15 @@ internal sealed unsafe partial class Travel
                 return;
             }
             // Paths issued again and again without the character getting anywhere (each way ends where it stands, or is
-            // refused for a passing reason): stuck all the same, though no path ever runs long enough for the watch below.
+            // refused for a passing reason): bound the retries even if every individual trip is short.
             // While the navigator has no path to give yet, it gets as long as a path being worked out does.
             if (!Navigator.Pathfinding && walkLeg.Stalled(me, DateTime.UtcNow, noPath ? PathfindPatience : StuckAfter + IdleGrace, out var idle))
             {
                 Note(noPath
                     ? $"{what}: {Navigator.Name} found no path for {idle.TotalSeconds:0} seconds"
                     : $"{what}: paths issued for {idle.TotalSeconds:0} seconds without getting anywhere");
-                GotStuck(me, target);
+                if (Navigator.Failure is { Retryable: true } waiting) FailToReach(waiting.Text);
+                else GotStuck(me, target);
                 return;
             }
             // The same walk again from where the last one started, after Provenance's own navigation said it arrived while
@@ -1072,7 +1055,7 @@ internal sealed unsafe partial class Travel
                 noPath = false;
                 // A line per new target, not per re-issue.
                 if (lastPath is not { } lp || Vector3.Distance(lp, dest) > 3)
-                    Note($"{what}: {(flying ? "flying" : StayOnFoot ? "walking on foot" : "walking")} to {(outSpot != null ? "the nearest open spot, out of the building, " : "")}{Where(dest)}, {Vector3.Distance(me, dest):0} yalms from {Where(me)}"
+                    Note($"{what}: {(flying ? "flying" : StayOnFoot ? "walking on foot" : "walking")} to {(outSpot != null ? "an open spot outside the building, " : "")}{Where(dest)}, {Vector3.Distance(me, dest):0} yalms from {Where(me)}"
                          + (!flying && Services.Condition[ConditionFlag.Mounted] ? $" (mounted, flight: {FlightStatus()})" : ""));
                 lastPath = dest;
             }
@@ -1091,33 +1074,12 @@ internal sealed unsafe partial class Travel
                     Note($"{what}: {Navigator.Name} found no path to {Where(dest)} from {Where(me)} yet");
                 }
             }
-            trail.Clear();
             return;
         }
         if (flying) Status = L($"Flying to {what}");
 
-        // Working out the path isn't being stuck: a long flight can take several seconds to plan, and the character
-        // stands still meanwhile. The clock starts once the path is there (a path that never comes counts after a while).
-        var now = DateTime.UtcNow;
-        if (Navigator.Pathfinding)
-        {
-            if (pathfindSince == default) pathfindSince = now;
-            if (now - pathfindSince < PathfindPatience)
-            {
-                if (walkLeg.Owns(active)) Status = Navigator.RouteMapStatus ?? L($"Working out the way to {what}");
-                trail.Clear();
-                return;
-            }
-        }
-        else pathfindSince = default;
-
-        // NAV-LEGACY W5: Travel's own stuck watch (vnavmesh never noticed being stuck); own StuckGuard judges first. See .scratch/nav-cut/leftovers.md.
-        // Stuck: barely moved in the last few seconds while a path is running.
-        trail.Enqueue((now, me));
-        while (trail.Count > 0 && now - trail.Peek().At > StuckAfter) trail.Dequeue();
-        if (trail.Count < 2 || now - trail.Peek().At < StuckAfter - TimeSpan.FromSeconds(1)) return;
-        if (Vector3.Distance(trail.Peek().Pos, me) > 1.0f) return;
-        GotStuck(me, target);
+        // The trip owns its progress checks and deliberate waits at a gate, on a mount cast or while landing.
+        if (Navigator.Pathfinding && walkLeg.Owns(active)) Status = Navigator.RouteMapStatus ?? L($"Working out the way to {what}");
     }
 
     private Vector3? MarkerForArrival(Vector3 me, Vector3 guess, ulong? active, Vector3? ground)
@@ -1140,8 +1102,6 @@ internal sealed unsafe partial class Travel
         walkLeg.ObserveRoute(active, waiting, planning, me, now);
         if (step == TravelMapStep.Continue) return false;
 
-        pathfindSince = default;
-        trail.Clear();
         if (step is TravelMapStep.Retry or TravelMapStep.Fail)
         {
             lastNavFailure = failure;
@@ -1239,7 +1199,6 @@ internal sealed unsafe partial class Travel
         walkLeg.ResetIdle();
         stuckAt = me;
         stuckCount++;
-        trail.Clear();
         Navigator.Stop();
         walkingTo = null;
         Services.Log.Information("Travel: stuck on the way to {What} ({Count})", what, stuckCount);
@@ -1253,7 +1212,7 @@ internal sealed unsafe partial class Travel
         // NAV-LEGACY W20: land where stuck beside a covered target (vnavmesh rubbed along walls). See .scratch/nav-cut/leftovers.md.
         // Stuck in the air near a target under a roof (rubbing along its wall): come down right here and walk in.
         if (LandWhereStuck(me, target)) return;
-        if (AdvancedUnstuck && Unstuck(me, target)) return;
+        if (!FailFast && AdvancedUnstuck && Unstuck(me, target)) return;
         if (stuckCount == 2 && CanRecoverByTeleport)
         {
             // Second time: start over from the zone's aetheryte.
@@ -1304,7 +1263,6 @@ internal sealed unsafe partial class Travel
         return true;
     }
 
-    // NAV-LEGACY W6: unstuck ladder (vnavmesh had no recovery); own trip steps aside and re-plans itself. See .scratch/nav-cut/leftovers.md.
     /// <summary>
     /// Escalating steps before the teleport: 1 path again, 2 jump and back off a few yalms, 3 side-step
     /// to a random walkable spot nearby. Later steps fall through to the teleport and then giving up.
@@ -1548,32 +1506,6 @@ internal sealed unsafe partial class Travel
         var mayMount = MayMount;
         return (froms, cancel) => Navigator.TravelTimes(zone, goal, within, froms, mayFly, cancel, mayMount);
     }
-
-    /// <summary>The walkable point near the known X/Z (height from the mesh, near the target's height when known, else near where the player is).</summary>
-    /// <summary>On foot below a raised target this long without getting up to it: tried from below when close enough.</summary>
-    private static readonly TimeSpan RaisedPatience = TimeSpan.FromSeconds(10);
-    /// <summary>How close (straight line) a raised target must be to be tried from below.</summary>
-    private const float RaisedReach = 5f;
-
-    // NAV-LEGACY W8: walks to the floor at a raised target's height (vnavmesh didn't find stairs). See .scratch/nav-cut/leftovers.md.
-    /// <summary>
-    /// Where to walk to reach a target above or below: on foot below a raised one (a hut floor, a platform), the walkable
-    /// floor at its own height, so the trip goes round by the stairs or ramp instead of stopping at the nearest point it
-    /// reaches (right under it, against the wall). Otherwise the target itself.
-    /// </summary>
-    private Vector3 RaisedGoal(Vector3 me, Vector3 target, float maxRise)
-    {
-        if (Services.Condition[ConditionFlag.InFlight] || Services.Condition[ConditionFlag.Diving] || me.Y >= target.Y - maxRise) return target;
-        if (FloorAt(target) is not { } floor || MathF.Abs(floor.Y - target.Y) > 1.5f) return target;
-        if (!raisedNoted)
-        {
-            raisedNoted = true;
-            Note($"{what}: the target is {target.Y - me.Y:0} yalms up; walking to the floor at its height, {Where(floor)}");
-        }
-        return floor;
-    }
-
-    private bool raisedNoted;
 
     /// <summary>
     /// The walkable point a trip goes for near a spot (the nearest on the map's ground to it, or the spot itself when

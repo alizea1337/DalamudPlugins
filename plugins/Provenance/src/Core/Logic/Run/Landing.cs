@@ -22,10 +22,10 @@ public static class Landing
     public const float RoofLookFrom = 2f;
 
     /// <summary>Can this ground route take the player to the covered target without a separate outdoor leg?</summary>
-    public static bool IndoorWalk(IReadOnlyList<Vector3> path, Vector3 target, float range, Func<Vector3, bool> roofOver)
+    /// <param name="exit">The first open sample on the walk, even if the goal itself needs a flight.</param>
+    public static bool IndoorWalk(IReadOnlyList<Vector3> path, Vector3 target, float range, Func<Vector3, bool> roofOver, out Vector3? exit)
     {
-        // GroundPath can return a partial route. A point on another floor is also too far away.
-        if (path.Count == 0 || Vector3.Distance(path[^1], target) > range) return false;
+        exit = null;
         // Check corners and the space between them, so a street between two buildings still gets the outdoor approach.
         // Stop at a fixed budget of collision queries on the framework thread.
         var checks = 0;
@@ -35,9 +35,16 @@ public static class Landing
             var to = path[i];
             var steps = Math.Max(1, (int)MathF.Ceiling(Vector3.Distance(from, to) / 6f));
             for (var step = 1; step <= steps; ++step)
-                if (++checks > 32 || !roofOver(Vector3.Lerp(from, to, (float)step / steps))) return false;
+            {
+                if (++checks > 32) return false;
+                var sample = Vector3.Lerp(from, to, (float)step / steps);
+                if (roofOver(sample)) continue;
+                exit = sample;
+                return false;
+            }
         }
-        return true;
+        // A partial route, or a point on another floor, cannot confirm an indoor arrival.
+        return path.Count > 0 && Vector3.Distance(path[^1], target) <= range;
     }
 
     /// <summary>A ring's sample points around the target, at its height, a twelfth of a turn apart.</summary>

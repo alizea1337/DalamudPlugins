@@ -14,10 +14,10 @@ public class LandingTests
     {
         var from = new Vector3(-11, 1.9f, 12);
         var stand = new Vector3(-16, 1.7f, 16.1f);
-        Assert.True(Landing.IndoorWalk([from, stand], stand, 1.5f, _ => true));
-        Assert.False(Landing.IndoorWalk([from, new(-12.2f, 1.6f, 12.2f)], stand, 1.5f, _ => true));
-        Assert.False(Landing.IndoorWalk([from, stand + new Vector3(0, 6, 0)], stand, 1.5f, _ => true));
-        Assert.False(Landing.IndoorWalk([], stand, 1.5f, _ => true));
+        Assert.True(Landing.IndoorWalk([from, stand], stand, 1.5f, _ => true, out _));
+        Assert.False(Landing.IndoorWalk([from, new(-12.2f, 1.6f, 12.2f)], stand, 1.5f, _ => true, out _));
+        Assert.False(Landing.IndoorWalk([from, stand + new Vector3(0, 6, 0)], stand, 1.5f, _ => true, out _));
+        Assert.False(Landing.IndoorWalk([], stand, 1.5f, _ => true, out _));
     }
 
     [Fact]
@@ -26,8 +26,28 @@ public class LandingTests
         var stairs = new Vector3(20, 4, 0);
         var goal = new Vector3(56, 8, 0);
         Vector3[] path = [Vector3.Zero, stairs, goal];
-        Assert.True(Landing.IndoorWalk(path, goal, 1.5f, _ => true));
-        Assert.False(Landing.IndoorWalk(path, goal, 1.5f, p => p.X < 24 || p.X > 40));
+        Assert.True(Landing.IndoorWalk(path, goal, 1.5f, _ => true, out _));
+        Assert.False(Landing.IndoorWalk(path, goal, 1.5f, p => p.X < 24 || p.X > 40, out _));
+    }
+
+    [Fact]
+    public void TheFirstOpenPointFollowsTheWalkThroughTheDoorEvenForAnUnreachableGoal()
+    {
+        // The target is east across a chasm. The building opens to the west.
+        var target = new Vector3(300, 0, 0);
+        Vector3[] path = [Vector3.Zero, new(-18, 0, 0), new(-18, 0, 20), new(80, 0, 20)];
+        var covered = Landing.IndoorWalk(path, target, 1, p => p.X > -10, out var exit);
+        Assert.False(covered);
+        Assert.Equal(new Vector3(-12, 0, 0), exit);
+    }
+
+    [Fact]
+    public void APartialCoveredWalkDoesNotInventAnExitAndTheRoofChecksStayBounded()
+    {
+        var checks = 0;
+        Assert.False(Landing.IndoorWalk([Vector3.Zero, new(600, 0, 0)], new(900, 0, 0), 1, _ => { checks++; return true; }, out var exit));
+        Assert.Null(exit);
+        Assert.Equal(32, checks);
     }
 
     // Templeton in the Observatorium (Coerthas Central Highlands): the ground floor of a building.

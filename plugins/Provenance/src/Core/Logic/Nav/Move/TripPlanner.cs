@@ -336,6 +336,8 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     /// away it says the same.
     /// </summary>
     internal bool MapAnswer { get; init; }
+    /// <summary>A ground start on a prop or off the map where a step aside could change the answer.</summary>
+    internal bool StartBlocked { get; init; }
 
     /// <summary>How long the way should take, per kind (null for a failure, or a plan the time model hasn't seen).</summary>
     public TripSeconds? Estimate { get; init; }
@@ -975,8 +977,7 @@ public static class TripPlanner
             ways.Add(RouteKind.Ground, Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns));
             return null;
         }
-        if (failure != null) return MapFailure(failure, passing, goalSide);
-        return MapFailure(L($"No way there: {why}."), passing, goalSide);
+        return MapFailure(failure ?? L($"No way there: {why}."), passing, goalSide) with { StartBlocked = !passing && !goalSide };
     }
 
     /// <summary>

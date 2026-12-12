@@ -24,7 +24,14 @@ public sealed class NavEndRuleTests
     [Fact]
     public void A_trip_that_stopped_on_the_way_without_a_map_answer_still_gets_the_usual_unsticking()
     {
-        Assert.Equal(NavEndStep.Unstick, NavEndRule.After(false, retryable: false, mapAnswer: false, giveUpOnMapAnswer: true, canTeleport: true));
+        Assert.Equal(NavEndStep.Unstick, NavEndRule.After(false, retryable: false, mapAnswer: false, giveUpOnMapAnswer: true, canTeleport: true, noHeadway: true));
+    }
+
+    [Fact]
+    public void A_terminal_failure_unrelated_to_progress_never_jumps_even_after_a_step_aside()
+    {
+        Assert.Equal(NavEndStep.GiveUp, NavEndRule.After(false, false, false, false, true, steppedAside: true, noHeadway: false));
+        Assert.Equal(NavEndStep.GiveUp, NavEndRule.After(false, false, false, false, true, unsticking: true, noHeadway: false));
     }
 
     [Fact]
@@ -32,9 +39,9 @@ public sealed class NavEndRuleTests
     {
         // The trip's own guard already stepped aside and worked out a new way: the ladder's first step ("finding another way")
         // would only ask the same again, so it starts at the jump and the step back.
-        Assert.Equal(NavEndStep.UnstickPastNewWay, NavEndRule.After(false, false, mapAnswer: false, giveUpOnMapAnswer: false, canTeleport: true, steppedAside: true));
+        Assert.Equal(NavEndStep.UnstickPastNewWay, NavEndRule.After(false, false, mapAnswer: false, giveUpOnMapAnswer: false, canTeleport: true, steppedAside: true, noHeadway: true));
         // Once the unsticking has begun, it goes on step by step as before.
-        Assert.Equal(NavEndStep.Unstick, NavEndRule.After(false, false, mapAnswer: false, giveUpOnMapAnswer: false, canTeleport: true, unsticking: true, steppedAside: true));
+        Assert.Equal(NavEndStep.Unstick, NavEndRule.After(false, false, mapAnswer: false, giveUpOnMapAnswer: false, canTeleport: true, unsticking: true, steppedAside: true, noHeadway: true));
         // A map answer is still the map's answer, stepped aside or not.
         Assert.Equal(NavEndStep.TeleportAndAskAgain, NavEndRule.After(false, false, mapAnswer: true, giveUpOnMapAnswer: false, canTeleport: true, steppedAside: true));
     }

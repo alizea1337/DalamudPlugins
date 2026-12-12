@@ -390,6 +390,21 @@ public class TravelLegTests
     }
 
     [Fact]
+    public void OnlyAnUnfinishedAirArrivalNeedsADescent()
+    {
+        static bool NeedsDescent(bool inFlight = true, bool diving = false, bool ownLanding = false, bool approachingCover = false,
+            float flat = 2, float rise = 5) => TravelLeg.NeedsDescent(inFlight, diving, ownLanding, approachingCover, flat, 3, rise, 2);
+
+        Assert.True(NeedsDescent());
+        Assert.False(NeedsDescent(inFlight: false)); // stairs
+        Assert.False(NeedsDescent(diving: true));
+        Assert.False(NeedsDescent(ownLanding: true));
+        Assert.False(NeedsDescent(approachingCover: true));
+        Assert.False(NeedsDescent(rise: 0)); // quest mount ignores height
+        Assert.False(NeedsDescent(flat: 6));
+    }
+
+    [Fact]
     public void ATripWithoutAnEndSpotArrivesAtTheEdgeOfTravelsRangeAsBefore()
     {
         var node = new Vector3(0, 0, 30);

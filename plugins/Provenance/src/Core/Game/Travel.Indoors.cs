@@ -62,7 +62,7 @@ internal sealed unsafe partial class Travel
     private Task<List<Vector3>>? indoorPath;
     private DateTime indoorPathSince;
     private Vector3 indoorPathGoal;
-    /// <summary>The walk out goes to the open spot nearest to where it started (the landing search, around the player); null: none found.</summary>
+    /// <summary>A bounded local search only when the ground path gives no usable exit.</summary>
     private LandingSearch? outSearch;
     private Vector3? walkOutTo;
     /// <summary>Where the walk out last made headway, and when: a few seconds without it and the walk out is given up.</summary>
@@ -105,7 +105,7 @@ internal sealed unsafe partial class Travel
         descent = Descent.None;
     }
 
-    // Asked once per walk. A missing, partial or late path leaves the usual walk-out available.
+    // Ask once for the real walk. It can reach an indoor goal or show us the door towards an outdoor one.
     private bool TryIndoorWalk(Vector3 me, Vector3 target, DateTime now)
     {
         if (!indoorPathAsked)
@@ -129,8 +129,16 @@ internal sealed unsafe partial class Travel
         indoorPath = null;
         if (!task.IsCompletedSuccessfully || Vector3.Distance(indoorPathGoal, target) > 1f) return false;
         var path = task.Result;
-        if (path.Count == 0 || Vector3.Distance(path[0], me) > Landing.RightAbove
-            || !Landing.IndoorWalk(path, target, range, RoofOver)) return false;
+        if (path.Count == 0 || Vector3.Distance(path[0], me) > Landing.RightAbove) return false;
+        if (!Landing.IndoorWalk(path, target, range, RoofOver, out var exit))
+        {
+            if (exit is not { } outside) return false;
+            walkOutTo = outside;
+            outMovedFrom = me;
+            outMovedAt = now;
+            Note($"{what}: following the walk out to open sky at {Where(outside)}");
+            return false;
+        }
 
         walkingOut = false;
         outSearch = null;
@@ -174,12 +182,12 @@ internal sealed unsafe partial class Travel
     /// <summary>
     /// Walk out before mounting, or approach a nearby covered target on foot. True when it took the tick.
     /// </summary>
-    private bool Indoors(Vector3 me, Vector3 target, bool targetInView)
+    private bool Indoors(Vector3 me, Vector3 target)
     {
         if (!IndoorsApplies) return false;
         var now = DateTime.UtcNow;
 
-        // NAV-LEGACY W16: walk out of a building before mounting (vnavmesh flew into ceilings). See .scratch/nav-cut/leftovers.md.
+        // The planner can retry a blocked departure on foot. A flight across disconnected ground still needs a way outside.
         if (!startLooked)
         {
             startLooked = true;
@@ -188,7 +196,6 @@ internal sealed unsafe partial class Travel
                 walkingOut = true;
                 walkOutUntil = now + WalkOutLimit;
                 nextOutLook = now + OutLookEvery;
-                outSearch = new LandingSearch(me);
                 walkOutTo = null;
                 outMovedFrom = me;
                 outMovedAt = now;
@@ -197,9 +204,9 @@ internal sealed unsafe partial class Travel
         }
         if (walkingOut)
         {
-            if (targetInView && roofOverTarget == true && !Services.Condition[ConditionFlag.InFlight]
-                && TryIndoorWalk(me, target, now)) return true;
-            // The open spot nearest to here first, a ring per frame.
+            if (!Services.Condition[ConditionFlag.InFlight] && TryIndoorWalk(me, target, now)) return true;
+            // The walk may be missing, fully covered but incomplete, or late. Search locally only then.
+            if (walkOutTo == null && outSearch == null) outSearch = new LandingSearch(me);
             if (outSearch is { Done: false })
             {
                 outSearch.Step(p => Navigator.NearestPoint(p, 3f, 10f), RoofOver);
@@ -349,7 +356,6 @@ internal sealed unsafe partial class Travel
         Note($"{what}: {why}");
         Navigator.Stop();
         walkingTo = null;
-        trail.Clear();
         landingSince = default;
         descentTo = at;
         descentSince = DateTime.UtcNow;
@@ -455,7 +461,6 @@ internal sealed unsafe partial class Travel
         descent = Descent.None;
         onFootRest = true;
         walkingTo = null;
-        trail.Clear();
         landingSince = default;
         Note($"{what}: on the ground at {Where(me)}; the rest on foot");
     }

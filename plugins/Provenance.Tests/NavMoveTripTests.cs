@@ -1381,6 +1381,8 @@ public class NavMoveTripTests
         Assert.Equal(4, sim.Presses.Count(p => p == TripPress.Dismount));
         Assert.Contains("0, 0, 200", trip.Failure);
         Assert.Contains("6, 0, 200", trip.Failure);
+        Assert.True(trip.LandingRefused);
+        Assert.False(trip.NoHeadway);
     }
 
     /// <summary>A trip already over its landing spot, high up: the way down is all that is left.</summary>
