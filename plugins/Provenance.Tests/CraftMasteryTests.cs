@@ -344,7 +344,7 @@ public class CraftMasteryTests
         Assert.False(selection.IsSelected(first, suits, true));
         selection.MasteryHistory.Report(second, suits, 1050);
 
-        var saved = JsonConvert.DeserializeObject<MissionSelection>(JsonConvert.SerializeObject(selection))!;
+        var saved = DalamudConfigJson.Reload(selection);
         MissionSelectionRow[] Offline(ulong owner) => MissionSelectionSnapshot.Capture(owner, 300, -1, Planet.Auxesia, false, [suits, captains],
             _ => throw new InvalidOperationException(), saved.MasteryHistory).For(suits.ClassJob).ToArray();
         Assert.Equal([MissionStanding.DoneInFull, MissionStanding.Done], Offline(first).Select(r => r.Standing));
