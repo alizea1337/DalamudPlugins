@@ -957,6 +957,52 @@ public class NavMoveTripTests
         Assert.Equal(reachesOpening ? TripPhase.Done : TripPhase.Failed, trip.Phase);
     }
 
+    [Theory]
+    [InlineData(true, 0.70f, TripPhase.Link)]
+    [InlineData(true, 0.81f, TripPhase.Cruise)]
+    [InlineData(false, 0.70f, TripPhase.Cruise)]
+    [InlineData(false, 0.58f, TripPhase.Done)]
+    public void SurfacingUsesTheLegsArrivalRangeOnlyAfterLeavingTheWater(bool link, float offset, TripPhase expected)
+    {
+        var opening = Lift.From;
+        var sim = new Sim { At = opening - 7 * Vector3.UnitY, Diving = true };
+        var leg = new TripLeg(LegKind.Fly, [sim.At, opening], AirMode.Dive) { Surface = true };
+        var trip = Started(sim, Request(link ? Lift.To : opening, mayFly: true) with { From = sim.At, Diving = true, MayMount = false },
+            new TripPlan(link ? [leg, TripLeg.Taking(Lift)] : [leg], false, "", null));
+        sim.Run(trip, 2, _ => sim.At.Y >= opening.Y - 3);
+        sim.At = opening + offset * Vector3.UnitX;
+        sim.Speed = 0;
+        var underwater = sim.Step(trip);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        Assert.Equal(offset <= 0.6f, underwater.Pitch > 0);
+
+        sim.Diving = false;
+        sim.At += 2 * Vector3.UnitY;
+        sim.Step(trip);
+        Assert.Equal(expected, trip.Phase);
+    }
+
+    [Fact]
+    public void ClearingTheDivingFlagBelowTheOpeningCannotFinishTheTrip()
+    {
+        var sim = new Sim { Diving = true, Speed = 5f };
+        var goal = new Vector3(0, 7, 0);
+        var leg = new TripLeg(LegKind.Fly, [Vector3.Zero, goal], AirMode.Dive) { Surface = true };
+        var trip = Started(sim, Request(goal, mayFly: true) with { Diving = true, MayMount = false },
+            new TripPlan([leg], false, "", null));
+        sim.Run(trip, 2, _ => sim.At.Y >= 4);
+        sim.At = goal;
+        Assert.True(sim.Step(trip).Pitch > 0);
+        sim.Diving = false;
+        sim.At = goal - 4 * Vector3.UnitY;
+        sim.Speed = 0;
+        sim.Step(trip);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        sim.Run(trip, 3);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.True(trip.FailureRetryable);
+    }
+
     [Fact]
     public void CrossingTheWaterlineAfterCorrectingBesideItDoesNotDiveBackDown()
     {

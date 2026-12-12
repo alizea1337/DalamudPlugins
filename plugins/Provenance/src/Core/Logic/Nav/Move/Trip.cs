@@ -157,6 +157,7 @@ public sealed partial class Trip
     /// the goal itself is out of reach (behind a counter), that end is as close as the map gets and is walked to.
     /// </summary>
     private const float EndArrive = 0.5f;
+    private const float SurfaceBeside = 2.5f;
     private const double SurfaceLimit = 2;
     private double? surfacingSince;
     /// <summary>The trip's time limit: this, plus three times the time its length takes at <see cref="SlowSpeed"/>.</summary>
@@ -1302,7 +1303,7 @@ public sealed partial class Trip
         // Beside the mapped opening, correct the offset before rising. Once started, keep the same
         // deadline through the rise: surfacing may carry us above the end before the diving flag clears.
         if (surfacingSince.HasValue || surfacing && (f.Arrived || f.Next == f.Points.Count - 1
-            && s.Position.Y >= f.End.Y && Vector3.Distance(s.Position, f.End) <= 2.5f))
+            && s.Position.Y >= f.End.Y && Vector3.Distance(s.Position, f.End) <= SurfaceBeside))
         {
             surfacingSince ??= s.Time;
             if (s.Time - surfacingSince.Value >= SurfaceLimit)
@@ -1310,8 +1311,12 @@ public sealed partial class Trip
                 Fail(L("Took too long to get there."), retryable: true);
                 return TripOrder.Still();
             }
-            // The diving flag can clear before the horizontal correction has finished.
-            if (Across(s.Position, f.End) > f.Reach)
+            // A cleared diving flag alone cannot confirm surfacing below the mapped opening.
+            // Wait under the same deadline for the position or flag to catch up.
+            if (!surfacing && s.Position.Y < f.End.Y - f.Arrive) return TripOrder.Still();
+            // The rise needs close alignment. Once out, accept the next leg's boarding range.
+            var across = surfacing ? f.Reach : MathF.Max(f.Reach, f.Arrive);
+            if (Across(s.Position, f.End) > across)
                 return new TripOrder(true, Heading.Of(f.End - s.Position), 0, TripPress.None, false);
             if (surfacing) return new TripOrder(true, s.Facing, MathF.PI / 2, TripPress.None, false);
         }

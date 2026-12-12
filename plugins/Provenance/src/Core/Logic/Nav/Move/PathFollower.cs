@@ -50,6 +50,9 @@ public sealed class PathFollower
     /// <summary>How close a ground stride can leave the character and still pass a corner.</summary>
     internal float Reach => reach;
 
+    /// <summary>The arrival radius at the end of this leg.</summary>
+    internal float Arrive => arrive;
+
     /// <summary>The corner being headed for.</summary>
     public int Next { get; private set; }
 
