@@ -114,7 +114,7 @@ internal sealed class CosmicPlanner
         nextSelectionRead = now.AddSeconds(1);
         selectionSnapshot = core.Plans.Catalog is { } catalog && TargetPlanet(planetSetting) is { } planet
             ? MissionSelectionSnapshot.Capture(character, territory, planetSetting, planet, known, catalog.Cosmic().Missions,
-                id => (Game.Cosmic.Completed(id), Game.Cosmic.Golded(id)), Record)
+                id => (Game.Cosmic.Completed(id), Game.Cosmic.Golded(id)), core.Config.Cosmic.Selection.MasteryHistory)
             : null;
     }
 
@@ -769,7 +769,7 @@ internal sealed class CosmicPlanner
 
     private IEnumerable<uint> SelectedMasters(CosmicSettings settings, CosmicData data, Planet planet, uint job)
         => planet == Planet.Auxesia && !settings.NoExMissions
-            ? settings.Selection.AvailableMasters(data.For(planet, job), ToolStage(job), DoneInFull)
+            ? settings.Selection.AvailableMasters(data.For(planet, job), ToolStage(job), DoneInFull, character)
             : Enumerable.Empty<uint>();
 
     /// <summary>Different missions of a rank a class has done (or golded), on any planet.</summary>
@@ -788,8 +788,7 @@ internal sealed class CosmicPlanner
     public bool DoneInFull(CosmicMission m)
     {
         if (!m.Mastery) return Game.Cosmic.Golded(m.Id);
-        var saved = Record(m.Id);
-        return MissionSelection.StandingOf(m, false, false, saved?.BestMasteryStage ?? 0, saved?.MasteryScoreUnread == true) == MissionStanding.DoneInFull;
+        return core.Config.Cosmic.Selection.MasteryHistory.For(character, m.Id).Standing(m) == MissionStanding.DoneInFull;
     }
 
     /// <inheritdoc cref="DoneInFull(CosmicMission)"/>

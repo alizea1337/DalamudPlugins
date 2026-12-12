@@ -456,11 +456,23 @@ public class CosmicSelectionTests
     }
 
     [Fact]
+    public void A_readable_partial_gathering_score_restores_the_default_tick_after_an_unread_report()
+    {
+        var m = MinerMastery(1619);
+        var selection = new MissionSelection();
+        selection.MasteryHistory.Report(1, m, 0);
+        Assert.False(selection.IsSelected(1, m, true));
+
+        selection.MasteryHistory.Report(1, m, m.Objectives![0].Bronze);
+        Assert.True(selection.IsSelected(1, m, false));
+    }
+
+    [Fact]
     public void A_gatherers_master_reward_stays_at_the_base_values_until_a_reported_run_teaches_it()
     {
         var m = MinerMastery(1619, credits: 60);
         var record = new MissionRecord();
-        record.NoteMastery(m, m.Objectives![0].Bronze);
+        record.BestMasteryStage = 1; // Existing reward records may carry a legacy mastery stage.
         Assert.Equal(60d, CosmicPicker.Credits(m, Tier.None, record));
         Assert.Equal(0d, CosmicPicker.Score(m, Tier.None, record));
         Assert.Equal(m.TimeLimitAt(uint.MaxValue), CosmicPicker.JudgeMastery(m, record).Seconds);
@@ -475,12 +487,11 @@ public class CosmicSelectionTests
     [Fact]
     public void A_mastery_run_notes_the_best_stage_it_reached()
     {
-        var record = new MissionRecord();
-        record.NoteMastery(1);
-        record.NoteMastery(0);
-        Assert.Equal(1, record.BestMasteryStage);
-        record.NoteMastery(2);
-        Assert.Equal(2, record.BestMasteryStage);
+        var history = new CosmicMasteryHistory();
+        var m = MinerMastery(1619);
+        history.Report(1, m, m.Objectives![0].Bronze);
+        Assert.Equal(1, history.Report(1, m, 0).BestStage);
+        Assert.Equal(2, history.Report(1, m, m.Objectives[1].Bronze).BestStage);
     }
 
     [Fact]
@@ -488,15 +499,15 @@ public class CosmicSelectionTests
     {
         var m = MinerMastery(1619);
         Assert.True(MissionSelection.ReachedInFull(m, Tier.None, 0));
-        var record = new MissionRecord();
-        record.NoteMastery(m, 0);
-        Assert.True(record.MasteryScoreUnread);
-        Assert.Equal(MissionStanding.DoneInFull, MissionSelection.StandingOf(m, true, false, record.BestMasteryStage, record.MasteryScoreUnread));
-        Assert.Equal("Done, score not read", MissionSelection.Badge(m, MissionStanding.DoneInFull, record.BestMasteryStage, record.MasteryScoreUnread));
+        var history = new CosmicMasteryHistory();
+        var unread = history.Report(1, m, 0);
+        Assert.True(unread.Unread);
+        Assert.Equal(MissionStanding.DoneInFull, unread.Standing(m, true, false));
+        Assert.Equal("Done, score not read", MissionSelection.Badge(m, MissionStanding.DoneInFull, unread.BestStage, unread.Unread));
         // A later run whose score was read says what it really reached.
-        record.NoteMastery(m, m.Objectives![0].Bronze);
-        Assert.False(record.MasteryScoreUnread);
-        Assert.Equal(MissionStanding.Done, MissionSelection.StandingOf(m, true, false, record.BestMasteryStage, record.MasteryScoreUnread));
+        var first = history.Report(1, m, m.Objectives![0].Bronze);
+        Assert.False(first.Unread);
+        Assert.Equal(MissionStanding.Done, first.Standing(m, true, false));
     }
 
     // ------------------------------------------------------------------ Stellar Steady Hand

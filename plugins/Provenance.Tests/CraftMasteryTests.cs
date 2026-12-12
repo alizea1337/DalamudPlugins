@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.Json;
 using Provenance.Modules.Cosmic.Logic;
 using Xunit;
 
@@ -11,17 +12,18 @@ public class CraftMasteryTests
     private static CosmicMission Mission(uint id = 1395)
     {
         var carpentry = id == 1395;
-        uint item = carpentry ? 52541u : 52557u;
-        uint recipe = carpentry ? 38198u : 38214u;
-        var action = carpentry ? StellarAction.MaterialMiracle : StellarAction.SteadyHand;
-        var charges = carpentry ? 2 : 4;
+        var captain = id == 1536;
+        uint item = carpentry ? 52541u : captain ? 52557u : 52556u;
+        uint recipe = carpentry ? 38198u : captain ? 38214u : 38213u;
+        var action = captain ? StellarAction.SteadyHand : StellarAction.MaterialMiracle;
+        var charges = captain ? 4 : 2;
         MissionObjective Stage(int score, int time) => new(309, GatherGoal.None, 1, score, 0, null,
             Array.Empty<MissionTarget>(), new[] { item }, action, charges) { BonusSeconds = time };
-        return new CosmicMission(id, carpentry ? "Master: Heavy Machinery Fuel Refinement" : "Master: Improved Captain's Suits",
-            Planet.Auxesia, carpentry ? 8u : 13u, 0, MissionRank.EXPlus, MissionKind.Master, carpentry ? 300 : 240, 0, 0,
+        return new CosmicMission(id, carpentry ? "Master: Heavy Machinery Fuel Refinement" : captain ? "Master: Improved Captain's Suits" : "Master: Improved Crew Suits",
+            Planet.Auxesia, carpentry ? 8u : 13u, 0, MissionRank.EXPlus, MissionKind.Master, captain ? 240 : 300, 0, 0,
             new[] { new MissionStep(recipe, item, 48233, 1, 1) }, 48233, 999, new[] { new MissionTarget(item, 1) },
-            action, charges, new MissionReward(carpentry ? 150 : 120, carpentry ? 100 : 80, 0, 52092, carpentry ? 300 : 240),
-            Objectives: new[] { Stage(1000, 180), Stage(2500, carpentry ? 300 : 360), Stage(0, 0) });
+            action, charges, new MissionReward(captain ? 120 : 150, captain ? 80 : 100, 0, 52092, captain ? 240 : 300),
+            Objectives: new[] { Stage(1000, 180), Stage(2500, captain ? 360 : 300), Stage(0, 0) });
     }
 
     [Theory]
@@ -45,11 +47,9 @@ public class CraftMasteryTests
         Assert.Equal(2, mission.MasteryStage(2500));
         Assert.False(MissionSelection.ReachedInFull(mission, Tier.Gold, 2499));
         Assert.True(MissionSelection.ReachedInFull(mission, Tier.None, 2500));
-        var record = new MissionRecord();
-        record.NoteMastery(mission, 1000);
-        Assert.Equal(MissionStanding.Done, MissionSelection.StandingOf(mission, true, true, record.BestMasteryStage));
-        record.NoteMastery(mission, 2500);
-        Assert.Equal(MissionStanding.DoneInFull, MissionSelection.StandingOf(mission, true, false, record.BestMasteryStage));
+        var history = new CosmicMasteryHistory();
+        Assert.Equal(MissionStanding.Done, history.Report(1, mission, 1000).Standing(mission, true, true));
+        Assert.Equal(MissionStanding.DoneInFull, history.Report(1, mission, 2500).Standing(mission, true, false));
         Assert.False(MissionSelection.Listable(mission with { Objectives = mission.Objectives!.Take(2).ToArray() }));
         Assert.False(MissionSelection.Listable(mission with { Steps = Array.Empty<MissionStep>() }));
     }
@@ -137,14 +137,15 @@ public class CraftMasteryTests
         Assert.Equal(125d, CosmicPicker.Credits(m, Tier.None, record));
         Assert.Equal(340d, CosmicPicker.Score(m, Tier.None, record));
         Assert.Equal(193d, CosmicPicker.JudgeMastery(m, record).Seconds);
-        record.NoteMastery(m, 1000);
+        var history = new CosmicMasteryHistory();
+        history.Report(1, m, 1000);
         Assert.False(MissionSelection.ReachedInFull(m, Tier.None, 1000));
-        record.NoteMastery(m, 0);
+        var unread = history.Report(1, m, 0);
         Assert.False(MissionSelection.ReachedInFull(m, Tier.Gold, 0));
-        Assert.Equal(MissionStanding.Done, MissionSelection.StandingOf(m, true, true, record.BestMasteryStage, record.MasteryScoreUnread));
-        record.NoteMastery(m, 2500);
+        Assert.Equal(MissionStanding.Done, unread.Standing(m, true, true));
+        var full = history.Report(1, m, 2500);
         Assert.True(MissionSelection.ReachedInFull(m, Tier.None, 2500));
-        Assert.Equal(MissionStanding.DoneInFull, MissionSelection.StandingOf(m, true, false, record.BestMasteryStage));
+        Assert.Equal(MissionStanding.DoneInFull, full.Standing(m, true, false));
     }
 
     [Fact]
@@ -286,10 +287,10 @@ public class CraftMasteryTests
         var basic = m with { Id = 1300, Kinds = MissionKind.None, Gold = 100, Objectives = null };
         var bronze = basic with { Id = 1301 };
         var otherPlanet = basic with { Id = 200, Planet = Planet.Oizys };
-        var journal = new MissionRecord();
+        var journal = new CosmicMasteryHistory();
         var reads = 0;
         var snapshot = MissionSelectionSnapshot.Capture(1, 200, -1, Planet.Auxesia, true, [m, basic, bronze, otherPlanet],
-            id => { reads++; return (id == bronze.Id, id != bronze.Id); }, _ => journal);
+            id => { reads++; return (id == bronze.Id, id != bronze.Id); }, journal);
         Assert.True(snapshot.Matches(1, 200, -1, true));
         Assert.False(snapshot.Matches(2, 200, -1, true));
         Assert.False(snapshot.Matches(1, 201, -1, true));
@@ -303,15 +304,72 @@ public class CraftMasteryTests
         Assert.True(Assert.Single(rows, r => r.Mission == basic).Full);
         Assert.Equal(MissionStanding.Done, Assert.Single(rows, r => r.Mission == bronze).Standing);
         Assert.Equal(3, reads);
-        journal.NoteMastery(m, 2500);
+        journal.Report(1, m, 2500);
         Assert.False(manual.Full);
         var away = MissionSelectionSnapshot.Capture(1, 300, -1, Planet.Auxesia, false, [m, basic],
-            _ => throw new InvalidOperationException("flags unavailable"), _ => journal);
+            _ => throw new InvalidOperationException("flags unavailable"), journal);
         Assert.True(Assert.Single(away.For(m.ClassJob), r => r.Mission == m).Full);
         Assert.Null(Assert.Single(away.For(m.ClassJob), r => r.Mission == basic).KnownFull);
-        var other = MissionSelectionSnapshot.Capture(2, 200, -1, Planet.Auxesia, true, [basic],
-            _ => (false, false), _ => null);
-        Assert.Equal(MissionStanding.NotDone, Assert.Single(other.For(m.ClassJob)).Standing);
+        var other = MissionSelectionSnapshot.Capture(2, 200, -1, Planet.Auxesia, true, [m, basic],
+            _ => (false, false), journal);
+        Assert.All(other.For(m.ClassJob), row => Assert.Equal(MissionStanding.NotDone, row.Standing));
+    }
+
+    [Fact]
+    public void Reports_and_manual_ticks_belong_to_the_character_and_mission_after_reloading_away_from_a_planet()
+    {
+        const ulong first = 41, second = 82;
+        var suits = Mission(1535);
+        var captains = Mission(1536);
+        var selection = new MissionSelection();
+        selection.Set(suits.Id, true, true); // A saved explicit choice from before character-scoped Master records.
+        selection.MasteryHistory.Report(first, suits, 2500);
+        selection.MasteryHistory.Report(first, captains, 1000);
+        var other = selection.MasteryHistory.For(second, suits.Id);
+        Assert.Equal(MissionStanding.NotDone, other.Standing(suits));
+        Assert.Equal(MissionStanding.Done, other.Standing(suits, completed: true, golded: true));
+        Assert.True(selection.IsSelected(second, suits, false));
+        Assert.False(selection.IsSelected(first, suits, true));
+
+        selection.Set(second, suits, false, false);
+        selection.Set(first, suits, true, true);
+        selection.MasteryHistory.Report(second, suits, 0);
+        Assert.True(selection.MasteryHistory.For(second, suits.Id).Unread);
+        Assert.False(selection.MasteryHistory.For(first, suits.Id).Unread);
+        Assert.True(selection.IsSelected(first, suits, true));
+        Assert.False(selection.IsSelected(second, suits, false));
+        selection.Set(second, suits, false, true);
+        selection.MasteryHistory.Report(first, suits, 2500);
+        Assert.True(selection.IsSelected(second, suits, false));
+        Assert.False(selection.IsSelected(first, suits, true));
+        selection.MasteryHistory.Report(second, suits, 1050);
+
+        var saved = JsonSerializer.Deserialize<MissionSelection>(JsonSerializer.Serialize(selection))!;
+        MissionSelectionRow[] Offline(ulong owner) => MissionSelectionSnapshot.Capture(owner, 300, -1, Planet.Auxesia, false, [suits, captains],
+            _ => throw new InvalidOperationException(), saved.MasteryHistory).For(suits.ClassJob).ToArray();
+        Assert.Equal([MissionStanding.DoneInFull, MissionStanding.Done], Offline(first).Select(r => r.Standing));
+        Assert.Equal([MissionStanding.Done, MissionStanding.NotDone], Offline(second).Select(r => r.Standing));
+        bool Full(ulong owner, CosmicMission m) => saved.MasteryHistory.For(owner, m.Id).Standing(m) == MissionStanding.DoneInFull;
+        Assert.Empty(saved.AvailableMasters([suits], CosmicTools.FinalStage, m => Full(first, m), first));
+        Assert.Equal([suits.Id], saved.AvailableMasters([suits], CosmicTools.FinalStage, m => Full(second, m), second));
+    }
+
+    [Fact]
+    public void Unowned_legacy_scores_stay_in_the_save_without_completing_a_character_s_mission()
+    {
+        var m = Mission(1535);
+        var old = JsonSerializer.Deserialize<MissionRecord>("""{"BestMasteryStage":2,"MasteryScoreUnread":true,"Runs":[1,0,0,0],"Credits":[150,0,0,0]}""")!;
+        Assert.Equal(2, old.BestMasteryStage);
+        Assert.True(old.MasteryScoreUnread);
+        Assert.Equal(150, CosmicPicker.Credits(m, Tier.None, old));
+        var selection = JsonSerializer.Deserialize<MissionSelection>("""{"Ticked":[1535],"Unticked":[]}""")!;
+        foreach (var owner in new ulong[] { 0, 1, 2 })
+        {
+            var history = selection.MasteryHistory.For(owner, m.Id);
+            Assert.Equal(MissionStanding.NotDone, history.Standing(m));
+            Assert.Equal(MissionStanding.Done, history.Standing(m, completed: true));
+            Assert.True(selection.IsSelected(owner, m, false));
+        }
     }
 
     [Fact]

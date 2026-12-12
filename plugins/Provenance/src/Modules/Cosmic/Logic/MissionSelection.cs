@@ -41,10 +41,30 @@ public sealed class MissionSelection
     /// <param name="golded">The mission is done in full (the game has it down as gold; Tool Mastery: <see cref="StandingOf"/>).</param>
     public bool IsSelected(uint mission, bool golded) => golded ? Ticked.Contains(mission) : !Unticked.Contains(mission);
 
+    public CosmicMasteryHistory MasteryHistory { get; set; } = new();
+
+    public bool IsSelected(ulong owner, CosmicMission mission, bool full)
+    {
+        if (mission.Mastery)
+        {
+            var progress = MasteryHistory.For(owner, mission.Id);
+            if (progress.Ticked is { } ticked) return ticked;
+            // Reporting in full clears this character's explicit tick, including one inherited from the old settings.
+            if (progress.CompletedHere) return !full;
+        }
+        return IsSelected(mission.Id, full);
+    }
+
+    public void Set(ulong owner, CosmicMission mission, bool? full, bool on)
+    {
+        if (mission.Mastery) MasteryHistory.SetTick(owner, mission.Id, on);
+        else Set(mission.Id, full, on);
+    }
+
     /// <summary>The unlocked Master missions the class plan can rank and must reconsider when its ticks change.</summary>
-    public IEnumerable<uint> AvailableMasters(IEnumerable<CosmicMission> missions, int? toolStage, Func<CosmicMission, bool> doneInFull)
+    public IEnumerable<uint> AvailableMasters(IEnumerable<CosmicMission> missions, int? toolStage, Func<CosmicMission, bool> doneInFull, ulong owner = 0)
         => toolStage == CosmicTools.FinalStage
-            ? missions.Where(m => m.Mastery && Listable(m) && IsSelected(m.Id, doneInFull(m))).Select(m => m.Id)
+            ? missions.Where(m => m.Mastery && Listable(m) && IsSelected(owner, m, doneInFull(m))).Select(m => m.Id)
             : Enumerable.Empty<uint>();
 
     /// <summary>
@@ -108,7 +128,7 @@ public sealed class MissionSelection
     /// <summary>How far a mission has got.</summary>
     /// <param name="completed">The game has it down as done.</param>
     /// <param name="golded">The game has it down as done on gold (for Tool Mastery only "done": it has no gold).</param>
-    /// <param name="bestMasteryStage">Tool Mastery: the highest stage a reported run reached (<see cref="MissionRecord.BestMasteryStage"/>).</param>
+    /// <param name="bestMasteryStage">Tool Mastery: the highest stage this character reported (<see cref="MasteryProgress.BestStage"/>).</param>
     /// <param name="stageUnread">A mastery report had no readable score. Gatherers keep their existing completion rule. Crafters still need a recorded second target.</param>
     public static MissionStanding StandingOf(CosmicMission m, bool completed, bool golded, int bestMasteryStage, bool stageUnread = false)
         => m.Mastery
@@ -208,8 +228,8 @@ public sealed class MissionSelection
     /// </summary>
     /// <param name="golded">Whether a mission is done in full.</param>
     public static List<CosmicMission> Remaining(IEnumerable<CosmicMission> missions, MissionSelection selection, Func<uint, bool> golded,
-        IReadOnlySet<uint> shortOfGold, Func<CosmicMission, string?> kindProblem, Func<MissionRank, bool> rankOpen)
-        => missions.Where(m => Listable(m) && selection.IsSelected(m.Id, golded(m.Id)) && !shortOfGold.Contains(m.Id)
+        IReadOnlySet<uint> shortOfGold, Func<CosmicMission, string?> kindProblem, Func<MissionRank, bool> rankOpen, ulong owner = 0)
+        => missions.Where(m => Listable(m) && selection.IsSelected(owner, m, golded(m.Id)) && !shortOfGold.Contains(m.Id)
             && kindProblem(m) == null && rankOpen(m.Rank)).ToList();
 
     /// <summary>
@@ -218,8 +238,8 @@ public sealed class MissionSelection
     /// chosen, a Tool Mastery mission whose tool isn't at its final stage).
     /// </summary>
     public static List<CosmicMission> TickedButBlocked(IEnumerable<CosmicMission> missions, MissionSelection selection, Func<uint, bool> golded,
-        Func<CosmicMission, string?> kindProblem)
-        => missions.Where(m => Listable(m) && selection.IsSelected(m.Id, golded(m.Id)) && kindProblem(m) != null).ToList();
+        Func<CosmicMission, string?> kindProblem, ulong owner = 0)
+        => missions.Where(m => Listable(m) && selection.IsSelected(owner, m, golded(m.Id)) && kindProblem(m) != null).ToList();
 
     /// <summary>
     /// The classes to work, in turn: only those with ticked missions left; a class whose last boards had none of them

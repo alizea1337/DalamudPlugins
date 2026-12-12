@@ -61,23 +61,12 @@ public sealed class MissionRecord
     public int MiracleBelowGoldQuality { get; set; }
 
     /// <summary>
-    /// A Tool Mastery mission: the highest mastery stage a reported run reached (0 to <see cref="CosmicMission.TopMasteryStage"/>).
-    /// The game keeps no such number, so only runs Provenance reported count.
+    /// Legacy Master target without a character identity. Kept for saved settings. The selector uses <see cref="CosmicMasteryHistory"/>.
     /// </summary>
     public int BestMasteryStage { get; set; }
 
-    public void NoteMastery(int stage) => BestMasteryStage = Math.Max(BestMasteryStage, Math.Clamp(stage, 0, CosmicMission.TopMasteryStage));
-
-    /// <summary>A Tool Mastery run was reported whose score couldn't be read (0); a later read score clears it.</summary>
+    /// <summary>Legacy unread flag without a character identity.</summary>
     public bool MasteryScoreUnread { get; set; }
-
-    /// <summary>Notes a reported Tool Mastery run by its mission score (0: not read).</summary>
-    public void NoteMastery(CosmicMission mission, int missionScore)
-    {
-        if (missionScore <= 0) { MasteryScoreUnread = true; return; }
-        MasteryScoreUnread = false;
-        NoteMastery(mission.MasteryStage((uint)missionScore));
-    }
 
     /// <summary>Notes what a run with Material Miracle came to, by the quality its rotation alone was planned to reach.</summary>
     public void AddMiracle(Tier tier, int quality)

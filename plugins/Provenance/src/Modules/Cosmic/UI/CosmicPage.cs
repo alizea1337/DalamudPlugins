@@ -434,7 +434,7 @@ internal sealed class CosmicPage : Page
             var missions = snapshot.For(job);
             if (missions.Count == 0) continue;
             var gold = missions.Count(r => !r.Mission.Mastery && r.Full);
-            var ticked = missions.Count(r => S.Selection.IsSelected(r.Mission.Id, r.Full));
+            var ticked = missions.Count(r => S.Selection.IsSelected(snapshot.Character, r.Mission, r.Full));
             var masters = missions.Count(r => r.Mission.Mastery);
             var mastered = missions.Count(r => r.Mission.Mastery && r.Full);
             ImGui.Dummy(new Vector2(0, 4 * s));
@@ -455,13 +455,13 @@ internal sealed class CosmicPage : Page
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
             if (Ui.LinkButton(L("Tick all not on gold"), Palette.Accent, FontAwesomeIcon.Check, null, "##seltick" + job))
             {
-                foreach (var r in missions) if (!r.Full) S.Selection.Set(r.Mission.Id, false, true);
+                foreach (var r in missions) if (!r.Full) S.Selection.Set(snapshot.Character, r.Mission, false, true);
                 Config.Save();
             }
             ImGui.SameLine(0, 14 * s);
             if (Ui.LinkButton(L("Untick all"), Palette.TextMuted, null, null, "##selnone" + job))
             {
-                foreach (var r in missions) S.Selection.Set(r.Mission.Id, r.KnownFull, false);
+                foreach (var r in missions) S.Selection.Set(snapshot.Character, r.Mission, r.KnownFull, false);
                 Config.Save();
             }
             // The widest badge sets the room the labels leave free, so the checkboxes line up.
@@ -471,7 +471,7 @@ internal sealed class CosmicPage : Page
             {
                 var m = reading.Mission;
                 var full = reading.Full;
-                var on = S.Selection.IsSelected(m.Id, full);
+                var on = S.Selection.IsSelected(snapshot.Character, m, full);
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
                 var row = ImGui.GetCursorScreenPos();
                 var room = Ui.RemainingWidth();
@@ -497,7 +497,7 @@ internal sealed class CosmicPage : Page
                 ImGui.PushID("selm" + m.Id);
                 if (Ui.Checkbox(m.Label, ref on, note, search: false, width: (room - chipSlot - 12 * s) / s))
                 {
-                    S.Selection.Set(m.Id, reading.KnownFull, on);
+                    S.Selection.Set(snapshot.Character, m, reading.KnownFull, on);
                     Config.Save();
                 }
                 ImGui.PopID();

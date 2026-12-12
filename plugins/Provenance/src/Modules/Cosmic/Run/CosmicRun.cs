@@ -1639,9 +1639,8 @@ internal sealed unsafe class CosmicRun : IActivity
             // Tool Mastery: the game keeps no best stage, so the one reported is noted (resumed runs count too: the score is the game's).
             if (m.Mastery)
             {
-                if (!Settings.Records.TryGetValue(m.Id, out var mastery)) Settings.Records[m.Id] = mastery = new MissionRecord();
-                mastery.NoteMastery(m, reportedScore);
-                DebugLog.Write("cosmic", $"Tool Mastery {m.Id}: score {reportedScore}, stage {m.MasteryStage((uint)Math.Max(0, reportedScore))}, best {mastery.BestMasteryStage}, unread {mastery.MasteryScoreUnread}");
+                var mastery = Settings.Selection.MasteryHistory.Report(runCharacter, m, reportedScore);
+                DebugLog.Write("cosmic", $"Tool Mastery {m.Id}: score {reportedScore}, stage {m.MasteryStage((uint)Math.Max(0, reportedScore))}, best {mastery.BestStage}, unread {mastery.Unread}");
                 // A crafter needs a confirmed second target. Gathering keeps its existing unread-score rule.
                 if (reportedScore <= 0)
                 {
@@ -1654,7 +1653,7 @@ internal sealed unsafe class CosmicRun : IActivity
             Missions++;
             side.ReportedMission();
             if (tier == Tier.Gold) Golds++;
-            if (MissionSelection.ReachedInFull(m, tier, reportedScore)) Settings.Selection.GoldReached(m.Id);
+            if (!m.Mastery && MissionSelection.ReachedInFull(m, tier, reportedScore)) Settings.Selection.GoldReached(m.Id);
             var below = !m.Mastery && tier < expected;
             var note = below ? L($" (expected {expected.Word()}; noted for next time)") : "";
             var scoreText = scoreGained is > 0 ? L($", +{scoreGained:N0} class score") : "";
@@ -2020,7 +2019,7 @@ internal sealed unsafe class CosmicRun : IActivity
         module.Planner.Candidates(data, planet, job, level, Game.Cosmic.Loaded, out var closed);
         var shut = closed.Where(c => c.Reason != CosmicPlanner.ExLeftOut).Select(c => c.Mission.Rank).ToHashSet();
         return MissionSelection.Remaining(data.For(planet, job).Where(m => m.ClassJob == job && !refused.Contains(m.Id)), Settings.Selection,
-            module.Planner.DoneInFull, shortOfGold, TickProblem, rank => !shut.Contains(rank));
+            module.Planner.DoneInFull, shortOfGold, TickProblem, rank => !shut.Contains(rank), runCharacter);
     }
 
     /// <summary>
@@ -2034,7 +2033,7 @@ internal sealed unsafe class CosmicRun : IActivity
             : BoardProblem(m, ticked: true, useJournal);
 
     private bool Ticked(CosmicMission m) => Settings.Goal == CosmicGoal.SelectedMissions && MissionSelection.Listable(m)
-        && Settings.Selection.IsSelected(m.Id, module.Planner.DoneInFull(m));
+        && Settings.Selection.IsSelected(module.Planner.CurrentCharacter, m, module.Planner.DoneInFull(m));
 
     private string? BoardProblem(CosmicMission m, bool ticked, bool useJournal = false)
     {
@@ -2048,7 +2047,7 @@ internal sealed unsafe class CosmicRun : IActivity
     {
         var blocked = Data is { } data && CosmicPlanner.TargetPlanet(Settings) is { } planet
             ? Settings.Classes.SelectMany(c => MissionSelection.TickedButBlocked(data.For(planet, c).Where(m => m.ClassJob == c), Settings.Selection,
-                module.Planner.DoneInFull, TickProblem)).Distinct().ToList()
+                module.Planner.DoneInFull, TickProblem, runCharacter)).Distinct().ToList()
             : new List<CosmicMission>();
         if (shortOfGold.Count == 0 && blocked.Count == 0) return L("Every ticked mission reached its target.");
         var parts = new List<string>();
