@@ -1,5 +1,9 @@
 # Changelog
 
+**Next release**
+
+- **Navigation.** The first visit to each area after this update may take longer while Provenance rebuilds its map.
+
 ## 0.41.1
 
 **Custom Deliveries visit the quickest client first**

@@ -167,6 +167,7 @@ public interface ITripMaps
     /// How far the edge of walkable ground on the ground map lies inside the real wall (the radius its tiles were eroded by:
     /// <see cref="GroundSettings.AgentRadius"/>, 0.4 yalms on ordinary tiles, the lab tool's
     /// <c>--radius</c>): the answers above measure to the edge, so the real wall is this much further.
+    /// Fine garden-gate tiles keep at least 0.5 yalms. Use the smaller ordinary margin on mixed routes.
     /// </summary>
     float WallMargin => GroundSettings.Game.AgentRadius;
 
