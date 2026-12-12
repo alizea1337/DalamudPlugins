@@ -787,6 +787,8 @@ internal sealed class GameCatalog : IGameCatalog
                 Note(item, new OtherSource(OtherWay.MarketBoard));
     }
 
+    internal GuildQuests GuildQuests { get; } = new();
+
     /// <summary>Class quest that teaches Manipulation, per crafter ClassJob.</summary>
     public Dictionary<uint, uint> ManipulationQuest { get; } = new();
 

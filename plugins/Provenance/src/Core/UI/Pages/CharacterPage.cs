@@ -15,7 +15,7 @@ namespace Provenance.Core.UI.Pages;
 /// What the character brings to a run: levels, the gearset each job would use with its stats, and the
 /// master books and folklore tomes that unlock recipes and legendary nodes. Read on "Check character".
 /// </summary>
-internal sealed class CharacterPage : Page
+internal sealed partial class CharacterPage : Page
 {
     private const float TileHeight = 156f;
     private readonly HashSet<uint> expanded = new();
@@ -134,6 +134,7 @@ internal sealed class CharacterPage : Page
         materia.Draw(p, Plans, Config);
 
         if (catalog == null) return;
+        DrawGuildQuests(p, catalog);
         var missingBooks = ClassJobs.Crafters.ToDictionary(job => job, job =>
             catalog.MasterBooks.Where(b => b.Job.HasValue && (uint)b.Job.Value + 8 == job && !p.MasterBooks.Contains(b.Id)).Select(b => (b.ItemId, b.Name)).ToList());
         BookSectionTitle(L("Master books"), "master", missingBooks.Values.SelectMany(l => l.Select(b => b.ItemId)).ToList());
