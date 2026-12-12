@@ -51,8 +51,12 @@ internal static unsafe class CompanyMissions
             ref readonly var row = ref agent->ItemArray[i];
             var unlocked = row.ItemId != 0 && (uint)row.Position < CompanyMissionBoard.Slots &&
                            GameState.JobLevel((uint)(row.Position + 8)) > 0;
+            // Newer FFXIVClientStructs marks NumRequested obsolete ("Type too big. Use NumRequestedShort for now."); the version this builds against
+            // has no NumRequestedShort yet, so the warning is silenced until the dev hooks catch up everywhere.
+#pragma warning disable CS0618
             rows[i] = new(row.Position, row.ItemId, row.NumRequested, row.IsTurnInAvailable, row.IsBonusReward,
                 row.SealReward, row.ExpReward, unlocked);
+#pragma warning restore CS0618
             if (!unlocked || !row.IsTurnInAvailable) continue;
             ref readonly var detail = ref (row.Position < 8
                 ? ref agent->SupplyProvisioningData->SupplyData[row.Position]
