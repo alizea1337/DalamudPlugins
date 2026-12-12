@@ -216,6 +216,11 @@ public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool May
     /// stopping on the way), which the end spot keeps inside (<see cref="SpotRange"/>); 0: the trip's range.
     /// </summary>
     public float EndRange { get; init; }
+    /// <summary>
+    /// Where other players stand near the goal (positions only, never who): a varied end spot keeps <see cref="EndSpot.AwayFromOthers"/>
+    /// from each, so the character doesn't end on top of someone queuing at the same NPC or node. Empty: nobody (exact mode too).
+    /// </summary>
+    public IReadOnlyList<Vector3> Occupied { get; init; } = Array.Empty<Vector3>();
     /// <summary>The range a varied end spot keeps inside: the caller's own (<see cref="EndRange"/>), never less than the trip's.</summary>
     internal float SpotRange => MathF.Max(Range, EndRange);
     /// <summary>

@@ -288,7 +288,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
             MayMount: mayMount && (row?.Mount ?? false),
             Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving)
             { PreciseEnd = preciseEnd, VariedEnd = variedWithin > 0 && !preciseEnd, EndRange = preciseEnd ? 0 : variedWithin, ExactLanding = exactLanding, RideFollows = rideFollows && (row?.Mount ?? false), Floor = floor, MapWaitSeconds = mapWaitSeconds,
-              Rise = preciseEnd ? TripPlanner.BesideRise : rise };
+              Rise = preciseEnd ? TripPlanner.BesideRise : rise,
+              Occupied = variedWithin > 0 && !preciseEnd ? PlayersNear(to, variedWithin + OccupiedReach) : Array.Empty<Vector3>() };
         // A cast refuses only a new trip: the one going on may be casting its own mount.
         var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy), waitingForMap: RouteMapStatus != null,
             character: NavigationExperience.Character);
@@ -709,6 +710,23 @@ internal sealed unsafe class OwnNavigator : IDisposable
             Refusal: Refusal(starting: false),
             Input: hooks.Active ? hooks.Input : InputSeen.None,
             InjectedLastFrame: hooks.Active && frame - hooks.InjectedFrame <= 1);
+    }
+
+    /// <summary>How far past the caller's reach another player still counts for a varied end spot, in yalms.</summary>
+    private const float OccupiedReach = 2f;
+
+    /// <summary>
+    /// Where other players stand within <paramref name="reach"/> of <paramref name="goal"/>, across: positions only, no names (they
+    /// reach the trip's log as numbers). Read once when a trip starts, on the framework thread.
+    /// </summary>
+    private static Vector3[] PlayersNear(Vector3 goal, float reach)
+    {
+        var found = new List<Vector3>();
+        foreach (var o in Services.Objects)
+            if (o.ObjectKind == ObjectKind.Pc && o.GameObjectId != Services.Objects.LocalPlayer?.GameObjectId
+                && Vector2.Distance(new Vector2(o.Position.X, o.Position.Z), new Vector2(goal.X, goal.Z)) <= reach)
+                found.Add(o.Position);
+        return found.ToArray();
     }
 
     /// <summary>Whether the game would take a press of Sprint now: its action status (off its recast, allowed here).</summary>

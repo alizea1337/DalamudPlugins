@@ -186,6 +186,11 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             parts.Add("--end-range");
             parts.Add(Number(r.EndRange));
         }
+        foreach (var other in r.Occupied)
+        {
+            parts.Add("--occupied");
+            parts.Add(string.Join("/", Number(other.X), Number(other.Y), Number(other.Z)));
+        }
         if (r.Rise > TripPlanner.BesideRise)
         {
             parts.Add("--rise");
@@ -286,6 +291,12 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         var from = ReadPoint(args, 1);
         var to = ReadPoint(args, 4);
         bool Has(string option) => args.Skip(7).Contains(option);
+        IEnumerable<string> Values(string option)
+        {
+            for (var i = 7; i < args.Count; i++)
+                if (args[i] == option)
+                    yield return i + 1 < args.Count ? args[i + 1] : throw new FormatException($"{option} needs a value.");
+        }
         string? Value(string option)
         {
             for (var i = 7; i < args.Count; i++)
@@ -313,6 +324,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             PreciseEnd = Has("--precise"),
             VariedEnd = Has("--varied-end"),
             EndRange = Value("--end-range") is { } endRangeText ? ReadFloat(endRangeText, "--end-range") : 0,
+            Occupied = Values("--occupied").Select(text => ReadSpot(text, "--occupied")).ToArray(),
             ExactLanding = Has("--exact-landing"),
             RideFollows = Has("--ride-follows"),
             Rise = Value("--rise") is { } riseText ? ReadFloat(riseText, "--rise") : TripPlanner.BesideRise,

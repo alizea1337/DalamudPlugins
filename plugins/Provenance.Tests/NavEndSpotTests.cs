@@ -452,6 +452,21 @@ public class NavEndSpotTests
     }
 
     [Fact]
+    public void ASpotAnotherPlayerStandsOnIsNotDrawn()
+    {
+        using var ground = Build(OpenWithDeck());
+        var maps = new RealMaps(ground);
+        var r = ToAnNpc(new Vector3(-30, 0, 0), Goal, 2.5f) with { EndRange = 3.5f };
+        for (var seed = 1; seed <= 10; seed++)
+        {
+            var free = Assert.NotNull(Plan(maps, r, new TripVariation(seed)).EndSpot);
+            var taken = Plan(maps, r with { Occupied = new[] { free } }, new TripVariation(seed)).EndSpot;
+            if (taken is { } other)
+                Assert.True(Across(other, free) >= EndSpot.AwayFromOthers, $"seed {seed}: {other} is {Across(other, free):0.00} from the player at {free}");
+        }
+    }
+
+    [Fact]
     public void AfterGettingStuckOnTheWayToASpotNoLaterPlanDrawsASpotNearIt()
     {
         using var ground = Build(OpenWithDeck());

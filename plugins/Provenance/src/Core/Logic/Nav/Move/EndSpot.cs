@@ -74,6 +74,12 @@ internal static class EndSpot
     public const float AwayFromGoal = 1f;
 
     /// <summary>
+    /// A spot keeps at least this far from another player standing near the goal, across, in yalms (starting value): close
+    /// enough to share the spot's footing is a stack, one yalm and a half apart is a queue.
+    /// </summary>
+    public const float AwayFromOthers = 1.5f;
+
+    /// <summary>
     /// A way that ends more than this far across from the goal (starting value) ends where the map's ground stops short of the goal: a node
     /// set in a cliff face or on a rock, an NPC behind a counter. When no varied spot fits inside the range there, that end is the
     /// nearest ground there is, and the trip walks onto it rather than stopping short of it at its usual distance from the goal.
@@ -160,7 +166,15 @@ internal static class EndSpot
         return Across(spot, target) < range - Inside + 1e-3f && Vector3.Distance(spot, target) < range - Inside - raised + 1e-3f
                && Across(spot, target) >= AwayFromGoal
                && MathF.Abs(spot.Y - r.To.Y) <= TripPlanner.BesideRise
-               && !(variation.BlockedEnd is { } blocked && Vector3.Distance(spot, blocked) < AwayFromBlocked);
+               && !(variation.BlockedEnd is { } blocked && Vector3.Distance(spot, blocked) < AwayFromBlocked)
+               && !AnyoneNear(spot, r.Occupied);
+    }
+
+    private static bool AnyoneNear(Vector3 spot, IReadOnlyList<Vector3> others)
+    {
+        foreach (var other in others)
+            if (Across(spot, other) < AwayFromOthers && MathF.Abs(spot.Y - other.Y) <= TripPlanner.BesideRise) return true;
+        return false;
     }
 
     /// <summary>Whether a spot lies on the side the character arrives from: within <see cref="HalfSector"/> of the way back.</summary>
