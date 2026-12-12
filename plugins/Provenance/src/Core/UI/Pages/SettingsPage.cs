@@ -466,7 +466,7 @@ internal sealed class SettingsPage : Page
 
         // Summoning bell
         Ui.BeginCard(width: w);
-        using (Ui.Section(L("Summoning bell"), L("When no summoning bell is nearby, the run teleports to this aetheryte and uses the bell there. Pick one with a bell close by (the Limsa Lominsa Lower Decks plaza has several).")))
+        using (Ui.Section(L("Summoning bell"), L("The run compares travel times to nearby bells, this aetheryte and bells seen in your own house or apartment. Pick an aetheryte with a bell nearby.")))
         {
             ImGui.Dummy(new Vector2(0, 2 * s));
             BellPicker();

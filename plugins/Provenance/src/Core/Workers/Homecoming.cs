@@ -80,6 +80,8 @@ internal sealed unsafe class Homecoming
 
     /// <summary>The trip ended because its place was removed or unticked on the way: choose again.</summary>
     public bool Dropped { get; private set; }
+    /// <summary>The destination itself is inaccessible. General failures and player interruptions leave this false.</summary>
+    public bool PlaceUnavailable { get; private set; }
 
     /// <summary>What stopping the trip couldn't undo ("The teleport was already under way."); empty when nothing.</summary>
     public string CancelNote { get; private set; } = "";
@@ -102,7 +104,7 @@ internal sealed unsafe class Homecoming
         clickedAt = default;
         foreignSince = default;
         stillWanted = null;
-        Dropped = false;
+        Dropped = PlaceUnavailable = false;
         CancelNote = "";
         waitUntil = default;
     }
@@ -173,7 +175,7 @@ internal sealed unsafe class Homecoming
         var world = s.IsHome || s.InHousingWard ? PlaceReach.EstateWorld(s) : 0;
         if (world != 0 && Services.Objects.LocalPlayer?.CurrentWorld.RowId != world)
         {
-            Fail(L("That ward's world isn't your current world."));
+            Unavailable(L("That ward's world isn't your current world."));
             return true;
         }
         if (PlaceReach.IsAt(core, s)) return false;
@@ -239,7 +241,7 @@ internal sealed unsafe class Homecoming
                 // a housing ward: the estate's teleport lands in the ward, and the walk follows.
                 if (outInWard && teleported) { Fail(L("The teleport didn't land in the spot's ward.")); return; }
                 home = PlaceCapture.EstateOf(s, Teleporter.Homes());
-                if (home == null) { Fail(PlaceCapture.MissingEstate(s)); return; }
+                if (home == null) { Unavailable(PlaceCapture.MissingEstate(s)); return; }
                 if (!outInWard && PlaceDoors.EntranceFromHere(s, teleported, home) is { } door)
                 {
                     Walk(L("the entrance"), s.District, new Vector2(door.Position.X, door.Position.Z), 2.5f, Then.Door,
@@ -351,7 +353,8 @@ internal sealed unsafe class Homecoming
                         Done(L($"At {PlaceWords.Describe(inside)}; the saved spot couldn't be reached, so the run stays where it stands inside."));
                         return;
                     }
-                    Fail(travel.Failure!);
+                    if (travel.SpotOutOfReach && !travel.StoppedByPlayer) Unavailable(travel.Failure!);
+                    else Fail(travel.Failure!);
                     return;
                 }
                 if (travel.Current != Travel.State.Arrived) return;
@@ -390,7 +393,7 @@ internal sealed unsafe class Homecoming
             case Step.Entering:
                 // The interior can load several frames before its address. Never teleport back out while it settles.
                 if (PlaceReach.InPlace(spot!)) { Arrived(); return; }
-                if (DateTime.UtcNow >= deadline) Fail(L("Couldn't confirm arrival inside the saved home."));
+                if (DateTime.UtcNow >= deadline) Unavailable(L("Couldn't confirm arrival inside the saved home."));
                 return;
 
             case Step.Next:
@@ -400,7 +403,7 @@ internal sealed unsafe class Homecoming
             case Step.FindDoor:
                 Status = L("Looking for the entrance");
                 if (PlaceReach.InPlace(spot!) || PlaceDoors.EntranceFromHere(spot!, teleported, home) != null) { NextLeg(); return; }
-                if (DateTime.UtcNow > deadline) { Fail(spot!.Kind == PlaceKind.Apartment ? L("Couldn't find the apartment building's entrance.") : L("Couldn't find that plot's own entrance.")); return; }
+                if (DateTime.UtcNow > deadline) { Unavailable(spot!.Kind == PlaceKind.Apartment ? L("Couldn't find the apartment building's entrance.") : L("Couldn't find that plot's own entrance.")); return; }
                 Wait(0.5);
                 return;
 
@@ -408,9 +411,9 @@ internal sealed unsafe class Homecoming
                 if (spot != null)
                 {
                     home = PlaceCapture.EstateOf(spot, Teleporter.Homes());
-                    if (home == null) { Fail(PlaceCapture.MissingEstate(spot)); return; }
+                    if (home == null) { Unavailable(PlaceCapture.MissingEstate(spot)); return; }
                     var targetWorld = PlaceReach.EstateWorld(spot, home);
-                    if (targetWorld == 0 || targetWorld != Services.Objects.LocalPlayer?.CurrentWorld.RowId) { Fail(L("Couldn't confirm the estate is on your current world.")); return; }
+                    if (targetWorld == 0 || targetWorld != Services.Objects.LocalPlayer?.CurrentWorld.RowId) { Unavailable(L("Couldn't confirm the estate is on your current world.")); return; }
                 }
                 Status = spot != null ? L($"Teleporting to {home!.Estate ?? home.Name}") : L("Teleporting home");
                 // Already in the zone: done for a trip home; a house or apartment still needs its ward and plot.
@@ -514,14 +517,14 @@ internal sealed unsafe class Homecoming
             if (!FromOurClick) { WaitOutForeign(); return; }
             if (s.Kind == PlaceKind.Apartment && PlaceDoors.ChooseExactly(PlaceDoors.ApartmentEntry())) { MarkEntryClick(); Wait(1); return; }
             Interact.Close("SelectString");
-            Fail(s.Kind == PlaceKind.Apartment ? L("The entrance didn't offer \"Go to your apartment\".") : L("The door showed a menu instead of asking to enter."));
+            Unavailable(s.Kind == PlaceKind.Apartment ? L("The entrance didn't offer \"Go to your apartment\".") : L("The door showed a menu instead of asking to enter."));
             return;
         }
         if (FromOurClick && Interact.SkipTalk()) { Wait(0.3); return; }
         foreignSince = default;
         var door = PlaceDoors.EntranceFromHere(s, teleported, home);
-        if (door != null && Interact.Refusal(door) is { } why) { Fail(L($"Couldn't use the door: {why}.")); return; }
-        if (++tries > 8) { Fail(L("The door didn't open (no access to this house any more?).")); return; }
+        if (door != null && Interact.Refusal(door) is { } why) { Unavailable(L($"Couldn't use the door: {why}.")); return; }
+        if (++tries > 8) { Unavailable(L("The door didn't open (no access to this house any more?).")); return; }
         if (door != null && Interact.With(door, travels: true)) MarkEntryClick();
         Wait(1.5);
     }
@@ -560,6 +563,12 @@ internal sealed unsafe class Homecoming
         Status = message;
         step = Step.Done;
         log(message, false);
+    }
+
+    private void Unavailable(string message)
+    {
+        PlaceUnavailable = true;
+        Fail(message);
     }
 
     private void Fail(string message)

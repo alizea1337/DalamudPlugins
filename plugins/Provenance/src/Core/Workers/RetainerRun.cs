@@ -20,7 +20,7 @@ namespace Provenance.Core.Workers;
 /// </summary>
 internal sealed unsafe class RetainerRun
 {
-    private enum Step { Idle, FindBell, Travel, Home, Talk, PickRetainer, RetainerMenu, Withdraw, Dismiss, CloseList, Done, Failed }
+    private enum Step { Idle, FindBell, City, Travel, Home, Talk, PickRetainer, RetainerMenu, Withdraw, Dismiss, CloseList, Done, Failed }
 
     /// <summary>"Entrust or withdraw items" in the client languages.</summary>
     private static readonly string[] ItemsEntry = { "withdraw items", "Gegenstände", "objets", "アイテム" };
@@ -115,18 +115,33 @@ internal sealed unsafe class RetainerRun
                 home.Tick();
                 Status = home.Status;
                 if (!home.Finished) return;
-                if (home.Failure != null) { Fail(home.Failure); return; }
+                if (home.Failure is { } problem)
+                {
+                    if (!home.PlaceUnavailable) { Fail(problem); return; }
+                    log(problem, false);
+                    StartCity();
+                    return;
+                }
                 step = Step.FindBell;
                 findBellBy = DateTime.UtcNow.AddSeconds(5);
                 return;
+            case Step.City:
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure!); return; }
+                if (travel.Current == Travel.State.Failed)
+                {
+                    if (chosenHome.HasValue && travel.SpotOutOfReach && !travel.StoppedByPlayer) StartCity();
+                    else Fail(travel.Failure!);
+                    return;
+                }
                 if (travel.Current != Travel.State.Arrived) return;
-                // Arrived near the aetheryte: now walk the last bit to the bell itself.
-                if (Bell() is { } b && Interact.Distance(b) > 4) { step = Step.FindBell; return; }
-                if (Bell() == null) { Fail(L("There's no summoning bell near the aetheryte set in Settings; pick another one.")); return; }
+                if (step == Step.City)
+                {
+                    findBellBy = DateTime.UtcNow.AddSeconds(5);
+                    step = Step.FindBell;
+                    return;
+                }
                 Go(Step.Talk, 15);
                 return;
             case Step.Talk: Talk(); return;
@@ -198,12 +213,11 @@ internal sealed unsafe class RetainerRun
             }
             if (cityTime < localTime) bell = null;
         }
-        if (chosenHome is { } visited && findBellBy != default && bell == null)
+        if (findBellBy != default && bell == null)
         {
             if (DateTime.UtcNow < findBellBy) { Wait(0.3); return; }
-            if (core.Config.Places.HomeBells.TryGetValue(Services.PlayerState.ContentId, out var known) && known.Remove(visited))
-                core.Config.Save();
-            chosenHome = null;
+            if (chosenHome is { } visited && core.Config.Places.HomeBells.TryGetValue(Services.PlayerState.ContentId, out var known)
+                && known.Remove(visited)) core.Config.Save();
         }
         if (bell != null && Interact.Distance(bell) < 120)
         {
@@ -212,11 +226,21 @@ internal sealed unsafe class RetainerRun
             step = Step.Travel;
             return;
         }
+        StartCity();
+    }
+
+    private void StartCity()
+    {
+        chosenHome = null;
+        findBellBy = default;
         if (travelledByTeleport) { Fail(L("There's no summoning bell near the aetheryte set in Settings; pick another one.")); return; }
+        var aetheryte = core.Config.Run.BellAetheryte;
+        var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Aetheryte>().GetRowOrDefault(aetheryte);
+        var at = Teleporter.Position(aetheryte);
         if (row == null || at == null) { Fail(L("The aetheryte set for summoning bells isn't known; pick another one in Settings.")); return; }
         travelledByTeleport = true;
-        travel.GoTo(L("the summoning bell"), row.Value.Territory.RowId, new Vector2(at.Value.X, at.Value.Z), 15f, () => Bell()?.Position);
-        step = Step.Travel;
+        travel.GoTo(L("the summoning bell"), row.Value.Territory.RowId, new Vector2(at.Value.X, at.Value.Z), 15f, null, height: at.Value.Y);
+        step = Step.City;
     }
 
     private void Talk()
@@ -225,11 +249,16 @@ internal sealed unsafe class RetainerRun
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (DateTime.UtcNow > deadline) { Fail(L("The summoning bell didn't open.")); return; }
         var bell = Bell();
-        if (bell == null) { step = Step.FindBell; return; }
+        if (bell == null) { StartCity(); return; }
         Status = L("Using the summoning bell");
-        if (Interact.Refusal(bell) is { } why) { Fail(L($"Couldn't use the summoning bell: {why}.")); return; }
-        if (++tries > 5) { Fail(L("Couldn't use the summoning bell.")); return; }
-        Interact.With(bell);
+        if (Interact.Refusal(bell) is { } why)
+        {
+            if (chosenHome.HasValue) StartCity();
+            else Fail(L($"Couldn't use the summoning bell: {why}."));
+            return;
+        }
+        if (tries >= 5) { Fail(L("Couldn't use the summoning bell.")); return; }
+        if (Interact.TryStart(bell).HasValue) tries++;
         Wait(1.2);
     }
 
