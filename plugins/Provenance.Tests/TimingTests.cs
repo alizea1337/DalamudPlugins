@@ -17,6 +17,15 @@ public class TimingTests
     }
 
     [Fact]
+    public void Satisfied_gathering_targets_cannot_resume_crafting_over_a_pending_pause_or_stop()
+    {
+        Assert.False(Interleave.MayFinishGathering(targetsMet: true, craftingBetween: true, running: false));
+        Assert.True(Interleave.MayFinishGathering(targetsMet: true, craftingBetween: true, running: true));
+        Assert.True(Interleave.MayFinishGathering(targetsMet: true, craftingBetween: false, running: true));
+        Assert.False(Interleave.MayFinishGathering(targetsMet: false, craftingBetween: true, running: true));
+    }
+
+    [Fact]
     public void Eorzea_hour_runs_175_seconds()
     {
         Assert.Equal(9.0, Eorzea.Hour(AtEorzeaHour(9)), 3);

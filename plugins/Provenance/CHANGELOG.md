@@ -1,4 +1,8 @@
 # Changelog
+**Unreleased repair changes**
+
+- **Repairs.** Automatic repairs wait for normal or quick synthesis to finish. Provenance checks gear between crafts and after the last item. A pause or gathering window requested during that last craft waits for any repair due.
+- If the final repair fails, the finished recipe still counts. Resuming the run no longer repeats that repair warning.
 
 **Unreleased crafting changes**
 

@@ -44,6 +44,9 @@ public sealed record GatherDecision(GatherMode Mode, TimeSpan? NextWindow)
 /// <summary>Decides whether to keep gathering, craft while waiting for timed nodes, or just wait.</summary>
 public static class Interleave
 {
+    internal static bool MayFinishGathering(bool targetsMet, bool craftingBetween, bool running)
+        => targetsMet && (!craftingBetween || running);
+
     public static GatherDecision Decide(IEnumerable<ScheduledTarget> targets, DateTimeOffset now, TimeSpan lead, bool canCraft)
     {
         var open = targets.Where(t => t.Left > 0).ToList();

@@ -133,7 +133,8 @@ internal sealed partial class RunEngine
             return;
         }
 
-        if (Targets.All(t => Left(t) == 0))
+        // A pending stop or pause must reach TickCraftingBetween before StartCrafting can resume the queue.
+        if (Interleave.MayFinishGathering(Targets.All(t => Left(t) == 0), craftingBetween, Phase == RunPhase.Running))
         {
             if (craftingBetween && Crafter.FinalRepairPending) return;
             SayScripRoundEnd();
