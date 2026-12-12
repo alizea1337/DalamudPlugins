@@ -13,6 +13,33 @@ namespace Provenance.Core.Workers.Gathering;
 /// </summary>
 internal static class NodeInput
 {
+    /// <summary>
+    /// A typical timed node of an item, with the player's GP full: what the planner would pick for it before its window
+    /// opens (the node's own yield, integrity and boon chance aren't known yet, so a plain 4-integrity node stands in).
+    /// </summary>
+    public static GatherSolverInput TimedAhead((int Gathering, int Perception) baseStats, bool isCrystal)
+    {
+        var p = Services.Objects.LocalPlayer!;
+        var level = GameState.JobLevel(GameState.CurrentJob);
+        var stats = GameState.LiveStats(Discipline.Land);
+        const int integrity = 4;
+        return new GatherSolverInput
+        {
+            PlayerLevel = level,
+            MaxGp = (int)p.MaxGp,
+            Gp = (int)p.MaxGp,
+            MaxIntegrity = integrity,
+            Integrity = integrity,
+            Yield = 1,
+            BoonChance = GatherActions.BaseBoonChance(stats[1], baseStats.Perception),
+            BountifulYield = GatherActions.BountifulBonus(stats[0], baseStats.Gathering),
+            IsCrystal = isCrystal,
+            RegularNode = false,
+            GpRegenPerHit = level >= 80 ? 6 : 5,
+            Learned = GatherActions.LearnedForSolver(level),
+        };
+    }
+
     /// <param name="baseStats">The item's base Gathering and Perception (Bountiful's bonus and the boon chance scale against them).</param>
     public static GatherSolverInput For(GatherSlot slot, GatheringWindow window, bool timedNode, (int Gathering, int Perception) baseStats, bool isCrystal)
     {

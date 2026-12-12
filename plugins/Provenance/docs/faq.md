@@ -189,6 +189,10 @@ Before a collectable on a regular node the run waits until there's GP for the wh
 (600), so the collectability reaches the top reward. With *Drink cordials instead of waiting* (on to start)
 it drinks the smallest cordial from your bags that fills the gap instead. Timed nodes are never waited for.
 
+While a timed node of the order opens within 15 minutes, *Keep GP for the next timed node* (on to start) holds back
+the GP its best rotation will need, less what comes back by itself before then. Regular nodes spend only the rest, and the
+run doesn't wait or drink cordials for the collectable rotation meanwhile.
+
 ### Why did aetherial reduction stop with something in the way?
 
 The game's reduction takes all your reducible collectables, not only the ones the run gathered. So the run

@@ -229,6 +229,8 @@ public sealed class RunSettings
     public bool WaitForCollectableGp { get; set; } = true;
     /// <summary>With <see cref="WaitForCollectableGp"/>: drink a cordial from the bags instead of waiting.</summary>
     public bool UseCordials { get; set; } = true;
+    /// <summary>While a timed node of the order opens within 15 minutes, regular nodes spend only the GP its rotation won't need.</summary>
+    public bool KeepGpForTimedNodes { get; set; } = true;
     /// <summary>When a needed master book or folklore tome costs more scrips than you have, earn them first with collectables.</summary>
     public bool EarnScrips { get; set; } = true;
     /// <summary>Extract materia from fully spiritbonded gear between nodes.</summary>

@@ -612,6 +612,8 @@ internal sealed class SettingsPage : Page
             if (Ui.Checkbox(L("Also from timed nodes and rare fish"), ref v, L("Unspoiled, legendary and ephemeral nodes often bring in far more than the order needs. Rare fish are the ones that only bite at some hours or in some weather. Off keeps those extras."))) { rs.DiscardTimedExtras = v; Config.Save(); }
         }
         SettingRows.CollectableGp(Context);
+        v = rs.KeepGpForTimedNodes;
+        if (Ui.Checkbox(L("Keep GP for the next timed node"), ref v, L("While a timed node of the order opens within 15 minutes, regular nodes spend only the GP its best rotation won't need by then (counting the GP that comes back meanwhile). Waiting for GP and cordials for collectables are skipped meanwhile. Off spends GP as usual."))) { rs.KeepGpForTimedNodes = v; Config.Save(); }
         v = rs.ExtractMateria;
         if (Ui.Checkbox(L("Extract materia"), ref v, L("Between nodes and between crafts, extracts materia from gear at 100% spiritbond (needs the materia extraction quest). It waits while the materia would fill your bags to the free-slot limit."))) { rs.ExtractMateria = v; Config.Save(); }
         v = rs.ReduceCollectables;

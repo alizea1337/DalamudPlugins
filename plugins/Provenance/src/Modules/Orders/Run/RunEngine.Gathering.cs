@@ -56,6 +56,7 @@ internal sealed partial class RunEngine
 
         workTargets = GathererTargets(targets);
         Gather.Begin(workTargets, GathererLeft, NeededCollectables, ReduceNow);
+        Gather.NextTimedWindow = NextTimedWindow;
         // Reduced only from collectables the order wants as themselves: nothing would ever gather for it.
         if (targets.FirstOrDefault(t => t.Supply == Supply.Reduce && !reduceFor.ContainsValue(t)) is { ItemId: not 0 } orphan)
         {
@@ -344,6 +345,17 @@ internal sealed partial class RunEngine
             t.Supply == Supply.Fish ? FishWait(t.ItemId) : Timed(t) ? LandWait(t.ItemId, now) ?? TimeSpan.MaxValue : null));
         var allowed = Settings.CraftWhileWaiting && Crafter.HasReadyWork();
         return Interleave.Decide(targets, now, TimeSpan.FromMinutes(Settings.TimedLeadMinutes), allowed);
+    }
+
+    /// <summary>The timed item still to gather whose window opens first (open now: zero), for the gatherer's GP reserve; null when none.</summary>
+    private (uint ItemId, TimeSpan OpensIn)? NextTimedWindow()
+    {
+        var now = DateTimeOffset.UtcNow;
+        (uint, TimeSpan)? next = null;
+        foreach (var t in workTargets)
+            if (Timed(t) && Reachable(t) && WorkLeft(t) > 0 && LandWait(t.ItemId, now) is { } wait && (next == null || wait < next.Value.Item2))
+                next = (t.ItemId, wait);
+        return next;
     }
 
     private bool Reachable(GatherTarget t)

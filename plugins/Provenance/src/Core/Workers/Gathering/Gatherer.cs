@@ -1201,6 +1201,8 @@ internal sealed unsafe class Gatherer
     {
         if (!core.Config.Run.WaitForCollectableGp || node is not { Timed: false } || current is not { } cur || !GameState.GatheredAsCollectable(cur.ItemId)) return null;
         if (Services.Objects.LocalPlayer is not { } p) return null;
+        // GP kept for a timed node: no waiting or drinking for GP here; the rotation runs on what may be spent.
+        if (Reserve(out _).Kind == ReserveKind.Kept) return null;
         var need = GpBudget.Need((int)p.MaxGp);
         return need > 0 && p.CurrentGp < need ? (p.CurrentGp, need, (int)p.MaxGp) : null;
     }
@@ -1235,7 +1237,7 @@ internal sealed unsafe class Gatherer
             Wait(1);
             return;
         }
-        Status = L($"Gathering {Catalog.ItemName(slot.ItemId)}");
+        Status = WithReserveNote(L($"Gathering {Catalog.ItemName(slot.ItemId)}"));
         ObserveGatheringSlot?.Invoke(slot.ItemId);
         if (rotationItem != slot.ItemId)
         {
@@ -1317,7 +1319,70 @@ internal sealed unsafe class Gatherer
     private GatherSolverInput SolverInput(GatherSlot slot, GatheringWindow window, bool timedNode)
     {
         var glvl = (int)(Catalog.GatherPoints(slot.ItemId).FirstOrDefault()?.GatheringItemLevel ?? 0);
-        return NodeInput.For(slot, window, timedNode, Catalog.Gather.BaseStats(glvl), Items.IsCrystal(slot.ItemId));
+        var input = NodeInput.For(slot, window, timedNode, Catalog.Gather.BaseStats(glvl), Items.IsCrystal(slot.ItemId));
+        return input with { Gp = Math.Min(input.Gp, Reserve(out _).Spendable) };
+    }
+
+    // ------------------------------------------------------------------ GP kept for the next timed node
+
+    /// <summary>The plan's timed item whose window opens first, and in how long; null when none is up (set by the order run).</summary>
+    public Func<(uint ItemId, TimeSpan OpensIn)?>? NextTimedWindow { get; set; }
+    private (uint Item, uint Job, int Level, int MaxGp, int Need)? timedNeed;
+    private (DateTime At, uint Gp, GpReserve Reserve, string? Note) reserveAt;
+
+    /// <summary>
+    /// What a regular node may spend while a timed node of the plan opens soon (see <see cref="TimedGpReserve"/>); the current GP
+    /// otherwise, and always on a timed node. Looked at once a second.
+    /// </summary>
+    private GpReserve Reserve(out string? note)
+    {
+        note = null;
+        if (Services.Objects.LocalPlayer is not { } p) return GpReserve.Free(0);
+        var gp = (int)p.CurrentGp;
+        if (!core.Config.Run.KeepGpForTimedNodes || node is not { Timed: false } || NextTimedWindow == null) return GpReserve.Free(gp);
+        var now = DateTime.UtcNow;
+        if (now - reserveAt.At < TimeSpan.FromSeconds(1) && reserveAt.Gp == gp) { note = reserveAt.Note; return reserveAt.Reserve; }
+        var reserve = GpReserve.Free(gp);
+        if (NextTimedWindow() is { } next && TimedRotationNeed(next.ItemId, (int)p.MaxGp) is { } need)
+        {
+            reserve = TimedGpReserve.Decide(true, next.OpensIn, need, gp, (int)p.MaxGp);
+            var opens = (DateTimeOffset.UtcNow + (next.OpensIn > TimeSpan.Zero ? next.OpensIn : TimeSpan.Zero)).LocalDateTime.ToString("t", Culture);
+            note = reserve.Kind switch
+            {
+                ReserveKind.Kept => L($"keeping {reserve.Kept} GP for the timed node at {opens}"),
+                ReserveKind.Unaffordable => L("timed node needs more GP than you have, no reserve kept"),
+                _ => null,
+            };
+        }
+        reserveAt = (now, (uint)gp, reserve, note);
+        return reserve;
+    }
+
+    /// <summary>The status with the reserve's note after it, when there is one.</summary>
+    private string WithReserveNote(string status)
+    {
+        Reserve(out var note);
+        return note == null ? status : $"{status} ({note})";
+    }
+
+    /// <summary>
+    /// GP the best rotation of the timed item needs with full GP, for the job on now (cached per item, job, level and maximum GP);
+    /// null when that job doesn't gather it at a timed node.
+    /// </summary>
+    private int? TimedRotationNeed(uint item, int maxGp)
+    {
+        var job = GameState.CurrentJob;
+        var points = Catalog.GatherPoints(item);
+        if (!points.Any(pt => pt.Timed && pt.ClassJobId == job)) return null;
+        var level = GameState.JobLevel(job);
+        if (timedNeed is { } c && c.Item == item && c.Job == job && c.Level == level && c.MaxGp == maxGp) return c.Need;
+        var glvl = (int)(points.FirstOrDefault()?.GatheringItemLevel ?? 0);
+        var input = NodeInput.TimedAhead(Catalog.Gather.BaseStats(glvl), Items.IsCrystal(item));
+        // A few hundred sequences at most: solved on a pool thread, once per item, and waited for.
+        var rotation = Task.Run(() => GatherSolver.SolveAsync(input)).GetAwaiter().GetResult();
+        var need = TimedGpReserve.RotationNeed(rotation, input.Learned, input.GpRegenPerHit);
+        timedNeed = (item, job, level, maxGp, need);
+        return need;
     }
 
     private void WorkCollectable(CollectableWindow w)
@@ -1327,7 +1392,8 @@ internal sealed unsafe class Gatherer
         var job = GameState.CurrentJob;
         var level = GameState.JobLevel(job);
         if (w.Integrity <= 0) { Wait(0.2); return; }
-        if (!collectableFull) collectableFull = p.CurrentGp >= CollectableRotation.FullRotationGp;
+        var spendable = Math.Min((int)p.CurrentGp, Reserve(out _).Spendable);
+        if (!collectableFull) collectableFull = spendable >= CollectableRotation.FullRotationGp;
         var target = targets.FirstOrDefault(t => t.ItemId == w.ItemId);
         var itemsLeft = target.ItemId != 0 ? left(target) : 1;
         var (low, mid, high) = (w.Low, w.Mid, w.High);
@@ -1338,11 +1404,11 @@ internal sealed unsafe class Gatherer
         }
         else if (low == 0 && mid == 0 && high == 0 && FallbackCollectability?.Invoke(w.ItemId) is > 0 and var aim) low = mid = high = aim;
         var state = new CollectableState(w.Collectability, w.Integrity, w.MaxIntegrity, w.ScourGain, w.MeticulousGain, w.BrazenGainMax,
-            low, mid, high, (int)p.CurrentGp, level,
+            low, mid, high, spendable, level,
             GatherActions.HasStatus(GatherActions.EurekaMoment), GatherActions.HasStatus(GatherActions.Status(GatherAction.Scrutiny)),
             GatherActions.HasStatus(GatherActions.CollectorsHighStandard), GatherActions.HasStatus(GatherActions.CollectorsStandard), itemsLeft);
         var next = CollectableRotation.Next(state, GatherActions.ForCollectables(), collectableFull);
-        Status = L($"Collectable {Catalog.ItemName(w.ItemId)}: {w.Collectability}");
+        Status = WithReserveNote(L($"Collectable {Catalog.ItemName(w.ItemId)}: {w.Collectability}"));
         if (w.Integrity > 1) lastRareSwing = false;
         if (!GatherActions.Use(next, job))
         {
