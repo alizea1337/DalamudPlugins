@@ -100,11 +100,15 @@ public sealed class TripCommand : ICommand
         plan = plan.CheckDeparture(request, (a, b) =>
         {
             var departure = (proof ??= new AirProof(scene)).Check([a + Vector3.UnitY * 0.05f, b]);
+            if (departure.Crossings > 0)
+                Console.WriteLine($"  departure hit solid at {Text.Show(departure.Worst)} on {Text.Show(a)} to {Text.Show(b)}");
+            if (departure.WaterCrossings > 0)
+                Console.WriteLine($"  departure crossed non-divable water on {Text.Show(a)} to {Text.Show(b)}");
             return departure.Crossings > 0 || departure.WaterCrossings > 0;
         }, out var walkRequest);
         if (walkRequest != null)
         {
-            Console.WriteLine("  flight departure crosses solid terrain; checking a ground route");
+            Console.WriteLine("  flight departure obstructed, checking a ground route");
             plan = TripPlanner.Plan(maps, walkRequest, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult();
         }
         // The walks on foot both ways, as the planner first sees them.
