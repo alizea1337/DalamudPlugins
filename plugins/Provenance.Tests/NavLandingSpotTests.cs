@@ -221,6 +221,31 @@ public class NavLandingSpotTests
     }
 
     [Fact]
+    public void SavedRefusalsOnEveryLandingNeverFailTheTrip()
+    {
+        var maps = new Field();
+        var known = new List<Vector3>();
+        for (var x = -20; x <= 20; x += 2)
+            for (var z = -20; z <= 20; z += 2) known.Add(new Vector3(x, 0, z));
+        for (var seed = 1; seed <= 20; seed++)
+            Assert.Null(Plan(maps, FromAfar(), new TripVariation(seed) { RefusedKnown = known }).Failure);
+    }
+
+    [Fact]
+    public void ACrowdedFlightEndIsKeptWhenNoOtherLandingWorks()
+    {
+        // Someone stands on the spot under the flight's end; every other spot is open on paper but no flight reaches it.
+        var maps = new Field { FlightReaches = p => MathF.Abs(p.X) < 0.1f && MathF.Abs(p.Z) < 0.1f };
+        var r = FromAfar() with { Occupied = new[] { Goal } };
+        for (var seed = 1; seed <= 20; seed++)
+        {
+            var plan = Plan(maps, r, new TripVariation(seed));
+            Assert.Null(plan.Failure);
+            Assert.True(Landed(plan).Walk <= LandingChoice.Window + 0.01f);
+        }
+    }
+
+    [Fact]
     public void WhereEveryLandingIsOccupiedTheChoiceIsAsItWasAndNothingFails()
     {
         var maps = new Field();

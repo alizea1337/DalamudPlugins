@@ -91,7 +91,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
         "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra", "--bow-side", "--raise",
         "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing", "--end-range", "--blocked-end", "--blocked-landing",
-        "--refused-landing", "--refused-before", "--ride-follows", "--through", "--rise", "--floor-hint",
+        "--refused-landing", "--refused-before", "--refused-known", "--occupied", "--ride-follows", "--through", "--rise", "--floor-hint",
     };
 
     /// <summary>

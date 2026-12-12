@@ -18,13 +18,50 @@ public class RefusedLandingsTests
         public void Dispose() => System.IO.Directory.Delete(Directory, true);
     }
 
+    /// <summary>A spot refused on two trips, as one has to be before it counts.</summary>
+    private static void Twice(RefusedLandings store, uint zone, Vector3 spot, long now)
+    {
+        store.Add(zone, spot, now);
+        store.Add(zone, spot, now);
+    }
+
+    [Fact]
+    public void ASpotRefusedOnlyOnceIsKeptButNotHandedOutUntilItIsRefusedAgain()
+    {
+        var store = RefusedLandings.Load("none", "v", 0, out _);
+        store.Add(1, new Vector3(5, 0, 5), 100);
+        Assert.Equal(1, store.Count);
+        Assert.Empty(store.Near(1, new Vector3(5, 0, 5), 10, 100));
+        store.Add(1, new Vector3(5.2f, 0, 5), 200);
+        Assert.Single(store.Near(1, new Vector3(5, 0, 5), 10, 200));
+    }
+
+    [Fact]
+    public void TheCountSurvivesASaveAndAFileWithoutOneCountsAsOnce()
+    {
+        using var folder = new TempFolder();
+        var store = RefusedLandings.Load(folder.Path, "v", 0, out _);
+        store.Add(1, new Vector3(5, 0, 5), 100);
+        Assert.True(store.TrySave(folder.Path, out _));
+        Assert.Empty(RefusedLandings.Load(folder.Path, "v", 200, out _).Near(1, new Vector3(5, 0, 5), 10, 200));
+        // Refused again in a later session: now it counts.
+        var again = RefusedLandings.Load(folder.Path, "v", 200, out _);
+        again.Add(1, new Vector3(5, 0, 5), 200);
+        Assert.Single(again.Near(1, new Vector3(5, 0, 5), 10, 200));
+
+        File.WriteAllText(folder.Path, """{"v":1,"game":"v","zones":{"1":[{"x":5,"y":0,"z":5,"at":100}]}}""");
+        var old = RefusedLandings.Load(folder.Path, "v", 200, out _);
+        Assert.Equal(1, old.Count);
+        Assert.Empty(old.Near(1, new Vector3(5, 0, 5), 10, 200));
+    }
+
     [Fact]
     public void ARefusedLandingComesBackAfterASaveAndALoad()
     {
         using var folder = new TempFolder();
         var store = RefusedLandings.Load(folder.Path, "2026.01.01", 1000, out var warning);
         Assert.Null(warning);
-        store.Add(132, new Vector3(10.5f, 3.25f, -4f), 1000);
+        Twice(store, 132, new Vector3(10.5f, 3.25f, -4f), 1000);
         Assert.True(store.Dirty);
         Assert.True(store.TrySave(folder.Path, out warning), warning);
         Assert.False(store.Dirty);
@@ -49,12 +86,12 @@ public class RefusedLandingsTests
     }
 
     [Fact]
-    public void ASpotExpiresAfterThirtyDays()
+    public void ASpotExpiresAfterFourteenDays()
     {
         var store = RefusedLandings.Load("none", "v", 0, out _);
-        store.Add(1, new Vector3(5, 0, 5), 100);
-        Assert.Single(store.Near(1, new Vector3(5, 0, 5), 10, 100 + 30 * Day));
-        Assert.Empty(store.Near(1, new Vector3(5, 0, 5), 10, 100 + 30 * Day + 1));
+        Twice(store, 1, new Vector3(5, 0, 5), 100);
+        Assert.Single(store.Near(1, new Vector3(5, 0, 5), 10, 100 + 14 * Day));
+        Assert.Empty(store.Near(1, new Vector3(5, 0, 5), 10, 100 + 14 * Day + 1));
     }
 
     [Fact]
@@ -66,7 +103,7 @@ public class RefusedLandingsTests
         store.Add(1, new Vector3(50, 0, 5), 100 + 20 * Day);
         Assert.True(store.TrySave(folder.Path, out _));
 
-        var later = RefusedLandings.Load(folder.Path, "v", 100 + 31 * Day, out _);
+        var later = RefusedLandings.Load(folder.Path, "v", 100 + 30 * Day, out _);
         Assert.Equal(1, later.Count);
         Assert.True(later.Dirty);
     }
@@ -91,14 +128,14 @@ public class RefusedLandingsTests
     public void TheStoreHoldsAtMostSoManyPerZoneAndInAllDroppingTheOldest()
     {
         var store = RefusedLandings.Load("none", "v", 0, out _);
-        for (var i = 0; i < RefusedLandings.MostPerZone + 10; i++) store.Add(1, new Vector3(i * 10, 0, 0), 100 + i);
+        for (var i = 0; i < RefusedLandings.MostPerZone + 10; i++) Twice(store, 1, new Vector3(i * 10, 0, 0), 100 + i);
         Assert.Equal(RefusedLandings.MostPerZone, store.Count);
         Assert.Empty(store.Near(1, new Vector3(0, 0, 0), 1, 1000));
         Assert.Single(store.Near(1, new Vector3((RefusedLandings.MostPerZone + 9) * 10, 0, 0), 1, 1000));
 
         var many = RefusedLandings.Load("none", "v", 0, out _);
         for (uint zone = 1; zone <= 100; zone++)
-            for (var i = 0; i < RefusedLandings.MostPerZone; i++) many.Add(zone, new Vector3(i * 10, 0, 0), 100 + zone);
+            for (var i = 0; i < RefusedLandings.MostPerZone; i++) Twice(many, zone, new Vector3(i * 10, 0, 0), 100 + zone);
         Assert.Equal(RefusedLandings.MostInAll, many.Count);
         Assert.Single(many.Near(100, new Vector3(0, 0, 0), 1, 1000));
         Assert.Empty(many.Near(1, new Vector3(0, 0, 0), 1, 1000));
@@ -161,5 +198,18 @@ public class RefusedLandingsTests
         Assert.Contains("--refused-known 1/2/3", line);
         var read = TripReplay.Read(line.Split(' ')).Variation;
         Assert.Equal(variation.RefusedKnown, read.RefusedKnown!.ToArray());
+    }
+
+    [Fact]
+    public void TheOptionsTheReplayWritesAreNotReportedAsUnknown()
+    {
+        var variation = new TripVariation(5) { RefusedKnown = [new Vector3(1, 2, 3)] };
+        var r = new TripRequest(new Vector3(0, 0, -150), Vector3.Zero, 1f, MayFly: true, MayMount: true, Mounted: false, Flying: false, Diving: false)
+        { Occupied = new[] { new Vector3(4, 5, 6) } };
+        var line = TripReplay.Arguments(1191, r, variation, null);
+        Assert.Contains("--occupied 4/5/6", line);
+        var args = line.Split(' ');
+        Assert.Empty(TripReplay.Unknown(args, new System.Collections.Generic.HashSet<string>()));
+        Assert.Equal(r.Occupied, TripReplay.Read(args).Request.Occupied);
     }
 }

@@ -36,6 +36,9 @@ public readonly record struct AirProofResult(int Crossings, float Clearance, int
     /// divable water only when the path may dive (a flight stays out of all water), not in the inside of the ground,
     /// and kept the given distance from everything solid.
     /// </summary>
+    // Product decision, not confirmed in game: UnderTerrain == 0 also rejects flights under one-sided bridges, arches and overhangs
+    // (the terrain holds those with air beneath, e.g. Western La Noscea), which then drop to the ground or a longer route. What the
+    // air-bench says for such zones has not been compared before and after; only the strict reading of "under the ground" is confirmed.
     public bool Safe(float clearance, AirMode mode)
         => Crossings == 0 && WaterCrossings == 0 && UnderGround == 0 && UnderTerrain == 0 && Clearance >= clearance
            && (mode == AirMode.Either || DiveEntries == 0);

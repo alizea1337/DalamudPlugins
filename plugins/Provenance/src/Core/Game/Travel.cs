@@ -119,6 +119,8 @@ internal sealed unsafe partial class Travel
     private Func<Vector3?>? exact;
     private string what = "";
     private DateTime deadline;
+    /// <summary>The lag factor taken when the current wait began.</summary>
+    private double waitFactor = 1;
     private DateTime walkDeadline;
     private DateTime nextTry;
     private uint arrivalLoad;
@@ -348,6 +350,8 @@ internal sealed unsafe partial class Travel
         this.exactLanding = saved != null || exactLanding;
         exact = exactPosition;
         stuckCount = ladderSkip = 0;
+        // Server-load refusals are counted per trip, not per Travel object.
+        congestion.Reset();
         Failure = null;
         StoppedByPlayer = false;
         SpotOutOfReach = SteeringConflict = false;
@@ -725,7 +729,7 @@ internal sealed unsafe partial class Travel
                     WalkInstead("its cast was cut short");
                     return;
                 }
-                if (!loaded && !Services.Condition[ConditionFlag.Casting] && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(FrameLag.Bound(30)))
+                if (!loaded && !Services.Condition[ConditionFlag.Casting] && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(30 * waitFactor))
                 {
                     // Nothing happened (cast interrupted, window closed); try again.
                     teleportClock.CutShort();
@@ -1834,7 +1838,9 @@ internal sealed unsafe partial class Travel
         if (next == State.Walking) ResetIndoors(trip: false);
         Current = next;
         // The waits for a loading screen and a teleport stretch while the game runs slowly (never more than three times).
-        if (next is State.Arriving or State.WaitingForMap) seconds = FrameLag.Bound(seconds);
+        // One factor for the whole wait: the retry test below subtracts from this deadline with the same one, not today's.
+        waitFactor = FrameLag.Bound(1);
+        if (next is State.Arriving or State.WaitingForMap) seconds *= waitFactor;
         deadline = DateTime.UtcNow.AddSeconds(seconds);
         nextTry = default;
     }

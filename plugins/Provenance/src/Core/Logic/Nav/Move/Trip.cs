@@ -1271,6 +1271,9 @@ public sealed partial class Trip
     {
         // Solution Nine's pads fire within 3.9 yalms, before the follower reaches the centre.
         // Yield to the ride even if a busy frame took us straight to the landing.
+        // In game, only the east outbound pad (10611851) is confirmed to fire this early; the other three lanes are derived, and 3.2 yalms
+        // is a guess for them. If one fires later, the character waits short of it until the link's own wait runs out (the link is then
+        // marked unusable for the session). Not measured on those lanes yet.
         if (Phase == TripPhase.Walk && leg + 1 < legs.Count && legs[leg + 1].Link is { Holder.Type: LinkTrigger.Pad } pad
             && (Vector3.Distance(s.Position, pad.From) <= 3.2f || pad.NearPadLanding(s.Position)
                 || Vector3.Distance(before, pad.From) <= 5 && MathF.Abs(s.Position.Y - pad.From.Y) > 2))

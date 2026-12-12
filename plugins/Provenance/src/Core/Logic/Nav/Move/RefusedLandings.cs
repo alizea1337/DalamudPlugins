@@ -15,7 +15,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// only, per territory. What refuses a landing (a crystal's collider hanging over the ground) stays where it is, so a later trip
 /// to the same place leaves it out from the start (<see cref="TripVariation.RefusedKnown"/>) instead of finding it out again. At most
 /// <see cref="MostPerZone"/> per territory and <see cref="MostInAll"/> in all (the oldest go first), each kept
-/// <see cref="ExpiresAfter"/> seconds from its last refusal; a game patch (another game version than the file's) forgets them all, since
+/// <see cref="ExpiresAfter"/> seconds from its last refusal; a spot only counts once it was refused at least <see cref="Needed"/> times (one bad frame blocks nothing); a game patch (another game version than the file's) forgets them all, since
 /// the ground may have changed. A small JSON file read and written as the other movement stores are (<see cref="StoreFile"/>);
 /// its warnings are for the debug log. Thread-safe: trips add on the framework thread, the file is written from a worker.
 /// </summary>
@@ -27,8 +27,14 @@ public sealed class RefusedLandings
     /// <summary>Most spots kept in all.</summary>
     public const int MostInAll = 400;
 
-    /// <summary>A refusal is forgotten this long after its last time (thirty days, in seconds).</summary>
-    public const long ExpiresAfter = 30L * 24 * 3600;
+    /// <summary>A refusal is forgotten this long after its last time (fourteen days, in seconds).</summary>
+    public const long ExpiresAfter = 14L * 24 * 3600;
+
+    /// <summary>
+    /// How often a spot must have been refused before <see cref="Near"/> hands it out: a dismount can fail for a passing reason (lag, a
+    /// player standing there), a collider that refuses it does so every time.
+    /// </summary>
+    public const int Needed = 2;
 
     /// <summary>A refusal this near another is the same spot (it refreshes that one).</summary>
     public const float Same = 1f;
@@ -43,7 +49,7 @@ public sealed class RefusedLandings
     private long revision;
     private long savedRevision;
 
-    private readonly record struct Spot(float X, float Y, float Z, long At)
+    private readonly record struct Spot(float X, float Y, float Z, long At, int Times = 1)
     {
         [JsonIgnore]
         public Vector3 Position => new(X, Y, Z);
@@ -64,7 +70,7 @@ public sealed class RefusedLandings
         if (territory == 0 || !Finite(spot)) return;
         lock (gate)
         {
-            Insert(territory, new Spot(spot.X, spot.Y, spot.Z, now));
+            Insert(territory, new Spot(spot.X, spot.Y, spot.Z, now), counting: true);
             revision++;
         }
     }
@@ -75,7 +81,7 @@ public sealed class RefusedLandings
         lock (gate)
         {
             if (!zones.TryGetValue(territory, out var spots)) return Array.Empty<Vector3>();
-            return spots.Where(s => !Expired(s, now) && Vector2.Distance(new Vector2(s.X, s.Z), new Vector2(goal.X, goal.Z)) <= reach)
+            return spots.Where(s => s.Times >= Needed && !Expired(s, now) && Vector2.Distance(new Vector2(s.X, s.Z), new Vector2(goal.X, goal.Z)) <= reach)
                 .Select(s => s.Position).ToArray();
         }
     }
@@ -84,11 +90,15 @@ public sealed class RefusedLandings
 
     private static bool Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
-    private void Insert(uint territory, Spot spot)
+    private void Insert(uint territory, Spot spot, bool counting = false)
     {
         if (!zones.TryGetValue(territory, out var spots)) zones[territory] = spots = new();
         var same = spots.FindIndex(s => Vector3.Distance(s.Position, spot.Position) < Same);
-        if (same >= 0) spots.RemoveAt(same);
+        if (same >= 0)
+        {
+            if (counting) spot = spot with { Times = spots[same].Times + 1 };
+            spots.RemoveAt(same);
+        }
         spots.Add(spot);
         if (spots.Count > MostPerZone) spots.RemoveAt(Oldest(spots));
         while (zones.Values.Sum(z => z.Count) > MostInAll)
@@ -142,7 +152,9 @@ public sealed class RefusedLandings
                     if (!Number(entry, "x", out var x) || !Number(entry, "y", out var y) || !Number(entry, "z", out var z)
                         || !entry.TryGetProperty("at", out var at) || at.ValueKind != JsonValueKind.Number || !at.TryGetInt64(out var time)
                         || time < 0 || time > now + ExpiresAfter) { clean = false; continue; }
-                    var spot = new Spot(x, y, z, time);
+                    // A file from before the count existed holds spots refused once.
+                    var times = entry.TryGetProperty("times", out var t) && t.ValueKind == JsonValueKind.Number && t.TryGetInt32(out var n) && n is >= 1 and < 1000 ? n : 1;
+                    var spot = new Spot(x, y, z, time, times);
                     if (patched || Expired(spot, now)) { clean = false; continue; }
                     Insert(territory, spot);
                 }

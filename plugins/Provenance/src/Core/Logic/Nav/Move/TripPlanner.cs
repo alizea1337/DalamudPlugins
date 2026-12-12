@@ -1580,7 +1580,7 @@ public static class TripPlanner
         else note = flight == NavStatus.NoFlightMap ? L("This zone's flight map couldn't be made; landing here and going on the ground.") : L($"Landing here: {NoFlight(flight)}.");
         if (!r.Diving && !below.IsReady) return (NotAnswered(below.Status, L("the ground below you")), null);
         // Straight down is no landing where the game refused one this trip: bringing the mount down there again does nothing.
-        if (below.Value is not { } floor || r.Diving || Refused(new Vector3(r.From.X, floor, r.From.Z), variation))
+        if (below.Value is not { } floor || r.Diving || RefusedBefore(new Vector3(r.From.X, floor, r.From.Z), variation))
             return (MapFailure(L($"Can't fly on or land here ({whyNotFly})."), flight == NavStatus.NotReady, goalSide: false), null);
         var landing = new Vector3(r.From.X, floor, r.From.Z);
         var down = new TripLeg(LegKind.Fly, new[] { r.From, landing + new Vector3(0, Hover, 0) }, AirMode.Fly, Land: true);
@@ -1736,6 +1736,16 @@ public static class TripPlanner
     private static async Task<(TripPlan? Plan, string Why)> Finish(ITripMaps maps, TripRequest r, AirPath air, AirMode mode, Vector3 ground, CancellationToken cancel,
         Turns turns, TripVariation variation, Departure takeOff, bool keepSide = false)
     {
+        var found = await FinishRoomy(maps, r, air, mode, ground, cancel, turns, variation, takeOff, keepSide).ConfigureAwait(false);
+        // The saved refusals are a preference, never a reason to fail: with none of them kept, a trip they left without a plan is asked again.
+        if (found.Plan is { Failure: null } || variation.RefusedKnown is not { Count: > 0 }) return found;
+        var without = await FinishRoomy(maps, r, air, mode, ground, cancel, turns, variation with { RefusedKnown = null }, takeOff, keepSide).ConfigureAwait(false);
+        return without.Plan is { Failure: null } ? without : found;
+    }
+
+    private static async Task<(TripPlan? Plan, string Why)> FinishRoomy(ITripMaps maps, TripRequest r, AirPath air, AirMode mode, Vector3 ground, CancellationToken cancel,
+        Turns turns, TripVariation variation, Departure takeOff, bool keepSide)
+    {
         // Roomy landings first; only where none works (or every one near is overhung) the tight ones, as before.
         var roomy = new LandingRule(tight: false);
         var first = await FinishWith(maps, r, air, mode, ground, cancel, turns, variation, takeOff, roomy, keepSide).ConfigureAwait(false);
@@ -1762,7 +1772,7 @@ public static class TripPlanner
             below = new NavAnswer<float?>(NavStatus.Ready, top.Y);
         var airborneGoal = below.Value == null;
         // The ground under the flight's end refused this trip: where the goal can be reached from the air, the flight may end there.
-        var refusedBelow = below.Value is { } under && Refused(new Vector3(end.Position.X, under, end.Position.Z), variation);
+        var refusedBelow = below.Value is { } under && RefusedBefore(new Vector3(end.Position.X, under, end.Position.Z), variation);
         // Ground the mount can't be brought down on (overhung, or refused before) is no landing: one is looked for nearby instead.
         if (below.Value is { } floor && rule.Allows(maps, end.Position, new Vector3(end.Position.X, floor, end.Position.Z), variation))
         {
@@ -1850,12 +1860,20 @@ public static class TripPlanner
     internal const float LandingRoom = 3f;
 
     /// <summary>
+    /// Near a landing refused this trip or earlier in this session. Only this decides that straight down is no landing or that a flight
+    /// may end over the ground: the saved refusals (<see cref="TripVariation.RefusedKnown"/>) are a soft preference for the drawn
+    /// landings and never fail a trip on their own.
+    /// </summary>
+    internal static bool RefusedBefore(Vector3 landing, TripVariation variation)
+        => variation.RefusedLanding is { } refused && Vector3.Distance(landing, refused) < LandingChoice.AwayFromRefused
+            || variation.RefusedBefore is { } earlier && Vector3.Distance(landing, earlier) < LandingChoice.AwayFromRefused;
+
+    /// <summary>
     /// A landing near one the game refused this trip or an earlier trip to the same place (<see cref="TripVariation.RefusedLanding"/>,
     /// <see cref="TripVariation.RefusedBefore"/>): never taken.
     /// </summary>
     internal static bool Refused(Vector3 landing, TripVariation variation)
-        => variation.RefusedLanding is { } refused && Vector3.Distance(landing, refused) < LandingChoice.AwayFromRefused
-            || variation.RefusedBefore is { } earlier && Vector3.Distance(landing, earlier) < LandingChoice.AwayFromRefused
+        => RefusedBefore(landing, variation)
             || variation.RefusedKnown is { } known && known.Any(k => Vector3.Distance(landing, k) < LandingChoice.AwayFromRefused);
 
     /// <summary>
