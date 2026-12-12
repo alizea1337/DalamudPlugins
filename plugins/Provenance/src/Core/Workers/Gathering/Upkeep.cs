@@ -59,6 +59,7 @@ internal sealed unsafe class Upkeep
     /// ticks it any more: what waits on it (the run's free-slot stop) waits a bounded time.
     /// </summary>
     public bool Extracting => step == Step.Materia && extraction.UnderWay(DateTime.UtcNow);
+    public bool MateriaPending => extraction.Pending;
     public string Status { get; private set; } = "";
 
     /// <summary>Equipped pieces at 100% spiritbond.</summary>

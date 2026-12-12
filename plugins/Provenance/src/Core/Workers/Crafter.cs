@@ -421,7 +421,7 @@ internal sealed unsafe class Crafter
             // A yield before the synthesis click releases the worker even if it is still trying to land.
             // A repair already in progress finishes its confirmation before handing over.
             if (pauseRequested && (step is Step.SwitchJob or Step.Consumables or Step.Solve or Step.OpenRecipe or Step.Ingredients
-                || step == Step.Repair && deadline == default || step == Step.Materia && !extraction.Busy || step == Step.Synthesize && result == null))
+                || step == Step.Repair && deadline == default || step == Step.Materia && !extraction.MateriaPending || step == Step.Synthesize && result == null))
             {
                 solving = null;
                 Pause();
@@ -654,10 +654,10 @@ internal sealed unsafe class Crafter
     /// <summary>Extract from the outgoing gear at a recipe change or queue end, respecting the free-slot limit.</summary>
     private void Materia()
     {
-        if (extraction.Busy)
+        if (extraction.MateriaPending)
         {
             extraction.Tick();
-            if (extraction.Busy) { Status = extraction.Status; return; }
+            if (extraction.MateriaPending) { Status = extraction.Status; return; }
             if (Gathering.Upkeep.FullySpiritbonded() > 0) materiaRetryAt = DateTime.UtcNow + MateriaRetry;
             AfterMateria();
             return;

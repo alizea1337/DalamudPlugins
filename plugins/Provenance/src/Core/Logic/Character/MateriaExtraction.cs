@@ -37,6 +37,10 @@ public sealed class MateriaExtraction
         Extracted = 0;
     }
 
+    /// <summary>The owning worker must still tick this attempt through timeout and window cleanup.
+    /// Unlike UnderWay, this must never gate the run's free-slot stop.</summary>
+    public bool Pending => started || closeUntil.HasValue;
+
     public bool UnderWay(DateTime now) => started && now <= deadline;
     public bool TimedOut(DateTime now) => started && now > deadline;
 

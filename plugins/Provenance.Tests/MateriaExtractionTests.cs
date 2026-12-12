@@ -22,6 +22,22 @@ public class MateriaExtractionTests
     }
 
     [Fact]
+    public void AnExpiredAttemptStillNeedsItsFinalTickBeforeTheCrafterCanMoveOn()
+    {
+        var e = new MateriaExtraction();
+        Assert.False(e.Pending);
+        e.Start(At(0), pieces: 2);
+        Assert.True(e.TimedOut(At(61)));
+        Assert.False(e.UnderWay(At(61))); // The slot stop is no longer blocked.
+        Assert.True(e.Pending); // Still dispatch the timeout instead of starting again.
+        e.BeginClosing(At(61));
+        Assert.False(e.Closing(At(65)));
+        Assert.True(e.Pending);
+        e.End();
+        Assert.False(e.Pending);
+    }
+
+    [Fact]
     public void TheTimeLimitGrowsWithThePiecesButIsNeverUnderAMinute()
     {
         Assert.Equal(TimeSpan.FromSeconds(60), MateriaExtraction.TimeLimit(1));
