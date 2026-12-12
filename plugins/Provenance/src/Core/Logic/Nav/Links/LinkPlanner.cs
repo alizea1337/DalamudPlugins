@@ -149,6 +149,7 @@ public static class LinkPlanner
         var passing = false;
 
         // From a network's stop, on along the same network is never worth it (it goes to any stop at once).
+        // Stop zero denotes a warp or a floor pad. Both can require another ride of the same kind.
         bool May(int node, int l)
             => !settled[l + 1] && (node == 0 || links[node - 1].Stop == 0 || links[l].Stop == 0 || links[l].Kind != links[node - 1].Kind);
 

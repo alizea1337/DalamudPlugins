@@ -111,6 +111,7 @@ public sealed class LinkTake
     private readonly NavLink link;
     private readonly double start;
     private Vector3 last;
+    private double padStillSince = double.NaN;
     private double lastClick = double.NaN;
     private double lastActivity;
     private double answeredAt = double.NaN;
@@ -166,11 +167,24 @@ public sealed class LinkTake
         if (link.Holder.Type == LinkTrigger.Pad)
         {
             if (s.Fighting) return Interrupted(L($"A fight started at {link.What}; it wasn't taken"));
-            if (!s.Loading && !s.SceneBusy && !s.Occupied && Vector3.Distance(s.Position, link.To) <= 2)
-                return new LinkStep(LinkAct.Wait, Done: true);
-            return s.Time - start >= 15
-                ? Bad(L($"Taking {link.What} at {NavText.Where(link.From)} took too long"))
-                : LinkStep.Wait;
+            const double rideLimit = 15, settle = .25;
+            var free = !s.Loading && !s.SceneBusy && !s.Occupied;
+            if (free && link.NearPadLanding(s.Position))
+            {
+                // A ride can cross the wider arrival area in mid-air. Require an offset
+                // landing to hold still before handing movement back to the walking leg.
+                if (double.IsNaN(padStillSince) || Vector3.DistanceSquared(last, s.Position) > .25f * .25f)
+                    (padStillSince, last) = (s.Time, s.Position);
+                if (Vector3.DistanceSquared(s.Position, link.To) <= 4 || s.Time - padStillSince >= settle)
+                    return new LinkStep(LinkAct.Wait, Done: true);
+            }
+            else padStillSince = double.NaN;
+            // A landing first observed just before the deadline gets its full settling window.
+            if (s.Time - start < rideLimit || padStillSince - start <= rideLimit && s.Time - start < rideLimit + settle)
+                return LinkStep.Wait;
+            if (free && !link.NearPadLanding(s.Position) && Vector3.Distance(s.Position, link.From) > ArriveWithin)
+                return Elsewhere(s.Position);
+            return Bad(L($"Taking {link.What} at {NavText.Where(link.From)} took too long"));
         }
         var dt = Math.Max(0, s.Time - lastSeen);
         lastSeen = s.Time;
@@ -202,7 +216,7 @@ public sealed class LinkTake
                 return Interrupted(L($"A scene kept the character busy after {link.What}"), leftForPlayer: s.Window != LinkWindow.None && !OwnsWindow(s));
             if (waitingForScene) return LinkStep.Wait;
             if (s.Time - movedAt >= Settle)
-                return Bad(L($"{Capital(link.What)} put the character down elsewhere ({NavText.Where(s.Position)}), not where Provenance's table has it ({NavText.Where(link.To)})"));
+                return Elsewhere(s.Position);
             return LinkStep.Wait;
         }
 
@@ -311,6 +325,9 @@ public sealed class LinkTake
         LinkTrigger.Aetheryte => L("aetheryte"),
         _ => link.Kind is LinkTableKind.Shard or LinkTableKind.HousingShard or LinkTableKind.Cosmoliner ? L("shard") : L("lever"),
     };
+
+    private LinkStep Elsewhere(Vector3 at)
+        => Bad(L($"{Capital(link.What)} put the character down elsewhere ({NavText.Where(at)}), not where Provenance's table has it ({NavText.Where(link.To)})"));
 
     /// <summary>The link's own failure: not offered again this session.</summary>
     private LinkStep Bad(string why)

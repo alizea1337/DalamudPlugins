@@ -48,8 +48,15 @@ public sealed record NavLink(uint Id, uint Territory, LinkTableKind Kind, LinkHo
         _ => L("the link"),
     };
 
+    // Opposite lanes in Solution Nine are ten yalms apart. Keep the return pad out of the landing area.
+    public bool NearPadLanding(Vector3 position)
+    {
+        var offset = position - To;
+        return MathF.Abs(offset.Y) <= 4 && offset.X * offset.X + offset.Z * offset.Z <= 5 * 5;
+    }
+
     public override string ToString()
-        => $"{What} {(Warp != 0 ? $"(warp {Warp})" : $"({FromStop} to {Stop})")} from {NavText.Where(From)} to {NavText.Where(To)}";
+        => $"{What} {(Holder.Type == LinkTrigger.Pad ? $"(pad {Id})" : Warp != 0 ? $"(warp {Warp})" : $"({FromStop} to {Stop})")} from {NavText.Where(From)} to {NavText.Where(To)}";
 }
 
 /// <summary>A zone's links, from the shipped table.</summary>

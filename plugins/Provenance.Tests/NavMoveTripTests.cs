@@ -1908,7 +1908,7 @@ public class NavMoveTripTests
         var step = sim.Step(trip);
         if (distance > 3.2f)
         {
-            sim.At = missedRide ? pad.To : pad.From + Vector3.UnitY * 4;
+            sim.At = missedRide ? pad.To + new Vector3(3, 3, 0) : pad.From + Vector3.UnitY * 4;
             step = sim.Step(trip);
         }
         Assert.False(step.Move);

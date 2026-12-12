@@ -40,6 +40,52 @@ public class NavLinkTakeTests
         Assert.True(game.Step(stuck).Bad);
     }
 
+    [Fact]
+    public void SolutionNinePadAllowsASettledOffsetButNotAPassOrTheReturnLane()
+    {
+        var east = Assert.Single(ZoneLinks.Of(new LinkTable([], []), 1186), p => p.Id == 10611851);
+        var take = new LinkTake(east, 0, east.From);
+        var game = new Game { At = east.To + new Vector3(3, 3, 3), T = 4, Holder = false };
+        Assert.Equal(LinkStep.Wait, game.Step(take));
+        game.T += .4;
+        game.At -= Vector3.UnitX;
+        Assert.Equal(LinkStep.Wait, game.Step(take));
+        game.T += .4;
+        game.Occupied = true;
+        Assert.Equal(LinkStep.Wait, game.Step(take));
+        game.Occupied = false;
+        Assert.Equal(LinkStep.Wait, game.Step(take));
+        game.T += .4;
+        Assert.True(game.Step(take).Done);
+        Assert.Contains("10611851", east.ToString());
+        foreach (var offset in new[] { new Vector3(0, 0, -10), new Vector3(0, 6, 0) })
+        {
+            var missed = new LinkTake(east, 0, east.From);
+            game.At = east.To + offset;
+            game.T = 4;
+            Assert.Equal(LinkStep.Wait, game.Step(missed));
+            game.T = 5;
+            Assert.Equal(LinkStep.Wait, game.Step(missed));
+            game.T = 15;
+            var failure = game.Step(missed);
+            Assert.True(failure.Bad);
+            Assert.Contains("elsewhere", failure.Failure);
+        }
+    }
+
+    [Fact]
+    public void SolutionNineLateLandingCanSettleAcrossTheDeadline()
+    {
+        var east = Assert.Single(ZoneLinks.Of(new LinkTable([], []), 1186), p => p.Id == 10611851);
+        var take = new LinkTake(east, 0, east.From);
+        var game = new Game { At = east.To + new Vector3(3, 0, 0), T = 14.9, Holder = false };
+        Assert.Equal(LinkStep.Wait, game.Step(take));
+        game.T = 15;
+        Assert.Equal(LinkStep.Wait, game.Step(take));
+        game.T = 15.2;
+        Assert.True(game.Step(take).Done);
+    }
+
     private const double Frame = 1 / 30.0;
     private const ulong HolderInstance = 42;
 

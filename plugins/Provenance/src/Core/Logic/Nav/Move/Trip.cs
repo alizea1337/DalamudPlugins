@@ -1268,7 +1268,7 @@ public sealed partial class Trip
         // Solution Nine's pads fire within 3.9 yalms, before the follower reaches the centre.
         // Yield to the ride even if a busy frame took us straight to the landing.
         if (Phase == TripPhase.Walk && leg + 1 < legs.Count && legs[leg + 1].Link is { Holder.Type: LinkTrigger.Pad } pad
-            && (Vector3.Distance(s.Position, pad.From) <= 3.2f || Vector3.Distance(s.Position, pad.To) <= 2
+            && (Vector3.Distance(s.Position, pad.From) <= 3.2f || pad.NearPadLanding(s.Position)
                 || Vector3.Distance(before, pad.From) <= 5 && MathF.Abs(s.Position.Y - pad.From.Y) > 2))
         {
             NextLeg(s.Time);
