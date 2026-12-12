@@ -19,6 +19,7 @@ internal sealed class NavigationExperience
 {
     private readonly string path = Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "learned_stuck.json");
     private readonly string measuresPath = Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "movement_values.json");
+    private readonly string refusedPath = Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "refused_landings.json");
     private readonly string speedsPath = Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "movement_speeds.json");
     private readonly LearnedStuck store;
     private readonly Stopwatch saveClock = Stopwatch.StartNew();
@@ -34,6 +35,9 @@ internal sealed class NavigationExperience
 
     /// <summary>The riding and flying speeds per character and zone, measured on trips: trips add their steady stretches, plans read them.</summary>
     public SpeedBook Speeds { get; }
+
+    /// <summary>The landings the game refused the mount, kept between sessions: trips near them leave them out, and add to them.</summary>
+    public RefusedLandings Refusals { get; }
 
     /// <summary>The logged-in character's content id (framework thread; 0: none), the speed book's key. Never logged.</summary>
     public static ulong Character => Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
@@ -54,6 +58,8 @@ internal sealed class NavigationExperience
         if (measuresWarning != null) DebugLog.Write("nav", measuresWarning);
         Speeds = SpeedBook.Load(speedsPath, out var speedsWarning);
         if (speedsWarning != null) DebugLog.Write("nav", speedsWarning);
+        Refusals = RefusedLandings.Load(refusedPath, version, Now, out var refusedWarning);
+        if (refusedWarning != null) DebugLog.Write("nav", refusedWarning);
     }
 
     /// <summary>A sample taken outside a trip (a teleport's time): blended in at once and said in the debug log.</summary>
@@ -90,7 +96,7 @@ internal sealed class NavigationExperience
                 }
                 reportedSaveError = false;
             }
-            if (store.Dirty || Measures.Dirty || Speeds.Dirty) saving = Task.Run(Save);
+            if (store.Dirty || Measures.Dirty || Speeds.Dirty || Refusals.Dirty) saving = Task.Run(Save);
         }
     }
 
@@ -110,6 +116,11 @@ internal sealed class NavigationExperience
             if (Speeds.Dirty && !Speeds.TrySave(speedsPath, out var speeds)) warning ??= speeds;
         }
         catch (Exception e) { warning ??= L($"The riding and flying speeds file couldn't be saved ({e.GetType().Name})."); }
+        try
+        {
+            if (Refusals.Dirty && !Refusals.TrySave(refusedPath, out var refused)) warning ??= refused;
+        }
+        catch (Exception e) { warning ??= L($"The refused landings file couldn't be saved ({e.GetType().Name})."); }
         return warning;
     }
 
@@ -124,13 +135,14 @@ internal sealed class NavigationExperience
             {
                 if (saving is { IsCompleted: false } pending && !pending.Wait(TimeSpan.FromSeconds(1))) return;
                 var left = until - saveClock.Elapsed;
-                if (left > TimeSpan.Zero && (store.Dirty || Measures.Dirty || Speeds.Dirty)) Task.Run(Save).Wait(left);
+                if (left > TimeSpan.Zero && (store.Dirty || Measures.Dirty || Speeds.Dirty || Refusals.Dirty)) Task.Run(Save).Wait(left);
             }
             finally
             {
                 store.Close();
                 Measures.Close();
                 Speeds.Close();
+                Refusals.Close();
             }
         }
     }

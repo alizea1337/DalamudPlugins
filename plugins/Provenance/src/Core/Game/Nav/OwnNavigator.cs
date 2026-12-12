@@ -127,7 +127,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         measures = navigation.Experience.Measures;
         speeds = navigation.Experience.Speeds;
         travelTimes = new ZoneTravelTimes(maps, line => DebugLog.Write("travel", line));
-        driver = new TripDriver(OpenAhead, Environment.TickCount, navigation.Experience.Trips, measures, speeds);
+        driver = new TripDriver(OpenAhead, Environment.TickCount, navigation.Experience.Trips, measures, speeds, navigation.Experience.Refusals);
         try
         {
             running = Services.PluginInterface.GetIpcProvider<bool>(RunningIpc);

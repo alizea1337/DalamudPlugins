@@ -258,6 +258,8 @@ public sealed partial class Trip
     /// this trip's own refusals still get their re-plan and are the only ones it names.
     /// </summary>
     private readonly Vector3? refusedBefore;
+    /// <summary>Landings the game refused on earlier days near the goal, from the persisted store (null: none): kept away from like <see cref="refusedBefore"/>.</summary>
+    private readonly IReadOnlyList<Vector3>? refusedKnown;
     /// <summary>Still up after a refused landing: the way to land elsewhere is being worked out.</summary>
     private bool upAfterRefusal;
     /// <summary>The lowest the mount has been while landing, and when it last got lower (NaN: not landing yet).</summary>
@@ -306,9 +308,11 @@ public sealed partial class Trip
     /// turns, so a retry doesn't step into the same wall.
     /// </param>
     /// <param name="refusedBefore">A landing the game refused an earlier trip to the same place (null: none): no plan comes down near it.</param>
+    /// <param name="refusedKnown">Landings the game refused on earlier days near the goal (null: none): no plan comes down near them.</param>
     public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead, bool exact = false, int asidesBefore = 0,
-        Vector3? refusedBefore = null)
+        Vector3? refusedBefore = null, IReadOnlyList<Vector3>? refusedKnown = null)
     {
+        this.refusedKnown = refusedKnown;
         asides = this.asidesBefore = asidesBefore;
         this.refusedBefore = refusedBefore;
         this.request = request;
@@ -366,7 +370,7 @@ public sealed partial class Trip
         Keep = stuckReplan ? null : PassedThrough() ? Plain(Chosen) : Chosen, Through = stuckReplan || PassedThrough() ? null : through,
         TakeBest = stuckReplan, BowSide = bowSide, Raise = raise,
         RaisedBy = RaisedNow(), EndSpot = endSpot, Landing = landing, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
-        RefusedLanding = refusedLanding, RefusedBefore = refusedBefore,
+        RefusedLanding = refusedLanding, RefusedBefore = refusedBefore, RefusedKnown = refusedKnown,
     };
 
     /// <summary>

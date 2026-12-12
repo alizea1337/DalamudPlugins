@@ -164,6 +164,11 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             parts.Add("--refused-before");
             parts.Add(string.Join("/", Number(earlier.X), Number(earlier.Y), Number(earlier.Z)));
         }
+        foreach (var known in variation.RefusedKnown ?? [])
+        {
+            parts.Add("--refused-known");
+            parts.Add(string.Join("/", Number(known.X), Number(known.Y), Number(known.Z)));
+        }
         if (variation.Landing is { } landing)
         {
             parts.Add("--landing");
@@ -354,6 +359,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             {
                 Keep = keep, Through = through, TakeBest = Has("--best"), BowSide = bowSide, Raise = raise, RaisedBy = raisedBy, EndSpot = endSpot, Landing = landing,
                 BlockedEnd = blockedEnd, BlockedLanding = blockedLanding, RefusedLanding = refusedLanding, RefusedBefore = refusedBefore,
+                RefusedKnown = Values("--refused-known").Select(text => ReadSpot(text, "--refused-known")).ToArray() is { Length: > 0 } known ? known : null,
             },
             ReadLinks(Value("--links")),
             ReadTimes(Value("--times"))) { Dropped = ReadDropped(args) };

@@ -133,6 +133,10 @@ public sealed class TripDriver
     private readonly TripLearning? learning;
     private readonly MoveMeasures? measures;
     private readonly SpeedBook? speeds;
+    private readonly RefusedLandings? refusals;
+    private readonly Func<long> unixSeconds;
+    /// <summary>The persisted refusals count for a goal this near their spot (across): landings lie within the walking window and the search across from the goal.</summary>
+    internal const float RefusalsNear = 40f;
     /// <summary>The character the trip under way is for (its content id; 0: unknown): its speeds go into the book under it.</summary>
     private ulong character;
     private readonly Random seeds;
@@ -159,9 +163,13 @@ public sealed class TripDriver
     /// <param name="openAhead">Whether the map says one walks straight from a to b (naming a closed gate).</param>
     /// <param name="measures">The movement values measured on this PC: each trip's samples go into it when it ends.</param>
     /// <param name="speeds">The riding and flying speeds per character and zone: each trip's steady stretches go into it when it ends.</param>
+    /// <param name="refusals">The landings the game refused, kept between sessions: each trip is told those near its goal, and adds the one it was refused.</param>
+    /// <param name="unixSeconds">The clock the refusals are dated by (Unix seconds).</param>
     public TripDriver(Func<Vector3, Vector3, bool>? openAhead = null, int seed = 0, TripLearning? learning = null, MoveMeasures? measures = null,
-        SpeedBook? speeds = null)
+        SpeedBook? speeds = null, RefusedLandings? refusals = null, Func<long>? unixSeconds = null)
     {
+        this.refusals = refusals;
+        this.unixSeconds = unixSeconds ?? (() => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         this.openAhead = openAhead;
         this.learning = learning;
         this.measures = measures;
@@ -277,7 +285,8 @@ public sealed class TripDriver
         Vector3? refusedBefore = refused is { } no && no.Zone == zone && now - no.At <= RefusedHold && Vector3.Distance(no.Spot, r.To) <= RefusedNear
             ? no.Spot : null;
         lastNow = now;
-        trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore);
+        var known = refusals?.Near(zone, r.To, RefusalsNear, unixSeconds());
+        trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore, known is { Length: > 0 } ? known : null);
         trip.Begin(now);
         return (GoResult.Started, r);
     }
@@ -446,7 +455,11 @@ public sealed class TripDriver
         while (t.TakeLedgeLine() is { } ledge) endedLedges.Add(ledge);
         endedTimes = t.TimesLine;
         asides = t.Asides;
-        if (t.RefusedLanding is { } spot) refused = (spot, territory, double.IsNaN(lastNow) ? 0 : lastNow);
+        if (t.RefusedLanding is { } spot)
+        {
+            refused = (spot, territory, double.IsNaN(lastNow) ? 0 : lastNow);
+            refusals?.Add(territory, spot, unixSeconds());
+        }
         var parts = new List<string>();
         if (measures != null) parts.Add($"measured values used: {measures.Line()}; this trip's samples: {measures.Record(t.Samples)}");
         if (speeds != null) parts.Add($"speeds used: {speeds.Line(character, territory)}; this trip's speed samples: {speeds.Record(character, territory, t.SpeedSamples)}");

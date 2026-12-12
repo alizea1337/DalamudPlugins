@@ -1855,7 +1855,8 @@ public static class TripPlanner
     /// </summary>
     internal static bool Refused(Vector3 landing, TripVariation variation)
         => variation.RefusedLanding is { } refused && Vector3.Distance(landing, refused) < LandingChoice.AwayFromRefused
-            || variation.RefusedBefore is { } earlier && Vector3.Distance(landing, earlier) < LandingChoice.AwayFromRefused;
+            || variation.RefusedBefore is { } earlier && Vector3.Distance(landing, earlier) < LandingChoice.AwayFromRefused
+            || variation.RefusedKnown is { } known && known.Any(k => Vector3.Distance(landing, k) < LandingChoice.AwayFromRefused);
 
     /// <summary>
     /// Which landings one search of <see cref="Finish"/> takes: never one near a refused landing; roomy ones only (<see cref="LandingRoom"/>;

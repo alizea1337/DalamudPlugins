@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace Provenance.Core.Logic.Nav.Move;
@@ -111,6 +112,12 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     /// <see cref="RefusedLanding"/> is, but the trip still has its own re-plan after a refusal of its own.
     /// </summary>
     public Vector3? RefusedBefore { get; init; }
+
+    /// <summary>
+    /// The landings the game refused on earlier days near the goal (null: none), from the persisted store (<see cref="RefusedLandings"/>):
+    /// no plan comes down near any (<see cref="LandingChoice.AwayFromRefused"/>), as with <see cref="RefusedBefore"/>.
+    /// </summary>
+    public IReadOnlyList<Vector3>? RefusedKnown { get; init; }
 
     /// <summary>The draws for one kind of variation: they depend on the seed and the kind only.</summary>
     public TripRandom Stream(TripStream kind) => new(Seed, kind);
