@@ -4800,6 +4800,6 @@
  "{0}. HQ is uncertain. An NQ result will stop this order. {1}": "{0}. HQ ist unsicher. Bei einem NQ-Ergebnis stoppt dieser Auftrag. {1}",
  "Couldn't check your bags before crafting. Check your inventory and try again.": "Das Inventar konnte vor der Herstellung nicht geprüft werden. Prüfe dein Inventar und versuche es erneut.",
  "Crafted {0}, but couldn't confirm the required HQ quantity. Check your bags before restarting the order.": "{0} hergestellt, aber die benötigte HQ-Menge konnte nicht bestätigt werden. Prüfe dein Inventar, bevor du den Auftrag neu startest.",
- "Crafted {0}, but couldn't confirm collectability of at least {1}. Check your bags before restarting.": "{0} hergestellt, aber ein Sammlerwert von mindestens {1} konnte nicht bestätigt werden. Prüfe dein Inventar vor dem Neustart.",
+ "Couldn't keep the HQ items reserved for this order. Check the selected ingredients.": "Die für diesen Auftrag reservierten HQ-Gegenstände konnten nicht zurückgelegt werden. Prüfe die ausgewählten Zutaten.",
  "Full quality is predicted under normal conditions. A poor step can change the result. The order stops if a required item comes out NQ.": "Bei normalem Zustand wird volle Qualität erwartet. Ein schlechter Zustand kann das Ergebnis ändern. Bei einem NQ-Ergebnis für einen in HQ benötigten Gegenstand stoppt der Auftrag."
 }

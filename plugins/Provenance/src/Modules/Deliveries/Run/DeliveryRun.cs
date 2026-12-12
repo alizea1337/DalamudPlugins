@@ -433,7 +433,7 @@ internal sealed unsafe class DeliveryRun : IActivity
                     else if (missing > 0) Log(L($"No vendor known for {catalog.ItemName(ing.ItemId)}."), true);
                 }
                 var useFood = (goal is DeliveryGoal.Scrips or DeliveryGoal.Gil) && Settings.UseConsumables;
-                crafts.Add(new CraftJob(recipe, possible, false, d.Collectability * 10, UseConsumables: useFood, MinimumCollectability: item.Low));
+                crafts.Add(new CraftJob(recipe, possible, false, d.Collectability * 10, UseConsumables: useFood));
             }
             else if (d.Kind == DeliveryKind.Gather)
             {

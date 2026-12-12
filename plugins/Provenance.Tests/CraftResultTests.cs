@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Provenance.Core.Logic.Crafting;
 using Xunit;
 
@@ -14,6 +15,17 @@ public class CraftResultTests
         var estimate = HqChance.Estimate(s, s.MaxQuality / 2, s.MaxQuality, [SimAction.BasicTouch], react, 10);
         Assert.Equal(0, estimate.HqPercent);
         Assert.Equal(0, estimate.MeanQuality);
+    }
+
+    [Fact]
+    public void Only_required_HQ_or_applicable_reservations_need_a_selection_check()
+    {
+        var kept = new Dictionary<uint, int> { [42] = 2, [7] = 0 };
+        Assert.False(CraftStartCheck.CheckSelection(false, false, [new(7, 1), new(8, 2)], kept));
+        Assert.False(CraftStartCheck.CheckSelection(false, false, [new(42, 1)], null));
+        Assert.True(CraftStartCheck.CheckSelection(false, false, [new(42, 1)], kept));
+        Assert.True(CraftStartCheck.CheckSelection(true, false, [], null));
+        Assert.True(CraftStartCheck.CheckSelection(false, true, [], null));
     }
 
     [Fact]

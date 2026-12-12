@@ -335,7 +335,7 @@ internal sealed partial class RunEngine
             var materialsFor = recipe.Ingredients.Min(i => GameState.BagCount(i.ItemId) / Math.Max(1, i.Amount));
             var more = task.ExtraCrafts(materialsFor, spareSlots);
             if (more == 0) continue;
-            jobs.Add(new CraftJob(recipe, more, false, task.Option.HighCollectability * 10, MinimumCollectability: task.Option.LowCollectability));
+            jobs.Add(new CraftJob(recipe, more, false, task.Option.HighCollectability * 10));
             spareSlots -= more;
         }
         return jobs;

@@ -40,10 +40,7 @@ namespace Provenance.Core.Workers;
 /// <param name="UseLiveCharges">A standalone Cosmic batch follows duty actions replenished when a mission reaches a score target.</param>
 internal sealed record CraftJob(RecipeInfo Recipe, int Crafts, bool Hq, int? Quality = null, bool Cosmic = false, int SteadyHand = 0, bool UseConsumables = true,
     bool LiveRecipe = false, int MaterialMiracle = 0, bool ShareSteadyHand = false, bool UseLiveCharges = false,
-    bool RequireHq = false, int MinimumCollectability = 0)
-{
-    public bool CheckOutput => RequireHq || MinimumCollectability > 0;
-}
+    bool RequireHq = false);
 
 /// <summary>
 /// Crafts a queue of recipes, one synthesis at a time: right job and gearset, repair, food and
@@ -178,7 +175,11 @@ internal sealed unsafe class Crafter
     /// <summary>An expedition may reserve ingredients of either quality for hand-in.</summary>
     public Func<uint, bool, int>? AvailableIngredient { get; init; }
 
-    private int IngredientCount(uint id, bool hq) => AvailableIngredient?.Invoke(id, hq) ?? GameState.BagCount(id, hq);
+    private IReadOnlyDictionary<uint, int>? reservedHq;
+
+    private int IngredientCount(uint id, bool hq)
+        => AvailableIngredient?.Invoke(id, hq) ?? Math.Max(0, GameState.BagCount(id, hq)
+            - (hq ? reservedHq?.GetValueOrDefault(id) ?? 0 : 0));
 
     /// <summary>Raised after every finished craft, so the run can account for the materials it used.</summary>
     public event Action<RecipeInfo>? Crafted;
@@ -271,8 +272,9 @@ internal sealed unsafe class Crafter
     /// <summary>The synthesis button was pressed and its result is still outstanding.</summary>
     public bool SynthesisUnderWay => MidCraft && result != null;
 
-    public void Begin(IEnumerable<CraftJob> jobs, bool betweenWindows = false)
+    public void Begin(IEnumerable<CraftJob> jobs, bool betweenWindows = false, IReadOnlyDictionary<uint, int>? keepHq = null)
     {
+        reservedHq = keepHq;
         EndLanding();
         extraction.Cancel();
         materiaThenFinish = false;
@@ -517,7 +519,7 @@ internal sealed unsafe class Crafter
         {
             var reason = L($"missing {missing.Amount}× {catalog.ItemName(missing.ItemId)} in your bags");
             var message = L($"Skipped {catalog.ItemName(Current.Recipe.ItemId)}: {reason}.");
-            if (Current.CheckOutput) { Fail(message); return; }
+            if (Current.RequireHq) { Fail(message); return; }
             log(message, true);
             History.Add((Current, doneThisJob, reason));
             CraftsTotal -= Current.Crafts - doneThisJob;
@@ -1108,7 +1110,7 @@ internal sealed unsafe class Crafter
             }
             var reason = L($"ran out of {catalog.ItemName(missing.ItemId)}");
             var message = L($"Stopped crafting {catalog.ItemName(Current.Recipe.ItemId)} after {doneThisJob}: {reason}.");
-            if (Current.CheckOutput) { Fail(message); return; }
+            if (Current.RequireHq) { Fail(message); return; }
             log(message, true);
             History.Add((Current, doneThisJob, reason));
             CraftsTotal -= Current.Crafts - doneThisJob;
@@ -1142,10 +1144,12 @@ internal sealed unsafe class Crafter
             var hqAvailable = IngredientCount(ing.ItemId, true);
             var hqWanted = hqFirst ? Math.Min(ing.Amount, hqAvailable) : 0;
             var full = ing.NQCount + ing.HQCount >= ing.Amount;
-            var usesReserved = AvailableIngredient != null && (ing.NQCount > nqAvailable || ing.HQCount > hqAvailable);
+            var usesReserved = (AvailableIngredient != null || reservedHq?.GetValueOrDefault(ing.ItemId) > 0)
+                && (ing.NQCount > nqAvailable || ing.HQCount > hqAvailable);
             if (full && usesReserved && (swaps >= MaxSwaps || !swapsWork))
             {
-                Fail(L("Couldn't leave the ingredients reserved for hand-in in your bags."));
+                Fail(AvailableIngredient != null ? L("Couldn't leave the ingredients reserved for hand-in in your bags.")
+                    : L("Couldn't keep the HQ items reserved for this order. Check the selected ingredients."));
                 return;
             }
             if (full && !usesReserved && (ing.HQCount >= hqWanted || swaps >= MaxSwaps || !swapsWork)) continue;
@@ -1260,14 +1264,15 @@ internal sealed unsafe class Crafter
                     : new AddonMaster.RecipeNote(notebook).Addon->SynthesizeButton;
                 if (notebook->IsVisible && button != null && button->AtkResNode != null && button->IsEnabled && button->AtkResNode->IsVisible())
                 {
-                    if ((AvailableIngredient != null || job.RequireHq) && !SelectedIngredientsFit(job))
+                    if (CraftStartCheck.CheckSelection(job.RequireHq, AvailableIngredient != null, job.Recipe.Ingredients, reservedHq)
+                        && !SelectedIngredientsFit(job))
                     {
                         if (++preClickReplans > 2) { Fail(L("The selected ingredients keep changing. Check the recipe before starting again.")); return; }
                         Go(Step.Ingredients);
                         return;
                     }
                     var before = QualifiedCount(job);
-                    if (job.CheckOutput && before == null)
+                    if (job.RequireHq && before == null)
                     {
                         Fail(L("Couldn't check your bags before crafting. Check your inventory and try again."));
                         return;
@@ -1334,7 +1339,7 @@ internal sealed unsafe class Crafter
 
     private static int? QualifiedCount(CraftJob job)
     {
-        if (!job.CheckOutput) return null;
+        if (!job.RequireHq) return null;
         var inv = InventoryManager.Instance();
         if (inv == null) return null;
         for (var bag = InventoryType.Inventory1; bag <= InventoryType.Inventory4; bag++)
@@ -1342,8 +1347,7 @@ internal sealed unsafe class Crafter
             var page = inv->GetInventoryContainer(bag);
             if (page == null || !page->IsLoaded) return null;
         }
-        return job.RequireHq ? GameState.BagCount(job.Recipe.ItemId, true)
-            : GameState.Collectables(job.Recipe.ItemId).Count(value => value >= job.MinimumCollectability);
+        return GameState.BagCount(job.Recipe.ItemId, true);
     }
 
     private bool SelectedIngredientsFit(CraftJob job)
@@ -1538,9 +1542,7 @@ internal sealed unsafe class Crafter
             case ResultStep.Count: break;
             case ResultStep.QualityMiss:
                 var item = core.Plans.Catalog!.ItemName(Current.Recipe.ItemId);
-                Fail(Current.RequireHq
-                    ? L($"Crafted {item}, but couldn't confirm the required HQ quantity. Check your bags before restarting the order.")
-                    : L($"Crafted {item}, but couldn't confirm collectability of at least {Current.MinimumCollectability}. Check your bags before restarting."),
+                Fail(L($"Crafted {item}, but couldn't confirm the required HQ quantity. Check your bags before restarting the order."),
                     reviewResult: true);
                 return;
             case ResultStep.Failed: Fail(L("The synthesis failed or was cancelled. Check your materials before starting again."), reviewResult: true); return;
@@ -2234,7 +2236,7 @@ internal sealed unsafe class Crafter
     private Ingredient? MissingIngredient(RecipeInfo recipe)
     {
         foreach (var ing in recipe.Ingredients)
-            if ((AvailableIngredient == null ? GameState.BagCount(ing.ItemId) : IngredientCount(ing.ItemId, false) + IngredientCount(ing.ItemId, true)) < ing.Amount)
+            if ((AvailableIngredient == null && !(reservedHq?.GetValueOrDefault(ing.ItemId) > 0) ? GameState.BagCount(ing.ItemId) : IngredientCount(ing.ItemId, false) + IngredientCount(ing.ItemId, true)) < ing.Amount)
                 return ing;
         return null;
     }

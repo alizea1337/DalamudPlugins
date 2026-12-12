@@ -13,12 +13,10 @@ namespace Provenance.Modules.Orders.Run;
 // The order run: the crafting stage.
 internal sealed partial class RunEngine
 {
-    private readonly Dictionary<uint, int> reservedHq = new();
-
     // Freeze before crafting. Recomputing on every synthesis would reserve newly made parts as well.
     private void BeginCrafts(List<CraftJob> jobs, bool betweenWindows = false)
     {
-        reservedHq.Clear();
+        var reservedHq = new Dictionary<uint, int>();
         if (!scripPhase)
         {
             Dictionary<uint, int>? saddlebag = null;
@@ -29,7 +27,7 @@ internal sealed partial class RunEngine
                 reservedHq[id] = line.HqToKeepInBags(GameState.BagCount(id, true), saddlebag?.GetValueOrDefault(id) ?? 0);
             }
         }
-        Crafter.Begin(jobs, betweenWindows);
+        Crafter.Begin(jobs, betweenWindows, reservedHq.Count > 0 ? reservedHq : null);
     }
 
     /// <summary>
@@ -46,7 +44,7 @@ internal sealed partial class RunEngine
             if (scripPhase && line.IsTarget && catalog.Collectable(line.ItemId) is { } c)
             {
                 // Aim for the top tier but accept any item the appraiser can take.
-                jobs.Add(new CraftJob(recipe, line.Crafts, false, c.HighCollectability * 10, MinimumCollectability: c.LowCollectability));
+                jobs.Add(new CraftJob(recipe, line.Crafts, false, c.HighCollectability * 10));
                 continue;
             }
 

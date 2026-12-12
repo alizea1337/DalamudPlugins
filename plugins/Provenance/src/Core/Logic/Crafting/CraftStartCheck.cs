@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -16,6 +19,10 @@ internal static class CraftStartCheck
         var actual = ClassJobs.Abbreviation(actualJob);
         return L($"Couldn't confirm that synthesis started for {recipeName} (recipe {recipeId}): expected {expected}, equipped {actual}. Check the gearset and selected ingredients before resuming.");
     }
+
+    public static bool CheckSelection(bool requireHq, bool handIn, IReadOnlyList<Ingredient> ingredients,
+        IReadOnlyDictionary<uint, int>? reservedHq)
+        => requireHq || handIn || reservedHq != null && ingredients.Any(i => reservedHq.GetValueOrDefault(i.ItemId) > 0);
 
     public static bool IngredientsFit(int amount, (int Nq, int Hq) selected, (int Nq, int Hq) available, int? plannedHq = null) =>
         selected.Nq + selected.Hq == amount && selected.Nq <= available.Nq && selected.Hq <= available.Hq
