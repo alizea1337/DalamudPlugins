@@ -8,6 +8,8 @@ namespace Provenance.Core.Logic.Crafting;
 
 public enum CraftStart { Click, CheckConsumables, Solve, Stop }
 
+internal enum IngredientPick { Ready, Nq, Hq, UpgradeHq }
+
 internal static class CraftStartCheck
 {
     /// <summary>A submitted craft is not clicked again on this evidence; the message names the exact recipe and job.</summary>
@@ -23,6 +25,19 @@ internal static class CraftStartCheck
     public static bool CheckSelection(bool requireHq, bool handIn, IReadOnlyList<Ingredient> ingredients,
         IReadOnlyDictionary<uint, int>? reservedHq)
         => requireHq || handIn || reservedHq != null && ingredients.Any(i => reservedHq.GetValueOrDefault(i.ItemId) > 0);
+
+    /// <summary>One click in the open recipe. Available counts already exclude reserved ingredients.</summary>
+    public static IngredientPick Pick(int amount, (int Nq, int Hq) selected, (int Nq, int Hq) available, bool hqFirst)
+    {
+        // The log can retain a selection whose last copy went into the previous craft.
+        if (selected.Nq > available.Nq) return IngredientPick.Hq;
+        if (selected.Hq > available.Hq) return IngredientPick.Nq;
+
+        if (selected.Nq + selected.Hq >= amount)
+            return hqFirst && selected.Nq > 0 && selected.Hq < available.Hq ? IngredientPick.UpgradeHq : IngredientPick.Ready;
+        var hq = hqFirst ? selected.Hq < available.Hq : selected.Nq >= available.Nq;
+        return hq ? IngredientPick.Hq : IngredientPick.Nq;
+    }
 
     public static bool IngredientsFit(int amount, (int Nq, int Hq) selected, (int Nq, int Hq) available, int? plannedHq = null) =>
         selected.Nq + selected.Hq == amount && selected.Nq <= available.Nq && selected.Hq <= available.Hq

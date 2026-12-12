@@ -30,6 +30,34 @@ public class CraftStartTests
         => Assert.Equal(expected, CraftStartCheck.Decide(Plan, [craftsmanship, control, cp], mayRenew, replans));
 
     [Fact]
+    public void Repeating_a_recipe_replaces_the_quality_used_up_by_the_previous_craft()
+    {
+        Assert.Equal(IngredientPick.Hq, CraftStartCheck.Pick(1, (1, 0), (0, 2), hqFirst: false));
+        Assert.Equal(IngredientPick.Nq, CraftStartCheck.Pick(1, (0, 1), (2, 0), hqFirst: true));
+        Assert.Equal(IngredientPick.Ready, CraftStartCheck.Pick(1, (1, 0), (2, 0), hqFirst: true));
+    }
+
+    [Fact]
+    public void Fill_a_mixed_slot_with_the_preferred_quality_then_the_remaining_stock()
+    {
+        Assert.Equal(IngredientPick.Nq, CraftStartCheck.Pick(3, (0, 0), (1, 2), hqFirst: false));
+        Assert.Equal(IngredientPick.Hq, CraftStartCheck.Pick(3, (1, 0), (1, 2), hqFirst: false));
+        Assert.Equal(IngredientPick.Hq, CraftStartCheck.Pick(3, (0, 0), (1, 2), hqFirst: true));
+        Assert.Equal(IngredientPick.Nq, CraftStartCheck.Pick(3, (0, 2), (1, 2), hqFirst: true));
+        Assert.Equal(IngredientPick.Ready, CraftStartCheck.Pick(3, (1, 2), (1, 2), hqFirst: true));
+    }
+
+    [Fact]
+    public void An_optional_upgrade_can_be_skipped_but_a_reserved_copy_must_be_replaced()
+    {
+        Assert.Equal(IngredientPick.Ready, CraftStartCheck.Pick(2, (2, 0), (2, 1), hqFirst: false));
+        Assert.Equal(IngredientPick.UpgradeHq, CraftStartCheck.Pick(2, (2, 0), (2, 1), hqFirst: true));
+        Assert.Equal(IngredientPick.Hq, CraftStartCheck.Pick(2, (2, 0), (1, 1), hqFirst: true));
+        Assert.Equal(IngredientPick.Nq, CraftStartCheck.Pick(2, (0, 2), (1, 1), hqFirst: true));
+        Assert.Equal(IngredientPick.Ready, CraftStartCheck.Pick(2, (1, 1), (1, 1), hqFirst: true));
+    }
+
+    [Fact]
     public void Recheck_the_selected_quality_after_a_delayed_synthesis_click()
     {
         Assert.True(CraftStartCheck.IngredientsFit(1, (0, 1), (0, 1)));

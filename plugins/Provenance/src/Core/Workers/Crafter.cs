@@ -74,9 +74,9 @@ internal sealed unsafe class Crafter
     private int attempts;
     private int preClickReplans;
     private CraftResult? result;
-    /// <summary>Clicks on HQ for a slot the game had already filled with NQ ones (each should swap one).</summary>
+    /// <summary>Clicks that change the quality mix of an already full ingredient slot.</summary>
     private int swaps;
-    /// <summary>Swap clicks before giving up on them (when they don't take, the craft goes ahead with what's in).</summary>
+    /// <summary>A failed optional HQ upgrade can be skipped. An unavailable or reserved selection must be corrected.</summary>
     private const int MaxSwaps = 20;
     private Task<RaphaelSolution>? solving;
     private RaphaelRequest? solvingFor;
@@ -1116,27 +1116,27 @@ internal sealed unsafe class Crafter
         if (entry == null) { Wait(0.3); return; }
         var ingredients = entry->Ingredients;
         var hqFirst = Current.Hq && Current.Quality == null;
-        // Swaps that didn't take once won't for the rest of the run either.
-        var swapsWork = !warnedOnce.Contains("hq swap");
         for (var i = 0; i < ingredients.Length; i++)
         {
             ref var ing = ref ingredients[i];
             if (ing.ItemId == 0 || ing.Amount == 0) continue;
-            // Aiming for HQ, every HQ one in the bags goes in. The game may have filled the slot with NQ ones
-            // already: a click on HQ then swaps one of them for an HQ one.
-            var nqAvailable = IngredientCount(ing.ItemId, false);
-            var hqAvailable = IngredientCount(ing.ItemId, true);
-            var hqWanted = hqFirst ? Math.Min(ing.Amount, hqAvailable) : 0;
+            var pick = CraftStartCheck.Pick(ing.Amount, (ing.NQCount, ing.HQCount),
+                (IngredientCount(ing.ItemId, false), IngredientCount(ing.ItemId, true)), hqFirst);
+            if (pick == IngredientPick.Ready) continue;
             var full = ing.NQCount + ing.HQCount >= ing.Amount;
-            var usesReserved = (AvailableIngredient != null || reservedHq?.GetValueOrDefault(ing.ItemId) > 0)
-                && (ing.NQCount > nqAvailable || ing.HQCount > hqAvailable);
-            if (full && usesReserved && (swaps >= MaxSwaps || !swapsWork))
+            if (pick == IngredientPick.UpgradeHq && (swaps >= MaxSwaps || warnedOnce.Contains("hq swap")))
+            {
+                if (warnedOnce.Add("hq swap"))
+                    log(L("The NQ ingredients the game put in didn't swap for HQ ones, so this craft starts with less quality."), true);
+                continue;
+            }
+            if (full && swaps >= MaxSwaps)
             {
                 Fail(AvailableIngredient != null ? L("Couldn't leave the ingredients reserved for hand-in in your bags.")
-                    : L("Couldn't keep the HQ items reserved for this order. Check the selected ingredients."));
+                    : reservedHq?.GetValueOrDefault(ing.ItemId) > 0 ? L("Couldn't keep the HQ items reserved for this order. Check the selected ingredients.")
+                    : L("Couldn't fill in the ingredients."));
                 return;
             }
-            if (full && !usesReserved && (ing.HQCount >= hqWanted || swaps >= MaxSwaps || !swapsWork)) continue;
             if (Scene.Busy)
             {
                 if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(30);
@@ -1146,16 +1146,12 @@ internal sealed unsafe class Crafter
             deadline = default;
             if (++attempts > 60) { Fail(L("Couldn't fill in the ingredients.")); return; }
             if (full) swaps++;
-            var hq = usesReserved ? ing.NQCount > nqAvailable : hqFirst
-                ? ing.HQCount < hqWanted
-                : nqAvailable <= ing.NQCount;
+            var hq = pick is IngredientPick.Hq or IngredientPick.UpgradeHq;
             if (Addon("RecipeNote") is var note && note != null)
                 new AddonMaster.RecipeNote((nint)note).Material((uint)i, hq);
             Wait(0.15);
             return;
         }
-        if (swaps >= MaxSwaps && warnedOnce.Add("hq swap"))
-            log(L("The NQ ingredients the game put in didn't swap for HQ ones, so this craft starts with less quality."), true);
         attempts = 0;
         swaps = 0;
         Go(Step.Synthesize);
