@@ -38,7 +38,6 @@ internal sealed unsafe class Hunter
     // A spawn area the map has no way to is left for the next one at once (0.37.0 report: the unsticking walked to and fro).
     private readonly Travel travel = new() { GiveUpOnMapAnswer = true, AllowRecoveryTeleport = false };
     private readonly HuntRouteFailures failedRoutes = new();
-    private bool firstTrip;
     private readonly Queue<HuntOrder> orders = new();
     private readonly HashSet<ulong> givenUp = new();
     private readonly Func<uint, int> count;
@@ -112,7 +111,6 @@ internal sealed unsafe class Hunter
         stanceSet = false;
         LeaveTarget();
         waitUntil = default;
-        firstTrip = true;
         spots = new(orders.Count > 0 ? Current.Spots.Count : 1);
         Go(HuntGoal.FirstStep(orders.Count));
         if (step == Step.NoOrders) Status = L("All monster drops in");
@@ -346,15 +344,17 @@ internal sealed unsafe class Hunter
     private void StartTravel()
     {
         var now = DateTime.UtcNow;
-        while (failedRoutes.Avoid(Spot.TerritoryId, Spot.Position, now))
+        bool RecentlyFailed(int index)
         {
-            DebugLog.Write("hunt", $"skipping recently unreachable spawn area in zone {Spot.TerritoryId} at {Spot.Position}");
-            if (!spots.TravelFailed(false)) { NoSpotLeft(); return; }
+            var candidate = Current.Spots[index];
+            if (!failedRoutes.Avoid(candidate.TerritoryId, candidate.Position, now)) return false;
+            DebugLog.Write("hunt", $"skipping recently unreachable spawn area in zone {candidate.TerritoryId} at {candidate.Position}");
+            return true;
         }
-        var spot = Spot;
-        // A new order can take a useful shortcut. Retrying a floor or cycling areas cannot restart its teleport budget.
-        travel.AllowInZoneTeleport = firstTrip;
-        firstTrip = false;
+
+        if (spots.NextTrip(RecentlyFailed) is not { } trip) { NoSpotLeft(); return; }
+        var spot = Current.Spots[trip.Spot];
+        travel.AllowInZoneTeleport = trip.AllowShortcut;
         var height = spots.FromAbove && Services.ClientState.TerritoryType == spot.TerritoryId ? TopGround(spot.Position)?.Y : null;
         travel.GoTo(L($"{spot.Name} in {spot.PlaceName}"), spot.TerritoryId, spot.Position, Math.Clamp(spot.Radius * 0.5f, 10f, 40f), null, height);
         Go(Step.Travel);
@@ -540,7 +540,6 @@ internal sealed unsafe class Hunter
             log(kills == 1 ? L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fight.") : L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fights."), false);
             kills = 0;
         } while (orders.Count > 0 && Satisfied(Current));
-        firstTrip = true;
         spots = new(orders.Count > 0 ? Current.Spots.Count : 1);
         switch (HuntGoal.AfterCredit(orders.Count, pauseRequested, step == Step.Gear))
         {

@@ -20,6 +20,20 @@ public sealed class HuntSpotsTests
     }
 
     [Fact]
+    public void HuntTripsSkipCoolingSpotsAndOnlyTheFirstApproachCanTakeAShortcut()
+    {
+        var order = new HuntSpots(3);
+        var first = order.NextTrip(i => i == 0);
+        Assert.Equal(1, first!.Value.Spot);
+        Assert.True(first.Value.AllowShortcut);
+        Assert.True(order.TravelFailed(true));
+        var retry = order.NextTrip(i => i == 0);
+        Assert.Equal(1, retry!.Value.Spot);
+        Assert.False(retry.Value.AllowShortcut);
+        Assert.Null(new HuntSpots(3).NextTrip(_ => true));
+    }
+
+    [Fact]
     public void Restarting_a_hunt_skips_the_failed_destination_until_its_cooldown_expires()
     {
         var failures = new HuntRouteFailures();

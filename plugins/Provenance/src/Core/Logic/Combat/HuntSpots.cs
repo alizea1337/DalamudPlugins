@@ -23,6 +23,17 @@ internal sealed class HuntSpots(int count)
     private int index;
     private (int Visit, DateTime Until)? respawn;
 
+    private bool firstTrip = true;
+
+    public (int Spot, bool AllowShortcut)? NextTrip(Func<int, bool> recentlyFailed)
+    {
+        while (recentlyFailed(Spot))
+            if (!TravelFailed(false)) return null;
+        var trip = (Spot, firstTrip);
+        firstTrip = false;
+        return trip;
+    }
+
     /// <summary>Once the normal search is empty, the last reachable spot of a sweep gets one bounded local respawn window.</summary>
     public bool WaitForRespawn(DateTime now)
     {
