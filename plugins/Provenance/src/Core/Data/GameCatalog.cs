@@ -534,6 +534,7 @@ internal sealed class GameCatalog : IGameCatalog
         foreach (var shop in Services.Data.GetExcelSheet<CollectablesShop>())
         {
             if (shop.RewardType != 1) continue; // 1 = scrips; 2 = items
+            if (!Logic.Scrips.AppraiserShops.Indexed(shop.RowId, AppraiserShop)) continue; // a shop no appraiser opens pays nothing
             var any = false;
             for (var tab = 0; tab < shop.ShopItems.Count; tab++)
             {
