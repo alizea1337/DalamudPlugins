@@ -36,26 +36,56 @@ public sealed class CraftRepairTests
     [Fact]
     public void Repair_after_the_last_confirmed_item_then_advance_without_repeating_it()
     {
-        Assert.Equal(RepairStep.Repair, CraftRepair.Next(20, 19.9f, recipeDone: true, queued: false, timedOut: false));
-        Assert.Equal(RepairStep.NextRecipe, CraftRepair.Next(20, 100, recipeDone: true, queued: false, timedOut: false));
-        Assert.Equal(RepairStep.NextRecipe, CraftRepair.Next(20, 100, recipeDone: true, queued: true, timedOut: false));
+        Assert.Equal(RepairStep.Repair, CraftRepair.Next(20, 19.9f, recipeDone: true));
+        Assert.Equal(RepairStep.NextRecipe, CraftRepair.Next(20, 100, recipeDone: true));
     }
 
     [Fact]
     public void When_repeating_only_below_threshold_gear_needs_a_repair()
     {
-        Assert.Equal(RepairStep.Repair, CraftRepair.Next(20, 19, recipeDone: false, queued: false, timedOut: false));
-        Assert.Equal(RepairStep.Ready, CraftRepair.Next(20, 20, recipeDone: false, queued: false, timedOut: false));
-        Assert.Equal(RepairStep.Ready, CraftRepair.Next(0, 0, recipeDone: false, queued: false, timedOut: false));
-        Assert.Equal(RepairStep.Ready, CraftRepair.Next(20, 100, recipeDone: false, queued: false, timedOut: true));
+        Assert.Equal(RepairStep.Repair, CraftRepair.Next(20, 19, recipeDone: false));
+        Assert.Equal(RepairStep.Ready, CraftRepair.Next(20, 20, recipeDone: false));
+        Assert.Equal(RepairStep.Ready, CraftRepair.Next(0, 0, recipeDone: false));
+        Assert.Equal(RepairStep.Ready, CraftRepair.Next(20, 100, recipeDone: false));
     }
 
     [Fact]
     public void Missing_dark_matter_after_the_last_craft_warns_without_failing_the_finished_order()
     {
-        Assert.Equal(RepairStep.Warn, CraftRepair.Next(20, 1, recipeDone: true, queued: false, timedOut: true));
-        Assert.Equal(RepairStep.Fail, CraftRepair.Next(20, 1, recipeDone: true, queued: true, timedOut: true));
-        Assert.Equal(RepairStep.Fail, CraftRepair.Next(20, 1, recipeDone: false, queued: false, timedOut: true));
+        var repair = new CraftRepair();
+        Assert.Equal(RepairReadiness.Ready, repair.BeforeInput(Start, sceneBusy: false, default));
+        var deadline = CraftRepair.OnInput(Start, default);
+        Assert.Equal(RepairReadiness.TimedOut, repair.BeforeInput(Start.AddSeconds(16), sceneBusy: false, deadline));
+        Assert.Equal(RepairStep.Warn, CraftRepair.Failure(recipeDone: true));
+        Assert.Equal(RepairStep.Fail, CraftRepair.Failure(recipeDone: false));
+    }
+
+    [Fact]
+    public void A_blocked_repair_prompt_allows_a_finished_recipe_to_advance_and_the_next_job_to_check_its_own_gear()
+    {
+        Assert.Equal(RepairStep.Warn, CraftRepair.Failure(recipeDone: true));
+        Assert.Equal(RepairStep.Fail, CraftRepair.Failure(recipeDone: false));
+        Assert.Equal(RepairStep.Ready, CraftRepair.Next(20, 100, recipeDone: false));
+    }
+
+    [Fact]
+    public void A_blocked_scene_times_out_even_without_an_input_deadline()
+    {
+        var repair = new CraftRepair();
+        Assert.Equal(RepairReadiness.Wait, repair.BeforeInput(Start, sceneBusy: true, default));
+        Assert.Equal(RepairReadiness.TimedOut, repair.BeforeInput(Start.AddSeconds(16), sceneBusy: false, default));
+    }
+
+    [Fact]
+    public void A_late_first_input_gets_time_to_confirm_but_retries_cannot_extend_the_repair()
+    {
+        var repair = new CraftRepair();
+        Assert.Equal(RepairReadiness.Wait, repair.BeforeInput(Start, sceneBusy: true, default));
+        Assert.Equal(RepairReadiness.Ready, repair.BeforeInput(Start.AddSeconds(14), sceneBusy: false, default));
+        var deadline = CraftRepair.OnInput(Start.AddSeconds(14), default);
+        Assert.Equal(RepairReadiness.Ready, repair.BeforeInput(Start.AddSeconds(16), sceneBusy: false, deadline));
+        deadline = CraftRepair.OnInput(Start.AddSeconds(16), deadline);
+        Assert.Equal(RepairReadiness.TimedOut, repair.BeforeInput(Start.AddSeconds(30), sceneBusy: false, deadline));
     }
 
     [Fact]

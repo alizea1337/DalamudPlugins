@@ -618,21 +618,19 @@ internal sealed unsafe class Crafter
 
     private static readonly Lazy<IReadOnlyList<Logic.Text.QuestionShape>> RepairQuestions = new(() => Questions.Addon(RepairQuestionRows));
 
+    private void RepairFailed(string reason)
+    {
+        CloseIfOpen("Repair");
+        if (CraftRepair.Failure(doneThisJob >= Current!.Crafts) == RepairStep.Fail) { Fail(reason); return; }
+        log(reason, true);
+        Go(Step.NextRecipe);
+    }
+
     private void Repair()
     {
         var threshold = core.Config.Crafting.RepairBelow;
         var condition = threshold > 0 ? GameState.LowestGearCondition() : 100;
-        var next = CraftRepair.Next(threshold, condition, doneThisJob >= Current!.Crafts, pending.Count != 0,
-            deadline != default && DateTime.UtcNow > deadline);
-        if (next is RepairStep.Fail or RepairStep.Warn)
-        {
-            CloseIfOpen("Repair");
-            var reason = L("Couldn't repair. Self-repair needs Dark Matter of a high enough grade in your bags.");
-            if (next == RepairStep.Fail) { Fail(reason); return; }
-            log(reason, true);
-            Go(Step.NextRecipe);
-            return;
-        }
+        var next = CraftRepair.Next(threshold, condition, doneThisJob >= Current!.Crafts);
         if (next == RepairStep.NextRecipe) { CloseIfOpen("Repair"); Go(Step.NextRecipe); return; }
         if (next == RepairStep.Ready)
         {
@@ -641,28 +639,36 @@ internal sealed unsafe class Crafter
             return;
         }
         if (InStanceOrLog) { afterLeave = Step.Repair; Go(Step.LeaveStance); return; }
-        if (deadline == default)
+        var guard = repairGuard!;
+        if (!guard.Started)
         {
             Status = L("Repairing gear");
             log(L($"Gear below {threshold}%; repairing."), false);
-            deadline = DateTime.UtcNow.AddSeconds(15);
         }
-        if (Scene.Busy) { Wait(0.2); return; }
+        var now = DateTime.UtcNow;
+        switch (guard.BeforeInput(now, Scene.Busy, deadline))
+        {
+            case RepairReadiness.Wait: Wait(0.2); return;
+            case RepairReadiness.TimedOut:
+                RepairFailed(L("Couldn't repair. Self-repair needs Dark Matter of a high enough grade in your bags."));
+                return;
+        }
         // "Repair as many … using the following materials?" (Addon 863, 17221) and "… dark matter of a higher grade …
         // Proceed?" (14943): yes. Any other Yes/No is left for the player, and the repair stops with the reason.
         switch (Questions.Answer(RepairQuestions.Value))
         {
-            case QuestionAnswer.Answered: Wait(1.5); return;
-            case QuestionAnswer.NotOurs: CloseIfOpen("Repair"); Fail(L($"Couldn't repair: {Questions.NotOursReason}.")); return;
-            case QuestionAnswer.Unclickable: CloseIfOpen("Repair"); Fail(L($"Couldn't repair: {Questions.UnclickableReason}.")); return;
+            case QuestionAnswer.Answered: deadline = CraftRepair.OnInput(now, deadline); Wait(1.5); return;
+            case QuestionAnswer.NotOurs: RepairFailed(L($"Couldn't repair: {Questions.NotOursReason}.")); return;
+            case QuestionAnswer.Unclickable: RepairFailed(L($"Couldn't repair: {Questions.UnclickableReason}.")); return;
         }
         if (GenericHelpers.TryGetAddonByName<AtkUnitBase>("Repair", out var repair) && GenericHelpers.IsAddonReady(repair))
         {
             new AddonMaster.Repair((nint)repair).RepairAll();
+            deadline = CraftRepair.OnInput(now, deadline);
             Wait(1);
             return;
         }
-        GameState.Use(ActionType.GeneralAction, RepairAction);
+        if (GameState.Use(ActionType.GeneralAction, RepairAction)) deadline = CraftRepair.OnInput(now, deadline);
         Wait(1);
     }
 

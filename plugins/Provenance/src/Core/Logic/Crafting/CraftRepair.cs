@@ -9,19 +9,31 @@ internal sealed class CraftRepair
 {
     private DateTime giveUpAt;
     private DateTime resumeAt;
+    private DateTime startBy;
+
+    // A busy scene or refused action can delay the first input. A pause can still cancel during that wait.
+    public bool Started => startBy != default;
+
+    public RepairReadiness BeforeInput(DateTime now, bool sceneBusy, DateTime deadline)
+    {
+        if (startBy == default) startBy = now.AddSeconds(15);
+        if (now > (deadline == default ? startBy : deadline)) return RepairReadiness.TimedOut;
+        return sceneBusy ? RepairReadiness.Wait : RepairReadiness.Ready;
+    }
+
+    // Only the first submitted input starts the confirmation window. Retries never extend it.
+    public static DateTime OnInput(DateTime now, DateTime deadline) => deadline == default ? now.AddSeconds(15) : deadline;
 
     public static bool Due(int threshold, float condition) => threshold > 0 && condition < threshold;
 
     // A paused player may have mounted or changed job. There is no craft left to dismount for or defer.
     public static bool SkipFinal(bool recipeDone, bool sameJob, bool mounted) => recipeDone && (!sameJob || mounted);
 
-    // A final repair can warn, but must never turn a completed order into a failed craft.
-    public static RepairStep Next(int threshold, float condition, bool recipeDone, bool queued, bool timedOut)
-    {
-        if (!Due(threshold, condition)) return recipeDone ? RepairStep.NextRecipe : RepairStep.Ready;
-        if (!timedOut) return RepairStep.Repair;
-        return recipeDone && !queued ? RepairStep.Warn : RepairStep.Fail;
-    }
+    public static RepairStep Next(int threshold, float condition, bool recipeDone)
+        => Due(threshold, condition) ? RepairStep.Repair : recipeDone ? RepairStep.NextRecipe : RepairStep.Ready;
+
+    // Before more pieces, stop on a failed repair. A different recipe checks its own gear after switching jobs.
+    public static RepairStep Failure(bool recipeDone) => recipeDone ? RepairStep.Warn : RepairStep.Fail;
 
     // Crafting stance alone also covers the idle notebook, which can safely close for a repair.
     public RepairReadiness Check(DateTime now, bool pending, bool synthesis, bool quick, bool executing)
