@@ -28,9 +28,14 @@ public sealed class MateriaRoom
     /// Cosmic Exploration missions run on their own clock and are never interrupted for materia.
     /// </summary>
     /// <param name="enabled">"Extract materia" is on and the extraction quest is done.</param>
-    public (MateriaStep Step, string? Note) BeforeCraft(bool enabled, bool cosmicMission, int pieces, int freeSlots, int minFreeSlots,
-        bool sameRecipe = false)
-        => enabled && !cosmicMission && !sameRecipe ? Next(pieces, freeSlots, minFreeSlots) : (MateriaStep.Nothing, null);
+    /// <param name="last">The last successful craft, including across adjacent HQ and ordinary jobs.</param>
+    /// <param name="next">The next craft, or null at the end of the queue.</param>
+    public (MateriaStep Step, string? Note) BeforeCraft(bool enabled, (uint Id, bool Cosmic) last, (uint Id, bool Cosmic)? next,
+        int pieces, int freeSlots, int minFreeSlots)
+    {
+        if (!enabled || last.Cosmic || next?.Cosmic == true || last.Id == next?.Id) return (MateriaStep.Nothing, null);
+        return Next(pieces, freeSlots, minFreeSlots);
+    }
 
     /// <param name="pieces">Equipped pieces at 100% spiritbond.</param>
     /// <param name="freeSlots">Free slots in the bags now.</param>

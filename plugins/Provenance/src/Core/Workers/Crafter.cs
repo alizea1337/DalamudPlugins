@@ -632,7 +632,8 @@ internal sealed unsafe class Crafter
     // A gathering window may have changed the equipped gear since the last craft.
     private bool MateriaNow(CraftJob? next = null)
         => lastCraft is { } last && DateTime.UtcNow >= materiaRetryAt && GameState.CurrentJob == last.Recipe.Job.ClassJobId()
-            && extraction.MateriaDueBeforeCraft(last.Cosmic || next?.Cosmic == true, last.Recipe.RecipeId == next?.Recipe.RecipeId);
+            && extraction.MateriaDueBeforeCraft((last.Recipe.RecipeId, last.Cosmic),
+                next == null ? null : (next.Recipe.RecipeId, next.Cosmic));
 
     private void AfterMateria()
     {

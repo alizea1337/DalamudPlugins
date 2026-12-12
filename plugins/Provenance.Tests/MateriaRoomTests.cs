@@ -85,23 +85,23 @@ public class MateriaRoomTests
     public void BetweenCraftsGearAt100PercentIsExtractedWhenTheSettingIsOnAndTheBagsHaveRoom()
     {
         var room = new MateriaRoom();
-        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(enabled: true, cosmicMission: false, pieces: 2, freeSlots: 20, minFreeSlots: 2).Step);
+        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(enabled: true, last: (1, false), next: (2, false), pieces: 2, freeSlots: 20, minFreeSlots: 2).Step);
     }
 
     [Fact]
     public void BetweenCraftsNothingHappensWithTheSettingOffOrTheQuestNotDone()
     {
         var room = new MateriaRoom();
-        Assert.Equal((MateriaStep.Nothing, (string?)null), room.BeforeCraft(enabled: false, cosmicMission: false, pieces: 5, freeSlots: 20, minFreeSlots: 2));
+        Assert.Equal((MateriaStep.Nothing, (string?)null), room.BeforeCraft(enabled: false, last: (1, false), next: (2, false), pieces: 5, freeSlots: 20, minFreeSlots: 2));
         // Nor is a wait for bag space said for an extraction that wouldn't happen anyway.
-        Assert.Equal((MateriaStep.Nothing, (string?)null), room.BeforeCraft(enabled: false, cosmicMission: false, pieces: 5, freeSlots: 2, minFreeSlots: 2));
+        Assert.Equal((MateriaStep.Nothing, (string?)null), room.BeforeCraft(enabled: false, last: (1, false), next: (2, false), pieces: 5, freeSlots: 2, minFreeSlots: 2));
     }
 
     [Fact]
     public void ACosmicExplorationMissionIsNotInterruptedForMateria()
     {
         var room = new MateriaRoom();
-        Assert.Equal((MateriaStep.Nothing, (string?)null), room.BeforeCraft(enabled: true, cosmicMission: true, pieces: 5, freeSlots: 20, minFreeSlots: 2));
+        Assert.Equal((MateriaStep.Nothing, (string?)null), room.BeforeCraft(enabled: true, last: (1, true), next: null, pieces: 5, freeSlots: 20, minFreeSlots: 2));
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public class MateriaRoomTests
         var notes = new List<string>();
         for (var craft = 0; craft < 30; craft++)
         {
-            var (step, note) = room.BeforeCraft(enabled: true, cosmicMission: false, pieces: 3, freeSlots: 3, minFreeSlots: 2);
+            var (step, note) = room.BeforeCraft(enabled: true, last: (1, false), next: (2, false), pieces: 3, freeSlots: 3, minFreeSlots: 2);
             Assert.Equal(MateriaStep.WaitForRoom, step);
             if (note != null) notes.Add(note);
         }
@@ -122,18 +122,30 @@ public class MateriaRoomTests
     public void TheSameRecipeKeepsItsLogOpenUntilTheWholeBatchIsDone()
     {
         var room = new MateriaRoom();
-        // Another four, three and three pieces reached full spiritbond after crafts 7, 9 and 12 of 67.
-        foreach (var pieces in new[] { 2, 3, 4, 7, 10 })
-            Assert.Equal((MateriaStep.Nothing, (string?)null), room.BeforeCraft(enabled: true, cosmicMission: false,
-                pieces, freeSlots: 20, minFreeSlots: 2, sameRecipe: true));
-        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(enabled: true, cosmicMission: false,
-            pieces: 10, freeSlots: 20, minFreeSlots: 2, sameRecipe: false).Step);
+        // Four, three and three more full pieces after crafts 7, 9 and 12 of the reported batch.
+        for (var craft = 1; craft < 67; craft++)
+        {
+            var pieces = craft switch { < 7 => 2, < 9 => 4, < 12 => 7, _ => 10 };
+            Assert.Equal((MateriaStep.Nothing, (string?)null), room.BeforeCraft(enabled: true,
+                last: (37825, false), next: (37825, false), pieces, freeSlots: 20, minFreeSlots: 2));
+        }
+        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(enabled: true, last: (37825, false), next: null,
+            pieces: 10, freeSlots: 20, minFreeSlots: 2).Step);
+    }
+
+    [Fact]
+    public void Neither_side_of_a_mission_recipe_change_can_trigger_extraction()
+    {
+        var room = new MateriaRoom();
+        Assert.Equal(MateriaStep.Nothing, room.BeforeCraft(true, (1, true), (2, false), 3, 20, 2).Step);
+        Assert.Equal(MateriaStep.Nothing, room.BeforeCraft(true, (1, false), (2, true), 3, 20, 2).Step);
     }
 
     [Fact]
     public void BeforeANewRecipeOrAtTheEndOneFullPieceIsEnough()
     {
         var room = new MateriaRoom();
-        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(enabled: true, cosmicMission: false, pieces: 1, freeSlots: 20, minFreeSlots: 2, sameRecipe: false).Step);
+        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(true, (1, false), (2, false), 1, 20, 2).Step);
+        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(true, (1, false), null, 1, 20, 2).Step);
     }
 }
