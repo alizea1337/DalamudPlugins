@@ -30,6 +30,8 @@ internal static class WaypointTurns
     private const float AirStep = 10f * MathF.PI / 180f;
     /// <summary>An arc trimming less than this from the corner changes nothing worth a corner.</summary>
     private const float LeastGroundTrim = 1f, LeastAirTrim = 4f;
+    /// <summary>A turn can trim at most half of either stretch, so a shorter stretch cannot take a ground arc.</summary>
+    internal const float LeastGroundStretch = 2 * LeastGroundTrim;
     /// <summary>A flight's corners lie at least this far apart across, or the mount may stop over one and climb or dive to it.</summary>
     private const float FlightGapAcross = 1.8f;
     /// <summary>Corners closer than this are the same corner.</summary>

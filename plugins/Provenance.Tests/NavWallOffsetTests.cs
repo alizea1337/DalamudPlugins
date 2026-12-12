@@ -487,6 +487,76 @@ public class NavWallOffsetTests
         }
     }
 
+    [Theory]
+    [InlineData(1117428601)]
+    [InlineData(144787397)]
+    public void RidingPastTheMarketBoardDoesNotTurnAShallowBendIntoTwoSharpTurns(int seed)
+    {
+        // The Lavender Beds. The two corners 0.45 yalms apart turn by 2 and 14 degrees.
+        // Only the second moves away from the wall. Neither has room for a rounding arc.
+        Vector3[] raw = [new(-850.8f, 2.2f, -629.6f), new(-828f, 4.8f, -624f), new(-823.2f, 5.4f, -621.8f),
+            new(-822.8f, 5.4f, -621.6f), new(-806.7625f, 5.718535f, -607.9911f)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, raw));
+        var request = OnFoot(raw[0], raw[^1]) with { MayMount = true, Mounted = true };
+        var way = Walk(Plan(maps, request, new TripVariation(seed)));
+        Assert.Equal(raw[0], way[0]);
+        Assert.Equal(raw[^1], way[^1]);
+        Assert.Equal(raw[2..], way.TakeLast(3));
+        NoSharpTurns(way);
+    }
+
+    [Fact]
+    public void MovingBothEndsOfAShortStretchApartCannotIntroduceASharpSwitchback()
+    {
+        // The middle stretch grows from 1.84 to 2.43 yalms. It is still too tight to round at riding speed.
+        Vector3[] raw = [new(0, 0, 0), new(8, 0, 0), new(9.8f, 0, 0.4f), new(18, 0, 0.4f)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, raw))
+        {
+            Room = (_, _, _) => new SideRoom(1.35f, 4f),
+        };
+        var request = OnFoot(raw[0], raw[^1]) with { MayMount = true, Mounted = true };
+        var way = Walk(Plan(maps, request, new TripVariation(144787397)));
+        NoSharpTurns(way);
+    }
+
+    [Fact]
+    public void UndoingAnOffsetKeepsCheckedApproachesAndRestoresDependentMoves()
+    {
+        Vector3[] raw = [new(0, 0, 0), new(5, 0, 0), new(10, 0, 2), new(10.4f, 0, 2.2f),
+            new(20, 0, 11), new(30, 0, 12)];
+        var checkedPieces = new HashSet<(Vector3, Vector3)>();
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, raw))
+        {
+            Fits = piece =>
+            {
+                checkedPieces.Add((piece[0], piece[1]));
+                checkedPieces.Add((piece[1], piece[2]));
+                return true;
+            },
+        };
+        var way = new WallOffsets(maps, new TripVariation(144787397)).Move(raw, new HashSet<int> { 2 });
+        Assert.NotEqual(raw[1], way[1]);
+        Assert.Equal(raw[2], way[2]);
+        Assert.Equal(raw[3], way[3]);
+        // The next offset was checked from the rejected point, never from the restored one.
+        Assert.Contains(checkedPieces, pair => pair.Item2 == raw[5]);
+        Assert.Equal(raw[4], way[4]);
+        for (var i = 1; i < way.Count; i++)
+            if (way[i - 1] != raw[i - 1] || way[i] != raw[i])
+                Assert.Contains((way[i - 1], way[i]), checkedPieces);
+    }
+
+    private static void NoSharpTurns(IReadOnlyList<Vector3> way)
+    {
+        for (var i = 1; i < way.Count - 1; i++)
+        {
+            var incoming = (way[i] - way[i - 1]) with { Y = 0 };
+            var outgoing = (way[i + 1] - way[i]) with { Y = 0 };
+            var cosine = Vector3.Dot(Vector3.Normalize(incoming), Vector3.Normalize(outgoing));
+            Assert.True(cosine >= MathF.Cos(RiddenTurn.SharpCorner), $"sharp turn at {way[i]} in {string.Join(" ", way)}");
+        }
+    }
+
     [Fact]
     public void OffsetsAtCloselySpacedCornersDoNotMakeThePathDoubleBack()
     {

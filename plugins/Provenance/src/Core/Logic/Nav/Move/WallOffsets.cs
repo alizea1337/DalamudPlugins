@@ -47,6 +47,7 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
     /// A corner whose two directions add up to less than this turns by under about 4 degrees: it has no inside to move away from.
     /// </summary>
     private const float Straight = 0.07f;
+    private static readonly float SharpCosine = MathF.Cos(RiddenTurn.SharpCorner);
 
     /// <summary>The room on the open side is looked for this far: enough to fit <see cref="Most"/> with as much again beyond.</summary>
     private const float Reach = 4f;
@@ -92,18 +93,17 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
         if (moved == null) return points;
 
         // Judge neighbouring corners together. Moving the first one alone can briefly turn back
-        // towards the wall until the next corner moves out too. Restore a whole run on failure:
-        // every segment then stays either the checked offset or the map's original segment.
+        // towards the wall until the next corner moves out too. Undo the latest contributing
+        // move and any that depend on it. The last move we keep was checked against its
+        // original successor in Offset, so this never joins two points on an unchecked line.
         for (var i = 1; i < moved.Count - 1; i++)
         {
-            if (!DoublesBack(points, moved, i)) continue;
-            var first = i;
-            while (first > 1 && moved[first - 1] != points[first - 1]) first--;
-            var last = i;
-            while (last + 1 < moved.Count && moved[last + 1] != points[last + 1]) last++;
-            for (var k = first; k <= last; k++) moved[k] = points[k];
-            // Restoring the first changed corner can change the turn at its neighbour.
-            i = Math.Max(0, first - 2);
+            if (!SpoilsTurn(points, moved, i)) continue;
+            var first = i + 1;
+            while (first > i - 1 && moved[first] == points[first]) first--;
+            for (var k = first; k < moved.Count - 1 && moved[k] != points[k]; k++) moved[k] = points[k];
+            // The turn just before the restored point can now form a zigzag with the one before it.
+            i = Math.Max(0, first - 3);
         }
         return moved;
     }
@@ -138,20 +138,39 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
         return null;
     }
 
-    private static bool DoublesBack(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> way, int i)
+    private static bool SpoilsTurn(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> way, int i)
     {
         // Each rollback must restore at least one changed point, even when the map itself turns back.
         if (way[i - 1] == original[i - 1] && way[i] == original[i] && way[i + 1] == original[i + 1]) return false;
         var a = Level(way[i] - way[i - 1]);
         var b = Level(way[i + 1] - way[i]);
         var dot = Vector3.Dot(a, b);
-        if (dot >= 0) return false;
+        var size = a.Length() * b.Length();
+        if (dot >= SharpCosine * size) return false;
         var oldA = Level(original[i] - original[i - 1]);
         var oldB = Level(original[i + 1] - original[i]);
-        // Protect short stretches. A wide bend can still take its normal offset and be rounded.
-        if (oldA.LengthSquared() > Together * Together && oldB.LengthSquared() > Together * Together) return false;
-        // Compare turn cosines without dividing by the length of a possibly collapsed stretch.
-        return dot * (oldA.Length() * oldB.Length()) < Vector3.Dot(oldA, oldB) * (a.Length() * b.Length());
+        var oldDot = Vector3.Dot(oldA, oldB);
+        var oldSize = oldA.Length() * oldB.Length();
+
+        // Close corners turning the same way can be a single bend round an obstacle.
+        // Only reject a new sharp turn here if it is part of a quick left-right or right-left.
+        if (oldDot >= SharpCosine * oldSize && (Zigzag(original, way, i - 1) || Zigzag(original, way, i))) return true;
+
+        // Even at an already sharp bend, never make a short stretch double back more.
+        return dot < 0 && MathF.Min(oldA.LengthSquared(), oldB.LengthSquared()) <= Together * Together
+            && dot * oldSize < oldDot * size;
+    }
+
+    private static bool Zigzag(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> way, int i)
+    {
+        if (i < 1 || i + 2 >= way.Count) return false;
+        if (Side(way, i) * Side(way, i + 1) >= 0) return false;
+        const float least = WaypointTurns.LeastGroundStretch;
+        if (Vector3.DistanceSquared(way[i], way[i + 1]) < least * least) return true;
+        // The two offsets of an existing S-bend can lengthen the short step between
+        // them without giving a mount room to turn.
+        return Vector3.DistanceSquared(original[i], original[i + 1]) < least * least
+            && Side(original, i) * Side(original, i + 1) < 0;
     }
 
     private static Vector3 Level(Vector3 v) => v with { Y = 0 };
