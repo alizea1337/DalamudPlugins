@@ -21,7 +21,7 @@ public enum RefusalStep
 public sealed record RefusalOutcome(RefusalStep Step, IReadOnlyList<uint> Actions, int Quality, string Why);
 
 /// <summary>
-/// The game refused a nonessential action of a Cosmic craft's rotation. When the worker can tell what the refusal rules
+/// The game refused a nonessential action of a craft's rotation. When the worker can tell what the refusal rules
 /// out (Heart and Soul or Quick Innovation: both specialist actions; Trained Perfection: itself), Raphael is asked again
 /// at once from the live state without it, and nothing of the old rest is sent until the answer is settled. The answer
 /// and the old rest (without the refused action) are judged from that state, so an old rest that still needs a ruled-out
@@ -47,8 +47,8 @@ public static class Refusal
     }
 
     /// <summary>Whether the refusal asks Raphael again (otherwise the guarded fallback of any craft takes it).</summary>
-    public static bool Replans(bool cosmic, bool watching, bool essential, bool modelled, bool solverReady)
-        => cosmic && watching && !essential && modelled && solverReady;
+    public static bool Replans(bool watching, bool essential, bool modelled, bool solverReady)
+        => watching && !essential && modelled && solverReady;
 
     /// <param name="adjusted">The state with the refusal applied (<see cref="RuledOut"/>).</param>
     /// <param name="oldTail">The old rest of the rotation after the refused action.</param>

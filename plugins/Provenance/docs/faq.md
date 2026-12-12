@@ -265,11 +265,12 @@ Intensive Synthesis in place of the next action or before it, or any one of the 
 the most quality and still finishes the item; when nothing beats the plan, the plan stays. Raphael's new rotation
 is taken only when the simulator says it does better than those small changes, or as well in fewer actions; when
 the rotation already reaches full quality (or a collectable's target), Raphael isn't asked. The HQ chance on the
-Plan page counts only the small changes, so it's a floor. The setting applies to ordinary HQ crafts and
-collectables, and to Cosmic quality crafts whose conditions and actions the simulator supports. On those Cosmic
-crafts the Crafter checks each step, including Normal: a Normal step follows the rotation as long as Raphael worked
-it out from the craft as it stands, and asks Raphael again only once a condition, a small change or Material
-Miracle has moved the craft away from that. When the planned quality falls short, it can spend a remaining Material
+Plan page counts only the small changes, so it's a floor. The Crafter checks each step of every supported synthesis, including expert
+recipes outside Cosmic Exploration. On Normal steps it follows the rotation while the craft matches the state
+Raphael planned for. If a condition or a small edit changes that state, it can ask again. Progress-only crafts
+keep their speed target. Quick Synthesis has no individual actions to change.
+
+On Cosmic missions, when the planned quality falls short, the Crafter can spend a remaining Material
 Miracle charge from the active mission. Rotations that use Stellar Steady Hand are followed the same way: the
 simulator knows Steady Hand and the actions it makes certain for its three steps (Rapid Synthesis, Hasty Touch,
 Daring Touch), and a new rotation may spend only the charges the craft still has, never more than the mission
@@ -277,8 +278,8 @@ lends. A chance action goes to the game only while it shows Steady Hand active; 
 Basic Synthesis. Right before such a craft starts, the Crafter checks the mission still lends the charges it was
 planned with, and works the rotation out again if not. After every step it checks the game's numbers against the
 simulator's; at the first difference it stops reacting and plays the rest of the rotation as it stands. When the
-game refuses an action on a Cosmic craft (Heart and Soul, Quick Innovation or Trained Perfection), the Crafter asks
-Raphael again without it before going on; any other refusal, or one on another craft, ends the reacting and the
+game refuses a supported action on a watched craft (Heart and Soul, Quick Innovation or Trained Perfection), the Crafter asks
+Raphael again without it before going on; other refusals end the reacting and the
 craft goes on without that action. The run log says when a craft reacted and what quality it reached. Turn it off
 under Settings, Crafting.
 

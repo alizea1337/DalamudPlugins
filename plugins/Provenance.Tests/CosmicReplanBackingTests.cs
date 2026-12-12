@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Provenance.Tests;
 
-/// <summary>On Cosmic crafts Raphael is asked again on a Normal step only when the rest of the rotation isn't backed by a solve.</summary>
+/// <summary>Raphael is asked again on a Normal step only when the rest of the rotation isn't backed by a solve.</summary>
 public sealed class CosmicReplanBackingTests
 {
     private static readonly SimSettings Suit = new(676, 60, 7800, 25100, 331, 338, 100);
@@ -14,6 +14,34 @@ public sealed class CosmicReplanBackingTests
     private static readonly uint[] Rotation = [100379, 100475, 19297, 100403, 100203, 100403, 100203, 19004, 100227, 100467,
         100002, 100443, 19004, 100227, 100002, 100004, 100411, 100467, 19004, 100227, 100002, 100004,
         100411, 19004, 100010, 100411, 260, 100339, 100001];
+
+    [Fact]
+    public void Ordinary_crafts_check_Normal_after_a_change_and_keep_the_retry_limit()
+    {
+        var watch = new CraftWatch(Suit, 0, Suit.MaxQuality);
+        Assert.True(watch.CanReact(CraftCondition.Normal, Rotation));
+        Assert.False(watch.CanReact(CraftCondition.Normal, [100419])); // Heart and Soul takes no step
+        ReplanStep Decision() => Replanning.ForStep(CraftCondition.Normal, watch.Backed, watch.FailedSolves);
+        Assert.Equal(ReplanStep.Follow, Decision());
+        watch.Used(100002, CraftCondition.Good); // Basic Touch gained more quality than planned
+        Assert.Equal(ReplanStep.Ask, Decision());
+        watch.SolveFailed(CraftCondition.Normal);
+        Assert.Equal(ReplanStep.Ask, Decision());
+        watch.SolveFailed(CraftCondition.Normal);
+        Assert.Equal(ReplanStep.Cheap, Decision());
+    }
+
+    [Fact]
+    public void Progress_only_crafts_can_be_watched_without_adding_quality_actions()
+    {
+        var settings = Suit with { MaxProgress = 397, MaxQuality = 0 };
+        uint[] rotation = [100001];
+        var watch = CraftWatch.For(settings, 0, 25100, rotation, 0, out var why);
+        Assert.True(watch != null, why);
+        Assert.True(watch.CanReact(CraftCondition.Good, rotation));
+        Assert.True(watch.RestReachesCap(CraftCondition.Good, rotation));
+        Assert.Null(watch.React(CraftCondition.Good, rotation));
+    }
 
     private static CraftWatch Watch()
     {
@@ -27,10 +55,10 @@ public sealed class CosmicReplanBackingTests
     {
         var watch = Watch();
         Assert.True(watch.Backed);
-        Assert.Equal(ReplanStep.Follow, Replanning.ForStep(cosmic: true, CraftCondition.Normal, watch.Backed, watch.FailedSolves));
+        Assert.Equal(ReplanStep.Follow, Replanning.ForStep(CraftCondition.Normal, watch.Backed, watch.FailedSolves));
         watch.Used(Rotation[0], CraftCondition.Normal);
         Assert.True(watch.Backed);
-        Assert.Equal(ReplanStep.Follow, Replanning.ForStep(true, CraftCondition.Normal, watch.Backed, watch.FailedSolves));
+        Assert.Equal(ReplanStep.Follow, Replanning.ForStep(CraftCondition.Normal, watch.Backed, watch.FailedSolves));
     }
 
     [Fact]
@@ -41,7 +69,7 @@ public sealed class CosmicReplanBackingTests
         // though its actions are unchanged.
         watch.Used(Rotation[0], CraftCondition.Pliant);
         Assert.False(watch.Backed);
-        Assert.Equal(ReplanStep.Ask, Replanning.ForStep(true, CraftCondition.Normal, watch.Backed, watch.FailedSolves));
+        Assert.Equal(ReplanStep.Ask, Replanning.ForStep(CraftCondition.Normal, watch.Backed, watch.FailedSolves));
     }
 
     [Fact]
@@ -86,13 +114,13 @@ public sealed class CosmicReplanBackingTests
         var watch = Watch();
         watch.Unback();
         watch.SolveFailed(CraftCondition.Normal);
-        Assert.Equal(ReplanStep.Ask, Replanning.ForStep(true, CraftCondition.Normal, watch.Backed, watch.FailedSolves));
+        Assert.Equal(ReplanStep.Ask, Replanning.ForStep(CraftCondition.Normal, watch.Backed, watch.FailedSolves));
         watch.SolveFailed(CraftCondition.Good); // not a Normal step's: not counted
-        Assert.Equal(ReplanStep.Ask, Replanning.ForStep(true, CraftCondition.Normal, watch.Backed, watch.FailedSolves));
+        Assert.Equal(ReplanStep.Ask, Replanning.ForStep(CraftCondition.Normal, watch.Backed, watch.FailedSolves));
         watch.SolveFailed(CraftCondition.Normal);
-        Assert.Equal(ReplanStep.Cheap, Replanning.ForStep(true, CraftCondition.Normal, watch.Backed, watch.FailedSolves));
-        Assert.Equal(ReplanStep.Ask, Replanning.ForStep(true, CraftCondition.Good, watch.Backed, watch.FailedSolves));
-        Assert.Equal(ReplanStep.Ask, Replanning.ForStep(true, CraftCondition.Malleable, watch.Backed, watch.FailedSolves));
+        Assert.Equal(ReplanStep.Cheap, Replanning.ForStep(CraftCondition.Normal, watch.Backed, watch.FailedSolves));
+        Assert.Equal(ReplanStep.Ask, Replanning.ForStep(CraftCondition.Good, watch.Backed, watch.FailedSolves));
+        Assert.Equal(ReplanStep.Ask, Replanning.ForStep(CraftCondition.Malleable, watch.Backed, watch.FailedSolves));
     }
 
     [Fact]
@@ -106,14 +134,13 @@ public sealed class CosmicReplanBackingTests
     [Theory]
     [InlineData(CraftCondition.Good)]
     [InlineData(CraftCondition.Excellent)]
-    [InlineData(CraftCondition.Normal)]
-    public void Ordinary_crafts_ask_as_before(CraftCondition condition)
-        => Assert.Equal(ReplanStep.Ask, Replanning.ForStep(cosmic: false, condition, backed: true, failedSolves: 5));
+    public void Ordinary_special_steps_ask_even_after_Normal_retries_run_out(CraftCondition condition)
+        => Assert.Equal(ReplanStep.Ask, Replanning.ForStep(condition, backed: true, failedSolves: 5));
 
     [Theory]
     [InlineData(CraftCondition.Good)]
     [InlineData(CraftCondition.Pliant)]
     [InlineData(CraftCondition.Poor)]
-    public void Cosmic_steps_that_are_not_Normal_ask_as_before(CraftCondition condition)
-        => Assert.Equal(ReplanStep.Ask, Replanning.ForStep(cosmic: true, condition, backed: true, failedSolves: 0));
+    public void Non_Normal_steps_ask_even_when_backed(CraftCondition condition)
+        => Assert.Equal(ReplanStep.Ask, Replanning.ForStep(condition, backed: true, failedSolves: 0));
 }

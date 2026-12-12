@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Provenance.Tests;
 
-/// <summary>A nonessential action the game refuses on a Cosmic craft: Raphael is asked again from the state without it.</summary>
+/// <summary>A nonessential action the game refuses on a craft: Raphael is asked again from the state without it.</summary>
 public sealed class CraftRefusalTests
 {
     private const uint HeartAndSoul = 100419, QuickInnovation = 100459, TrainedPerfection = 100475, BasicTouch = 100002, BasicSynthesis = 100001,
@@ -42,15 +42,14 @@ public sealed class CraftRefusalTests
     }
 
     [Theory]
-    [InlineData(true, true, false, true, true, true)]
-    [InlineData(false, true, false, true, true, false)] // an ordinary craft
-    [InlineData(true, false, false, true, true, false)] // not watching
-    [InlineData(true, true, true, true, true, false)]   // an essential action
-    [InlineData(true, true, false, false, true, false)] // a refusal the worker can't model
-    [InlineData(true, true, false, true, false, false)] // the solver isn't ready
-    public void Only_a_refusal_the_worker_can_model_on_a_watched_Cosmic_craft_asks_Raphael(bool cosmic, bool watching, bool essential, bool modelled,
+    [InlineData(true, false, true, true, true)]
+    [InlineData(false, false, true, true, false)] // not watching
+    [InlineData(true, true, true, true, false)]   // an essential action
+    [InlineData(true, false, false, true, false)] // a refusal the worker can't model
+    [InlineData(true, false, true, false, false)] // the solver isn't ready
+    public void Only_a_refusal_the_worker_can_model_on_a_watched_craft_asks_Raphael(bool watching, bool essential, bool modelled,
         bool solverReady, bool replans)
-        => Assert.Equal(replans, Refusal.Replans(cosmic, watching, essential, modelled, solverReady));
+        => Assert.Equal(replans, Refusal.Replans(watching, essential, modelled, solverReady));
 
     [Fact]
     public void After_a_refused_opener_the_settle_waits_without_an_answer_takes_a_valid_one_and_falls_back_once_the_wait_runs_out()

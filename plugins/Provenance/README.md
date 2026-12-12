@@ -84,10 +84,11 @@ supplies, safety and the interface with the real settings; *Take the tour again*
 - **Run (crafting)**: after gathering, every recipe is crafted, intermediates first, on the job's
   best gearset, with repair, materia extraction between crafts (*Extract materia*), your food and medicine, and a Raphael rotation for your live stats
   (best quality for HQ items, with HQ ingredients first; the crafted materials under an HQ item are
-  made HQ too, everything else gets the fastest rotation). On a Good or Excellent step of an HQ
-  craft or a collectable, Raphael works out the rest of the rotation again from there; when it has
-  no answer within 6 seconds, one action of the rotation changes instead when that ends with more
-  quality and still finishes the item (a setting, on by default). Pause and Stop wait for the item
+  made HQ too, everything else gets the fastest rotation). With *Adapt to crafting conditions*
+  on by default, the Crafter checks every step of supported recipes. Raphael can plan the remaining
+  actions again when conditions change the outcome or the game refuses a supported action. If Raphael
+  takes more than six seconds on a condition change, the Crafter checks for a smaller edit that improves
+  quality and still finishes the item. Pause and Stop wait for the item
   being crafted. Recipes whose materials aren't in your bags are skipped and listed.
 - **Crafter** (under *Run*): crafts the recipe open in the game's crafting log, a number of times or as many
   times as your bags allow, from what's in your bags only: parts the recipe needs are crafted first from bag

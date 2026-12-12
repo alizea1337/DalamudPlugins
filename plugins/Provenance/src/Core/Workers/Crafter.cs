@@ -114,6 +114,8 @@ internal sealed unsafe class Crafter
     private int rotationQuality = -1;
     /// <summary>The action of the rotation the game's numbers were last checked before (each one once).</summary>
     private int watchedAt = -1;
+    private int watchedStep;
+    private CraftReading watchedReading;
     /// <summary>The action of the rotation a reaction put in (not from the plan); -1 for none.</summary>
     private int addedAt = -1;
     /// <summary>The condition of the step the next action goes on.</summary>
@@ -1222,7 +1224,7 @@ internal sealed unsafe class Crafter
             miracleWaitUntil = default;
             miracleSubmittedAt = null;
             DebugLog.Write("crafter", $"synthesis started: recipe {Current!.Recipe.RecipeId}, craft {doneThisJob + 1} of {Current.Crafts}, rotation {macro.Count} steps; "
-                                      + (watch != null ? (Current.Cosmic ? "checking each Cosmic crafting step" : "reacting to Good, Excellent and Poor steps") : "not reacting: " + notWatching));
+                                      + (watch != null ? "checking each crafting step" : "not reacting: " + notWatching));
             Status = L($"Crafting {core.Plans.Catalog!.ItemName(Current!.Recipe.ItemId)}");
             Go(Step.Acting);
             return;
@@ -1390,6 +1392,7 @@ internal sealed unsafe class Crafter
         if (result?.MatchesRecipe(ActiveRecipe()) != true) { Fail(L("Couldn't confirm the active recipe before using a crafting action."), reviewResult: true); return; }
 
         var stepIndex = synth->AtkValuesCount > 15 ? synth->AtkValues[15].Int : -1;
+        if (stepIndex >= 0) stepUnreadSince = default;
         if (actionPending)
         {
             if (awaitingSteadyHand)
@@ -1427,6 +1430,14 @@ internal sealed unsafe class Crafter
         // Read this step before deciding whether to replace the rest of the rotation.
         if (replanning != null && !ReplanArrived(synth)) return;
         if (watch is { Active: true } && !fallback && actionIndex < rotation.Count && watchedAt != actionIndex && !WatchStep(synth)) return;
+
+        // Action readiness can take several seconds after WatchStep. Never act on a different step.
+        if (watch is { Active: true } && watchedAt == actionIndex && watchedStep >= 0 && stepIndex != watchedStep)
+        {
+            if (stepIndex < 0 && UnreadFor(stepIndex) < Replanning.StepReread) { Wait(0.05); return; }
+            Fail(L("The synthesis step changed while planning. Finish this craft manually."), reviewResult: true);
+            return;
+        }
 
         var job = Current!.Recipe.Job.ClassJobId();
         uint raphaelId;
@@ -1471,7 +1482,7 @@ internal sealed unsafe class Crafter
             // Not for an action a reaction put in: the plan itself is fine.
             var putIn = !fallback && (actionIndex == addedAt || replannedFrom >= 0 && actionIndex >= replannedFrom);
             if (!putIn) solveAgainAfterCraft = true;
-            // A Cosmic craft whose refusal the worker can model asks Raphael at once from the state without it; nothing of
+            // A craft whose refusal the worker can model asks Raphael at once from the state without it; nothing of
             // the old rest goes to the game until that is settled (ReplanArrived).
             if (!fallback && RefusalReplan(raphaelId, synth))
             {
@@ -1617,15 +1628,14 @@ internal sealed unsafe class Crafter
     }
 
     /// <summary>
-    /// Checks the player's setting, quality target, recipe conditions and availability of a verifiable starting rotation.
+    /// Checks the player's setting, recipe conditions and availability of a verifiable starting rotation.
     /// </summary>
     private bool Reacting(out string why)
     {
         var job = Current!;
         why = "";
         if (!core.Config.Crafting.ReactToConditions) { why = "turned off"; return false; }
-        if ((job.Quality ?? (job.Hq ? -1 : 0)) == 0) { why = "no quality wanted"; return false; }
-        if (job.Cosmic ? !CraftConditions.SupportedMask(CraftActions.ConditionMask(job.Recipe.RecipeId)) : !CraftActions.NormalConditions(job.Recipe.RecipeId))
+        if (!CraftConditions.SupportedMask(CraftActions.ConditionMask(job.Recipe.RecipeId)))
         { why = "unsupported recipe conditions"; return false; }
         if (planned is not { Simulable: true } solution || !solution.Actions.SequenceEqual(macro))
         {
@@ -1744,7 +1754,7 @@ internal sealed unsafe class Crafter
     }
 
     /// <summary>
-    /// Before the next action: the game's numbers against the simulator's, then on a Good, Excellent or Poor step maybe a change to
+    /// Before the next action: the game's numbers against the simulator's, then check whether to change
     /// the rest of the rotation. False while waiting a moment for numbers that differ (the buffs can lag behind the window).
     /// </summary>
     private bool WatchStep(AtkUnitBase* synth)
@@ -1767,6 +1777,8 @@ internal sealed unsafe class Crafter
         }
         differsSince = default;
         watchedAt = actionIndex;
+        watchedStep = synth->AtkValues[15].Int;
+        watchedReading = reading;
         stepCondition = condition;
         var rest = rotation.GetRange(actionIndex, rotation.Count - actionIndex);
         // The step a re-plan already began with Heart and Soul or Quick Innovation: its actions stand.
@@ -1776,7 +1788,7 @@ internal sealed unsafe class Crafter
         if (Current.Cosmic && SteadyHandSeen(Current) is { } seen && w.Predicted.SteadyHandCharges is var before && w.LimitSteadyHand(seen))
             DebugLog.Write("crafter", $"step {actionIndex + 1}: the mission now lends {w.Predicted.SteadyHandCharges} Steady Hand, the rest counted on {before}");
         w.ActionBudget = RemainingActions();
-        var (decision, waitLimit) = w.PlanStep(Current.Cosmic, condition, rest, core.Config.Timings.SecondsPerAction);
+        var (decision, waitLimit) = w.PlanStep(condition, rest, core.Config.Timings.SecondsPerAction);
         switch (decision)
         {
             case ReplanStep.Follow:
@@ -1790,9 +1802,9 @@ internal sealed unsafe class Crafter
             : Replanning.Blocked(w.Predicted, raphael.Server.NotReady(serveKey));
         // Heart and Soul and Quick Innovation only with a Crafter's Delineation for each, and not after the game refused one.
         var from = Replanning.WithoutSpecialist(w.Predicted, specialistRefused || GameState.Delineations < DelineationsPerCraft);
-        // A Cosmic re-plan is checked against its step when it comes back: never sent from a step that can't be read.
+        // A re-plan is checked against its step when it comes back: never sent from a step that can't be read.
         var stepIndex = synth->AtkValues[15].Int;
-        if (blocked == null && Current.Cosmic)
+        if (blocked == null)
             switch (Replanning.DispatchStep(stepIndex, UnreadFor(stepIndex)))
             {
                 case StepDispatch.Wait:
@@ -1882,24 +1894,21 @@ internal sealed unsafe class Crafter
         var (id, answer, since, step, requested, refusal, _, _, waitLimit) = replanning!.Value;
         var condition = (CraftCondition)requested.ConditionCode;
         var w = watch!;
-        if (Current!.Cosmic)
+        var liveStep = synth->AtkValuesCount > 15 ? synth->AtkValues[15].Int : -1;
+        var validity = Replanning.CheckStep(step, requested, liveStep, liveStep < 0 ? default : ReadStep(synth), UnreadFor(liveStep));
+        if (validity == ReplanValidity.Unreadable) { Wait(0.05); return false; }
+        if (validity != ReplanValidity.Current)
         {
-            var liveStep = synth->AtkValuesCount > 15 ? synth->AtkValues[15].Int : -1;
-            var validity = Replanning.CheckStep(step, requested, liveStep, liveStep < 0 ? default : ReadStep(synth), UnreadFor(liveStep));
-            if (validity == ReplanValidity.Unreadable) { Wait(0.05); return false; }
-            if (validity != ReplanValidity.Current)
+            raphael.Server.GiveUp(id);
+            EndReplan(validity == ReplanValidity.StepChanged ? "dropped (step changed)" : "dropped (step readings changed)");
+            if (validity == ReplanValidity.StepChanged)
             {
-                raphael.Server.GiveUp(id);
-                EndReplan(validity == ReplanValidity.StepChanged ? "dropped (step changed)" : "dropped (step readings changed)");
-                if (validity == ReplanValidity.StepChanged)
-                {
-                    Fail(L("The synthesis step changed while planning. Finish this craft manually."), reviewResult: true);
-                    return false;
-                }
-                if (refusal) { RefusalFallback("the game's numbers changed while planning"); return true; }
-                watchedAt = -1;
-                return true;
+                Fail(L("The synthesis step changed while planning. Finish this craft manually."), reviewResult: true);
+                return false;
             }
+            if (refusal) { RefusalFallback("the game's numbers changed while planning"); return true; }
+            watchedAt = -1;
+            return true;
         }
         if (refusal) return RefusalArrived(id, answer, since, condition, waitLimit);
         if (!answer.IsCompleted && DateTime.UtcNow - since < waitLimit) { Wait(0.05); return false; }
@@ -1945,7 +1954,7 @@ internal sealed unsafe class Crafter
     }
 
     /// <summary>
-    /// The game refused the action at <see cref="actionIndex"/> of a Cosmic craft: when the worker can model the refusal and
+    /// The game refused the action at <see cref="actionIndex"/> of a craft: when the worker can model the refusal and
     /// the solver is ready, the watch goes on without it and Raphael is asked from the step as the game shows it, whatever
     /// action comes next (a following one that takes no step, too). False: the guarded fallback takes it, as on any craft.
     /// </summary>
@@ -1954,10 +1963,10 @@ internal sealed unsafe class Crafter
         if (watch is not { Active: true } w || RaphaelSim.FromId(raphaelId) is not { } refused) return false;
         var modelled = Refusal.RuledOut(w.Predicted, refused) != null;
         var ready = serveKey != null && Replanning.Blocked(w.Predicted, raphael.Server.NotReady(serveKey)) == null;
-        // The step was checked against the prediction before this action (watchedAt): that is the state asked from.
+        // The condition or buffs may have changed while waiting for the action to become available.
         var stepIndex = synth->AtkValuesCount > 15 ? synth->AtkValues[15].Int : -1;
-        if (!Refusal.Replans(Current!.Cosmic, watchedAt == actionIndex && stepIndex >= 0, Essential.Contains(raphaelId), modelled, ready)) return false;
-        w.RuleOut(raphaelId);
+        if (!Refusal.Replans(watchedAt == actionIndex && stepIndex >= 0 && stepIndex == watchedStep, Essential.Contains(raphaelId), modelled, ready)) return false;
+        if (ReadStep(synth) != watchedReading || !w.RuleOut(raphaelId)) return false;
         var from = Replanning.WithoutSpecialist(w.Predicted, specialistRefused || GameState.Delineations < DelineationsPerCraft);
         w.ActionBudget = RemainingActions();
         var tail = rotation.GetRange(actionIndex + 1, rotation.Count - actionIndex - 1);

@@ -18,7 +18,7 @@ namespace Provenance.Core.Game;
 /// </summary>
 internal sealed class Raphael : IDisposable
 {
-    /// <summary>The one raphael-cli in serve mode, for re-planning on Good, Excellent and Poor steps.</summary>
+    /// <summary>The one raphael-cli in serve mode, for re-planning during synthesis.</summary>
     public RaphaelServer Server { get; } = new(ExecutablePath, line => DebugLog.Write("raphael", line));
 
     public void Dispose() => Server.Dispose();

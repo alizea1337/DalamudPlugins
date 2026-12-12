@@ -20,7 +20,7 @@ public enum ReplanValidity { Current, ReadAgain, StepChanged, Unreadable }
 /// <summary>Whether a re-plan may be sent from the step as read: yes, wait a frame for readable step data, or not at all.</summary>
 public enum StepDispatch { Send, Wait, Skip }
 
-/// <summary>What a Cosmic step does about re-planning: ask Raphael, follow the rotation as it stands, or let the cheap reaction take it.</summary>
+/// <summary>What a step does about re-planning: ask Raphael, follow the rotation as it stands, or let the cheap reaction take it.</summary>
 public enum ReplanStep { Ask, Follow, Cheap }
 
 /// <summary>What raphael-cli's serve mode answered to one <c>solve</c>.</summary>
@@ -128,7 +128,7 @@ public static class ServeProtocol
 }
 
 /// <summary>
-/// Full re-planning on Good, Excellent and Poor steps (every step of a Cosmic craft): Raphael works out the rest of the
+/// Raphael works out the rest of the
 /// rotation from the craft as it stands, with the step's condition. When it can't (or doesn't answer in time), the cheap
 /// reaction (<see cref="ConditionReaction"/>) takes the step.
 /// </summary>
@@ -155,13 +155,12 @@ public static class Replanning
     public const int NormalStepRetries = 2;
 
     /// <summary>
-    /// Whether to ask Raphael on a step the watch can react to. An ordinary craft, and a Cosmic step that isn't Normal, ask
-    /// as before. A Cosmic Normal step asks only when the rest of the rotation isn't backed by a solve from the state it
-    /// assumed (it would be the problem Raphael already solved otherwise), and after <see cref="NormalStepRetries"/> failed
-    /// solves in a row the cheap reaction takes Normal steps instead, so a broken solver can't bring back a wait on each.
+    /// Whether to ask Raphael on a step the watch can react to. A Normal step needs a new solve only when the
+    /// rotation no longer matches the state Raphael assumed. After <see cref="NormalStepRetries"/> failures,
+    /// use local edits on Normal steps so a broken solver cannot add a wait to every action.
     /// </summary>
-    public static ReplanStep ForStep(bool cosmic, CraftCondition condition, bool backed, int failedSolves)
-        => !cosmic || condition != CraftCondition.Normal ? ReplanStep.Ask
+    public static ReplanStep ForStep(CraftCondition condition, bool backed, int failedSolves)
+        => condition != CraftCondition.Normal ? ReplanStep.Ask
             : backed ? ReplanStep.Follow
             : failedSolves >= NormalStepRetries ? ReplanStep.Cheap : ReplanStep.Ask;
 

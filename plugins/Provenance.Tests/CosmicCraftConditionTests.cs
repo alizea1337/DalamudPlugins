@@ -17,6 +17,19 @@ public sealed class CosmicCraftConditionTests
         Assert.Equal(338, Replanning.Quality(shortRecipe, SimState.Start(shortRecipe), actions, CraftCondition.Robust));
     }
 
+    [Fact]
+    public void A_progress_only_plan_learns_HQ_ingredient_quality_once_from_a_matching_opening_step()
+    {
+        var watch = new CraftWatch(Suit with { MaxQuality = 0 }, 0, Suit.MaxQuality);
+        var opening = Read(watch, CraftCondition.Normal) with { Quality = 1200 };
+        Assert.NotNull(watch.Compare(opening with { Cp = 1 }, out _));
+        Assert.Equal(0, watch.PredictedQuality);
+        Assert.Null(watch.Compare(opening, out _));
+        Assert.Equal(1200, watch.PredictedQuality);
+        Assert.NotNull(watch.Compare(opening with { Quality = 1800 }, out _));
+        Assert.NotNull(new CraftWatch(Suit, 0, Suit.MaxQuality).Compare(opening, out _));
+    }
+
     private static CraftReading Read(CraftWatch watch, CraftCondition condition)
     {
         var s = watch.Predicted;
@@ -24,10 +37,13 @@ public sealed class CosmicCraftConditionTests
             s.Veneration, s.GreatStrides, s.WasteNot, s.Manipulation, s.MuscleMemory, s.HeartAndSoulActive, s.TrainedPerfectionActive);
     }
 
-    [Fact]
-    public void The_suit_watches_natural_conditions_and_checks_the_forced_next_step()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_suit_watches_natural_conditions_and_checks_the_forced_next_step(bool cosmic)
     {
-        var watch = new CraftWatch(Suit, 0, Suit.MaxQuality, conditionMask: 1523, expert: true);
+        var watch = new CraftWatch(Suit, 0, Suit.MaxQuality, conditionMask: 1523, expert: cosmic);
+        Assert.True(watch.CanReact(CraftCondition.Sturdy, [100379]));
         Assert.True(watch.CanReact(CraftCondition.Normal, [100379]));
         Assert.Null(watch.Compare(Read(watch, CraftCondition.Normal), out _));
         watch.Used(100379, CraftCondition.Normal);

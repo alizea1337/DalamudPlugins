@@ -27,7 +27,8 @@ public readonly record struct CraftReading(int Progress, int Quality, int Durabi
 public sealed class CraftWatch
 {
     private readonly SimSettings settings;
-    private readonly int initialQuality;
+    private int initialQuality;
+    private bool openingChecked;
     private readonly int recipeMaxQuality;
     private readonly int conditionMask;
     private readonly bool expert;
@@ -49,7 +50,7 @@ public sealed class CraftWatch
         this.initialQuality = initialQuality;
         this.recipeMaxQuality = recipeMaxQuality;
         this.conditionMask = conditionMask;
-        this.expert = expert;
+        this.expert = expert || conditionMask != CraftConditions.OrdinaryMask;
         predicted = SimState.Start(settings);
     }
 
@@ -137,7 +138,7 @@ public sealed class CraftWatch
         backedCondition = condition;
     }
 
-    /// <summary>Which steps can improve the rotation: every Cosmic step, or an ordinary craft's Good, Excellent and Poor steps.</summary>
+    /// <summary>Conditions eligible for a local edit when no full re-plan is available.</summary>
     public bool Special(CraftCondition c) => expert || ConditionReaction.IsSpecial(c) || Miracle && c >= CraftCondition.Centered;
     /// <summary>Of the reactions, the ones where Raphael worked out the rest of the rotation afresh (<see cref="Replanning"/>).</summary>
     public int Replans { get; private set; }
@@ -228,7 +229,10 @@ public sealed class CraftWatch
             if (game != sim) diffs.Add($"{what} {game} (predicted {sim})");
         }
         Check("progress", r.Progress, p.Progress);
-        Check("quality", r.Quality, PredictedQuality);
+        // Progress-only solves omit HQ ingredients. Learn their contribution once, after the other readings agree.
+        var learnQuality = settings.MaxQuality == 0 && !openingChecked && lastAction == null
+            && initialQuality == 0 && r.Quality >= 0 && r.Quality <= recipeMaxQuality;
+        if (!learnQuality) Check("quality", r.Quality, PredictedQuality);
         Check("durability", r.Durability, p.Durability);
         Check("CP", r.Cp, p.Cp);
         Check("Inner Quiet", r.InnerQuiet, p.InnerQuiet);
@@ -242,14 +246,17 @@ public sealed class CraftWatch
         if (r.TrainedPerfection != p.TrainedPerfectionActive) diffs.Add($"Trained Perfection {(r.TrainedPerfection ? "on" : "off")}");
         // How many steps the game's Steady Hand still covers isn't read; on or off must agree (a chance action is only certain under it).
         if (r.SteadyHand != p.SteadyHand > 0) diffs.Add($"Steady Hand {(r.SteadyHand ? "on" : "off")}");
-        return diffs.Count == 0 ? null : string.Join(", ", diffs);
+        if (diffs.Count != 0) return string.Join(", ", diffs);
+        if (learnQuality) initialQuality = r.Quality;
+        openingChecked = true;
+        return null;
     }
 
     /// <summary>
     /// The watch knows the remaining rotation and its first action advances a step on a condition it follows.
     /// </summary>
     public bool CanReact(CraftCondition condition, IReadOnlyList<uint> rest)
-        => Active && Special(condition) && rest.Count > 0 && RaphaelSim.FromId(rest[0]) is { } first && RaphaelSim.UsesStep(first)
+        => Active && (condition == CraftCondition.Normal || Special(condition)) && rest.Count > 0 && RaphaelSim.FromId(rest[0]) is { } first && RaphaelSim.UsesStep(first)
            && RaphaelSim.FromIds(rest) != null;
 
     /// <summary>
@@ -275,9 +282,9 @@ public sealed class CraftWatch
     public int ActionBudget { get; set; } = int.MaxValue;
 
     /// <summary>Keep a known finish that exactly fits. Only rush a plan that actually overruns.</summary>
-    public (ReplanStep Step, TimeSpan Wait) PlanStep(bool cosmic, CraftCondition condition, IReadOnlyList<uint> rest, double secondsPerAction)
+    public (ReplanStep Step, TimeSpan Wait) PlanStep(CraftCondition condition, IReadOnlyList<uint> rest, double secondsPerAction)
     {
-        var step = Replanning.ForStep(cosmic, condition, Backed, FailedSolves);
+        var step = Replanning.ForStep(condition, Backed, FailedSolves);
         var wait = SolveWait(condition, rest, secondsPerAction, out var fitsExactly);
         if (wait > TimeSpan.Zero) return (step, wait);
         return (fitsExactly ? ReplanStep.Follow : ReplanStep.Cheap, wait);

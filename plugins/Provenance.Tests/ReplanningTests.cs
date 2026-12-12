@@ -54,9 +54,9 @@ public class ReplanningTests
         watch.ActionBudget = 2;
         Assert.Equal(TimeSpan.Zero, watch.SolveWait(CraftCondition.Normal, plan, 3));
         Assert.Equal(TimeSpan.FromSeconds(1.5), watch.SolveWait(CraftCondition.Normal, plan.Take(1).ToList(), 3));
-        Assert.Equal(ReplanStep.Follow, watch.PlanStep(true, CraftCondition.Normal, plan, 3).Step);
+        Assert.Equal(ReplanStep.Follow, watch.PlanStep(CraftCondition.Normal, plan, 3).Step);
         watch.ActionBudget = 1;
-        Assert.Equal(ReplanStep.Cheap, watch.PlanStep(true, CraftCondition.Normal, plan, 3).Step);
+        Assert.Equal(ReplanStep.Cheap, watch.PlanStep(CraftCondition.Normal, plan, 3).Step);
         // A whole-second server clock can overstate the remaining time by almost one second.
         watch.ActionBudget = 4;
         Assert.Equal(TimeSpan.FromSeconds(4.5), watch.SolveWait(CraftCondition.Normal, plan, 3));
