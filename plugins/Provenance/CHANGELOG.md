@@ -1,8 +1,31 @@
 # Changelog
 
-**Next release**
+## 0.42.0
+
+**Gathering that skips empty spots, GP kept for timed nodes, per-line order choices, and many navigation and crafting fixes**
 
 - **Navigation.** The first visit to each area after this update may take longer while Provenance rebuilds its map.
+- **Gathering.**
+  - Provenance checks for the node while it is still on its way to a spot and moves on at once when the spot is empty, instead of landing first. *Check nodes from the air* in the gathering settings switches this off.
+  - Before a timed node opens, other nodes only spend the GP the timed node's rotation doesn't need, and the status line says how much is kept. *Keep GP for timed nodes* switches it off. If the timed node needs more GP than you have, nothing is kept.
+  - *Gather at once with the GP you have* skips the wait for a full collectable rotation. The three GP choices for collectables are now one setting.
+  - Node bonuses (extra yield, boon chance, integrity) show in the plan row's tooltip.
+  - Fishing for aetherial reduction is off by default, because a catch can't be planned. Turn it on in the settings if you want it.
+  - Crafting Log gathering groups recipes by gathering point, and a failed retry no longer drags the whole batch down.
+- **Orders and scrips.**
+  - Each order line can now *Restock to* a total instead of *Make more*, and can prefer gathering, buying or crafting the item. Lines that disagree on the preference say which one wins.
+  - Under each making row, *Ways to get it* lists every way the item can be obtained, with the reason each dropped way was dropped.
+  - Scrip rounds pick what to earn by scrips per minute of making or gathering time.
+  - Only the shop the appraiser actually opens is used for collectables.
+- **Crafting.**
+  - Raphael re-plans after any step that changed from what was predicted, not only on Cosmic crafts, and Cosmic crafts keep within the mission timer.
+  - Required HQ amounts and minimum collectability are checked against your bags before a craft counts. A craft that misses them stops the order, while scrip and delivery crafts that fall short are skipped as before.
+- **Navigation details.**
+  - Flights land away from other players, and a varied end spot keeps clear of them too.
+  - Pads in Solution Nine (east and north, both ways) are used automatically; only the east outbound ride has been checked in game so far.
+  - Stellar Sprint counts as Sprint in the Cosmic zones. A refused teleport because of server load is retried up to three times, and waits stretch when the game is lagging. Landings the game refused twice are remembered for two weeks.
+- **Look.** A phoenix logo and welcome flight. Sea Glass stays the default; *Phoenix Ember* is an option in the Interface settings.
+- **For bug reports.** Reports now list the last gather spots found empty, with ids and numbers only. `/prov nav soak` repeats a trip and reports how often it succeeded.
 
 ## 0.41.1
 
