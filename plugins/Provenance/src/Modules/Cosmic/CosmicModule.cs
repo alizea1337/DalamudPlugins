@@ -4,9 +4,7 @@ using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Run;
-using Provenance.Modules.Cosmic.Logic;
 using Provenance.Modules.Cosmic.UI;
-using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Cosmic;
 
@@ -14,7 +12,7 @@ namespace Provenance.Modules.Cosmic;
 /// Cosmic Exploration as a module: it owns the plan, the mission loop and the page, and plugs them into the core.
 /// The module's own classes get the core object and this one, for their siblings.
 /// </summary>
-internal sealed class CosmicModule : IModule, IFrameObserver, IClassExperience
+internal sealed class CosmicModule : IModule, IFrameObserver
 {
     private readonly CoreContext core;
     private CosmicPage? page;
@@ -44,10 +42,6 @@ internal sealed class CosmicModule : IModule, IFrameObserver, IClassExperience
     /// Cosmic Exploration's game data, read along with the catalogue (asked of a catalogue as <c>catalog.Cosmic()</c>).
     /// </summary>
     public static CatalogPart GameData => CatalogPart.FromCatalog(CosmicExchange.Read);
-
-    public ExperienceActivity? ForClass(uint job, int level)
-        => job is >= 8 and <= 18 && level >= CosmicGoals.FirstLevel && Game.Cosmic.Newest is { } planet
-            ? new(L($"Take stellar missions on {planet.Name()} with this class."), Page, false) : null;
 
     public string Name => "Cosmic";
     public IActivity Activity => Loop;

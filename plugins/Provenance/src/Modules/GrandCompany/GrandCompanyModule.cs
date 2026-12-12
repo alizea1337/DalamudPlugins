@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using static Provenance.Core.Logic.Text.Loc;
 using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Run;
@@ -15,7 +13,7 @@ namespace Provenance.Modules.GrandCompany;
 
 internal sealed record CompanyPreview(CompanyDay Day, IReadOnlyDictionary<uint, int> InBags);
 
-internal sealed class GrandCompanyModule : IModule, IFrameObserver, IClassExperience
+internal sealed class GrandCompanyModule : IModule, IFrameObserver
 {
     private readonly CoreContext core;
     private ulong character;
@@ -26,14 +24,6 @@ internal sealed class GrandCompanyModule : IModule, IFrameObserver, IClassExperi
         this.core = core;
         Run = new CompanyRun(core);
         Page = new CompanyPage(core, this);
-    }
-
-    public ExperienceActivity? ForClass(uint job, int level)
-    {
-        // A board saved from an earlier visit can include a delivery the player has since handed in.
-        var request = CompanyMissions.Read()?.Requests.FirstOrDefault(r => r.JobId == job && r.Experience > 0);
-        return request != null && core.Plans.Catalog is { } catalog
-            ? new(L($"Deliver {request.Quantity} × {catalog.ItemName(request.ItemId)} to your Grand Company for {request.Experience:N0} EXP."), Page, true) : null;
     }
 
     public string Name => "GrandCompany";
