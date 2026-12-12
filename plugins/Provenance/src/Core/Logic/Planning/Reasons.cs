@@ -22,16 +22,25 @@ public static class Reasons
     {
         var elsewhere = src.Places & ~Place.OpenWorld;
         var main = src.Has(Obtain.Vendor) ? VendorCap(src.VendorPrice, vendorMaxPrice)
-            : src.Has(Obtain.Reduce) ? L("Only from aetherial reduction of fish, and fishing for reductions is off or the fish only bite in a time window or weather (Settings, Fishing)")
-            : src.Has(Obtain.ReduceElsewhere)
-                ? elsewhere != Place.None
-                    ? L($"Only from aetherial reduction of collectables gathered in {Places.Describe(elsewhere)}, {Limit(elsewhere)}")
-                    : L("Only from aetherial reduction of collectables a run can't get")
+            : src.Has(Obtain.Reduce) ? ReduceFish
+            : src.Has(Obtain.ReduceElsewhere) ? ReduceElsewhere(src)
             : elsewhere != Place.None ? Elsewhere(src)
             : null;
         var also = others.Take(2).Select(Describe).ToList();
         if (main == null) return also.Count == 0 ? Unknown : Capital(string.Join("; ", also));
         return also.Count == 0 ? main : L($"{main}; also {string.Join("; ", also)}");
+    }
+
+    /// <summary>Why an item that is only reduced from fish is left to you.</summary>
+    public static string ReduceFish => L("Only from aetherial reduction of fish, and fishing for reductions is off or the fish only bite in a time window or weather (Settings, Fishing)");
+
+    /// <summary>Why an item reduced from collectables a run can't get is left to you.</summary>
+    public static string ReduceElsewhere(ItemSources src)
+    {
+        var elsewhere = src.Places & ~Place.OpenWorld;
+        return elsewhere != Place.None
+            ? L($"Only from aetherial reduction of collectables gathered in {Places.Describe(elsewhere)}, {Limit(elsewhere)}")
+            : L("Only from aetherial reduction of collectables a run can't get");
     }
 
     /// <summary>"Vendor price 12,000 gil is above your cap of 10,000 (Settings, General)".</summary>

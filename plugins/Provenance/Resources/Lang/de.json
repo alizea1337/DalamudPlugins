@@ -4730,5 +4730,22 @@
  "the aetheryte": "den Ätheryten",
  "Load next order": "Nächsten Auftrag laden",
  "The character who started this order is no longer available.": "Der Charakter, der diesen Auftrag begonnen hat, ist nicht mehr verfügbar.",
- "Put the next queued order on Plan so you can check and start it.": "Lädt den nächsten Auftrag aus der Warteschlange auf die Planseite, damit du ihn prüfen und starten kannst."
+ "Put the next queued order on Plan so you can check and start it.": "Lädt den nächsten Auftrag aus der Warteschlange auf die Planseite, damit du ihn prüfen und starten kannst.",
+ "chosen": "gewählt",
+ "Gathering at timed nodes": "Sammeln an zeitgebundenen Punkten",
+ "Buying from a vendor": "Beim Händler kaufen",
+ "Buying at a scrip exchange": "Am Spezialtausch kaufen",
+ "Special content": "Besondere Inhalte",
+ "Other ways": "Andere Wege",
+ "Other currency": "Andere Währung",
+ "Company seals": "Staatssiegel",
+ "Retainer ventures": "Gehilfenaufträge",
+ "Market board": "Marktbrett",
+ "Ways to get it": "Wege, es zu bekommen",
+ "Hide ways to get it": "Wege ausblenden",
+ "{0} recipe, level {1}": "{0}-Rezept, Stufe {1}",
+ "Sold for {0:N0} gil": "Verkauft für {0:N0} Gil",
+ "{0} is used instead": "Stattdessen: {0}",
+ "A run can't use it": "Ein Lauf kann es nicht nutzen",
+ "Aetherial reduction (collectables a run can't get)": "Ätherreduktion (Sammlerstücke, die ein Lauf nicht bekommen kann)"
 }

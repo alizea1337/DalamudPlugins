@@ -791,9 +791,38 @@ internal sealed class PlanPage : Page
                 Changed();
             }
             ImGui.SetCursorScreenPos(new Vector2(start.X, start.Y + h + 4 * s));
+            DrawWays(plan, catalog, orderLine.ItemId, line);
         }
         DrawCraftPlace(plan);
         Ui.EndCard();
+    }
+
+    private readonly HashSet<uint> waysOpen = new();
+    private readonly Dictionary<uint, IReadOnlyList<SourceOption>> waysCache = new();
+    private Plan? waysPlan;
+
+    /// <summary>A line's "ways to get it" list, shown when opened; worked out once per plan and kept.</summary>
+    private void DrawWays(Plan plan, GameCatalog catalog, uint itemId, PlanLine? line)
+    {
+        if (line == null || line.Supply == Supply.Learn) return;
+        if (!ReferenceEquals(waysPlan, plan)) { waysPlan = plan; waysCache.Clear(); }
+        var open = waysOpen.Contains(itemId);
+        if (Ui.LinkButton(open ? L("Hide ways to get it") : L("Ways to get it"), Palette.TextMuted, open ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronRight, id: "##ways" + itemId))
+        {
+            if (!waysOpen.Remove(itemId)) waysOpen.Add(itemId);
+            open = !open;
+        }
+        if (!open) return;
+        if (!waysCache.TryGetValue(itemId, out var ways))
+            waysCache[itemId] = ways = SourceOptions.For(itemId, catalog, line.Supply, Plans.OptionsFor(catalog));
+        var s = Ui.S;
+        foreach (var w in ways)
+        {
+            ImGui.Dummy(new Vector2(14 * s, 0));
+            ImGui.SameLine(0, 0);
+            Ui.Wrapped(w.Line, w.Chosen ? Palette.Text : Palette.TextMuted);
+        }
+        ImGui.Dummy(new Vector2(0, 4 * s));
     }
 
     /// <summary>
