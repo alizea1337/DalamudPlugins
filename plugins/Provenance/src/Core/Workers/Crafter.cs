@@ -1451,8 +1451,11 @@ internal sealed unsafe class Crafter
         }
         deadline = DateTime.UtcNow.AddSeconds(6);
         stepIndexBefore = stepIndex;
+        // Capture the condition before sending the action, while this is still the step shown in the window.
+        var conditionCode = synth->AtkValuesCount > 12 ? synth->AtkValues[12].Int : -1;
+        var observedCondition = (uint)conditionCode <= (int)CraftCondition.Robust ? ((CraftCondition)conditionCode).ToString() : "unknown";
         actionPending = GameState.Use(type, id);
-        DebugLog.Write("crafter", $"step {actionIndex + 1}/{rotation.Count} {CurrentAction} ({id}){(fallback ? " fallback" : "")}: {(actionPending ? "sent" : "not sent")}");
+        DebugLog.Write("crafter", $"step {actionIndex + 1}/{rotation.Count} {CurrentAction} ({id}){(fallback ? " fallback" : "")}: {(actionPending ? "sent" : "not sent")}; window step {stepIndex}, condition {observedCondition}");
         if (raphaelId == StellarSteadyHand && !actionPending) FinishWithoutSteadyHand();
         if (actionPending) actionsUsed++;
         awaitingSteadyHand = actionPending && raphaelId == StellarSteadyHand;
@@ -1502,6 +1505,9 @@ internal sealed unsafe class Crafter
         }
         var name = core.Plans.Catalog!.ItemName(Current!.Recipe.ItemId);
         log(L($"Crafted {name} ({doneThisJob} of {Current.Crafts})."), false);
+        var latestQuality = seenStep > stepIndexBefore ? seenQuality : -1;
+        DebugLog.Write("crafter", $"quality evidence: recipe {Current.Recipe.RecipeId}, planned {rotationQuality}, "
+            + $"recipe maximum {planned?.MaxQuality ?? -1}, last observed {seenQuality} at step {seenStep}, confirmed final {latestQuality}");
         if (watch is { } w)
         {
             watch = null;
