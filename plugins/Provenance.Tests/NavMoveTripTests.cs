@@ -1870,6 +1870,35 @@ public class NavMoveTripTests
 
     // ---- Links ----
 
+    [Theory]
+    [InlineData(3.5f, false)]
+    [InlineData(3f, false)]
+    [InlineData(9f, true)]
+    public void SolutionNinePadStartsBeforeTheWalkReachesItsCentre(float distance, bool missedRide)
+    {
+        var pad = Assert.Single(ZoneLinks.Of(new LinkTable([], []), 1186), p => p.Id == 10611851);
+        var sim = new Sim { At = pad.From - Vector3.UnitX * 10 };
+        var goal = pad.To + Vector3.UnitX * 10;
+        var trip = Started(sim, Request(goal), new TripPlan([
+            new TripLeg(LegKind.Walk, [sim.At, pad.From]), TripLeg.Taking(pad),
+            new TripLeg(LegKind.Walk, [pad.To, goal])], false, "", null));
+        Assert.True(sim.Step(trip).Move);
+        sim.At = pad.From - Vector3.UnitX * distance;
+        var step = sim.Step(trip);
+        if (distance > 3.2f)
+        {
+            sim.At = missedRide ? pad.To : pad.From + Vector3.UnitY * 4;
+            step = sim.Step(trip);
+        }
+        Assert.False(step.Move);
+        Assert.Equal(TripPhase.Link, trip.Phase);
+        sim.At = pad.To;
+        Assert.Same(pad, sim.Step(trip).Take);
+        trip.LinkTaken(sim.T, sim.At);
+        sim.Run(trip, 10);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+    }
+
     private static readonly NavLink Lift = new(131092, 128, LinkTableKind.Lift, new LinkHolder(LinkTrigger.Npc, 1003597), new Vector3(0, 0, 10), new Vector3(0, 90, 10),
         131092, 0, 0, 0, Array.Empty<uint>(), false, 0, false, 0, "");
 

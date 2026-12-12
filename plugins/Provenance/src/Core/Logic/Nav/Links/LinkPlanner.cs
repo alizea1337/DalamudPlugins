@@ -150,7 +150,7 @@ public static class LinkPlanner
 
         // From a network's stop, on along the same network is never worth it (it goes to any stop at once).
         bool May(int node, int l)
-            => !settled[l + 1] && (node == 0 || links[node - 1].Warp != 0 || links[l].Warp != 0 || links[l].Kind != links[node - 1].Kind);
+            => !settled[l + 1] && (node == 0 || links[node - 1].Stop == 0 || links[l].Stop == 0 || links[l].Kind != links[node - 1].Kind);
 
         void Expand(int node)
         {

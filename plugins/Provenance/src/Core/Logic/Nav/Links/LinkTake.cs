@@ -162,6 +162,16 @@ public sealed class LinkTake
     public LinkStep Tick(LinkSense s)
     {
         if (end is { } over) return over;
+        // The pad carries the character continuously. No interaction, window or single-frame jump.
+        if (link.Holder.Type == LinkTrigger.Pad)
+        {
+            if (s.Fighting) return Interrupted(L($"A fight started at {link.What}; it wasn't taken"));
+            if (!s.Loading && !s.SceneBusy && !s.Occupied && Vector3.Distance(s.Position, link.To) <= 2)
+                return new LinkStep(LinkAct.Wait, Done: true);
+            return s.Time - start >= 15
+                ? Bad(L($"Taking {link.What} at {NavText.Where(link.From)} took too long"))
+                : LinkStep.Wait;
+        }
         var dt = Math.Max(0, s.Time - lastSeen);
         lastSeen = s.Time;
         if (waitingForScene)

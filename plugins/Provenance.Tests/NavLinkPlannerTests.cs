@@ -93,6 +93,17 @@ public class NavLinkPlannerTests
         => LinkPlanner.Plan(walks, from, to, 1f, links, CancellationToken.None).GetAwaiter().GetResult();
 
     [Fact]
+    public void SolutionNineCanChainTheReturnFromRecreationAndTheNorthboundPad()
+    {
+        var walks = new FakeWalks { Open = (a, b) => MathF.Abs(a.Y - b.Y) < 5 };
+        var pads = ZoneLinks.Of(new LinkTable([], []), 1186);
+        var plan = Plan(walks, new(250, 60, 0), new(0, 38, -220), pads.ToArray());
+
+        var route = Assert.IsType<LinkRoute>(plan.Route);
+        Assert.Equal(new uint[] { 10611861, 10611862 }, route.Links.Select(l => l.Id));
+    }
+
+    [Fact]
     public void AWalkThatIsShortestNeedsNoLink()
     {
         var walks = new FakeWalks();

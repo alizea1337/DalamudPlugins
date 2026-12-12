@@ -11,6 +11,35 @@ namespace Provenance.Tests;
 /// </summary>
 public class NavLinkTakeTests
 {
+    [Fact]
+    public void SolutionNinePadsWorkWithoutHoldersOrDialoguesAndWaitForTheLanding()
+    {
+        var table = new LinkTable([], []);
+        var pads = LinkOffer.Usable(ZoneLinks.Of(table, 1186), new LinkFacts { HolderMissing = _ => true });
+        Assert.Equal(4, pads.Count);
+        Assert.Empty(ZoneLinks.Of(table, 1185));
+        var east = Assert.Single(pads, p => p.From == new Vector3(146.6f, .55f, 5));
+        Assert.Equal(new Vector3(220, 60.7f, 5), east.To);
+        Assert.Contains(pads, p => p.From.X == 220 && p.From.Z == -5 && p.To.X == 146.6f);
+        Assert.Contains(pads, p => p.From.Z == -117 && p.To.Z == -170);
+        Assert.Contains(pads, p => p.From.Z == -170 && p.To.Z == -117);
+        var game = new Game { At = east.From, Holder = false };
+        var take = new LinkTake(east, 0, game.At);
+        Assert.Equal(LinkStep.Wait, game.Step(take));
+        game.At = east.To - new Vector3(3, -3, 0);
+        game.T = 3;
+        Assert.Equal(LinkStep.Wait, game.Step(take));
+        game.At = east.To;
+        game.Busy = true;
+        Assert.Equal(LinkStep.Wait, game.Step(take));
+        game.Busy = false;
+        Assert.True(game.Step(take).Done);
+        var stuck = new LinkTake(east, 0, east.From);
+        game.At = east.From;
+        game.T = 16;
+        Assert.True(game.Step(stuck).Bad);
+    }
+
     private const double Frame = 1 / 30.0;
     private const ulong HolderInstance = 42;
 

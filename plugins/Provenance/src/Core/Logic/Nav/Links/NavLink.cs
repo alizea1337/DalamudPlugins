@@ -81,7 +81,20 @@ public static class ZoneLinks
                 }
             }
         }
+        // Solution Nine has no Warp rows for these rides. LVD_Path in the installed zone layout
+        // pairs each trigger (49) with a path (65) and a landing (40). Return pads are offset.
+        if (territory == 1186)
+        {
+            Pad(10611851, new(146.6f, .55f, 5), new(220, 60.7f, 5));
+            Pad(10611861, new(220, 60.7f, -5), new(146.6f, .55f, -5));
+            Pad(10611862, new(5, .5f, -117), new(5, 36.7f, -170));
+            Pad(10611864, new(-5, 36.7f, -170), new(-5, .5f, -117));
+        }
         return links;
+
+        void Pad(uint instance, Vector3 from, Vector3 to)
+            => links.Add(new NavLink(instance, territory, LinkTableKind.Lift, new(LinkTrigger.Pad, instance),
+                from, to, 0, 0, 0, 0, [], false, 0, false, 0, ""));
     }
 
     /// <summary>A network link's number: the same on every PC, its top bit set so it never meets a warp's row.</summary>

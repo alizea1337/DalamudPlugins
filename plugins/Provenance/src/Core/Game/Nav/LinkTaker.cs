@@ -51,7 +51,7 @@ internal sealed unsafe class LinkTaker
         var me = Services.Objects.LocalPlayer;
         var c = Services.Condition;
         var window = Window(out var menu);
-        var holder = window == LinkWindow.None ? LinkHolders.Find(link) : null;
+        var holder = window == LinkWindow.None && link.Holder.Type != LinkTrigger.Pad ? LinkHolders.Find(link) : null;
         var events = EventFramework.Instance();
         if (events == null) return new LinkStep(LinkAct.Wait, Failure: L("The game's event data is unavailable."), Retryable: true);
         var sense = new LinkSense(now, me?.Position ?? Vector3.Zero,

@@ -61,7 +61,7 @@ public static class LinkOffer
             if (l.Grade > 0 && !(f.Grade is { } grade && grade >= l.Grade)) continue;
             if (l.Kind == LinkTableKind.Shard && (!f.Attuned(l.FromStop) || !l.ToGate && !f.Attuned(l.Stop))) continue;
             if (l.Kind == LinkTableKind.HousingShard && f.HousingAttuned(l.Place) == false) continue;
-            if (f.HolderMissing(l)) continue;
+            if (l.Holder.Type != LinkTrigger.Pad && f.HolderMissing(l)) continue;
             usable.Add(l);
         }
         return usable;

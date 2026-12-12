@@ -41,6 +41,8 @@ public enum LinkTrigger : byte
     Object,
     /// <summary>An aetheryte or aethernet shard (<c>Aetheryte</c> row).</summary>
     Aetheryte,
+    /// <summary>A floor trigger in the zone layout. Walking onto it starts the ride.</summary>
+    Pad,
 }
 
 /// <summary>The thing interacted with: its kind and its row (the object table's base id in game).</summary>
