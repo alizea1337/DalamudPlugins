@@ -491,6 +491,8 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
         if (flight.Points[0] != position && flight.Points.Count > 2)
         {
             var p = flight.Points;
+            // Without a ramp, p[1] is the snapped departure. Its pin protects take-off
+            // shaping and need not pull a moving character back along this segment.
             if (OnSegment(position, p[1], p[2], 0.6f)) first = 2;
             else if (flight.Mode == AirMode.Fly && airClear != null)
             {
@@ -500,7 +502,8 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
                 else if (lastAir >= 3 && Vector3.Dot(position - p[2], p[2] - p[1]) >= 0
                     && OnSegment(position, p[2], p[3], drift))
                 {
-                    // A required corner stays on the route even if we drifted past it.
+                    // Return to a required corner even after flying past it. The drift allowance
+                    // bounds distance across the segment, not how far along it we have travelled.
                     var join = flight.Pinned.Contains(2) && flight.FirstDirection != p[2] ? 2 : 3;
                     if (airClear(position, p[join])) first = join;
                 }
@@ -1557,10 +1560,15 @@ public static class TripPlanner
         {
             var walk = await maps.Walk(from, to, cancel).ConfigureAwait(false);
             if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return new LinkWalkAnswer(null, walk.Status == NavStatus.NotReady);
-            // The marker can lie directly under the lift platform. Another holder at those
-            // coordinates still needs its own approach, even if the map found a substitute floor.
-            var onLift = boarding?.Kind is LinkTableKind.Lift or LinkTableKind.Elevator
-                && ground.Corners.Count > 0 && Flat(ground.Corners[^1], to) <= 0.05f;
+            // A complete walk can end on a different deck. Only board directly over a lift
+            // marker when the platform is still within reach of the holder.
+            var onLift = false;
+            if (boarding is { IsLift: true } && ground.Corners.Count > 0 && ground.End is PathEnd.Complete or PathEnd.Unreachable)
+            {
+                var end = ground.Corners[^1];
+                if (MathF.Abs(end.Y - to.Y) > LinkPlanner.HolderReach) return default;
+                onLift = Flat(end, to) <= 0.05f;
+            }
             var (onFoot, reason, passing) = Judge(ground, to, range, maps, boarding == null ? rise : BesideRise,
                 holder: boarding?.From, onLift: onLift);
             if (!onFoot && boarding == null && reason == ClosedGate) GoalBehindGate = true;

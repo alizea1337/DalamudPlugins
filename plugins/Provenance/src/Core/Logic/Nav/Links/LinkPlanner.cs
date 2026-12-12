@@ -117,12 +117,12 @@ public static class LinkPlanner
     private static async Task<LinkRoutePlan> Search(WalkQueries walks, Vector3 from, Vector3 to, float range, IReadOnlyList<NavLink> links,
         float[] costs, CancellationToken cancel, bool avoidRepeated, float ceiling)
     {
-        // The spots links are taken at: one per holder and place.
+        // Share an approach only when the holder, place and boarding rule agree.
         var spots = new List<(Vector3 At, List<int> Links)>();
-        var spotOf = new Dictionary<(LinkHolder, Vector3), int>();
+        var spotOf = new Dictionary<(LinkHolder, Vector3, bool IsLift), int>();
         for (var i = 0; i < links.Count; i++)
         {
-            var key = (links[i].Holder, links[i].From);
+            var key = (links[i].Holder, links[i].From, links[i].IsLift);
             if (!spotOf.TryGetValue(key, out var s))
             {
                 s = spots.Count;

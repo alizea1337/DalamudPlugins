@@ -38,6 +38,28 @@ public class NavGroundlessGoalTests
         Assert.True(path.Corners[^1].X < 0);
     }
 
+    [Fact]
+    public async Task ACompleteWalkToTheUpperDeckCannotBoardTheLiftBelowIt()
+    {
+        // The lower deck stops short of the marker, so the closest mapped floor is directly above it.
+        var scene = new ZoneScene.Builder()
+            .Floor(-10, -5, -5, 5, 0)
+            .Floor(-10, -5, 10, 5, 3.6f).Build();
+        using var ground = Ground(scene);
+        var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
+        var from = new Vector3(-5, 3.6f, 0);
+        var lift = new NavLink(1, 1, LinkTableKind.Lift, new(LinkTrigger.Pad, 1), Vector3.Zero,
+            new Vector3(230, 0, 0), 0, 0, 0, 0, [], false, 0, false, 0, "");
+        var approach = ground.FindPath(from, lift.From);
+        Assert.Equal(PathEnd.Complete, approach.End);
+        Assert.True(Across(approach.Corners[^1], lift.From) <= 0.05f);
+        Assert.True(approach.Corners[^1].Y - lift.From.Y > LinkPlanner.HolderReach);
+
+        var walks = new TripPlanner.MapWalks(maps, TripPlanner.BesideRise);
+        var boarding = await walks.WalkToHolder(from, lift, LinkPlanner.HolderReach, 0, default);
+        Assert.Null(boarding.Way);
+    }
+
     [Theory]
     [InlineData(2.2f)]
     [InlineData(2.7f)]
@@ -70,6 +92,14 @@ public class NavGroundlessGoalTests
         // A lift departing at the same position must not lend its boarding rule to the crystal.
         var shared = await TripPlanner.Plan(maps, request, default, [crystal, lift with { To = request.From }]);
         Assert.NotNull(shared.Failure);
+
+        // Even a single holder can offer rides with different boarding rules. Only the lift is usable.
+        var other = lift with { Id = 2, Kind = LinkTableKind.Teleporter };
+        var liftFirst = await TripPlanner.Plan(maps, request, default, [lift with { To = request.From }, other]);
+        Assert.NotNull(liftFirst.Failure);
+        var liftLast = await TripPlanner.Plan(maps, request, default, [other with { To = request.From }, lift]);
+        Assert.Null(liftLast.Failure);
+        Assert.Contains(liftLast.Legs, leg => leg.Link == lift);
     }
 
     [Theory]

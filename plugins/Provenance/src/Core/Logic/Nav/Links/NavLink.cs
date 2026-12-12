@@ -31,6 +31,8 @@ public sealed record NavLink(uint Id, uint Territory, LinkTableKind Kind, LinkHo
     /// </summary>
     public float Cost => NavFilter.InteractionSeconds(LinkTable.GroundKind(Kind)) * NavFilter.RunSpeed;
 
+    internal bool IsLift => LinkTable.GroundKind(Kind) == LinkKind.Lift;
+
     /// <summary>A network's stop gone to is only arrived at (a town's gate or landing): nothing there to attune.</summary>
     public bool ToGate { get; init; }
 

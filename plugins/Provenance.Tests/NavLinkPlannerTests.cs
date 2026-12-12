@@ -125,6 +125,20 @@ public class NavLinkPlannerTests
     }
 
     [Fact]
+    public async Task AHolderSharesOneWalkPerBoardingRule()
+    {
+        var walks = new FakeWalks { Open = (_, _) => false };
+        var lift = Link(1, new(5, 0, 0), new(90, 0, 0));
+        var elevator = lift with { Id = 2, Kind = LinkTableKind.Elevator };
+        var ferry = lift with { Id = 3, Kind = LinkTableKind.Ferry };
+        var transporter = lift with { Id = 4, Kind = LinkTableKind.Teleporter };
+
+        await LinkPlanner.Plan(walks, Vector3.Zero, new(100, 0, 0), 1f, [lift, elevator, ferry, transporter], default);
+
+        Assert.Equal(2, walks.Asked.Count(pair => pair.Item2 == lift.From));
+    }
+
+    [Fact]
     public void ALiftIsTakenWhenItSavesMoreThanItsRideTakes()
     {
         var route = UpTheCliff(600)!;
