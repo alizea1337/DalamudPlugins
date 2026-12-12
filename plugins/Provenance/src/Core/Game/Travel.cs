@@ -1554,7 +1554,7 @@ internal sealed unsafe partial class Travel
         => Teleporter.Unlocked().Where(d => d.TerritoryId == zone && d.Estate == null).ToList();
 
     /// <summary>The aetherytes as the teleport choice takes them: id, name, where it stands (from the game's data) and the price now.</summary>
-    private static List<TeleportOption> Options(IEnumerable<Teleporter.Destination> aetherytes)
+    internal static List<TeleportOption> Options(IEnumerable<Teleporter.Destination> aetherytes)
         => aetherytes.Select(d => new TeleportOption(d.AetheryteId, d.Name, Teleporter.Position(d.AetheryteId), d.GilCost)).ToList();
 
     /// <summary>The map's times for the teleport choice: asked of the navigator, from each place to <paramref name="goal"/> in the trip's zone.</summary>

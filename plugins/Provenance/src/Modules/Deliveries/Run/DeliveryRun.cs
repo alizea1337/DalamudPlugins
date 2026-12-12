@@ -28,7 +28,7 @@ namespace Provenance.Modules.Deliveries.Run;
 /// </summary>
 internal sealed unsafe class DeliveryRun : IActivity
 {
-    private enum Step { Idle, Planning, Buy, Craft, Gather, Tour, Finished }
+    private enum Step { Idle, Planning, Buy, Craft, Gather, CompareRoutes, Tour, Finished }
     private enum Visit { Travel, SwitchJob, Talk, Menu, Pick, Fill, After, Leave }
 
     /// <summary>Rounds of plan, make and tour (each after rank-ups changed what the clients ask for).</summary>
@@ -68,6 +68,9 @@ internal sealed unsafe class DeliveryRun : IActivity
     // The tour.
     private List<(PlannedDelivery Delivery, int Count)> tour = new();
     private int tourIndex;
+    private DeliveryTour? routes;
+    private uint tourZone;
+    private Vector3 tourStart;
     private Visit visit;
     private int deliveredHere;
     private int usedBefore;
@@ -265,6 +268,8 @@ internal sealed unsafe class DeliveryRun : IActivity
 
     private void CancelWorkers()
     {
+        routes?.Dispose();
+        routes = null;
         travel.Cancel();
         shopper.Cancel();
         if (step == Step.Gather) { gatherer.Pause(); gatherer.Stop(); }
@@ -326,6 +331,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             {
                 case Step.Planning: TickPlanning(); break;
                 case Step.Buy: TickBuy(); break;
+                case Step.CompareRoutes: CompareRoutes(); break;
                 case Step.Tour: TickTour(); break;
             }
         }
@@ -539,6 +545,49 @@ internal sealed unsafe class DeliveryRun : IActivity
         tour = visits.ToList();
         tourIndex = 0;
         if (tour.Count == 0) { EndRound(); return; }
+        if (Services.Objects.LocalPlayer is { } player)
+        {
+            tourZone = here;
+            tourStart = player.Position;
+            var unlocked = Teleporter.Unlocked();
+            var saved = Travel.Landings?.Invoke();
+            var stops = tour.Select(v =>
+            {
+                var client = v.Delivery.Client;
+                var marker = new Vector2(client.Position.X, client.Position.Z);
+                var landing = saved == null ? null : SavedLandings.For(saved, client.Territory, marker);
+                return landing == null ? new DeliveryStop(client.Territory, client.Position)
+                    : new DeliveryStop(client.Territory, landing.Spot, 1.5f);
+            }).ToArray();
+            routes = new DeliveryTour(stops, here, tourStart, DateTime.UtcNow,
+                zone => new DeliveryEntry(Travel.Options(unlocked.Where(d => d.TerritoryId == zone && d.Estate == null
+                    && zone != Travel.Firmament)), Navigator.TimesIn(zone).TeleportSeconds),
+                (stop, from, cancel) => Navigator.TravelTimes(stop.Zone, stop.At, stop.Range, from, Travel.MayFlyIn(stop.Zone), cancel),
+                keepPriority: goal == DeliveryGoal.Achievements);
+            Status = L("Checking routes to delivery clients");
+            Go(Step.CompareRoutes);
+            return;
+        }
+        BeginTour();
+    }
+
+    private void CompareRoutes()
+    {
+        if (Services.ClientState.TerritoryType == tourZone && Services.Objects.LocalPlayer is { } player
+            && Vector3.DistanceSquared(player.Position, tourStart) <= 4f)
+        {
+            if (!routes!.TryFinish(DateTime.UtcNow, out var result)) return;
+            foreach (var i in result.Blocked)
+                Log(L($"Provenance's map shows no route to {tour[i].Delivery.Client.Name}. I'll check again in the area."), true);
+            tour = result.Order.Select(i => tour[i]).ToList();
+        }
+        routes?.Dispose();
+        routes = null;
+        BeginTour();
+    }
+
+    private void BeginTour()
+    {
         DeliveryWindow.HoldYesAlready(true);
         Go(Step.Tour);
         BeginVisit();
@@ -556,7 +605,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         sceneWaitOver = false;
         Log(L($"To {d.Client.Name}: {count}x {Catalog!.ItemName(d.Request.Item.ItemId)}."), false);
         travel.GoTo(d.Client.Name, d.Client.Territory, new Vector2(d.Client.Position.X, d.Client.Position.Z), 3.5f,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == d.Client.NpcId)?.Position, variedEnd: true);
+            () => Interact.Nearest(ObjectKind.EventNpc, id => id == d.Client.NpcId)?.Position, height: d.Client.Position.Y, variedEnd: true);
         visit = Visit.Travel;
     }
 
