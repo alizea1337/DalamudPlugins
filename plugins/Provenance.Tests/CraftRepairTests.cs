@@ -32,4 +32,38 @@ public sealed class CraftRepairTests
         Assert.Equal(RepairReadiness.Wait, repair.Check(Start.AddSeconds(1.4), false, false, false, true));
         Assert.Equal(RepairReadiness.TimedOut, repair.Check(Start.AddMinutes(5).AddSeconds(1), false, true, false, false));
     }
+
+    [Fact]
+    public void Repair_after_the_last_confirmed_item_then_advance_without_repeating_it()
+    {
+        Assert.Equal(RepairStep.Repair, CraftRepair.Next(20, 19.9f, recipeDone: true, queued: false, timedOut: false));
+        Assert.Equal(RepairStep.NextRecipe, CraftRepair.Next(20, 100, recipeDone: true, queued: false, timedOut: false));
+        Assert.Equal(RepairStep.NextRecipe, CraftRepair.Next(20, 100, recipeDone: true, queued: true, timedOut: false));
+    }
+
+    [Fact]
+    public void When_repeating_only_below_threshold_gear_needs_a_repair()
+    {
+        Assert.Equal(RepairStep.Repair, CraftRepair.Next(20, 19, recipeDone: false, queued: false, timedOut: false));
+        Assert.Equal(RepairStep.Ready, CraftRepair.Next(20, 20, recipeDone: false, queued: false, timedOut: false));
+        Assert.Equal(RepairStep.Ready, CraftRepair.Next(0, 0, recipeDone: false, queued: false, timedOut: false));
+        Assert.Equal(RepairStep.Ready, CraftRepair.Next(20, 100, recipeDone: false, queued: false, timedOut: true));
+    }
+
+    [Fact]
+    public void Missing_dark_matter_after_the_last_craft_warns_without_failing_the_finished_order()
+    {
+        Assert.Equal(RepairStep.Warn, CraftRepair.Next(20, 1, recipeDone: true, queued: false, timedOut: true));
+        Assert.Equal(RepairStep.Fail, CraftRepair.Next(20, 1, recipeDone: true, queued: true, timedOut: true));
+        Assert.Equal(RepairStep.Fail, CraftRepair.Next(20, 1, recipeDone: false, queued: false, timedOut: true));
+    }
+
+    [Fact]
+    public void Resuming_with_other_gear_or_on_a_mount_never_defers_a_finished_job()
+    {
+        Assert.True(CraftRepair.SkipFinal(recipeDone: true, sameJob: false, mounted: false));
+        Assert.True(CraftRepair.SkipFinal(recipeDone: true, sameJob: true, mounted: true));
+        Assert.False(CraftRepair.SkipFinal(recipeDone: false, sameJob: true, mounted: true));
+        Assert.False(CraftRepair.SkipFinal(recipeDone: true, sameJob: true, mounted: false));
+    }
 }

@@ -50,7 +50,7 @@ internal sealed record CraftJob(RecipeInfo Recipe, int Crafts, bool Hq, int? Qua
 /// </summary>
 internal sealed unsafe class Crafter
 {
-    private enum Step { Idle, NextRecipe, LeaveStance, SwitchJob, Repair, Materia, Consumables, Solve, OpenRecipe, Ingredients, Synthesize, Acting, WaitResult, Paused, WaitingForReadyRecipe, Finished, Failed }
+    private enum Step { Idle, NextRecipe, LeaveStance, SwitchJob, Repair, Materia, Consumables, Solve, OpenRecipe, Ingredients, Synthesize, Acting, WaitResult, AfterCraft, Paused, WaitingForReadyRecipe, Finished, Failed }
 
     private const uint BasicSynthesis = 100001;
     private const uint RepairAction = 6;
@@ -338,7 +338,7 @@ internal sealed unsafe class Crafter
         {
             if (serving?.Expired(DateTime.UtcNow) == true) serving = null;
             preClickReplans = 0;
-            var next = Current != null && doneThisJob < Current.Crafts ? Step.SwitchJob : Step.NextRecipe;
+            var next = Current == null ? Step.NextRecipe : doneThisJob < Current.Crafts ? Step.SwitchJob : Step.AfterCraft;
             if (step == Step.LeaveStance) afterLeave = next;
             else Go(next);
         }
@@ -421,14 +421,20 @@ internal sealed unsafe class Crafter
                 Pause();
                 return;
             }
-            // A synthesis already in progress must finish before changing jobs, closing the notebook
-            // or touching Repair. Our own Acting and WaitResult steps must keep running.
-            if (step is Step.SwitchJob or Step.LeaveStance or Step.Repair && WaitForSynthesis()) return;
             // Crafting: the serve process stays (it ends a few minutes after the last tick in a pause, and when the run stops).
             if (serveKey != null && !WaitingForReadyRecipe)
             {
                 if (!core.Config.Crafting.ReactToConditions) DropReplanner("adapting to crafting conditions was turned off");
                 else if (!raphael.Server.KeepAlive(serveKey)) raphael.Server.Prepare(serveRequest!, serveSim!, serveKey);
+            }
+            // Our own Acting and WaitResult steps keep running until the result is confirmed.
+            if (step is Step.SwitchJob or Step.LeaveStance or Step.Repair && WaitForSynthesis()) return;
+            if (step == Step.Repair && CraftRepair.SkipFinal(doneThisJob >= Current!.Crafts,
+                    GameState.CurrentJob == Current.Recipe.Job.ClassJobId(),
+                    Services.Condition[ConditionFlag.Mounted] || Services.Condition[ConditionFlag.InFlight]))
+            {
+                Go(Step.NextRecipe);
+                return;
             }
             if (DateTime.UtcNow < waitUntil) return;
             // Extraction is optional and has no current recipe to defer if dismounting fails.
@@ -467,6 +473,7 @@ internal sealed unsafe class Crafter
                 case Step.Synthesize: Synthesize(); break;
                 case Step.Acting: Acting(); break;
                 case Step.WaitResult: WaitResult(); break;
+                case Step.AfterCraft: AfterCraft(); break;
             }
         }
         catch (Exception e)
@@ -542,7 +549,7 @@ internal sealed unsafe class Crafter
     private bool WaitForSynthesis()
     {
         var now = DateTime.UtcNow;
-        if (now < waitUntil) return false;
+        if (now < waitUntil) return true;
         var ready = (repairGuard ??= new()).Check(now, result != null, Visible("Synthesis"), Visible("SynthesisSimple"),
             Services.Condition[ConditionFlag.ExecutingCraftingAction]);
         if (ready == RepairReadiness.Ready) return false;
@@ -614,7 +621,20 @@ internal sealed unsafe class Crafter
     private void Repair()
     {
         var threshold = core.Config.Crafting.RepairBelow;
-        if (threshold <= 0 || GameState.LowestGearCondition() >= threshold)
+        var condition = threshold > 0 ? GameState.LowestGearCondition() : 100;
+        var next = CraftRepair.Next(threshold, condition, doneThisJob >= Current!.Crafts, pending.Count != 0,
+            deadline != default && DateTime.UtcNow > deadline);
+        if (next is RepairStep.Fail or RepairStep.Warn)
+        {
+            CloseIfOpen("Repair");
+            var reason = L("Couldn't repair. Self-repair needs Dark Matter of a high enough grade in your bags.");
+            if (next == RepairStep.Fail) { Fail(reason); return; }
+            log(reason, true);
+            Go(Step.NextRecipe);
+            return;
+        }
+        if (next == RepairStep.NextRecipe) { CloseIfOpen("Repair"); Go(Step.NextRecipe); return; }
+        if (next == RepairStep.Ready)
         {
             CloseIfOpen("Repair");
             Go(Step.Consumables);
@@ -627,12 +647,7 @@ internal sealed unsafe class Crafter
             log(L($"Gear below {threshold}%; repairing."), false);
             deadline = DateTime.UtcNow.AddSeconds(15);
         }
-        if (DateTime.UtcNow > deadline)
-        {
-            CloseIfOpen("Repair");
-            Fail(L("Couldn't repair. Self-repair needs Dark Matter of a high enough grade in your bags."));
-            return;
-        }
+        if (Scene.Busy) { Wait(0.2); return; }
         // "Repair as many … using the following materials?" (Addon 863, 17221) and "… dark matter of a higher grade …
         // Proceed?" (14943): yes. Any other Yes/No is left for the player, and the repair stops with the reason.
         switch (Questions.Answer(RepairQuestions.Value))
@@ -1629,6 +1644,21 @@ internal sealed unsafe class Crafter
         if ((macro.Any(SpecialistActions.Contains) || rotation.Any(SpecialistActions.Contains)) && GameState.Delineations < DelineationsPerCraft) macro.Clear();
         if (pauseRequested) { Pause(); return; }
         Wait(0.6);
+        Go(Step.AfterCraft, keepWait: true);
+    }
+
+    private void AfterCraft()
+    {
+        if (pauseRequested) { Pause(); return; }
+        if (WaitForSynthesis()) return;
+        if (GameState.CurrentJob != Current!.Recipe.Job.ClassJobId())
+        {
+            Go(doneThisJob < Current.Crafts ? Step.SwitchJob : Step.NextRecipe);
+            return;
+        }
+        // Only a counted synthesis reaches this point, after the inventory and gear have had time to settle.
+        var threshold = core.Config.Crafting.RepairBelow;
+        if (threshold > 0 && CraftRepair.Due(threshold, GameState.LowestGearCondition())) { Go(Step.Repair); return; }
         // A dropped rotation (the mission's Steady Hand uses changed) is worked out again before the next craft.
         var next = doneThisJob >= Current.Crafts ? Step.NextRecipe
             : RefreshDue() ? Step.Consumables
