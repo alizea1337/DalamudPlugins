@@ -20,6 +20,20 @@ public sealed class HuntSpotsTests
     }
 
     [Fact]
+    public void Restarting_a_hunt_skips_the_failed_destination_until_its_cooldown_expires()
+    {
+        var failures = new HuntRouteFailures();
+        var now = DateTime.UnixEpoch;
+        var centre = new System.Numerics.Vector2(10, 20);
+        failures.Record(400, centre, now);
+
+        Assert.True(failures.Avoid(400, centre, now.AddMinutes(1)));
+        Assert.False(failures.Avoid(401, centre, now));
+        Assert.False(failures.Avoid(400, centre + System.Numerics.Vector2.One, now));
+        Assert.False(failures.Avoid(400, centre, now.AddMinutes(5)));
+    }
+
+    [Fact]
     public void A_spot_the_trip_cant_reach_at_the_players_height_is_tried_once_on_the_ground_above_then_left_for_good()
     {
         // 0.36.2 report: four Mists biast areas in The Churning Mists, each aimed at the floor nearest the character's height

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace Provenance.Core.Logic.Combat;
 
@@ -67,5 +68,20 @@ internal sealed class HuntSpots(int count)
             if (NoneReached || index >= count * Rounds) return false;
         } while (lost.Contains(Spot));
         return true;
+    }
+}
+
+/// <summary>Exhausted routes stay out of subsequent hunt orders for five minutes. Spawn centres come from the mob table.</summary>
+internal sealed class HuntRouteFailures
+{
+    private readonly List<(uint Territory, Vector2 Centre, DateTime Until)> failed = new();
+
+    public bool Avoid(uint territory, Vector2 centre, DateTime now)
+        => failed.Exists(f => f.Territory == territory && f.Centre == centre && now < f.Until);
+
+    public void Record(uint territory, Vector2 centre, DateTime now)
+    {
+        failed.RemoveAll(f => f.Until <= now || f.Territory == territory && f.Centre == centre);
+        failed.Add((territory, centre, now.AddMinutes(5)));
     }
 }

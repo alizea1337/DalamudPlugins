@@ -36,10 +36,9 @@ internal sealed unsafe class Hunter
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
     // A spawn area the map has no way to is left for the next one at once (0.37.0 report: the unsticking walked to and fro).
-    // A hunt is already in its destination zone when trying alternate spawn areas/floors. Do not spend gil to
-    // restart any of those routes inside the zone: a fresh Travel.GoTo would get a new teleport budget every time.
-    // The initial teleport into a different zone is unaffected.
-    private readonly Travel travel = new() { GiveUpOnMapAnswer = true, AllowInZoneTeleport = false };
+    private readonly Travel travel = new() { GiveUpOnMapAnswer = true };
+    private readonly HuntRouteFailures failedRoutes = new();
+    private bool firstTrip;
     private readonly Queue<HuntOrder> orders = new();
     private readonly HashSet<ulong> givenUp = new();
     private readonly Func<uint, int> count;
@@ -113,6 +112,7 @@ internal sealed unsafe class Hunter
         stanceSet = false;
         LeaveTarget();
         waitUntil = default;
+        firstTrip = true;
         spots = new(orders.Count > 0 ? Current.Spots.Count : 1);
         Go(HuntGoal.FirstStep(orders.Count));
         if (step == Step.NoOrders) Status = L("All monster drops in");
@@ -285,6 +285,7 @@ internal sealed unsafe class Hunter
                     // timeout or the player's stop is passed over as before, so a monster of one area isn't lost to it.
                     if (!travel.SpotOutOfReach || travel.StoppedByPlayer) { NextSpot(me); return; }
                     var above = OtherGroundAbove(Spot, me);
+                    if (spots.FromAbove || above <= 0) failedRoutes.Record(Spot.TerritoryId, Spot.Position, DateTime.UtcNow);
                     if (!spots.TravelFailed(above > 0)) { NoSpotLeft(); return; }
                     if (spots.FromAbove) DebugLog.Write("hunt", $"{Spot.Name}: trying the same spawn area again on the ground above its centre ({above:0.0} yalms up from the floor at the character's height)");
                     StartTravel();
@@ -344,7 +345,15 @@ internal sealed unsafe class Hunter
 
     private void StartTravel()
     {
+        var now = DateTime.UtcNow;
+        while (failedRoutes.Avoid(Spot.TerritoryId, Spot.Position, now))
+        {
+            if (!spots.TravelFailed(false)) { NoSpotLeft(); return; }
+        }
         var spot = Spot;
+        // A new order can take a useful shortcut. Retrying a floor or cycling areas cannot restart its teleport budget.
+        travel.AllowInZoneTeleport = firstTrip;
+        firstTrip = false;
         var height = spots.FromAbove && Services.ClientState.TerritoryType == spot.TerritoryId ? TopGround(spot.Position)?.Y : null;
         travel.GoTo(L($"{spot.Name} in {spot.PlaceName}"), spot.TerritoryId, spot.Position, Math.Clamp(spot.Radius * 0.5f, 10f, 40f), null, height);
         Go(Step.Travel);
@@ -530,6 +539,7 @@ internal sealed unsafe class Hunter
             log(kills == 1 ? L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fight.") : L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fights."), false);
             kills = 0;
         } while (orders.Count > 0 && Satisfied(Current));
+        firstTrip = true;
         spots = new(orders.Count > 0 ? Current.Spots.Count : 1);
         switch (HuntGoal.AfterCredit(orders.Count, pauseRequested, step == Step.Gear))
         {
