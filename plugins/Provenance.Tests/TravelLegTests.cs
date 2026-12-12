@@ -10,6 +10,15 @@ namespace Provenance.Tests;
 public class TravelLegTests
 {
     [Fact]
+    public void AlternateLaunchWalkAllowsSixSecondsButEndsAsSoonAsNavigationStops()
+    {
+        var start = DateTime.UnixEpoch;
+        Assert.True(TravelLeg.WaitForLaunchWalk(true, start, start.AddSeconds(5.9)));
+        Assert.False(TravelLeg.WaitForLaunchWalk(true, start, start.AddSeconds(6)));
+        Assert.False(TravelLeg.WaitForLaunchWalk(false, start, start.AddSeconds(1)));
+    }
+
+    [Fact]
     public void OnlyANearbyRaisedTargetMayBeCheckedFromBelowAfterTheWalk()
     {
         static bool Check(float rise, NavFailure? failure = null) =>

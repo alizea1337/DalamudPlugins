@@ -182,7 +182,7 @@ internal sealed unsafe partial class Travel
     private DateTime unstuckUntil;
     private bool checkedBelow;
     private bool triedLaunch;
-    private Vector3? otherLaunch;
+    private (Vector3 Spot, DateTime Started)? otherLaunch;
     private static readonly Random Rng = new();
 
     /// <summary>The last walk or flight target written to the debug log (a new line only for a new target).</summary>
@@ -462,6 +462,7 @@ internal sealed unsafe partial class Travel
 
     public void Cancel()
     {
+        otherLaunch = null;
         teleportClock.CutShort();
         teleportAsk?.Cancel();
         aethernetAsk?.Cancel();
@@ -801,11 +802,10 @@ internal sealed unsafe partial class Travel
         }
         if (otherLaunch is { } launch)
         {
-            if (Navigator.Busy && DateTime.UtcNow < unstuckUntil) return;
+            if (TravelLeg.WaitForLaunchWalk(Navigator.Busy, launch.Started, DateTime.UtcNow)) return;
             otherLaunch = null;
-            unstuckUntil = default;
             var failure = Navigator.Failure;
-            var reached = !Navigator.Busy && failure == null && Vector3.Distance(me, launch) <= 2f;
+            var reached = !Navigator.Busy && failure == null && Vector3.Distance(me, launch.Spot) <= 2f;
             Navigator.Stop();
             walkingTo = null;
             if (failure is { ByPlayer: true })
@@ -1003,8 +1003,7 @@ internal sealed unsafe partial class Travel
                             && Navigator.OpenGroundNear(me) is { } alternate
                             && MoveTo(alternate, false, mayMount: false, within: 1f))
                         {
-                            otherLaunch = alternate;
-                            unstuckUntil = DateTime.UtcNow.AddSeconds(4);
+                            otherLaunch = (alternate, DateTime.UtcNow);
                             Note($"{what}: take-off refused, walking to open ground at {Where(alternate)} once");
                             return;
                         }

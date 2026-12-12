@@ -117,6 +117,9 @@ internal sealed class TravelLeg(ulong? request = null)
         return (Owns(activeRequest) && !planning || completed) ? ground ?? followedGoal ?? guess : null;
     }
 
+    public static bool WaitForLaunchWalk(bool busy, DateTime started, DateTime now)
+        => busy && now - started < TimeSpan.FromSeconds(6);
+
     public static bool CheckFromBelow(Vector3 me, Vector3 target, float maxRise, NavFailure? failure)
         => failure is null or { MapAnswer: true, ByPlayer: false, Retryable: false }
             && target.Y - me.Y > maxRise && Vector3.DistanceSquared(me, target) <= 25f;
