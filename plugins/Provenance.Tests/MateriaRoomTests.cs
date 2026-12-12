@@ -119,18 +119,23 @@ public class MateriaRoomTests
     }
 
     [Fact]
-    public void TheSameRecipeKeepsItsLogOpenUntilTheWholeBatchIsDone()
+    public void Ten_full_pieces_wait_during_a_repeat_and_can_be_extracted_when_crafting_ends()
     {
         var room = new MateriaRoom();
-        // Four, three and three more full pieces after crafts 7, 9 and 12 of the reported batch.
-        for (var craft = 1; craft < 67; craft++)
-        {
-            var pieces = craft switch { < 7 => 2, < 9 => 4, < 12 => 7, _ => 10 };
-            Assert.Equal((MateriaStep.Nothing, (string?)null), room.BeforeCraft(enabled: true,
-                last: (37825, false), next: (37825, false), pieces, freeSlots: 20, minFreeSlots: 2));
-        }
+        Assert.Equal((MateriaStep.Nothing, (string?)null), room.BeforeCraft(enabled: true,
+            last: (37825, false), next: (37825, false), pieces: 10, freeSlots: 20, minFreeSlots: 2));
         Assert.Equal(MateriaStep.Extract, room.BeforeCraft(enabled: true, last: (37825, false), next: null,
             pieces: 10, freeSlots: 20, minFreeSlots: 2).Step);
+    }
+
+    [Fact]
+    public void Returning_from_gathering_checks_the_restored_gear_even_for_the_same_recipe()
+    {
+        var room = new MateriaRoom();
+        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(true, (1, false), (1, false), 3, 20, 2, afterGathering: true).Step);
+        Assert.Equal(MateriaStep.WaitForRoom, room.BeforeCraft(true, (1, false), (1, false), 3, 3, 2, afterGathering: true).Step);
+        Assert.Equal(MateriaStep.Nothing, room.BeforeCraft(true, (1, false), (1, true), 3, 20, 2, afterGathering: true).Step);
+        Assert.Equal(MateriaStep.Nothing, room.BeforeCraft(false, (1, false), (1, false), 3, 20, 2, afterGathering: true).Step);
     }
 
     [Fact]

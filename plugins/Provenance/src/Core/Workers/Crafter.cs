@@ -192,11 +192,7 @@ internal sealed unsafe class Crafter
 
     /// <summary>Materia extraction between crafts: the gatherer's, with its bag-space rule.</summary>
     private readonly Gathering.Upkeep extraction;
-    /// <summary>An extraction that couldn't start or left gear at 100% isn't tried again before this (no leaving the log every craft).</summary>
-    private DateTime materiaRetryAt;
-    /// <summary>Last confirmed craft in this queue. Adjacent HQ and ordinary jobs can share its recipe.</summary>
-    private CraftJob? lastCraft;
-    private static readonly TimeSpan MateriaRetry = TimeSpan.FromMinutes(5);
+    private CraftMateria materia = new();
 
     /// <summary>Extracting materia between crafts right now: the bags change under it, and it keeps above the free-slot limit itself.</summary>
     public bool ExtractingMateria => extraction.Extracting;
@@ -272,7 +268,7 @@ internal sealed unsafe class Crafter
         reservedHq = keepHq;
         EndLanding();
         extraction.Cancel();
-        lastCraft = null;
+        materia = new();
         pending.Clear();
         availability.Begin(betweenWindows);
         History.Clear();
@@ -501,7 +497,7 @@ internal sealed unsafe class Crafter
             }
             // Check the outgoing gear before switching jobs. Leave the next recipe queued so a pause
             // or a change in bag space during extraction cannot bypass its material check.
-            if (lastCraft != null && Missing(next) == null && MateriaNow(next)) { Go(Step.Materia); return; }
+            if (Missing(next) == null && MateriaNow(next)) { Go(Step.Materia); return; }
             pending.Remove(next);
             Current = next;
             doneThisJob = 0;
@@ -559,7 +555,7 @@ internal sealed unsafe class Crafter
         if (equipped == job)
         {
             if (deadline != default) Wait(0.8);
-            Go(Step.Repair, keepWait: deadline != default);
+            Go(materia.AfterGathering && !Current.Cosmic ? Step.Materia : Step.Repair, keepWait: deadline != default);
             return;
         }
         if (equipped != 0 && (InStanceOrLog || Visible("Synthesis")))
@@ -633,18 +629,19 @@ internal sealed unsafe class Crafter
 
     private static bool MountedOrFlying => Services.Condition[ConditionFlag.Mounted] || Services.Condition[ConditionFlag.InFlight];
 
-    // A gathering window may have changed the equipped gear since the last craft.
     private bool MateriaNow(CraftJob? next = null)
-        => lastCraft is { } last && DateTime.UtcNow >= materiaRetryAt && GameState.CurrentJob == last.Recipe.Job.ClassJobId()
-            && !MountedOrFlying
-            && extraction.MateriaDueBeforeCraft((last.Recipe.RecipeId, last.Cosmic),
-                next == null ? null : (next.Recipe.RecipeId, next.Cosmic));
+    {
+        if (materia.EligibleLast(DateTime.UtcNow, GameState.CurrentJob, Current?.Recipe.Job.ClassJobId()) is not { } last)
+            return false;
+        if (MountedOrFlying) return false;
+        return extraction.MateriaDueBeforeCraft(last, next == null ? null : (next.Recipe.RecipeId, next.Cosmic),
+            afterGathering: Current != null);
+    }
 
     private void AfterMateria()
     {
-        lastCraft = null;
         if (pauseRequested) Pause();
-        else Go(Step.NextRecipe);
+        else Go(Current == null ? Step.NextRecipe : Step.Repair);
     }
 
     private void EndOfQueue()
@@ -662,15 +659,17 @@ internal sealed unsafe class Crafter
             // Mounting can finish between starting extraction and its first tick.
             extraction.Tick(yieldAfterPiece: leaveStanceOnPause || MountedOrFlying);
             if (extraction.MateriaPending) { Status = extraction.Status; return; }
-            if (Gathering.Upkeep.FullySpiritbonded() > 0) materiaRetryAt = DateTime.UtcNow + MateriaRetry;
+            materia.End(DateTime.UtcNow, Gathering.Upkeep.FullySpiritbonded() > 0);
             AfterMateria();
             return;
         }
-        if (!MateriaNow()) { AfterMateria(); return; }
+        // NextRecipe already compared the queued recipe when checking outgoing gear. A restored
+        // crafter has a Current recipe instead, which still needs its mission check.
+        if (!MateriaNow(Current)) { AfterMateria(); return; }
         if (InStanceOrLog || Visible("Synthesis")) { afterLeave = Step.Materia; Go(Step.LeaveStance); return; }
         if (extraction.BeginMateria()) { Status = extraction.Status; return; }
         DebugLog.Write("crafter", "materia extraction couldn't start (combat, a mount or the crafting stance); trying again later");
-        materiaRetryAt = DateTime.UtcNow + MateriaRetry;
+        materia.End(DateTime.UtcNow, piecesLeft: true);
         AfterMateria();
     }
 
@@ -1553,7 +1552,7 @@ internal sealed unsafe class Crafter
             default: Fail(L("Couldn't confirm the craft result. Check the item before starting again."), reviewResult: true); return;
         }
         EndResultWatch();
-        lastCraft = Current;
+        materia.Confirmed(Current!.Recipe.RecipeId, Current.Recipe.Job.ClassJobId(), Current.Cosmic);
         doneThisJob++;
         CraftsDone++;
         CurrentAction = "";
@@ -2169,6 +2168,7 @@ internal sealed unsafe class Crafter
 
     private void Pause()
     {
+        if (leaveStanceOnPause && availability.BetweenWindows) materia.HandBack();
         EndLanding();
         if (leaveStanceOnPause && (InStanceOrLog || Visible("Synthesis")))
         {

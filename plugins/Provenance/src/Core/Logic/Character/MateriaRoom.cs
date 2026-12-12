@@ -24,16 +24,17 @@ public sealed class MateriaRoom
     private bool noted;
 
     /// <summary>
-    /// Leave the log for extraction only between recipes or at the end of the batch.
+    /// Leave the log for extraction only when the recipe changes or crafting ends.
     /// Cosmic Exploration missions run on their own clock and are never interrupted for materia.
     /// </summary>
     /// <param name="enabled">"Extract materia" is on and the extraction quest is done.</param>
     /// <param name="last">The last successful craft, including across adjacent HQ and ordinary jobs.</param>
-    /// <param name="next">The next craft, or null at the end of the queue.</param>
+    /// <param name="next">The next craft, or null when crafting ends.</param>
+    /// <param name="afterGathering">The log already closed for a gathering or fishing window.</param>
     public (MateriaStep Step, string? Note) BeforeCraft(bool enabled, (uint Id, bool Cosmic) last, (uint Id, bool Cosmic)? next,
-        int pieces, int freeSlots, int minFreeSlots)
+        int pieces, int freeSlots, int minFreeSlots, bool afterGathering = false)
     {
-        if (!enabled || last.Cosmic || next?.Cosmic == true || last.Id == next?.Id) return (MateriaStep.Nothing, null);
+        if (!enabled || last.Cosmic || next?.Cosmic == true || !afterGathering && last.Id == next?.Id) return (MateriaStep.Nothing, null);
         return Next(pieces, freeSlots, minFreeSlots);
     }
 
