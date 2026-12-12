@@ -30,8 +30,8 @@ public interface ILinkWalks
     /// A walk to a link's holder: as <see cref="Walk"/>, and for a holder that stands on no ground of its own (a town's crystal on
     /// its wide base) one that ends on ground within <paramref name="standInReach"/> of it across instead; 0: no such walk.
     /// </summary>
-    Task<LinkWalkAnswer> WalkToHolder(Vector3 from, Vector3 holder, float range, float standInReach, CancellationToken cancel)
-        => Walk(from, holder, range, cancel);
+    Task<LinkWalkAnswer> WalkToHolder(Vector3 from, NavLink link, float range, float standInReach, CancellationToken cancel)
+        => Walk(from, link.From, range, cancel);
 }
 
 /// <summary>A way through a zone: walk, link, walk … walk (one walk more than links; a walk may be nothing at all).</summary>
@@ -101,14 +101,14 @@ public static class LinkPlanner
         private readonly Dictionary<(int Node, int Spot), LinkWalkAnswer> answers = new();
         public int Count => answers.Count;
 
-        public async Task<LinkWalkAnswer> Ask(int node, int spot, Vector3 from, Vector3 to, float range, float standInReach, CancellationToken cancel)
+        public async Task<LinkWalkAnswer> Ask(int node, int spot, Vector3 from, Vector3 to, float range, NavLink? boarding, float standInReach, CancellationToken cancel)
         {
             if (node == 0 && spot == Goal && direct is { } known) return known;
             if (answers.TryGetValue((node, spot), out var previous)) return previous;
             if (answers.Count >= MostWalks) return default;
-            var way = spot == Goal
+            var way = boarding == null
                 ? await maps.Walk(from, to, range, cancel).ConfigureAwait(false)
-                : await maps.WalkToHolder(from, to, range, standInReach, cancel).ConfigureAwait(false);
+                : await maps.WalkToHolder(from, boarding, HolderReach, standInReach, cancel).ConfigureAwait(false);
             answers.Add((node, spot), way);
             return way;
         }
@@ -180,8 +180,8 @@ public static class LinkPlanner
             if (!step.Real)
             {
                 // A bound: ask for the real walk (once for all of a spot's links).
-                var target = step.Spot == Goal ? to : spots[step.Spot].At;
-                var answer = await walks.Ask(step.Node, step.Spot, At(step.Node), target, step.Spot == Goal ? range : HolderReach,
+                var boarding = step.Spot == Goal ? null : links[spots[step.Spot].Links[0]];
+                var answer = await walks.Ask(step.Node, step.Spot, At(step.Node), to, range, boarding,
                     step.Spot == Goal ? 0f : standIn[step.Spot], cancel).ConfigureAwait(false);
                 passing |= answer.Passing;
                 if (answer.Way is not { } way) continue;

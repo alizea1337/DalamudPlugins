@@ -22,17 +22,62 @@ namespace Provenance.Tests;
 /// </summary>
 public class NavGroundlessGoalTests
 {
+    private static ZoneScene RoofBesideStreet(float height) => new ZoneScene.Builder()
+        .Floor(-60, -10, -40, 10, 0)
+        .Floor(-8, -5, 0, 5, height)
+        .Floor(0.3f, -10, 20, 10, 0)
+        .Block(new Vector3(0, 0, -12), new Vector3(0.3f, 9, 12)).Build();
+
+    [Fact]
+    public void TheGroundMapLeavesTheWalkFromASideRoofToTheStreetIncomplete()
+    {
+        // Inside the map's 2.5-yalm vertical search for an alternative floor.
+        using var ground = Ground(RoofBesideStreet(2));
+        var path = ground.FindPath(new Vector3(-5, 2, 0), Vector3.UnitX);
+        Assert.Equal(PathEnd.Unreachable, path.End);
+        Assert.True(path.Corners[^1].X < 0);
+    }
+
+    [Theory]
+    [InlineData(2.2f)]
+    [InlineData(2.7f)]
+    public async Task OnlyTheLiftCanBeBoardedOnThePlatformDirectlyOverItsMarker(float height)
+    {
+        var scene = new ZoneScene.Builder()
+            .Floor(-10, -5, 10, 5, 0)
+            .Floor(-10, -5, 10, 5, height)
+            .Floor(200, -30, 260, 30, 0).Build();
+        using var ground = Ground(scene);
+        var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
+        var request = OnFoot(new Vector3(-5, height, 0), 1) with { To = new Vector3(240, 0, 10), WalkOff = false };
+        var lift = new NavLink(1, 1, LinkTableKind.Lift, new(LinkTrigger.Pad, 1), Vector3.Zero,
+            new Vector3(230, 0, 0), 0, 0, 0, 0, [], false, 0, false, 0, "");
+        var approach = ground.FindPath(request.From, lift.From);
+        // The lower platform is within the map's search for a joined substitute.
+        Assert.Equal(height > 2.5f ? PathEnd.Unreachable : PathEnd.Complete, approach.End);
+        Assert.True(ground.SmallIsland(approach.Corners[^1]));
+        Assert.InRange(Vector3.Distance(approach.Corners[^1], lift.From), 2f, LinkPlanner.HolderReach);
+
+        var plan = await TripPlanner.Plan(maps, request, default, [lift]);
+        Assert.Null(plan.Failure);
+        Assert.Contains(plan.Legs, leg => leg.Link == lift);
+
+        // The same coordinates don't make a crystal below the platform usable.
+        var crystal = Hop(LinkTrigger.Aetheryte) with { From = lift.From };
+        var fromRoof = await TripPlanner.Plan(maps, request, default, [crystal]);
+        Assert.NotNull(fromRoof.Failure);
+
+        // A lift departing at the same position must not lend its boarding rule to the crystal.
+        var shared = await TripPlanner.Plan(maps, request, default, [crystal, lift with { To = request.From }]);
+        Assert.NotNull(shared.Failure);
+    }
+
     [Theory]
     [InlineData(2.0f)]
     [InlineData(2.6f)]
     public async Task AShortLiftRideDoesNotMakeTheRoofBesideTheGoalAValidDestination(float height)
     {
-        var scene = new ZoneScene.Builder()
-            .Floor(-60, -10, -40, 10, 0)
-            .Floor(-8, -5, 0, 5, height)
-            .Floor(0.3f, -10, 20, 10, 0)
-            .Block(new Vector3(0, 0, -12), new Vector3(0.3f, 9, 12)).Build();
-        using var ground = Ground(scene);
+        using var ground = Ground(RoofBesideStreet(height));
         var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
         var roof = new Vector3(-5, height, 0);
         var request = OnFoot(new Vector3(-50, 0, 0), 2.5f) with { To = Vector3.UnitX, WalkOff = false };
@@ -163,6 +208,10 @@ public class NavGroundlessGoalTests
         var plan = await TripPlanner.Plan(maps, request, default, [hop]);
         Assert.NotNull(plan.Failure);
         Assert.DoesNotContain(plan.Legs, leg => leg.Link != null);
+
+        var pad = hop with { Kind = LinkTableKind.Lift, Holder = new(LinkTrigger.Pad, 1) };
+        var viaPad = await TripPlanner.Plan(maps, request, default, [pad]);
+        Assert.NotNull(viaPad.Failure);
     }
 
     private static NavLink Hop(LinkTrigger trigger)

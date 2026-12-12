@@ -970,7 +970,7 @@ public static class TripPlanner
         {
             var direct = new LinkWalkAnswer(onFoot && required ? new LinkWalk(corners, length)
                 { RoutingCost = routingCost, CrossesRepeatedSpot = crossesRepeatedSpot } : null, passing);
-            var walks = new MapWalks(maps, r.To, r.Rise);
+            var walks = new MapWalks(maps, r.Rise);
             var limit = required ? float.PositiveInfinity : ceiling;
             var routed = required || cheapest < routingCost || variation.Exact
                 ? await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct, limit, linkCost).ConfigureAwait(false)
@@ -1398,17 +1398,16 @@ public static class TripPlanner
     /// small island of its own: a roof or a ledge over the goal, from where the game doesn't let one talk. The plain
     /// reason, or null (an end on the wide ground round a goal in a hollow still counts as there).
     /// </summary>
-    private static string? UpOnALedge(ITripMaps maps, GroundPath ground, Vector3 goal)
+    private static string? UpOnALedge(ITripMaps maps, GroundPath ground, Vector3 goal, Vector3? holder = null)
     {
-        if (ground.End != PathEnd.Unreachable || ground.Corners.Count == 0) return null;
+        if (ground.Corners.Count == 0 || ground.End != PathEnd.Unreachable && holder == null) return null;
         var end = ground.Corners[^1];
-        if (!AboveOnIsland(maps, end, goal)) return null;
-        var above = end.Y - goal.Y;
+        // Even a complete walk to a substitute must reach the actual holder below it.
+        var above = end.Y - (holder?.Y ?? goal.Y);
+        if (ground.End == PathEnd.Unreachable) above = MathF.Max(above, end.Y - goal.Y);
+        if (above <= GroundPath.BesideAbove || maps.SmallIsland(end) != true) return null;
         return L($"the way ends on a roof or ledge {above:0} yalms above it");
     }
-
-    private static bool AboveOnIsland(ITripMaps maps, Vector3 end, Vector3 goal)
-        => end.Y - goal.Y > GroundPath.BesideAbove && maps.SmallIsland(end) == true;
 
     private static float Flat(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
 
@@ -1547,16 +1546,24 @@ public static class TripPlanner
     }
 
     /// <summary>The ground map's walks for the search over links, judged as the trip judges its own.</summary>
-    private sealed class MapWalks(ITripMaps maps, Vector3 goal, float rise = BesideRise) : ILinkWalks
+    internal sealed class MapWalks(ITripMaps maps, float rise) : ILinkWalks
     {
         public bool GoalBehindGate { get; private set; }
 
-        public async Task<LinkWalkAnswer> Walk(Vector3 from, Vector3 to, float range, CancellationToken cancel)
+        public Task<LinkWalkAnswer> Walk(Vector3 from, Vector3 to, float range, CancellationToken cancel)
+            => Approach(from, to, range, null, cancel);
+
+        private async Task<LinkWalkAnswer> Approach(Vector3 from, Vector3 to, float range, NavLink? boarding, CancellationToken cancel)
         {
             var walk = await maps.Walk(from, to, cancel).ConfigureAwait(false);
             if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return new LinkWalkAnswer(null, walk.Status == NavStatus.NotReady);
-            var (onFoot, reason, passing) = Judge(ground, to, range, maps, to == goal ? rise : BesideRise);
-            if (!onFoot && to == goal && reason == ClosedGate) GoalBehindGate = true;
+            // The marker can lie directly under the lift platform. Another holder at those
+            // coordinates still needs its own approach, even if the map found a substitute floor.
+            var onLift = boarding?.Kind is LinkTableKind.Lift or LinkTableKind.Elevator
+                && ground.Corners.Count > 0 && Flat(ground.Corners[^1], to) <= 0.05f;
+            var (onFoot, reason, passing) = Judge(ground, to, range, maps, boarding == null ? rise : BesideRise,
+                holder: boarding?.From, onLift: onLift);
+            if (!onFoot && boarding == null && reason == ClosedGate) GoalBehindGate = true;
             if (!onFoot) return new LinkWalkAnswer(null, passing);
             return new LinkWalkAnswer(AsLinkWalk(ground, from), false);
         }
@@ -1568,9 +1575,10 @@ public static class TripPlanner
         /// first), the first one the character gets to. With none of those, the plain walk counts when it ends within that reach and 5 yalms up or down (Kugane:
         /// the plaza's way ends 5 yalms across and 4 below the crystal). Any other holder as <see cref="Walk"/>.
         /// </summary>
-        public async Task<LinkWalkAnswer> WalkToHolder(Vector3 from, Vector3 holder, float range, float standInReach, CancellationToken cancel)
+        public async Task<LinkWalkAnswer> WalkToHolder(Vector3 from, NavLink link, float range, float standInReach, CancellationToken cancel)
         {
-            var plain = await Walk(from, holder, range, cancel).ConfigureAwait(false);
+            var holder = link.From;
+            var plain = await Approach(from, holder, range, link, cancel).ConfigureAwait(false);
             if (plain.Way != null || plain.Passing || standInReach <= GoalSnapAcross) return plain;
             var towards = new Vector2(from.X - holder.X, from.Z - holder.Z);
             var lean = towards.LengthSquared() > 1e-4f ? holder + new Vector3(towards.X, 0, towards.Y) * (StandInLean / towards.Length()) : holder;
@@ -1582,15 +1590,12 @@ public static class TripPlanner
             {
                 var toStandIn = await maps.Walk(from, at, cancel).ConfigureAwait(false);
                 if (toStandIn.Status == NavStatus.NotReady) return new LinkWalkAnswer(null, true);
-                // Reaching a substitute on the roof does not put the holder below within reach.
-                if (toStandIn.Value is not { } ground || !Judge(ground, at, Beside, maps).OnFoot
-                    || AboveOnIsland(maps, ground.Corners[^1], holder)) continue;
+                if (toStandIn.Value is not { } ground || !Judge(ground, at, Beside, maps, holder: holder).OnFoot) continue;
                 return new LinkWalkAnswer(AsLinkWalk(ground, from), false);
             }
             var walk = await maps.Walk(from, holder, cancel).ConfigureAwait(false);
-            if (walk.Value is { End: PathEnd.Unreachable, Corners.Count: >= 2 } short_ && short_.CanTraverseLinks()
-                && Near(short_.Corners[^1], holder, standInReach, GoalSnapRise)
-                && UpOnALedge(maps, short_, holder) == null)
+            if (walk.Value is { End: PathEnd.Unreachable, Corners.Count: >= 2 } short_
+                && Judge(short_, holder, standInReach, maps, GoalSnapRise).OnFoot)
                 return new LinkWalkAnswer(AsLinkWalk(short_, from), false);
             return plain;
         }
@@ -2223,7 +2228,8 @@ public static class TripPlanner
         => ground.End is PathEnd.Unreachable or PathEnd.Complete && ground.Corners.Count > 0
             && ground.Corners[^1] != goal && maps?.QuestGateAhead(ground.Corners[^1], goal) == true;
 
-    private static (bool OnFoot, string Why, bool Passing) Judge(GroundPath ground, Vector3 goal, float range, ITripMaps? maps = null, float rise = BesideRise)
+    private static (bool OnFoot, string Why, bool Passing) Judge(GroundPath ground, Vector3 goal, float range, ITripMaps? maps = null,
+        float rise = BesideRise, Vector3? holder = null, bool onLift = false)
     {
         if (EndsAtGate(ground, maps, goal)) return (false, ClosedGate, false);
         if (!ground.CanTraverseLinks()) return (false, L("the route needs a crossing the character cannot take"), false);
@@ -2237,7 +2243,7 @@ public static class TripPlanner
         var end = ground.Corners[^1];
         if (ground.End == PathEnd.Complete || Near(end, goal, range, rise))
         {
-            if (maps != null && UpOnALedge(maps, ground, goal) is { } ledge) return (false, ledge, false);
+            if (!onLift && maps != null && UpOnALedge(maps, ground, goal, holder) is { } ledge) return (false, ledge, false);
             return (true, "", false);
         }
         var flat = Vector2.Distance(new Vector2(end.X, end.Z), new Vector2(goal.X, goal.Z));
@@ -2245,8 +2251,8 @@ public static class TripPlanner
     }
 
     /// <summary>
-    /// Whether a ground path gets to <paramref name="goal"/> as a trip judges it: complete, or ending right beside it,
-    /// with crossings the character can take. The bench uses the same rule.
+    /// Whether a ground path reaches <paramref name="goal"/> without map context. Use <see cref="MapWalks"/>
+    /// for the additional checks on ledges, platforms and gates.
     /// </summary>
     public static bool WalkGetsThere(GroundPath ground, Vector3 goal, float range) => Judge(ground, goal, range).OnFoot;
 

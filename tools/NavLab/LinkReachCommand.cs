@@ -42,7 +42,8 @@ public sealed class LinkReachCommand : ICommand
             var result = Reach.Of(map, scene, targets, stops);
             var links = ZoneLinks.Of(table, zone.Territory);
             var starts = Reach.Starts(map, scene, targets).Select(a => a.At).ToList();
-            var walks = new MapWalks(map);
+            var maps = new LoadedTripMaps(map, null, ZoneFixes.Empty);
+            var walks = new TripPlanner.MapWalks(maps, TripPlanner.BesideRise);
             int zoneAll = 0, zoneBefore = 0, zoneAfter = 0;
             foreach (var r in result)
             {
@@ -96,35 +97,4 @@ public sealed class LinkReachCommand : ICommand
     }
 
     private static string Percent(int part, int whole) => whole == 0 ? "-" : string.Create(CultureInfo.InvariantCulture, $"{part * 100.0 / whole:0.0}%");
-
-    /// <summary>Walks on the whole zone built, judged by the plugin's own rule (<see cref="TripPlanner.WalkGetsThere"/>).</summary>
-    private sealed class MapWalks(GroundMap map) : ILinkWalks
-    {
-        public Task<LinkWalkAnswer> Walk(Vector3 from, Vector3 to, float range, CancellationToken cancel)
-        {
-            var path = map.FindPath(from, to);
-            var gets = TripPlanner.WalkGetsThere(path, to, range);
-            return Task.FromResult(new LinkWalkAnswer(gets ? new LinkWalk(path.Corners.Count >= 2 ? path.Corners : new[] { from, from }, path.Length) : null, false));
-        }
-
-        /// <summary>As the plugin's planner: a holder on no ground (a town's crystal on its base) is walked to the map's stand-ins round it.</summary>
-        public async Task<LinkWalkAnswer> WalkToHolder(Vector3 from, Vector3 holder, float range, float standInReach, CancellationToken cancel)
-        {
-            var plain = await Walk(from, holder, range, cancel);
-            if (plain.Way != null || standInReach <= TripPlanner.GoalSnapAcross) return plain;
-            var spots = map.NearestJoined(holder, TripPlanner.GoalSnapAcross, TripPlanner.GoalSnapRise, from, noPockets: true) is { } beside
-                ? new[] { beside }
-                : map.StandIns(holder, standInReach, TripPlanner.GoalSnapRise, from, holder, 3);
-            foreach (var at in spots)
-            {
-                var walk = await Walk(from, at, 0.5f, cancel);
-                if (walk.Way != null) return walk;
-            }
-            var path = map.FindPath(from, holder);
-            if (path is { End: PathEnd.Unreachable, Corners.Count: >= 2 } && path.CanTraverseLinks()
-                && TripPlanner.GetsThere(path.Corners[^1], holder, standInReach, TripPlanner.GoalSnapRise))
-                return new LinkWalkAnswer(new LinkWalk(path.Corners, path.Length), false);
-            return plain;
-        }
-    }
 }
