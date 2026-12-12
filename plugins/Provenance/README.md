@@ -82,9 +82,10 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   that always bite, and a switch waits for the node or catch under way. Places to stand that work are
   remembered on your PC (never uploaded).
 - **Run (crafting)**: after gathering, every recipe is crafted, intermediates first, on the job's
-  best gearset, with repair, materia extraction between crafts (*Extract materia*), your food and medicine, and a Raphael rotation for your live stats
+  best gearset, with repairs, your food and medicine, and a Raphael rotation for your live stats
   (best quality for HQ items, with HQ ingredients first; the crafted materials under an HQ item are
-  made HQ too, everything else gets the fastest rotation). With *Adapt to crafting conditions*
+  made HQ too, everything else gets the fastest rotation). *Extract materia* waits until the recipe changes
+  or the batch ends. With *Adapt to crafting conditions*
   on by default, the Crafter checks every step of supported recipes. Raphael can plan the remaining
   actions again when conditions change the outcome or the game refuses a supported action. If Raphael
   takes more than six seconds on a condition change, the Crafter checks for a smaller edit that improves

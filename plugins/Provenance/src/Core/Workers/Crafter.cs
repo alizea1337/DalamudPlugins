@@ -197,12 +197,8 @@ internal sealed unsafe class Crafter
     private readonly Gathering.Upkeep extraction;
     /// <summary>An extraction that couldn't start or left gear at 100% isn't tried again before this (no leaving the log every craft).</summary>
     private DateTime materiaRetryAt;
-    /// <summary>The materia step comes between two crafts of one recipe (else before a new recipe, or at the end).</summary>
-    private bool materiaSameRecipe;
-    /// <summary>The materia step comes after the last craft: the crafting ends after it.</summary>
-    private bool materiaThenFinish;
-    /// <summary>The recipe crafted last was a Cosmic Exploration mission's (the end of the crafting goes by it).</summary>
-    private bool lastCosmic;
+    /// <summary>Last confirmed craft in this queue. Adjacent HQ and ordinary jobs can share its recipe.</summary>
+    private CraftJob? lastCraft;
     private static readonly TimeSpan MateriaRetry = TimeSpan.FromMinutes(5);
 
     /// <summary>Extracting materia between crafts right now: the bags change under it, and it keeps above the free-slot limit itself.</summary>
@@ -279,8 +275,7 @@ internal sealed unsafe class Crafter
         reservedHq = keepHq;
         EndLanding();
         extraction.Cancel();
-        materiaThenFinish = false;
-        lastCosmic = false;
+        lastCraft = null;
         pending.Clear();
         availability.Begin(betweenWindows);
         History.Clear();
@@ -490,8 +485,8 @@ internal sealed unsafe class Crafter
             if (pending.Count == 0)
             {
                 // The last craft's spiritbond isn't wasted: gear at 100% gives its materia before the crafting ends.
-                if (MateriaNow(sameRecipe: false, cosmic: lastCosmic)) { materiaSameRecipe = false; materiaThenFinish = true; Go(Step.Materia); return; }
-                EndOfQueue();
+                if (MateriaNow()) Go(Step.Materia);
+                else EndOfQueue();
                 return;
             }
             // While deferring, take the first recipe that can be crafted now; otherwise strictly in order.
@@ -505,9 +500,11 @@ internal sealed unsafe class Crafter
                 Go(Step.WaitingForReadyRecipe);
                 return;
             }
+            // Check the outgoing gear before switching jobs. Leave the next recipe queued so a pause
+            // or a change in bag space during extraction cannot bypass its material check.
+            if (lastCraft != null && Missing(next) == null && MateriaNow(next)) { Go(Step.Materia); return; }
             pending.Remove(next);
             Current = next;
-            lastCosmic = next.Cosmic;
             doneThisJob = 0;
             preClickReplans = 0;
             macro.Clear();
@@ -601,9 +598,7 @@ internal sealed unsafe class Crafter
         if (threshold <= 0 || GameState.LowestGearCondition() >= threshold)
         {
             CloseIfOpen("Repair");
-            materiaSameRecipe = false;
-            materiaThenFinish = false;
-            Go(Step.Materia);
+            Go(Step.Consumables);
             return;
         }
         if (InStanceOrLog) { afterLeave = Step.Repair; Go(Step.LeaveStance); return; }
@@ -637,26 +632,16 @@ internal sealed unsafe class Crafter
         Wait(1);
     }
 
-    /// <summary>Gear at 100% spiritbond would waste the crafts' spiritbond from here on.</summary>
-    private bool MateriaNow(bool sameRecipe, bool cosmic)
-        => DateTime.UtcNow >= materiaRetryAt && extraction.MateriaDueBeforeCraft(cosmic, sameRecipe);
+    // A gathering window may have changed the equipped gear since the last craft.
+    private bool MateriaNow(CraftJob? next = null)
+        => lastCraft is { } last && DateTime.UtcNow >= materiaRetryAt && GameState.CurrentJob == last.Recipe.Job.ClassJobId()
+            && extraction.MateriaDueBeforeCraft(last.Cosmic || next?.Cosmic == true, last.Recipe.RecipeId == next?.Recipe.RecipeId);
 
-    private bool MateriaNow() => MateriaNow(materiaSameRecipe, materiaThenFinish ? lastCosmic : Current?.Cosmic == true);
-
-    /// <summary>After the materia step: on towards the next craft (which opens the log again), or the end of the crafting.</summary>
     private void AfterMateria()
     {
-        // A pause or stop asked during the extraction lands here (a resume finds the queue's end, or the next craft, again).
-        if (pauseRequested) { materiaThenFinish = false; Pause(); return; }
-        if (materiaThenFinish) { materiaThenFinish = false; EndOfQueue(); }
-        else Go(Step.Consumables);
-    }
-
-    private Step SameRecipeMateria()
-    {
-        materiaSameRecipe = true;
-        materiaThenFinish = false;
-        return Step.Materia;
+        lastCraft = null;
+        if (pauseRequested) Pause();
+        else Go(Step.NextRecipe);
     }
 
     private void EndOfQueue()
@@ -666,10 +651,7 @@ internal sealed unsafe class Crafter
         else Go(Step.Finished);
     }
 
-    /// <summary>
-    /// Between crafts, gear at 100% spiritbond: out of the crafting log as for a repair, materia extracted (never down to the
-    /// free-slot limit), then on towards the next craft, which opens the log again.
-    /// </summary>
+    /// <summary>Extract from the outgoing gear at a recipe change or queue end, respecting the free-slot limit.</summary>
     private void Materia()
     {
         if (extraction.Busy)
@@ -1575,6 +1557,7 @@ internal sealed unsafe class Crafter
             default: Fail(L("Couldn't confirm the craft result. Check the item before starting again."), reviewResult: true); return;
         }
         EndResultWatch();
+        lastCraft = Current;
         doneThisJob++;
         CraftsDone++;
         CurrentAction = "";
@@ -1619,9 +1602,10 @@ internal sealed unsafe class Crafter
         if (pauseRequested) { Pause(); return; }
         Wait(0.6);
         // A dropped rotation (the mission's Steady Hand uses changed) is worked out again before the next craft.
-        Go(doneThisJob < Current.Crafts
-            ? MateriaNow(sameRecipe: true, cosmic: Current.Cosmic) ? SameRecipeMateria() : RefreshDue() ? Step.Consumables : macro.Count == 0 ? Step.Solve : Step.Ingredients
-            : Step.NextRecipe, keepWait: true);
+        var next = doneThisJob >= Current.Crafts ? Step.NextRecipe
+            : RefreshDue() ? Step.Consumables
+            : macro.Count == 0 ? Step.Solve : Step.Ingredients;
+        Go(next, keepWait: true);
     }
 
     // ------------------------------------------------------------------ reacting to crafting conditions

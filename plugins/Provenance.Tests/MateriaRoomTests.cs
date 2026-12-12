@@ -119,11 +119,15 @@ public class MateriaRoomTests
     }
 
     [Fact]
-    public void BetweenCraftsOfOneRecipeTheLogIsLeftOnlyForThreePiecesOrMore()
+    public void TheSameRecipeKeepsItsLogOpenUntilTheWholeBatchIsDone()
     {
         var room = new MateriaRoom();
-        Assert.Equal(MateriaStep.Nothing, room.BeforeCraft(enabled: true, cosmicMission: false, pieces: 2, freeSlots: 20, minFreeSlots: 2, sameRecipe: true).Step);
-        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(enabled: true, cosmicMission: false, pieces: 3, freeSlots: 20, minFreeSlots: 2, sameRecipe: true).Step);
+        // Another four, three and three pieces reached full spiritbond after crafts 7, 9 and 12 of 67.
+        foreach (var pieces in new[] { 2, 3, 4, 7, 10 })
+            Assert.Equal((MateriaStep.Nothing, (string?)null), room.BeforeCraft(enabled: true, cosmicMission: false,
+                pieces, freeSlots: 20, minFreeSlots: 2, sameRecipe: true));
+        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(enabled: true, cosmicMission: false,
+            pieces: 10, freeSlots: 20, minFreeSlots: 2, sameRecipe: false).Step);
     }
 
     [Fact]

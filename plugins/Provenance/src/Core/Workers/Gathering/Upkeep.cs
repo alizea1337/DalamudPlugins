@@ -168,9 +168,8 @@ internal sealed unsafe class Upkeep
     }
 
     /// <summary>
-    /// Between crafts: an extraction is due now ("Extract materia" on, its quest done, gear at 100% (three pieces between
-    /// crafts of one recipe), room in the bags, not a Cosmic Exploration mission). Says once in the run log when pieces wait
-    /// for bag space.
+    /// Check the outgoing gear at a recipe change or at the end of crafting.
+    /// Says once in the run log when pieces wait for bag space.
     /// </summary>
     public bool MateriaDueBeforeCraft(bool cosmicMission, bool sameRecipe)
     {

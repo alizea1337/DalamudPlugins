@@ -292,6 +292,10 @@ what's in your bags: parts the recipe needs are crafted first from bag materials
 or fetched from your retainers or saddlebag. When the bags hold too little, the page says what's missing and Start
 stays grey. It crafts where you stand, with repairs, materia extraction, food and medicine as for an order.
 
+With *Extract materia* on, Provenance waits for a recipe change or the end of the batch to extract materia.
+This keeps the crafting log open even when the same recipe has both HQ and ordinary items to make.
+Gear at 100% spiritbond gains no further spiritbond while it waits.
+
 ## Scrips
 
 ### How does Provenance get scrips?

@@ -337,7 +337,7 @@
  "Best at your stats ({0} {1:N0}, {2} {3:N0}, {4} {5:N0}):": "Beste bei deinen Werten ({0} {1:N0}, {2} {3:N0}, {4} {5:N0}):",
  "Best estimated experience for this class. {0}.": "Beste geschätzte Erfahrung für diese Klasse. {0}.",
  "Best set found so far. A longer comparison can check more requirements and meld combinations.": "Bester bisher gefundener Satz. Ein längerer Vergleich kann mehr Anforderungen und Kombinationen prüfen.",
- "Between nodes and between crafts, extracts materia from gear at 100% spiritbond (needs the materia extraction quest). It waits while the materia would fill your bags to the free-slot limit.": "Zwischen den Sammelpunkten und zwischen den Herstellungen wird Materia aus Ausrüstung mit 100 % Seelenbindung extrahiert (braucht die Quest zur Materia-Extraktion). Die Extraktion wartet, solange die Materia deine Taschen bis zum Limit freier Plätze füllen würde.",
+ "Extracts materia from gear at 100% spiritbond between gathering nodes, when the recipe changes or when crafting ends. Requires the materia extraction quest and leaves your free-slot limit intact.": "Extrahiert Materia aus Ausrüstung mit 100 % Seelenbindung zwischen Sammelpunkten, beim Rezeptwechsel oder am Ende der Herstellung. Erfordert die Quest zur Materia-Extraktion und hält dein Limit für freie Plätze ein.",
  "Bites {0} at {1}{2}.": "Beißt {0} bei {1}{2}.",
  "Bites {0}{1}.": "Beißt {0}{1}.",
  "Blacksmith": "Schmied",

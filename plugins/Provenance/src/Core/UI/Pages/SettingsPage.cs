@@ -628,7 +628,7 @@ internal sealed class SettingsPage : Page
         v = rs.KeepGpForTimedNodes;
         if (Ui.Checkbox(L("Keep GP for the next timed node"), ref v, L("While a timed node of the order opens within 15 minutes, regular nodes spend only the GP its best rotation won't need by then (counting the GP that comes back meanwhile). Waiting for GP and cordials for collectables are skipped meanwhile. Off spends GP as usual."))) { rs.KeepGpForTimedNodes = v; Config.Save(); }
         v = rs.ExtractMateria;
-        if (Ui.Checkbox(L("Extract materia"), ref v, L("Between nodes and between crafts, extracts materia from gear at 100% spiritbond (needs the materia extraction quest). It waits while the materia would fill your bags to the free-slot limit."))) { rs.ExtractMateria = v; Config.Save(); }
+        if (Ui.Checkbox(L("Extract materia"), ref v, L("Extracts materia from gear at 100% spiritbond between gathering nodes, when the recipe changes or when crafting ends. Requires the materia extraction quest and leaves your free-slot limit intact."))) { rs.ExtractMateria = v; Config.Save(); }
         v = rs.ReduceCollectables;
         if (Ui.Checkbox(L("Reduce spare collectables"), ref v, L("When the bags run low on space, aetherially reduces collectables the order doesn't need. Never runs while a reducible collectable the order or the scrip earning needs is in the bags."))) { rs.ReduceCollectables = v; Config.Save(); }
         Ui.EndCard();
