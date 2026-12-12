@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.SavedPlaces;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
@@ -18,7 +20,7 @@ namespace Provenance.Core.Workers;
 /// </summary>
 internal sealed unsafe class RetainerRun
 {
-    private enum Step { Idle, FindBell, Travel, Talk, PickRetainer, RetainerMenu, Withdraw, Dismiss, CloseList, Done, Failed }
+    private enum Step { Idle, FindBell, Travel, Home, Talk, PickRetainer, RetainerMenu, Withdraw, Dismiss, CloseList, Done, Failed }
 
     /// <summary>"Entrust or withdraw items" in the client languages.</summary>
     private static readonly string[] ItemsEntry = { "withdraw items", "Gegenstände", "objets", "アイテム" };
@@ -51,11 +53,16 @@ internal sealed unsafe class RetainerRun
     private int tries;
     private bool pauseRequested;
     private bool travelledByTeleport;
+    private readonly Homecoming home;
+    private EstateAddress? chosenHome;
+    private bool lookedForHome;
+    private DateTime findBellBy;
 
     public RetainerRun(CoreContext core, Action<string, bool> log)
     {
         this.core = core;
         this.log = log;
+        home = new Homecoming(core, log);
     }
 
     public string Status { get; private set; } = "";
@@ -72,7 +79,9 @@ internal sealed unsafe class RetainerRun
         Failure = null;
         IsPaused = false;
         pauseRequested = false;
-        travelledByTeleport = false;
+        travelledByTeleport = lookedForHome = false;
+        chosenHome = null;
+        findBellBy = default;
         step = work.Count == 0 ? Step.Done : Step.FindBell;
     }
 
@@ -89,6 +98,7 @@ internal sealed unsafe class RetainerRun
     public void Cancel()
     {
         if (step == Step.Withdraw && current is { } open) Data.RetainerCache.Capture(core.Config, open.Retainer);
+        if (step == Step.Home) home.Cancel();
         travel.Cancel();
         Interact.Close("InventoryRetainerLarge");
         Interact.Close("InventoryRetainer");
@@ -101,6 +111,14 @@ internal sealed unsafe class RetainerRun
         switch (step)
         {
             case Step.FindBell: FindBell(); return;
+            case Step.Home:
+                home.Tick();
+                Status = home.Status;
+                if (!home.Finished) return;
+                if (home.Failure != null) { Fail(home.Failure); return; }
+                step = Step.FindBell;
+                findBellBy = DateTime.UtcNow.AddSeconds(5);
+                return;
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
@@ -125,12 +143,68 @@ internal sealed unsafe class RetainerRun
         }
     }
 
-    private Dalamud.Game.ClientState.Objects.Types.IGameObject? Bell()
-        => Interact.Nearest(ObjectKind.EventObj, core.Plans.Catalog!.SummoningBells.Contains);
+    private IGameObject? Bell()
+    {
+        var catalog = core.Plans.Catalog!;
+        var me = Services.Objects.LocalPlayer;
+        if (me == null) return null;
+        return Services.Objects.Where(o => o.IsTargetable &&
+                (o.ObjectKind == ObjectKind.EventObj && catalog.SummoningBells.Contains(o.BaseId) || PlaceWatch.IsFurnishedBell(o, catalog)))
+            .MinBy(o => Vector3.DistanceSquared(o.Position, me.Position));
+    }
 
     private void FindBell()
     {
         var bell = Bell();
+        var aetheryte = core.Config.Run.BellAetheryte;
+        var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Aetheryte>().GetRowOrDefault(aetheryte);
+        var at = Teleporter.Position(aetheryte);
+        if (!lookedForHome && Services.Objects.LocalPlayer is { } me)
+        {
+            lookedForHome = true;
+            var unlocked = Teleporter.Unlocked();
+            var cityTime = double.PositiveInfinity;
+            if (at is { } landing && row is { } city && unlocked.Any(d => d.AetheryteId == aetheryte))
+            {
+                var inCity = city.Territory.RowId == Services.ClientState.TerritoryType;
+                // The exact city bell is only visible nearby. Allow a short walk from its configured aetheryte.
+                cityTime = TripTime.Seconds(new Trip(Teleport: !inCity, WalkYalms: 35 + (inCity ? Vector3.Distance(me.Position, landing) : 0)));
+            }
+            var localTime = bell != null && Interact.Distance(bell) < 120
+                ? TripTime.Seconds(new Trip(WalkYalms: Interact.Distance(bell))) : double.PositiveInfinity;
+            if (core.Config.Places.HomeBells.TryGetValue(Services.PlayerState.ContentId, out var known))
+            {
+                var homes = Teleporter.Homes(unlocked);
+                var options = new List<(EstateAddress, double)>();
+                foreach (var ticket in homes.Where(PlaceWatch.PersonalHome))
+                {
+                    if (ticket.Address is not { } address || !known.Contains(address) || address.World != me.CurrentWorld.RowId) continue;
+                    var place = PlaceCapture.FromHome(ticket, address.World);
+                    if (PlaceReach.InPlace(place)) continue; // Its actual bell is already included in the local walk.
+                    var (why, trip) = PlaceReach.TripTo(core, place, core.Plans.Catalog, me, unlocked, homes);
+                    if (why == null) options.Add((address, TripTime.Seconds(trip) + 2.5)); // walking inside to the bell
+                }
+                chosenHome = HomeBellChoice.Closest(known, options, localTime, cityTime);
+                if (chosenHome is { } picked)
+                {
+                    var dest = homes.First(t => t.Address == picked);
+                    if (home.BeginSpot(PlaceCapture.FromHome(dest, picked.World)))
+                    {
+                        Status = home.Status;
+                        step = Step.Home;
+                        return;
+                    }
+                }
+            }
+            if (cityTime < localTime) bell = null;
+        }
+        if (chosenHome is { } visited && findBellBy != default && bell == null)
+        {
+            if (DateTime.UtcNow < findBellBy) { Wait(0.3); return; }
+            if (core.Config.Places.HomeBells.TryGetValue(Services.PlayerState.ContentId, out var known) && known.Remove(visited))
+                core.Config.Save();
+            chosenHome = null;
+        }
         if (bell != null && Interact.Distance(bell) < 120)
         {
             var pos = bell.Position;
@@ -139,9 +213,6 @@ internal sealed unsafe class RetainerRun
             return;
         }
         if (travelledByTeleport) { Fail(L("There's no summoning bell near the aetheryte set in Settings; pick another one.")); return; }
-        var aetheryte = core.Config.Run.BellAetheryte;
-        var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Aetheryte>().GetRowOrDefault(aetheryte);
-        var at = Teleporter.Position(aetheryte);
         if (row == null || at == null) { Fail(L("The aetheryte set for summoning bells isn't known; pick another one in Settings.")); return; }
         travelledByTeleport = true;
         travel.GoTo(L("the summoning bell"), row.Value.Territory.RowId, new Vector2(at.Value.X, at.Value.Z), 15f, () => Bell()?.Position);

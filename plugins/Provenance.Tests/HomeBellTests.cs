@@ -1,0 +1,20 @@
+using Provenance.Core.Logic.SavedPlaces;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class HomeBellTests
+{
+    [Fact]
+    public void Only_a_known_bell_in_an_available_home_can_beat_the_city_or_a_local_walk()
+    {
+        var house = new EstateAddress(339, 4, 12, 72);
+        var room = new EstateAddress(339, 4, null, 72, 3, 0);
+        var otherRoom = room with { Room = 4 };
+        var options = new[] { (otherRoom, 1d), (house, 14d), (room, 7d) };
+        Assert.Equal(room, HomeBellChoice.Closest([house, room], options, 12, 16));
+        Assert.Null(HomeBellChoice.Closest([house, room], options, 5, 16));
+        Assert.Null(HomeBellChoice.Closest([house], options, 40, 14));
+        Assert.Null(HomeBellChoice.Closest([room with { World = 73 }], options, 40, 19));
+    }
+}

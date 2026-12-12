@@ -203,7 +203,7 @@ internal static unsafe class PlaceReach
     }
 
     /// <summary>The trip to a place from here, or why a run can't make it now.</summary>
-    private static (string? Why, Trip Trip) TripTo(CoreContext core, SavedPlace p, GameCatalog? catalog, IGameObject me,
+    internal static (string? Why, Trip Trip) TripTo(CoreContext core, SavedPlace p, GameCatalog? catalog, IGameObject me,
         List<Teleporter.Destination> unlocked, List<Teleporter.Destination> homes)
     {
         var territory = Services.ClientState.TerritoryType;

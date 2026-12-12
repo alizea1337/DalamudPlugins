@@ -464,12 +464,14 @@ internal sealed class GameCatalog : IGameCatalog
 
     /// <summary>Event objects that are summoning bells (every row named like the classic one).</summary>
     public HashSet<uint> SummoningBells { get; } = new();
+    public string SummoningBellName { get; private set; } = "";
 
     private void IndexBells()
     {
         var names = Services.Data.GetExcelSheet<EObjName>();
         var bell = names.GetRowOrDefault(2000401)?.Singular.ExtractText();
         if (string.IsNullOrEmpty(bell)) return;
+        SummoningBellName = bell;
         foreach (var row in names)
             if (row.Singular.ExtractText().Equals(bell, StringComparison.OrdinalIgnoreCase)) SummoningBells.Add(row.RowId);
     }

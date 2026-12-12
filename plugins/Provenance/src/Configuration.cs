@@ -401,6 +401,8 @@ public sealed class CraftingSpotSettings
 public sealed class PlacesSettings
 {
     public List<Core.Logic.SavedPlaces.SavedPlace> List { get; set; } = new();
+    /// <summary>Personally owned homes in which this character has seen a targetable summoning bell.</summary>
+    public Dictionary<ulong, HashSet<Core.Logic.SavedPlaces.EstateAddress>> HomeBells { get; set; } = new();
     /// <summary>Choose among all eligible places for an order, including ones farther away.</summary>
     public bool RandomOrderCraftingPlace { get; set; }
     /// <summary>When the zone the run crafts in has no crafting place (Cosmic Exploration always crafts where it's safe).</summary>

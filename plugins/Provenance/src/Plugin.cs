@@ -546,6 +546,7 @@ public sealed class Plugin : IDalamudPlugin
             OtherPlugins.Tick(Context);
             Plans.Tick();
             PlaceTest.Tick();
+            if (player != null && !pause.Loading) Context.PlaceWatch.ObserveBell();
             if (Main.IsOpen && Services.ClientState.IsLoggedIn) Context.PlaceWatch.Refresh();
             // One that throws doesn't skip the rest of the frame (the security checks); one that keeps throwing is stopped.
             var now = DateTime.UtcNow;

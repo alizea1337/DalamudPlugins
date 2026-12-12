@@ -1,7 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.SavedPlaces;
 
 namespace Provenance.Core.Workers;
 
@@ -55,6 +60,35 @@ internal sealed class PlaceWatch
     public bool InnClosed(uint npc) => closedInns.Contains(npc);
 
     public void MarkInnClosed(uint npc) => closedInns.Add(npc);
+
+    private DateTime nextBellCheck;
+
+    /// <summary>Remember a bell after seeing it inside a verified personal estate or apartment.</summary>
+    internal unsafe void ObserveBell()
+    {
+        if (DateTime.UtcNow < nextBellCheck) return;
+        nextBellCheck = DateTime.UtcNow.AddSeconds(5);
+        var housing = HousingManager.Instance();
+        if (housing == null || !housing->IsInside() || Services.PlayerState.ContentId == 0 || core.Plans.Catalog is not { } catalog) return;
+        var indoor = housing->GetCurrentIndoorHouseId();
+        var home = Teleporter.Homes().FirstOrDefault(t => PersonalHome(t) && PlaceCapture.InsideHome(t, indoor));
+        if (home?.Address is not { World: > 0 } address) return;
+        var known = core.Config.Places.HomeBells;
+        var id = Services.PlayerState.ContentId;
+        if (known.TryGetValue(id, out var seen) && seen.Contains(address)) return;
+        if (!Services.Objects.Any(o => IsFurnishedBell(o, catalog))) return;
+        if (seen == null) known[id] = seen = new();
+        seen.Add(address);
+        core.Config.Save();
+    }
+
+    internal static bool IsFurnishedBell(IGameObject o, GameCatalog catalog)
+        => o.IsTargetable && o.ObjectKind == ObjectKind.HousingEventObject
+           && catalog.SummoningBellName.Length != 0 && o.Name.TextValue.Equals(catalog.SummoningBellName, StringComparison.OrdinalIgnoreCase);
+
+    internal static bool PersonalHome(Teleporter.Destination ticket) => ticket.Kind is
+        EstateType.PersonalEstate or EstateType.ApartmentBuilding
+        or EstateType.ApartmentRoom;
 
     /// <summary>Reads it all again, twice a second at most. Framework thread.</summary>
     public void Refresh()
