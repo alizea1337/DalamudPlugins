@@ -767,7 +767,11 @@ public sealed class GroundMap : IDisposable
         // The goal's nearest floor may be a closed pocket (the hollow inside a rock): then the goal is the nearest floor
         // joined to the start instead, when there is one within reach of it and at most <see cref="JoinedRise"/> above or below it.
         if (!reached && LocateJoined(s, to, reachXz, reachY, startRef, out var joinedRef, out var joined) && joinedRef != goalRef
-            && MathF.Abs(joined.Y - to.Y) <= JoinedRise)
+            && MathF.Abs(joined.Y - to.Y) <= JoinedRise
+            // A closed pocket underneath the floor can still be reached from directly above. A small,
+            // separate roof beside the requested floor must not turn a partial path into a complete one.
+            && (joined.Y - to.Y <= GroundPath.BesideAbove || joined.Y - goal.Y <= Settings.AgentClimb
+                || (joined.X == to.X && joined.Z == to.Z) || Closed(joinedRef, PocketLimit) == null))
         {
             var again = s.Query.FindPath(startRef, joinedRef, Rc(start), Rc(joined), filter, s.Path, out var joinedCount, MaxPathPolygons);
             if (again.Succeeded() && joinedCount > 0 && s.Path[joinedCount - 1] == joinedRef)

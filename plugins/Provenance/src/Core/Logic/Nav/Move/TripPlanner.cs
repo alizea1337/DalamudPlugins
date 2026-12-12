@@ -638,11 +638,6 @@ public static class TripPlanner
     private const float MouthReach = 300f;
     /// <summary>A way ending this near the goal (or within the trip's range) and this little above or below counts as there.</summary>
     internal const float Beside = 1.5f, BesideRise = 3f;
-    /// <summary>
-    /// A way that doesn't reach the goal's own floor and ends beside it on a small island of its own more than this
-    /// high above it isn't there: a roof or a ledge over the goal (<see cref="UpOnALedge"/>).
-    /// </summary>
-    private const float BesideAbove = 1.5f;
 
     /// <param name="links">
     /// The zone's links usable now (lifts, ferries, shards, cosmoliners …; see <see cref="LinkPlanner"/>), taken on the
@@ -890,7 +885,6 @@ public static class TripPlanner
         var walk = await maps.Walk(r.From, r.To, cancel).ConfigureAwait(false);
         if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return NotAnswered(walk.Status, L("the ground"));
         var (onFoot, why, passing) = Judge(ground, r.To, r.Range, maps, r.Rise);
-        if (onFoot && UpOnALedge(maps, ground, r.To) is { } ledge) (onFoot, why) = (false, ledge);
         var goalSide = GoalSide(ground, maps, r);
         var corners = ground.Corners;
         var drop = -1;
@@ -1094,7 +1088,7 @@ public static class TripPlanner
             // The same checks as any second way's: it gets there, crosses no spot the trip failed at again and again, and doesn't end
             // up on a ledge over the goal.
             var (onFoot, _, _) = Judge(way, r.To, r.Range, maps, r.Rise);
-            return onFoot && !way.CrossesRepeatedSpot && UpOnALedge(maps, way, r.To) == null
+            return onFoot && !way.CrossesRepeatedSpot
                 ? new(Walked(r, way.Corners, -1, Array.Empty<GroundCrossing>(), way, way.Length, stuckThere, note, turns) with { Through = kept }, "")
                 : new(null, "the way through its point no longer works");
         }
@@ -1137,7 +1131,7 @@ public static class TripPlanner
         async Task<TripPlan?> Usable(GroundPath path, float stuck)
         {
             var (onFoot, _, _) = Judge(path, r.To, r.Range, maps, r.Rise);
-            if (!onFoot || path.CrossesRepeatedSpot || UpOnALedge(maps, path, r.To) != null)
+            if (!onFoot || path.CrossesRepeatedSpot)
             {
                 why = "its way doesn't get there";
                 return null;
@@ -1373,7 +1367,7 @@ public static class TripPlanner
         if (!r.WalkOff) return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no way down (its edge isn't open: a railing or a wall, or a gap under it)"), 0, false, none);
         // The outward search located the landing. The way back can differ because links and stuck spots have a direction.
         var onward = await maps.WalkOnFloor(below, r.To, cancel).ConfigureAwait(false);
-        if (!onward.IsReady || onward.Value is not { Corners.Count: > 0 } street || !street.CanWalkLinks() || !Judge(street, r.To, r.Range, rise: r.Rise).OnFoot
+        if (!onward.IsReady || onward.Value is not { Corners.Count: > 0 } street || !street.CanWalkLinks() || !Judge(street, r.To, r.Range, maps, r.Rise).OnFoot
             || Vector3.Distance(street.Corners[0], below) > GroundLink.Reach)
             return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no walk from the landing to the goal"), 0, false, none);
         var walk = new List<Vector3>(toEdge.Count + street.Corners.Count);
@@ -1389,7 +1383,7 @@ public static class TripPlanner
     }
 
     /// <summary>
-    /// A way that doesn't reach the goal's floor and ends beside it, more than <see cref="BesideAbove"/> above it, on a
+    /// A way that doesn't reach the goal's floor and ends beside it, more than <see cref="GroundPath.BesideAbove"/> above it, on a
     /// small island of its own: a roof or a ledge over the goal, from where the game doesn't let one talk. The plain
     /// reason, or null (an end on the wide ground round a goal in a hollow still counts as there).
     /// </summary>
@@ -1397,7 +1391,7 @@ public static class TripPlanner
     {
         if (ground.End != PathEnd.Unreachable || ground.Corners.Count == 0) return null;
         var end = ground.Corners[^1];
-        if (end.Y - goal.Y <= BesideAbove || maps.SmallIsland(end) != true) return null;
+        if (end.Y - goal.Y <= GroundPath.BesideAbove || maps.SmallIsland(end) != true) return null;
         var above = end.Y - goal.Y;
         return L($"the way ends on a roof or ledge {above:0} yalms above it");
     }
@@ -1832,7 +1826,6 @@ public static class TripPlanner
     {
         var mount = !r.Mounted;
         var (onFoot, why, passing) = JudgeLandingWalk(path, r, maps);
-        if (onFoot && UpOnALedge(maps, path, r.To) is { } ledge) (onFoot, why) = (false, ledge);
         if (!onFoot) return MapFailure(L($"No way there: the flight lands {Vector3.Distance(landing, r.To):0} yalms from it, and from there {why}."), passing, GoalSide(path, startMaps: null));
         if (Joined(path, maps, r.To) && Near(landing, r.To, r.Range, r.Rise)) return new TripPlan(new[] { flight }, mount, "", null);
         var legs = new List<TripLeg> { flight };
@@ -2222,7 +2215,11 @@ public static class TripPlanner
         }
         if (ground.Corners.Count == 0) return (false, L("the map found no way on foot"), false);
         var end = ground.Corners[^1];
-        if (ground.End == PathEnd.Complete || Near(end, goal, range, rise)) return (true, "", false);
+        if (ground.End == PathEnd.Complete || Near(end, goal, range, rise))
+        {
+            if (maps != null && UpOnALedge(maps, ground, goal) is { } ledge) return (false, ledge, false);
+            return (true, "", false);
+        }
         var flat = Vector2.Distance(new Vector2(end.X, end.Z), new Vector2(goal.X, goal.Z));
         return (false, L($"on foot the map's way ends {flat:0} yalms short of it"), false);
     }

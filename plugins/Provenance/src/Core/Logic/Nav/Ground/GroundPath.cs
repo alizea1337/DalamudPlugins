@@ -35,6 +35,9 @@ public readonly record struct GroundCrossing(int Corner, uint Link, LinkKind? Ki
 /// </summary>
 public sealed class GroundPath
 {
+    /// <summary>A side ledge this far above a goal on a different floor is too high to count as arrival.</summary>
+    internal const float BesideAbove = 1.5f;
+
     private static readonly IReadOnlyList<Vector3> NoCorners = Array.Empty<Vector3>();
     private static readonly IReadOnlyList<TileCoord> NoTiles = Array.Empty<TileCoord>();
     private static readonly IReadOnlyList<GroundCrossing> NoLinks = Array.Empty<GroundCrossing>();

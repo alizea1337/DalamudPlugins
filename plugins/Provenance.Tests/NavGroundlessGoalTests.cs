@@ -22,6 +22,35 @@ namespace Provenance.Tests;
 /// </summary>
 public class NavGroundlessGoalTests
 {
+    [Theory]
+    [InlineData(2.0f)]
+    [InlineData(2.6f)]
+    public async Task AShortLiftRideDoesNotMakeTheRoofBesideTheGoalAValidDestination(float height)
+    {
+        var scene = new ZoneScene.Builder()
+            .Floor(-60, -10, -40, 10, 0)
+            .Floor(-8, -5, 0, 5, height)
+            .Floor(0.3f, -10, 20, 10, 0)
+            .Block(new Vector3(0, 0, -12), new Vector3(0.3f, 9, 12)).Build();
+        using var ground = Ground(scene);
+        var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
+        var roof = new Vector3(-5, height, 0);
+        var request = OnFoot(new Vector3(-50, 0, 0), 2.5f) with { To = Vector3.UnitX, WalkOff = false };
+        var lift = new NavLink(1, 1, LinkTableKind.Lift, new(LinkTrigger.Pad, 1), request.From + Vector3.UnitX,
+            roof, 0, 0, 0, 0, [], false, 0, false, 0, "");
+
+        var direct = await TripPlanner.Plan(maps, request with { From = roof }, default);
+        var viaLift = await TripPlanner.Plan(maps, request, default, [lift]);
+        Assert.NotNull(direct.Failure);
+        Assert.NotNull(viaLift.Failure);
+
+        // A lift to the street still works, including when the goal itself is raised.
+        var street = lift with { To = new Vector3(8, 0, 0) };
+        var reachable = await TripPlanner.Plan(maps, request with { To = new Vector3(2, 2, 0) }, default, [street]);
+        Assert.Null(reachable.Failure);
+        Assert.Contains(reachable.Legs, leg => leg.Link == street);
+    }
+
     /// <summary>
     /// A plaza 120 yalms square with the crystal's base in its middle: a block 8 yalms across and 10 high standing in a gap of the
     /// floor, so its top is out of the goal's reach up or down, nothing under it is ground, and the plaza's ground starts about 4.5
