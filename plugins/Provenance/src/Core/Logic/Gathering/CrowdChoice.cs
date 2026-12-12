@@ -3,6 +3,8 @@ using System.Collections.Generic;
 
 namespace Provenance.Core.Logic.Gathering;
 
+internal enum InstanceChange { Wait, Arrived, Failed }
+
 internal sealed class CrowdChoice
 {
     private readonly Dictionary<uint, DateTime> offered = new();
@@ -13,6 +15,13 @@ internal sealed class CrowdChoice
             return false;
         offered[zone] = now.AddHours(1);
         return true;
+    }
+
+    public static InstanceChange ObserveChange(int original, int destination, int observed, bool expired)
+    {
+        if (observed == destination) return InstanceChange.Arrived;
+        if (expired || observed != 0 && observed != original) return InstanceChange.Failed;
+        return InstanceChange.Wait;
     }
 
     /// <summary>The game's public instance numbers use the numbered area glyphs, one to nine.</summary>

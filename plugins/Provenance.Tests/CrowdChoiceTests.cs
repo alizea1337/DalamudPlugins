@@ -19,6 +19,16 @@ public class CrowdChoiceTests
         Assert.False(choice.Offer(100, 2, 20, 5, now.AddMinutes(5)));
     }
 
+    [Theory]
+    [InlineData(0, false, (int)InstanceChange.Wait)]
+    [InlineData(1, false, (int)InstanceChange.Wait)]
+    [InlineData(2, false, (int)InstanceChange.Arrived)]
+    [InlineData(3, false, (int)InstanceChange.Failed)]
+    [InlineData(0, true, (int)InstanceChange.Failed)]
+    [InlineData(1, true, (int)InstanceChange.Failed)]
+    public void ChangingInstanceWaitsForTheDestinationWithinItsDeadline(int observed, bool expired, int expected)
+        => Assert.Equal(expected, (int)CrowdChoice.ObserveChange(1, 2, observed, expired));
+
     [Fact]
     public void SelectsOnlyAnotherNumberInTheVerifiedGameMenu()
     {

@@ -41,9 +41,10 @@ internal sealed unsafe class InstanceTrip(CoreContext core)
             && Vector3.DistanceSquared(at, o.Position) <= 20 * 20);
         zone = Services.ClientState.TerritoryType;
         original = Instance;
-        if (!core.InstanceOffers.Offer(zone, original, nearby, threshold, DateTime.UtcNow)) return false;
+        if (nearby < threshold) return false;
         if (Teleporter.NearestTo(zone, at) is not { } stop || !Teleporter.IsMainAetheryte(stop.AetheryteId)
             || Teleporter.Position(stop.AetheryteId) == null) return false;
+        if (!core.InstanceOffers.Offer(zone, original, nearby, threshold, DateTime.UtcNow)) return false;
         crystal = stop.AetheryteId;
         character = Services.PlayerState.ContentId;
         stage = Stage.Offered;
@@ -60,8 +61,17 @@ internal sealed unsafe class InstanceTrip(CoreContext core)
     {
         if (stage != Stage.Offered || DateTime.UtcNow >= until || !SameCharacterAndZone()
             || Instance != original || core.Config.Run.CrowdedSpotPlayers <= 0 || UnsafeToTravel
-            || Teleporter.Position(crystal) is not { } at) return;
-        if (!core.Activities.AnyWorking || Services.Condition[ConditionFlag.Gathering] || Interact.Menu() != null || Interact.IsOpen("SelectYesno")) return;
+            || Teleporter.Position(crystal) is not { } at)
+        {
+            Services.Chat.Print("[Provenance] " + L("This instance change is no longer available."));
+            Cancel();
+            return;
+        }
+        if (!core.Activities.AnyWorking || Services.Condition[ConditionFlag.Gathering] || Interact.Menu() != null || Interact.IsOpen("SelectYesno") || Scene.Busy)
+        {
+            Services.Chat.Print("[Provenance] " + L("The instance change needs an active gathering run with no gathering action or menu open."));
+            return;
+        }
         core.OfferedInstanceTrip = null;
         Departed = true;
         stage = Stage.Travel;
@@ -78,7 +88,13 @@ internal sealed unsafe class InstanceTrip(CoreContext core)
         var now = DateTime.UtcNow;
         if (!SameCharacterAndZone() || UnsafeToTravel)
         { Fail(); return; }
-        if (stage == Stage.Changing && Instance == destination) { Cancel(); return; }
+        if (stage == Stage.Changing && core.Config.Run.CrowdedSpotPlayers > 0)
+        {
+            var change = CrowdChoice.ObserveChange(original, destination, Instance, now >= until);
+            if (change == InstanceChange.Arrived) Cancel();
+            else if (change == InstanceChange.Failed) Fail();
+            return;
+        }
         if (Instance != original || core.Config.Run.CrowdedSpotPlayers <= 0 || now >= until)
         {
             if (stage == Stage.Offered) Cancel(); else Fail();
@@ -93,7 +109,7 @@ internal sealed unsafe class InstanceTrip(CoreContext core)
             if (travel.Current == Travel.State.Arrived) { stage = Stage.Click; until = now.AddSeconds(12); }
             return;
         }
-        if (stage == Stage.Changing || Scene.Busy || now < nextClick) return;
+        if (Scene.Busy || now < nextClick) return;
         if (stage == Stage.Click)
         {
             if (Interact.Menu() != null || Interact.IsOpen("SelectYesno")) { Fail(); return; }
@@ -114,9 +130,6 @@ internal sealed unsafe class InstanceTrip(CoreContext core)
         if (list == null || list->GetItemCount() != entries.Length) return;
         if (stage == Stage.Menu)
         {
-            var labels = Services.Data.Excel.GetSheet<RawRow>(Dalamud.Utility.ClientLanguageExtensions.ToLumina(Services.Data.Language),
-                "transport/Aetheryte");
-            string? Option(uint row) => labels?.GetRowOrDefault(row)?.ReadStringColumn(1).ExtractText().Trim();
             var label = Option(16);
             var matches = entries.Where(e => !list->GetItemDisabledState(e.Index) && e.Text.Trim() == label).ToArray();
             if (matches.Length != 1)
@@ -134,7 +147,7 @@ internal sealed unsafe class InstanceTrip(CoreContext core)
             nextClick = now.AddMilliseconds(500);
             return;
         }
-        var prompt = Services.Data.GetExcelSheet<Addon>().GetRowOrDefault(2090)?.Text.ExtractText().Trim();
+        var prompt = InstancePrompt();
         if (string.IsNullOrEmpty(prompt) || menu.Text.Trim() != prompt) return;
         if (CrowdChoice.Destination(entries.Select(e => list->GetItemDisabledState(e.Index) ? "" : e.Text).ToArray(), original) is not { } picked)
         {
@@ -149,9 +162,43 @@ internal sealed unsafe class InstanceTrip(CoreContext core)
         until = now.AddSeconds(30);
     }
 
+    private static string? Option(uint row) =>
+        Services.Data.Excel.GetSheet<RawRow>(Dalamud.Utility.ClientLanguageExtensions.ToLumina(Services.Data.Language),
+            "transport/Aetheryte")?.GetRowOrDefault(row)?.ReadStringColumn(1).ExtractText().Trim();
+
+    private static string? InstancePrompt() => Services.Data.GetExcelSheet<Addon>().GetRowOrDefault(2090)?.Text.ExtractText().Trim();
+
+    private bool CloseOurMenu()
+    {
+        if (stage is not (Stage.Menu or Stage.Instances or Stage.Changing) || actor == 0 || Scene.Busy
+            || Services.Targets.Target?.GameObjectId != actor) return false;
+        var addon = Interact.Ready("SelectString");
+        if (addon == null) return false;
+        var menu = new AddonMaster.SelectString((nint)addon);
+        if (stage == Stage.Menu)
+        {
+            var label = Option(16);
+            if (string.IsNullOrEmpty(label) || !menu.Entries.Any(e => e.Text.Trim() == label)) return false;
+        }
+        else
+        {
+            var prompt = InstancePrompt();
+            if (string.IsNullOrEmpty(prompt) || menu.Text.Trim() != prompt) return false;
+        }
+        Interact.Close("SelectString");
+        return true;
+    }
+
     private void Fail()
     {
-        Failure = L("The instance change could not be confirmed. Close any open menu before resuming.");
+        var safe = SameCharacterAndZone() && !UnsafeToTravel && Instance > 0 && !Scene.Busy
+            && !Interact.IsOpen("SelectYesno") && !Interact.IsOpen("SelectIconString") && !Services.Condition[ConditionFlag.Gathering];
+        if (safe && (!Interact.IsOpen("SelectString") || CloseOurMenu()))
+        {
+            Status = L("The instance change could not be confirmed. Gathering will continue here.");
+            Services.Chat.Print("[Provenance] " + Status);
+        }
+        else Failure = L("The instance change could not be confirmed. Close any open menu before resuming.");
         Cancel();
     }
 
