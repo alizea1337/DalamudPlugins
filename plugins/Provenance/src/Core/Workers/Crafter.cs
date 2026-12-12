@@ -440,6 +440,14 @@ internal sealed unsafe class Crafter
                 return;
             }
             FlushQualityNote();
+            // The previous craft can use up the last available ingredients. Defer the rest
+            // before spending food or planning a rotation for an item we cannot make yet.
+            if (step is Step.Consumables or Step.Solve && availability.CheckMaterialsBeforeSetup(serving != null, solving != null)
+                && Missing(Current!) != null)
+            {
+                DeferCurrent();
+                return;
+            }
             switch (step)
             {
                 case Step.NextRecipe: NextRecipe(); break;

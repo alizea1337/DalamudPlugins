@@ -14,6 +14,7 @@ internal sealed class CraftAvailability
     private Phase phase;
 
     public bool BetweenWindows => phase == Phase.BetweenWindows;
+    public bool CheckMaterialsBeforeSetup(bool usingItem, bool solving) => BetweenWindows && !usingItem && !solving;
     public bool ReadyRecipesOnly => BetweenWindows || blocked.Count > 0;
     public string? BlockedReason => blocked.Count == 0 ? null : string.Join(" ", blocked.Values);
     private bool Blocked(RecipeInfo recipe) => blocked.ContainsKey((recipe.Job, null)) || blocked.ContainsKey((recipe.Job, recipe.RecipeId));

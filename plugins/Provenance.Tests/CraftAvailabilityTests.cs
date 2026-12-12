@@ -24,6 +24,21 @@ public sealed class CraftAvailabilityTests
     }
 
     [Fact]
+    public void Check_repeat_ingredients_before_refreshing_food_or_solving_only_while_more_supplies_are_expected()
+    {
+        var jobs = new CraftAvailability();
+        jobs.Begin(betweenWindows: true);
+        Assert.True(jobs.CheckMaterialsBeforeSetup(usingItem: false, solving: false));
+        // Once started, finish observing the submitted action or outstanding solver result.
+        Assert.False(jobs.CheckMaterialsBeforeSetup(usingItem: true, solving: false));
+        Assert.False(jobs.CheckMaterialsBeforeSetup(usingItem: false, solving: true));
+        jobs.FinalPass();
+        Assert.False(jobs.CheckMaterialsBeforeSetup(usingItem: false, solving: false));
+        jobs.Begin(betweenWindows: false);
+        Assert.False(jobs.CheckMaterialsBeforeSetup(usingItem: false, solving: false));
+    }
+
+    [Fact]
     public void The_final_order_tries_again_then_runs_other_ready_recipes_before_reporting_the_blocker()
     {
         var jobs = new CraftAvailability();
