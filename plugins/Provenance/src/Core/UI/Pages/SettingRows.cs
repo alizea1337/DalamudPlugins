@@ -76,6 +76,10 @@ internal static class SettingRows
         if (Ui.Checkbox(L("Drink cordials instead of waiting"), ref v, L("Uses a Hi-Cordial, Cordial or Watered Cordial from your bags, the smallest that fills the gap, whenever one is off cooldown. Never buys any."),
                 tag: Ui.Recommendation(tour, v, Recommended.GatheringCordials)))
         { rs.UseCordials = v; core.Config.Save(); }
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
+        v = rs.SkipCollectableGpWait;
+        if (Ui.Checkbox(L("Gather at once with the GP you have"), ref v, L("Doesn't wait for the full rotation: each collectable node uses the best rotation your current GP affords, and a cordial is still drunk when one is ready. Gathers faster, but each node yields less.")))
+        { rs.SkipCollectableGpWait = v; core.Config.Save(); }
     }
 
     public static void FishingCordials(CoreContext core, bool tour = false)

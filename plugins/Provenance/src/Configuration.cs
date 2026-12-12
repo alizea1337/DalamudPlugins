@@ -231,6 +231,8 @@ public sealed class RunSettings
     public bool DiscardTimedExtras { get; set; } = true;
     /// <summary>Before a collectable on a regular node, wait next to it until there's GP for the full rotation.</summary>
     public bool WaitForCollectableGp { get; set; } = true;
+    /// <summary>With <see cref="WaitForCollectableGp"/>: don't wait for GP at a collectable node; use the best rotation the GP now affords (a cordial is still drunk when one is ready).</summary>
+    public bool SkipCollectableGpWait { get; set; }
     /// <summary>With <see cref="WaitForCollectableGp"/>: drink a cordial from the bags instead of waiting.</summary>
     public bool UseCordials { get; set; } = true;
     /// <summary>While a timed node of the order opens within 15 minutes, regular nodes spend only the GP its rotation won't need.</summary>

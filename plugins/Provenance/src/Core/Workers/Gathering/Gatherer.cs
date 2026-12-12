@@ -1176,6 +1176,15 @@ internal sealed unsafe class Gatherer
             return;
         }
         EndGpWait();
+        var goingNow = GpChoice() is { Choice.Skipped: true } now ? now : (ValueTuple<CollectableGpChoice, uint, int>?)null;
+        if (goingNow is { } skip && core.Config.Run.UseCordials && !noCordialThisVisit && Cordials.AnyInBags
+            && !c[ConditionFlag.InFlight] && !c[ConditionFlag.Mounted]
+            && GpBudget.Pick(Cordials.Ready(), (int)skip.Item2, GpBudget.Need(skip.Item3), skip.Item3) is { } quick && Cordials.Drink(quick))
+        {
+            log(L($"Drank a {Cordials.Name(quick)} (+{quick.Gp} GP) instead of waiting for GP."), false);
+            Wait(1.5);
+            return;
+        }
         // The game kept refusing, from every spot the steps after a refusal reached (nearer, another side): given up, with why.
         if (Interact.Refusal(live) is { } refused) { GiveUp(live, L($"Couldn't open the {Catalog.ItemName(current!.Value.ItemId)} node: {refused}.")); return; }
         openingSince ??= DateTime.UtcNow;
@@ -1184,7 +1193,7 @@ internal sealed unsafe class Gatherer
             GiveUp(live, L($"Couldn't open the {Catalog.ItemName(current!.Value.ItemId)} node."));
             return;
         }
-        Status = L("Opening the node");
+        Status = goingNow is { } going ? L($"Gathering now with {going.Item2} GP, not waiting for the full rotation") : L("Opening the node");
         lastNodePosition = live.Position;
         lastNodeObject = live.GameObjectId;
         // Only a click that went out counts: while the steps after a refusal are walked no click goes out, and counting those looks
@@ -1264,15 +1273,19 @@ internal sealed unsafe class Gatherer
         gpWaitedThisCycle = 0;
     }
 
-    private (uint Have, int Need, int Max)? NeedsGpFirst()
+    /// <summary>The GP decision at a regular collectable node; null when none applies (setting off, not a collectable, timed node).</summary>
+    private (CollectableGpChoice Choice, uint Have, int Max)? GpChoice()
     {
         if (!core.Config.Run.WaitForCollectableGp || node is not { Timed: false } || current is not { } cur || !GameState.GatheredAsCollectable(cur.ItemId)) return null;
         if (Services.Objects.LocalPlayer is not { } p) return null;
         // GP kept for a timed node: no waiting or drinking for GP here; the rotation runs on what may be spent.
-        if (Reserve(out _).Kind == ReserveKind.Kept) return null;
-        var need = GpBudget.Need((int)p.MaxGp);
-        return need > 0 && p.CurrentGp < need ? (p.CurrentGp, need, (int)p.MaxGp) : null;
+        var reserve = Reserve(out _);
+        return (CollectableGpDecision.Decide(core.Config.Run.SkipCollectableGpWait, (int)p.CurrentGp, (int)p.MaxGp,
+            reserve.Kind == ReserveKind.Kept, reserve.Spendable), p.CurrentGp, (int)p.MaxGp);
     }
+
+    private (uint Have, int Need, int Max)? NeedsGpFirst()
+        => GpChoice() is { Choice.Wait: true } g ? (g.Have, g.Choice.Need, g.Max) : null;
 
     // ------------------------------------------------------------------ inside a node
 
