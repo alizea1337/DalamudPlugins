@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
@@ -1327,7 +1328,6 @@ internal sealed unsafe class Gatherer
 
     /// <summary>The plan's timed item whose window opens first, and in how long; null when none is up (set by the order run).</summary>
     public Func<(uint ItemId, TimeSpan OpensIn)?>? NextTimedWindow { get; set; }
-    private (uint Item, uint Job, int Level, int MaxGp, int Need)? timedNeed;
     private (DateTime At, uint Gp, GpReserve Reserve, string? Note) reserveAt;
 
     /// <summary>
@@ -1366,8 +1366,9 @@ internal sealed unsafe class Gatherer
     }
 
     /// <summary>
-    /// GP the best rotation of the timed item needs with full GP, for the job on now (cached per item, job, level and maximum GP);
-    /// null when that job doesn't gather it at a timed node.
+    /// GP the best rotation of the timed item needs with full GP, for the job on now (cached per item, job, level, maximum GP,
+    /// Gathering and Perception); null when that job doesn't gather it at a timed node, or while the answer isn't known yet
+    /// (the solve runs on a pool thread and is never waited for; one that runs over <see cref="NeedSolveLimit"/> stays unknown).
     /// </summary>
     private int? TimedRotationNeed(uint item, int maxGp)
     {
@@ -1375,15 +1376,23 @@ internal sealed unsafe class Gatherer
         var points = Catalog.GatherPoints(item);
         if (!points.Any(pt => pt.Timed && pt.ClassJobId == job)) return null;
         var level = GameState.JobLevel(job);
-        if (timedNeed is { } c && c.Item == item && c.Job == job && c.Level == level && c.MaxGp == maxGp) return c.Need;
-        var glvl = (int)(points.FirstOrDefault()?.GatheringItemLevel ?? 0);
-        var input = NodeInput.TimedAhead(Catalog.Gather.BaseStats(glvl), Items.IsCrystal(item));
-        // A few hundred sequences at most: solved on a pool thread, once per item, and waited for.
-        var rotation = Task.Run(() => GatherSolver.SolveAsync(input)).GetAwaiter().GetResult();
-        var need = TimedGpReserve.RotationNeed(rotation, input.Learned, input.GpRegenPerHit);
-        timedNeed = (item, job, level, maxGp, need);
-        return need;
+        var stats = GameState.LiveStats(Discipline.Land);
+        var key = (item, job, level, maxGp, stats[0], stats[1]);
+        if (!timedNeeds.TryGetValue(key, out var solve))
+        {
+            var glvl = (int)(points.FirstOrDefault()?.GatheringItemLevel ?? 0);
+            var input = NodeInput.TimedAhead(Catalog.Gather.BaseStats(glvl), Items.IsCrystal(item));
+            var cts = new CancellationTokenSource(NeedSolveLimit);
+            solve = GatherSolver.SolveAsync(input, cts.Token).ContinueWith(
+                t => TimedGpReserve.RotationNeed(t.Result, input.Learned, input.GpRegenPerHit), TaskScheduler.Default);
+            solve.ContinueWith(_ => cts.Dispose(), TaskScheduler.Default);
+            timedNeeds[key] = solve;
+        }
+        return solve.IsCompletedSuccessfully ? solve.Result : null;
     }
+
+    private static readonly TimeSpan NeedSolveLimit = TimeSpan.FromSeconds(5);
+    private readonly Dictionary<(uint Item, uint Job, int Level, int MaxGp, int Gathering, int Perception), Task<int>> timedNeeds = new();
 
     private void WorkCollectable(CollectableWindow w)
     {

@@ -28,6 +28,18 @@ public class GatheringTests
     }
 
     [Fact]
+    public async System.Threading.Tasks.Task A_cancelled_timed_search_stops()
+    {
+        using var cts = new System.Threading.CancellationTokenSource();
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<System.OperationCanceledException>(() => GatherSolver.SolveAsync(new GatherSolverInput
+        {
+            PlayerLevel = 100, MaxGp = 1000, Gp = 1000, MaxIntegrity = 4, Integrity = 4, Yield = 2,
+            RegularNode = false, Learned = Lv100, BountifulYield = 3,
+        }, cts.Token));
+    }
+
+    [Fact]
     public async System.Threading.Tasks.Task Rare_items_are_just_gathered()
         => Assert.Empty(await GatherSolver.SolveAsync(new GatherSolverInput { IsRare = true, Integrity = 4, MaxIntegrity = 4, Learned = Lv100 }));
 

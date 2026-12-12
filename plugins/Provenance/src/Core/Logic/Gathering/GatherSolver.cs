@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Provenance.Core.Logic.Gathering;
@@ -82,6 +83,7 @@ public static class GatherSolver
 
     private sealed class Global
     {
+        public CancellationToken Cancel;
         public int Level;
         public uint MaxGp;
         public uint InitialGp;
@@ -128,11 +130,12 @@ public static class GatherSolver
     }
 
     /// <summary>The planned sequence; <see cref="GatherAction.Gather"/> entries are gathers. Empty for rare items (just gather).</summary>
-    public static async Task<IReadOnlyList<GatherAction>> SolveAsync(GatherSolverInput input)
+    public static async Task<IReadOnlyList<GatherAction>> SolveAsync(GatherSolverInput input, CancellationToken cancel = default)
     {
         if (input.IsRare) return Array.Empty<GatherAction>();
         var g = new Global
         {
+            Cancel = cancel,
             Level = input.PlayerLevel,
             MaxGp = (uint)input.MaxGp,
             InitialGp = (uint)input.Gp,
@@ -214,6 +217,7 @@ public static class GatherSolver
     private static void Search(State s)
     {
         var g = s.G;
+        g.Cancel.ThrowIfCancellationRequested();
         if (s.Integrity <= 0)
         {
             if (g.OptimizeForCost)
