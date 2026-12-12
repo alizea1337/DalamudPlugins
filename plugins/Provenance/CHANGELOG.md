@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.42.2
+
+**Fishing for scrips, as an option**
+
+- **Fishing.** When scrips are short, the run can now fish for collectable fish and hand them in at the appraiser. It is off by default: turn on "Fish for collectable scrips" under Settings, Fishing. It is untested and can take a long time.
+
 ## 0.42.1
 
 **Cosmic progress now belongs to each character**
