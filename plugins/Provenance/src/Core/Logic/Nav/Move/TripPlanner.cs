@@ -440,6 +440,8 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
         return estimated with { Candidates = candidates };
     }
 
+    internal bool WalkToLaunch { get; init; }
+
     public static TripPlan Fail(string why, bool retryable = false) => new(Array.Empty<TripLeg>(), false, "", why, retryable);
 
     /// <summary>A grounded character whose take-off is obstructed can still ask the ground map for a way out.</summary>

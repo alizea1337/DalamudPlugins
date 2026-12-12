@@ -362,7 +362,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
     public Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => GroundNear(near, halfXz, halfY);
 
     // A single short ring, only on built ground with a direct walk back to the stand.
-    public Vector3? OpenGroundNear(Vector3 stand, Vector3? below)
+    public Vector3? OpenGroundNear(Vector3 stand, Vector3? below, bool launch = false)
     {
         if (maps.Nearest(stand, 2, 2, walkOnly: true) is not { IsReady: true, Value: { } floor }) return null;
         IEnumerable<Vector3> Candidates()
@@ -373,7 +373,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
                     yield return spot;
         }
         var snapshot = maps.SnapshotTrip();
-        return Logic.Run.Landing.OpenApproach(floor, Candidates(), Travel.RoofOver,
+        return Logic.Run.Landing.OpenApproach(launch ? stand : floor, Candidates(), Travel.RoofOver,
             (a, b) => maps.GroundTurnClear(snapshot, a, b));
     }
 
@@ -785,7 +785,13 @@ internal sealed unsafe class OwnNavigator : IDisposable
         var request = original with { To = planningOwner.FloorHint != null ? planningOwner.To : original.To,
             From = player.Position, Mounted = state.Mounted, Flying = state.Flying, Diving = state.Diving };
         plan = plan.CheckDeparture(request, FlightStartBlocked, out var walk);
-        if (walk != null)
+        if (walk != null && ReferenceEquals(live.Request, planningOwner) && !Services.Condition[ConditionFlag.Swimming]
+            && live.LaunchApproach(request, from => OpenGroundNear(from, null, launch: true)) is { } approach)
+        {
+            Note("the start of the flight is obstructed; moving once to open ground before planning again");
+            plan = approach;
+        }
+        else if (walk != null)
         {
             Note("the start of the flight is obstructed; looking for a ground route");
             StartPlanning(RetryDestination(original) with { MayFly = false }, retry: true);
@@ -825,7 +831,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         }
         if (driver.Trip is { TimeLimit: > 0 } trip && plan.Failure == null) Note($"time limit {trip.TimeLimit:0} s");
         if (reaim != null) StartPlanning(reaim);
-        else if (plan.Failure == null && driver.Trip is { WayEnd: { } end } t && Vector3.Distance(end, t.Request.To) is var off and > 1f)
+        else if (!plan.WalkToLaunch && plan.Failure == null && driver.Trip is { WayEnd: { } end } t && Vector3.Distance(end, t.Request.To) is var off and > 1f)
             Note($"the way ends {off:0.0} yalms from the goal itself, as near as the map's ground reaches");
     }
 

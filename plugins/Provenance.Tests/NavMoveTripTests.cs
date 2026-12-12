@@ -127,6 +127,63 @@ public class NavMoveTripTests
         return trip;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ObstructedLaunchWalkIsBoundedAndNeverCompletesTheOriginalGoal(bool canMove)
+    {
+        var sim = new Sim { Mounted = true, Speed = canMove ? 9 : 0 };
+        var goal = new Vector3(0, 0, 500);
+        var r = Request(goal, mayFly: true, mounted: true);
+        var trip = new Trip(r, seed: 3, openAhead: null);
+        var spot = new Vector3(0, 0, 6);
+        var approach = trip.LaunchApproach(r, _ => spot);
+        Assert.NotNull(approach);
+        trip.Planned(approach, 0);
+        sim.Run(trip, 7, _ => sim.Orders.Last().Replan);
+        Assert.True(sim.Orders.Last().Replan);
+        Assert.Equal(goal, trip.Request.To);
+        Assert.True(trip.Request.MayFly);
+        Assert.Equal(!canMove, trip.GroundAfterLaunch);
+        Assert.Empty(sim.Presses);
+        if (canMove) Assert.InRange(Vector3.Distance(sim.At, spot), 0, 1);
+        Assert.Null(trip.LaunchApproach(r, _ => spot));
+        sim.Run(trip, NavTripMaps.Budget.TotalSeconds - 0.1);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        trip.Planned(Walk(sim.At, goal), sim.T);
+        Assert.True(trip.TimeLimit > 80);
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+    }
+
+    [Fact]
+    public void WhenStartingOnFootTheLaunchWalkComesBeforeMounting()
+    {
+        var sim = new Sim();
+        var r = Request(200 * Vector3.UnitZ, mayFly: true);
+        var trip = new Trip(r, seed: 3, openAhead: null);
+        var approach = trip.LaunchApproach(r, _ => 6 * Vector3.UnitZ);
+        Assert.NotNull(approach);
+        trip.Planned(approach, 0);
+        sim.Run(trip, 7, _ => sim.Orders.Last().Replan);
+        Assert.True(sim.Orders.Last().Replan);
+        Assert.False(trip.GroundAfterLaunch);
+        Assert.InRange(sim.At.Z, 5, 7);
+        Assert.Empty(sim.Presses);
+    }
+
+    [Fact]
+    public void OnlyAnEligibleFirstDepartureCanUseAnOpenLaunch()
+    {
+        var r = Request(new Vector3(0, 0, 200), mayFly: true, mounted: true);
+        var trip = new Trip(r, seed: 3, openAhead: null);
+        foreach (var other in new[] { r with { Flying = true }, r with { Diving = true },
+            r with { MayMount = false }, r with { MayFly = false }, r with { PreciseEnd = true }, r with { To = Vector3.One } })
+            Assert.Null(trip.LaunchApproach(other, _ => throw new InvalidOperationException()));
+        Assert.Null(trip.LaunchApproach(r, _ => null));
+        trip.Stop("player");
+        Assert.Null(trip.LaunchApproach(r, _ => throw new InvalidOperationException()));
+    }
+
     [Fact]
     public void AWalkGoesToTheEndAndIsDone()
     {

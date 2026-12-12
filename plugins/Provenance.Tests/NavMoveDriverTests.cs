@@ -57,6 +57,28 @@ public class NavMoveDriverTests
     private static TripPlan Walk(Vector3 a, Vector3 b) => new(new[] { new TripLeg(LegKind.Walk, new[] { a, b }) }, false, "", null);
 
     [Fact]
+    public void FailedLaunchWalkKeepsTheOriginalRequestWhileAskingForGroundOnly()
+    {
+        var world = new World();
+        var driver = new TripDriver();
+        var request = Request(world.At, 200 * Vector3.UnitZ) with { MayMount = true, Mounted = true, MayFly = true };
+        driver.Go(request, Zone, 0);
+        var trip = driver.Trip!;
+        driver.Planned(trip.LaunchApproach(request, _ => -6 * Vector3.UnitZ)!, 0);
+        for (var i = 0; i < 220; i++)
+        {
+            var seen = world.See();
+            var order = world.Step(driver, seen with { Character = seen.Character with { Mounted = true } }, moves: false);
+            if (order.Move) Assert.True(Heading.Direction(order.Heading).Z < -0.99f);
+            if (order.Plan == null) continue;
+            Assert.False(order.Plan.MayFly);
+            Assert.Equal(GoResult.Same, driver.Go(request, Zone, world.T).Result);
+            return;
+        }
+        Assert.Fail("No ground plan was requested");
+    }
+
+    [Fact]
     public void MovingTargetsKeepTheFirstMapDeadlineAndOnlyTheLatestPlanCanSteer()
     {
         var driver = new TripDriver();

@@ -5,6 +5,7 @@ using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
+using Provenance.Core.Logic.Run;
 
 namespace NavLab;
 
@@ -97,7 +98,7 @@ public sealed class TripCommand : ICommand
         var maps = new LoadedTripMaps(ground, air, fixes) { Dropped = asked.Dropped };
         var plan = TripPlanner.Plan(maps, request, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult();
         AirProof? proof = null;
-        plan = plan.CheckDeparture(request, (a, b) =>
+        bool Blocked(Vector3 a, Vector3 b)
         {
             var departure = (proof ??= new AirProof(scene)).Check([a + Vector3.UnitY * 0.05f, b]);
             if (departure.Crossings > 0)
@@ -105,7 +106,26 @@ public sealed class TripCommand : ICommand
             if (departure.WaterCrossings > 0)
                 Console.WriteLine($"  departure crossed non-divable water on {Text.Show(a)} to {Text.Show(b)}");
             return departure.Crossings > 0 || departure.WaterCrossings > 0;
-        }, out var walkRequest);
+        }
+        Vector3? OpenLaunch(Vector3 start)
+        {
+            if (ground.Nearest(start, 2, 2, walkOnly: true) is not { } floor) return null;
+            var spots = Landing.Ring(floor, 6).Select(p => ground.Nearest(p, 2, 2, walkOnly: true)).OfType<Vector3>();
+            return Landing.OpenApproach(start, spots, spot =>
+            {
+                var above = spot + Vector3.UnitY * Landing.RoofLookFrom;
+                return proof!.Check([above, above + Vector3.UnitY * Landing.RoofLookUp]).Crossings > 0;
+            }, maps.GroundTurnClear);
+        }
+        plan = plan.CheckDeparture(request, Blocked, out var walkRequest);
+        if (walkRequest != null && new Trip(request, asked.Variation.Seed, null).LaunchApproach(request, OpenLaunch) is { } approach)
+        {
+            var launch = approach.Legs[0].Points[^1];
+            Console.WriteLine($"  alternate launch: walk {Vector3.Distance(from, launch):0.0} yalms to {Text.Show(launch)}; estimates below start there");
+            var next = request with { From = launch };
+            plan = TripPlanner.Plan(maps, next, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult()
+                .CheckDeparture(next, Blocked, out walkRequest);
+        }
         if (walkRequest != null)
         {
             Console.WriteLine("  flight departure obstructed, checking a ground route");
@@ -140,7 +160,7 @@ public sealed class TripCommand : ICommand
                 var check = proof.Check(leg.Points);
                 var where = check.Crossings > 0 ? $", first crossing at {Text.Show(check.Worst)}"
                     : check.Clearance < 1f ? $", closest at {Text.Show(check.Worst)}" : "";
-                Console.WriteLine($"    against zone triangles: solid crossings {check.Crossings}, samples inside ground {check.UnderGround}, "
+                Console.WriteLine($"    against zone triangles: solid crossings {check.Crossings}, samples inside ground {check.UnderGround}, under terrain {check.UnderTerrain}, "
                     + $"clearance {check.Clearance:0.00}{(check.Clearance >= 3f ? "+" : "")} yalms{where}");
             }
         }

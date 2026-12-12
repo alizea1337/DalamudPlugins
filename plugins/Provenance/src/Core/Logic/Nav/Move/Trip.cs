@@ -524,6 +524,19 @@ public sealed partial class Trip
         InitialPlanWindow = new RoutePlanWindow(now, request.MapWaitSeconds);
     }
 
+    private bool walkingToLaunch, triedLaunch;
+    internal bool GroundAfterLaunch { get; private set; }
+
+    // Called only after the actual departure ray failed. Never detour for a local move or
+    // a mid-trip replan. The point must have dry, direct ground both ways and open sky.
+    internal TripPlan? LaunchApproach(TripRequest start, Func<Vector3, Vector3?> open)
+    {
+        if (Phase != TripPhase.Planning || triedLaunch || !start.MayMount || !start.MayFly
+            || start.InAir || start.PreciseEnd || Vector3.Distance(start.From, start.To) <= TripPlanner.RideFrom + start.Range
+            || open(start.From) is not { } spot) return null;
+        return new TripPlan([new TripLeg(LegKind.Walk, [start.From, spot])], false, "", null) { WalkToLaunch = true };
+    }
+
     /// <summary>The way is worked out (first, or again after a step aside).</summary>
     public void Planned(TripPlan plan, double now)
     {
@@ -553,13 +566,16 @@ public sealed partial class Trip
             return;
         }
         if (plan.Note.Length > 0) Note = plan.Note;
-        var again = Phase == TripPhase.Replanning;
+        // The short approach cannot set the time budget for the whole journey.
+        var again = Phase == TripPhase.Replanning && !walkingToLaunch;
+        walkingToLaunch = plan.WalkToLaunch;
+        triedLaunch |= walkingToLaunch;
         downElsewhere = false;
         upAfterRefusal = false;
         var swap = unfinishedRetarget.HasValue;
         unfinishedRetarget = null;
         legs = plan.Legs;
-        Ways++;
+        if (!walkingToLaunch) Ways++;
         if (!rideSpeedSeen && plan.Times is { } model) rideSpeed = model.RideSpeed;
         Estimate ??= plan.Estimate;
         if (stuckReplan) Chosen = plan.Kind ?? Chosen;
@@ -603,7 +619,7 @@ public sealed partial class Trip
             deadline = now + TimeLimit;
         }
         // A way to a varied spot gets there: the spot is placed only on a way that does, inside the caller's own range.
-        ShortBy = endSpot == null && WayEnd is { } end && legs[^1] is not { Kind: LegKind.Fly, Land: true } and not { Kind: LegKind.Link }
+        ShortBy = !walkingToLaunch && endSpot == null && WayEnd is { } end && legs[^1] is not { Kind: LegKind.Fly, Land: true } and not { Kind: LegKind.Link }
             ? DistanceShort(end, legs[^1].Kind == LegKind.Fly) : 0f;
         groundGuard.Recovered(now);
         airGuard.Recovered(now);
@@ -917,7 +933,7 @@ public sealed partial class Trip
         var press = Try(s with { Busy = s.Busy || s.MoveState != 0 }, interval, TripPress.Jump);
         if (press == null)
         {
-            TakeOffRefused = true;
+            TakeOffRefused = !triedLaunch;
             Fail(L($"Couldn't take off at {NavText.Where(s.Position)} (the game didn't let the mount fly)."));
             return TripOrder.Still();
         }
@@ -1233,11 +1249,27 @@ public sealed partial class Trip
         return press;
     }
 
+    private TripOrder PlanFromLaunch(TripSense s, bool reached)
+    {
+        GroundAfterLaunch = !reached;
+        // The six-yalm walk's deadline must not cut short the new map query.
+        deadline = s.Time + PlanLimit.TotalSeconds;
+        Enter(TripPhase.Replanning, s.Time);
+        replanAsked = false;
+        return Replanning(s);
+    }
+
     private TripOrder Following(TripSense s, Vector3 before)
     {
         var f = follower!;
         var cornerBefore = f.Next;
         f.Advance(before, s.Position);
+        if (walkingToLaunch)
+        {
+            if (s.Flying || s.Diving || s.Swimming || request.Mounted && !s.Mounted || s.Time - phaseSince >= 6)
+                return PlanFromLaunch(s, false);
+            if (f.Arrived) return PlanFromLaunch(s, Vector3.Distance(s.Position, f.End) <= 1);
+        }
         if (!f.Flying) WatchWalkOff(s, f);
         if (f.OvershotStandingPosition)
         {
@@ -1358,6 +1390,9 @@ public sealed partial class Trip
         var open = !f.Flying && openAhead != null && openAhead(s.Position, s.Position + Heading.Direction(wanted) * OpenAheadDistance);
         switch (guard.Check(s.Time, f.Remaining(s.Position), s.Position, order.Move ? order.Heading : null, open))
         {
+            case StuckVerdict.StepAside when walkingToLaunch:
+            case StuckVerdict.Fail when walkingToLaunch:
+                return PlanFromLaunch(s, false);
             case StuckVerdict.StepAside when PreciseFinalCorner(f):
                 Fail(L("Couldn't stand close enough at the end of the walk."));
                 return TripOrder.Still();
@@ -1620,7 +1655,7 @@ public sealed partial class Trip
         }
         var pitch = path.Flying ? Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch) : 0f;
         var (heading, steeredPitch) = steering.Step(wanted, pitch, dt, path.Flying || curve == null ? 0 : curve.Rate);
-        if (PreciseFinalCorner(path))
+        if (walkingToLaunch || PreciseFinalCorner(path))
         {
             // On a narrow ledge, line up before walking the last short segment. Steer directly to its mapped end.
             var aligned = MathF.Abs(Heading.Wrap(heading - wanted)) <= MathF.PI / 36f;
