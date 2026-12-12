@@ -148,7 +148,7 @@ internal sealed unsafe class Shopper
                 travel.Tick();
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed) { FailAtStop(travel.Failure!, travel.SpotOutOfReach && !travel.StoppedByPlayer ? VendorStopFailure.OutOfReach : VendorStopFailure.Other); return; }
-                if (travel.Current == Travel.State.Arrived) { step = Step.Talk; talkBudget.Start(DateTime.UtcNow); }
+                if (travel.Current == Travel.State.Arrived) BeginTalk(Step.Talk);
                 return;
 
             case Step.Talk:
@@ -214,6 +214,13 @@ internal sealed unsafe class Shopper
 
     /// <summary>How long leaving a vendor's windows may take before the shopper gives up.</summary>
     private static readonly TimeSpan LeaveWithin = TimeSpan.FromSeconds(5);
+
+    // A fresh approach after travelling or leaving a shop. Switching between dialogue and menus keeps its deadline.
+    private void BeginTalk(Step first)
+    {
+        talkBudget.Start(DateTime.UtcNow);
+        step = first;
+    }
 
     private void Talk()
     {
@@ -294,7 +301,7 @@ internal sealed unsafe class Shopper
         var shopAddon = Interact.Ready("Shop");
         if (shopAddon == null)
         {
-            if (Interact.Menu() != null) { step = Step.Menu; return; }
+            if (Interact.Menu() != null) { BeginTalk(Step.Menu); return; }
             Wait(0.2);
             return;
         }
@@ -308,7 +315,7 @@ internal sealed unsafe class Shopper
         {
             // Wrong shop of this NPC: close it and try the next menu entry.
             Interact.Close("Shop");
-            step = Step.Talk;
+            BeginTalk(Step.Talk);
             Wait(0.8);
             return;
         }
