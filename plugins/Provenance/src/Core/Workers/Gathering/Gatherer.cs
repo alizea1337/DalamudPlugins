@@ -116,7 +116,7 @@ internal sealed unsafe class Gatherer
     private bool landingForCordial;
     /// <summary>Landing for a cordial failed at this node: wait for the GP instead.</summary>
     private bool noCordialThisVisit;
-    private int landPresses, landMoves;
+    private WorkerLanding landing;
     private bool wasOnNode;
     private Vector3 lastNodePosition;
     /// <summary>The node object last opened (its game object id).</summary>
@@ -817,7 +817,7 @@ internal sealed unsafe class Gatherer
         interactTries = 0;
         openingSince = null;
         approachWalks = 0;
-        landPresses = landMoves = 0;
+        landing = default;
         mustLand = landingForCordial = noCordialThisVisit = false;
         if (live != null && node is { Timed: false } && area == null && visit == null && instanceTrip.Offer(live.Position))
         {
@@ -900,6 +900,7 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private void ApproachTick(IGameObject me)
     {
+        if (landing.WaitForRoute(Navigator.Busy)) return;
         var live = LiveNode();
         if (live == null || Across(live.Position, me.Position) > NodeHere) { Navigator.Stop(); Go(Step.Choose); return; }
         var c = Services.Condition;
@@ -943,56 +944,30 @@ internal sealed unsafe class Gatherer
         Wait(0.5);
     }
 
-    // NAV-LEGACY W22: fly-down steps after failed Dismount presses (vnavmesh hover); keep the presses. See .scratch/nav-cut/leftovers.md.
-    /// <summary>
-    /// Lands and gets off the mount. The game won't land against a wall or over a ledge: after two
-    /// presses that change nothing, fly down onto the walkable ground below, then onto ground a few
-    /// yalms away from the node, and press again; after that, try another of the node's spots.
-    /// </summary>
+    /// <summary>Above a cliff or after a refused landing, let the navigator choose a landing joined to the stand.</summary>
     private void Land(IGameObject me, IGameObject live)
     {
         if (Navigator.Busy) { Status = L("Flying down to the ground"); return; }
         var inFlight = Services.Condition[ConditionFlag.InFlight];
-        // High above the node (came in over a cliff edge): fly down beside it first, or the landing
-        // ends up on top of the cliff.
-        if (inFlight && !landingForCordial && landMoves == 0 && me.Position.Y - live.Position.Y > 3f)
+        switch (landing.Next(inFlight, me.Position.Y - live.Position.Y > 3f, landingForCordial))
         {
-            landMoves++;
-            landPresses = 0;
-            if (Navigator.NearestPoint(Catalog.Gather.StandFor(live.BaseId, live.Position), 4f, 6f) is { } beside)
-            {
-                DebugLog.Write("gather", "landing fallback: flying down beside a low node");
+            case LandingStep.Press:
+                Status = inFlight ? L("Landing") : L("Dismounting");
+                var am = ActionManager.Instance();
+                if (am != null) am->UseAction(ActionType.GeneralAction, LandOrDismount);
+                Wait(1.2);
+                return;
+            case LandingStep.RouteToStand:
+                DebugLog.Write("gather", "landing fallback: routing to the node's stand");
                 Status = L("Flying down to the node");
-                Navigator.MoveTo(beside, true);
-            }
-            Wait(0.5);
-            return;
+                Navigator.MoveTo(Catalog.Gather.StandFor(live.BaseId, live.Position), true, mayMount: false);
+                Wait(0.5);
+                return;
+            case LandingStep.Fail:
+                LandingFailed(live, inFlight ? L($"Couldn't land next to the {Catalog.ItemName(current!.Value.ItemId)} node.")
+                    : L($"Couldn't get off the mount next to the {Catalog.ItemName(current!.Value.ItemId)} node."));
+                return;
         }
-        if (!inFlight || landPresses < 2)
-        {
-            if (++landPresses > 8) { LandingFailed(live, L($"Couldn't get off the mount next to the {Catalog.ItemName(current!.Value.ItemId)} node.")); return; }
-            Status = Services.Condition[ConditionFlag.InFlight] ? L("Landing") : L("Dismounting");
-            ActionManager.Instance()->UseAction(ActionType.GeneralAction, LandOrDismount);
-            Wait(1.2);
-            return;
-        }
-        // Two presses changed nothing. A landing just for a cordial never flies off (opening from the
-        // mount right here still works); otherwise try the ground below, then ground a few yalms away.
-        if (landingForCordial || landMoves >= 2) { LandingFailed(live, L($"Couldn't land next to the {Catalog.ItemName(current!.Value.ItemId)} node.")); return; }
-        var away = new Vector2(me.Position.X - live.Position.X, me.Position.Z - live.Position.Z);
-        away = away.LengthSquared() > 0.01f ? Vector2.Normalize(away) : Vector2.UnitX;
-        var floor = landMoves == 0
-            ? Navigator.NearestPoint(me.Position, 5f, 30f)
-            : Navigator.NearestPoint(me.Position + new Vector3(away.X, 0, away.Y) * 5f, 5f, 30f);
-        landMoves++;
-        landPresses = 0;
-        if (floor is { } ground)
-        {
-            DebugLog.Write("gather", "landing fallback: flying down after two dismount attempts");
-            Status = L("Flying down to the ground");
-            Navigator.MoveTo(ground, true);
-        }
-        Wait(0.5);
     }
 
     /// <summary>
@@ -1006,7 +981,7 @@ internal sealed unsafe class Gatherer
         Navigator.Stop();
         noCordialThisVisit = true;
         mustLand = landingForCordial = false;
-        landPresses = landMoves = 0;
+        landing = default;
         Go(Step.Interact);
     }
 
@@ -1084,7 +1059,7 @@ internal sealed unsafe class Gatherer
         {
             // Opening didn't land us (too high, or over ground the game won't land on): land first.
             mustLand = true;
-            landPresses = landMoves = 0;
+            landing = default;
             Go(Step.Approach);
             return;
         }
@@ -1109,7 +1084,7 @@ internal sealed unsafe class Gatherer
                     {
                         mustLand = true;
                         landingForCordial = true;
-                        landPresses = landMoves = 0;
+                        landing = default;
                         Go(Step.Approach);
                         return;
                     }

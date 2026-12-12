@@ -9,6 +9,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Fishing;
 using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Run;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -32,7 +33,8 @@ internal sealed unsafe partial class Fisher
     /// <summary>The recorded stand in use (spot, rounded X and Z), kept when a step forward moves <see cref="standPos"/>.</summary>
     private (uint Spot, int X, int Z)? standKey;
     private readonly HashSet<(uint Spot, int X, int Z)> failedStands = new();
-    private int standWalks, landPresses, landMoves, faceTries, jiggles;
+    private int standWalks, landPresses, faceTries, jiggles;
+    private WorkerLanding landing;
     private DateTime lastJiggle;
     private DateTime nextCheck;
     private bool standLearned;
@@ -240,7 +242,8 @@ internal sealed unsafe partial class Fisher
 
     private void TravelToStand(FishingSpotInfo s)
     {
-        standWalks = landPresses = landMoves = faceTries = jiggles = 0;
+        standWalks = faceTries = jiggles = 0;
+        landing = default;
         lastJiggle = default;
         var target = standPos;
         // The exact point: the stand's height decides between a pier and the beach under it.
@@ -282,7 +285,8 @@ internal sealed unsafe partial class Fisher
             }
             return;
         }
-        landPresses = landMoves = standWalks = 0;
+        landing = default;
+        standWalks = 0;
         Go(Step.Land);
     }
 
@@ -301,7 +305,7 @@ internal sealed unsafe partial class Fisher
     private void LandTick(IGameObject me)
     {
         var c = Services.Condition;
-        if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { Land(me); return; }
+        if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { Land(); return; }
         if (!SpotStands.At(me.Position, standPos))
         {
             if (Navigator.Busy) { Status = L("Walking onto the place to stand"); return; }
@@ -320,35 +324,30 @@ internal sealed unsafe partial class Fisher
         Go(Step.Face);
     }
 
-    // NAV-LEGACY W22: fly-down steps after failed Dismount presses (vnavmesh hover); keep the presses. See .scratch/nav-cut/leftovers.md.
-    /// <summary>
-    /// Lands and gets off the mount (the gatherer's way): GeneralAction 23 up to eight times; after two presses
-    /// in the air change nothing, fly down onto the ground at the stand, then below the player, and press again.
-    /// </summary>
-    private void Land(IGameObject me)
+    /// <summary>After a refused landing, use the same stand the character will cast from.</summary>
+    private void Land()
     {
         if (Navigator.Busy) { Status = L("Flying down to the ground"); return; }
         var inFlight = Services.Condition[ConditionFlag.InFlight];
-        if (!inFlight || landPresses < 2)
+        switch (landing.Next(inFlight))
         {
-            if (++landPresses > 8) { StandFailed(L($"Couldn't get off the mount at {SpotName(spot!)}")); return; }
-            Status = inFlight ? L("Landing") : L("Dismounting");
-            var am = ActionManager.Instance();
-            if (am != null) am->UseAction(ActionType.GeneralAction, LandOrDismount);
-            Wait(1.2);
-            return;
+            case LandingStep.Press:
+                Status = inFlight ? L("Landing") : L("Dismounting");
+                var am = ActionManager.Instance();
+                if (am != null) am->UseAction(ActionType.GeneralAction, LandOrDismount);
+                Wait(1.2);
+                return;
+            case LandingStep.RouteToStand:
+                DebugLog.Write("fish", "landing fallback: routing to the fishing stand");
+                Status = L("Flying down to the ground");
+                Navigator.MoveTo(standPos, true, mayMount: false);
+                Wait(0.5);
+                return;
+            case LandingStep.Fail:
+                StandFailed(inFlight ? L($"Couldn't land at {SpotName(spot!)}")
+                    : L($"Couldn't get off the mount at {SpotName(spot!)}"));
+                return;
         }
-        if (landMoves >= 2) { StandFailed(L($"Couldn't land at {SpotName(spot!)}")); return; }
-        Vector3? ground = landMoves == 0 ? Navigator.NearestPoint(standPos, 2f, 5f) ?? standPos : Navigator.NearestPoint(me.Position, 5f, 30f);
-        landMoves++;
-        landPresses = 0;
-        if (ground is { } g)
-        {
-            DebugLog.Write("fish", "landing fallback: flying down after two dismount attempts");
-            Status = L("Flying down to the ground");
-            Navigator.MoveTo(g, true);
-        }
-        Wait(0.5);
     }
 
     /// <summary>Turns to the facing the stand was cast with (client side, as GBR does), then lets it settle a second.</summary>
@@ -375,7 +374,7 @@ internal sealed unsafe partial class Fisher
         if (current is not { } t || left(t) <= 0) { Go(Step.Choose); return; }
         var c = Services.Condition;
         if (c[ConditionFlag.InCombat]) { Status = L("In combat; fishing after the fight"); Wait(1); return; }
-        if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { landPresses = landMoves = 0; Go(Step.Land); return; }
+        if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { landing = default; Go(Step.Land); return; }
         if (GameState.CurrentJob != FishAccess.Fisher) { Go(Step.Gear); return; }
         if (SetCollect(t.ItemId)) return;
         if (GameState.BagCount(bait) <= 0) { Go(Step.Bait); return; }
