@@ -1983,13 +1983,26 @@ public static class TripPlanner
             {
                 var inStep = new Vector2(end.Position.X - prior.Position.X, end.Position.Z - prior.Position.Z);
                 var back = new Vector2(hop.X, hop.Z);
-                var direct = free - prior.Position;
-                if (Vector2.Dot(inStep, back) < -0.5f * inStep.Length() * back.Length()
-                    && direct.LengthSquared() > 1e-4f && MathF.Abs(direct.Y) <= WaypointTurns.MaxVerticalFraction * direct.Length()
-                    && maps.AirTurnClear(prior.Position, free))
-                    return new AirPath(AirEnd.Complete, AirReason.None,
-                        [.. reached.Points.Take(reached.Points.Count - 1), new AirPoint(free, AirMedium.Air)],
-                        reached.Length - Vector3.Distance(prior.Position, end.Position) + direct.Length(), reached.Settled);
+                if (Vector2.Dot(inStep, back) < -0.5f * inStep.Length() * back.Length())
+                {
+                    var prefix = reached.Points.Take(reached.Points.Count - 1);
+                    var kept = reached.Length - Vector3.Distance(prior.Position, end.Position);
+                    var direct = free - prior.Position;
+                    if (MathF.Abs(direct.Y) <= WaypointTurns.MaxVerticalFraction * direct.Length() && maps.AirTurnClear(prior.Position, free))
+                        return new AirPath(AirEnd.Complete, AirReason.None, [.. prefix, new(free, AirMedium.Air)],
+                            kept + direct.Length(), reached.Settled);
+                    // The low diagonal can brush the ground near the drawn landing. Approach above it,
+                    // then descend through checked air in the same column.
+                    for (var rise = 1; rise <= 3; rise++)
+                    {
+                        var over = free + Vector3.UnitY * rise;
+                        var diagonal = over - prior.Position;
+                        if (MathF.Abs(diagonal.Y) > WaypointTurns.MaxVerticalFraction * diagonal.Length()
+                            || !maps.AirTurnClear(prior.Position, over) || !maps.AirTurnClear(over, free)) continue;
+                        return new AirPath(AirEnd.Complete, AirReason.None, [.. prefix, new(over, AirMedium.Air), new(free, AirMedium.Air)],
+                            kept + diagonal.Length() + rise, reached.Settled);
+                    }
+                }
             }
             // A short hop only, and no steeper than any stretch of a flight may be.
             if (hop.Length() <= StraightHop && MathF.Abs(hop.Y) <= WaypointTurns.MaxVerticalFraction * hop.Length() && maps.AirTurnClear(end.Position, free))

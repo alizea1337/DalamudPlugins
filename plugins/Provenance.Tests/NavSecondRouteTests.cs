@@ -437,20 +437,33 @@ public class NavSecondRouteTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ADrawnLandingBehindTheEndDropsTheOvershootOnlyWhenTheShortcutIsClear(bool obstructed)
+    [InlineData(0, 0)]
+    [InlineData(2.6f, 1)]
+    [InlineData(8, 2)]
+    public void ALandingBehindTheFlightEndUsesAClearDiagonalOrDescendsFromAbove(float obstacleTop, int approach)
     {
         var before = new Vector3(0, 4, 176);
         var end = new Vector3(0, 4, 200);
         var free = new Vector3(1, 4, 198.5f);
-        var sky = new Sky(obstructed ? new Box3(new(0.35f, 0, 188), new(0.75f, 8, 193)) : null);
+        var sky = new Sky(obstacleTop > 0 ? new Box3(new(1.85f, 0, 188), new(2f, obstacleTop, 193)) : null);
         var reached = new AirPath(AirEnd.Complete, AirReason.None,
             [new(before, AirMedium.Air), new(end, AirMedium.Air)], Vector3.Distance(before, end), 2);
 
         var route = TripPlanner.FlightTo(sky, reached, free, AirMode.Fly);
-        Assert.Equal(obstructed ? new[] { before, end, free } : new[] { before, free }, route.Points.Select(p => p.Position));
-        Assert.Equal(obstructed ? reached.Length + Vector3.Distance(end, free) : Vector3.Distance(before, free), route.Length, 3);
+        Vector3[] expected = approach switch
+        {
+            0 => [before, free],
+            1 => [before, free + Vector3.UnitY, free],
+            _ => [before, end, free],
+        };
+        Assert.Equal(expected, route.Points.Select(p => p.Position));
+        var distance = 0f;
+        for (var i = 1; i < expected.Length; i++)
+        {
+            Assert.True(sky.AirTurnClear(expected[i - 1], expected[i]));
+            distance += Vector3.Distance(expected[i - 1], expected[i]);
+        }
+        Assert.Equal(distance, route.Length, 3);
     }
 
     [Fact]

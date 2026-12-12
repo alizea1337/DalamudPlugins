@@ -525,7 +525,7 @@ internal sealed class AirSearch
             var sharp = false;
             for (var k = 1; k < corners.Length - 1; k++) sharp |= Turn(corners[k] - corners[k - 1], corners[k + 1] - corners[k]) > OverKink;
             if (sharp) continue;
-            if (map.Sight(a, p, false) && (single || map.Sight(p, q, false)) && map.Sight(q, b, false))
+            if (map.Sight(a, p, false) && (single || map.Sight(p, q, false)) && map.Sight(single ? p : q, b, false))
                 return single ? [new AirPoint(p, AirMedium.Air)] : [new AirPoint(p, AirMedium.Air), new AirPoint(q, AirMedium.Air)];
         }
         return null;
