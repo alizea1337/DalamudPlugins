@@ -344,6 +344,7 @@ internal sealed unsafe partial class Fisher
         landPresses = 0;
         if (ground is { } g)
         {
+            DebugLog.Write("fish", "landing fallback: flying down after two dismount attempts");
             Status = L("Flying down to the ground");
             Navigator.MoveTo(g, true);
         }

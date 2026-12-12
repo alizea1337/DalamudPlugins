@@ -941,6 +941,7 @@ internal sealed unsafe class Gatherer
             landPresses = 0;
             if (Navigator.NearestPoint(Catalog.Gather.StandFor(live.BaseId, live.Position), 4f, 6f) is { } beside)
             {
+                DebugLog.Write("gather", "landing fallback: flying down beside a low node");
                 Status = L("Flying down to the node");
                 Navigator.MoveTo(beside, true);
             }
@@ -967,6 +968,7 @@ internal sealed unsafe class Gatherer
         landPresses = 0;
         if (floor is { } ground)
         {
+            DebugLog.Write("gather", "landing fallback: flying down after two dismount attempts");
             Status = L("Flying down to the ground");
             Navigator.MoveTo(ground, true);
         }
