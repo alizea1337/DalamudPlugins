@@ -98,17 +98,26 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
             return LogBatchFacts.BlockedBy($"{catalog.ItemName(missing.ItemId)}: {missing.ManualReason ?? L("get this material first")}.");
         var obtain = new HashSet<uint>();
         var timed = new HashSet<uint>();
+        var nodes = new List<(uint Item, uint Point)>();
+        var zones = new HashSet<uint>();
         long gil = 0;
         foreach (var line in plan.Lines.Where(l => l.Remaining > 0 && l.Supply != Supply.Craft))
         {
             obtain.Add(line.ItemId);
+            if (line.Supply is Supply.Gather or Supply.GatherTimed)
+                foreach (var point in catalog.GatherPoints(line.ItemId))
+                {
+                    if (point.PointId == 0 || point.Timed != (line.Supply == Supply.GatherTimed)) continue;
+                    nodes.Add((line.ItemId, point.PointId));
+                    zones.Add(point.TerritoryId);
+                }
             if (line.Supply == Supply.GatherTimed || line.Supply == Supply.Fish && catalog.TimedFish(line.ItemId)) timed.Add(line.ItemId);
             if (line.Supply == Supply.Vendor) gil += (long)line.VendorUnitPrice * line.Remaining;
         }
         var newStacks = plan.Lines.Select(l => l.ItemId).Append(recipe.ItemId)
             .Where(id => !Items.IsCrystal(id) && owned.GetValueOrDefault(id) <= 0).ToHashSet();
-        zonesOf[entry.Id] = obtain.SelectMany(id => catalog.GatherPoints(id)).Select(p => p.TerritoryId).ToHashSet();
-        return new LogBatchFacts(null, obtain, timed, newStacks, gil);
+        zonesOf[entry.Id] = zones;
+        return new LogBatchFacts(null, obtain, timed, newStacks, gil) { Nodes = nodes };
     }
 
     public void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack)

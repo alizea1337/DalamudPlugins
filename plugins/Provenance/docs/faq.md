@@ -443,13 +443,14 @@ Botanist discovery counts once.
 
 ### Does Logbook craft one recipe at a time?
 
-On the Crafting Log it plans up to eight missing recipes together, so one visit to a gathering point gathers for
-all of them, and counts each recipe as soon as the game records it. Recipes that share materials or a timed node
-go together first, and a batch stays within your free bag slots and the gil limit in Security. A recipe that
+The Crafting Log plans up to eight missing recipes together and counts each as soon as the game records it.
+It groups recipes that need the same materials or different items from the same gathering point. Among equally
+convenient points, it prefers the one with more items still needed. Limited gathering attempts can mean a return
+visit. The batch takes account of free bag slots and the gil limit in Security. A recipe that
 can't be made is left out with the reason, and the rest go on. When a vendor can't be reached or talked to, the
 run buys from another vendor that sells the same item; if none does, only the recipes that need that item are left
-out. If a whole batch fails for another reason, Logbook tries its recipes one at a time; each of those can still
-work on other recipes while its timed node is closed.
+out. If the cause of a batch failure is unclear, Logbook tries the unfinished recipes individually. A failed
+retry leaves the other recipes in the queue. While a timed node is closed, Logbook can work on other recipes.
 
 ### What does Logbook sell when my bags are nearly full?
 

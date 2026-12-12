@@ -19,6 +19,33 @@ public sealed class LogBatchTests
         return new LogBatchCandidate(entry, new LogBatchFacts(blocked, allObtain, (timed ?? []).ToHashSet(), stacks, gil));
     }
 
+    private static LogBatchCandidate At(LogBatchCandidate c, params (uint Item, uint Point)[] nodes)
+        => c with { Facts = c.Facts with { Nodes = nodes } };
+
+    [Fact]
+    public void When_only_two_fit_take_different_items_on_one_node_before_another_node_in_the_same_zone()
+    {
+        var ranked = new[]
+        {
+            At(Entry(1, [Ore], newStacks: 1), (Ore, 40)),
+            At(Entry(2, [Log], newStacks: 1), (Log, 41)),
+            At(Entry(3, [Sand], newStacks: 1), (Sand, 42), (Sand, 40)),
+        };
+        var choice = LogBatch.Choose(ranked, new LogBatchLimits(8, 5, null), zones: _ => [130]);
+        Assert.Equal(new uint[] { 1, 3 }, Ids(choice));
+    }
+
+    [Fact]
+    public void A_due_window_includes_other_items_on_its_node_only()
+    {
+        var due = At(Entry(1, [Ore], timed: [TimedLog]), (Ore, 40), (TimedLog, 50));
+        var unrelated = At(Entry(2, [Sand]), (Sand, 40));
+        var alsoDue = At(Entry(3, timed: [Silk]), (Silk, 50));
+        var choice = LogBatch.Choose([due, unrelated, alsoDue], Roomy,
+            due: new HashSet<LogEntry> { due.Entry }, dueItems: new HashSet<uint> { TimedLog });
+        Assert.Equal(new uint[] { 1, 3 }, Ids(choice));
+    }
+
     private static uint[] Ids(LogBatchChoice choice) => choice.Entries.Select(e => e.Id).ToArray();
 
     [Fact]

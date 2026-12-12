@@ -1,8 +1,39 @@
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Run;
+
 namespace Provenance.Core.Logic.Gathering;
 
 /// <summary>How the gatherer ranks the nodes it could go to next (lower first). Pure, so it is tested without the game.</summary>
 public static class NodeChoice
 {
+    internal static List<GatheringSpot> PreferShared(List<GatheringSpot> open, Dictionary<uint, int> shared)
+    {
+        if (shared.Count == 0 || open.Count < 2) return open;
+        var most = open.Max(s => shared.GetValueOrDefault(s.Point));
+        return most == 0 ? open : open.FindAll(s => shared.GetValueOrDefault(s.Point) == most);
+    }
+
+    /// <summary>Break equal travel scores by the number of distinct outstanding materials at the exact point.</summary>
+    internal static (GatherTarget Target, GatherPoint Point, Dictionary<uint, int> Shared)? Pick(
+        List<(GatherTarget Target, GatherPoint Point, long Score)> candidates)
+    {
+        if (candidates.Count == 0) return null;
+        var lowest = candidates.Min(c => c.Score);
+        var shared = candidates.GroupBy(c => c.Point.PointId)
+            .ToDictionary(g => g.Key, g => g.Select(c => c.Target.ItemId).Distinct().Count());
+        var point = candidates.Where(c => c.Score == lowest).GroupBy(c => c.Point.PointId)
+            .MaxBy(group => shared[group.Key])!;
+
+
+        // Travel can visit any sibling point for the primary item. Lead with the most restricted
+        // material so a nearby sibling carrying only the common material cannot draw us away.
+        var primary = point.MinBy(item => candidates.Where(c => c.Target.ItemId == item.Target.ItemId && c.Point.SameSite(item.Point))
+            .Select(c => c.Point.PointId).Distinct().Count());
+        return (primary.Target, primary.Point, shared);
+    }
+
     /// <summary>
     /// Timed nodes first (short windows), then a node in view (the nearer the better), then this zone, then the cheapest
     /// teleport. On a tie the node of the job the character already is wins: changing gearset takes a moment for nothing.

@@ -4,5 +4,8 @@ namespace Provenance.Core.Logic.Catalog;
 internal sealed record GatherPoint(uint PointId, uint BaseId, uint TerritoryId, uint ClassJobId, int Level, bool Timed, uint Mask,
     uint Tome, uint GatheringItemLevel, bool Hidden, bool OncePerWindow = false)
 {
+    public bool SameSite(GatherPoint other)
+        => BaseId == other.BaseId && TerritoryId == other.TerritoryId && Mask == other.Mask;
+
     public bool CanVisit(uint homeWorld, uint currentWorld) => !Timed || homeWorld != 0 && homeWorld == currentWorld;
 }

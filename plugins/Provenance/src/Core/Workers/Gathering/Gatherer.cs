@@ -89,6 +89,7 @@ internal sealed unsafe class Gatherer
     private GatherPoint? node;
     /// <summary>All GatheringPoint rows of the chosen node (base): the node spawns at one of them at a time.</summary>
     private HashSet<uint> nodePoints = new();
+    private Dictionary<uint, int> sharedPoints = [];
     private NodeTourAsk? nodeTimes;
     private readonly GatheringSpotSearch spotSearch = new();
     /// <summary>Node groups (bases) given up on for a while: no landing next to the node, or it won't open.</summary>
@@ -462,7 +463,7 @@ internal sealed unsafe class Gatherer
         var reach = new Dictionary<uint, bool>();
         bool CanReach(uint t) => reach.TryGetValue(t, out var r) ? r : reach[t] = Teleporter.CanReach(t);
 
-        var best = default((GatherTarget Target, GatherPoint Point, long Score)?);
+        var candidates = new List<(GatherTarget Target, GatherPoint Point, long Score)>();
         var job = GameState.CurrentJob;
         var skipped = false;
         var homeWorldNeeded = false;
@@ -491,6 +492,7 @@ internal sealed unsafe class Gatherer
             WaitingToRetry = false;
             current = t;
             area = a;
+            sharedPoints.Clear();
             nodePoints = a.PointId != 0 ? [a.PointId] : Catalog.Gather.PointsOfBase(a.PointBase).ToHashSet();
             node = new GatherPoint(nodePoints.FirstOrDefault(), a.PointBase, a.Territory, a.ClassJob, 0, false, 0, 0, 0, false);
             Go(Step.Gear);
@@ -518,7 +520,7 @@ internal sealed unsafe class Gatherer
                 var cost = p.TerritoryId == here ? 0 : unlocked.Where(d => d.TerritoryId == p.TerritoryId).Select(d => (int)d.GilCost).DefaultIfEmpty(5000).Min();
                 var near = p.TerritoryId == here && inView.TryGetValue(p.PointId, out var seen) && seen < InView ? seen : (float?)null;
                 var score = NodeChoice.Score(p.Timed, cost, near, p.ClassJobId == job);
-                if (best is not { } b || score < b.Score) best = (t, p, score);
+                candidates.Add((t, p, score));
             }
             homeWorldNeeded |= !any && homeOnly;
             // A drop lifted by its node coming into view: reachable again.
@@ -538,7 +540,7 @@ internal sealed unsafe class Gatherer
                 : L($"Can't gather {string.Join(", ", stillNeeded.Select(t => Catalog.ItemName(t.ItemId)))}: no node you can reach (level, folklore tome, zone, no known position, or a node that couldn't be found, landed at or opened). Get them yourself."));
             return;
         }
-        if (best is not { } pick)
+        if (NodeChoice.Pick(candidates) is not { } pick)
         {
             Waiting = true;
             WaitingToRetry = skipped;
@@ -552,7 +554,8 @@ internal sealed unsafe class Gatherer
         current = pick.Target;
         area = null;
         node = pick.Point;
-        nodePoints = Catalog.GatherPoints(pick.Target.ItemId).Where(p => SameSite(p, pick.Point)).Select(p => p.PointId).ToHashSet();
+        sharedPoints = pick.Shared;
+        nodePoints = Catalog.GatherPoints(pick.Target.ItemId).Where(pick.Point.SameSite).Select(p => p.PointId).ToHashSet();
         Go(Step.Gear);
     }
 
@@ -564,12 +567,9 @@ internal sealed unsafe class Gatherer
     private List<GatheringSpot> BasePositions(uint itemId, GatherPoint site)
     {
         if (area is { } a && a.PointBase == site.BaseId && a.Territory == site.TerritoryId) return AreaSpots(a);
-        return Catalog.GatherPoints(itemId).Where(p => SameSite(p, site))
+        return Catalog.GatherPoints(itemId).Where(site.SameSite)
             .SelectMany(p => Catalog.Gather.Positions(p.PointId).Select(pos => new GatheringSpot(p.PointId, pos))).ToList();
     }
-
-    private static bool SameSite(GatherPoint a, GatherPoint b)
-        => a.BaseId == b.BaseId && a.TerritoryId == b.TerritoryId && a.Mask == b.Mask;
 
     /// <summary>A wider area than this is looked over from points around its centre too.</summary>
     private const float WideArea = 30f;
@@ -721,6 +721,7 @@ internal sealed unsafe class Gatherer
                 }
                 open = spotSearch.Remaining(spots, from);
             }
+            open = NodeChoice.PreferShared(open, sharedPoints);
             // Only compare recorded stands within the current zone. Quest searches and timed sweeps
             // keep their own order, and a visible node still interrupts the comparison above.
             var first = 0;

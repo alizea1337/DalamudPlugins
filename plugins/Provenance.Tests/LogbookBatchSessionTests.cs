@@ -39,6 +39,7 @@ public class LogbookBatchSessionTests
         public bool? Recorded(LogEntry entry) => Credit.GetValueOrDefault(entry.Id, false);
         public readonly Dictionary<uint, double> Cost = [];
         public readonly Dictionary<uint, string> Blocked = [];
+        public bool SlowProbe;
         public readonly Dictionary<uint, int> ProbeCalls = [];
         public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now)
             => new(TravelCost: Cost.GetValueOrDefault(entry.Id, entry.Id), Blocked: Blocked.GetValueOrDefault(entry.Id));
@@ -54,6 +55,7 @@ public class LogbookBatchSessionTests
         }
         public LogBatchFacts Probe(LogEntry entry)
         {
+            if (SlowProbe) System.Threading.Thread.Sleep(5); // force the two-millisecond probe budget to yield
             ProbeCalls[entry.Id] = ProbeCalls.GetValueOrDefault(entry.Id) + 1;
             return Facts.GetValueOrDefault(entry.Id) ?? Needs([Ore]);
         }
@@ -267,7 +269,74 @@ public class LogbookBatchSessionTests
     }
 
     [Fact]
-    public void A_failed_batch_whose_first_entry_fails_alone_the_same_way_fails_them_all()
+    public void A_due_batch_keeps_priority_over_solo_retries_across_probe_frames()
+    {
+        var worker = new Worker();
+        worker.Cost[Cane.Id] = 100;
+        var run = Make(worker, File, Saw, Pick, Cane);
+        Frames(run, Now);
+        worker.Failure = "Could not finish the batch.";
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+        foreach (var minute in new[] { 2, 3 })
+        {
+            worker.HandBack = (Now.AddMinutes(45), new[] { Ore });
+            worker.Finished = true;
+            Frames(run, Now.AddMinutes(minute));
+        }
+        Assert.Equal(Ids(Pick), worker.Batches.Last().Ids);
+        worker.SlowProbe = true;
+        worker.Credit[Pick.Id] = worker.Finished = true;
+        Frames(run, Now.AddMinutes(40));
+        Assert.Equal(Ids(File, Saw), worker.Batches.Last().Ids.OrderBy(id => id).ToArray());
+        Assert.False(worker.Stopping);
+        worker.Credit[File.Id] = worker.Credit[Saw.Id] = worker.Finished = true;
+        Frames(run, Now.AddMinutes(46));
+        Assert.Equal(Ids(Cane), worker.Batches.Last().Ids);
+    }
+
+    [Fact]
+    public void Travelling_after_a_batch_failure_does_not_queue_the_solo_retries_twice()
+    {
+        var worker = new Worker();
+        var run = Make(worker, File, Saw);
+        Frames(run, Now);
+        for (var minute = 1; minute <= 3; minute++)
+        {
+            worker.Failure = $"Failure {minute}";
+            worker.Finished = true;
+            for (var frame = 0; frame < 8; frame++) run.Tick(Now.AddMinutes(minute), 135);
+        }
+        Assert.Equal(3, worker.Batches.Count);
+        Assert.True(run.Paused);
+        Assert.Contains("Failure 2", run.Status);
+    }
+
+    [Fact]
+    public void The_first_recipe_repeating_a_batch_error_does_not_skip_other_recipes()
+    {
+        var worker = new Worker();
+        worker.Facts[File.Id] = Needs([Ore]);
+        worker.Facts[Saw.Id] = Needs([Log]);
+        var run = Make(worker, File, Saw);
+        Frames(run, Now);
+        for (var minute = 1; minute <= 2; minute++)
+        {
+            worker.Failure = "Could not gather the ore.";
+            worker.Finished = true;
+            Frames(run, Now.AddMinutes(minute));
+        }
+        Assert.False(run.Paused);
+        Assert.Equal(Ids(Saw), worker.Batches.Last().Ids);
+        worker.Credit[Saw.Id] = worker.Finished = true;
+        Frames(run, Now.AddMinutes(3));
+        Assert.Equal(1, run.Added);
+        Assert.True(run.Paused);
+        Assert.Contains("Could not gather the ore", run.Status);
+    }
+
+    [Fact]
+    public void A_shared_failure_stops_after_each_recipe_has_been_tried_once()
     {
         var worker = new Worker();
         var run = Make(worker, File, Saw, Pick);
@@ -279,7 +348,15 @@ public class LogbookBatchSessionTests
         worker.Finished = true;
         Frames(run, Now.AddMinutes(2));
 
-        Assert.Equal(2, worker.Batches.Count);
+        Assert.Equal(Ids(Saw), worker.Batches.Last().Ids);
+        worker.Failure = "Your Blacksmith gearset is missing.";
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(3));
+        Assert.Equal(Ids(Pick), worker.Batches.Last().Ids);
+        worker.Failure = "Your Blacksmith gearset is missing.";
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(4));
+        Assert.Equal(4, worker.Batches.Count);
         Assert.True(run.Paused);
         Assert.Contains("gearset is missing", run.Status);
     }

@@ -59,10 +59,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// <summary>Candidates taken from the queue for the next batch, and those probed so far (a few per tick).</summary>
     private readonly List<(LogEntry Entry, Rank Rank)> picked = [];
     private readonly List<LogBatchCandidate> probed = [];
-    /// <summary>A failed batch's entries, tried one at a time, and the failure that started it.</summary>
+    /// <summary>A failed batch's entries, tried one at a time.</summary>
     private readonly Queue<LogEntry> retryAlone = new();
-    private string? retryReason;
-    private bool retryFirst;
     /// <summary>Entries waiting for a timed node a batch handed back for: when to go back, when it opens, the items it waits for.</summary>
     private readonly Dictionary<LogEntry, (DateTimeOffset Due, DateTimeOffset Opens, IReadOnlyCollection<uint> Items)> parked = [];
     /// <summary>Parked entries the survey found due: they go to the front of the next batch's candidates, whatever their rank.</summary>
@@ -211,7 +209,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                         if (now < wait.Due) TrackWindow(entry, wait.Due, wait.Opens);
                         else TakeDue(entry, worker.Inspect(entry, now), now);
                     }
-                    else Rank(entry, worker.Inspect(entry, now), now, runUntil);
+                    // A change of zone can start a survey between solo attempts. They already have a queue.
+                    else if (!retryAlone.Contains(entry)) Rank(entry, worker.Inspect(entry, now), now, runUntil);
                     break;
                 case true: parked.Remove(entry); break;
                 case null:
@@ -327,8 +326,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         // A parked group fell due since the last survey: survey again so it leads the next batch.
         if (picked.Count == 0 && dueReady.Count == 0 && parked.Values.Any(p => now >= p.Due)) { NewSurvey(); return; }
         // The due group goes before entries retried one at a time.
-        if (retryAlone.Count > 0 && dueReady.Count == 0)
+        if (retryAlone.Count > 0 && dueReady.Count == 0 && picked.Count == 0)
         {
+            consumed = true;
             var alone = retryAlone.Dequeue();
             if (worker.Recorded(alone) != false) return;
             if (beforeEntry?.Invoke() is { } busy) { Hold(busy); return; }
@@ -537,12 +537,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 notes.Add(L($"{entry.Name} left out: {why.TrimEnd('.')}."));
             }
         open.RemoveAll(e => leftOut.ContainsKey(e.Id));
-        var firstAlone = retryFirst;
-        retryFirst = false;
         if (handedBack is { } back && failure == null && open.Count > 0)
         {
-            // An entry tried alone that went to wait says nothing about the batch's failure: the next one tried alone is the first test.
-            retryFirst = firstAlone;
             Park(open, back, batcher.TimedLead);
             AfterBatch();
             return;
@@ -572,17 +568,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 AfterBatch();
                 return;
             }
-            if (firstAlone && failure == retryReason)
-            {
-                // The first entry alone failed the same way: the reason is the run's, and every entry shares it.
-                foreach (var entry in open.Concat(retryAlone)) failed[entry] = failure;
-                retryAlone.Clear();
-            }
-            else if (open.Count > 1)
+            // The same message on the first retry proves nothing about the other recipes.
+            // Each uncredited recipe gets one solo attempt, bounded by the batch size.
+            if (open.Count > 1)
             {
                 foreach (var entry in open) retryAlone.Enqueue(entry);
-                retryReason = failure;
-                retryFirst = true;
                 notes.Add(L("Trying the failed batch's entries one at a time."));
             }
             else failed[open[0]] = failure;
@@ -612,7 +602,6 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     {
         batch.Clear();
         recordedInBatch.Clear();
-        if (retryAlone.Count == 0) retryReason = null;
         AfterEntry();
     }
 
@@ -719,8 +708,6 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (!Paused) return;
         failed.Clear();
         retryAlone.Clear();
-        retryReason = null;
-        retryFirst = false;
         if (pausedHunt is { } entry)
         {
             pausedHunt = null;

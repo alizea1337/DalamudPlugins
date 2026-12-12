@@ -13,6 +13,9 @@ namespace Provenance.Modules.Logbook.Logic;
 internal sealed record LogBatchFacts(string? Blocked, IReadOnlySet<uint> Obtain, IReadOnlySet<uint> TimedObtain,
     IReadOnlySet<uint> NewStackItems, long Gil)
 {
+    /// <summary>Actual gathering point IDs for materials planned for gathering, including alternative points.</summary>
+    public IReadOnlyList<(uint Item, uint Point)> Nodes { get; init; } = [];
+
     public static LogBatchFacts BlockedBy(string reason) => new(reason, new HashSet<uint>(), new HashSet<uint>(), new HashSet<uint>(), 0);
 
     /// <summary>Everything it needs is in the bags: it can be crafted straight away.</summary>
@@ -65,14 +68,18 @@ internal static class LogBatch
         long gil = 0;
         var obtained = new HashSet<uint>();
         var timed = new HashSet<uint>();
+        var batchNodes = new HashSet<uint>();
         var batchZones = new HashSet<uint>();
         var zoneOf = open.ToDictionary(c => c.Entry, c => zones?.Invoke(c.Entry) ?? []);
 
         if (due != null && open.Any(c => due.Contains(c.Entry)))
         {
             var waitedFor = dueItems ?? new HashSet<uint>();
+            var dueNodes = open.Where(c => due.Contains(c.Entry)).SelectMany(c => c.Facts.Nodes)
+                .Where(n => waitedFor.Contains(n.Item)).Select(n => n.Point).ToHashSet();
             foreach (var c in open.Where(c => due.Contains(c.Entry))) TryAdd(c);
             foreach (var c in open.Where(c => !due.Contains(c.Entry) && c.Facts.Obtain.Overlaps(waitedFor))) TryAdd(c);
+            foreach (var c in open.Where(c => !due.Contains(c.Entry) && c.Facts.Nodes.Any(n => dueNodes.Contains(n.Point)))) TryAdd(c);
             foreach (var c in open.Where(c => c.Facts.ReadyNow)) TryAdd(c);
             return new LogBatchChoice(batch.Select(c => c.Entry).ToList(), blocked);
         }
@@ -85,6 +92,7 @@ internal static class LogBatch
             var best = rest
                 .OrderByDescending(r => r.Candidate.Facts.TimedObtain.Overlaps(timed))
                 .ThenByDescending(r => r.Candidate.Facts.Obtain.Count(obtained.Contains))
+                .ThenByDescending(r => r.Candidate.Facts.Nodes.Any(n => batchNodes.Contains(n.Point)))
                 .ThenByDescending(r => zoneOf[r.Candidate.Entry].Count(batchZones.Contains))
                 .ThenBy(r => r.Rank)
                 .First();
@@ -108,6 +116,7 @@ internal static class LogBatch
             gil += c.Facts.Gil;
             obtained.UnionWith(c.Facts.Obtain);
             timed.UnionWith(c.Facts.TimedObtain);
+            foreach (var node in c.Facts.Nodes) batchNodes.Add(node.Point);
             batchZones.UnionWith(zoneOf[c.Entry]);
         }
     }

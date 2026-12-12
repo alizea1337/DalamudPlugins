@@ -1,4 +1,7 @@
 using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -10,6 +13,49 @@ namespace Provenance.Tests;
 /// </summary>
 public class NodeChoiceTests
 {
+    [Fact]
+    public void Try_recorded_shared_spots_first_but_fall_back_after_they_are_exhausted()
+    {
+        var single = new GatheringSpot(1, default);
+        var shared = new GatheringSpot(2, default);
+        Assert.Equal(shared, Assert.Single(NodeChoice.PreferShared([single, shared], new() { [2] = 2 })));
+        Assert.Equal(single, Assert.Single(NodeChoice.PreferShared([single], new() { [2] = 2 })));
+        Assert.Equal(single, Assert.Single(NodeChoice.PreferShared([single], [])));
+    }
+
+    [Fact]
+    public void The_three_material_point_beats_a_sibling_with_only_two()
+    {
+        GatherPoint Point(uint id) => new(id, 1, 134, 16, 5, false, 0, 0, 0, false);
+        var ore = new GatherTarget(10, Supply.Gather, 1, 1);
+        var sand = new GatherTarget(20, Supply.Gather, 1, 1);
+        var stone = new GatherTarget(30, Supply.Gather, 1, 1);
+        var pick = NodeChoice.Pick([(ore, Point(1), 0), (ore, Point(2), 0), (sand, Point(1), 0),
+            (sand, Point(2), 0), (stone, Point(2), 0), (stone, Point(3), 0)]);
+        Assert.Equal(2u, pick?.Point.PointId);
+        var open = NodeChoice.PreferShared([new(1, default), new(2, default)], pick!.Value.Shared);
+        Assert.Equal(2u, Assert.Single(open).Point);
+    }
+
+    [Fact]
+    public void On_equal_routes_pick_a_point_with_two_different_needed_items()
+    {
+        GatherPoint Point(uint id) => new(id, 1, 134, 16, 5, false, 0, 0, 0, false);
+        var ore = new GatherTarget(10, Supply.Gather, 1, 1);
+        var sand = new GatherTarget(20, Supply.Gather, 1, 1);
+        var best = NodeChoice.Pick([(ore, Point(1), 0), (ore, Point(1), 0), (ore, Point(2), 0), (sand, Point(2), 0)]);
+        Assert.Equal(2u, best?.Point.PointId);
+        // The worker visits sibling points for its primary item. Sand keeps it on point 2.
+        Assert.Equal(sand, best?.Target);
+        var overlapping = NodeChoice.Pick([(ore, Point(1), 0), (ore, Point(2), 0), (sand, Point(2), 0), (sand, Point(3), 0)]);
+        Assert.Equal(ore, overlapping?.Target);
+        Assert.Equal(2, overlapping!.Value.Shared[2]);
+        Assert.Equal(1, overlapping.Value.Shared[1]);
+        Assert.Equal(ore, NodeChoice.Pick([(ore, Point(2), 0), (sand, Point(2), 0)])?.Target);
+        Assert.Equal(1u, NodeChoice.Pick([(ore, Point(1), 0), (ore, Point(2), 1), (sand, Point(2), 1)])?.Point.PointId);
+        Assert.Null(NodeChoice.Pick([]));
+    }
+
     [Fact]
     public void The_job_already_on_wins_only_a_tie()
     {
