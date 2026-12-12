@@ -68,6 +68,10 @@ internal sealed unsafe class OwnNavigator : IDisposable
     private readonly SpeedBook speeds;
     /// <summary>The teleport choice's map times (another zone's saved map, or this zone's live one).</summary>
     private readonly ZoneTravelTimes travelTimes;
+    private NodeTourCache tourCache = new();
+    private WeakReference<GroundMap>? tourGround;
+    private (long Yard, float Range, bool Fly, bool Ride) tourConditions;
+    private IReadOnlyList<NavLink> tourLinks = [];
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly Stopwatch sinceLegacy = new();
     /// <summary>Notes already said in the chat, by zone.</summary>
@@ -989,8 +993,18 @@ internal sealed unsafe class OwnNavigator : IDisposable
         var times = TimesIn(zone);
         var ride = MayRideIn(zone);
         var fly = ride && Travel.MayFlyHere();
+        if (maps.Ground is not { } ground) return null;
+        var conditions = (maps.YardRevision, range, fly, ride);
+        if (tourGround == null || !tourGround.TryGetTarget(out var previous) || previous != ground
+            || conditions != tourConditions || !links.SequenceEqual(tourLinks))
+        {
+            tourGround = new(ground);
+            tourConditions = conditions;
+            tourLinks = links.ToArray();
+            tourCache = new();
+        }
         return new NodeTourAsk(start, points, DateTime.UtcNow, (goal, from, cancel) =>
-            travelTimes.Estimate(zone, goal, range, from, fly, times, cancel, ride, links, nodeTour: true));
+            travelTimes.Estimate(zone, goal, range, from, fly, times, cancel, ride, links, nodeTour: true), tourCache);
     }
 
     /// <summary>The zone allows riding (its <c>TerritoryType</c> row says so; none: not, as for the trips themselves).</summary>

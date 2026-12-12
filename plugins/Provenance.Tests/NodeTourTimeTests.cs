@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -62,6 +63,68 @@ public class NodeTourTimeTests
 
         Assert.True(ask.TryOrder(Now, Vector3.Zero, Stops, out var order));
         Assert.Equal(new[] { 1, 0 }, order);
+    }
+
+    [Fact]
+    public void ACompletedTourSurvivesALatePollButNeverAnExplicitCancel()
+    {
+        var ask = new NodeTourAsk(Vector3.Zero, Stops, Now, (goal, _, _) =>
+            Task.FromResult<IReadOnlyList<float?>?>(goal == Stops[0] ? [1, 2] : [5, 60]));
+        Assert.True(ask.TryOrder(Now.AddSeconds(1), Vector3.Zero, Stops, out var order));
+        Assert.Equal(new[] { 1, 0 }, order);
+        ask.Cancel();
+        Assert.True(ask.TryOrder(Now, Vector3.Zero, Stops, out var cancelled));
+        Assert.Null(cancelled);
+    }
+
+    [Fact]
+    public void AnIsolatedMiddleStopGoesLastAfterOptimisingTheOthers()
+    {
+        Vector3[] stops = [Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ];
+        var ask = new NodeTourAsk(Vector3.Zero, stops, Now, (goal, _, _) =>
+            Task.FromResult<IReadOnlyList<float?>?>(goal == stops[0] ? [8, 2, 1] : goal == stops[2] ? [2, 9, 3]
+                : [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity]));
+        Assert.True(ask.TryOrder(Now, Vector3.Zero, stops, out var order));
+        Assert.Equal(new[] { 2, 0, 1 }, order);
+    }
+
+    [Fact]
+    public void NextChoiceReusesOnlyFiniteStandPairsAndRepricesThePlayer()
+    {
+        var cache = new NodeTourCache();
+        var count = 0;
+        Task<IReadOnlyList<float?>?> Estimate(Vector3 goal, IReadOnlyList<Vector3> from, CancellationToken token)
+        {
+            count += from.Count;
+            return Task.FromResult<IReadOnlyList<float?>?>(from.Select(p =>
+                p == Stops[1] ? (float?)null : 1f).ToArray());
+        }
+        var first = new NodeTourAsk(Vector3.Zero, Stops, Now, Estimate, cache);
+        Assert.True(first.TryOrder(Now, Vector3.Zero, Stops, out _));
+        Assert.Equal(4, count);
+        var next = new NodeTourAsk(Vector3.UnitY, Stops, Now, Estimate, cache);
+        Assert.True(next.TryOrder(Now, Vector3.UnitY, Stops, out _));
+        Assert.Equal(7, count);
+        var later = new NodeTourAsk(Vector3.Zero, Stops, Now.AddMinutes(2), Estimate, cache);
+        Assert.True(later.TryOrder(Now.AddMinutes(2), Vector3.Zero, Stops, out _));
+        Assert.Equal(11, count);
+    }
+
+    [Fact]
+    public void ATimeoutRetainsCompletedPairsWithoutChoosingAPartialRoute()
+    {
+        var cache = new NodeTourCache();
+        var pending = new TaskCompletionSource<IReadOnlyList<float?>?>();
+        var first = new NodeTourAsk(Vector3.Zero, Stops, Now, (goal, _, _) =>
+            goal == Stops[0] ? pending.Task : Task.FromResult<IReadOnlyList<float?>?>([1, 2]), cache);
+        Assert.True(first.TryOrder(Now.AddSeconds(1), Vector3.Zero, Stops, out var order));
+        Assert.Null(order);
+        var next = new NodeTourAsk(Vector3.Zero, Stops, Now.AddSeconds(1), (goal, from, _) =>
+        {
+            Assert.Equal(goal == Stops[0] ? 2 : 1, from.Count);
+            return Task.FromResult<IReadOnlyList<float?>?>(from.Select(_ => (float?)1).ToArray());
+        }, cache);
+        next.Cancel();
     }
 
     [Fact]
