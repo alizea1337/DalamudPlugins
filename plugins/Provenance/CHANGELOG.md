@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.41.1
+
+**Custom Deliveries visit the quickest client first**
+
+- **Custom Deliveries.** Before the first hand-in, Provenance compares the travel time to each client on its map and visits them in the order that takes the least time. A client with no known way is still visited, last, and the log says so. If the map answers too slowly, or you moved in the meantime, the old order is kept. With the Achievements goal the order is unchanged.
+- **Clients on raised floors** are approached at their own height.
+- **Debug log:** descent retries are written to the log.
+
 ## 0.41.0
 
 **Swimming, landing at nodes, and gathering tours by travel time**
