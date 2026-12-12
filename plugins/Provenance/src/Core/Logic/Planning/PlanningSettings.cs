@@ -11,7 +11,7 @@ public readonly record struct PlanningSettings(
     bool StockInventory, bool StockSaddlebag, bool StockRetainers, bool CountFinishedItems,
     bool PreferVendor, uint VendorMaxPrice,
     bool FishForReduction, bool BuyBait, int SpareBait, bool VersatileLureFallback,
-    bool EarnScrips)
+    bool EarnScrips, bool FishForScrips = false)
 {
     /// <summary>The planner's choices that come straight from these settings; the rest of <paramref name="options"/> stays.</summary>
     public PlannerOptions ApplyTo(PlannerOptions options) => options with

@@ -274,7 +274,7 @@ internal sealed class PlanService : IDisposable
         c.Stock.Inventory, c.Stock.Saddlebag, c.Stock.Retainers, c.Stock.CountFinishedItems,
         c.Buying.PreferVendor, c.Buying.VendorMaxPrice,
         c.Fishing.FishForReduction, c.Fishing.BuyBait, c.Fishing.SpareBait, c.Fishing.VersatileLureFallback,
-        c.Run.EarnScrips);
+        c.Run.EarnScrips, c.Fishing.FishForScrips);
 
     /// <summary>Framework thread: refreshes the stock snapshot about once a second and rebuilds when needed.</summary>
     public void Tick()
@@ -477,7 +477,7 @@ internal sealed class PlanService : IDisposable
         // The order wants it as itself: none of it goes to the appraiser.
         if (Order.Lines.Any(l => l.ItemId == o.ItemId && l.Quantity > 0)) return false;
         if (o.ClassJobId == FishAccess.Fisher)
-            return Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded
+            return config().Fishing.FishForScrips && Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded
                 && FishAccess.Learned(FishAccess.Collect, JobLevel(FishAccess.Fisher)) && FishProblem(o.ItemId) == null;
         if (o.Crafted)
         {

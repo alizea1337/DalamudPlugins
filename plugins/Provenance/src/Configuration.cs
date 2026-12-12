@@ -269,6 +269,8 @@ public sealed class FishingSettings
     /// reduced, and an item that only comes from fish is one to get yourself.
     /// </summary>
     public bool FishForReduction { get; set; } = false;
+    /// <summary>When scrips are short, collectable fish may be among the ways to earn them. Off by default: untested, and fishing can take long.</summary>
+    public bool FishForScrips { get; set; } = false;
 }
 
 /// <summary>Provenance's navigation, on the Navigation page: how it builds the maps and what it shows while it moves the character.</summary>

@@ -64,6 +64,15 @@ public class PlanSettingsChangeTests
     }
 
     [Fact]
+    public void A_change_to_fishing_for_scrips_replans()
+    {
+        var watch = new PlanningSettingsWatch();
+        watch.Settled(Settings(), T0);
+        Assert.False(watch.Settled(Settings() with { FishForScrips = true }, T0.AddSeconds(1)));
+        Assert.True(watch.Settled(Settings() with { FishForScrips = true }, T0.AddSeconds(2)));
+    }
+
+    [Fact]
     public void A_change_and_back_before_it_settles_is_no_change()
     {
         var watch = new PlanningSettingsWatch();
