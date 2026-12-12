@@ -168,8 +168,8 @@ public sealed class SecondRoutesCommand : ICommand
         foreach (var leg in secondWay.Legs)
         {
             if (leg.Kind == LegKind.Walk && OffGround(ground, leg.Points) is > 0 and var off) trip.Fault = $"its walk leaves the walkable ground ({off} samples)";
-            if (leg.Kind == LegKind.Fly && proof.Check(leg.Points) is { } check && (check.Crossings > 0 || check.UnderGround > 0))
-                trip.Fault = $"its flight crosses solid ground ({check.Crossings} crossings, {check.UnderGround} samples under ground)";
+            if (leg.Kind == LegKind.Fly && proof.Check(leg.Points) is { } check && (check.Crossings > 0 || check.UnderGround > 0 || check.UnderTerrain > 0))
+                trip.Fault = $"its flight crosses solid ground ({check.Crossings} crossings, {check.UnderGround} samples under ground, {check.UnderTerrain} under terrain)";
         }
         return trip;
     }

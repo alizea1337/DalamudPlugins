@@ -26,7 +26,7 @@ namespace Provenance.Core.Logic.Nav.Air;
 /// <param name="UnderTerrain">
 /// Points whose first surface straight above is a triangle of the zone's terrain facing up: the brief's own test for
 /// "under the ground", stricter than <paramref name="UnderGround"/> (a level under another level of terrain counts too).
-/// Reported, not judged: whether to judge by it is an open question.
+/// The strict proof rejects these points even if there is another floor below.
 /// </param>
 public readonly record struct AirProofResult(int Crossings, float Clearance, int UnderGround, int Roofed, Vector3 Worst,
     int FlyThrough = 0, int DiveEntries = 0, int WaterCrossings = 0, int UnderTerrain = 0)
@@ -37,7 +37,7 @@ public readonly record struct AirProofResult(int Crossings, float Clearance, int
     /// and kept the given distance from everything solid.
     /// </summary>
     public bool Safe(float clearance, AirMode mode)
-        => Crossings == 0 && WaterCrossings == 0 && UnderGround == 0 && Clearance >= clearance
+        => Crossings == 0 && WaterCrossings == 0 && UnderGround == 0 && UnderTerrain == 0 && Clearance >= clearance
            && (mode == AirMode.Either || DiveEntries == 0);
 }
 

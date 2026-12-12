@@ -86,7 +86,7 @@ public sealed class AirReach
                 var check = proof.Check(points);
                 if (!check.Safe(1, mode))
                 {
-                    Note(3, $"the {mode.ToString().ToLowerInvariant()} route to {Text.Show(free)} is not safe by the proof ({check.Crossings} crossings, {check.WaterCrossings} into water one can't dive into, {check.UnderGround} under ground, nearest {check.Clearance:0.00})");
+                    Note(3, $"the {mode.ToString().ToLowerInvariant()} route to {Text.Show(free)} is not safe by the proof ({check.Crossings} crossings, {check.WaterCrossings} into water one can't dive into, {check.UnderGround} under ground, {check.UnderTerrain} under terrain, nearest {check.Clearance:0.00})");
                     continue;
                 }
                 whyNot = "";

@@ -19,6 +19,14 @@ public class NavAirFixTests
     }
 
     [Fact]
+    public void StrictProofRejectsTerrainAboveEvenWithAnotherFloorBelow()
+    {
+        var clear = new AirProofResult(0, 3, 0, 1, Vector3.Zero);
+        Assert.True(clear.Safe(1, AirMode.Fly));
+        Assert.False((clear with { UnderTerrain = 1 }).Safe(1, AirMode.Fly));
+    }
+
+    [Fact]
     public void ATriangleCutOffAtTheGridsEdgeCoversTheSameColumnsAsOnAWiderGrid()
     {
         // Large sloped triangles that start west of the grid's first column: the columns the grid holds must get the

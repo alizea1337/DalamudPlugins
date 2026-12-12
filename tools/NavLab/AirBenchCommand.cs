@@ -283,7 +283,7 @@ public sealed class AirBenchCommand : ICommand
                 + $"{close} paths nearer than 1; points in the inside of the ground: {underGround} on {underGroundPaths} paths; points on a level under another: {roofed} on {roofedPaths} paths; legs the map itself calls not free: {mapFaults}");
             Console.WriteLine($"  by the proof's own reading of the materials: {flyThrough} legs on {flyThroughPaths} paths through surfaces a flyer passes (walkers-only walls, diving roofs and exits, fishing marks); "
                 + $"{diveEntries} dive entries on paths that may dive; {wrongWater} legs into water a path may not enter; {unsafePaths} paths not safe by the proof; "
-                + $"points whose first surface above is the terrain's own (the brief's strict test, reported only): {underTerrain} on {underTerrainPaths} paths");
+                + $"points whose first surface above is the terrain's own (strict test): {underTerrain} on {underTerrainPaths} paths");
             foreach (var r in roofedAt) Console.WriteLine("    under the terrain: " + r);
             if (terrainPoints.Count > 0)
             {
@@ -306,7 +306,7 @@ public sealed class AirBenchCommand : ICommand
                 Verdict(memory < 40L << 20 && raw.Length < 10L << 20, $"memory {Text.Mb(memory)} (< 40), file {Text.Mb(raw.Length)} (< 10)"),
                 Verdict(median < 10 && p99 < 150 && max < 500, $"search {median:0.00} / {p99:0.0} / {max:0.0} ms (< 10 / 150 / 500)"),
                 Verdict(crossings == 0 && close == 0 && underGround == 0 && mapFaults == 0 && wrongWater == 0 && unsafePaths == 0,
-                    $"safety {crossings} crossings, nearest {nearest:0.00}, {underGround} under ground, {wrongWater} into water not allowed; reported: {flyThrough} fly-through legs, {diveEntries} dive entries, {roofed} roofed, {underTerrain} under terrain"),
+                    $"safety {crossings} crossings, nearest {nearest:0.00}, {underGround} under ground, {wrongWater} into water not allowed, {underTerrain} under terrain; reported: {flyThrough} fly-through legs, {diveEntries} dive entries, {roofed} roofed"),
             };
             if (counted > 0) verdicts.Add($"reach {100.0 * reached / counted:0.0}% (+{reachedDiving} diving, {misses.Count} missed)");
             Console.WriteLine("  " + string.Join("; ", verdicts));
