@@ -375,7 +375,7 @@ internal sealed unsafe class Crafter
     private bool GetOffMount()
     {
         var c = Services.Condition;
-        if (!c[ConditionFlag.Mounted] && !c[ConditionFlag.InFlight])
+        if (!MountedOrFlying)
         {
             EndLanding();
             return false;
@@ -630,10 +630,12 @@ internal sealed unsafe class Crafter
         Wait(1);
     }
 
+    private static bool MountedOrFlying => Services.Condition[ConditionFlag.Mounted] || Services.Condition[ConditionFlag.InFlight];
+
     // A gathering window may have changed the equipped gear since the last craft.
     private bool MateriaNow(CraftJob? next = null)
         => lastCraft is { } last && DateTime.UtcNow >= materiaRetryAt && GameState.CurrentJob == last.Recipe.Job.ClassJobId()
-            && !Services.Condition[ConditionFlag.Mounted] && !Services.Condition[ConditionFlag.InFlight]
+            && !MountedOrFlying
             && extraction.MateriaDueBeforeCraft((last.Recipe.RecipeId, last.Cosmic),
                 next == null ? null : (next.Recipe.RecipeId, next.Cosmic));
 
@@ -656,7 +658,8 @@ internal sealed unsafe class Crafter
     {
         if (extraction.MateriaPending)
         {
-            extraction.Tick(yieldAfterPiece: leaveStanceOnPause);
+            // Mounting can finish between starting extraction and its first tick.
+            extraction.Tick(yieldAfterPiece: leaveStanceOnPause || MountedOrFlying);
             if (extraction.MateriaPending) { Status = extraction.Status; return; }
             if (Gathering.Upkeep.FullySpiritbonded() > 0) materiaRetryAt = DateTime.UtcNow + MateriaRetry;
             AfterMateria();
