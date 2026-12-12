@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.40.0
+
+**Many fixes for crafting, scrips, vendors, hunts and flying, plus queued orders and instance hopping (testing release)**
+
+- **Queued orders.** A favourite can be queued to start after the current order. Pause is honoured between orders, and the checks are refreshed before the next one starts.
+- **Another instance at a crowded node.** While gathering on land, Provenance can offer a time-limited, optional switch to another public instance. If the switch fails, the run carries on where it was.
+- **Scrips.** Spare crafts are kept in planned rounds again, restock progress is kept, appraisal limits are counted per currency, and ready collectables are handed in when the bag is full. Fishing for collectables meets the appraiser's minimum, but fishing scrip runs wait until the catch is verified in game.
+- **Vendors.** A wrong shop is retried only after the menu made progress, the approach budget renews when leaving a shop, and dialogue and menu recovery share one deadline. Exchanges walk to reachable ground inside talking range.
+- **Hunts.** Only eligible visible mobs are chosen, an empty sweep waits once for a respawn, spots that ran dry are remembered for five minutes, and a paid teleport is no longer spent on recovery.
+- **Crafting.** A failed synthesis names the recipe and jobs. The gear-repair setting says it applies to crafts. Every re-plan is timed and summarised per craft in the debug log.
+- **Retainers.** The selected bell is followed and a home bell that is out of reach falls back to the city bell.
+- **Character page.** Follows a crafting or gathering level target and shows the next guild quest, with hand-in recipients checked for the first quests.
+- **Navigation and flying.** Smoother short flight hooks and landings, diving paths start from mapped water, lifts are counted when pricing trips, the Jog speed is measured on foot, ground-only mounts stay grounded and outside steering pauses a quest trip. Map building reuses memory buffers.
+- **Gathering.** Dropped items stay hidden until their own node is seen again, and seated interactions and duplicate logbook picks are guarded.
+- **Bug reports.** Unknown dialogue stays private, and the pending take-off trace is included.
+- **German texts:** obsolete strings removed, navigation failures translated.
+
+This is a testing release: instance hopping, vendors, hunts and flying need play in game before the stable release.
+
 ## 0.39.4
 
 **The bug report pastes into Discord as its own file**
