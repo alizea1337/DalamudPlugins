@@ -74,6 +74,9 @@ internal sealed unsafe class SpearGame
     /// <see cref="Begin"/>. Off by default, so the fish come in as normal items (what an order counts).
     /// </summary>
     public bool Collect { get; set; }
+    public Func<uint, int>? MinimumCollectability { get; set; }
+    public bool PromptFailed { get; private set; }
+    private DateTime? waitingForAnswer;
     /// <summary>Gigs thrown since <see cref="Begin"/>.</summary>
     public int Gigs { get; private set; }
     /// <summary>Fish caught since <see cref="Begin"/>, wanted or not.</summary>
@@ -118,6 +121,8 @@ internal sealed unsafe class SpearGame
         stopped = false;
         seenOpen = false;
         collectToggled = false;
+        waitingForAnswer = null;
+        PromptFailed = false;
         Finished = false;
         closedAt = null;
         begunAt = DateTime.UtcNow;
@@ -370,9 +375,17 @@ internal sealed unsafe class SpearGame
     /// </summary>
     private bool KeepCollectable()
     {
-        if (Angler.CollectablePrompt() != true || !Interact.Yes()) return false;
-        blockUntil = Environment.TickCount64 + rng.Next(MinDelayMs, MaxDelayMs + 1);
-        Services.Log.Debug("Spearfishing: kept a catch as a collectable");
+        var known = Angler.CollectablePrompt(MinimumCollectability, out var keep);
+        if (known == null) { waitingForAnswer = null; return false; }
+        if (known == true && (keep ? Interact.Yes() : Interact.No()))
+        {
+            waitingForAnswer = null;
+            blockUntil = Environment.TickCount64 + rng.Next(MinDelayMs, MaxDelayMs + 1);
+            return true;
+        }
+        if (MinimumCollectability == null) return false;
+        waitingForAnswer ??= DateTime.UtcNow;
+        PromptFailed = DateTime.UtcNow - waitingForAnswer > TimeSpan.FromSeconds(15);
         return true;
     }
 

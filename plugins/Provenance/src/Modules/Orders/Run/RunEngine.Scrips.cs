@@ -295,7 +295,7 @@ internal sealed partial class RunEngine
                 Add(L("The bags are nearly full of collectables; turning these in first."), false);
             }
             // An unreachable kind is the real reason even in a round the bags limited: say so, and don't call it cut short.
-            else if (pool.Kinds.Any(k => Gather.Unreachable.Contains(k.Option.ItemId)))
+            else if (pool.Kinds.Any(k => Gather.Unreachable.Contains(k.Option.ItemId) || Fish.Unreachable.Contains(k.Option.ItemId)))
                 Add(L("The rest of the round can't be gathered; turning in what's in the bags."), false);
             else if (ScripPool.EndedForRoom(pool, ScripBags, ScripFreeSlots, minFree))
             {
