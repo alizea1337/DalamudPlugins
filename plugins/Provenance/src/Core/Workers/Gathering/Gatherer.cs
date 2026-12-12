@@ -13,6 +13,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Estimating;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Planning;
@@ -818,6 +819,7 @@ internal sealed unsafe class Gatherer
                     return;
                 case SpotArrival.Empty:
                     DebugLog.Write("gather", $"landed check: no node of group {node.BaseId} at the spot, calling it empty (timed)");
+                    RecordEmpty(EmptyHow.Landed);
                     NextSpot();
                     return;
             }
@@ -825,6 +827,7 @@ internal sealed unsafe class Gatherer
         else if (live == null || Across(live.Position, me.Position) >= NodeHere)
         {
             DebugLog.Write("gather", $"landed check: no node of group {node!.BaseId} at the spot, calling it empty");
+            RecordEmpty(EmptyHow.Landed);
             MarkTravelledSpot();
             NextSpot();
             return;
@@ -869,12 +872,17 @@ internal sealed unsafe class Gatherer
         if (air.Observe(me.Position, seen, now - airSettledSince, age) != AirVerdict.Empty) return;
         DebugLog.Write("gather", $"air check: no node of group {node.BaseId} in the object table, {Across(me.Position, spot.At):0} yalms from its spot "
             + $"(item {current!.Value.ItemId}, timed {node.Timed}, window open {age?.TotalSeconds:0} s); calling the spot empty without landing");
+        RecordEmpty(EmptyHow.Air);
         travel.Cancel();
         Navigator.Stop();
         if (ConfirmEmptySite) TimedWindows.ObserveEmpty(node, spot, DateTimeOffset.UtcNow, true, false);
         else MarkTravelledSpot();
         NextSpot();
     }
+
+    /// <summary>Keeps what the game showed when a spot was called empty, for the bug report.</summary>
+    private void RecordEmpty(EmptyHow how)
+        => EmptySpotEvidence.Record(how, node!, current!.Value.ItemId, spot.At, BasePositions(current.Value.ItemId, node!).Select(s => s.At).ToList());
 
     /// <summary>Debug line for tuning <see cref="AirCheck.Range"/>: how near the nearest gathering object was when the trip landed.</summary>
     private void LogRangeSample(IGameObject me, IGameObject? live)

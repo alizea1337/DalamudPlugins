@@ -109,6 +109,14 @@ internal static class BugReport
             }
         });
 
+        Part("The empty spots", () =>
+        {
+            var empty = Game.EmptySpotEvidence.Log.Lines();
+            if (empty.Count == 0) return;
+            Section($"Gather spots found empty (the last {empty.Count}, oldest first; near = gathering object data id@yalms, t can be opened, x not)");
+            foreach (var l in empty) Line(l);
+        });
+
         // ---------------------------------------------------------------- the order and its plan
         Part("The order", () =>
         {
