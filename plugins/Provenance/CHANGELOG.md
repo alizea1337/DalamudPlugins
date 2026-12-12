@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.43.0
+
+**Smoother walking and flying, fewer wrong turns**
+
+- **Walking.** Routes no longer double back at close corners or when the spot you stop at varies. The first steps and slow turns now follow the route, and arrival at the target is checked more strictly.
+- **Flying.** Landings and re-joins during a flight are checked for clear space. If you change the target mid-flight, the plan is re-made without cutting through corners.
+- **Water, lifts and crystals.** Surfacing next to an opening is timed only beside it. Lift boarding and crystal approaches are judged by the spot you actually board from, and side ledges that cannot be reached on foot are rejected.
+- **Route display.** Walking and flying legs are drawn as separate lines, with no line across a lift or ferry. A late route search no longer replaces the route on screen.
+- **Waiting.** Casting and talking during travel are limited to the usual one minute.
+
 ## 0.42.2
 
 **Fishing for scrips, as an option**
