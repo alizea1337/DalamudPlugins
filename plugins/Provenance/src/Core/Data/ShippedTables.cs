@@ -17,6 +17,7 @@ namespace Provenance.Core.Data;
 internal static class ShippedTables
 {
     public const string VendorsFix = "cd tools/VendorTable; dotnet run -- <sqpack> <Teamcraft npcs.json> ../../plugins/Provenance/Resources/vendors.json";
+    public const string NpcRolesFix = "cd tools/VendorTable; dotnet run -- <sqpack> <Teamcraft npcs.json> <scratch vendors.json> ../../plugins/Provenance/Resources/npcroles.json";
     public const string MobsFix = "cd tools/MobTable; dotnet run -- <sqpack> <Teamcraft drop-sources.json> <Teamcraft monsters.json> ../../plugins/Provenance/Resources/mobs.json";
     public const string GatherFix = "cd tools/GbrExport; dotnet run -p:GbrRoot=<GatherBuddyReborn clone> -- <sqpack> <GatherBuddyReborn clone> <AutoHook clone> ../../plugins/Provenance/Resources";
     public const string ReductionFix = "download Teamcraft's libs/data/src/lib/json/reduction.json and wrap it as {\"source\",\"generated\",\"reduction\"} in plugins/Provenance/Resources/reduction.json";
@@ -67,6 +68,11 @@ internal static class ShippedTables
             "buying from those vendors doesn't find them", VendorsFix);
         yield return TableCheck.Ids("Vendors", "vendors.json", "zones", Ids("vendors.json", r => r.GetProperty("vendors").EnumerateObject()
             .Select(p => p.Value[0].GetUInt32())), In<TerritoryType>(), "buying from those vendors doesn't find them", VendorsFix);
+        var roleNpcs = Ids("npcroles.json", r => r.GetProperty("roles").EnumerateObject().SelectMany(role => role.Value.EnumerateObject())
+            .SelectMany(zone => zone.Value.EnumerateArray().Select(n => n[0].GetUInt32())));
+        yield return TableCheck.Ids("NPC roles", "npcroles.json", "NPCs", roleNpcs, In<ENpcBase>(), "the nearest mender or exchange isn't known", NpcRolesFix);
+        yield return TableCheck.Ids("NPC roles", "npcroles.json", "zones", Ids("npcroles.json", r => r.GetProperty("roles").EnumerateObject()
+            .SelectMany(role => role.Value.EnumerateObject()).Select(z => uint.Parse(z.Name))), In<TerritoryType>(), "the nearest mender or exchange isn't known", NpcRolesFix);
         yield return TableCheck.Ids("Monster drops", "mobs.json", "monsters", Ids("mobs.json", r => Keys(r, "mobs")), In<BNpcName>(),
             "those monsters aren't hunted", MobsFix);
         yield return TableCheck.Ids("Monster drops", "mobs.json", "drops", Ids("mobs.json", r => Keys(r, "items")), In<Item>(),

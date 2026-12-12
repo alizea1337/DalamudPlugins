@@ -6,7 +6,12 @@
 // master books and folklore tomes) and converts their map coordinates to world X/Z with each map's
 // scale and offset.
 //
-// Usage: dotnet run -- <game sqpack folder> <teamcraft npcs.json> <output vendors.json>
+// With a fourth argument it also writes the NPC role table (Resources/npcroles.json): per zone, the NPCs that
+// repair gear, exchange scrips, exchange tomestones, appraise collectables or inspect resources, found from
+// the game's own sheets (ENpcBase.ENpcData, CustomTalk, TopicSelect, PreHandler, SpecialShop, InclusionShop,
+// CollectablesShop) and placed with the same Teamcraft positions.
+//
+// Usage: dotnet run -- <game sqpack folder> <teamcraft npcs.json> <output vendors.json> [<output npcroles.json>]
 // npcs.json: https://raw.githubusercontent.com/ffxiv-teamcraft/ffxiv-teamcraft/staging/libs/data/src/lib/json/npcs.json
 using System.Globalization;
 using System.Text.Json;
@@ -52,15 +57,18 @@ var vendors = game.GetExcelSheet<ENpcBase>()!
 
 using var doc = JsonDocument.Parse(File.ReadAllBytes(args[1]));
 var table = new SortedDictionary<uint, float[]>();
+var every = new Dictionary<uint, float[]>();
 foreach (var npc in doc.RootElement.EnumerateObject())
 {
-    if (!uint.TryParse(npc.Name, out var id) || !vendors.Contains(id)) continue;
+    if (!uint.TryParse(npc.Name, out var id)) continue;
     if (!npc.Value.TryGetProperty("position", out var pos) || pos.ValueKind != JsonValueKind.Object) continue;
     if (!pos.TryGetProperty("map", out var mapEl) || !mapEl.TryGetUInt32(out var mapId)) continue;
     if (maps.GetRowOrDefault(mapId) is not { } map || map.TerritoryType.RowId == 0) continue;
     var x = pos.GetProperty("x").GetSingle();
     var y = pos.GetProperty("y").GetSingle();
-    table[id] = new[] { map.TerritoryType.RowId, World(x, map.SizeFactor, map.OffsetX), World(y, map.SizeFactor, map.OffsetY) };
+    var place = new[] { map.TerritoryType.RowId, World(x, map.SizeFactor, map.OffsetX), World(y, map.SizeFactor, map.OffsetY) };
+    every[id] = place;
+    if (vendors.Contains(id)) table[id] = place;
 }
 
 // Teamcraft's map positions for these two appraisers are off; positions from GatherBuddy Reborn's
@@ -84,5 +92,85 @@ var output = new
 };
 File.WriteAllText(args[2], JsonSerializer.Serialize(output));
 Console.WriteLine($"{vendors.Count} vendors and exchanges in the game data, {table.Count} with a position, written to {args[2]}");
+if (args.Length > 3) WriteRoles(args[3]);
 if (table.TryGetValue(1000999, out var check)) Console.WriteLine($"check: Soemrwyb (1000999) -> territory {check[0]}, X {check[1]}, Z {check[2]} (layout file: 128, -29, 198)");
 return 0;
+
+// NPC roles: what each NPC's menu entries lead to, followed through greetings, topic menus, custom talks and
+// inclusion shops (the scrip exchanges are inclusion shops with one special shop per page).
+void WriteRoles(string path)
+{
+    var customTalks = game.GetExcelSheet<CustomTalk>()!;
+    var specials = game.GetExcelSheet<SpecialShop>()!;
+    var inclusions = game.GetExcelSheet<InclusionShop>()!;
+    var categories = game.GetExcelSheet<InclusionShopCategory>()!;
+    var series = game.GetSubrowExcelSheet<InclusionShopSeries>()!;
+    var collectables = game.GetExcelSheet<CollectablesShop>()!.Select(r => r.RowId).ToHashSet();
+    var residents = game.GetExcelSheet<ENpcResident>()!;
+    // Crafters' and gatherers' scrips (white, purple, orange). A special shop on a currency type (4 or 16)
+    // names its cost by index: 2 and 4 are the crafters' and gatherers' scrip of its tier, 6 and 7 the orange.
+    var scripItems = new HashSet<uint> { 25199, 25200, 33913, 33914, 41784, 41785 };
+    var scripIndexes = new HashSet<uint> { 2, 4, 6, 7 };
+
+    IEnumerable<uint> Reach(uint id, int depth)
+    {
+        if (id == 0 || depth > 3) yield break;
+        yield return id;
+        if (topics.GetRowOrDefault(id) is { } t)
+            foreach (var s in t.Shop) foreach (var r in Reach(s.RowId, depth + 1)) yield return r;
+        if (pre.GetRowOrDefault(id) is { } p)
+            foreach (var r in Reach(p.Target.RowId, depth + 1)) yield return r;
+        if (customTalks.GetRowOrDefault(id) is { } c)
+        {
+            foreach (var a in c.Script) foreach (var r in Reach(a.ScriptArg, depth + 1)) yield return r;
+            foreach (var r in Reach(c.SpecialLinks.RowId, depth + 1)) yield return r;
+        }
+        if (inclusions.GetRowOrDefault(id) is { } inc)
+            foreach (var page in inc.Category)
+                if (categories.GetRowOrDefault(page.RowId) is { } cat && cat.InclusionShopSeries.RowId is var sid && sid != 0 && series.HasRow(sid))
+                    foreach (var sub in series.GetRow(sid)) foreach (var r in Reach(sub.SpecialShop.RowId, depth + 1)) yield return r;
+    }
+
+    bool IsScripShop(uint special) =>
+        specials.GetRowOrDefault(special) is { } s && s.Item.Any(i => i.ItemCosts.Any(c => c.ItemCost.RowId != 0
+            && (s.UseCurrencyType is 4 or 16 ? scripIndexes.Contains(c.ItemCost.RowId) : scripItems.Contains(c.ItemCost.RowId))));
+
+    IEnumerable<string> Roles(ENpcBase npc)
+    {
+        var reached = npc.ENpcData.SelectMany(d => Reach(d.RowId, 0)).ToHashSet();
+        var talks = reached.Select(r => customTalks.GetRowOrDefault(r)?.Name.ExtractText() ?? "").ToList();
+        if (talks.Any(n => n.StartsWith("CmnDefNpcRepair", StringComparison.Ordinal))) yield return "mender";
+        if (reached.Any(IsScripShop)) yield return "scrip";
+        if (reached.Any(r => specials.GetRowOrDefault(r) is { } s && s.Name.ExtractText().Contains("Tomestone", StringComparison.Ordinal))) yield return "tomestone";
+        if (reached.Any(collectables.Contains)) yield return "appraiser";
+        // Hundreds of CustomTalk rows exist; the resource inspector of Eulmore's/Crystarium's restoration is the one named for inspecting.
+        if (talks.Any(n => n.Contains("Inspection", StringComparison.Ordinal))) yield return "inspector";
+    }
+
+    // role -> zone -> [npc, x, z]
+    var roles = new SortedDictionary<string, SortedDictionary<string, List<float[]>>>();
+    var unplaced = new SortedDictionary<string, int>();
+    foreach (var npc in game.GetExcelSheet<ENpcBase>()!)
+        foreach (var role in Roles(npc))
+        {
+            if (!every.TryGetValue(npc.RowId, out var place)) { unplaced[role] = unplaced.GetValueOrDefault(role) + 1; continue; }
+            if (!roles.TryGetValue(role, out var zones)) roles[role] = zones = new();
+            var key = ((uint)place[0]).ToString(CultureInfo.InvariantCulture);
+            if (!zones.TryGetValue(key, out var list)) zones[key] = list = new();
+            list.Add(new[] { npc.RowId, place[1], place[2] });
+        }
+    foreach (var (role, zones) in roles)
+        Console.WriteLine($"role {role}: {zones.Sum(z => z.Value.Count)} NPCs in {zones.Count} zones, {unplaced.GetValueOrDefault(role)} without a position");
+    foreach (var (role, zones) in roles)
+        if (role != "mender")
+            foreach (var (zone, list) in zones)
+                Console.WriteLine($"  {role} zone {zone}: " + string.Join(", ", list.Select(l => $"{(uint)l[0]} {residents.GetRowOrDefault((uint)l[0])?.Singular.ExtractText()}")));
+    var rolesOut = new
+    {
+        source = "game sheets (ENpcBase, CustomTalk, SpecialShop, InclusionShop, CollectablesShop) placed with Teamcraft npcs.json (MIT), converted to world X/Z",
+        generated = DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        // role -> zone id -> [[npc id, world X, world Z], ...]
+        roles = roles.ToDictionary(r => r.Key, r => r.Value.ToDictionary(z => z.Key, z => z.Value.OrderBy(n => n[0]).ToList())),
+    };
+    File.WriteAllText(path, JsonSerializer.Serialize(rolesOut));
+}
