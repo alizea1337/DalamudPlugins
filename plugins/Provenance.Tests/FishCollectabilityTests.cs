@@ -19,6 +19,18 @@ public class FishCollectabilityTests
         => Assert.Equal(expected, new FishCollectability("Preserve with ", "?").Keep(text, minimum));
 
     [Fact]
+    public void Ordinary_collectable_sessions_keep_the_recognised_question_without_reading_a_rating()
+    {
+        Assert.True(FishCollectability.OrdinaryQuestion("Preserve the following item", "Preserve the following item with an unknown rating?"));
+        Assert.False(FishCollectability.OrdinaryQuestion("", "Another question?"));
+        Assert.False(FishCollectability.OrdinaryQuestion("Preserve the following item", "Discard this item?"));
+    }
+
+    [Fact]
+    public void A_game_question_can_end_with_the_rating()
+        => Assert.False(new FishCollectability("Collectability: ", "").Keep("Collectability: 40", 41));
+
+    [Fact]
     public void A_fishing_round_plans_only_the_catches_still_needed_and_counts_paying_fish()
     {
         const uint currency = 33913;

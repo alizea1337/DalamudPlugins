@@ -65,7 +65,7 @@ internal sealed partial class RunEngine
             return;
         }
         var fishMinimums = plans.ScripTasks.Where(t => scripPhase && t.Option.ClassJobId == Core.Data.FishAccess.Fisher)
-            .ToDictionary(t => t.Option.ItemId, t => t.Option.LowCollectability);
+            .GroupBy(t => t.Option.ItemId).ToDictionary(g => g.Key, g => g.Max(t => t.Option.LowCollectability));
         Fish.Begin(workTargets.Where(t => t.Supply == Supply.Fish), GathererLeft, NeededCollectables, OnUsedAsBait, ReduceNow,
             id => reduceFor.ContainsKey(id) || fishMinimums.ContainsKey(id), CanRestock,
             minimumCollectability: fishMinimums.Count == 0 ? null : id => fishMinimums.GetValueOrDefault(id));

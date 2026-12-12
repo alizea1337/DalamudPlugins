@@ -10,10 +10,19 @@ internal sealed class FishCollectability(string before, string after)
     private readonly string prefix = Compact(before);
     private readonly string suffix = Compact(after);
 
+    public bool Readable => prefix.Length > 0 || suffix.Length > 0;
+
+    // Ordinary fishing has no rating threshold. Use the same game-text fragment as before.
+    public static bool OrdinaryQuestion(string fragment, string prompt)
+        {
+        var known = Compact(fragment);
+        return known.Length >= 6 && Compact(prompt).Contains(known, StringComparison.Ordinal);
+    }
+
     public bool? Keep(string prompt, int minimum)
     {
         var text = Compact(prompt);
-        if (prefix.Length == 0 || suffix.Length == 0 || text.Length <= prefix.Length + suffix.Length
+        if (!Readable || text.Length <= prefix.Length + suffix.Length
             || !text.StartsWith(prefix, StringComparison.Ordinal) || !text.EndsWith(suffix, StringComparison.Ordinal)) return null;
         var rating = text.AsSpan(prefix.Length, text.Length - prefix.Length - suffix.Length);
         return int.TryParse(rating, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value >= minimum : null;

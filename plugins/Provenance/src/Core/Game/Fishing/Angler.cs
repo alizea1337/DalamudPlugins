@@ -166,8 +166,11 @@ internal sealed unsafe class Angler : IDisposable
     public IEnumerable<Logic.Diagnostics.CheckItem> SelfCheck()
     {
         foreach (var item in hooks.SelfCheck()) yield return item;
-        foreach (var item in GameChecks.AddonTexts("Fishing", "the collectable question", "a collectable catch isn't kept; the session stops at the question", CollectableQuestion))
-            yield return item;
+        const string what = "Addon 3815 (the collectable question and its rating)";
+        yield return CollectableText.Value.Rated is { Readable: true } && CollectableText.Value.Fragment.Length >= 6
+            ? Logic.Diagnostics.CheckItem.Ok("Fishing", Logic.Diagnostics.CheckKind.Data, what)
+            : Logic.Diagnostics.CheckItem.Broken("Fishing", Logic.Diagnostics.CheckKind.Data, what,
+                "the localised fishing question or its rating could not be read", "collectable fishing may stop at the question");
         foreach (var item in GameChecks.AddonTexts("Fishing", "the spearfishing leave question", "spearfishing answers no Yes/No: it doesn't leave a node or keep collectables",
                      SpearGame.AbandonQuestion))
             yield return item;
@@ -358,33 +361,39 @@ internal sealed unsafe class Angler : IDisposable
     }
 
     /// <summary>The whole localised Addon question with its single numeric argument; formatting carries no text.</summary>
-    private static readonly Lazy<FishCollectability?> CollectableText = new(() =>
+    private static readonly Lazy<(string Fragment, FishCollectability? Rated)> CollectableText = new(() =>
     {
         try
         {
             var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRowOrDefault(CollectableQuestion);
-            if (row == null) return null;
+            if (row == null) return ("", null);
             var text = new System.Text.StringBuilder();
             string? before = null;
+            var fragment = "";
+            var valid = true;
             foreach (var payload in row.Value.Text)
             {
                 if (payload.Type == Lumina.Text.ReadOnly.ReadOnlySePayloadType.Text)
-                    text.Append(System.Text.Encoding.UTF8.GetString(payload.Body.Span));
+                {
+                    var literal = System.Text.Encoding.UTF8.GetString(payload.Body.Span);
+                    text.Append(literal);
+                    if (fragment.Length == 0 && literal.Count(c => !char.IsWhiteSpace(c)) >= 6) fragment = literal;
+                }
                 else if (payload.MacroCode == Lumina.Text.Payloads.MacroCode.Num)
                 {
-                    if (before != null) return null;
+                    if (before != null) valid = false;
                     before = text.ToString();
                     text.Clear();
                 }
                 else if (payload.MacroCode is not (Lumina.Text.Payloads.MacroCode.ColorType or Lumina.Text.Payloads.MacroCode.EdgeColorType
-                    or Lumina.Text.Payloads.MacroCode.NewLine or Lumina.Text.Payloads.MacroCode.NonBreakingSpace)) return null;
+                    or Lumina.Text.Payloads.MacroCode.NewLine or Lumina.Text.Payloads.MacroCode.NonBreakingSpace)) valid = false;
             }
-            return before == null ? null : new FishCollectability(before, text.ToString());
+            return (fragment, valid && before != null ? new FishCollectability(before, text.ToString()) : null);
         }
         catch (Exception e)
         {
             Services.Log.Warning(e, "[Angler] Couldn't read the collectable question");
-            return null;
+            return ("", null);
         }
     });
 
@@ -396,18 +405,18 @@ internal sealed unsafe class Angler : IDisposable
         keep = true;
         var window = Interact.Ready("SelectYesno");
         if (window == null) return null;
-        if (CollectableText.Value is not { } question) return false;
-        var threshold = 0;
-        if (minimum != null)
-        {
-            const int itemSlot = 14;
-            if (window->AtkValues == null || window->AtkValuesCount <= itemSlot
-                || window->AtkValues[itemSlot].Type != FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.UInt) return false;
-            var (id, _) = RodHooks.BaseId(window->AtkValues[itemSlot].UInt);
-            if (id == 0 || Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(id) is not { IsCollectable: true }) return false;
-            threshold = minimum(id);
-        }
-        var prompt = new AddonMaster.SelectYesno((nint)window).Text;
+        string prompt;
+        try { prompt = new AddonMaster.SelectYesno((nint)window).Text; }
+        catch (Exception) { return false; }
+        var (fragment, question) = CollectableText.Value;
+        if (minimum == null) return FishCollectability.OrdinaryQuestion(fragment, prompt);
+        if (question == null) return false;
+        const int itemSlot = 14;
+        if (window->AtkValues == null || window->AtkValuesCount <= itemSlot
+            || window->AtkValues[itemSlot].Type != FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.UInt) return false;
+        var (id, _) = RodHooks.BaseId(window->AtkValues[itemSlot].UInt);
+        if (id == 0 || Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(id) is not { IsCollectable: true }) return false;
+        var threshold = minimum(id);
         if (question.Keep(prompt, threshold) is not { } answer) return false;
         keep = answer;
         return true;
