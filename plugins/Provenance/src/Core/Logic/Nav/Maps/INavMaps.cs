@@ -49,7 +49,7 @@ public readonly record struct NavAnswer<T>(NavStatus Status, T Value)
 }
 
 /// <summary>The last path asked for, for "Show the path and map".</summary>
-public sealed record MapPath(IReadOnlyList<Vector3> Points, bool Flying, DateTime At);
+public sealed record MapPath(IReadOnlyList<Vector3> Points, bool Flying, DateTime At, MapPath? Next = null);
 
 /// <summary>What the zone's map counts: tiles built, taken from the saved map, with a problem, failed.</summary>
 public readonly record struct MapCounts(int Built, int Loaded, int Problems, int Failed, bool FlightLoaded);

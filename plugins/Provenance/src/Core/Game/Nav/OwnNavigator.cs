@@ -829,7 +829,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         planningRequest = null;
         if (plan.Failure == null)
         {
-            maps.Show(plan.Legs.Where(l => l.Kind != LegKind.Link).SelectMany(l => l.Points).ToList(), plan.Legs.Any(l => l.Kind == LegKind.Fly));
+            maps.Show(plan.OverlayPath());
             Note($"way (about {plan.Seconds:0} s): {string.Join(", then ", plan.Legs.Select(l => l.Link is { } link ? $"take {link}" : l.Crossing is { } crossing
                      ? $"{crossing.Kind} {crossing.Id} at {NavText.Where(crossing.From)}" : $"{(l.Kind == LegKind.Fly ? l.Land ? "fly and land" : "fly" : "walk")} {l.Length:0} yalms ({l.Points.Count} corners)"))}"
                  + (plan.MountFirst ? ", mounting first" : "") + (plan.Note.Length > 0 ? $"; {plan.Note}" : ""));

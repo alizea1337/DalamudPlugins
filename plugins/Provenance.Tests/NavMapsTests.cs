@@ -646,6 +646,27 @@ public class NavMapsTests
     }
 
     [Fact]
+    public void TheOverlayNeverDrawsAcrossTransportAndKeepsEachLegsColour()
+    {
+        using var maps = new Setup().Maps();
+        var walk = new TripLeg(LegKind.Walk, [Vector3.Zero, Vector3.UnitX]);
+        var lift = new TripLeg(LegKind.Link, [Vector3.UnitX, new Vector3(40, 20, 10)]);
+        var flight = new TripLeg(LegKind.Fly, [lift.Points[^1], new Vector3(45, 28, 12)]);
+        var plan = new TripPlan([walk, lift, flight], false, "", null);
+        maps.Show(plan.OverlayPath());
+        var first = Assert.IsType<MapPath>(maps.LastPath);
+        Assert.Same(walk.Points, first.Points);
+        Assert.False(first.Flying);
+        var second = Assert.IsType<MapPath>(first.Next);
+        Assert.Same(flight.Points, second.Points);
+        Assert.True(second.Flying);
+        Assert.Null(second.Next);
+
+        maps.Show((plan with { Legs = [lift] }).OverlayPath());
+        Assert.Null(maps.LastPath);
+    }
+
+    [Fact]
     public async Task APathWaitsForItsTilesWithinTheBound()
     {
         var setup = new Setup();

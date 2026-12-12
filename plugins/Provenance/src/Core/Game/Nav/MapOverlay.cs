@@ -99,11 +99,12 @@ internal sealed unsafe class MapOverlay
         }
 
         var alpha = fade.Alpha(tripRunning(), clock.Elapsed.TotalSeconds, config.Window.ReduceMotion);
-        if (alpha > 0 && maps.LastPath is { } path && path.Points.Count > 1)
+        if (alpha <= 0) return;
+        var shadow = Palette.U32(new Vector4(0, 0, 0, 0.5f * alpha));
+        Span<Vector3> leg = stackalloc Vector3[2];
+        for (var path = maps.LastPath; path != null; path = path.Next)
         {
             var colour = Palette.U32(Palette.WithAlpha(path.Flying ? Palette.Hex(0xF2B880) : Palette.Accent, alpha));
-            var shadow = Palette.U32(new Vector4(0, 0, 0, 0.5f * alpha));
-            Span<Vector3> leg = stackalloc Vector3[2];
             for (var i = 1; i < path.Points.Count; i++)
             {
                 leg[0] = path.Points[i - 1] + new Vector3(0, 0.15f, 0);
