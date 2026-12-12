@@ -1118,6 +1118,8 @@ internal sealed class PlanPage : Page
         if (line.Supply == Supply.Craft && line.Recipe != null && line.Crafts > 0)
             tip += " " + (line.Crafts == 1 ? L($"{line.Crafts} craft makes {line.Produced}.") : L($"{line.Crafts} crafts make {line.Produced}."));
         if (line.Supply == Supply.GatherTimed) tip += " " + L("Only on timed nodes; the run crafts while it waits for them.");
+        if (line.Supply is Supply.Gather or Supply.GatherTimed && catalog.NodeBonusLines(line.ItemId) is { Count: > 0 } bonus)
+            tip += "\n" + L("Node bonuses:") + "\n" + string.Join("\n", bonus);
         if (line.Supply == Supply.Fish) tip += FishTip(line, catalog);
         if (IsBait(line)) tip += BaitTip(line, catalog);
         if (line.Supply == Supply.Vendor && catalog.Vendors.For(line.ItemId).OrderBy(o => o.Price).FirstOrDefault() is { } offer)

@@ -6,6 +6,7 @@ using System.Linq;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Gathering;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Data;
@@ -352,6 +353,33 @@ internal sealed class GameCatalog : IGameCatalog
 
     /// <summary>Every gathering point an item comes from (regular and timed; spearfishing excluded).</summary>
     public IReadOnlyList<GatherPoint> GatherPoints(uint itemId) => gatherPoints.TryGetValue(itemId, out var l) ? l : Array.Empty<GatherPoint>();
+
+    private readonly Dictionary<uint, IReadOnlyList<string>> nodeBonusLines = new();
+
+    /// <summary>
+    /// What the nodes of an item grant at certain Gathering, Perception or max GP (GatheringPointBonus rows), as plain lines.
+    /// Read once per item, on first ask.
+    /// </summary>
+    public IReadOnlyList<string> NodeBonusLines(uint itemId)
+    {
+        if (nodeBonusLines.TryGetValue(itemId, out var known)) return known;
+        var bonuses = Services.Data.GetExcelSheet<Lumina.Excel.RawRow>(name: "GatheringPointBonus");
+        var points = Services.Data.GetExcelSheet<GatheringPoint>();
+        var rows = new List<NodeBonusRow>();
+        foreach (var gp in GatherPoints(itemId))
+        {
+            if (points.GetRowOrDefault(gp.PointId) is not { } point) continue;
+            foreach (var link in point.GatheringPointBonus)
+                if (link.RowId != 0 && bonuses.GetRowOrDefault(link.RowId) is { } b)
+                    rows.Add(BonusRow(b));
+        }
+        return nodeBonusLines[itemId] = NodeBonusText.Lines(rows);
+    }
+
+    /// <summary>A GatheringPointBonus row by column: Lumina's typed row doesn't line up with it (condition, from, to, type, low, high).</summary>
+    private static NodeBonusRow BonusRow(Lumina.Excel.RawRow b)
+        => new(Convert.ToInt32(b.ReadColumn(0)), Convert.ToUInt32(b.ReadColumn(1)), Convert.ToUInt32(b.ReadColumn(2)),
+               Convert.ToInt32(b.ReadColumn(3)), Convert.ToInt32(b.ReadColumn(4)), Convert.ToInt32(b.ReadColumn(5)));
     private readonly Dictionary<uint, RecipeNeeds> recipeNeeds = new();
     private readonly Dictionary<uint, int> perception = new();
 

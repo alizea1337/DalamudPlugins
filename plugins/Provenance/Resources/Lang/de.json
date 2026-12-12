@@ -4759,5 +4759,15 @@
  "Sold for {0:N0} gil": "Verkauft für {0:N0} Gil",
  "{0} is used instead": "Stattdessen: {0}",
  "A run can't use it": "Ein Lauf kann es nicht nutzen",
- "Aetherial reduction (collectables a run can't get)": "Ätherreduktion (Sammlerstücke, die ein Lauf nicht bekommen kann)"
+ "Aetherial reduction (collectables a run can't get)": "Ätherreduktion (Sammlerstücke, die ein Lauf nicht bekommen kann)",
+ "Node bonuses:": "Knotenboni:",
+ "Gathering stat": "Sammelgeschick",
+ "Perception stat": "Wahrnehmung",
+ "max GP": "maximale GP",
+ "{0} yield": "{0} Ertrag",
+ "{0} integrity": "{0} Integrität",
+ "{0} boon chance": "{0} Chance auf Gatherer's Boon",
+ "{0} chance of higher-level items": "{0} Chance auf Items höherer Stufe",
+ "as {0} rises from {1:N0} to {2:N0}": "wenn {0} von {1:N0} auf {2:N0} steigt",
+ "at {0} {1:N0} or more": "ab {0} {1:N0}"
 }
