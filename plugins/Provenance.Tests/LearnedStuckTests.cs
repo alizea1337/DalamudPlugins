@@ -176,15 +176,17 @@ public class LearnedStuckTests
         Assert.True(old.TrySave(folder.Path, out _));
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var resume = new ManualResetEventSlim();
-        var writer = Task.Run(() => old.WriteAtomically(folder.Path, stream =>
+        // Its own thread, not the pool: under a busy parallel test run a pool task can start late. The limits only
+        // bound a broken run.
+        var writer = Task.Factory.StartNew(() => old.WriteAtomically(folder.Path, stream =>
         {
             stream.WriteByte(100);
             entered.SetResult();
-            if (!resume.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
-        }));
+            if (!resume.Wait(TimeSpan.FromSeconds(60))) throw new TimeoutException();
+        }), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
             old.Close();
             var current = LearnedStuck.Load(folder.Path, "", 2, out var warning);
             Assert.Null(warning);
@@ -195,7 +197,7 @@ public class LearnedStuckTests
         finally
         {
             resume.Set();
-            await writer.WaitAsync(TimeSpan.FromSeconds(5));
+            await writer.WaitAsync(TimeSpan.FromSeconds(30));
         }
         Assert.False(await writer);
         Assert.False(old.TrySave(folder.Path, out _));
