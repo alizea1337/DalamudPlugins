@@ -6,35 +6,50 @@ namespace Provenance.Core.Logic.Crafting;
 internal sealed class CraftMateria
 {
     private (uint Id, bool Cosmic)? last;
-    private uint lastJob;
+    private uint craftJob;
+    private bool outgoingChecked;
     private DateTime retryAt;
 
-    public bool AfterGathering { get; private set; }
+    public bool CheckIncomingGear { get; private set; }
 
     public void Confirmed(uint id, uint job, bool cosmic)
     {
         last = (id, cosmic);
-        lastJob = job;
-        AfterGathering = false;
+        craftJob = job;
+        outgoingChecked = false;
+        CheckIncomingGear = false;
     }
 
-    public void HandBack() => AfterGathering = last is { Cosmic: false };
+    public void HandBack() => CheckIncomingGear = !outgoingChecked && last is { Cosmic: false };
 
-    // Normally check the outgoing gear. After a gathering window, wait for the intended
-    // crafting job to be equipped before checking what is now at 100%.
-    public (uint Id, bool Cosmic)? EligibleLast(DateTime now, uint equippedJob, uint? resumingJob)
+    // Only call once the intended crafting job is equipped. Its tool can still be at 100%.
+    // Remember the switch even if this recipe is deferred before its first synthesis.
+    public bool Equipped(uint job)
     {
-        if (now < retryAt || resumingJob != null && !AfterGathering) return null;
-        return equippedJob == (resumingJob ?? lastJob) ? last : null;
+        if (last is not { Cosmic: false }) return false;
+        if (job != craftJob)
+        {
+            craftJob = job;
+            outgoingChecked = false;
+            CheckIncomingGear = true;
+        }
+        return CheckIncomingGear;
+    }
+
+    public (uint Id, bool Cosmic)? EligibleLast(DateTime now, uint equippedJob, uint? incomingJob)
+    {
+        if (now < retryAt || equippedJob != (incomingJob ?? craftJob)) return null;
+        var check = incomingJob != null ? CheckIncomingGear : !outgoingChecked;
+        return check ? last : null;
     }
 
     public void End(DateTime now, bool? piecesLeft, bool handedOff = false)
     {
         // A different job's gear says nothing about the pieces that were waiting.
         if (piecesLeft == null) return;
-        if (!piecesLeft.Value) last = null;
+        outgoingChecked = !piecesLeft.Value;
         // A handoff is not a failure. Still check the gear, space and setting again on resume.
         retryAt = piecesLeft.Value && !handedOff ? now.AddMinutes(5) : default;
-        AfterGathering = false;
+        CheckIncomingGear = false;
     }
 }

@@ -445,6 +445,7 @@ internal sealed unsafe class Crafter
             if (step is Step.Consumables or Step.Solve && availability.CheckMaterialsBeforeSetup(serving != null, solving != null)
                 && Missing(Current!) != null)
             {
+                DebugLog.Write("crafter", $"deferred recipe {Current!.Recipe.RecipeId}: materials missing before setup");
                 DeferCurrent();
                 return;
             }
@@ -563,7 +564,7 @@ internal sealed unsafe class Crafter
         if (equipped == job)
         {
             if (deadline != default) Wait(0.8);
-            Go(materia.AfterGathering && !Current.Cosmic ? Step.Materia : Step.Repair, keepWait: deadline != default);
+            Go(!Current.Cosmic && materia.Equipped(equipped) ? Step.Materia : Step.Repair, keepWait: deadline != default);
             return;
         }
         if (equipped != 0 && (InStanceOrLog || Visible("Synthesis")))
@@ -647,7 +648,7 @@ internal sealed unsafe class Crafter
             return false;
         }
         return extraction.MateriaDueBeforeCraft(last, next == null ? null : (next.Recipe.RecipeId, next.Cosmic),
-            afterGathering: Current != null);
+            incomingGear: Current != null);
     }
 
     private void AfterMateria()
@@ -665,7 +666,7 @@ internal sealed unsafe class Crafter
         else Go(Step.Finished);
     }
 
-    /// <summary>Extract from the outgoing gear at a recipe change or queue end, respecting the free-slot limit.</summary>
+    /// <summary>Check the outgoing or newly equipped crafting gear, respecting the free-slot limit.</summary>
     private void Materia()
     {
         if (extraction.MateriaPending)
@@ -680,7 +681,7 @@ internal sealed unsafe class Crafter
             AfterMateria();
             return;
         }
-        // NextRecipe already compared the queued recipe when checking outgoing gear. A restored
+        // NextRecipe already compared the queued recipe for outgoing gear. A newly equipped
         // crafter has a Current recipe instead, which still needs its mission check.
         if (!MateriaNow(Current)) { AfterMateria(); return; }
         if (InStanceOrLog || Visible("Synthesis")) { afterLeave = Step.Materia; Go(Step.LeaveStance); return; }
@@ -1108,7 +1109,7 @@ internal sealed unsafe class Crafter
             var catalog = core.Plans.Catalog!;
             if (availability.BetweenWindows)
             {
-                // More is still being gathered: come back to the rest of this recipe later.
+                DebugLog.Write("crafter", $"deferred recipe {Current.Recipe.RecipeId}: materials missing during ingredient selection");
                 DeferCurrent();
                 return;
             }

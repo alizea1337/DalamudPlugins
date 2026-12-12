@@ -132,10 +132,10 @@ public class MateriaRoomTests
     public void Returning_from_gathering_checks_the_restored_gear_even_for_the_same_recipe()
     {
         var room = new MateriaRoom();
-        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(true, (1, false), (1, false), 3, 20, 2, afterGathering: true).Step);
-        Assert.Equal(MateriaStep.WaitForRoom, room.BeforeCraft(true, (1, false), (1, false), 3, 3, 2, afterGathering: true).Step);
-        Assert.Equal(MateriaStep.Nothing, room.BeforeCraft(true, (1, false), (1, true), 3, 20, 2, afterGathering: true).Step);
-        Assert.Equal(MateriaStep.Nothing, room.BeforeCraft(false, (1, false), (1, false), 3, 20, 2, afterGathering: true).Step);
+        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(true, (1, false), (1, false), 3, 20, 2, incomingGear: true).Step);
+        Assert.Equal(MateriaStep.WaitForRoom, room.BeforeCraft(true, (1, false), (1, false), 3, 3, 2, incomingGear: true).Step);
+        Assert.Equal(MateriaStep.Nothing, room.BeforeCraft(true, (1, false), (1, true), 3, 20, 2, incomingGear: true).Step);
+        Assert.Equal(MateriaStep.Nothing, room.BeforeCraft(false, (1, false), (1, false), 3, 20, 2, incomingGear: true).Step);
     }
 
     [Fact]

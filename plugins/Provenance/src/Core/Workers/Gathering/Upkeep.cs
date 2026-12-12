@@ -172,10 +172,10 @@ internal sealed unsafe class Upkeep
     /// Check the outgoing gear at a recipe change or at the end of crafting.
     /// Says once in the run log when pieces wait for bag space.
     /// </summary>
-    public bool MateriaDueBeforeCraft((uint Id, bool Cosmic) last, (uint Id, bool Cosmic)? next, bool afterGathering)
+    public bool MateriaDueBeforeCraft((uint Id, bool Cosmic) last, (uint Id, bool Cosmic)? next, bool incomingGear)
     {
         var (action, note) = room.BeforeCraft(core.Config.Run.ExtractMateria && QuestDone(MateriaQuest), last, next,
-            FullySpiritbonded(), Data.Stock.FreeSlots(), core.Config.Security.MinFreeSlots, afterGathering);
+            FullySpiritbonded(), Data.Stock.FreeSlots(), core.Config.Security.MinFreeSlots, incomingGear);
         if (note != null) log(note, false);
         return action == MateriaStep.Extract;
     }
