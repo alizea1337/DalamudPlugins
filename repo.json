@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Swimming, landing at nodes, and gathering tours by travel time**\n\n- **Swimming.** Underwater gathering and fishing nodes are reached by swimming without getting back on the mount, and the swim ends at the waterline. A swimmer drifting past the last corner re-centres before rising, and a fishing stand on dry land is reached from the surface by walking.\n- **Landing at nodes and stands.** Gathering and fishing now plan a connected route to the standing place instead of guessing landing offsets, with one more bounded try when the first landing fails. A target under a roof is reached on foot after landing, and an NPC on a raised floor is tried from below within reach.\n- **Islands.** A goal on a separate island is recognised with one walk, and the trip says so at once.\n- **Teleports.** When every mapped way to the goal is blocked, Provenance says so before it teleports and waits a moment, instead of teleporting silently. Late map answers no longer trigger this warning.\n- **Gathering tours.** Nearby nodes are visited in the order that takes the least travel time on Provenance's map; a stop that cannot be reached is left to last. If the map answers too slowly, the old order is kept.\n- **Limsa Lominsa.** After changing zones the trip no longer walks back to the old crystal.\n- **Refused take-offs.** One alternate launch point is tried before the trip fails.\n- **German texts:** the teleport warning is updated.\n\nSome flight and landing helpers from the old navigation were removed; they are covered by the new routes. Please report any node where the character hovers or gets stuck.\r\n",
+    "Changelog": "**Custom Deliveries visit the quickest client first**\n\n- **Custom Deliveries.** Before the first hand-in, Provenance compares the travel time to each client on its map and visits them in the order that takes the least time. A client with no known way is still visited, last, and the log says so. If the map answers too slowly, or you moved in the meantime, the old order is kept. With the Achievements goal the order is unchanged.\n- **Clients on raised floors** are approached at their own height.\n- **Debug log:** descent retries are written to the log.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.41.0.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.41.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.41.0/latest.zip",
+    "AssemblyVersion": "0.41.1.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.41.1/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.41.1/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1797070924
+    "LastUpdate": 1797072244
   }
 ]
