@@ -34,8 +34,12 @@ namespace Provenance.Core.Logic.Nav.Ground;
 /// Whether a collider is in the scene at all (switched colliders, stages of a zone) is the scene's business: what
 /// is in it is taken as there.
 /// </remarks>
-public sealed class GroundTileBuilder
+public sealed partial class GroundTileBuilder
 {
+    // Only the offline NavLab supplies these methods. Plugin builds omit the calls entirely.
+    static partial void StartSample();
+    static partial void EndSample(int stage);
+
     // Recast's area numbers for a span. On a merge of two spans whose tops lie within a step the higher number wins,
     // so ground beats water (wading through a shallow stream is walking) and "no landing" beats landing.
     private const int AreaObstacle = RcRecast.RC_NULL_AREA;
@@ -311,7 +315,9 @@ public sealed class GroundTileBuilder
         // A step belongs to the higher floor: onto a placed object's top only within the placed climb (a planter is no step).
         try { compact = grid.ToCompact(s.WalkableHeightCells, s.WalkableClimbCells, border, highest + 1, AreaObstacle, s.PlacedClimbCells); }
         catch (InvalidOperationException e) { return new GroundTile(tile, fingerprint, null, found, null, e.Message); }
+        StartSample();
         RcAreas.ErodeWalkableArea(context, s.WalkableRadiusCells, compact);
+        EndSample(0);
         // 4. Outlines, polygons, and the detail mesh that gives the true height on each polygon. DotRecast throws where
         // Recast itself only warns and drops the outline (a region whose outline folds over itself, a polygon it
         // can't cut into triangles); the tile is then cut into regions the next way (watershed, layers, monotone),
@@ -400,7 +406,9 @@ public sealed class GroundTileBuilder
                 create.offMeshConUserID[i] = (int)link.Id;
             }
         }
+        StartSample();
         var data = DtNavMeshBuilder.CreateNavMeshData(create);
+        EndSample(5);
         if (data == null) return new GroundTile(tile, fingerprint, null, found, partition, $"too many corners for one Detour tile ({mesh.nverts})");
         GroundTile.MakeRoomForLinks(data, landing.Count);
         return new GroundTile(tile, fingerprint, data, found, partition, detailDropped: detailDropped);
@@ -411,6 +419,7 @@ public sealed class GroundTileBuilder
     {
         var s = Settings;
         if (FailPartition?.Invoke(partition) == true) throw new InvalidOperationException($"made to fail on {partition}");
+        StartSample();
         switch (partition)
         {
             case GroundPartition.Monotone:
@@ -424,14 +433,22 @@ public sealed class GroundTileBuilder
                 RcRegions.BuildRegions(context, compact, s.RegionMinSize * s.RegionMinSize, s.RegionMergeSize * s.RegionMergeSize);
                 break;
         }
+        EndSample(1);
+        StartSample();
         var contours = RcContours.BuildContours(context, compact, s.MaxEdgeError, s.MaxEdgeCells, RcBuildContoursFlags.RC_CONTOUR_TESS_WALL_EDGES);
+        EndSample(2);
+        StartSample();
         var mesh = RcMeshs.BuildPolyMesh(context, contours, s.VertsPerPoly);
+        EndSample(3);
         if (mesh.npolys == 0) return (mesh, null);
         var sampleDistance = s.DetailSampleDistance * s.CellSize;
         try
         {
             if (FailDetail) throw new InvalidOperationException("made to fail");
-            return (mesh, RcMeshDetails.BuildPolyMeshDetail(context, mesh, compact, sampleDistance < 0.9f ? 0 : sampleDistance, s.CellHeight * s.DetailMaxError));
+            StartSample();
+            var detail = RcMeshDetails.BuildPolyMeshDetail(context, mesh, compact, sampleDistance < 0.9f ? 0 : sampleDistance, s.CellHeight * s.DetailMaxError);
+            EndSample(4);
+            return (mesh, detail);
         }
         catch (Exception)
         {

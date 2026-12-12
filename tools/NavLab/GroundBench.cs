@@ -34,6 +34,7 @@ public static class GroundBench
         var size = tile >= 0 && tile + 1 < args.Length && float.TryParse(args[tile + 1].Split(',')[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var t) ? t : 32;
         var s = GroundSettings.Game;
         if (Number(args, "--cs") is { } cs) s = s with { CellSize = cs };
+        if (Number(args, "--detail") is { } detail) s = s with { DetailSampleDistance = detail };
         s = s.WithTileSize(size);
         if (Number(args, "--ch") is { } ch) s = s with { CellHeight = ch };
         if (Number(args, "--radius") is { } radius) s = s with { AgentRadius = radius };

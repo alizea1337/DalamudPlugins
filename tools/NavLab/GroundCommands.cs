@@ -238,7 +238,7 @@ public sealed class ReachCommand : ICommand
 {
     public string Name => "reach";
 
-    public string Help => "reach <territory|list|all> [--tile N] [--threads N] [stage options]\n"
+    public string Help => "reach <territory|list|all> [--routes] [--detail N] [--tile N] [--threads N] [stage options]\n"
         + "For each real place in the zone (aetherytes and shards, gathering nodes, fishing spots, vendors, mobs): is there\n"
         + "walkable ground within 3 yalms (6 for aetherytes), and a complete path to it from the nearest aetheryte, or from\n"
         + "another of the zone's aetherytes? Each miss gets a class: via a shard, a link (a ferry, boat, lift or transporter\n"
@@ -286,6 +286,23 @@ public sealed class ReachCommand : ICommand
                 return (how, how == null ? whyNot : null);
             }
             var result = Reach.Of(map, scene, targets, stops, links, ByAir, out var islands);
+            if (args.Contains("--routes"))
+            {
+                foreach (var target in result)
+                {
+                    var length = -1f;
+                    if (target.Complete && target.From is { } from && target.Ground is { } to)
+                    {
+                        var path = map.FindPath(from, to);
+                        if (path.IsComplete)
+                        {
+                            length = 0;
+                            for (var k = 1; k < path.Corners.Count; k++) length += Vector3.Distance(path.Corners[k - 1], path.Corners[k]);
+                        }
+                    }
+                    Console.WriteLine($"route|{zone.Territory}|{target.Target}|{target.Kind}|{length:R}");
+                }
+            }
             allIslands += islands;
             foreach (var r in result) all[(r.Target.HasHeight, r.Kind)] = all.GetValueOrDefault((r.Target.HasHeight, r.Kind)) + 1;
             Console.WriteLine(Row($"{zone.Territory} {zone.Name}", classes, k => result.Count(r => r.Target.HasHeight && r.Kind == k), k => result.Count(r => !r.Target.HasHeight && r.Kind == k)) + $"\t{islands}");
@@ -1103,5 +1120,18 @@ public sealed class GroundPicture
         var folder = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path));
         if (folder != null) Directory.CreateDirectory(folder);
         Png.Write(path, Width, Height, rgb);
+    }
+}
+
+public sealed class TargetZonesCommand : ICommand
+{
+    public string Name => "targetzones";
+    public string Help => "List territory IDs with ground navigation targets.";
+
+    public int Run(string[] args, Bench bench)
+    {
+        foreach (var zone in bench.Zones())
+            if (GroundBench.Targets(bench, zone.Territory).Count > 0) Console.WriteLine(zone.Territory);
+        return 0;
     }
 }

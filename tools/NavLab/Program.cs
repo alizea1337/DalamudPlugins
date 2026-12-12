@@ -8,6 +8,7 @@
 // Commands are the classes with ICommand, one per file (see ICommand.cs).
 using System.Reflection;
 using NavLab;
+using Provenance.Core.Logic.Nav.Ground;
 
 var commands = Assembly.GetExecutingAssembly().GetTypes()
     .Where(t => t is { IsAbstract: false, IsInterface: false } && typeof(ICommand).IsAssignableFrom(t) && t.GetConstructor(Type.EmptyTypes) != null)
@@ -24,9 +25,11 @@ if (gameAt >= 0 && gameAt + 1 < rest.Count)
     rest.RemoveRange(gameAt, 2);
 }
 
+GroundTileBuilder.ProfileEnabled = rest.Remove("--profile-ground");
 if (rest.Count == 0 || rest[0] is "help" or "--help" or "-h")
 {
-    Console.WriteLine("navlab <command> [arguments] [--game <sqpack folder>]");
+    Console.WriteLine("navlab <command> [arguments] [--game <sqpack folder>] [--profile-ground]");
+    Console.WriteLine("  --profile-ground writes ground build allocation counts to stderr.");
     foreach (var c in commands)
     {
         Console.WriteLine();
@@ -45,7 +48,9 @@ if (command == null)
 
 try
 {
-    return command.Run(rest.Skip(1).ToArray(), new Bench(sqpack));
+    var result = command.Run(rest.Skip(1).ToArray(), new Bench(sqpack));
+    if (GroundTileBuilder.ProfileEnabled) GroundTileBuilder.PrintProfile();
+    return result;
 }
 catch (BenchException e)
 {
