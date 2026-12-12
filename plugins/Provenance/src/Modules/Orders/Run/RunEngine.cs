@@ -338,7 +338,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             core.Config.LastLoop = "order";
             if (!queued) DebugLog.BeginSession("order");
         }
-        DebugLog.Write("run", $"order \"{plans.Order.Name}\": " + string.Join(", ", plans.Order.Lines.Select(l => $"{l.Quantity}x {l.ItemId}{(l.Hq ? " HQ" : "")}{(l.Mode == Provenance.Core.Logic.Orders.OrderMode.RestockTo ? " restock" : "")}")));
+        DebugLog.Write("run", $"order \"{plans.Order.Name}\": " + string.Join(", ", plans.Order.Lines.Select(l => $"{l.Quantity}x {l.ItemId}{(l.Hq ? " HQ" : "")}{(l.Mode == Provenance.Core.Logic.Orders.OrderMode.RestockTo ? " restock" : "")}{l.SourceNote().Replace(",", "")}")));
 
         if (!queued) log.Clear();
         FailedItems = [];

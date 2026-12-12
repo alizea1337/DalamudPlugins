@@ -67,6 +67,13 @@ public static class Planner
         var restockTotal = targets.Where(t => t.Mode == OrderMode.RestockTo).GroupBy(t => t.ItemId).ToDictionary(g => g.Key, g => g.Sum(t => t.Quantity));
         var restock = restockTotal.Keys.ToHashSet();
 
+        // A line's "prefer to gather / buy / craft" decides how that item itself is got, wherever the item appears
+        // (also as a material of another line). Lines of one item that disagree: the first one that asks for something wins.
+        var preferences = new Dictionary<uint, SourcePreference>();
+        if (exact == null)
+            foreach (var t in targets.Where(t => t.Source != SourcePreference.Auto))
+                preferences.TryAdd(t.ItemId, t.Source);
+
         var lines = new Dictionary<uint, PlanLine>();
         var postOrder = new List<uint>();
         var learn = new Dictionary<uint, List<uint>>(); // book or tome item -> items that need it
@@ -360,7 +367,20 @@ public static class Planner
                 return line;
             }
             var (recipe, blocked) = required != null ? (required, (string?)null) : PickRecipe(catalog, options, itemId, recipeId);
-            if (recipe != null)
+            Supply? preferred = null;
+            if (preferences.TryGetValue(itemId, out var preference))
+            {
+                line.Preference = preference;
+                var pick = SourceChoice.Pick(preference, catalog.Sources(itemId), catalog.RecipesFor(itemId).Count > 0, recipe != null, blocked, options.VendorMaxPrice);
+                preferred = pick.Way;
+                if (pick.WhyNot != null) { line.PreferenceWhyNot = pick.WhyNot; line.PreferenceNote = SourceChoice.Note(preference, pick.WhyNot); }
+            }
+            if (preferred is { } way && way != Supply.Craft)
+            {
+                // Gathered or bought although a recipe could make it.
+                DecideAcquire(line, way);
+            }
+            else if (recipe != null)
             {
                 line.Supply = Supply.Craft;
                 line.Recipe = recipe;
@@ -445,7 +465,7 @@ public static class Planner
             users.Add(forItem);
         }
 
-        void DecideAcquire(PlanLine line)
+        void DecideAcquire(PlanLine line, Supply? preferred = null)
         {
             line.Recipe = null;
             var src = catalog.Sources(line.ItemId);
@@ -454,7 +474,8 @@ public static class Planner
             line.ManualReason = null;
             var tomeOk = src.Tome == 0 || options.HasTome == null || options.HasTome(src.Tome);
 
-            if (vendorOk && options.PreferVendor) line.Supply = Supply.Vendor;
+            if (preferred is { } way) line.Supply = way;
+            else if (vendorOk && options.PreferVendor) line.Supply = Supply.Vendor;
             else if (src.Has(Obtain.Gather)) line.Supply = Supply.Gather;
             else if (src.Has(Obtain.GatherTimed)) line.Supply = Supply.GatherTimed;
             else if (src.Has(Obtain.Fish)) line.Supply = Supply.Fish;

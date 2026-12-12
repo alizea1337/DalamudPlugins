@@ -15,7 +15,7 @@ internal sealed class LogMaterialCache
     private bool countFinished;
     private Dictionary<uint, int> previousBags = new(), previousHq = new();
     private Dictionary<uint, CraftMaterialBudget.OrderUse> previousUses = new();
-    private (uint Item, int Count, uint Recipe, bool Hq, OrderMode Mode)[] previousOrder = [];
+    private (uint Item, int Count, uint Recipe, bool Hq, OrderMode Mode, SourcePreference Source)[] previousOrder = [];
 
     public CraftMaterialBudget? Refresh(IGameCatalog catalog, LogRecipeNeeds book, Order order, Dictionary<uint, int> bags,
         Dictionary<uint, int> hq, PlannerOptions options, Func<uint, RecipeInfo?>? exactRecipe = null)
@@ -34,7 +34,7 @@ internal sealed class LogMaterialCache
         previousBags = new(bags);
         previousHq = new(hq);
         previousUses = uses;
-        previousOrder = order.Lines.Select(l => (l.ItemId, l.Quantity, l.RecipeId, l.Hq, l.Mode)).ToArray();
+        previousOrder = order.Lines.Select(l => (l.ItemId, l.Quantity, l.RecipeId, l.Hq, l.Mode, l.Source)).ToArray();
         return last;
     }
 
@@ -44,7 +44,7 @@ internal sealed class LogMaterialCache
         for (int i = 0; i < order.Lines.Count; i++)
         {
             var line = order.Lines[i];
-            if (previousOrder[i] != (line.ItemId, line.Quantity, line.RecipeId, line.Hq, line.Mode)) return false;
+            if (previousOrder[i] != (line.ItemId, line.Quantity, line.RecipeId, line.Hq, line.Mode, line.Source)) return false;
         }
         return true;
     }

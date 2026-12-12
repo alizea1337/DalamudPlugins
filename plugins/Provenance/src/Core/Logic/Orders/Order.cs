@@ -13,6 +13,16 @@ public enum OrderMode
     RestockTo = 1,
 }
 
+/// <summary>Which way the player prefers an order line's item to be got (its own sourcing only, not its materials').</summary>
+public enum SourcePreference
+{
+    /// <summary>The planner chooses (the original behaviour, and the default).</summary>
+    Auto = 0,
+    Gather = 1,
+    Buy = 2,
+    Craft = 3,
+}
+
 /// <summary>One finished item the order should produce.</summary>
 [Serializable]
 public sealed class OrderLine
@@ -34,15 +44,30 @@ public sealed class OrderLine
     /// <summary>What a bug report or run log adds after the line's text so a replay keeps the mode: empty for make more.</summary>
     public string ModeNote() => Mode == OrderMode.RestockTo ? ", restock to" : "";
 
+    /// <summary>The way to get this item the player asked for; used when it is possible. Saved files without it are automatic.</summary>
+    public SourcePreference Source { get; set; } = SourcePreference.Auto;
+
+    public bool ShouldSerializeSource() => Source != SourcePreference.Auto;
+
+    /// <summary>What a bug report adds after the line's text so a replay keeps the preference: empty for automatic.</summary>
+    public string SourceNote() => Source switch
+    {
+        SourcePreference.Gather => ", prefer gather",
+        SourcePreference.Buy => ", prefer buy",
+        SourcePreference.Craft => ", prefer craft",
+        _ => "",
+    };
+
     public OrderLine() { }
 
-    public OrderLine(uint itemId, int quantity, uint recipeId = 0, bool hq = true, OrderMode mode = OrderMode.MakeMore)
+    public OrderLine(uint itemId, int quantity, uint recipeId = 0, bool hq = true, OrderMode mode = OrderMode.MakeMore, SourcePreference source = SourcePreference.Auto)
     {
         ItemId = itemId;
         Quantity = quantity;
         RecipeId = recipeId;
         Hq = hq;
         Mode = mode;
+        Source = source;
     }
 }
 
@@ -56,16 +81,16 @@ public sealed class Order
     public bool IsEmpty => Lines.Count == 0 || Lines.All(l => l.Quantity <= 0);
 
     /// <summary>Adds to an existing line for the same item, recipe and quality, or appends a new one.</summary>
-    public void Add(uint itemId, int quantity, uint recipeId = 0, bool hq = true, OrderMode mode = OrderMode.MakeMore)
+    public void Add(uint itemId, int quantity, uint recipeId = 0, bool hq = true, OrderMode mode = OrderMode.MakeMore, SourcePreference source = SourcePreference.Auto)
     {
         if (quantity <= 0) return;
-        var existing = Lines.FirstOrDefault(l => l.ItemId == itemId && l.RecipeId == recipeId && l.Hq == hq && l.Mode == mode);
+        var existing = Lines.FirstOrDefault(l => l.ItemId == itemId && l.RecipeId == recipeId && l.Hq == hq && l.Mode == mode && l.Source == source);
         if (existing != null) existing.Quantity += quantity;
-        else Lines.Add(new OrderLine(itemId, quantity, recipeId, hq, mode));
+        else Lines.Add(new OrderLine(itemId, quantity, recipeId, hq, mode, source));
     }
 
     public void Merge(IEnumerable<OrderLine> lines)
     {
-        foreach (var l in lines) Add(l.ItemId, l.Quantity, l.RecipeId, l.Hq, l.Mode);
+        foreach (var l in lines) Add(l.ItemId, l.Quantity, l.RecipeId, l.Hq, l.Mode, l.Source);
     }
 }

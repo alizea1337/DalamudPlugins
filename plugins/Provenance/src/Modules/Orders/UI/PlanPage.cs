@@ -762,7 +762,8 @@ internal sealed class PlanPage : Page
             var qtyW = 104 * s;
             var modeW = Math.Max(Ui.ToggleChipWidth(L("Make more")), Ui.ToggleChipWidth(L("Restock to")));
             var modeX = start.X + inner - qtyW - 40 * s - modeW - 6 * s;
-            var controlsX = modeX;
+            var sourceX = modeX - SourceChipWidth - 6 * s;
+            var controlsX = sourceX;
             if (line?.Recipe is { CanHq: true }) controlsX -= 70 * s;
             var restock = orderLine.Mode == OrderMode.RestockTo;
             using (Ui.F.Strong.Push())
@@ -774,12 +775,14 @@ internal sealed class PlanPage : Page
                 if (line.Crafts == 0) { ImGui.SameLine(0, 6 * s); Ui.Chip(restock ? L("already stocked") : L("covered by what you own"), Palette.Accent); }
                 else if (r.Yield > 1) { ImGui.SameLine(0, 6 * s); Ui.Chip(mt.Makes!, Palette.TextMuted); }
                 ReadyChip(orderLine.ItemId);
+                PreferenceChip(line);
             }
             else if (line != null)
             {
                 Ui.Chip(Palette.SupplyLabel(line.Supply), Palette.SupplyColor(line.Supply));
                 if (restock && line.Remaining == 0) { ImGui.SameLine(0, 6 * s); Ui.Chip(L("already stocked"), Palette.Accent); }
                 ReadyChip(orderLine.ItemId);
+                PreferenceChip(line);
             }
 
             if (line?.Recipe is { CanHq: true })
@@ -788,6 +791,15 @@ internal sealed class PlanPage : Page
                 if (Ui.ToggleChip(mt.HqId, "HQ", Palette.Accent, orderLine.Hq)) { orderLine.Hq = !orderLine.Hq; Changed(); }
                 Ui.Tooltip(orderLine.Hq ? L("Crafted aiming for high quality, with HQ ingredients (the crafted ones are made HQ too).") : L("Crafted with the fastest rotation, normal quality."));
             }
+            ImGui.SetCursorScreenPos(new Vector2(sourceX, start.Y + (h - 30 * s) / 2));
+            var preference = orderLine.Source;
+            if (Ui.ToggleChip(mt.SourceId, SourceChipText(preference), Palette.Accent, preference != SourcePreference.Auto))
+            {
+                orderLine.Source = preference == SourcePreference.Craft ? SourcePreference.Auto : preference + 1;
+                Changed();
+            }
+            if (ImGui.IsItemHovered())
+                Ui.Tooltip(line?.PreferenceNote is { } unmet ? SourceChipTip(preference) + " " + unmet + "." : SourceChipTip(preference));
             ImGui.SetCursorScreenPos(new Vector2(modeX, start.Y + (h - 30 * s) / 2));
             if (Ui.ToggleChip(mt.ModeId, restock ? L("Restock to") : L("Make more"), Palette.Accent, restock))
             {
@@ -815,6 +827,20 @@ internal sealed class PlanPage : Page
         Ui.EndCard();
     }
 
+    private static float SourceChipWidth => Math.Max(
+        Math.Max(Ui.ToggleChipWidth(L("Auto")), Ui.ToggleChipWidth(L("Gather"))),
+        Math.Max(Ui.ToggleChipWidth(L("Buy")), Ui.ToggleChipWidth(L("Craft"))));
+
+    private static string SourceChipText(SourcePreference preference) => SourceChoice.Label(preference);
+
+    private static string SourceChipTip(SourcePreference preference) => preference switch
+    {
+        SourcePreference.Gather => L("Gathers this item when a node gives it, even if it could be bought or crafted. Click to change."),
+        SourcePreference.Buy => L("Buys this item when a vendor sells it within your price cap, even if it could be crafted. Click to change."),
+        SourcePreference.Craft => L("Crafts this item when you can use its recipe, even if it could be bought or gathered. Click to change."),
+        _ => L("The plan chooses how to get this item. Click to prefer gathering, buying or crafting it."),
+    };
+
     private MakingTexts MakingTextsFor(OrderLine orderLine, PlanLine? line)
     {
         var key = (orderLine.ItemId, orderLine.RecipeId);
@@ -823,7 +849,7 @@ internal sealed class PlanPage : Page
         return makingTexts[key] = new MakingTexts(
             line?.Recipe is { } r ? L($"{r.Job.Abbreviation()} level {r.Level}") : null,
             line?.Recipe is { Yield: > 1 } && line.Crafts > 0 ? L($"{line.Crafts} crafts make {line.Produced}") : null,
-            "##hq" + suffix, "##mode" + suffix, "##tq" + suffix, "##rm" + suffix);
+            "##hq" + suffix, "##mode" + suffix, "##src" + suffix, "##tq" + suffix, "##rm" + suffix);
     }
 
     private readonly Dictionary<uint, string> waysIds = new();
@@ -847,8 +873,14 @@ internal sealed class PlanPage : Page
         }
         if (!open) return;
         if (!waysCache.TryGetValue(itemId, out var ways))
-            waysCache[itemId] = ways = SourceOptions.For(itemId, catalog, line.Supply, Plans.OptionsFor(catalog), line.Recipe);
+            waysCache[itemId] = ways = SourceOptions.For(itemId, catalog, line.Supply, Plans.OptionsFor(catalog), line.Recipe, line.Preference, line.PreferenceWhyNot);
         var s = Ui.S;
+        if (line.Preference != SourcePreference.Auto)
+        {
+            ImGui.Dummy(new Vector2(14 * s, 0));
+            ImGui.SameLine(0, 0);
+            Ui.Wrapped(L($"Your preference: {SourceChoice.Label(line.Preference)}"), Palette.Accent);
+        }
         foreach (var w in ways)
         {
             ImGui.Dummy(new Vector2(14 * s, 0));
@@ -871,6 +903,15 @@ internal sealed class PlanPage : Page
         if (Core.Workers.PlaceChooser.CraftNote(Context, zone, cosmic: false) is { } note) PlacesPage.DrawCraftNote(Context, note, "##planplaces");
         if (Core.Workers.PlaceChooser.OldAfterOrder(Config))
             PlacesPage.DrawCraftNote(Context, L("After the order the run stays where it ends: pick \"A saved place\" under After the order to go to one."), "##planafter");
+    }
+
+    /// <summary>A chip when the line's preferred way could not be followed; the tooltip says why.</summary>
+    private static void PreferenceChip(PlanLine line)
+    {
+        if (line.PreferenceNote is not { } note) return;
+        ImGui.SameLine(0, 6 * Ui.S);
+        Ui.Chip(L("Preferred way not possible"), Palette.Warn, FontAwesomeIcon.ExclamationTriangle);
+        Ui.Tooltip(note + ".");
     }
 
     /// <summary>"ready in about 12 min", counted from the start of the run in the order it works.</summary>
@@ -985,7 +1026,7 @@ internal sealed class PlanPage : Page
     }
 
     /// <summary>The "Making" row's texts and control ids, built once per plan and language.</summary>
-    private sealed record MakingTexts(string? Level, string? Makes, string HqId, string ModeId, string QuantityId, string RemoveId);
+    private sealed record MakingTexts(string? Level, string? Makes, string HqId, string ModeId, string SourceId, string QuantityId, string RemoveId);
 
     private readonly Dictionary<uint, RowTexts> rowTexts = new();
     private readonly Dictionary<(uint Item, uint Recipe), MakingTexts> makingTexts = new();

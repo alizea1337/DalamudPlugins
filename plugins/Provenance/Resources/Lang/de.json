@@ -4780,5 +4780,21 @@
  "{0} boon chance": "{0} Chance auf Gatherer's Boon",
  "{0} chance of higher-level items": "{0} Chance auf Items höherer Stufe",
  "as {0} rises from {1:N0} to {2:N0}": "wenn {0} von {1:N0} auf {2:N0} steigt",
- "at {0} {1:N0} or more": "ab {0} {1:N0}"
+ "at {0} {1:N0} or more": "ab {0} {1:N0}",
+ "no gathering node gives it": "kein Sammelpunkt liefert es",
+ "no gil vendor sells it": "kein Händler verkauft es für Gil",
+ "you can't use its recipe": "du kannst sein Rezept nicht nutzen",
+ "it has no recipe": "es hat kein Rezept",
+ "Prefers gathering, not possible: {0}": "Bevorzugt Sammeln, nicht möglich: {0}",
+ "Prefers buying, not possible: {0}": "Bevorzugt Kaufen, nicht möglich: {0}",
+ "Prefers crafting, not possible: {0}": "Bevorzugt Herstellen, nicht möglich: {0}",
+ "Buy": "Kaufen",
+ "Auto": "Auto",
+ "not possible: {0}": "nicht möglich: {0}",
+ "Your preference: {0}": "Deine Vorliebe: {0}",
+ "Preferred way not possible": "Bevorzugter Weg nicht möglich",
+ "Gathers this item when a node gives it, even if it could be bought or crafted. Click to change.": "Sammelt diesen Gegenstand, wenn ein Sammelpunkt ihn liefert, auch wenn er sich kaufen oder herstellen ließe. Klicke zum Ändern.",
+ "Buys this item when a vendor sells it within your price cap, even if it could be crafted. Click to change.": "Kauft diesen Gegenstand, wenn ein Händler ihn innerhalb deiner Preisgrenze verkauft, auch wenn er sich herstellen ließe. Klicke zum Ändern.",
+ "Crafts this item when you can use its recipe, even if it could be bought or gathered. Click to change.": "Stellt diesen Gegenstand her, wenn du sein Rezept nutzen kannst, auch wenn er sich kaufen oder sammeln ließe. Klicke zum Ändern.",
+ "The plan chooses how to get this item. Click to prefer gathering, buying or crafting it.": "Der Plan wählt, wie dieser Gegenstand beschafft wird. Klicke, um Sammeln, Kaufen oder Herstellen zu bevorzugen."
 }

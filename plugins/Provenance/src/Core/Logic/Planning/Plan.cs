@@ -144,6 +144,13 @@ public sealed class PlanLine
     public RecipeInfo? Recipe { get; internal set; }
     public bool IsTarget { get; internal set; }
 
+    /// <summary>The way the order asked this item to be got (see <see cref="Orders.SourcePreference"/>); automatic for most.</summary>
+    public Orders.SourcePreference Preference { get; internal set; }
+    /// <summary>A short note when <see cref="Preference"/> could not be followed and the plan chose by itself; else null.</summary>
+    public string? PreferenceNote { get; internal set; }
+    /// <summary>Why <see cref="Preference"/> was not possible (the part after "not possible: "), for the ways-to-get-it list.</summary>
+    public string? PreferenceWhyNot { get; internal set; }
+
     /// <summary>
     /// Made in high quality: an order item marked HQ, or a crafted material below one (HQ ingredients start a
     /// craft with quality, which a hard recipe often needs to reach HQ at all). Counts only HQ stock when the

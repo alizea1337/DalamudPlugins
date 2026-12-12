@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Orders;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Planning;
@@ -18,7 +19,9 @@ public sealed record SourceOption(SourceKind Kind, string Label, bool Chosen, st
 public static class SourceOptions
 {
     /// <param name="chosenRecipe">The recipe the planner picked, shown on the crafting line; the lowest-level one when not given.</param>
-    public static IReadOnlyList<SourceOption> For(uint itemId, IGameCatalog catalog, Supply chosen, PlannerOptions options, RecipeInfo? chosenRecipe = null)
+    /// <param name="preference">The way the order asked for; with <paramref name="preferenceWhyNot"/> set, that way is listed as not possible.</param>
+    public static IReadOnlyList<SourceOption> For(uint itemId, IGameCatalog catalog, Supply chosen, PlannerOptions options, RecipeInfo? chosenRecipe = null,
+        SourcePreference preference = SourcePreference.Auto, string? preferenceWhyNot = null)
     {
         var src = catalog.Sources(itemId);
         var picked = Kind(chosen);
@@ -63,6 +66,14 @@ public static class SourceOptions
             list.Add(new SourceOption(SourceKind.Elsewhere, L("Aetherial reduction (collectables a run can't get)"), false, Reasons.ReduceElsewhere(src)));
         foreach (var o in catalog.OtherSources(itemId))
             list.Add(new SourceOption(SourceKind.Other, Other(o.Way), false, Capital(Reasons.Describe(o))));
+        if (preference != SourcePreference.Auto && preferenceWhyNot != null)
+        {
+            var kind = SourceChoice.Kind(preference);
+            var reason = L($"not possible: {preferenceWhyNot}");
+            var at = list.FindIndex(o => o.Kind == kind);
+            if (at >= 0) list[at] = new SourceOption(kind, list[at].Label, false, reason);
+            else list.Add(new SourceOption(kind, Label(kind), false, reason));
+        }
         return list;
 
         void Add(SourceKind kind, bool has, string? why)
