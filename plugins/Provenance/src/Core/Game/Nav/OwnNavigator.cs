@@ -959,6 +959,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             planWindow = RoutePlanWindow.ForTrip(trip, Now, pendingReplan);
         retryingPlan = retry;
         planningRequest = request;
+        trip.QueueQuery();
         nextCoverageCheck = 0;
     }
 

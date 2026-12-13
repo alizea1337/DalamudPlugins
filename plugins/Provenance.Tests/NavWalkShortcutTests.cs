@@ -111,6 +111,7 @@ public class NavWalkShortcutTests
         Assert.Equal(TripPhase.StepAside, trip.Phase);
         var replan = driver.Tick(AtPost(5)).Plan;
         Assert.Equal(target.To, replan!.To);
+        Assert.False(trip.OwnsQuery(pending));
         Assert.True(trip.Variation.SkipShortcuts);
         Assert.Equal(1, trip.Asides);
         var current = trip.ReleaseQuery(5);
@@ -494,6 +495,68 @@ public class NavWalkShortcutTests
         Assert.True(driver.PlannedFor(trip.ReleaseQuery(6.3), updated, RoutePlanWindow.ForTrip(trip, 6.3), 6.5));
         Assert.Equal(latest.To, trip.WayEnd);
         Assert.True(trip.Variation.SkipShortcuts);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void ReachingTheOldEndKeepsOnlyTheRemainingSearchWindow(bool waitingForMap, bool late)
+    {
+        var (driver, request, _) = WalkIntoPost(222);
+        var trip = driver.Trip!;
+        var retry = driver.Tick(AtPost(5)).Plan!;
+        var owner = trip.ReleaseQuery(5);
+        var latest = request with { To = request.To + 4 * Vector3.UnitX };
+        Assert.Null(driver.Go(latest, 133, 5.1, character: 1).Plan);
+        var first = new TripPlan([new TripLeg(LegKind.Walk, [retry.From, retry.To])], false, "", null);
+        Assert.True(driver.PlannedFor(owner, first, RoutePlanWindow.ForTrip(trip, 5), 5.2, out var reaim));
+        Assert.Same(latest, reaim);
+        trip.QueueQuery();
+        var follow = waitingForMap ? null : trip.ReleaseQuery(5.3);
+        var window = RoutePlanWindow.ForTrip(trip, 5.3);
+        Assert.Null(AtEnd(10).Plan);
+        Assert.Same(trip, driver.Trip);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Equal(waitingForMap, trip.WaitingForReplanMap);
+        Assert.Null(AtEnd(10.1).Plan);
+        Assert.True(trip.Variation.SkipShortcuts);
+        follow ??= trip.ReleaseQuery(10.1);
+        var updated = new TripPlan([new TripLeg(LegKind.Walk, [retry.To, latest.To])], false, "", null);
+        if (late)
+        {
+            Assert.False(driver.PlannedFor(follow, updated, window, 5.3 + window.Remaining(5.3).TotalSeconds));
+            Assert.False(driver.Busy);
+            return;
+        }
+        Assert.True(driver.PlannedFor(follow, updated, window, 10.2));
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+        Assert.Equal(latest.To, trip.WayEnd);
+
+        DriverOrder AtEnd(double time) => driver.Tick(new NavWorld(new TripSense { Time = time, Position = retry.To }, 133));
+    }
+
+    [Fact]
+    public void ReachingTheOldEndStillReportsAFailedFollowUpSearch()
+    {
+        var (driver, request, _) = WalkIntoPost(222);
+        var trip = driver.Trip!;
+        var retry = driver.Tick(AtPost(5)).Plan!;
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [retry.From, retry.To])], false, "", null), 5.1);
+        var latest = request with { To = request.To + 4 * Vector3.UnitX };
+        Assert.NotNull(driver.Go(latest, 133, 5.2, character: 1).Plan);
+        trip.QueueQuery();
+        var follow = trip.ReleaseQuery(5.3);
+        var failed = TripPlan.Fail("no tiles", retryable: true) with { NeedsTiles = true };
+        Assert.True(driver.PlannedFor(follow, failed, RoutePlanWindow.ForTrip(trip, 5.3), 5.4));
+        var id = driver.ActiveRequest;
+        var order = driver.Tick(new NavWorld(new TripSense { Time = 10, Position = retry.To }, 133));
+        Assert.Null(order.Plan);
+        Assert.False(driver.Busy);
+        var failure = Assert.IsType<NavFailure>(driver.TakeEnd()?.Failure);
+        Assert.Equal(failed.Failure, failure.Text);
+        Assert.Equal(id, failure.MapRequest);
     }
 
     [Fact]

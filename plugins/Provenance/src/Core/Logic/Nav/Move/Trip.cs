@@ -489,9 +489,14 @@ public sealed partial class Trip
     /// </summary>
     public RouteKind? Chosen { get; private set; }
     internal RoutePlanWindow InitialPlanWindow { get; private set; }
-    // Let a search released while standing still finish before aiming at a moving target again.
-    internal TripRequest? StandingQueryOwner { get; private set; }
-    internal bool WaitingForReplanMap => HasOwnSnag && Phase == TripPhase.Replanning && replanAsked && StandingQueryOwner == null;
+    // At the old endpoint a follow-up may still be waiting for tiles or already running.
+    private bool queryQueued;
+    private TripRequest? releasedQuery;
+    private bool WaitingForRecovery => HasOwnSnag && Phase == TripPhase.Replanning && replanAsked;
+    internal TripRequest? StandingQueryOwner => Phase == TripPhase.Planning || WaitingForRecovery ? releasedQuery : null;
+    internal bool WaitingForReplanMap => WaitingForRecovery && releasedQuery == null;
+
+    internal void QueueQuery() => queryQueued = true;
 
     internal TripRequest ReleaseQuery(double now)
     {
@@ -499,11 +504,16 @@ public sealed partial class Trip
         if (InheritedSnag is { } snag && (Vector3.Distance(snag.Goal, request.To) > TripDriver.SameLeast
             || !TripDriver.RecentSnag(snag.At, now)))
             ForgetInheritedSnag();
-        StandingQueryOwner = Phase == TripPhase.Planning || Phase == TripPhase.Replanning && HasOwnSnag ? request : null;
+        queryQueued = false;
+        releasedQuery = request;
         return request;
     }
 
-    internal void CancelQuery() => StandingQueryOwner = null;
+    internal void CancelQuery()
+    {
+        queryQueued = false;
+        releasedQuery = null;
+    }
 
     // Keep the caller's travel mode for matching later requests. Only the
     // actual searches must respect a failed mount for the rest of this trip.
@@ -2013,6 +2023,7 @@ public sealed partial class Trip
             return TripOrder.Still();
         }
         if (replanAsked) return TripOrder.Still();
+        CancelQuery();
         planPredatesMapChange = false;
         replanAsked = true;
         return new TripOrder(false, 0, 0, TripPress.None, true);
@@ -2052,6 +2063,14 @@ public sealed partial class Trip
         {
             if (unfinishedRetarget is { } pending)
             {
+                // We can reach the old end before the follow-up search finishes.
+                // Hold its existing window and owner, without issuing a second query.
+                if (HasOwnSnag && (queryQueued || ReferenceEquals(releasedQuery, request)))
+                {
+                    Enter(TripPhase.Replanning, now);
+                    replanAsked = true;
+                    return;
+                }
                 unfinishedRetarget = null;
                 FailureNeedsMap = pending.NeedsMap;
                 Fail(pending.Reason, retryable: true);
