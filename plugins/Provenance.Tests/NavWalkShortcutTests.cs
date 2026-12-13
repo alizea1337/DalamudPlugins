@@ -945,7 +945,8 @@ public class NavWalkShortcutTests
     [Theory]
     [InlineData(.7f)]
     [InlineData(.95f)]
-    public void ATargetThatMovesIntoReachEndsTheDetourWithoutAnotherSearch(float distance)
+    [InlineData(.7f, true)]
+    public void ATargetThatMovesIntoReachEndsTheDetourWithoutAnotherSearch(float distance, bool playerInput = false)
     {
         var (driver, trip, retry) = WalkingAfterThePost();
         var target = retry with { To = retry.To + 4 * Vector3.UnitX };
@@ -963,10 +964,18 @@ public class NavWalkShortcutTests
             out var reaim, inAir: false));
         Assert.Null(reaim);
         Assert.False(trip.QueryPending);
-        var order = driver.Tick(new NavWorld(end with { Time = 10.5 }, 133));
+        var world = new NavWorld(end with { Time = 10.5 }, 133);
+        var order = driver.Tick(playerInput ? world with { Input = InputSeen.Player } : world);
         Assert.False(order.Move);
         Assert.Null(order.Plan);
-        Assert.True(driver.TakeEnd()?.Arrived);
+        var result = Assert.IsType<NavEnd>(driver.TakeEnd());
+        if (playerInput)
+        {
+            Assert.True(result.Failure?.ByPlayer);
+            Assert.False(result.Arrived);
+            return;
+        }
+        Assert.True(result.Arrived);
         Assert.Null(driver.TakeEnd());
         Assert.Null(driver.Failure);
     }
@@ -990,8 +999,13 @@ public class NavWalkShortcutTests
             : new TripLeg(LegKind.Walk, [start, request.To]);
         var route = new TripPlan([leg], false, "", null);
         driver.PlannedFor(owner, route, RoutePlanWindow.ForTrip(trip, 5), 5.5, out var reaim, inAir: landing, position: start);
-        Assert.Equal(reached, trip.Ended == TripEnd.Arrived);
-        if (reached) Assert.Null(reaim);
+        if (reached)
+        {
+            Assert.Null(reaim);
+            Assert.True(driver.Busy);
+            Assert.Null(driver.Tick(AtPost(5.6)).Plan);
+            Assert.True(driver.TakeEnd()?.Arrived);
+        }
         else Assert.True(driver.Busy);
     }
 

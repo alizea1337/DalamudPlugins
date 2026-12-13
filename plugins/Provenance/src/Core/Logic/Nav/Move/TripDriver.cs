@@ -356,7 +356,7 @@ public sealed class TripDriver
         }
         var oldGoal = !ReferenceEquals(current.Request, owner) && !ReachesLatest(plan, current.Request);
         var here = position ?? lastPosition ?? owner.From;
-        if (oldGoal && current.HasOwnSnag && current.TryFinishRetarget(plan, here, inAir, now)) return false;
+        if (oldGoal && current.HasOwnSnag && current.CheckArrivalNextTick(plan, here, inAir, now)) return false;
         var following = current.HasOwnSnag && current.FollowingPreviousRoute;
         var leftRoute = following && !oldGoal && !TripPlanner.CanJoinGroundRoute(plan, here);
         if (leftRoute || oldGoal && (following || !CanAdvance(plan, owner, here, current.HasOwnSnag)))

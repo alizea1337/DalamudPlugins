@@ -754,24 +754,25 @@ public sealed partial class Trip
         return true;
     }
 
-    // A moving target may have come to us while its old route was being
-    // calculated. Only an ordinary approach can finish without its last leg.
-    internal bool TryFinishRetarget(TripPlan plan, Vector3 here, bool inAir, double now)
-    {
-        if (request.Floor != RouteFloor.Exact || request.VariedEnd || request.PreciseEnd
-            || replanOnLanding || awaitFeet || plan.Failure != null || plan.Legs.Count != 1) return false;
-        var last = plan.Legs[0];
-        if (last.Kind != (inAir ? LegKind.Fly : LegKind.Walk) || last.Land || last.Surface
-            || !PathFollower.Near(here, request.To, request.Range, inAir)
-            || !inAir && !TripPlanner.GetsThere(here, request.To, request.Range, request.Rise)) return false;
+    // Check once more on the movement tick, after player input and loading
+    // have had the chance to stop the trip. The target can move again meanwhile.
+    private bool? checkArrivalInAir;
 
-        Clock(now);
-        CompleteQuery();
-        unfinishedRetarget = null;
-        ShortBy = 0;
-        Phase = TripPhase.Done;
+    internal bool CheckArrivalNextTick(TripPlan plan, Vector3 here, bool inAir, double now)
+    {
+        if (replanOnLanding || awaitFeet || plan.Failure != null || plan.Legs.Count != 1) return false;
+        var last = plan.Legs[0];
+        if (last.Kind != (inAir ? LegKind.Fly : LegKind.Walk) || last.Land || last.Surface || !WithinReach(here, inAir))
+            return false;
+        Enter(TripPhase.Replanning, now);
+        checkArrivalInAir = inAir;
         return true;
     }
+
+    private bool WithinReach(Vector3 here, bool inAir)
+        => request.Floor == RouteFloor.Exact && !request.VariedEnd && !request.PreciseEnd
+            && PathFollower.Near(here, request.To, request.Range, inAir)
+            && (inAir || TripPlanner.GetsThere(here, request.To, request.Range, request.Rise));
 
     // If the moving rider has left the new path, take the next sample at rest.
     internal void WaitForNewStart(double now) => Enter(TripPhase.Replanning, now);
@@ -2081,6 +2082,16 @@ public sealed partial class Trip
             return TripOrder.Still();
         }
         if (QueryPending) return TripOrder.Still();
+        if (checkArrivalInAir is { } air)
+        {
+            checkArrivalInAir = null;
+            if (air == (s.Flying || s.Diving) && WithinReach(s.Position, air))
+            {
+                ShortBy = 0;
+                Phase = TripPhase.Done;
+                return TripOrder.Still();
+            }
+        }
         planPredatesMapChange = false;
         QueueQuery();
         return new TripOrder(false, 0, 0, TripPress.None, true);
