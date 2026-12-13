@@ -25,6 +25,7 @@ public sealed class TripCommand : ICommand
         + "--no-fly, --dive, --no-walk-off, --times name=value,... (the time model's values measured on the tester's PC, as logged),\n"
         + "--keep ground|flight|links|secondground|secondflight (the kind a re-plan keeps), --through x/y/z (the point the second\n"
         + "way it keeps passes through), --best (a re-plan after getting stuck: the best way),\n"
+        + "--no-shortcuts (keep the original ground route after a mount got stuck at a shortcut),\n"
         + "--bow-side left|right (the side the trip's first bows took; its re-plans keep it),\n"
         + "--raise N (how many yalms higher the trip's long flights cruise, from its first plan with one; its re-plans keep it),\n"
         + "--raised-by N (a re-plan in the air: how far the mount already cruised above the lowest line),\n"
