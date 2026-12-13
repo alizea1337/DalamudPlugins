@@ -967,7 +967,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         var coverage = maps.RouteCoverageFor(saidZone, from, original.To);
         if (!MayPlan(coverage, now)) return;
         var state = State();
-        var request = original with { From = from, Mounted = state.Mounted, Flying = state.Flying, Diving = state.Diving };
+        var request = trip.Departing(original, from, state.Mounted, state.Flying, state.Diving);
         if (original.Floor != RouteFloor.Exact && original.FloorHint == null)
         {
             var answer = NavTripMaps.ResolveFloor(maps, original.Floor, from, original.To);

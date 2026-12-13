@@ -246,6 +246,38 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARefusedMountWithAMovingGoalFallsBackToWalking(bool combat)
+    {
+        var (driver, request, _) = WalkIntoPost(222, mayFly: true);
+        var trip = driver.Trip!;
+        var retry = driver.Tick(AtPost(5)).Plan!;
+        var walk = new TripLeg(LegKind.Walk, [retry.From, retry.To]);
+        driver.Planned(new TripPlan([walk], true, "", null), 5.1);
+        Assert.Equal(TripPress.Mount, driver.Tick(AtPost(5.2)).Press);
+        var latest = FollowDuringTransfer(driver, request, TripPhase.Mount);
+        if (!combat) Assert.Equal(TripPress.Mount, driver.Tick(AtPost(10.3)).Press);
+        var now = combat ? 6.5 : 15.4;
+        var feet = AtPost(now).Character with { InCombat = combat };
+        Assert.Equal(TripPress.None, driver.Tick(new NavWorld(feet, 133)).Press);
+        var next = driver.Tick(new NavWorld(feet with { Time = now + .1 }, 133)).Plan!;
+        Assert.Equal(latest.To, next.To);
+        Assert.False(next.MayMount);
+        Assert.False(next.Mounted);
+        Assert.True(trip.Variation.SkipShortcuts);
+        var owner = trip.ReleaseQuery(now + .1);
+        latest = latest with { To = latest.To + 4 * Vector3.UnitX };
+        Assert.Null(driver.Go(latest, 133, now + .2, character: 1).Plan);
+        Assert.Same(trip, driver.Trip);
+        var way = new TripPlan([new TripLeg(LegKind.Walk, [next.From, next.To])], false, "", null);
+        Assert.True(driver.PlannedFor(owner, way, RoutePlanWindow.ForTrip(trip, now + .1), now + .3, out var reaim));
+        Assert.NotNull(reaim);
+        Assert.False(trip.Departing(reaim, feet.Position, false, false, false).MayMount);
+        Assert.True(driver.Tick(new NavWorld(feet with { Time = now + .4 }, 133)).Move);
+    }
+
+    [Theory]
     [InlineData(TripPhase.Link)]
     [InlineData(TripPhase.Door)]
     [InlineData(TripPhase.Crossing)]

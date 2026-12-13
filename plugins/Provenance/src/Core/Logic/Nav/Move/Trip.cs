@@ -470,6 +470,7 @@ public sealed partial class Trip
     private bool asideForShortcut;
     internal bool SteppingOffShortcut => Phase == TripPhase.StepAside && asideForShortcut;
     internal bool TargetMovedDuringTransfer { get; private set; }
+    private bool mountDeclined;
     internal void ForgetInheritedSnag() => InheritedSnag = null;
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
@@ -503,6 +504,12 @@ public sealed partial class Trip
     }
 
     internal void CancelQuery() => StandingQueryOwner = null;
+
+    // Keep the caller's travel mode for matching later requests. Only the
+    // actual searches must respect a failed mount for the rest of this trip.
+    internal TripRequest Departing(TripRequest goal, Vector3 from, bool mounted, bool flying, bool diving)
+        => goal with { From = from, Mounted = mounted, Flying = flying, Diving = diving,
+            MayMount = goal.MayMount && !mountDeclined, MayFly = goal.MayFly && !GroundAfterLaunch };
 
     // Keep the map wait and any restrictions from a retry, but plan to the
     // latest goal before releasing the query under that goal's identity.
@@ -950,6 +957,7 @@ public sealed partial class Trip
     private bool StartOnFoot(double now)
     {
         if (legs[leg].Kind is not (LegKind.Walk or LegKind.Crossing)) return false;
+        if (TargetMovedDuringTransfer) mountDeclined = true;
         Note = L("Continuing on foot.");
         StartLeg(now);
         return true;

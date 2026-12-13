@@ -583,11 +583,7 @@ public sealed class TripDriver
             Finish(s.Time, s.Position);
             return DriverOrder.Off with { Rejected = order.Rejected, ObservedCrossingFailure = order.ObservedCrossingFailure };
         }
-        var plan = order.Replan ? t.Request with
-        {
-            From = s.Position, Mounted = s.Mounted, Flying = s.Flying, Diving = s.Diving,
-            MayFly = t.Request.MayFly && !t.GroundAfterLaunch,
-        } : null;
+        var plan = order.Replan ? t.Departing(t.Request, s.Position, s.Mounted, s.Flying, s.Diving) : null;
         // Watch for manual input even while the first flight turn holds the mount in place.
         hooks |= order.Move || t.Phase == TripPhase.Cruise;
         return new DriverOrder(hooks, hooks && order.Move, order.Heading, order.Pitch, order.Press, plan, w.InjectedLastFrame && moved,
