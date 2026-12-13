@@ -911,6 +911,37 @@ public class NavWalkShortcutTests
         Assert.Equal(blocks, BlockedByPost(request, plan, post));
     }
 
+    [Theory]
+    [InlineData(4)]
+    [InlineData(-4)]
+    [InlineData(4, 8)]
+    [InlineData(-4, 8)]
+    [InlineData(4, 15)]
+    [InlineData(-4, 15)]
+    public void ARejectedCurveReadDoesNotMoveTheSnagToAnotherDeckAtTheHeightOfTheEnds(float height, float missingZ = 0)
+    {
+        var scene = new ZoneScene.Builder();
+        var slope = scene.Mesh([new(0, -height / 2, 0), new(30, -height / 2, 0), new(30, height, 15), new(0, height, 15),
+            new(30, -height / 2, 30), new(0, -height / 2, 30)], [0, 2, 1, 0, 3, 2, 3, 4, 2, 3, 5, 4]);
+        using var ground = Build(scene.Place(slope, Matrix4x4.Identity, origin: ColliderOrigin.Terrain)
+            .Floor(0, 13, 30, 17, 0).Build());
+        Vector3[] around = [new(10, 0, 5), new(15, height / 2, 10), new(15, height / 2, 20), new(10, 0, 25)];
+        var maps = new RealMaps(ground)
+        {
+            Given = new GroundPath(PathEnd.Complete, around),
+            RejectCurves = true,
+            MissingFloor = p => MathF.Abs(p.Z - missingZ) < .1f,
+        };
+        var request = OnFoot(around[0], around[^1]);
+        var plan = Plan(maps, request, TripVariation.ExactMode);
+        Assert.Equal([around[0], around[^1]], Walk(plan));
+        var post = ground.WallDistance(new(10.9f, height, 15), 1)!.Value.At;
+        var deck = ground.WallDistance(new(10.9f, 0, 15), 1)!.Value.At;
+        Assert.True(MathF.Abs(post.Y - deck.Y) > PathFollower.FloorRise);
+        Assert.True(BlockedByPost(request, plan, post));
+        Assert.False(BlockedByPost(request, plan, deck));
+    }
+
     [Fact]
     public void AShortcutAcrossASlopeNeedsBothSidesWithinAStepOfTheCentre()
     {

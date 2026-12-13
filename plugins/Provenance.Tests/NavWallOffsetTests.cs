@@ -109,6 +109,8 @@ public class NavWallOffsetTests
     internal sealed class RealMaps(GroundMap ground) : ITripMaps
     {
         public bool Rooms = true;
+        public bool RejectCurves;
+        public Func<Vector3, bool>? MissingFloor;
         /// <summary>A walk to answer with instead of the map's own search.</summary>
         public GroundPath? Given;
         public Func<Vector3, Vector3, GroundPath>? Search;
@@ -129,8 +131,9 @@ public class NavWallOffsetTests
         public bool GroundTurnClear(Vector3 from, Vector3 to) => ground.GroundTurnClear(from, to);
         public bool GroundPathClear(IReadOnlyList<Vector3> points) => ground.GroundPathClear(points);
         public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance)
-            => Rooms ? ground.GroundCurve(points, clearance) : null;
-        public WallRoom? WallDistance(Vector3 point, float reach) => Rooms ? ground.WallDistance(point, reach) : null;
+            => Rooms && !RejectCurves ? ground.GroundCurve(points, clearance) : null;
+        public WallRoom? WallDistance(Vector3 point, float reach)
+            => Rooms && MissingFloor?.Invoke(point) != true ? ground.WallDistance(point, reach) : null;
         public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => Rooms ? ground.FreeWidth(from, to, reach) : null;
     }
 

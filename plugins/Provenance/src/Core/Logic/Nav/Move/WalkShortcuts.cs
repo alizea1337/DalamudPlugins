@@ -266,9 +266,38 @@ internal static class WalkShortcuts
             for (var j = 0; j <= pieces; j++) line[j] = Vector3.Lerp(from, to, j / (float)pieces);
             if (maps.GroundCurve(line, 0) is { } placed)
                 for (var j = 1; j < placed.Count; j++) lines.Add((placed[j - 1], placed[j]));
-            else lines.Add((from, to));
+            else TraceFloor(maps, from, to, lines, cancel);
         }
         return lines;
+    }
+
+    // A curve check can reject a connection between samples on a walk already
+    // cleared end to end. For snag detection only, follow the ground a half-yalm
+    // at a time, keeping each probe near the last height even under a bridge.
+    private static void TraceFloor(ITripMaps maps, Vector3 from, Vector3 to,
+        List<(Vector3 From, Vector3 To)> lines, CancellationToken cancel)
+    {
+        const float step = .5f;
+        var pieces = (int)MathF.Ceiling(Vector3.Distance(from, to) / step);
+        // A missing sample must not discard the rest of the walk or draw a
+        // chord through a different floor. Read up to that gap from the far end.
+        var reached = Trace(from, to, pieces);
+        if (reached < pieces) Trace(to, from, pieces - reached);
+
+        int Trace(Vector3 start, Vector3 end, int stop)
+        {
+            var previous = start;
+            for (var i = 1; i < stop; i++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                var sample = Vector3.Lerp(start, end, i / (float)pieces) with { Y = previous.Y };
+                if (maps.WallDistance(sample, step) is not { } floor) return i;
+                lines.Add((previous, floor.At));
+                previous = floor.At;
+            }
+            if (stop == pieces) lines.Add((previous, end));
+            return stop;
+        }
     }
 
     // Round the joins last, while the temporary pins still identify them. The untrimmed part of the
