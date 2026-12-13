@@ -193,6 +193,44 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void ALaunchWalkFollowsItsWayRoundACorner()
+    {
+        var sim = new Sim();
+        var r = Request(200 * Vector3.UnitZ, mayFly: true);
+        var trip = new Trip(r, seed: 3, openAhead: null);
+        var approach = trip.LaunchWalk(r, from => [from, new Vector3(5, 0, 0), new Vector3(5, 0, 8)]);
+        Assert.NotNull(approach);
+        Assert.True(approach.WalkToLaunch);
+        Assert.Equal([Vector3.Zero, new Vector3(5, 0, 0), new Vector3(5, 0, 8)], approach.Legs[0].Points);
+        trip.Planned(approach, 0);
+        sim.Run(trip, 10, _ => sim.Orders.Last().Replan);
+        Assert.True(sim.Orders.Last().Replan);
+        Assert.InRange(Vector3.Distance(sim.At, new Vector3(5, 0, 8)), 0, 1);
+        Assert.Null(trip.LaunchWalk(r, from => [from, new Vector3(0, 0, 6)]));
+    }
+
+    [Fact]
+    public void ALongerWayToOpenGroundGetsMoreTimeThanAShortStraightOne()
+    {
+        Assert.Equal(6, Trip.LaunchWalkLimit([Vector3.Zero, 6 * Vector3.UnitZ]));
+        Assert.Equal(30 / 4.0 + 3, Trip.LaunchWalkLimit([Vector3.Zero, new Vector3(0, 0, 15), new Vector3(15, 0, 15)]), 3);
+    }
+
+    [Fact]
+    public void ALaunchWalkOfThirtyYalmsIsntCutShort()
+    {
+        var sim = new Sim();
+        var r = Request(400 * Vector3.UnitZ, mayFly: true);
+        var trip = new Trip(r, seed: 3, openAhead: null);
+        var end = new Vector3(15, 0, 15);
+        trip.Planned(trip.LaunchWalk(r, from => [from, new Vector3(0, 0, 15), end])!, 0);
+        sim.Run(trip, 12, _ => sim.Orders.Last().Replan);
+        Assert.True(sim.Orders.Last().Replan);
+        Assert.False(trip.GroundAfterLaunch);
+        Assert.InRange(Vector3.Distance(sim.At, end), 0, 1);
+    }
+
+    [Fact]
     public void OnlyAnEligibleFirstDepartureCanUseAnOpenLaunch()
     {
         var r = Request(new Vector3(0, 0, 200), mayFly: true, mounted: true);

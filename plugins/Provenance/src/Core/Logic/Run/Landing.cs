@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 namespace Provenance.Core.Logic.Run;
@@ -63,6 +64,42 @@ public static class Landing
         foreach (var spot in candidates)
             if (MathF.Abs(spot.Y - floor.Y) <= 2f && Flat(spot, floor) >= 3f
                 && walkable(spot, floor) && walkable(floor, spot) && !roofOver(spot)) return spot;
+        return null;
+    }
+
+    /// <summary>Rings farther out searched for a take-off spot when no open spot is a straight walk away (under a camp's tents).</summary>
+    public static readonly float[] LaunchRadii = { 9f, 12f, 16f };
+    /// <summary>A take-off spot is this far above or below the character at most.</summary>
+    public const float LaunchRise = 4f;
+    /// <summary>Ways asked for on the ground map at most, one per open spot, nearest first (each is a search on the framework thread).</summary>
+    public const int LaunchWays = 4;
+    /// <summary>Spots looked at for a roof at most (each is a ray cast on the framework thread).</summary>
+    public const int LaunchLooks = 12;
+    /// <summary>Spots closer together than this count as one (ring samples snapped onto the same edge).</summary>
+    private const float LaunchApart = 1.5f;
+
+    /// <summary>
+    /// A walk on the ground from <paramref name="stand"/> to the nearest open spot (no roof over it) that <paramref name="way"/>
+    /// reaches, for a take-off that can't start where the character stands. A way that ends short of its spot, or winds more
+    /// than twice as far as the spot lies (plus a few yalms), isn't taken.
+    /// </summary>
+    public static IReadOnlyList<Vector3>? LaunchPath(Vector3 stand, IEnumerable<Vector3> candidates, Func<Vector3, bool> roofOver,
+        Func<Vector3, Vector3, IReadOnlyList<Vector3>?> way)
+    {
+        var asked = 0;
+        var looked = new List<Vector3>();
+        foreach (var spot in candidates.Where(c => MathF.Abs(c.Y - stand.Y) <= LaunchRise).OrderBy(c => Flat(c, stand)))
+        {
+            if (looked.Exists(l => Vector3.Distance(l, spot) < LaunchApart)) continue;
+            if (looked.Count >= LaunchLooks) break;
+            looked.Add(spot);
+            if (roofOver(spot)) continue;
+            if (++asked > LaunchWays) break;
+            if (way(stand, spot) is not { Count: >= 2 } walk || Vector3.Distance(walk[^1], spot) > 1f) continue;
+            var length = 0f;
+            for (var i = 1; i < walk.Count; i++) length += Vector3.Distance(walk[i - 1], walk[i]);
+            if (length <= 2 * Vector3.Distance(stand, spot) + 4f) return walk;
+        }
         return null;
     }
 

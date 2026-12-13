@@ -209,6 +209,17 @@ public sealed class NavMaps : INavMaps, IDisposable
             && visit.Ground.GroundTurnClear(from, to) && TurnReady(visit);
 
     /// <summary>
+    /// A walk on built ground from <paramref name="from"/> to <paramref name="to"/>, searched now on the caller's thread (a short
+    /// way near the character): its corners when it reaches the goal, otherwise null, also while the map can't be asked.
+    /// </summary>
+    internal IReadOnlyList<Vector3>? WalkNow(TripSnapshot trip, Vector3 from, Vector3 to)
+    {
+        if (trip.Visit is not { } visit || !TurnReady(visit) || !visit.RouteBuilt(from, to)) return null;
+        var path = visit.Ground.FindPath(from, to, 1f, 2f, trip.Rules.Value with { Links = GroundLinkUse.WalkOver });
+        return path.End == PathEnd.Complete && TurnReady(visit) ? path.Corners : null;
+    }
+
+    /// <summary>
     /// A whole line of corners as <see cref="GroundTurnClear"/> answers each piece (closed quest gates, shipped fixes and
     /// learned stuck spots included), with the ground map asked once for all of them.
     /// </summary>

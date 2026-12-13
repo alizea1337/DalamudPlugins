@@ -118,8 +118,19 @@ public sealed class TripCommand : ICommand
                 return proof!.Check([above, above + Vector3.UnitY * Landing.RoofLookUp]).Crossings > 0;
             }, maps.GroundTurnClear);
         }
+        IReadOnlyList<Vector3>? LaunchWay(Vector3 start)
+        {
+            if (OpenLaunch(start) is { } near) return [start, near];
+            if (ground.Nearest(start, 2, 2, walkOnly: true) is not { } floor) return null;
+            var spots = Landing.LaunchRadii.SelectMany(r => Landing.Ring(floor, r)).Select(p => ground.Nearest(p, 2, 2, walkOnly: true)).OfType<Vector3>();
+            return Landing.LaunchPath(floor, spots, spot =>
+            {
+                var above = spot + Vector3.UnitY * Landing.RoofLookFrom;
+                return proof!.Check([above, above + Vector3.UnitY * Landing.RoofLookUp]).Crossings > 0;
+            }, (a, b) => ground.FindPath(a, b, 1f, 2f) is { End: PathEnd.Complete } path ? path.Corners : null);
+        }
         plan = plan.CheckDeparture(request, Blocked, out var walkRequest);
-        if (walkRequest != null && new Trip(request, asked.Variation.Seed, null).LaunchApproach(request, OpenLaunch) is { } approach)
+        if (walkRequest != null && new Trip(request, asked.Variation.Seed, null).LaunchWalk(request, LaunchWay) is { } approach)
         {
             var launch = approach.Legs[0].Points[^1];
             Console.WriteLine($"  alternate launch: walk {Vector3.Distance(from, launch):0.0} yalms to {Text.Show(launch)}; estimates below start there");

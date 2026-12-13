@@ -28,6 +28,60 @@ public class LandingTests
     }
 
     [Fact]
+    public void ALaunchFromUnderARoofWalksAroundToTheNearestOpenSpot()
+    {
+        // Camp Riversmeet: every spot a straight walk reaches is under the tents; open ground lies round a corner.
+        var stand = Vector3.Zero;
+        var covered = new Vector3(9, 0, 0);
+        var open = new Vector3(0, 0, 12);
+        var farther = new Vector3(0, 0, -16);
+        var high = new Vector3(-9, 6, 0);
+        var asked = new List<Vector3>();
+        IReadOnlyList<Vector3>? Way(Vector3 from, Vector3 to)
+        {
+            asked.Add(to);
+            return [from, new Vector3(5, 0, 5), to];
+        }
+        var way = Landing.LaunchPath(stand, [farther, high, covered, open], p => p == covered, Way);
+        Assert.Equal([stand, new Vector3(5, 0, 5), open], way);
+        Assert.Equal([open], asked);
+    }
+
+    [Fact]
+    public void ALaunchWalkIsntTakenWhenTheWayIsMissingOrALongDetour()
+    {
+        var stand = Vector3.Zero;
+        var open = new Vector3(0, 0, 10);
+        Assert.Null(Landing.LaunchPath(stand, [open], _ => false, (_, _) => null));
+        Assert.Null(Landing.LaunchPath(stand, [open], _ => false, (a, b) => [a, new Vector3(40, 0, 0), b]));
+        Assert.Null(Landing.LaunchPath(stand, [open], _ => false, (a, b) => [a, new Vector3(0, 0, 4)]));
+    }
+
+    [Fact]
+    public void ALaunchSearchAsksForAFewWaysAtMost()
+    {
+        var stand = Vector3.Zero;
+        var spots = Enumerable.Range(0, 30).Select(i => new Vector3(10 + i, 0, 0)).ToArray();
+        var asked = 0;
+        Assert.Null(Landing.LaunchPath(stand, spots, _ => false, (_, _) => { asked++; return null; }));
+        Assert.Equal(Landing.LaunchWays, asked);
+    }
+
+    [Fact]
+    public void ALaunchSearchCountsSpotsSnappedTogetherOnceAndLooksForRoofsAFewTimesAtMost()
+    {
+        var stand = Vector3.Zero;
+        var edge = new Vector3(10, 0, 0);
+        var asked = new List<Vector3>();
+        Landing.LaunchPath(stand, [edge, edge + new Vector3(0.5f, 0, 0), new Vector3(0, 0, 12)], _ => false, (_, b) => { asked.Add(b); return null; });
+        Assert.Equal([edge, new Vector3(0, 0, 12)], asked);
+        var looks = 0;
+        var covered = Enumerable.Range(0, 40).Select(i => new Vector3(10 + 2 * i, 0, 0)).ToArray();
+        Assert.Null(Landing.LaunchPath(stand, covered, _ => { looks++; return true; }, (_, _) => throw new InvalidOperationException()));
+        Assert.Equal(Landing.LaunchLooks, looks);
+    }
+
+    [Fact]
     public void WalkToResearchingwayUsesTheIndoorRouteOnlyWhenItReachesHisStand()
     {
         var from = new Vector3(-11, 1.9f, 12);

@@ -400,6 +400,25 @@ internal sealed unsafe class OwnNavigator : IDisposable
             (a, b) => maps.GroundTurnClear(snapshot, a, b));
     }
 
+    /// <summary>
+    /// A walk to open ground for a take-off that can't start where the character stands: straight to an open spot close by, or
+    /// along the ground to one farther out (round a camp's tents).
+    /// </summary>
+    private IReadOnlyList<Vector3>? LaunchWay(Vector3 from)
+    {
+        if (OpenGroundNear(from, null, launch: true) is { } near) return [from, near];
+        if (maps.Nearest(from, 2, 2, walkOnly: true) is not { IsReady: true, Value: { } floor }) return null;
+        IEnumerable<Vector3> Candidates()
+        {
+            foreach (var radius in Logic.Run.Landing.LaunchRadii)
+                foreach (var sample in Logic.Run.Landing.Ring(floor, radius))
+                    if (maps.Nearest(sample, 2, 2, walkOnly: true) is { IsReady: true, Value: { } spot })
+                        yield return spot;
+        }
+        var snapshot = maps.SnapshotTrip();
+        return Logic.Run.Landing.LaunchPath(floor, Candidates(), Travel.RoofOver, (a, b) => maps.WalkNow(snapshot, a, b));
+    }
+
     public Vector3? CoveredFloor(Vector3 guess, bool mayFly)
     {
         if (Services.Objects.LocalPlayer is not { } me) return null;
@@ -820,7 +839,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             From = player.Position, Mounted = state.Mounted, Flying = state.Flying, Diving = state.Diving };
         plan = plan.CheckDeparture(request, FlightStartBlocked, out var walk, (a, b) => planningMaps?.AirTurnClear(a, b) == true);
         if (walk != null && ReferenceEquals(live.Request, planningOwner) && !Services.Condition[ConditionFlag.Swimming]
-            && live.LaunchApproach(request, from => OpenGroundNear(from, null, launch: true)) is { } approach)
+            && live.LaunchWalk(request, LaunchWay) is { } approach)
         {
             Note("the start of the flight is obstructed; moving once to open ground before planning again");
             plan = approach;

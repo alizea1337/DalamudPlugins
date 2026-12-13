@@ -5043,6 +5043,8 @@
  "Tour: on the way to {0}": "Rundgang: auf dem Weg zu {0}",
  "Tour: choosing the next vista": "Rundgang: nächster Aussichtspunkt wird gewählt",
  "The sightseeing tour is over: {0} recorded, {1} skipped.": "Der Rundgang ist vorbei: {0} eingetragen, {1} übersprungen.",
+ "{0} stands on a ledge Provenance's ground map doesn't have. Get onto it yourself and use {1}.": "{0} liegt auf einem Vorsprung, den Provenances Bodenkarte nicht kennt. Geh selbst hinauf und nutze {1}.",
+ "The sightseeing tour stopped: {0} recorded, {1} skipped. The character couldn't set out from here; move to open ground and start the tour again.": "Der Rundgang wurde angehalten: {0} eingetragen, {1} übersprungen. Von hier aus ging es nicht los; geh ins Freie und starte den Rundgang erneut.",
  "Visit every vista": "Alle Aussichtspunkte besuchen",
  "Turn on “Use the emote at the vista” to visit them one after another.": "Schalte „Emote am Aussichtspunkt ausführen“ ein, um sie nacheinander zu besuchen.",
  "Visit the {0} vistas that are ready now or open soon, one after another, and use each emote. A vista that fails is skipped; moving the character stops the tour.": "Besucht die {0} Aussichtspunkte, die jetzt bereit sind oder bald öffnen, nacheinander und führt jeweils das Emote aus. Ein Aussichtspunkt, der nicht klappt, wird übersprungen; bewegst du den Charakter, endet der Rundgang.",

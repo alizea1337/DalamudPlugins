@@ -585,16 +585,34 @@ public sealed partial class Trip
     }
 
     private bool walkingToLaunch, triedLaunch;
+    private double launchWalkLimit = 6;
+
+    /// <summary>
+    /// How long a walk to open ground may take: six seconds for a short straight one, more for a longer way round (at a slow
+    /// walking pace, plus room to line up at its end).
+    /// </summary>
+    internal static double LaunchWalkLimit(IReadOnlyList<Vector3> points)
+    {
+        var length = 0f;
+        for (var i = 1; i < points.Count; i++) length += Vector3.Distance(points[i - 1], points[i]);
+        return Math.Max(6, length / 4f + 3);
+    }
     internal bool GroundAfterLaunch { get; private set; }
 
     // Called only after the actual departure ray failed. Never detour for a local move or
     // a mid-trip replan. The point must have dry, direct ground both ways and open sky.
     internal TripPlan? LaunchApproach(TripRequest start, Func<Vector3, Vector3?> open)
+        => LaunchWalk(start, from => open(from) is { } spot ? [from, spot] : null);
+
+    /// <summary>As <see cref="LaunchApproach"/>, along a way of several corners (round a tent to open ground).</summary>
+    internal TripPlan? LaunchWalk(TripRequest start, Func<Vector3, IReadOnlyList<Vector3>?> way)
     {
         if (Phase != TripPhase.Planning || triedLaunch || !start.MayMount || !start.MayFly
             || start.InAir || start.PreciseEnd || Vector3.Distance(start.From, start.To) <= TripPlanner.RideFrom + start.Range
-            || open(start.From) is not { } spot) return null;
-        return new TripPlan([new TripLeg(LegKind.Walk, [start.From, spot])], false, "", null) { WalkToLaunch = true };
+            || way(start.From) is not { Count: >= 2 } walk) return null;
+        var points = new List<Vector3>(walk);
+        points[0] = start.From;
+        return new TripPlan([new TripLeg(LegKind.Walk, points)], false, "", null) { WalkToLaunch = true };
     }
 
     /// <summary>The way is worked out (first, or again after a step aside).</summary>
@@ -631,6 +649,7 @@ public sealed partial class Trip
         GroundAfterLaunch = false; // Only the immediate fallback plan must stay on the ground.
         walkingToLaunch = plan.WalkToLaunch;
         triedLaunch |= walkingToLaunch;
+        if (walkingToLaunch) launchWalkLimit = LaunchWalkLimit(plan.Legs[0].Points);
         downElsewhere = false;
         upAfterRefusal = false;
         var swap = unfinishedRetarget.HasValue;
@@ -1372,7 +1391,7 @@ public sealed partial class Trip
         f.Advance(before, s.Position);
         if (walkingToLaunch)
         {
-            if (s.Flying || s.Diving || s.Swimming || request.Mounted && !s.Mounted || s.Time - phaseSince >= 6)
+            if (s.Flying || s.Diving || s.Swimming || request.Mounted && !s.Mounted || s.Time - phaseSince >= launchWalkLimit)
                 return PlanFromLaunch(s, false);
             if (f.Arrived) return PlanFromLaunch(s, Vector3.Distance(s.Position, f.End) <= 1);
         }
@@ -1919,7 +1938,7 @@ public sealed partial class Trip
         }
         var pitch = path.Flying ? Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch) : 0f;
         var (heading, steeredPitch) = steering.Step(wanted, pitch, dt, path.Flying ? 0 : turnRate);
-        if (walkingToLaunch || PreciseFinalCorner(path))
+        if (walkingToLaunch && path.Next == path.Points.Count - 1 || PreciseFinalCorner(path))
         {
             // On a narrow ledge, line up before walking the last short segment. Steer directly to its mapped end.
             var aligned = MathF.Abs(Heading.Wrap(heading - wanted)) <= MathF.PI / 36f;

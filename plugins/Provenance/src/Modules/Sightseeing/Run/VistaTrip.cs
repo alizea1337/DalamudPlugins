@@ -42,6 +42,11 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     // A tour through the log: the vistas already tried, and how the tour went so far. Null on a single trip.
     private HashSet<uint>? tour;
     private int tourRecorded, tourSkipped;
+    // Where each vista's trip set out from: failures in a row from the same spot end the tour.
+    private readonly TourStall stall = new();
+    private Vector3 setOutFrom;
+    private uint setOutZone;
+    private bool setOutFailed;
     // Between two vistas of a tour: the next one sets out once the character can travel again, or the tour ends at this time.
     private DateTime? between;
     private static readonly TimeSpan BetweenWait = TimeSpan.FromSeconds(20);
@@ -183,6 +188,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         if (Blocked() is { } blocked) return blocked;
         tour = [];
         tourRecorded = tourSkipped = 0;
+        stall.Reset();
         if (NextOfTour() is not { } entry)
         {
             tour = null;
@@ -235,6 +241,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         var spot = entry.Spot;
         tour?.Add(spot.Id);
         character = Services.PlayerState.ContentId;
+        setOutFrom = Services.Objects.LocalPlayer?.Position ?? default;
+        setOutZone = Services.ClientState.TerritoryType;
         var security = core.Config.Security;
         Travel.AdvancedUnstuck = security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(security.StuckSeconds, 3, 30));
@@ -332,6 +340,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         }
         if (trip.Current == Travel.State.Failed)
         {
+            // A trip within the vista's own zone that failed: the stall rule counts these (a take-off that can't start here).
+            setOutFailed = Services.ClientState.TerritoryType == spot.Territory && setOutZone == spot.Territory;
             Done(route == null && JumpRoutes.NeedsPuzzle(spot.Id) ? PuzzleLeftToYou(spot)
                 : trip.Failure ?? L("Could not reach the vista. Use the map to finish on foot."), true);
             return;
@@ -529,6 +539,14 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             still = me.Position;
             movedAt = DateTime.UtcNow;
             Note($"vista {spot.Id}: arrived {Vector3.Distance(me.Position, spot.Position):0.0} yalms from the Level point; emote {spot.EmoteId}");
+            // The trip ended on the nearest floor the ground map has, far from the spot: it stands on a ledge or beam the map lacks
+            // (Loth ast Gnath, high over the ground). Getting off in the air beside such a narrow ledge would drop the character.
+            if (Services.ClientState.TerritoryType == spot.Territory && (route is null || !climbed)
+                && Vector3.Distance(me.Position, spot.Position) > OffMapAfter && MathF.Abs(me.Position.Y - spot.Position.Y) > Landing.MaxHeightOff)
+            {
+                Done(L($"{spot.Name} stands on a ledge Provenance's ground map doesn't have. Get onto it yourself and use {spot.Emote}."), true);
+                return;
+            }
             WaitForWindow(spot);
         }
         // A teleport or a door while waiting: the vista's coordinates mean nothing in another zone.
@@ -613,6 +631,9 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         }
     }
 
+    /// <summary>Arriving farther than this from the Level point, and well above or below it, the trip ended on other ground than the spot's.</summary>
+    private const float OffMapAfter = 30f;
+
     /// <summary>On foot from where the trip ended: the volume is often under a yalm across, so the end is precise.</summary>
     private void WalkInto(Vista spot, Vector3 stand, Vector3 from)
     {
@@ -654,6 +675,15 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         if (problem) Services.Chat.PrintError("[Provenance] " + reason);
         else Echo.Print(reason);
         EndVista();
+        var failedToSetOut = setOutFailed;
+        setOutFailed = false;
+        if (Services.Objects.LocalPlayer is not { } me) stall.Reset();
+        else if (stall.Ended(setOutFrom, setOutZone, me.Position, Services.ClientState.TerritoryType, failedToSetOut))
+        {
+            Note("tour: stopped, vistas failed one after another without the character moving");
+            Stop(L($"The sightseeing tour stopped: {tourRecorded} recorded, {tourSkipped} skipped. The character couldn't set out from here; move to open ground and start the tour again."), true);
+            return;
+        }
         // An emote, a dismount or the last walk can still hold the character for a moment: the next vista waits for it, bounded.
         between = DateTime.UtcNow + BetweenWait;
         Status = L("Tour: choosing the next vista");
