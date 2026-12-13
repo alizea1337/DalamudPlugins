@@ -1537,8 +1537,14 @@ public sealed partial class Trip
         }
         if (curve != null) return;
         if (RiddenTurn.CornerAt(f.Points, f.Next, pins) is not { Turn: > RiddenTurn.SharpCorner and <= RiddenTurn.SharpestCurved } k) return;
-        // A single short frame between long strides cannot establish a safe turn-in at a shortcut.
-        if (bends.Contains(k.First + 1) && rideSpeed * Math.Max(previousFrame, FrameSoFar(s)) > f.Reach + CreepCorridor) return;
+        if (bends.Contains(k.First + 1))
+        {
+            // At 15 fps or better a checked turn can start with up to a reach diameter per step.
+            // After a longer frame keep the smaller margin until two short frames agree.
+            var frame = Math.Max(previousFrame, FrameSoFar(s));
+            var limit = frame <= 1f / 15 ? 2 * f.Reach : f.Reach + CreepCorridor;
+            if (rideSpeed * frame > limit) return;
+        }
         var away = Across(s.Position, k.Apex);
         var halfStep = rideSpeed * (float)Math.Max(FrameSoFar(s), 1 / 60.0) / 2;
         var (most, room) = TurnMost(f, s, k);
@@ -1730,7 +1736,7 @@ public sealed partial class Trip
             // would carry it further out.
             // A creep can also end at the clearance limit before the mount faces the exit.
             // Resume on the checked segment rather than carrying the old heading into the wall.
-            if (joined && rideSpeed * dt > path.Reach) wanted = on;
+            if (joined) wanted = on;
             steering.Reset(afterHitch ? wanted : on);
             turningStanding = standingPinned = afterHitch = false;
             creepSince = double.NaN;

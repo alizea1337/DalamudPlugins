@@ -652,7 +652,7 @@ public class NavRiddenTurnTests
                 // Stops includes the first reduced step. At low FPS that can start a full stride
                 // before the bend, even on open ground. A blocked turn must still slow at the bend.
                 float ToBevel(Vector3 p) => MathF.Min(Vector3.Distance(p, leg.Points[1]), Vector3.Distance(p, leg.Points[2]));
-                if (room && fps >= 20) Assert.Empty(stops);
+                if (room && fps >= 15) Assert.Empty(stops);
                 if (!room)
                 {
                     Assert.NotEmpty(stops);
@@ -944,6 +944,19 @@ public class NavRiddenTurnTests
                 }
             }
         }
+    }
+
+    [Fact]
+    public void TheFirstStrideLeavingABlockedBevelKeepsTheCheckedExitHeading()
+    {
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, false, 9);
+        var trip = new Trip(request, seed: 1, openAhead: null, exact: true);
+        // Uneven frames at 15–25 fps can put the mount within reach of both bends, still beside the exit.
+        int[] fps = [18, 18, 22, 20, 23, 23, 17, 21, 22, 15, 24, 16, 23, 24, 25, 23, 18, 19, 21, 19,
+            16, 15, 24, 20, 21, 21, 16, 15, 24, 20, 15, 24, 19, 23, 15, 23, 15, 15, 18];
+        var rider = Ride(trip, plan, request, 9, 20, frameTime: (i, _) => 1.0 / fps[i % fps.Length]);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.InRange(Worst(rider, Checked(Assert.Single(plan.Legs))), 0, GroundSettings.Game.AgentRadius);
     }
 
     [Fact]
