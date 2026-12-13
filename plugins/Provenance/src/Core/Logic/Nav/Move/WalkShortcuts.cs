@@ -203,6 +203,8 @@ internal static class WalkShortcuts
             var stride = speed * (sharp ? Trip.LateStrideSeconds : (float)Trip.LongestRidingFrame);
             var reach = sharp ? Trip.CreepCorridor : PathFollower.DefaultReach;
             var approach = MathF.Max(0, stride - Trip.CreepCorridor - reach);
+            // At riding speeds up to 20 y/s, a full reach per step also covers
+            // braking earlier for a late stride across a shorter, gentle step.
             var slow = approach + (k.Last - k.First) * PathFollower.DefaultReach;
             // Estimate the turn in place at the ground steering rate. A creep asks the game to
             // face the exit, so the real completion time depends on how quickly the mount turns.

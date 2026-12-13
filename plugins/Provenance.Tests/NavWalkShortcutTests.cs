@@ -159,6 +159,21 @@ public class NavWalkShortcutTests
         Assert.Equal(around, Assert.Single(plan.Legs).Points);
     }
 
+    [Theory]
+    [InlineData(16)]
+    [InlineData(20)]
+    public void TwoVeryCloseBendsPayForBrakingBeforeOneLateStride(float speed)
+    {
+        // A 100 ms stride can cross both corners. Slowing starts before the first
+        // reach, but only 0.05 yalms remain between the corners at that point.
+        const float gap = .05f;
+        var (_, plan, _) = ShortcutBevel(true, false, false, speed, offset: 16, gap: gap);
+        var leg = Assert.Single(plan.Legs);
+        var approach = speed * .1f - gap - .35f - .6f;
+        var extra = (approach + gap) * (1f / (speed * .1f) - 1f / speed);
+        Assert.True(leg.ShortcutTurnSeconds >= 76f / 300 + extra - .00001f);
+    }
+
     [Fact]
     public void TheScoreIncludesTheLongerSlowApproachToASquareFirstBend()
     {
