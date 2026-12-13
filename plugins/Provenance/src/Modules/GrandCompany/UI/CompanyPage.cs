@@ -105,7 +105,7 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
         ImGui.Dummy(new Vector2(0, 4 * Ui.S));
         using (Ui.F.Strong.Push()) Ui.Text(L("Which requests"));
         var bonusOnly = settings.BonusOnly;
-        if (Ui.Checkbox(L("Starred requests only"), ref bonusOnly, L("Hand in only the requests your officer marks with a star."), enabled: !Run.Active))
+        if (Ui.Checkbox(L("Star requests only"), ref bonusOnly, L("Hand in only the requests your officer marks with a star."), enabled: !Run.Active))
         {
             settings.BonusOnly = bonusOnly;
             Config.Save();
