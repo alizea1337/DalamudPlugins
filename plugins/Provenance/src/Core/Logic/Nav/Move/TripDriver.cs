@@ -297,7 +297,7 @@ public sealed class TripDriver
             if (running.DeferForLanding(r)) return Reuse(GoResult.Retargeted);
             var movingTarget = sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
                 && off <= RetargetReach;
-            if (movingTarget && running.RecoveringShortcut)
+            if (movingTarget && running.HasOwnSnag && running.Phase is TripPhase.StepAside or TripPhase.Replanning)
             {
                 // Keep the original step and deadline. The step asks for a route
                 // when it finishes. A query already in progress needs a new goal now.

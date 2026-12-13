@@ -76,11 +76,11 @@ public class NavWalkShortcutTests
 
     private static NavWorld AtPost(double now) => new(new TripSense { Time = now, Position = new(.9f, 0, 7) }, 133);
 
-    private static (TripDriver Driver, TripRequest Request, TripPlan Plan) WalkIntoPost(int frames, bool variedEnd = false)
+    private static (TripDriver Driver, TripRequest Request, TripPlan Plan) WalkIntoPost(int frames, bool variedEnd = false, bool mayFly = false)
     {
         var from = Vector3.Zero;
         var goal = 40 * Vector3.UnitZ;
-        var request = OnFoot(from, goal);
+        var request = OnFoot(from, goal) with { MayMount = mayFly, MayFly = mayFly };
         if (variedEnd) request = request with { VariedEnd = true, EndRange = 3.5f };
         var line = new TripLeg(LegKind.Walk, [from, goal]) { ShortcutLines = [(from, goal)] };
         var plan = new TripPlan([line], false, "", null);
@@ -139,6 +139,33 @@ public class NavWalkShortcutTests
         Assert.Equal(latest.To, next!.To);
         Assert.True(trip.Variation.SkipShortcuts);
         Assert.Equal(1, trip.Asides);
+    }
+
+    [Fact]
+    public void ALaterOrdinaryStepAsideKeepsThePendingQueryForTheMovingGoal()
+    {
+        var (driver, request, _) = WalkIntoPost(222, mayFly: true);
+        var trip = driver.Trip!;
+        Assert.Equal(TripPhase.StepAside, trip.Phase);
+        Assert.True(trip.SteppingOffShortcut);
+        Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        var air = request.From + 6 * Vector3.UnitY;
+        driver.Planned(Flight(request.To), 5.1);
+        for (var i = 0; i < 250; i++) Fly(i);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        var moved = request with { From = air, To = request.To + 4 * Vector3.UnitX, Mounted = true, Flying = true };
+        Assert.Equal(GoResult.Retargeted, driver.Go(moved, 133, 9.26, character: 1).Result);
+        var query = trip.ReleaseQuery(9.26);
+        for (var i = 250; i < 289; i++) Fly(i);
+        Assert.Equal(TripPhase.StepAside, trip.Phase);
+        Assert.Equal(2, trip.Asides);
+        Assert.True(trip.Variation.SkipShortcuts);
+        Assert.False(trip.SteppingOffShortcut);
+        Assert.True(driver.PlannedFor(query, Flight(moved.To), RoutePlanWindow.ForTrip(trip, 9.26), 10));
+        Assert.Equal(moved.To, trip.WayEnd);
+
+        void Fly(int frame) => driver.Tick(new NavWorld(new TripSense(5.1 + frame / 60d, air, 0, true, true, false, false), 133));
+        TripPlan Flight(Vector3 goal) => new([new TripLeg(LegKind.Fly, [air, goal])], false, "", null);
     }
 
     [Fact]

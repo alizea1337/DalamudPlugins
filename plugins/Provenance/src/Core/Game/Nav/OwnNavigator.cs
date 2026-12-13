@@ -495,7 +495,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         if (order.Plan is { } again) StartPlanning(again);
         // A retarget may still be waiting for map tiles. Recovery will ask
         // from the new position once the step aside is complete.
-        else if (planningRequest != null && driver.Trip is { Phase: TripPhase.StepAside, RecoveringShortcut: true }) CancelPlanning();
+        else if (planningRequest != null && driver.Trip is { SteppingOffShortcut: true }) CancelPlanning();
 
         if (order.Hooks)
         {

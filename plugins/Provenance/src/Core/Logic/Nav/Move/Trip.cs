@@ -467,7 +467,8 @@ public sealed partial class Trip
     internal (Vector3 Goal, double At)? InheritedSnag { get; private set; }
     internal (Vector3 Goal, double At)? ShortcutSnag => ownSnag ?? InheritedSnag;
     internal bool HasOwnSnag => ownSnag.HasValue;
-    internal bool RecoveringShortcut => HasOwnSnag && Phase is TripPhase.StepAside or TripPhase.Replanning;
+    private bool asideForShortcut;
+    internal bool SteppingOffShortcut => Phase == TripPhase.StepAside && asideForShortcut;
     internal void ForgetInheritedSnag() => InheritedSnag = null;
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
@@ -1492,6 +1493,7 @@ public sealed partial class Trip
                 asides++;
                 asideHeading = Heading.Wrap(wanted + (left ? 1 : -1) * MathF.PI / 2);
                 stuckReplan = true;
+                asideForShortcut = snag;
                 if (snag) BlockShortcut(s);
                 // Stuck on the way to the varied spot: what blocks it is likely there, and the draws (keyed on the goal) would give it again.
                 if (ToEndSpot && leg == legs.Count - 1) (blockedEnd, endSpot) = (endSpot, null);
