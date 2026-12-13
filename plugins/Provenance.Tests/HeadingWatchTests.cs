@@ -111,31 +111,44 @@ public class HeadingWatchTests
     }
 
     [Fact]
+    public void A_hold_after_a_landing_lets_the_game_finish_a_slow_turn_to_the_last_aim()
+    {
+        // Seen in game: after a touchdown the rotation crept 0.2 radians over many frames towards the last aim of the flight.
+        var watch = new HeadingWatch();
+        Assert.False(watch.Turned(2.6f, 2.6f));
+        Assert.False(watch.Turned(2.6f, 3.6f));
+        for (var i = 1; i <= 60; i++) Assert.False(watch.Turned(2.6f + i * 0.0167f, null));
+        for (var i = 0; i < 30; i++) Assert.False(watch.Turned(3.6f, null));
+        Assert.True(watch.Turned(3.6f + HeadingWatch.StillSlack + 0.02f, null));
+    }
+
+    [Fact]
     public void A_turn_key_held_from_a_move_into_a_hold_is_still_noticed()
     {
-        // A turn key at about 3 radians a second keeps turning: the hold takes its reference after a bound and sees it.
-        var watch = new HeadingWatch();
-        Assert.False(watch.Turned(0f, 0f));
-        var turnedOn = -1;
-        for (var i = 1; i <= 40 && turnedOn < 0; i++)
-            if (watch.Turned(i * 0.05f, null)) turnedOn = i;
-        Assert.InRange(turnedOn, 1, HeadingWatch.HoldSettleMost + 5);
+        // A turn key at about 3 radians a second, away from the last heading: seen within a few frames, at any frame rate.
+        foreach (var perFrame in new[] { 0.05f, 0.15f })
+        {
+            var watch = new HeadingWatch();
+            Assert.False(watch.Turned(0f, 0f));
+            var turned = 0f;
+            for (var i = 1; i <= 40; i++)
+                if (watch.Turned(i * perFrame, null)) { turned = i * perFrame; break; }
+            Assert.InRange(turned, 0.01f, HeadingWatch.AwaySlack + perFrame + 0.01f);
+        }
     }
 
     [Fact]
-    public void A_turn_key_held_into_a_hold_is_noticed_within_the_same_turn_at_a_low_frame_rate()
+    public void A_turn_key_turning_back_from_the_last_aim_is_noticed()
     {
-        // 3 radians a second at 20 frames a second: the wait ends on the turn it lets through, not on a count of frames.
         var watch = new HeadingWatch();
-        Assert.False(watch.Turned(0f, 0f));
-        var turned = 0f;
-        for (var i = 1; i <= 40; i++)
-            if (watch.Turned(i * 0.15f, null)) { turned = i * 0.15f; break; }
-        Assert.InRange(turned, 0.1f, HeadingWatch.HoldSettleTurn + HeadingWatch.StillSlack + 0.3f);
+        Assert.False(watch.Turned(0f, 0.5f));
+        var turned = false;
+        for (var i = 1; i <= 20 && !turned; i++) turned = watch.Turned(-i * 0.05f, null);
+        Assert.True(turned);
     }
 
     [Fact]
-    public void One_frame_the_rotation_skips_doesnt_end_the_wait_early()
+    public void One_frame_the_rotation_skips_doesnt_end_the_finishing_turn()
     {
         var watch = new HeadingWatch();
         Assert.False(watch.Turned(0f, 1f));
@@ -143,5 +156,17 @@ public class HeadingWatchTests
         Assert.False(watch.Turned(0.08f, null));
         for (var i = 2; i <= 5; i++) Assert.False(watch.Turned(i * 0.08f, null));
         for (var i = 0; i < 10; i++) Assert.False(watch.Turned(0.4f, null));
+    }
+
+    [Fact]
+    public void A_slow_finishing_turn_at_a_high_frame_rate_is_not_taken_for_rest()
+    {
+        // 0.5 radians a second at 144 frames a second, stopping short of the last aim.
+        var watch = new HeadingWatch();
+        Assert.False(watch.Turned(0f, 1.5f));
+        var r = 0f;
+        for (var i = 1; i <= 100; i++) Assert.False(watch.Turned(r = i * 0.0035f, null));
+        for (var i = 0; i < 30; i++) Assert.False(watch.Turned(r, null));
+        Assert.True(watch.Turned(r + HeadingWatch.StillSlack + 0.02f, null));
     }
 }
