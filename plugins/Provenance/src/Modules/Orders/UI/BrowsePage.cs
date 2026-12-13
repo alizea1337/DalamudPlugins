@@ -407,7 +407,7 @@ internal sealed partial class BrowsePage : Page
         var hqW = e.CanHq ? 62 * s : 0;
         // The star sits left of the HQ chip and the amount; the "in the order" note moves over for it.
         var starD = 30 * s;
-        var starW = starD + 6 * s;
+        var starW = 2 * (starD + 6 * s);
         var right = pos.X + width - 8 * s;
         var y = pos.Y + (h - 4 * s - 34 * s) / 2;
         if (inOrder > 0)
@@ -421,10 +421,22 @@ internal sealed partial class BrowsePage : Page
         }
         var hq = e.CanHq && hqChoice.GetValueOrDefault(e.Key, Config.Crafting.AimForHq);
 
+        // Queue: this item, with the amount and quality set here, as an order of its own after the current one.
+        var amount = quantities.GetValueOrDefault(e.Key, 1);
+        ImGui.SetCursorScreenPos(new Vector2(right - addW - qtyW - 8 * s - hqW - starW, y + (34 * s - starD) / 2));
+        var justQueued = queued is { } q && q.Id == e.Key.ToString() && DateTime.UtcNow < q.Until;
+        if (Ui.IconButton("##queue" + e.Key, justQueued ? FontAwesomeIcon.Check : FontAwesomeIcon.ListOl,
+                justQueued ? L("Added to the order queue")
+                : hq ? L($"Queue {amount}× {e.Name} (HQ) as an order of its own: the run starts it after the current order.")
+                : L($"Queue {amount}× {e.Name} as an order of its own: the run starts it after the current order.")))
+        {
+            Queue(Logic.Favourites.OfItem(e.ItemId, amount, e.RecipeId, hq, e.Name, DateTime.UtcNow).ToOrder());
+            queued = (e.Key.ToString(), DateTime.UtcNow.AddSeconds(2));
+        }
+
         // The star: this item as a favourite order of its own, with the amount and quality set here.
         var starred = Config.Favourites.FirstOrDefault(f => Logic.Favourites.IsJust(f, e.ItemId));
-        ImGui.SetCursorScreenPos(new Vector2(right - addW - qtyW - 8 * s - hqW - starW, y + (34 * s - starD) / 2));
-        var amount = quantities.GetValueOrDefault(e.Key, 1);
+        ImGui.SetCursorScreenPos(new Vector2(right - addW - qtyW - 8 * s - hqW - starW / 2, y + (34 * s - starD) / 2));
         if (StarButton("##star" + e.Key, starred != null, starred != null
                 ? L($"In your favourites as \"{starred.Name}\". Click to remove it.")
                 : hq ? L($"Save {amount}× {e.Name} (HQ) as a favourite order of its own.") : L($"Save {amount}× {e.Name} as a favourite order of its own.")))
@@ -457,6 +469,23 @@ internal sealed partial class BrowsePage : Page
 
         ImGui.SetCursorScreenPos(pos);
         ImGui.Dummy(new Vector2(width, h));
+    }
+
+    /// <summary>
+    /// Puts an order in the queue, as the Plan page's queue does: with no order on Plan and no run going, it becomes the order
+    /// (a queue behind nothing would wait for nothing).
+    /// </summary>
+    private void Queue(Core.Logic.Orders.Order order)
+    {
+        if (order.IsEmpty) return;
+        if (Config.Order.IsEmpty && !Context.Activities.AnyActive)
+        {
+            Config.Order = order;
+            Changed();
+            return;
+        }
+        Config.OrderQueue.Pending.Add(order);
+        Config.Save();
     }
 
     /// <summary>Reads the search again when its text changed.</summary>

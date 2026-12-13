@@ -5025,5 +5025,10 @@
  "You left {0}. Start the trip again when you want to record it.": "Du hast {0} verlassen. Starte die Reise erneut, wenn du ihn eintragen willst.",
  "Couldn't step into the spot for {0}. Finish it yourself: stand right at the vista and use {1}.": "Die Stelle für {0} war nicht erreichbar. Mach den Rest selbst: Stell dich direkt an den Aussichtspunkt und führe {1} aus.",
  "Couldn't get off the mount at {0}. Land, then use {1} yourself.": "Absteigen bei {0} hat nicht geklappt. Lande und führe {1} selbst aus.",
- "{0} wasn't recorded at {1}. Try it yourself a step closer to the vista.": "{0} wurde bei {1} nicht eingetragen. Versuche es selbst einen Schritt näher am Aussichtspunkt."
+ "{0} wasn't recorded at {1}. Try it yourself a step closer to the vista.": "{0} wurde bei {1} nicht eingetragen. Versuche es selbst einen Schritt näher am Aussichtspunkt.",
+ "Added to the order queue": "Zur Auftragswarteschlange hinzugefügt",
+ "Add it to the order queue again (it is there {0} times)": "Erneut zur Auftragswarteschlange hinzufügen (sie steht {0}-mal darin)",
+ "Add it to the order queue: the run starts it after the current order": "Zur Auftragswarteschlange hinzufügen: Der Lauf startet ihn nach dem aktuellen Auftrag",
+ "Queue {0}× {1} (HQ) as an order of its own: the run starts it after the current order.": "{0}× {1} (HQ) als eigenen Auftrag einreihen: Der Lauf startet ihn nach dem aktuellen Auftrag.",
+ "Queue {0}× {1} as an order of its own: the run starts it after the current order.": "{0}× {1} als eigenen Auftrag einreihen: Der Lauf startet ihn nach dem aktuellen Auftrag."
 }

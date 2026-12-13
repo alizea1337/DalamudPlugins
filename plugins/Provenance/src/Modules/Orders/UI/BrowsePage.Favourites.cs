@@ -27,6 +27,9 @@ internal sealed partial class BrowsePage
     private (string Id, string Action, DateTime Until)? armed;
     /// <summary>The favourite just copied as text (its button shows a check for a moment).</summary>
     private (string Id, DateTime Until)? copied;
+
+    /// <summary>The favourite just added to the order queue (its button shows a check for a moment).</summary>
+    private (string Id, DateTime Until)? queued;
     /// <summary>A favourite whose name takes the keyboard next frame (just saved: name it straight away).</summary>
     private string? nameFocus;
 
@@ -126,6 +129,8 @@ internal sealed partial class BrowsePage
         var updateX = x;
         x -= gap + icon;
         var copyX = x;
+        x -= gap + icon;
+        var queueX = x;
         x -= 14 * s + addW;
         var addX = x;
         x -= gap + loadW;
@@ -196,6 +201,19 @@ internal sealed partial class BrowsePage
             if (Config.Order.IsEmpty) Config.Order.Name = f.Name;
             Config.Order.Merge(Favourites.CopyLines(f.Lines));
             Changed();
+        }
+
+        // Queue: the run starts it after the current order (the Plan page shows the queue).
+        ImGui.SetCursorScreenPos(new Vector2(queueX, iy));
+        var justQueued = queued is { } q && q.Id == f.Id && DateTime.UtcNow < q.Until;
+        var waiting = Config.OrderQueue.Pending.Count(o => o.Name == f.Name);
+        if (Ui.IconButton("##favqueue" + f.Id, justQueued ? FontAwesomeIcon.Check : FontAwesomeIcon.ListOl,
+                justQueued ? L("Added to the order queue")
+                : waiting > 0 ? L($"Add it to the order queue again (it is there {waiting} times)")
+                : L("Add it to the order queue: the run starts it after the current order")))
+        {
+            Queue(f.ToOrder());
+            queued = (f.Id, DateTime.UtcNow.AddSeconds(2));
         }
 
         // Copy as Teamcraft text: one "10x Item" per line.
