@@ -76,12 +76,14 @@ public sealed class PathFollower
             var nearest = ToSegment(at, from, to);
             while (i < lines.Count && lines[i].From == to && Length(to - at) <= range)
             {
-                // A switchback can turn back towards the walker without leaving
-                // the circle. Splitting at that turn keeps the result independent
-                // of the number of floor samples on the slope.
+                // A switchback can turn within the circle. A right angle or
+                // reversal starts another pass even for a post beyond the bend.
+                // On gentler turns, look for the path coming towards us again.
                 var towards = Flat(at - to);
+                var incoming = Flat(to - from);
                 var outgoing = Flat(lines[i].To - to);
-                if (Vector3.Dot(towards, Flat(to - from)) <= 0 && Vector3.Dot(towards, outgoing) > 0) break;
+                if (Vector3.Dot(incoming, outgoing) <= 0
+                    || Vector3.Dot(towards, incoming) <= 0 && Vector3.Dot(towards, outgoing) > 0) break;
                 var here = ToSegment(at, to, lines[i].To);
                 if (Flat(here - nearest).LengthSquared() < MinSegmentSquared && MathF.Abs(here.Y - nearest.Y) >= height) break;
                 if (Flat(here - at).LengthSquared() < Flat(nearest - at).LengthSquared()) nearest = here;

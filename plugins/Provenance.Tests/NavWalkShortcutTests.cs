@@ -1633,6 +1633,12 @@ public class NavWalkShortcutTests
     [InlineData(true, .5f, 0, true, .7f)]
     [InlineData(false, 0, 4, true, .7f)]
     [InlineData(true, 0, 4, true, .7f)]
+    [InlineData(false, .5f, 0, true, .81f)]
+    [InlineData(true, .5f, 0, true, .81f)]
+    [InlineData(false, 0, 4, true, .81f)]
+    [InlineData(true, 0, 4, true, .81f)]
+    [InlineData(false, .5f, 0, false, 2.1f)]
+    [InlineData(true, 0, 4, false, 2.1f)]
     public void ATightSwitchbackCanReturnOnAnotherFloorWithoutLeavingReach(bool reverse, float z, float y, bool blocks, float x = 0)
     {
         Vector3[] ramp = [new(-10, 0, 0), new(.8f, 0, 0), new(.8f, 4, .5f), new(-10, 4, .5f)];
