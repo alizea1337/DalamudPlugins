@@ -106,12 +106,13 @@ internal sealed class HuntingCredit(int initial, int needed)
         if (kills > Count)
         {
             Count = kills.Value;
-            atLastCredit = fights;
+            // The log can credit the kill before the hunter sees the corpse. Take the baseline after loot.
+            atLastCredit = engaged ? null : fights;
             if (changed.HasValue) changed = now;
         }
         if (Count == needed) return HuntingState.Credited;
         if (fights == null) return HuntingState.Working; // Travel only, or waiting for the last fight to settle.
-        atLastCredit ??= fights;
+        if (!engaged) atLastCredit ??= fights;
         return fights - atLastCredit >= 2 || now - changed >= TimeSpan.FromMinutes(6)
             ? HuntingState.Stalled : HuntingState.Working;
     }

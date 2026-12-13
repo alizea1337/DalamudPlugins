@@ -203,6 +203,19 @@ public sealed class HuntingLogTests
     }
 
     [Fact]
+    public void CreditJustBeforeTheCorpseIsSeenDoesNotUseOneOfTheTwoUncreditedFights()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var guard = new HuntingCredit(0, 3);
+        Assert.Equal(HuntingState.Working, guard.Check(1, 0, now, engaged: true));
+        Assert.Equal(HuntingState.Working, guard.Check(1, null, now, engaged: true));
+        Assert.Equal(HuntingState.Working, guard.Check(1, 1, now));
+        Assert.Equal(HuntingState.Working, guard.Check(1, 2, now));
+        Assert.Equal(HuntingState.Stalled, guard.Check(1, 3, now));
+        Assert.Equal(HuntingState.Stalled, guard.Check(1, 2, now.AddMinutes(6), engaged: true));
+    }
+
+    [Fact]
     public void CreditDuringLootAppliesToTheFightThatJustFinished()
     {
         var now = DateTimeOffset.UnixEpoch;
