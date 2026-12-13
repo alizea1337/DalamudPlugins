@@ -792,9 +792,11 @@ internal sealed unsafe class Gatherer
             CheckFromAir(me);
             return;
         }
-        if (visit?.OpensAt is { } opens && opens > GameState.ScheduleNow)
+        var schedule = GameState.ScheduleNow;
+        if (visit?.OpensAt is { } opens && opens > schedule)
         {
-            Status = L($"Waiting for {Catalog.ItemName(current!.Value.ItemId)}. The node opens at {opens.LocalDateTime:g} local time.");
+            var local = ScheduleClock.Translate(opens, schedule, DateTimeOffset.UtcNow);
+            Status = L($"Waiting for {Catalog.ItemName(current!.Value.ItemId)}. The node opens at {local?.LocalDateTime:g} local time.");
             Wait(0.5);
             return;
         }
@@ -806,11 +808,10 @@ internal sealed unsafe class Gatherer
             live ??= LiveNode(includeSkipped: true);
             var stand = Catalog.Gather.StandFor(spot.Point, spot.At);
             var reached = Services.ClientState.TerritoryType == node!.TerritoryId && Vector3.Distance(me.Position, stand) <= NodeHere;
-            var now = GameState.ScheduleNow;
-            if (!Eorzea.IsUp(node.Mask, now)) { LeaveClosedWindow(); return; }
+            if (!Eorzea.IsUp(node.Mask, schedule)) { LeaveClosedWindow(); return; }
             var skippedUntil = live != null && skipNodes.TryGetValue(live.GameObjectId, out var until) ? until : (DateTime?)null;
-            switch (TimedWindows.Arrival(node, spot, now, reached, live == null ? null : Across(live.Position, me.Position),
-                ScheduleClock.Translate(skippedUntil, DateTimeOffset.UtcNow, now)))
+            switch (TimedWindows.Arrival(node, spot, schedule, reached, live == null ? null : Across(live.Position, me.Position),
+                ScheduleClock.Translate(skippedUntil, DateTimeOffset.UtcNow, schedule)))
             {
                 case SpotArrival.WaitForNode:
                     WaitForSkippedNode();
@@ -1431,7 +1432,7 @@ internal sealed unsafe class Gatherer
         if (NextTimedWindow(item => HasTimedPoint(item, job)) is { } next && TimedRotationNeed(next.ItemId, (int)p.MaxGp) is { } need)
         {
             reserve = TimedGpReserve.Decide(true, next.OpensIn, need, gp, (int)p.MaxGp);
-            var opens = (GameState.ScheduleNow + (next.OpensIn > TimeSpan.Zero ? next.OpensIn : TimeSpan.Zero)).LocalDateTime.ToString("t", Culture);
+            var opens = (now + (next.OpensIn > TimeSpan.Zero ? next.OpensIn : TimeSpan.Zero)).ToLocalTime().ToString("t", Culture);
             note = reserve.Kind switch
             {
                 ReserveKind.Kept => L($"keeping {reserve.Kept} GP for the timed node at {opens}"),

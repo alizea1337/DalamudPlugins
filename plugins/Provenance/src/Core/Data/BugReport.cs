@@ -45,12 +45,14 @@ internal static class BugReport
 
         var catalog = core.Plans.Catalog;
         string Name(uint id) => catalog?.ItemName(id) ?? "item " + id;
-        var now = DateTimeOffset.UtcNow;
 
         Line("Provenance bug report");
         Part("The header", () =>
         {
-            Line($"Version {CoreContext.Version}, game language {Services.ClientState.ClientLanguage}, made {DateTime.Now:yyyy-MM-dd HH:mm} local ({now:HH:mm} UTC), Eorzea {EorzeaTime(now)}");
+            var now = DateTimeOffset.UtcNow;
+            var schedule = GameState.ScheduleNow;
+            Line($"Version {CoreContext.Version}, game language {Services.ClientState.ClientLanguage}, made {now.LocalDateTime:yyyy-MM-dd HH:mm} local ({now:HH:mm:ss} UTC)");
+            Line($"Schedule {schedule:yyyy-MM-dd HH:mm:ss} UTC, offset from PC {schedule.ToUnixTimeSeconds() - now.ToUnixTimeSeconds():+0;-0;0}s, Eorzea {EorzeaTime(schedule)}");
             Line("No character name, world or retainer names are in this report.");
             Line($"Interface scale {core.Config.Window.Scale}%, text size {core.Config.Window.TextScale}%, Dalamud scale {Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale:0.00}; fonts: {UI.Ui.F.Describe()}");
             var colors = core.Config.Window.ActiveColors();

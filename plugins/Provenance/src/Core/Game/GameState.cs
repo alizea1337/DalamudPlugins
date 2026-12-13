@@ -25,18 +25,13 @@ internal static unsafe class GameState
         Services.Condition[ConditionFlag.BoundByDuty56] || Services.Condition[ConditionFlag.BoundByDuty95];
 
     // Take one snapshot on the framework thread. Forecasts and planners only read the published value.
-    private static long scheduleSeconds;
-    public static void SampleSchedule(bool loggedIn) => System.Threading.Volatile.Write(ref scheduleSeconds,
-        loggedIn ? FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.GetServerTime() : 0);
-    public static DateTimeOffset ScheduleNow => Logic.Timing.ScheduleClock.At(
-        System.Threading.Volatile.Read(ref scheduleSeconds), DateTimeOffset.UtcNow);
+    private static readonly Logic.Timing.ScheduleClock Schedule = new();
+    public static void SampleSchedule(bool loggedIn) => Schedule.Sample(loggedIn,
+        loggedIn ? FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.GetServerTime() : 0, DateTimeOffset.UtcNow);
+    public static DateTimeOffset ScheduleNow => Schedule.At(DateTimeOffset.UtcNow);
 
-    /// <summary>Server time (Unix seconds), or the PC's clock when the game has none.</summary>
-    public static long ServerTime()
-    {
-        var t = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.GetServerTime();
-        return t > 0 ? t : DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-    }
+    /// <summary>The same frame's schedule in Unix seconds, with a local fallback until the first reading.</summary>
+    public static long ServerTime() => ScheduleNow.ToUnixTimeSeconds();
 
     /// <summary>In the crafting stance (recipe log open or crafting).</summary>
     public static bool InCraftingStance

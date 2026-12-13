@@ -1,12 +1,30 @@
 using System;
+using System.Threading;
 
 namespace Provenance.Core.Logic.Timing;
 
 /// <summary>Game windows follow server time. Retain the duration when passing a deadline to a local timer.</summary>
-internal static class ScheduleClock
+internal sealed class ScheduleClock
 {
-    public static DateTimeOffset At(long seconds, DateTimeOffset fallback)
-        => seconds is >= 1_000_000_000 and < 253_370_764_800 ? DateTimeOffset.FromUnixTimeSeconds(seconds) : fallback;
+    private long? offset;
+    private long published;
+
+    // Framework thread only. A missing reading while loading keeps the offset, logout clears it.
+    public void Sample(bool loggedIn, long seconds, DateTimeOffset local)
+    {
+        var pc = local.ToUnixTimeSeconds();
+        if (!loggedIn) offset = null;
+        else if (Valid(seconds)) offset = seconds - pc;
+        Volatile.Write(ref published, pc + offset ?? 0);
+    }
+
+    public DateTimeOffset At(DateTimeOffset local)
+    {
+        var seconds = Volatile.Read(ref published);
+        return Valid(seconds) ? DateTimeOffset.FromUnixTimeSeconds(seconds) : local;
+    }
+
+    private static bool Valid(long seconds) => seconds is >= 1_000_000_000 and < 253_370_764_800;
 
     // A cached absolute opening from a different clock can be in the future after a correction.
     public static bool Fresh(DateTimeOffset sample, DateTimeOffset now, TimeSpan elapsed, TimeSpan lifetime)

@@ -557,8 +557,8 @@ public sealed class Plugin : IDalamudPlugin
         Core.Game.FrameLag.Note(framework.UpdateDelta);
         try
         {
+            GameState.SampleSchedule(Services.ClientState.IsLoggedIn);
             var player = Services.Objects.LocalPlayer;
-            GameState.SampleSchedule(player != null);
             Core.Workers.Combat.BasicCombo.Memory.Observe(player?.ClassJob.RowId ?? 0, player is { IsDead: false });
             var pause = TickPause();
             GameState.AreaLoads.Observe(pause.Loading);
