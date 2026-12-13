@@ -500,12 +500,17 @@ internal sealed unsafe class Crafter
 
     // ------------------------------------------------------------------ steps
 
-    private void ArchiveFinishedRecipe()
+    private void ArchiveFinishedRecipe(bool failing = false)
     {
         if (Current == null || Handoff != CraftHandoff.FinishRecipe) return;
         History.Add((Current, doneThisJob, null));
         Current = null;
-        core.Config.Save();
+        try { core.Config.Save(); }
+        catch (Exception e) when (failing)
+        {
+            // A second error must not hide the original failure or interrupt cleanup.
+            Services.Log.Warning("Could not save crafting settings after a failed step ({Type})", e.GetType().Name);
+        }
     }
 
     private void NextRecipe()
@@ -572,12 +577,10 @@ internal sealed unsafe class Crafter
         // Acting and WaitResult own our synthesis. The pending-result check is defensive
         // in case a future setup path reaches this guard before the window is visible.
         var ready = (repairGuard ??= new()).Check(now, result != null, Visible("Synthesis"), Visible("SynthesisSimple"),
-            Services.Condition[ConditionFlag.ExecutingCraftingAction], Handoff);
+            Services.Condition[ConditionFlag.ExecutingCraftingAction]);
         if (ready == RepairReadiness.Ready) return false;
-        if (ready is RepairReadiness.TimedOut or RepairReadiness.ArchiveAndFail)
+        if (ready == RepairReadiness.TimedOut)
         {
-            // Keep the job while a repair or handover is pending. A timeout ends that wait for good.
-            if (ready == RepairReadiness.ArchiveAndFail) ArchiveFinishedRecipe();
             Fail(L("A synthesis is still open. Finish it before starting again."));
             return true;
         }
@@ -2290,6 +2293,8 @@ internal sealed unsafe class Crafter
 
     private void Fail(string message, bool reviewResult = false)
     {
+        // A final repair or handover can fail after the last result was confirmed.
+        ArchiveFinishedRecipe(failing: true);
         EndLanding();
         extraction.Cancel();
         EndResultWatch();

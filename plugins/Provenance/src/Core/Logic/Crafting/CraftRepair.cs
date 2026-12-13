@@ -4,7 +4,7 @@ namespace Provenance.Core.Logic.Crafting;
 
 internal enum RepairStep { Ready, Repair, NextRecipe, Warn, Fail, Wait, ArchiveAndPause }
 internal enum CraftHandoff { Continue, FinishRecipe, Pause }
-internal enum RepairReadiness { Ready, Wait, TimedOut, ArchiveAndFail }
+internal enum RepairReadiness { Ready, Wait, TimedOut }
 
 internal sealed class CraftRepair
 {
@@ -52,8 +52,7 @@ internal sealed class CraftRepair
     public static RepairStep Failure(bool recipeDone) => recipeDone ? RepairStep.Warn : RepairStep.Fail;
 
     // Crafting stance alone also covers the idle notebook, which can safely close for a repair.
-    public RepairReadiness Check(DateTime now, bool pending, bool synthesis, bool quick, bool executing,
-        CraftHandoff handoff = CraftHandoff.Continue)
+    public RepairReadiness Check(DateTime now, bool pending, bool synthesis, bool quick, bool executing)
     {
         if (pending || synthesis || quick || executing)
         {
@@ -61,7 +60,6 @@ internal sealed class CraftRepair
             resumeAt = now.AddSeconds(0.6);
         }
         if (now >= resumeAt) return RepairReadiness.Ready;
-        if (now < giveUpAt) return RepairReadiness.Wait;
-        return handoff == CraftHandoff.FinishRecipe ? RepairReadiness.ArchiveAndFail : RepairReadiness.TimedOut;
+        return now < giveUpAt ? RepairReadiness.Wait : RepairReadiness.TimedOut;
     }
 }

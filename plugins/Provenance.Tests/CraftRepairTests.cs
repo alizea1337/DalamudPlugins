@@ -23,22 +23,20 @@ public sealed class CraftRepairTests
     }
 
     [Theory]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(false, false, true)]
-    public void A_blocked_handover_keeps_the_job_until_timeout_then_archives_only_the_confirmed_recipe(bool synthesis, bool quick, bool executing)
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(false, false, false, true)]
+    public void A_blocked_synthesis_times_out_at_the_original_five_minute_deadline(bool pending, bool synthesis, bool quick, bool executing)
     {
         var guard = new CraftRepair();
-        var finished = CraftRepair.Handoff(2, 2, pauseRequested: true);
-        RepairReadiness Check(DateTime now, CraftHandoff handoff)
-            => guard.Check(now, false, synthesis, quick, executing, handoff);
+        RepairReadiness Check(DateTime now) => guard.Check(now, pending, synthesis, quick, executing);
 
         var deadline = Start.AddMinutes(5);
-        Assert.Equal(RepairReadiness.Wait, Check(Start, finished));
-        Assert.Equal(RepairReadiness.Wait, Check(deadline.AddMilliseconds(-1), finished));
-        Assert.Equal(RepairReadiness.ArchiveAndFail, Check(deadline, finished));
-        Assert.Equal(RepairReadiness.TimedOut, Check(deadline, CraftRepair.Handoff(1, 2, pauseRequested: true)));
-        Assert.Equal(RepairReadiness.TimedOut, Check(deadline, CraftRepair.Handoff(2, null, pauseRequested: true)));
+        Assert.Equal(RepairReadiness.Wait, Check(Start));
+        Assert.Equal(RepairReadiness.Wait, Check(deadline.AddMilliseconds(-1)));
+        Assert.Equal(RepairReadiness.TimedOut, Check(deadline));
+        Assert.Equal(RepairReadiness.TimedOut, Check(deadline.AddSeconds(1)));
     }
 
     [Fact]
@@ -119,12 +117,19 @@ public sealed class CraftRepairTests
         var now = Start;
         var leave = true;
         var next = CraftRepair.Next(20, 20, recipeDone: true);
-        bool Busy() => guard.Check(now, false, true, false, false) != RepairReadiness.Ready;
+        var checks = 0;
+        bool Busy()
+        {
+            checks++;
+            return guard.Check(now, false, true, false, false) != RepairReadiness.Ready;
+        }
+
         Assert.Equal(RepairStep.Wait, CraftRepair.AfterCraft(next, true, leave, Busy));
+        Assert.Equal(1, checks);
         now = Start.AddMinutes(5);
         leave = CraftRepair.KeepHandover(leave, stopping: true, finishing: true);
         Assert.Equal(RepairStep.ArchiveAndPause, CraftRepair.AfterCraft(next, true, leave, Busy));
-        Assert.Equal(RepairReadiness.TimedOut, guard.Check(now, false, true, false, false));
+        Assert.Equal(1, checks);
     }
 
     [Fact]
