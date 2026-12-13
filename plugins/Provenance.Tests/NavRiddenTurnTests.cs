@@ -846,6 +846,55 @@ public class NavRiddenTurnTests
     }
 
     [Fact]
+    public void AStalledShortcutApproachAsksOnceForTheUncutWayAndKeepsItForThisTrip()
+    {
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, false, 16);
+        var trip = new Trip(request, seed: 1, openAhead: null, exact: true);
+        trip.Planned(plan, 0);
+        // The post catches the mount one yalm before the first bend. Never move or turn it past the post.
+        TripSense At(int frame) => new(frame / 8.0, new(0, 0, Math.Min(frame * 2, 14)), 0, true, false, false, false);
+        for (var i = 0; i < 7; i++) trip.Tick(At(i));
+        for (var i = 7; i < 15; i++) Assert.True(trip.Tick(At(i)).Creep);
+        var order = trip.Tick(At(15));
+        Assert.True(order.Replan);
+        Assert.False(order.Move);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.True(trip.Variation.TakeBest);
+        Assert.False(trip.Tick(At(16)).Replan);
+
+        // A new plan from here could cut across the same obstacle. Keep both original corners
+        // through a replay of the recovery and on later map changes, but only on this trip.
+        var from = At(16).Position;
+        Vector3[] around = [from, from + new Vector3(1, 0, -4), request.To + new Vector3(-1, 0, -4), request.To];
+        var maps = new NavWallOffsetTests.CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [around[1]],
+            Fits = _ => false,
+        };
+        var remaining = request with { From = from };
+        var replay = TripReplay.Read(TripReplay.Arguments(133, remaining, trip.Variation, null).Split(' '));
+        var recovery = Plan(maps, remaining, 16, replay.Variation);
+        Assert.Contains(around[1], Assert.Single(recovery.Legs).Points);
+        trip.Planned(recovery, At(17).Time);
+        Assert.False(trip.Variation.TakeBest);
+        Assert.False(trip.NoHeadway);
+        Assert.Contains(around[1], Assert.Single(Plan(maps, remaining, 16, trip.Variation).Legs).Points);
+        Assert.DoesNotContain(around[1], Assert.Single(Plan(maps, remaining, 16).Legs).Points);
+    }
+
+    [Fact]
+    public void TheHeldFrameBetweenTwoShortcutBendsIsNotEvidenceOfGettingStuck()
+    {
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, true, 16);
+        var probes = 0;
+        var trip = new Trip(request, seed: 1, openAhead: (_, _) => { probes++; return true; }, exact: true);
+        var rider = Ride(trip, plan, request, 16, 5);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Contains(rider.Frames, f => f.Phase == TripPhase.Walk && !f.Order.Move);
+        Assert.Equal(rider.Frames.Count(f => f.Order.Underway()), probes);
+    }
+
+    [Fact]
     public void ABevelledCornerWithNoRoomShownIsNeverCutOnTheSafeCutAlone()
     {
         // The map's bevel: a 90-degree corner cut into two of 45 half a yalm apart, joined into one to turn at. The safe cut is safe only

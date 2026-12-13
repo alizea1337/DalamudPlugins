@@ -89,7 +89,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     public static readonly IReadOnlySet<string> Options = new HashSet<string>
     {
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
-        "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--drop-extra", "--bow-side", "--raise",
+        "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--no-shortcuts", "--drop-extra", "--bow-side", "--raise",
         "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing", "--end-range", "--blocked-end", "--blocked-landing",
         "--refused-landing", "--refused-before", "--refused-known", "--occupied", "--ride-follows", "--through", "--rise", "--floor-hint",
     };
@@ -124,6 +124,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             parts.Add(keep.ToString().ToLowerInvariant());
         }
         if (variation.TakeBest) parts.Add("--best");
+        if (variation.SkipShortcuts) parts.Add("--no-shortcuts");
         if (variation.BowSide is { } side)
         {
             parts.Add("--bow-side");
@@ -357,7 +358,8 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         Vector3? refusedBefore = Value("--refused-before") is { } beforeText ? ReadSpot(beforeText, "--refused-before") : null;
         return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact"))
             {
-                Keep = keep, Through = through, TakeBest = Has("--best"), BowSide = bowSide, Raise = raise, RaisedBy = raisedBy, EndSpot = endSpot, Landing = landing,
+                Keep = keep, Through = through, TakeBest = Has("--best"), SkipShortcuts = Has("--no-shortcuts"),
+                BowSide = bowSide, Raise = raise, RaisedBy = raisedBy, EndSpot = endSpot, Landing = landing,
                 BlockedEnd = blockedEnd, BlockedLanding = blockedLanding, RefusedLanding = refusedLanding, RefusedBefore = refusedBefore,
                 RefusedKnown = Values("--refused-known").Select(text => ReadSpot(text, "--refused-known")).ToArray() is { Length: > 0 } known ? known : null,
             },

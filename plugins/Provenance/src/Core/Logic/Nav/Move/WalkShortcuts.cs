@@ -33,7 +33,7 @@ internal static class WalkShortcuts
         bool finishOnly = false)
     {
         // Only ordinary walks. Preserve alternative routes, crossings, run-ups, ledges and exact approaches.
-        if (kind != RouteKind.Ground || plan.Through != null || variation.Through != null || plan.StuckYalms > 0
+        if (variation.SkipShortcuts || kind != RouteKind.Ground || plan.Through != null || variation.Through != null || plan.StuckYalms > 0
             || plan.Legs is not [{ Kind: LegKind.Walk, Crossing: null, Drop: < 0 } leg]
             || leg.Pinned.Count > 0 && (!finishOnly || leg.ShortcutStarts == null)) return plan;
         var points = leg.Points;

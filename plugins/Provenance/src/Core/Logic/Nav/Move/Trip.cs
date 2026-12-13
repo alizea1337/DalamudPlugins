@@ -374,7 +374,7 @@ public sealed partial class Trip
     public TripVariation Variation => variation with
     {
         Keep = stuckReplan ? null : PassedThrough() ? Plain(Chosen) : Chosen, Through = stuckReplan || PassedThrough() ? null : through,
-        TakeBest = stuckReplan, BowSide = bowSide, Raise = raise,
+        TakeBest = stuckReplan, SkipShortcuts = shortcutBlocked, BowSide = bowSide, Raise = raise,
         RaisedBy = RaisedNow(), EndSpot = endSpot, Landing = landing, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
         RefusedLanding = refusedLanding, RefusedBefore = refusedBefore, RefusedKnown = refusedKnown,
     };
@@ -456,6 +456,7 @@ public sealed partial class Trip
     private readonly TripVariation variation;
     /// <summary>The re-plan under way follows getting stuck (a step aside).</summary>
     private bool stuckReplan;
+    private bool shortcutBlocked;
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
     private int asides;
@@ -1381,10 +1382,19 @@ public sealed partial class Trip
                     (shortStepSince, shortStepCorner, shortStepGap) = (s.Time, f.Next, gap);
                 if (s.Time - shortStepSince >= 1)
                 {
+                    if (approachBevel && !shortcutBlocked)
+                    {
+                        // The shortcut may pass too close to a post. Try the original way once
+                        // from here, without spending the ordinary step-aside recovery.
+                        shortcutBlocked = stuckReplan = true;
+                        Enter(TripPhase.Replanning, s.Time);
+                        replanAsked = false;
+                        return Replanning(s);
+                    }
                     NoHeadway = true;
                     // A fresh plan may choose a different end spot. At a blocked corner let
                     // NavEndRule use its no-headway recovery instead of asking for the same route.
-                    Fail(L("Took too long to get there."), retryable: correctSpot);
+                    Fail(L("Took too long to get there."), retryable: correctSpot || approachBevel);
                     return TripOrder.Still();
                 }
                 Frame(s);
@@ -1419,9 +1429,9 @@ public sealed partial class Trip
                 || moved.LengthSquared() > 16f * 16f) observedRecovery = null;
         }
         var order = ramped ?? SteerToCorner(s, f, to, wanted, approachBevel);
-        if (order.Creep)
+        if (order.Creep || approachBevel && !order.Move)
         {
-            // Creeping round on the spot: no headway is expected, so the guard has no evidence here.
+            // Neither a standing turn nor its final held frame is evidence of getting stuck.
             guard.Hold(s.Time);
             groundObservableSince = s.Time;
             return order;

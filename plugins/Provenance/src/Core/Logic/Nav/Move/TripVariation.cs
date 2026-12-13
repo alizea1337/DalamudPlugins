@@ -57,6 +57,9 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     /// </summary>
     public bool TakeBest { get; init; }
 
+    /// <summary>A shortcut caught the mount. Keep the map's original corners on every later plan of this trip.</summary>
+    internal bool SkipShortcuts { get; init; }
+
     /// <summary>
     /// The side the trip's bows are on, from its first plan that made one (+1 left of the way, -1 right; null before): every
     /// re-plan bows to that side too, so the line doesn't switch sides on the way (<see cref="Bows"/>).
