@@ -129,8 +129,6 @@ public sealed partial class Trip
     internal const float CreepFarthest = 0.75f;
     /// <summary>A frame longer than this in the middle of a ridden curve drops the curve (<see cref="Following"/>).</summary>
     private const double CurveHitch = 0.15;
-    // At a shortcut bend, allow for a 120 ms frame even after a shorter one.
-    private const double BevelFrame = 0.12;
     /// <summary>A leg that isn't the last ends within this; a flight that lands, within <see cref="LandArrive"/>.</summary>
     private const float LegArrive = 0.8f, LandArrive = 2f;
     /// <summary>Put down by a link further than this from where the next leg starts: the rest is worked out again.</summary>
@@ -1496,12 +1494,13 @@ public sealed partial class Trip
         var bends = legs[leg].ShortcutBends;
         if (bends.Count == 0 || !bends.Contains(path.Next) && !bends.Contains(path.Next + 1)) return false;
         if (stride > gap + CreepCorridor) return true;
-        if (rideSpeed * BevelFrame <= gap + CreepCorridor) return false;
-
-        // Start allowing for a late frame within one reach diameter. On uneven frames the last
-        // stride can underestimate the next one. Add the larger of the last two changes in stride.
+        // Allow one missed input update at the slowest of the last three frames. Short frames
+        // still give the rider enough time to steer without crawling up to the bend.
         var lastStride = rideSpeed * previousFrame;
-        var change = Math.Max(Math.Abs(stride - lastStride), Math.Abs(lastStride - rideSpeed * earlierFrame));
+        var earlierStride = rideSpeed * earlierFrame;
+        if (2 * Math.Max(stride, Math.Max(lastStride, earlierStride)) <= gap + CreepCorridor) return false;
+        // Start within one reach diameter, plus the observed change on uneven frames.
+        var change = Math.Max(Math.Abs(stride - lastStride), Math.Abs(lastStride - earlierStride));
         return gap < 2 * path.Reach + change;
     }
 

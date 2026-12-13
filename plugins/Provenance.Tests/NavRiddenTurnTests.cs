@@ -643,7 +643,7 @@ public class NavRiddenTurnTests
             var leg = Assert.Single(plan.Legs);
             Assert.Equal(4, leg.Points.Count);
             var lines = Checked(leg);
-            foreach (var fps in Enumerable.Range(5, 16).Concat([30, 60, 120]))
+            foreach (var fps in Enumerable.Range(5, 26).Concat([60, 120, 144]))
             {
                 var trip = new Trip(request, seed: 1, openAhead: null, exact: exact);
                 var rider = Ride(trip, plan, request, speed, fps);
@@ -689,17 +689,29 @@ public class NavRiddenTurnTests
         return (request, plan);
     }
 
+    // Each digest covers 261 rides from 7ee7417d, before shortcuts. Compare every frame of ordinary
+    // steering, including the 1,188 slow and uneven rides at 10–20 fps from the original regression.
     [Theory]
-    [InlineData(25f, 1.5f, true)]
-    [InlineData(25f, 1.5f, false)]
-    [InlineData(38f, 0.5f, true)]
-    [InlineData(45f, 1.5f, true)]
-    public void OrdinaryBevelsKeepTheirTurnInAcrossSlowAndUnevenFrames(float degrees, float gap, bool room)
+    [InlineData(25f, 0.5f, true, "9F128D868EB5274CD6FF337D66D0F389950C051EE4D8AC889C71F44E89D9D9E6")]
+    [InlineData(25f, 0.5f, false, "7FBA87A779A4783232BA49CCC700255ABFF95156E0E7B92472E4BA326755C7BC")]
+    [InlineData(25f, 1.5f, true, "BD5FB78B17F8BF30388B76CE1C1B0C292147ACC01E79ED80CFCB1437B1B4643B")]
+    [InlineData(25f, 1.5f, false, "C8604595219323E75561386A7A41C699A29FCE6CE9962C1A2FABC50287064AF3")]
+    [InlineData(38f, 0.5f, true, "7CBA2A173E270CB004BCA3499380B031979B700C2577549FB68A56E95FFB938A")]
+    [InlineData(38f, 0.5f, false, "BDE13D13F200DD0B07C319CF375B15F6EEDC718416EB8223AE6D6E47C196DB3E")]
+    [InlineData(38f, 1.5f, true, "6C2BE87D4ED25C4A549534EE2889CEDEB200E6567CA0B7F28A160B6F51978B0F")]
+    [InlineData(38f, 1.5f, false, "CA86EF3E0F8F2D080E7B3166CF73478B10A6B136AEAA21709BA998E79E44BF56")]
+    [InlineData(45f, 0.5f, true, "5D48A0F118ED1AFA023775592E2C3B4EE669F8DFC5AAEDC1D0E01F5B196BCF19")]
+    [InlineData(45f, 0.5f, false, "3D1CD01372F154B5E371D46EA5E793471F12589E72887EE6F4B1D81008E63EBB")]
+    [InlineData(45f, 1.5f, true, "909D2618D41CEFA4D3283739A988B64A4057E5582045743FBD0E64EC8A0C8A1C")]
+    [InlineData(45f, 1.5f, false, "8249A3311BA429878E51849F8FFA967A643D0F937C8EC88B732D70BAAB26CECA")]
+    public void OrdinaryBevelsKeepTheirTurnInAcrossSlowAndUnevenFrames(float degrees, float gap, bool room, string expected)
     {
+        using var frames = new System.IO.MemoryStream();
+        using var trace = new System.IO.BinaryWriter(frames);
         foreach (var speed in new[] { 9f, 12f, 16f })
         {
             var (request, plan) = OrdinaryBevel(degrees, gap, speed, room);
-            foreach (var fps in Enumerable.Range(10, 11))
+            foreach (var fps in Enumerable.Range(5, 26).Concat([60, 120, 144]))
             foreach (var mode in new[] { "steady", "jitter", "hitch" })
             {
                 var trip = new Trip(request, seed: 1, openAhead: null, exact: true);
@@ -716,10 +728,22 @@ public class NavRiddenTurnTests
                 var rider = Ride(trip, plan, request, speed, fps, frameTime: FrameTime);
                 Assert.Equal(TripPhase.Done, trip.Phase);
                 var stops = Stops(rider, request.To);
-                if (room) Assert.Empty(stops);
-                else Assert.InRange(stops.Count, 0, 1); // No second stop at the gentle exit.
+                if (room && (fps >= 7 || mode == "jitter")) Assert.Empty(stops);
+                if (!room && degrees <= 40) Assert.InRange(stops.Count, 0, 1);
+                trace.Write(stops.Count);
+                trace.Write(rider.Frames.Count);
+                foreach (var f in rider.Frames)
+                {
+                    trace.Write(f.At.X);
+                    trace.Write(f.At.Z);
+                    trace.Write(f.Order.Heading);
+                    trace.Write(f.Order.Move);
+                    trace.Write(f.Order.Creep);
+                }
             }
         }
+        var actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(frames.ToArray()));
+        Assert.Equal(expected, actual);
     }
 
     [Fact]
@@ -892,6 +916,34 @@ public class NavRiddenTurnTests
         Assert.Equal(TripPhase.Done, trip.Phase);
         Assert.Contains(rider.Frames, f => f.Phase == TripPhase.Walk && !f.Order.Move);
         Assert.Equal(rider.Frames.Count(f => f.Order.Underway()), probes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ShortRidingFramesNeedNoReducedInputOnTheApproachToAShortcutBend(bool room)
+    {
+        foreach (var reverse in new[] { false, true })
+        {
+            var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, room, reverse, 16);
+            var leg = Assert.Single(plan.Legs);
+            foreach (var fps in new[] { 60, 120, 144, 240 })
+            {
+                var trip = new Trip(request, seed: 1, openAhead: null, exact: true);
+                var rider = Ride(trip, plan, request, 16, fps);
+                Assert.Equal(TripPhase.Done, trip.Phase);
+                Assert.InRange(Worst(rider, Checked(leg)), 0, GroundSettings.Game.AgentRadius);
+                var slow = rider.Frames.Where(f => f.Phase == TripPhase.Walk && !f.Order.Underway()).ToArray();
+                if (room) Assert.Empty(slow);
+                else
+                {
+                    Assert.NotEmpty(slow);
+                    // The mount must still turn at a blocked bend, but need never brake on the straight.
+                    Assert.All(slow, f => Assert.True(Vector3.Distance(f.At, leg.Points[1]) <= 0.6f
+                        || Vector3.Distance(f.At, leg.Points[2]) <= 0.6f, $"Unexpected slow step at {f.At} at {fps} fps"));
+                }
+            }
+        }
     }
 
     [Fact]
