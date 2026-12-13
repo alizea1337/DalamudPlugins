@@ -31,7 +31,8 @@ internal sealed class TeleportTicket(long started, uint previous, uint issued)
             else if (castSeen)
             {
                 stoppedAt ??= now;
-                if (now - stoppedAt >= 5_000) return TicketStep.Interrupted;
+                // Allow the teleport animation and a slow zone server before declaring the cast lost.
+                if (now - stoppedAt >= 15_000) return TicketStep.Interrupted;
             }
             return TicketStep.Travelling;
         }

@@ -65,7 +65,7 @@ public class TeleportTicketTests
     }
 
     [Fact]
-    public void AnsweredTicketStopsFiveSecondsAfterTheCastEndsWithoutALoad()
+    public void AnsweredTicketStopsFifteenSecondsAfterTheCastEndsWithoutALoad()
     {
         var request = new TeleportTicket(0, 0, 42);
         Assert.Equal(TicketStep.Ask, request.Observe(30, true, false, false, 42, 42, Prompt, Known));
@@ -77,9 +77,28 @@ public class TeleportTicketTests
         Assert.Equal(TicketStep.Travelling, Tick(9_500, true)); // A flicker is not an interruption.
         Assert.Equal(TicketStep.Travelling, Tick(15_000, false));
         Assert.Equal(TicketStep.Travelling, Tick(19_999, false));
-        Assert.Equal(TicketStep.Interrupted, Tick(20_000, false));
+        Assert.Equal(TicketStep.Travelling, Tick(20_000, false));
+        Assert.Equal(TicketStep.Travelling, Tick(21_000, false)); // A slow server can still start the load.
+        Assert.Equal(TicketStep.Travelling, Tick(29_999, false));
+        Assert.Equal(TicketStep.Interrupted, Tick(30_000, false));
         Assert.True(request.Asked);
-        Assert.Equal(TicketStep.Interrupted, request.Observe(20_100, true, false, false, 42, 42, Prompt, Known, true));
+        Assert.Equal(TicketStep.Interrupted, request.Observe(30_100, true, false, false, 42, 42, Prompt, Known, true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADelayedOrMissingCastKeepsTheFortyFiveSecondLimitFromTheAnswer(bool cast)
+    {
+        var request = new TeleportTicket(0, 0, 42);
+        Assert.Equal(TicketStep.Ask, request.Observe(100, true, false, false, 42, 42, Prompt, Known));
+        TicketStep Tick(long now, bool casting) => request.Observe(now, false, casting, false, 0, 0, null, Known);
+        Assert.Equal(TicketStep.Travelling, Tick(5_000, false));
+        Assert.Equal(TicketStep.Travelling, Tick(35_000, cast));
+        Assert.Equal(TicketStep.Travelling, Tick(40_000, false));
+        Assert.Equal(TicketStep.Travelling, Tick(49_999, false));
+        Assert.Equal(TicketStep.Timeout, Tick(50_000, false));
+        Assert.True(request.Asked);
     }
 
     [Fact]
