@@ -74,6 +74,15 @@ internal sealed class LogbookModule : IModule, IFrameObserver
         return Hunting.Pick(view, target, area, fight) ?? Run.Start(LogKind.Hunting);
     }
 
+    /// <summary>Every target of the book's current rank the job can hunt, one after another.</summary>
+    public string? StartHuntAll(HuntingView view)
+    {
+        if (Run.Active) return Run.BusyMessage;
+        if (!LogbookCharacter.Ready || character != Services.PlayerState.ContentId)
+            return L("Wait for your character to finish loading.");
+        return Hunting.PickAll(view) ?? Run.Start(LogKind.Hunting);
+    }
+
     public void Watch(LogKind kind)
     {
         watched = kind;

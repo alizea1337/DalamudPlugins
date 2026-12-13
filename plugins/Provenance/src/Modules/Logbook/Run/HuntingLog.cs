@@ -26,6 +26,9 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
     private DateTime nextRead;
     private uint company;
     private HuntingView? picked;
+    /// <summary>The whole book's current rank, target after target, instead of one picked target.</summary>
+    private bool whole;
+    private readonly Dictionary<uint, (HuntingTarget Target, HuntingArea Area)> wholeTargets = new();
     private HuntingTarget? target;
     private HuntingArea? area;
     private bool hunt;
@@ -37,7 +40,8 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
 
     public IReadOnlyList<HuntingView> Views { get; private set; } = [];
     public int CurrentSlot { get; private set; }
-    public bool SingleTarget => true;
+    public bool SingleTarget => !whole;
+    public string? DoneText => whole ? L("Every target Provenance can hunt in this log is done. Dungeon and FATE targets stay with you.") : null;
     public bool Finished { get; private set; }
     public string? Failure { get; private set; }
     public string Status { get; private set; } = "";
@@ -82,7 +86,35 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         target = selected;
         area = destination;
         hunt = fight;
+        whole = false;
         return Blocker(out _);
+    }
+
+    /// <summary>Every target of the book's current rank that the job can hunt, one after another (the log moves on by itself).</summary>
+    public string? PickAll(HuntingView view)
+    {
+        if (!LogbookCharacter.Ready || !books.Any(b => ReferenceEquals(b, view.Book)) || view.Rank == null)
+            return L("Check the Hunting Log before setting out.");
+        if (view.Job == 0) return L("Equip a suitable combat job or save a gearset for it.");
+        if (HuntingPlan.Huntable(view.Open, view.Rank, view.Job, view.Level).Count == 0)
+            return L("No target in this log can be hunted now.");
+        picked = view;
+        target = null;
+        area = null;
+        hunt = true;
+        whole = true;
+        wholeTargets.Clear();
+        return null;
+    }
+
+    /// <summary>In a whole-book hunt, the run's entry names the target: take it and its area.</summary>
+    private bool Choose(LogEntry entry)
+    {
+        if (!whole) return true;
+        if (!wholeTargets.TryGetValue(entry.Id, out var chosen)) return false;
+        target = chosen.Target;
+        area = chosen.Area;
+        return true;
     }
 
     private int? ReadCount()
@@ -105,11 +137,32 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
     }
 
     public IReadOnlyList<LogEntry> Entries(GameCatalog _)
-        => target == null || picked == null || area == null ? [] :
-            [new(target.Row * 4 + (uint)target.Index, 0, hunt ? picked.Job : 0, area.Level, target.Name)];
+    {
+        if (whole && picked != null)
+        {
+            // The log may have moved to the next rank: read the book as it is now.
+            picked = Views.FirstOrDefault(v => v.Book.Slot == picked.Book.Slot) ?? picked;
+            var list = new List<LogEntry>();
+            foreach (var (mark, place) in HuntingPlan.Huntable(picked.Open, picked.Rank, picked.Job, picked.Level))
+            {
+                var id = HuntingPlan.EntryId(mark.Target);
+                wholeTargets[id] = (mark.Target, place);
+                list.Add(new(id, 0, picked.Job, place.Level, mark.Target.Name));
+            }
+            return list;
+        }
+        return target == null || picked == null || area == null ? [] :
+            [new(HuntingPlan.EntryId(target), 0, hunt ? picked.Job : 0, area.Level, target.Name)];
+    }
 
-    public bool? Recorded(LogEntry entry) => ReadCount() is { } kills ? kills >= target!.Needed : null;
-    public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now) => new(Blocked: Blocker(out _));
+    public bool? Recorded(LogEntry entry)
+    {
+        if (!Choose(entry)) return null;
+        return ReadCount() is { } kills ? kills >= target!.Needed : null;
+    }
+
+    public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now)
+        => new(Blocked: Choose(entry) ? Blocker(out _) : L("Check the Hunting Log before setting out."));
     public bool OwnsOutput(LogOutputAction action, uint itemId) => false;
     public void StartSession(int startingGil) { } // Keep the player's selection through session start and pause.
 
@@ -117,6 +170,7 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
     {
         Failure = null;
         Finished = false;
+        if (!Choose(entry)) { Fail(L("Check the Hunting Log before setting out.")); return; }
         if (Blocker(out var count) is { } reason) { Fail(reason); return; }
         var mark = target!;
         var place = area!;
@@ -211,6 +265,8 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         picked = null;
         target = null;
         area = null;
+        whole = false;
+        wholeTargets.Clear();
     }
 
     public string Feature => "Hunting Log";

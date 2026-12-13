@@ -117,3 +117,23 @@ internal sealed class HuntingCredit(int initial, int needed)
             ? HuntingState.Stalled : HuntingState.Working;
     }
 }
+
+/// <summary>What a whole-book hunt works through: each open target with the first area this job's level can hunt it in.</summary>
+internal static class HuntingPlan
+{
+    /// <summary>The area to hunt the target in at this rank, or null when none (a dungeon, a FATE, too low, unknown).</summary>
+    public static HuntingArea? Area(HuntingTarget target, int rank, int level) => target.Areas.FirstOrDefault(a => a.CanHunt(rank, level));
+
+    /// <summary>The open targets that can be hunted now, in the log's order; none without a combat job.</summary>
+    public static IReadOnlyList<(HuntingMark Mark, HuntingArea Area)> Huntable(IReadOnlyList<HuntingMark> open, int? rank, uint job, int level)
+    {
+        if (rank is not { } r || job == 0) return [];
+        var list = new List<(HuntingMark, HuntingArea)>();
+        foreach (var mark in open)
+            if (mark.Remaining > 0 && Area(mark.Target, r, level) is { } area) list.Add((mark, area));
+        return list;
+    }
+
+    /// <summary>The log entry id the run uses for a target.</summary>
+    public static uint EntryId(HuntingTarget target) => target.Row * 4 + (uint)target.Index;
+}

@@ -20,8 +20,8 @@ namespace Provenance.Modules.Logbook.UI;
 
 internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page(core), ICompactView, IPlanSection
 {
-    private string[] Tabs => Vistas == null ? [L("Crafting"), L("Gathering"), L("Fishing"), L("Hunting Log")]
-        : [L("Crafting"), L("Gathering"), L("Fishing"), L("Hunting Log"), L("Sightseeing Log")];
+    private string[] Tabs => Vistas == null ? [L("Crafting"), L("Gathering"), L("Fishing"), L("Hunting")]
+        : [L("Crafting"), L("Gathering"), L("Fishing"), L("Hunting"), L("Sightseeing")];
 
     /// <summary>
     /// Another module's page shown as the last tab (the root hands over the Sightseeing Log; modules don't know each other).
@@ -55,7 +55,21 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
     {
         if (!Run.Active)
         {
-            if (kind == LogKind.Hunting) yield break;
+            if (kind == LogKind.Hunting)
+            {
+                var view = HuntingSelection();
+                var huntable = view == null ? 0 : HuntingPlan.Huntable(view.Open, view.Rank, view.Job, view.Level).Count;
+                yield return new(L("Hunt every target"), Ui.Kind.Primary, FontAwesomeIcon.Crosshairs, () => OnFramework(() =>
+                {
+                    startProblem = view == null ? L("Check the Hunting Log before setting out.") : module.StartHuntAll(view);
+                    if (startProblem != null) Services.Chat.PrintError("[Provenance] " + startProblem);
+                }), Enabled: huntable > 0 && !Context.Activities.AnyActive,
+                    Tooltip: view == null ? L("Open your Hunting Log in game to check this rank.")
+                    : huntable > 0 ? L($"Hunt the {huntable} targets of this rank one after another as {JobNames.Of(view.Job)}. Dungeon and FATE targets stay with you.")
+                    : view.Job == 0 ? L("Equip a suitable combat job or save a gearset for it.")
+                    : L("No target in this log can be hunted now."));
+                yield break;
+            }
             var progress = module.Preview(kind);
             var picked = kind == LogKind.Crafting ? PickedJobs : [];
             var canStart = progress != null && LogJobs.CanStart(progress, picked);
@@ -122,6 +136,15 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         DrawProgress(snapshot, width);
         DrawOptions(width);
         if (snapshot is { Missing.Count: > 0 }) DrawMissing(snapshot, width);
+    }
+
+    /// <summary>The book the Hunting tab shows (the picked one, else the current job's).</summary>
+    private HuntingView? HuntingSelection()
+    {
+        var views = module.Hunting.Views;
+        if (views.Count == 0) return null;
+        var selected = huntingSlot < 0 ? module.Hunting.CurrentSlot : huntingSlot;
+        return views.FirstOrDefault(v => v.Book.Slot == selected) ?? views[0];
     }
 
     private void DrawHunting(float width)

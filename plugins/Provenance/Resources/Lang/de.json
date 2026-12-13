@@ -5037,5 +5037,11 @@
  "The game won't let you accept \"{0}\" yet (its Accept button is greyed out). Check the quest window, then resume.": "Das Spiel lässt dich „{0}“ noch nicht annehmen (die Schaltfläche zum Annehmen ist ausgegraut). Prüfe das Questfenster und setze dann fort.",
  "Has a step for another class partway through, and the run doesn't change class inside a quest: play this one yourself": "Hat mittendrin einen Schritt für eine andere Klasse, und der Lauf wechselt innerhalb einer Quest nicht die Klasse: Spiele diese selbst",
  "That quest isn't offered any more.": "Diese Quest wird nicht mehr angeboten.",
- "Provenance can play it when one of your classes qualifies: with \"Pause for rank quests\" on, the run pauses when a daily fills the bar and offers \"Play the rank quest\".": "Provenance kann sie spielen, wenn eine deiner Klassen die Voraussetzungen erfüllt: Mit „Für Rangquests pausieren“ pausiert der Lauf, wenn eine Tagesquest die Leiste füllt, und bietet „Rangquest spielen“ an."
+ "Provenance can play it when one of your classes qualifies: with \"Pause for rank quests\" on, the run pauses when a daily fills the bar and offers \"Play the rank quest\".": "Provenance kann sie spielen, wenn eine deiner Klassen die Voraussetzungen erfüllt: Mit „Für Rangquests pausieren“ pausiert der Lauf, wenn eine Tagesquest die Leiste füllt, und bietet „Rangquest spielen“ an.",
+ "Every target Provenance can hunt in this log is done. Dungeon and FATE targets stay with you.": "Alle Ziele, die Provenance in diesem Logbuch jagen kann, sind erledigt. Ziele in Dungeons und FATEs bleiben dir überlassen.",
+ "No target in this log can be hunted now.": "Kein Ziel in diesem Logbuch kann gerade gejagt werden.",
+ "Hunting": "Bestiarium",
+ "Sightseeing": "Eorzea Incognita",
+ "Hunt every target": "Alle Ziele jagen",
+ "Hunt the {0} targets of this rank one after another as {1}. Dungeon and FATE targets stay with you.": "Jage die {0} Ziele dieses Rangs nacheinander als {1}. Ziele in Dungeons und FATEs bleiben dir überlassen."
 }

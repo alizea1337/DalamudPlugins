@@ -52,6 +52,8 @@ internal interface ILogWorker
     string? Failure { get; }
     /// <summary>A player-picked target ends at its destination or final count. Nothing else is queued.</summary>
     bool SingleTarget => false;
+    /// <summary>The worker's own line when nothing is left to start (its entries may leave out what it can't do); null: the usual.</summary>
+    string? DoneText => null;
     bool PausedAfterHunt => false;
     void ResumeHuntCheck() { }
     bool NeedsReview => false;
