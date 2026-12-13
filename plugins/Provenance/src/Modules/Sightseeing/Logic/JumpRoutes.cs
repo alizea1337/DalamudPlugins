@@ -53,8 +53,8 @@ internal static class JumpPhysics
 }
 
 /// <summary>
-/// The Sightseeing jump puzzles, keyed by the Adventure row. The four climbs are grindless autosightseeinglog's recorded
-/// routes (used with its author's written permission); its vista numbers are the sheet's row index plus one, so its
+/// The Sightseeing jump puzzles, keyed by the Adventure row. The three climbs are grindless autosightseeinglog's routes
+/// (one recorded, two scripted; used with its author's written permission); its vista numbers are the sheet's row index plus one, so its
 /// number N is our row 2162687 + N.
 /// </summary>
 internal static class JumpRoutes
@@ -237,55 +237,6 @@ internal static class JumpRoutes
         Walk(-48.33f, 107.6f, -58.36f),
     ];
 
-    private static readonly JumpStep[] RuveydahFibersRooftopGarden =
-    [
-        Walk(-92.61f, 14f, 149.47f),
-        Jump(-93.97f, 14.61f, 148.17f, 0.02f),
-        Jump(-95.24f, 15.48f, 147.02f, 0f),
-        Jump(-94.5f, 16.62f, 145.71f, 0.02f),
-        Jump(-94.56f, 17.61f, 144.06f, 0.02f),
-        Jump(-94.84f, 18.48f, 143.32f, 0f),
-        Jump(-95.68f, 19.62f, 141.76f, 0.08f),
-        Jump(-97.22f, 20.22f, 144.53f, 0.08f),
-        Jump(-97.74f, 21.9f, 146.16f, 0f),
-        Jump(-99.49f, 17.51f, 152.82f, 0.1f),
-        Walk(-102.47f, 17.74f, 151.43f),
-        Jump(-104.6f, 19.62f, 151.26f, 0.08f),
-        Walk(-108.02f, 19.4f, 154.95f),
-        Jump(-107.48f, 21.15f, 157.88f, 0.1f),
-        Jump(-108.82f, 21.98f, 159.65f, 0.08f),
-        Jump(-109.32f, 23.78f, 160.26f, 0.01f),
-        Jump(-109.86f, 25.49f, 160.13f, 0.02f),
-        Jump(-110.08f, 26.94f, 163.32f, 0.1f),
-        Jump(-110.82f, 28.25f, 164.09f, 0.02f),
-        Walk(-108.48f, 28.25f, 166.44f),
-        Jump(-108.07f, 29.64f, 166.76f, 0f),
-        Jump(-109.1f, 30.82f, 165.82f, 0.02f),
-        Jump(-111.13f, 30.82f, 163.77f, 0.08f),
-        Jump(-109.65f, 31.81f, 161.06f, 0.1f),
-        Jump(-110.19f, 33.43f, 159.93f, 0.02f),
-        Jump(-108.68f, 34.81f, 156.45f, 0.1f),
-        Jump(-105.81f, 36.46f, 153.77f, 0.2f),
-        Jump(-100.8f, 36.54f, 152.05f, 0.2f),
-        Walk(-100.75f, 36.54f, 149.71f),
-        Jump(-98.25f, 37.07f, 148.46f, 0.08f),
-        Walk(-92.01f, 37.07f, 144.02f),
-        Walk(-89.95f, 37.07f, 146.3f),
-        Jump(-88.58f, 38.16f, 144.65f, 0.02f),
-        Jump(-86.74f, 39.08f, 144.08f, 0.02f),
-        Jump(-87.55f, 40.16f, 143.36f, 0.01f),
-        Jump(-89.53f, 41.08f, 143.4f, 0.01f),
-        Walk(-92.14f, 41.08f, 141.96f),
-        Jump(-96.66f, 40.34f, 145.5f, 0.1f),
-        Walk(-97.45f, 40.34f, 146.42f),
-        Jump(-98.05f, 41.9f, 148.21f, 0.08f),
-        Jump(-99.16f, 42.9f, 148.6f, 0f),
-        Walk(-98.63f, 42.9f, 148.5f),
-        Jump(-97.51f, 44.2f, 148.27f, 0f),
-        Jump(-98.72f, 45.19f, 149.13f, 0f),
-        Jump(-99.73f, 46.33f, 147.2f, 0.08f),
-    ];
-
     private static readonly JumpStep[] Hunuiliy =
     [
         Walk(270.23f, 42.43f, -376.12f),
@@ -386,12 +337,14 @@ internal static class JumpRoutes
     {
         [Row(165)] = new(BokairoInn, Recorded: false),
         [Row(168)] = new(ShiokazeHostelry, Recorded: true),
-        [Row(263)] = new(RuveydahFibersRooftopGarden, Recorded: false),
         [Row(300)] = new(Hunuiliy, Recorded: false),
     };
 
-    /// <summary>Puzzle vistas with no recorded climb: left to the player (unless they already stand in the spot).</summary>
-    private static readonly HashSet<uint> Unrouted = [Row(35), Row(38), Row(212)];
+    /// <summary>
+    /// Puzzle vistas with no usable climb: left to the player (unless they already stand in the spot). Ruveydah Fibers (263) has a
+    /// route in grindless, but it ends on the workshops' roof 58 yalms from the vista's spot, so climbing it would gain nothing.
+    /// </summary>
+    private static readonly HashSet<uint> Unrouted = [Row(35), Row(38), Row(212), Row(263)];
 
     public static JumpRoute? For(uint adventure) => Routes.TryGetValue(adventure, out var route) ? route : null;
 

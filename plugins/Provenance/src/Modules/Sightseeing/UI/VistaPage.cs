@@ -84,7 +84,7 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * Ui.S);
                 var climb = Config.Sightseeing.ClimbJumpPuzzles;
                 if (Ui.Checkbox(L("Climb jump puzzles"), ref climb,
-                        L("Climbs the four jump puzzles Provenance has a recorded route for, jump by jump. A missed jump is tried again a few times; after that the climb is left to you. The other puzzles stay with you."),
+                        L("Climbs the jump puzzles Provenance knows a route for, jump by jump. Moving the character yourself stops the climb. A missed jump is tried again a few times; after that the climb is left to you. The other puzzles stay with you."),
                         enabled: !trip.Active))
                 {
                     Config.Sightseeing.ClimbJumpPuzzles = climb;

@@ -43,7 +43,9 @@ internal readonly record struct JumpOrder(JumpMove Move, float Heading = 0, bool
     public static readonly JumpOrder Hold = new(JumpMove.None);
 }
 
-internal enum JumpEnd { None, Top, LegFailed, TooManyMisses, Stranded, NeedsEntrance, CantDismount, TookTooLong }
+/// <summary>How a climb ended. <see cref="IntoFailed"/>: the top was reached but the walk into the vista's spot failed (a fall, a
+/// stall, the time ran out). <see cref="Mounted"/>: the character got on a mount once on foot (the player's doing).</summary>
+internal enum JumpEnd { None, Top, LegFailed, TooManyMisses, Stranded, NeedsEntrance, CantDismount, TookTooLong, IntoFailed, Mounted }
 
 /// <summary>
 /// The climb up a recorded jump puzzle, one frame at a time: walk each walk step, face and run up each jump, press Jump at
@@ -61,8 +63,11 @@ internal sealed class JumpClimb
     public const double LegLimit = 20, SettleLimit = 8, BuffLimit = 35, RecoveryLimit = 25, IntoLimit = 20, StallLimit = 2, DismountAgain = 1.5;
     public static readonly TimeSpan Limit = TimeSpan.FromMinutes(10);
 
-    /// <summary>The volume is walked into straight from the top (as grindless does) when it is no more than this far above or below.</summary>
+    /// <summary>The volume is walked into straight from the top (as grindless does) when it is no more than this far above or below; farther, the climb ends <see cref="JumpEnd.IntoFailed"/>.</summary>
     public const float IntoRise = 6f;
+
+    /// <summary>At the top means standing within this of the route's last point (and 1.5 up or down).</summary>
+    public const float TopReach = 2f;
 
     /// <summary>A step starts only facing within this of its way (radians, about 10 degrees); at most <see cref="MostTurns"/> frames of turning.</summary>
     public const float FacingSlack = 0.17f;
@@ -81,7 +86,7 @@ internal sealed class JumpClimb
     private Phase phase;
     private double startedAt, since;
     private int leg, runStart, correctionLeg, misses, dismounts;
-    private bool skipStartWalk, warnedSlow, slowToTell, reTravelled;
+    private bool skipStartWalk, warnedSlow, slowToTell, reTravelled, onFoot;
     private double dismountAt;
 
     // Turning to face the next step.
@@ -118,6 +123,8 @@ internal sealed class JumpClimb
     private bool predicts;
     private JumpFlight? flight;
     private FlightDecision flightResult;
+    // A jump still on the ground a fifth of a second after the press is never steered again (as grindless does).
+    private bool flightLetGo;
     private readonly List<JumpSample> airborne = new();
 
     public JumpClimb(JumpRoute route, IJumpGround ground, Vector3 stand)
@@ -158,6 +165,18 @@ internal sealed class JumpClimb
             ? nearest : -1;
     }
 
+    /// <summary>Standing above the street by the route (within <see cref="RoofReach"/> of one of its points), not at its foot.</summary>
+    public static bool OnRoof(JumpRoute route, Vector3 position)
+    {
+        if (position.Y <= route.Entrance.Y + 2f) return false;
+        for (var leg = 0; leg < route.Length; leg++)
+            if (JumpPosition.Across(position, route[leg].Point) <= RoofReach) return true;
+        return false;
+    }
+
+    /// <summary>How near the route a raised character counts as on its roofs (<see cref="OnRoof"/>).</summary>
+    public const float RoofReach = 20f;
+
     public void Start(int startLeg, double now)
     {
         startedAt = now;
@@ -167,12 +186,31 @@ internal sealed class JumpClimb
     }
 
     /// <summary>
-    /// After the one return by ordinary travel: climb again from <paramref name="startLeg"/> (the entrance, or a leg the character
-    /// was found standing on), with the misses and what was learned kept.
+    /// A start on a roof by the route but on none of its legs (<see cref="OnRoof"/>): never ground travel from there (as grindless).
+    /// The climb walks back onto the route the way it does after a fall (an earlier leg on this level, then a checked roof walk);
+    /// with no way back it ends <see cref="JumpEnd.Stranded"/> (or <see cref="JumpEnd.NeedsEntrance"/> at street level). No miss is counted.
     /// </summary>
-    public void ResumeAfterTravel(int startLeg = 0)
+    public void StartFromRoof(double now)
+    {
+        startedAt = now;
+        End = JumpEnd.None;
+        Note($"climbing from a roof by the route ({(route.Recorded ? "recorded" : "scripted")} route)");
+        phase = Phase.Settle;
+        grounding = new JumpGrounding();
+        since = double.NaN;
+        settled = (t, ok) => Recover(t, ok, route.Length - 1);
+    }
+
+    /// <summary>
+    /// After the one return by ordinary travel: climb again from <paramref name="startLeg"/> (the entrance, or a leg the character
+    /// was found standing on), with the misses and what was learned kept. The climb's clock starts again at <paramref name="now"/>:
+    /// the travel back doesn't count towards <see cref="Limit"/>.
+    /// </summary>
+    public void ResumeAfterTravel(int startLeg, double now)
     {
         reTravelled = true;
+        onFoot = false;
+        startedAt = now;
         End = JumpEnd.None;
         Resume(startLeg);
     }
@@ -181,6 +219,9 @@ internal sealed class JumpClimb
     {
         if (Finished) return JumpOrder.Hold;
         if (s.Seconds - startedAt > Limit.TotalSeconds) return Finish(JumpEnd.TookTooLong, "the climb took too long");
+        // A mount is got off once at the start; one the player gets on later is theirs, never fought.
+        if (!s.Mounted) onFoot = true;
+        else if (onFoot) return Finish(JumpEnd.Mounted, "the character got on a mount");
         switch (phase)
         {
             case Phase.Settle:
@@ -313,6 +354,7 @@ internal sealed class JumpClimb
             return BeginFlight(s, Toward(s, step.Point, JumpMove.Run));
         }
         // A standing jump: pressed with no input, then steered in the air.
+        flightLetGo = false;
         phase = Phase.Pressing;
         flight = new JumpFlight(launch.Position, step.Point, launch.Seconds, step.RunUpSlope < 0f);
         return new JumpOrder(JumpMove.None, PressJump: true);
@@ -349,6 +391,7 @@ internal sealed class JumpClimb
         if (decision == RunUpDecision.Jump)
         {
             launchRange = range;
+            flightLetGo = false;
             phase = Phase.Pressing;
             flight = new JumpFlight(launch.Position, step.Point, launch.Seconds, step.RunUpSlope < 0f);
             return Toward(s, step.Point, JumpMove.Run) with { PressJump = true };
@@ -365,6 +408,7 @@ internal sealed class JumpClimb
 
     private JumpOrder BeginFlight(JumpSeen s, JumpOrder order)
     {
+        flightLetGo = false;
         flight = new JumpFlight(launch.Position, step.Point, launch.Seconds, step.RunUpSlope < 0f);
         phase = Phase.Flight;
         return order;
@@ -379,9 +423,10 @@ internal sealed class JumpClimb
         if (sample.Airborne) airborne.Add(sample);
         if (flightResult is FlightDecision.WaitingForTakeoff or FlightDecision.Flying)
         {
-            // A jump that hasn't left the ground after a fifth of a second isn't pushed on towards the edge.
-            if (!step.Drops && flightResult == FlightDecision.WaitingForTakeoff && sample.Seconds - launch.Seconds > 0.2) return JumpOrder.Hold;
-            return Toward(s, step.Point, JumpMove.Run);
+            // A jump that hasn't left the ground after a fifth of a second isn't pushed on towards the edge, not even once it
+            // takes off late: the run-up it was timed on is gone.
+            if (!step.Drops && flightResult == FlightDecision.WaitingForTakeoff && sample.Seconds - launch.Seconds > 0.2) flightLetGo = true;
+            return flightLetGo ? JumpOrder.Hold : Toward(s, step.Point, JumpMove.Run);
         }
         // First contact, also off target: stop before anything can walk off.
         return Settle(s, AfterFlight);
@@ -554,11 +599,16 @@ internal sealed class JumpClimb
         phase = Phase.Settle;
         grounding = new JumpGrounding();
         since = double.NaN;
-        settled = (s, _) =>
+        settled = (s, grounded) =>
         {
-            if (s.Inside || MathF.Abs(route.Top.Y - stand.Y) > IntoRise) return Finish(JumpEnd.Top, "at the top");
+            if (s.Inside) return Finish(JumpEnd.Top, "in the vista's spot");
+            if (!grounded || !JumpPosition.OnPoint(s.Position, route.Top, TopReach, 1.5f))
+                return Finish(JumpEnd.IntoFailed, $"not at the route's top ({Spot(s.Position)})");
+            // Too far above or below for a straight walk: never handed to ground travel from a roof.
+            if (MathF.Abs(s.Position.Y - stand.Y) > IntoRise) return Finish(JumpEnd.IntoFailed, $"the spot is {s.Position.Y - stand.Y:+0.0;-0.0} from the top");
             walkInto = true;
-            return Walk(s, "into the vista", stand, 0.1f, float.MaxValue, false, null, null, IntoLimit, (t, _) => Finish(JumpEnd.Top, "at the top"));
+            return Walk(s, "into the vista", stand, 0.1f, float.MaxValue, false, null, null, IntoLimit,
+                (t, reached) => reached ? Finish(JumpEnd.Top, "in the vista's spot") : Finish(JumpEnd.IntoFailed, "the walk into the vista's spot failed"));
         };
     }
 

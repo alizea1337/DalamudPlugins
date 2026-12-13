@@ -14,7 +14,7 @@ namespace Provenance.Modules.Sightseeing.Run;
 /// <summary>
 /// One chosen approach. With <see cref="SightseeingSettings.FinishVistas"/> on, the trip then steps into the vista's volume,
 /// waits for the time and weather and uses the emote (<see cref="VistaVisit"/>); the game alone credits the vista. A jump puzzle
-/// with a recorded route (<see cref="JumpRoutes"/>) is climbed first, with <see cref="SightseeingSettings.ClimbJumpPuzzles"/> on: the
+/// with a known route (<see cref="JumpRoutes"/>) is climbed first, with <see cref="SightseeingSettings.ClimbJumpPuzzles"/> on: the
 /// trip travels to the route's entrance and <see cref="JumpClimb"/> steers each step through the navigator's direct drive. Ledges
 /// and the puzzles without a route are left to the player.
 /// </summary>
@@ -179,9 +179,30 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             return false;
         }
         var leg = JumpClimb.StandingLeg(r, ground, me.Position, JumpBody.Airborne());
-        if (leg <= 0) return false;
-        BeginClimb(spot, r, leg);
-        return true;
+        if (leg > 0)
+        {
+            BeginClimb(spot, r, leg);
+            return true;
+        }
+        // Up on a roof by the route but on none of its legs: never ground travel from there, the climb finds its own way back.
+        var c = Services.Condition;
+        var onFoot = !c[ConditionFlag.Mounted] && !c[ConditionFlag.InFlight] && !JumpBody.Airborne();
+        if (leg < 0 && paused == null && onFoot && JumpClimb.OnRoof(r, me.Position))
+        {
+            climb = new JumpClimb(r, ground, spot.Volume.Stand(spot.Position));
+            climb.StartFromRoof(Seconds);
+            ExtendForClimb();
+            Note($"vista {spot.Id}: starting on a roof by the jump route; walking back onto it");
+            return true;
+        }
+        return false;
+    }
+
+    private void ExtendForClimb()
+    {
+        // The climb has its own bound; the trip's limit must not run out on a roof.
+        var until = DateTime.UtcNow + JumpClimb.Limit + TimeSpan.FromMinutes(3);
+        if (until > deadline) deadline = until;
     }
 
     private void BeginClimb(Vista spot, JumpRoute r, int leg)
@@ -190,20 +211,32 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         {
             climb = waiting;
             paused = null;
-            climb.ResumeAfterTravel(leg);
+            climb.ResumeAfterTravel(leg, Seconds);
         }
         else
         {
             climb = new JumpClimb(r, ground, spot.Volume.Stand(spot.Position));
             climb.Start(leg, Seconds);
         }
-        // The climb has its own bound; the trip's limit must not run out on a roof.
-        var until = DateTime.UtcNow + JumpClimb.Limit + TimeSpan.FromMinutes(3);
-        if (until > deadline) deadline = until;
+        ExtendForClimb();
         Note($"vista {spot.Id}: climbing the jump route from leg {climb.Leg + 1}/{r.Length}");
     }
 
-    /// <summary>A frame of the climb: everything read fresh; the drive is asked for again or let go every frame.</summary>
+    /// <summary>
+    /// The game has the character in something else: a cutscene, a talk with an NPC or an event, a loading screen, or a busy
+    /// state (<see cref="GameState.ItemUseBlocker"/>; a cast or the lock after one are not, Jump causes those).
+    /// </summary>
+    private static bool ClimbBusy
+    {
+        get
+        {
+            var c = Services.Condition;
+            return c[ConditionFlag.WatchingCutscene] || c[ConditionFlag.WatchingCutscene78]
+                || GameState.ItemUseBlocker() is ItemBusy.Scene or ItemBusy.Loading or ItemBusy.Event or ItemBusy.Occupied or ItemBusy.Crafting or ItemBusy.Gathering;
+        }
+    }
+
+    /// <summary>A frame of the climb: everything read fresh; the drive is asked for every frame until the climb ends.</summary>
     private void Climb(Vista spot)
     {
         if (Services.Objects.LocalPlayer is not { } me || climb == null) return;
@@ -212,17 +245,23 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             Stop(L($"You left {spot.Name}. Start the trip again when you want to record it."), true);
             return;
         }
+        if (ClimbBusy)
+        {
+            Stop(L($"The game got busy (a cutscene, a talk or a loading screen), so the climb to {spot.Name} stopped."), true);
+            return;
+        }
         var c = Services.Condition;
         var order = climb.Next(new JumpSeen(me.Position, JumpBody.Airborne(), Seconds, c[ConditionFlag.Mounted] || c[ConditionFlag.InFlight],
             JumpBody.SpeedBuff(), spot.Volume.Contains(me.Position), me.Rotation));
-        if (order.Dismount) Travel.GetOff();
-        if (order.Face) Navigator.Face(order.Heading);
         // Asked every frame, also between steps (held still), so the player's own movement is noticed until the climb ends.
-        if (!Navigator.Drive(order.Heading, order.Move == JumpMove.Walk, move: order.Move != JumpMove.None))
+        if (!climb.Finished && !Navigator.Drive(order.Heading, order.Move == JumpMove.Walk, move: order.Move != JumpMove.None))
         {
-            Stop(Navigator.CantMove ?? L($"You moved the character, so the climb to {spot.Name} stopped."), true);
+            Stop(DriveRefused(spot), true);
             return;
         }
+        if (order.Dismount) Travel.GetOff();
+        // Facing and Jump only once this frame's drive is held: the navigator refuses them otherwise.
+        if (order.Face) Navigator.Face(order.Heading);
         if (order.PressJump) climb.Pressed(Navigator.Jump());
         while (climb.TakeLine() is { } line) Note($"vista {spot.Id}: {line}");
         if (climb.TakeSlowWarning())
@@ -252,11 +291,28 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             case JumpEnd.TookTooLong:
                 Stop(L($"The climb to {spot.Name} took too long. Finish it yourself and use {spot.Emote} at the top."), true);
                 break;
+            case JumpEnd.IntoFailed:
+                // Never a walk from the street after a fall: the visit would take the character anywhere.
+                Stop(L($"Couldn't step from the top of the climb into the spot for {spot.Name}. Stand right at the vista and use {spot.Emote} yourself."), true);
+                break;
+            case JumpEnd.Mounted:
+                Stop(L($"You got on a mount, so the climb to {spot.Name} stopped."), true);
+                break;
             default:
                 Stop(L($"Couldn't get back onto the climb to {spot.Name}. Get down to the street or back onto the way up, then start the trip again."), true);
                 break;
         }
     }
+
+    /// <summary>Why the navigator refused this frame's drive, in the player's words: their own input is told apart from everything else.</summary>
+    private static string DriveRefused(Vista spot) => Navigator.DriveStopped switch
+    {
+        DriveStop.Player => L($"You moved the character, so the climb to {spot.Name} stopped."),
+        DriveStop.Other => L($"Something else moved the character (another plugin?), so the climb to {spot.Name} stopped."),
+        DriveStop.Trip => L($"Another trip took over the movement, so the climb to {spot.Name} stopped."),
+        DriveStop.Lapsed => L($"The climb to {spot.Name} lost a moment (the game was busy or loading), so it stopped. Start the trip again."),
+        _ => Navigator.CantMove ?? L($"Provenance couldn't move the character, so the climb to {spot.Name} stopped."),
+    };
 
     private string PuzzleLeftToYou(Vista spot) => JumpRoutes.For(spot.Id) == null
         ? L($"{spot.Name} needs a jump puzzle Provenance has no route for. Climb up yourself and use {spot.Emote} in the spot.")

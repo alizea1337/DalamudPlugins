@@ -21,10 +21,12 @@ public class JumpClimbTests
     private sealed class Ground : IJumpGround
     {
         public JumpFloorPath Walk = JumpFloorPath.Supported;
-        public float? RunUpRoom(Vector3 from, Vector3 target, float scanMeters, float slope) => null;
+        public float? Room;
+        public bool FlatRoof;
+        public float? RunUpRoom(Vector3 from, Vector3 target, float scanMeters, float slope) => Room;
         public JumpFloorPath InspectWalk(Vector3 from, Vector3 to)
             => Vector3.Distance(from, to) > 2f || MathF.Abs(from.Y - to.Y) > 0.3f ? JumpFloorPath.Blocked : Walk;
-        public Vector3? FloorNear(Vector3 expected) => null;
+        public Vector3? FloorNear(Vector3 expected) => FlatRoof ? expected : null;
         public bool Clear(Vector3 from, Vector3 to) => true;
     }
 
@@ -35,6 +37,13 @@ public class JumpClimbTests
         public bool Air, Mounted, Buff, Stuck, NeverTakesOff, CanDismount = true, GameTakesJump = true;
         public int TakeOffEvery = 1;
         public float Floor;
+        /// <summary>Taken presses leave the ground this late (seconds).</summary>
+        public double TakeOffDelay;
+        /// <summary>In the air the character keeps this velocity and ignores steering.</summary>
+        public Vector3? AirVelocity;
+        /// <summary>Added to every step on the ground (a slope or a shove).</summary>
+        public Vector3 Drift;
+        private double takeOffAt = double.NaN;
         public Vector3 Stand = new(1000, 0, 0);
         public int Presses, Dismounts, Turns;
         public float Facing;
@@ -55,11 +64,13 @@ public class JumpClimbTests
                 Presses++;
                 var taken = GameTakesJump && Presses % TakeOffEvery == 0;
                 climb.Pressed(taken);
-                if (taken && !NeverTakesOff && !Air)
-                {
-                    Air = true;
-                    vy = 10.4f;
-                }
+                if (taken && !NeverTakesOff && !Air) takeOffAt = T + TakeOffDelay;
+            }
+            if (!double.IsNaN(takeOffAt) && T >= takeOffAt)
+            {
+                takeOffAt = double.NaN;
+                Air = true;
+                vy = 10.4f;
             }
             if (o.Face)
             {
@@ -67,8 +78,10 @@ public class JumpClimbTests
                 Facing = o.Heading;
             }
             const float dt = 1 / 60f;
-            if (o.Move != JumpMove.None && !Stuck)
+            if (Air && AirVelocity is { } carried) P += carried * dt;
+            else if (o.Move != JumpMove.None && !Stuck)
             {
+                P += Drift * dt;
                 // From standing, input more than a quarter turn off the facing would back-pedal in the game.
                 if (!Air && MathF.Abs(Heading.Wrap(o.Heading - Facing)) > MathF.PI / 2) MovedFacingAway = true;
                 P += Heading.Direction(o.Heading) * (o.Move == JumpMove.Run ? 6f : 2.4f) * dt;
@@ -214,7 +227,7 @@ public class JumpClimbTests
         Assert.Equal(JumpEnd.NeedsEntrance, climb.End);
         // The run travels back to the entrance; the climb keeps its misses.
         sim.P = Vector3.Zero;
-        climb.ResumeAfterTravel();
+        climb.ResumeAfterTravel(0, sim.T);
         for (var i = 0; i < 60 * 120 && !climb.Finished; i++) sim.Apply(climb.Next(sim.Seen), climb);
         Assert.Equal(JumpEnd.Stranded, climb.End);
         Assert.Equal(2, climb.Misses);
@@ -244,13 +257,234 @@ public class JumpClimbTests
         Assert.Equal(-1, JumpClimb.StandingLeg(route, ground, route[30].Point, false, lastAllowedLeg: 20));
     }
 
+    [Fact]
+    public void Getting_on_a_mount_during_the_climb_ends_it_instead_of_fighting_the_mount()
+    {
+        var sim = new Sim(Vector3.Zero) { Stand = new Vector3(9, 0, 0) };
+        var climb = new JumpClimb(Flat, new Ground(), sim.Stand);
+        climb.Start(0, sim.T);
+        for (var i = 0; i < 60 * 60 && !climb.Finished; i++)
+        {
+            if (climb.Leg >= 2) sim.Mounted = true;
+            sim.Apply(climb.Next(sim.Seen), climb);
+        }
+        Assert.Equal(JumpEnd.Mounted, climb.End);
+        Assert.Equal(0, sim.Dismounts);
+    }
+
+    [Fact]
+    public void A_climb_that_starts_mounted_still_gets_off_first()
+    {
+        var sim = new Sim(Vector3.Zero) { Mounted = true, Stand = new Vector3(9, 0, 0) };
+        var (climb, _) = Run(Flat, sim);
+        Assert.Equal(JumpEnd.Top, climb.End);
+        Assert.Equal(1, sim.Dismounts);
+    }
+
+    [Fact]
+    public void A_walk_into_the_vista_that_stalls_ends_as_a_failure_not_at_the_top()
+    {
+        var sim = new Sim(Vector3.Zero) { Stand = new Vector3(9, 0, 0) };
+        var climb = new JumpClimb(Flat, new Ground(), sim.Stand);
+        climb.Start(0, sim.T);
+        for (var i = 0; i < 60 * 120 && !climb.Finished; i++)
+        {
+            // A wall between the top and the spot.
+            if (climb.Leg >= Flat.Length) sim.Stuck = true;
+            sim.Apply(climb.Next(sim.Seen), climb);
+        }
+        Assert.Equal(JumpEnd.IntoFailed, climb.End);
+    }
+
+    [Fact]
+    public void A_spot_far_above_the_top_that_the_climb_did_not_reach_is_no_top()
+    {
+        // The route's top is one place, the character (after a slip) another: the spot is out of reach of a straight walk.
+        var route = new JumpRoute([Walk(0, 0, 0), Walk(3, 0, 0)], Recorded: false);
+        var sim = new Sim(Vector3.Zero) { Stand = new Vector3(3, 10, 0) };
+        var climb = new JumpClimb(route, new Ground(), sim.Stand);
+        climb.Start(0, sim.T);
+        for (var i = 0; i < 60 * 60 && !climb.Finished; i++)
+        {
+            if (climb.Leg >= route.Length) sim.P = new Vector3(20, 0, 0);
+            sim.Apply(climb.Next(sim.Seen), climb);
+        }
+        Assert.Equal(JumpEnd.IntoFailed, climb.End);
+    }
+
+    [Fact]
+    public void A_jump_that_has_not_left_the_ground_after_a_fifth_of_a_second_is_never_steered_again()
+    {
+        var route = new JumpRoute([Walk(0, 0, 0), Walk(1, 0, 0), Jump(3, 0, 0, 0f)], Recorded: false);
+        var sim = new Sim(Vector3.Zero) { TakeOffDelay = 0.3, Stand = new Vector3(4, 0, 0) };
+        var climb = new JumpClimb(route, new Ground(), sim.Stand);
+        climb.Start(0, sim.T);
+        double pressedAt = double.NaN;
+        bool steeredLate = false, tookOff = false, landed = false;
+        for (var i = 0; i < 60 * 30 && !climb.Finished && !landed; i++)
+        {
+            var order = climb.Next(sim.Seen);
+            if (order.PressJump && double.IsNaN(pressedAt)) pressedAt = sim.T;
+            if (!double.IsNaN(pressedAt) && sim.T - pressedAt > 0.2 && order.Move != JumpMove.None) steeredLate = true;
+            sim.Apply(order, climb);
+            tookOff |= sim.Air;
+            landed = tookOff && !sim.Air;
+        }
+        Assert.True(landed);
+        Assert.False(steeredLate);
+    }
+
+    [Fact]
+    public void The_return_to_the_entrance_starts_the_climbs_clock_again()
+    {
+        var climb = new JumpClimb(Flat, new Ground(), new Vector3(9, 0, 0));
+        climb.Start(0, 0);
+        var back = JumpClimb.Limit.TotalSeconds + 60;
+        climb.ResumeAfterTravel(0, back);
+        climb.Next(new JumpSeen(Vector3.Zero, false, back + 1, false, false, false));
+        Assert.False(climb.Finished);
+        climb.Next(new JumpSeen(Vector3.Zero, false, back + JumpClimb.Limit.TotalSeconds + 1, false, false, false));
+        Assert.Equal(JumpEnd.TookTooLong, climb.End);
+    }
+
+    [Fact]
+    public void After_the_return_the_climb_goes_on_from_the_leg_it_was_given()
+    {
+        var sim = new Sim(new Vector3(5.5f, 0, 0)) { Stand = new Vector3(9, 0, 0) };
+        var climb = new JumpClimb(Flat, new Ground(), sim.Stand);
+        climb.Start(0, sim.T);
+        climb.ResumeAfterTravel(3, sim.T);
+        Assert.Equal(3, climb.Leg);
+        for (var i = 0; i < 60 * 60 && !climb.Finished; i++) sim.Apply(climb.Next(sim.Seen), climb);
+        Assert.Equal(JumpEnd.Top, climb.End);
+        // Only the last jump was left.
+        Assert.Equal(1, sim.Presses);
+    }
+
+    [Fact]
+    public void A_refused_run_up_is_walked_back_along_its_line_and_tried_again()
+    {
+        // The floor ahead of the takeoff is too short for the run-up: it overshoots the floor seen and is refused.
+        var route = new JumpRoute([Walk(0, 0, 0), Walk(1, 0, 0), Jump(4, 0, 0, 0.4f)], Recorded: false);
+        var sim = new Sim(Vector3.Zero);
+        var (climb, lines) = Run(route, sim, new Ground { Room = 0.2f });
+        Assert.Contains(lines, l => l.Contains("run-up refused (Overshot)"));
+        Assert.Contains(lines, l => l.Contains("back along the run-up"));
+        Assert.Contains(lines, l => l.Contains("back at the run-up's start"));
+        Assert.Equal(JumpEnd.LegFailed, climb.End);
+        Assert.Equal(0, sim.Presses);
+    }
+
+    [Fact]
+    public void A_recorded_landing_off_its_point_is_walked_back_into_line()
+    {
+        // A standing jump with no control in the air lands where it took off, 0.4 short of the recorded point.
+        var route = new JumpRoute([Walk(0, 0, 0), Walk(3, 0, 0), Jump(3.4f, 0, 0, 0f)], Recorded: true);
+        var sim = new Sim(Vector3.Zero) { AirVelocity = Vector3.Zero, Stand = new Vector3(3.4f, 0, 0) };
+        var (climb, lines) = Run(route, sim);
+        Assert.Contains(lines, l => l.StartsWith("leg 3 align: reached"));
+        Assert.Equal(JumpEnd.Top, climb.End);
+        Assert.Equal(0, climb.Misses);
+    }
+
+    [Fact]
+    public void A_jump_that_settles_on_a_later_walk_point_goes_on_from_there()
+    {
+        // Carried 3.3 in the air: past the jump's point, onto the walk point after it.
+        var route = new JumpRoute([Walk(0, 0, 0), Jump(2, 0, 0, 0f), Walk(3.3f, 0, 0), Walk(4, 0, 0)], Recorded: false);
+        var sim = new Sim(Vector3.Zero) { AirVelocity = new Vector3(3.3f / 0.7f, 0, 0), Stand = new Vector3(4.5f, 0, 0) };
+        var (climb, lines) = Run(route, sim);
+        Assert.Contains(lines, l => l.Contains("settled on the following walk point 3"));
+        Assert.Equal(JumpEnd.Top, climb.End);
+        Assert.Equal(0, climb.Misses);
+    }
+
+    [Fact]
+    public void After_a_fall_the_climb_walks_back_to_an_earlier_leg_on_the_same_level()
+    {
+        // The jump lands three up, out of reach: the character comes down beside the takeoff, two from leg 3.
+        var route = new JumpRoute([Walk(0, 0, 0), Walk(1, 0, 0), Walk(2, 0, 0), Jump(4, 3, 0, 0f)], Recorded: false);
+        var sim = new Sim(Vector3.Zero);
+        var (climb, lines) = Run(route, sim);
+        Assert.Contains(lines, l => l.Contains("walking to leg 3 on this level"));
+        // Back on leg 3, the climb tries the jump again from there.
+        Assert.Contains(lines, l => l.StartsWith("back to leg 3: reached"));
+        Assert.Equal(2, lines.Count(l => l.StartsWith("jump leg 4/4")));
+    }
+
+    [Fact]
+    public void A_roof_walk_back_that_leaves_its_corridor_stops_and_falls_back_to_the_entrance()
+    {
+        var route = new JumpRoute([Walk(0, 0, 0), Walk(1, 0, 0), Jump(4, 3, 0, 0f)], Recorded: false);
+        var sim = new Sim(Vector3.Zero);
+        var ground = new Ground { Walk = JumpFloorPath.Blocked, FlatRoof = true };
+        var climb = new JumpClimb(route, ground, sim.Stand);
+        var lines = new List<string>();
+        climb.Start(0, sim.T);
+        for (var i = 0; i < 60 * 120 && !climb.Finished; i++)
+        {
+            sim.Apply(climb.Next(sim.Seen), climb);
+            while (climb.TakeLine() is { } line)
+            {
+                lines.Add(line);
+                // A shove sideways once the roof walk starts.
+                if (line.StartsWith("walking back over the roof")) sim.Drift = new Vector3(0, 0, 3f);
+            }
+        }
+        Assert.Contains(lines, l => l.StartsWith("walking back over the roof to leg 2"));
+        Assert.Contains(lines, l => l.Contains("stopped on losing the footing"));
+        Assert.Equal(JumpEnd.NeedsEntrance, climb.End);
+    }
+
+    private static readonly JumpRoute Roof = new(
+    [
+        Walk(0, 0, 0), Jump(2, 3, 0, 0f), Walk(4, 3, 0), Jump(6, 3, 0, 0f), Walk(8, 3, 0),
+    ], Recorded: false);
+
+    [Fact]
+    public void Standing_on_a_roof_by_the_route_but_on_no_leg_counts_as_on_the_roof()
+    {
+        Assert.True(JumpClimb.OnRoof(Roof, new Vector3(5, 3, 0.5f)));
+        Assert.False(JumpClimb.OnRoof(Roof, new Vector3(0.5f, 0, 0)));
+        Assert.False(JumpClimb.OnRoof(Roof, new Vector3(5, 0.5f, 3)));
+        Assert.False(JumpClimb.OnRoof(Roof, new Vector3(100, 3, 0)));
+    }
+
+    [Fact]
+    public void A_climb_started_on_a_roof_walks_back_onto_the_route_and_climbs_on()
+    {
+        var sim = new Sim(new Vector3(5, 3, 0.5f)) { Floor = 3, Stand = new Vector3(9, 3, 0) };
+        var climb = new JumpClimb(Roof, new Ground(), sim.Stand);
+        var lines = new List<string>();
+        climb.StartFromRoof(sim.T);
+        for (var i = 0; i < 60 * 120 && !climb.Finished; i++)
+        {
+            sim.Apply(climb.Next(sim.Seen), climb);
+            while (climb.TakeLine() is { } line) lines.Add(line);
+        }
+        // The nearest leg on this level is the second jump's point; the climb goes on from there.
+        Assert.Contains(lines, l => l.Contains("walking to leg 4 on this level"));
+        Assert.Equal(JumpEnd.Top, climb.End);
+        Assert.Equal(0, climb.Misses);
+    }
+
+    [Fact]
+    public void A_climb_started_on_a_roof_with_no_way_back_ends_stranded()
+    {
+        var sim = new Sim(new Vector3(5, 3, 1.5f)) { Floor = 3, Stand = new Vector3(9, 3, 0) };
+        var climb = new JumpClimb(Roof, new Ground { Walk = JumpFloorPath.Blocked }, sim.Stand);
+        climb.StartFromRoof(sim.T);
+        for (var i = 0; i < 60 * 30 && !climb.Finished; i++) sim.Apply(climb.Next(sim.Seen), climb);
+        Assert.Equal(JumpEnd.Stranded, climb.End);
+        Assert.Equal(0, climb.Misses);
+    }
+
     // grindless numbers vistas by the Adventure sheet's row index plus one; our key is the row.
     [Theory]
     [InlineData(165, 2162852u, 44)]
     [InlineData(168, 2162855u, 108)]
-    [InlineData(263, 2162950u, 45)]
     [InlineData(300, 2162987u, 92)]
-    public void The_four_recorded_climbs_belong_to_their_vistas(int grindless, uint row, int steps)
+    public void The_three_climbs_belong_to_their_vistas(int grindless, uint row, int steps)
     {
         Assert.Equal(row, JumpRoutes.Row(grindless));
         var route = JumpRoutes.For(row);
@@ -264,14 +498,23 @@ public class JumpClimbTests
     [InlineData(165, 8f)]
     [InlineData(168, 2f)]
     [InlineData(300, 5f)]
-    // Ruveydah Fibers' recorded climb ends on the workshops' roof, 58 yalms from the gaja statue's volume: the vista's own walk
-    // crosses the unfenced roof from there.
-    [InlineData(263, 60f)]
     public void Each_climb_ends_by_its_vistas_shipped_volume(int grindless, float within)
     {
         var volumes = VistaVolumes.Parse(File.ReadAllText(Resource("vista-spots.json")));
         var top = JumpRoutes.For(JumpRoutes.Row(grindless))!.Value.Top;
-        Assert.InRange(Vector3.Distance(top, volumes[JumpRoutes.Row(grindless)].Centre), 0, within);
+        var centre = volumes[JumpRoutes.Row(grindless)].Centre;
+        Assert.InRange(Vector3.Distance(top, centre), 0, within);
+        // Close enough in height for the straight walk in: a climb never ends up handing a roof to ground travel.
+        Assert.InRange(MathF.Abs(top.Y - centre.Y), 0, JumpClimb.IntoRise);
+    }
+
+    [Fact]
+    public void Ruveydah_Fibers_is_left_to_the_player_as_its_known_climb_ends_58_yalms_from_the_vista()
+    {
+        var row = JumpRoutes.Row(263);
+        Assert.Equal(2162950u, row);
+        Assert.True(JumpRoutes.NeedsPuzzle(row));
+        Assert.Null(JumpRoutes.For(row));
     }
 
     [Theory]
