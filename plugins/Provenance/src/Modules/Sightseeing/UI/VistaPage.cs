@@ -59,8 +59,26 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
     }
 
     CompactClaim ICompactView.Claim => new(trip.Active, false, null, false);
-    CompactState ICompactView.State => new(Palette.Accent, Title, trip.Status, null, "");
+    CompactState ICompactView.State => new(trip.Failed ? Palette.Warn : Palette.Accent, Title, trip.Status, null,
+        trip.Tally is { } t ? L($"Tour: {t.Recorded} recorded, {t.Skipped} skipped") : "");
     IReadOnlyList<FooterAction> ICompactView.Actions => Actions.ToArray();
+
+    /// <summary>The vista under way and, on a tour, the next ones in the tour's order.</summary>
+    CompactDetails ICompactView.Details
+    {
+        get
+        {
+            if (!trip.Active) return CompactDetails.Empty with { Glyph = Icon };
+            // The compact card reads the log too, also with the page closed.
+            journal.Request();
+            CompactNow? now = trip.Target is { } v ? new(v.Name, trip.Status) : null;
+            IReadOnlyList<CompactStep> next = [];
+            if (trip.Touring && journal.Snapshot is { } book)
+                next = CompactText.First(trip.TourAhead(book).Where(e => e.Spot.Id != trip.Target?.Id)
+                    .Select(e => new CompactStep(e.Spot.Name, e.ReadyNow ? e.Spot.Zone : $"{e.Spot.Zone} · {VistaWait.Text(e.Next!.Value - book.Now)}")), 3);
+            return new(Icon, now, next, [], "");
+        }
+    }
 
     public override void Draw()
     {
@@ -150,7 +168,7 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
         {
             VistaState.Recorded => new RowChip(L("Recorded"), Palette.Good, FontAwesomeIcon.Check),
             VistaState.Ready => new RowChip(L("Ready now"), Palette.Accent, FontAwesomeIcon.Eye),
-            VistaState.Later when entry.Next is { } next => new RowChip(L($"In {Math.Ceiling((next - book.Now).TotalMinutes):N0} min"), Palette.TextMuted, FontAwesomeIcon.Clock),
+            VistaState.Later when entry.Next is { } next => new RowChip(VistaWait.Text(next - book.Now), Palette.TextMuted, FontAwesomeIcon.Clock),
             VistaState.NoRoute => new RowChip(L("No route"), Palette.Warn, FontAwesomeIcon.Route),
             VistaState.NeedsQuest or VistaState.NeedsFirst => new RowChip(L("Locked"), Palette.Warn, FontAwesomeIcon.Lock),
             _ => new RowChip(L("Not this week"), Palette.TextMuted, FontAwesomeIcon.CloudSun),

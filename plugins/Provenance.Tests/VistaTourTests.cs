@@ -60,3 +60,19 @@ public class VistaTourTests
         Assert.Equal(4u, Pick(entries, here: 1, done: new HashSet<uint> { 7 }));
     }
 }
+
+public class VistaWaitTests
+{
+    [Theory]
+    [InlineData(0.2, "In 1 min")]
+    [InlineData(17, "In 17 min")]
+    [InlineData(59.5, "In 1 h")]
+    [InlineData(61, "In 1 h 1 min")]
+    [InlineData(119, "In 1 h 59 min")]
+    [InlineData(600, "In 10 h")]
+    [InlineData(1239, "In 21 h")]
+    [InlineData(2880, "In 2 days")]
+    [InlineData(3000, "In 3 days")]
+    public void Waits_read_in_minutes_hours_or_days(double minutes, string expected)
+        => Assert.Equal(expected, Provenance.Modules.Sightseeing.Logic.VistaWait.Text(System.TimeSpan.FromMinutes(minutes)));
+}

@@ -268,7 +268,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         else Ui.Wrapped(Run.Status, Run.Paused || Run.Problem ? Palette.Warn : Palette.Text);
         ImGui.Dummy(new Vector2(0, 2 * s));
         var chipsLeft = ImGui.GetCursorScreenPos().X;
-        Ui.Chip(Run.Kind switch { LogKind.Crafting => L("Crafting log"), LogKind.Gathering => L("Gathering log"), LogKind.Hunting => L("Hunting Log"), _ => L("Fish Guide") }, Palette.Accent, FontAwesomeIcon.BookOpen);
+        Ui.Chip(Run.Kind switch { LogKind.Crafting => L("Crafting log"), LogKind.Gathering => L("Gathering log"), LogKind.Hunting => L("Hunting"), _ => L("Fish Guide") }, Palette.Accent, FontAwesomeIcon.BookOpen);
         if (Run.Planned.Count > 1)
         {
             var planned = L($"{Run.Planned.Count} entries planned together");
@@ -528,7 +528,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             var kind = CompactKind;
             module.Watch(kind);
             var progress = module.Preview(kind);
-            return new(Run.Paused ? Palette.Warn : Palette.Accent, kind switch { LogKind.Crafting => L("Crafting log"), LogKind.Gathering => L("Gathering log"), LogKind.Hunting => L("Hunting Log"), _ => L("Fishing log") }, Run.Status,
+            return new(Run.Paused ? Palette.Warn : Palette.Accent, kind switch { LogKind.Crafting => L("Crafting log"), LogKind.Gathering => L("Gathering log"), LogKind.Hunting => L("Hunting"), _ => L("Fishing log") }, Run.Status,
                 progress is { Total: > 0 } ? (float)progress.Completed / progress.Total : null,
                 progress == null ? "" : L($"{progress.Completed:N0} of {progress.Total:N0} complete") + (Run.Added > 0 ? L($", {Run.Added:N0} this run") : ""));
         }
@@ -566,7 +566,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
     void IPlanSection.Draw(GameCatalog catalog)
     {
         Ui.BeginCard(width: MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S));
-        using (Ui.F.Strong.Push()) Ui.Text(Run.Kind switch { LogKind.Crafting => L("Logbook, crafting log"), LogKind.Gathering => L("Logbook, gathering log"), LogKind.Hunting => L("Hunting Log"), _ => L("Logbook, fishing log") });
+        using (Ui.F.Strong.Push()) Ui.Text(Run.Kind switch { LogKind.Crafting => L("Logbook, crafting log"), LogKind.Gathering => L("Logbook, gathering log"), LogKind.Hunting => L("Hunting"), _ => L("Logbook, fishing log") });
         Ui.Wrapped(Run.Status, Run.Paused ? Palette.Warn : Palette.Text);
         if (Ui.LinkButton(L("Open Logbook"), Palette.Accent, Icon))
         {

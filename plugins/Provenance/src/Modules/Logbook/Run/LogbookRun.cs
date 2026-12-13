@@ -39,7 +39,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     public RunWork Work => Active ? WorkOf(Kind) : RunWork.None;
     private static RunWork WorkOf(LogKind kind) => kind == LogKind.Fishing ? RunWork.Fishing : RunWork.None;
 
-    private static string KindName(LogKind kind) => kind switch { LogKind.Crafting => L("Crafting"), LogKind.Gathering => L("Gathering"), LogKind.Hunting => L("Hunting Log"), _ => L("Fishing") };
+    private static string KindName(LogKind kind) => kind switch { LogKind.Crafting => L("Crafting"), LogKind.Gathering => L("Gathering"), LogKind.Hunting => L("Hunting"), _ => L("Fishing") };
 
     public string? Start(LogKind kind)
     {

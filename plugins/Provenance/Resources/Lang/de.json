@@ -1,5 +1,4 @@
 {
- "Hunting Log": "Bestiarium",
  "This target is complete.": "Dieses Ziel ist erledigt.",
  "kills": "besiegt",
  "Could not reach or find {0}.": "{0} ließ sich nicht erreichen oder finden.",
@@ -4982,7 +4981,6 @@
  "Hunt as {0}: switch job if needed, travel and fight until this target is complete.": "Als {0} jagen: Wechselt bei Bedarf den Job, reist hin und kämpft, bis dieses Ziel erledigt ist.",
  "Click again to forget": "Zum Verwerfen erneut klicken",
  "Find a vista by name, area, expansion or number": "Aussichtspunkt nach Name, Gebiet, Erweiterung oder Nummer suchen",
- "In {0:N0} min": "In {0:N0} Min.",
  "Using {0} at {1}": "Führe {0} bei {1} aus",
  "Stepping into the spot for {0}": "Gehe an die Stelle für {0}",
  "At {0}: waiting for the time and weather to match": "Bei {0}: warte auf passende Uhrzeit und Wetter",
@@ -5072,5 +5070,10 @@
  "Turn on “Use the emote at the vista” to visit them one after another.": "Schalte „Emote am Aussichtspunkt ausführen“ ein, um sie nacheinander zu besuchen.",
  "Visit the {0} vistas that are ready now or open soon, one after another, and use each emote. A vista that fails is skipped; moving the character stops the tour.": "Besucht die {0} Aussichtspunkte, die jetzt bereit sind oder bald öffnen, nacheinander und führt jeweils das Emote aus. Ein Aussichtspunkt, der nicht klappt, wird übersprungen; bewegst du den Charakter, endet der Rundgang.",
  "You started casting, so the climb to {0} stopped.": "Du hast begonnen, eine Aktion zu wirken, darum wurde der Aufstieg zu {0} beendet.",
- "The climb to {0} was stopped.": "Der Aufstieg zu {0} wurde angehalten."
+ "The climb to {0} was stopped.": "Der Aufstieg zu {0} wurde angehalten.",
+ "In {0} min": "In {0} Min.",
+ "In {0} h": "In {0} Std.",
+ "In {0} h {1} min": "In {0} Std. {1} Min.",
+ "In {0} days": "In {0} Tagen",
+ "Tour: {0} recorded, {1} skipped": "Rundgang: {0} eingetragen, {1} übersprungen"
 }

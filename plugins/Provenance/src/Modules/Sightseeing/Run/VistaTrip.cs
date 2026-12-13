@@ -87,10 +87,20 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     private VistaEntry? NextOfTour()
     {
         if (tour == null || journal.Fresh() is not { } book) return null;
-        var climbing = core.Config.Sightseeing.ClimbJumpPuzzles;
-        return VistaTour.Next(book.Entries, book.Now, core.Config.Security.MaxRunMinutes, Services.ClientState.TerritoryType, tour,
-            id => JumpRoutes.NeedsPuzzle(id) && (!climbing || JumpRoutes.For(id) == null));
+        return VistaTour.Next(book.Entries, book.Now, core.Config.Security.MaxRunMinutes, Services.ClientState.TerritoryType, tour, LeftToPlayer);
     }
+
+    private bool LeftToPlayer(uint id) => JumpRoutes.NeedsPuzzle(id) && (!core.Config.Sightseeing.ClimbJumpPuzzles || JumpRoutes.For(id) == null);
+
+    /// <summary>The vista under way, or null.</summary>
+    public Vista? Target => target;
+
+    /// <summary>A tour's tally so far, or null on a single trip.</summary>
+    public (int Recorded, int Skipped)? Tally => tour == null ? null : (tourRecorded, tourSkipped);
+
+    /// <summary>The vistas a tour would go to next, after the one under way, from the given read of the log.</summary>
+    public IEnumerable<VistaEntry> TourAhead(VistaSnapshot book)
+        => tour == null ? [] : VistaTour.Order(book.Entries, book.Now, core.Config.Security.MaxRunMinutes, Services.ClientState.TerritoryType, tour, LeftToPlayer);
 
     private string? Blocked() => Active ? BusyMessage : NotFree();
 
