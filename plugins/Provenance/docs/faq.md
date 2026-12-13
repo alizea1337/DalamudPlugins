@@ -142,6 +142,10 @@ count too. Check any unresolved purchase or delivery against the game before ack
 **Approve and resume** starts a fresh vendor allowance in addition to earlier purchases. Choose
 **Forget saved progress** to discard the saved order progress. Nothing restarts automatically.
 
+Keep **Inventory and crystals** on and make sure all gains are visible in the stock you count.
+If timed gathering progress has changed, or the same item has both HQ and ordinary requests,
+check the quantities yourself before starting a new order. The review will not restart it for you.
+
 ### How does the gil limit work?
 
 A purchase reserves its displayed cost while the game confirms it. Buying bait uses the same vendor allowance.
