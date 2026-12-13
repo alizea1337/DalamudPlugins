@@ -21,6 +21,17 @@ public sealed class ScheduleClockTests
         Assert.Equal(now.AddSeconds(10), ScheduleClock.Translate(local.AddSeconds(10), local, now));
     }
 
+    [Fact]
+    public void A_clock_correction_invalidates_an_otherwise_fresh_fishing_forecast()
+    {
+        var clock = DateTimeOffset.FromUnixTimeSeconds(Closes);
+        var lifetime = TimeSpan.FromSeconds(20);
+        Assert.False(ScheduleClock.Fresh(clock.AddMinutes(2), clock, TimeSpan.FromSeconds(1), lifetime));
+        Assert.False(ScheduleClock.Fresh(clock, clock.AddMinutes(2), TimeSpan.FromSeconds(1), lifetime));
+        Assert.False(ScheduleClock.Fresh(clock, clock.AddSeconds(1), lifetime, lifetime));
+        Assert.True(ScheduleClock.Fresh(clock, clock.AddSeconds(1), TimeSpan.FromSeconds(1), lifetime));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]

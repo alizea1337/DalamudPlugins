@@ -6,6 +6,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Run;
+using Provenance.Core.Logic.Timing;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers.Fishing;
@@ -32,6 +33,7 @@ internal sealed partial class Fisher
     private sealed class FishPlaces
     {
         public DateTime CheckedAt;
+        public DateTimeOffset ScheduleAt;
         public string? Blocker;
         public readonly List<Place> Spots = new();
         /// <summary>The fish only bites in a window: its own, its mooch chain's, or a predator's (Fisher's Intuition, swimming shadows).</summary>
@@ -91,9 +93,11 @@ internal sealed partial class Fisher
     private FishPlaces Places(uint itemId)
     {
         var now = GameState.ScheduleNow;
-        if (places.TryGetValue(itemId, out var known) && DateTime.UtcNow - known.CheckedAt < PlacesKeep && known.Spots.All(p => p.Closes > now))
+        var checkedAt = DateTime.UtcNow;
+        if (places.TryGetValue(itemId, out var known) && ScheduleClock.Fresh(known.ScheduleAt, now, checkedAt - known.CheckedAt, PlacesKeep)
+            && known.Spots.All(p => p.Closes > now))
             return known;
-        var result = new FishPlaces { CheckedAt = DateTime.UtcNow };
+        var result = new FishPlaces { CheckedAt = checkedAt, ScheduleAt = now };
         if (Data.Fish(itemId) is not { } f) result.Blocker = L("Provenance has no fishing data for it");
         else if (DutyGround is { } ground)
         {
