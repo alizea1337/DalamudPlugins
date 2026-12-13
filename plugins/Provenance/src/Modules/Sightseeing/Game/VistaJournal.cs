@@ -78,6 +78,14 @@ internal sealed class VistaJournal(CoreContext core) : IFrameObserver, ISelfChec
             e.CanTravel(book.Now, core.Config.Security.MaxRunMinutes)) : null;
     }
 
+    /// <summary>The log read again now, for the tour's next pick; null for another character or before the page first read it.</summary>
+    public VistaSnapshot? Fresh()
+    {
+        if (character == 0 || character != Services.PlayerState.ContentId) return null;
+        Snapshot = Read();
+        return Snapshot;
+    }
+
     public string Feature => "Sightseeing Log";
 
     public IEnumerable<CheckItem> Check()

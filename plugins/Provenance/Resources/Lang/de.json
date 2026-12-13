@@ -5062,5 +5062,13 @@
  "Something else moved the character (another plugin?), so the climb to {0} stopped.": "Etwas anderes hat deinen Charakter bewegt (ein anderes Plugin?), darum wurde der Aufstieg zu {0} beendet.",
  "Another trip took over the movement, so the climb to {0} stopped.": "Eine andere Reise hat die Steuerung übernommen, darum wurde der Aufstieg zu {0} beendet.",
  "The climb to {0} lost a moment (the game was busy or loading), so it stopped. Start the trip again.": "Der Aufstieg zu {0} hat einen Moment verpasst (das Spiel war beschäftigt oder hat geladen), darum wurde er beendet. Starte die Reise erneut.",
- "Provenance couldn't move the character, so the climb to {0} stopped.": "Provenance konnte deinen Charakter nicht bewegen, darum wurde der Aufstieg zu {0} beendet."
+ "Provenance couldn't move the character, so the climb to {0} stopped.": "Provenance konnte deinen Charakter nicht bewegen, darum wurde der Aufstieg zu {0} beendet.",
+ "Turn on using the emote at the vista first.": "Schalte zuerst „Emote am Aussichtspunkt ausführen“ ein.",
+ "No vista is ready now or opens within the trip limit.": "Kein Aussichtspunkt ist jetzt bereit oder öffnet innerhalb des Zeitlimits.",
+ "Tour: on the way to {0}": "Rundgang: auf dem Weg zu {0}",
+ "Tour: choosing the next vista": "Rundgang: nächster Aussichtspunkt wird gewählt",
+ "The sightseeing tour is over: {0} recorded, {1} skipped.": "Der Rundgang ist vorbei: {0} eingetragen, {1} übersprungen.",
+ "Visit every vista": "Alle Aussichtspunkte besuchen",
+ "Turn on “Use the emote at the vista” to visit them one after another.": "Schalte „Emote am Aussichtspunkt ausführen“ ein, um sie nacheinander zu besuchen.",
+ "Visit the {0} vistas that are ready now or open soon, one after another, and use each emote. A vista that fails is skipped; moving the character stops the tour.": "Besucht die {0} Aussichtspunkte, die jetzt bereit sind oder bald öffnen, nacheinander und führt jeweils das Emote aus. Ein Aussichtspunkt, der nicht klappt, wird übersprungen; bewegst du den Charakter, endet der Rundgang."
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
@@ -36,10 +37,16 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     // The climb under way, or the one waiting while the trip takes the character back to the entrance.
     private JumpClimb? climb, paused;
     private bool climbed;
+    // A tour through the log: the vistas already tried, and how the tour went so far. Null on a single trip.
+    private HashSet<uint>? tour;
+    private int tourRecorded, tourSkipped;
+    // Between two vistas of a tour: the next one sets out once the character can travel again, or the tour ends at this time.
+    private DateTime? between;
+    private static readonly TimeSpan BetweenWait = TimeSpan.FromSeconds(20);
 
     public string Name => "sightseeing";
     public string BusyMessage => L("Stop the sightseeing trip first.");
-    public bool Active => target != null;
+    public bool Active => target != null || between != null;
     public bool Working => Active;
     public bool Paused => false;
     public string Status { get; private set; } = "";
@@ -48,7 +55,47 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
 
     public string? Start(Vista spot)
     {
-        if (Active) return BusyMessage;
+        if (Blocked() is { } blocked) return blocked;
+        if (journal.ForTravel(spot) is not { } entry) return L("The vista is no longer available. Check the log again.");
+        tour = null;
+        Begin(entry);
+        return null;
+    }
+
+    public bool Touring => tour != null;
+
+    /// <summary>
+    /// Every vista a single trip could set out for, one after another (<see cref="VistaTour"/>): a vista that fails is skipped, and
+    /// the tour ends when none is left within the trip limit. Moving the character, danger, or leaving an area stops the whole tour.
+    /// </summary>
+    public string? StartTour()
+    {
+        if (!core.Config.Sightseeing.FinishVistas) return L("Turn on using the emote at the vista first.");
+        if (Blocked() is { } blocked) return blocked;
+        tour = [];
+        tourRecorded = tourSkipped = 0;
+        if (NextOfTour() is not { } entry)
+        {
+            tour = null;
+            return L("No vista is ready now or opens within the trip limit.");
+        }
+        Begin(entry);
+        Note($"tour: started with vista {entry.Spot.Id}");
+        return null;
+    }
+
+    private VistaEntry? NextOfTour()
+    {
+        if (tour == null || journal.Fresh() is not { } book) return null;
+        var climbing = core.Config.Sightseeing.ClimbJumpPuzzles;
+        return VistaTour.Next(book.Entries, book.Now, core.Config.Security.MaxRunMinutes, Services.ClientState.TerritoryType, tour,
+            id => JumpRoutes.NeedsPuzzle(id) && (!climbing || JumpRoutes.For(id) == null));
+    }
+
+    private string? Blocked() => Active ? BusyMessage : NotFree();
+
+    private string? NotFree()
+    {
         if (core.Activities.Blocker(this) is { } busy) return busy;
         if (core.PlaceTest.Running) return L("Finish the trip on the Places page first.");
         if (OtherPlugins.StartBlocker(RunWork.None, lookFirst: true) is { } conflict) return conflict;
@@ -56,8 +103,13 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             return L("Log in first.");
         if (Unsafe || GameState.ItemUseBlocker() != ItemBusy.None || Navigator.Busy) return L("Wait until you can travel freely.");
         if (Navigator.CantMove is { } reason) return reason;
-        if (journal.ForTravel(spot) is not { } entry) return L("The vista is no longer available. Check the log again.");
+        return null;
+    }
 
+    private void Begin(VistaEntry entry)
+    {
+        var spot = entry.Spot;
+        tour?.Add(spot.Id);
         character = Services.PlayerState.ContentId;
         var security = core.Config.Security;
         Travel.AdvancedUnstuck = security.AdvancedUnstuck;
@@ -72,15 +124,19 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         climb = paused = null;
         climbed = false;
         Failed = false;
-        Status = L($"On the way to {spot.Name}");
+        Status = tour != null ? L($"Tour: on the way to {spot.Name}") : L($"On the way to {spot.Name}");
         Note(Status);
-        return null;
     }
 
     private static bool Unsafe => GameState.InDuty || Services.Condition[ConditionFlag.InCombat] || Services.Objects.LocalPlayer is { IsDead: true };
 
     public void Tick()
     {
+        if (between is { } until)
+        {
+            BetweenVistas(until);
+            return;
+        }
         if (target is not { } spot) return;
         if (!Services.ClientState.IsLoggedIn || Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != character)
         {
@@ -89,7 +145,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         }
         if (DateTime.UtcNow >= deadline)
         {
-            Stop(L("The sightseeing trip took too long."), true);
+            Done(L("The sightseeing trip took too long."), true);
             return;
         }
         if (!Services.PlayerState.IsLoaded || Services.Objects.LocalPlayer == null || GameState.AreaLoads.Loading) return;
@@ -146,7 +202,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         }
         if (trip.Current == Travel.State.Failed)
         {
-            Stop(route == null && JumpRoutes.NeedsPuzzle(spot.Id) ? PuzzleLeftToYou(spot)
+            Done(route == null && JumpRoutes.NeedsPuzzle(spot.Id) ? PuzzleLeftToYou(spot)
                 : trip.Failure ?? L("Could not reach the vista. Use the map to finish on foot."), true);
             return;
         }
@@ -283,23 +339,23 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
                 Status = L($"Going back to the start of the climb to {spot.Name}");
                 break;
             case JumpEnd.LegFailed or JumpEnd.TooManyMisses:
-                Stop(L($"Missed a jump on the climb to {spot.Name} too often. Finish the climb yourself and use {spot.Emote} at the top."), true);
+                Done(L($"Missed a jump on the climb to {spot.Name} too often. Finish the climb yourself and use {spot.Emote} at the top."), true);
                 break;
             case JumpEnd.CantDismount:
-                Stop(L($"Couldn't get off the mount at {spot.Name}. Land, then start the trip again."), true);
+                Done(L($"Couldn't get off the mount at {spot.Name}. Land, then start the trip again."), true);
                 break;
             case JumpEnd.TookTooLong:
-                Stop(L($"The climb to {spot.Name} took too long. Finish it yourself and use {spot.Emote} at the top."), true);
+                Done(L($"The climb to {spot.Name} took too long. Finish it yourself and use {spot.Emote} at the top."), true);
                 break;
             case JumpEnd.IntoFailed:
                 // Never a walk from the street after a fall: the visit would take the character anywhere.
-                Stop(L($"Couldn't step from the top of the climb into the spot for {spot.Name}. Stand right at the vista and use {spot.Emote} yourself."), true);
+                Done(L($"Couldn't step from the top of the climb into the spot for {spot.Name}. Stand right at the vista and use {spot.Emote} yourself."), true);
                 break;
             case JumpEnd.Mounted:
                 Stop(L($"You got on a mount, so the climb to {spot.Name} stopped."), true);
                 break;
             default:
-                Stop(L($"Couldn't get back onto the climb to {spot.Name}. Get down to the street or back onto the way up, then start the trip again."), true);
+                Done(L($"Couldn't get back onto the climb to {spot.Name}. Get down to the street or back onto the way up, then start the trip again."), true);
                 break;
         }
     }
@@ -393,23 +449,22 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         switch (end)
         {
             case VisitEnd.Recorded:
-                Stop(L($"{spot.Name} is recorded in the Sightseeing Log."));
-                Echo.Print(Status);
+                Done(L($"{spot.Name} is recorded in the Sightseeing Log."), false);
                 break;
             case VisitEnd.CantStand when route == null && JumpRoutes.NeedsPuzzle(spot.Id):
-                Stop(PuzzleLeftToYou(spot), true);
+                Done(PuzzleLeftToYou(spot), true);
                 break;
             case VisitEnd.CantStand:
-                Stop(L($"Couldn't step into the spot for {spot.Name}. Finish it yourself: stand right at the vista and use {spot.Emote}."), true);
+                Done(L($"Couldn't step into the spot for {spot.Name}. Finish it yourself: stand right at the vista and use {spot.Emote}."), true);
                 break;
             case VisitEnd.CantDismount:
-                Stop(L($"Couldn't get off the mount at {spot.Name}. Land, then use {spot.Emote} yourself."), true);
+                Done(L($"Couldn't get off the mount at {spot.Name}. Land, then use {spot.Emote} yourself."), true);
                 break;
             case VisitEnd.EmoteRefused:
-                Stop(L($"The game didn't let you use {spot.Emote} here. Finish {spot.Name} yourself."), true);
+                Done(L($"The game didn't let you use {spot.Emote} here. Finish {spot.Name} yourself."), true);
                 break;
             default:
-                Stop(L($"{spot.Emote} wasn't recorded at {spot.Name}. Try it yourself a step closer to the vista."), true);
+                Done(L($"{spot.Emote} wasn't recorded at {spot.Name}. Try it yourself a step closer to the vista."), true);
                 break;
         }
     }
@@ -437,9 +492,47 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         if (until > deadline) deadline = until;
     }
 
-    public void Stop(string? reason = null, bool problem = false, bool now = false)
+    /// <summary>
+    /// One vista's end. On a single trip it ends the trip; on a tour it is told in chat and the tour sets out for the next vista,
+    /// or ends with a summary when none is left.
+    /// </summary>
+    private void Done(string reason, bool problem)
     {
-        if (!Active) return;
+        if (tour == null)
+        {
+            Stop(reason, problem);
+            if (!problem) Echo.Print(Status);
+            return;
+        }
+        if (problem) tourSkipped++;
+        else tourRecorded++;
+        Note($"tour: {(problem ? "skipped" : "recorded")} vista {target?.Id}");
+        if (problem) Services.Chat.PrintError("[Provenance] " + reason);
+        else Echo.Print(reason);
+        EndVista();
+        // An emote, a dismount or the last walk can still hold the character for a moment: the next vista waits for it, bounded.
+        between = DateTime.UtcNow + BetweenWait;
+        Status = L("Tour: choosing the next vista");
+    }
+
+    private void BetweenVistas(DateTime until)
+    {
+        var blocked = !Services.ClientState.IsLoggedIn || Services.PlayerState.ContentId != character ? L("The character changed or logged out.") : NotFree();
+        if (blocked != null && DateTime.UtcNow < until) return;
+        between = null;
+        if (blocked == null && NextOfTour() is { } next)
+        {
+            Begin(next);
+            return;
+        }
+        var summary = L($"The sightseeing tour is over: {tourRecorded} recorded, {tourSkipped} skipped.");
+        Stop(blocked == null ? summary : summary + " " + blocked, blocked != null);
+        if (blocked == null) Echo.Print(Status);
+    }
+
+    /// <summary>Lets go of everything one vista held: its travel, the climb's drive and the visit's own walk.</summary>
+    private void EndVista()
+    {
         trip.Cancel();
         // The climb's drive is let go on every way out.
         if (climb != null || paused != null) Navigator.Release();
@@ -448,6 +541,14 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         if (visit != null && Navigator.Busy) Navigator.Stop();
         visit = null;
         target = null;
+    }
+
+    public void Stop(string? reason = null, bool problem = false, bool now = false)
+    {
+        if (!Active) return;
+        EndVista();
+        tour = null;
+        between = null;
         Status = reason ?? L("Stopped.");
         Failed = problem;
         Note(Status);

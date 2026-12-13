@@ -38,8 +38,23 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
         get
         {
             if (trip.Active)
+            {
                 yield return new(L("Stop"), Ui.Kind.Danger, FontAwesomeIcon.Stop,
                     () => Services.Framework.RunOnFrameworkThread(() => trip.Stop()));
+                yield break;
+            }
+            var book = last;
+            var reachable = book == null ? 0 : book.Entries.Count(e => e.CanTravel(book.Now, Context.Config.Security.MaxRunMinutes));
+            var emote = Config.Sightseeing.FinishVistas;
+            yield return new(L("Visit every vista"), Ui.Kind.Primary, FontAwesomeIcon.Binoculars,
+                () => Services.Framework.RunOnFrameworkThread(() =>
+                {
+                    problem = trip.StartTour();
+                    if (problem != null) Services.Chat.PrintError("[Provenance] " + problem);
+                }), Enabled: emote && reachable > 0 && !Context.Activities.AnyActive,
+                Tooltip: !emote ? L("Turn on “Use the emote at the vista” to visit them one after another.")
+                    : reachable > 0 ? L($"Visit the {reachable} vistas that are ready now or open soon, one after another, and use each emote. A vista that fails is skipped; moving the character stops the tour.")
+                    : L("No vista is ready now or opens within the trip limit."));
         }
     }
 
