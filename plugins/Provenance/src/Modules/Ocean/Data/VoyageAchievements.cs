@@ -19,7 +19,7 @@ internal static class VoyageAchievements
             for (var id = group.First; id <= group.Last; id++)
                 if (sheet.GetRowOrDefault(id) is { } row)
                     list.Add(new(row.Name.ExtractText(), row.Description.ExtractText(), AchievementWatch.Done(id), row.Icon,
-                        row.Title.ValueNullable?.Masculine.ExtractText() ?? "", row.Item.ValueNullable?.Name.ExtractText() ?? ""));
+                        AchievementWatch.TitleName(row.Title.RowId), row.Item.ValueNullable?.Name.ExtractText() ?? ""));
         return list;
     }
 }

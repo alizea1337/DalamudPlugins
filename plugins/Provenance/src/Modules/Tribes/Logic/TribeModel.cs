@@ -312,7 +312,7 @@ public sealed record TribeShopItem(uint ItemId, int Count, uint Currency, int Co
 /// <summary>A society's achievement: one per rank reached (type 15), or the expansion's intersocietal quest (type 6).</summary>
 /// <param name="Rank">The rank it's for (0 for the intersocietal one).</param>
 /// <param name="Title">The title it gives (empty when none).</param>
-public sealed record TribeAchievement(uint Id, string Name, int Rank, string Title, bool Intersocietal, uint Icon = 0);
+public sealed record TribeAchievement(uint Id, string Name, int Rank, string Title, bool Intersocietal, uint Icon = 0, uint TitleId = 0);
 
 /// <summary>An allied society (a <c>BeastTribe</c> row) with everything the page, the planner and the run need from the game data.</summary>
 /// <param name="Id">The <c>BeastTribe</c> row, 1-20 (the game's reputation array uses Id − 1).</param>

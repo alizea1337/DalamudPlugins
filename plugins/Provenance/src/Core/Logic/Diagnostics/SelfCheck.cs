@@ -224,6 +224,7 @@ public static class CodeFeatures
         ["Teleporter"] = "Travel",
         ["Travel"] = "Travel",
         ["Interact"] = "Travel",
+        ["AchievementWatch"] = "Achievement lists",
     };
 
     /// <summary>Namespaces (from the most specific), each with its feature.</summary>

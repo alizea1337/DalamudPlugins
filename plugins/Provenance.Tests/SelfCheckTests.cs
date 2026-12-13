@@ -121,6 +121,7 @@ public class SelfCheckTests
     [InlineData("Provenance.Modules.Deliveries.Game", "DeliveryWindow", "Custom deliveries")]
     [InlineData("Provenance.Modules.Orders.Run", "RunEngine", "Order run")]
     [InlineData("Provenance.Core.Game", "Teleporter", "Travel")]
+    [InlineData("Provenance.Core.Game", "AchievementWatch", "Achievement lists")]
     [InlineData("Provenance.Core.Data", "GameCatalog", "Plan and recipes")]
     [InlineData("Provenance", "Plugin", "Provenance")]
     public void CodeIsNamedByTheFeatureItServes(string ns, string type, string feature)

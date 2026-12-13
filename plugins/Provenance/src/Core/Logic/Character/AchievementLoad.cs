@@ -22,6 +22,7 @@ public sealed class AchievementLoad
 
     private readonly HashSet<ulong> asked = new();
     private long lastShown = long.MinValue / 2;
+    private long lastNeeded = long.MinValue / 2;
     private long shownSince;
 
     /// <summary>An achievement list without the data was drawn now.</summary>
@@ -31,12 +32,29 @@ public sealed class AchievementLoad
         lastShown = now;
     }
 
+    /// <summary>A feature other than a list (the delivery title count) needs the data now; no hint follows from it.</summary>
+    public void Needed(long now) => lastNeeded = now;
+
     private bool OnScreen(long now) => now - lastShown <= OnScreenFor;
 
-    /// <summary>Whether to send the request now; true at most once per character.</summary>
+    /// <summary>
+    /// Whether to send the request now, called once a frame with the game's state. True at most once per character
+    /// until the game has had the data (a later loss may ask again), a <see cref="Retry"/> or a new login; so neither
+    /// two callers nor a state that hasn't turned to Requested yet can send it twice.
+    /// </summary>
     /// <param name="safe">Logged in, not between areas, no scene running, the Achievements window closed.</param>
     public bool ShouldRequest(ulong character, AchievementDataState state, bool safe, long now)
-        => character != 0 && safe && state == AchievementDataState.Invalid && OnScreen(now) && asked.Add(character);
+    {
+        if (character == 0) return false;
+        if (state == AchievementDataState.Loaded) { asked.Remove(character); return false; }
+        return safe && state == AchievementDataState.Invalid && (OnScreen(now) || now - lastNeeded <= OnScreenFor) && asked.Add(character);
+    }
+
+    /// <summary>The request went out for this character and hasn't been re-armed since.</summary>
+    public bool Asked(ulong character) => asked.Contains(character);
+
+    /// <summary>A deliberate new attempt (a new delivery run): this character may be asked for again.</summary>
+    public void Retry(ulong character) => asked.Remove(character);
 
     /// <summary>Logged out: the game may drop the data, so the next login may ask again.</summary>
     public void LoggedOut() => asked.Clear();

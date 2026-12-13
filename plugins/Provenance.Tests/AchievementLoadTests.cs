@@ -48,6 +48,49 @@ public class AchievementLoadTests
     }
 
     [Fact]
+    public void AFeatureThatNeedsTheDataAsksThroughTheSameFlag()
+    {
+        var load = new AchievementLoad();
+        load.Needed(0);
+        Assert.False(load.HintDue(5000));
+        Assert.True(load.ShouldRequest(Alice, AchievementDataState.Invalid, safe: true, now: 10));
+        load.Shown(20);
+        Assert.False(load.ShouldRequest(Alice, AchievementDataState.Invalid, safe: true, now: 20));
+    }
+
+    [Fact]
+    public void AfterTheGameHadTheDataALaterLossMayAskAgain()
+    {
+        var load = new AchievementLoad();
+        load.Shown(0);
+        Assert.True(load.ShouldRequest(Alice, AchievementDataState.Invalid, safe: true, now: 10));
+        Assert.False(load.ShouldRequest(Alice, AchievementDataState.Loaded, safe: true, now: 20));
+        Assert.True(load.ShouldRequest(Alice, AchievementDataState.Invalid, safe: true, now: 30));
+    }
+
+    [Fact]
+    public void ARetryRearmsOnlyThatCharacter()
+    {
+        var load = new AchievementLoad();
+        load.Shown(0);
+        Assert.True(load.ShouldRequest(Alice, AchievementDataState.Invalid, safe: true, now: 10));
+        Assert.True(load.ShouldRequest(Bob, AchievementDataState.Invalid, safe: true, now: 10));
+        load.Retry(Alice);
+        Assert.True(load.ShouldRequest(Alice, AchievementDataState.Invalid, safe: true, now: 20));
+        Assert.False(load.ShouldRequest(Bob, AchievementDataState.Invalid, safe: true, now: 20));
+    }
+
+    [Fact]
+    public void AskedTellsWhetherTheRequestWentOut()
+    {
+        var load = new AchievementLoad();
+        load.Shown(0);
+        Assert.False(load.Asked(Alice));
+        load.ShouldRequest(Alice, AchievementDataState.Invalid, safe: true, now: 10);
+        Assert.True(load.Asked(Alice));
+    }
+
+    [Fact]
     public void LoggingOutLetsTheNextLoginAskAgain()
     {
         var load = new AchievementLoad();

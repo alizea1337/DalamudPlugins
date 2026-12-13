@@ -6,8 +6,8 @@ using Provenance.Core.UI.Theme;
 
 namespace Provenance.Core.UI;
 
-/// <summary>What leads a list row: a game item icon, a job glyph, or a FontAwesome glyph on a raised tile.</summary>
-internal readonly record struct RowLead(uint ItemIcon = 0, uint Job = 0, FontAwesomeIcon? Glyph = null, Vector4? Color = null, bool Hq = false)
+/// <summary>What leads a list row: a game item icon (dimmed for a done row), a job glyph, or a FontAwesome glyph on a raised tile.</summary>
+internal readonly record struct RowLead(uint ItemIcon = 0, uint Job = 0, FontAwesomeIcon? Glyph = null, Vector4? Color = null, bool Hq = false, bool Dim = false)
 {
     public static RowLead Item(uint icon, bool hq = false) => new(ItemIcon: icon, Hq: hq);
     public static RowLead Of(FontAwesomeIcon glyph, Vector4? color = null) => new(Glyph: glyph, Color: color);
@@ -40,7 +40,7 @@ internal static partial class Ui
         // Lead, centred on the row.
         var d = 32 * s;
         var leadPos = start + new Vector2(0, (h - d) / 2);
-        if (lead.ItemIcon != 0) DrawItemIcon(dl, lead.ItemIcon, leadPos, d, lead.Hq);
+        if (lead.ItemIcon != 0) DrawItemIcon(dl, lead.ItemIcon, leadPos, d, lead.Hq, lead.Dim ? 0.45f : 1f);
         else
         {
             dl.AddRectFilled(leadPos, leadPos + new Vector2(d), Palette.U32(Palette.Raised), InputRadius * s);

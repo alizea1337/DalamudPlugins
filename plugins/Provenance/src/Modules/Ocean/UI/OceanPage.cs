@@ -25,6 +25,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
     private bool showAchievements;
     private DateTime watchUntil, readAfter;
     private ulong lastCharacter;
+    private int readVersion = -1;
     private IReadOnlyList<AchievementEntry> achievements = [];
     public override string Title => L("Ocean Fishing");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Ship;
@@ -305,12 +306,13 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
     public void ObserveAchievements()
     {
         var who = Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
-        if (who != lastCharacter) { lastCharacter = who; achievements = []; readAfter = default; }
+        if (who != lastCharacter) { lastCharacter = who; achievements = []; readAfter = default; readVersion = -1; }
         var now = DateTime.UtcNow;
-        if (who == 0 || !showAchievements || now >= watchUntil || now < readAfter) return;
+        if (who == 0 || !showAchievements || now >= watchUntil || (now < readAfter && readVersion == AchievementWatch.Version)) return;
         achievements = VoyageAchievements.Read();
-        // Quickly while the game hasn't sent the states yet (the list asks for them), so they show as soon as they arrive.
-        readAfter = now.AddSeconds(achievements.Any(a => a.Done == null) ? 0.25 : 5);
+        // Every 5 s, and as soon as the game's achievement state changes (the states arriving after the list asked).
+        readVersion = AchievementWatch.Version;
+        readAfter = now.AddSeconds(5);
     }
 
     // ------------------------------------------------------------------ compact card

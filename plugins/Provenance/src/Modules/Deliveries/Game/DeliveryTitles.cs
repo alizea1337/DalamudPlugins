@@ -19,7 +19,6 @@ internal sealed unsafe class DeliveryTitles(Configuration config)
     private readonly DeliveryTitleObservations observations = new();
     private ulong character;
     private bool tracking;
-    private bool askedCompletions;
     private long nextPoll;
 
     public bool Reading { get { lock (progress) return progress.Reading; } }
@@ -45,7 +44,7 @@ internal sealed unsafe class DeliveryTitles(Configuration config)
         lock (progress)
         {
             progress.RetryUnavailable();
-            askedCompletions = false;
+            AchievementWatch.Retry();
             nextPoll = 0;
         }
     }
@@ -64,7 +63,6 @@ internal sealed unsafe class DeliveryTitles(Configuration config)
             if (observations.ObserveAvailability(current, !unavailable))
             {
                 character = owner;
-                askedCompletions = false;
                 nextPoll = 0;
                 live.Clear();
                 progress.Poll(0, 0, now, Array.Empty<DeliveryTitleSample>());
@@ -93,12 +91,8 @@ internal sealed unsafe class DeliveryTitles(Configuration config)
 
         var viewing = Interact.IsOpen("Achievement");
         var busy = selected.Count != 0 && Scene.Busy;
-        if (activity.MayRequest && !askedCompletions && selected.Count != 0 && !viewing && !busy && achievement != null &&
-            achievement->State == Achievement.AchievementState.Invalid && Achievement.MemberFunctionPointers.RequestCompletedAchievements != null)
-        {
-            askedCompletions = true;
-            achievement->RequestCompletedAchievements();
-        }
+        // The completed achievements come through the core's one request (it checks the scene, the window and the state).
+        if (activity.MayRequest && selected.Count != 0) AchievementWatch.Need();
 
         DeliveryTitleResult? result = achievement != null && achievement->ProgressRequestState == Achievement.AchievementState.Loaded
             ? new(achievement->ProgressAchievementId, achievement->ProgressCurrent, achievement->ProgressMax) : null;
@@ -170,7 +164,7 @@ internal sealed unsafe class DeliveryTitles(Configuration config)
             observations.ObserveUse(client.Id, usedNow, known, title.Required, now, mayRequest: true);
             progress.Confirm(owner, week, title.Id, usedBefore, usedNow);
             live.Remove(client.Id);
-            askedCompletions = false;
+            AchievementWatch.Retry();
             nextPoll = 0;
         }
     }

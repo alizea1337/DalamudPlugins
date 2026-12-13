@@ -1110,7 +1110,7 @@ internal sealed class TribesPage : Page
         ImGui.Dummy(new Vector2(0, 6 * s));
         Ui.AchievementList(t.Achievements.Select(a => new AchievementEntry(a.Name,
             a.Intersocietal ? L("the intersocietal quests") : data.RankName(t, a.Rank, false),
-            AchievementWatch.Done(a.Id), a.Icon, a.Title)).ToList(), L("Achievements"), $"tribeach{t.Id}");
+            AchievementWatch.Done(a.Id), a.Icon, AchievementWatch.TitleName(a.TitleId))).ToList(), L("Achievements"), $"tribeach{t.Id}");
     }
 
     // ------------------------------------------------------------------ words

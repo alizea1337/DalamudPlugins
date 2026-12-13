@@ -749,7 +749,7 @@ internal sealed class DeliveriesPage : Page
 
     private static AchievementEntry? Achievement(uint id, string what)
         => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Achievement>().GetRowOrDefault(id) is { } row
-            ? new AchievementEntry(row.Name.ExtractText(), what, AchievementWatch.Done(id), row.Icon, row.Title.ValueNullable?.Masculine.ExtractText() ?? "")
+            ? new AchievementEntry(row.Name.ExtractText(), what, AchievementWatch.Done(id), row.Icon, AchievementWatch.TitleName(row.Title.RowId))
             : null;
 
     /// <summary>Item icons in a row, each with its name (and count) on hover.</summary>

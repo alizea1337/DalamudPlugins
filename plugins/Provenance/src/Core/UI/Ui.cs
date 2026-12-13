@@ -600,13 +600,13 @@ internal static partial class Ui
         ImGui.Dummy(new Vector2(d));
     }
 
-    public static void DrawItemIcon(ImDrawListPtr dl, uint iconId, Vector2 pos, float d, bool hq = false)
+    public static void DrawItemIcon(ImDrawListPtr dl, uint iconId, Vector2 pos, float d, bool hq = false, float alpha = 1f)
     {
         var radius = MathF.Min(IconRadius * S, d * 0.25f);
         if (iconId != 0 && Services.Textures.TryGetFromGameIcon(new GameIconLookup(iconId, hq), out var tex)
             && tex.TryGetWrap(out var wrap, out _) && wrap != null)
         {
-            dl.AddImageRounded(wrap.Handle, pos, pos + new Vector2(d), Vector2.Zero, Vector2.One, Palette.U32(Vector4.One), radius);
+            dl.AddImageRounded(wrap.Handle, pos, pos + new Vector2(d), Vector2.Zero, Vector2.One, Palette.U32(new Vector4(1, 1, 1, alpha)), radius);
             return;
         }
         dl.AddRectFilled(pos, pos + new Vector2(d), Palette.U32(Palette.Raised), radius);
