@@ -1276,10 +1276,19 @@ internal sealed unsafe class OwnNavigator : IDisposable
             Interrupt(DriveStop.Fault, $"the movement override failed ({hooks.Fault})");
             return false;
         }
-        else if (hooks.Input != InputSeen.None || MoveHooks.PlayerTurnsOrJumps() || Rotation() is { } rotation && headingWatch.Turned(rotation, lastSteered))
+        else if (hooks.Input != InputSeen.None)
         {
-            Interrupt(hooks.Input == InputSeen.Other ? DriveStop.Other : DriveStop.Player,
-                hooks.Input != InputSeen.None ? $"{hooks.Input} input took over" : "the player turned or jumped");
+            Interrupt(hooks.Input == InputSeen.Other ? DriveStop.Other : DriveStop.Player, $"{hooks.Input} input took over");
+            return false;
+        }
+        else if (MoveHooks.PlayerTurnsOrJumps())
+        {
+            Interrupt(DriveStop.Player, "the player turned or jumped (a turn or jump key, both mouse buttons or auto-run)");
+            return false;
+        }
+        else if (Rotation() is { } rotation && headingWatch.Turned(rotation, lastSteered))
+        {
+            Interrupt(DriveStop.Player, $"the player turned or jumped ({headingWatch.Why})");
             return false;
         }
         // Re-enabling clears the hooks' notes of input, so it only comes after they were read above.
