@@ -809,6 +809,22 @@ public class NavWallOffsetTests
     }
 
     [Fact]
+    public void ABlockedShortcutJoinAlreadyAtMinimumClearanceIsTriedOnlyOnce()
+    {
+        Vector3[] around = [new(-5, 0, 5), Vector3.Zero, new(5, 0, 5)];
+        var checks = 0;
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            // Including the 0.05 probe inset leaves exactly 0.4 on either side.
+            Room = (_, _, _) => new SideRoom(.75f, .75f),
+            Fits = _ => { checks++; return false; },
+        };
+        var moved = new WallOffsets(maps, new TripVariation(1)).Move(around, TripLeg.NoPins, new HashSet<int> { 1 });
+        Assert.Same(around, moved);
+        Assert.Equal(1, checks);
+    }
+
+    [Fact]
     public void AMoveThatDoesntFitIsHalvedWhileItKeepsTheLeastDistanceThenDropped()
     {
         // Only a corner moved at most half a yalm fits: moves are halved down to that, and never below 0.3 off the map's edge

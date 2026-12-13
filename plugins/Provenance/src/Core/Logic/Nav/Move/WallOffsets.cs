@@ -148,12 +148,15 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
         // A shortcut needs room for its two sides as well as the centre. Halve only the
         // spare distance at its joins so the first retry needn't hug the edge again.
         var minimum = shortcutJoin ? MathF.Max(0, LeastOffEdge(maps) - here.Distance) : 0;
-        for (var k = 0; k <= Halvings && here.Distance + move + margin >= Least; k++, move = (move + minimum) / 2)
+        for (var k = 0; k <= Halvings && here.Distance + move + margin >= Least; k++)
         {
             if (maps.WallDistance(here.At + open * move, Most) is { } there
                 && there.Distance + margin >= Least && there.Distance + margin <= Most + Slack
                 && maps.GroundPathClear([previous, there.At, after]))
                 return there.At;
+            var smaller = (move + minimum) / 2;
+            if (smaller >= move) break;
+            move = smaller;
         }
         return null;
     }
