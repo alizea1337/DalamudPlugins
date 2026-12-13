@@ -3,7 +3,7 @@ using Provenance.Core.Logic.Text;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
-internal enum TicketStep { None, Ask, Choosing, Travelling, Timeout, Stale }
+internal enum TicketStep { None, Ask, Choosing, Travelling, Timeout, Interrupted, Stale }
 
 /// <summary>Created only for a newly accepted request with an active server wait or a fresh ticket invoker.</summary>
 internal sealed class TeleportTicket(long started, uint previous, uint issued)
@@ -12,9 +12,11 @@ internal sealed class TeleportTicket(long started, uint previous, uint issued)
     public bool Finished { get; private set; }
     public bool Asked { get; private set; }
     private long? answered;
+    private bool castSeen;
+    private long? stoppedAt;
 
     public TicketStep Observe(long now, bool pending, bool casting, bool busy, uint invoker, uint dialog,
-        string? text, IReadOnlyList<QuestionShape> known)
+        string? text, IReadOnlyList<QuestionShape> known, bool? congested = null)
     {
         if (Finished) return TicketStep.None;
         if (Asked)
@@ -23,21 +25,32 @@ internal sealed class TeleportTicket(long started, uint previous, uint issued)
             if (answered == null && !casting && owner == invoker && owner == dialog)
                 return now - started >= 60_000 ? TicketStep.Timeout : TicketStep.Choosing;
             answered ??= now;
-            return now - answered.Value >= 45_000 ? TicketStep.Timeout : TicketStep.Travelling;
+            if (now - answered.Value >= 45_000) return TicketStep.Timeout;
+            // The caller handles loading first. A flicker of the casting flag is not an interruption.
+            if (casting) { castSeen = true; stoppedAt = null; }
+            else if (castSeen)
+            {
+                stoppedAt ??= now;
+                if (now - stoppedAt >= 5_000) return TicketStep.Interrupted;
+            }
+            return TicketStep.Travelling;
         }
 
         if (casting) { Finished = true; return TicketStep.None; }
         // The server can clear pending in the frame it supplies the new invoker. An earlier frame with
         // neither pending nor an owner ends this watch, so a later dialog cannot revive it.
-        if (owner == 0 && invoker != previous && now - started < 10_000) owner = invoker;
+        // Travel watches for a congestion refusal until its normal 15 s retry. Homecoming retries after 10 s.
+        var replyLimit = congested.HasValue ? 15_000 : 10_000;
+        if (owner == 0 && invoker != previous && now - started < replyLimit) owner = invoker;
         if (!busy && owner != 0 && owner == invoker && owner == dialog && QuestionShape.AnyFits(text, known))
         {
             Asked = true;
             return TicketStep.Ask;
         }
 
-        if (pending && now - started >= 10_000) return TicketStep.Stale;
-        if (!pending && (owner == 0 || invoker != owner || now - started >= 2_000)) Finished = true;
+        if (pending && congested != true && now - started >= replyLimit) return TicketStep.Stale;
+        // A late owner may arrive one frame before the question is ready, even as pending clears.
+        if (!pending && (owner == 0 || invoker != owner || now - started >= replyLimit)) Finished = true;
         return TicketStep.None;
     }
 }

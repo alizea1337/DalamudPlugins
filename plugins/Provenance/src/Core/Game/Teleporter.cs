@@ -423,8 +423,16 @@ internal static unsafe class Teleporter
         if (Blocked() is { } why) { NoteRefusal(d, why); return why; }
         var telepo = Telepo.Instance();
         if (telepo == null) { NoteRefusal(d, "the teleport menu isn't available"); return L("the teleport menu isn't available"); }
-        if (telepo->ActiveTeleportRequest) return L("a teleport request is already pending");
-        if (Interact.IsOpen("SelectYesno")) return L("a question is already open");
+        if (telepo->ActiveTeleportRequest)
+        {
+            NoteRefusal(d, "a teleport request is already pending");
+            return L("a teleport request is already pending");
+        }
+        if (Interact.IsOpen("SelectYesno"))
+        {
+            NoteRefusal(d, "a question is already open");
+            return L("a question is already open");
+        }
         var before = telepo->UseTicketInvoker.AddonId;
         MoveIntent.Expect(40, "teleport to " + (d.Estate ?? d.Name));
         if (telepo->Teleport(d.AetheryteId, d.SubIndex))
@@ -442,9 +450,10 @@ internal static unsafe class Teleporter
     // Addon 102686 asks to spend a ticket. Addon 3217 is the ordinary destination and fee confirmation.
     internal const uint TicketRow = 102686;
     private static readonly Lazy<IReadOnlyList<QuestionShape>> ticketTexts = new(() => Questions.Addon(TicketRow));
+    private static readonly Lazy<string?> ticketName = new(() => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(7569)?.Name.ExtractText());
 
     /// <summary>Read only. Both payment choices, and any pending game request, belong to the player.</summary>
-    public static (string Status, bool Failed)? WaitForTicket(TeleportTicket? ticket)
+    public static (string Status, bool Failed)? WaitForTicket(TeleportTicket? ticket, bool? congested = null)
     {
         if (ticket == null || ticket.Finished) return null;
         var telepo = Telepo.Instance();
@@ -454,18 +463,22 @@ internal static unsafe class Teleporter
         var busy = Scene.Busy;
         var prompt = !busy && !ticket.Asked && invoker != 0 && invoker == dialog ? Questions.Prompt(invoker) : null;
         var step = ticket.Observe(Environment.TickCount64, pending, Services.Condition[ConditionFlag.Casting],
-            busy, invoker, dialog, prompt, prompt == null ? [] : ticketTexts.Value);
+            busy, invoker, dialog, prompt, prompt == null ? [] : ticketTexts.Value, congested);
         switch (step)
         {
             case TicketStep.Ask:
             case TicketStep.Choosing:
-                var choice = L("Choose whether to use an aetheryte ticket in the game's window.");
+                var choice = string.IsNullOrWhiteSpace(ticketName.Value)
+                    ? L("Choose how to pay for the teleport in the game's window.")
+                    : L($"Choose whether to use your {ticketName.Value} in the game's window.");
                 if (step == TicketStep.Ask) Echo.Print(choice);
                 return (choice, false);
             case TicketStep.Travelling:
                 return (L("Waiting for the teleport to finish"), false);
             case TicketStep.Timeout:
                 return (L("The ticket decision or the teleport took too long. Check the game window before trying again."), true);
+            case TicketStep.Interrupted:
+                return (L("The teleport was interrupted. Check the game window before trying again."), true);
             case TicketStep.Stale:
                 return (L("The game still has a pending teleport request. Check the game window before trying again."), true);
             default:

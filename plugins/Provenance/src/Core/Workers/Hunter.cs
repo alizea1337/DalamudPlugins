@@ -26,7 +26,7 @@ internal sealed record HuntOrder(uint ItemId, HuntGoal Goal, IReadOnlyList<MobSp
 /// </summary>
 internal sealed unsafe class Hunter
 {
-    private enum FailureKind { Ordinary, CalmTimeout, CannotDefend }
+    private enum FailureKind { Ordinary, CalmTimeout, CannotDefend, Ticket }
     private FailureKind failureKind;
 
     private static readonly TimeSpan SearchFor = TimeSpan.FromSeconds(25);
@@ -291,6 +291,7 @@ internal sealed unsafe class Hunter
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed)
                 {
+                    if (travel.TicketFailure is { } ticket) { Fail(ticket, FailureKind.Ticket); return; }
                     log(L($"Couldn't get to {Spot.Name} in {Spot.PlaceName}: {travel.Failure}"), true);
                     // Only a failure that belongs to the area (no way there, stuck all the way) leaves it out; a refused teleport, a
                     // timeout or the player's stop is passed over as before, so a monster of one area isn't lost to it.

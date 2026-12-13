@@ -240,6 +240,9 @@ internal sealed unsafe partial class Travel
 
     /// <summary>The trip yielded its movement to another controller; do not retry until deliberately resumed.</summary>
     public bool SteeringConflict { get; private set; }
+    // A worker trying another spot must not ask for another payment after the player saw a ticket choice.
+    public string? TicketFailure => Current == State.Failed && (ticket?.Asked == true || crystalTrip?.TicketFailure != null)
+        ? Failure : null;
     public bool Done => Current is State.Arrived or State.Failed;
     public bool Moving => Current == State.Walking || (Current is State.ToCrystal or State.ToFirmament && crystalTrip?.Moving == true);
 
@@ -703,7 +706,8 @@ internal sealed unsafe partial class Travel
 
             case State.Arriving:
                 var loaded = GameState.AreaLoads.FinishedSince(arrivalLoad);
-                if (!loaded && Teleporter.WaitForTicket(ticket) is { } wait)
+                var congested = !loaded && CongestionWatch.SeenSince(arrivingAt);
+                if (!loaded && Teleporter.WaitForTicket(ticket, congested) is { } wait)
                 {
                     teleportClock.CutShort(); // A player's decision is not time spent casting.
                     if (wait.Failed) Fail(wait.Status);
@@ -726,7 +730,7 @@ internal sealed unsafe partial class Travel
                 // the clock says no cast runs any more: a casting flag that flickered mid-cast drops the measurement, but the teleport may
                 // still come.
                 // The game refused to leave the area under heavy server load: asked again a few times, 5 seconds apart, then given up.
-                if (!loaded && CongestionWatch.SeenSince(arrivingAt))
+                if (congested)
                 {
                     teleportClock.CutShort();
                     if (inZoneChoice) { WalkInstead("the server was too busy"); return; }
@@ -1503,7 +1507,7 @@ internal sealed unsafe partial class Travel
     {
         // The player stopped the walk to the crystal: the trip stops with it, never walks on.
         if (crystalTrip?.StoppedByPlayer == true) StoppedByPlayer = true;
-        if (!hopOptional || StoppedByPlayer)
+        if (!hopOptional || StoppedByPlayer || crystalTrip?.TicketFailure != null)
         {
             Fail(why);
             return;

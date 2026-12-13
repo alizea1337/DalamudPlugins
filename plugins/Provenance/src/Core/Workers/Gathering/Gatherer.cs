@@ -778,6 +778,7 @@ internal sealed unsafe class Gatherer
         Status = travel.Status;
         if (travel.Current == Travel.State.Failed)
         {
+            if (travel.TicketFailure is { } ticket) { Fail(ticket); return; }
             var why = L($"Couldn't get to the {Catalog.ItemName(current!.Value.ItemId)} node: {travel.Failure}");
             if (ConfirmEmptySite) { FailedTimedSpot(liveDestination?.Spot ?? spot, why); return; }
             log(why, true);

@@ -258,6 +258,7 @@ internal sealed unsafe partial class Fisher
         Status = travel.Status;
         if (travel.Current == Travel.State.Failed)
         {
+            if (travel.TicketFailure is { } ticket) { Fail(ticket); return; }
             var why = travel.Failure ?? L("the way there failed");
             if (Services.ClientState.TerritoryType != spot!.TerritoryId)
             {
@@ -587,6 +588,7 @@ internal sealed unsafe partial class Fisher
         }
         travel.Tick();
         Status = travel.Status;
+        if (travel.TicketFailure is { } ticket) { Fail(ticket); return; }
         var arrived = Services.ClientState.TerritoryType == leaveTo.TerritoryId && travel.Current is not (Travel.State.Teleporting or Travel.State.Arriving);
         if (!arrived && travel.Current != Travel.State.Failed) return;
         if (!arrived) log(L($"Couldn't leave the area ({travel.Failure?.TrimEnd('.')}); waiting here a moment instead."), false);

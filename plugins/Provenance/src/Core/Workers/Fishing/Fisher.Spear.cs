@@ -250,6 +250,7 @@ internal sealed unsafe partial class Fisher
     {
         travel.Tick();
         Status = travel.Status;
+        if (travel.TicketFailure is { } ticket) { Fail(ticket); return; }
         var p = pool!;
         var here = Services.ClientState.TerritoryType == p.TerritoryId;
         if (here && DateTime.UtcNow >= nextScan)

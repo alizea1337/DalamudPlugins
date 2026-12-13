@@ -65,11 +65,69 @@ public class TeleportTicketTests
     }
 
     [Fact]
+    public void AnsweredTicketStopsFiveSecondsAfterTheCastEndsWithoutALoad()
+    {
+        var request = new TeleportTicket(0, 0, 42);
+        Assert.Equal(TicketStep.Ask, request.Observe(30, true, false, false, 42, 42, Prompt, Known));
+        TicketStep Tick(long now, bool casting) => request.Observe(now, false, casting, false, 0, 0, null, Known);
+        Assert.Equal(TicketStep.Travelling, Tick(50, false));
+        Assert.Equal(TicketStep.Travelling, Tick(8_000, false)); // No cast seen yet.
+        Assert.Equal(TicketStep.Travelling, Tick(9_000, true));
+        Assert.Equal(TicketStep.Travelling, Tick(9_100, false));
+        Assert.Equal(TicketStep.Travelling, Tick(9_500, true)); // A flicker is not an interruption.
+        Assert.Equal(TicketStep.Travelling, Tick(15_000, false));
+        Assert.Equal(TicketStep.Travelling, Tick(19_999, false));
+        Assert.Equal(TicketStep.Interrupted, Tick(20_000, false));
+        Assert.True(request.Asked);
+        Assert.Equal(TicketStep.Interrupted, request.Observe(20_100, true, false, false, 42, 42, Prompt, Known, true));
+    }
+
+    [Fact]
     public void StaleGameRequestIsDiagnosedBeforeAnOrdinaryRetry()
     {
         var request = new TeleportTicket(0, 0, 0);
         Assert.Equal(TicketStep.None, request.Observe(100, true, false, false, 0, 0, null, Known));
         Assert.Equal(TicketStep.Stale, request.Observe(10_000, true, false, false, 0, 0, null, Known));
+    }
+
+    [Fact]
+    public void PendingAtTwelveSecondsStillAllowsTheServerCongestionRetry()
+    {
+        var request = new TeleportTicket(0, 0, 0);
+        TicketStep Tick(long now, bool congested) => request.Observe(now, true, false, false, 0, 0, null, Known, congested);
+        Assert.Equal(TicketStep.None, Tick(10_000, false));
+        Assert.Equal(TicketStep.None, Tick(12_000, false));
+        Assert.Equal(TicketStep.None, Tick(12_100, true));
+        Assert.Equal(TicketStep.None, Tick(15_000, true));
+        Assert.Equal(TicketStep.Stale, Tick(15_000, false));
+    }
+
+    [Fact]
+    public void ARecognisedTicketStillBlocksRetriesDuringCongestion()
+    {
+        var request = new TeleportTicket(0, 0, 0);
+        Assert.Equal(TicketStep.Ask, request.Observe(12_000, true, false, false, 42, 42, Prompt, Known, true));
+        Assert.Equal(TicketStep.Choosing, request.Observe(16_000, true, false, false, 42, 42, Prompt, Known, true));
+        Assert.Equal(TicketStep.Travelling, request.Observe(17_000, false, false, false, 0, 0, null, Known, true));
+    }
+
+    [Fact]
+    public void DelayedOwnerCanAppearOneFrameBeforeTheQuestionIsReadable()
+    {
+        var request = new TeleportTicket(0, 0, 0);
+        Assert.Equal(TicketStep.None, request.Observe(11_900, true, false, false, 0, 0, null, Known, false));
+        Assert.Equal(TicketStep.None, request.Observe(12_000, false, false, true, 42, 42, null, Known, false));
+        Assert.Equal(TicketStep.Ask, request.Observe(12_100, false, false, false, 42, 42, Prompt, Known, false));
+    }
+
+    [Fact]
+    public void DelayedOwnerWithoutAMatchingPromptExpiresAtTheReplyLimit()
+    {
+        var request = new TeleportTicket(0, 0, 0);
+        Assert.Equal(TicketStep.None, request.Observe(12_000, false, false, true, 42, 42, null, Known, false));
+        Assert.Equal(TicketStep.None, request.Observe(15_000, false, false, false, 42, 42, null, Known, false));
+        Assert.True(request.Finished);
+        Assert.Equal(TicketStep.None, request.Observe(15_100, false, false, false, 42, 42, Prompt, Known, false));
     }
 
     [Fact]
