@@ -466,6 +466,7 @@ public sealed partial class Trip
     private (Vector3 Goal, double At)? ownSnag;
     internal (Vector3 Goal, double At)? InheritedSnag { get; private set; }
     internal (Vector3 Goal, double At)? ShortcutSnag => ownSnag ?? InheritedSnag;
+    internal bool SteppingOffShortcut => Phase == TripPhase.StepAside && ownSnag.HasValue;
     internal void ForgetInheritedSnag() => InheritedSnag = null;
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
@@ -1490,7 +1491,7 @@ public sealed partial class Trip
                 asides++;
                 asideHeading = Heading.Wrap(wanted + (left ? 1 : -1) * MathF.PI / 2);
                 stuckReplan = true;
-                if (snag) ownSnag ??= (request.To, s.Time);
+                if (snag) BlockShortcut(s);
                 // Stuck on the way to the varied spot: what blocks it is likely there, and the draws (keyed on the goal) would give it again.
                 if (ToEndSpot && leg == legs.Count - 1) (blockedEnd, endSpot) = (endSpot, null);
                 // So is the landing drawn for the way, once the trip has been on its flight: getting stuck there or after is evidence
@@ -1517,10 +1518,18 @@ public sealed partial class Trip
         return f.Flying ? order : WithSprint(order, s, f);
     }
 
+    private void BlockShortcut(TripSense s)
+    {
+        ownSnag ??= (request.To, s.Time);
+        // A retarget released before the snag may still come back with the
+        // shortcut. Give the recovery a fresh request so OwnsQuery rejects it.
+        if (unfinishedRetarget.HasValue) request = request with { From = s.Position };
+    }
+
     // Choose the best route afresh without shortcuts. Keep the ordinary step-aside budget as it is.
     private TripOrder RetryWithoutShortcut(TripSense s)
     {
-        ownSnag ??= (request.To, s.Time);
+        BlockShortcut(s);
         stuckReplan = true;
         Enter(TripPhase.Replanning, s.Time);
         replanAsked = false;

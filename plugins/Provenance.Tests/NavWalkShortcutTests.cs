@@ -73,6 +73,45 @@ public class NavWalkShortcutTests
         Assert.Equal(blocks, BlockedByPost(request, plan, new Vector3(push, floor, z)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALateRetargetCannotReplaceTheStepAsideAtABlockedShortcut(bool failed)
+    {
+        var from = Vector3.Zero;
+        var goal = 20 * Vector3.UnitZ;
+        var request = OnFoot(from, goal);
+        var line = new TripLeg(LegKind.Walk, [from, goal]) { ShortcutLines = [(from, goal)] };
+        var plan = new TripPlan([line], false, "", null);
+        var driver = new TripDriver { Exact = true };
+        driver.Go(request, 133, 0, character: 1);
+        driver.Planned(plan, 0);
+        var trip = driver.Trip!;
+        var post = new Vector3(.9f, 0, 7);
+        NavWorld At(double now) => new(new TripSense { Time = now, Position = post }, 133);
+        for (var i = 0; i < 204; i++) driver.Tick(At(i / 60d));
+        var target = request with { From = post, To = goal + 2 * Vector3.UnitX };
+        Assert.Equal(GoResult.Retargeted, driver.Go(target, 133, 3.4, character: 1).Result);
+        var pending = trip.ReleaseQuery(3.4);
+        var window = RoutePlanWindow.ForTrip(trip, 3.4);
+        Assert.False(trip.Variation.SkipShortcuts);
+        for (var i = 204; i < 222; i++) driver.Tick(At(i / 60d));
+        Assert.Equal(TripPhase.StepAside, trip.Phase);
+        Assert.True(trip.Variation.SkipShortcuts);
+        Assert.False(driver.PlannedFor(pending, failed ? TripPlan.Fail("late") : plan, window, 3.7));
+        Assert.Equal(TripPhase.StepAside, trip.Phase);
+        var replan = driver.Tick(At(5)).Plan;
+        Assert.Equal(target.To, replan!.To);
+        Assert.True(trip.Variation.SkipShortcuts);
+        Assert.Equal(1, trip.Asides);
+        var current = trip.ReleaseQuery(5);
+        Assert.False(driver.PlannedFor(pending, plan, window, 5.1));
+        var safe = new TripPlan([new TripLeg(LegKind.Walk, [post, target.To])], false, "", null);
+        Assert.True(driver.PlannedFor(current, safe, RoutePlanWindow.ForTrip(trip, 5), 5.2));
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+        Assert.True(trip.Variation.SkipShortcuts);
+    }
+
     private static bool BlockedByPost(TripRequest request, TripPlan plan, Vector3 post)
     {
         var trip = new Trip(request, 1, openAhead: null, exact: true);
