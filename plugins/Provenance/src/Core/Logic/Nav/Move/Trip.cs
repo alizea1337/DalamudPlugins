@@ -1523,9 +1523,14 @@ public sealed partial class Trip
     // A single late update has already taken its stride. If the other two frames
     // were short, don't predict another pair of late strides at the next bend.
     private bool IsolatedLateFrame(double frame)
-        => frame <= CurveHitch && previousFrame <= CurveHitch && earlierFrame <= CurveHitch
-            && (frame > LongestRidingFrame ? 1 : 0) + (previousFrame > LongestRidingFrame ? 1 : 0)
-                + (earlierFrame > LongestRidingFrame ? 1 : 0) == 1;
+    {
+        if (frame > CurveHitch || previousFrame > CurveHitch || earlierFrame > CurveHitch) return false;
+        var late = 0;
+        if (frame > LongestRidingFrame) late++;
+        if (previousFrame > LongestRidingFrame) late++;
+        if (earlierFrame > LongestRidingFrame) late++;
+        return late == 1;
+    }
 
     private bool ShortenBevelStep(PathFollower path, Vector3 position, double frame, float gap)
     {
@@ -1538,8 +1543,8 @@ public sealed partial class Trip
         var toExit = between ? gap : Across(position, path.Points[path.Next + 1]);
         if (rideSpeed * LateStrideSeconds > toExit + CreepCorridor) return true;
         if (rideSpeed * frame > gap + CreepCorridor) return true;
-        // On steady frames allow for one missed update, up to a 15 FPS stride. Preserve
-        // the full allowance if the stride is changing by more than a creep over one reach.
+        // On steady frames allow for one missed update, up to a 15 FPS stride.
+        // Keep the larger allowance for sustained changes in stride.
         var longest = Math.Max(frame, Math.Max(previousFrame, earlierFrame));
         var change = rideSpeed * Math.Max(Math.Abs(frame - previousFrame), Math.Abs(previousFrame - earlierFrame));
         var reserve = 2 * longest;
