@@ -121,6 +121,9 @@ public sealed class Plugin : IDalamudPlugin
         Tribes = new Modules.Tribes.TribesModule(Context);
         GrandCompany = new Modules.GrandCompany.GrandCompanyModule(Context);
         Sightseeing = new Modules.Sightseeing.SightseeingModule(Context);
+        // The Sightseeing Log is a tab of the Logbook page (the root joins them: modules don't know each other).
+        Sightseeing.Page.Embedded = true;
+        Logbook.Page.Vistas = Sightseeing.Page;
         Workbench = new Modules.Workbench.WorkbenchModule(Context);
         // In the order they tick.
         Context.Add(Orders);
@@ -165,7 +168,6 @@ public sealed class Plugin : IDalamudPlugin
                 Deliveries.Page,
                 GrandCompany.Page,
                 Logbook.Page,
-                Sightseeing.Page,
                 Diadem.Page,
                 Ocean.Page,
             }, FontAwesomeIcon.Compass),

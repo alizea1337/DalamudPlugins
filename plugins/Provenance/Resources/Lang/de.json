@@ -5020,7 +5020,6 @@
  "\"{0}\" wasn't accepted after {1} tries. Accept it yourself, then resume.": "„{0}“ wurde nach {1} Versuchen nicht angenommen. Nimm sie selbst an und setze dann fort.",
  "Rank quest ready for {0}. Open the society to see whether Provenance can play it.": "Rangquest bereit für {0}. Öffne das Stammesvolk, um zu sehen, ob Provenance sie spielen kann.",
  "Travels to the giver, accepts \"{0}\" and plays it to the hand-in, then plans the day again. It stops and asks at anything it doesn't know.": "Reist zur Auftraggeberin oder zum Auftraggeber, nimmt „{0}“ an und spielt sie bis zur Abgabe, dann wird der Tag neu geplant. Bei allem Unbekannten hält es an und fragt dich.",
- "Provenance can play it: with \"Pause for rank quests\" on, the run pauses when a daily fills the bar and offers \"Play the rank quest\".": "Provenance kann sie spielen: Mit „Für Rangquests pausieren“ pausiert der Lauf, wenn eine Tagesquest die Leiste füllt, und bietet „Rangquest spielen“ an.",
  "The vista window closed.": "Das Zeitfenster des Aussichtspunkts ist vorbei.",
  "You left {0}. Start the trip again when you want to record it.": "Du hast {0} verlassen. Starte die Reise erneut, wenn du ihn eintragen willst.",
  "Couldn't step into the spot for {0}. Finish it yourself: stand right at the vista and use {1}.": "Die Stelle für {0} war nicht erreichbar. Mach den Rest selbst: Stell dich direkt an den Aussichtspunkt und führe {1} aus.",
@@ -5030,5 +5029,12 @@
  "Add it to the order queue again (it is there {0} times)": "Erneut zur Auftragswarteschlange hinzufügen (sie steht {0}-mal darin)",
  "Add it to the order queue: the run starts it after the current order": "Zur Auftragswarteschlange hinzufügen: Der Lauf startet ihn nach dem aktuellen Auftrag",
  "Queue {0}× {1} (HQ) as an order of its own: the run starts it after the current order.": "{0}× {1} (HQ) als eigenen Auftrag einreihen: Der Lauf startet ihn nach dem aktuellen Auftrag.",
- "Queue {0}× {1} as an order of its own: the run starts it after the current order.": "{0}× {1} als eigenen Auftrag einreihen: Der Lauf startet ihn nach dem aktuellen Auftrag."
+ "Queue {0}× {1} as an order of its own: the run starts it after the current order.": "{0}× {1} als eigenen Auftrag einreihen: Der Lauf startet ihn nach dem aktuellen Auftrag.",
+ "The game asks a question while accepting \"{0}\"; answer it yourself, then resume.": "Das Spiel stellt beim Annehmen von „{0}“ eine Frage; beantworte sie selbst und setze dann fort.",
+ "A window Provenance doesn't expect here is open ({0}). Close it or accept \"{1}\" yourself, then resume.": "Ein Fenster, das Provenance hier nicht erwartet, ist offen ({0}). Schließe es oder nimm „{1}“ selbst an und setze dann fort.",
+ "Couldn't read the offered quest's title. If it's \"{0}\", accept it yourself, then resume.": "Der Titel der angebotenen Quest konnte nicht gelesen werden. Wenn es „{0}“ ist, nimm sie selbst an und setze dann fort.",
+ "The game won't let you accept \"{0}\" yet (its Accept button is greyed out). Check the quest window, then resume.": "Das Spiel lässt dich „{0}“ noch nicht annehmen (die Schaltfläche zum Annehmen ist ausgegraut). Prüfe das Questfenster und setze dann fort.",
+ "Has a step for another class partway through, and the run doesn't change class inside a quest: play this one yourself": "Hat mittendrin einen Schritt für eine andere Klasse, und der Lauf wechselt innerhalb einer Quest nicht die Klasse: Spiele diese selbst",
+ "That quest isn't offered any more.": "Diese Quest wird nicht mehr angeboten.",
+ "Provenance can play it when one of your classes qualifies: with \"Pause for rank quests\" on, the run pauses when a daily fills the bar and offers \"Play the rank quest\".": "Provenance kann sie spielen, wenn eine deiner Klassen die Voraussetzungen erfüllt: Mit „Für Rangquests pausieren“ pausiert der Lauf, wenn eine Tagesquest die Leiste füllt, und bietet „Rangquest spielen“ an."
 }

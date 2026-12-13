@@ -52,7 +52,7 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
         if (Ui.Collecting) return;
         journal.Request();
         var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S);
-        Ui.Heading(Title, L("Travel to a vista, step into its spot and use its emote when the time and weather match. Only the game can record it."));
+        if (!Embedded) Ui.Heading(Title, L("Travel to a vista, step into its spot and use its emote when the time and weather match. Only the game can record it."));
         if (problem != null) Ui.Wrapped(problem, Palette.Warn, width);
         if (trip.Status.Length > 0) Ui.Wrapped(trip.Status, trip.Failed ? Palette.Warn : Palette.Text, width);
         if (journal.Snapshot is not { } book)

@@ -20,7 +20,16 @@ namespace Provenance.Modules.Logbook.UI;
 
 internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page(core), ICompactView, IPlanSection
 {
-    private static string[] Tabs => [L("Crafting"), L("Gathering"), L("Fishing"), L("Hunting Log")];
+    private string[] Tabs => Vistas == null ? [L("Crafting"), L("Gathering"), L("Fishing"), L("Hunting Log")]
+        : [L("Crafting"), L("Gathering"), L("Fishing"), L("Hunting Log"), L("Sightseeing Log")];
+
+    /// <summary>
+    /// Another module's page shown as the last tab (the root hands over the Sightseeing Log; modules don't know each other).
+    /// Its run status and buttons show while that tab is open.
+    /// </summary>
+    public Page? Vistas { get; set; }
+
+    private bool OnVistas => Vistas != null && tab == 4;
     private const int ListStep = 25;
     private int tab, shownCount = ListStep;
     private int huntingSlot = -1;
@@ -36,11 +45,11 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
 
     public override string Title => "Logbook";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.BookOpen;
-    public override (Vector4 Color, bool Pulse)? Live => Run.Active ? (Run.Paused ? Palette.Warn : Palette.Accent, Run.Working) : null;
+    public override (Vector4 Color, bool Pulse)? Live => Run.Active ? (Run.Paused ? Palette.Warn : Palette.Accent, Run.Working) : Vistas?.Live;
     public override (string Text, Vector4 Color)? Status => Run.Active
-        ? (Run.Paused ? L("Paused") : Run.Pausing ? L("Pausing") : L("Running"), Run.Paused ? Palette.Warn : Palette.Accent) : null;
+        ? (Run.Paused ? L("Paused") : Run.Pausing ? L("Pausing") : L("Running"), Run.Paused ? Palette.Warn : Palette.Accent) : Vistas?.Status;
 
-    public override IEnumerable<FooterAction> Actions => ActionsFor(Selected);
+    public override IEnumerable<FooterAction> Actions => OnVistas ? Vistas!.Actions : ActionsFor(Selected);
 
     private IEnumerable<FooterAction> ActionsFor(LogKind kind)
     {
@@ -87,11 +96,17 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
     {
         var s = Ui.S;
         var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
-        Ui.Heading(L("Logbook"), L("Fill missing crafting, gathering and fishing entries or choose a Hunting Log target."));
+        Ui.Heading(L("Logbook"), Vistas == null ? L("Fill missing crafting, gathering and fishing entries or choose a Hunting Log target.")
+            : L("Fill missing crafting, gathering and fishing entries, choose a Hunting Log target or visit a vista."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         if (Ui.Collecting) { DrawOptions(width); return; }
-        if (Ui.Segmented("Logbook logs", Tabs, ref tab, MathF.Min(width, 580 * s))) ResetList();
+        if (Ui.Segmented("Logbook logs", Tabs, ref tab, MathF.Min(width, (Vistas == null ? 580 : 720) * s))) ResetList();
         ImGui.Dummy(new Vector2(0, 2 * s));
+        if (OnVistas)
+        {
+            Vistas!.Draw();
+            return;
+        }
         module.Watch(Selected);
         OtherPluginsNotice.Draw(Context, width);
         if (startProblem != null && !Run.Active)

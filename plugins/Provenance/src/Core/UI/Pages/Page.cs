@@ -27,6 +27,9 @@ internal abstract class Page
 
     public abstract void Draw();
 
+    /// <summary>Drawn as a tab inside another page (the root hands it over): the page leaves out its own heading.</summary>
+    public bool Embedded { get; set; }
+
     /// <summary>Short line on the left of the action bar.</summary>
     public virtual (string Text, Vector4 Color)? Status => null;
 
