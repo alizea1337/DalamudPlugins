@@ -346,7 +346,8 @@ public sealed class TripDriver
     internal bool PlannedFor(TripRequest owner, TripPlan plan, RoutePlanWindow window, double now)
         => PlannedFor(owner, plan, window, now, out _);
 
-    internal bool PlannedFor(TripRequest owner, TripPlan plan, RoutePlanWindow window, double now, out TripRequest? reaim)
+    internal bool PlannedFor(TripRequest owner, TripPlan plan, RoutePlanWindow window, double now, out TripRequest? reaim,
+        bool? inAir = null)
     {
         reaim = null;
         if (trip is not { Over: false } current || !current.OwnsQuery(owner)) return false;
@@ -369,7 +370,10 @@ public sealed class TripDriver
             reaim = current.Request;
             current.UpdatePlanningRequest(owner);
             current.Planned(plan, now);
-            if (current.DeferUntilTransferEnds(reaim)) reaim = null;
+            // Every flight starts in TakeOff, even when it can already fly.
+            // Waiting for a fresh plan in that case would never start moving.
+            var aloft = (inAir ?? reaim.InAir) && current.Phase == TripPhase.TakeOff && plan.Legs[0].Ramp == null;
+            if (!aloft && current.DeferUntilTransferEnds(reaim)) reaim = null;
             else current.FollowPreviousRoute(reaim);
             return true;
         }

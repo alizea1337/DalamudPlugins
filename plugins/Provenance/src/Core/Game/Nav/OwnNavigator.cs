@@ -835,7 +835,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             StartPlanning(RetryDestination(original) with { WalkOff = false }, retry: true);
             return;
         }
-        if (!driver.PlannedFor(planningOwner, plan, planWindow, Now, out var reaim))
+        if (!driver.PlannedFor(planningOwner, plan, planWindow, Now, out var reaim, request.InAir))
         {
             if (reaim != null) StartPlanning(reaim, retry: true);
             else CancelPlanning(keepLink: true);

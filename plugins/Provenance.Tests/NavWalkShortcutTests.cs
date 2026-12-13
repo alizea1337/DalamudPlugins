@@ -450,6 +450,37 @@ public class NavWalkShortcutTests
         Assert.True(trip.Variation.SkipShortcuts);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARecoveryFlightAlreadyInTheAirStartsMovingWhileTheNewGoalIsPlanned(bool flyingWhenGoalMoved)
+    {
+        var (driver, request, _) = WalkIntoPost(222, mayFly: true);
+        var trip = driver.Trip!;
+        var air = request.From + 6 * Vector3.UnitY;
+        var retry = Fly(5).Plan!;
+        Assert.True(retry.InAir);
+        var owner = trip.ReleaseQuery(5);
+        Assert.False(owner.InAir);
+        var latest = request with { From = air, Mounted = true, Flying = flyingWhenGoalMoved };
+        for (var i = 1; i <= 4; i++)
+        {
+            latest = latest with { To = latest.To + 4 * Vector3.UnitX };
+            Assert.Null(driver.Go(latest, 133, 5 + i * .1, character: 1).Plan);
+        }
+        var first = new TripPlan([new TripLeg(LegKind.Fly, [air, retry.To])], false, "", null);
+        Assert.True(driver.PlannedFor(owner, first, RoutePlanWindow.ForTrip(trip, 5), 5.5, out var reaim, inAir: true));
+        Assert.Same(latest, reaim);
+        Assert.Null(Fly(5.51).Plan);
+        var flight = Fly(5.53);
+        Assert.True(flight.Move);
+        Assert.Null(flight.Plan);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        Assert.True(trip.Variation.SkipShortcuts);
+
+        DriverOrder Fly(double time) => driver.Tick(new NavWorld(new TripSense(time, air, 0, true, true, false, false), 133));
+    }
+
     [Fact]
     public void AFailedSearchForThePreviousGoalCanReaimOnlyWithinTheOriginalBudget()
     {
