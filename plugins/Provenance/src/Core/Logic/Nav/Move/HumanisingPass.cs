@@ -20,6 +20,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// arcs and bows made without changing their shape from above. It comes last because it needs those points (its ramps and
 /// dips bend along them), while the bows need the stretches unsplit and at the heights the flight map found (their sideways
 /// room and steepness are judged there).</item>
+/// <item>Shortcut joins get their own arcs with the sides checked. Their temporary pins come off before steering.</item>
 /// <item>The room to turn in at the sharp corners left on a ridden walk, and to swing out where there is too little inside
 /// (<see cref="RiddenTurn.Room"/>; behaviour, also in exact mode): nothing moves, the trip cuts those corners on its eased curve no
 /// deeper (or swings out no further) than the map shows room for. Last, because it measures the corners as they finally are.</item>
@@ -85,7 +86,15 @@ internal static class HumanisingPass
                 (points, pinned, lifts) = CruiseHeight.Lift(maps, points, pinned, raise.Value, plan.Times?.ClimbDegrees ?? TripTimeModel.StartingClimbDegrees, startAbove);
             }
 
-            // 5. Room to turn in (or swing out) at the sharp corners left, on a ridden walk.
+            // 5. Only ordinary walks without fixed approaches can have shortcuts. Release their temporary
+            // pins so two nearby turns at a wall are measured and ridden as one, even when no arc fits.
+            if (leg.ShortcutStarts != null)
+            {
+                points = WalkShortcuts.RoundJoins(maps, points, pinned, leg.Turn, cancel);
+                pinned = TripLeg.NoPins;
+            }
+
+            // 6. Room to turn in (or swing out) at the sharp corners left, on a ridden walk.
             var (room, swing) = !flying && ridden[i] ? RiddenTurn.Room(maps, points, pinned, rideSpeed, ref corners, cancel) : (null, null);
 
             if (ReferenceEquals(points, leg.Points) && room == null && swing == null && leg.ShortcutStarts == null) continue;

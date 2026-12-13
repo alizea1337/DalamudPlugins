@@ -826,6 +826,35 @@ public class NavMoveTripPlannerTests
         Assert.Equal(LegKind.Walk, Assert.Single(plan.Legs).Kind);
     }
 
+    [Theory]
+    [InlineData(NavStatus.Ready, RouteKind.Flight, 0)]
+    [InlineData(NavStatus.NoFlightMap, RouteKind.Ground, 1)]
+    public void ALongTripChecksWalkingShortcutsOnlyWhenFlightFails(NavStatus flight, RouteKind expected, int checks)
+    {
+        var goal = new Vector3(0, 0, 60);
+        var rejoin = new Vector3(0, 0, 15);
+        var probes = 0;
+        var maps = new FakeMaps
+        {
+            Flight = flight,
+            WalkAnswer = (a, b) => a == Vector3.Zero && b == goal
+                ? Ready(new GroundPath(PathEnd.Complete, [a, new(5, 0, 5), new(5, 0, 10), rejoin, b])) : Ready(Straight(a, b)),
+            ClearGround = (a, b) =>
+            {
+                if (a == Vector3.Zero && b == rejoin) probes++;
+                return true;
+            },
+            WallAnswer = (p, reach) => new WallRoom(p, reach),
+            WidthAnswer = (_, _) => new SideRoom(10, 10),
+        };
+        var plan = Plan(maps, Request(goal, mayFly: true));
+
+        Assert.Equal(expected, plan.Kind);
+        Assert.Equal(checks, probes);
+        if (expected == RouteKind.Flight) Assert.Contains(plan.Candidates, c => c is { Kind: RouteKind.Ground, Fallback: true });
+        else Assert.Equal([Vector3.Zero, rejoin, goal], Assert.Single(plan.Legs).Points);
+    }
+
     [Fact]
     public void NoWayOnFootAndNoFlyingHereFailsWithAReason()
     {
@@ -1867,6 +1896,61 @@ public class NavMoveTripPlannerTests
 
     private static readonly Vector3 RiverGoal = new(0, 0, 40);
     private static readonly NavLink Ferry = Lift(new(5, 0, 0), new(5, 0, 30));
+
+    private static FakeMaps OpenDetour(Vector3 goal, float offset = 18) => new()
+    {
+        WalkAnswer = (a, b) => a == Vector3.Zero && b == goal
+            ? Ready(new GroundPath(PathEnd.Complete, [a, new(offset, 0, 0), new(offset, 0, goal.Z), b])) : Ready(Straight(a, b)),
+        ClearGround = (_, _) => true,
+        WallAnswer = (p, reach) => new WallRoom(p, reach),
+        WidthAnswer = (_, _) => new SideRoom(10, 10),
+        TimeLeft = Timeout.InfiniteTimeSpan,
+    };
+
+    [Theory]
+    [InlineData(8f, false)]
+    [InlineData(4f, true)]
+    public async Task TheShorterWalkDecidesWhetherToSearchForALink(float liftSeconds, bool withinLeeway)
+    {
+        // The detour takes seven seconds, the shortcut one. Only the four-second lift is within five seconds of the walk.
+        var goal = new Vector3(0, 0, 6);
+        var maps = OpenDetour(goal);
+        maps.TimeLeft = TimeSpan.Zero;
+        var lift = Lift(new(0, 0, 1), new(0, 0, 5));
+        var times = new TripTimeModel { LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = liftSeconds } };
+        var plan = await TripPlanner.Plan(maps, Request(goal, mayMount: false), CancellationToken.None, [lift], new TripVariation(1), times);
+
+        Assert.Equal(RouteKind.Ground, plan.Kind);
+        Assert.Equal([Vector3.Zero, goal], Assert.Single(plan.Legs).Points);
+        Assert.Single(maps.Walks);
+        if (withinLeeway) Assert.Contains(plan.Candidates, c => c is { Kind: RouteKind.Links, Dropped: true });
+        else Assert.DoesNotContain(plan.Candidates, c => c.Kind == RouteKind.Links);
+    }
+
+    [Fact]
+    public async Task AShorterWalkStillAllowsALiftAtTheEdgeOfTheLeeway()
+    {
+        var goal = new Vector3(0, 0, 6);
+        var maps = OpenDetour(goal);
+        var times = new TripTimeModel { LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 6f } };
+        var keep = new TripVariation(1) { Keep = RouteKind.Links };
+        var plan = await TripPlanner.Plan(maps, Request(goal, mayMount: false), CancellationToken.None, [Lift(Vector3.Zero, goal)], keep, times);
+        Assert.Equal(RouteKind.Links, plan.Kind);
+        Assert.Equal(6f, plan.Seconds);
+    }
+
+    [Fact]
+    public async Task ASlowRunStillSearchesForAFasterLiftWhenThePlanHasNoTimeLeft()
+    {
+        var goal = new Vector3(0, 0, 24);
+        var maps = OpenDetour(goal, offset: 10);
+        maps.TimeLeft = TimeSpan.Zero;
+        var lift = Lift(new(0, 0, 1), new(0, 0, 23));
+        var times = new TripTimeModel { RunSpeed = 5, LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 4.1f } };
+        var plan = await TripPlanner.Plan(maps, Request(goal, mayMount: false), CancellationToken.None, [lift], new TripVariation(1), times);
+        Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Ground && MathF.Abs(c.Seconds - 4.8f) < 0.001f);
+        Assert.Contains(plan.Candidates, c => c is { Kind: RouteKind.Links, Dropped: false } && c.Seconds < 4.8f);
+    }
 
     [Fact]
     public void WithNoTimeLeftALinksWayOnlyNearlyAsQuickIsNotSearchedAndTheWalkIsTaken()

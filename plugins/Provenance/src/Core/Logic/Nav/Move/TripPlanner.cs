@@ -284,7 +284,7 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
 
     /// <summary>
     /// Points (by index) kept through shaping and whose stretches cannot bow. A walk keeps a crossing's ends and the
-    /// corner leading up to it, the last stretch to an exact end and both ends of a shortcut (after checking its offsets).
+    /// corner leading up to it and the last stretch to an exact end. A shortcut's temporary pins last only through bows.
     /// A flight keeps its first two corners, the corner over its landing and its water crossings. The pass updates the
     /// indices as it adds points.
     /// </summary>
@@ -927,11 +927,16 @@ public static class TripPlanner
             }
             else if (noWayDown != null) (why, goalSide) = (noWayDown, false);
         }
-        // Price and compare the real walk. Keep the original corridor and routing cost for finding alternatives.
-        var primary = onFoot ? PrimaryWalk("") : null;
-        var walkingDistance = primary?.Legs is [{ ShortcutStarts: not null } shortened] ? shortened.Length : length;
-        var wantsAir = r.MayFly && (r.Mounted || r.MayMount) && (!onFoot || walkingDistance >= FlyFrom);
+        // Even a perfect shortcut cannot beat the distance between the map's endpoints. Only do the
+        // shortcut search before trying flight when it might bring the walk under the flight threshold.
+        var wantsAir = r.MayFly && (r.Mounted || r.MayMount) && (!onFoot || length >= FlyFrom);
         var note = "";
+        TripPlan? primary = null;
+        if (wantsAir && onFoot && corners.Count >= 2 && Vector3.Distance(corners[0], corners[^1]) < FlyFrom)
+        {
+            primary = PrimaryWalk();
+            if (primary.Legs is [{ ShortcutStarts: not null } shortened]) wantsAir = shortened.Length >= FlyFrom;
+        }
         string? failure = null;
         if (wantsAir)
         {
@@ -946,7 +951,7 @@ public static class TripPlanner
                         // A flight exists: it is taken (or the second flight); the ground is kept only as the fallback (and for the log).
                         ways.Add(RouteKind.Flight, flown);
                         if (made != null) await AddSecondFlight(maps, r, ways, made, flown, cancel, turns, variation, model).ConfigureAwait(false);
-                        if (primary != null) ways.Add(RouteKind.Ground, primary, fallback: true);
+                        if (onFoot) ways.Add(RouteKind.Ground, primary ?? Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns), fallback: true);
                         return null;
                     }
                     if (!onFoot || !JoinedAtGoal(ground, r, maps)) return flown;
@@ -964,6 +969,16 @@ public static class TripPlanner
             else note = flight == NavStatus.NoFlightMap ? L("This zone's flight map couldn't be made; going on the ground.") : "";
         }
 
+        if (onFoot) primary ??= PrimaryWalk();
+        // Price the walk that will be taken. Secondary ways retain their via point and link walks
+        // their exact approaches, so neither can assume these savings. Keep costs for forced detours.
+        var walkCost = routingCost;
+        if (links is { Count: > 0 } && primary?.Legs is [{ ShortcutStarts: not null } cut])
+        {
+            // Link costs use the map's standard run speed. A slower runner can still save time on a lift.
+            walkCost = MathF.Max(cut.Length, model.Estimate(primary, r).Seconds * NavFilter.RunSpeed);
+        }
+
         // On the ground: a link may be the only way, the way round a spot the walk failed at again and again, quicker than
         // the walk, or nearly as quick (a link costs at least its ride's time). The first three are searched whatever the
         // time, as before the route choice: dropped, the first trip in a zone with cosmoliners or a town's aethernet would
@@ -974,14 +989,14 @@ public static class TripPlanner
         var viaLinks = false;
         var required = !onFoot || crossesRepeatedSpot;
         // A way over links dearer than the walk by more than the leeway can never be drawn: the search stops there.
-        var ceiling = routingCost + LeewayYalms(routingCost);
-        if (links is { Count: > 0 } && Cheapest(links, linkCost) is var cheapest && (required || cheapest < ceiling))
+        var ceiling = walkCost + LeewayYalms(walkCost);
+        if (links is { Count: > 0 } && Cheapest(links, linkCost) is var cheapest && (required || cheapest <= ceiling))
         {
             var direct = new LinkWalkAnswer(onFoot && required ? new LinkWalk(corners, length)
                 { RoutingCost = routingCost, CrossesRepeatedSpot = crossesRepeatedSpot } : null, passing);
             var walks = new MapWalks(maps, r.Rise);
             var limit = required ? float.PositiveInfinity : ceiling;
-            var routed = required || cheapest < routingCost || variation.Exact
+            var routed = required || cheapest < walkCost || variation.Exact
                 ? await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct, limit, linkCost).ConfigureAwait(false)
                 : await Extra(maps, ways, RouteKind.Links, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct, ceiling, linkCost), cancel).ConfigureAwait(false);
             // (Null: the extra search was dropped or failed, noted as such.)
@@ -1026,15 +1041,15 @@ public static class TripPlanner
             && Vector3.Distance(corners[^1], r.FloorHint ?? r.To) <= r.EndRange
             && (variation.BlockedEnd is not { } blocked || Vector3.Distance(corners[^1], blocked) >= EndSpot.AwayFromBlocked))
         {
-            ways.Add(RouteKind.Ground, PrimaryWalk(note));
+            ways.Add(RouteKind.Ground, PrimaryWalk());
             return null;
         }
         return MapFailure(failure ?? L($"No way there: {why}."), passing, goalSide) with { StartBlocked = !passing && !goalSide };
 
-        TripPlan PrimaryWalk(string message)
+        TripPlan PrimaryWalk()
         {
-            var plain = Walked(r, corners, drop, downCrossings, ground, length, stuck, message, turns);
-            var way = WalkShortcuts.Apply(maps, plain, RouteKind.Ground, EndSpot.CanVary(r, variation), variation, cancel);
+            var plain = Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns);
+            var way = WalkShortcuts.Apply(maps, plain, RouteKind.Ground, EndSpot.CanVary(r, plain, variation), variation, cancel);
             if (ReferenceEquals(way, plain)) return plain;
             var leg = way.Legs[0];
             var mount = ShouldMount(r, leg.Length);

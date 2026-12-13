@@ -13,6 +13,91 @@ namespace Provenance.Tests;
 
 public class NavWalkShortcutTests
 {
+    private static Vector3 Heading(float degrees) =>
+        new(MathF.Sin(degrees * MathF.PI / 180), 0, MathF.Cos(degrees * MathF.PI / 180));
+
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    public void TheMountChecksTheWholeBevelAtEitherEndOfAShortcut(bool exact, bool room, bool reverse)
+    {
+        var join = new Vector3(0, 0, 15);
+        var bevel = join + Heading(38) * 0.5f;
+        Vector3[] around = [Vector3.Zero, new(5, 0, 5), new(5, 0, 10), join, bevel, bevel + Heading(76) * 12];
+        if (reverse) Array.Reverse(around);
+        var checkedCurve = false;
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [new(5, 0, 5)],
+            Clear = (a, b) => !(around.Contains(a) && around.Contains(b))
+                || (a == Vector3.Zero && b == join) || (a == join && b == Vector3.Zero),
+            Fits = _ => { checkedCurve = true; return room; },
+        };
+        var request = OnFoot(around[0], around[^1]) with { MayMount = true, Mounted = true };
+        var leg = Assert.Single(Plan(maps, request, new TripVariation(1, exact)).Legs);
+        Assert.Equal(4, leg.Points.Count);
+        var turn = RiddenTurn.CornerAt(leg.Points, 1, leg.Pinned);
+        Assert.NotNull(turn);
+        Assert.Equal(2, turn.Value.Last);
+        Assert.Equal(76f, turn.Value.Turn * 180 / MathF.PI, 2);
+        Assert.True(checkedCurve);
+        Assert.Equal(room, leg.TurnRoom.ContainsKey(1));
+        if (!room) Assert.Equal(0f, RiddenTurn.Safe(turn.Value));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASingleRiddenJoinRoundsOnlyWhereTheArcHasSideRoom(bool exact)
+    {
+        var join = new Vector3(0, 0, 15);
+        Vector3[] around = [Vector3.Zero, new(5, 0, 5), new(5, 0, 10), join, join + Heading(35) * 12];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [around[1]],
+            Clear = (a, b) => !(around.Contains(a) && around.Contains(b)) || (a == around[0] && b == join),
+        };
+        var request = OnFoot(around[0], around[^1]) with { MayMount = true, Mounted = true };
+        var trip = new TripVariation(1, exact);
+        var open = Walk(Plan(maps, request, trip));
+        Assert.True(open.Count > 3);
+        Assert.DoesNotContain(join, open);
+        Assert.DoesNotContain(around[1], open);
+        Assert.DoesNotContain(around[2], open);
+        // A post beside the curve blocks its side rays. The original straight shortcut still fits.
+        var clear = maps.Clear;
+        maps.Clear = (a, b) => clear(a, b) && !(Vector3.Distance(a, b) < 3 && a.X < -0.1f && a.Z > 10);
+        Assert.Equal([around[0], join, around[^1]], Walk(Plan(maps, request, trip)));
+
+        // A trimmed stretch may end on the wrong floor, even when the arc itself fits.
+        maps.Clear = (a, b) => clear(a, b) && !(a == around[0] && b == open[1]);
+        Assert.Equal([around[0], join, around[^1]], Walk(Plan(maps, request, trip)));
+        maps.Clear = (a, b) => clear(a, b) && !(a == open[^2] && b == around[^1]);
+        Assert.Equal([around[0], join, around[^1]], Walk(Plan(maps, request, trip)));
+    }
+
+    [Fact]
+    public void TheJoinStillRoundsAfterAnEarlierArcAddsPoints()
+    {
+        var join = new Vector3(0, 0, 15);
+        Vector3[] around = [new(-12, 0, -14), new(0, 0, -14), Vector3.Zero, new(5, 0, 5), new(5, 0, 10), join, join + Heading(35) * 12];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [around[3]],
+            Clear = (a, b) => !(around.Contains(a) && around.Contains(b)) || (a == Vector3.Zero && b == join),
+        };
+        var request = OnFoot(around[0], around[^1]) with { MayMount = true, Mounted = true };
+        var way = Walk(Plan(maps, request, TripVariation.ExactMode));
+        Assert.True(way.Count(p => p.Z < 0) > 2);
+        Assert.DoesNotContain(around[1], way);
+        Assert.DoesNotContain(around[3], way);
+        Assert.DoesNotContain(around[4], way);
+        Assert.DoesNotContain(join, way);
+        Assert.True(way.Count(p => p.Z > 0) > 2);
+    }
+
     [Theory]
     [InlineData(false, -1, 1)]
     [InlineData(false, 1, -1)]
@@ -129,6 +214,36 @@ public class NavWalkShortcutTests
         Assert.True(maps.GroundTurnClear(points[1], points[2]));
         var kept = Walk(Plan(maps, request, trip));
         Assert.Equal([around[0], around[1], around[4], around[5]], kept);
+    }
+
+    [Fact]
+    public void RejectedShortcutOffsetsStillMoveAnIndependentNeighbour()
+    {
+        Vector3[] around = [new(-12, 0, -22), new(-4, 0, -16), Vector3.Zero, new(5, 0, 5),
+            new(5, 0, 10), new(0, 0, 15), new(-3, 0, 24)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [around[1], around[2], around[5]],
+            Clear = (a, b) => !(around.Contains(a) && around.Contains(b)) || (a == around[2] && b == around[5]),
+        };
+        var trip = new TripVariation(1);
+        var leg = Assert.Single(WalkShortcuts.Apply(maps, PlainWalk(around), RouteKind.Ground, false, trip, default).Legs);
+        Assert.Equal(5, leg.Points.Count);
+        var first = new WallOffsets(maps, trip).Move(leg.Points, TripLeg.NoPins);
+        Assert.NotEqual(leg.Points[2], first[2]);
+        var blocked = false;
+        var clear = maps.Clear;
+        maps.Clear = (a, b) =>
+        {
+            if (a != first[2] || b != first[3]) return clear(a, b);
+            blocked = true;
+            return false;
+        };
+        var moved = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps, trip), default);
+        Assert.True(blocked);
+        Assert.NotEqual(leg.Points[1], moved[1]);
+        Assert.Equal(leg.Points[2], moved[2]);
+        Assert.Equal(leg.Points[3], moved[3]);
     }
 
     [Fact]
@@ -318,6 +433,7 @@ public class NavWalkShortcutTests
 
         var next = way[^1] + Vector3.UnitZ * 3;
         var jump = new GroundLink(way[^1], next, LinkKind.Jump, false, 1);
+        Unchanged(plan with { Legs = [walk with { Crossing = jump }] });
         Unchanged(plan with { Legs = [walk, new(LegKind.Crossing, [way[^1], next], Crossing: jump)] });
         Unchanged(plan with { Legs = [walk, new(LegKind.Walk, [way[^1], next])] });
 

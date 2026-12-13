@@ -100,8 +100,26 @@ internal static class EndSpot
     private const float LongerMost = 1f;
 
     /// <summary>Keep the original last approach available when the trip may draw a different place to stop.</summary>
-    public static bool CanVary(TripRequest r, TripVariation variation)
-        => !variation.Exact && !variation.TakeBest && r.VariedEnd && !r.PreciseEnd && r.SpotRange is >= LeastRange and <= MostRange;
+    public static bool CanVary(TripRequest r, TripPlan plan, TripVariation variation)
+        => DrawRadius(r, plan, variation, out _) != null;
+
+    // When the map stops short, keep its nearest ground even if no circle or drawn spot fits.
+    private static float? DrawRadius(TripRequest r, TripPlan plan, TripVariation variation, out Vector3? nearest)
+    {
+        nearest = null;
+        // After getting stuck, drawing again at the same goal could give the same blocked spot.
+        if (variation.Exact || variation.TakeBest || !r.VariedEnd || r.PreciseEnd || r.SpotRange is not (>= LeastRange and <= MostRange))
+            return null;
+        if (plan.Failure != null || plan.Legs.Count == 0 || plan.Legs[^1] is not { Kind: LegKind.Walk, Drop: < 0, Crossing: null, Points.Count: >= 2 } last)
+            return null;
+        var end = last.Points[^1];
+        if (!TripPlanner.GetsThere(end, r.To, r.Range, r.Rise)) return null;
+        // Use the caller's reach from the original goal, before a floor search moved it onto the ground.
+        var distance = Across(end, r.FloorHint ?? r.To);
+        if (distance > OffGround) nearest = end;
+        var radius = r.SpotRange - Inside - distance;
+        return radius >= LeastRadius ? radius : null;
+    }
 
     /// <summary>
     /// The plan walking its last stretch to a varied spot (with <see cref="TripPlan.EndSpot"/> set), or the plan as it is when
@@ -109,23 +127,11 @@ internal static class EndSpot
     /// </summary>
     public static async Task<TripPlan> Place(ITripMaps maps, TripRequest r, TripPlan plan, TripVariation variation, CancellationToken cancel)
     {
-        // A re-plan after getting stuck ends as asked: the spot may be what the character got stuck on (something the map doesn't
-        // know), and the draws, keyed on the goal, would give it again.
-        // The caller's own reach (Travel asks the walk for a yalm less, as a margin for stopping on the way): the spot keeps inside it.
+        if (DrawRadius(r, plan, variation, out var nearest) is not { } radius) return Fallback();
         var range = r.SpotRange;
-        if (!CanVary(r, variation)) return plan;
-        if (plan.Failure != null || plan.Legs.Count == 0 || plan.Legs[^1] is not { Kind: LegKind.Walk, Drop: < 0, Crossing: null, Points.Count: >= 2 } last)
-            return plan;
+        var last = plan.Legs[^1];
         var points = last.Points;
         var end = points[^1];
-        if (!TripPlanner.GetsThere(end, r.To, r.Range, r.Rise)) return plan;
-        // Measured from the goal itself, before a floor search moved it onto the ground (a node on a rock or against a face).
-        var target = r.FloorHint ?? r.To;
-        var radius = range - Inside - Across(end, target);
-        if (radius < LeastRadius)
-            // No room for a varied spot. Where the ground stops short of the goal, its end is the nearest ground: walked to the end,
-            // not stopped short of it at the trip's usual distance from the goal.
-            return Across(end, target) > OffGround ? plan with { EndSpot = end } : plan;
         // A spot can lie behind corners inside the circle. Rejoin before them without passing
         // a fixed crossing. If the earlier point is behind a wall, the last bend still determines
         // which side of the goal we approach from.
@@ -158,9 +164,9 @@ internal static class EndSpot
             var placed = await WalkTo(maps, plan, last, from, spot, replaced + radius + LongerMost, cancel).ConfigureAwait(false);
             if (placed != null) return placed;
         }
-        // No drawn spot fits (a raised node, whose margin leaves no room a yalm across from it): where the ground stops short of the
-        // goal, the trip walks onto its nearest ground rather than stopping on the way at its usual distance, out of the game's reach.
-        return Across(end, target) > OffGround ? plan with { EndSpot = end } : plan;
+        return Fallback();
+
+        TripPlan Fallback() => nearest != null ? plan with { EndSpot = nearest } : plan;
     }
 
     /// <summary>

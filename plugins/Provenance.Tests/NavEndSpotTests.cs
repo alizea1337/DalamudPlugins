@@ -458,6 +458,20 @@ public class NavEndSpotTests
                 $"{spot} is {Vector3.Distance(spot, node):0.00} from the node, at the edge of the reach");
     }
 
+    [Theory]
+    [InlineData(PathEnd.Complete, 15f, 17.5f)] // The projected goal is reached, but only 0.4 yalm remains for the circle.
+    [InlineData(PathEnd.Unreachable, 17.75f, 16.5f)] // Inside the caller's reach, outside the walk's range.
+    public void WhenTheEndCannotVaryTheShortcutCanRunToTheLastPoint(PathEnd result, float goalZ, float npcZ)
+    {
+        Vector3[] around = [Vector3.Zero, new(5, 0, 5), new(5, 0, 10), new(0, 0, 15)];
+        var maps = new NavWallOffsetTests.CornerWalls(new GroundPath(result, around)) { Walls = [around[1]] };
+        var request = ToAnNpc(around[0], new Vector3(0, 0, goalZ)) with { EndRange = 3.5f, FloorHint = new Vector3(0, 0, npcZ) };
+        var plan = Plan(maps, request, new TripVariation(1));
+        Assert.Equal([around[0], around[^1]], Way(plan));
+        if (result == PathEnd.Complete) Assert.Equal(around[^1], plan.EndSpot);
+        else Assert.Null(plan.EndSpot);
+    }
+
     [Fact]
     public void WhereNoVariedCircleFitsAndTheGroundStopsShortTheTripEndsOnTheNearestGround()
     {

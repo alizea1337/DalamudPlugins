@@ -66,8 +66,10 @@ internal static class WaypointTurns
     /// When given (as long as <paramref name="points"/>): filled with each point's index in the rounded list, -1 for a corner an
     /// arc replaced, so a caller finds its kept corners again by index (a point may occur twice in a list).
     /// </param>
+    /// <param name="connects">When given, recheck the two trimmed stretches against the floor at the arc's new ends.</param>
     public static IReadOnlyList<Vector3> Round(IReadOnlyList<Vector3> points, bool flying, float radius, Func<Vector3, Vector3, bool> clear,
-        Func<int, bool>? eligible = null, Func<int, Vector3, bool>? keepsOff = null, int[]? where = null)
+        Func<int, bool>? eligible = null, Func<int, Vector3, bool>? keepsOff = null, int[]? where = null,
+        Func<Vector3, Vector3, bool>? connects = null)
     {
         if (where != null)
             for (var i = 0; i < points.Count; i++) where[i] = i;
@@ -85,6 +87,9 @@ internal static class WaypointTurns
                 Bend(points[i - 1], points[i], points[i + 1], previous, flying, radius, radius, clear, keeps, arc);
                 // Half the radius cuts in a little over half as far: it may still keep the moved corner's distance.
                 if (arc.Count == 0 && keeps != null) Bend(points[i - 1], points[i], points[i + 1], previous, flying, radius / 2, radius, clear, keeps, arc);
+                if (arc.Count > 0 && connects != null
+                    && (Vector3.DistanceSquared(previous, arc[0]) >= Same * Same && !connects(previous, arc[0])
+                        || !connects(arc[^1], points[i + 1]))) arc.Clear();
             }
             if (arc.Count == 0)
             {

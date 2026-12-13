@@ -15,7 +15,8 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// On the planning thread, at most <see cref="MaxChecks"/> attempts per primary walk and one recheck per moved
 /// shortcut on the chosen walk (at most another <see cref="MaxChecks"/>). Each can cost dozens of ground
 /// queries (following the floor, measuring width and casting both sides), or several thousand in the worst case.
-/// Keep the joins fixed for shaping. Leave a varied end its own approach for <see cref="EndSpot.Place"/>.
+/// Keep the joins fixed through bows, then round them with both sides checked. Leave a varied end its own
+/// approach for <see cref="EndSpot.Place"/>.
 /// </remarks>
 internal static class WalkShortcuts
 {
@@ -83,7 +84,7 @@ internal static class WalkShortcuts
 
     // Let the walk leave the map edge if the new lines still fit. A moved corner can depend on its
     // neighbours. On failure spend only the remaining offset budget with both ends fixed.
-    // Arcs and bows keep the validated line.
+    // The ordinary arc and bow passes keep the validated line.
     public static IReadOnlyList<Vector3> Offset(ITripMaps maps, TripLeg leg, WallOffsets offsets, CancellationToken cancel)
     {
         if (leg.ShortcutStarts == null) return offsets.Move(leg.Points, leg.Pinned);
@@ -101,6 +102,22 @@ internal static class WalkShortcuts
                 if (!Clear(maps, moved[i], moved[i + 1])) return false;
             }
             return true;
+        }
+    }
+
+    // Round the joins last, while the temporary pins still identify them. The untrimmed part of the
+    // straight stays on its checked line. Each new chord needs room across its whole length, even
+    // where the original corner was right against a wall. A failed arc leaves the join for steering.
+    public static IReadOnlyList<Vector3> RoundJoins(ITripMaps maps, IReadOnlyList<Vector3> points, IReadOnlySet<int> joins,
+        float radius, CancellationToken cancel)
+    {
+        var clearance = WallOffsets.LeastOffEdge(maps);
+        return WaypointTurns.Round(points, flying: false, radius, ChordFits, joins.Contains, connects: maps.GroundTurnClear);
+
+        bool ChordFits(Vector3 a, Vector3 b)
+        {
+            cancel.ThrowIfCancellationRequested();
+            return maps.GroundTurnClear(a, b) && WideEnough(maps, a, b, SideRoom.LeftOf(b - a) * clearance, clearance);
         }
     }
 
@@ -145,10 +162,13 @@ internal static class WalkShortcuts
             if (end.Distance < clearance) b = line[2];
         }
         var side = SideRoom.LeftOf(along) * clearance;
-        return maps.FreeWidth(a, b, clearance) is { } room && MathF.Min(room.Left, room.Right) >= clearance
-            && maps.GroundTurnClear(a + side, b + side) && maps.GroundTurnClear(a - side, b - side)
+        return WideEnough(maps, a, b, side, clearance)
             && EndClear(maps, from, a, side, arriving: false) && EndClear(maps, to, b, side, arriving: true);
     }
+
+    private static bool WideEnough(ITripMaps maps, Vector3 a, Vector3 b, Vector3 side, float clearance)
+        => maps.FreeWidth(a, b, clearance) is { } room && MathF.Min(room.Left, room.Right) >= clearance
+            && maps.GroundTurnClear(a + side, b + side) && maps.GroundTurnClear(a - side, b - side);
 
     // Keep at least half the shortcut at full width, even on a short stretch between walls.
     private const float MaxInsetFraction = 0.25f;
