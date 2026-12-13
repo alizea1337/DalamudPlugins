@@ -228,4 +228,20 @@ public class MeldPlannerTests
         Assert.Equal(new MeldStats(88, 20, 30), plan.After);
         Assert.Equal(new uint[] { 2, 2, 3, 3, 3 }, Assert.Single(plan.Items).Melds);
     }
+
+    [Fact]
+    public void Landed_advanced_melds_stay_unless_a_target_needs_their_slots()
+    {
+        // Five Craftsmanship melds, four of them advanced. Swapping all five to Control scores +10 by the weights, but
+        // would throw away four landed advanced melds and cost dozens of materia to land them again.
+        MeldMateria[] materia = [new(1, 0, 20, 1, [10, 5, 5, 5], [10, 5, 5, 5]), new(2, 1, 11, 1, [10, 5, 5, 5], [10, 5, 5, 5])];
+        var piece = new MeldPiece(0, 100, 0, true, 700, 1, true, new(100, 100, 100), [1, 1, 1, 1, 1]);
+        var before = new MeldStats(1000, 1000, 500);
+
+        var free = MeldPlanner.Build(8, before, [piece], materia, default);
+        Assert.Equal(0, free.Items[0].Removed);
+
+        var needed = MeldPlanner.Build(8, before, [piece], materia, new(0, 1050, 0));
+        Assert.True(needed.After.Secondary >= 1050);
+    }
 }

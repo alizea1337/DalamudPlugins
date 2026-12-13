@@ -46,6 +46,8 @@ public sealed record ItemMeldPlan(MeldPiece Piece, uint[] Melds, MeldStats Gain,
 {
     public int Removed => Piece.Current.Length - Kept;
     public int Added => Melds.Length - Kept;
+    /// <summary>Removed melds that sat past the guaranteed slots: landed advanced melds, costly to land again.</summary>
+    public int AdvancedRemoved => Math.Max(0, Piece.Current.Length - Math.Max(Kept, Piece.Guaranteed));
 
     public MeldStats GainOn(MeldPiece other, IReadOnlyList<MeldMateria> choices)
     {
@@ -99,7 +101,7 @@ public static class MeldPlanner
         var options = pieces.Select(piece =>
         {
             cancellation.ThrowIfCancellationRequested();
-            return Arrangements(piece, materia, known).OrderByDescending(p => p.Gain.Score(weights))
+            return Arrangements(piece, materia, known).OrderBy(p => p.AdvancedRemoved).ThenByDescending(p => p.Gain.Score(weights))
                 .ThenBy(p => p.Removed).ThenBy(p => p.Added).ToArray();
         }).ToArray();
         MeldStats Total(ItemMeldPlan[] items) => items.Aggregate(before, (total, item) => total + item.Gain);
@@ -159,16 +161,19 @@ public static class MeldPlanner
         var after = Total(best);
         if (Meets(after, targets)) return new(after, best, true, 0);
 
-        // Explicit player targets outrank automatic requirements; after both, more useful stats
-        // win. Retrieval and new melds only decide ties.
-        (int, int, int, int, int) Rank(MeldStats total, int removed, int added) =>
+        // Explicit player targets outrank automatic requirements. After both, landed advanced melds stay (removing one
+        // throws away the materia its failed tries cost), then more useful stats win. Retrieval and new melds only
+        // decide ties.
+        (int, int, int, int, int, int) Rank(MeldStats total, int lost, int removed, int added) =>
             ((total.Min(personal) - personal).Score(weights), (total.Min(targets) - targets).Score(weights),
-                total.Score(weights), -removed, -added);
-        var bestRank = Rank(after, best.Sum(i => i.Removed), best.Sum(i => i.Added));
+                -lost, total.Score(weights), -removed, -added);
+        (int, int, int, int, int, int) RankOf(ItemMeldPlan[] items, MeldStats total) =>
+            Rank(total, items.Sum(i => i.AdvancedRemoved), items.Sum(i => i.Removed), items.Sum(i => i.Added));
+        var bestRank = RankOf(best, after);
         foreach (var example in examples.Skip(1))
         {
             var total = Total(example);
-            var rank = Rank(total, example.Sum(i => i.Removed), example.Sum(i => i.Added));
+            var rank = RankOf(example, total);
             if (rank.CompareTo(bestRank) <= 0) continue;
             (best, after, bestRank) = ((ItemMeldPlan[])example.Clone(), total, rank);
         }
@@ -176,11 +181,11 @@ public static class MeldPlanner
         for (var i = 0; i < options.Length; i++)
         {
             var other = after - best[i].Gain;
-            var pick = options[i].MaxBy(p => Rank(other + p.Gain, p.Removed, p.Added))!;
+            var pick = options[i].MaxBy(p => Rank(other + p.Gain, p.AdvancedRemoved, p.Removed, p.Added))!;
             best[i] = pick;
             after = other + pick.Gain;
         }
-        bestRank = Rank(after, best.Sum(i => i.Removed), best.Sum(i => i.Added));
+        bestRank = RankOf(best, after);
         if (firstFeasible && Meets(after, targets)) return new(after, best, true, 0);
 
         // For each subset of the three stats, how much could all remaining pieces add
@@ -198,12 +203,12 @@ public static class MeldPlanner
                 options[i].Min(p => p.Gain.Secondary), options[i].Min(p => p.Gain.Points));
         }
         var path = new ItemMeldPlan[options.Length];
-        var seen = new Dictionary<(int, MeldStats), (int, int, int)>();
+        var seen = new Dictionary<(int, MeldStats), (int, int, int, int)>();
         long visited = 0;
-        Search(0, before, 0, 0);
+        Search(0, before, 0, 0, 0);
         return new(after, best, visited <= budget, visited);
 
-        void Search(int index, MeldStats total, int removed, int added)
+        void Search(int index, MeldStats total, int lost, int removed, int added)
         {
             cancellation.ThrowIfCancellationRequested();
             if (++visited > budget) return;
@@ -215,17 +220,17 @@ public static class MeldPlanner
                 targetBound = Math.Min(targetBound, (total - targets).Score(masks[mask]) + upper[index, mask]);
             }
             var score = total.Score(weights);
-            if ((personalBound, targetBound, score + upper[index, 7], -removed, -added).CompareTo(bestRank) <= 0) return;
+            if ((personalBound, targetBound, -lost, score + upper[index, 7], -removed, -added).CompareTo(bestRank) <= 0) return;
             if (index == options.Length)
             {
-                bestRank = Rank(total, removed, added);
+                bestRank = Rank(total, lost, removed, added);
                 after = total;
                 Array.Copy(path, best, path.Length);
                 return;
             }
             // Above this value even the largest future loss leaves the target met.
             var key = (index, total.Min(targets - lower[index]));
-            var merit = (score, -removed, -added);
+            var merit = (-lost, score, -removed, -added);
             if (seen.TryGetValue(key, out var previous) && merit.CompareTo(previous) <= 0) return;
             // Bounding the cache only affects repeated work, never the winning plan.
             if (seen.Count == 100_000) seen.Clear();
@@ -233,7 +238,7 @@ public static class MeldPlanner
             foreach (var item in options[index])
             {
                 path[index] = item;
-                Search(index + 1, total + item.Gain, removed + item.Removed, added + item.Added);
+                Search(index + 1, total + item.Gain, lost + item.AdvancedRemoved, removed + item.Removed, added + item.Added);
                 if (visited > budget || firstFeasible && Meets(after, targets)) break;
             }
         }

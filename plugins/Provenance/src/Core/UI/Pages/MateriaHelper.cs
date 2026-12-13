@@ -112,7 +112,8 @@ internal sealed class MateriaHelper
         }
 
         ImGui.Dummy(new Vector2(0, 2 * Ui.S));
-        Ui.BeginCard();
+        // As wide as the page up to the 760 column the other list pages use.
+        Ui.BeginCard(width: MathF.Min(760 * Ui.S, ImGui.GetContentRegionAvail().X));
         DrawPlan(profile, job, baseline, plans, config, catalog);
         Ui.EndCard();
     }

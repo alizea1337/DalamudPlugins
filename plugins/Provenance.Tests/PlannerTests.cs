@@ -237,6 +237,23 @@ public class PlannerTests
     }
 
     [Fact]
+    public void An_exchange_item_to_restock_buys_only_what_is_missing()
+    {
+        // The materia helper puts materia on the order to hold the plan's whole amount: what you have counts.
+        const uint Materia = 41760;
+        var catalog = new FakeCatalog();
+        catalog.SetSources(Materia, new ItemSources(Obtain.Exchange, 0, Places: Place.OpenWorld));
+        var asked = 0;
+        var options = new PlannerOptions { BuyExchange = (_, amount) => { asked = amount; return new BookPurchase(true, "bought with scrips"); } };
+        var order = new Order();
+        order.Add(Materia, 9, hq: false, mode: OrderMode.RestockTo);
+        var plan = Planner.Build(order, catalog, new Dictionary<uint, int> { [Materia] = 4 }, options);
+        Assert.Equal(Supply.Exchange, plan[Materia]!.Supply);
+        Assert.Equal(5, asked);
+        Assert.True(plan[Materia]!.WillBuy);
+    }
+
+    [Fact]
     public void Items_only_from_a_scrip_exchange_are_bought_there()
     {
         const uint Corn = 49229;
