@@ -42,7 +42,11 @@ internal sealed partial class PlanPage
             else if (DateTime.UtcNow >= nextProgress)
             {
                 nextProgress = DateTime.UtcNow.AddSeconds(1);
-                progress = module.Runs.PreparedGains() is { } gains ? batch.Progress(gains.Of) : null;
+                Services.Framework.RunOnFrameworkThread(() =>
+                {
+                    progress = queue.Prepared == batch && batch.Matches(Config.Order)
+                        && module.Runs.PreparedGains() is { } gains ? batch.Progress(gains.Of) : null;
+                });
             }
             Ui.Wrapped(L("Combined orders"), Palette.Text);
             for (var i = 0; i < batch.Originals.Count; i++)
@@ -65,8 +69,11 @@ internal sealed partial class PlanPage
         if (active || current.IsEmpty || queue.Pending.Count == 0) return;
         if (Ui.Button(L("Preview shared materials"), Ui.Kind.Secondary, FontAwesomeIcon.List, id: "##prepPreview"))
         {
-            prep = PreviewNext(queue);
-            noOverlap = prep == null;
+            Services.Framework.RunOnFrameworkThread(() =>
+            {
+                prep = PreviewNext(queue);
+                noOverlap = prep == null;
+            });
         }
         if (noOverlap) Ui.Wrapped(L("No compatible overlap with the next order. Use Make more, keep recipe, source and quality choices alike and turn off counting finished items."), Palette.TextMuted);
         if (prep == null || Plans.Catalog is not { } catalog) return;
@@ -75,10 +82,18 @@ internal sealed partial class PlanPage
             Ui.Wrapped($"{item.Remaining:N0} × {catalog.ItemName(item.Item)}", Palette.TextMuted);
         Ui.Wrapped(L("Combining moves the next order into this plan. Check the full plan before starting."), Palette.TextMuted);
         if (!Ui.Button(L("Combine orders"), Ui.Kind.Primary, FontAwesomeIcon.Plus, id: "##combinePlan")) return;
+        var shown = prep;
+        Services.Framework.RunOnFrameworkThread(() => CombineNext(queue, shown));
+    }
+
+    private void CombineNext(OrderQueue queue, QueuePrep shown)
+    {
+        if (queue != Config.OrderQueue || module.Runs.Active || prep != shown || !QueuePrep.Same(shown.Current, Config.Order)
+            || queue.Pending.Count == 0 || !QueuePrep.Same(shown.Next, queue.Pending[0])) return;
         // Never apply a stale projection. A changed material list needs a second look.
         var fresh = PreviewNext(queue);
-        if (fresh != null && fresh.Shared.SequenceEqual(prep.Shared) && fresh.HqOnly.SetEquals(prep.HqOnly)
-            && fresh.Apply(current, queue) is { } combined)
+        if (fresh != null && fresh.Shared.SequenceEqual(shown.Shared) && fresh.HqOnly.SetEquals(shown.HqOnly)
+            && fresh.Apply(Config.Order, queue) is { } combined)
         {
             Config.Order = combined;
             Changed();

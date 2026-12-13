@@ -90,6 +90,21 @@ public sealed class QueuePrepTests
     }
 
     [Fact]
+    public void Renaming_keeps_ownership_and_replans_always_ignore_old_stock_for_combined_orders()
+    {
+        var current = Want("A", Lumber, 3);
+        var queue = new OrderQueue { Pending = [Want("B", Lumber, 2)] };
+        var combined = QueuePrep.Preview(current, queue, false, Build)!.Apply(current, queue)!;
+        combined.Name = "Next delivery";
+        Assert.True(queue.Prepared!.Matches(combined));
+        Assert.False(queue.CountFinished(combined, true));
+        Assert.True(queue.CountFinished(Want("Next delivery", Lumber, 5), true));
+        var reloaded = System.Text.Json.JsonSerializer.Deserialize<Order>(System.Text.Json.JsonSerializer.Serialize(combined))!;
+        Assert.True(queue.Prepared.Matches(reloaded));
+        Assert.Equal("A", queue.Prepared.Undo(reloaded, queue)!.Name);
+    }
+
+    [Fact]
     public void Stale_preview_and_edited_combined_order_cannot_replace_the_queue()
     {
         var current = Want("A", Lumber, 2);

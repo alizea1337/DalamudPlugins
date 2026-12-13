@@ -502,8 +502,13 @@ internal sealed class PlanService : IDisposable
     private Plan BuildPlan(Logic.Orders.Order order, GameCatalog catalog)
     {
         var options = OptionsFor(catalog);
-        if (temporaryOrder == null && order == config().Order && Services.PlayerState.IsLoaded)
-            options = options with { TimedGatheringCharacter = Services.PlayerState.ContentId };
+        if (temporaryOrder == null && order == config().Order)
+        {
+            // A combined Make more order keeps this agreement after a pause or settings change.
+            options = options with { CountOwnedTargets = config().CountFinishedTargets() };
+            if (Services.PlayerState.IsLoaded)
+                options = options with { TimedGatheringCharacter = Services.PlayerState.ContentId };
+        }
         if (runGains is { } gains) options = options with { TargetGained = gains.Of };
         return exactRecipes != null && order == temporaryOrder
             ? Planner.CraftEachOnce(exactRecipes, catalog, owned, options)

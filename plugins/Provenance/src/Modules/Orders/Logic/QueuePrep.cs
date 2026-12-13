@@ -14,7 +14,8 @@ public sealed class PreparedOrders
     public Order Combined { get; set; } = new();
     public HashSet<uint> HqOnly { get; set; } = new();
 
-    public bool Matches(Order order) => Originals is { Count: > 1 } && Combined?.Lines != null && QueuePrep.Same(Combined, order);
+    public bool Matches(Order order) => Originals is { Count: > 1 } && Combined?.Lines != null
+        && Combined.PreparationId != null && Combined.PreparationId == order.PreparationId && QueuePrep.SameLines(Combined, order);
 
     public Order? Undo(Order current, OrderQueue queue)
     {
@@ -52,13 +53,15 @@ internal sealed record SharedMaterial(uint Item, int Remaining, Supply Source);
 /// <summary>Try only the next order. The normal planner reserves stock, prices and yields once for the combined run.</summary>
 internal sealed record QueuePrep(Order Current, Order Next, Order Combined, IReadOnlyList<SharedMaterial> Shared, HashSet<uint> HqOnly)
 {
-    internal static bool Same(Order a, Order b) => a.Name == b.Name && a.Lines.Count == b.Lines.Count
+    internal static bool Same(Order a, Order b) => a.Name == b.Name && a.PreparationId == b.PreparationId && SameLines(a, b);
+
+    internal static bool SameLines(Order a, Order b) => a.Lines.Count == b.Lines.Count
         && a.Lines.Zip(b.Lines).All(p => p.First.Quantity == p.Second.Quantity && Compatible(p.First, p.Second));
 
     private static bool Compatible(OrderLine a, OrderLine b)
         => a.ItemId == b.ItemId && a.Mode == b.Mode && a.RecipeId == b.RecipeId && a.Source == b.Source && a.Hq == b.Hq;
 
-    private static Order Copy(Order order) => new() { Name = order.Name, Lines = Favourites.CopyLines(order.Lines) };
+    private static Order Copy(Order order) => new() { Name = order.Name, PreparationId = order.PreparationId, Lines = Favourites.CopyLines(order.Lines) };
 
     public static QueuePrep? Preview(Order current, OrderQueue queue, bool countFinished, Func<Order, Plan> build)
     {
@@ -68,7 +71,7 @@ internal sealed record QueuePrep(Order Current, Order Next, Order Combined, IRea
         foreach (var group in lines.GroupBy(l => l.ItemId))
             if (group.Sum(l => (long)l.Quantity) > 9999 || !group.All(l => Compatible(group.First(), l))) return null;
 
-        var together = new Order { Name = current.Name + " + " + next.Name };
+        var together = new Order { Name = current.Name + " + " + next.Name, PreparationId = Guid.NewGuid().ToString("N") };
         together.Merge(lines);
         var plan = build(together);
         if (!Safe(plan)) return null;

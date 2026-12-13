@@ -76,6 +76,9 @@ public sealed class OrderLine
 public sealed class Order
 {
     public string Name { get; set; } = "New order";
+    /// <summary>Links a combined order to its source requests, independently of the editable title.</summary>
+    public string? PreparationId { get; set; }
+    public bool ShouldSerializePreparationId() => PreparationId != null;
     public List<OrderLine> Lines { get; set; } = new();
 
     public bool IsEmpty => Lines.Count == 0 || Lines.All(l => l.Quantity <= 0);

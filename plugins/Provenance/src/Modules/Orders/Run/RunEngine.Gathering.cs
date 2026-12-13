@@ -21,7 +21,7 @@ internal sealed partial class RunEngine
         TakeAmounts();
         var targets = GatherTargets.Build(ActivePlan, BagNq);
         timedOrderGathering = !hosted && !scripPhase && Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != 0
-            ? new(plans.Order, Services.PlayerState.ContentId, core.Config.Stock.CountFinishedItems ? Array.Empty<GatherTarget>() : targets)
+            ? new(plans.Order, Services.PlayerState.ContentId, core.Config.CountFinishedTargets() ? Array.Empty<GatherTarget>() : targets)
             : null;
         Gather.ObserveGatheringSlot = timedOrderGathering is { HasTargets: true } ? ObserveTimedSlot : null;
         Targets = targets;

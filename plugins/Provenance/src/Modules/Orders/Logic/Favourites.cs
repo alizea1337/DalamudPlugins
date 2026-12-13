@@ -29,6 +29,8 @@ public sealed class OrderQueue
     public List<Order> Pending { get; set; } = new();
     public PreparedOrders? Prepared { get; set; }
 
+    public bool CountFinished(Order order, bool configured) => configured && Prepared?.Matches(order) != true;
+
     public void Add(FavouriteOrder favourite)
     {
         var order = favourite.ToOrder();
