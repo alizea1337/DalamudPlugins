@@ -50,3 +50,23 @@ internal readonly record struct CompanyForecast(CompanyEstimate Estimate, long? 
         return result;
     }
 }
+
+internal sealed record CompanyPreview(CompanyDay Day, CompanySelection Selection, IReadOnlyList<CompanyForecast> Rows,
+    uint? Room, long? Seals, long Experience)
+{
+    public static CompanyPreview Build(CompanyDay day, Func<uint, CompanyLevel> levels, Func<uint, CompanyStock> stock,
+        CompanySelection selection, int bonus, uint? room)
+    {
+        var selected = day.Requests.Where(r => selection.Includes(r, levels(r.JobId)));
+        var rows = CompanyForecast.Build(selected, levels, stock, selection, bonus, room);
+        long? seals = 0;
+        long experience = 0;
+        foreach (var row in rows)
+        {
+            var reward = row.Estimate.Expected;
+            seals += reward.Seals;
+            experience += reward.Experience;
+        }
+        return new(day, selection, rows, room, seals, experience);
+    }
+}

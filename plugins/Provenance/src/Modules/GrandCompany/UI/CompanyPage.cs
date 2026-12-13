@@ -164,21 +164,61 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
         else
         {
             var day = preview.Day;
-            Ui.Wrapped(L($"Next allowance at {day.Reset.LocalDateTime:t} local time."));
+            Ui.Wrapped(L($"Last officer list • {preview.Rows.Count} of {day.Requests.Count} selected • Resets at {day.Reset.LocalDateTime:t} local time."));
             if (day.Requests.Count == 0) Ui.Wrapped(L("Your officer has no outstanding requests today."), Palette.Text);
-            foreach (var row in day.Requests)
+            else if (preview.Rows.Count == 0) Ui.Wrapped(L("No requests match your selection."), Palette.Warn);
+            else
             {
-                ImGui.Dummy(new Vector2(0, 4 * Ui.S));
-                Ui.Wrapped($"{ClassJobs.Abbreviation(row.JobId)}   {row.Quantity} × {catalog.ItemName(row.ItemId)}", Palette.Text);
-                using (Ui.F.Small.Push())
-                {
-                    var have = preview.InBags.GetValueOrDefault(row.ItemId);
-                    var stock = have >= row.Quantity ? L("Ready to hand in") : L($"{have} of {row.Quantity} in a usable stack");
-                    Ui.Wrapped(row.Bonus ? L($"{stock}  ·  Bonus request  ·  {row.Seals:N0} seals  ·  {row.Experience:N0} EXP") : L($"{stock}  ·  {row.Seals:N0} seals  ·  {row.Experience:N0} EXP"));
-                }
+                var seals = SealText(preview.Seals);
+                var room = preview.Room is { } space ? L($"Room for {space:N0} seals") : L("Seal limit unknown");
+                Ui.Wrapped(L($"Estimated total • {seals} • {preview.Experience:N0} EXP • {room}"),
+                    preview.Seals > preview.Room ? Palette.Warn : Palette.Text);
+                if (preview.Rows.Any(r => !r.Estimate.Ready))
+                    Ui.Wrapped(L("Estimates assume normal quality until a full stack is ready."));
+                foreach (var row in preview.Rows) DrawRequest(row, catalog);
             }
         }
         Ui.EndCard();
+    }
+
+    private static void DrawRequest(CompanyForecast row, GameCatalog catalog)
+    {
+        var estimate = row.Estimate;
+        var request = estimate.Request;
+        var name = catalog.ItemName(request.ItemId);
+        var job = ClassJobs.Abbreviation(request.JobId);
+        var title = $"{job}   {request.Quantity} × {name}";
+        ImGui.Dummy(new Vector2(0, 4 * Ui.S));
+        Ui.Wrapped(request.Bonus ? L($"{title} • Starred") : title, Palette.Text);
+        using var font = Ui.F.Small.Push();
+        var have = estimate.Stock.LargestStack;
+        var stock = estimate.Ready ? L("Ready to hand in") : L($"{have} of {request.Quantity} in a usable stack");
+        var room = row.RoomAfter switch
+        {
+            null => L("Space after hand-in unknown"),
+            < 0 and var shortfall => L($"Free up {-shortfall:N0} more seals in total"),
+            var remaining => L($"Room for {remaining:N0} more seals afterwards"),
+        };
+        Ui.Wrapped($"{stock} • {RewardText(estimate, estimate.HighQuality)} • {room}",
+            row.RoomAfter < 0 ? Palette.Warn : Palette.TextMuted);
+        if (ClassJobs.IsCrafter(request.JobId) && estimate.Stock.LargestNormalStack >= request.Quantity
+            && estimate.Stock.LargestHighStack >= request.Quantity)
+        {
+            var alternative = RewardText(estimate, !estimate.HighQuality);
+            Ui.Wrapped(L($"Also available • {alternative}"));
+        }
+    }
+
+    private static string SealText(long? seals) => seals is { } amount ? L($"{amount:N0} seals") : L("Seal reward unknown");
+
+    private static string RewardText(CompanyEstimate estimate, bool highQuality)
+    {
+        var reward = estimate.Reward(highQuality);
+        var quality = highQuality ? "HQ" : L("Normal quality");
+        var exp = estimate.Job.Capped ? L("At maximum level")
+            : reward.LevelPercent is { } percent ? L($"{reward.Experience:N0} EXP ({percent:N1}% of a full level)")
+            : L($"{reward.Experience:N0} EXP");
+        return $"{quality} • {SealText(reward.Seals)} • {exp}";
     }
 
     CompactClaim ICompactView.Claim => new(Run.Active, false, CompanyRun.Key, false);

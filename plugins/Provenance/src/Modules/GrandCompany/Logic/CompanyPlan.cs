@@ -11,7 +11,27 @@ public sealed record CompanyRequest(uint JobId, uint ItemId, int Quantity, bool 
 public sealed record CompanyDay(byte Company, DateTimeOffset Reset, IReadOnlyList<CompanyRequest> Requests)
 {
     internal bool Current(byte company, long serverTime)
-        => company == Company && serverTime > 0 && serverTime < Reset.ToUnixTimeSeconds();
+        => company is >= 1 and <= 3 && company == Company && serverTime > 0
+            && serverTime >= Reset.ToUnixTimeSeconds() - 86400 && serverTime < Reset.ToUnixTimeSeconds();
+
+    /// <summary>A saved list is a preview only. A run always starts from the live officer.</summary>
+    internal static CompanyDay? Recall(IReadOnlyDictionary<ulong, CompanyDay>? visits, ulong character,
+        byte company, long serverTime)
+    {
+        if (character == 0 || visits?.GetValueOrDefault(character) is not { } day
+            || !day.Current(company, serverTime) || day.Reset.UtcDateTime.TimeOfDay != TimeSpan.FromHours(20)
+            || day.Requests is not { Count: <= CompanyMissionBoard.Slots }) return null;
+        var seen = 0;
+        foreach (var request in day.Requests)
+        {
+            if (request is not { JobId: >= 8 and <= 18, ItemId: > 0, Quantity: > 0 and <= byte.MaxValue,
+                    Seals: > 0, Experience: >= 0 }) return null;
+            var bit = CompanySelection.JobBit(request.JobId);
+            if ((seen & bit) != 0) return null;
+            seen |= bit;
+        }
+        return day;
+    }
 
     internal CompanyRequest? ExperienceRequest(uint job, byte company, long serverTime)
         => Current(company, serverTime) ? Requests.FirstOrDefault(r => r.JobId == job && r.Experience > 0) : null;

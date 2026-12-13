@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using Provenance.Modules.GrandCompany.Logic;
 using Xunit;
 
@@ -154,5 +155,44 @@ public class CompanyPlannerTests
     {
         var proof = new CompanyHandIn(Carpenter with { Seals = 205 }, false, 1, 500, 10, 2000);
         Assert.Equal((uint)change, proof.Verify(Day(), 0, 500u + (uint)change, 1000)?.Seals);
+    }
+
+    [Fact]
+    public void The_last_confirmed_visit_is_only_shown_for_its_character_company_and_allowance()
+    {
+        var day = Day(Carpenter) with { Reset = DateTimeOffset.UnixEpoch.AddDays(2).AddHours(20) };
+        var cache = new Dictionary<ulong, CompanyDay> { [10] = day, [20] = day with { Requests = [] } };
+        var reset = day.Reset.ToUnixTimeSeconds();
+        Assert.Null(CompanyDay.Recall(cache, 0, 1, reset - 1));
+        Assert.Null(CompanyDay.Recall(cache, 30, 1, reset - 1));
+        Assert.Null(CompanyDay.Recall(cache, 10, 2, reset - 1));
+        Assert.Null(CompanyDay.Recall(cache, 10, 1, reset));
+        Assert.Null(CompanyDay.Recall(cache, 10, 1, reset - 86401));
+        Assert.Equal(day, CompanyDay.Recall(cache, 10, 1, reset - 86400));
+        Assert.Empty(CompanyDay.Recall(cache, 20, 1, reset - 1)!.Requests);
+        cache[10] = day with { Requests = [Carpenter, Carpenter] };
+        Assert.Null(CompanyDay.Recall(cache, 10, 1, reset - 1));
+        cache[10] = day with { Requests = [Carpenter with { ItemId = 0 }] };
+        Assert.Null(CompanyDay.Recall(cache, 10, 1, reset - 1));
+    }
+
+    [Fact]
+    public void Only_selected_rows_count_towards_totals_and_an_unknown_allowance_is_not_zero()
+    {
+        var day = Day(Carpenter, Miner, Fisher);
+        CompanyLevel Level(uint job) => job == Miner.JobId ? Capped : Learning;
+        CompanyStock Stock(uint item) => new CompanyStock().Add(10, true);
+        var selected = All with { ExcludedJobs = CompanySelection.JobBit(Fisher.JobId) };
+        var known = CompanyPreview.Build(day, Level, Stock, selected, 10, 500);
+        Assert.Equal(1100L, known.Seals);
+        Assert.Equal(2000L, known.Experience);
+        Assert.Equal(2, known.Rows.Count);
+        Assert.Equal(-600L, known.Rows[^1].RoomAfter);
+        var unknown = CompanyPreview.Build(day, Level, Stock, selected, -1, null);
+        Assert.Null(unknown.Seals);
+        Assert.Null(unknown.Rows[0].RoomAfter);
+        var none = CompanyPreview.Build(day, Level, Stock, selected with { BonusOnly = true, Levelling = true }, 0, null);
+        Assert.Empty(none.Rows);
+        Assert.Equal(0L, none.Experience);
     }
 }

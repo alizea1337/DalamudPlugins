@@ -16,6 +16,7 @@ internal sealed class CompanyRun : IActivity
     private enum Phase { Idle, Visit, Read, Deliver, Leave, Prepare }
 
     private readonly CoreContext core;
+    private readonly Action<CompanyDay> remember;
     private readonly CompanyOfficer officer = new();
     private readonly CompanyPreparation preparation;
     private Phase phase;
@@ -29,9 +30,10 @@ internal sealed class CompanyRun : IActivity
     private DateTime readBy, loadingBy, pauseBy, started;
     private string? stopAfterPause, preparationProblem;
 
-    public CompanyRun(CoreContext core)
+    public CompanyRun(CoreContext core, Action<CompanyDay> remember)
     {
         this.core = core;
+        this.remember = remember;
         preparation = new CompanyPreparation(core);
     }
 
@@ -49,6 +51,7 @@ internal sealed class CompanyRun : IActivity
     public string? Problem { get; private set; }
     public int Delivered { get; private set; }
     public CompanyReceipt? LastReceipt { get; private set; }
+    public void ForgetReceipt() => LastReceipt = null;
     public int Total => plan?.Requests.Count ?? 0;
     /// <summary>The supply and provisioning requests the run hands in, in its order.</summary>
     public IReadOnlyList<CompanyRequest> Requests => plan?.Pending ?? [];
@@ -166,6 +169,7 @@ internal sealed class CompanyRun : IActivity
                 {
                     plan!.Confirm(receipt.Request.JobId);
                     LastReceipt = receipt;
+                    remember(receipt.Day);
                     Note($"Hand-in confirmed: job {receipt.Request.JobId}, item {receipt.Request.ItemId} x{receipt.Request.Quantity}, "
                         + $"HQ {receipt.HighQuality}, seal gain {receipt.Seals?.ToString() ?? "unconfirmed"}.");
                     Delivered++;
@@ -227,6 +231,7 @@ internal sealed class CompanyRun : IActivity
             Finish(L("The officer's list changed. Start again to read today's requests."), true);
             return;
         }
+        remember(live);
         plan ??= new CompanyPlan(live, selection, CompanyMissions.Progress);
         var decision = plan.Next(live, CompanyOfficer.Stock, prepared, CompanyOfficer.SealBonus(), CompanyMissions.SealRoom());
         switch (decision.Step)

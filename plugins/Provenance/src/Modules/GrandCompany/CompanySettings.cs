@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Provenance.Modules.GrandCompany.Logic;
 
 namespace Provenance.Modules.GrandCompany;
@@ -12,6 +13,7 @@ public sealed class CompanySettings
 
     public bool PreferNormal { get; set; }
     public bool FitsFirst { get; set; }
+    public Dictionary<ulong, CompanyDay> OfficerVisits { get; set; } = new();
 
     internal CompanySelection Selection => new(Supply, Provisioning, ExcludedJobs, BonusOnly, Levelling, PreferNormal, FitsFirst);
 }

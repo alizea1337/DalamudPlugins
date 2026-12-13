@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.Linq;
 using static Provenance.Core.Logic.Text.Loc;
 using Provenance.Core;
 using Provenance.Core.Game;
@@ -12,8 +12,6 @@ using Provenance.Modules.GrandCompany.UI;
 
 namespace Provenance.Modules.GrandCompany;
 
-internal sealed record CompanyPreview(CompanyDay Day, IReadOnlyDictionary<uint, int> InBags);
-
 internal sealed class GrandCompanyModule : IModule, IFrameObserver, IClassExperience
 {
     private readonly CoreContext core;
@@ -23,7 +21,7 @@ internal sealed class GrandCompanyModule : IModule, IFrameObserver, IClassExperi
     public GrandCompanyModule(CoreContext core)
     {
         this.core = core;
-        Run = new CompanyRun(core);
+        Run = new CompanyRun(core, Remember);
         Page = new CompanyPage(core, this);
     }
 
@@ -31,9 +29,18 @@ internal sealed class GrandCompanyModule : IModule, IFrameObserver, IClassExperi
     {
         if (character == 0 || character != Services.PlayerState.ContentId) return null;
         var request = Preview?.Day.ExperienceRequest(job, CompanyMissions.CurrentCompany, GameState.ServerTime());
-        return request != null && core.Config.GrandCompany.Selection.Includes(request, CompanyMissions.Progress(job))
-            && core.Plans.Catalog is { } catalog
-            ? new(L($"Your last visit showed a Grand Company request for {request.Quantity} × {catalog.ItemName(request.ItemId)} worth {request.Experience:N0} EXP."), Page, true) : null;
+        if (request == null || core.Plans.Catalog is not { } catalog) return null;
+        var selection = core.Config.GrandCompany.Selection;
+        var progress = CompanyMissions.Progress(job);
+        if (progress.Capped || !selection.Includes(request, progress)) return null;
+        var estimate = new CompanyEstimate(request, CompanyOfficer.Stock(request.ItemId), progress,
+            CompanyOfficer.SealBonus(), selection.PreferNormal);
+        var reward = estimate.Expected;
+        var item = catalog.ItemName(request.ItemId) + (estimate.HighQuality ? " HQ" : "");
+        var text = reward.LevelPercent is { } percent
+            ? L($"Your last visit showed a Grand Company request for {request.Quantity} × {item} worth {reward.Experience:N0} EXP ({percent:N1}% of a full level).")
+            : L($"Your last visit showed a Grand Company request for {request.Quantity} × {item} worth {reward.Experience:N0} EXP.");
+        return new(text, Page, true);
     }
 
     public string Name => "GrandCompany";
@@ -46,29 +53,42 @@ internal sealed class GrandCompanyModule : IModule, IFrameObserver, IClassExperi
     public ISelfCheckPart SelfCheck { get; } = new CompanyOfficers();
     public CompanyPreview? Preview { get; private set; }
 
+    private void Remember(CompanyDay day)
+    {
+        var who = Services.PlayerState.ContentId;
+        if (who == 0 || !day.Current(CompanyMissions.CurrentCompany, GameState.ServerTime())) return;
+        var visits = core.Config.GrandCompany.OfficerVisits ??= new();
+        var last = CompanyDay.Recall(visits, who, day.Company, GameState.ServerTime());
+        if (last != null && last.Requests.SequenceEqual(day.Requests)) return;
+        visits[who] = day;
+        core.Config.Save();
+        nextRead = default;
+    }
+
     public void Observe()
     {
         var who = Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
         if (character != who)
         {
             CompanyMissions.ForgetWindow();
+            Run.ForgetReceipt();
             character = who;
             Preview = null;
             nextRead = default;
         }
-        if (who == 0 || DateTime.UtcNow < nextRead) return;
+        var options = core.Config.GrandCompany;
+        if (who == 0 || DateTime.UtcNow < nextRead && (Preview == null || Preview.Selection == options.Selection)) return;
         nextRead = DateTime.UtcNow.AddSeconds(1);
         var live = CompanyMissions.Read();
-        var day = live ?? Preview?.Day;
-        if (day == null || !day.Current(CompanyMissions.CurrentCompany, GameState.ServerTime()))
+        if (live != null) Remember(live);
+        var day = CompanyDay.Recall(options.OfficerVisits, who, CompanyMissions.CurrentCompany, GameState.ServerTime());
+        if (day == null)
         {
             Preview = null;
             return;
         }
         if (live == null && !core.Main.IsOpen) return;
-        var counts = new Dictionary<uint, int>();
-        foreach (var request in day.Requests)
-            counts[request.ItemId] = CompanyOfficer.HandInQuantity(request.ItemId);
-        Preview = new(day, counts);
+        Preview = CompanyPreview.Build(day, CompanyMissions.Progress, CompanyOfficer.Stock,
+            options.Selection, CompanyOfficer.SealBonus(), CompanyMissions.SealRoom());
     }
 }
