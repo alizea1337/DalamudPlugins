@@ -1462,7 +1462,9 @@ public sealed partial class Trip
         var open = !f.Flying && openAhead != null && openAhead(s.Position, s.Position + Heading.Direction(wanted) * OpenAheadDistance);
         var verdict = guard.Check(s.Time, f.Remaining(s.Position), s.Position, order.Move ? order.Heading : null, open);
         // Turning in advances the follower past both corners while the mount is still on the curve.
-        var snag = verdict != StuckVerdict.Fine && s.Mounted && (f.AtShortcutBend || curve != null && f.LeavingShortcutBend);
+        var snag = verdict != StuckVerdict.Fine
+            && (s.Mounted && (f.AtShortcutBend || curve != null && f.LeavingShortcutBend)
+                || f.OnShortcut(s.Position, legs[leg].ShortcutLines));
         switch (verdict)
         {
             case StuckVerdict.StepAside when walkingToLaunch:

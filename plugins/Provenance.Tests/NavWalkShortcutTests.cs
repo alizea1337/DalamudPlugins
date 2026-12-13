@@ -39,6 +39,35 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
+    [InlineData(true, 7, 0, true)]
+    [InlineData(false, 7, 0, true)]
+    [InlineData(true, -7, 0, false)]
+    [InlineData(false, -7, 0, false)]
+    [InlineData(true, 7, 5, false)]
+    public void OnlyAPostOnTheStraightShortcutAndItsOwnFloorBlocksIt(bool mounted, float z, float floor, bool blocks)
+    {
+        Vector3[] around = [new(0, 0, -15), Vector3.Zero, new(5, 0, 5), new(5, 0, 10), new(0, 0, 15)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [around[2]],
+            Clear = (a, b) => !around.Contains(a) || !around.Contains(b) || a == Vector3.Zero && b == around[^1],
+            Fits = _ => false,
+        };
+        var request = OnFoot(around[0], around[^1]) with { Mounted = mounted, MayMount = mounted };
+        var plan = Plan(maps, request, TripVariation.ExactMode);
+        Assert.Equal([around[0], Vector3.Zero, around[^1]], Walk(plan));
+        var trip = new Trip(request, 1, openAhead: null, exact: true);
+        trip.Planned(plan, 0);
+        var post = new Vector3(0, floor, z);
+        var order = TripOrder.Still();
+        for (var i = 0; i < 360 && !trip.Over && !order.Replan; i++)
+            order = trip.Tick(new TripSense(i / 60d, i == 0 ? request.From : post, 0, mounted, false, false, false));
+        Assert.True(order.Replan);
+        Assert.Equal(1, trip.Asides);
+        Assert.Equal(blocks, trip.Variation.SkipShortcuts);
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(false, true)]

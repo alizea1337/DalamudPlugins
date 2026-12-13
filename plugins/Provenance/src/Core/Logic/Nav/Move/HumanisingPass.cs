@@ -53,6 +53,15 @@ internal static class HumanisingPass
             // 1. Corners off the walls (the same corners, moved).
             if (offsets != null && !flying) points = WalkShortcuts.Offset(maps, leg, offsets, cancel);
 
+            // The joins are pinned through bows, but rounding can replace both ends.
+            // Keep the checked lines so a snag on a straight shortcut is recognised too.
+            (Vector3 From, Vector3 To)[]? lines = null;
+            if (leg.ShortcutStarts is { } starts)
+            {
+                lines = new (Vector3, Vector3)[starts.Count];
+                for (var n = 0; n < starts.Count; n++) lines[n] = (points[starts[n]], points[starts[n] + 1]);
+            }
+
             // 2. Corner arcs that fit the speed.
             if (leg.Turn > 0)
             {
@@ -108,7 +117,7 @@ internal static class HumanisingPass
             changed[i] = leg with
             {
                 Points = points, Pinned = pinned, Turn = 0, TurnRoom = room ?? leg.TurnRoom, TurnOut = swing ?? leg.TurnOut, Raised = lifts ?? leg.Raised,
-                Drop = DropAt(leg, points, pinned), ShortcutStarts = null, ShortcutBends = bends,
+                Drop = DropAt(leg, points, pinned), ShortcutStarts = null, ShortcutLines = lines, ShortcutBends = bends,
             };
         }
         var side = bows?.Side ?? 0;

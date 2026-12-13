@@ -293,6 +293,9 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     /// <summary>Before shaping only. On an ordinary shortened walk the only pins are both ends of these stretches.</summary>
     internal IReadOnlyList<int>? ShortcutStarts { get; init; }
 
+    /// <summary>The checked stretches before their joins are rounded. Used only when a walk gets stuck.</summary>
+    internal IReadOnlyList<(Vector3 From, Vector3 To)>? ShortcutLines { get; init; }
+
     /// <summary>After shaping, the second and later bends of each sharp ridden turn that includes a shortcut join.</summary>
     internal IReadOnlySet<int> ShortcutBends { get; init; } = NoPins;
 

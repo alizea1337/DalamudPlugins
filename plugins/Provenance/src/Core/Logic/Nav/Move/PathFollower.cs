@@ -57,6 +57,14 @@ public sealed class PathFollower
     internal bool BetweenShortcutBends => ShortcutBends.Contains(Next);
     internal bool LeavingShortcutBend => ShortcutBends.Contains(Next - 1);
 
+    internal bool OnShortcut(Vector3 at, IReadOnlyList<(Vector3 From, Vector3 To)>? lines)
+    {
+        if (lines == null || flying) return false;
+        foreach (var (from, to) in lines)
+            if (Near(at, ToSegment(at, from, to), reach)) return true;
+        return false;
+    }
+
     /// <summary>The arrival radius at the end of this leg.</summary>
     internal float Arrive => arrive;
 
