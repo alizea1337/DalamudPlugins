@@ -322,8 +322,7 @@ public sealed partial class Trip
     public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead, bool exact = false, int asidesBefore = 0,
         Vector3? refusedBefore = null, IReadOnlyList<Vector3>? refusedKnown = null, (Vector3 Goal, double At)? shortcutSnag = null)
     {
-        ShortcutSnag = shortcutSnag;
-        inheritedSnag = shortcutSnag.HasValue;
+        InheritedSnag = shortcutSnag;
         this.refusedKnown = refusedKnown;
         asides = this.asidesBefore = asidesBefore;
         this.refusedBefore = refusedBefore;
@@ -462,13 +461,12 @@ public sealed partial class Trip
     private readonly TripVariation variation;
     /// <summary>The re-plan under way follows getting stuck, with or without a step aside.</summary>
     private bool stuckReplan;
-    internal (Vector3 Goal, double At)? ShortcutSnag { get; private set; }
-    private bool inheritedSnag;
-    internal void ForgetShortcutSnag()
-    {
-        ShortcutSnag = null;
-        inheritedSnag = false;
-    }
+    // A trip gets one recovery without shortcuts, even if its target moves or
+    // resolves to a different floor. Only the block from an earlier trip expires.
+    private (Vector3 Goal, double At)? ownSnag;
+    internal (Vector3 Goal, double At)? InheritedSnag { get; private set; }
+    internal (Vector3 Goal, double At)? ShortcutSnag => ownSnag ?? InheritedSnag;
+    internal void ForgetInheritedSnag() => InheritedSnag = null;
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
     private int asides;
@@ -491,10 +489,9 @@ public sealed partial class Trip
     internal TripRequest ReleaseQuery(double now)
     {
         // The map may have taken time to load or changed under the walker.
-        // Only a retry expires. This trip keeps its own recovery to the same goal.
-        if (ShortcutSnag is { } snag && (Vector3.Distance(snag.Goal, request.To) > TripDriver.SameLeast
-            || inheritedSnag && !TripDriver.RecentSnag(snag.At, now)))
-            ForgetShortcutSnag();
+        if (InheritedSnag is { } snag && (Vector3.Distance(snag.Goal, request.To) > TripDriver.SameLeast
+            || !TripDriver.RecentSnag(snag.At, now)))
+            ForgetInheritedSnag();
         InitialQueryOwner = Phase == TripPhase.Planning ? request : null;
         return request;
     }
@@ -1493,7 +1490,7 @@ public sealed partial class Trip
                 asides++;
                 asideHeading = Heading.Wrap(wanted + (left ? 1 : -1) * MathF.PI / 2);
                 stuckReplan = true;
-                if (snag) ShortcutSnag ??= (request.To, s.Time);
+                if (snag) ownSnag ??= (request.To, s.Time);
                 // Stuck on the way to the varied spot: what blocks it is likely there, and the draws (keyed on the goal) would give it again.
                 if (ToEndSpot && leg == legs.Count - 1) (blockedEnd, endSpot) = (endSpot, null);
                 // So is the landing drawn for the way, once the trip has been on its flight: getting stuck there or after is evidence
@@ -1523,7 +1520,7 @@ public sealed partial class Trip
     // Choose the best route afresh without shortcuts. Keep the ordinary step-aside budget as it is.
     private TripOrder RetryWithoutShortcut(TripSense s)
     {
-        ShortcutSnag ??= (request.To, s.Time);
+        ownSnag ??= (request.To, s.Time);
         stuckReplan = true;
         Enter(TripPhase.Replanning, s.Time);
         replanAsked = false;

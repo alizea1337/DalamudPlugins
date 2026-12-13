@@ -1042,6 +1042,52 @@ public class NavRiddenTurnTests
     }
 
     [Theory]
+    [InlineData(RouteFloor.Nearby, 5f)]
+    [InlineData(RouteFloor.Flag, -5f)]
+    public void ResolvingAnotherFloorKeepsTheRecoveryOfTheTripThatHitThePost(RouteFloor floor, float rise)
+    {
+        var (driver, request, now, _) = DriverAtBlockedBend();
+        var trip = driver.Trip!;
+        var target = request.To + rise * Vector3.UnitY;
+        trip.UpdatePlanningRequest(request with { Floor = floor, FloorHint = request.To, To = target });
+        Assert.Equal(target, trip.ReleaseQuery(now).To);
+        Assert.True(trip.Variation.SkipShortcuts);
+
+        // A separate retry at the shifted goal must still check the original place of the snag.
+        driver.Stop(new NavFailure("busy", Retryable: true), now);
+        Assert.Equal(GoResult.Started, driver.Go(request with { To = target }, 133, now + 1, character: 1).Result);
+        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+    }
+
+    [Theory]
+    [InlineData(5, 5f)]
+    [InlineData(61, .5f)]
+    public void FollowingAMovingTargetNeverRearmsTheSameTripsBlockedShortcut(int delay, float firstShift)
+    {
+        var (driver, request, now, snagAt) = DriverAtBlockedBend();
+        var trip = driver.Trip!;
+        // A search near a marker can turn into an exact target even within the usual arrival radius.
+        trip.UpdatePlanningRequest(request with { Floor = RouteFloor.Nearby, FloorHint = request.To });
+        driver.Planned(WalkTo(request.To), now);
+        var time = snagAt + delay;
+        foreach (var shift in new[] { firstShift, 8, 3, 10, 0 })
+        {
+            var goal = request.To + shift * Vector3.UnitX;
+            var move = driver.Go(request with { To = goal }, 133, time, character: 1);
+            Assert.Equal(GoResult.Retargeted, move.Result);
+            Assert.Same(trip, driver.Trip);
+            Assert.Equal(goal, move.Plan!.To);
+            Assert.True(trip.Variation.SkipShortcuts);
+            trip.ReleaseQuery(time);
+            Assert.True(trip.Variation.SkipShortcuts);
+            driver.Planned(WalkTo(goal), time);
+            time++;
+        }
+
+        TripPlan WalkTo(Vector3 goal) => new([new TripLeg(LegKind.Walk, [request.From, goal])], false, "", null);
+    }
+
+    [Theory]
     [InlineData(false, 5, 5, false)]
     [InlineData(true, 5, 5, false)]
     [InlineData(false, .625f, 5, true)]

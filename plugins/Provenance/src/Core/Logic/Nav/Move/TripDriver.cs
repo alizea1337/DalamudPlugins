@@ -248,7 +248,7 @@ public sealed class TripDriver
             // A new goal can reuse the same trip without going through Ended.
             (GoResult, TripRequest?) Retargeted(TripRequest? plan)
             {
-                if (running.ShortcutSnag is { } prior && !StillApplies(prior)) running.ForgetShortcutSnag();
+                if (running.InheritedSnag is { } prior && !StillApplies(prior)) running.ForgetInheritedSnag();
                 return (GoResult.Retargeted, plan);
             }
 
@@ -280,6 +280,7 @@ public sealed class TripDriver
                 }
             }
             if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return (GoResult.Same, null);
+            // A deferred marker keeps its provisional position until the next query resolves the floor.
             if (running.DeferForLanding(r)) return Retargeted(null);
             if (sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
                 && off <= RetargetReach && running.Retarget(r.To, r.Range, r.Rise))
