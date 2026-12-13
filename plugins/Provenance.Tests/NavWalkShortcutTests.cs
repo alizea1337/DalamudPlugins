@@ -325,6 +325,57 @@ public class NavWalkShortcutTests
         Assert.Equal([around[0], around[1], around[4], around[5]], kept);
     }
 
+    [Theory]
+    [InlineData(1, 0.80f, 0.20f, 0.6f)] // The wider retry fits both sides.
+    [InlineData(1, 0.80f, 0.35f, 0f)]   // Even the wider retry clips a side. Keep the original line.
+    [InlineData(4, 0.44f, 0.00f, 0.4f)] // Only the ordinary, smaller offset fits. Keep it.
+    public void ATightExitMustFitTheContinuationAndBothSidesOfTheShortcut(int seed, float limit, float blocked, float least)
+    {
+        // Old Gridania. The first draw puts the exit too far out for the next stretch.
+        // Half of it fits along the centre, but a side can now clip the wall at the join.
+        var (leg, maps, trip) = TightExit(seed, limit, blocked);
+        var exit = leg.Points[2];
+        Assert.Equal(4, leg.Points.Count);
+        var ordinary = new WallOffsets(maps, trip).Move(leg.Points, TripLeg.NoPins);
+        Assert.InRange(Vector3.Distance(ordinary[2], exit), 0.4f, 0.5f);
+        Assert.Equal(blocked == 0, WalkShortcuts.JoinsFit(maps, leg, ordinary, default));
+
+        var moved = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps, trip), default);
+        if (least == 0) Assert.Equal(leg.Points, moved);
+        else Assert.InRange(Vector3.Distance(moved[2], exit), least, limit);
+        if (blocked == 0) Assert.Equal(ordinary, moved);
+        Assert.True(WalkShortcuts.JoinsFit(maps, leg, moved, default));
+        Assert.True(maps.GroundPathClear([moved[1], moved[2], moved[3]]));
+    }
+
+    [Fact]
+    public void APartialRetryCannotLoseTheOffsetsFurtherAlongTheWalk()
+    {
+        // Enough checks for the first pass and the fallback, but not another whole pass.
+        var (leg, maps, trip) = TightExit(1, 0.8f, 0.2f, following: 22);
+        var fallback = new WallOffsets(maps, trip).Move(leg.Points, leg.Pinned);
+        Assert.NotEqual(leg.Points[^2], fallback[^2]);
+        var moved = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps, trip), default);
+        Assert.Equal(fallback[^2], moved[^2]);
+    }
+
+    private static (TripLeg, CornerWalls, TripVariation) TightExit(int seed, float limit, float blocked, int following = 0)
+    {
+        Vector3[] around = [new(-4, 0, -16), Vector3.Zero, new(5, 0, 5), new(5, 0, 10), new(0, 0, 15), new(-3, 0, 24),
+            .. Enumerable.Range(1, following).Select(i => new Vector3(-3 - (i + 1) / 2 * 10, 0, 24 + i / 2 * 10))];
+        var exit = around[4];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [around[1], exit, .. around.Skip(6)],
+            Fits = line => line[^1] != around[5] || Vector3.Distance(line[1], exit) <= limit,
+            Clear = (a, b) => (!(around.Contains(a) && around.Contains(b)) || a == around[1] && b == exit)
+                && (b == exit || Vector3.Distance(b, exit) >= blocked),
+        };
+        var trip = new TripVariation(seed);
+        var leg = Assert.Single(WalkShortcuts.Apply(maps, PlainWalk(around), RouteKind.Ground, false, trip, default).Legs);
+        return (leg, maps, trip);
+    }
+
     [Fact]
     public void RejectedShortcutOffsetsStillMoveAnIndependentNeighbour()
     {

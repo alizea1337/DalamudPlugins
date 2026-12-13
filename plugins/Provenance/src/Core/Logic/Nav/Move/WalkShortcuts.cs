@@ -12,8 +12,8 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// A clear shorter route is useful in exact mode too. Only the subsequent styling varies with the seed.
 /// </summary>
 /// <remarks>
-/// On the planning thread, at most <see cref="MaxChecks"/> attempts per primary walk and one recheck per moved
-/// shortcut on the chosen walk (at most another <see cref="MaxChecks"/>). Each can cost dozens of ground
+/// On the planning thread, at most <see cref="MaxChecks"/> attempts per primary walk and at most another
+/// <see cref="MaxChecks"/> to recheck moved shortcuts on the chosen walk. Each can cost dozens of ground
 /// queries (following the floor, measuring width and casting both sides), or several thousand in the worst case.
 /// Keep the joins fixed through bows, then round them with both sides checked. Leave a varied end its own
 /// approach for <see cref="EndSpot.Place"/>, reserving one check to the goal if no spot fits.
@@ -116,14 +116,30 @@ internal static class WalkShortcuts
     }
 
     // Let the walk leave the map edge if the new lines still fit. A moved corner can depend on its
-    // neighbours. On failure spend only the remaining offset budget with both ends fixed.
+    // neighbours. On failure reserve the usual fallback with both ends fixed first.
     // The ordinary arc and bow passes keep the validated line.
     public static IReadOnlyList<Vector3> Offset(ITripMaps maps, TripLeg leg, WallOffsets offsets, CancellationToken cancel)
     {
         if (leg.ShortcutStarts == null) return offsets.Move(leg.Points, leg.Pinned);
+        var before = offsets.Remaining;
         var moved = offsets.Move(leg.Points, TripLeg.NoPins);
         if (JoinsFit(maps, leg, moved, cancel)) return moved;
+        var needed = before - offsets.Remaining;
         var fixedEnds = offsets.Move(leg.Points, leg.Pinned);
+        // A halved offset can clear the centre but lose one side. Spend only spare
+        // checks on a wider retry. Every pass with the same pins tries the same
+        // corners, so reserve a whole pass to keep later offsets intact.
+        if (needed > 0 && offsets.Remaining >= needed && leg.ShortcutStarts.Count <= MaxChecks / 2)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var wider = offsets.Move(leg.Points, TripLeg.NoPins, leg.Pinned);
+            foreach (var i in leg.Pinned)
+            {
+                if (wider[i] == moved[i] || wider[i] == leg.Points[i]) continue;
+                if (JoinsFit(maps, leg, wider, cancel)) return wider;
+                break;
+            }
+        }
         return JoinsFit(maps, leg, fixedEnds, cancel) ? fixedEnds : leg.Points;
     }
 

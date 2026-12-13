@@ -10,8 +10,8 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// along its bisector, away from the wall it wraps, until it is a random <see cref="Least"/> to <see cref="Most"/> yalms off
 /// the real wall: never past the middle of the room on that side, so a passage too narrow for <see cref="Least"/> keeps its
 /// corners. The moved corner must be on the ground that far from every wall, and both pieces of the walk to and from it must
-/// be walkable (<see cref="ITripMaps.GroundPathClear"/>); a move that doesn't fit is halved up to <see cref="Halvings"/>
-/// times while it still keeps <see cref="Least"/>, then the corner stays where it was.
+/// be walkable (<see cref="ITripMaps.GroundPathClear"/>). A move that doesn't fit is halved up to <see cref="Halvings"/>
+/// times while it still keeps <see cref="Least"/>. A wider retry at shortcut joins halves only the spare distance above that minimum.
 /// </summary>
 /// <remarks>
 /// Every corner draws its distance from the trip's <see cref="TripStream.WallOffsets"/> stream at its own place
@@ -74,11 +74,14 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
 
     private int tried;
 
+    /// <summary>Corner checks left for this plan, shared by all offset attempts.</summary>
+    public int Remaining => MostCorners - tried;
+
     /// <summary>
     /// A walk's points with its inner corners moved off the walls where they fit; the first and last point and
     /// <paramref name="pinned"/> (by index) stay. The same list when nothing moved.
     /// </summary>
-    public IReadOnlyList<Vector3> Move(IReadOnlyList<Vector3> points, IReadOnlySet<int> pinned)
+    public IReadOnlyList<Vector3> Move(IReadOnlyList<Vector3> points, IReadOnlySet<int> pinned, IReadOnlySet<int>? shortcutJoins = null)
     {
         List<Vector3>? moved = null;
         var shared = 0f;
@@ -91,7 +94,7 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
             shared = keep;
             if (pinned.Contains(i)) continue;
             var previous = moved?[i - 1] ?? points[i - 1];
-            if (Offset(points[i - 1], points[i], points[i + 1], previous, keep) is not { } at) continue;
+            if (Offset(points[i - 1], points[i], points[i + 1], previous, keep, shortcutJoins?.Contains(i) == true) is not { } at) continue;
             moved ??= new List<Vector3>(points);
             moved[i] = at;
         }
@@ -124,7 +127,7 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
 
     /// <summary>Where a corner goes to keep <paramref name="keep"/> yalms off the real wall, or null when it stays.</summary>
     /// <param name="previous">The corner before it as it now is (moved or not): the piece to the new spot starts there.</param>
-    private Vector3? Offset(Vector3 before, Vector3 corner, Vector3 after, Vector3 previous, float keep)
+    private Vector3? Offset(Vector3 before, Vector3 corner, Vector3 after, Vector3 previous, float keep, bool shortcutJoin)
     {
         var back = Level(before - corner);
         var on = Level(after - corner);
@@ -142,7 +145,10 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
         var across = new Vector3(open.Z, 0, -open.X) * ProbeHalf;
         if (maps.FreeWidth(middle - across, middle + across, Reach) is not { } room) return null;
         var move = MathF.Min(wanted - here.Distance, (room.Left + ProbeInset - here.Distance) / 2);
-        for (var k = 0; k <= Halvings && here.Distance + move + margin >= Least; k++, move /= 2)
+        // A shortcut needs room for its two sides as well as the centre. Halve only the
+        // spare distance at its joins so the first retry needn't hug the edge again.
+        var minimum = shortcutJoin ? MathF.Max(0, LeastOffEdge(maps) - here.Distance) : 0;
+        for (var k = 0; k <= Halvings && here.Distance + move + margin >= Least; k++, move = (move + minimum) / 2)
         {
             if (maps.WallDistance(here.At + open * move, Most) is { } there
                 && there.Distance + margin >= Least && there.Distance + margin <= Most + Slack
