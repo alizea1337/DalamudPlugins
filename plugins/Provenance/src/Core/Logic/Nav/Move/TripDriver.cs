@@ -306,9 +306,11 @@ public sealed class TripDriver
             }
             if (movingTarget && running.Retarget(r.To, r.Range, r.Rise))
             {
+                // Travel used to start a fresh walk here after a snag. Keep its snapshot
+                // of players near the new goal, including on any later re-plan.
                 var plan = running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving,
-                    Floor = RouteFloor.Exact, FloorHint = null };
-                if (foundTarget) running.UpdatePlanningRequest(plan);
+                    Floor = RouteFloor.Exact, FloorHint = null, Occupied = running.HasOwnSnag ? r.Occupied : old.Occupied };
+                if (foundTarget || running.HasOwnSnag) running.UpdatePlanningRequest(plan);
                 return Reuse(GoResult.Retargeted, plan);
             }
         }

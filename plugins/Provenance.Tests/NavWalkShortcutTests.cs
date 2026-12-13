@@ -76,14 +76,15 @@ public class NavWalkShortcutTests
 
     private static NavWorld AtPost(double now) => new(new TripSense { Time = now, Position = new(.9f, 0, 7) }, 133);
 
-    private static (TripDriver Driver, TripRequest Request, TripPlan Plan) WalkIntoPost(int frames)
+    private static (TripDriver Driver, TripRequest Request, TripPlan Plan) WalkIntoPost(int frames, bool variedEnd = false)
     {
         var from = Vector3.Zero;
         var goal = 40 * Vector3.UnitZ;
         var request = OnFoot(from, goal);
+        if (variedEnd) request = request with { VariedEnd = true, EndRange = 3.5f };
         var line = new TripLeg(LegKind.Walk, [from, goal]) { ShortcutLines = [(from, goal)] };
         var plan = new TripPlan([line], false, "", null);
-        var driver = new TripDriver { Exact = true };
+        var driver = new TripDriver { Exact = !variedEnd };
         driver.Go(request, 133, 0, character: 1);
         driver.Planned(plan, 0);
         for (var i = 0; i < frames; i++) driver.Tick(AtPost(i / 60d));
@@ -179,6 +180,24 @@ public class NavWalkShortcutTests
         Assert.False(driver.KeepForRetarget(leg.Request, request.To, RouteFloor.Exact));
         driver.Go(request, 133, 7, character: 1);
         Assert.False(driver.Trip!.Variation.SkipShortcuts);
+    }
+
+    [Fact]
+    public void MovingTheGoalAfterRecoveryUsesThePlayersNearTheNewStoppingPlace()
+    {
+        var (driver, request, _) = WalkIntoPost(222, variedEnd: true);
+        var trip = driver.Trip!;
+        var retry = driver.Tick(AtPost(5)).Plan!;
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [retry.From, retry.To])], false, "", null), 5.1);
+        // This player was outside the search radius around the previous destination.
+        var goal = request.To - 15 * Vector3.UnitZ;
+        var player = goal - 2.8f * Vector3.UnitZ;
+        Assert.True(driver.KeepForRetarget(driver.ActiveRequest, goal, RouteFloor.Exact));
+        var move = driver.Go(request with { To = goal, Occupied = [player] }, 133, 5.2, character: 1);
+        Assert.Equal(GoResult.Retargeted, move.Result);
+        Assert.Equal(player, Assert.Single(move.Plan!.Occupied));
+        Assert.Equal(player, Assert.Single(trip.Request.Occupied));
+        Assert.True(trip.Variation.SkipShortcuts);
     }
 
     [Fact]

@@ -742,7 +742,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     /// <summary>
     /// Where other players stand within <paramref name="reach"/> of <paramref name="goal"/>, across: positions only, no names (they
-    /// reach the trip's log as numbers). Read once when a trip starts, on the framework thread.
+    /// reach the trip's log as numbers). Read on the framework thread when a destination is requested.
     /// </summary>
     private static Vector3[] PlayersNear(Vector3 goal, float reach)
     {
