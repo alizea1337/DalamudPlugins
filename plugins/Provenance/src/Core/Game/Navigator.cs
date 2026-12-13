@@ -182,12 +182,14 @@ internal static class Navigator
 internal enum DriveStop
 {
     None,
-    /// <summary>The player's own movement, turning, jumping or walk toggle.</summary>
+    /// <summary>The player's own movement, turning or jumping.</summary>
     Player,
     /// <summary>Movement input from something else (another plugin).</summary>
     Other,
     /// <summary>One of the navigator's own trips runs or took over.</summary>
     Trip,
+    /// <summary>Something stopped the navigator from outside (a stop command, another run).</summary>
+    Stopped,
     /// <summary>The caller missed a frame (or more): its timing is stale.</summary>
     Lapsed,
     /// <summary>The movement override failed.</summary>

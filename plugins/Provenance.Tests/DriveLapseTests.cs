@@ -14,12 +14,10 @@ public class DriveLapseTests
     [InlineData(uint.MaxValue, 0u, false)]
     [InlineData(uint.MaxValue, 1u, true)]
     public void A_drive_not_asked_for_on_this_frame_or_the_one_before_has_lapsed(uint asked, uint frame, bool lapsed)
-        => Assert.Equal(lapsed, DriveLapse.Lapsed(asked, 10, frame, 10.01));
+        => Assert.Equal(lapsed, DriveLapse.Lapsed(asked, frame));
 
     [Fact]
-    public void A_drive_asked_for_every_frame_still_lapses_after_its_timeout()
-    {
-        Assert.False(DriveLapse.Lapsed(5, 10, 6, 10 + DriveLapse.Timeout));
-        Assert.True(DriveLapse.Lapsed(5, 10, 6, 10 + DriveLapse.Timeout + 0.01));
-    }
+    public void A_long_frame_alone_never_lets_a_drive_go()
+        // Asked for on the frame before, however long ago in seconds: the rule has no clock.
+        => Assert.False(DriveLapse.Lapsed(41, 42));
 }
