@@ -27,7 +27,7 @@ internal sealed partial class PlanPage
 
     private QueuePrep? PreviewNext(OrderQueue queue)
     {
-        if (Plans.Catalog is not { } catalog || module.Runs.Active || !Services.PlayerState.IsLoaded) return null;
+        if (Plans.Catalog is not { } catalog || module.Runs.Active || module.Runs.Checkpoint != null || !Services.PlayerState.IsLoaded) return null;
         var options = Plans.OptionsFor(catalog);
         return QueuePrep.Preview(Config.Order, queue, Config.Stock.CountFinishedItems,
             order => Planner.Build(order, catalog, Plans.Owned, options));
@@ -37,6 +37,12 @@ internal sealed partial class PlanPage
     {
         var current = Config.Order;
         var active = module.Runs.Active;
+        if (!active && module.Runs.Checkpoint != null)
+        {
+            prep = null;
+            Ui.Wrapped(L("Review the interrupted order on the Run page first."), Palette.Warn);
+            return;
+        }
         if (active || current.IsEmpty || queue.Pending.Count == 0 || prep != null
             && (!QueuePrep.Same(prep.Current, current) || !QueuePrep.Same(prep.Next, queue.Pending[0])))
         {

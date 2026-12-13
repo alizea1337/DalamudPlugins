@@ -117,6 +117,22 @@ public sealed class QueuePrepTests
     }
 
     [Fact]
+    public void Recovery_cannot_mix_identical_requests_with_different_owners()
+    {
+        var current = Want("A", Lumber, 3);
+        var queue = new OrderQueue { Pending = [Want("B", Lumber, 2)] };
+        var combined = QueuePrep.Preview(current, queue, false, Build)!.Apply(current, queue)!;
+        var empty = new Dictionary<uint, int>();
+        var saved = OrderCheckpoint.Capture(combined, empty, empty, empty, false, 8, DateTime.UnixEpoch);
+        Assert.True(saved.Matches(combined));
+        Assert.False(saved.Matches(Want(combined.Name, Lumber, 5)));
+        combined.Name = "A renamed";
+        Assert.True(saved.Matches(combined));
+        combined.Lines[0].Quantity++;
+        Assert.False(saved.Matches(combined));
+    }
+
+    [Fact]
     public void Stale_preview_and_edited_combined_order_cannot_replace_the_queue()
     {
         var current = Want("A", Lumber, 2);

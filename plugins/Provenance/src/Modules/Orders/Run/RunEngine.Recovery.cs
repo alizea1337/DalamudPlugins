@@ -71,7 +71,8 @@ internal sealed partial class RunEngine
         var countedHigh = new Dictionary<uint, int>();
         var counted = Stock.Snapshot(core.Config, countedHigh);
         return new(saved, saved.Compare(now.All, now.Hq, now.Retainers, counted, countedHigh), GameState.CurrentJob,
-            core.Config.Security.MaxGilPerRun, PlanService.SettingsOf(core.Config), CurrentTimed(core.Recovery.Owner));
+            core.Config.Security.MaxGilPerRun, PlanService.SettingsOf(core.Config) with { CountFinishedItems = core.Config.CountFinishedTargets() },
+            CurrentTimed(core.Recovery.Owner));
     }
 
     private bool CanEdit(OrderCheckpoint saved) => !core.Activities.AnyActive && Services.ClientState.IsLoggedIn

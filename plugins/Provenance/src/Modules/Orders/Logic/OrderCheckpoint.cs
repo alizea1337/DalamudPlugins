@@ -55,7 +55,7 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     internal static OrderCheckpoint Capture(Order order, IReadOnlyDictionary<uint, int> all, IReadOnlyDictionary<uint, int> hq,
         IReadOnlyDictionary<uint, int> retainers, bool saddlebag, uint job, DateTime startedUtc)
     {
-        var original = new Order { Name = order.Name, Lines = Favourites.CopyLines(order.Lines) };
+        var original = new Order { Name = order.Name, PreparationId = order.PreparationId, Lines = Favourites.CopyLines(order.Lines) };
         var targets = original.Lines.Select(l => l.ItemId).Distinct().ToArray();
         Dictionary<uint, int> Counts(IReadOnlyDictionary<uint, int> values) =>
             targets.ToDictionary(id => id, id => values.GetValueOrDefault(id));
@@ -63,7 +63,9 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     }
 
     // Use the active order, including its per-character timed gathering progress. Never replace edits.
-    internal bool Matches(Order order) => Original.Name == order.Name && Favourites.SameLines(Original.Lines, order.Lines);
+    internal bool Matches(Order order) => Original.PreparationId == order.PreparationId
+        && (Original.PreparationId != null || Original.Name == order.Name)
+        && Favourites.SameLines(Original.Lines, order.Lines);
 
     // The checkpoint knows totals, not which lines earned them. Never invent missing slot credit.
     internal bool CanLoadOrder => Timed.Values.All(n => n == 0);
