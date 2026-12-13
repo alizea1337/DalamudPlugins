@@ -61,7 +61,7 @@ public sealed class PathFollower
     {
         if (lines == null || flying) return false;
         foreach (var (from, to) in lines)
-            if (Near(at, ToSegment(at, from, to), reach)) return true;
+            if (GroundStepNear(at, from, to, reach)) return true;
         return false;
     }
 
@@ -203,9 +203,14 @@ public sealed class PathFollower
         return beside <= PastBeside;
     }
 
+    internal static bool GroundStepNear(Vector3 at, Vector3 from, Vector3 to, float range)
+        => NearGround(at, ToSegment(at, from, to, flying: false), range);
+
     private bool Near(Vector3 a, Vector3 b, float range)
-        => flying ? Vector3.Distance(a, b) <= range
-            : Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z)) <= range && MathF.Abs(a.Y - b.Y) <= MathF.Max(FloorRise, range);
+        => flying ? Vector3.Distance(a, b) <= range : NearGround(a, b, range);
+
+    private static bool NearGround(Vector3 a, Vector3 b, float range)
+        => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z)) <= range && MathF.Abs(a.Y - b.Y) <= MathF.Max(FloorRise, range);
 
     private const float StandingFloor = 0.5f;
 
@@ -214,12 +219,16 @@ public sealed class PathFollower
            && Vector2.DistanceSquared(new(feet.X, feet.Z), new(stand.X, stand.Z)) <= range * range;
 
     /// <summary>The point of segment a-b nearest p (on the ground, nearest across).</summary>
-    private Vector3 ToSegment(Vector3 p, Vector3 a, Vector3 b)
+    private Vector3 ToSegment(Vector3 p, Vector3 a, Vector3 b) => ToSegment(p, a, b, flying);
+
+    private static Vector3 ToSegment(Vector3 p, Vector3 a, Vector3 b, bool flying)
     {
-        var ab = Flat(b - a);
+        var ab = b - a;
+        var ap = p - a;
+        if (!flying) ab.Y = ap.Y = 0;
         var len = ab.LengthSquared();
         if (len < 1e-8f) return a;
-        var t = Math.Clamp(Vector3.Dot(Flat(p - a), ab) / len, 0f, 1f);
+        var t = Math.Clamp(Vector3.Dot(ap, ab) / len, 0f, 1f);
         return a + (b - a) * t;
     }
 

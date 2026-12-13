@@ -76,6 +76,7 @@ internal static class WalkShortcuts
                 var previous = kept == null ? i - 1 : kept.Count - 2;
                 if (!Clear(maps, points[i], points[j], previous < 0 ? null : (kept ?? points)[previous],
                     j + 1 < points.Count ? points[j + 1] : null)) continue;
+                if (j < points.Count - 1 && SkipsArrival(points, i, j)) continue;
                 if (kept == null)
                 {
                     kept = new List<Vector3>(points.Count);
@@ -111,6 +112,15 @@ internal static class WalkShortcuts
             if (!AllPay(cuts[..cutCount], costs, speed)) return plan;
         }
         return plan with { Legs = [shortened with { ShortcutTurnSeconds = delay }] };
+    }
+
+    // On a way that doubles back the follower may already reach the end
+    // beside an earlier stretch. Don't replace that stretch with a longer ride.
+    private static bool SkipsArrival(IReadOnlyList<Vector3> way, int from, int to)
+    {
+        for (var i = from; i < to; i++)
+            if (PathFollower.GroundStepNear(way[^1], way[i], way[i + 1], Trip.EndArrive)) return true;
+        return false;
     }
 
     private static TripLeg Shortened(TripLeg leg, List<Vector3> kept, List<int> starts)

@@ -161,7 +161,7 @@ public sealed partial class Trip
     /// The last leg ends within the trip's range of the goal (on the way's last stretch), or this near the way's end: where
     /// the goal itself is out of reach (behind a counter), that end is as close as the map gets and is walked to.
     /// </summary>
-    private const float EndArrive = 0.5f;
+    internal const float EndArrive = 0.5f;
     /// <summary>After a close miss of a varied end, turn back at reduced input within this distance.</summary>
     private const float SpotCorrectionRange = 3f;
     /// <summary>The rise check applies within this horizontal distance of the mapped opening.</summary>

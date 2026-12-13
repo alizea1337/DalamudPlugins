@@ -1172,6 +1172,27 @@ public class NavRiddenTurnTests
         }
     }
 
+    [Theory]
+    [InlineData(true, 16, 30)]
+    [InlineData(false, 9, 15)]
+    public void AShorterPartOfTheRideCannotSkipAnEarlierArrival(bool exact, int speed, int fps)
+    {
+        // The leg doubles back. The original ride can finish beside the goal
+        // on its third stretch, well before reaching its last point in order.
+        int Frames(bool skip)
+        {
+            var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(exact, false, false, speed, offset: 12,
+                degrees: 35, gap: 2.4f, exitDegrees: 125, skipShortcuts: skip);
+            var trip = new Trip(request, 1, openAhead: null, exact: exact);
+            var rider = Ride(trip, plan, request, speed, fps);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            return rider.Frames.Count;
+        }
+        var plain = Frames(true);
+        Assert.True(plain <= 2 * fps);
+        Assert.InRange(Frames(false), 1, plain);
+    }
+
     [Fact]
     public void TheSecondBendOfABlockedShortcutTurnCannotStartItsOwnUncheckedCurve()
     {
