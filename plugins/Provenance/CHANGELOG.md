@@ -8,6 +8,13 @@
 - When a target moves, Provenance can pick up the route further along while riding. It waits before using a door, taking a lift or mounting for an old destination.
 - If the target comes within reach during a detour, you can finish there. If the route is lost at the old destination, Provenance tries again from where you are.
 
+**Sightseeing**
+
+- A vista on a roof you can only reach by air (Falcon's Nest) is flown to and landed on, instead of being looked for on the ground below.
+- When you can't take off where you stand (under tents, for example), Provenance walks round to open ground first and takes off from there.
+- A tour that can't set out from where you stand stops after two tries and tells you to move to open ground, instead of skipping every vista that follows.
+- A vista on a narrow plank or awning (Loth ast Gnath, The Jewel of the Desert) gets a second try that lands right on its spot. If that doesn't work, you're told to get onto it yourself.
+
 ## 0.46.0
 
 **Vista emotes and tours, unlock quests, materia helper and shorter walks**
