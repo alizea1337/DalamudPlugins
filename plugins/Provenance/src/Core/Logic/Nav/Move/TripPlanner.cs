@@ -949,10 +949,11 @@ public static class TripPlanner
         }
         // Even a perfect shortcut cannot beat the distance between the map's endpoints. Only do the
         // shortcut search before trying flight when it might bring the walk under the flight threshold.
-        var wantsAir = r.MayFly && (r.Mounted || r.MayMount) && (!onFoot || length >= FlyFrom);
+        // A trip that lands on its goal (a vista's plank) always flies: a walk there never stands on the spot.
+        var wantsAir = r.MayFly && (r.Mounted || r.MayMount) && (r.LandOnGoal || !onFoot || length >= FlyFrom);
         var note = "";
         TripPlan? primary = null;
-        if (wantsAir && onFoot && corners.Count >= 2 && Vector3.Distance(corners[0], corners[^1]) < FlyFrom)
+        if (wantsAir && onFoot && !r.LandOnGoal && corners.Count >= 2 && Vector3.Distance(corners[0], corners[^1]) < FlyFrom)
         {
             primary = PrimaryWalk();
             if (primary.Legs is [{ ShortcutStarts: not null } shortened]) wantsAir = shortened.Length >= FlyFrom;
@@ -974,13 +975,13 @@ public static class TripPlanner
                         if (onFoot) ways.Add(RouteKind.Ground, primary ?? Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns), fallback: true);
                         return null;
                     }
-                    if (!onFoot || !JoinedAtGoal(ground, r, maps)) return flown;
+                    if (!onFoot || r.LandOnGoal || !JoinedAtGoal(ground, r, maps)) return flown;
                     note = L("Taking the walking route because no flight to the goal was found.");
                 }
-                else if (!onFoot) failure = L($"No way there: {why}, and {flightWhy}.");
+                else if (!onFoot || r.LandOnGoal) failure = L($"No way there: {why}, and {flightWhy}.");
                 else note = L($"No way through the air was found ({flightWhy}); going on the ground.");
             }
-            else if (!onFoot)
+            else if (!onFoot || r.LandOnGoal)
             {
                 var noFlight = NoFlight(flight);
                 failure = L($"No way there: {why}, and {noFlight}.");
@@ -988,6 +989,9 @@ public static class TripPlanner
             }
             else note = flight == NavStatus.NoFlightMap ? L("This zone's flight map couldn't be made; going on the ground.") : "";
         }
+        // No flight that lands on the goal: the walk is no use to it (it never stands on a vista's plank).
+        if (wantsAir && r.LandOnGoal)
+            return MapFailure(failure ?? L("No open air close enough over the spot to land right on it."), passing, goalSide: false);
 
         if (onFoot) primary ??= PrimaryWalk();
         // Price the walk that will be taken. Secondary ways retain their via point and link walks
@@ -1705,6 +1709,8 @@ public static class TripPlanner
             note = L($"No way through the air was found ({flightWhy}); landing here and going on the ground.");
         }
         else note = flight == NavStatus.NoFlightMap ? L("This zone's flight map couldn't be made; landing here and going on the ground.") : L($"Landing here: {NoFlight(flight)}.");
+        // Straight down is beside a vista's plank, never on it.
+        if (r.LandOnGoal) return (MapFailure(L("No open air close enough over the spot to land right on it."), flight == NavStatus.NotReady, goalSide: false), null);
         if (!r.Diving && !below.IsReady) return (NotAnswered(below.Status, L("the ground below you")), null);
         // Straight down is no landing where the game refused one this trip: bringing the mount down there again does nothing.
         if (below.Value is not { } floor || r.Diving || RefusedBefore(new Vector3(r.From.X, floor, r.From.Z), variation))
