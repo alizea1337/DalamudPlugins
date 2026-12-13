@@ -155,6 +155,15 @@ public class NavWalkShortcutTests
     }
 
     [Fact]
+    public void TheScoreIncludesTheLongerSlowApproachToASquareFirstBend()
+    {
+        // A 90 degree entry cannot turn into the next step at full speed.
+        // At 16 y/s the 16 yalms saved don't pay for the early braking.
+        var (_, plan, _) = ShortcutBevel(true, false, true, 16, offset: 12, degrees: 35, gap: 2.4f, exitDegrees: 125);
+        Assert.Equal(6, Assert.Single(Assert.Single(plan.Considered).Plan.Legs).Points.Count);
+    }
+
+    [Fact]
     public void ABlockedBendAlsoCostsTheSlowApproachBeforeTheFirstCorner()
     {
         // Saving 10.59 yalms would cover the second step and a turn at the curve's peak

@@ -176,11 +176,17 @@ internal static class WalkShortcuts
         costs.Clear();
         var seconds = 0f;
         var first = 0;
-        var approach = MathF.Max(0, speed * (float)Trip.LongestRidingFrame - Trip.CreepCorridor - PathFollower.DefaultReach);
         foreach (var (k, canProbe) in JoinedBends(leg.Points, leg.Pinned))
         {
             cancel.ThrowIfCancellationRequested();
             if (canProbe && RiddenTurn.FitsMovingTurn(maps, leg.Points, k, speed)) continue;
+            // A sharp first bend reserves a full late stride before the turn and
+            // the follower has to reach the tighter corridor before passing it.
+            var p = leg.Points;
+            var sharp = RiddenTurn.TurnAt(p[k.First - 1], p[k.First], p[k.First + 1]) > RiddenTurn.SharpCorner;
+            var stride = speed * (sharp ? Trip.LateStrideSeconds : (float)Trip.LongestRidingFrame);
+            var reach = sharp ? Trip.CreepCorridor : PathFollower.DefaultReach;
+            var approach = MathF.Max(0, stride - Trip.CreepCorridor - reach);
             var slow = approach + (k.Last - k.First) * PathFollower.DefaultReach;
             // Estimate the turn in place at the ground steering rate. A creep asks the game to
             // face the exit, so the real completion time depends on how quickly the mount turns.
