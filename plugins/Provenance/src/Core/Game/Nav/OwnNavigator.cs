@@ -469,6 +469,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     private void TickTrip()
     {
+        if (driver.NeedsCharacter)
+            driver.ResolveCharacter(NavigationExperience.Character, Services.ClientState.TerritoryType, Now);
         if (planning is { IsCompleted: false } && planningMaps is { Current: false } && planningRequest is { } stale)
             ReviewMap(stale, null);
         if (planning is { IsCompleted: false } && planWindow.Remaining(Now) == TimeSpan.Zero)

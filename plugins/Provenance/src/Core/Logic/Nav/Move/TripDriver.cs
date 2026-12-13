@@ -147,15 +147,19 @@ public sealed class TripDriver
     /// </summary>
     private int asides;
     private Vector3? asidesGoal;
-    // A real snag starts the minute. Stops, arrivals and new destinations have no bearing on it.
+    private const double ShortcutRetrySeconds = 60;
     private readonly List<(ulong Character, uint Zone, double At)> shortcutSnags = [];
-    private ulong shortcutCharacter;
-    internal static bool RecentSnag(double at, double now) => now - at is >= 0 and <= 60;
+    internal static bool RecentSnag(double at, double now) => now - at is >= 0 and <= ShortcutRetrySeconds;
 
-    private void RecordSnag(double at)
+    // The game can report 0 while loading. Only fill a missing identity during
+    // the same active trip. Never infer the owner of a completed anonymous trip.
+    internal bool NeedsCharacter => character == 0 && Busy;
+
+    internal void ResolveCharacter(ulong id, uint zone, double now)
     {
-        shortcutSnags.RemoveAll(previous => !RecentSnag(previous.At, at));
-        shortcutSnags.Add((character, territory, at));
+        if (id == 0 || !NeedsCharacter || zone != territory) return;
+        character = id;
+        trip!.ZoneSnagAt = BlockedAt(id, zone, now);
     }
 
     private double? BlockedAt(ulong owner, uint zone, double now)
@@ -259,19 +263,10 @@ public sealed class TripDriver
             return (GoResult.Refused, null);
         }
 
-        if (trip is { Over: false } running && zone == territory)
+        ResolveCharacter(character, zone, now);
+        if (trip is { Over: false } running && zone == territory && (character == 0 || this.character == character))
         {
-            (GoResult, TripRequest?) Reuse(GoResult result, TripRequest? plan = null)
-            {
-                if (shortcutCharacter != character)
-                {
-                    shortcutCharacter = character;
-                    running.ShortcutBlockedAt = BlockedAt(character, zone, now);
-                }
-                else running.CheckShortcutTime(now);
-                return (result, plan);
-            }
-
+            running.CheckShortcutTime(now);
             var old = running.Request;
             var off = Vector3.Distance(old.To, r.To);
             var initial = running.Phase == TripPhase.Planning;
@@ -296,21 +291,21 @@ public sealed class TripDriver
                 if (window != running.InitialPlanWindow || off > sameWithin || floorChanged || waitingForMap && (off > 0 || old.Range != r.Range))
                 {
                     running.UpdatePlanningRequest(r, window);
-                    return Reuse(GoResult.Retargeted, running.SearchRunning ? null : r);
+                    return (GoResult.Retargeted, running.SearchRunning ? null : r);
                 }
             }
-            if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return Reuse(GoResult.Same);
+            if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return (GoResult.Same, null);
             // A deferred marker keeps its provisional position until the next query resolves the floor.
-            if (running.DeferForLanding(r)) return Reuse(GoResult.Retargeted);
+            if (running.DeferForLanding(r)) return (GoResult.Retargeted, null);
             var movingTarget = sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
                 && off <= RetargetReach;
-            if (movingTarget && running.DeferUntilTransferEnds(r)) return Reuse(GoResult.Retargeted);
+            if (movingTarget && running.DeferUntilTransferEnds(r)) return (GoResult.Retargeted, null);
             if (movingTarget && running.Phase is TripPhase.StepAside or TripPhase.Replanning)
             {
                 // A step asks for the latest goal once it ends. While waiting for the
                 // map, update that goal. A released search can re-aim in PlannedFor.
                 running.UpdatePlanningRequest(r);
-                return Reuse(GoResult.Retargeted, running.WaitingForReplanMap ? r : null);
+                return (GoResult.Retargeted, running.WaitingForReplanMap ? r : null);
             }
             if (movingTarget && running.Retarget(r.To, r.Range, r.Rise))
             {
@@ -318,7 +313,7 @@ public sealed class TripDriver
                     Floor = RouteFloor.Exact, FloorHint = null, Occupied = r.Occupied };
                 running.UpdatePlanningRequest(plan);
                 // Keep following the current route. One worker finishes and checks the latest goal.
-                return Reuse(GoResult.Retargeted, running.QueryPending ? null : plan);
+                return (GoResult.Retargeted, running.QueryPending ? null : plan);
             }
         }
         if (!r.PreciseEnd && trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
@@ -328,7 +323,6 @@ public sealed class TripDriver
         Failure = null;
         ended = null;
         Short = null;
-        shortcutCharacter = character;
         territory = zone;
         this.character = character;
         busySince = double.NaN;
@@ -340,7 +334,7 @@ public sealed class TripDriver
         var known = refusals?.Near(zone, r.To, RefusalsNear, unixSeconds());
         trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore, known is { Length: > 0 } ? known : null)
         {
-            ShortcutBlockedAt = BlockedAt(character, zone, now),
+            ZoneSnagAt = BlockedAt(character, zone, now),
         };
         trip.Begin(now);
         return (GoResult.Started, r);
@@ -542,6 +536,14 @@ public sealed class TripDriver
     /// </summary>
     private void Ended(Trip t)
     {
+        // Only a real snag contributes a timestamp. A stop or replacement
+        // cannot give a borrowed block another minute.
+        if (t.ShortcutSnagAt is { } at && character != 0 && territory != 0)
+        {
+            shortcutSnags.RemoveAll(previous => !RecentSnag(previous.At, at)
+                || previous.Character == character && previous.Zone == territory);
+            shortcutSnags.Add((character, territory, at));
+        }
         // Its ledge lines not yet said (a trip replaced or stopped mid-jump says how the jump ended there): said with the trip's end.
         while (t.TakeLedgeLine() is { } ledge) endedLedges.Add(ledge);
         endedTimes = t.TimesLine;
@@ -613,10 +615,7 @@ public sealed class TripDriver
         }
         busySince = double.NaN;
 
-        var blockedAt = t.ShortcutBlockedAt;
         var order = t.Tick(s with { MayLearn = s.MayLearn && w.InjectedLastFrame });
-        if (t.ShortcutBlockedAt is { } at && at != blockedAt && shortcutCharacter == character && character != 0 && territory != 0)
-            RecordSnag(at);
         if (t.Over)
         {
             Finish(s.Time, s.Position);

@@ -377,7 +377,7 @@ public sealed partial class Trip
     public TripVariation Variation => variation with
     {
         Keep = stuckReplan ? null : PassedThrough() ? Plain(Chosen) : Chosen, Through = stuckReplan || PassedThrough() ? null : through,
-        TakeBest = stuckReplan, SkipShortcuts = ShortcutBlockedAt != null, BowSide = bowSide, Raise = raise,
+        TakeBest = stuckReplan, SkipShortcuts = HasOwnSnag || ZoneSnagAt.HasValue, BowSide = bowSide, Raise = raise,
         RaisedBy = RaisedNow(), EndSpot = endSpot, Landing = landing, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
         RefusedLanding = refusedLanding, RefusedBefore = refusedBefore, RefusedKnown = refusedKnown,
     };
@@ -459,7 +459,11 @@ public sealed partial class Trip
     private readonly TripVariation variation;
     /// <summary>The re-plan under way follows getting stuck, with or without a step aside.</summary>
     private bool stuckReplan;
-    internal double? ShortcutBlockedAt { get; set; }
+    // Only a later trip uses the zone timer. This trip gets one detour, even
+    // if the target keeps moving or the next map update takes over a minute.
+    internal double? ShortcutSnagAt { get; private set; }
+    internal bool HasOwnSnag => ShortcutSnagAt.HasValue;
+    internal double? ZoneSnagAt { get; set; }
     private bool asideForShortcut;
     internal bool SteppingOffShortcut => Phase == TripPhase.StepAside && asideForShortcut;
     internal bool WaitingForTransfer { get; private set; }
@@ -495,7 +499,7 @@ public sealed partial class Trip
 
     internal void CheckShortcutTime(double now)
     {
-        if (ShortcutBlockedAt is { } at && !TripDriver.RecentSnag(at, now)) ShortcutBlockedAt = null;
+        if (ZoneSnagAt is { } at && !TripDriver.RecentSnag(at, now)) ZoneSnagAt = null;
     }
 
     internal TripRequest ReleaseQuery(double now)
@@ -1488,7 +1492,7 @@ public sealed partial class Trip
                     (shortStepSince, shortStepCorner, shortStepGap) = (s.Time, f.Next, gap);
                 if (s.Time - shortStepSince >= 1)
                 {
-                    if (watchBevel && ShortcutBlockedAt == null) return RetryWithoutShortcut(s);
+                    if (watchBevel && !HasOwnSnag) return RetryWithoutShortcut(s);
                     NoHeadway = true;
                     // A fresh plan may choose a different end spot. At a blocked corner let
                     // NavEndRule use its no-headway recovery instead of asking for the same route.
@@ -1588,7 +1592,7 @@ public sealed partial class Trip
                 if (landing != null && flightReached) (blockedLanding, landing) = (landing, null);
                 Enter(TripPhase.StepAside, s.Time);
                 return TripOrder.Still();
-            case StuckVerdict.Fail when snag && ShortcutBlockedAt == null && noHeadway:
+            case StuckVerdict.Fail when snag && !HasOwnSnag && noHeadway:
                 // A plain stretch may already have used the step aside before this shortcut was planned.
                 return RetryWithoutShortcut(s);
             case StuckVerdict.Fail:
@@ -1608,7 +1612,7 @@ public sealed partial class Trip
 
     private void BlockShortcut(TripSense s)
     {
-        ShortcutBlockedAt ??= s.Time;
+        ShortcutSnagAt ??= s.Time;
         CancelQuery();
         // A retarget released before the snag may still come back with the
         // shortcut. Give the recovery a fresh request so OwnsQuery rejects it.

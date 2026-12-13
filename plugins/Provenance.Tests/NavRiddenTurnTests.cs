@@ -968,8 +968,8 @@ public class NavRiddenTurnTests
     [InlineData(true, 60, true)]
     [InlineData(true, 61, false)]
     [InlineData(false, 60, true)]
-    [InlineData(false, 61, false)]
-    public void AMapChangeChecksTheOriginalDeadlineOnAnyTrip(bool retry, int delay, bool skip)
+    [InlineData(false, 61, true)]
+    public void OnlyTheTripThatHitTheShortcutKeepsItsBlockAfterTheMinute(bool retry, int delay, bool skip)
     {
         var (driver, request, now, snagAt) = DriverAtBlockedBend();
         if (retry)
@@ -1063,7 +1063,7 @@ public class NavRiddenTurnTests
     [Theory]
     [InlineData(5, 5f)]
     [InlineData(61, .5f)]
-    public void FollowingAMovingTargetChecksTheOriginalMinuteOnEachPlan(int delay, float firstShift)
+    public void FollowingAMovingTargetKeepsTheOriginalRecoveryForTheEntireTrip(int delay, float firstShift)
     {
         var (driver, request, now, snagAt) = DriverAtBlockedBend();
         var trip = driver.Trip!;
@@ -1078,9 +1078,9 @@ public class NavRiddenTurnTests
             Assert.Equal(GoResult.Retargeted, move.Result);
             Assert.Same(trip, driver.Trip);
             Assert.Equal(goal, move.Plan!.To);
-            Assert.Equal(time - snagAt <= 60, trip.Variation.SkipShortcuts);
+            Assert.True(trip.Variation.SkipShortcuts);
             trip.ReleaseQuery(time);
-            Assert.Equal(time - snagAt <= 60, trip.Variation.SkipShortcuts);
+            Assert.True(trip.Variation.SkipShortcuts);
             driver.Planned(WalkTo(goal), time);
             time++;
         }
@@ -1138,31 +1138,54 @@ public class NavRiddenTurnTests
     }
 
     [Theory]
-    [InlineData(0, false)]
+    [InlineData(0, true)]
     [InlineData(1, true)]
     [InlineData(2, false)]
-    public void ReusingTheSamePendingRouteChecksWhoInheritedTheBlock(ulong character, bool skip)
+    public void OnlyAKnownDifferentCharacterStartsAnIndependentRoute(ulong character, bool skip)
     {
         var (driver, request, now, _) = DriverAtBlockedBend();
         driver.Stop(new NavFailure("busy", Retryable: true), now);
         driver.Go(request, 133, now + 1, character: 1);
         var trip = driver.Trip!;
         Assert.True(trip.Variation.SkipShortcuts);
-        Assert.Equal(GoResult.Same, driver.Go(request, 133, now + 2, character: character).Result);
-        trip.ReleaseQuery(now + 2);
-        Assert.Equal(skip, trip.Variation.SkipShortcuts);
+        Assert.Equal(character == 2 ? GoResult.Started : GoResult.Same, driver.Go(request, 133, now + 2, character: character).Result);
+        Assert.Equal(skip, ReferenceEquals(trip, driver.Trip));
+        driver.Trip!.ReleaseQuery(now + 2);
+        Assert.Equal(skip, driver.Trip.Variation.SkipShortcuts);
     }
 
     [Theory]
-    [InlineData(0, 133)]
-    [InlineData(2, 133)]
-    [InlineData(1, 0)]
-    public void ATripWithoutOneKnownOwnerAndZoneCannotHandOnItsOwnSnag(ulong repeatedBy, uint zone)
+    [InlineData(0, 133, true)]
+    [InlineData(2, 133, false)]
+    [InlineData(1, 0, false)]
+    public void ALoadingFrameKeepsTheLastKnownOwnerButADifferentCharacterDoesNot(ulong repeatedBy, uint zone, bool skip)
     {
         var (driver, request, now, _) = DriverAtBlockedBend(1, repeatedBy, zone);
         driver.Stop(new NavFailure("busy", Retryable: true), now);
         driver.Go(request, zone, now + 1, character: 1);
-        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+        Assert.Equal(skip, driver.Trip!.Variation.SkipShortcuts);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void ALoadingFrameNeverLosesTheCurrentDetourOrRestartsTheMinute(ulong initial)
+    {
+        var (driver, request, now, at) = DriverAtBlockedBend(initial);
+        var trip = driver.Trip!;
+        foreach (var id in new ulong[] { 0, 1, 0, 1 })
+        {
+            now += 1;
+            Assert.Equal(GoResult.Same, driver.Go(request, 133, now, character: id).Result);
+            Assert.Same(trip, driver.Trip);
+            trip.ReleaseQuery(now);
+            Assert.True(trip.Variation.SkipShortcuts);
+        }
+        driver.Stop(null, now);
+        driver.Go(request, 133, at + 59, character: 1);
+        Assert.True(driver.Trip!.Variation.SkipShortcuts);
+        driver.Trip.ReleaseQuery(at + 61);
+        Assert.False(driver.Trip.Variation.SkipShortcuts);
     }
 
     [Theory]
@@ -1174,9 +1197,10 @@ public class NavRiddenTurnTests
         driver.Stop(null, now);
         driver.Go(request, 133, now + 1, character: 1);
         Assert.True(driver.Trip!.Variation.SkipShortcuts);
-        Assert.Equal(GoResult.Same, driver.Go(request, 133, now + 2, character: other).Result);
-        Assert.False(driver.Trip.Variation.SkipShortcuts);
-        Assert.Equal(GoResult.Same, driver.Go(request, 133, now + 3, character: 1).Result);
+        var action = other == 0 ? GoResult.Same : GoResult.Started;
+        Assert.Equal(action, driver.Go(request, 133, now + 2, character: other).Result);
+        Assert.Equal(other == 0, driver.Trip!.Variation.SkipShortcuts);
+        Assert.Equal(action, driver.Go(request, 133, now + 3, character: 1).Result);
         driver.Trip.ReleaseQuery(at + 59);
         Assert.True(driver.Trip.Variation.SkipShortcuts);
         driver.Trip.ReleaseQuery(at + 61);
@@ -1197,13 +1221,39 @@ public class NavRiddenTurnTests
         Assert.True(trip.Variation.SkipShortcuts);
     }
 
+    [Fact]
+    public void LearningTheCharacterAfterDepartureDoesNotSpendThisRidesDetour()
+    {
+        var (driver, _, now, first) = DriverAtBlockedBend();
+        driver.Stop(null, now);
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, false, 16);
+        driver.Go(request, 133, now + 1);
+        Assert.True(driver.NeedsCharacter);
+        driver.Planned(plan, now + 1);
+        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+        driver.ResolveCharacter(1, 133, now + 1);
+        Assert.False(driver.NeedsCharacter);
+        Assert.True(driver.Trip.Variation.SkipShortcuts);
+        // This leg was planned before the character was known and still contains the bend.
+        for (var i = 0; i < 6 * 30; i++)
+        {
+            var sense = new TripSense(now + 1 + i / 30d, new(0, 0, MathF.Min(i * 16f / 30, 13)), 0, true, false, false, false);
+            if (driver.Tick(new NavWorld(sense, 133)).Plan == null) continue;
+            driver.Trip!.ReleaseQuery(first + 65);
+            Assert.True(driver.Trip.Variation.SkipShortcuts);
+            return;
+        }
+        Assert.Fail("The new obstruction did not get its own detour.");
+    }
+
     private static (TripDriver Driver, TripRequest Request, double Now, double SnagAt) DriverAtBlockedBend(
         ulong character = 1, ulong? repeatedBy = null, uint zone = 133)
     {
         var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, false, 16);
         var driver = new TripDriver { Exact = true };
         driver.Go(request, zone, 0, character: character);
-        if (repeatedBy.HasValue) Assert.Equal(GoResult.Same, driver.Go(request, zone, 0, character: repeatedBy.Value).Result);
+        if (repeatedBy.HasValue)
+            Assert.Equal(repeatedBy != 0 && repeatedBy != character ? GoResult.Started : GoResult.Same, driver.Go(request, zone, 0, character: repeatedBy.Value).Result);
         driver.Planned(plan, 0);
         double? snagAt = null;
         for (var i = 0; i < 6 * 30; i++)
