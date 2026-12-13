@@ -152,7 +152,7 @@ internal static class WalkShortcuts
         // have been checked against the end of another shortcut just removed.
         foreach (var i in starts)
         {
-            if (!GentleJoin(kept, i, -1, kept[i + 1]) || !GentleJoin(kept, i + 1, 1, kept[i])) return 0;
+            if (!GentleEnds(kept, i)) return 0;
             if (i > 0 && !StepFits(maps, kept[i], kept[i - 1], entering: true)) return 0;
         }
         return starts.Count;
@@ -271,7 +271,7 @@ internal static class WalkShortcuts
         foreach (var i in leg.ShortcutStarts)
         {
             cancel.ThrowIfCancellationRequested();
-            if (!GentleJoin(points, i, -1, points[i + 1]) || !GentleJoin(points, i + 1, 1, points[i])) return false;
+            if (!GentleEnds(points, i)) return false;
             if (Changed(i) || Changed(i + 1))
             {
                 if (!Clear(maps, points[i], points[i + 1], i == 0 ? null : points[i - 1],
@@ -287,6 +287,9 @@ internal static class WalkShortcuts
 
         bool Changed(int at) => at >= leg.Points.Count || points[at] != leg.Points[at];
     }
+
+    private static bool GentleEnds(IReadOnlyList<Vector3> way, int i)
+        => GentleJoin(way, i, -1, way[i + 1]) && GentleJoin(way, i + 1, 1, way[i]);
 
     // Look outwards from either end. A short step into a sharp turn has no room for
     // an arc, so keep its run-up for the wall offset pass.
