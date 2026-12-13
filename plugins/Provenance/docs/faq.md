@@ -88,19 +88,21 @@ prepares what is missing and returns for the hand-ins. The page shows which requ
 
 Choose individual jobs, **Starred requests only** or **Only jobs that can earn EXP**. The preview uses
 the last list verified at the officer for this character and company. After a reset, visit the officer again.
-You can keep HQ items when a normal stack will do. **Hand in what fits** tries other ready rewards that
-fit your remaining seal allowance first.
+With the EXP filter on, a job that reaches maximum level during preparation is skipped. Its items stay
+in your bags. You can keep HQ items when a normal stack will do. If only an HQ stack fits, it can still be used.
 
-By default, if the next reward would take you above your seal cap, the expedition pauses. Spend some seals
-and press **Resume**. It checks the officer's list and your seal balance again. When the daily
+The expedition pauses before a reward would put you over the seal cap. With **Hand in what fits**, it
+first hands in other ready items whose rewards still fit. Spend some seals and press **Resume**.
+Provenance checks the officer's list and your seal balance again. When the daily
 allowance resets, start a new expedition to pick up the new requests.
 
 ### Can I travel to a missing vista?
 
 Open **Sightseeing Log** under Expeditions. Search for a number, name, expansion or area, or choose
-**Ready now** to check the forecast. Travel gets you near the location. Make the jump, wait for the
-right conditions and use the emote shown. Only the game can record the vista. For the original areas,
-speak to Millith after completing the first twenty.
+**Ready now** to see which vistas are open. You can also travel to a vista that opens within the trip
+time limit, up to ten minutes. If the window closes on the way, the trip continues to the spot.
+Make the final jumps, wait for the right conditions and use the emote shown. Only the game can record
+the vista. Entries 21 to 80 open after you record the first 20 and speak to Millith Ironheart in Old Gridania.
 
 ### Are the Doman Enclave or leves planned?
 
@@ -127,11 +129,12 @@ On **Plan**, open **Order queue** and add favourite orders in the order you want
 Open **Order queue** on Plan and choose **Preview shared materials**. The preview counts stock once across
 the current order and the next favourite. Choose **Combine orders** to review them together before starting.
 Repeat this for the next order if you like. The original favourites stay unchanged. **Split orders** puts them
-back in the same order with their original quantities.
+back in the same order with their original quantities. If you stopped partway through, check the amounts
+before starting again.
 
 Two orders for two and three pieces of lumber now ask for five in one plan. The first two go towards the first
-order. Matching items need the same recipe, source and HQ choice. Keep **Count ordered items I already have**
-off. Restocking, saved timed gathering progress, unresolved materials and an ordered item used to make another
+order. Matching items need the same recipe, source and HQ choice. Turn off **Count ordered items I already
+have** before combining. Turning it back on later leaves the combined quantities unchanged. Restocking, saved timed gathering progress, unresolved materials and an ordered item used to make another
 can prevent combining. A shared plan can still need several trips.
 
 ### What happens if a run is interrupted?
@@ -139,8 +142,10 @@ can prevent combining. A shared plan can still need several trips.
 Enable **Keep progress for review** in Security before starting. On returning to the same character, check
 **Interrupted run** on Run. Compare the item and HQ counts with your bags. Items gained outside the run may
 count too. Check any unresolved purchase or delivery against the game before acknowledging it.
-**Approve and resume** starts a fresh vendor allowance in addition to earlier purchases. Choose
-**Forget saved progress** to discard the saved order progress. Nothing restarts automatically.
+If another order is on Plan, **Load the saved order** lets you replace it when the saved progress can be
+restored. Loading alone starts nothing. **Approve and resume** starts a fresh vendor allowance in addition
+to earlier purchases. Choose **Forget saved progress** to discard the saved order progress.
+Nothing restarts automatically.
 
 Keep **Inventory and crystals** on and make sure all gains are visible in the stock you count.
 If timed gathering progress has changed, or the same item has both HQ and ordinary requests,
@@ -149,9 +154,12 @@ check the quantities yourself before starting a new order. The review will not r
 ### How does the gil limit work?
 
 A purchase reserves its displayed cost while the game confirms it. Buying bait uses the same vendor allowance.
-Receiving gil does not undo a purchase. The existing check on your wallet can also stop buying earlier after
-travel. A queue shares its limit. Lowering the limit takes effect immediately and an increase beyond the
-starting limit requires a new run.
+Receiving gil does not undo a purchase. If the shop confirms only part of a purchase, the full price
+stays reserved. In regular orders, Grand Company expeditions and Custom Deliveries, teleport fees can
+also leave less gil for shopping.
+
+A queue shares one limit. A lower limit applies straight away. To spend more than the limit you started
+with, start a new run. If you started without a limit, the run follows the current setting.
 
 ### Can I switch instances at a crowded gathering node?
 

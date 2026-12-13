@@ -59,9 +59,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   which materia to keep or retrieve and what to meld in each slot, including advanced slots.
   *Edit stat targets* lets you set the unbuffed totals the plan should aim for.
 
-- Gathering and fishing windows use the game's server clock when available and the computer clock as a fallback.
-  If the game asks whether to spend a teleport ticket on a trip or the way home, choose in the game window.
-- **Run (gathering)**: Provenance gathers by itself. It picks the next node (timed nodes while
+- **Run (gathering)** uses the game clock for gathering and fishing windows. Until the first reading it uses
+  your computer's clock. During a loading screen it keeps the last known time difference.
+  Provenance picks the next node (timed nodes while
   they are up, then the current zone, then the cheapest teleport), changes into the gatherer's
   best gearset, travels and flies there, finds the node among its known spawn spots, and works the
   gathering window with a rotation solver (ported from GatherBuddy Reborn) or the collectable
@@ -121,7 +121,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   in Settings, in its highest item level gearset, one monster at a time. With Gysahl Greens in your
   bags the chocobo is called and put in the stance you pick (attacker by default). Spawn areas
   come from Teamcraft's crowd-sourced data, so not every drop is covered. When one eligible spawn can supply
-  several drops, the run prefers that area and checks each item separately before moving on.
+  several drops without raising the highest monster level in the original selection, the run can group
+  those targets first. It checks each item separately before moving on.
 - **Where it crafts**. By default an order uses the nearest reachable place marked *Craft here* in
   the current zone, choosing randomly between places with similar travel times. Turn on *Choose a
   random crafting place for each order* on the Places page to include farther spots. During a stretch of
@@ -133,15 +134,18 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   Cosmic Exploration never leaves the planet to craft: it walks to a crafting
   place on that planet before taking a crafting mission, otherwise it crafts where the character stands.
 - **After the order**: stay, go back to where the run started, or go to the nearest place ticked
-  *Go here when a run ends* (staying put when it's already at one) (Settings).
+  *Go here when a run ends* in Settings. If you're already at one, you stay there.
+  If the game asks whether to use a teleport ticket during a trip or on the way home, choose in the game window.
+  Close any open Yes/No question and let a pending teleport finish before starting another teleport.
 - **Security**: advanced unstuck, refusing trade requests, staying active (not marked Away) while a run
   works, and limits for a run (gil, time, knock-outs, free inventory slots). Pending vendor orders count against
   the gil limit. Receiving gil elsewhere does not refill the vendor allowance.
   *Keep progress for review* in Security lets you check an interrupted order on Run before approving a fresh start.
-- **Logbook** under *Expeditions* shows the Crafting Log, the combined Miner and Botanist Gathering Log, and
-  the Fish Guide. Choose a tab and select *Start missing entries*. Provenance works from your character's
-  in-game records. It makes each missing recipe on its own class, gathers nearby discoveries, and uses the
-  target fish's bait, time and weather. The Crafting Log groups up to eight missing recipes at a time, favouring
+- **Logbook** under *Expeditions* shows the Crafting Log, the combined Miner and Botanist Gathering Log,
+  the Fish Guide and the Hunting Log. On the first three tabs choose *Start missing entries*.
+  Provenance uses your character's in-game records. It makes each missing recipe on its own class,
+  gathers nearby discoveries, and uses the target fish's bait, time and weather.
+  The Crafting Log groups up to eight missing recipes at a time, favouring
   shared materials and gathering points. It works on other recipes while a timed node is closed and can wait
   for the next known window within your Security run time
   limit. With fewer than 10 bag slots free, it can sell spare items from the current run to an NPC vendor.
@@ -212,8 +216,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
 - **Grand Company** (*Expeditions*) visits your personnel officer for daily Supply and Provisioning missions.
   Select jobs, starred requests or just jobs that can earn EXP. The last officer list shows likely rewards
   until the daily reset. The expedition checks the officer again, hands in eligible stacks from your bags,
-  then prepares missing items. By default it pauses before a reward would exceed the seal cap.
-  *Hand in what fits* lets it give the officer other ready items first.
+  then prepares missing items. It pauses before a reward would exceed the seal cap.
+  With *Hand in what fits*, it first hands in other ready items whose rewards still fit.
 - **Sightseeing Log** (*Expeditions*) shows missing and recorded vistas and forecasts time and weather.
   Travel takes you close. Make the final jumps and use the emote yourself.
 - **Custom Deliveries** (*Expeditions*): the week's custom deliveries for crafted and gathered requests,
@@ -314,7 +318,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
       and hand-overs, always out of combat. That job needs level 50 and a saved gearset; without it the quest shows "needs …" and isn't
       accepted.
   - *Pause for rank quests* is optional under *Rank up*. When a report fills the bar and more reports for
-    that society are ready, you can travel to the rank quest. Complete it yourself or resume for other rewards.
+    that society are ready, you can travel to the rank quest if its giver is known. Complete it yourself
+    or resume for the other rewards.
   - Goals: *Rank up* first takes the dailies that fill each society's bar, the lowest rank first;
     allowances still left after that go to more dailies, since they still pay currency, gil, crystals and
     EXP. A society whose bar is full waits for its rank quest: it gets
