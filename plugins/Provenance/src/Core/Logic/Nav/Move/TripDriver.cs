@@ -343,9 +343,6 @@ public sealed class TripDriver
     public void Planned(TripPlan plan, double now) => trip?.Planned(plan, now);
 
     /// <summary>A completed worker can publish only to the trip and destination it was started for.</summary>
-    internal bool PlannedFor(TripRequest owner, TripPlan plan, RoutePlanWindow window, double now)
-        => PlannedFor(owner, plan, window, now, out _, inAir: false);
-
     internal bool PlannedFor(TripRequest owner, TripPlan plan, RoutePlanWindow window, double now, out TripRequest? reaim,
         bool inAir, Vector3? position = null)
     {

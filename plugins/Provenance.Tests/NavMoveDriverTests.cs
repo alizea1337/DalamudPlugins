@@ -97,9 +97,9 @@ public class NavMoveDriverTests
         Assert.Equal(RoutePlanStep.Plan, window.Decide(RouteCoverage.MissingTiles, 30));
         Assert.Equal(RoutePlanStep.MapExpired, window.Decide(RouteCoverage.Unverified, 30));
         Assert.Equal(RoutePlanStep.Plan, window.Decide(RouteCoverage.Covered, 11));
-        Assert.False(driver.PlannedFor(old, Walk(old.From, old.To), window, 30));
+        Assert.False(driver.PlannedFor(old, Walk(old.From, old.To), window, 30, out _, inAir: false));
         Assert.Equal(TripPhase.Planning, driver.Trip.Phase);
-        Assert.True(driver.PlannedFor(driver.Trip.Request, Walk(request.From, request.To), window, 31));
+        Assert.True(driver.PlannedFor(driver.Trip.Request, Walk(request.From, request.To), window, 31, out _, inAir: false));
         Assert.Equal(request.To, driver.Trip.WayEnd);
     }
 
@@ -168,7 +168,7 @@ public class NavMoveDriverTests
         Assert.Equal(RoutePlanStep.Wait, window.Decide(RouteCoverage.MissingTiles, 36));
         Assert.Equal(RoutePlanStep.Plan, window.Decide(RouteCoverage.MissingTiles, 37));
         Assert.Equal(TimeSpan.FromSeconds(31), window.Remaining(37));
-        Assert.False(driver.PlannedFor(first, Walk(first.From, first.To), previous.InitialPlanWindow, 34));
+        Assert.False(driver.PlannedFor(first, Walk(first.From, first.To), previous.InitialPlanWindow, 34, out _, inAir: false));
     }
 
     [Theory]
@@ -261,7 +261,7 @@ public class NavMoveDriverTests
             var window = RoutePlanWindow.ForTrip(trip, second, pending);
             if (second == 36)
             {
-                Assert.False(driver.PlannedFor(trip.Request, Walk(world.At, goal), window, second));
+                Assert.False(driver.PlannedFor(trip.Request, Walk(world.At, goal), window, second, out _, inAir: false));
                 pending = null;
             }
             else
@@ -315,7 +315,7 @@ public class NavMoveDriverTests
         Assert.Equal(GoResult.Retargeted, driver.Go(Request(world.At, goal), Zone, 0).Result);
         var plan = TripPlan.Fail(needsTiles ? "Still building the map." : "The character left the ground.", retryable: true)
             with { NeedsTiles = needsTiles };
-        Assert.True(driver.PlannedFor(trip.Request, plan, RoutePlanWindow.ForTrip(trip, 0), 1));
+        Assert.True(driver.PlannedFor(trip.Request, plan, RoutePlanWindow.ForTrip(trip, 0), 1, out _, inAir: false));
         var id = driver.ActiveRequest;
         world.T = 1;
         for (var i = 0; i < 200 && driver.Busy; i++) world.Step(driver);
@@ -343,7 +343,7 @@ public class NavMoveDriverTests
             Assert.Equal(RoutePlanStep.Wait, driver.CheckPlanWindow(ref window, RouteCoverage.Unverified, 1, null, 0, out _));
             Assert.Equal(RoutePlanStep.Plan, driver.CheckPlanWindow(ref window, RouteCoverage.Covered, 2, null, 100, out _));
             var end = next - shortBy * Vector3.UnitX;
-            Assert.True(driver.PlannedFor(trip.Request, Walk(world.At, end), window, 2));
+            Assert.True(driver.PlannedFor(trip.Request, Walk(world.At, end), window, 2, out _, inAir: false));
             world.T = 3;
             world.At = end;
             world.Step(driver);
@@ -394,7 +394,7 @@ public class NavMoveDriverTests
         var newOwner = trip.ReleaseQuery(30);
         var far = first with { To = 300 * Vector3.UnitX };
         Assert.Equal(GoResult.Started, driver.Go(far, Zone, 31).Result);
-        Assert.False(driver.PlannedFor(newOwner, Walk(first.From, latest.To), trip.InitialPlanWindow, 32));
+        Assert.False(driver.PlannedFor(newOwner, Walk(first.From, latest.To), trip.InitialPlanWindow, 32, out _, inAir: false));
         Assert.Same(far, driver.Trip!.Request);
     }
 
@@ -417,7 +417,7 @@ public class NavMoveDriverTests
         driver.Go(request, Zone, 10);
         var window = driver.Trip!.InitialPlanWindow;
         Assert.True(window.QueryTime(30, retry: false) < window.QueryTime(30, retry: true));
-        Assert.False(driver.PlannedFor(request, Walk(request.From, request.To), window, 45.1));
+        Assert.False(driver.PlannedFor(request, Walk(request.From, request.To), window, 45.1, out _, inAir: false));
         Assert.False(driver.Busy);
         Assert.True(driver.Failure?.Retryable);
     }

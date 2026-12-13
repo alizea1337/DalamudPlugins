@@ -156,7 +156,7 @@ public class NavWalkShortcutTests
         for (var i = 204; i < 222; i++) driver.Tick(AtPost(i / 60d));
         Assert.Equal(TripPhase.StepAside, trip.Phase);
         Assert.True(trip.Variation.SkipShortcuts);
-        Assert.False(driver.PlannedFor(pending, failed ? TripPlan.Fail("late") : plan, window, 3.7));
+        Assert.False(driver.PlannedFor(pending, failed ? TripPlan.Fail("late") : plan, window, 3.7, out _, inAir: false));
         Assert.Equal(TripPhase.StepAside, trip.Phase);
         var replan = driver.Tick(AtPost(5)).Plan;
         Assert.Equal(target.To, replan!.To);
@@ -164,9 +164,9 @@ public class NavWalkShortcutTests
         Assert.True(trip.Variation.SkipShortcuts);
         Assert.Equal(1, trip.Asides);
         var current = trip.ReleaseQuery(5);
-        Assert.False(driver.PlannedFor(pending, plan, window, 5.1));
+        Assert.False(driver.PlannedFor(pending, plan, window, 5.1, out _, inAir: false));
         var safe = new TripPlan([new TripLeg(LegKind.Walk, [target.From, target.To])], false, "", null);
-        Assert.True(driver.PlannedFor(current, safe, RoutePlanWindow.ForTrip(trip, 5), 5.2));
+        Assert.True(driver.PlannedFor(current, safe, RoutePlanWindow.ForTrip(trip, 5), 5.2, out _, inAir: false));
         Assert.Equal(TripPhase.Walk, trip.Phase);
         Assert.True(trip.Variation.SkipShortcuts);
     }
@@ -227,7 +227,7 @@ public class NavWalkShortcutTests
             query = trip.ReleaseQuery(9.97);
         }
         Assert.NotNull(query);
-        Assert.True(driver.PlannedFor(query, Flight(moved.To), RoutePlanWindow.ForTrip(trip, 9.26), 10));
+        Assert.True(driver.PlannedFor(query, Flight(moved.To), RoutePlanWindow.ForTrip(trip, 9.26), 10, out _, inAir: true));
         Assert.Equal(moved.To, trip.WayEnd);
 
         void Fly(int frame) => driver.Tick(new NavWorld(new TripSense(5.1 + frame / 60d, air, 0, true, true, false, false), 133));
@@ -328,7 +328,7 @@ public class NavWalkShortcutTests
 
         // Travel can see another move after the follow-up worker is gone.
         var follow = trip.ReleaseQuery(now + .5);
-        Assert.True(driver.PlannedFor(follow, PlainWalk([feet.Position, latest.To]), RoutePlanWindow.ForTrip(trip, now + .5), now + .6));
+        Assert.True(driver.PlannedFor(follow, PlainWalk([feet.Position, latest.To]), RoutePlanWindow.ForTrip(trip, now + .5), now + .6, out _, inAir: false));
         Assert.False(trip.QueryPending);
         var moved = latest with { To = latest.To + 4 * Vector3.UnitX };
         if (!driver.KeepForRetarget(driver.ActiveRequest, moved.To, moved.Floor)) driver.Stop(now: now + .7);
@@ -406,9 +406,9 @@ public class NavWalkShortcutTests
         Assert.Same(latest, reaim);
         Assert.Equal(TripPhase.Link, trip.Phase);
         Assert.False(trip.WaitingForTransfer);
-        Assert.False(driver.PlannedFor(owner, route, trip.InitialPlanWindow, .41));
+        Assert.False(driver.PlannedFor(owner, route, trip.InitialPlanWindow, .41, out _, inAir: false));
         var follow = trip.ReleaseQuery(.42);
-        Assert.True(driver.PlannedFor(follow, PlainWalk([request.From, latest.To]), RoutePlanWindow.ForTrip(trip, .42), .45));
+        Assert.True(driver.PlannedFor(follow, PlainWalk([request.From, latest.To]), RoutePlanWindow.ForTrip(trip, .42), .45, out _, inAir: false));
         Assert.Equal(TripPhase.Walk, trip.Phase);
         Assert.Null(driver.Tick(new NavWorld(new TripSense { Time = .5, Position = link.From }, 133)).Take);
         Assert.Equal(latest.To, trip.WayEnd);
@@ -451,7 +451,7 @@ public class NavWalkShortcutTests
             Assert.Null(order.Plan);
         }
         Assert.Equal(TripPhase.Replanning, trip.Phase);
-        Assert.True(driver.PlannedFor(follow, PlainWalk([here, latest.To]), RoutePlanWindow.ForTrip(trip, .41), 1));
+        Assert.True(driver.PlannedFor(follow, PlainWalk([here, latest.To]), RoutePlanWindow.ForTrip(trip, .41), 1, out _, inAir: false));
         Assert.Equal(TripPhase.Walk, trip.Phase);
     }
 
@@ -478,7 +478,7 @@ public class NavWalkShortcutTests
         Step(5.5, entry);
         Assert.Same(link, Step(5.6, entry).Take);
         follow ??= trip.ReleaseQuery(5.7);
-        Assert.False(driver.PlannedFor(follow, TripPlan.Fail("obsolete approach"), window, 5.8));
+        Assert.False(driver.PlannedFor(follow, TripPlan.Fail("obsolete approach"), window, 5.8, out _, inAir: false));
         Assert.Same(link, Step(5.9, entry).Take);
         driver.LinkTaken(6, exit);
         var next = Step(6.1, exit).Plan!;
@@ -524,7 +524,7 @@ public class NavWalkShortcutTests
             // A map requested on the approach must not claim the new goal
             // if its tiles finally arrive while the link is in use.
             var late = trip.ReleaseQuery(6.21);
-            Assert.False(driver.PlannedFor(late, TripPlan.Fail("old approach"), RoutePlanWindow.ForTrip(trip, 6.21), 6.25));
+            Assert.False(driver.PlannedFor(late, TripPlan.Fail("old approach"), RoutePlanWindow.ForTrip(trip, 6.21), 6.25, out _, inAir: false));
             Assert.Same(link, Step(6.3, entry).Take);
             driver.LinkTaken(6.4, exit);
         }
@@ -702,7 +702,7 @@ public class NavWalkShortcutTests
         Assert.Equal(request.To, trip.WayEnd);
         Assert.False(trip.OwnsQuery(worker));
         Assert.True(driver.Tick(new NavWorld(sense with { Time = 6.15 }, 133)).Move);
-        Assert.True(driver.PlannedFor(trip.ReleaseQuery(6.2), Route(move.To), window, 6.3));
+        Assert.True(driver.PlannedFor(trip.ReleaseQuery(6.2), Route(move.To), window, 6.3, out _, inAir: flying));
         Assert.Equal(move.To, trip.WayEnd);
     }
 
@@ -733,9 +733,9 @@ public class NavWalkShortcutTests
         Assert.Equal(TripPhase.Walk, trip.Phase);
         Assert.Equal(retry.To, trip.WayEnd);
         Assert.True(driver.Tick(AtPost(6.1)).Move);
-        Assert.False(driver.PlannedFor(owner, first, window, 6.2));
+        Assert.False(driver.PlannedFor(owner, first, window, 6.2, out _, inAir: false));
         var updated = new TripPlan([new TripLeg(LegKind.Walk, [retry.From, latest.To])], false, "", null);
-        Assert.True(driver.PlannedFor(trip.ReleaseQuery(6.3), updated, RoutePlanWindow.ForTrip(trip, 6.3), 6.5));
+        Assert.True(driver.PlannedFor(trip.ReleaseQuery(6.3), updated, RoutePlanWindow.ForTrip(trip, 6.3), 6.5, out _, inAir: false));
         Assert.Equal(latest.To, trip.WayEnd);
         Assert.True(trip.Variation.SkipShortcuts);
     }
@@ -769,11 +769,11 @@ public class NavWalkShortcutTests
         var updated = new TripPlan([new TripLeg(LegKind.Walk, [retry.To, latest.To])], false, "", null);
         if (late)
         {
-            Assert.False(driver.PlannedFor(follow, updated, window, 5.3 + window.Remaining(5.3).TotalSeconds));
+            Assert.False(driver.PlannedFor(follow, updated, window, 5.3 + window.Remaining(5.3).TotalSeconds, out _, inAir: false));
             Assert.False(driver.Busy);
             return;
         }
-        Assert.True(driver.PlannedFor(follow, updated, window, 10.2));
+        Assert.True(driver.PlannedFor(follow, updated, window, 10.2, out _, inAir: false));
         Assert.Equal(TripPhase.Walk, trip.Phase);
         Assert.Equal(latest.To, trip.WayEnd);
 
@@ -826,7 +826,7 @@ public class NavWalkShortcutTests
         var owner = trip.ReleaseQuery(5.2);
         var window = RoutePlanWindow.ForTrip(trip, 5.2);
         var at = 5.2 + window.Remaining(5.2).TotalSeconds;
-        Assert.False(driver.PlannedFor(owner, PlainWalk([request.From, latest.To]), window, at));
+        Assert.False(driver.PlannedFor(owner, PlainWalk([request.From, latest.To]), window, at, out _, inAir: false));
         driver.Tick(new NavWorld(new TripSense { Time = at, Position = request.To }, 133));
         var end = Assert.IsType<NavEnd>(driver.TakeEnd());
         Assert.False(end.Arrived);
@@ -889,7 +889,7 @@ public class NavWalkShortcutTests
         if (beforeTick) Assert.Null(driver.Tick(new NavWorld(end with { Time = 10.1 }, 133)).Plan);
         Assert.Equal(target.To, next!.To);
         Assert.Equal(TripPhase.Replanning, trip.Phase);
-        Assert.True(driver.PlannedFor(trip.ReleaseQuery(10.2), PlainWalk([end.Position, target.To]), window, 10.3));
+        Assert.True(driver.PlannedFor(trip.ReleaseQuery(10.2), PlainWalk([end.Position, target.To]), window, 10.3, out _, inAir: false));
         Assert.Equal(target.To, trip.WayEnd);
     }
 
@@ -1025,8 +1025,8 @@ public class NavWalkShortcutTests
         Assert.Null(AtEnd(10.04).Plan);
         var owner = trip.ReleaseQuery(10.05);
         var window = RoutePlanWindow.ForTrip(trip, 10.05);
-        if (dropped != null) Assert.False(driver.PlannedFor(dropped, TripPlan.Fail("obsolete"), window, 10.06));
-        Assert.True(driver.PlannedFor(owner, PlainWalk([retry.To, latest.To]), window, 10.08));
+        if (dropped != null) Assert.False(driver.PlannedFor(dropped, TripPlan.Fail("obsolete"), window, 10.06, out _, inAir: false));
+        Assert.True(driver.PlannedFor(owner, PlainWalk([retry.To, latest.To]), window, 10.08, out _, inAir: false));
         Assert.True(AtEnd(10.1).Move);
 
         DriverOrder AtEnd(double time) => driver.Tick(new NavWorld(new TripSense { Time = time, Position = retry.To }, 133));
@@ -1044,7 +1044,7 @@ public class NavWalkShortcutTests
         trip.QueueQuery();
         var follow = trip.ReleaseQuery(5.3);
         var failed = TripPlan.Fail("no tiles", retryable: true) with { NeedsTiles = true };
-        Assert.True(driver.PlannedFor(follow, failed, RoutePlanWindow.ForTrip(trip, 5.3), 5.4));
+        Assert.True(driver.PlannedFor(follow, failed, RoutePlanWindow.ForTrip(trip, 5.3), 5.4, out _, inAir: false));
         var id = driver.ActiveRequest;
         var order = driver.Tick(new NavWorld(new TripSense { Time = 10, Position = retry.To }, 133));
         Assert.Null(order.Plan);

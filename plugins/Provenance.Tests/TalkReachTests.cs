@@ -211,7 +211,7 @@ public class TalkTriesTests
         Assert.Equal(TalkMove.Wait, Observe(21));
         Assert.Equal(TalkMove.Wait, Observe(31)); // Ten seconds into the ground query.
         Assert.True(driver.PlannedFor(request, new TripPlan([new TripLeg(LegKind.Walk, [request.From, request.To])],
-            false, "", null), driver.Trip!.InitialPlanWindow, 32));
+            false, "", null), driver.Trip!.InitialPlanWindow, 32, out _, inAir: false));
         Assert.False(driver.Pathfinding);
         Assert.Equal(TalkMove.Wait, Observe(32));
         Assert.Equal(TalkMove.Wait, Observe(39.9));

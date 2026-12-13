@@ -141,7 +141,7 @@ public class NavQuestGateRefreshTests
             Assert.Equal(RoutePlanStep.Plan, window.Decide(RouteCoverage.MissingTiles, 4));
             var plan = await TripPlanner.Plan(verified, replan, CancellationToken.None);
             Assert.Null(plan.Failure);
-            Assert.True(driver.PlannedFor(trip.Request, plan, window, 5));
+            Assert.True(driver.PlannedFor(trip.Request, plan, window, 5, out _, inAir: false));
             Assert.Equal(TripPhase.Walk, trip.Phase);
             Assert.True(driver.Tick(world with { Character = world.Character with { Time = 5.1 } }).Move);
         }

@@ -74,7 +74,7 @@ public class TravelLegTests
         switch (expiry)
         {
             case "worker": driver.PlanningExpired(35, window); break;
-            case "completion": Assert.False(driver.PlannedFor(request, pending, window, 35)); break;
+            case "completion": Assert.False(driver.PlannedFor(request, pending, window, 35, out _, inAir: false)); break;
             case "coverage": Assert.Equal(RoutePlanStep.TimedOut, driver.CheckPlanWindow(ref window, RouteCoverage.Covered, 35, null, 99, out _)); break;
         }
         Assert.True(driver.Failure?.MapExpiredFor(id));
@@ -106,7 +106,7 @@ public class TravelLegTests
         var window = driver.Trip!.InitialPlanWindow;
         var pending = TripPlan.Fail("Still building the ground.", retryable: true) with { NeedsTiles = true };
         Assert.Equal(MapQueryAction.Publish, window.ReviewMap(true, true, pending, 34));
-        Assert.True(driver.PlannedFor(request, pending, window, 34));
+        Assert.True(driver.PlannedFor(request, pending, window, 34, out _, inAir: false));
         Assert.True(driver.Failure?.MapExpiredFor(id));
         Assert.Equal(MapQueryAction.Expire, window.ReviewMap(false, true, null, 34));
     }
@@ -151,7 +151,7 @@ public class TravelLegTests
         Assert.Equal(GoResult.Started, driver.Go(seen with { From = marker }, 132, now + 1).Result);
         Assert.Equal(npc, driver.Trip!.Request.To);
         Assert.NotEqual(id, driver.ActiveRequest);
-        Assert.False(driver.PlannedFor(owner, new TripPlan([], false, "", null), window, now + 1));
+        Assert.False(driver.PlannedFor(owner, new TripPlan([], false, "", null), window, now + 1, out _, inAir: false));
     }
 
     [Fact]

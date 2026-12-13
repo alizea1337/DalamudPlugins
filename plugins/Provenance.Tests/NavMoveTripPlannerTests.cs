@@ -115,7 +115,7 @@ public class NavMoveTripPlannerTests
         var trip = driver.Trip!;
         var maps = new FakeMaps { WalkAnswer = (_, _) => new(NavStatus.NotReady, null), Flight = NavStatus.NotReady };
         var plan = Plan(maps, trip.Request);
-        Assert.True(driver.PlannedFor(trip.Request, plan, trip.InitialPlanWindow, now));
+        Assert.True(driver.PlannedFor(trip.Request, plan, trip.InitialPlanWindow, now, out _, inAir: false));
         driver.Tick(new NavWorld(new TripSense { Time = now }, 132));
         return Assert.IsType<NavFailure>(driver.Failure);
     }
@@ -151,14 +151,14 @@ public class NavMoveTripPlannerTests
         Assert.Equal(first.To, trip.WayEnd);
         Assert.False(driver.Pathfinding);
         Assert.Equal(needsMount ? TripPhase.Mount : TripPhase.Walk, trip.Phase);
-        Assert.False(driver.PlannedFor(owner, await worker, window, 27));
+        Assert.False(driver.PlannedFor(owner, await worker, window, 27, out _, inAir: false));
         var background = RoutePlanWindow.ForTrip(trip, 26);
         var pendingTiles = TripPlan.Fail("Still building the map.", retryable: true) with { NeedsTiles = true };
-        Assert.True(driver.PlannedFor(trip.Request, pendingTiles, background, 27));
+        Assert.True(driver.PlannedFor(trip.Request, pendingTiles, background, 27, out _, inAir: false));
         Assert.Same(trip, driver.Trip);
         Assert.False(trip.Over);
         maps.PendingWalk = null;
-        Assert.True(driver.PlannedFor(trip.Request, Plan(maps, reaim!), background, 28));
+        Assert.True(driver.PlannedFor(trip.Request, Plan(maps, reaim!), background, 28, out _, inAir: false));
         Assert.Equal(latest.To, trip.WayEnd);
         Assert.Equal(2, maps.Walks.Count);
     }
@@ -195,7 +195,7 @@ public class NavMoveTripPlannerTests
         var id = driver.ActiveRequest;
         var trip = driver.Trip!;
         var maps = new FakeMaps { Flight = NavStatus.NotReady, WalkAnswer = (_, _) => Ready(new GroundPath(PathEnd.GoalOffMesh)) };
-        Assert.True(driver.PlannedFor(trip.Request, Plan(maps, request), trip.InitialPlanWindow, 31.5));
+        Assert.True(driver.PlannedFor(trip.Request, Plan(maps, request), trip.InitialPlanWindow, 31.5, out _, inAir: false));
         driver.Tick(new NavWorld(new TripSense { Time = 31.5 }, 132));
         Assert.True(driver.Failure?.MapExpiredFor(id));
     }
@@ -208,7 +208,7 @@ public class NavMoveTripPlannerTests
         driver.Go(request, 132, 0);
         var trip = driver.Trip!;
         var plan = Plan(new FakeMaps(), request).CheckDeparture(request with { Flying = true }, (_, _) => false, out _);
-        Assert.True(driver.PlannedFor(trip.Request, plan, trip.InitialPlanWindow, 2));
+        Assert.True(driver.PlannedFor(trip.Request, plan, trip.InitialPlanWindow, 2, out _, inAir: false));
         driver.Tick(new NavWorld(new TripSense { Time = 2 }, 132));
         var failure = Assert.IsType<NavFailure>(driver.Failure);
         Assert.True(failure.Retryable);
@@ -273,7 +273,7 @@ public class NavMoveTripPlannerTests
         maps.WalkAnswer = (_, _) => new(NavStatus.NotReady, null);
         var partial = Plan(maps, trip.Request);
         Assert.True(partial.Retryable);
-        driver.PlannedFor(trip.Request, partial, window, 33);
+        driver.PlannedFor(trip.Request, partial, window, 33, out _, inAir: false);
         var next = new TripSense(34, 170 * Vector3.UnitZ, 0, false, false, false, false);
         Assert.True(driver.Tick(new NavWorld(next, 132)).Move);
         Assert.Equal(goal, trip.WayEnd);
