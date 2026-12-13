@@ -307,12 +307,21 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             return;
         }
         var c = Services.Condition;
+        // The climb itself never casts (Jump and getting off the mount have no cast): a cast is the player's (a mount, Return, Teleport).
+        if (c[ConditionFlag.Casting] || c[ConditionFlag.Casting87] || me.IsCasting)
+        {
+            Stop(L($"You started casting, so the climb to {spot.Name} stopped."), true);
+            return;
+        }
         var order = climb.Next(new JumpSeen(me.Position, JumpBody.Airborne(), Seconds, c[ConditionFlag.Mounted] || c[ConditionFlag.InFlight],
             JumpBody.SpeedBuff(), spot.Volume.Contains(me.Position), me.Rotation));
         // Asked every frame, also between steps (held still), so the player's own movement is noticed until the climb ends.
         if (!climb.Finished && !Navigator.Drive(order.Heading, order.Move == JumpMove.Walk, move: order.Move != JumpMove.None))
         {
-            Stop(DriveRefused(spot), true);
+            var (why, vistaOnly) = DriveRefused(spot);
+            // A missed moment ends only this vista (a tour goes on); the player's input, a stop or a broken override end the trip.
+            if (vistaOnly) Done(why, true);
+            else Stop(why, true);
             return;
         }
         if (order.Dismount) Travel.GetOff();
@@ -361,13 +370,16 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     }
 
     /// <summary>Why the navigator refused this frame's drive, in the player's words: their own input is told apart from everything else.</summary>
-    private static string DriveRefused(Vista spot) => Navigator.DriveStopped switch
+    private static (string Why, bool VistaOnly) DriveRefused(Vista spot) => Navigator.DriveStopped switch
     {
-        DriveStop.Player => L($"You moved the character, so the climb to {spot.Name} stopped."),
-        DriveStop.Other => L($"Something else moved the character (another plugin?), so the climb to {spot.Name} stopped."),
-        DriveStop.Trip => L($"Another trip took over the movement, so the climb to {spot.Name} stopped."),
-        DriveStop.Lapsed => L($"The climb to {spot.Name} lost a moment (the game was busy or loading), so it stopped. Start the trip again."),
-        _ => Navigator.CantMove ?? L($"Provenance couldn't move the character, so the climb to {spot.Name} stopped."),
+        DriveStop.Player => (L($"You moved, turned or jumped, so the climb to {spot.Name} stopped."), false),
+        DriveStop.Other => (L($"Something else moved the character (another plugin?), so the climb to {spot.Name} stopped."), false),
+        DriveStop.Trip => (L($"Another trip took over the movement, so the climb to {spot.Name} stopped."), false),
+        DriveStop.Stopped => (L($"The climb to {spot.Name} was stopped."), false),
+        DriveStop.Lapsed => (L($"The climb to {spot.Name} lost a moment (the game was busy or loading), so it stopped."), true),
+        // Refused with no drive of its own yet: a trip of the navigator's was still running.
+        DriveStop.None when Navigator.Busy => (L($"Another trip took over the movement, so the climb to {spot.Name} stopped."), false),
+        _ => (Navigator.CantMove ?? L($"Provenance couldn't move the character, so the climb to {spot.Name} stopped."), false),
     };
 
     private string PuzzleLeftToYou(Vista spot) => JumpRoutes.For(spot.Id) == null

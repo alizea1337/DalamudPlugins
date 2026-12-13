@@ -450,6 +450,16 @@ public class JumpClimbTests
         Assert.False(JumpClimb.OnRoof(Roof, new Vector3(100, 3, 0)));
     }
 
+    [Theory]
+    // A raised street beside the entrance, eight across from the nearest step.
+    [InlineData(-6f, 3f, 0f)]
+    // A slope above the entrance, two higher than the steps beside it.
+    [InlineData(1f, 5f, 2f)]
+    // A balcony above the first roof.
+    [InlineData(4f, 6f, 0f)]
+    public void Raised_ground_near_the_route_that_no_step_stands_on_travels_as_usual(float x, float y, float z)
+        => Assert.False(JumpClimb.OnRoof(Roof, new Vector3(x, y, z)));
+
     [Fact]
     public void A_climb_started_on_a_roof_walks_back_onto_the_route_and_climbs_on()
     {

@@ -165,17 +165,21 @@ internal sealed class JumpClimb
             ? nearest : -1;
     }
 
-    /// <summary>Standing above the street by the route (within <see cref="RoofReach"/> of one of its points), not at its foot.</summary>
+    /// <summary>
+    /// Up on the route's roofs: above the street at its foot, and close to one of its steps across (<see cref="RoofReach"/>) and in
+    /// height (<see cref="RoofRise"/>). A raised street, a slope or a balcony near the entrance that no step stands on is not: from
+    /// there the trip travels as usual.
+    /// </summary>
     public static bool OnRoof(JumpRoute route, Vector3 position)
     {
         if (position.Y <= route.Entrance.Y + 2f) return false;
-        for (var leg = 0; leg < route.Length; leg++)
-            if (JumpPosition.Across(position, route[leg].Point) <= RoofReach) return true;
+        for (var leg = 1; leg < route.Length; leg++)
+            if (JumpPosition.OnPoint(position, route[leg].Point, RoofReach, RoofRise)) return true;
         return false;
     }
 
-    /// <summary>How near the route a raised character counts as on its roofs (<see cref="OnRoof"/>).</summary>
-    public const float RoofReach = 20f;
+    /// <summary>How near a step, across and in height, a raised character counts as on the route's roofs (<see cref="OnRoof"/>).</summary>
+    public const float RoofReach = 6f, RoofRise = 1.5f;
 
     public void Start(int startLeg, double now)
     {

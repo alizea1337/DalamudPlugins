@@ -5045,8 +5045,8 @@
  "Hunt the {0} targets of this rank one after another as {1}. Dungeon and FATE targets stay with you.": "Jage die {0} Ziele dieses Rangs nacheinander als {1}. Ziele in Dungeons und FATEs bleiben dir überlassen.",
  "Steps into the spot, waits for the time and weather, and uses the emote once, with one more try if the log misses it. Ledges stay with you.": "Geht an die Stelle, wartet auf Uhrzeit und Wetter und führt das Emote einmal aus, mit einem weiteren Versuch, falls das Tagebuch es nicht erfasst. Vorsprünge bleiben dir überlassen.",
  "Climb jump puzzles": "Sprungrätsel erklettern",
- "Climbs the jump puzzles Provenance knows a route for, jump by jump. Moving the character yourself stops the climb. A missed jump is tried again a few times; after that the climb is left to you. The other puzzles stay with you.": "Erklettert die Sprungrätsel, für die Provenance einen Weg kennt, Sprung für Sprung. Bewegst du deinen Charakter selbst, endet der Aufstieg. Ein verfehlter Sprung wird ein paar Mal wiederholt; danach bleibt der Aufstieg dir überlassen. Die anderen Sprungrätsel bleiben dir überlassen.",
- "You moved the character, so the climb to {0} stopped.": "Du hast deinen Charakter bewegt, darum wurde der Aufstieg zu {0} beendet.",
+ "Climbs the jump puzzles Provenance knows a route for, jump by jump. Moving, turning or jumping yourself stops the climb. A missed jump is tried again a few times; after that the climb is left to you. The other puzzles stay with you.": "Erklettert die Sprungrätsel, für die Provenance einen Weg kennt, Sprung für Sprung. Bewegst, drehst oder springst du selbst, endet der Aufstieg. Ein verfehlter Sprung wird ein paar Mal wiederholt; danach bleibt der Aufstieg dir überlassen. Die anderen Sprungrätsel bleiben dir überlassen.",
+ "You moved, turned or jumped, so the climb to {0} stopped.": "Du hast dich bewegt, gedreht oder bist gesprungen, darum wurde der Aufstieg zu {0} beendet.",
  "Jumps are timed to whole frames: below about 40 frames a second they miss more often. A higher frame rate, or no frame limit while climbing, helps.": "Sprünge werden auf ganze Bilder genau abgepasst: Unter etwa 40 Bildern pro Sekunde gehen sie öfter daneben. Eine höhere Bildrate oder keine Bildratenbegrenzung beim Klettern hilft.",
  "Climbing to {0}: step {1} of {2}": "Aufstieg zu {0}: Schritt {1} von {2}",
  "Going back to the start of the climb to {0}": "Zurück zum Anfang des Aufstiegs zu {0}",
@@ -5061,7 +5061,7 @@
  "You got on a mount, so the climb to {0} stopped.": "Du hast ein Reittier bestiegen, darum wurde der Aufstieg zu {0} beendet.",
  "Something else moved the character (another plugin?), so the climb to {0} stopped.": "Etwas anderes hat deinen Charakter bewegt (ein anderes Plugin?), darum wurde der Aufstieg zu {0} beendet.",
  "Another trip took over the movement, so the climb to {0} stopped.": "Eine andere Reise hat die Steuerung übernommen, darum wurde der Aufstieg zu {0} beendet.",
- "The climb to {0} lost a moment (the game was busy or loading), so it stopped. Start the trip again.": "Der Aufstieg zu {0} hat einen Moment verpasst (das Spiel war beschäftigt oder hat geladen), darum wurde er beendet. Starte die Reise erneut.",
+ "The climb to {0} lost a moment (the game was busy or loading), so it stopped.": "Der Aufstieg zu {0} hat einen Moment verpasst (das Spiel war beschäftigt oder hat geladen), darum wurde er beendet.",
  "Provenance couldn't move the character, so the climb to {0} stopped.": "Provenance konnte deinen Charakter nicht bewegen, darum wurde der Aufstieg zu {0} beendet.",
  "Turn on using the emote at the vista first.": "Schalte zuerst „Emote am Aussichtspunkt ausführen“ ein.",
  "No vista is ready now or opens within the trip limit.": "Kein Aussichtspunkt ist jetzt bereit oder öffnet innerhalb des Zeitlimits.",
@@ -5070,5 +5070,7 @@
  "The sightseeing tour is over: {0} recorded, {1} skipped.": "Der Rundgang ist vorbei: {0} eingetragen, {1} übersprungen.",
  "Visit every vista": "Alle Aussichtspunkte besuchen",
  "Turn on “Use the emote at the vista” to visit them one after another.": "Schalte „Emote am Aussichtspunkt ausführen“ ein, um sie nacheinander zu besuchen.",
- "Visit the {0} vistas that are ready now or open soon, one after another, and use each emote. A vista that fails is skipped; moving the character stops the tour.": "Besucht die {0} Aussichtspunkte, die jetzt bereit sind oder bald öffnen, nacheinander und führt jeweils das Emote aus. Ein Aussichtspunkt, der nicht klappt, wird übersprungen; bewegst du den Charakter, endet der Rundgang."
+ "Visit the {0} vistas that are ready now or open soon, one after another, and use each emote. A vista that fails is skipped; moving the character stops the tour.": "Besucht die {0} Aussichtspunkte, die jetzt bereit sind oder bald öffnen, nacheinander und führt jeweils das Emote aus. Ein Aussichtspunkt, der nicht klappt, wird übersprungen; bewegst du den Charakter, endet der Rundgang.",
+ "You started casting, so the climb to {0} stopped.": "Du hast begonnen, eine Aktion zu wirken, darum wurde der Aufstieg zu {0} beendet.",
+ "The climb to {0} was stopped.": "Der Aufstieg zu {0} wurde angehalten."
 }
