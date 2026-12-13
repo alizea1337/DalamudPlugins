@@ -52,6 +52,11 @@ public class NavWalkShortcutTests
     [InlineData(false, 7, 0, true, .8f)]
     [InlineData(false, 7, 0, true, -1f)]
     [InlineData(false, 7, 0, false, 2f)]
+    [InlineData(false, 7, 1.5f, true, .9f)]
+    [InlineData(false, 7, 1.8f, true, 1.2f)]
+    [InlineData(false, 7, 2f, false)]
+    [InlineData(false, 7, -2.4f, false, .9f)]
+    [InlineData(false, 7, 2.4f, false, -.9f)]
     [InlineData(false, 7, 4, false, .9f)]
     public void OnlyAPostOnTheStraightShortcutAndItsOwnFloorBlocksIt(bool mounted, float z, float floor, bool blocks, float push = 0)
     {
@@ -949,6 +954,7 @@ public class NavWalkShortcutTests
     [Theory]
     [InlineData(0, false)]
     [InlineData(3, true)]
+    [InlineData(.5f, false)]
     public void APostUnderACrestCannotMatchALowerSampleFurtherDownTheSlope(float height, bool blocks)
     {
         var a = new Vector3(0, 0, 10);

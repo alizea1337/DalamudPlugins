@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Ground;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -75,8 +76,9 @@ public sealed class PathFollower
             while (i < lines.Count && lines[i].From == lines[i - 1].To);
 
             // A walker can pass a corner one reach off the line and then be
-            // pushed sideways by the obstacle. Allow a second reach for this check only.
-            if (NearGround(at, nearest, 2 * reach)) return true;
+            // pushed sideways by the obstacle. Allow a second reach here, but
+            // a full body's height leaves room for another walkable floor.
+            if (Length(nearest - at) <= 2 * reach && MathF.Abs(at.Y - nearest.Y) < GroundSettings.Game.AgentHeight) return true;
         }
         return false;
     }
