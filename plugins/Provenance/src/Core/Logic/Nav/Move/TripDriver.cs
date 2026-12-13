@@ -146,6 +146,10 @@ public sealed class TripDriver
     /// </summary>
     private int asides;
     private Vector3? asidesGoal;
+    // Keep a failed shortcut out of prompt retries by this character in this zone.
+    // A different request, arrival or cancellation ends the retry chain.
+    private const double ShortcutRetrySeconds = 60;
+    private (Vector3 Goal, double At)? shortcutRetry;
     /// <summary>The last landing the game refused one of this driver's trips, its zone and when (null: none).</summary>
     private (Vector3 Spot, uint Zone, double At)? refused;
     private double lastNow = double.NaN;
@@ -277,6 +281,9 @@ public sealed class TripDriver
         Failure = null;
         ended = null;
         Short = null;
+        var skipShortcuts = shortcutRetry is { } retry && zone == territory && character == this.character
+            && now - retry.At is >= 0 and <= ShortcutRetrySeconds && Vector3.Distance(retry.Goal, r.To) <= SameLeast;
+        shortcutRetry = null;
         territory = zone;
         this.character = character;
         busySince = double.NaN;
@@ -286,7 +293,7 @@ public sealed class TripDriver
             ? no.Spot : null;
         lastNow = now;
         var known = refusals?.Near(zone, r.To, RefusalsNear, unixSeconds());
-        trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore, known is { Length: > 0 } ? known : null);
+        trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore, known is { Length: > 0 } ? known : null, skipShortcuts);
         trip.Begin(now);
         return (GoResult.Started, r);
     }
@@ -449,8 +456,10 @@ public sealed class TripDriver
     /// A trip has ended: its times for the log, its samples into the measured values and its steady stretches into the speed book
     /// (the values and speeds it used are said first).
     /// </summary>
-    private void Ended(Trip t)
+    private void Ended(Trip t, double now, bool retryable = false)
     {
+        if (t.ShortcutBlocked && (t.Ended == TripEnd.Failed || retryable))
+            shortcutRetry = (t.Request.To, now);
         // Its ledge lines not yet said (a trip replaced or stopped mid-jump says how the jump ended there): said with the trip's end.
         while (t.TakeLedgeLine() is { } ledge) endedLedges.Add(ledge);
         endedTimes = t.TimesLine;
@@ -546,7 +555,7 @@ public sealed class TripDriver
         var t = trip;
         trip = null;
         hooks = false;
-        Ended(t);
+        Ended(t, now);
         if (t.Phase == TripPhase.Done)
         {
             ended = new NavEnd(true, null, t.ShortBy, t.Asides);
@@ -569,7 +578,7 @@ public sealed class TripDriver
         var t = trip;
         trip = null;
         if (!t.Over) t.Stop(why?.Text ?? L("Stopped."), how);
-        Ended(t);
+        Ended(t, now, why?.Retryable == true);
         if (why != null)
         {
             Failure = why;

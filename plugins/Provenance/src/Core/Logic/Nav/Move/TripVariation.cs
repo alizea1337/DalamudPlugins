@@ -57,7 +57,7 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     /// </summary>
     public bool TakeBest { get; init; }
 
-    /// <summary>A shortcut caught the mount. Keep the map's original corners on every later plan of this trip.</summary>
+    /// <summary>A shortcut caught the mount. Leave shortcuts out of later plans and prompt retries to this goal.</summary>
     internal bool SkipShortcuts { get; init; }
 
     /// <summary>

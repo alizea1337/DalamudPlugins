@@ -895,6 +895,57 @@ public class NavRiddenTurnTests
     }
 
     [Fact]
+    public void ADriverRetryRemembersTheBlockedShortcutUntilTheGoalIsReached()
+    {
+        var (driver, request, now) = DriverAtBlockedBend();
+        driver.Stop(new NavFailure("waiting for map", Retryable: true), now);
+        Assert.Equal(GoResult.Started, driver.Go(request, 133, now + 1, character: 1).Result);
+        Assert.True(driver.Trip!.Variation.SkipShortcuts);
+        Assert.False(driver.Trip.Variation.TakeBest);
+        driver.Planned(new TripPlan([], false, "", "map changed") { Retryable = true }, now + 2);
+        driver.Tick(new NavWorld(new TripSense { Time = now + 2, Position = request.From }, 133));
+        Assert.True(driver.Failure?.Retryable);
+        driver.Go(request, 133, now + 3, character: 1);
+        Assert.True(driver.Trip!.Variation.SkipShortcuts);
+
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, request.To])], false, "", null), now + 3);
+        driver.Tick(new NavWorld(new TripSense { Time = now + 4, Position = request.To, Mounted = true }, 133));
+        Assert.True(driver.TakeEnd()?.Arrived);
+        driver.Go(request, 133, now + 5, character: 1);
+        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+    }
+
+    [Theory]
+    [InlineData(132, 1, 0, 1, false)]
+    [InlineData(133, 2, 0, 1, false)]
+    [InlineData(133, 1, 5, 1, false)]
+    [InlineData(133, 1, 0, 61, false)]
+    [InlineData(133, 1, 0, 1, true)]
+    public void AnUnrelatedRideDoesNotInheritABlockedShortcut(uint zone, ulong character, float shift, int delay, bool cancel)
+    {
+        var (driver, request, now) = DriverAtBlockedBend();
+        driver.Stop(cancel ? null : new NavFailure("busy", Retryable: true), now);
+        driver.Go(request with { To = request.To + shift * Vector3.UnitX }, zone, now + delay, character: character);
+        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+    }
+
+    private static (TripDriver Driver, TripRequest Request, double Now) DriverAtBlockedBend()
+    {
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, false, 16);
+        var driver = new TripDriver { Exact = true };
+        driver.Go(request, 133, 0, character: 1);
+        driver.Planned(plan, 0);
+        for (var i = 0; i < 6 * 30; i++)
+        {
+            var sense = new TripSense(i / 30d, new(0, 0, MathF.Min(i * 16f / 30, 13)), 0, true, false, false, false);
+            if (driver.Tick(new NavWorld(sense, 133)).Plan is not { } retry) continue;
+            Assert.True(driver.Trip!.Variation.SkipShortcuts);
+            return (driver, retry, sense.Time);
+        }
+        throw new InvalidOperationException("The snag at the post did not lead to a new plan.");
+    }
+
+    [Fact]
     public void AStalledShortcutApproachAsksOnceForTheUncutWayAndKeepsItForThisTrip()
     {
         var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, false, 16);

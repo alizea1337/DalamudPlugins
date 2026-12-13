@@ -316,9 +316,11 @@ public sealed partial class Trip
     /// </param>
     /// <param name="refusedBefore">A landing the game refused an earlier trip to the same place (null: none): no plan comes down near it.</param>
     /// <param name="refusedKnown">Landings the game refused on earlier days near the goal (null: none): no plan comes down near them.</param>
+    /// <param name="skipShortcuts">A recent attempt at the same goal got stuck on a shortcut.</param>
     public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead, bool exact = false, int asidesBefore = 0,
-        Vector3? refusedBefore = null, IReadOnlyList<Vector3>? refusedKnown = null)
+        Vector3? refusedBefore = null, IReadOnlyList<Vector3>? refusedKnown = null, bool skipShortcuts = false)
     {
+        ShortcutBlocked = skipShortcuts;
         this.refusedKnown = refusedKnown;
         asides = this.asidesBefore = asidesBefore;
         this.refusedBefore = refusedBefore;
@@ -375,7 +377,7 @@ public sealed partial class Trip
     public TripVariation Variation => variation with
     {
         Keep = stuckReplan ? null : PassedThrough() ? Plain(Chosen) : Chosen, Through = stuckReplan || PassedThrough() ? null : through,
-        TakeBest = stuckReplan, SkipShortcuts = shortcutBlocked, BowSide = bowSide, Raise = raise,
+        TakeBest = stuckReplan, SkipShortcuts = ShortcutBlocked, BowSide = bowSide, Raise = raise,
         RaisedBy = RaisedNow(), EndSpot = endSpot, Landing = landing, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
         RefusedLanding = refusedLanding, RefusedBefore = refusedBefore, RefusedKnown = refusedKnown,
     };
@@ -457,7 +459,7 @@ public sealed partial class Trip
     private readonly TripVariation variation;
     /// <summary>The re-plan under way follows getting stuck, with or without a step aside.</summary>
     private bool stuckReplan;
-    private bool shortcutBlocked;
+    internal bool ShortcutBlocked { get; private set; }
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
     private int asides;
@@ -1388,11 +1390,11 @@ public sealed partial class Trip
                     (shortStepSince, shortStepCorner, shortStepGap) = (s.Time, f.Next, gap);
                 if (s.Time - shortStepSince >= 1)
                 {
-                    if (watchBevel && !shortcutBlocked)
+                    if (watchBevel && !ShortcutBlocked)
                     {
                         // Choose the best route afresh without shortcuts. Leave the ordinary
                         // step aside available if the new route also gets stuck.
-                        shortcutBlocked = stuckReplan = true;
+                        ShortcutBlocked = stuckReplan = true;
                         Enter(TripPhase.Replanning, s.Time);
                         replanAsked = false;
                         return Replanning(s);
@@ -1473,7 +1475,7 @@ public sealed partial class Trip
                 // Turning in advances the follower past the whole bend. A post on that
                 // curve must rule out the shortcut just like a post on the approach.
                 if (s.Mounted && (f.AtShortcutBend || curve != null && f.LeavingShortcutBend))
-                    shortcutBlocked = true;
+                    ShortcutBlocked = true;
                 // Stuck on the way to the varied spot: what blocks it is likely there, and the draws (keyed on the goal) would give it again.
                 if (ToEndSpot && leg == legs.Count - 1) (blockedEnd, endSpot) = (endSpot, null);
                 // So is the landing drawn for the way, once the trip has been on its flight: getting stuck there or after is evidence
