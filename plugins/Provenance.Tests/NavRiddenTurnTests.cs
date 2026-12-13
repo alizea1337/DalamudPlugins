@@ -989,6 +989,29 @@ public class NavRiddenTurnTests
     }
 
     [Theory]
+    [InlineData(false, 5, 5, false)]
+    [InlineData(true, 5, 5, false)]
+    [InlineData(false, .625f, 5, true)]
+    [InlineData(true, .625f, 5, true)]
+    [InlineData(true, .625f, 61, false)]
+    public void RetargetingTheSameTripChecksTheOriginalSnag(bool walking, float shift, int delay, bool skip)
+    {
+        var (driver, request, now, snagAt) = DriverAtBlockedBend();
+        driver.Stop(new NavFailure("busy", Retryable: true), now);
+        // The two nearby goals are over one yalm apart, so a change between
+        // them re-aims the active trip even though both are near the first snag.
+        var retry = request with { To = request.To - .625f * Vector3.UnitX };
+        driver.Go(retry, 133, now + 1, character: 1);
+        var trip = driver.Trip!;
+        Assert.True(trip.Variation.SkipShortcuts);
+        if (walking) driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [retry.From, retry.To])], false, "", null), now + 1);
+        var latest = request with { To = request.To + shift * Vector3.UnitX };
+        Assert.Equal(GoResult.Retargeted, driver.Go(latest, 133, snagAt + delay, character: 1).Result);
+        Assert.Same(trip, driver.Trip);
+        Assert.Equal(skip, trip.Variation.SkipShortcuts);
+    }
+
+    [Theory]
     [InlineData(132, 1, 0, 1, false)]
     [InlineData(133, 2, 0, 1, false)]
     [InlineData(133, 1, 5, 1, false)]

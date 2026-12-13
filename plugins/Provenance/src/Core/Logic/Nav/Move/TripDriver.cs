@@ -234,8 +234,19 @@ public sealed class TripDriver
             Failure = refusal;
             return (GoResult.Refused, null);
         }
+
+        bool StillApplies((Vector3 Goal, double At) snag) => zone == territory && character == this.character
+            && now - snag.At is >= 0 and <= ShortcutRetrySeconds && Vector3.Distance(snag.Goal, r.To) <= SameLeast;
+
         if (trip is { Over: false } running && zone == territory)
         {
+            // A new goal can reuse the same trip without going through Ended.
+            (GoResult, TripRequest?) Retargeted(TripRequest? plan)
+            {
+                if (running.ShortcutSnag is { } prior && !StillApplies(prior)) running.ForgetShortcutSnag();
+                return (GoResult.Retargeted, plan);
+            }
+
             var old = running.Request;
             var off = Vector3.Distance(old.To, r.To);
             var initial = running.Phase == TripPhase.Planning;
@@ -260,18 +271,18 @@ public sealed class TripDriver
                 if (window != running.InitialPlanWindow || off > sameWithin || floorChanged || waitingForMap && (off > 0 || old.Range != r.Range))
                 {
                     running.UpdatePlanningRequest(r, window);
-                    return (GoResult.Retargeted, running.InitialQueryOwner == null ? r : null);
+                    return Retargeted(running.InitialQueryOwner == null ? r : null);
                 }
             }
             if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return (GoResult.Same, null);
-            if (running.DeferForLanding(r)) return (GoResult.Retargeted, null);
+            if (running.DeferForLanding(r)) return Retargeted(null);
             if (sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
                 && off <= RetargetReach && running.Retarget(r.To, r.Range, r.Rise))
             {
                 var plan = running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving,
                     Floor = RouteFloor.Exact, FloorHint = null };
                 if (foundTarget) running.UpdatePlanningRequest(plan);
-                return (GoResult.Retargeted, plan);
+                return Retargeted(plan);
             }
         }
         if (!r.PreciseEnd && trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
@@ -281,9 +292,7 @@ public sealed class TripDriver
         Failure = null;
         ended = null;
         Short = null;
-        var snag = shortcutRetry is { } retry && zone == territory && character == this.character
-            && now - retry.At is >= 0 and <= ShortcutRetrySeconds && Vector3.Distance(retry.Goal, r.To) <= SameLeast
-            ? shortcutRetry : null;
+        var snag = shortcutRetry is { } retry && StillApplies(retry) ? shortcutRetry : null;
         shortcutRetry = null;
         territory = zone;
         this.character = character;

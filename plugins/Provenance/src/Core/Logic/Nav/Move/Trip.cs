@@ -462,6 +462,7 @@ public sealed partial class Trip
     /// <summary>The re-plan under way follows getting stuck, with or without a step aside.</summary>
     private bool stuckReplan;
     internal (Vector3 Goal, double At)? ShortcutSnag { get; private set; }
+    internal void ForgetShortcutSnag() => ShortcutSnag = null;
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
     private int asides;
