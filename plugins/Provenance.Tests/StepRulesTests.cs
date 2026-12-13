@@ -28,11 +28,11 @@ public class StepRulesTests
 
     private static StepSnapshot Snap(byte seq, IEnumerable<StepObject>? objects = null, IEnumerable<TodoProgress>? todos = null,
         Dictionary<uint, int>? items = null, uint job = Crp, uint accept = Crp, IEnumerable<StepMarker>? markers = null,
-        HashSet<uint>? statuses = null, bool mounted = false, uint mount = 0, bool accepted = true, bool completed = false, bool busy = false)
+        HashSet<uint>? statuses = null, bool mounted = false, uint mount = 0, bool accepted = true, bool completed = false, bool busy = false, Vector3? player = null)
         => new()
         {
             Quest = 65536 + 3902, Accepted = accepted, Completed = completed, Sequence = seq, AcceptJob = accept, Job = job,
-            Territory = Zone, Player = Vector3.Zero, Objects = objects?.ToList() ?? new List<StepObject>(),
+            Territory = Zone, Player = player ?? Vector3.Zero, Objects = objects?.ToList() ?? new List<StepObject>(),
             Todos = todos?.ToList() ?? new List<TodoProgress>(), Items = items ?? new Dictionary<uint, int>(),
             Markers = markers?.ToList() ?? new List<StepMarker>(), Statuses = statuses ?? new HashSet<uint>(),
             Mounted = mounted, Mount = mount, Busy = busy,
@@ -882,23 +882,29 @@ public class StepRulesTests
     }
 
     [Fact]
-    public void ASocietyEmoteLineWithOnlyAPlaceIsGoneToButNeverEmotedAt()
+    public void ASocietyEmoteLineWithOnlyAPlaceGoesThereThenAsksAsBefore()
     {
         // Without emoteAtPlace (an allied society's quest) an emote line naming nobody, only an area, is travelled to as
-        // before the emote at a place existed; the run never does the emote there.
-        static QuestScript Line(Vector3 at) => new()
+        // before the emote at a place existed (the marked place, by Where); the run never does the emote there, and once
+        // nothing has moved on for NoProgressLimit the step is the player's.
+        var at = new Vector3(50, 0, 0);
+        var q = new QuestScript
         {
             Quest = 65536 + 3920, Giver = Giver,
             Todos = new[] { new ScriptTodo(1, 2, 1, new[] { new ScriptSpot(9000003, Zone, at, 0, true) }, "/lookout over the camp.") },
             Emotes = new Dictionary<int, EmoteFact> { [1] = new EmoteFact(66, "/lookout") },
         };
         var todo = new[] { new TodoProgress(1, false, 0, 1, 0) };
-        var far = new Vector3(50, 0, 0);
-        var away = StepRules.Decide(Line(far), Snap(2, Array.Empty<StepObject>(), todo), new StepMemory(), T0);
+        var away = StepRules.Decide(q, Snap(2, Array.Empty<StepObject>(), todo), new StepMemory(), T0);
         Assert.NotEqual(StepKind.Emote, away.Kind);
-        Assert.Equal(far, away.Spot);
-        // Standing in the place (the player is at the origin in these snapshots): still no emote from the run.
-        Assert.NotEqual(StepKind.Emote, StepRules.Decide(Line(Vector3.Zero), Snap(2, Array.Empty<StepObject>(), todo), new StepMemory(), T0).Kind);
+        Assert.Equal(at, away.Spot);
+
+        var there = Snap(2, Array.Empty<StepObject>(), todo, player: at);
+        var m = new StepMemory();
+        m.Observe(there.Signature(), T0);
+        Assert.NotEqual(StepKind.Emote, StepRules.Decide(q, there, m, T0.AddSeconds(1)).Kind);
+        var later = StepRules.Decide(q, there, m, T0 + StepRules.NoProgressLimit + TimeSpan.FromSeconds(1));
+        Assert.Equal(StepKind.AskUser, later.Kind);
     }
 
     [Fact]

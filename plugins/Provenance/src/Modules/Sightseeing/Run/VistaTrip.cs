@@ -78,6 +78,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         tour = null;
         character = Services.PlayerState.ContentId;
         Failed = false;
+        // Still settling on the class the last one started with: this run starts on that class and compares at its own end.
+        returning = null;
         unlock.Start(offer.Quest, offer.Verdict);
         Status = L($"Starting “{offer.Quest.Name}”");
         Note($"unlock quest {questId - 0x10000}: started ({offer.Verdict.Can})");
@@ -209,8 +211,10 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     public IEnumerable<VistaEntry> TourAhead(VistaSnapshot book)
         => tour == null ? [] : VistaTour.Order(book.Entries, book.Now, core.Config.Security.MaxRunMinutes, Services.ClientState.TerritoryType, tour, LeftToPlayer);
 
-    // A class still to put back blocks every start here (an unlock quest, a vista, a tour): the restore finishes first.
-    private string? Blocked() => Active ? BusyMessage : returning != null ? L("Changing your class back first.") : NotFree();
+    // A class still to put back (the worn one differs from the last unlock quest's start, or it's being put back) blocks every
+    // start here (an unlock quest, a vista, a tour): the restore finishes first.
+    private string? Blocked() => Active ? BusyMessage
+        : returning is { } r && (r.Presses > 0 || GameState.CurrentJob != r.Job) ? L("Changing your class back first.") : NotFree();
 
     private string? NotFree()
     {
