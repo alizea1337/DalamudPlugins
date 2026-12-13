@@ -126,6 +126,21 @@ public class NavWalkShortcutTests
         Assert.False(driver.Trip!.Variation.SkipShortcuts);
     }
 
+    [Fact]
+    public void ANewSnagAfterTheCharacterReturnsStillStartsTheMinute()
+    {
+        var (driver, request, _) = WalkIntoPost(10);
+        Assert.Equal(GoResult.Same, driver.Go(request, 133, .2, character: 0).Result);
+        Assert.Equal(GoResult.Same, driver.Go(request, 133, .3, character: 1).Result);
+        for (var i = 19; i < 222; i++) driver.Tick(AtPost(i / 60d));
+        Assert.True(driver.Trip!.Variation.SkipShortcuts);
+        Assert.Equal(GoResult.Same, driver.Go(request, 133, 3.8, character: 1).Result);
+        Assert.True(driver.Trip.Variation.SkipShortcuts);
+        driver.Stop(null, 4);
+        driver.Go(request, 133, 5, character: 1);
+        Assert.True(driver.Trip!.Variation.SkipShortcuts);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

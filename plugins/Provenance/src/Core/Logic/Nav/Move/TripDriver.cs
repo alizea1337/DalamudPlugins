@@ -149,7 +149,7 @@ public sealed class TripDriver
     private Vector3? asidesGoal;
     // A real snag starts the minute. Stops, arrivals and new destinations have no bearing on it.
     private readonly List<(ulong Character, uint Zone, double At)> shortcutSnags = [];
-    private bool characterChanged;
+    private ulong shortcutCharacter;
     internal static bool RecentSnag(double at, double now) => now - at is >= 0 and <= 60;
 
     private void RecordSnag(double at)
@@ -263,10 +263,11 @@ public sealed class TripDriver
         {
             (GoResult, TripRequest?) Reuse(GoResult result, TripRequest? plan = null)
             {
-                // A missing or changed ID cannot share new snags. A returning
-                // known character can still use its own unexpired block.
-                characterChanged |= character != this.character;
-                if (characterChanged) running.ShortcutBlockedAt = BlockedAt(character, zone, now);
+                if (shortcutCharacter != character)
+                {
+                    shortcutCharacter = character;
+                    running.ShortcutBlockedAt = BlockedAt(character, zone, now);
+                }
                 else running.CheckShortcutTime(now);
                 return (result, plan);
             }
@@ -327,7 +328,7 @@ public sealed class TripDriver
         Failure = null;
         ended = null;
         Short = null;
-        characterChanged = false;
+        shortcutCharacter = character;
         territory = zone;
         this.character = character;
         busySince = double.NaN;
@@ -594,7 +595,7 @@ public sealed class TripDriver
 
         var blockedAt = t.ShortcutBlockedAt;
         var order = t.Tick(s with { MayLearn = s.MayLearn && w.InjectedLastFrame });
-        if (t.ShortcutBlockedAt is { } at && at != blockedAt && !characterChanged && character != 0 && territory != 0)
+        if (t.ShortcutBlockedAt is { } at && at != blockedAt && shortcutCharacter == character && character != 0 && territory != 0)
             RecordSnag(at);
         if (t.Over)
         {
