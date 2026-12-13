@@ -1140,8 +1140,7 @@ internal sealed unsafe partial class Travel
             var endedArrived = Navigator.Failure == null;
             // Stopping here would discard a pending query or the trip's record of a blocked shortcut.
             if (retarget && !foundTarget && !Navigator.KeepForRetarget(walkLeg.Request, dest, routeFloor)) Navigator.Stop();
-            flying = MayMount && (Services.Condition[ConditionFlag.InFlight] || !NoFly &&
-                MayFlyHere());
+            flying = MayFlyTrip;
             if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : WalkWithin,
                 floor: routeFloor, followTarget: follow,
                 variedEnd: variedEnd && outSpot == null, openSpot: outSpot != null,
@@ -1183,12 +1182,15 @@ internal sealed unsafe partial class Travel
         if (Navigator.Pathfinding && walkLeg.Owns(active)) Status = Navigator.RouteMapStatus ?? L($"Working out the way to {what}");
     }
 
+    /// <summary>Whether this trip may fly: the walk and the floor its marker is looked for on agree.</summary>
+    private bool MayFlyTrip => MayMount && (Services.Condition[ConditionFlag.InFlight] || !NoFly && MayFlyHere());
+
     private Vector3? MarkerForArrival(Vector3 me, Vector3 guess, ulong? active, Vector3? ground)
     {
         if (ground.HasValue) return ground;
         // The wider floor search reaches at most forty yalms to either side of the marker.
         var nearby = Math.Abs(me.X - guess.X) <= range + 40 && Math.Abs(me.Z - guess.Z) <= range + 40;
-        var covered = nearby && !Navigator.Busy ? Navigator.CoveredFloor(guess) : null;
+        var covered = nearby && !Navigator.Busy ? Navigator.CoveredFloor(guess, MayFlyTrip) : null;
         return walkLeg.MarkerArrival(active, Navigator.Pathfinding, !Navigator.Busy && Navigator.Failure == null, guess, covered);
     }
 

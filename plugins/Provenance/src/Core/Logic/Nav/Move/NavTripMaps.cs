@@ -45,14 +45,34 @@ public sealed class NavTripMaps : ITripMaps
     public bool Current => maps.Current(trip);
     internal bool WaitedForMap => trip.WaitedForMap;
 
-    /// <summary>A pending search needs more tiles. A ready search with no point found has checked the whole area.</summary>
-    internal static NavAnswer<Vector3?> ResolveFloor(NavMaps maps, RouteFloor floor, Vector3 from, Vector3 goal)
+    /// <summary>
+    /// A pending search needs more tiles. A ready search with no point found has checked the whole area. A nearby goal standing on
+    /// floor of its own high over or deep under the ground joined to the character keeps that floor when the character may fly (a
+    /// roof only reached by air); on foot the ground below stays, as a way up the map doesn't join may still lead there.
+    /// </summary>
+    internal static NavAnswer<Vector3?> ResolveFloor(NavMaps maps, RouteFloor floor, Vector3 from, Vector3 goal, bool mayFly)
     {
         if (floor == RouteFloor.Exact) return new(NavStatus.Ready, null);
         if (floor == RouteFloor.Flag) return maps.NearestJoined(goal, 3f, 400f, from);
         var near = maps.NearestJoined(goal, 5f, 200f, from);
-        return near.IsReady && near.Value == null ? maps.NearestJoined(goal, 40f, 300f, from) : near;
+        if (!near.IsReady) return near;
+        if (mayFly && near.Value is { } joined && MathF.Abs(joined.Y - goal.Y) > OwnFloorDrop)
+        {
+            var own = maps.Nearest(goal, OwnFloorAcross, OwnFloorRise, walkOnly: true);
+            if (!own.IsReady) return own;
+            if (own.Value != null) return own;
+        }
+        return near.Value == null ? maps.NearestJoined(goal, 40f, 300f, from) : near;
     }
+
+    /// <summary>Walkable floor this close under or over a nearby goal is the goal's own (it stands on it).</summary>
+    private const float OwnFloorAcross = 1f, OwnFloorRise = 2f;
+
+    /// <summary>
+    /// Joined ground this far above or below a goal standing on floor of its own isn't where the goal is. A hollow in a rock or a
+    /// ledge by the path lies about level with the ground beside it, so the joined ground wins there.
+    /// </summary>
+    private const float OwnFloorDrop = 10f;
 
     private TimeSpan Left(TimeSpan most)
     {

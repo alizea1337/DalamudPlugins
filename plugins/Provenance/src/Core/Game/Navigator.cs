@@ -61,7 +61,7 @@ internal static class Navigator
     public static string? RouteMapStatus => own?.RouteMapStatus;
     public static bool WaitingForRouteMap => RouteMapStatus != null;
     public static Vector3? ResolvedFloor => own?.ResolvedFloor;
-    public static Vector3? CoveredFloor(Vector3 guess) => own?.CoveredFloor(guess);
+    public static Vector3? CoveredFloor(Vector3 guess, bool mayFly) => own?.CoveredFloor(guess, mayFly);
 
     /// <summary>The trip is bringing the character down: a flight that lands lies ahead or is under way (<see cref="Trip.Landing"/>).</summary>
     public static bool Landing => own?.Landing ?? false;

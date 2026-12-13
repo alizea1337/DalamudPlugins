@@ -55,7 +55,7 @@ public class NavQuestGateRefreshTests
             Assert.Equal(MapPhase.Building, maps.Progress.Phase);
             Assert.Equal(RouteCoverage.Covered, maps.RouteCoverageFor(128, here, here));
             Assert.False(maps.Ground!.Has(default));
-            Assert.Equal(new NavAnswer<Vector3?>(NavStatus.Ready, null), NavTripMaps.ResolveFloor(maps, RouteFloor.Flag, here, here));
+            Assert.Equal(new NavAnswer<Vector3?>(NavStatus.Ready, null), NavTripMaps.ResolveFloor(maps, RouteFloor.Flag, here, here, mayFly: true));
 
             finishOthers.Set();
             Assert.True(maps.WaitSettled(wait));
@@ -175,19 +175,84 @@ public class NavQuestGateRefreshTests
         try
         {
             Assert.True(building.Wait(wait));
-            Assert.Equal(NavStatus.NotReady, NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, goal).Status);
-            Assert.Equal(NavStatus.NotReady, NavTripMaps.ResolveFloor(maps, RouteFloor.Flag, from, overVoid).Status);
+            Assert.Equal(NavStatus.NotReady, NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, goal, mayFly: true).Status);
+            Assert.Equal(NavStatus.NotReady, NavTripMaps.ResolveFloor(maps, RouteFloor.Flag, from, overVoid, mayFly: true).Status);
         }
         finally { build.Set(); }
         Assert.True(maps.WaitSettled(wait));
-        var node = NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, goal);
+        var node = NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, goal, mayFly: true);
         Assert.True(node.IsReady);
         var floor = Assert.IsType<Vector3>(node.Value);
         Assert.InRange(floor.Y, 9.8f, 10.3f);
         Assert.InRange(Vector2.Distance(new(floor.X, floor.Z), new(goal.X, goal.Z)), 0, 0.1f);
-        Assert.Equal(node, NavTripMaps.ResolveFloor(maps, RouteFloor.Flag, from, goal));
-        Assert.Equal(new NavAnswer<Vector3?>(NavStatus.Ready, null), NavTripMaps.ResolveFloor(maps, RouteFloor.Flag, from, overVoid));
-        Assert.NotNull(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, overVoid).Value);
+        Assert.Equal(node, NavTripMaps.ResolveFloor(maps, RouteFloor.Flag, from, goal, mayFly: true));
+        Assert.Equal(new NavAnswer<Vector3?>(NavStatus.Ready, null), NavTripMaps.ResolveFloor(maps, RouteFloor.Flag, from, overVoid, mayFly: true));
+        Assert.NotNull(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, overVoid, mayFly: true).Value);
+    }
+
+    /// <summary>A wide floor at height 0 with a small roof of its own, joined to nothing, from (28, 28) to (36, 36) at <paramref name="roof"/>.</summary>
+    private static NavMaps GroundWithRoof(float roof, Vector3 from)
+    {
+        var mesh = NavTestFiles.Pcb(0x7004,
+            (new(0, 0, 0), new(64, 0, 64), new(64, 0, 0)),
+            (new(0, 0, 0), new(0, 0, 64), new(64, 0, 64)),
+            (new(28, roof, 28), new(36, roof, 36), new(36, roof, 28)),
+            (new(28, roof, 28), new(28, roof, 36), new(36, roof, 36)));
+        var maps = new NavMaps(new MapEnvironment { Files = _ => mesh, Plan = new WorkerPlan(1, ThreadPriority.Normal, false) }) { Enabled = true };
+        maps.Enter(new ZoneLayout
+        {
+            Territory = 128, Pieces = [new(PieceShape.Mesh, "roof.pcb", Matrix4x4.Identity, 0, 0, ColliderOrigin.Terrain, 1)],
+        }, from);
+        Assert.True(maps.WaitSettled(TimeSpan.FromSeconds(10)));
+        return maps;
+    }
+
+    [Fact]
+    public void AGoalOnARoofReachedOnlyByAirKeepsTheRoofAsItsFloor()
+    {
+        // Falcon's Nest: the vista stands on a roof high over the ground; the ground under it is not where it is.
+        var from = new Vector3(4, 0, 4);
+        using var maps = GroundWithRoof(30, from);
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, new Vector3(32, 30.1f, 32), mayFly: true).Value);
+        Assert.InRange(floor.Y, 29.7f, 30.5f);
+    }
+
+    [Fact]
+    public void OnFootAGoalOnARoofKeepsTheGroundBelowIt()
+    {
+        // Without flight the roof can't be reached over the map; a way up it doesn't join (a door, a lift) may lead from below.
+        var from = new Vector3(4, 0, 4);
+        using var maps = GroundWithRoof(30, from);
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, new Vector3(32, 30.1f, 32), mayFly: false).Value);
+        Assert.InRange(floor.Y, -0.3f, 0.5f);
+    }
+
+    [Fact]
+    public void AGoalFloatingOverItsRoofStillFindsTheRoof()
+    {
+        var from = new Vector3(4, 0, 4);
+        using var maps = GroundWithRoof(30, from);
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, new Vector3(32, 31.7f, 32), mayFly: true).Value);
+        Assert.InRange(floor.Y, 29.7f, 30.5f);
+    }
+
+    [Fact]
+    public void ARaisedFloorLessThanTheDropOverTheGroundIsLeftForTheJoinedGround()
+    {
+        var from = new Vector3(4, 0, 4);
+        using var maps = GroundWithRoof(9, from);
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, new Vector3(32, 9.1f, 32), mayFly: true).Value);
+        Assert.InRange(floor.Y, -0.3f, 0.5f);
+    }
+
+    [Fact]
+    public void AGoalOnALowLedgeBesideTheGroundTakesTheGroundJoinedToTheCharacter()
+    {
+        // A closed hollow or ledge right by the ground the character walks on: the joined ground beside it is the floor.
+        var from = new Vector3(4, 0, 4);
+        using var maps = GroundWithRoof(1.5f, from);
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, new Vector3(32, 1.6f, 32), mayFly: true).Value);
+        Assert.InRange(floor.Y, -0.3f, 0.5f);
     }
 
     [Fact]
