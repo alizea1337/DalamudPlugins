@@ -48,6 +48,7 @@ internal sealed class CoreContext
         Activities.PendingReview = () => Recovery.Blocker;
         observers.Add(Recovery);
         observers.Add(SteadyHand);
+        observers.Add(new AchievementWatch());
     }
 
     /// <summary>Provenance's version, as in the window and the bug report: "1.2.3".</summary>

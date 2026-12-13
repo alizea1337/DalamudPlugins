@@ -25,7 +25,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
     private bool showAchievements;
     private DateTime watchUntil, readAfter;
     private ulong lastCharacter;
-    private IReadOnlyList<VoyageAchievement> achievements = [];
+    private IReadOnlyList<AchievementEntry> achievements = [];
     public override string Title => L("Ocean Fishing");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Ship;
     public override (Vector4 Color, bool Pulse)? Live => run.Active ? (Palette.Accent, true) : null;
@@ -298,31 +298,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
         }
         watchUntil = DateTime.UtcNow.AddSeconds(1);
         if (achievements.Count == 0) { Ui.Wrapped(L("Reading the voyage achievements…"), Palette.TextMuted); Ui.EndCard(); return; }
-        if (achievements[0].Complete == null) Ui.Wrapped(L("Open Achievements in the game once to see which you have earned."), Palette.TextMuted);
-        else
-        {
-            var earned = achievements.Count(a => a.Complete == true);
-            Ui.Text(L($"{earned} of {achievements.Count} earned"));
-            Ui.Bar("##oceanachbar", (float)earned / achievements.Count, Palette.Accent, Ui.CardInnerWidth);
-        }
-        ImGui.Dummy(new Vector2(0, 4 * s));
-        foreach (var entry in achievements)
-        {
-            var (icon, color) = entry.Complete switch
-            {
-                true => (FontAwesomeIcon.CheckCircle, Palette.Good),
-                false => (FontAwesomeIcon.Circle, Palette.TextMuted),
-                null => (FontAwesomeIcon.QuestionCircle, Palette.TextMuted),
-            };
-            Ui.Icon(icon, color, small: true);
-            ImGui.SameLine(0, 10 * s);
-            using (Ui.Group())
-            {
-                using (Ui.F.Strong.Push()) Ui.Text(entry.Name, entry.Complete == true ? Palette.Text : Palette.TextMuted);
-                Ui.Wrapped(entry.Reward.Length == 0 ? entry.Requirement : L($"{entry.Requirement} Reward: {entry.Reward}."), Palette.TextMuted);
-            }
-            ImGui.Dummy(new Vector2(0, 2 * s));
-        }
+        Ui.AchievementList(achievements, id: "oceanach");
         Ui.EndCard();
     }
 

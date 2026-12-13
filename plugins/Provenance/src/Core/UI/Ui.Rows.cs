@@ -22,13 +22,14 @@ internal static partial class Ui
     /// A list row in a card: the lead (32), the name in Strong with an optional chip after it, a muted detail line under
     /// the name, and a value on the right. With <paramref name="actions"/> the value moves left to leave that much room
     /// for buttons; draw them with <see cref="AtRowEnd"/> using the point returned. Done rows draw their name muted.
+    /// <paramref name="width"/> 0 spans the card; an indented row passes <see cref="RemainingWidth"/>.
     /// </summary>
     /// <returns>Where buttons of the reserved width go: the left edge of the room and the top of a 30-high button.</returns>
     public static Vector2 ListRow(RowLead lead, string title, string? detail = null, RowChip? chip = null,
-        string? value = null, Vector4? valueColor = null, float actions = 0, bool done = false, Vector4? detailColor = null)
+        string? value = null, Vector4? valueColor = null, float actions = 0, bool done = false, Vector4? detailColor = null, float width = 0)
     {
         var s = S;
-        var width = CardInnerWidth;
+        if (width <= 0) width = CardInnerWidth;
         var start = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
         float lineH, smallH;

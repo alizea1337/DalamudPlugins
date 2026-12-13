@@ -600,11 +600,11 @@ internal sealed class TribeData
             if (a.Type == 15 && a.Key.RowId is > 0 and <= 20)
             {
                 var rank = a.Data.Count > 0 ? (int)a.Data[0].RowId : 0;
-                Add(a.Key.RowId, new TribeAchievement(a.RowId, name, rank, title, false));
+                Add(a.Key.RowId, new TribeAchievement(a.RowId, name, rank, title, false, a.Icon));
             }
             else if (a.Type == 6 && byIntersocietal.TryGetValue(a.Key.RowId, out var owners))
             {
-                foreach (var owner in owners) Add(owner, new TribeAchievement(a.RowId, name, 0, title, true));
+                foreach (var owner in owners) Add(owner, new TribeAchievement(a.RowId, name, 0, title, true, a.Icon));
             }
         }
         return result;

@@ -7,6 +7,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core;
 using Provenance.Core.Data;
+using Provenance.Core.Game;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.UI;
@@ -746,12 +747,10 @@ internal sealed class DeliveriesPage : Page
     {
         var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Achievement>().GetRowOrDefault(id);
         if (row == null) return;
-        var name = row.Value.Name.ExtractText();
-        var title = row.Value.Title.ValueNullable?.Masculine.ExtractText();
-        var done = Deliver.AchievementDone(id);
-        var state = done switch { true => L("done"), false => L("not yet"), _ => L("open the Achievements window once to see") };
-        var titled = title is { Length: > 0 } ? L($", title \"{title}\"") : "";
-        Ui.Muted(L($"Achievement \"{name}\" ({what}{titled}): {state}"));
+        var s = Ui.S;
+        ImGui.Dummy(new Vector2(0, 6 * s));
+        Ui.AchievementList([new AchievementEntry(row.Value.Name.ExtractText(), what, AchievementWatch.Done(id), row.Value.Icon,
+            row.Value.Title.ValueNullable?.Masculine.ExtractText() ?? "")], L("Achievement"), $"delach{id}");
     }
 
     /// <summary>Item icons in a row, each with its name (and count) on hover.</summary>

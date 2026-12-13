@@ -13,7 +13,6 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Logic;
-using GameAchievement = FFXIVClientStructs.FFXIV.Client.Game.UI.Achievement;
 using Tribe = Provenance.Modules.Tribes.Logic.Tribe;
 
 namespace Provenance.Modules.Tribes.Game;
@@ -291,12 +290,6 @@ internal static unsafe class Tribes
         return result;
     }
 
-    /// <summary>An achievement is complete (null until the game has the achievement data, once the Achievements window was opened).</summary>
-    public static bool? AchievementDone(uint id)
-    {
-        var a = GameAchievement.Instance();
-        return a != null && a->IsLoaded() ? a->IsComplete((int)id) : null;
-    }
 
     // ------------------------------------------------------------------ checking the worked-out offers
 

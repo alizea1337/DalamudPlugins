@@ -83,13 +83,6 @@ internal static unsafe class Deliveries
 
     public static bool QuestDone(uint quest) => quest != 0 && QuestManager.IsQuestComplete(quest);
 
-    /// <summary>An achievement is complete (null until the game has the achievement data, once the Achievements window was opened).</summary>
-    public static bool? AchievementDone(uint id)
-    {
-        var a = Achievement.Instance();
-        return a != null && a->IsLoaded() ? a->IsComplete((int)id) : null;
-    }
-
     /// <summary>The item a reward currency is paid in (2/4 purple, 6/7 orange crafters'/gatherers' scrips).</summary>
     public static uint CurrencyItem(byte special)
     {

@@ -7,6 +7,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core;
 using Provenance.Core.Data;
+using Provenance.Core.Game;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
@@ -1107,14 +1108,9 @@ internal sealed class TribesPage : Page
         var s = Ui.S;
         if (t.Achievements.Count == 0) return;
         ImGui.Dummy(new Vector2(0, 6 * s));
-        using (Ui.F.Strong.Push()) Ui.Text(L("Achievements"));
-        foreach (var a in t.Achievements)
-        {
-            var what = a.Intersocietal ? L("the intersocietal quests") : data.RankName(t, a.Rank, false);
-            var title = a.Title.Length > 0 ? L($", title \"{a.Title}\"") : "";
-            var state = Game.Tribes.AchievementDone(a.Id) switch { true => L("done"), false => L("not yet"), _ => L("open the Achievements window once to see") };
-            Ui.Muted(L($"\"{a.Name}\" ({what}{title}): {state}"));
-        }
+        Ui.AchievementList(t.Achievements.Select(a => new AchievementEntry(a.Name,
+            a.Intersocietal ? L("the intersocietal quests") : data.RankName(t, a.Rank, false),
+            AchievementWatch.Done(a.Id), a.Icon, a.Title)).ToList(), L("Achievements"), $"tribeach{t.Id}");
     }
 
     // ------------------------------------------------------------------ words
