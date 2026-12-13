@@ -1933,14 +1933,32 @@ public class NavMoveTripPlannerTests
     public async Task OnlyAShortcutKeepsALiftExactlyAtTheEdgeOfTheLeeway(bool shortcut)
     {
         // The 6-yalm walk plus 30 yalms of leeway ties the 6-second lift at 36 standard yalms.
-        var goal = new Vector3(0, 0, 6);
-        var maps = shortcut ? OpenDetour(goal) : new FakeMaps();
-        var times = new TripTimeModel { LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 6f } };
-        var keep = new TripVariation(1) { Keep = RouteKind.Links };
-        var plan = await TripPlanner.Plan(maps, Request(goal, mayMount: false), CancellationToken.None, [Lift(Vector3.Zero, goal)], keep, times);
+        var plan = await PlanAtLiftBoundary(shortcut, 6f);
         Assert.Equal(shortcut ? RouteKind.Links : RouteKind.Ground, plan.Kind);
         Assert.Equal(shortcut ? 6f : 1f, plan.Seconds);
         if (!shortcut) Assert.DoesNotContain(plan.Candidates, c => c.Kind == RouteKind.Links);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task TheLiftBoundaryKeepsOnlyTheCloserNeighbour(bool shortcut, bool below)
+    {
+        var seconds = below ? MathF.BitDecrement(6f) : MathF.BitIncrement(6f);
+        var plan = await PlanAtLiftBoundary(shortcut, seconds);
+        Assert.Equal(below ? RouteKind.Links : RouteKind.Ground, plan.Kind);
+        if (!below) Assert.DoesNotContain(plan.Candidates, c => c.Kind == RouteKind.Links);
+    }
+
+    private static Task<TripPlan> PlanAtLiftBoundary(bool shortcut, float seconds)
+    {
+        var goal = new Vector3(0, 0, 6);
+        var maps = shortcut ? OpenDetour(goal) : new FakeMaps();
+        var times = new TripTimeModel { LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = seconds } };
+        return TripPlanner.Plan(maps, Request(goal, mayMount: false), CancellationToken.None,
+            [Lift(Vector3.Zero, goal)], new TripVariation(1) { Keep = RouteKind.Links }, times);
     }
 
     [Theory]

@@ -1000,7 +1000,7 @@ public static class TripPlanner
         var required = !onFoot || crossesRepeatedSpot;
         // Keep a lift on the new boundary only if it was inside the original search.
         if (links is { Count: > 0 } && Cheapest(links, linkCost) is var cheapest
-            && (required || cheapest < ceiling || walkCost < routingCost && cheapest == ceiling))
+            && (required || (walkCost < routingCost ? cheapest <= ceiling : cheapest < ceiling)))
         {
             var direct = new LinkWalkAnswer(onFoot && required ? new LinkWalk(corners, length)
                 { RoutingCost = routingCost, CrossesRepeatedSpot = crossesRepeatedSpot } : null, passing);
