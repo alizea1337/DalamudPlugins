@@ -62,10 +62,14 @@ public sealed class PathFollower
     internal bool OnShortcut(Vector3 at, IReadOnlyList<(Vector3 From, Vector3 To)>? lines)
     {
         if (lines == null || flying) return false;
-        // Check the height where the walker is closest to each continuous
-        // stretch. A sample further down a ramp may be near a different floor.
+        // The walker can pass a corner one reach off the line and then be
+        // pushed sideways by an obstacle. Check each pass through that area
+        // separately, as a ramp can cross it again on a different floor.
+        var range = 2 * reach;
         for (var i = 0; i < lines.Count;)
         {
+            // Only the nearest point of this pass counts. A sample further
+            // down a slope can be near the walker's height on another floor.
             var nearest = lines[i].From;
             do
             {
@@ -73,12 +77,9 @@ public sealed class PathFollower
                 var here = ToSegment(at, from, to);
                 if (Flat(here - at).LengthSquared() < Flat(nearest - at).LengthSquared()) nearest = here;
             }
-            while (i < lines.Count && lines[i].From == lines[i - 1].To);
+            while (i < lines.Count && lines[i].From == lines[i - 1].To && Length(lines[i].From - at) <= range);
 
-            // A walker can pass a corner one reach off the line and then be
-            // pushed sideways by the obstacle. Allow a second reach here, but
-            // a full body's height leaves room for another walkable floor.
-            if (Length(nearest - at) <= 2 * reach && MathF.Abs(at.Y - nearest.Y) < GroundSettings.Game.AgentHeight) return true;
+            if (Length(nearest - at) <= range && MathF.Abs(at.Y - nearest.Y) < GroundSettings.Game.AgentHeight) return true;
         }
         return false;
     }

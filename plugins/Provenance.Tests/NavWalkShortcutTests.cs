@@ -952,6 +952,21 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
+    [InlineData(false, 0, 4, .9f, true)]
+    [InlineData(true, .9f, 0, 0, true)]
+    [InlineData(false, 0, 4, 0, true)]
+    [InlineData(true, 0, 0, 0, true)]
+    [InlineData(false, 0, 2, 0, false)]
+    public void AShortcutCrossingItselfChecksEachPassOnItsOwnFloor(bool reverse, float x, float y, float z, bool blocks)
+    {
+        Vector3[] ramp = [new(0, 0, -12), new(0, 0, 6), new(6, 2, 6), new(6, 4, 0), new(-12, 4, 0)];
+        if (reverse) Array.Reverse(ramp);
+        var leg = new TripLeg(LegKind.Walk, ramp) { ShortcutLines = ramp.Zip(ramp.Skip(1)).ToArray() };
+        var plan = new TripPlan([leg], false, "", null);
+        Assert.Equal(blocks, BlockedByPost(OnFoot(ramp[0], ramp[^1]), plan, new Vector3(x, y, z)));
+    }
+
+    [Theory]
     [InlineData(0, false)]
     [InlineData(3, true)]
     [InlineData(.5f, false)]
