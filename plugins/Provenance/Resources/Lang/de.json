@@ -1648,6 +1648,8 @@
  "Unconfirmed collectable hand-in": "Unbestätigte Sammlerstückabgabe",
  "Check the purchase and your currency balance.": "Prüfe den Kauf und deinen Währungsbestand.",
  "Check the collectable and your scrip balance.": "Prüfe das Sammlerstück und deinen Scheinbestand.",
+ "Turn on Inventory and crystals in General before resuming.": "Schalte vor dem Fortsetzen unter Allgemein die Option Inventar und Kristalle ein.",
+ "Some gains are outside the stock you count. Move them to your bags or check your settings in General.": "Ein Teil des Zuwachses wird nicht mitgezählt. Lege die Gegenstände ins Inventar oder prüfe deine Einstellungen unter Allgemein.",
  "Limits for a run": "Grenzen für einen Lauf",
  "Links put the character down away from the way {0} times; stopped at {1}.": "Verbindungen haben den Charakter {0}-mal abseits des Weges abgesetzt; bei {1} gestoppt.",
  "Live · Title not yet earned ({0} deliveries needed, count unknown)": "Live · Titel noch nicht erworben ({0} Lieferungen nötig, Anzahl unbekannt)",

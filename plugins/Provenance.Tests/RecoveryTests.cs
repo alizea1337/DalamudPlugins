@@ -43,7 +43,7 @@ public sealed class RecoveryTests
         all[Bow] = 10;
         hq[Bow] = 8;
         retainers[Bow] = 1;
-        var evidence = Assert.Single(saved.Compare(all, hq, retainers));
+        var evidence = Assert.Single(saved.Compare(all, hq, retainers, all, hq));
         Assert.Equal(3, evidence.Gain);
         Assert.Equal(3, evidence.HighGain);
         Assert.Equal(7, saved.All[Bow]);
@@ -129,15 +129,22 @@ public sealed class RecoveryTests
         var hq = new Dictionary<uint, int>();
         var retainers = new Dictionary<uint, int>();
         var checkpoint = OrderCheckpoint.Capture(order, all, hq, retainers, false, 8, DateTime.UnixEpoch);
-        var reviewed = new RecoveryPreview(checkpoint, checkpoint.Compare(all, hq, retainers), 8, 1000, false);
+        var reviewed = new RecoveryPreview(checkpoint, checkpoint.Compare(all, hq, retainers, all, hq), 8, 1000, new() { StockInventory = true });
         Assert.True(reviewed.Accepts(reviewed with { }, order));
         Assert.False(reviewed.Accepts(null, order));
         Assert.False(reviewed.Accepts(reviewed with { Budget = 0 }, order));
         Assert.False(reviewed.Accepts(reviewed with { Job = 9 }, order));
-        Assert.False(reviewed.Accepts(reviewed with { CountOwned = true }, order));
+        foreach (var settings in new[]
+        {
+            reviewed.Settings with { CountFinishedItems = true },
+            reviewed.Settings with { StockInventory = false },
+            reviewed.Settings with { StockSaddlebag = true },
+            reviewed.Settings with { StockRetainers = true },
+        })
+            Assert.False(reviewed.Accepts(reviewed with { Settings = settings }, order));
         Assert.False(reviewed.Accepts(reviewed with { Saved = checkpoint with { } }, order));
         all[Bow]++;
-        Assert.False(reviewed.Accepts(reviewed with { Items = checkpoint.Compare(all, hq, retainers) }, order));
+        Assert.False(reviewed.Accepts(reviewed with { Items = checkpoint.Compare(all, hq, retainers, all, hq) }, order));
         order.Lines[0].Quantity++;
         Assert.False(reviewed.Accepts(reviewed, order));
     }
@@ -151,5 +158,25 @@ public sealed class RecoveryTests
         var appraisal = new PendingAction(ActionKind.Appraisal, Bow, 1, 4, 8, 100);
         Assert.True(appraisal.MatchesCount(3));
         Assert.False(appraisal.MatchesCount(5));
+    }
+
+    [Fact]
+    public void Five_bought_targets_never_restart_if_inventory_is_ignored_or_the_gains_are_hidden()
+    {
+        var order = new Order();
+        order.Add(Bow, 5, hq: false, source: SourcePreference.Buy);
+        var empty = new Dictionary<uint, int>();
+        var all = new Dictionary<uint, int> { [Bow] = 5 };
+        var checkpoint = OrderCheckpoint.Capture(order, empty, empty, empty, true, 8, DateTime.UnixEpoch);
+        var off = new RecoveryPreview(checkpoint, checkpoint.Compare(all, empty, empty, empty, empty), 8, 1000, new());
+        Assert.False(off.CanResume);
+        Assert.False(off.Accepts(off, order));
+        var on = off with { Settings = new() { StockInventory = true } };
+        Assert.False(on.CanResume);
+        var visible = on with { Items = checkpoint.Compare(all, empty, empty, all, empty) };
+        Assert.True(visible.Accepts(visible, order));
+        Assert.False(visible.Accepts(on, order));
+        Assert.False((on with { Items = checkpoint.Compare(all, all, empty, all, empty) }).CanResume);
+        Assert.False((off with { Items = checkpoint.Compare(all, empty, empty, all, empty) }).CanResume);
     }
 }

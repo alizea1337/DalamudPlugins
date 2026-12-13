@@ -147,12 +147,16 @@ internal sealed class RunPage : Page
                 var name = Plans.Catalog?.ItemName(item.Item) ?? L($"item {item.Item}");
                 Ui.Wrapped(L($"{item.Requested:N0} × {name} • {item.Held:N0} held ({item.High:N0} HQ) • gained {item.Gain:N0} ({item.HighGain:N0} HQ)"), Palette.Text);
             }
-            if (review.CountOwned) Ui.Wrapped(L("Your settings count finished items you already had."), Palette.Warn);
+            if (!review.Settings.StockInventory)
+                Ui.Wrapped(L("Turn on Inventory and crystals in General before resuming."), Palette.Warn);
+            else if (!review.CanResume)
+                Ui.Wrapped(L("Some gains are outside the stock you count. Move them to your bags or check your settings in General."), Palette.Warn);
+            if (review.Settings.CountFinishedItems) Ui.Wrapped(L("Your settings count finished items you already had."), Palette.Warn);
             Ui.Wrapped(L("Gains include any stock added since the start. Resuming checks the plan again with your current settings and leaves the queue untouched."));
             Ui.Wrapped(review.Budget > 0
                 ? L($"Approval starts a fresh vendor limit of {review.Budget:N0} gil, in addition to earlier purchases.")
                 : L("Approval allows new vendor purchases without a gil limit."), Palette.Warn);
-            if (Ui.Button(L("Approve and resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, enabled: Context.Recovery.Pending == null))
+            if (Ui.Button(L("Approve and resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, enabled: review.CanResume && Context.Recovery.Pending == null))
                 Services.Framework.RunOnFrameworkThread(() => Runs.Recover(review));
         }
         if (Ui.LinkButton(L("Forget saved progress"), Palette.Warn))

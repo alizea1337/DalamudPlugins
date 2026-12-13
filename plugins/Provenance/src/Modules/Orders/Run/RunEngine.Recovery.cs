@@ -61,8 +61,10 @@ internal sealed partial class RunEngine
         if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != core.Recovery.Owner
             || GameState.CurrentJob == 0 || GameState.AreaLoads.Loading || !Stock.BagsReady() || saved.Saddlebag && !Stock.SaddlebagLoaded()
             || plans.StockEverywhere(saved.Saddlebag) is not { } now) return null;
-        return new(saved, saved.Compare(now.All, now.Hq, now.Retainers), GameState.CurrentJob,
-            core.Config.Security.MaxGilPerRun, core.Config.Stock.CountFinishedItems);
+        var countedHigh = new Dictionary<uint, int>();
+        var counted = Stock.Snapshot(core.Config, countedHigh);
+        return new(saved, saved.Compare(now.All, now.Hq, now.Retainers, counted, countedHigh), GameState.CurrentJob,
+            core.Config.Security.MaxGilPerRun, PlanService.SettingsOf(core.Config));
     }
 
     public void Forget(OrderCheckpoint saved)
