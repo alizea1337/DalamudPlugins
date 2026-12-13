@@ -147,31 +147,14 @@ public class NavMoveTripPlannerTests
         }
         answer.SetResult(Ready(Straight(first.From, first.To)));
         Assert.True(driver.PlannedFor(owner, await worker, window, 26, out var reaim, inAir: false));
-        Assert.Same(latest, trip.Request);
+        Assert.Same(latest, reaim);
         Assert.Equal(first.To, trip.WayEnd);
         Assert.False(driver.Pathfinding);
         Assert.Equal(needsMount ? TripPhase.Mount : TripPhase.Walk, trip.Phase);
         Assert.False(driver.PlannedFor(owner, await worker, window, 27));
         var background = RoutePlanWindow.ForTrip(trip, 26);
         var pendingTiles = TripPlan.Fail("Still building the map.", retryable: true) with { NeedsTiles = true };
-        if (needsMount)
-        {
-            // The first worker started mounting. A second worker may only
-            // take over once the mount is actually available.
-            Assert.Null(reaim);
-            Assert.False(driver.PlannedFor(trip.Request, pendingTiles, background, 27));
-            var mounted = new TripSense(27.1, first.From, 0, true, false, false, false);
-            driver.Tick(new NavWorld(mounted, 132));
-            reaim = driver.Tick(new NavWorld(mounted with { Time = 27.2 }, 132)).Plan;
-            Assert.NotNull(reaim);
-            Assert.Equal(latest.To, reaim.To);
-            Assert.True(reaim.Mounted);
-        }
-        else
-        {
-            Assert.Same(latest, reaim);
-            Assert.True(driver.PlannedFor(trip.Request, pendingTiles, background, 27));
-        }
+        Assert.True(driver.PlannedFor(trip.Request, pendingTiles, background, 27));
         Assert.Same(trip, driver.Trip);
         Assert.False(trip.Over);
         maps.PendingWalk = null;

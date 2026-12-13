@@ -231,12 +231,12 @@ public sealed class TripDriver
 
     public bool Pathfinding => trip is { Phase: TripPhase.Planning or TripPhase.Replanning };
 
-    /// <summary>Protect a pending search or a transfer already under way when the destination moves.</summary>
+    /// <summary>Let a pending plan or the trip's own detour follow the new goal.</summary>
     internal bool KeepForRetarget(ulong? request, Vector3 goal, RouteFloor floor)
     {
         if (!request.HasValue || request != ActiveRequest) return false;
         if (Pathfinding) return true;
-        return floor == RouteFloor.Exact && trip is { KeepForRetarget: true } current
+        return floor == RouteFloor.Exact && trip is { HasOwnSnag: true } current
             && Vector3.Distance(current.Request.To, goal) <= RetargetReach;
     }
 
@@ -300,7 +300,7 @@ public sealed class TripDriver
             var movingTarget = sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
                 && off <= RetargetReach;
             if (movingTarget && running.DeferUntilTransferEnds(r)) return (GoResult.Retargeted, null);
-            if (movingTarget && running.Phase is TripPhase.StepAside or TripPhase.Replanning)
+            if (movingTarget && running.HasOwnSnag && running.Phase is TripPhase.StepAside or TripPhase.Replanning)
             {
                 // A step asks for the latest goal once it ends. While waiting for the
                 // map, update that goal. A released search can re-aim in PlannedFor.
@@ -310,10 +310,9 @@ public sealed class TripDriver
             if (movingTarget && running.Retarget(r.To, r.Range, r.Rise))
             {
                 var plan = running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving,
-                    Floor = RouteFloor.Exact, FloorHint = null, Occupied = r.Occupied };
-                running.UpdatePlanningRequest(plan);
-                // Keep following the current route. One worker finishes and checks the latest goal.
-                return (GoResult.Retargeted, running.QueryPending ? null : plan);
+                    Floor = RouteFloor.Exact, FloorHint = null, Occupied = running.HasOwnSnag ? r.Occupied : old.Occupied };
+                if (foundTarget || running.HasOwnSnag) running.UpdatePlanningRequest(plan);
+                return (GoResult.Retargeted, running.HasOwnSnag && running.QueryPending ? null : plan);
             }
         }
         if (!r.PreciseEnd && trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
@@ -360,8 +359,8 @@ public sealed class TripDriver
         }
         var oldGoal = !ReferenceEquals(current.Request, owner) && !ReachesLatest(plan, current.Request);
         var here = position ?? lastPosition ?? owner.From;
-        var leftStart = current.FollowingPreviousRoute && LeftGroundApproach(plan, here);
-        if (leftStart || oldGoal && (current.FollowingPreviousRoute || !UsefulApproach(plan, owner, current.Request, here)))
+        var leftStart = current.HasOwnSnag && current.FollowingPreviousRoute && LeftGroundApproach(plan, here);
+        if (leftStart || oldGoal && (current.HasOwnSnag && current.FollowingPreviousRoute || !UsefulApproach(plan, owner, current.Request, here, current.HasOwnSnag)))
         {
             current.CancelQuery();
             if (window.CanRetry(now)) reaim = current.Request;
@@ -401,11 +400,11 @@ public sealed class TripDriver
     }
 
     // Only follow an interim route if it can advance towards the moving goal.
-    private static bool UsefulApproach(TripPlan plan, TripRequest owner, TripRequest latest, Vector3 here)
+    private static bool UsefulApproach(TripPlan plan, TripRequest owner, TripRequest latest, Vector3 here, bool recovery)
     {
         if (plan.Failure != null || plan.Legs.Count == 0 || plan.Legs[^1].Points.Count == 0) return false;
         var end = plan.Legs[^1].Points[^1];
-        if (plan.Legs.Count == 1)
+        if (recovery && plan.Legs.Count == 1)
         {
             var leg = plan.Legs[0];
             if (leg.Kind == LegKind.Walk && (PathFollower.NearGround(here, end, Trip.EndArrive)

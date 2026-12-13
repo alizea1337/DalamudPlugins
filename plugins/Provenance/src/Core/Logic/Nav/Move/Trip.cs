@@ -468,8 +468,6 @@ public sealed partial class Trip
     internal bool SteppingOffShortcut => Phase == TripPhase.StepAside && asideForShortcut;
     internal bool WaitingForTransfer { get; private set; }
     private bool mountDeclined;
-    internal bool KeepForRetarget => QueryPending || mountDeclined || WaitingForTransfer || replanOnLanding
-        || Phase is not (TripPhase.Walk or TripPhase.Cruise) || ClimbingRamp;
     private bool ClimbingRamp => Phase == TripPhase.Cruise && legs[leg].Ramp is { } ramp && follower?.Next == ramp.End;
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
@@ -492,7 +490,7 @@ public sealed partial class Trip
     private bool queryQueued;
     private TripRequest? releasedQuery;
     internal bool QueryPending => queryQueued || releasedQuery != null;
-    internal bool WaitingForReplanMap => Phase == TripPhase.Replanning && queryQueued;
+    internal bool WaitingForReplanMap => HasOwnSnag && Phase == TripPhase.Replanning && queryQueued;
     internal bool SearchRunning => releasedQuery != null;
 
     internal void QueueQuery() => queryQueued = true;
@@ -536,13 +534,13 @@ public sealed partial class Trip
     // Keep the map wait and any restrictions from a retry, but plan to the
     // latest goal before releasing the query under that goal's identity.
     internal TripRequest MapDestination(TripRequest original)
-        => (queryQueued || SearchRunning && !ReferenceEquals(releasedQuery, request)
-            || Phase == TripPhase.StepAside && !asideForShortcut)
+        => (WaitingForReplanMap || SearchRunning && !ReferenceEquals(releasedQuery, request)
+            || HasOwnSnag && (queryQueued || Phase == TripPhase.StepAside && !asideForShortcut))
             ? request with { MayFly = request.MayFly && original.MayFly, WalkOff = request.WalkOff && original.WalkOff }
             : original;
 
     internal bool OwnsQuery(TripRequest owner) => !WaitingForTransfer
-        && (ReferenceEquals(owner, request) || ReferenceEquals(owner, releasedQuery));
+        && (ReferenceEquals(owner, request) || (Phase == TripPhase.Planning || HasOwnSnag) && ReferenceEquals(owner, releasedQuery));
 
     internal void UpdatePlanningRequest(TripRequest updated, RoutePlanWindow? window = null)
     {
@@ -745,7 +743,7 @@ public sealed partial class Trip
     // from the exit for the latest destination.
     internal bool DeferUntilTransferEnds(TripRequest latest)
     {
-        if (!WaitingForTransfer && !IsTransfer(Phase) && !ClimbingRamp) return false;
+        if (!HasOwnSnag || !(WaitingForTransfer || IsTransfer(Phase) || ClimbingRamp)) return false;
         UpdatePlanningRequest(latest);
         WaitingForTransfer = true;
         return true;
@@ -998,7 +996,7 @@ public sealed partial class Trip
     private bool StartOnFoot(double now)
     {
         if (legs[leg].Kind is not (LegKind.Walk or LegKind.Crossing)) return false;
-        mountDeclined = true;
+        if (HasOwnSnag) mountDeclined = true;
         Note = L("Continuing on foot.");
         StartLeg(now);
         return true;
@@ -2088,7 +2086,7 @@ public sealed partial class Trip
             {
                 // We can reach the old end before the follow-up search finishes.
                 // Hold its existing window and owner, without issuing a second query.
-                if (QueryPending)
+                if (HasOwnSnag && QueryPending)
                 {
                     Enter(TripPhase.Replanning, now, keepQuery: true);
                     return;
@@ -2219,7 +2217,7 @@ public sealed partial class Trip
             if (!keepQuery) CancelQuery();
         }
         // The old way can reach a link before the search for the new goal finishes.
-        else if (unfinishedRetarget.HasValue && IsTransfer(phase)) WaitingForTransfer = true;
+        else if (HasOwnSnag && unfinishedRetarget.HasValue && IsTransfer(phase)) WaitingForTransfer = true;
         if (phase is TripPhase.StepAside or TripPhase.Replanning) LedgeOutcome("a new way was worked out before it came down");
         Phase = phase;
         phaseSince = now;

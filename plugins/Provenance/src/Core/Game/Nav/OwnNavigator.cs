@@ -885,9 +885,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
             routeRevision = planningRevision;
         }
         if (driver.Trip is { TimeLimit: > 0 } trip && plan.Failure == null) Note($"time limit {trip.TimeLimit:0} s");
-        // An interim route is part of the same search. Do not grant a new
-        // deadline every time an older answer can move us a little closer.
-        if (reaim != null) StartPlanning(reaim, retry: true);
+        // Recovery shares its original search deadline, even when the target keeps moving.
+        if (reaim != null) StartPlanning(reaim, retry: live.HasOwnSnag);
         else if (!plan.WalkToLaunch && plan.Failure == null && driver.Trip is { WayEnd: { } end } t && Vector3.Distance(end, t.Request.To) is var off and > 1f)
             Note($"the way ends {off:0.0} yalms from the goal itself, as near as the map's ground reaches");
     }
