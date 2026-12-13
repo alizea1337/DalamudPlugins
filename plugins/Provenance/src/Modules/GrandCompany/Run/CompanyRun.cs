@@ -4,6 +4,7 @@ using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.GrandCompany.Game;
 using Provenance.Modules.GrandCompany.Logic;
@@ -52,7 +53,7 @@ internal sealed class CompanyRun : IActivity
     public int Delivered { get; private set; }
     public CompanyReceipt? LastReceipt { get; private set; }
     public void ForgetReceipt() => LastReceipt = null;
-    public int Total => plan?.Requests.Count ?? 0;
+    public int Total => plan?.Total ?? 0;
     /// <summary>The supply and provisioning requests the run hands in, in its order.</summary>
     public IReadOnlyList<CompanyRequest> Requests => plan?.Pending ?? [];
 
@@ -233,7 +234,10 @@ internal sealed class CompanyRun : IActivity
         }
         remember(live);
         plan ??= new CompanyPlan(live, selection, CompanyMissions.Progress);
+        var skipped = plan.CappedJobs.Count;
         var decision = plan.Next(live, CompanyOfficer.Stock, prepared, CompanyOfficer.SealBonus(), CompanyMissions.SealRoom());
+        foreach (var job in plan.CappedJobs.Skip(skipped))
+            Note($"Skipped hand-in for job {job} after reaching maximum level.");
         switch (decision.Step)
         {
             case CompanyStep.HandIn:
@@ -260,8 +264,16 @@ internal sealed class CompanyRun : IActivity
     private static bool InDuty => Services.Condition[ConditionFlag.BoundByDuty] || Services.Condition[ConditionFlag.BoundByDuty56]
         || Services.Condition[ConditionFlag.BoundByDuty95];
 
-    private string Completion() => Total == 0 ? L("No selected missions are outstanding today.")
-        : L($"{Delivered} handed in. All selected missions are complete.");
+    private string Completion()
+    {
+        if (plan?.CappedJobs is { Count: > 0 } capped)
+        {
+            var jobs = string.Join(", ", capped.Select(job => ClassJobs.Abbreviation(job)));
+            return L($"{Delivered} handed in. Skipped jobs that reached maximum level ({jobs}). Their items stay in your bags.");
+        }
+        return Total == 0 ? L("No selected missions are outstanding today.")
+            : L($"{Delivered} handed in. All selected missions are complete.");
+    }
 
     public void Pause()
     {

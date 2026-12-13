@@ -1819,6 +1819,8 @@
  "No recipe for {0} as {1}; craft it yourself, then resume.": "Kein Rezept für {0} als {1}; stelle es selbst her und setze dann fort.",
  "No recorded place to stand is known for this fish.": "Für diesen Fisch ist kein aufgezeichneter Standort bekannt.",
  "No saved gearset": "Kein gespeichertes Ausrüstungsset",
+ "HQ": "HQ",
+ "{0} handed in. Skipped jobs that reached maximum level ({1}). Their items stay in your bags.": "{0} abgegeben. Jobs, die die Höchststufe erreicht haben ({1}), wurden übersprungen. Ihre Gegenstände bleiben in deinem Inventar.",
  "No selected missions are outstanding today.": "Heute stehen keine gewählten Missionen aus.",
  "No spearfishing node showed up at {0}; {1}.": "Bei {0} ist kein Speerfischerplatz aufgetaucht; {1}.",
  "No stamp-eligible recipes available.": "Keine Rezepte mit Stempeln verfügbar.",

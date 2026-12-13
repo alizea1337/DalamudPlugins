@@ -69,6 +69,9 @@ public sealed class CompanyPlan
 
     internal IReadOnlyList<CompanyRequest> Pending { get; private set; } = [];
     private readonly HashSet<uint> confirmed = new();
+    private readonly List<uint> cappedJobs = [];
+    internal IReadOnlyList<uint> CappedJobs => cappedJobs;
+    internal int Total => Requests.Count - cappedJobs.Count;
     private readonly CompanySelection selection;
     private readonly Func<uint, CompanyLevel>? levels;
 
@@ -104,12 +107,18 @@ public sealed class CompanyPlan
         var pending = new List<CompanyRequest>();
         foreach (var expected in Requests)
         {
-            if (confirmed.Contains(expected.JobId)) continue;
+            if (confirmed.Contains(expected.JobId) || cappedJobs.Contains(expected.JobId)) continue;
             var request = live.Requests.FirstOrDefault(r => r.JobId == expected.JobId);
             if (request == null) continue; // Already handed in, including by the player.
             if (request.ItemId != expected.ItemId || request.Quantity != expected.Quantity || request.Bonus != expected.Bonus)
                 return new(CompanyStep.Changed, []);
-            if (Selected(request)) pending.Add(request); // Preparation can bring a job to its level cap.
+            if (levels != null)
+            {
+                var job = levels(request.JobId);
+                if (selection.Levelling && job.Capped) cappedJobs.Add(request.JobId);
+                if (!selection.Includes(request, job)) continue;
+            }
+            pending.Add(request);
         }
 
         var forecast = CompanyForecast.Build(pending, levels ?? (_ => default), stock, selection, bonus, room);

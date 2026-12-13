@@ -70,7 +70,7 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
             if (Run.Total > 0 && Run.Active) Ui.Muted(L($"{Run.Delivered} handed in this run"));
             if (Run.LastReceipt is { } receipt && Plans.Catalog is { } catalog)
             {
-                var item = catalog.ItemName(receipt.Request.ItemId) + (receipt.HighQuality ? " HQ" : "");
+                var item = catalog.ItemName(receipt.Request.ItemId) + (receipt.HighQuality ? " " + L("HQ") : "");
                 var count = receipt.Request.Quantity;
                 Ui.Wrapped(receipt.Seals is { } seals
                     ? L($"Last hand-in • {count} × {item} • {seals:N0} seals received")
@@ -214,7 +214,7 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
     private static string RewardText(CompanyEstimate estimate, bool highQuality)
     {
         var reward = estimate.Reward(highQuality);
-        var quality = highQuality ? "HQ" : L("Normal quality");
+        var quality = highQuality ? L("HQ") : L("Normal quality");
         var exp = estimate.Job.Capped ? L("At maximum level")
             : reward.LevelPercent is { } percent ? L($"{reward.Experience:N0} EXP ({percent:N1}% of a full level)")
             : L($"{reward.Experience:N0} EXP");

@@ -32,8 +32,11 @@ internal sealed record CompanyReceipt(CompanyRequest Request, bool HighQuality, 
 
 /// <summary>Track the exact stack and seal balance across the one Deliver click.</summary>
 internal sealed record CompanyHandIn(CompanyRequest Request, bool HighQuality, int Before, uint HeldBefore,
-    int Bonus, long ReceiptBy)
+    int Bonus)
 {
+    private long? sealsBy;
+    public bool WaitingForSeals => sealsBy.HasValue;
+
     public CompanyReceipt? Verify(CompanyDay day, int inBags, uint? held, long milliseconds)
     {
         if (day.Requests.Any(r => r.JobId == Request.JobId) || inBags > Before - Request.Quantity) return null;
@@ -43,8 +46,9 @@ internal sealed record CompanyHandIn(CompanyRequest Request, bool HighQuality, i
             if (change == expected.Truncated || change == expected.Rounded)
                 return new(Request, HighQuality, change, day);
         }
-        // The officer and bags already agree. A late balance can only affect the receipt.
-        return milliseconds < ReceiptBy ? null : new(Request, HighQuality, null, day);
+        // The list and bags can lag behind the click. Only their first agreement starts the balance wait.
+        sealsBy ??= milliseconds + 2000;
+        return milliseconds < sealsBy ? null : new(Request, HighQuality, null, day);
     }
 }
 

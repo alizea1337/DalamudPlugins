@@ -36,7 +36,7 @@ internal sealed class GrandCompanyModule : IModule, IFrameObserver, IClassExperi
         var estimate = new CompanyEstimate(request, CompanyOfficer.Stock(request.ItemId), progress,
             CompanyOfficer.SealBonus(), selection.PreferNormal);
         var reward = estimate.Expected;
-        var item = catalog.ItemName(request.ItemId) + (estimate.HighQuality ? " HQ" : "");
+        var item = catalog.ItemName(request.ItemId) + (estimate.HighQuality ? " " + L("HQ") : "");
         var text = reward.LevelPercent is { } percent
             ? L($"Your last visit showed a Grand Company request for {request.Quantity} × {item} worth {reward.Experience:N0} EXP ({percent:N1}% of a full level).")
             : L($"Your last visit showed a Grand Company request for {request.Quantity} × {item} worth {reward.Experience:N0} EXP.");

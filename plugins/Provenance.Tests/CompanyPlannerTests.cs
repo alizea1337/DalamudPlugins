@@ -38,6 +38,27 @@ public class CompanyPlannerTests
         Assert.Equal(CompanyStep.Prepare, plan.Next(Day(Carpenter), _ => 0, false).Step);
         level = Capped;
         Assert.Equal(CompanyStep.Done, plan.Next(Day(Carpenter, Miner), _ => 99, true).Step);
+        Assert.Equal([Carpenter.JobId], plan.CappedJobs);
+        Assert.Equal(0, plan.Total);
+        Assert.Empty(plan.Pending);
+    }
+
+    [Fact]
+    public void Rechecking_a_capped_job_does_not_shrink_the_total_twice_or_drop_a_confirmed_hand_in()
+    {
+        var level = Learning;
+        var plan = new CompanyPlan(Day(Carpenter, Miner, Fisher), All with { Levelling = true },
+            id => id == Fisher.JobId ? Learning : level);
+        plan.Confirm(Carpenter.JobId);
+        level = Capped;
+        for (var i = 0; i < 2; i++)
+        {
+            var next = plan.Next(Day(Carpenter, Miner, Fisher), _ => 99, true);
+            Assert.Equal(CompanyStep.HandIn, next.Step);
+            Assert.Equal(Fisher, Assert.Single(next.Requests));
+            Assert.Equal([Miner.JobId], plan.CappedJobs);
+            Assert.Equal(2, plan.Total);
+        }
     }
 
     [Fact]
@@ -124,12 +145,23 @@ public class CompanyPlannerTests
     [Fact]
     public void Neither_seals_nor_a_stale_row_alone_confirms_a_hand_in()
     {
-        var proof = new CompanyHandIn(Carpenter, true, 3, 500, 10, 2000);
+        var proof = new CompanyHandIn(Carpenter, true, 3, 500, 10);
         Assert.Null(proof.Verify(Day(Carpenter), 2, 1160, 2500));
         Assert.Null(proof.Verify(Day(), 3, 1160, 2500));
         Assert.Null(proof.Verify(Day(), 2, 500, 1999));
         Assert.Equal(660u, proof.Verify(Day(), 2, 1160, 1999)?.Seals);
         Assert.True(proof.Verify(Day(), 2, 1160, 1999)?.HighQuality);
+    }
+
+    [Fact]
+    public void A_delayed_officer_list_still_allows_two_seconds_for_the_seal_balance()
+    {
+        var proof = new CompanyHandIn(Carpenter, true, 1, 500, 0);
+        Assert.Null(proof.Verify(Day(Carpenter), 0, 500, 3000));
+        Assert.Null(proof.Verify(Day(), 1, 500, 4000));
+        Assert.Null(proof.Verify(Day(), 0, 500, 5000));
+        Assert.Null(proof.Verify(Day(), 0, 500, 6999));
+        Assert.Equal(600u, proof.Verify(Day(), 0, 1100, 7000)?.Seals);
     }
 
     [Theory]
@@ -139,8 +171,10 @@ public class CompanyPlannerTests
     [InlineData(1101)]
     public void A_late_or_unrelated_seal_change_yields_an_unconfirmed_payout_without_retrying(int held)
     {
-        var proof = new CompanyHandIn(Carpenter, true, 1, 500, 0, 2000);
-        var receipt = proof.Verify(Day(), 0, (uint)held, 2000);
+        var proof = new CompanyHandIn(Carpenter, true, 1, 500, 0);
+        Assert.Null(proof.Verify(Day(), 0, (uint)held, 2000));
+        Assert.Null(proof.Verify(Day(), 0, (uint)held, 3999));
+        var receipt = proof.Verify(Day(), 0, (uint)held, 4000);
         Assert.NotNull(receipt);
         Assert.Null(receipt.Seals);
         var plan = new CompanyPlan(Day(Carpenter), All, _ => Learning);
@@ -153,8 +187,24 @@ public class CompanyPlannerTests
     [InlineData(226)]
     public void Both_roundings_of_the_allowance_are_valid_receipts(int change)
     {
-        var proof = new CompanyHandIn(Carpenter with { Seals = 205 }, false, 1, 500, 10, 2000);
+        var proof = new CompanyHandIn(Carpenter with { Seals = 205 }, false, 1, 500, 10);
         Assert.Equal((uint)change, proof.Verify(Day(), 0, 500u + (uint)change, 1000)?.Seals);
+    }
+
+    [Fact]
+    public void Officer_visits_survive_the_Dalamud_config_round_trip()
+    {
+        const ulong character = ulong.MaxValue - 10;
+        var day = Day(Carpenter, Miner) with { Reset = DateTimeOffset.UnixEpoch.AddDays(2).AddHours(20) };
+        var cache = new Dictionary<ulong, CompanyDay> { [character] = day, [20] = day with { Requests = [] } };
+        var restored = DalamudConfigJson.Reload(cache);
+        var now = day.Reset.ToUnixTimeSeconds() - 1;
+        var visit = Assert.IsType<CompanyDay>(CompanyDay.Recall(restored, character, day.Company, now));
+        Assert.Equal(day.Reset, visit.Reset);
+        Assert.Equal([Carpenter, Miner], visit.Requests);
+        Assert.Empty(CompanyDay.Recall(restored, 20, day.Company, now)!.Requests);
+        Assert.Null(CompanyDay.Recall(DalamudConfigJson.Reload(new Dictionary<ulong, CompanyDay>()), character, day.Company, now));
+        Assert.Null(CompanyDay.Recall(null, character, day.Company, now));
     }
 
     [Fact]

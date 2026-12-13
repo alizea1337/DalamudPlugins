@@ -156,7 +156,10 @@ internal sealed unsafe partial class CompanyOfficer
                 if (day == null) return;
                 if (day.Company != company || day.Reset != allowance) { Fail(L("The officer's delivery list changed.")); return; }
                 if (submitted == null || InventoryManager.Instance() == null) return;
+                var waiting = submitted.WaitingForSeals;
                 Receipt = submitted.Verify(day, GameState.BagCount(request.ItemId, hq), CompanyMissions.SealBalance()?.Held, Environment.TickCount64);
+                // Even a list arriving just before the officer timeout gets its one balance wait.
+                if (!waiting && submitted.WaitingForSeals) deadline = deadline.AddSeconds(2);
                 if (Receipt == null) return;
                 ReleaseHold();
                 Enter(Step.Delivered, L($"Delivered {itemName}"));
@@ -299,7 +302,7 @@ internal sealed unsafe partial class CompanyOfficer
         if (result == SealCheck.Full) { SealsToSpend = spend; cap = true; Leave(); return; }
         var button = ((AddonGrandCompanySupplyReward*)reward)->DeliverButton;
         if (!Interact.ButtonReady(button)) return;
-        submitted = new(expected, hq, before, balance.Value.Held, bonus, Environment.TickCount64 + 2000);
+        submitted = new(expected, hq, before, balance.Value.Held, bonus);
         button->ClickAddonButton(reward);
         Enter(Step.Verify, L($"Waiting for the officer to confirm {itemName}"));
     }
