@@ -61,6 +61,12 @@ internal static class JumpRoutes
 {
     public const uint FirstRow = 2162688;
 
+    /// <summary>
+    /// Whether climbs run at all. Off until a movement model and our own navigation replace the recorded routes (owner, 2026-12-13):
+    /// meanwhile every puzzle is left to the player and the setting is hidden.
+    /// </summary>
+    public static bool ClimbReady => false;
+
     /// <summary>The Adventure row of a vista by grindless's number (the sheet's row index plus one).</summary>
     public static uint Row(int number) => FirstRow + (uint)number - 1;
 

@@ -199,7 +199,9 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         return VistaTour.Next(book.Entries, book.Now, core.Config.Security.MaxRunMinutes, Services.ClientState.TerritoryType, tour, LeftToPlayer);
     }
 
-    private bool LeftToPlayer(uint id) => JumpRoutes.NeedsPuzzle(id) && (!core.Config.Sightseeing.ClimbJumpPuzzles || JumpRoutes.For(id) == null);
+    private bool Climbs => JumpRoutes.ClimbReady && core.Config.Sightseeing.ClimbJumpPuzzles;
+
+    private bool LeftToPlayer(uint id) => JumpRoutes.NeedsPuzzle(id) && (!Climbs || JumpRoutes.For(id) == null);
 
     /// <summary>The vista under way, or null.</summary>
     public Vista? Target => target;
@@ -242,7 +244,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         target = entry.Spot;
         visit = null;
         var sightseeing = core.Config.Sightseeing;
-        route = sightseeing.FinishVistas && sightseeing.ClimbJumpPuzzles ? JumpRoutes.For(spot.Id) : null;
+        route = sightseeing.FinishVistas && Climbs ? JumpRoutes.For(spot.Id) : null;
         climb = paused = null;
         climbed = false;
         Failed = false;
@@ -510,9 +512,11 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         _ => (Navigator.CantMove ?? L($"Provenance couldn't move the character, so the climb to {spot.Name} stopped."), false),
     };
 
-    private string PuzzleLeftToYou(Vista spot) => JumpRoutes.For(spot.Id) == null
-        ? L($"{spot.Name} needs a jump puzzle Provenance has no route for. Climb up yourself and use {spot.Emote} in the spot.")
-        : L($"{spot.Name} sits at the top of a jump puzzle. Climb up yourself (or turn on climbing jump puzzles), then use {spot.Emote}.");
+    private string PuzzleLeftToYou(Vista spot) => !JumpRoutes.ClimbReady
+        ? L($"{spot.Name} sits at the top of a jump puzzle. Climb up yourself, then use {spot.Emote} in the spot.")
+        : JumpRoutes.For(spot.Id) == null
+            ? L($"{spot.Name} needs a jump puzzle Provenance has no route for. Climb up yourself and use {spot.Emote} in the spot.")
+            : L($"{spot.Name} sits at the top of a jump puzzle. Climb up yourself (or turn on climbing jump puzzles), then use {spot.Emote}.");
 
     /// <summary>The last steps, once the trip has arrived: everything is read fresh each frame.</summary>
     private void Visit(Vista spot)

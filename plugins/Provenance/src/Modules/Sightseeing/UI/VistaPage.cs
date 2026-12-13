@@ -113,7 +113,7 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
             Config.Sightseeing.FinishVistas = finish;
             Config.Save();
         }
-        using (var drawn = Ui.Reveal(Config.Sightseeing.FinishVistas, Ui.Last))
+        using (var drawn = Ui.Reveal(Config.Sightseeing.FinishVistas && JumpRoutes.ClimbReady, Ui.Last))
         {
             if (drawn)
             {
