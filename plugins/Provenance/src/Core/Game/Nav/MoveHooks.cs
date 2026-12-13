@@ -104,6 +104,12 @@ internal sealed unsafe class MoveHooks : IDisposable
     /// <summary>Movement input that was there before ours, since <see cref="Enable"/>: whose it looked like.</summary>
     public InputSeen Input { get; private set; }
 
+    /// <summary>
+    /// The game read turning input of its own since <see cref="Enable"/> (A and D turn the character with the "Standard" movement
+    /// type, and our input never turns): only a direct drive treats it as the player taking over, a trip's own turns are left alone.
+    /// </summary>
+    public bool Turned { get; private set; }
+
     /// <summary>The game's frame on which our input was last put in.</summary>
     public uint InjectedFrame { get; private set; }
 
@@ -213,6 +219,7 @@ internal sealed unsafe class MoveHooks : IDisposable
         if (!Ready) return;
         Fault = null;
         Input = InputSeen.None;
+        Turned = false;
         move = false;
         walk!.Enable();
         fly!.Enable();
@@ -275,6 +282,7 @@ internal sealed unsafe class MoveHooks : IDisposable
         {
             // The game reads input in more than one pass; only the plain one is ours to fill.
             if (additive != 0) return;
+            if (*sumTurnLeft != 0) Turned = true;
             if (*sumLeft != 0 || *sumForward != 0)
             {
                 Noticed();
@@ -355,6 +363,25 @@ internal sealed unsafe class MoveHooks : IDisposable
             if (input->IsInputIdDown(id)) return true;
         var pad = input->GamepadInputs;
         return Math.Abs(pad.LeftStickX) > StickDeadZone || Math.Abs(pad.LeftStickY) > StickDeadZone;
+    }
+
+    /// <summary>The inputs that turn or lift the character without moving it: the turn keys, Jump, both mouse buttons held to run.</summary>
+    private static readonly InputId[] TurnInputs = { InputId.MOVE_LEFT, InputId.MOVE_RIGHT, InputId.JUMP, InputId.MOVE_AND_STEER };
+
+    /// <summary>
+    /// The player turns or jumps right now, which the movement hooks never see as movement: a turn key, Jump, the right mouse
+    /// button (dragging it turns the character with the camera), or auto-run (FFXIVClientStructs' <c>UIInputData</c> and
+    /// <c>InputManager</c>). For a direct drive, whose caller turns and jumps the character itself. Framework thread.
+    /// </summary>
+    public static bool PlayerTurnsOrJumps()
+    {
+        if (InputManager.IsAutoRunning()) return true;
+        var ui = UIModule.Instance();
+        var input = ui == null ? null : ui->GetUIInputData();
+        if (input == null) return false;
+        foreach (var id in TurnInputs)
+            if (input->IsInputIdDown(id)) return true;
+        return (input->CursorInputs.MouseButtonHeldFlags & MouseButtonFlags.RBUTTON) != 0;
     }
 
     /// <summary>The heading the game's input is seen from: the camera's with "Legacy" movement, else the character's.</summary>

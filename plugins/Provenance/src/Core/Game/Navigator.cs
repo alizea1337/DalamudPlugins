@@ -121,13 +121,16 @@ internal static class Navigator
     /// <param name="move">False holds the drive without moving (between steps), so the player's own input is still noticed.</param>
     public static bool Drive(float heading, bool walk, bool move = true) => own?.Drive(heading, walk, move) ?? false;
 
-    /// <summary>Turns the standing character to face a heading on the spot, for a direct-drive caller (not during a trip).</summary>
+    /// <summary>Why the direct drive stopped by itself, for the caller's message (<see cref="DriveStop.Unavailable"/> without a navigator).</summary>
+    public static DriveStop DriveStopped => own?.DriveStopped ?? DriveStop.Unavailable;
+
+    /// <summary>Turns the standing character to face a heading on the spot, for a direct-drive caller: only after this frame's <see cref="Drive"/> succeeded.</summary>
     public static bool Face(float heading) => own?.Face(heading) ?? false;
 
     /// <summary>Lets go of a direct drive at once; call it on every way out of the caller's steps.</summary>
     public static void Release() => own?.ReleaseDrive();
 
-    /// <summary>Presses Jump for a direct-drive caller (not during a trip), only when the game says it can be used now.</summary>
+    /// <summary>Presses Jump for a direct-drive caller (only after this frame's <see cref="Drive"/> succeeded), when the game says it can be used now.</summary>
     public static bool Jump() => own?.PressJump() ?? false;
 
     /// <summary>The walking path (no flying) between two points, worked out in the background; null when it can't be asked.</summary>
@@ -173,4 +176,22 @@ internal static class Navigator
 
     /// <summary>The time model a trip asked now in a zone is planned with (Sprint, Jog).</summary>
     public static TripTimeModel TripTimesIn(uint zone) => own?.TripTimesIn(zone) ?? TripTimeModel.Starting;
+}
+
+/// <summary>Why a direct drive stopped by itself (<see cref="Navigator.DriveStopped"/>).</summary>
+internal enum DriveStop
+{
+    None,
+    /// <summary>The player's own movement, turning, jumping or walk toggle.</summary>
+    Player,
+    /// <summary>Movement input from something else (another plugin).</summary>
+    Other,
+    /// <summary>One of the navigator's own trips runs or took over.</summary>
+    Trip,
+    /// <summary>The caller missed a frame (or more): its timing is stale.</summary>
+    Lapsed,
+    /// <summary>The movement override failed.</summary>
+    Fault,
+    /// <summary>The movement hooks are missing.</summary>
+    Unavailable,
 }

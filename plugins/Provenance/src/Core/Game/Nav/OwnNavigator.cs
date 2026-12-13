@@ -273,8 +273,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
         float rise = 0)
     {
         if (disposed) return false;
-        // A trip takes over from a direct drive (its caller has let go or is about to).
-        drive = null;
+        // A trip takes over from a direct drive: a caller still steering is told on its next ask.
+        if (drive != null) Interrupt(DriveStop.Trip, "a trip took over");
         RestoreWalking();
         if (Services.Objects.LocalPlayer is not { } me)
         {
@@ -354,8 +354,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         CancelPlanning();
         driver.Stop(now: Now);
         NoteTimes();
-        drive = null;
-        driveInterrupted = false;
+        if (drive != null) Interrupt(DriveStop.Trip, "the navigator was stopped");
         Release();
     }
 
@@ -433,7 +432,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         catch (Exception e)
         {
             Services.Log.Error(e, "Provenance's navigation failed");
-            drive = null;
+            if (drive != null) Interrupt(DriveStop.Fault, "the navigation ran into an error");
             End(new NavFailure(L("Provenance's navigation ran into an error (the log has it); stopped.")));
         }
     }
@@ -1176,27 +1175,44 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     // ---- Direct drive: a caller steers straight along a heading, while no trip of the navigator's own runs ----
 
-    /// <summary>A drive not asked for again within this long is let go, whatever the frames say.</summary>
-    public const double DriveTimeout = 0.5;
-
     private readonly record struct DriveAsk(float Heading, bool Walk, bool Move, uint Frame, double At);
 
     private DriveAsk? drive;
-    private bool driveFresh, driveInterrupted;
-    private bool? walkBefore;
+    private bool driveFresh;
+    private bool? walkBefore, walkSet;
+
+    /// <summary>Why the direct drive stopped by itself (<see cref="DriveStop.None"/> while it runs or after <see cref="ReleaseDrive"/>).</summary>
+    public DriveStop DriveStopped { get; private set; }
 
     /// <summary>
     /// Steers the character along <paramref name="heading"/> (the game's rotation, radians) this frame and the next, through
     /// the same input hooks a trip uses, at walking pace when <paramref name="walk"/>; with <paramref name="move"/> false it holds
     /// the drive without moving (the hooks stay on, so the player's own input is still noticed). The caller asks again every frame: a
-    /// drive not asked for on this frame or the one before (or for <see cref="DriveTimeout"/>) is let go by itself, so a
+    /// drive not asked for on this frame or the one before (or for <see cref="DriveLapse.Timeout"/>) is let go by itself, so a
     /// caller that stops being ticked can't leave the character running. False, and nothing moves, while a trip runs, when
-    /// the hooks are missing, or after the player's own movement (or a hook fault) took over, until <see cref="ReleaseDrive"/>.
-    /// Framework thread.
+    /// the hooks are missing, or once the drive stopped by itself (<see cref="DriveStopped"/>: the player's own movement, turning
+    /// or jumping, a hook fault, a trip, or an ask missed), until <see cref="ReleaseDrive"/>. Framework thread.
     /// </summary>
     public bool Drive(float heading, bool walk, bool move = true)
     {
-        if (disposed || driver.Busy || driveInterrupted || !hooks.Ensure()) return false;
+        if (disposed || DriveStopped != DriveStop.None) return false;
+        // Also checked here: when the navigator itself skipped frames, the stale ask must not be renewed as if nothing happened.
+        if (drive is { } old && DriveLapse.Lapsed(old.Frame, old.At, MoveHooks.Frame, Now))
+        {
+            Interrupt(DriveStop.Lapsed, "not asked for again");
+            return false;
+        }
+        if (driver.Busy)
+        {
+            if (drive != null) Interrupt(DriveStop.Trip, "a trip runs");
+            else DriveStopped = DriveStop.Trip;
+            return false;
+        }
+        if (!hooks.Ensure())
+        {
+            DriveStopped = DriveStop.Unavailable;
+            return false;
+        }
         if (drive == null)
         {
             driveFresh = true;
@@ -1206,27 +1222,41 @@ internal sealed unsafe class OwnNavigator : IDisposable
         return true;
     }
 
+    /// <summary>The direct drive is asked for on this frame and has not stopped: a caller may face and jump.</summary>
+    private bool Driving => drive is { } ask && DriveStopped == DriveStop.None && ask.Frame == MoveHooks.Frame && !driver.Busy;
+
     /// <summary>Lets go of a direct drive at once (never a trip's steering), the walking toggle as the player had it.</summary>
     public void ReleaseDrive()
     {
-        driveInterrupted = false;
+        DriveStopped = DriveStop.None;
         if (drive == null) return;
         drive = null;
         Note("direct drive released");
         if (!driver.Busy) Release();
     }
 
-    /// <summary>Presses Jump for a direct-drive caller (only while no trip runs), as a trip does: only when the game says it can be used now.</summary>
-    public bool PressJump() => !disposed && !driver.Busy && Press(TripPress.Jump);
+    /// <summary>
+    /// Presses Jump for a direct-drive caller, as a trip does: only while the drive is asked for this frame and has not stopped,
+    /// and only when the game says Jump can be used now.
+    /// </summary>
+    public bool PressJump() => !disposed && Driving && Press(TripPress.Jump);
+
+    /// <summary>The drive stops by itself; the caller learns why on its next ask, and it stays stopped until <see cref="ReleaseDrive"/>.</summary>
+    private void Interrupt(DriveStop why, string text)
+    {
+        drive = null;
+        DriveStopped = why;
+        Note($"direct drive stopped: {text}");
+    }
 
     /// <summary>A frame of the direct drive, when one is asked for: false lets the hooks go.</summary>
     private bool TickDrive()
     {
         if (drive is not { } ask) return false;
-        if (MoveHooks.Frame - ask.Frame > 1 || Now - ask.At > DriveTimeout)
+        if (DriveLapse.Lapsed(ask.Frame, ask.At, MoveHooks.Frame, Now))
         {
-            drive = null;
-            Note("direct drive let go: not asked for again");
+            // A caller that missed a frame has stale timing (a run-up, a flight): it must not carry on as if nothing happened.
+            Interrupt(DriveStop.Lapsed, "not asked for again");
             return false;
         }
         if (driveFresh)
@@ -1235,11 +1265,15 @@ internal sealed unsafe class OwnNavigator : IDisposable
             driveFresh = false;
             hooks.Enable(config.Navigation.TurnCamera);
         }
-        else if (hooks.Input != InputSeen.None || hooks.Fault != null)
+        else if (hooks.Fault != null)
         {
-            drive = null;
-            driveInterrupted = true;
-            Note($"direct drive stopped: {(hooks.Fault != null ? $"the movement override failed ({hooks.Fault})" : $"{hooks.Input} input took over")}");
+            Interrupt(DriveStop.Fault, $"the movement override failed ({hooks.Fault})");
+            return false;
+        }
+        else if (hooks.Input != InputSeen.None || hooks.Turned || MoveHooks.PlayerTurnsOrJumps() || WalkToggledByPlayer())
+        {
+            Interrupt(hooks.Input == InputSeen.Other ? DriveStop.Other : DriveStop.Player,
+                hooks.Input != InputSeen.None ? $"{hooks.Input} input took over" : "the player turned, jumped or changed walking");
             return false;
         }
         else if (!hooks.Active) hooks.Enable(config.Navigation.TurnCamera);
@@ -1250,13 +1284,15 @@ internal sealed unsafe class OwnNavigator : IDisposable
     }
 
     /// <summary>
-    /// Turns the standing character to face <paramref name="heading"/> on the spot, for a direct-drive caller (never during a trip),
-    /// with the game's own <c>GameObject.SetRotation</c> (FFXIVClientStructs): the movement input is seen from the character's
-    /// rotation, so a step that starts facing away would back-pedal. The local player is looked up fresh. Framework thread.
+    /// Turns the standing character to face <paramref name="heading"/> on the spot, for a direct-drive caller (only while its drive
+    /// is asked for this frame and has not stopped), with the game's own <c>GameObject.SetRotation</c> (FFXIVClientStructs): the
+    /// movement input is seen from the character's rotation, so a step that starts facing away would back-pedal. The rotation is
+    /// not put back on release: the character faces where the drive last turned it, as after any walk. The local player is looked
+    /// up fresh. Framework thread.
     /// </summary>
     public bool Face(float heading)
     {
-        if (disposed || driver.Busy) return false;
+        if (disposed || !Driving) return false;
         var me = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.GetLocalPlayer();
         if (me == null) return false;
         me->SetRotation(heading);
@@ -1270,14 +1306,26 @@ internal sealed unsafe class OwnNavigator : IDisposable
         if (control == null) return;
         walkBefore ??= control->IsWalking;
         if (control->IsWalking != walk) control->IsWalking = walk;
+        walkSet = walk;
     }
 
+    /// <summary>The walk toggle is no longer what the drive set: the player changed it (their input, so the drive stops).</summary>
+    private bool WalkToggledByPlayer()
+    {
+        if (walkSet is not { } set) return false;
+        var control = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.Instance();
+        return control != null && control->IsWalking != set;
+    }
+
+    /// <summary>Puts the player's walk toggle back, unless they changed it themselves since the drive set it.</summary>
     private void RestoreWalking()
     {
+        var set = walkSet;
+        walkSet = null;
         if (walkBefore is not { } before) return;
         walkBefore = null;
         var control = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.Instance();
-        if (control != null) control->IsWalking = before;
+        if (control != null && (set is not { } ours || control->IsWalking == ours)) control->IsWalking = before;
     }
 
     private double Now => clock.Elapsed.TotalSeconds;
@@ -1301,6 +1349,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         driver.Stop(now: Now);
         disposed = true;
         drive = null;
+        DriveStopped = DriveStop.None;
         RestoreWalking();
         hooks.Dispose();
         try { running?.UnregisterFunc(); }
