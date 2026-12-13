@@ -293,6 +293,9 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     /// <summary>Before shaping only. On an ordinary shortened walk the only pins are both ends of these stretches.</summary>
     internal IReadOnlyList<int>? ShortcutStarts { get; init; }
 
+    /// <summary>After shaping, the second and later bends of each sharp ridden turn that includes a shortcut join.</summary>
+    internal IReadOnlySet<int> ShortcutBends { get; init; } = NoPins;
+
     /// <summary>The first air corner pinned only to retain the departure direction, safe to leave behind on rejoining.</summary>
     internal Vector3? FirstDirection { get; init; }
 
@@ -972,13 +975,15 @@ public static class TripPlanner
         if (onFoot) primary ??= PrimaryWalk();
         // Price the walk that will be taken. Secondary ways retain their via point and link walks
         // their exact approaches, so neither can assume these savings. Keep costs for forced detours.
-        var walkCost = primary?.Legs is [{ ShortcutStarts: not null } cut] ? cut.Length : routingCost;
-        if (links is { Count: > 0 } && primary != null && !crossesRepeatedSpot)
+        var walkCost = routingCost;
+        var originalCeiling = routingCost + LeewayYalms(routingCost);
+        var ceiling = originalCeiling;
+        if (links is { Count: > 0 } && !crossesRepeatedSpot && primary?.Legs is [{ ShortcutStarts: not null } cut])
         {
-            // This bounds the search, not the score. A slow run or mounting can take longer than
-            // even the original detour at the map's standard speed. A quicker lift must still be tried.
-            var timed = model.Estimate(primary, r).Seconds * NavFilter.RunSpeed + primary.StuckYalms;
-            walkCost = MathF.Max(walkCost, timed);
+            // Link costs use the map's standard run speed. A slower runner can still save time on a lift.
+            walkCost = MathF.Max(cut.Length, model.Estimate(primary, r).Seconds * NavFilter.RunSpeed);
+            // Only a faster lift justifies looking beyond the original search limit.
+            ceiling = walkCost < routingCost ? walkCost + LeewayYalms(walkCost) : MathF.Max(ceiling, walkCost);
         }
 
         // On the ground: a link may be the only way, the way round a spot the walk failed at again and again, quicker than
@@ -990,17 +995,19 @@ public static class TripPlanner
         // (it may be drawn).
         var viaLinks = false;
         var required = !onFoot || crossesRepeatedSpot;
-        // RouteChoice can keep or draw a link exactly at the limit, even on a walk without shortcuts.
-        var ceiling = walkCost + LeewayYalms(walkCost);
-        if (links is { Count: > 0 } && Cheapest(links, linkCost) is var cheapest && (required || cheapest <= ceiling))
+        // Keep a lift on the new boundary only if it was inside the original search.
+        if (links is { Count: > 0 } && Cheapest(links, linkCost) is var cheapest
+            && (required || cheapest < ceiling || walkCost < routingCost && cheapest == ceiling))
         {
             var direct = new LinkWalkAnswer(onFoot && required ? new LinkWalk(corners, length)
                 { RoutingCost = routingCost, CrossesRepeatedSpot = crossesRepeatedSpot } : null, passing);
             var walks = new MapWalks(maps, r.Rise);
-            var limit = required ? float.PositiveInfinity : ceiling;
+            // LinkPlanner counts the actual walking distance, even when Sprint or Jog makes those
+            // stretches faster. Once the ride alone qualifies, keep the original room for its walks.
+            var limit = required ? float.PositiveInfinity : MathF.Max(originalCeiling, ceiling);
             var routed = required || cheapest < walkCost || variation.Exact
                 ? await LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, cancel, direct, limit, linkCost).ConfigureAwait(false)
-                : await Extra(maps, ways, RouteKind.Links, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct, ceiling, linkCost), cancel).ConfigureAwait(false);
+                : await Extra(maps, ways, RouteKind.Links, budget => LinkPlanner.Plan(walks, r.From, r.To, r.Range, links, budget, direct, limit, linkCost), cancel).ConfigureAwait(false);
             // (Null: the extra search was dropped or failed, noted as such.)
             if (routed?.Route is { Links.Count: > 0 } route)
             {

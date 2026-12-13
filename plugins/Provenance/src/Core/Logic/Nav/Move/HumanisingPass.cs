@@ -88,9 +88,12 @@ internal static class HumanisingPass
 
             // 5. Only ordinary walks without fixed approaches can have shortcuts. Release their temporary
             // pins so two nearby turns at a wall are measured and ridden as one, even when no arc fits.
+            var bends = TripLeg.NoPins;
             if (leg.ShortcutStarts != null)
             {
-                points = WalkShortcuts.RoundJoins(maps, points, pinned, leg.Turn, cancel);
+                var where = ridden[i] ? new int[points.Count] : null;
+                points = WalkShortcuts.RoundJoins(maps, points, pinned, leg.Turn, cancel, where);
+                if (where != null) bends = WalkShortcuts.RiddenBends(points, Kept(where, pinned));
                 pinned = TripLeg.NoPins;
             }
 
@@ -103,7 +106,7 @@ internal static class HumanisingPass
             changed[i] = leg with
             {
                 Points = points, Pinned = pinned, Turn = 0, TurnRoom = room ?? leg.TurnRoom, TurnOut = swing ?? leg.TurnOut, Raised = lifts ?? leg.Raised,
-                Drop = DropAt(leg, points, pinned), ShortcutStarts = null,
+                Drop = DropAt(leg, points, pinned), ShortcutStarts = null, ShortcutBends = bends,
             };
         }
         var side = bows?.Side ?? 0;

@@ -106,16 +106,36 @@ internal static class WalkShortcuts
     // straight stays on its checked line. Each new chord needs room across its whole length, even
     // where the original corner was right against a wall. A failed arc leaves the join for steering.
     public static IReadOnlyList<Vector3> RoundJoins(ITripMaps maps, IReadOnlyList<Vector3> points, IReadOnlySet<int> joins,
-        float radius, CancellationToken cancel)
+        float radius, CancellationToken cancel, int[]? where)
     {
         var clearance = WallOffsets.LeastOffEdge(maps);
-        return WaypointTurns.Round(points, flying: false, radius, ChordFits, joins.Contains, connects: maps.GroundTurnClear);
+        return WaypointTurns.Round(points, flying: false, radius, ChordFits, joins.Contains, where: where, connects: maps.GroundTurnClear);
 
         bool ChordFits(Vector3 a, Vector3 b)
         {
             cancel.ThrowIfCancellationRequested();
             return maps.GroundTurnClear(a, b) && WideEnough(maps, a, b, SideRoom.LeftOf(b - a) * clearance, clearance);
         }
+    }
+
+    // Follow the same groups as RiddenTurn.Room. Either end of a bevel can be the unrounded
+    // join. Mark only the short stretches inside that turn, by the index of the bend they reach.
+    public static IReadOnlySet<int> RiddenBends(IReadOnlyList<Vector3> points, IReadOnlySet<int> joins)
+    {
+        if (joins.Count == 0) return TripLeg.NoPins;
+        HashSet<int>? bends = null;
+        for (var c = 1; c < points.Count - 1; c++)
+        {
+            if (RiddenTurn.CornerAt(points, c, TripLeg.NoPins) is not { } k) continue;
+            c = k.Last;
+            if (k.First == k.Last || k.Turn <= RiddenTurn.SharpCorner) continue;
+            var join = k.First;
+            while (join <= k.Last && !joins.Contains(join)) join++;
+            if (join > k.Last) continue;
+            bends ??= [];
+            for (var i = k.First + 1; i <= k.Last; i++) bends.Add(i);
+        }
+        return bends ?? TripLeg.NoPins;
     }
 
     // Offsets and a new end spot can change the step beside a shortcut even when both ends stayed put.

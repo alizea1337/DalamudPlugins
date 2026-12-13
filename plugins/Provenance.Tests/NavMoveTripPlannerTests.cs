@@ -1930,22 +1930,25 @@ public class NavMoveTripPlannerTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AKnownLiftAtTheEdgeOfTheLeewayCanBeKeptWithOrWithoutAShortcut(bool shortcut)
+    public async Task OnlyAShortcutKeepsALiftExactlyAtTheEdgeOfTheLeeway(bool shortcut)
     {
+        // The 6-yalm walk plus 30 yalms of leeway ties the 6-second lift at 36 standard yalms.
         var goal = new Vector3(0, 0, 6);
         var maps = shortcut ? OpenDetour(goal) : new FakeMaps();
         var times = new TripTimeModel { LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 6f } };
         var keep = new TripVariation(1) { Keep = RouteKind.Links };
         var plan = await TripPlanner.Plan(maps, Request(goal, mayMount: false), CancellationToken.None, [Lift(Vector3.Zero, goal)], keep, times);
-        Assert.Equal(RouteKind.Links, plan.Kind);
-        Assert.Equal(6f, plan.Seconds);
+        Assert.Equal(shortcut ? RouteKind.Links : RouteKind.Ground, plan.Kind);
+        Assert.Equal(shortcut ? 6f : 1f, plan.Seconds);
+        if (!shortcut) Assert.DoesNotContain(plan.Candidates, c => c.Kind == RouteKind.Links);
     }
 
     [Theory]
-    [InlineData(0f)]
-    [InlineData(0.25f)] // The lift's 24.6 standard yalms cost more than even the original 24.5-yalm walk.
-    [InlineData(10f)]
-    public async Task ASlowRunStillSearchesForAFasterLiftWhenThePlanHasNoTimeLeft(float offset)
+    [InlineData(0f, false)]
+    [InlineData(0.125f, false)] // The detour saves too little for a shortcut.
+    [InlineData(0.25f, true)] // The lift's 24.6 standard yalms cost more than even the original 24.5-yalm walk.
+    [InlineData(10f, true)]
+    public async Task ASlowRunOnlyExpandsTheLiftSearchAfterAShortcutWhenThePlanHasNoTimeLeft(float offset, bool shortcut)
     {
         var goal = new Vector3(0, 0, 24);
         var maps = offset == 0 ? new FakeMaps() : OpenDetour(goal, offset);
@@ -1953,8 +1956,46 @@ public class NavMoveTripPlannerTests
         var lift = Lift(new(0, 0, 1), new(0, 0, 23));
         var times = new TripTimeModel { RunSpeed = 5, LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 4.1f } };
         var plan = await TripPlanner.Plan(maps, Request(goal, mayMount: false), CancellationToken.None, [lift], new TripVariation(1), times);
-        Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Ground && MathF.Abs(c.Seconds - 4.8f) < 0.001f);
-        Assert.Contains(plan.Candidates, c => c is { Kind: RouteKind.Links, Dropped: false } && c.Seconds < 4.8f);
+        var walkSeconds = shortcut ? 4.8f : (24 + 2 * offset) / times.RunSpeed;
+        Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Ground && MathF.Abs(c.Seconds - walkSeconds) < 0.001f);
+        if (shortcut) Assert.Contains(plan.Candidates, c => c is { Kind: RouteKind.Links, Dropped: false } && c.Seconds < walkSeconds);
+        else Assert.Contains(plan.Candidates, c => c is { Kind: RouteKind.Links, Dropped: true });
+    }
+
+    [Theory]
+    [InlineData(5f, false)]
+    [InlineData(2f, true)]
+    public async Task ASlowRunCanGoBeyondTheOriginalLimitOnlyForAFasterLiftAfterAShortcut(float runSpeed, bool faster)
+    {
+        // A 57-yalm lift is outside the original 24.5 + 30 yalms. Only the 12 s run needs it.
+        // For the 4.8 s run it would fit 28.8 + 30 standard yalms, but only as an optional extra.
+        var goal = new Vector3(0, 0, 24);
+        var maps = OpenDetour(goal, offset: 0.25f);
+        var times = new TripTimeModel { RunSpeed = runSpeed, LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 9.5f } };
+        var plan = await TripPlanner.Plan(maps, Request(goal, mayMount: false), CancellationToken.None, [Lift(Vector3.Zero, goal)], new TripVariation(1), times);
+
+        Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Ground && MathF.Abs(c.Seconds - 24 / runSpeed) < 0.001f);
+        if (faster) Assert.Contains(plan.Candidates, c => c is { Kind: RouteKind.Links, Dropped: false, Seconds: 9.5f });
+        else Assert.DoesNotContain(plan.Candidates, c => c.Kind == RouteKind.Links);
+    }
+
+    [Fact]
+    public async Task AShorterRideDoesNotHideAFasterLiftFollowedBySprint()
+    {
+        // Cutting a 41-yalm detour to 10 leaves a 249-yalm ride. The lift and the last 218 yalms
+        // cost 290 on the map, just above the ride's 289.2 limit, but Sprint and Jog beat the ride.
+        var goal = new Vector3(0, 0, 249);
+        var maps = OpenDetour(goal);
+        maps.WalkAnswer = (a, b) => a == Vector3.Zero && b == goal
+            ? Ready(new GroundPath(PathEnd.Complete, [a, new(15.5f, 0, 0), new(15.5f, 0, 10), new(0, 0, 10), b]))
+            : Ready(Straight(a, b));
+        var times = new TripTimeModel { RideSpeed = 6f, SprintSeconds = 20f };
+        var lift = Lift(Vector3.Zero, new(0, 0, 31));
+        var plan = await TripPlanner.Plan(maps, Request(goal), CancellationToken.None, [lift], TripVariation.ExactMode, times);
+
+        Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Ground && MathF.Abs(c.Seconds - 43.2f) < 0.001f);
+        Assert.Equal(RouteKind.Links, plan.Kind);
+        Assert.Equal(40.61f, plan.Seconds, 2);
     }
 
     [Fact]
