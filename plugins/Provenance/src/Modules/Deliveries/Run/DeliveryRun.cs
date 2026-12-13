@@ -796,7 +796,13 @@ internal sealed unsafe class DeliveryRun : IActivity
                         Finish(ActionReview.CouldNotRecord, true);
                         return;
                     }
-                    if (!ItemRequest.HandOver()) { core.Recovery.Confirm(this); Wait(0.3); return; }
+                    if (!ItemRequest.HandOver())
+                    {
+                        core.Recovery.Confirm(this);
+                        if (RunNow > deadline) FailVisit(L("the hand-over window didn't take the item."));
+                        else Wait(0.3);
+                        return;
+                    }
                     handedAt = RunNow;
                     deadline = RunNow.AddSeconds(30);
                     visit = Visit.After;

@@ -1,14 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Modules.Orders.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
-
-internal sealed record RecoveryPreview(OrderCheckpoint Saved, RecoveredStock[] Items, uint Job, int Budget);
 
 internal sealed partial class RunEngine
 {
@@ -64,7 +61,8 @@ internal sealed partial class RunEngine
         if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != core.Recovery.Owner
             || GameState.CurrentJob == 0 || GameState.AreaLoads.Loading || !Stock.BagsReady() || saved.Saddlebag && !Stock.SaddlebagLoaded()
             || plans.StockEverywhere(saved.Saddlebag) is not { } now) return null;
-        return new(saved, saved.Compare(now.All, now.Hq, now.Retainers), GameState.CurrentJob, core.Config.Security.MaxGilPerRun);
+        return new(saved, saved.Compare(now.All, now.Hq, now.Retainers), GameState.CurrentJob,
+            core.Config.Security.MaxGilPerRun, core.Config.Stock.CountFinishedItems);
     }
 
     public void Forget(OrderCheckpoint saved)
@@ -80,8 +78,7 @@ internal sealed partial class RunEngine
     {
         var saved = reviewed.Saved;
         if (core.Activities.AnyActive || !ReferenceEquals(saved, Checkpoint) || core.Recovery.Pending != null
-            || !saved.Matches(plans.Order) || Compare(saved) is not { } current || reviewed.Budget != current.Budget
-            || reviewed.Job != current.Job || !reviewed.Items.SequenceEqual(current.Items))
+            || !core.Config.Recovery.Enabled || !reviewed.Accepts(Compare(saved), plans.Order))
         {
             nextReview = default;
             Notify(L("Your order, job, bags or spending limit changed. Review the current figures first."), true);
@@ -91,13 +88,21 @@ internal sealed partial class RunEngine
         // Rebuild the ordinary plan from the beginning of this exact order. No worker, queue cursor,
         // vendor confirmation or hand-in is restored. The player explicitly authorised a fresh budget.
         plans.StockAtRunStart = new RunStock(saved.All, saved.Hq, saved.Retainers, saved.Saddlebag);
-        plans.RebuildCountingScripsAgain();
-        startChecks.Invalidate();
-        Shopper.ForgetTurnedAway();
-        if (TryStart(recovery: saved) is not { } why) return;
-        plans.StockAtRunStart = null;
-        plans.RebuildCountingScripsAgain();
-        startChecks.Invalidate();
-        Notify(L($"Can't start: {why}"), true);
+        try
+        {
+            plans.RebuildCountingScripsAgain();
+            startChecks.Invalidate();
+            Shopper.ForgetTurnedAway();
+            if (TryStart(recovery: saved) is { } why) Notify(L($"Can't start: {why}"), true);
+        }
+        finally
+        {
+            if (!Active)
+            {
+                plans.StockAtRunStart = null;
+                plans.RebuildCountingScripsAgain();
+                startChecks.Invalidate();
+            }
+        }
     }
 }

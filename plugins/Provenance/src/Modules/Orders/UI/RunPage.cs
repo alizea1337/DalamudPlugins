@@ -41,7 +41,8 @@ internal sealed class RunPage : Page
 
     private RunEngine Runs => module.Runs;
 
-    public override (int Count, Vector4 Color)? Badge => null;
+    public override (int Count, Vector4 Color)? Badge =>
+        !Context.Activities.AnyActive && (Context.Recovery.Pending != null || Runs.Checkpoint != null) ? (1, Palette.Warn) : null;
 
     public override (string Text, Vector4 Color)? Status => Runs.Phase switch
     {
@@ -132,15 +133,19 @@ internal sealed class RunPage : Page
         Ui.Wrapped(L($"Started {saved.StartedUtc.ToLocalTime():g} • {ClassJobs.Abbreviation(saved.Job)}"));
         if (!saved.Matches(Plans.Order))
             Ui.Wrapped(L("Your active order has changed. Load the original order to resume, or forget this progress."), Palette.Warn);
+        else if (!Config.Recovery.Enabled)
+            Ui.Wrapped(L("Turn on Keep progress for review in Security to resume this order."), Palette.Warn);
         else if (Runs.Review is not { } review || !ReferenceEquals(saved, review.Saved))
             Ui.Wrapped(L("Waiting for your bags. If you used the saddlebag, open it once to refresh its contents."));
         else
         {
+            Ui.Wrapped(L($"Current job • {ClassJobs.Abbreviation(review.Job)}"));
             foreach (var item in review.Items)
             {
                 var name = Plans.Catalog?.ItemName(item.Item) ?? L($"item {item.Item}");
-                Ui.Wrapped(L($"{name} • {item.Held:N0} held ({item.High:N0} HQ) • gained {item.Gain:N0} ({item.HighGain:N0} HQ)"), Palette.Text);
+                Ui.Wrapped(L($"{item.Requested:N0} × {name} • {item.Held:N0} held ({item.High:N0} HQ) • gained {item.Gain:N0} ({item.HighGain:N0} HQ)"), Palette.Text);
             }
+            if (review.CountOwned) Ui.Wrapped(L("Your settings count finished items you already had."), Palette.Warn);
             Ui.Wrapped(L("Gains include any stock added since the start. Resuming checks the plan again with your current settings and leaves the queue untouched."));
             Ui.Wrapped(review.Budget > 0
                 ? L($"Approval starts a fresh vendor limit of {review.Budget:N0} gil, in addition to earlier purchases.")

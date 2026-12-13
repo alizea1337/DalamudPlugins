@@ -119,4 +119,26 @@ public sealed class RecoveryTests
         Assert.Equal(RequestEvidence.Changed, action.Client(2, false));
         Assert.Equal(RequestEvidence.Unknown, action.Client(1, true));
     }
+
+    [Fact]
+    public void Approval_expires_if_the_job_budget_counts_order_or_settings_changed()
+    {
+        var order = new Order();
+        order.Add(Bow, 6);
+        var all = new Dictionary<uint, int> { [Bow] = 2 };
+        var hq = new Dictionary<uint, int>();
+        var retainers = new Dictionary<uint, int>();
+        var checkpoint = OrderCheckpoint.Capture(order, all, hq, retainers, false, 8, DateTime.UnixEpoch);
+        var reviewed = new RecoveryPreview(checkpoint, checkpoint.Compare(all, hq, retainers), 8, 1000, false);
+        Assert.True(reviewed.Accepts(reviewed with { }, order));
+        Assert.False(reviewed.Accepts(null, order));
+        Assert.False(reviewed.Accepts(reviewed with { Budget = 0 }, order));
+        Assert.False(reviewed.Accepts(reviewed with { Job = 9 }, order));
+        Assert.False(reviewed.Accepts(reviewed with { CountOwned = true }, order));
+        Assert.False(reviewed.Accepts(reviewed with { Saved = checkpoint with { } }, order));
+        all[Bow]++;
+        Assert.False(reviewed.Accepts(reviewed with { Items = checkpoint.Compare(all, hq, retainers) }, order));
+        order.Lines[0].Quantity++;
+        Assert.False(reviewed.Accepts(reviewed, order));
+    }
 }

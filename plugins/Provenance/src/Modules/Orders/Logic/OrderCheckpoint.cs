@@ -6,7 +6,14 @@ using Provenance.Core.Logic.Planning;
 
 namespace Provenance.Modules.Orders.Logic;
 
-internal readonly record struct RecoveredStock(uint Item, int Held, int High, int Gain, int HighGain);
+internal readonly record struct RecoveredStock(uint Item, long Requested, int Held, int High, int Gain, int HighGain);
+
+internal sealed record RecoveryPreview(OrderCheckpoint Saved, RecoveredStock[] Items, uint Job, int Budget, bool CountOwned)
+{
+    internal bool Accepts(RecoveryPreview? current, Order order) =>
+        current != null && ReferenceEquals(Saved, current.Saved) && Saved.Matches(order)
+        && Budget == current.Budget && Job == current.Job && CountOwned == current.CountOwned && Items.SequenceEqual(current.Items);
+}
 
 /// <summary>One order, and only its target counts. Material needs are replanned against fresh inventory.</summary>
 public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, Dictionary<uint, int> Hq,
@@ -29,7 +36,8 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
         IReadOnlyDictionary<uint, int> retainers)
     {
         var gains = new StockGains(All, Hq, all, hq, Retainers, retainers);
-        return All.Keys.Select(id => new RecoveredStock(id, all.GetValueOrDefault(id), hq.GetValueOrDefault(id),
-            gains.Of(id, false), gains.Of(id, true))).ToArray();
+        return Original.Lines.GroupBy(l => l.ItemId).Select(group => new RecoveredStock(group.Key,
+            group.Sum(l => (long)l.Quantity), all.GetValueOrDefault(group.Key), hq.GetValueOrDefault(group.Key),
+            gains.Of(group.Key, false), gains.Of(group.Key, true))).ToArray();
     }
 }
