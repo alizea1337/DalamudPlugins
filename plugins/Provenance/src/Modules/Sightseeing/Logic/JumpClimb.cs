@@ -25,15 +25,20 @@ internal interface IJumpGround
 /// <param name="Seconds">A steady clock, in seconds.</param>
 /// <param name="SpeedBuff">Sprint or Peloton is on: a run-up would be faster than the recording.</param>
 /// <param name="Inside">The character stands in the vista's volume.</param>
-internal readonly record struct JumpSeen(Vector3 Position, bool Airborne, double Seconds, bool Mounted, bool SpeedBuff, bool Inside)
+/// <param name="Facing">The character's rotation (radians, the game's).</param>
+internal readonly record struct JumpSeen(Vector3 Position, bool Airborne, double Seconds, bool Mounted, bool SpeedBuff, bool Inside, float Facing = 0)
 {
     public JumpSample Sample => new(Position, Airborne, Seconds);
 }
 
 internal enum JumpMove { None, Run, Walk }
 
-/// <summary>What to do this frame: steer along <see cref="Heading"/> at a pace (or let go), press Jump, get off the mount.</summary>
-internal readonly record struct JumpOrder(JumpMove Move, float Heading = 0, bool PressJump = false, bool Dismount = false)
+/// <summary>
+/// What to do this frame: steer along <see cref="Heading"/> at a pace (or hold still), press Jump, get off the mount, or turn the
+/// character to face <see cref="Heading"/> on the spot (<see cref="Face"/>: the input is seen from the character's rotation, so
+/// a step that starts facing away would back-pedal).
+/// </summary>
+internal readonly record struct JumpOrder(JumpMove Move, float Heading = 0, bool PressJump = false, bool Dismount = false, bool Face = false)
 {
     public static readonly JumpOrder Hold = new(JumpMove.None);
 }
@@ -56,12 +61,16 @@ internal sealed class JumpClimb
     public const double LegLimit = 20, SettleLimit = 8, BuffLimit = 35, RecoveryLimit = 25, IntoLimit = 20, StallLimit = 2, DismountAgain = 1.5;
     public static readonly TimeSpan Limit = TimeSpan.FromMinutes(10);
 
-    /// <summary>The volume is walked into straight from the top only when it is this close (else the vista's own walk takes over).</summary>
-    public const float IntoReach = 8f;
+    /// <summary>The volume is walked into straight from the top (as grindless does) when it is no more than this far above or below.</summary>
+    public const float IntoRise = 6f;
+
+    /// <summary>A step starts only facing within this of its way (radians, about 10 degrees); at most <see cref="MostTurns"/> frames of turning.</summary>
+    public const float FacingSlack = 0.17f;
+    public const int MostTurns = 3;
 
     private const float WalkWithin = 0.75f, RetraceArrive = 0.1f;
 
-    private enum Phase { Settle, Dismount, BuffWait, Walk, RunUp, Pressing, Flight, Done }
+    private enum Phase { Settle, Dismount, BuffWait, Facing, Walk, RunUp, Pressing, Flight, Done }
 
     private readonly JumpRoute route;
     private readonly IJumpGround ground;
@@ -74,6 +83,11 @@ internal sealed class JumpClimb
     private int leg, runStart, correctionLeg, misses, dismounts;
     private bool skipStartWalk, warnedSlow, slowToTell, reTravelled;
     private double dismountAt;
+
+    // Turning to face the next step.
+    private Vector3 faceTo;
+    private int turns;
+    private Func<JumpSeen, JumpOrder>? faced;
 
     // Settling.
     private JumpGrounding grounding = new();
@@ -152,12 +166,15 @@ internal sealed class JumpClimb
         Resume(startLeg);
     }
 
-    /// <summary>Back at the entrance after the one return by ordinary travel: climb again from the first leg, with the misses kept.</summary>
-    public void ResumeAtEntrance()
+    /// <summary>
+    /// After the one return by ordinary travel: climb again from <paramref name="startLeg"/> (the entrance, or a leg the character
+    /// was found standing on), with the misses and what was learned kept.
+    /// </summary>
+    public void ResumeAfterTravel(int startLeg = 0)
     {
         reTravelled = true;
         End = JumpEnd.None;
-        Resume(0);
+        Resume(startLeg);
     }
 
     public JumpOrder Next(JumpSeen s)
@@ -180,6 +197,8 @@ internal sealed class JumpClimb
             case Phase.BuffWait:
                 if (!s.SpeedBuff) return Settle(s, (t, ok) => ok ? StartJump(t) : LegDone(t, false));
                 return s.Seconds - since >= BuffLimit ? LegDone(s, false) : JumpOrder.Hold;
+            case Phase.Facing:
+                return FacingFrame(s);
             case Phase.Walk:
                 return WalkFrame(s);
             case Phase.RunUp:
@@ -264,7 +283,9 @@ internal sealed class JumpClimb
         return StartJump(s);
     }
 
-    private JumpOrder StartJump(JumpSeen s)
+    private JumpOrder StartJump(JumpSeen s) => s.Airborne ? LegDone(s, false) : FaceFirst(s, step.Point, StartJumpFacing);
+
+    private JumpOrder StartJumpFacing(JumpSeen s)
     {
         if (s.Airborne) return LegDone(s, false);
         from = launch = previous = s.Sample;
@@ -512,15 +533,19 @@ internal sealed class JumpClimb
             return Walk(s, $"roof back to leg {checkpoint + 1}", route[checkpoint].Point, RetraceArrive, JumpPosition.AlignMeters, true, null, path,
                 RecoveryLimit, (t, ok) =>
                 {
-                    if (!ok) return Finish(JumpEnd.Stranded, "the roof walk stopped before the takeoff");
+                    if (!ok) return Strand(t, "the roof walk stopped before the takeoff");
                     Resume(checkpoint);
                     return JumpOrder.Hold;
                 });
         }
-        if (JumpLanding.IsAtRouteGroundLevel(s.Position, route.Entrance) && !reTravelled)
-            return Finish(JumpEnd.NeedsEntrance, "back at street level; returning to the entrance");
-        return Finish(JumpEnd.Stranded, $"no way back onto the route from {Spot(s.Position)}");
+        return Strand(s, $"no way back onto the route from {Spot(s.Position)}");
     }
+
+    /// <summary>No way back from here: at street level the run takes the character to the entrance (once); anywhere else the climb ends.</summary>
+    private JumpOrder Strand(JumpSeen s, string why)
+        => JumpLanding.IsAtRouteGroundLevel(s.Position, route.Entrance) && !reTravelled
+            ? Finish(JumpEnd.NeedsEntrance, $"{why}; back at street level, returning to the entrance")
+            : Finish(JumpEnd.Stranded, why);
 
     // ---- The last steps into the volume --------------------------------------------------------------------------------
 
@@ -531,8 +556,7 @@ internal sealed class JumpClimb
         since = double.NaN;
         settled = (s, _) =>
         {
-            if (s.Inside || JumpPosition.Across(route.Top, stand) > IntoReach || MathF.Abs(route.Top.Y - stand.Y) > IntoReach / 2)
-                return Finish(JumpEnd.Top, "at the top");
+            if (s.Inside || MathF.Abs(route.Top.Y - stand.Y) > IntoRise) return Finish(JumpEnd.Top, "at the top");
             walkInto = true;
             return Walk(s, "into the vista", stand, 0.1f, float.MaxValue, false, null, null, IntoLimit, (t, _) => Finish(JumpEnd.Top, "at the top"));
         };
@@ -558,7 +582,34 @@ internal sealed class JumpClimb
         since = stallSince = s.Seconds;
         stallFrom = s.Position;
         walkedThen = then;
-        return WalkFrame(s);
+        var first = path != null ? path.Points[Math.Min(1, path.Points.Count - 1)] : to;
+        return FaceFirst(s, first, t =>
+        {
+            // The walk's clocks start once the character faces its way.
+            phase = Phase.Walk;
+            since = stallSince = t.Seconds;
+            stallFrom = t.Position;
+            return WalkFrame(t);
+        });
+    }
+
+    /// <summary>Turns the character to face <paramref name="point"/> first when it faces away (a few frames at most), then goes on.</summary>
+    private JumpOrder FaceFirst(JumpSeen s, Vector3 point, Func<JumpSeen, JumpOrder> then)
+    {
+        faceTo = point;
+        turns = 0;
+        faced = then;
+        phase = Phase.Facing;
+        return FacingFrame(s);
+    }
+
+    private JumpOrder FacingFrame(JumpSeen s)
+    {
+        var wanted = Heading.Of(faceTo - s.Position);
+        if (JumpPosition.Across(s.Position, faceTo) < 0.05f || MathF.Abs(Heading.Wrap(wanted - s.Facing)) <= FacingSlack || turns >= MostTurns)
+            return faced!(s);
+        turns++;
+        return new JumpOrder(JumpMove.None, wanted, Face: true);
     }
 
     private JumpOrder WalkFrame(JumpSeen s)

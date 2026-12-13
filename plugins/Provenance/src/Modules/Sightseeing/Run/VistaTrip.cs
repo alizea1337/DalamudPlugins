@@ -190,7 +190,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         {
             climb = waiting;
             paused = null;
-            climb.ResumeAtEntrance();
+            climb.ResumeAfterTravel(leg);
         }
         else
         {
@@ -214,10 +214,11 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         }
         var c = Services.Condition;
         var order = climb.Next(new JumpSeen(me.Position, JumpBody.Airborne(), Seconds, c[ConditionFlag.Mounted] || c[ConditionFlag.InFlight],
-            JumpBody.SpeedBuff(), spot.Volume.Contains(me.Position)));
+            JumpBody.SpeedBuff(), spot.Volume.Contains(me.Position), me.Rotation));
         if (order.Dismount) Travel.GetOff();
-        if (order.Move == JumpMove.None) Navigator.Release();
-        else if (!Navigator.Drive(order.Heading, order.Move == JumpMove.Walk))
+        if (order.Face) Navigator.Face(order.Heading);
+        // Asked every frame, also between steps (held still), so the player's own movement is noticed until the climb ends.
+        if (!Navigator.Drive(order.Heading, order.Move == JumpMove.Walk, move: order.Move != JumpMove.None))
         {
             Stop(Navigator.CantMove ?? L($"You moved the character, so the climb to {spot.Name} stopped."), true);
             return;

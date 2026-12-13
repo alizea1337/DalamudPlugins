@@ -118,7 +118,11 @@ internal static class Navigator
     /// or two (<see cref="OwnNavigator.Drive"/>). False when it can't steer (a trip runs, the movement is missing, or the player's own
     /// movement took over): the caller stops and calls <see cref="Release"/>.
     /// </summary>
-    public static bool Drive(float heading, bool walk) => own?.Drive(heading, walk) ?? false;
+    /// <param name="move">False holds the drive without moving (between steps), so the player's own input is still noticed.</param>
+    public static bool Drive(float heading, bool walk, bool move = true) => own?.Drive(heading, walk, move) ?? false;
+
+    /// <summary>Turns the standing character to face a heading on the spot, for a direct-drive caller (not during a trip).</summary>
+    public static bool Face(float heading) => own?.Face(heading) ?? false;
 
     /// <summary>Lets go of a direct drive at once; call it on every way out of the caller's steps.</summary>
     public static void Release() => own?.ReleaseDrive();

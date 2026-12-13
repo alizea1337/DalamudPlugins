@@ -1179,7 +1179,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <summary>A drive not asked for again within this long is let go, whatever the frames say.</summary>
     public const double DriveTimeout = 0.5;
 
-    private readonly record struct DriveAsk(float Heading, bool Walk, uint Frame, double At);
+    private readonly record struct DriveAsk(float Heading, bool Walk, bool Move, uint Frame, double At);
 
     private DriveAsk? drive;
     private bool driveFresh, driveInterrupted;
@@ -1187,13 +1187,14 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     /// <summary>
     /// Steers the character along <paramref name="heading"/> (the game's rotation, radians) this frame and the next, through
-    /// the same input hooks a trip uses, at walking pace when <paramref name="walk"/>. The caller asks again every frame: a
+    /// the same input hooks a trip uses, at walking pace when <paramref name="walk"/>; with <paramref name="move"/> false it holds
+    /// the drive without moving (the hooks stay on, so the player's own input is still noticed). The caller asks again every frame: a
     /// drive not asked for on this frame or the one before (or for <see cref="DriveTimeout"/>) is let go by itself, so a
     /// caller that stops being ticked can't leave the character running. False, and nothing moves, while a trip runs, when
     /// the hooks are missing, or after the player's own movement (or a hook fault) took over, until <see cref="ReleaseDrive"/>.
     /// Framework thread.
     /// </summary>
-    public bool Drive(float heading, bool walk)
+    public bool Drive(float heading, bool walk, bool move = true)
     {
         if (disposed || driver.Busy || driveInterrupted || !hooks.Ensure()) return false;
         if (drive == null)
@@ -1201,7 +1202,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             driveFresh = true;
             Note("direct drive");
         }
-        drive = new DriveAsk(heading, walk, MoveHooks.Frame, Now);
+        drive = new DriveAsk(heading, walk, move, MoveHooks.Frame, Now);
         return true;
     }
 
@@ -1243,8 +1244,22 @@ internal sealed unsafe class OwnNavigator : IDisposable
         }
         else if (!hooks.Active) hooks.Enable(config.Navigation.TurnCamera);
         hooks.Camera(config.Navigation.TurnCamera);
-        SetWalking(ask.Walk);
-        hooks.Steer(true, ask.Heading, 0);
+        if (ask.Move) SetWalking(ask.Walk);
+        hooks.Steer(ask.Move, ask.Heading, 0);
+        return true;
+    }
+
+    /// <summary>
+    /// Turns the standing character to face <paramref name="heading"/> on the spot, for a direct-drive caller (never during a trip),
+    /// with the game's own <c>GameObject.SetRotation</c> (FFXIVClientStructs): the movement input is seen from the character's
+    /// rotation, so a step that starts facing away would back-pedal. The local player is looked up fresh. Framework thread.
+    /// </summary>
+    public bool Face(float heading)
+    {
+        if (disposed || driver.Busy) return false;
+        var me = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.GetLocalPlayer();
+        if (me == null) return false;
+        me->SetRotation(heading);
         return true;
     }
 

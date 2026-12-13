@@ -36,10 +36,12 @@ public class JumpClimbTests
         public int TakeOffEvery = 1;
         public float Floor;
         public Vector3 Stand = new(1000, 0, 0);
-        public int Presses, Dismounts;
+        public int Presses, Dismounts, Turns;
+        public float Facing;
+        public bool MovedFacingAway;
         private float vy;
 
-        public JumpSeen Seen => new(P, Air, T, Mounted, Buff, Vector3.Distance(P, Stand) < 0.5f);
+        public JumpSeen Seen => new(P, Air, T, Mounted, Buff, Vector3.Distance(P, Stand) < 0.5f, Facing);
 
         public void Apply(JumpOrder o, JumpClimb climb)
         {
@@ -59,8 +61,19 @@ public class JumpClimbTests
                     vy = 10.4f;
                 }
             }
+            if (o.Face)
+            {
+                Turns++;
+                Facing = o.Heading;
+            }
             const float dt = 1 / 60f;
-            if (o.Move != JumpMove.None && !Stuck) P += Heading.Direction(o.Heading) * (o.Move == JumpMove.Run ? 6f : 2.4f) * dt;
+            if (o.Move != JumpMove.None && !Stuck)
+            {
+                // From standing, input more than a quarter turn off the facing would back-pedal in the game.
+                if (!Air && MathF.Abs(Heading.Wrap(o.Heading - Facing)) > MathF.PI / 2) MovedFacingAway = true;
+                P += Heading.Direction(o.Heading) * (o.Move == JumpMove.Run ? 6f : 2.4f) * dt;
+                Facing = o.Heading;
+            }
             if (Air)
             {
                 P.Y += vy * dt;
@@ -106,6 +119,18 @@ public class JumpClimbTests
     }
 
     [Fact]
+    public void A_step_that_starts_facing_away_turns_on_the_spot_first()
+    {
+        // The route doubles back: the walk back to the second jump's takeoff starts facing the wrong way.
+        var route = new JumpRoute([Walk(0, 0, 0), Walk(3, 0, 0), Walk(1, 0, 0), Jump(-1, 0, 0, 0f)], Recorded: false);
+        var sim = new Sim(Vector3.Zero) { Facing = MathF.PI, Stand = new Vector3(-2, 0, 0) };
+        var (climb, _) = Run(route, sim);
+        Assert.Equal(JumpEnd.Top, climb.End);
+        Assert.False(sim.MovedFacingAway);
+        Assert.True(sim.Turns >= 2);
+    }
+
+    [Fact]
     public void A_jump_line_carries_the_run_up_launch_speed_landing_error_and_frame_rate()
     {
         var (_, lines) = Run(Flat, new Sim(Vector3.Zero) { Stand = new Vector3(9, 0, 0) });
@@ -141,7 +166,8 @@ public class JumpClimbTests
     {
         var sim = new Sim(Vector3.Zero) { Stuck = true };
         var started = sim.T;
-        var (climb, _) = Run(Flat, sim);
+        var (climb, lines) = Run(Flat, sim);
+        Assert.True(climb.Finished, string.Join("\n", lines.Take(30)));
         Assert.Equal(JumpEnd.LegFailed, climb.End);
         Assert.Equal(1, climb.FailedLeg);
         Assert.True(sim.T - started < 3 * (JumpClimb.StallLimit + 1) + 1, $"took {sim.T - started:0.0} s");
@@ -188,7 +214,7 @@ public class JumpClimbTests
         Assert.Equal(JumpEnd.NeedsEntrance, climb.End);
         // The run travels back to the entrance; the climb keeps its misses.
         sim.P = Vector3.Zero;
-        climb.ResumeAtEntrance();
+        climb.ResumeAfterTravel();
         for (var i = 0; i < 60 * 120 && !climb.Finished; i++) sim.Apply(climb.Next(sim.Seen), climb);
         Assert.Equal(JumpEnd.Stranded, climb.End);
         Assert.Equal(2, climb.Misses);
