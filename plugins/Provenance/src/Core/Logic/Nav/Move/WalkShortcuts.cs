@@ -29,6 +29,8 @@ internal static class WalkShortcuts
     /// <summary>Only local detours up to this length and saving at least half a yalm are worth changing.</summary>
     private const float Reach = 48f, Saving = 0.5f;
 
+    private readonly record struct Cut(int From, int To, float Saved);
+
     public static TripPlan Apply(ITripMaps maps, TripPlan plan, RouteKind? kind, bool varyEnd, TripVariation variation, CancellationToken cancel,
         bool finishOnly = false, float? rideSpeed = null)
     {
@@ -40,6 +42,8 @@ internal static class WalkShortcuts
         var furthest = points.Count - (varyEnd ? 2 : 1);
         if (furthest < MinSteps) return plan;
         Span<float> lengths = stackalloc float[LookAhead + 1];
+        Span<Cut> cuts = rideSpeed.HasValue ? stackalloc Cut[MaxChecks] : [];
+        var cutCount = 0;
         List<Vector3>? kept = null;
         List<int>? starts = null;
         var left = finishOnly ? 1 : varyEnd ? MaxChecks - 1 : MaxChecks;
@@ -76,44 +80,105 @@ internal static class WalkShortcuts
                     for (var k = 0; k <= i; k++) kept.Add(points[k]);
                 }
                 starts!.Add(kept.Count - 1);
+                if (rideSpeed.HasValue) cuts[cutCount++] = new(i, j, lengths[step] - direct);
                 i = j - 1;
                 break;
             }
         }
         if (kept == null || starts == null) return plan;
+        var shortened = Shortened(leg, kept, starts);
+        if (rideSpeed is { } speed && (!plan.MountFirst || shortened.Length >= TripPlanner.RideFrom))
+        {
+            Span<float> costs = stackalloc float[starts.Count];
+            var delay = TurnSeconds(maps, shortened, starts, costs, speed, cancel);
+            if (finishOnly)
+            {
+                // This pass adds just one line to the goal. The earlier turns are already paid for.
+                if (cuts[0].Saved < Saving + (delay - leg.ShortcutTurnSeconds) * speed) return plan;
+            }
+            else if (!AllPay(cuts[..cutCount], costs, speed))
+            {
+                if (cutCount == 1) return plan;
+                // Restoring a detour can change the next join and the available turn room.
+                // Check the survivors together once. Never iterate until convergence.
+                cutCount = RestoreSlowCuts(leg.Points, kept, starts, cuts[..cutCount], costs, speed);
+                if (cutCount == 0) return plan;
+                shortened = Shortened(leg, kept, starts);
+                foreach (var i in starts)
+                {
+                    if (!GentleJoin(kept, i, -1, kept[i + 1]) || !GentleJoin(kept, i + 1, 1, kept[i])) return plan;
+                    if (i > 0 && !StepFits(maps, kept[i], kept[i - 1], entering: true)) return plan;
+                }
+                delay = TurnSeconds(maps, shortened, starts, costs, speed, cancel);
+                if (!AllPay(cuts[..cutCount], costs, speed)) return plan;
+            }
+            shortened = shortened with { ShortcutTurnSeconds = delay };
+        }
+        return plan with { Legs = [shortened] };
+    }
+
+    private static TripLeg Shortened(TripLeg leg, List<Vector3> kept, List<int> starts)
+    {
         var pinned = new HashSet<int>();
         foreach (var i in starts)
         {
             pinned.Add(i);
             pinned.Add(i + 1);
         }
-        var shortened = leg with { Points = kept, Pinned = pinned, ShortcutStarts = starts };
-        if (rideSpeed is { } speed && (!plan.MountFirst || shortened.Length >= TripPlanner.RideFrom))
+        return leg with { Points = kept, Pinned = pinned, ShortcutStarts = starts };
+    }
+
+    private static bool AllPay(ReadOnlySpan<Cut> cuts, ReadOnlySpan<float> costs, float speed)
+    {
+        for (var i = 0; i < cuts.Length; i++)
+            if (cuts[i].Saved < Saving + costs[i] * speed) return false;
+        return true;
+    }
+
+    private static int RestoreSlowCuts(IReadOnlyList<Vector3> points, List<Vector3> kept, List<int> starts,
+        Span<Cut> cuts, ReadOnlySpan<float> costs, float speed)
+    {
+        kept.Clear();
+        starts.Clear();
+        var next = 0;
+        for (var i = 0; i < cuts.Length; i++)
         {
-            var delay = TurnSeconds(maps, kept, pinned, speed, cancel);
-            // A second pass to the goal pays only for the extra turns it adds.
-            var extra = (delay - leg.ShortcutTurnSeconds) * speed;
-            if (extra > 0 && leg.Length - shortened.Length < Saving + extra) return plan;
-            shortened = shortened with { ShortcutTurnSeconds = delay };
+            var cut = cuts[i];
+            if (cut.Saved < Saving + costs[i] * speed) continue;
+            while (next < cut.From) kept.Add(points[next++]);
+            cuts[starts.Count] = cut;
+            starts.Add(kept.Count);
+            kept.Add(points[cut.From]);
+            next = cut.To;
         }
-        return plan with { Legs = [shortened] };
+        while (next < points.Count) kept.Add(points[next++]);
+        return starts.Count;
     }
 
     // At a tight join, a long stride can require slowing even before the first corner comes
     // within reach. The length estimate already pays for that distance at riding speed.
-    private static float TurnSeconds(ITripMaps maps, IReadOnlyList<Vector3> points, IReadOnlySet<int> joins,
-        float speed, CancellationToken cancel)
+    private static float TurnSeconds(ITripMaps maps, TripLeg leg, List<int> starts, Span<float> costs, float speed,
+        CancellationToken cancel)
     {
+        costs.Clear();
         var seconds = 0f;
-        foreach (var (k, canProbe) in JoinedBends(points, joins))
+        var first = 0;
+        foreach (var (k, canProbe) in JoinedBends(leg.Points, leg.Pinned))
         {
             cancel.ThrowIfCancellationRequested();
-            if (canProbe && RiddenTurn.FitsMovingTurn(maps, points, k, speed)) continue;
+            if (canProbe && RiddenTurn.FitsMovingTurn(maps, leg.Points, k, speed)) continue;
             var approach = MathF.Max(0, speed * (float)Trip.LongestRidingFrame - Trip.CreepCorridor - PathFollower.DefaultReach);
             var slow = approach + (k.Last - k.First) * PathFollower.DefaultReach;
             // Estimate the turn in place at the ground steering rate. A creep asks the game to
             // face the exit, so the real completion time depends on how quickly the mount turns.
-            seconds += k.Turn / SteerLimits.OnFoot.MaxTurn + slow / speed * (1f / Trip.CreepInput - 1);
+            var delay = k.Turn / SteerLimits.OnFoot.MaxTurn + slow / speed * (1f / Trip.CreepInput - 1);
+            seconds += delay;
+            // Charge only the shortcuts touching this bend. Two lines sharing one
+            // turn share its cost, while the route pays for the turn only once.
+            while (starts[first] + 1 < k.First) first++;
+            var last = first;
+            while (last + 1 < starts.Count && starts[last + 1] <= k.Last) last++;
+            for (var i = first; i <= last; i++) costs[i] += delay / (last - first + 1);
         }
         return seconds;
     }

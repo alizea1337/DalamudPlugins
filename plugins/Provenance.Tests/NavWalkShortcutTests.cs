@@ -133,6 +133,68 @@ public class NavWalkShortcutTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALongStraightShortcutCannotPayForASlowOneElsewhereOnTheRide(bool reverse)
+    {
+        var join = new Vector3(0, 0, 15);
+        var bevel = join + Heading(38) * .5f;
+        Vector3[] around = [new(0, 0, -30), new(16, 0, -25), new(16, 0, -20), new(0, 0, -15),
+            Vector3.Zero, new(5, 0, 5), new(5, 0, 10), join, bevel, bevel + Heading(76) * 12];
+        Vector3[] expected = [around[0], .. around[3..]];
+        if (reverse)
+        {
+            Array.Reverse(around);
+            Array.Reverse(expected);
+        }
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [new(5, 0, 5)],
+            Clear = (a, b) => !around.Contains(a) || !around.Contains(b)
+                || (a, b) == (expected[0], expected[1]) || (a, b) == (expected[^2], expected[^1])
+                || (a, b) == (Vector3.Zero, join) || (a, b) == (join, Vector3.Zero),
+            Fits = _ => false,
+        };
+        var plan = WalkShortcuts.Apply(maps, PlainWalk(around), RouteKind.Ground, false, new TripVariation(1, true),
+            default, rideSpeed: 16);
+        var leg = Assert.Single(plan.Legs);
+        Assert.Equal(expected, leg.Points);
+        var start = reverse ? expected.Length - 2 : 0;
+        Assert.Equal([start], leg.ShortcutStarts);
+        Assert.True(leg.Pinned.SetEquals([start, start + 1]));
+        Assert.Equal(0, leg.ShortcutTurnSeconds);
+    }
+
+    [Fact]
+    public void TwoShortcutsAtTheSameBendShareOneTurnButAFinalShortcutPaysForAnyNewDelay()
+    {
+        var join = new Vector3(0, 0, 15);
+        var bevel = join + Heading(38) * .5f;
+        var on = Heading(76);
+        var side = Heading(-14) * 9;
+        Vector3[] around = [Vector3.Zero, new(9, 0, 5), new(9, 0, 10), join,
+            bevel, bevel + on * 5 + side, bevel + on * 10 + side, bevel + on * 15];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [around[1], around[^2]],
+            Clear = (a, b) => !around.Contains(a) || !around.Contains(b)
+                || (a, b) == (Vector3.Zero, join) || (a, b) == (bevel, around[^1]),
+            Fits = _ => false,
+        };
+        var variation = new TripVariation(1, true);
+        var plan = WalkShortcuts.Apply(maps, PlainWalk(around), RouteKind.Ground, false, variation, default, rideSpeed: 16);
+        var both = Assert.Single(plan.Legs);
+        Assert.Equal([Vector3.Zero, join, bevel, around[^1]], both.Points);
+        Assert.InRange(both.ShortcutTurnSeconds, .65f, .75f);
+
+        var earlier = WalkShortcuts.Apply(maps, PlainWalk(around), RouteKind.Ground, true, variation, default, rideSpeed: 16);
+        Assert.Equal([0], Assert.Single(earlier.Legs).ShortcutStarts);
+        Assert.Equal(0, earlier.Legs[0].ShortcutTurnSeconds);
+        var finish = WalkShortcuts.Apply(maps, earlier, RouteKind.Ground, false, variation, default, finishOnly: true, rideSpeed: 16);
+        Assert.Same(earlier, finish);
+    }
+
     [Fact]
     public void ALongerDetourStillPaysForAStandingTurnInTheScoreAndTheChosenRide()
     {
