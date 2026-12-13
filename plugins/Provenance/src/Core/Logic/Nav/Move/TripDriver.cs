@@ -239,18 +239,14 @@ public sealed class TripDriver
 
         // The flag or search marker may be on another floor. Compare its
         // walkable destination once the map has supplied it, at query release.
-        bool StillApplies((Vector3 Goal, double At) snag) => zone == territory && character == this.character
+        bool StillApplies((Vector3 Goal, double At) snag) => zone == territory && character != 0 && character == this.character
             && RecentSnag(snag.At, now)
             && (r.Floor != RouteFloor.Exact && r.FloorHint == null || Vector3.Distance(snag.Goal, r.To) <= SameLeast);
 
         if (trip is { Over: false } running && zone == territory)
         {
-            // A new goal can reuse the same trip without going through Ended.
-            (GoResult, TripRequest?) Retargeted(TripRequest? plan)
-            {
-                if (running.InheritedSnag is { } prior && !StillApplies(prior)) running.ForgetInheritedSnag();
-                return (GoResult.Retargeted, plan);
-            }
+            // Even a repeated request that keeps the same plan can change its owner.
+            if (running.InheritedSnag is { } prior && !StillApplies(prior)) running.ForgetInheritedSnag();
 
             var old = running.Request;
             var off = Vector3.Distance(old.To, r.To);
@@ -276,19 +272,19 @@ public sealed class TripDriver
                 if (window != running.InitialPlanWindow || off > sameWithin || floorChanged || waitingForMap && (off > 0 || old.Range != r.Range))
                 {
                     running.UpdatePlanningRequest(r, window);
-                    return Retargeted(running.InitialQueryOwner == null ? r : null);
+                    return (GoResult.Retargeted, running.InitialQueryOwner == null ? r : null);
                 }
             }
             if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return (GoResult.Same, null);
             // A deferred marker keeps its provisional position until the next query resolves the floor.
-            if (running.DeferForLanding(r)) return Retargeted(null);
+            if (running.DeferForLanding(r)) return (GoResult.Retargeted, null);
             if (sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
                 && off <= RetargetReach && running.Retarget(r.To, r.Range, r.Rise))
             {
                 var plan = running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving,
                     Floor = RouteFloor.Exact, FloorHint = null };
                 if (foundTarget) running.UpdatePlanningRequest(plan);
-                return Retargeted(plan);
+                return (GoResult.Retargeted, plan);
             }
         }
         if (!r.PreciseEnd && trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)

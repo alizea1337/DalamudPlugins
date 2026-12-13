@@ -1124,11 +1124,39 @@ public class NavRiddenTurnTests
         Assert.False(driver.Trip!.Variation.SkipShortcuts);
     }
 
-    private static (TripDriver Driver, TripRequest Request, double Now, double SnagAt) DriverAtBlockedBend()
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    public void AShortcutBlockCannotPassBetweenTripsWithAnUnknownCharacter(ulong first, ulong retry)
+    {
+        var (driver, request, now, _) = DriverAtBlockedBend(first);
+        driver.Stop(new NavFailure("busy", Retryable: true), now);
+        Assert.Equal(GoResult.Started, driver.Go(request, 133, now + 1, character: retry).Result);
+        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public void ReusingTheSamePendingRouteChecksWhoInheritedTheBlock(ulong character, bool skip)
+    {
+        var (driver, request, now, _) = DriverAtBlockedBend();
+        driver.Stop(new NavFailure("busy", Retryable: true), now);
+        driver.Go(request, 133, now + 1, character: 1);
+        var trip = driver.Trip!;
+        Assert.True(trip.Variation.SkipShortcuts);
+        Assert.Equal(GoResult.Same, driver.Go(request, 133, now + 2, character: character).Result);
+        trip.ReleaseQuery(now + 2);
+        Assert.Equal(skip, trip.Variation.SkipShortcuts);
+    }
+
+    private static (TripDriver Driver, TripRequest Request, double Now, double SnagAt) DriverAtBlockedBend(ulong character = 1)
     {
         var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, false, 16);
         var driver = new TripDriver { Exact = true };
-        driver.Go(request, 133, 0, character: 1);
+        driver.Go(request, 133, 0, character: character);
         driver.Planned(plan, 0);
         double? snagAt = null;
         for (var i = 0; i < 6 * 30; i++)
