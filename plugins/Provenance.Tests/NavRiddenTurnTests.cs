@@ -1172,6 +1172,30 @@ public class NavRiddenTurnTests
         }
     }
 
+    [Fact]
+    public void TheOldTurnCanReachTheGoalEvenWhenItsStraightSegmentsMiss()
+    {
+        Vector3[] around = [Vector3.Zero, new(0, 0, 10), new(10, 0, 10), new(25, 0, 10), new(30, 0, 10), new(1.3f, 0, 8.7f)];
+        var maps = new NavWallOffsetTests.CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [around[1]],
+            Clear = (a, b) => !around.Contains(a) || !around.Contains(b) || a == around[0] && b == around[3],
+        };
+        var request = NavWallOffsetTests.OnFoot(around[0], around[^1]) with { MayMount = true, Mounted = true };
+        int Frames(bool skip)
+        {
+            var plan = NavWallOffsetTests.Plan(maps, request, new TripVariation(1, true) { SkipShortcuts = skip },
+                new TripTimeModel { RideSpeed = 9 });
+            var trip = new Trip(request, 1, openAhead: null, exact: true);
+            var rider = Ride(trip, plan, request, 9, 60);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            return rider.Frames.Count;
+        }
+        var plain = Frames(true);
+        Assert.InRange(plain, 1, 90);
+        Assert.InRange(Frames(false), 1, plain);
+    }
+
     [Theory]
     [InlineData(true, 16, 30)]
     [InlineData(false, 9, 15)]

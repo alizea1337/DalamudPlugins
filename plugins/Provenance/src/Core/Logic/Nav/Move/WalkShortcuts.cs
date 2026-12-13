@@ -76,7 +76,7 @@ internal static class WalkShortcuts
                 var previous = kept == null ? i - 1 : kept.Count - 2;
                 if (!Clear(maps, points[i], points[j], previous < 0 ? null : (kept ?? points)[previous],
                     j + 1 < points.Count ? points[j + 1] : null)) continue;
-                if (j < points.Count - 1 && SkipsArrival(points, i, j)) continue;
+                if (j < points.Count - 1 && SkipsArrival(leg, i, j)) continue;
                 if (kept == null)
                 {
                     kept = new List<Vector3>(points.Count);
@@ -116,10 +116,26 @@ internal static class WalkShortcuts
 
     // On a way that doubles back the follower may already reach the end
     // beside an earlier stretch. Don't replace that stretch with a longer ride.
-    private static bool SkipsArrival(IReadOnlyList<Vector3> way, int from, int to)
+    private static bool SkipsArrival(TripLeg leg, int from, int to)
     {
+        // A hill can put the goal on the walk even when it lies well above
+        // the chord. When floors overlap, conservatively keep the old walk.
+        var way = leg.Points;
+        var goal = way[^1] with { Y = 0 };
+        var a = way[from] with { Y = 0 };
         for (var i = from; i < to; i++)
-            if (PathFollower.GroundStepNear(way[^1], way[i], way[i + 1], Trip.EndArrive)) return true;
+        {
+            var b = way[i + 1] with { Y = 0 };
+            if (PathFollower.GroundStepNear(goal, a, b, Trip.EndArrive)) return true;
+            // A rounded corner can pass nearer still. Like WaypointTurns, allow
+            // for trimming at most half the shorter neighbouring stretch.
+            if (i > from && leg.Turn > 0)
+            {
+                var half = .5f * MathF.Min(Vector3.Distance(way[i - 1], way[i]), Vector3.Distance(way[i], way[i + 1]));
+                if (Vector3.Distance(goal, a) <= Trip.EndArrive + MathF.Min(leg.Turn, half)) return true;
+            }
+            a = b;
+        }
         return false;
     }
 

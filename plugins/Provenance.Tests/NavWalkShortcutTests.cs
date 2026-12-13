@@ -803,6 +803,20 @@ public class NavWalkShortcutTests
         Assert.Equal(lower, Walk(Shorten(maps, PlainWalk(lower))));
     }
 
+    [Fact]
+    public void KeepAnEarlierPassUnderTheGoalWhenTheGroundMayRiseToIt()
+    {
+        // A 20-yalm stretch can cross a crest four yalms above its ends.
+        Vector3[] around = [Vector3.Zero, new(0, 0, 20), new(5, 0, 20), new(10, 0, 20), new(15, 0, 30), new(0, 4, 10)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Clear = (a, b) => !around.Contains(a) || !around.Contains(b) || a == around[0] && b == around[3],
+            Walls = [around[1]],
+        };
+        var plan = PlainWalk(around);
+        Assert.Same(plan, WalkShortcuts.Apply(maps, plan, RouteKind.Ground, false, TripVariation.ExactMode, default));
+    }
+
     [Theory]
     [InlineData(4, true)]
     [InlineData(9, false)]
