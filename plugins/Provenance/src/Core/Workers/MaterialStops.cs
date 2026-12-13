@@ -30,7 +30,7 @@ internal static class MaterialStops
             if (spots.Count == 0) { noSpot ??= line.ItemId; continue; }
             orders.Add(new DropRoute<MobSpot>(line.ItemId, new HuntGoal(bagCount(line.ItemId), line.Remaining), spots));
         }
-        return SharedDrops.Prefer(orders, spot => spot.TerritoryId)
+        return SharedDrops.Prefer(orders, spot => spot.TerritoryId, spot => spot.Level)
             .Select(route => new HuntOrder(route.Item, route.Goal, route.Spots)).ToList();
     }
 

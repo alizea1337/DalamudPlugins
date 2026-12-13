@@ -6,10 +6,14 @@ namespace Provenance.Core.Logic.Combat;
 
 internal sealed record DropRoute<T>(uint Item, HuntGoal Goal, IReadOnlyList<T> Spots);
 
-/// <summary>Group eligible drop routes by the same spawn area. Every request keeps its own bag target.</summary>
+/// <summary>
+/// Shared spawns go first in the queue, ahead of any ungrouped plan lines.
+/// Keep each bag target separate and never raise the highest starting level in a group.
+/// </summary>
 internal static class SharedDrops
 {
-    public static IReadOnlyList<DropRoute<T>> Prefer<T>(IReadOnlyList<DropRoute<T>> routes, Func<T, uint> zone) where T : notnull
+    public static IReadOnlyList<DropRoute<T>> Prefer<T>(IReadOnlyList<DropRoute<T>> routes,
+        Func<T, uint> zone, Func<T, int> level) where T : notnull
     {
         if (routes.Count < 2) return routes;
         var remaining = routes.ToList();
@@ -26,8 +30,9 @@ internal static class SharedDrops
                     Items = group.Select(pair => pair.route.Item).Distinct().Count(),
                     Defaults = group.Count(pair => group.Key.Equals(pair.route.Spots[0])),
                 })
-                .Where(g => g.Items > 1 && (g.Routes.Any(r => zone(r.Spots[0]) == zone(g.Spot))
-                    || g.Routes.Select(r => zone(r.Spots[0])).Distinct().Skip(1).Any()))
+                .Where(g => g.Items > 1 && level(g.Spot) <= g.Routes.Max(r => level(r.Spots[0])))
+                .Where(g => g.Routes.Any(r => zone(r.Spots[0]) == zone(g.Spot))
+                    || g.Routes.Select(r => zone(r.Spots[0])).Distinct().Skip(1).Any())
                 .OrderByDescending(g => g.Items).ThenByDescending(g => g.Defaults).FirstOrDefault();
             if (choice == null) break;
             foreach (var route in choice.Routes)
