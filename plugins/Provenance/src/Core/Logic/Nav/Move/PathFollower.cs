@@ -61,8 +61,10 @@ public sealed class PathFollower
     internal bool OnShortcut(Vector3 at, IReadOnlyList<(Vector3 From, Vector3 To)>? lines)
     {
         if (lines == null || flying) return false;
+        // A walker can pass a corner one reach off the line and then be pushed
+        // sideways by the obstacle. Allow one more reach only when diagnosing a snag.
         foreach (var (from, to) in lines)
-            if (GroundStepNear(at, from, to, reach)) return true;
+            if (GroundStepNear(at, from, to, 2 * reach)) return true;
         return false;
     }
 

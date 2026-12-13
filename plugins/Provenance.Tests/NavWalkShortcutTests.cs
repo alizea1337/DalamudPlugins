@@ -49,7 +49,11 @@ public class NavWalkShortcutTests
     [InlineData(true, -7, 0, false)]
     [InlineData(false, -7, 0, false)]
     [InlineData(true, 7, 5, false)]
-    public void OnlyAPostOnTheStraightShortcutAndItsOwnFloorBlocksIt(bool mounted, float z, float floor, bool blocks)
+    [InlineData(false, 7, 0, true, .8f)]
+    [InlineData(false, 7, 0, true, -1f)]
+    [InlineData(false, 7, 0, false, 2f)]
+    [InlineData(false, 7, 4, false, .9f)]
+    public void OnlyAPostOnTheStraightShortcutAndItsOwnFloorBlocksIt(bool mounted, float z, float floor, bool blocks, float push = 0)
     {
         Vector3[] around = [new(0, 0, -15), Vector3.Zero, new(5, 0, 5), new(5, 0, 10), new(0, 0, 15)];
         var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
@@ -61,7 +65,7 @@ public class NavWalkShortcutTests
         var request = OnFoot(around[0], around[^1]) with { Mounted = mounted, MayMount = mounted };
         var plan = Plan(maps, request, TripVariation.ExactMode);
         Assert.Equal([around[0], Vector3.Zero, around[^1]], Walk(plan));
-        Assert.Equal(blocks, BlockedByPost(request, plan, new Vector3(0, floor, z)));
+        Assert.Equal(blocks, BlockedByPost(request, plan, new Vector3(push, floor, z)));
     }
 
     private static bool BlockedByPost(TripRequest request, TripPlan plan, Vector3 post)
