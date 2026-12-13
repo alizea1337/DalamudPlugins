@@ -6,6 +6,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
@@ -26,6 +27,8 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
     private VistaSnapshot? last;
     private VistaEntry[] matches = [];
     private string? problem;
+    // The unlock quests whose locked vistas are shown (collapsed by default).
+    private readonly HashSet<uint> opened = [];
 
     public override string Title => L("Sightseeing Log");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Binoculars;
@@ -69,6 +72,7 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
         get
         {
             if (!trip.Active) return CompactDetails.Empty with { Glyph = Icon };
+            if (trip.Unlocking is { } quest) return new(Icon, new CompactNow(quest.Name, trip.UnlockStep), [], [], "");
             // The compact card reads the log too, also with the page closed.
             journal.Request();
             CompactNow? now = trip.Target is { } v ? new(v.Name, trip.Status) : null;
@@ -140,18 +144,94 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
             matches = VistaEntry.Find(book.Entries, (VistaFilter)filter, query);
             last = book;
         }
+        // The vistas locked behind a quest show once, under their quest, instead of one row each.
+        var groups = (VistaFilter)filter == VistaFilter.Missing ? Unlocks(book) : [];
+        var flat = groups.Count > 0 ? matches.Where(e => e.State != VistaState.NeedsQuest).ToArray() : matches;
+        if (groups.Count > 0)
+        {
+            Ui.BeginCard(width: width);
+            using (Ui.F.Strong.Push()) Ui.Text(L("Unlock quests"));
+            using (Ui.F.Small.Push()) Ui.Wrapped(L("These quests unlock more of the log. Provenance can travel to each one, accept it, talk it through and hand it in."), Palette.TextMuted);
+            ImGui.Dummy(new Vector2(0, 2 * Ui.S));
+            foreach (var (offer, vistas) in groups) DrawUnlock(offer, vistas, book);
+            Ui.EndCard();
+        }
         Ui.BeginCard(width: width);
-        if (matches.Length == 0) Ui.Wrapped(L("No vistas match these filters."), Palette.TextMuted);
-        for (var i = 0; i < Math.Min(shown, matches.Length); i++) DrawEntry(matches[i], book);
-        if (shown < matches.Length)
+        if (flat.Length == 0) Ui.Wrapped(groups.Count > 0 ? L("Every vista still missing needs one of the quests above.") : L("No vistas match these filters."), Palette.TextMuted);
+        for (var i = 0; i < Math.Min(shown, flat.Length); i++) DrawEntry(flat[i], book);
+        if (shown < flat.Length)
         {
             ImGui.Dummy(new Vector2(0, 2 * Ui.S));
-            if (Ui.LinkButton(L($"Show more ({matches.Length - shown} left)"), Palette.Accent, FontAwesomeIcon.ChevronDown)) shown += Step;
+            if (Ui.LinkButton(L($"Show more ({flat.Length - shown} left)"), Palette.Accent, FontAwesomeIcon.ChevronDown)) shown += Step;
         }
         Ui.EndCard();
     }
 
-    private void DrawEntry(VistaEntry entry, VistaSnapshot book)
+    /// <summary>The unlock quests with the locked vistas that match the search (all of them when it's empty).</summary>
+    private List<(UnlockOffer Offer, VistaEntry[] Vistas)> Unlocks(VistaSnapshot book)
+    {
+        var shownIds = matches.Select(e => e.Spot.Id).ToHashSet();
+        return book.Unlocks.Select(o => (o, o.Group.Vistas.Where(v => shownIds.Contains(v.Spot.Id)).ToArray()))
+            .Where(g => g.Item2.Length > 0).ToList();
+    }
+
+    /// <summary>One unlock quest: what it unlocks and the button, or why it can't be done yet; its vistas fold out under it.</summary>
+    private void DrawUnlock(UnlockOffer offer, VistaEntry[] vistas, VistaSnapshot book)
+    {
+        var s = Ui.S;
+        var q = offer.Quest;
+        var v = offer.Verdict;
+        ImGui.PushID((int)q.QuestId);
+        var running = trip.Unlocking?.QuestId == q.QuestId;
+        var count = offer.Group.Vistas.Count;
+        var unlocks = count == 1 ? L("Unlocks 1 vista") : L($"Unlocks {count} vistas");
+        var detail = running ? trip.Status
+            : v.Can switch
+            {
+                UnlockCan.NeedsQuest => unlocks + " · " + L($"Needs “{v.Quest}” first"),
+                UnlockCan.NeedsLevel => unlocks + " · " + L($"Needs a class at level {v.Level} with a gearset"),
+                UnlockCan.GoAsOther => unlocks + " · " + L($"Changes to {ClassJobs.Abbreviation(v.Job)} for it, and back afterwards"),
+                UnlockCan.Resume => unlocks + " · " + L("In your journal"),
+                _ => unlocks,
+            };
+        var chip = v.CanStart ? new RowChip(v.Can == UnlockCan.Resume ? L("Started") : L("Ready"), Palette.Accent, FontAwesomeIcon.Scroll)
+            : new RowChip(L("Not yet"), Palette.TextMuted, FontAwesomeIcon.Lock);
+        var label = v.Can == UnlockCan.Resume ? L("Resume the quest") : L("Do the quest");
+        var button = v.CanStart && !running ? Ui.ButtonWidth(label, FontAwesomeIcon.Play) + 8 * s : 0;
+        var at = Ui.ListRow(RowLead.Of(FontAwesomeIcon.Scroll, v.CanStart ? Palette.Accent : Palette.TextMuted), q.Name, detail, chip,
+            actions: 30 * s + button, detailColor: running ? Palette.Accent : null);
+        var open = opened.Contains(q.QuestId) || query.Trim().Length > 0;
+        Ui.AtRowEnd(at, () =>
+        {
+            if (button > 0)
+            {
+                var free = !Context.Activities.AnyActive;
+                ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() - new Vector2(0, 2 * s));
+                if (Ui.Button(label, Ui.Kind.Secondary, FontAwesomeIcon.Play, enabled: free, id: "##unlock",
+                        tooltip: free ? L("Travels to the quest giver, accepts the quest, talks it through and hands it in. Cutscenes are skipped. Moving the character or a step Provenance can't do stops it.")
+                            : L("Wait until the current run ends.")))
+                    Services.Framework.RunOnFrameworkThread(() =>
+                    {
+                        problem = trip.StartUnlock(q.QuestId);
+                        if (problem != null) Services.Chat.PrintError("[Provenance] " + problem);
+                    });
+                ImGui.SameLine(0, 8 * s);
+                ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() + new Vector2(0, 2 * s));
+            }
+            if (Ui.IconButton("##fold", open ? FontAwesomeIcon.ChevronUp : FontAwesomeIcon.ChevronDown,
+                    open ? L("Hide the vistas") : L("Show the vistas"), Ui.Kind.Secondary) && query.Trim().Length == 0)
+                if (!opened.Remove(q.QuestId)) opened.Add(q.QuestId);
+        });
+        if (open)
+        {
+            ImGui.Indent(44 * s);
+            foreach (var e in vistas) DrawEntry(e, book, Ui.RemainingWidth());
+            ImGui.Unindent(44 * s);
+        }
+        ImGui.PopID();
+    }
+
+    private void DrawEntry(VistaEntry entry, VistaSnapshot book, float rowWidth = 0)
     {
         var s = Ui.S;
         var v = entry.Spot;
@@ -162,7 +242,8 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
         var where = string.Join(" · ", parts.Where(p => p.Length > 0));
         var guideNote = entry.State == VistaState.NeedsFirst && book.Guide is { } guide
             ? L($"Speak to {guide.Name} in {guide.Place} to unlock entries 21–80.") : null;
-        var locked = entry.State is VistaState.NeedsQuest or VistaState.NeedsFirst or VistaState.NoRoute;
+        // Under its unlock quest a locked vista needs no reason of its own: its quest says it once.
+        var locked = entry.State is VistaState.NeedsFirst or VistaState.NoRoute;
         var detail = guideNote ?? (locked ? Availability(entry) : where);
         var chip = entry.State switch
         {
@@ -177,7 +258,7 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
         var room = 30 * s + (travel ? 38 * s : 0);
         var at = Ui.ListRow(RowLead.Of(FontAwesomeIcon.Binoculars, entry.ReadyNow ? Palette.Accent : Palette.TextMuted),
             v.Name, detail, chip, L($"No. {v.Number:000}"), Palette.TextMuted, room, entry.State == VistaState.Recorded,
-            guideNote != null || locked ? Palette.Warn : null);
+            guideNote != null || locked ? Palette.Warn : null, rowWidth);
         Ui.AtRowEnd(at, () =>
         {
             if (Ui.IconButton("##map", FontAwesomeIcon.MapMarkedAlt, L("Show on the map"), Ui.Kind.Secondary))
@@ -198,10 +279,9 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
         ImGui.PopID();
     }
 
-    /// <summary>Why a locked vista can't be done yet.</summary>
+    /// <summary>Why a locked vista can't be done yet (those locked behind a quest show under it).</summary>
     private static string Availability(VistaEntry entry) => entry.State switch
     {
-        VistaState.NeedsQuest => L($"Complete “{entry.Spot.QuestName}” to unlock these vistas."),
         VistaState.NeedsFirst => L("Record the first 20 vistas."),
         _ => L("No route to this area. Use the map to get there by hand."),
     };

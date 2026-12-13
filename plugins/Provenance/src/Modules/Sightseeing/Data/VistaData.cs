@@ -8,7 +8,9 @@ using Provenance.Modules.Sightseeing.Logic;
 
 namespace Provenance.Modules.Sightseeing.Data;
 
-internal sealed record VistaData(IReadOnlyList<Vista> Spots, int Unavailable, (string Name, string Place)? Guide)
+/// <param name="Unlocks">The quests that unlock the vistas (each spot's <see cref="Vista.QuestId"/>), as their sheet rows have them.</param>
+internal sealed record VistaData(IReadOnlyList<Vista> Spots, int Unavailable, (string Name, string Place)? Guide,
+    IReadOnlyDictionary<uint, UnlockQuest> Unlocks)
 {
     public const uint FirstQuest = 65698;
 
@@ -32,6 +34,22 @@ internal sealed record VistaData(IReadOnlyList<Vista> Spots, int Unavailable, (s
         }
     }
 
+    /// <summary>
+    /// The unlock quest's class level, the classes that may take it (its ClassJobCategory, read by the English
+    /// abbreviations its columns are named after) and the quests it wants done first.
+    /// </summary>
+    private static UnlockQuest ReadUnlock(Quest q)
+    {
+        var jobs = new List<uint>();
+        if (q.ClassJobCategory0.ValueNullable is { } category)
+            foreach (var job in Services.Data.GetExcelSheet<ClassJob>(Dalamud.Game.ClientLanguage.English))
+                if (job.RowId != 0 && !job.IsLimitedJob && typeof(ClassJobCategory).GetProperty(job.Abbreviation.ExtractText())?.GetValue(category) is true)
+                    jobs.Add(job.RowId);
+        var previous = q.PreviousQuest.Where(p => p.RowId != 0)
+            .Select(p => (p.RowId, p.ValueNullable?.Name.ExtractText() ?? "")).ToList();
+        return new UnlockQuest(q.RowId, q.Name.ExtractText(), q.ClassJobLevel[0], jobs, previous, q.PreviousQuestJoin == 2);
+    }
+
     public static VistaData Read()
     {
         var adventures = Services.Data.GetExcelSheet<Adventure>();
@@ -50,7 +68,8 @@ internal sealed record VistaData(IReadOnlyList<Vista> Spots, int Unavailable, (s
             if (ReadSpot(row) is { } spot) spots.Add(spot);
             else missing++;
         }
-        return new(spots, missing, string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(place) ? null : (name, place));
+        var unlocks = spots.Select(v => v.QuestId).Distinct().Select(id => ReadUnlock(quests.GetRow(id))).ToDictionary(u => u.QuestId);
+        return new(spots, missing, string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(place) ? null : (name, place), unlocks);
 
         Vista? ReadSpot(Adventure row)
         {

@@ -4,6 +4,7 @@ using System.Linq;
 using Lumina.Excel.Sheets;
 using Provenance.Core;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Modules.Sightseeing.Data;
 using Provenance.Modules.Sightseeing.Logic;
@@ -11,8 +12,9 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Sightseeing.Game;
 
+/// <param name="Unlocks">The quests that unlock vistas still locked, each with its vistas and whether it can be done now.</param>
 internal sealed record VistaSnapshot(DateTimeOffset Now, IReadOnlyList<VistaEntry> Entries, int Recorded, int Unavailable,
-    (string Name, string Place)? Guide);
+    (string Name, string Place)? Guide, IReadOnlyList<UnlockOffer> Unlocks);
 
 /// <summary>Only the open page requests a snapshot. All game reads, including a fresh check on Go, run on the framework thread.</summary>
 internal sealed class VistaJournal(CoreContext core) : IFrameObserver, ISelfCheckPart
@@ -67,8 +69,31 @@ internal sealed class VistaJournal(CoreContext core) : IFrameObserver, ISelfChec
         var now = DateTimeOffset.FromUnixTimeSeconds(GameState.ServerTime());
         var entries = data.Spots.Select(v => VistaEntry.Check(v, recorded.Contains(v.Id), unlocked[v.QuestId],
             first, routes[v.Territory], catalog.Gather.WeatherTable(v.Territory), now)).ToArray();
-        return new(now, entries, recorded.Count, data.Unavailable, data.Guide);
+        return new(now, entries, recorded.Count, data.Unavailable, data.Guide, Offers(data, entries, quests));
     }
+
+    /// <summary>The locked vistas by quest, with what the character has for each quest (its earlier quests, a class high enough).</summary>
+    private static List<UnlockOffer> Offers(VistaData data, IReadOnlyList<VistaEntry> entries, Lumina.Excel.ExcelSheet<Quest> quests)
+    {
+        var offers = new List<UnlockOffer>();
+        var groups = VistaUnlock.Group(entries);
+        if (groups.Count == 0) return offers;
+        bool Done(uint id) => quests.GetRowOrDefault(id) is { } q && Services.Unlocks.IsQuestCompleted(q);
+        var done = groups.Where(g => data.Unlocks.ContainsKey(g.QuestId)).SelectMany(g => data.Unlocks[g.QuestId].Previous.Select(p => p.Id))
+            .Distinct().Where(Done).ToHashSet();
+        var job = GameState.CurrentJob;
+        foreach (var g in groups)
+        {
+            if (!data.Unlocks.TryGetValue(g.QuestId, out var unlock)) continue;
+            var facts = new UnlockFacts(Done(g.QuestId), QuestSteps.Accepted(g.QuestId), done, job, GameState.JobLevel, j => GameState.BestGearset(j) >= 0);
+            offers.Add(new UnlockOffer(g, unlock, VistaUnlock.Judge(unlock, facts)));
+        }
+        return offers;
+    }
+
+    /// <summary>The unlock quest read again now, for a start: null for another character or when it's no longer locked.</summary>
+    public UnlockOffer? ForUnlock(uint questId)
+        => Fresh() is { } book ? book.Unlocks.FirstOrDefault(o => o.Quest.QuestId == questId) : null;
 
     public VistaEntry? ForTravel(Vista spot)
     {

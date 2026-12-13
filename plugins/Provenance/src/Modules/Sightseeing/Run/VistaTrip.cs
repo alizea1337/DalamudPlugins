@@ -5,6 +5,7 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Sightseeing.Game;
 using Provenance.Modules.Sightseeing.Logic;
@@ -43,14 +44,60 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     // Between two vistas of a tour: the next one sets out once the character can travel again, or the tour ends at this time.
     private DateTime? between;
     private static readonly TimeSpan BetweenWait = TimeSpan.FromSeconds(20);
+    // An unlock quest under way (the trip's other kind of run): it travels, accepts and plays the quest itself.
+    private readonly VistaQuest unlock = new(core);
 
     public string Name => "sightseeing";
     public string BusyMessage => L("Stop the sightseeing trip first.");
-    public bool Active => target != null || between != null;
+    public bool Active => target != null || between != null || unlock.Active;
     public bool Working => Active;
     public bool Paused => false;
     public string Status { get; private set; } = "";
     public string? StatusLine => Active ? Status : null;
+    public bool SkipCutscenesNow => unlock.SkipCutscenesNow;
+
+    /// <summary>The unlock quest under way, or null.</summary>
+    public UnlockQuest? Unlocking => unlock.Quest;
+
+    /// <summary>The unlock quest's step under way (its own step text once it's accepted).</summary>
+    public string UnlockStep => unlock.Step;
+
+    /// <summary>
+    /// Does a Sightseeing Log unlock quest the page offered (<see cref="VistaQuest"/>): read again now, it must still be one
+    /// that can be accepted or is in the journal.
+    /// </summary>
+    public string? StartUnlock(uint questId)
+    {
+        if (Blocked() is { } blocked) return blocked;
+        if (journal.ForUnlock(questId) is not { } offer || !offer.Verdict.CanStart) return L("That quest can't be done now. Check the log again.");
+        if (QuestSteps.Script(questId) == null) return L($"Couldn't read the data of “{offer.Quest.Name}”.");
+        tour = null;
+        character = Services.PlayerState.ContentId;
+        Failed = false;
+        unlock.Start(offer.Quest, offer.Verdict);
+        Status = L($"Starting “{offer.Quest.Name}”");
+        Note($"unlock quest {questId - 0x10000}: started ({offer.Verdict.Can})");
+        return null;
+    }
+
+    private void TickUnlock()
+    {
+        if (!Services.ClientState.IsLoggedIn || Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != character)
+        {
+            Stop(L("The character changed or logged out."), true);
+            return;
+        }
+        unlock.Tick();
+        if (unlock.TakeEnd() is not { } end)
+        {
+            Status = unlock.Status;
+            return;
+        }
+        Status = end.Text;
+        Failed = end.Problem;
+        if (end.Problem) Services.Chat.PrintError("[Provenance] " + end.Text);
+        else Echo.Print(end.Text);
+    }
     public bool Failed { get; private set; }
 
     public string? Start(Vista spot)
@@ -142,6 +189,11 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
 
     public void Tick()
     {
+        if (unlock.Active)
+        {
+            TickUnlock();
+            return;
+        }
         if (between is { } until)
         {
             BetweenVistas(until);
@@ -568,6 +620,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     public void Stop(string? reason = null, bool problem = false, bool now = false)
     {
         if (!Active) return;
+        unlock.Stop();
         EndVista();
         tour = null;
         between = null;
