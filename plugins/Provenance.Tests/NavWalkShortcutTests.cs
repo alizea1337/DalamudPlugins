@@ -108,6 +108,36 @@ public class NavWalkShortcutTests
         }
     }
 
+    [Theory]
+    [InlineData(true, 5, false)]
+    [InlineData(false, 5, true)]
+    [InlineData(true, 66, true)]
+    public void IdentifyingTheCharacterBeforePublicationChecksTheRouteAgainstTheOriginalMinute(bool shortcut, int now, bool accept)
+    {
+        var (driver, request, plan) = WalkIntoPost(222);
+        driver.Stop(null, 4);
+        driver.Go(request, 133, now - .5);
+        var trip = driver.Trip!;
+        var owner = trip.ReleaseQuery(now - .5);
+        Assert.False(trip.Variation.SkipShortcuts);
+        driver.ResolveCharacter(1, 133, now - .2);
+        var answer = shortcut ? plan : PlainWalk([request.From, request.To]);
+        Assert.Equal(accept, driver.PlannedFor(owner, answer, trip.InitialPlanWindow, now, out var retry, inAir: false));
+        if (accept)
+        {
+            Assert.Null(retry);
+            Assert.Equal(TripPhase.Walk, trip.Phase);
+            return;
+        }
+        Assert.Equal(request.To, retry!.To);
+        Assert.Equal(TripPhase.Planning, trip.Phase);
+        Assert.False(trip.OwnsQuery(owner));
+        var next = trip.ReleaseQuery(now + .1);
+        Assert.True(trip.Variation.SkipShortcuts);
+        Assert.True(driver.PlannedFor(next, PlainWalk([request.From, request.To]), trip.InitialPlanWindow,
+            now + .2, out _, inAir: false));
+    }
+
     [Fact]
     public void AnUnknownCharacterCanFinishItsOwnDetourButCannotShareIt()
     {
@@ -464,6 +494,29 @@ public class NavWalkShortcutTests
         }
         Assert.Equal(TripPhase.Replanning, trip.Phase);
         Assert.True(driver.PlannedFor(follow, PlainWalk([here, latest.To]), RoutePlanWindow.ForTrip(trip, .41), 1, out _, inAir: false));
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+    }
+
+    [Fact]
+    public void AnOrdinaryFollowerWaitingAtADoorDoesNotWalkBackToAnOldLink()
+    {
+        var (driver, request, _) = WalkIntoPost(0);
+        var trip = driver.Trip!;
+        var entry = request.From + 12 * Vector3.UnitZ;
+        var exit = entry + 4 * Vector3.UnitZ;
+        var door = new TripLeg(LegKind.Crossing, [entry, exit], Crossing: new GroundLink(entry, exit, LinkKind.Door, false, 37));
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, entry]), door], false, "", null), 1);
+        var latest = request with { To = request.To + 4 * Vector3.UnitX };
+        Assert.NotNull(driver.Go(latest, 133, 1.1, character: 1).Plan);
+        var owner = trip.ReleaseQuery(1.1);
+        var window = RoutePlanWindow.ForTrip(trip, 1.1);
+        for (var i = 0; i < 2; i++)
+            driver.Tick(new NavWorld(new TripSense { Time = 3 + .1 * i, Position = entry }, 133));
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        var stale = new TripPlan([TripLeg.Taking(Teleporter(request.From, latest.To))], false, "", null);
+        Assert.False(driver.PlannedFor(owner, stale, window, 3.2, out var next, inAir: false, position: entry));
+        Assert.Equal(latest.To, next!.To);
+        Assert.True(driver.PlannedFor(trip.ReleaseQuery(3.3), PlainWalk([entry, latest.To]), window, 3.4, out _, inAir: false));
         Assert.Equal(TripPhase.Walk, trip.Phase);
     }
 

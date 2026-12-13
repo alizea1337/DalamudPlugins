@@ -357,9 +357,12 @@ public sealed class TripDriver
         var oldGoal = !ReferenceEquals(current.Request, owner) && !ReachesLatest(plan, current.Request);
         var here = position ?? lastPosition ?? owner.From;
         if (oldGoal && current.HasOwnSnag && current.CheckArrivalNextTick(plan, here, inAir, now)) return false;
-        var following = current.HasOwnSnag && current.FollowingPreviousRoute;
-        var leftRoute = following && !oldGoal && !TripPlanner.CanJoinGroundRoute(plan, here);
-        if (leftRoute || oldGoal && (following || !CanAdvance(plan, owner, here, current.HasOwnSnag)))
+        var recovering = current.HasOwnSnag && current.FollowingPreviousRoute;
+        var checkStart = current.FollowingPreviousRoute
+            && (current.HasOwnSnag || current.Phase == TripPhase.Replanning || current.CanWaitAtEntrance);
+        var leftRoute = checkStart && !oldGoal && !TripPlanner.CanJoinGroundRoute(plan, here);
+        var obsolete = oldGoal && (recovering || !CanAdvance(plan, owner, here, current.HasOwnSnag));
+        if (leftRoute || obsolete || ContainsBlockedShortcut(current, plan, now))
         {
             current.CancelQuery();
             if (window.CanRetry(now))
@@ -387,6 +390,17 @@ public sealed class TripDriver
         if (current.Phase == TripPhase.Failed && plan is { NeedsTiles: true, Failure: { } reason })
             End(new NavFailure(reason, Retryable: true, MapRequest: id), now);
         return true;
+    }
+
+    // A trip can learn its character after its search started. Enforce
+    // the zone block before installing an answer made without it.
+    private static bool ContainsBlockedShortcut(Trip current, TripPlan plan, double now)
+    {
+        if (current.ZoneSnagAt is not { } at || !RecentSnag(at, now)) return false;
+        foreach (var leg in plan.Legs)
+            if (leg.ShortcutLines is { Count: > 0 } || leg.ShortcutBends.Count > 0 || leg.ShortcutStarts is { Count: > 0 })
+                return true;
+        return false;
     }
 
     // A route to an old target is only an interim step. After a snag,
