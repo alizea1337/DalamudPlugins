@@ -361,6 +361,25 @@ public class JumpClimbTests
     }
 
     [Fact]
+    public void A_hop_onto_a_step_beside_the_takeoff_is_still_steered_onto_it()
+    {
+        // Seen in game: a standing hop onto a ridge 0.1 across and 0.46 up. Held from the takeoff on, it went straight up and
+        // came back down where it started, three times.
+        var route = new JumpRoute([Walk(0, 0, 0), Jump(0.2f, 0, 0, 0f)], Recorded: false);
+        var sim = new Sim(Vector3.Zero) { Stand = new Vector3(4, 0, 0) };
+        var climb = new JumpClimb(route, new Ground(), sim.Stand);
+        climb.Start(0, sim.T);
+        var steeredInAir = false;
+        for (var i = 0; i < 60 * 30 && !climb.Finished; i++)
+        {
+            var order = climb.Next(sim.Seen);
+            if (sim.Air && order.Move != JumpMove.None) steeredInAir = true;
+            sim.Apply(order, climb);
+        }
+        Assert.True(steeredInAir);
+    }
+
+    [Fact]
     public void The_return_to_the_entrance_starts_the_climbs_clock_again()
     {
         var climb = new JumpClimb(Flat, new Ground(), new Vector3(9, 0, 0));

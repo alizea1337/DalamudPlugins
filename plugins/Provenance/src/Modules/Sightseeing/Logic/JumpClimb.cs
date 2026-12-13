@@ -442,11 +442,14 @@ internal sealed class JumpClimb
     /// Airborne within <see cref="NearPointMeters"/> of the landing point, or past it along the jump: no input. The game keeps a
     /// jump's direction in the air and takes new input only at a contact; the aim at a point just behind the character would turn
     /// a touch of the ledge (a landing at the apex's height) into a jump back off it. A drop's walk off the ledge is not a flight yet.
+    /// A hop that starts that near (onto a step beside the takeoff) is steered on until it passes the point: held, it would go
+    /// straight up and come back down where it started.
     /// </summary>
     private bool NearOrPast(JumpSeen s)
     {
         if (!s.Airborne || step.Drops) return false;
-        if (JumpPosition.Across(s.Position, step.Point) <= NearPointMeters) return true;
+        if (JumpPosition.Across(s.Position, step.Point) <= NearPointMeters
+            && JumpPosition.Across(launch.Position, step.Point) > NearPointMeters) return true;
         var line = new Vector2(step.Point.X - launch.Position.X, step.Point.Z - launch.Position.Z);
         var left = new Vector2(step.Point.X - s.Position.X, step.Point.Z - s.Position.Z);
         return line.LengthSquared() > 0f && Vector2.Dot(line, left) <= 0f;
