@@ -1131,7 +1131,25 @@ public class NavRiddenTurnTests
         Assert.Empty(Stops(rider, request.To));
     }
 
-    private static Rider RideWithFrameDrop(TripRequest request, TripPlan plan, int speed, int fps, float atGap, bool exact)
+    [Theory]
+    [InlineData(false, 39.9f, .05f, 120, .9f)]
+    [InlineData(false, 39.9f, .4f, 90, .7f)]
+    [InlineData(false, 39.9f, 1.8f, 60, .7f)]
+    [InlineData(true, 21f, 2.4f, 144, 3.9f)]
+    [InlineData(true, 21f, 2.4f, 60, 4.2f)]
+    public void OneLateFrameCannotSkipATightPairOrStopAClearTurn(bool room, float degrees, float gap, int fps, float fromBend)
+    {
+        foreach (var reverse in new[] { false, true })
+        {
+            var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(false, room, reverse, 16, degrees: degrees, gap: gap);
+            Assert.Contains(2, Assert.Single(plan.Legs).ShortcutBends);
+            var rider = RideWithFrameDrop(request, plan, 16, fps, fromBend, exact: false, drop: .085);
+            if (room) Assert.Empty(Stops(rider, request.To));
+        }
+    }
+
+    private static Rider RideWithFrameDrop(TripRequest request, TripPlan plan, int speed, int fps, float atGap, bool exact,
+        double drop = 1.0 / 15)
     {
         var leg = Assert.Single(plan.Legs);
         var changed = false;
@@ -1139,11 +1157,51 @@ public class NavRiddenTurnTests
         {
             if (changed || Vector3.Distance(at, leg.Points[1]) >= atGap) return 1.0 / fps;
             changed = true;
-            return 1.0 / 15;
+            return drop;
         }
         var rider = CheckedRide(request, plan, speed, fps, exact, FrameTime);
         Assert.True(changed);
         return rider;
+    }
+
+    [Fact]
+    public void RealFifteenFpsFramesStayOnTheMovingTurn()
+    {
+        // 400 ms for six updates. No single frame duration is exactly 1/15 s.
+        int[] milliseconds = [67, 72, 61, 65, 66, 69];
+        foreach (var reverse in new[] { false, true })
+        foreach (var room in new[] { false, true })
+        foreach (var speed in new[] { 9, 12, 16 })
+        {
+            var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, room, reverse, speed);
+            for (var shift = 0; shift < milliseconds.Length; shift++)
+            {
+                var rider = CheckedRide(request, plan, speed, 15, frameTime: (i, _) => milliseconds[(i + shift) % milliseconds.Length] / 1000d);
+                if (room) Assert.Empty(Stops(rider, request.To));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    [InlineData(144)]
+    public void OneLateUpdateBeforeAClearBendDoesNotForceAStandingTurn(int fps)
+    {
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, true, false, 16);
+        foreach (var milliseconds in new[] { 69, 72, 85 })
+        for (var at = 8; at <= 13; at++)
+        {
+            var hitch = false;
+            var rider = CheckedRide(request, plan, 16, fps, frameTime: (_, position) =>
+            {
+                if (hitch || position.Z < at) return 1d / fps;
+                hitch = true;
+                return milliseconds / 1000d;
+            });
+            Assert.True(hitch);
+            Assert.Empty(Stops(rider, request.To));
+        }
     }
 
     [Fact]

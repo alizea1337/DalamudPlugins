@@ -130,8 +130,10 @@ public sealed partial class Trip
     /// <summary>A frame longer than this in the middle of a ridden curve drops the curve (<see cref="Following"/>).</summary>
     private const double CurveHitch = 0.15;
 
-    /// <summary>Allow for a drop to 15 FPS at a shortcut. Keep the existing safety margin on longer frames.</summary>
-    private const double LongestRidingFrame = 1d / 15 + 1d / TimeSpan.TicksPerSecond;
+    /// <summary>Six updates in 400 ms can include a 72 ms frame, plus one tick for rounding.</summary>
+    internal const double LongestRidingFrame = .072 + 1d / TimeSpan.TicksPerSecond;
+    /// <summary>Allow one late stride when entering a joined turn, even on an otherwise fast ride.</summary>
+    internal const float LateStrideSeconds = .085f;
     /// <summary>A leg that isn't the last ends within this; a flight that lands, within <see cref="LandArrive"/>.</summary>
     private const float LegArrive = 0.8f, LandArrive = 2f;
     /// <summary>Put down by a link further than this from where the next leg starts: the rest is worked out again.</summary>
@@ -1377,7 +1379,7 @@ public sealed partial class Trip
                     || stride > f.Reach && stride + f.Reach >= gap && f.TurnAt(f.Next) > RiddenTurn.SharpestCurved);
             // A full stride can clear a shortcut's whole bevel. Once turning on the spot,
             // SteerToCorner owns the reduced input and its time, distance and clearance limits.
-            approachBevel = !afterHitch && ShortenBevelStep(f, frame, gap);
+            approachBevel = !afterHitch && ShortenBevelStep(f, s.Position, frame, gap);
             var correctSpot = ReturningToSpot(f, s.Position, gap);
             // Alternating reduced and full input isn't progress. Keep watching a blocked
             // shortcut until the mount actually gets closer, turns or passes the corner.
@@ -1409,7 +1411,10 @@ public sealed partial class Trip
                 {
                     Frame(s);
                     guard.Hold(s.Time);
-                    return Creep(s, Heading.Of(f.Target - s.Position));
+                    // Still short of the first bend? Join the checked step close to
+                    // its start instead of aiming straight across to its far end.
+                    var along = f.BetweenShortcutBends ? WayOnAhead(f, s.Position, CreepCorridor) : null;
+                    return Creep(s, along ?? Heading.Of(f.Target - s.Position));
                 }
             }
             else shortStepSince = double.NaN;
@@ -1430,6 +1435,15 @@ public sealed partial class Trip
         {
             if (curve.Heading(s.Position, rideSpeed * (float)FrameSoFar(s), f.LeavingShortcutBend) is { } along) wanted = along;
             else curve = null;
+        }
+        else if (s.Mounted && !f.Flying && !turningStanding && f.AtShortcutBend && !f.BetweenShortcutBends)
+        {
+            // On the last two strides before a tight pair, let the steering start to
+            // face the short step. Aim at most one corridor along that checked line.
+            var lead = MathF.Min(CreepCorridor, 2 * rideSpeed * LateStrideSeconds - Across(f.Target, s.Position));
+            var on = Flat(f.Points[f.Next + 1] - f.Target);
+            if (lead > 0 && on.Length() is var length and > .001f)
+                wanted = Heading.Of(to + on * MathF.Min(1, lead / length));
         }
         if (observedRecovery is { } previousBlock)
         {
@@ -1506,22 +1520,30 @@ public sealed partial class Trip
         if (dt is > 0 and < 0.2 && Across(s.Position, before) / (float)dt is var speed and > 1f) (rideSpeed, rideSpeedSeen) = (speed, true);
     }
 
-    private bool ShortenBevelStep(PathFollower path, double frame, float gap)
+    // A single late update has already taken its stride. If the other two frames
+    // were short, don't predict another pair of late strides at the next bend.
+    private bool IsolatedLateFrame(double frame)
+        => frame <= CurveHitch && previousFrame <= CurveHitch && earlierFrame <= CurveHitch
+            && (frame > LongestRidingFrame ? 1 : 0) + (previousFrame > LongestRidingFrame ? 1 : 0)
+                + (earlierFrame > LongestRidingFrame ? 1 : 0) == 1;
+
+    private bool ShortenBevelStep(PathFollower path, Vector3 position, double frame, float gap)
     {
         if (!path.AtShortcutBend) return false;
         // A single longer frame can cover both bends if the step between them is tiny.
         // Only reserve a whole stride when it could run past the second bend.
         var between = path.BetweenShortcutBends;
         if (between && gap < path.Reach) return true;
-        var toExit = between ? gap : gap + Across(path.Target, path.Points[path.Next + 1]);
-        if (rideSpeed * LongestRidingFrame > toExit + CreepCorridor) return true;
+        // A straight stride can reach the exit sooner than the sum of the two steps.
+        var toExit = between ? gap : Across(position, path.Points[path.Next + 1]);
+        if (rideSpeed * LateStrideSeconds > toExit + CreepCorridor) return true;
         if (rideSpeed * frame > gap + CreepCorridor) return true;
         // On steady frames allow for one missed update, up to a 15 FPS stride. Preserve
         // the full allowance if the stride is changing by more than a creep over one reach.
         var longest = Math.Max(frame, Math.Max(previousFrame, earlierFrame));
         var change = rideSpeed * Math.Max(Math.Abs(frame - previousFrame), Math.Abs(previousFrame - earlierFrame));
         var reserve = 2 * longest;
-        if (longest <= LongestRidingFrame && change <= path.Reach * CreepInput)
+        if (IsolatedLateFrame(frame) || longest <= LongestRidingFrame && change <= path.Reach * CreepInput)
             reserve = Math.Min(reserve, LongestRidingFrame);
         if (rideSpeed * reserve <= gap + CreepCorridor) return false;
         // Start within one reach diameter, plus the observed change on uneven frames.
@@ -1564,9 +1586,9 @@ public sealed partial class Trip
         var joined = bends.Contains(k.First + 1);
         if (joined)
         {
-            // At 15 fps or better a checked turn can start with up to a reach diameter per step.
-            // After a longer frame keep the smaller margin until two short frames agree.
-            var frame = Math.Max(previousFrame, FrameSoFar(s));
+            var current = FrameSoFar(s);
+            var frame = Math.Max(previousFrame, current);
+            if (frame > LongestRidingFrame && IsolatedLateFrame(current)) frame = LongestRidingFrame;
             var limit = frame <= LongestRidingFrame ? 2 * f.Reach : f.Reach + CreepCorridor;
             if (rideSpeed * frame > limit) return;
         }
@@ -1582,7 +1604,7 @@ public sealed partial class Trip
             {
                 // A shallow turn's apex can be past the first bend. Start before the follower
                 // passes it, allowing one stride, and stay inside the room the map checked.
-                var lead = RiddenTurn.JoinedLead(f.Points, k, least, f.Reach) + rideSpeed * (float)LongestRidingFrame;
+                var lead = RiddenTurn.JoinedLead(f.Points, k, least, f.Reach) + rideSpeed * LateStrideSeconds;
                 cut = MathF.Min(most, MathF.Max(cut, RiddenTurn.CutFor(k.Turn, lead)));
             }
             if (away > RiddenTurn.Lead(k.Turn, cut) + halfStep) return;
