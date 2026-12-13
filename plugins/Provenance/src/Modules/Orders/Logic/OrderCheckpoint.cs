@@ -7,7 +7,7 @@ using Provenance.Core.Logic.Planning;
 namespace Provenance.Modules.Orders.Logic;
 
 internal readonly record struct RecoveredStock(uint Item, long Requested, int Held, int High, int Gain, int HighGain,
-    int Counted, int CountedHigh);
+    int Counted, int CountedHigh, bool MixedQuality);
 
 internal sealed record RecoveryPreview(OrderCheckpoint Saved, RecoveredStock[] Items, uint Job, int Budget, PlanningSettings Settings,
     Dictionary<uint, long> Timed)
@@ -20,7 +20,7 @@ internal sealed record RecoveryPreview(OrderCheckpoint Saved, RecoveredStock[] I
 
     // Planner caps each gain at the amount visible under the selected stock sources.
     internal bool CanResume => TimedVerified && Settings.StockInventory
-        && Items.All(i => i.Gain <= i.Counted && i.HighGain <= i.CountedHigh);
+        && Items.All(i => !i.MixedQuality && i.Gain <= i.Counted && i.HighGain <= i.CountedHigh);
 
     internal bool Accepts(RecoveryPreview? current, Order order) =>
         CanResume && current is { CanResume: true } && ReferenceEquals(Saved, current.Saved) && Saved.Matches(order)
@@ -58,6 +58,7 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
         return Original.Lines.GroupBy(l => l.ItemId).Select(group => new RecoveredStock(group.Key,
             group.Sum(l => (long)l.Quantity), all.GetValueOrDefault(group.Key), hq.GetValueOrDefault(group.Key),
             gains.Of(group.Key, false), gains.Of(group.Key, true),
-            counted.GetValueOrDefault(group.Key), countedHigh.GetValueOrDefault(group.Key))).ToArray();
+            counted.GetValueOrDefault(group.Key), countedHigh.GetValueOrDefault(group.Key),
+            group.Any(l => l.Hq) && group.Any(l => !l.Hq))).ToArray();
     }
 }

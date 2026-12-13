@@ -151,6 +151,8 @@ internal sealed class RunPage : Page
                 Ui.Wrapped(L("Turn on Inventory and crystals in General before resuming."), Palette.Warn);
             else if (!review.TimedVerified)
                 Ui.Wrapped(L("Timed gathering progress no longer matches this order. Check your items before starting a new order."), Palette.Warn);
+            else if (review.Items.Any(i => i.MixedQuality))
+                Ui.Wrapped(L("The same item has both HQ and ordinary lines. Check each amount before starting a new order."), Palette.Warn);
             else if (!review.CanResume)
                 Ui.Wrapped(L("Some gains are outside the stock you count. Move them to your bags or check your settings in General."), Palette.Warn);
             if (review.Settings.CountFinishedItems) Ui.Wrapped(L("Your settings count finished items you already had."), Palette.Warn);

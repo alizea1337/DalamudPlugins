@@ -207,4 +207,20 @@ public sealed class RecoveryTests
         // Even if those three have since left the bags, the planner still needs the original slot credit.
         Assert.False((reloaded with { Items = checkpoint.Compare(empty, empty, empty, empty, empty) }).CanResume);
     }
+
+    [Fact]
+    public void Normal_gains_on_an_item_also_ordered_as_HQ_must_not_trigger_duplicate_crafts()
+    {
+        var order = new Order();
+        order.Add(Bow, 10, hq: true, mode: OrderMode.RestockTo);
+        order.Add(Bow, 5, hq: false);
+        var empty = new Dictionary<uint, int>();
+        var hq = new Dictionary<uint, int> { [Bow] = 10 };
+        var all = new Dictionary<uint, int> { [Bow] = 13 };
+        var checkpoint = OrderCheckpoint.Capture(order, hq, hq, empty, false, 8, DateTime.UnixEpoch);
+        var reviewed = new RecoveryPreview(checkpoint, checkpoint.Compare(all, hq, empty, all, hq), 8, 0,
+            new() { StockInventory = true }, new());
+        Assert.False(reviewed.Accepts(reviewed, order));
+        Assert.False(reviewed.CanResume);
+    }
 }

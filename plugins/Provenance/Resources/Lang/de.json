@@ -1651,6 +1651,7 @@
  "Turn on Inventory and crystals in General before resuming.": "Schalte vor dem Fortsetzen unter Allgemein die Option Inventar und Kristalle ein.",
  "Some gains are outside the stock you count. Move them to your bags or check your settings in General.": "Ein Teil des Zuwachses wird nicht mitgezählt. Lege die Gegenstände ins Inventar oder prüfe deine Einstellungen unter Allgemein.",
  "Timed gathering progress no longer matches this order. Check your items before starting a new order.": "Der Fortschritt an zeitgebundenen Sammelstellen passt nicht mehr zu diesem Auftrag. Prüfe deine Gegenstände, bevor du einen neuen Auftrag startest.",
+ "The same item has both HQ and ordinary lines. Check each amount before starting a new order.": "Derselbe Gegenstand ist mit und ohne HQ angefordert. Prüfe beide Mengen, bevor du einen neuen Auftrag startest.",
  "Limits for a run": "Grenzen für einen Lauf",
  "Links put the character down away from the way {0} times; stopped at {1}.": "Verbindungen haben den Charakter {0}-mal abseits des Weges abgesetzt; bei {1} gestoppt.",
  "Live · Title not yet earned ({0} deliveries needed, count unknown)": "Live · Titel noch nicht erworben ({0} Lieferungen nötig, Anzahl unbekannt)",
