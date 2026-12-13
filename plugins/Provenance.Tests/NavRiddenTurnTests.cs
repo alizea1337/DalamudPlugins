@@ -691,6 +691,14 @@ public class NavRiddenTurnTests
 
     // Each digest covers 261 rides from 7ee7417d, before shortcuts. Compare every frame of ordinary
     // steering, including the 1,188 slow and uneven rides at 10–20 fps from the original regression.
+    // The raw floats deliberately catch even a one-bit change. To check for runtime differences,
+    // extract "git archive 7ee7417d plugins/Provenance/src plugins/Provenance.Tests" into a scratch
+    // folder. In its copy of this class replace Ride with this version (frameTime support), then
+    // copy Jitter, OrdinaryBevel and this theory. Print the full digest just before Assert.Equal with
+    // Console.WriteLine(FormattableString.Invariant($"TRACE {degrees} {gap} {room} {actual}"));
+    // Run dotnet test plugins/Provenance.Tests -c Release --filter FullyQualifiedName~OrdinaryBevelsKeepTheirTurnInAcrossSlowAndUnevenFrames
+    // --logger "console;verbosity=detailed" there. Compare all twelve TRACE lines on the same runtime
+    // before changing a baseline. Never generate the expected values from the new steering.
     [Theory]
     [InlineData(25f, 0.5f, true, "9F128D868EB5274CD6FF337D66D0F389950C051EE4D8AC889C71F44E89D9D9E6")]
     [InlineData(25f, 0.5f, false, "7FBA87A779A4783232BA49CCC700255ABFF95156E0E7B92472E4BA326755C7BC")]
