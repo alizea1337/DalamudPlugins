@@ -56,15 +56,19 @@ public class NavWalkShortcutTests
         var request = OnFoot(around[0], around[^1]) with { Mounted = mounted, MayMount = mounted };
         var plan = Plan(maps, request, TripVariation.ExactMode);
         Assert.Equal([around[0], Vector3.Zero, around[^1]], Walk(plan));
+        Assert.Equal(blocks, BlockedByPost(request, plan, new Vector3(0, floor, z)));
+    }
+
+    private static bool BlockedByPost(TripRequest request, TripPlan plan, Vector3 post)
+    {
         var trip = new Trip(request, 1, openAhead: null, exact: true);
         trip.Planned(plan, 0);
-        var post = new Vector3(0, floor, z);
         var order = TripOrder.Still();
         for (var i = 0; i < 360 && !trip.Over && !order.Replan; i++)
-            order = trip.Tick(new TripSense(i / 60d, i == 0 ? request.From : post, 0, mounted, false, false, false));
+            order = trip.Tick(new TripSense(i / 60d, i == 0 ? request.From : post, 0, request.Mounted, false, false, false));
         Assert.True(order.Replan);
         Assert.Equal(1, trip.Asides);
-        Assert.Equal(blocks, trip.Variation.SkipShortcuts);
+        return trip.Variation.SkipShortcuts;
     }
 
     [Theory]
@@ -788,6 +792,26 @@ public class NavWalkShortcutTests
         Assert.False(ground.GroundTurnClear(lower[0], lower[^1]));
         Assert.Equal([upper[0], upper[^1]], Walk(Shorten(maps, PlainWalk(upper))));
         Assert.Equal(lower, Walk(Shorten(maps, PlainWalk(lower))));
+    }
+
+    [Theory]
+    [InlineData(4, true)]
+    [InlineData(9, false)]
+    public void ASnagOnTheCrestCountsOnlyOnTheFloorTheShortcutFollows(float height, bool blocks)
+    {
+        var scene = new ZoneScene.Builder();
+        var hill = scene.Mesh([new(0, -2, 0), new(30, -2, 0), new(30, 4, 15), new(0, 4, 15),
+            new(30, -2, 30), new(0, -2, 30)], [0, 2, 1, 0, 3, 2, 3, 4, 2, 3, 5, 4]);
+        using var ground = Build(scene.Place(hill, Matrix4x4.Identity, origin: ColliderOrigin.Terrain)
+            .Floor(0, 10, 30, 20, 9).Build());
+        Vector3[] around = [new(10, 0, 5), new(15, 2, 10), new(15, 2, 20), new(10, 0, 25)];
+        var maps = new RealMaps(ground) { Given = new GroundPath(PathEnd.Complete, around) };
+        var request = OnFoot(around[0], around[^1]);
+        var plan = Plan(maps, request, TripVariation.ExactMode);
+        Assert.Equal([around[0], around[^1]], Walk(plan));
+        var post = ground.WallDistance(new(10, height, 15), 1)!.Value.At;
+        Assert.InRange(post.Y, height - 0.3f, height + 0.3f);
+        Assert.Equal(blocks, BlockedByPost(request, plan, post));
     }
 
     [Fact]

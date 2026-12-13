@@ -55,12 +55,7 @@ internal static class HumanisingPass
 
             // The joins are pinned through bows, but rounding can replace both ends.
             // Keep the checked lines so a snag on a straight shortcut is recognised too.
-            (Vector3 From, Vector3 To)[]? lines = null;
-            if (leg.ShortcutStarts is { } starts)
-            {
-                lines = new (Vector3, Vector3)[starts.Count];
-                for (var n = 0; n < starts.Count; n++) lines[n] = (points[starts[n]], points[starts[n] + 1]);
-            }
+            var lines = leg.ShortcutStarts is { } starts ? WalkShortcuts.FollowFloor(maps, points, starts, cancel) : null;
 
             // 2. Corner arcs that fit the speed.
             if (leg.Turn > 0)

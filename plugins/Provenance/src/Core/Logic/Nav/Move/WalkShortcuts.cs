@@ -214,6 +214,33 @@ internal static class WalkShortcuts
         return JoinsFit(maps, leg, fixedEnds, cancel) ? fixedEnds : leg.Points;
     }
 
+    // Keep the walk's own floor for stuck detection. The straight line between
+    // the ends can be several yalms above a hollow or below the crest of a hill.
+    // Width was checked earlier. Only the chosen stretches need these heights.
+    public static IReadOnlyList<(Vector3 From, Vector3 To)> FollowFloor(ITripMaps maps,
+        IReadOnlyList<Vector3> points, IReadOnlyList<int> starts, CancellationToken cancel)
+    {
+        var lines = new List<(Vector3, Vector3)>(starts.Count);
+        foreach (var i in starts)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var (from, to) = (points[i], points[i + 1]);
+            var pieces = SideRoom.Probes(Vector3.Distance(from, to));
+            if (pieces > 1)
+            {
+                var line = new Vector3[pieces + 1];
+                for (var j = 0; j <= pieces; j++) line[j] = Vector3.Lerp(from, to, j / (float)pieces);
+                if (maps.GroundCurve(line, 0) is { } placed)
+                {
+                    for (var j = 1; j < placed.Count; j++) lines.Add((placed[j - 1], placed[j]));
+                    continue;
+                }
+            }
+            lines.Add((from, to));
+        }
+        return lines;
+    }
+
     // Round the joins last, while the temporary pins still identify them. The untrimmed part of the
     // straight stays on its checked line. Each new chord needs room across its whole length, even
     // where the original corner was right against a wall. A failed arc leaves the join for steering.
