@@ -70,6 +70,9 @@ public interface ITripMaps
     /// <summary>Whether this exact segment can be walked on the intended floor while respecting the route's obstacles.</summary>
     bool GroundTurnClear(Vector3 from, Vector3 to) => false;
 
+    /// <summary>Height reached on the same ground at the target X/Z. A search hint only, without obstacle checks.</summary>
+    float? WalkHeight(Vector3 from, Vector3 to) => null;
+
     /// <summary>Whether this exact segment stays in free space in the same flight or diving medium.</summary>
     bool AirTurnClear(Vector3 from, Vector3 to) => false;
 

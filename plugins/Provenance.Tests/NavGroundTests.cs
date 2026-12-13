@@ -83,8 +83,10 @@ public class NavGroundTests
         var inside = new Vector3(31.6875f, 0.2f, 12.8125f);
         var onSeam = new Vector3(32, 0.2f, 15);
         Assert.True(map.GroundTurnClear(inside, onSeam));
+        Assert.NotNull(map.WalkHeight(inside, onSeam));
         Assert.True(map.GroundTurnClear(onSeam, inside));
         map.Remove(new TileCoord(2, 0));
+        Assert.Null(map.WalkHeight(inside, onSeam));
         Assert.False(map.GroundTurnClear(inside, onSeam));
     }
 
@@ -265,9 +267,11 @@ public class NavGroundTests
         Assert.Equal(new TileCoord(1, 0), first.Needed[0]);
         Assert.True(first.Corners[^1].X <= 16.1f, "the partial path stops at the edge of what is built");
         Assert.False(map.GroundTurnClear(from, to));
+        Assert.Null(map.WalkHeight(from, to));
 
         map.Add(new GroundTileBuilder(Small).Build(scene, new TileCoord(1, 0)));
         var second = map.FindPath(from, to);
+        Assert.NotNull(map.WalkHeight(from, to));
         Assert.Equal(PathEnd.Complete, second.End);
         Assert.True(map.GroundTurnClear(from, to));
         Near(40, second.Length, 0.3f, "length");

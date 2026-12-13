@@ -252,6 +252,9 @@ public sealed class NavMaps : INavMaps, IDisposable
     internal WallRoom? WallDistance(TripSnapshot trip, Vector3 point, float reach)
         => trip.Visit is { } visit && TurnReady(visit) && visit.Ground.WallDistance(point, reach) is { } room && TurnReady(visit) ? room : null;
 
+    internal float? WalkHeight(TripSnapshot trip, Vector3 from, Vector3 to)
+        => trip.Visit is { } visit && TurnReady(visit) && visit.Ground.WalkHeight(from, to) is { } y && TurnReady(visit) ? y : null;
+
     /// <summary>The ground map's <see cref="GroundMap.FreeWidth"/> for a trip's plan; null while the map can't be asked.</summary>
     internal SideRoom? FreeWidth(TripSnapshot trip, Vector3 from, Vector3 to, float reach)
         => trip.Visit is { } visit && TurnReady(visit) && visit.Ground.FreeWidth(from, to, reach) is { } room && TurnReady(visit) ? room : null;

@@ -129,6 +129,7 @@ public class NavWallOffsetTests
         public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, null);
         public bool? SmallIsland(Vector3 point) => ground.SmallIsland(point);
         public bool GroundTurnClear(Vector3 from, Vector3 to) => ground.GroundTurnClear(from, to);
+        public float? WalkHeight(Vector3 from, Vector3 to) => ground.WalkHeight(from, to);
         public bool GroundPathClear(IReadOnlyList<Vector3> points) => ground.GroundPathClear(points);
         public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance)
             => Rooms && !RejectCurves ? ground.GroundCurve(points, clearance) : null;

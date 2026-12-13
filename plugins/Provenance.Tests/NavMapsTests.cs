@@ -163,10 +163,16 @@ public class NavMapsTests
         Assert.True(maps.WaitSettled(Long));
         var trip = new NavTripMaps(maps);
         Assert.True(trip.GroundTurnClear(from, to));
+        var height = trip.WalkHeight(from, to + up);
+        Assert.NotNull(height);
+        Assert.InRange(height.Value, -.5f, .5f);
+        Assert.Equal(height, new LoadedTripMaps(maps.Ground!, null, ZoneFixes.Empty).WalkHeight(from, to + up));
+        Assert.False(trip.GroundTurnClear(from, to + up));
         Assert.True(trip.AirTurnClear(from + up, to + up));
         Assert.False(trip.AirTurnClear(from, to + up)); // Starts below the free air.
 
         maps.Leave();
+        Assert.Null(trip.WalkHeight(from, to));
         Assert.False(trip.GroundTurnClear(from, to));
         Assert.False(trip.AirTurnClear(from + up, to + up));
         maps.Enter(Zone(flight: true), from);
@@ -174,6 +180,8 @@ public class NavMapsTests
         Assert.False(trip.GroundTurnClear(from, to));
         Assert.False(trip.AirTurnClear(from + up, to + up));
         var next = new NavTripMaps(maps);
+        Assert.Null(trip.WalkHeight(from, to));
+        Assert.Equal(height, next.WalkHeight(from, to));
         Assert.True(next.GroundTurnClear(from, to));
         Assert.True(next.AirTurnClear(from + up, to + up));
     }

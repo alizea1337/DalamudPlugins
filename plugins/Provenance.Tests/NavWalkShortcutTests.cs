@@ -1023,6 +1023,12 @@ public class NavWalkShortcutTests
     // At the next readable sample the other deck is closer to the last height than the slope.
     [InlineData(4, 6.5f, 17.5f, 13)]
     [InlineData(-4, 6.5f, 17.5f, 13)]
+    [InlineData(9, 5.5f, 0, 5)]
+    [InlineData(9, 5.5f, 19, 5)]
+    [InlineData(9, 5.5f, 22.5f, 5)]
+    [InlineData(-9, 5.5f, 22.5f, 5)]
+    [InlineData(4, 5.5f, 17.5f, 15)]
+    [InlineData(-4, 5.5f, 17.5f, 15)]
     public void ARejectedCurveReadDoesNotMoveTheSnagToAnotherDeckAtTheHeightOfTheEnds(
         float height, float missingZ = 0, float secondGap = 0, int missedSamples = 1)
     {

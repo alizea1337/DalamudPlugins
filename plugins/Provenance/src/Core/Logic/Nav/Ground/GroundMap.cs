@@ -329,17 +329,23 @@ public sealed class GroundMap : IDisposable
         });
 
     private bool TurnClear(Searcher s, Vector3 start, Vector3 goal)
+        => WalkHeight(s, start, goal) is { } y && MathF.Abs(y - goal.Y) <= Settings.AgentClimb;
+
+    /// <summary>Height reached by following the walkable surface from start to the exact X/Z of goal.</summary>
+    internal float? WalkHeight(Vector3 start, Vector3 goal)
+        => Read((start, goal), static (map, s, q) => map.WalkHeight(s, q.start, q.goal));
+
+    private float? WalkHeight(Searcher s, Vector3 start, Vector3 goal)
     {
-        var climb = Settings.AgentClimb;
-        if (!tiles.ContainsKey(Settings.TileOf(start)) || !tiles.ContainsKey(Settings.TileOf(goal))) return false;
-        if (Height(s, start.X, start.Z, start.Y, climb, true, out var first) is not { } floor) return false;
+        if (!tiles.ContainsKey(Settings.TileOf(start)) || !tiles.ContainsKey(Settings.TileOf(goal))) return null;
+        if (Height(s, start.X, start.Z, start.Y, Settings.AgentClimb, true, out var first) is not { } floor) return null;
         var end = Rc(goal);
         var status = s.Query.Raycast(first, Rc(start with { Y = floor }), end, walkFilter,
             out var t, out _, s.Ray, out var count, MaxRayPolygons);
         // Detour casts in X/Z. Check the floor it reached, including its exact border at a tile seam.
         return status.Succeeded() && !status.Has(DtStatus.DT_BUFFER_TOO_SMALL) && t == float.MaxValue && count > 0
             && s.Query.ClosestPointOnPoly(s.Ray[count - 1], end, out var reached, out _).Succeeded()
-            && reached.X == end.X && reached.Z == end.Z && MathF.Abs(reached.Y - end.Y) <= climb;
+            && reached.X == end.X && reached.Z == end.Z ? reached.Y : null;
     }
 
     /// <summary>

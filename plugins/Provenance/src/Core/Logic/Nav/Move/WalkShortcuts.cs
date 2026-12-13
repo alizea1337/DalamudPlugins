@@ -279,8 +279,8 @@ internal static class WalkShortcuts
     {
         const float step = .5f;
         var pieces = (int)MathF.Ceiling(Vector3.Distance(from, to) / step);
-        // A gap can leave the last height too far from a slope. Try the
-        // remaining stretch from the far end, at most once in each direction.
+        // If a gap cuts off the rest, try from the far end. Visit each
+        // sample at most once per direction.
         var reached = Trace(from, to, pieces);
         if (reached < pieces) Trace(to, from, pieces - reached);
 
@@ -288,27 +288,18 @@ internal static class WalkShortcuts
         {
             var previous = start;
             var last = 0;
-            var rise = 0f;
             for (var i = 1; i < stop; i++)
             {
                 cancel.ThrowIfCancellationRequested();
-                var sample = Vector3.Lerp(start, end, i / (float)pieces);
-                var steps = i - last;
-                // After a gap only resume on the same connected floor.
-                Vector3? Read(float height)
-                {
-                    if (maps.WallDistance(sample with { Y = height }, step) is not { } room) return null;
-                    return steps == 1 || maps.GroundTurnClear(previous, room.At) ? room.At : null;
-                }
-
-                // Use the last rise as a search hint on a slope. Leave gaps
-                // open even when the map confirms the floor beyond them.
-                var floor = Read(previous.Y);
-                if (floor == null && steps > 1 && rise != 0) floor = Read(previous.Y + rise * steps);
-                if (floor is not { } here) continue;
-                if (steps == 1) lines.Add((previous, here));
-                rise = (here.Y - previous.Y) / steps;
-                previous = here;
+                var sample = Vector3.Lerp(start, end, i / (float)pieces) with { Y = previous.Y };
+                var gap = i != last + 1;
+                // Follow the connected ground across a gap, even if the first
+                // probe failed on a slope. Never draw a chord through the gap.
+                if (gap && maps.WalkHeight(previous, sample) is { } y) sample.Y = y;
+                if (maps.WallDistance(sample, step) is not { } room) continue;
+                if (gap && !maps.GroundTurnClear(previous, room.At)) continue;
+                if (!gap) lines.Add((previous, room.At));
+                previous = room.At;
                 last = i;
             }
             if (last != pieces - 1) return last;
