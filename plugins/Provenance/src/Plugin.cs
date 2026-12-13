@@ -119,6 +119,7 @@ public sealed class Plugin : IDalamudPlugin
         Deliveries = new Modules.Deliveries.DeliveriesModule(Context);
         Tribes = new Modules.Tribes.TribesModule(Context);
         GrandCompany = new Modules.GrandCompany.GrandCompanyModule(Context);
+        var sightseeing = new Modules.Sightseeing.SightseeingModule(Context);
         Workbench = new Modules.Workbench.WorkbenchModule(Context);
         // In the order they tick.
         Context.Add(Orders);
@@ -129,6 +130,7 @@ public sealed class Plugin : IDalamudPlugin
         Context.Add(Deliveries);
         Context.Add(Tribes);
         Context.Add(GrandCompany);
+        Context.Add(sightseeing);
         Context.Add(Workbench);
         // The Run page shows the order run's log between runs too: a note with nothing under way goes there.
         Activities.NotesWhenIdle = Runs;
@@ -161,6 +163,7 @@ public sealed class Plugin : IDalamudPlugin
                 Deliveries.Page,
                 GrandCompany.Page,
                 Logbook.Page,
+                sightseeing.Page,
                 Diadem.Page,
                 Ocean.Page,
             }, FontAwesomeIcon.Compass),

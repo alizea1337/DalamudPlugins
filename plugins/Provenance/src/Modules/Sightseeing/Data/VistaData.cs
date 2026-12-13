@@ -1,0 +1,68 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Lumina.Excel.Sheets;
+using Provenance.Modules.Sightseeing.Logic;
+
+namespace Provenance.Modules.Sightseeing.Data;
+
+internal sealed record VistaData(IReadOnlyList<Vista> Spots, int Unavailable)
+{
+    public const uint FirstQuest = 65698;
+
+    // Game sheets, checked against all 340 rows in December 2026. AdventureExPhase starts at Stormblood.
+    // The earlier unlocks are Quest SubCts817_00162 and HeaVny807_02107. See also
+    // https://ffxiv.consolegameswiki.com/wiki/Sightseeing_Log#Unlock
+    public static VistaData Read()
+    {
+        var adventures = Services.Data.GetExcelSheet<Adventure>();
+        var phases = Services.Data.GetExcelSheet<AdventureExPhase>().ToArray();
+        var quests = Services.Data.GetExcelSheet<Quest>();
+        var categories = Services.Data.GetExcelSheet<WeatherCategory>();
+        var skies = Services.Data.GetExcelSheet<Weather>();
+        var spots = new List<Vista>();
+        var numbers = new Dictionary<uint, int>();
+        var missing = 0;
+        foreach (var row in adventures)
+        {
+            if (ReadSpot(row) is { } spot) spots.Add(spot);
+            else missing++;
+        }
+        return new(spots, missing);
+
+        Vista? ReadSpot(Adventure row)
+        {
+            if (row.Level.ValueNullable is not { } level || level.Territory.ValueNullable is not { } zone
+                || zone.ExVersion.ValueNullable is not { } expansion) return null;
+            var number = numbers[expansion.RowId] = numbers.GetValueOrDefault(expansion.RowId) + 1;
+            var questId = expansion.RowId switch
+            {
+                0 => FirstQuest,
+                1 => 67643u,
+                _ => phases.Where(p => p.Expansion.RowId == expansion.RowId
+                        && p.AdventureBegin.RowId <= row.RowId && row.RowId <= p.AdventureEnd.RowId)
+                    .Select(p => p.Quest.RowId).FirstOrDefault(),
+            };
+            var position = new Vector3(level.X, level.Y, level.Z);
+            var zoneName = zone.PlaceName.ValueNullable?.Name.ExtractText();
+            var command = row.Emote.ValueNullable?.TextCommand.ValueNullable?.Command.ExtractText();
+            if (questId == 0 || quests.GetRowOrDefault(questId) is not { } quest || quest.Name.IsEmpty
+                || level.Map.ValueNullable is not { } map || map.RowId == 0 || map.TerritoryType.RowId != zone.RowId
+                || !float.IsFinite(position.LengthSquared()) || position == Vector3.Zero
+                || row.Name.IsEmpty || string.IsNullOrWhiteSpace(command) || string.IsNullOrWhiteSpace(zoneName)) return null;
+
+            // The installed schema labels the WeatherCategory byte IsInitial, the specific Weather byte
+            // Unknown0 and the flag for the original twenty Unknown1. Check both relations before using them.
+            if (row.Unknown1 != (expansion.RowId == 0 && number <= 20)) return null;
+            uint[] members = row.IsInitial != 0 && categories.GetRowOrDefault(row.IsInitial) is { } c
+                ? [(uint)c.Unknown0, (uint)c.Unknown1, (uint)c.Unknown2, (uint)c.Unknown3, (uint)c.Unknown4] : [];
+            var window = VistaWindow.FromSheet(row.MinTime, row.MaxTime, row.Unknown0, row.IsInitial, members);
+            if (window == null || expansion.RowId == 0 && window.Skies.Count == 0) return null;
+            var weather = window.Skies.Select(id => skies.GetRowOrDefault(id)?.Name.ExtractText()).ToArray();
+            if (weather.Any(string.IsNullOrWhiteSpace)) return null;
+            return new(row.RowId, number, expansion.Name.ExtractText(), row.Name.ExtractText(), zoneName,
+                zone.RowId, map.RowId, position, questId, quest.Name.ExtractText(), expansion.RowId == 0 && !row.Unknown1,
+                command, row.MinTime, row.MaxTime, window, string.Join(" / ", weather));
+        }
+    }
+}

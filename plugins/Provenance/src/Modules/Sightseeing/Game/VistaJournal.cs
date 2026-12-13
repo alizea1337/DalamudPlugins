@@ -1,0 +1,90 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Lumina.Excel.Sheets;
+using Provenance.Core;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Diagnostics;
+using Provenance.Modules.Sightseeing.Data;
+using Provenance.Modules.Sightseeing.Logic;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Modules.Sightseeing.Game;
+
+internal sealed record VistaSnapshot(DateTimeOffset Now, IReadOnlyList<VistaEntry> Entries, int Recorded, int Unavailable);
+
+/// <summary>Only the open page requests a snapshot. All game reads, including a fresh check on Go, run on the framework thread.</summary>
+internal sealed class VistaJournal(CoreContext core) : IFrameObserver, ISelfCheckPart
+{
+    private VistaData? data;
+    private DateTime nextRead;
+    private ulong character;
+    private bool requested;
+    public VistaSnapshot? Snapshot { get; private set; }
+
+    public void Request() => requested = true;
+
+    public void Observe()
+    {
+        if (!requested)
+        {
+            Snapshot = null;
+            nextRead = default;
+            return;
+        }
+        requested = false;
+        var who = Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
+        if (who != character)
+        {
+            character = who;
+            Snapshot = null;
+            nextRead = default;
+        }
+        if (who == 0 || DateTime.UtcNow < nextRead) return;
+        nextRead = DateTime.UtcNow.AddSeconds(1);
+        Snapshot = Read();
+    }
+
+    private VistaSnapshot? Read()
+    {
+        if (core.Plans.Catalog is not { } catalog || GameState.AreaLoads.Loading) return null;
+        data ??= VistaData.Read();
+        var adventures = Services.Data.GetExcelSheet<Adventure>();
+        var quests = Services.Data.GetExcelSheet<Quest>();
+        var recorded = new HashSet<uint>();
+        var unlocked = new Dictionary<uint, bool>();
+        var routes = new Dictionary<uint, bool>();
+        foreach (var v in data.Spots)
+        {
+            // Dalamud IUnlockState takes the sheet row, not the log number or a bit offset.
+            if (Services.Unlocks.IsAdventureComplete(adventures.GetRow(v.Id))) recorded.Add(v.Id);
+            if (!unlocked.ContainsKey(v.QuestId)) unlocked[v.QuestId] = Services.Unlocks.IsQuestCompleted(quests.GetRow(v.QuestId));
+            if (!routes.ContainsKey(v.Territory)) routes[v.Territory] = Teleporter.CanReach(v.Territory);
+        }
+
+        var first = data.Spots.Count(v => v.QuestId == VistaData.FirstQuest && !v.NeedsFirst && recorded.Contains(v.Id)) == 20;
+        var now = DateTimeOffset.FromUnixTimeSeconds(GameState.ServerTime());
+        var entries = data.Spots.Select(v => VistaEntry.Check(v, recorded.Contains(v.Id), unlocked[v.QuestId],
+            first, routes[v.Territory], catalog.Gather.WeatherTable(v.Territory), now)).ToArray();
+        return new(now, entries, recorded.Count, data.Unavailable);
+    }
+
+    public bool CanStart(Vista spot)
+    {
+        if (character == 0 || character != Services.PlayerState.ContentId) return false;
+        Snapshot = Read();
+        return Snapshot?.Entries.Any(e => e.Spot.Id == spot.Id && e.CanGo) == true;
+    }
+
+    public string Feature => "Sightseeing Log";
+
+    public IEnumerable<CheckItem> Check()
+    {
+        var book = VistaData.Read();
+        const string what = "vista locations, unlock quests, emotes and weather";
+        yield return book.Unavailable == 0 && book.Spots.Count > 0
+            ? CheckItem.Ok(Feature, CheckKind.Data, what)
+            : CheckItem.Broken(Feature, CheckKind.Data, what, "some Adventure rows could not be matched",
+                "those vistas are unavailable", "check Adventure, AdventureExPhase, Level and WeatherCategory");
+    }
+}
