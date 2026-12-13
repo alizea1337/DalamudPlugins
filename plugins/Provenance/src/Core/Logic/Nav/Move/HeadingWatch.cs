@@ -11,7 +11,9 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// towards the last steered heading, watched as a moving frame, and takes its reference once the rotation reaches that heading
 /// or comes to rest. As while moving, a turn towards that heading is never counted; once past it the hold sees it. Moving, the game turns the character towards the steered heading: the rotation that
 /// moves away from it (less what moves back towards it) adds up, and past <see cref="AwaySlack"/> it is a turn. A steered
-/// heading that changes while the character keeps its rotation (a re-aim, a new step) adds nothing.
+/// heading that changes while the character keeps its rotation (a re-aim, a new step) adds nothing. In the air the moving check
+/// allows <see cref="AirSlack"/>: a jump's aim at its landing point swings round as the character passes over it (it brakes
+/// there) and the game's turn in the air lags behind; a stick or right-drag turn in the air is seen only once it passes that.
 /// </summary>
 internal sealed class HeadingWatch
 {
@@ -19,6 +21,8 @@ internal sealed class HeadingWatch
     public const float StillSlack = 0.15f;
     /// <summary>Radians (about 17 degrees) the rotation may swing away from the steered heading, all told.</summary>
     public const float AwaySlack = 0.3f;
+    /// <summary>Radians (a quarter turn) the rotation may swing away from the steered heading in the air.</summary>
+    public const float AirSlack = MathF.PI / 2;
 
     /// <summary>Frames after <see cref="Faced"/> in which the new rotation settles (the game may apply it a frame late).</summary>
     public const int FaceSettle = 2;
@@ -59,7 +63,8 @@ internal sealed class HeadingWatch
     /// <summary>True when the character turned by itself since the last frame.</summary>
     /// <param name="rotation">The character's rotation now (radians).</param>
     /// <param name="steered">The heading steered along since the last frame, or null while held still.</param>
-    public bool Turned(float rotation, float? steered)
+    /// <param name="airborne">The character is in the air (a jump or a fall).</param>
+    public bool Turned(float rotation, float? steered, bool airborne = false)
     {
         var before = previous ?? rotation;
         previous = rotation;
@@ -74,7 +79,7 @@ internal sealed class HeadingWatch
         {
             still = finishing = null;
             lastSteered = heading;
-            if (!Away(rotation, before, heading)) return false;
+            if (!Away(rotation, before, heading, airborne ? AirSlack : AwaySlack)) return false;
             Why = $"moving, the rotation swung {away:0.00} away from the steered {heading:0.00} (now {rotation:0.00})";
             return true;
         }
@@ -88,7 +93,7 @@ internal sealed class HeadingWatch
         }
         if (finishing is { } target)
         {
-            if (Away(rotation, before, target))
+            if (Away(rotation, before, target, AwaySlack))
             {
                 Why = $"stopping, the rotation swung {away:0.00} away from the last steered {target:0.00} (now {rotation:0.00})";
                 return true;
@@ -108,13 +113,13 @@ internal sealed class HeadingWatch
         return true;
     }
 
-    /// <summary>Adds up the rotation moving away from <paramref name="heading"/> (less what moves back): true past <see cref="AwaySlack"/>.</summary>
-    private bool Away(float rotation, float before, float heading)
+    /// <summary>Adds up the rotation moving away from <paramref name="heading"/> (less what moves back): true past <paramref name="slack"/>.</summary>
+    private bool Away(float rotation, float before, float heading, float slack)
     {
         var moved = Heading.Wrap(rotation - before);
         var toward = MathF.Sign(Heading.Wrap(heading - before));
         // Away from the heading counts up, back towards it counts down; a character already on it may wobble either way.
         away = MathF.Max(0, away - moved * (toward == 0 ? -MathF.Sign(moved) : toward));
-        return away > AwaySlack;
+        return away > slack;
     }
 }

@@ -1286,7 +1286,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             Interrupt(DriveStop.Player, "the player turned or jumped (a turn or jump key, both mouse buttons or auto-run)");
             return false;
         }
-        else if (Rotation() is { } rotation && headingWatch.Turned(rotation, lastSteered))
+        else if (Rotation() is { } rotation && headingWatch.Turned(rotation, lastSteered, Airborne()))
         {
             Interrupt(DriveStop.Player, $"the player turned or jumped ({headingWatch.Why})");
             return false;
@@ -1298,6 +1298,15 @@ internal sealed unsafe class OwnNavigator : IDisposable
         hooks.Steer(ask.Move, ask.Heading, 0);
         lastSteered = ask.Move ? ask.Heading : null;
         return true;
+    }
+
+    /// <summary>The local player is in the air (a jump or a fall), from the game's conditions and the character's own flag.</summary>
+    private static bool Airborne()
+    {
+        var c = Services.Condition;
+        if (c[ConditionFlag.Jumping] || c[ConditionFlag.Jumping61]) return true;
+        var me = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.GetLocalPlayer();
+        return me != null && me->IsJumping();
     }
 
     /// <summary>The local player's rotation, looked up fresh; null when there is none.</summary>

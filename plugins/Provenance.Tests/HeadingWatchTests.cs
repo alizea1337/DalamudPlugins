@@ -169,4 +169,50 @@ public class HeadingWatchTests
         for (var i = 0; i < 30; i++) Assert.False(watch.Turned(r, null));
         Assert.True(watch.Turned(r + HeadingWatch.StillSlack + 0.02f, null));
     }
+
+    [Fact]
+    public void In_the_air_an_aim_that_swings_round_over_the_landing_point_is_no_turn()
+    {
+        // Seen in game: mid-jump the rotation lagged 0.31 behind an aim that swung across the character near the landing point.
+        var watch = new HeadingWatch();
+        Assert.False(watch.Turned(1.6f, 1.6f, airborne: true));
+        for (var i = 1; i <= 10; i++) Assert.False(watch.Turned(1.6f - i * 0.03f, 1.79f, airborne: true));
+        Assert.False(watch.Turned(1.30f, 1.0f, airborne: true));
+    }
+
+    [Fact]
+    public void The_same_swing_on_the_ground_is_a_turn()
+    {
+        var watch = new HeadingWatch();
+        Assert.False(watch.Turned(1.6f, 1.6f));
+        var turned = false;
+        for (var i = 1; i <= 12 && !turned; i++) turned = watch.Turned(1.6f - i * 0.03f, 1.79f);
+        Assert.True(turned);
+    }
+
+    [Fact]
+    public void In_the_air_a_turn_past_a_quarter_turn_away_is_still_a_turn()
+    {
+        var watch = new HeadingWatch();
+        Assert.False(watch.Turned(0f, 0f, airborne: true));
+        var turned = false;
+        for (var i = 1; i <= 40 && !turned; i++) turned = watch.Turned(-i * 0.05f, 0f, airborne: true);
+        Assert.True(turned);
+    }
+
+    [Fact]
+    public void After_a_jump_and_its_landing_a_real_turn_still_stops_the_drive()
+    {
+        var watch = new HeadingWatch();
+        Assert.False(watch.Turned(1.6f, 1.6f, airborne: true));
+        Assert.False(watch.Turned(1.5f, 1.79f, airborne: true));
+        Assert.False(watch.Turned(1.55f, 1.6f, airborne: true));
+        // Touchdown: held still, the game finishes its turn to the last aim, then rests.
+        Assert.False(watch.Turned(1.58f, null));
+        Assert.False(watch.Turned(1.6f, null));
+        for (var i = 0; i < 5; i++) Assert.False(watch.Turned(1.6f, null));
+        var turned = false;
+        for (var i = 1; i <= 10 && !turned; i++) turned = watch.Turned(1.6f + i * 0.05f, null);
+        Assert.True(turned);
+    }
 }
