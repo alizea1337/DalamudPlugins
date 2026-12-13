@@ -67,9 +67,10 @@ internal static class WaypointTurns
     /// arc replaced, so a caller finds its kept corners again by index (a point may occur twice in a list).
     /// </param>
     /// <param name="connects">When given, recheck the two trimmed stretches against the floor at the arc's new ends.</param>
+    /// <param name="keptChord">Reports only the chords of accepted arcs, after both connections have passed.</param>
     public static IReadOnlyList<Vector3> Round(IReadOnlyList<Vector3> points, bool flying, float radius, Func<Vector3, Vector3, bool> clear,
         Func<int, bool>? eligible = null, Func<int, Vector3, bool>? keepsOff = null, int[]? where = null,
-        Func<Vector3, Vector3, bool>? connects = null)
+        Func<Vector3, Vector3, bool>? connects = null, Action<Vector3, Vector3>? keptChord = null)
     {
         if (where != null)
             for (var i = 0; i < points.Count; i++) where[i] = i;
@@ -108,7 +109,11 @@ internal static class WaypointTurns
             }
             // Two arcs sharing a leg meet in its middle: the first one's end is the second one's start.
             var first = Vector3.DistanceSquared(arc[0], rounded[^1]) < Same * Same ? 1 : 0;
-            for (var k = first; k < arc.Count; k++) rounded.Add(arc[k]);
+            for (var k = first; k < arc.Count; k++)
+            {
+                if (k > 0) keptChord?.Invoke(rounded[^1], arc[k]);
+                rounded.Add(arc[k]);
+            }
         }
         if (rounded == null) return points;
         if (where != null) where[points.Count - 1] = rounded.Count;

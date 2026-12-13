@@ -295,6 +295,38 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APostOnTheRoundedJoinBlocksTheShortcutButOneFurtherDownTheOrdinaryWalkDoesNot(bool reverse)
+    {
+        var join = new Vector3(0, 0, 15);
+        var exit = Heading(39);
+        Vector3[] around = [Vector3.Zero, new(5, 0, 5), new(5, 0, 10), join, join + exit * 12];
+        if (reverse) Array.Reverse(around);
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [around[2]],
+            Clear = (a, b) => !around.Contains(a) || !around.Contains(b)
+                || (a, b) == (Vector3.Zero, join) || (a, b) == (join, Vector3.Zero),
+        };
+        var request = OnFoot(around[0], around[^1]);
+        var plan = Plan(maps, request, TripVariation.ExactMode);
+        var path = Walk(plan);
+        Assert.DoesNotContain(join, path);
+        var outer = reverse ? path[1] : path[^2];
+        Assert.InRange(Vector3.Distance(outer, join), 1.25f, 1.5f);
+        Assert.False(BlockedByPost(request, plan, join + exit * 4));
+        Assert.True(BlockedByPost(request, plan, outer));
+
+        // The arc itself fits but the trimmed connection back to the ordinary walk fails.
+        var clear = maps.Clear;
+        maps.Clear = (a, b) => clear(a, b) && (reverse ? (a, b) != (around[0], outer) : (a, b) != (outer, around[^1]));
+        var sharp = Plan(maps, request, TripVariation.ExactMode);
+        Assert.Contains(join, Walk(sharp));
+        Assert.False(BlockedByPost(request, sharp, outer));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void ASingleRiddenJoinRoundsOnlyWhereTheArcHasSideRoom(bool exact)

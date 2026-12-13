@@ -251,7 +251,7 @@ internal static class WalkShortcuts
     // Keep the walk's own floor for stuck detection. The straight line between
     // the ends can be several yalms above a hollow or below the crest of a hill.
     // Width was checked earlier. Only the chosen stretches need these heights.
-    public static IReadOnlyList<(Vector3 From, Vector3 To)> FollowFloor(ITripMaps maps,
+    public static List<(Vector3 From, Vector3 To)> FollowFloor(ITripMaps maps,
         IReadOnlyList<Vector3> points, IReadOnlyList<int> starts, CancellationToken cancel)
     {
         var lines = new List<(Vector3, Vector3)>(starts.Count);
@@ -275,12 +275,12 @@ internal static class WalkShortcuts
     // straight stays on its checked line. Each new chord needs room across its whole length, even
     // where the original corner was right against a wall. A failed arc leaves the join for steering.
     public static IReadOnlyList<Vector3> RoundJoins(ITripMaps maps, IReadOnlyList<Vector3> points, IReadOnlySet<int> joins,
-        float radius, CancellationToken cancel, int[]? where)
+        float radius, CancellationToken cancel, int[]? where, List<(Vector3 From, Vector3 To)> lines)
     {
         var clearance = WallOffsets.LeastOffEdge(maps);
         var bends = where != null ? RiddenBends(points, joins) : TripLeg.NoPins;
         return WaypointTurns.Round(points, flying: false, radius, ChordFits, c => joins.Contains(c) && !AtBend(bends, c),
-            where: where, connects: maps.GroundTurnClear);
+            where: where, connects: maps.GroundTurnClear, keptChord: (from, to) => lines.Add((from, to)));
 
         bool ChordFits(Vector3 a, Vector3 b)
         {
