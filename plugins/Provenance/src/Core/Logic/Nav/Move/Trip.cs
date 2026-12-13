@@ -242,7 +242,6 @@ public sealed partial class Trip
     private float asideHeading;
     private Vector3 previous;
     private bool hasPrevious;
-    private bool replanAsked;
     // While the old legs still steer, keep the reason to retry if they end before a new route is accepted.
     private static string AwaitingRetarget => L("The route to the new destination was not ready in time.");
     private (string Reason, bool NeedsMap)? unfinishedRetarget;
@@ -485,7 +484,8 @@ public sealed partial class Trip
     // At the old endpoint a follow-up may still be waiting for tiles or already running.
     private bool queryQueued;
     private TripRequest? releasedQuery;
-    private bool WaitingForRecovery => HasOwnSnag && Phase == TripPhase.Replanning && replanAsked;
+    private bool QueryPending => queryQueued || releasedQuery != null;
+    private bool WaitingForRecovery => HasOwnSnag && Phase == TripPhase.Replanning && QueryPending;
     internal TripRequest? StandingQueryOwner => Phase == TripPhase.Planning || WaitingForRecovery ? releasedQuery : null;
     internal bool WaitingForReplanMap => WaitingForRecovery && releasedQuery == null;
 
@@ -506,6 +506,14 @@ public sealed partial class Trip
     }
 
     internal void CancelQuery()
+    {
+        // A replacement may have the same destination. It still needs its own
+        // identity so the abandoned worker cannot publish into the new search.
+        if (ReferenceEquals(releasedQuery, request)) request = request with { };
+        CompleteQuery();
+    }
+
+    private void CompleteQuery()
     {
         queryQueued = false;
         releasedQuery = null;
@@ -618,7 +626,9 @@ public sealed partial class Trip
         Clock(now);
         // A new way to a moving target can finish on the thread pool while we are mid-jump.
         // Start a fresh search from the landing rather than steering to its old ground path in the air.
-        if (LeavingLedge || awaitFeet || replanOnLanding && (FlyingToLanding || Phase == TripPhase.Replanning && !replanAsked))
+        var pending = QueryPending;
+        CompleteQuery();
+        if (LeavingLedge || awaitFeet || replanOnLanding && (FlyingToLanding || Phase == TripPhase.Replanning && !pending))
         {
             replanOnLanding = true;
             return;
@@ -737,7 +747,6 @@ public sealed partial class Trip
     {
         if (!WaitingForTransfer) return false;
         Enter(TripPhase.Replanning, now);
-        replanAsked = false;
         return true;
     }
 
@@ -849,7 +858,6 @@ public sealed partial class Trip
                 return;
             }
             Enter(TripPhase.Replanning, now);
-            replanAsked = false;
         }
     }
 
@@ -877,7 +885,6 @@ public sealed partial class Trip
         linkReplanned = true;
         Note = why;
         Enter(TripPhase.Replanning, now);
-        replanAsked = false;
     }
 
     /// <summary>One frame.</summary>
@@ -1294,7 +1301,6 @@ public sealed partial class Trip
             if (replanOnLanding)
             {
                 Enter(TripPhase.Replanning, s.Time);
-                replanAsked = false;
                 return TripOrder.Still();
             }
             if (Across(s.Position, spot) <= LandedNear && MathF.Abs(s.Position.Y - spot.Y) <= LandedLevel)
@@ -1310,7 +1316,6 @@ public sealed partial class Trip
             Note = L($"Came down at {NavText.Where(s.Position)}, not on the landing spot {NavText.Where(spot)}; working out the way on from here.");
             downElsewhere = true;
             Enter(TripPhase.Replanning, s.Time);
-            replanAsked = false;
             return TripOrder.Still();
         }
         if (tries == 0 && Across(s.Position, spot) > LandOver && s.Time - phaseSince < LandSettle)
@@ -1340,7 +1345,6 @@ public sealed partial class Trip
             upAfterRefusal = true;
             Note = L($"The game wouldn't let the mount land at {NavText.Where(spot)}; landing elsewhere.");
             Enter(TripPhase.Replanning, s.Time);
-            replanAsked = false;
             return TripOrder.Still();
         }
         if (press == TripPress.Dismount) LandPressed(s.Time);
@@ -1364,7 +1368,6 @@ public sealed partial class Trip
         // The six-yalm walk's deadline must not cut short the new map query.
         deadline = s.Time + PlanLimit.TotalSeconds;
         Enter(TripPhase.Replanning, s.Time);
-        replanAsked = false;
         return Replanning(s);
     }
 
@@ -1614,7 +1617,6 @@ public sealed partial class Trip
         BlockShortcut(s);
         stuckReplan = true;
         Enter(TripPhase.Replanning, s.Time);
-        replanAsked = false;
         return Replanning(s);
     }
 
@@ -1999,7 +2001,6 @@ public sealed partial class Trip
         {
             if (!asideIssued) observedRecovery = null;
             Enter(TripPhase.Replanning, s.Time);
-            replanAsked = false;
             return Replanning(s);
         }
         var inAir = s.Flying || s.Diving;
@@ -2030,7 +2031,6 @@ public sealed partial class Trip
             downElsewhere = true;
             Note = L($"Came down at {NavText.Where(s.Position)}, not on the landing spot {NavText.Where(spot)}; working out the way on from here.");
             Enter(TripPhase.Replanning, s.Time);
-            replanAsked = false;
             return TripOrder.Still();
         }
         if (s.Time - phaseSince > PlanLimit.TotalSeconds)
@@ -2038,10 +2038,9 @@ public sealed partial class Trip
             Fail(L("Working out a new way took too long."));
             return TripOrder.Still();
         }
-        if (replanAsked) return TripOrder.Still();
-        CancelQuery();
+        if (QueryPending) return TripOrder.Still();
         planPredatesMapChange = false;
-        replanAsked = true;
+        QueueQuery();
         return new TripOrder(false, 0, 0, TripPress.None, true);
     }
 
@@ -2083,8 +2082,7 @@ public sealed partial class Trip
                 // Hold its existing window and owner, without issuing a second query.
                 if (HasOwnSnag && (queryQueued || ReferenceEquals(releasedQuery, request)))
                 {
-                    Enter(TripPhase.Replanning, now);
-                    replanAsked = true;
+                    Enter(TripPhase.Replanning, now, keepQuery: true);
                     return;
                 }
                 unfinishedRetarget = null;
@@ -2205,9 +2203,13 @@ public sealed partial class Trip
         _ => null,
     };
 
-    private void Enter(TripPhase phase, double now)
+    private void Enter(TripPhase phase, double now, bool keepQuery = false)
     {
-        if (phase == TripPhase.Replanning) WaitingForTransfer = false;
+        if (phase == TripPhase.Replanning)
+        {
+            WaitingForTransfer = false;
+            if (!keepQuery) CancelQuery();
+        }
         // The old way can reach a link before the search for the new goal finishes.
         else if (HasOwnSnag && unfinishedRetarget.HasValue && IsTransfer(phase)) WaitingForTransfer = true;
         if (phase is TripPhase.StepAside or TripPhase.Replanning) LedgeOutcome("a new way was worked out before it came down");

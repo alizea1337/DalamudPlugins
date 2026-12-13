@@ -56,6 +56,5 @@ public sealed partial class Trip
         Note = L("The ground on the way changed. Finding a new way from here.");
         mapChangedDuringTransfer = false;
         Enter(TripPhase.Replanning, now);
-        replanAsked = false;
     }
 }

@@ -359,9 +359,9 @@ public sealed class TripDriver
     {
         reaim = null;
         if (trip is not { Over: false } current || !current.OwnsQuery(owner)) return false;
-        current.CancelQuery();
         if (window.Remaining(now) == TimeSpan.Zero)
         {
+            current.CancelQuery();
             PlanningExpired(now, window);
             return false;
         }
@@ -371,6 +371,7 @@ public sealed class TripDriver
             if (plan.Failure != null || plan.Legs.Count == 0 || owner.PreciseEnd &&
                 !PathFollower.AtStandingPosition(plan.Legs[^1].Points[^1], owner.To, owner.Range))
             {
+                current.CancelQuery();
                 if (window.CanRetry(now)) reaim = current.Request;
                 else PlanningExpired(now, window);
                 return false;

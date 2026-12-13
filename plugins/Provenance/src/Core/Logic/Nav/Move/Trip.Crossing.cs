@@ -87,7 +87,6 @@ public sealed partial class Trip
                 else if (replanOnLanding)
                 {
                     Enter(TripPhase.Replanning, s.Time);
-                    replanAsked = false;
                 }
                 else NextLeg(s.Time);
                 return TripOrder.Still();
@@ -166,7 +165,6 @@ public sealed partial class Trip
     {
         awaitFeet = true;
         Enter(TripPhase.Replanning, now);
-        replanAsked = false;
     }
 
     private TripOrder MissedCrossing(GroundLink link, double now, string why, bool observed = true)
