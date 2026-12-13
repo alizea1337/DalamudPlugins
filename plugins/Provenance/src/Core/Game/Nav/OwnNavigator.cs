@@ -330,7 +330,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
                         plan = null; // The wait already has a deadline and a next coverage check.
                     }
                 }
-                Note(changed.RetargetLine(plan));
+                Note(changed.RetargetLine(to, plan));
                 break;
             default:
                 Release();
@@ -858,7 +858,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             StartPlanning(RetryDestination(original) with { WalkOff = false }, retry: true);
             return;
         }
-        if (!driver.PlannedFor(planningOwner, plan, planWindow, Now, out var reaim, request.InAir))
+        if (!driver.PlannedFor(planningOwner, plan, planWindow, Now, out var reaim, inAir: state.Flying || state.Diving))
         {
             if (reaim != null) StartPlanning(reaim, retry: true);
             else CancelPlanning(keepLink: true);

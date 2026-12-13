@@ -369,7 +369,7 @@ public class NavMoveDriverTests
         // A second update brings the moving target back into the original path's reach.
         Assert.Null(driver.Go(first with { To = target + 10 * Vector3.UnitX }, Zone, 1).Plan);
         Assert.Null(driver.Go(latest, Zone, 2).Plan);
-        Assert.True(driver.PlannedFor(owner, Walk(Vector3.Zero, target), trip.InitialPlanWindow, 3, out var reaim));
+        Assert.True(driver.PlannedFor(owner, Walk(Vector3.Zero, target), trip.InitialPlanWindow, 3, out var reaim, inAir: false));
         Assert.Null(reaim);
         Assert.Same(latest, trip.Request);
         Assert.Equal(0, trip.ShortBy);
@@ -387,7 +387,7 @@ public class NavMoveDriverTests
         var owner = trip.ReleaseQuery(0);
         var latest = first with { To = first.To + 6 * Vector3.UnitX };
         Assert.Null(driver.Go(latest, Zone, 21).Plan);
-        Assert.False(driver.PlannedFor(owner, TripPlan.Fail("No way to the old position."), trip.InitialPlanWindow, 30, out var next));
+        Assert.False(driver.PlannedFor(owner, TripPlan.Fail("No way to the old position."), trip.InitialPlanWindow, 30, out var next, inAir: false));
         Assert.Same(latest, next);
         Assert.Null(driver.Failure);
         Assert.Equal(TimeSpan.FromSeconds(5), trip.InitialPlanWindow.Remaining(30));
@@ -482,6 +482,27 @@ public class NavMoveDriverTests
         var nearby = precise with { To = bank + 0.4f * Vector3.UnitZ };
         Assert.Equal(GoResult.Retargeted, driver.Go(nearby, Zone, w.T).Result);
         Assert.Equal(nearby.To, driver.Trip.Request.To);
+    }
+
+    [Fact]
+    public void TheRetargetNoteUsesTheNewRequestEvenBeforeTheLandingFlagClears()
+    {
+        var driver = new TripDriver();
+        var goal = 25 * Vector3.UnitZ;
+        var air = Request(Vector3.Zero, goal) with { MayFly = true, MayMount = true, Flying = true, Mounted = true };
+        driver.Go(air, Zone, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Fly, [air.From, goal], Land: true)], false, "", null), 0);
+        driver.Tick(new NavWorld(new TripSense(0, air.From, 0, true, true, false, false), Zone));
+        var trip = driver.Trip!;
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        var precise = air with { PreciseEnd = true, To = goal + 4 * Vector3.UnitX };
+        var wait = driver.Go(precise, Zone, Frame);
+        Assert.Null(wait.Plan);
+        Assert.Equal("new goal 4, 0, 25; working out the way after landing", trip.RetargetLine(precise.To, wait.Plan));
+        var grounded = precise with { Flying = false, To = goal + 8 * Vector3.UnitX };
+        var next = driver.Go(grounded, Zone, Frame * 2);
+        Assert.NotNull(next.Plan);
+        Assert.Equal("new goal 8, 0, 25; working out the way while moving", trip.RetargetLine(grounded.To, next.Plan));
     }
 
     [Fact]

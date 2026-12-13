@@ -172,7 +172,7 @@ public class NavLedgeTripTests
         var retarget = driver.Go(request with { From = air, To = newGoal }, 340, 0.67);
         Assert.Null(retarget.Plan);
         Assert.Equal(TripPhase.Crossing, driver.Trip?.Phase);
-        Assert.Equal("new goal 12, 0, 4; working out the way after landing", driver.Trip!.RetargetLine(retarget.Plan));
+        Assert.Equal("new goal 12, 0, 4; working out the way after landing", driver.Trip!.RetargetLine(newGoal, retarget.Plan));
         driver.Tick(new NavWorld(Feet(0.9, Jump.To, 5), 340));
         driver.Tick(new NavWorld(Feet(1.07, Jump.To), 340));
         var replanned = driver.Tick(new NavWorld(Feet(1.08, Jump.To), 340));

@@ -146,7 +146,7 @@ public class NavMoveTripPlannerTests
             Assert.False(worker.IsCompleted);
         }
         answer.SetResult(Ready(Straight(first.From, first.To)));
-        Assert.True(driver.PlannedFor(owner, await worker, window, 26, out var reaim));
+        Assert.True(driver.PlannedFor(owner, await worker, window, 26, out var reaim, inAir: false));
         Assert.Same(latest, reaim);
         Assert.Equal(first.To, trip.WayEnd);
         Assert.False(driver.Pathfinding);

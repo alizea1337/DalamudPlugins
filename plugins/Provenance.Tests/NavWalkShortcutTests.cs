@@ -309,7 +309,7 @@ public class NavWalkShortcutTests
         Assert.Null(driver.Go(latest, 133, now + .2, character: 1).Plan);
         Assert.Same(trip, driver.Trip);
         var way = new TripPlan([new TripLeg(LegKind.Walk, [next.From, next.To])], false, "", null);
-        Assert.True(driver.PlannedFor(owner, way, RoutePlanWindow.ForTrip(trip, now + .1), now + .3, out var reaim));
+        Assert.True(driver.PlannedFor(owner, way, RoutePlanWindow.ForTrip(trip, now + .1), now + .3, out var reaim, inAir: false));
         Assert.NotNull(reaim);
         Assert.False(trip.Departing(reaim, feet.Position, false, false, false).MayMount);
         Assert.True(driver.Tick(new NavWorld(feet with { Time = now + .4 }, 133)).Move);
@@ -335,7 +335,7 @@ public class NavWalkShortcutTests
         var link = Teleporter(entry, exit);
         var way = new TripPlan([new TripLeg(LegKind.Walk, [retry.From, entry]), TripLeg.Taking(link),
             new TripLeg(LegKind.Walk, [exit, retry.To])], false, "", null);
-        Assert.True(driver.PlannedFor(owner, way, RoutePlanWindow.ForTrip(trip, 5), 5.3, out var reaim));
+        Assert.True(driver.PlannedFor(owner, way, RoutePlanWindow.ForTrip(trip, 5), 5.3, out var reaim, inAir: false));
         Assert.Same(latest, reaim);
         var window = RoutePlanWindow.ForTrip(trip, 5.3);
         var follow = waitingForMap ? null : trip.ReleaseQuery(5.3);
@@ -537,7 +537,7 @@ public class NavWalkShortcutTests
         }
         // The character already has a usable route. A stale answer cannot send it
         // back towards the position it left while that search was running.
-        Assert.False(driver.PlannedFor(worker, Route(worker.To), window, 6.1, out var latest));
+        Assert.False(driver.PlannedFor(worker, Route(worker.To), window, 6.1, out var latest, inAir: flying));
         Assert.Equal(move.To, latest!.To);
         Assert.Equal(request.To, trip.WayEnd);
         Assert.False(trip.OwnsQuery(worker));
@@ -559,7 +559,7 @@ public class NavWalkShortcutTests
         {
             latest = latest with { To = latest.To + 4 * Vector3.UnitX };
             var change = driver.Go(latest, 133, 5 + i * .1, character: 1);
-            Assert.EndsWith("waiting for the current search", trip.RetargetLine(change.Plan));
+            Assert.EndsWith("waiting for the current search", trip.RetargetLine(latest.To, change.Plan));
             Assert.Equal(GoResult.Retargeted, change.Result);
             Assert.Null(change.Plan);
             Assert.Same(latest, trip.Request);
@@ -568,7 +568,7 @@ public class NavWalkShortcutTests
         }
 
         var first = new TripPlan([new TripLeg(LegKind.Walk, [retry.From, retry.To])], false, "", null);
-        Assert.True(driver.PlannedFor(owner, first, window, 6, out var reaim));
+        Assert.True(driver.PlannedFor(owner, first, window, 6, out var reaim, inAir: false));
         Assert.Same(latest, reaim);
         Assert.Equal(TripPhase.Walk, trip.Phase);
         Assert.Equal(retry.To, trip.WayEnd);
@@ -594,7 +594,7 @@ public class NavWalkShortcutTests
         var latest = request with { To = request.To + 4 * Vector3.UnitX };
         Assert.Null(driver.Go(latest, 133, 5.1, character: 1).Plan);
         var first = new TripPlan([new TripLeg(LegKind.Walk, [retry.From, retry.To])], false, "", null);
-        Assert.True(driver.PlannedFor(owner, first, RoutePlanWindow.ForTrip(trip, 5), 5.2, out var reaim));
+        Assert.True(driver.PlannedFor(owner, first, RoutePlanWindow.ForTrip(trip, 5), 5.2, out var reaim, inAir: false));
         Assert.Same(latest, reaim);
         trip.QueueQuery();
         var follow = waitingForMap ? null : trip.ReleaseQuery(5.3);
@@ -683,7 +683,7 @@ public class NavWalkShortcutTests
         var latest = request with { To = request.To + 4 * Vector3.UnitX };
         Assert.Null(driver.Go(latest, 133, 5.2, character: 1).Plan);
         var route = new TripPlan([new TripLeg(LegKind.Walk, [retry.From, retry.To])], true, "", null);
-        Assert.True(driver.PlannedFor(owner, route, RoutePlanWindow.ForTrip(trip, 5), 5.3, out var reaim));
+        Assert.True(driver.PlannedFor(owner, route, RoutePlanWindow.ForTrip(trip, 5), 5.3, out var reaim, inAir: false));
         Assert.Null(reaim);
         Assert.Equal(TripPhase.Mount, trip.Phase);
         Assert.Equal(TripPress.Mount, driver.Tick(AtPost(5.4)).Press);
@@ -728,6 +728,32 @@ public class NavWalkShortcutTests
     }
 
     [Fact]
+    public void ALandingBeforeTheAnswerDoesNotUseTheFlightStateFromTheMovingTarget()
+    {
+        var (driver, request, _) = WalkIntoPost(222, mayFly: true);
+        var trip = driver.Trip!;
+        var air = request.From + 6 * Vector3.UnitY;
+        var flying = new TripSense(5, air, 0, true, true, false, false);
+        var retry = driver.Tick(new NavWorld(flying, 133)).Plan!;
+        var owner = trip.ReleaseQuery(5);
+        var moved = retry with { To = retry.To + 4 * Vector3.UnitX };
+        Assert.True(moved.InAir);
+        Assert.Null(driver.Go(moved, 133, 5.2, character: 1).Plan);
+        var first = new TripPlan([new TripLeg(LegKind.Fly, [air, retry.To])], false, "", null);
+        var landed = AtPost(5.5).Character with { Mounted = true };
+        Assert.True(driver.PlannedFor(owner, first, RoutePlanWindow.ForTrip(trip, 5), 5.5, out var reaim,
+            inAir: landed.Flying || landed.Diving));
+        Assert.Null(reaim);
+        Assert.Equal(TripPhase.TakeOff, trip.Phase);
+        Assert.Null(driver.Tick(new NavWorld(landed, 133)).Plan);
+        var airborne = flying with { Time = 5.7 };
+        driver.Tick(new NavWorld(airborne, 133));
+        var resumed = driver.Tick(new NavWorld(airborne with { Time = 5.8 }, 133)).Plan;
+        Assert.Equal(moved.To, resumed!.To);
+        Assert.True(resumed.InAir);
+    }
+
+    [Fact]
     public void AFailedSearchForThePreviousGoalCanReaimOnlyWithinTheOriginalBudget()
     {
         var (driver, request, _) = WalkIntoPost(222);
@@ -737,12 +763,12 @@ public class NavWalkShortcutTests
         var window = RoutePlanWindow.ForTrip(trip, 5);
         var moved = request with { To = request.To + 4 * Vector3.UnitX };
         Assert.Null(driver.Go(moved, 133, 6, character: 1).Plan);
-        Assert.False(driver.PlannedFor(first, TripPlan.Fail("old goal"), window, 7, out var retry));
+        Assert.False(driver.PlannedFor(first, TripPlan.Fail("old goal"), window, 7, out var retry, inAir: false));
         Assert.Same(moved, retry);
         Assert.False(trip.Over);
         var second = trip.ReleaseQuery(7);
         Assert.Null(driver.Go(request, 133, 8, character: 1).Plan);
-        Assert.False(driver.PlannedFor(second, TripPlan.Fail("late"), window, 5 + window.Remaining(5).TotalSeconds, out var expired));
+        Assert.False(driver.PlannedFor(second, TripPlan.Fail("late"), window, 5 + window.Remaining(5).TotalSeconds, out var expired, inAir: false));
         Assert.Null(expired);
         Assert.False(driver.Busy);
         Assert.True(driver.Failure!.Retryable);
@@ -760,7 +786,7 @@ public class NavWalkShortcutTests
         var returned = request with { To = request.To + .4f * Vector3.UnitX };
         Assert.Null(driver.Go(returned, 133, 5.4, character: 1).Plan);
         var answer = new TripPlan([new TripLeg(LegKind.Walk, [retry.From, retry.To])], false, "", null);
-        Assert.True(driver.PlannedFor(owner, answer, RoutePlanWindow.ForTrip(trip, 5), 6, out var reaim));
+        Assert.True(driver.PlannedFor(owner, answer, RoutePlanWindow.ForTrip(trip, 5), 6, out var reaim, inAir: false));
         Assert.Null(reaim);
         Assert.Same(returned, trip.Request);
         Assert.Equal(TripPhase.Walk, trip.Phase);

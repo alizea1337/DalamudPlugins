@@ -352,10 +352,10 @@ public sealed class TripDriver
 
     /// <summary>A completed worker can publish only to the trip and destination it was started for.</summary>
     internal bool PlannedFor(TripRequest owner, TripPlan plan, RoutePlanWindow window, double now)
-        => PlannedFor(owner, plan, window, now, out _);
+        => PlannedFor(owner, plan, window, now, out _, inAir: false);
 
     internal bool PlannedFor(TripRequest owner, TripPlan plan, RoutePlanWindow window, double now, out TripRequest? reaim,
-        bool? inAir = null)
+        bool inAir)
     {
         reaim = null;
         if (trip is not { Over: false } current || !current.OwnsQuery(owner)) return false;
@@ -383,7 +383,7 @@ public sealed class TripDriver
             current.Planned(plan, now);
             // Every flight starts in TakeOff, even when it can already fly.
             // Waiting for a fresh plan in that case would never start moving.
-            var aloft = (inAir ?? reaim.InAir) && current.Phase == TripPhase.TakeOff && plan.Legs[0].Ramp == null;
+            var aloft = inAir && current.Phase == TripPhase.TakeOff && plan.Legs[0].Ramp == null;
             if (replanning && !aloft && current.DeferUntilTransferEnds(reaim)) reaim = null;
             else current.FollowPreviousRoute(reaim);
             return true;

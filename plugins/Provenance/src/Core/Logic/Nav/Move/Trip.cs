@@ -748,14 +748,14 @@ public sealed partial class Trip
         return true;
     }
 
-    internal string RetargetLine(TripRequest? plan)
+    internal string RetargetLine(Vector3 to, TripRequest? plan)
     {
-        var action = replanOnLanding ? "working out the way after landing"
+        var action = plan != null ? "working out the way while moving"
+            : replanOnLanding ? "working out the way after landing"
             : SearchRunning ? "waiting for the current search"
             : WaitingForReplanMap ? "waiting for the map"
-            : plan == null ? "waiting to plan from the next position"
-            : "working out the way while moving";
-        return $"new goal {NavText.Where(request.To)}; {action}";
+            : "waiting to plan from the next position";
+        return $"new goal {NavText.Where(to)}; {action}";
     }
 
     // The initial worker can also supply a route that mounts or takes off before the new goal's route arrives.
