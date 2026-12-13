@@ -1498,7 +1498,23 @@ public static class TripPlanner
     }
 
     /// <summary>A walk shorter than this before or after a link is left out (a leg ends within 0.8 of its end anyway).</summary>
-    internal const float NothingToWalk = 1f;
+    private const float NothingToWalk = 1f;
+
+    // A ride can pass several short steps before a replacement path arrives.
+    // Join only the step the follower would actually steer along, never an
+    // arbitrary later segment of a route which crosses back over itself.
+    internal static bool CanJoinGroundRoute(TripPlan plan, Vector3 here)
+    {
+        if (plan.Failure != null || plan.Legs.Count == 0) return true;
+        var first = plan.Legs[0];
+        if (first.Kind == LegKind.Fly || first.Points.Count == 0) return true;
+        if (first.Kind != LegKind.Walk || first.Points.Count == 1)
+            return PathFollower.NearGround(here, first.Points[0], NothingToWalk);
+
+        var path = new PathFollower(first.Points, false, Trip.EndArrive) { ShortcutBends = first.ShortcutBends };
+        path.Advance(here, here);
+        return PathFollower.GroundStepNear(here, path.Points[path.Next - 1], path.Target, path.Reach);
+    }
 
     /// <summary>
     /// The ground between two activities, split exactly where the character must jump or walk off a ledge. A walk with no

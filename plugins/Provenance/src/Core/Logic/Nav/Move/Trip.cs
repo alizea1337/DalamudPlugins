@@ -749,6 +749,9 @@ public sealed partial class Trip
         return true;
     }
 
+    // If the moving rider has left the new path, take the next sample at rest.
+    internal void WaitForNewStart(double now) => Enter(TripPhase.Replanning, now);
+
     private bool ReplanAfterTransfer(double now)
     {
         if (!WaitingForTransfer) return false;
@@ -777,6 +780,9 @@ public sealed partial class Trip
         // How short of the new goal the way ends is known once its way is there.
         ShortBy = 0;
     }
+
+    internal void RetargetExpired(string reason, bool mapRetry)
+        => UpdateRetargetWait(reason, mapRetry || unfinishedRetarget is { NeedsMap: true });
 
     internal void UpdateRetargetWait(string? reason, bool needsMap)
     {

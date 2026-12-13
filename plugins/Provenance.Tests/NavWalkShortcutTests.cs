@@ -750,6 +750,74 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
+    [InlineData(false, 5)]
+    [InlineData(false, 20)]
+    [InlineData(true, 5)]
+    [InlineData(true, 20)]
+    public void RidingPastTheFirstCornerDoesNotDiscardAUsableAnswer(bool snag, float distance)
+    {
+        var (driver, request, _) = WalkIntoPost(snag ? 222 : 0, mayFly: true);
+        var trip = driver.Trip!;
+        if (snag) Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        var from = request.From;
+        driver.Planned(PlainWalk([from, request.To]), 5.1);
+        var latest = request with { Mounted = true, To = request.To + 4 * Vector3.UnitX };
+        Assert.NotNull(driver.Go(latest, 133, 5.2, character: 1).Plan);
+        var owner = trip.ReleaseQuery(5.2);
+        var window = RoutePlanWindow.ForTrip(trip, 5.2);
+        var pos = from + distance * Vector3.UnitZ;
+        var answer = PlainWalk([from, from + 2 * Vector3.UnitZ, from + 28 * Vector3.UnitZ, latest.To]);
+        var at = 5.2 + distance / 10;
+        Assert.True(driver.PlannedFor(owner, answer, window, at, out var retry, inAir: false, position: pos));
+        Assert.Null(retry);
+        Assert.Equal(latest.To, trip.WayEnd);
+        var order = driver.Tick(new NavWorld(new TripSense(at, pos, 0, true, false, false, false), 133));
+        Assert.True(order.Move);
+        Assert.True(MathF.Cos(order.Heading) > 0);
+        Assert.Null(order.Plan);
+    }
+
+    [Fact]
+    public void RunningOutOfTimeOnACoveredMapDoesNotReportMissingTiles()
+    {
+        var (driver, trip, request) = WalkingAfterThePost();
+        var latest = request with { To = request.To + 4 * Vector3.UnitX };
+        Assert.NotNull(driver.Go(latest, 133, 5.2, character: 1).Plan);
+        var owner = trip.ReleaseQuery(5.2);
+        var window = RoutePlanWindow.ForTrip(trip, 5.2);
+        var at = 5.2 + window.Remaining(5.2).TotalSeconds;
+        Assert.False(driver.PlannedFor(owner, PlainWalk([request.From, latest.To]), window, at));
+        driver.Tick(new NavWorld(new TripSense { Time = at, Position = request.To }, 133));
+        var end = Assert.IsType<NavEnd>(driver.TakeEnd());
+        Assert.False(end.Arrived);
+        Assert.True(end.Failure!.Retryable);
+        Assert.Null(end.Failure.MapRequest);
+    }
+
+    [Fact]
+    public void ADepartedRouteThatCannotBeJoinedReplansOnceFromRest()
+    {
+        var (driver, trip, request) = WalkingAfterThePost();
+        var latest = request with { Mounted = true, To = request.To + 4 * Vector3.UnitX };
+        Assert.NotNull(driver.Go(latest, 133, 5.2, character: 1).Plan);
+        var owner = trip.ReleaseQuery(5.2);
+        var window = RoutePlanWindow.ForTrip(trip, 5.2);
+        var pos = request.From + 12 * Vector3.UnitZ;
+        var stale = PlainWalk([request.From, request.From + 4 * Vector3.UnitX, latest.To]);
+        Assert.False(driver.PlannedFor(owner, stale, window, 6.4, out var retry, inAir: false, position: pos));
+        Assert.Equal(latest.To, retry!.To);
+        trip.QueueQuery();
+        var wait = driver.Tick(new NavWorld(new TripSense(6.41, pos, 0, true, false, false, false), 133));
+        Assert.False(wait.Move);
+        Assert.Null(wait.Plan);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.True(driver.PlannedFor(trip.ReleaseQuery(6.5), PlainWalk([pos, latest.To]), window, 7,
+            out var another, inAir: false, position: pos));
+        Assert.Null(another);
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+    }
+
+    [Theory]
     [InlineData(true, false, false)]
     [InlineData(false, false, false)]
     [InlineData(false, true, false)]

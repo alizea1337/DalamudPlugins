@@ -359,11 +359,16 @@ public sealed class TripDriver
         }
         var oldGoal = !ReferenceEquals(current.Request, owner) && !ReachesLatest(plan, current.Request);
         var here = position ?? lastPosition ?? owner.From;
-        var leftStart = current.HasOwnSnag && current.FollowingPreviousRoute && LeftGroundApproach(plan, here);
-        if (leftStart || oldGoal && (current.HasOwnSnag && current.FollowingPreviousRoute || !UsefulApproach(plan, owner, current.Request, here, current.HasOwnSnag)))
+        var following = current.HasOwnSnag && current.FollowingPreviousRoute;
+        var leftRoute = following && !oldGoal && !TripPlanner.CanJoinGroundRoute(plan, here);
+        if (leftRoute || oldGoal && (following || !UsefulApproach(plan, owner, current.Request, here, current.HasOwnSnag)))
         {
             current.CancelQuery();
-            if (window.CanRetry(now)) reaim = current.Request;
+            if (window.CanRetry(now))
+            {
+                if (leftRoute) current.WaitForNewStart(now);
+                reaim = current.Request;
+            }
             else PlanningExpired(now, window);
             return false;
         }
@@ -384,19 +389,6 @@ public sealed class TripDriver
         if (current.Phase == TripPhase.Failed && plan is { NeedsTiles: true, Failure: { } reason })
             End(new NavFailure(reason, Retryable: true, MapRequest: id), now);
         return true;
-    }
-
-    // Publication precedes the movement tick. Even a matching goal can start
-    // behind us by now. A flight has its own check in CheckDeparture.
-    private static bool LeftGroundApproach(TripPlan plan, Vector3 here)
-    {
-        if (plan.Failure != null || plan.Legs.Count == 0) return false;
-        var first = plan.Legs[0];
-        if (first.Kind == LegKind.Fly || first.Points.Count == 0) return false;
-        if (first.Kind == LegKind.Walk && first.Points.Count >= 2)
-            return !PathFollower.GroundStepNear(here, first.Points[0], first.Points[1], PathFollower.DefaultReach);
-        // The planner can omit the short walk up to a link or crossing.
-        return !PathFollower.NearGround(here, first.Points[0], TripPlanner.NothingToWalk);
     }
 
     // Only follow an interim route if it can advance towards the moving goal.
@@ -434,7 +426,7 @@ public sealed class TripDriver
     {
         var reason = window.MapRetryReason ?? L("Working out the way there took too long.");
         if (Pathfinding) Stop(new NavFailure(reason, Retryable: true, MapRequest: window.MapRetryReason != null ? ActiveRequest : null), now);
-        else trip?.UpdateRetargetWait(reason, needsMap: true);
+        else trip?.RetargetExpired(reason, window.MapRetryReason != null);
     }
 
     internal RoutePlanStep CheckPlanWindow(ref RoutePlanWindow window, RouteCoverage coverage, double now, string? problem, int percent,
