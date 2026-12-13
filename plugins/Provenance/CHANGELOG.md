@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.46.0
+
+**Vista emotes and tours, unlock quests, materia helper and shorter walks**
+
+- **Sightseeing.** Provenance steps into the vista's spot, waits for its time and weather and uses the emote, with one more try if the log misses it. Visit every vista in one tour: ready ones first, this area before others, then the soonest to open. A failed vista is skipped; moving yourself or danger stops the tour. Jump puzzles stay manual.
+- **Unlock quests.** A locked vista shows under the quest that unlocks it. Do the quest travels to the giver, changes class by gearset if yours is too low, plays the quest and changes back afterwards.
+- **Tribal rank quests.** When a run pauses for a rank quest, Play the rank quest plays the quests you checked, on your click only.
+- **Hunting Log.** Hunt every eligible target of a rank in one run.
+- **Materia helper.** The Character page plans materia for your crafting and gathering gear: totals against your targets, the pieces to change with numbered melding steps and advanced melding chances, and a shopping list.
+- **Achievements.** Tribes, Deliveries and Ocean Fishing list their achievements with a Done or Not yet mark.
+- **Master books and folklore tomes.** Missing books open under their shared name, and each one can be added on its own.
+- **Orders.** Queue any item or favourite from Browse as an order of its own.
+- **Walking.** Walks cut corners where the straight line is clear, for example past lamp posts. If the character gets stuck there, the walk is planned again without the shortcut.
+
 ## 0.45.0
 
 **Hunting and Sightseeing Logs, Grand Company choices, safer spending and interrupted orders**

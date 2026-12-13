@@ -98,11 +98,14 @@ allowance resets, start a new expedition to pick up the new requests.
 
 ### Can I travel to a missing vista?
 
-Open **Sightseeing Log** under Expeditions. Search for a number, name, expansion or area, or choose
+Open **Logbook** and choose **Sightseeing**. Search for a number, name, expansion or area, or choose
 **Ready now** to see which vistas are open. You can also travel to a vista that opens within the trip
 time limit, up to ten minutes. If the window closes on the way, the trip continues to the spot.
-Make the final jumps, wait for the right conditions and use the emote shown. Only the game can record
-the vista. Entries 21 to 80 open after you record the first 20 and speak to Millith Ironheart in Old Gridania.
+With **Use the emote at the vista** on, Provenance steps into the spot, waits for the right conditions
+and uses the emote shown. **Visit every vista** visits the ready ones one after another. Jump puzzles
+stay with you: climb up yourself, then use the emote. A locked vista shows under its unlock quest, with
+**Do the quest**. Only the game can record the vista. Entries 21 to 80 open after you record the first
+20 and speak to Millith Ironheart in Old Gridania.
 
 ### Are the Doman Enclave or leves planned?
 
