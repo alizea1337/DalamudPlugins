@@ -114,6 +114,8 @@ public sealed class QueuePrepTests
         Assert.Equal([(2L, 2L), (3L, 3L)], queue.Prepared!.Progress((_, _) => 3, combined, 123));
         Assert.Equal([(1L, 2L), (0L, 3L)], queue.Prepared.Progress((_, _) => 1, combined, 987));
         Assert.Null(queue.Prepared.Undo(combined, queue));
+        var timed = OrderCheckpoint.TimedFor(combined, 123, id => !queue.CountFinished(combined, true) && id == TimedLog);
+        Assert.Equal(5, timed[TimedLog]);
     }
 
     [Fact]

@@ -40,9 +40,8 @@ internal sealed partial class RunEngine
         return null;
     }
 
-    private Dictionary<uint, long> CurrentTimed(ulong owner) =>
-        OrderCheckpoint.TimedFor(plans.Order, owner, id =>
-            !core.Config.Stock.CountFinishedItems && plans.Plan[id]?.Supply == Supply.GatherTimed);
+    private Dictionary<uint, long> CurrentTimed(ulong owner) => core.Config.CountFinishedTargets()
+        ? new() : OrderCheckpoint.TimedFor(plans.Order, owner, id => plans.Plan[id]?.Supply == Supply.GatherTimed);
 
     private void EndCheckpoint(bool problem)
     {
