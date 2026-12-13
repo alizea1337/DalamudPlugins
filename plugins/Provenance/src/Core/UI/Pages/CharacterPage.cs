@@ -398,9 +398,14 @@ internal sealed partial class CharacterPage : Page
         }
         var count = have == total ? L($"all {total}") : L($"{have} of {total}");
         dl.AddText(new Vector2(start.X + 88 * s, textY), Palette.U32(have == total ? Palette.Accent : Palette.Text), count);
-        ImGui.SetCursorScreenPos(new Vector2(start.X + 174 * s, start.Y + (h - 6 * s) / 2));
-        Ui.Bar("##bookbar" + job, have / (float)total, have == total ? Palette.Accent : color,
-            MathF.Max(40 * s, MathF.Min(260 * s, width - 174 * s - MathF.Max(linkSize.X, 150 * s) - 16 * s)));
+        // The bar takes what's left between the count and the chevron link, up to 260; without 40 to spare it stays out,
+        // so it never runs under the link at narrow widths.
+        var barRoom = MathF.Min(260 * s, width - 174 * s - MathF.Max(linkSize.X, 150 * s) - 16 * s);
+        if (barRoom >= 40 * s)
+        {
+            ImGui.SetCursorScreenPos(new Vector2(start.X + 174 * s, start.Y + (h - 6 * s) / 2));
+            Ui.Bar("##bookbar" + job, have / (float)total, have == total ? Palette.Accent : color, barRoom);
+        }
         if (canOpen)
         {
             ImGui.SetCursorScreenPos(new Vector2(start.X + width - linkSize.X, start.Y + (h - linkSize.Y) / 2));
@@ -457,10 +462,16 @@ internal sealed partial class CharacterPage : Page
             var label = BookNames.Shorten(name, prefix);
             var on = ordered.Contains(id);
             var inBags = !on && Game.GameState.BagCount(id) > 0;
-            float tw;
-            using (Ui.F.Small.Push()) tw = ImGui.CalcTextSize(label).X;
             var lead = on ? Ui.IconSize(FontAwesomeIcon.Check, small: true).X : icon;
-            var w = 6 * s + lead + 6 * s + tw + 10 * s;
+            // A label wider than the row is cut with "…" (the tooltip has the full name), so the chip stays inside.
+            var chrome = 6 * s + lead + 6 * s + 10 * s;
+            float tw;
+            using (Ui.F.Small.Push())
+            {
+                label = Ui.Fit(label, MathF.Max(1, right - left - chrome));
+                tw = ImGui.CalcTextSize(label).X;
+            }
+            var w = chrome + tw;
             if (x > left && x + w > right) { x = left; y += h + gap; }
             var pos = new Vector2(x, y);
             ImGui.SetCursorScreenPos(pos);
