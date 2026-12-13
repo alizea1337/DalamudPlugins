@@ -54,6 +54,8 @@ public sealed class PathFollower
 
     internal IReadOnlySet<int> ShortcutBends { get; init; } = TripLeg.NoPins;
     internal bool AtShortcutBend => WalkShortcuts.AtBend(ShortcutBends, Next);
+    internal bool BetweenShortcutBends => ShortcutBends.Contains(Next);
+    internal bool LeavingShortcutBend => ShortcutBends.Contains(Next - 1);
 
     /// <summary>The arrival radius at the end of this leg.</summary>
     internal float Arrive => arrive;
@@ -178,7 +180,7 @@ public sealed class PathFollower
             return true;
         var within = flying && TurnAt(Next) <= GentleTurn ? MathF.Max(reach, GentleReach) : reach;
         // After the first bend, keep close to the short segment before aiming down the exit.
-        if (ShortcutBends.Contains(Next)) within = MathF.Min(within, Trip.CreepCorridor);
+        if (BetweenShortcutBends) within = MathF.Min(within, Trip.CreepCorridor);
         if (Length(ToSegment(corner, previous, now) - corner) <= within) return true;
         if (Next == 0) return false;
         // Run on past it: beyond the corner along the way to it, and not far beside that way.

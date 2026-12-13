@@ -1426,7 +1426,7 @@ public sealed partial class Trip
         // Along the curve of a ridden turn under way (until it is left along the way out).
         if (curve != null)
         {
-            if (curve.Heading(s.Position, rideSpeed * (float)FrameSoFar(s), f.ShortcutBends.Contains(f.Next - 1)) is { } along) wanted = along;
+            if (curve.Heading(s.Position, rideSpeed * (float)FrameSoFar(s), f.LeavingShortcutBend) is { } along) wanted = along;
             else curve = null;
         }
         if (observedRecovery is { } previousBlock)
@@ -1503,10 +1503,12 @@ public sealed partial class Trip
     private bool ShortenBevelStep(PathFollower path, double frame, float gap)
     {
         if (!path.AtShortcutBend) return false;
-        // Between the two bends with no curve to follow, ease through the last part of
-        // the turn. Even at high FPS a single longer frame could carry us past its exit.
-        if (path.ShortcutBends.Contains(path.Next)
-            && gap < Math.Max(path.Reach, rideSpeed * LongestRidingFrame - CreepCorridor)) return true;
+        // A single longer frame can cover both bends if the step between them is tiny.
+        // Only reserve a whole stride when it could run past the second bend.
+        var between = path.BetweenShortcutBends;
+        if (between && gap < path.Reach) return true;
+        var toExit = between ? gap : gap + Across(path.Target, path.Points[path.Next + 1]);
+        if (rideSpeed * LongestRidingFrame > toExit + CreepCorridor) return true;
         if (rideSpeed * frame > gap + CreepCorridor) return true;
         // On steady frames allow for one missed update, up to a 15 FPS stride. Preserve
         // the full allowance if the stride is changing by more than a creep over one reach.
@@ -1565,6 +1567,7 @@ public sealed partial class Trip
         var away = Across(s.Position, k.Apex);
         var halfStep = rideSpeed * (float)Math.Max(FrameSoFar(s), 1 / 60.0) / 2;
         var (most, room) = TurnMost(f, s, k);
+        if (joined) most = MathF.Min(most, RiddenTurn.JoinedRoom(k, room));
         var least = RiddenTurn.LeastCut(k.Turn, rideSpeed);
         if (least <= most)
         {
@@ -1730,7 +1733,7 @@ public sealed partial class Trip
         {
             // At a bevel the mount can still be beside the first bend. Pull it onto the exit within one
             // reach diameter or one long stride, then aim down the rest of the stretch.
-            var joined = !afterHitch && path.ShortcutBends.Contains(path.Next - 1);
+            var joined = !afterHitch && path.LeavingShortcutBend;
             var pull = joined ? MathF.Max(2 * path.Reach, rideSpeed * dt) : WayPull;
             var on = WayOnAhead(path, s.Position, pull) ?? wanted;
             if (standingPinned)

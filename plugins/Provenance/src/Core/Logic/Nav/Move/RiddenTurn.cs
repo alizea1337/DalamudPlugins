@@ -488,7 +488,7 @@ public static class RiddenTurn
             if (lead > available) break;
             if (!Whole(maps, points, k, lead, Curve(k.Before, k.Apex, k.After, cut))) break;
             best = cut;
-            if (best + SafeCut >= enough) break;
+            if (float.IsFinite(enough) && JoinedRoom(k, best + SafeCut) >= enough) break;
         }
         // A checked curve: the safe cut deeper still keeps inside the map's margin of it. A joined corner with none gets no unchecked
         // cut: the curve its way fits, up to the safe cut, checked on the map.
@@ -505,6 +505,12 @@ public static class RiddenTurn
     internal static float JoinedLead(IReadOnlyList<Vector3> points, TurnCorner k, float leastCut, float reach)
         => MathF.Max(Flat(points[k.First] - k.Apex).Length() + reach, Lead(k.Turn, leastCut));
 
+    // A cut is measured across the incoming straight. At the middle of the curve the
+    // distance between two cuts is larger by 1 / cos(half the turn). Project the
+    // allowance onto that straight. A small cut checked on its own has no allowance.
+    internal static float JoinedRoom(TurnCorner k, float room)
+        => room <= SafeCut ? room : room - SafeCut + SafeCut * MathF.Cos(k.Turn / 2);
+
     // Price a shortcut on the raw line. Swinging out or taking a tighter, faster turn
     // can still save time once the final approach is known.
     internal static bool FitsMovingTurn(ITripMaps maps, IReadOnlyList<Vector3> points, TurnCorner k, float speed)
@@ -513,7 +519,7 @@ public static class RiddenTurn
         var lead = JoinedLead(points, k, least, PathFollower.DefaultReach);
         var cut = MathF.Max(least, CutFor(k.Turn, lead));
         var available = MathF.Min(WayBefore(points, k, TripLeg.NoPins), WayAfter(points, k, TripLeg.NoPins).Length);
-        return lead <= available && InsideRoom(maps, points, k, available, cut).Shown >= cut;
+        return lead <= available && JoinedRoom(k, InsideRoom(maps, points, k, available, cut).Shown) >= cut;
     }
 
     /// <summary>

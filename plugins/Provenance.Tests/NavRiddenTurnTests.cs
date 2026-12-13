@@ -918,6 +918,16 @@ public class NavRiddenTurnTests
         Assert.Equal(rider.Frames.Count(f => f.Order.Underway()), probes);
     }
 
+    private static Rider CheckedRide(TripRequest request, TripPlan plan, int speed, int fps, bool exact = true,
+        Func<int, Vector3, double>? frameTime = null)
+    {
+        var trip = new Trip(request, seed: 1, openAhead: null, exact: exact);
+        var rider = Ride(trip, plan, request, speed, fps, frameTime: frameTime);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.InRange(Worst(rider, Checked(Assert.Single(plan.Legs))), 0, GroundSettings.Game.AgentRadius);
+        return rider;
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -929,10 +939,7 @@ public class NavRiddenTurnTests
             var leg = Assert.Single(plan.Legs);
             foreach (var fps in new[] { 60, 120, 144, 240 })
             {
-                var trip = new Trip(request, seed: 1, openAhead: null, exact: true);
-                var rider = Ride(trip, plan, request, 16, fps);
-                Assert.Equal(TripPhase.Done, trip.Phase);
-                Assert.InRange(Worst(rider, Checked(leg)), 0, GroundSettings.Game.AgentRadius);
+                var rider = CheckedRide(request, plan, 16, fps);
                 var slow = rider.Frames.Where(f => f.Phase == TripPhase.Walk && !f.Order.Underway()).ToArray();
                 if (room) Assert.Empty(slow);
                 else
@@ -950,13 +957,10 @@ public class NavRiddenTurnTests
     public void TheFirstStrideLeavingABlockedBevelKeepsTheCheckedExitHeading()
     {
         var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, false, 9);
-        var trip = new Trip(request, seed: 1, openAhead: null, exact: true);
         // Uneven frames at 15–25 fps can put the mount within reach of both bends, still beside the exit.
         int[] fps = [18, 18, 22, 20, 23, 23, 17, 21, 22, 15, 24, 16, 23, 24, 25, 23, 18, 19, 21, 19,
             16, 15, 24, 20, 21, 21, 16, 15, 24, 20, 15, 24, 19, 23, 15, 23, 15, 15, 18];
-        var rider = Ride(trip, plan, request, 9, 20, frameTime: (i, _) => 1.0 / fps[i % fps.Length]);
-        Assert.Equal(TripPhase.Done, trip.Phase);
-        Assert.InRange(Worst(rider, Checked(Assert.Single(plan.Legs))), 0, GroundSettings.Game.AgentRadius);
+        CheckedRide(request, plan, 9, 20, frameTime: (i, _) => 1.0 / fps[i % fps.Length]);
     }
 
     [Theory]
@@ -974,10 +978,7 @@ public class NavRiddenTurnTests
             var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(exact, room, reverse, speed, degrees: degrees, gap: gap);
             var leg = Assert.Single(plan.Legs);
             Assert.Contains(2, leg.ShortcutBends);
-            var trip = new Trip(request, seed: 1, openAhead: null, exact: exact);
-            var rider = Ride(trip, plan, request, speed, fps);
-            Assert.Equal(TripPhase.Done, trip.Phase);
-            Assert.InRange(Worst(rider, Checked(leg)), 0, GroundSettings.Game.AgentRadius);
+            var rider = CheckedRide(request, plan, speed, fps, exact);
             if (room) Assert.Empty(Stops(rider, request.To));
         }
     }
@@ -1016,12 +1017,9 @@ public class NavRiddenTurnTests
         Assert.True(leg.TurnRoom.ContainsKey(1));
         foreach (var fps in new[] { 15, 30, 60, 144 })
         {
-            var trip = new Trip(request, seed: 1, openAhead: null, exact: true);
-            var rider = Ride(trip, plan, request, 16, fps);
-            Assert.Equal(TripPhase.Done, trip.Phase);
+            var rider = CheckedRide(request, plan, 16, fps);
             Assert.Empty(Stops(rider, request.To));
             Assert.True(ground.GroundPathClear(rider.Frames.Select(f => f.At).ToArray()));
-            Assert.InRange(Worst(rider, Checked(leg)), 0, GroundSettings.Game.AgentRadius);
         }
     }
 
@@ -1067,11 +1065,8 @@ public class NavRiddenTurnTests
             changed = true;
             return 1.0 / 15;
         }
-        var trip = new Trip(request, seed: 1, openAhead: null, exact: exact);
-        var rider = Ride(trip, plan, request, speed, fps, frameTime: FrameTime);
+        var rider = CheckedRide(request, plan, speed, fps, exact, FrameTime);
         Assert.True(changed);
-        Assert.Equal(TripPhase.Done, trip.Phase);
-        Assert.InRange(Worst(rider, Checked(leg)), 0, GroundSettings.Game.AgentRadius);
         return rider;
     }
 
@@ -1079,12 +1074,9 @@ public class NavRiddenTurnTests
     public void TheGameClockCanRoundAFrameUpAtExactlyFifteenFps()
     {
         var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, true, false, 16);
-        var trip = new Trip(request, seed: 1, openAhead: null, exact: true);
         static double At(int frame) => Math.Round(frame * (double)TimeSpan.TicksPerSecond / 15) / TimeSpan.TicksPerSecond;
-        var rider = Ride(trip, plan, request, 16, 15, frameTime: (i, _) => At(i + 1) - At(i));
-        Assert.Equal(TripPhase.Done, trip.Phase);
+        var rider = CheckedRide(request, plan, 16, 15, frameTime: (i, _) => At(i + 1) - At(i));
         Assert.Empty(Stops(rider, request.To));
-        Assert.InRange(Worst(rider, Checked(Assert.Single(plan.Legs))), 0, GroundSettings.Game.AgentRadius);
     }
 
     [Fact]
@@ -1118,15 +1110,26 @@ public class NavRiddenTurnTests
         Assert.True(trip.Variation.SkipShortcuts);
     }
 
-    [Fact]
-    public void AFrameDropRightAfterTheFirstTurnCannotCarryTheMountAcrossATinyBevel()
+    [Theory]
+    [InlineData(120, 110, 0.2f)]
+    [InlineData(109, 98, 0.05f)]
+    public void AFrameDropAtTheFirstTurnCannotCarryTheMountAcrossATinyBevel(int fps, int slowerFrame, float gap)
     {
-        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, false, 16, degrees: 39.9f, gap: 0.2f);
-        var trip = new Trip(request, seed: 1, openAhead: null, exact: true);
-        // The frame after the first short step lasts 1/15 s. At full speed that is over a yalm.
-        var rider = Ride(trip, plan, request, 16, 120, frameTime: (i, _) => i == 110 ? 1.0 / 15 : 1.0 / 120);
-        Assert.Equal(TripPhase.Done, trip.Phase);
-        Assert.InRange(Worst(rider, Checked(Assert.Single(plan.Legs))), 0, GroundSettings.Game.AgentRadius);
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, false, 16, degrees: 39.9f, gap: gap);
+        // A frame just before or after the first short step lasts 1/15 s, over a yalm at full speed.
+        CheckedRide(request, plan, 16, fps, frameTime: (i, _) => i == slowerFrame ? 1.0 / 15 : 1.0 / fps);
+    }
+
+    [Fact]
+    public void TheMountStaysInsideTheLastCheckedCurveAtAPartlyBlockedShortcut()
+    {
+        var post = new Vector3(0.92f, 0, 14.556f);
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, true, false, 16, degrees: 39.9f,
+            fits: line => line.All(p => Vector3.Distance(p, post) >= 0.5f));
+        var leg = Assert.Single(plan.Legs);
+        Assert.Equal(0.5f + RiddenTurn.SafeCut, leg.TurnRoom[1], 3);
+        foreach (var fps in new[] { 240, 144, 60, 30, 15 })
+            CheckedRide(request, plan, 16, fps);
     }
 
     [Fact]

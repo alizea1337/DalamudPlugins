@@ -18,7 +18,8 @@ public class NavWalkShortcutTests
         new(MathF.Sin(degrees * MathF.PI / 180), 0, MathF.Cos(degrees * MathF.PI / 180));
 
     internal static (TripRequest Request, TripPlan Plan, bool CheckedCurve) ShortcutBevel(bool exact, bool room, bool reverse,
-        float speed = TripTimeModel.StartingRideSpeed, float offset = 10, float degrees = 38, float gap = 0.5f, bool skipShortcuts = false)
+        float speed = TripTimeModel.StartingRideSpeed, float offset = 10, float degrees = 38, float gap = 0.5f,
+        bool skipShortcuts = false, Func<IReadOnlyList<Vector3>, bool>? fits = null)
     {
         var join = new Vector3(0, 0, 15);
         var bevel = join + Heading(degrees) * gap;
@@ -30,7 +31,7 @@ public class NavWalkShortcutTests
             Walls = [new(offset, 0, 5)],
             Clear = (a, b) => !(around.Contains(a) && around.Contains(b))
                 || (a == Vector3.Zero && b == join) || (a == join && b == Vector3.Zero),
-            Fits = _ => { checkedCurve = true; return room; },
+            Fits = line => { checkedCurve = true; return room && (fits == null || fits(line)); },
         };
         var request = OnFoot(around[0], around[^1]) with { MayMount = true, Mounted = true };
         var plan = Plan(maps, request, new TripVariation(1, exact) { SkipShortcuts = skipShortcuts }, new TripTimeModel { RideSpeed = speed });
