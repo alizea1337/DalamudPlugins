@@ -41,6 +41,8 @@ internal sealed unsafe class VistaQuest
     private DateTime deadline, travelUntil, waitUntil;
     private int giverTrips, classTries;
     private uint job, jobBefore;
+    /// <summary>The class worn before this run changed it (0: unchanged), to put back on any end.</summary>
+    private uint changedFrom;
     private StepperState lastState;
     private (string Text, bool Problem)? ended;
 
@@ -102,6 +104,12 @@ internal sealed unsafe class VistaQuest
         }
         if (GameState.InDuty) { End(L($"You entered a duty, so “{q.Name}” stopped."), true); return; }
         if (Services.Objects.LocalPlayer is { IsDead: true }) { End(L($"You were knocked out, so “{q.Name}” stopped."), true); return; }
+        // Until the quest is accepted nothing fights for the character: an attack stops the run (the engine defends after that).
+        if (phase is Phase.Travel or Phase.Class or Phase.Accept && QuestSteps.InCombat)
+        {
+            End(L($"You were attacked, so “{q.Name}” stopped."), true);
+            return;
+        }
         switch (phase)
         {
             case Phase.Travel: TickTravel(q, now); break;
@@ -159,6 +167,7 @@ internal sealed unsafe class VistaQuest
     {
         if (now < waitUntil) return;
         Status = L($"Changing to {ClassJobs.Abbreviation(job)} for “{q.Name}”");
+        if (changedFrom == 0) changedFrom = jobBefore;
         if (GameState.CurrentJob == job)
         {
             phase = Phase.Accept;
@@ -199,7 +208,7 @@ internal sealed unsafe class VistaQuest
         var view = new AcceptView(QuestSteps.Accepted(row), Scene.Busy, QuestSteps.Busy,
             offerOpen ? Clean(QuestSteps.OfferTitle() ?? "") : null, QuestSteps.Question() != null, QuestSteps.Menu()?.Entries,
             Interact.IsOpen("Talk"), AcceptEnabled: !offerOpen || QuestSteps.AcceptEnabled(), OtherWindow: other,
-            Completed: Completed(row), OwnResult: ownResult);
+            Completed: Completed(row), OwnResult: ownResult, CanComplete: ownResult && QuestSteps.CanComplete());
         var d = accept!.Next(view, now);
         Status = L($"Accepting “{q.Name}”");
         switch (d.Step)
@@ -224,6 +233,14 @@ internal sealed unsafe class VistaQuest
                 {
                     accept.Pressed(now);
                     Note("accept pressed");
+                }
+                waitUntil = now.AddSeconds(1);
+                return;
+            case AcceptStep.Complete:
+                if (QuestSteps.PressComplete())
+                {
+                    accept.Completing(now);
+                    Note($"the quest's result came with the accept: Complete pressed ({accept.Completes} of {QuestAccept.MaxCompletes})");
                 }
                 waitUntil = now.AddSeconds(1);
                 return;
@@ -313,7 +330,7 @@ internal sealed unsafe class VistaQuest
         stepper.Stop();
         classTries = 0;
         waitUntil = default;
-        if (jobBefore != 0 && GameState.CurrentJob != jobBefore && GameState.BestGearset(jobBefore) >= 0)
+        if (changedFrom != 0 && GameState.CurrentJob != jobBefore && GameState.BestGearset(jobBefore) >= 0)
         {
             phase = Phase.ClassBack;
             deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
@@ -343,6 +360,22 @@ internal sealed unsafe class VistaQuest
         Note($"{(problem ? "[!] " : "")}end in {phase}: {text}");
         stepper.Stop();
         travel.Cancel();
+        // A run that stops after changing class puts the class back once if it can now; otherwise it tells the player.
+        if (problem && changedFrom != 0 && GameState.CurrentJob != changedFrom)
+        {
+            var set = GameState.BestGearset(changedFrom);
+            if (set >= 0 && !QuestSteps.Busy && !Scene.Busy && !GameState.InCraftingStance && GameState.EquipGearset(set))
+            {
+                Note($"class put back to {changedFrom}");
+                changedFrom = 0;
+            }
+            else
+            {
+                text += " " + L($"Change back to {ClassJobs.Abbreviation(changedFrom)} yourself.");
+                changedFrom = 0;
+            }
+        }
+        if (!problem) changedFrom = 0;
         Status = text;
         Quest = null;
         ended = (text, problem);

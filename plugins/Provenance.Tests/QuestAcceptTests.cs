@@ -25,14 +25,33 @@ public class QuestAcceptTests
     public void AQuestFinishedInTheSameTalkIsDone() => Assert.Equal(AcceptStep.Done, Next(Nothing with { Completed = true, TalkOpen = true }).Step);
 
     [Fact]
-    public void TheQuestsOwnResultWindowWaitsForTheJournalInsteadOfAsking()
+    public void TheQuestsOwnResultWindowIsCompletedAThirdTimeAtMost()
     {
-        // A quest with nothing to do between accept and report can show its result straight after the accept.
-        var d = Next(Nothing with { OwnResult = true, OtherWindow = null });
-        Assert.Equal(AcceptStep.Wait, d.Step);
+        // A quest with nothing to do between accept and report can show its result straight after the accept, before
+        // (or instead of) the journal having it: Complete is pressed, then waited on, three times at most.
+        var a = new QuestAccept(Name, T0);
+        var result = Nothing with { OwnResult = true, CanComplete = true };
+        Assert.Equal(AcceptStep.Complete, a.Next(result, T0.AddSeconds(1)).Step);
+        a.Completing(T0.AddSeconds(1));
+        Assert.Equal(AcceptStep.Wait, a.Next(result, T0.AddSeconds(2)).Step);
+        Assert.Equal(AcceptStep.Complete, a.Next(result, T0.AddSeconds(5)).Step);
+        a.Completing(T0.AddSeconds(5));
+        a.Completing(T0.AddSeconds(9));
+        Assert.Equal(AcceptStep.Ask, a.Next(result, T0.AddSeconds(13)).Step);
+        Assert.Equal(AcceptStep.Done, a.Next(result with { Completed = true }, T0.AddSeconds(13)).Step);
+    }
+
+    [Fact]
+    public void AResultWindowWaitingForAChoiceIsWaitedOnThenThePlayers()
+    {
+        Assert.Equal(AcceptStep.Wait, Next(Nothing with { OwnResult = true }).Step);
         Assert.Equal(AcceptStep.Done, Next(Nothing with { OwnResult = true, Accepted = true }).Step);
         Assert.Equal(AcceptStep.Ask, Next(Nothing with { OwnResult = true }, seconds: 91).Step);
     }
+
+    [Fact]
+    public void NothingIsCompletedWhileTheGameHasSceneTasks()
+        => Assert.Equal(AcceptStep.Wait, Next(Nothing with { OwnResult = true, CanComplete = true, SceneBusy = true }).Step);
 
     [Fact]
     public void TalkIsClickedThrough() => Assert.Equal(AcceptStep.SkipTalk, Next(Nothing with { TalkOpen = true }).Step);

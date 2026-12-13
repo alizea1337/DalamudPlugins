@@ -5145,5 +5145,8 @@
  "Do the quest": "Quest erledigen",
  "Travels to the quest giver, accepts the quest, talks it through and hands it in. Cutscenes are skipped. Moving the character or a step Provenance can't do stops it.": "Reist zum Auftraggeber, nimmt die Quest an, führt die Gespräche und gibt sie ab. Zwischensequenzen werden übersprungen. Wenn du dich bewegst oder ein Schritt kommt, den Provenance nicht kann, hält es an.",
  "Hide the vistas": "Aussichtspunkte ausblenden",
- "Show the vistas": "Aussichtspunkte zeigen"
+ "Show the vistas": "Aussichtspunkte zeigen",
+ "You were attacked, so “{0}” stopped.": "Du wurdest angegriffen, deshalb wurde „{0}“ angehalten.",
+ "Change back to {0} yourself.": "Wechsle selbst zurück zu {0}.",
+ "The reward window of \"{0}\" didn't close. Complete it yourself, then resume.": "Das Belohnungsfenster von „{0}“ hat sich nicht geschlossen. Schließe es selbst ab und setze dann fort."
 }

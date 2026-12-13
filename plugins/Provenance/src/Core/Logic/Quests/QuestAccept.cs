@@ -22,6 +22,8 @@ public enum AcceptStep
     Talk,
     /// <summary>Stop and ask the player (<see cref="AcceptDecision.Reason"/> says what).</summary>
     Ask,
+    /// <summary>Press Complete in the quest's own result window (it came up with the accept).</summary>
+    Complete,
 }
 
 public sealed record AcceptDecision(AcceptStep Step, int Entry = -1, string? Reason = null);
@@ -37,8 +39,10 @@ public sealed record AcceptDecision(AcceptStep Step, int Entry = -1, string? Rea
 /// <param name="OtherWindow">The name of another window in the way (a request, a reward, a shop, the teleport list), or null.</param>
 /// <param name="Completed">The quest is already done (one with nothing between accept and report can end in the same talk).</param>
 /// <param name="OwnResult">The quest's own result window is open (left to the step engine once the journal has the quest).</param>
+/// <param name="CanComplete">That window's Complete button can be pressed (false while it waits for a reward to be picked).</param>
 public readonly record struct AcceptView(bool Accepted, bool SceneBusy, bool GameBusy, string? Offer, bool QuestionOpen,
-    IReadOnlyList<string>? Menu, bool TalkOpen, bool AcceptEnabled = true, string? OtherWindow = null, bool Completed = false, bool OwnResult = false);
+    IReadOnlyList<string>? Menu, bool TalkOpen, bool AcceptEnabled = true, string? OtherWindow = null, bool Completed = false,
+    bool OwnResult = false, bool CanComplete = false);
 
 /// <summary>
 /// The accept phase of a quest (an allied society's rank or stela quest, a Sightseeing Log unlock quest), as a table: talk to the giver, click through the talk, pick the
@@ -59,6 +63,9 @@ public sealed class QuestAccept
     private readonly string name;
     private readonly DateTime started;
     private DateTime pressedAt;
+    private DateTime completedAt;
+    /// <summary>Presses of Complete in the quest's own result window before the player is asked.</summary>
+    public const int MaxCompletes = 3;
 
     /// <param name="questName">The quest's title as the game shows it (compared without control characters, ignoring case).</param>
     public QuestAccept(string questName, DateTime started)
@@ -74,14 +81,30 @@ public sealed class QuestAccept
 
     public void Pressed(DateTime now) => pressedAt = now;
 
+    /// <summary>Presses of Complete so far.</summary>
+    public int Completes { get; private set; }
+
+    public void Completing(DateTime now)
+    {
+        Completes++;
+        completedAt = now;
+    }
+
     public AcceptDecision Next(AcceptView v, DateTime now)
     {
         if (v.Accepted || v.Completed) return new AcceptDecision(AcceptStep.Done);
         if (now - started >= Limit)
             return new AcceptDecision(AcceptStep.Ask, Reason: L($"Couldn't accept \"{name}\" within {Limit.TotalSeconds:0} seconds. Accept it yourself, then resume."));
         if (v.SceneBusy) return new AcceptDecision(AcceptStep.Wait);
-        // The quest's own result right after the accept: the journal catches up in a moment (bounded by Limit above).
-        if (v.OwnResult) return new AcceptDecision(AcceptStep.Wait);
+        // The quest's own result right after the accept (a quest with nothing between accept and report): with the journal
+        // behind, Complete is pressed here, a few times at most; a window waiting for a reward choice is waited on (Limit).
+        if (v.OwnResult)
+        {
+            if (completedAt != default && now - completedAt < AcceptSettle) return new AcceptDecision(AcceptStep.Wait);
+            if (Completes >= MaxCompletes)
+                return new AcceptDecision(AcceptStep.Ask, Reason: L($"The reward window of \"{name}\" didn't close. Complete it yourself, then resume."));
+            return new AcceptDecision(v.CanComplete ? AcceptStep.Complete : AcceptStep.Wait);
+        }
         // A question first: it can sit in front of the offer (after Accept), and nothing behind it is clicked.
         if (v.QuestionOpen)
             return new AcceptDecision(AcceptStep.Ask, Reason: L($"The game asks a question while accepting \"{name}\"; answer it yourself, then resume."));

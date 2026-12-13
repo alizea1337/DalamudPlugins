@@ -2016,8 +2016,8 @@ internal sealed unsafe class QuestStepper
             // A spot whose height is known: at the foot of its cliff isn't there.
             StepKind.Go => flat <= p.Within && (!p.Height || onQuestMount || Math.Abs(me.Y - Travel.FloorNear(a).Y) <= Math.Max(Travel.SpotRise, p.Within)),
             StepKind.Say when p.Target == null => flat <= p.Within,
-            // An emote at a place: inside its trigger, on its floor (not on a ledge above or below it).
-            StepKind.Emote when p.Target == null => flat <= p.Within && Math.Abs(me.Y - a.Y) <= 3f,
+            // An emote at a place: inside its trigger across (the area's Level height is often not its floor's).
+            StepKind.Emote when p.Target == null => flat <= p.Within,
             StepKind.UseItem when p.Use == ItemUse.Self => flat <= p.Within,
             _ => Vector3.Distance(me, a) <= p.Within,
         };
