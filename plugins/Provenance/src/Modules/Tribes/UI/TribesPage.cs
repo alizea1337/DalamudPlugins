@@ -751,7 +751,7 @@ internal sealed class TribesPage : Page
             var verdict = data.Quest(rq.QuestId) is { } rankQuest ? RankQuestPolicy.Judge(rankQuest) : null;
             using (Ui.F.Small.Push())
                 Ui.Wrapped(verdict is { CanPlay: false, Reason: { } why } ? why
-                    : L("Provenance can play it: with \"Pause for rank quests\" on, the run pauses when a daily fills the bar and offers \"Play the rank quest\"."),
+                    : L("Provenance can play it when one of your classes qualifies: with \"Pause for rank quests\" on, the run pauses when a daily fills the bar and offers \"Play the rank quest\"."),
                     Palette.TextMuted);
             return;
         }

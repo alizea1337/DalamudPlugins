@@ -925,6 +925,14 @@ internal static unsafe class QuestSteps
         return true;
     }
 
+    /// <summary>The journal window's Accept button can be pressed (false when no offer is open, or a requirement isn't met).</summary>
+    public static bool AcceptEnabled()
+    {
+        if (Interact.Ready("JournalAccept") is var a && a == null) return false;
+        var j = (AddonJournalAccept*)a;
+        return j->AcceptButton != null && j->AcceptButton->IsEnabled;
+    }
+
     /// <summary>Accepts the quest the journal window offers (a click on Accept).</summary>
     public static bool Accept()
     {

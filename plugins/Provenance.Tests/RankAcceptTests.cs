@@ -9,7 +9,7 @@ public class RankAcceptTests
     private static readonly DateTime T0 = new(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc);
     private const string Name = "The Nest of Honor";
 
-    private static AcceptView Nothing => new(false, false, false, null, null, null, false);
+    private static AcceptView Nothing => new(false, false, false, null, false, null, false);
 
     private static AcceptDecision Next(AcceptView v, double seconds = 1, RankAccept? a = null)
         => (a ?? new RankAccept(Name, T0)).Next(v, T0.AddSeconds(seconds));
@@ -18,7 +18,7 @@ public class RankAcceptTests
     public void NothingOpenTalksToTheGiver() => Assert.Equal(AcceptStep.Talk, Next(Nothing).Step);
 
     [Fact]
-    public void TheQuestInTheJournalIsDone() => Assert.Equal(AcceptStep.Done, Next(Nothing with { Accepted = true, Question = "?" }).Step);
+    public void TheQuestInTheJournalIsDone() => Assert.Equal(AcceptStep.Done, Next(Nothing with { Accepted = true, QuestionOpen = true }).Step);
 
     [Fact]
     public void TalkIsClickedThrough() => Assert.Equal(AcceptStep.SkipTalk, Next(Nothing with { TalkOpen = true }).Step);
@@ -57,11 +57,39 @@ public class RankAcceptTests
     }
 
     [Fact]
-    public void AYesNoQuestionIsThePlayers()
+    public void AYesNoQuestionIsThePlayersAtOnceAndItsTextIsntRepeated()
     {
-        var d = Next(Nothing with { Question = "Commence the duty?" });
+        var d = Next(Nothing with { QuestionOpen = true });
         Assert.Equal(AcceptStep.Ask, d.Step);
-        Assert.Contains("Commence the duty?", d.Reason);
+        Assert.Contains("question", d.Reason);
+    }
+
+    [Fact]
+    public void AQuestionInFrontOfTheOfferStopsBeforeAcceptIsPressedAgain()
+    {
+        var a = new RankAccept(Name, T0);
+        a.Pressed(T0);
+        Assert.Equal(AcceptStep.Ask, a.Next(Nothing with { Offer = Name, QuestionOpen = true }, T0.AddSeconds(5)).Step);
+    }
+
+    [Fact]
+    public void AnyOtherWindowIsThePlayersAtOnceByName()
+    {
+        var d = Next(Nothing with { OtherWindow = "Request" });
+        Assert.Equal(AcceptStep.Ask, d.Step);
+        Assert.Contains("Request", d.Reason);
+    }
+
+    [Fact]
+    public void AnOfferWhoseTitleCantBeReadIsntDeclined()
+        => Assert.Equal(AcceptStep.Ask, Next(Nothing with { Offer = "" }).Step);
+
+    [Fact]
+    public void AGreyedAcceptButtonAsksAtOnce()
+    {
+        var d = Next(Nothing with { Offer = Name, AcceptEnabled = false });
+        Assert.Equal(AcceptStep.Ask, d.Step);
+        Assert.Contains("greyed", d.Reason);
     }
 
     [Fact]

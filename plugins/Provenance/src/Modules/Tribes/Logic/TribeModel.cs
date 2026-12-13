@@ -110,8 +110,9 @@ public enum StepKinds : uint
     /// <summary>A solo duty, entered through a duty prompt and fought in an instance (<c>QUESTBATTLE*</c>; three rank quests).</summary>
     QuestBattle = 1 << 19,
     /// <summary>
-    /// Goes into a copy of a zone only the quest uses (<c>TERRITORYTYPE*</c>: the Kobolds' and Sahagin's rank quests, a
-    /// Pixie and the Omicron ones). Unlike <see cref="SubZone"/> this isn't set for an ordinary spot in another zone.
+    /// Names a zone in its script (<c>TERRITORYTYPE*</c>): for the rank quests a copy of a zone only the quest uses (the
+    /// Kobolds' and Sahagin's, a Pixie and the Omicron ones). Unlike <see cref="SubZone"/> it isn't set by a to-do spot in
+    /// another zone; dailies with a script zone get it too, and only <see cref="RankQuestPolicy"/> reads it.
     /// </summary>
     PrivateArea = 1 << 20,
 }

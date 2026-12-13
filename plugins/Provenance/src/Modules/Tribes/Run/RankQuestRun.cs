@@ -42,6 +42,8 @@ internal sealed unsafe partial class TribeRun
         public RankCheckpoint? Check { get; set; }
         public DateTime DoneAt { get; set; }
         public int GiverTrips { get; set; }
+        /// <summary>The accepts stopped to ask the player (a Resume then counts as a start).</summary>
+        public bool AskedInAccept { get; set; }
         public bool Stela => Quest.Kind == TribeQuestKind.Side;
     }
 
@@ -99,12 +101,39 @@ internal sealed unsafe partial class TribeRun
 
     public void PlayRank(uint questRow) => _ = RunRankAction(() =>
     {
-        if (RankOffers.FirstOrDefault(o => o.QuestId == questRow) is not { Problem: null } offer
-            || !RankPlayClock.MayStart(rankPlays.GetValueOrDefault(questRow)) || !CanResumeReports()) return;
-        if (Catalog?.Tribes() is not { } data || data.Quest(questRow) is not { } quest || data.Tribe(quest.TribeId) is not { } tribe) return;
+        // Every refused click says why: the button never just does nothing.
+        void Refuse(string why, string note)
+        {
+            DebugLog.Write("tribes", $"[!] play {questRow - 0x10000} refused: {note}");
+            Log(why, true);
+        }
+        if (RankOffers.FirstOrDefault(o => o.QuestId == questRow) is not { } offer) { Refuse(L("That quest isn't offered any more."), "not offered"); return; }
+        if (offer.Problem != null) { Refuse(offer.Problem, "offer has a problem"); return; }
+        if (!RankPlayClock.MayStart(rankPlays.GetValueOrDefault(questRow)))
+        {
+            Refuse(L($"Started {RankPlayClock.MaxPlays} times this run: play the rest yourself"), "start cap");
+            return;
+        }
+        // Logs its own reason (the game busy, or the day changed).
+        if (!CanResumeReports()) return;
+        if (Catalog?.Tribes() is not { } data || data.Quest(questRow) is not { } quest || data.Tribe(quest.TribeId) is not { } tribe)
+        {
+            Refuse(L("The society data changed. Start again to check the journal."), "quest or society missing from the catalogue");
+            return;
+        }
         var accepted = QuestSteps.Accepted(questRow);
-        var job = accepted ? QuestSteps.AcceptJob(questRow) : TribeClasses.Choose(quest, module.Planning.Who());
-        if (job == 0) return;
+        var who = module.Planning.Who();
+        // Already in the journal: its accept class, else (not recorded) the class the run would pick, else the one on now.
+        var job = accepted ? QuestSteps.AcceptJob(questRow) : 0;
+        if (job == 0) job = TribeClasses.Choose(quest, who);
+        if (job == 0 && accepted) job = GameState.CurrentJob;
+        if (job == 0)
+        {
+            var why = TribeClasses.ClassNeed(quest, who)?.Text ?? L($"Needs {TribeClasses.Who(quest.Classes)} at level {Math.Max(1, quest.Level)}");
+            rankOffers = BuildRankOffers(data, tribe, Game.Tribes.Reputation(tribe.Id).Rank);
+            Refuse(L($"\"{offer.Name}\": {why}."), "no class qualifies now");
+            return;
+        }
         var now = DateTime.UtcNow;
         rankPlays[questRow] = rankPlays.GetValueOrDefault(questRow) + 1;
         rankPlay = new RankPlay(quest, tribe, job, Standing(data, tribe), now);
@@ -125,11 +154,26 @@ internal sealed unsafe partial class TribeRun
         travel.Cancel();
     }
 
-    private void ToRankAccept(RankPlay p, DateTime now)
+    /// <summary>
+    /// On to the accepts. One <see cref="RankAccept"/> covers the trips back to the giver too (its 90 seconds and three
+    /// talks are in all); a fresh one only when the player resumes after a stop.
+    /// </summary>
+    private void ToRankAccept(RankPlay p, DateTime now, bool fresh = false)
     {
         p.Phase = RankPhase.Accept;
-        p.Accept = new RankAccept(p.Quest.Name, now);
+        if (fresh || p.Accept == null) p.Accept = new RankAccept(p.Quest.Name, now);
         equipTries = 0;
+    }
+
+    /// <summary>The windows that stand in the way of an accept and that the table doesn't handle, by addon name.</summary>
+    private static readonly string[] InTheWayOfAccept =
+        { "JournalResult", "Request", "TelepotTown", "Shop", "ShopExchangeItem", "ShopExchangeCurrency", "InclusionShop", "RecipeNote", "Trade" };
+
+    private static string? OtherWindow()
+    {
+        foreach (var name in InTheWayOfAccept)
+            if (Interact.IsOpen(name)) return name;
+        return null;
     }
 
     /// <summary>The play, every frame (the stepper, the crafter and the gatherer need it).</summary>
@@ -201,9 +245,11 @@ internal sealed unsafe partial class TribeRun
     {
         if (now < waitUntil) return;
         var row = p.Quest.RowId;
+        var offerOpen = Interact.Ready("JournalAccept") != null;
         var view = new AcceptView(QuestSteps.Accepted(row), Scene.Busy, QuestSteps.Busy,
-            Interact.Ready("JournalAccept") != null ? Clean(QuestSteps.OfferTitle() ?? "") : null,
-            QuestSteps.Question(), QuestSteps.Menu()?.Entries, Interact.IsOpen("Talk"));
+            offerOpen ? Clean(QuestSteps.OfferTitle() ?? "") : null,
+            QuestSteps.Question() != null, QuestSteps.Menu()?.Entries, Interact.IsOpen("Talk"),
+            AcceptEnabled: !offerOpen || QuestSteps.AcceptEnabled(), OtherWindow: OtherWindow());
         var d = p.Accept!.Next(view, now);
         Status = L($"Accepting \"{p.Quest.Name}\"");
         switch (d.Step)
@@ -242,15 +288,16 @@ internal sealed unsafe partial class TribeRun
                 Wait(1);
                 return;
             case AcceptStep.Ask:
+                // The reasons carry no question text (it can name another player): only the quest and a window name.
                 DebugLog.Write("tribes", $"[!] rank accept {p.Quest.Number}: {d.Reason}");
-                AwaitUser(d.Reason!);
+                AskInRankAccept(p, d.Reason!);
                 return;
         }
 
         // Talk: on the quest's class first.
         if (GameState.CurrentJob != p.Job)
         {
-            if (!OnCraftClass(p.Job, out var cant) && cant != null) AwaitUser(L($"Couldn't put on the class for \"{p.Quest.Name}\" ({cant}). Change class yourself, then resume."));
+            if (!OnCraftClass(p.Job, out var cant) && cant != null) AskInRankAccept(p, L($"Couldn't put on the class for \"{p.Quest.Name}\" ({cant}). Change class yourself, then resume."));
             return;
         }
         var start = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(row);
@@ -262,7 +309,7 @@ internal sealed unsafe partial class TribeRun
         {
             if (++p.GiverTrips > MaxRankGiverTrips)
             {
-                AwaitUser(L($"Couldn't get to {TribeData.NpcName(npcId)} to accept \"{p.Quest.Name}\". Accept it yourself, then resume."));
+                AskInRankAccept(p, L($"Couldn't get to {GiverOf(npcId)} to accept \"{p.Quest.Name}\". Accept it yourself, then resume."));
                 return;
             }
             ToRankTravel(p, now);
@@ -271,7 +318,7 @@ internal sealed unsafe partial class TribeRun
         if (action == GiverAction.Dismount) { QuestSteps.GetOff(); Wait(1.5); return; }
         if (Interact.Refusal(npc) is { } refused)
         {
-            AwaitUser(L($"Couldn't talk to {TribeData.NpcName(npcId)} ({refused}). Accept \"{p.Quest.Name}\" yourself, then resume."));
+            AskInRankAccept(p, L($"Couldn't talk to {GiverOf(npcId)} ({refused}). Accept \"{p.Quest.Name}\" yourself, then resume."));
             return;
         }
         if (!Interact.TryStart(npc).HasValue) { Wait(0.5); return; }
@@ -279,6 +326,16 @@ internal sealed unsafe partial class TribeRun
         DebugLog.Write("tribes", $"rank accept: talk to {npcId}, try {p.Accept.Talks} of {RankAccept.MaxTalks}");
         Wait(1.5);
     }
+
+    /// <summary>The accepts stop to ask; a Resume afterwards starts them afresh and counts as a start (a plain Pause doesn't).</summary>
+    private void AskInRankAccept(RankPlay p, string why)
+    {
+        p.AskedInAccept = true;
+        AwaitUser(why);
+    }
+
+    /// <summary>The giver's name, or "the giver" when the sheet has none. The stelae's givers (1032659, 1032660) are ENpcs too.</summary>
+    private static string GiverOf(uint npc) => TribeData.NpcName(npc) is { Length: > 0 } name ? name : L("the giver");
 
     private void BeginRankStepper(RankPlay p)
     {
@@ -344,6 +401,8 @@ internal sealed unsafe partial class TribeRun
         }
         if (p.Stela)
         {
+            // The journal can take a moment: otherwise the stela pair would be offered again.
+            if (!Game.Tribes.QuestDone(p.Quest.RowId) && now - p.DoneAt < TimeSpan.FromSeconds(8)) { Wait(0.25); return; }
             Log(L($"Finished \"{p.Quest.Name}\"."), false);
             DebugLog.Write("tribes", $"rank play {p.Quest.Number}: stela done; offering the rank quest");
             rankPlay = null;
@@ -415,15 +474,21 @@ internal sealed unsafe partial class TribeRun
                 BeginRankStepper(p);
                 break;
             case RankPhase.Accept:
-                var plays = rankPlays.GetValueOrDefault(p.Quest.RowId);
-                if (!RankPlayClock.MayStart(plays))
+                // After the accepts stopped to ask: a fresh try, counted as a start. After a plain Pause (the player's,
+                // or a fight): a fresh 90 seconds, not counted.
+                if (p.AskedInAccept)
                 {
-                    EndRankPlay(L($"\"{p.Quest.Name}\" wasn't accepted after {RankPlayClock.MaxPlays} tries. Accept it yourself, then resume."));
-                    return;
+                    var plays = rankPlays.GetValueOrDefault(p.Quest.RowId);
+                    if (!RankPlayClock.MayStart(plays))
+                    {
+                        EndRankPlay(L($"\"{p.Quest.Name}\" wasn't accepted after {RankPlayClock.MaxPlays} tries. Accept it yourself, then resume."));
+                        return;
+                    }
+                    rankPlays[p.Quest.RowId] = plays + 1;
                 }
-                rankPlays[p.Quest.RowId] = plays + 1;
+                p.AskedInAccept = false;
                 p.GiverTrips = 0;
-                ToRankAccept(p, now);
+                ToRankAccept(p, now, fresh: true);
                 break;
             case RankPhase.Play:
                 if (stepper.State == StepperState.WaitingForUser || stepper.Paused) stepper.Resume();

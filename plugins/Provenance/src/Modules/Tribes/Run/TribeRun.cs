@@ -504,6 +504,8 @@ internal sealed unsafe partial class TribeRun : IActivity
                 crafter.Tick();
                 if (!(crafter.IsPaused || crafter.Finished)) return;
                 if (stopReason is { } reason) { stopReason = null; Finish(reason, false); return; }
+                // The pause lands after the craft: a rank quest's play clock stops here too.
+                rankPlay?.Clock.Pause(DateTime.UtcNow);
                 Pausing = false;
                 Paused = true;
                 Status = L("Paused");

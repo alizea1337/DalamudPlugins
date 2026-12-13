@@ -21,6 +21,8 @@ public enum RankRule
     PrivateArea,
     /// <summary>An emote or a /say line.</summary>
     Public,
+    /// <summary>A step for another class partway through (<c>ClassJobCategory1</c>), as the Ixal dailies have.</summary>
+    OtherClass,
     /// <summary>Not one of the quests Provenance has been checked on.</summary>
     NotChecked,
     /// <summary>Not a rank quest or a stela quest (a daily, an unlock quest).</summary>
@@ -113,6 +115,7 @@ public static class RankQuestPolicy
     private const string Private = "Goes into a zone only the quest uses, which Provenance hasn't been checked in: play this one yourself";
     private const string Public = "Has an emote or a /say line, which Provenance doesn't do in rank quests: play this one yourself";
     private const string NotChecked = "Provenance hasn't been checked on this quest yet";
+    private const string Other = "Has a step for another class partway through, and the run doesn't change class inside a quest: play this one yourself";
 
     /// <summary>The verdict on a rank quest or stela quest. Order: never-automated first, then the data's flags, then the list.</summary>
     public static RankVerdict Judge(TribeQuest quest)
@@ -126,6 +129,7 @@ public static class RankQuestPolicy
         if (StealthOrCarry.Contains(n) || quest.Has(StepKinds.Stealth | StepKinds.Carry)) return new RankVerdict(RankRule.StealthOrCarry, Text(Stealth));
         if (PrivateAreas.Contains(n) || quest.Has(StepKinds.PrivateArea)) return new RankVerdict(RankRule.PrivateArea, Text(Private));
         if (Emotes.Contains(n) || quest.Has(StepKinds.Emote | StepKinds.Say)) return new RankVerdict(RankRule.Public, Text(Public));
+        if (quest.Has(StepKinds.OtherClass)) return new RankVerdict(RankRule.OtherClass, Text(Other));
         if (!Checked.Contains(n)) return new RankVerdict(RankRule.NotChecked, Text(NotChecked));
         return new RankVerdict(RankRule.Play, null);
     }
@@ -149,6 +153,7 @@ public static class RankQuestPolicy
         Private => L("Goes into a zone only the quest uses, which Provenance hasn't been checked in: play this one yourself"),
         Public => L("Has an emote or a /say line, which Provenance doesn't do in rank quests: play this one yourself"),
         NotChecked => L("Provenance hasn't been checked on this quest yet"),
+        Other => L("Has a step for another class partway through, and the run doesn't change class inside a quest: play this one yourself"),
         _ => reason,
     };
 }

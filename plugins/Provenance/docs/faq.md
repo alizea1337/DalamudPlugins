@@ -637,8 +637,8 @@ the window showed other items. Please send a bug report then.
 The run does the dailies of all 20 societies. The crafter and gatherer societies' dailies have been done since
 0.22. The 11 battle societies' dailies, and the Ixal's with a fight or a password, are new and still being
 tested: a bug report helps when one goes wrong. Some dailies stay "do it yourself"; the questions below say
-which and why. Rank quests and the intersocietal quests by button, and a shopping list for the society shops,
-are planned.
+which and why. Many rank quests can be played by button (see below). The intersocietal quests and a shopping
+list for the society shops are planned.
 
 ### I used Tribes before the battle societies were added. What changes?
 
@@ -669,9 +669,11 @@ they still pay currency, gil, crystals and EXP. A society whose bar is full wait
 notice, and its allowances go elsewhere. *Currency* and *Levelling* keep doing its dailies.
 
 Enable **Pause for rank quests** to pause between reports when one fills the bar and more are ready for
-that society. If the next quest and its giver are known, **Travel to the rank quest** takes you there.
-Do the quest yourself and press **Resume** to check today's journal and allowances again. You can also
-resume straight away if you only want the other rewards. Start again if the day or character changed.
+that society. If the next quest and its giver are known, **Travel to the rank quest** takes you there, and
+**Play the rank quest** plays it for you when Provenance has been checked on it (see "Does the run unlock
+societies or do rank quests?"). Or do the quest yourself and press **Resume** to check today's journal and
+allowances again. You can also resume straight away if you only want the other rewards. Start again if the day
+or character changed.
 
 ### Which goal does the Tribes run pick for me?
 
@@ -765,8 +767,8 @@ to 4.
 
 The only known way to automate them fakes the minigame's result to the game, and Provenance doesn't fake
 results. The Namazu's bow quest and the Kojin, Ananta and Pixies snipes are marked "do it yourself", with that
-reason, and not accepted. Once rank quests come (planned), the two with a minigame, the Kojin's "Under Wraps"
-and the Namazu's "Out of the Frypan", stay "do it yourself" too.
+reason, and not accepted. The two rank quests with a minigame, the Kojin's "Under Wraps" and the Namazu's "Out
+of the Frypan", are left to you too.
 
 ### Why are the Dwarves' cannon dailies "do it yourself"?
 
@@ -827,10 +829,24 @@ When no job is that far above, the quest goes to the job it's fought on under th
 
 ### Does the run unlock societies or do rank quests?
 
-It doesn't do unlock quests: the page shows what's missing for each society, and those quests are yours. Rank
-quests are yours too for now: the page gives a notice when one is ready. They're planned for a later release,
-started with *Do the rank quest*; the three with a solo duty (Kojin, Ananta, Pixies) will warn you beforehand
-and pause at the duty for you to do it. The intersocietal quests for the "Allied" rank are planned with them.
+It doesn't do unlock quests: the page shows what's missing for each society, and those quests are yours.
+
+Rank quests: with **Pause for rank quests** on, the run pauses when a daily fills a society's bar. If
+Provenance has been checked on that rank quest, **Play the rank quest** appears next to **Travel to the rank
+quest**. Only when you press it does the run travel to the giver, put on a class that qualifies, accept the
+quest, play it to the hand-in, wait for the new rank, and plan the day again. Before the Qitari's 4th, 5th and
+6th rank quests you pick one of the two stela quests, each with its own button. It never starts a quest on its
+own, and it stops to ask at anything it doesn't know: a question, a window it doesn't expect, a cutscene choice,
+an accept that takes longer than 90 seconds or three talks, or a quest that takes more than 45 minutes. You can
+start a quest three times a run at most. If you're knocked out during one, it's left to you and the run goes
+on with the dailies.
+
+Provenance plays 75 of them: each society's last rank quest, the crafting and gathering hand-ins, and the
+open-world fights and quest mounts. The others are yours, and the button stays greyed with the reason: the
+three with a solo duty (Kojin, Ananta, Pixies; Provenance never enters a duty), the two minigames, the ones
+where someone walks along with you, the Sylphs' stealth quest, the ones in a zone only the quest uses
+(Kobolds, Sahagin, a Pixie quest, the Omicrons), the Vanu Vanu's dance, and any it hasn't been checked on yet.
+The intersocietal quests for the "Allied" rank are planned.
 
 ### Can I keep some allowances for myself?
 
