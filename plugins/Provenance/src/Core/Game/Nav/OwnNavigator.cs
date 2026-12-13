@@ -323,7 +323,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
                 if (driver.Trip is not { } changed || changed.Phase == TripPhase.Planning) break;
                 if (planningRequest != null && plan == null)
                 {
-                    if (changed.TargetMovedDuringTransfer) CancelPlanning(keepLink: true);
+                    if (changed.WaitingForTransfer) CancelPlanning(keepLink: true);
                     else if (planning == null) planningRequest = changed.MapDestination(planningRequest);
                 }
                 Note(changed.RetargetLine(plan));
@@ -498,9 +498,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
             while (trip.TakeLedgeLine() is { } ledge) Note(ledge);
         }
         if (order.Plan is { } again) StartPlanning(again);
-        // A retarget may still be waiting for map tiles. Recovery will ask
-        // from the new position once the step aside is complete.
-        else if (planningRequest != null && driver.Trip is { SteppingOffShortcut: true }) CancelPlanning();
+        // These two cases ask again from the far side. An ordinary step keeps its map wait.
+        else if (planningRequest != null && driver.Trip is { SteppingOffShortcut: true } or { WaitingForTransfer: true })
+            CancelPlanning(keepLink: true);
 
         if (order.Hooks)
         {

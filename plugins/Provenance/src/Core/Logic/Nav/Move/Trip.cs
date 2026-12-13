@@ -469,7 +469,7 @@ public sealed partial class Trip
     internal bool HasOwnSnag => ownSnag.HasValue;
     private bool asideForShortcut;
     internal bool SteppingOffShortcut => Phase == TripPhase.StepAside && asideForShortcut;
-    internal bool TargetMovedDuringTransfer { get; private set; }
+    internal bool WaitingForTransfer { get; private set; }
     private bool mountDeclined;
     internal void ForgetInheritedSnag() => InheritedSnag = null;
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
@@ -519,7 +519,7 @@ public sealed partial class Trip
             ? request with { MayFly = request.MayFly && original.MayFly, WalkOff = request.WalkOff && original.WalkOff }
             : original;
 
-    internal bool OwnsQuery(TripRequest owner) => !TargetMovedDuringTransfer
+    internal bool OwnsQuery(TripRequest owner) => !WaitingForTransfer
         && (ReferenceEquals(owner, request) || ReferenceEquals(owner, StandingQueryOwner));
 
     internal void UpdatePlanningRequest(TripRequest updated, RoutePlanWindow? window = null)
@@ -695,21 +695,22 @@ public sealed partial class Trip
         return true;
     }
 
+    private static bool IsTransfer(TripPhase phase) => phase is TripPhase.Mount or TripPhase.TakeOff or TripPhase.Land
+        or TripPhase.Link or TripPhase.Door or TripPhase.Crossing;
+
     // Keep an action already under way and the trip's own shortcut block. Plan
     // once from the position reached by the action, for the latest destination.
     internal bool DeferUntilTransferEnds(TripRequest latest)
     {
-        if (!HasOwnSnag || !TargetMovedDuringTransfer && Phase is not (TripPhase.Mount or TripPhase.TakeOff or TripPhase.Land
-            or TripPhase.Link or TripPhase.Door or TripPhase.Crossing))
-            return false;
+        if (!HasOwnSnag || !(WaitingForTransfer || IsTransfer(Phase))) return false;
         UpdatePlanningRequest(latest);
-        TargetMovedDuringTransfer = true;
+        WaitingForTransfer = true;
         return true;
     }
 
     private bool ReplanAfterTransfer(double now)
     {
-        if (!TargetMovedDuringTransfer) return false;
+        if (!WaitingForTransfer) return false;
         Enter(TripPhase.Replanning, now);
         replanAsked = false;
         return true;
@@ -957,7 +958,7 @@ public sealed partial class Trip
     private bool StartOnFoot(double now)
     {
         if (legs[leg].Kind is not (LegKind.Walk or LegKind.Crossing)) return false;
-        if (TargetMovedDuringTransfer) mountDeclined = true;
+        if (HasOwnSnag) mountDeclined = true;
         Note = L("Continuing on foot.");
         StartLeg(now);
         return true;
@@ -2171,7 +2172,9 @@ public sealed partial class Trip
 
     private void Enter(TripPhase phase, double now)
     {
-        if (phase == TripPhase.Replanning) TargetMovedDuringTransfer = false;
+        if (phase == TripPhase.Replanning) WaitingForTransfer = false;
+        // The old way can reach a link before the search for the new goal finishes.
+        else if (HasOwnSnag && unfinishedRetarget.HasValue && IsTransfer(phase)) WaitingForTransfer = true;
         if (phase is TripPhase.StepAside or TripPhase.Replanning) LedgeOutcome("a new way was worked out before it came down");
         Phase = phase;
         phaseSince = now;

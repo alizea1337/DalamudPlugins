@@ -278,6 +278,41 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReachingALinkWithTheFollowUpSearchPendingProtectsTheRide(bool waitingForMap)
+    {
+        var (driver, request, _) = WalkIntoPost(222);
+        var trip = driver.Trip!;
+        var retry = driver.Tick(AtPost(5)).Plan!;
+        var owner = trip.ReleaseQuery(5);
+        var latest = request with { To = request.To + 4 * Vector3.UnitX };
+        Assert.Null(driver.Go(latest, 133, 5.2, character: 1).Plan);
+        var entry = retry.From + 1.5f * Vector3.UnitZ;
+        var exit = entry + 4 * Vector3.UnitZ;
+        var link = new NavLink(1, 133, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2),
+            entry, exit, 1, 0, 0, 0, [], false, 0, false, 0, "");
+        var way = new TripPlan([new TripLeg(LegKind.Walk, [retry.From, entry]), TripLeg.Taking(link),
+            new TripLeg(LegKind.Walk, [exit, retry.To])], false, "", null);
+        Assert.True(driver.PlannedFor(owner, way, RoutePlanWindow.ForTrip(trip, 5), 5.3, out var reaim));
+        Assert.Same(latest, reaim);
+        var window = RoutePlanWindow.ForTrip(trip, 5.3);
+        var follow = waitingForMap ? null : trip.ReleaseQuery(5.3);
+        Step(5.5, entry);
+        Assert.Same(link, Step(5.6, entry).Take);
+        follow ??= trip.ReleaseQuery(5.7);
+        Assert.False(driver.PlannedFor(follow, TripPlan.Fail("obsolete approach"), window, 5.8));
+        Assert.Same(link, Step(5.9, entry).Take);
+        driver.LinkTaken(6, exit);
+        var next = Step(6.1, exit).Plan!;
+        Assert.Equal(exit, next.From);
+        Assert.Equal(latest.To, next.To);
+        Assert.True(trip.Variation.SkipShortcuts);
+
+        DriverOrder Step(double time, Vector3 at) => driver.Tick(new NavWorld(new TripSense { Time = time, Position = at }, 133));
+    }
+
+    [Theory]
     [InlineData(TripPhase.Link)]
     [InlineData(TripPhase.Door)]
     [InlineData(TripPhase.Crossing)]
