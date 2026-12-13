@@ -44,7 +44,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     public string? Start(LogKind kind)
     {
         if (Active) return BusyMessage;
-        if (core.Activities.Blocker(this) is { } busy) return busy;
+        if (core.Activities.Blocker(this, usesJournal: kind is LogKind.Fishing or LogKind.Crafting) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(WorkOf(kind), lookFirst: true) is { } conflict) return conflict;
         if (core.PlaceTest.Running) return L("Finish the trip on the Places page first.");
         if (!LogbookCharacter.Ready || Services.Objects.LocalPlayer is not { } player) return L("Wait for your character to finish loading.");

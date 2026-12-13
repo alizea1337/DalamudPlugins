@@ -72,7 +72,7 @@ internal sealed class OceanRun(CoreContext core) : IActivity
     {
         var guideIds = guide?.Missing;
         if (Active) return BusyMessage;
-        if (core.Activities.Blocker(this) is { } busy) return busy;
+        if (core.Activities.Blocker(this, usesJournal: true) is { } busy) return busy;
         // The voyage fishes with Provenance's own rod: AutoHook (whose own ocean trips players may use otherwise) is paused for it.
         if (OtherPlugins.StartBlocker(RunWork.Fishing, lookFirst: true) is { } other) return other;
         if (core.PlaceTest.Running) return L("Finish the trip on the Places page first.");

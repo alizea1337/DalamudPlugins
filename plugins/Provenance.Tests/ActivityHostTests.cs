@@ -86,6 +86,21 @@ public class ActivityHostTests
     }
 
     [Fact]
+    public void A_pending_action_blocks_shopping_runs_before_departure_and_clears_after_review()
+    {
+        var (host, ocean, logbook, tribes) = Three();
+        var journal = new ActionJournal { Enabled = true };
+        var receipt = new PendingAction(ActionKind.Purchase, 1, 2, 0, 18, 123);
+        Assert.True(journal.TryRecord(21, receipt));
+        host.PendingReview = () => journal.For(21) == null ? null : "Check the purchase.";
+        Assert.Equal("Check the purchase.", host.Blocker(ocean, usesJournal: true));
+        Assert.Equal("Check the purchase.", host.Blocker(logbook, usesJournal: true));
+        Assert.Null(host.Blocker(tribes));
+        Assert.True(journal.Resolve(21, receipt));
+        Assert.Null(host.Blocker(ocean, usesJournal: true));
+    }
+
+    [Fact]
     public void AnotherActivityUnderWayIsInTheWayWithItsOwnMessage()
     {
         var (host, run, cosmic, _) = Three();

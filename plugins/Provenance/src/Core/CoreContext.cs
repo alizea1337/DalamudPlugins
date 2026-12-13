@@ -45,6 +45,7 @@ internal sealed class CoreContext
         Mover = new Game.Nav.OwnNavigator(config, Navigation);
         reportSections.Add(Navigation);
         Recovery = new ActionReview(this);
+        Activities.PendingReview = () => Recovery.Blocker;
         observers.Add(Recovery);
         observers.Add(SteadyHand);
     }

@@ -90,9 +90,12 @@ public sealed class ActivityHost
 
     public bool SkipCutscenesNow => all.Any(a => a.SkipCutscenesNow);
 
-    /// <summary>Why <paramref name="starting"/> can't start: another activity is under way. Null when none is.</summary>
-    public string? Blocker(IActivity starting) => all.FirstOrDefault(a => a != starting && a.Active)?.BusyMessage
-        ?? (all.Any(a => a.ReelingIn) ? L("Wait for the fishing rod to be put away.") : null);
+    internal Func<string?>? PendingReview { private get; set; }
+
+    /// <summary>Check before departure, including unconfirmed actions for runs that can buy or hand in.</summary>
+    public string? Blocker(IActivity starting, bool usesJournal = false) => all.FirstOrDefault(a => a != starting && a.Active)?.BusyMessage
+        ?? (all.Any(a => a.ReelingIn) ? L("Wait for the fishing rod to be put away.") : null)
+        ?? (usesJournal ? PendingReview?.Invoke() : null);
 
     /// <summary>Errors within <see cref="FailureWindow"/> before an activity is stopped (and at least half its ticks there).</summary>
     public const int FailuresBeforeStop = 10;

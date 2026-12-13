@@ -56,7 +56,7 @@ internal sealed class StartChecks
     {
         var plan = plans.Plan;
         if (active) return L("A run is already going.");
-        if (core.Activities.Blocker(run) is { } busy) return busy;
+        if (core.Activities.Blocker(run, usesJournal: true) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(Work) is { } inTheWay) return inTheWay;
         if (StartRules.OrderBlocker(plans.Catalog != null, plans.Order.IsEmpty, plan.CanStart, plans.Ready,
                 plans.ScripPlan.Missing.Count == 0, plans.ScripTasks.Count) is { } order) return order;

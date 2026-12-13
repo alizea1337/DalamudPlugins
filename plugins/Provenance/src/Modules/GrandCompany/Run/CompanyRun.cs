@@ -61,8 +61,7 @@ internal sealed class CompanyRun : IActivity
     public string? Start()
     {
         if (Active) return null;
-        if (core.Activities.Blocker(this) is { } busy) return busy;
-        if (core.Recovery.Blocker is { } review) return review;
+        if (core.Activities.Blocker(this, usesJournal: true) is { } busy) return busy;
         // Provisioning missions may ask for fish, which the preparation catches: AutoHook is paused for that.
         if (OtherPlugins.StartBlocker(core.Config.GrandCompany.Provisioning ? RunWork.Fishing : RunWork.None, lookFirst: true) is { } conflict) return conflict;
         if (core.PlaceTest.Running) return L("Finish the trip on the Places page first.");

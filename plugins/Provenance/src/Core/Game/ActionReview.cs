@@ -24,9 +24,9 @@ internal sealed class ActionReview(CoreContext core) : IFrameObserver
     public ActionEvidence? Evidence { get; private set; }
     public string? Blocker => Pending != null ? L("Check the last purchase or hand-in on the Run page first.") : null;
 
-    public static string CouldNotRecord => L("Couldn’t save this action. Check the Run page before trying again.");
+    public static string CouldNotRecord => L("Couldn't save this action. Check the Run page before trying again.");
 
-    public void Register(ActionKind kind, Func<PendingAction, RequestEvidence> read) => readers.Add(kind, read);
+    public void Register(ActionKind kind, Func<PendingAction, RequestEvidence> read) => readers[kind] = read;
 
     public bool Record(object source, ActionKind kind, uint item, long quantity, int before, long gil = 0,
         bool highQuality = false, uint client = 0, uint job = 0, int used = 0, long reset = 0)

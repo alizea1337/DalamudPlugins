@@ -163,8 +163,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     public string? Start()
     {
         if (Active) return null;
-        if (core.Activities.Blocker(this) is { } busy) return busy;
-        if (core.Recovery.Blocker is { } review) return review;
+        if (core.Activities.Blocker(this, usesJournal: true) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return L("Log in first.");
         if (Navigator.CantMove is { } cantMove) return cantMove;

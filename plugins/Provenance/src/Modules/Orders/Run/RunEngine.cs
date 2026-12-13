@@ -311,11 +311,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// <summary>Why a run can't start now, or null when it can.</summary>
     public string? StartBlocker()
     {
-        if (!Active && !hosted)
-        {
-            if (core.Recovery.Blocker is { } pending) return pending;
-            if (Checkpoint != null) return L("Review the interrupted order on the Run page first.");
-        }
+        if (!Active && !hosted && Checkpoint != null) return L("Review the interrupted order on the Run page first.");
         return startChecks.StartBlocker(Active);
     }
 
@@ -323,7 +319,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
     public void Start()
     {
-        if (core.Config.Recovery.Enabled && !Services.Framework.IsInFrameworkUpdateThread)
+        if (!Services.Framework.IsInFrameworkUpdateThread)
         {
             Services.Framework.RunOnFrameworkThread(Start);
             return;

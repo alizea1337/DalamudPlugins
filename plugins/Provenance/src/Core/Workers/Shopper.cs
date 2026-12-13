@@ -366,7 +366,7 @@ internal sealed unsafe class Shopper
         }
         Status = L($"Buying {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)}");
         var held = GameState.BagCount(next.ItemId);
-        if (!core.Recovery.Record(this, ActionKind.Purchase, next.ItemId, amount, held, (long)amount * items[index].CostAmount))
+        if (spending != null && !core.Recovery.Record(this, ActionKind.Purchase, next.ItemId, amount, held, (long)amount * items[index].CostAmount))
         {
             Fail(ActionReview.CouldNotRecord);
             return;

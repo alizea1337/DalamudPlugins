@@ -322,7 +322,7 @@ internal sealed partial class RunEngine
         if (!Services.ClientState.IsLoggedIn) return L("You logged out.");
         if (!Services.PlayerState.IsLoaded || character == 0 || Services.PlayerState.ContentId != character)
             return L("The character who started this order is no longer available.");
-        if (core.Activities.Blocker(this) is { } busy) return busy;
+        if (core.Activities.Blocker(this, usesJournal: true) is { } busy) return busy;
         var max = core.Config.Security.MaxRunMinutes;
         return limits.Expired(max, DateTime.Now)
             ? L($"The run reached its time limit of {max} minutes (Security tab).") : null;
