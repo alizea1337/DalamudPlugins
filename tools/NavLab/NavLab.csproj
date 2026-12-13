@@ -30,6 +30,8 @@
     <Compile Include="..\..\plugins\Provenance\src\Core\Logic\Run\Landing.cs" Link="Run\Landing.cs" />
     <!-- The navigation texts go through Loc (English and German); the lab shows the English. -->
     <Compile Include="..\..\plugins\Provenance\src\Core\Logic\Text\Loc.cs" Link="Text\Loc.cs" />
+    <!-- The teleport ticket prompt in Nav/Move recognises the game's question by its shape. -->
+    <Compile Include="..\..\plugins\Provenance\src\Core\Logic\Text\QuestionShape.cs" Link="Text\QuestionShape.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- The same Lumina the game's plugin loader ships, as the other tools use it: it always matches the installed game. -->
