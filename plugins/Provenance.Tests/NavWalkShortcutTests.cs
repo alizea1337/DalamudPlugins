@@ -54,6 +54,31 @@ public class NavWalkShortcutTests
     }
 
     [Fact]
+    public void ADeeperCurveCannotOutvoteTheBlockedFirstTurnProbeWhenPricingAShortcut()
+    {
+        var join = new Vector3(0, 0, 15);
+        var bevel = join + Heading(38) * 2.4f;
+        Vector3[] around = [Vector3.Zero, new(5, 0, 5), new(5, 0, 10), join, bevel, bevel + Heading(76) * 12];
+        var post = new Vector3(0, 0, 16.523f);
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [around[1]],
+            Clear = (a, b) => !around.Contains(a) || !around.Contains(b) || a == Vector3.Zero && b == join,
+            Fits = line => line.All(p => Vector3.Distance(p, post) >= 0.55f),
+        };
+
+        // There is room deeper inside, but the steering only uses consecutive clear cuts.
+        Vector3[] direct = [around[0], join, bevel, around[^1]];
+        var budget = RiddenTurn.MostCorners;
+        var (inside, swing) = RiddenTurn.Room(maps, direct, TripLeg.NoPins, 16, ref budget);
+        Assert.Null(inside);
+        Assert.Null(swing);
+        var request = OnFoot(around[0], around[^1]) with { MayMount = true, Mounted = true };
+        var plan = Plan(maps, request, new TripVariation(1, true), new TripTimeModel { RideSpeed = 16 });
+        Assert.Equal(around, Assert.Single(Assert.Single(plan.Considered).Plan.Legs).Points);
+    }
+
+    [Fact]
     public void ALongerDetourStillPaysForAStandingTurnInTheScoreAndTheChosenRide()
     {
         var (_, plan, _) = ShortcutBevel(true, false, false, 16, offset: 10);

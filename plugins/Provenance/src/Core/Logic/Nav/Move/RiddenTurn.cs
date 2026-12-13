@@ -443,22 +443,7 @@ public static class RiddenTurn
             budget--;
             var before = WayBefore(points, k, pinned);
             var after = WayAfter(points, k, pinned).Length;
-            var best = 0f;
-            foreach (var cut in Tries)
-            {
-                var lead = Lead(k.Turn, cut);
-                if (lead > before || lead > after) break;
-                if (!Whole(maps, points, k, lead, Curve(k.Before, k.Apex, k.After, cut))) break;
-                best = cut;
-            }
-            // A checked curve: the safe cut deeper still keeps inside the map's margin of it. A joined corner with none gets no unchecked
-            // cut: the curve its way fits, up to the safe cut, checked on the map.
-            var shown = best > 0 ? best + SafeCut : Safe(k);
-            if (best <= 0 && k.First != k.Last)
-            {
-                var fits = MathF.Min(SafeCut, CutFor(k.Turn, MathF.Min(before, after)));
-                if (fits >= LeastJoinedCut && Whole(maps, points, k, Lead(k.Turn, fits), Curve(k.Before, k.Apex, k.After, fits))) shown = fits;
-            }
+            var (best, shown) = InsideRoom(maps, points, k, MathF.Min(before, after));
             if (shown > 0 && (best > 0 || k.First != k.Last)) (room ??= new())[k.First] = shown;
             if (k.Turn > SwingMost || shown >= LeastCut(k.Turn, speed * SwingSpeedMargin)) continue;
             var most = 0f;
@@ -475,14 +460,39 @@ public static class RiddenTurn
         return (room, swing);
     }
 
-    // One probe for pricing a shortcut before shaping. Only Room on the final line grants room to turn in.
+    // The limit on the inside comes from consecutive clear cuts, starting with the smallest.
+    // Pricing may stop early. Only the probes on the final line grant room to steer.
+    private static (float Best, float Shown) InsideRoom(ITripMaps maps, IReadOnlyList<Vector3> points, TurnCorner k,
+        float available, float enough = float.PositiveInfinity)
+    {
+        var best = 0f;
+        foreach (var cut in Tries)
+        {
+            var lead = Lead(k.Turn, cut);
+            if (lead > available) break;
+            if (!Whole(maps, points, k, lead, Curve(k.Before, k.Apex, k.After, cut))) break;
+            best = cut;
+            if (best + SafeCut >= enough) break;
+        }
+        // A checked curve: the safe cut deeper still keeps inside the map's margin of it. A joined corner with none gets no unchecked
+        // cut: the curve its way fits, up to the safe cut, checked on the map.
+        var shown = best > 0 ? best + SafeCut : Safe(k);
+        if (best <= 0 && k.First != k.Last)
+        {
+            var fits = MathF.Min(SafeCut, CutFor(k.Turn, available));
+            if (fits >= LeastJoinedCut && Whole(maps, points, k, Lead(k.Turn, fits), Curve(k.Before, k.Apex, k.After, fits))) shown = fits;
+        }
+        return (best, shown);
+    }
+
+    // Price a shortcut on the raw line. Swinging out or taking a tighter, faster turn
+    // can still save time once the final approach is known.
     internal static bool FitsMovingTurn(ITripMaps maps, IReadOnlyList<Vector3> points, TurnCorner k, float speed)
     {
         if (k.Turn > SharpestCurved) return false;
         var cut = LeastCut(k.Turn, speed);
-        var lead = Lead(k.Turn, cut);
-        return lead <= WayBefore(points, k, TripLeg.NoPins) && lead <= WayAfter(points, k, TripLeg.NoPins).Length
-            && Whole(maps, points, k, lead, Curve(k.Before, k.Apex, k.After, cut));
+        var available = MathF.Min(WayBefore(points, k, TripLeg.NoPins), WayAfter(points, k, TripLeg.NoPins).Length);
+        return Lead(k.Turn, cut) <= available && InsideRoom(maps, points, k, available, cut).Shown >= cut;
     }
 
     /// <summary>
