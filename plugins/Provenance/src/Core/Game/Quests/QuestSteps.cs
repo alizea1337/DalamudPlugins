@@ -789,12 +789,28 @@ internal static unsafe class QuestSteps
         return true;
     }
 
-    /// <summary>Does an emote at a quest's place, as typing its command does (the player's target is left as it is).</summary>
+    /// <summary>Does an emote at a quest's place, as typing its command with nothing targeted does (the player's target is put back after).</summary>
     public static bool EmoteHere(string command)
     {
         if (command.Length < 2 || command[0] != '/') return false;
-        Chat.SendMessage(command);
-        return true;
+        // An emote goes to whatever is targeted: the target is put aside for the command and back right after (same frame,
+        // looked up again by its id), so the emote is done at the place and the player keeps what they had targeted.
+        var kept = Services.Targets.Target?.GameObjectId;
+        Services.Targets.Target = null;
+        try
+        {
+            Chat.SendMessage(command);
+            return true;
+        }
+        catch (Exception e)
+        {
+            DebugLog.Write("quests", $"[!] emote at a place not sent: {e.Message}");
+            return false;
+        }
+        finally
+        {
+            if (kept is { } id && Services.Objects.SearchById(id) is { } back) Services.Targets.Target = back;
+        }
     }
 
     /// <summary>

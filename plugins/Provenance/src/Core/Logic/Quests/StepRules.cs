@@ -483,11 +483,16 @@ public static class StepRules
     /// that doesn't fight goes on with its step by the last calm look. Whoever calls this while in combat holds a
     /// returned <see cref="StepKind.AskUser"/> back until the fight is over (the stepper does).
     /// </remarks>
+    /// <param name="emoteAtPlace">
+    /// An emote line that names nobody, only a place, is done at that place (a Sightseeing Log unlock quest). Off: the place
+    /// is gone to and the emote left to the player (an allied society's quest, as before).
+    /// </param>
     /// <param name="stopAtReport">
     /// Stop where only the report is left (<see cref="StepKind.ReportLater"/>, <see cref="ReadyToReport"/>), for the run
     /// to turn several dailies in together.
     /// </param>
-    public static StepPlan Decide(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, bool leaveOutSay = false, uint combatJob = 0, bool stopAtReport = false)
+    public static StepPlan Decide(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, bool leaveOutSay = false, uint combatJob = 0, bool stopAtReport = false,
+        bool emoteAtPlace = false)
     {
         var outcome = JournalOutcome(s.Accepted, s.Completed, now, m.Carryover);
         if (outcome == StepKind.Done) return new StepPlan(StepKind.Done, L("The quest is complete."));
@@ -559,19 +564,19 @@ public static class StepRules
         // A quest accepted as a crafter or gatherer with a fight at this sequence (the Ixal's): the fight is done on the
         // combat job, the talks and hand-overs as the class it was accepted as.
         if (fights && s.AcceptJob != 0 && HandOrLand(s.AcceptJob))
-            return Detour(q, s, m, now, leaveOutSay, combatJob, riding);
+            return Detour(q, s, m, now, leaveOutSay, combatJob, riding, emoteAtPlace);
 
         // The class first: as another class nobody (the facility supervisor neither) moves the quest on.
         if (s.AcceptJob != 0 && s.Job != s.AcceptJob)
         {
             if (!s.InCombat) return Change(s.AcceptJob, s);
             // The game changes no class in combat: the trip goes on meanwhile, the class once that's over.
-            return OnTheWay(Step(q, s, m, now, leaveOutSay, riding, fights) with { Job = s.AcceptJob }, s);
+            return OnTheWay(Step(q, s, m, now, leaveOutSay, riding, fights, emoteAtPlace) with { Job = s.AcceptJob }, s);
         }
         // A fight ahead on a class the basic combat has no actions for (a quest already in the journal can have been
         // accepted as any combat class): the player's, before anything calls the enemy.
         if (fights && !s.Fighter) return Ask(NoActions);
-        return Careful(q, s, m, now, Step(q, s, m, now, leaveOutSay, riding, fights), fights);
+        return Careful(q, s, m, now, Step(q, s, m, now, leaveOutSay, riding, fights, emoteAtPlace), fights);
     }
 
     /// <summary>
@@ -692,11 +697,11 @@ public static class StepRules
     /// object or an area; 1503, 1506, 1512, 1517 and 1566 fight in a sequence of its own. Whether the game would take a
     /// hand-over from the combat job isn't known (nothing here was run in game); as the crafter it does.
     /// </remarks>
-    private static StepPlan Detour(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, bool leaveOutSay, uint combatJob, bool riding)
+    private static StepPlan Detour(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, bool leaveOutSay, uint combatJob, bool riding, bool emoteAtPlace)
     {
         if (combatJob == 0 || HandOrLand(combatJob))
             return Ask(L("This step has a fight, and no combat job is picked under Settings, Monster drops. Pick one (or do the fight yourself), then resume."));
-        var step = Step(q, s, m, now, leaveOutSay, riding, true);
+        var step = Step(q, s, m, now, leaveOutSay, riding, true, emoteAtPlace);
         // Nothing to do just now (an emote that may still count): no class is changed for a wait.
         if (step.Kind == StepKind.Wait) return step;
         var handOver = HandOver(q, s, step);
@@ -789,7 +794,7 @@ public static class StepRules
     /// mount, a phrase or emote, a key item, the hand-over, the marked target, the marked place, where the quest's
     /// enemies appear; else the player.
     /// </summary>
-    private static StepPlan Step(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, bool leaveOutSay, bool riding, bool fights)
+    private static StepPlan Step(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, bool leaveOutSay, bool riding, bool fights, bool emoteAtPlace)
     {
         if (q.Workshop is { } workshop && workshop.Active(s.Sequence))
             return workshop.Next(q, s, m, now);
@@ -829,10 +834,10 @@ public static class StepRules
             if (q.Say.TryGetValue(line.Index, out var phrase))
             {
                 if (leaveOutSay) return Ask(L($"This step says “{phrase}” in public (/say), which is turned off; say it yourself, then resume."));
-                return Public(q, s, m, now, line, StepKind.Say, phrase, 0, L($"say “{phrase}”"));
+                return Public(q, s, m, now, line, StepKind.Say, phrase, 0, L($"say “{phrase}”"), emoteAtPlace);
             }
             if (q.Emotes.TryGetValue(line.Index, out var emote))
-                return Public(q, s, m, now, line, StepKind.Emote, emote.Command, emote.Emote, L($"{emote.Command} at the target"));
+                return Public(q, s, m, now, line, StepKind.Emote, emote.Command, emote.Emote, L($"{emote.Command} at the target"), emoteAtPlace);
         }
 
         // A key item to use. The quest's listeners say at which sequences one is used at all: at any other, a key item
@@ -1075,7 +1080,7 @@ public static class StepRules
     /// giver unless the line names them), and once per step (a /say once, an emote once more after
     /// <see cref="PublicRetryAfter"/> with nothing changing); then the player does it.
     /// </summary>
-    private static StepPlan Public(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, ScriptTodo line, StepKind kind, string text, uint id, string what)
+    private static StepPlan Public(QuestScript q, StepSnapshot s, StepMemory m, DateTime now, ScriptTodo line, StepKind kind, string text, uint id, string what, bool emoteAtPlace)
     {
         var spots = SpotObjects(new[] { line });
         var target = spots.Count == 0 ? null
@@ -1087,10 +1092,10 @@ public static class StepRules
             plan = new StepPlan(kind, what) { Target = target, Territory = s.Territory, Within = PublicWithin, Text = text, Id = id, Key = PublicKey(q, s, line, kind) };
             near = target.Name;
         }
-        else if ((kind == StepKind.Say || spots.Count == 0) && line.Spots.FirstOrDefault(p => p.Area || p.Object == 0) is { } area)
+        else if ((kind == StepKind.Say || emoteAtPlace && spots.Count == 0) && line.Spots.FirstOrDefault(p => p.Area || p.Object == 0) is { } area)
         {
             // A phrase said or an emote done at a place, not to someone (the line's spot is an area nobody stands on; an
-            // emote only when the line names nobody at all, else that one is gone to first): go into the area and do it there. The live marker gives the area's real size when there is one; an emote goes
+            // emote only with emoteAtPlace and when the line names nobody at all, else that one is gone to first): go into the area and do it there. The live marker gives the area's real size when there is one; an emote goes
             // close to the area's centre, where its trigger is.
             var marker = s.Markers.FirstOrDefault(k => k.Level == area.Level);
             plan = new StepPlan(kind, what)

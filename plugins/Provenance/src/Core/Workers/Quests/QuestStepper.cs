@@ -50,8 +50,10 @@ internal enum StepperState
 /// <param name="Carryover">The batch's hand-in evidence when this daily was accepted before the reset.</param>
 /// <param name="SealsLost">Whether to hand in a daily at full reputation even when Company Seals would be lost.</param>
 /// <param name="PreferredMateriaStat">The stat whose materia a reward choice prefers (0: none).</param>
+/// <param name="EmoteAtPlace">An emote line naming only a place is done there (Sightseeing); off, the place is gone to and the emote is the player's.</param>
 internal sealed record StepOptions(bool PauseForCutscenes, bool LeaveOutSay, uint CombatJob = 0, bool TomestonesLost = false, bool StopAtReport = false,
-    CarryoverHandIn? Carryover = null, bool SealsLost = false, uint PreferredMateriaStat = 0);
+    CarryoverHandIn? Carryover = null, bool SealsLost = false, uint PreferredMateriaStat = 0,
+    bool EmoteAtPlace = false);
 
 /// <summary>What the quest wants crafted.</summary>
 /// <param name="Product">The item to craft (its recipe for <paramref name="ClassJob"/>, the class the quest was accepted as).</param>
@@ -609,7 +611,7 @@ internal sealed unsafe class QuestStepper
 
     private void Decide(StepSnapshot snap, DateTime now)
     {
-        var next = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob, options.StopAtReport);
+        var next = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob, options.StopAtReport, options.EmoteAtPlace);
         hqProduct = StepRules.WantsHq(script!, snap) ? script!.Product : 0;
         NoteEnemies(snap);
         var text = next.ToString();
@@ -757,7 +759,7 @@ internal sealed unsafe class QuestStepper
         }
         else if (snap.InCombat && snap.Fighter && !snap.Flying && !travel.AtPortal)
         {
-            var back = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob);
+            var back = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob, emoteAtPlace: options.EmoteAtPlace);
             if (back.Enemy != null && back.Kind is (StepKind.Fight or StepKind.MountAction)
                 && (back.Enemy.Id != p.Enemy?.Id || back.OnFoot && !p.OnFoot))
             {
@@ -859,7 +861,7 @@ internal sealed unsafe class QuestStepper
         if (p.Kind == StepKind.Go && now >= nextLook && !travel.AtPortal && !travel.VisitingGiver)
         {
             nextLook = now.AddSeconds(2);
-            var again = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob, options.StopAtReport);
+            var again = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob, options.StopAtReport, options.EmoteAtPlace);
             if ((again.Target != null || again.Enemy != null) && again.Kind != StepKind.Go)
             {
                 Note($"on the way, {again.Target?.Name ?? again.Enemy!.Name} came into view: {again}");
@@ -1098,7 +1100,7 @@ internal sealed unsafe class QuestStepper
         // about an enemy: the quest mount's action is given its time).
         if (p.Enemy == null && snap.Fighter && !snap.Busy && EnemyRules.Next(script!, snap, memory) != null)
         {
-            var fight = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob);
+            var fight = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob, emoteAtPlace: options.EmoteAtPlace);
             if (fight.Enemy != null && fight.Kind is StepKind.Fight or StepKind.MountAction)
             {
                 NoteEnemies(snap);

@@ -868,17 +868,37 @@ public class StepRulesTests
         var m = new StepMemory();
         m.Observe(s.Signature(), T0);
 
-        var plan = StepRules.Decide(q, s, m, T0);
+        var plan = StepRules.Decide(q, s, m, T0, emoteAtPlace: true);
         Assert.Equal(StepKind.Emote, plan.Kind);
         Assert.Null(plan.Target);
         Assert.Equal(area.Position, plan.Spot);
         Assert.Equal(StepRules.AreaEmoteWithin, plan.Within);
         m.Public.Note(plan.Key, T0);
-        Assert.Equal(StepKind.Emote, StepRules.Decide(q, s, m, T0.AddSeconds(16)).Kind);
+        Assert.Equal(StepKind.Emote, StepRules.Decide(q, s, m, T0.AddSeconds(16), emoteAtPlace: true).Kind);
         m.Public.Note(plan.Key, T0.AddSeconds(16));
-        var after = StepRules.Decide(q, s, m, T0.AddSeconds(40));
+        var after = StepRules.Decide(q, s, m, T0.AddSeconds(40), emoteAtPlace: true);
         Assert.Equal(StepKind.AskUser, after.Kind);
         Assert.Contains("at the marked place", after.What);
+    }
+
+    [Fact]
+    public void ASocietyEmoteLineWithOnlyAPlaceIsGoneToButNeverEmotedAt()
+    {
+        // Without emoteAtPlace (an allied society's quest) an emote line naming nobody, only an area, is travelled to as
+        // before the emote at a place existed; the run never does the emote there.
+        static QuestScript Line(Vector3 at) => new()
+        {
+            Quest = 65536 + 3920, Giver = Giver,
+            Todos = new[] { new ScriptTodo(1, 2, 1, new[] { new ScriptSpot(9000003, Zone, at, 0, true) }, "/lookout over the camp.") },
+            Emotes = new Dictionary<int, EmoteFact> { [1] = new EmoteFact(66, "/lookout") },
+        };
+        var todo = new[] { new TodoProgress(1, false, 0, 1, 0) };
+        var far = new Vector3(50, 0, 0);
+        var away = StepRules.Decide(Line(far), Snap(2, Array.Empty<StepObject>(), todo), new StepMemory(), T0);
+        Assert.NotEqual(StepKind.Emote, away.Kind);
+        Assert.Equal(far, away.Spot);
+        // Standing in the place (the player is at the origin in these snapshots): still no emote from the run.
+        Assert.NotEqual(StepKind.Emote, StepRules.Decide(Line(Vector3.Zero), Snap(2, Array.Empty<StepObject>(), todo), new StepMemory(), T0).Kind);
     }
 
     [Fact]
