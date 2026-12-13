@@ -1,0 +1,632 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Provenance.Core.Logic.Nav.Move;
+
+namespace Provenance.Modules.Sightseeing.Logic;
+
+/// <summary>The collision questions a climb asks, answered by rays in the game (fakes in the tests).</summary>
+internal interface IJumpGround
+{
+    /// <summary>The walkable floor ahead along the run-up, up to <paramref name="scanMeters"/>; null when the floor under the start can't be seen.</summary>
+    float? RunUpRoom(Vector3 from, Vector3 target, float scanMeters, float slope);
+
+    /// <summary>The floor of a short walk on one level (at most 2 across, 0.3 up or down).</summary>
+    JumpFloorPath InspectWalk(Vector3 from, Vector3 to);
+
+    /// <summary>The walkable floor within 0.4 of a height, never a different roof or the street below.</summary>
+    Vector3? FloorNear(Vector3 expected);
+
+    /// <summary>Nothing solid between two points, at knee and chest height.</summary>
+    bool Clear(Vector3 from, Vector3 to);
+}
+
+/// <summary>One frame of the character, read fresh by the run.</summary>
+/// <param name="Seconds">A steady clock, in seconds.</param>
+/// <param name="SpeedBuff">Sprint or Peloton is on: a run-up would be faster than the recording.</param>
+/// <param name="Inside">The character stands in the vista's volume.</param>
+internal readonly record struct JumpSeen(Vector3 Position, bool Airborne, double Seconds, bool Mounted, bool SpeedBuff, bool Inside)
+{
+    public JumpSample Sample => new(Position, Airborne, Seconds);
+}
+
+internal enum JumpMove { None, Run, Walk }
+
+/// <summary>What to do this frame: steer along <see cref="Heading"/> at a pace (or let go), press Jump, get off the mount.</summary>
+internal readonly record struct JumpOrder(JumpMove Move, float Heading = 0, bool PressJump = false, bool Dismount = false)
+{
+    public static readonly JumpOrder Hold = new(JumpMove.None);
+}
+
+internal enum JumpEnd { None, Top, LegFailed, TooManyMisses, Stranded, NeedsEntrance, CantDismount, TookTooLong }
+
+/// <summary>
+/// The climb up a recorded jump puzzle, one frame at a time: walk each walk step, face and run up each jump, press Jump at
+/// the right moment, watch the flight, check the landing and correct it at walking pace, retrace a refused run-up, and after
+/// a fall resume on a known leg, walk back to a checkpoint on the same level, or end. Ported from grindless
+/// autosightseeinglog's jump controller (with its author's written permission), reworked from its async loops into a state
+/// machine driven by the frames. Every wait has a bound: <see cref="MostMisses"/> per climb, <see cref="MostMissesOnALeg"/> on
+/// one leg, <see cref="MostWalksBack"/> per recovery, <see cref="LegLimit"/> per walk, <see cref="SettleLimit"/> to settle,
+/// <see cref="BuffLimit"/> for Sprint or Peloton to wear off, <see cref="Limit"/> for the whole climb, and one return to the
+/// entrance by ordinary travel.
+/// </summary>
+internal sealed class JumpClimb
+{
+    public const int MostMisses = 8, MostMissesOnALeg = 3, MostWalksBack = 3, MostDismounts = 4;
+    public const double LegLimit = 20, SettleLimit = 8, BuffLimit = 35, RecoveryLimit = 25, IntoLimit = 20, StallLimit = 2, DismountAgain = 1.5;
+    public static readonly TimeSpan Limit = TimeSpan.FromMinutes(10);
+
+    /// <summary>The volume is walked into straight from the top only when it is this close (else the vista's own walk takes over).</summary>
+    public const float IntoReach = 8f;
+
+    private const float WalkWithin = 0.75f, RetraceArrive = 0.1f;
+
+    private enum Phase { Settle, Dismount, BuffWait, Walk, RunUp, Pressing, Flight, Done }
+
+    private readonly JumpRoute route;
+    private readonly IJumpGround ground;
+    private readonly Vector3 stand;
+    private readonly int[] missesByLeg;
+    private readonly Queue<string> lines = new();
+
+    private Phase phase;
+    private double startedAt, since;
+    private int leg, runStart, correctionLeg, misses, dismounts;
+    private bool skipStartWalk, warnedSlow, slowToTell, reTravelled;
+    private double dismountAt;
+
+    // Settling.
+    private JumpGrounding grounding = new();
+    private Func<JumpSeen, bool, JumpOrder>? settled;
+
+    // Walking.
+    private Vector3 walkTo;
+    private float walkArrive, walkLanding, walkNearest;
+    private bool walkAlways, walkInto, walkLost;
+    private double walkLimit;
+    private JumpCorrectionGuard? walkGuard;
+    private JumpRecoveryPath? walkPath;
+    private int walkPathIndex;
+    private Vector3 stallFrom;
+    private double stallSince;
+    private string walkWhat = "";
+    private Func<JumpSeen, bool, JumpOrder>? walkedThen;
+
+    // Jumping.
+    private JumpStep step;
+    private JumpStep? nextStep;
+    private JumpRunUp? runUp;
+    private JumpVelocity? velocity;
+    private JumpSample from, launch, previous;
+    private double previousElapsed, maxFrame;
+    private float runUpMeters, speed;
+    private float? room, launchRange;
+    private bool predicts;
+    private JumpFlight? flight;
+    private FlightDecision flightResult;
+    private readonly List<JumpSample> airborne = new();
+
+    public JumpClimb(JumpRoute route, IJumpGround ground, Vector3 stand)
+    {
+        this.route = route;
+        this.ground = ground;
+        this.stand = stand;
+        missesByLeg = new int[route.Length];
+        phase = Phase.Done;
+    }
+
+    public JumpTrajectory Trajectory { get; } = new();
+    public JumpFrameRate FrameRate { get; } = new();
+    public JumpEnd End { get; private set; }
+    public bool Finished => End != JumpEnd.None;
+    public int Leg => leg;
+    public int Misses => misses;
+    /// <summary>The leg that ended the climb (for its message).</summary>
+    public int FailedLeg { get; private set; } = -1;
+    public JumpRoute Route => route;
+
+    /// <summary>Debug-log lines (English, no names), oldest first.</summary>
+    public string? TakeLine() => lines.Count > 0 ? lines.Dequeue() : null;
+
+    /// <summary>True once, the first time the run-ups average below 40 fps.</summary>
+    public bool TakeSlowWarning()
+    {
+        var tell = slowToTell;
+        slowToTell = false;
+        return tell;
+    }
+
+    /// <summary>The leg already stood on (verified floor) to climb from, or -1: never an unvisited leg by mere nearness.</summary>
+    public static int StandingLeg(JumpRoute route, IJumpGround ground, Vector3 position, bool airborne, int lastAllowedLeg = int.MaxValue)
+    {
+        var nearest = JumpPosition.NearestLeg(route, position, airborne, lastAllowedLeg);
+        return nearest >= 0 && JumpLanding.CanCorrect(position, route[nearest].Point, route.Recorded, ground.InspectWalk(position, route[nearest].Point))
+            ? nearest : -1;
+    }
+
+    public void Start(int startLeg, double now)
+    {
+        startedAt = now;
+        End = JumpEnd.None;
+        Note($"climbing from leg {startLeg + 1}/{route.Length} ({(route.Recorded ? "recorded" : "scripted")} route)");
+        Resume(startLeg);
+    }
+
+    /// <summary>Back at the entrance after the one return by ordinary travel: climb again from the first leg, with the misses kept.</summary>
+    public void ResumeAtEntrance()
+    {
+        reTravelled = true;
+        End = JumpEnd.None;
+        Resume(0);
+    }
+
+    public JumpOrder Next(JumpSeen s)
+    {
+        if (Finished) return JumpOrder.Hold;
+        if (s.Seconds - startedAt > Limit.TotalSeconds) return Finish(JumpEnd.TookTooLong, "the climb took too long");
+        switch (phase)
+        {
+            case Phase.Settle:
+                if (double.IsNaN(since)) since = s.Seconds;
+                if (grounding.Check(s.Sample)) return settled!(s, true);
+                return s.Seconds - since >= SettleLimit ? settled!(s, false) : JumpOrder.Hold;
+            case Phase.Dismount:
+                if (!s.Mounted) return Settle(s, StartStep);
+                if (s.Seconds < dismountAt) return JumpOrder.Hold;
+                if (dismounts >= MostDismounts) return Finish(JumpEnd.CantDismount, "couldn't get off the mount");
+                dismounts++;
+                dismountAt = s.Seconds + DismountAgain;
+                return new JumpOrder(JumpMove.None, Dismount: true);
+            case Phase.BuffWait:
+                if (!s.SpeedBuff) return Settle(s, (t, ok) => ok ? StartJump(t) : LegDone(t, false));
+                return s.Seconds - since >= BuffLimit ? LegDone(s, false) : JumpOrder.Hold;
+            case Phase.Walk:
+                return WalkFrame(s);
+            case Phase.RunUp:
+                return RunUpFrame(s);
+            case Phase.Pressing:
+                // The game refused the press (or the run never said it took it): a miss, as grindless counts it.
+                return LegDone(s, false);
+            case Phase.Flight:
+                return FlightFrame(s);
+            default:
+                return JumpOrder.Hold;
+        }
+    }
+
+    /// <summary>The run's answer to <see cref="JumpOrder.PressJump"/> this frame: whether the game took the press.</summary>
+    public void Pressed(bool taken)
+    {
+        if (phase != Phase.Pressing) return;
+        if (taken)
+        {
+            phase = Phase.Flight;
+            return;
+        }
+        Note($"leg {leg + 1}: the game refused the jump");
+    }
+
+    // ---- Legs ----------------------------------------------------------------------------------------------------------
+
+    private void Resume(int startLeg)
+    {
+        runStart = startLeg;
+        correctionLeg = startLeg;
+        skipStartWalk = false;
+        leg = startLeg;
+        BeginLeg();
+    }
+
+    private void BeginLeg()
+    {
+        if (leg == runStart && skipStartWalk)
+        {
+            skipStartWalk = false;
+            leg++;
+        }
+        if (leg >= route.Length)
+        {
+            Note($"at the top of the jump route after {misses} miss(es)");
+            BeginInto();
+            return;
+        }
+        step = leg == runStart ? JumpStep.Walk(route[leg].Point) with { LandingTolerance = route[leg].LandingTolerance } : route[leg];
+        nextStep = leg + 1 < route.Length ? route[leg + 1] : null;
+        phase = Phase.Settle;
+        grounding = new JumpGrounding();
+        since = double.NaN;
+        settled = StartStep;
+    }
+
+    private JumpOrder StartStep(JumpSeen s, bool grounded)
+    {
+        if (!grounded) return LegDone(s, false);
+        if (s.Mounted)
+        {
+            phase = Phase.Dismount;
+            return JumpOrder.Hold;
+        }
+        if (!step.Jumps && !step.Drops)
+        {
+            var correction = leg == correctionLeg && leg > 0;
+            var tolerance = step.LandingTolerance;
+            var arrive = tolerance < JumpPosition.AlignMeters ? MathF.Min(route.ArriveMeters, tolerance * 0.75f) : route.ArriveMeters;
+            return Walk(s, $"leg {leg + 1} walk", step.Point, arrive, route.Recorded ? tolerance : 0.5f, correction,
+                correction ? new JumpCorrectionGuard(s.Position, step.Point) : null, null, LegLimit, LegDone);
+        }
+        if (s.SpeedBuff)
+        {
+            Note($"leg {leg + 1}: waiting for Sprint or Peloton to wear off before measuring the run-up");
+            phase = Phase.BuffWait;
+            since = s.Seconds;
+            return JumpOrder.Hold;
+        }
+        return StartJump(s);
+    }
+
+    private JumpOrder StartJump(JumpSeen s)
+    {
+        if (s.Airborne) return LegDone(s, false);
+        from = launch = previous = s.Sample;
+        speed = 0;
+        maxFrame = 0;
+        launchRange = null;
+        airborne.Clear();
+        runUpMeters = JumpPhysics.LaunchDistance(step.RunUpSeconds);
+        // An unrecorded route's point only marks its ledge and takes any landing within a metre: aiming the predicted arc at
+        // it would refuse jumps that land.
+        predicts = route.Recorded && !step.PreserveRunUp;
+        if (step.Jumps && step.RunUpSeconds > 0f)
+        {
+            room = ground.RunUpRoom(s.Position, step.Point, JumpRunUp.RoomScanMeters(runUpMeters), step.RunUpSlope);
+            runUp = new JumpRunUp(s.Position, step.Point, runUpMeters, s.Seconds, step.RunUpSlope);
+            velocity = new JumpVelocity(from);
+            previousElapsed = double.MaxValue;
+            phase = Phase.RunUp;
+            return Toward(s, step.Point, JumpMove.Run);
+        }
+        runUp = null;
+        if (step.Drops)
+        {
+            Note($"leg {leg + 1}: walking off the ledge to {Spot(step.Point)} without pressing Jump");
+            return BeginFlight(s, Toward(s, step.Point, JumpMove.Run));
+        }
+        // A standing jump: pressed with no input, then steered in the air.
+        phase = Phase.Pressing;
+        flight = new JumpFlight(launch.Position, step.Point, launch.Seconds, step.RunUpSlope < 0f);
+        return new JumpOrder(JumpMove.None, PressJump: true);
+    }
+
+    private JumpOrder RunUpFrame(JumpSeen s)
+    {
+        var now = s.Sample;
+        var elapsed = now.Seconds - previous.Seconds;
+        if (elapsed <= 0) return Toward(s, step.Point, JumpMove.Run);
+        launch = now;
+        maxFrame = Math.Max(maxFrame, elapsed);
+        FrameRate.Add(elapsed);
+        velocity!.Add(now);
+        speed = velocity.Speed;
+        var nextTravel = (speed + velocity.NextSpeed) * 0.5f * (float)elapsed;
+        // The shorter of the last two frames, so one hitch can't widen the slack.
+        var frameTravel = speed * (float)Math.Min(elapsed, previousElapsed);
+        previousElapsed = elapsed;
+        var travelled = JumpPosition.Across(from.Position, now.Position);
+        float? range = null, nextRange = null;
+        var rise = step.Point.Y - now.Position.Y;
+        if (predicts && Trajectory.TryRange(travelled, rise, out var predicted))
+        {
+            range = predicted;
+            if (Trajectory.TryRange(travelled + nextTravel, rise, out var next)) nextRange = next + nextTravel;
+        }
+        else if (predicts && !Trajectory.CanReachHeight(rise))
+        {
+            Note($"leg {leg + 1}: the landing is above the measured jump's apex; no launch window");
+            return Retrace(s);
+        }
+        var decision = runUp!.Check(now, range, nextRange, room, nextTravel, frameTravel);
+        if (decision == RunUpDecision.Jump)
+        {
+            launchRange = range;
+            phase = Phase.Pressing;
+            flight = new JumpFlight(launch.Position, step.Point, launch.Seconds, step.RunUpSlope < 0f);
+            return Toward(s, step.Point, JumpMove.Run) with { PressJump = true };
+        }
+        if (decision != RunUpDecision.Continue)
+        {
+            Note($"leg {leg + 1}: run-up refused ({decision}), wanted {runUpMeters:0.000}, moved {travelled:0.000}, speed {speed:0.00}/s, "
+                + $"floor ahead {(room is { } r ? $"{r:0.00}" : "unseen")}, frame {elapsed * 1000:0} ms (max {maxFrame * 1000:0}), {Trajectory.Count} arc(s) learned");
+            return decision == RunUpDecision.Fell ? LegDone(s, false) : Retrace(s);
+        }
+        previous = now;
+        return Toward(s, step.Point, JumpMove.Run);
+    }
+
+    private JumpOrder BeginFlight(JumpSeen s, JumpOrder order)
+    {
+        flight = new JumpFlight(launch.Position, step.Point, launch.Seconds, step.RunUpSlope < 0f);
+        phase = Phase.Flight;
+        return order;
+    }
+
+    private JumpOrder FlightFrame(JumpSeen s)
+    {
+        var sample = s.Sample;
+        maxFrame = Math.Max(maxFrame, sample.Seconds - previous.Seconds);
+        previous = sample;
+        flightResult = flight!.Check(sample);
+        if (sample.Airborne) airborne.Add(sample);
+        if (flightResult is FlightDecision.WaitingForTakeoff or FlightDecision.Flying)
+        {
+            // A jump that hasn't left the ground after a fifth of a second isn't pushed on towards the edge.
+            if (!step.Drops && flightResult == FlightDecision.WaitingForTakeoff && sample.Seconds - launch.Seconds > 0.2) return JumpOrder.Hold;
+            return Toward(s, step.Point, JumpMove.Run);
+        }
+        // First contact, also off target: stop before anything can walk off.
+        return Settle(s, AfterFlight);
+    }
+
+    private JumpOrder AfterFlight(JumpSeen s, bool grounded)
+    {
+        var run = JumpPosition.Across(from.Position, launch.Position);
+        var arc = default(JumpArc);
+        var fitted = step.Jumps && !step.PreserveRunUp && Trajectory.Observe(airborne, launch, run, out arc);
+        var landed = flightResult == FlightDecision.Touchdown && grounded && !s.Airborne && JumpPosition.OnPoint(s.Position, step.Point, 1f);
+        var fps = FrameRate.AverageSeconds > 0 ? 1 / FrameRate.AverageSeconds : 0;
+        Note($"jump leg {leg + 1}/{route.Length}: {flightResult}{(step.Drops ? " (drop)" : "")}; run-up {run:0.000}/{runUpMeters:0.000}, launch speed {speed:0.00}/s, "
+            + $"landing {JumpPosition.Across(s.Position, step.Point):0.00} across {s.Position.Y - step.Point.Y:+0.00;-0.00} high, apex {flight!.Apex - launch.Position.Y:0.00}, "
+            + $"{fps:0} fps (max frame {maxFrame * 1000:0} ms)"
+            + (launchRange is { } p ? $", predicted {p:0.000} for {JumpPosition.Across(launch.Position, step.Point):0.000}" : "")
+            + (fitted ? $"; learned arc up {arc.VerticalSpeed:0.00}/s, gravity {arc.Gravity:0.0}, across {arc.HorizontalSpeed:0.00}/s" : ""));
+        if (!landed)
+        {
+            if (step.Jumps && !flight.RoseFromLaunch) Note($"leg {leg + 1}: no rise above 0.10 after the press (startup footing or collision)");
+            return LegDone(s, false);
+        }
+        if (JumpPosition.NeedsLandingAlignment(s.Position, step.Point, route.Recorded, nextStep, step.LandingTolerance))
+        {
+            var floor = ground.InspectWalk(s.Position, step.Point);
+            if (!JumpLanding.CanCorrect(s.Position, step.Point, route.Recorded, floor))
+            {
+                Note($"leg {leg + 1}: landing correction blocked ({floor}); keeping the foothold");
+                return LegDone(s, false);
+            }
+            var tolerance = step.LandingTolerance;
+            return Walk(s, $"leg {leg + 1} align", step.Point, MathF.Min(route.ArriveMeters, tolerance * 0.75f), tolerance, true,
+                new JumpCorrectionGuard(s.Position, step.Point), null, LegLimit, LegDone);
+        }
+        return LegDone(s, true);
+    }
+
+    /// <summary>A refused run-up never left the ground and ran a straight line: walk it back and try the jump again.</summary>
+    private JumpOrder Retrace(JumpSeen s)
+    {
+        var line = runUp!;
+        return Settle(s, (t, ok) =>
+        {
+            if (!ok || !line.Supports(t.Sample)) return LegDone(t, false);
+            Note($"leg {leg + 1}: walking {JumpPosition.Across(t.Position, line.From):0.00} back along the run-up to try again");
+            return Walk(t, $"leg {leg + 1} retrace", line.From, RetraceArrive * 0.75f, RetraceArrive, true,
+                new JumpCorrectionGuard(t.Position, line.From), null, LegLimit, (u, back) => back ? Stopped(u, true) : LegDone(u, false));
+        });
+    }
+
+    private JumpOrder LegDone(JumpSeen s, bool reached)
+    {
+        if (reached)
+        {
+            leg++;
+            BeginLeg();
+            return JumpOrder.Hold;
+        }
+        var following = JumpPosition.FollowingWalkLeg(route, leg, s.Position, s.Airborne);
+        if (following >= 0 && JumpLanding.CanCorrect(s.Position, route[following].Point, route.Recorded, ground.InspectWalk(s.Position, route[following].Point)))
+        {
+            Note($"leg {leg + 1}: settled on the following walk point {following + 1}; going on from there");
+            correctionLeg = following;
+            leg = following;
+            BeginLeg();
+            return JumpOrder.Hold;
+        }
+        return Stopped(s, false);
+    }
+
+    /// <summary>A leg missed (or a refused run-up walked back): count it and find the way on.</summary>
+    private JumpOrder Stopped(JumpSeen s, bool steppedBack)
+    {
+        var missed = Math.Min(leg, route.Length - 1);
+        if (FrameRate.IsSlow && !warnedSlow)
+        {
+            warnedSlow = slowToTell = true;
+            Note($"run-ups average {FrameRate.AverageSeconds * 1000:0} ms a frame (about {1 / FrameRate.AverageSeconds:0} fps)");
+        }
+        var onLeg = ++missesByLeg[missed];
+        misses++;
+        Note($"leg {missed + 1}/{route.Length} missed ({onLeg} on this leg, {misses} in all){(steppedBack ? "; back at the run-up's start" : "")}");
+        if (onLeg >= MostMissesOnALeg)
+        {
+            FailedLeg = missed;
+            return Finish(JumpEnd.LegFailed, $"missed leg {missed + 1} {onLeg} times");
+        }
+        if (misses >= MostMisses)
+        {
+            FailedLeg = missed;
+            return Finish(JumpEnd.TooManyMisses, $"gave up after {misses} misses");
+        }
+        if (steppedBack)
+        {
+            // Back where the refused run-up began: a recorded takeoff is aligned again as on any resume, an unrecorded one isn't.
+            runStart = correctionLeg = Math.Max(0, missed - 1);
+            leg = runStart;
+            skipStartWalk = !route.Recorded;
+            BeginLeg();
+            return JumpOrder.Hold;
+        }
+        return Settle(s, (t, ok) => Recover(t, ok, missed));
+    }
+
+    // ---- Recovery ------------------------------------------------------------------------------------------------------
+
+    private int backLeg, walksBack;
+
+    private JumpOrder Recover(JumpSeen s, bool grounded, int missed)
+    {
+        if (!grounded) return Finish(JumpEnd.Stranded, "never settled after the miss");
+        var stoodOn = StandingLeg(route, ground, s.Position, s.Airborne, missed);
+        if (stoodOn >= 0)
+        {
+            Note($"still on the route at leg {stoodOn + 1}");
+            Resume(stoodOn);
+            return JumpOrder.Hold;
+        }
+        backLeg = missed - 1;
+        walksBack = 0;
+        return WalkBack(s, missed);
+    }
+
+    private JumpOrder WalkBack(JumpSeen s, int missed)
+    {
+        while (backLeg > 0 && walksBack < MostWalksBack)
+        {
+            var target = backLeg--;
+            if (ground.InspectWalk(s.Position, route[target].Point) != JumpFloorPath.Supported) continue;
+            walksBack++;
+            Note($"fell to {Spot(s.Position)}; walking to leg {target + 1} on this level");
+            return Walk(s, $"back to leg {target + 1}", route[target].Point, route.ArriveMeters, route.Recorded ? JumpPosition.AlignMeters : 0.5f,
+                false, null, null, LegLimit, (t, ok) =>
+                {
+                    if (!ok) return WalkBack(t, missed);
+                    Resume(target);
+                    return JumpOrder.Hold;
+                });
+        }
+        foreach (var checkpoint in JumpRecoveryPath.Checkpoints(route, missed - 1))
+        {
+            if (!JumpRecoveryPath.TryCreate(s.Position, route[checkpoint].Point, ground.FloorNear, ground.Clear, out var path, out var failure) || path == null)
+            {
+                if (failure != JumpRecoveryFailure.TooFar) Note($"no supported roof walk to leg {checkpoint + 1} ({failure})");
+                continue;
+            }
+            Note($"walking back over the roof to leg {checkpoint + 1} over {path.Points.Count} checked floor points");
+            // Once moving, never try another path from the now stale start.
+            return Walk(s, $"roof back to leg {checkpoint + 1}", route[checkpoint].Point, RetraceArrive, JumpPosition.AlignMeters, true, null, path,
+                RecoveryLimit, (t, ok) =>
+                {
+                    if (!ok) return Finish(JumpEnd.Stranded, "the roof walk stopped before the takeoff");
+                    Resume(checkpoint);
+                    return JumpOrder.Hold;
+                });
+        }
+        if (JumpLanding.IsAtRouteGroundLevel(s.Position, route.Entrance) && !reTravelled)
+            return Finish(JumpEnd.NeedsEntrance, "back at street level; returning to the entrance");
+        return Finish(JumpEnd.Stranded, $"no way back onto the route from {Spot(s.Position)}");
+    }
+
+    // ---- The last steps into the volume --------------------------------------------------------------------------------
+
+    private void BeginInto()
+    {
+        phase = Phase.Settle;
+        grounding = new JumpGrounding();
+        since = double.NaN;
+        settled = (s, _) =>
+        {
+            if (s.Inside || JumpPosition.Across(route.Top, stand) > IntoReach || MathF.Abs(route.Top.Y - stand.Y) > IntoReach / 2)
+                return Finish(JumpEnd.Top, "at the top");
+            walkInto = true;
+            return Walk(s, "into the vista", stand, 0.1f, float.MaxValue, false, null, null, IntoLimit, (t, _) => Finish(JumpEnd.Top, "at the top"));
+        };
+    }
+
+    // ---- Walking -------------------------------------------------------------------------------------------------------
+
+    private JumpOrder Walk(JumpSeen s, string what, Vector3 to, float arrive, float landing, bool always, JumpCorrectionGuard? guard,
+        JumpRecoveryPath? path, double limit, Func<JumpSeen, bool, JumpOrder> then)
+    {
+        phase = Phase.Walk;
+        walkWhat = what;
+        walkTo = to;
+        walkArrive = arrive;
+        walkLanding = landing;
+        walkAlways = always;
+        walkGuard = guard;
+        walkPath = path;
+        walkPathIndex = 1;
+        walkLimit = limit;
+        walkLost = false;
+        walkNearest = float.MaxValue;
+        since = stallSince = s.Seconds;
+        stallFrom = s.Position;
+        walkedThen = then;
+        return WalkFrame(s);
+    }
+
+    private JumpOrder WalkFrame(JumpSeen s)
+    {
+        var p = s.Position;
+        if (walkInto && s.Inside) return EndWalk(s, true);
+        walkLost = walkGuard?.LostFooting(s.Sample) == true || walkPath != null && (s.Airborne || !walkPath.Contains(p));
+        if (walkLost || s.Airborne && p.Y - walkTo.Y < -0.6f) return EndWalk(s, true);
+        var target = walkTo;
+        if (walkPath != null)
+        {
+            while (walkPathIndex < walkPath.Points.Count - 1 && JumpPosition.Across(p, walkPath.Points[walkPathIndex]) <= 0.15f) walkPathIndex++;
+            target = walkPath.Points[Math.Min(walkPathIndex, walkPath.Points.Count - 1)];
+        }
+        var left = JumpPosition.Across(p, walkTo);
+        if (left <= walkArrive) return EndWalk(s, true);
+        // Past the point and moving away: stop rather than circle round it.
+        if (left < 0.3f && left > walkNearest + 0.05f) return EndWalk(s, true);
+        walkNearest = MathF.Min(walkNearest, left);
+        if (Vector3.Distance(p, stallFrom) > 0.1f)
+        {
+            stallFrom = p;
+            stallSince = s.Seconds;
+        }
+        else if (s.Seconds - stallSince >= StallLimit) return EndWalk(s, true);
+        if (s.Seconds - since >= walkLimit) return EndWalk(s, false);
+        // Narrow takeoffs are approached at walking pace, so one frame can't carry the character across them.
+        return Toward(s, target, walkAlways || left < WalkWithin ? JumpMove.Walk : JumpMove.Run);
+    }
+
+    private JumpOrder EndWalk(JumpSeen s, bool completed)
+    {
+        var lost = walkLost;
+        var into = walkInto;
+        walkInto = false;
+        var then = walkedThen!;
+        return Settle(s, (t, grounded) =>
+        {
+            var reached = completed && grounded && !lost && !t.Airborne && (into ? t.Inside : JumpPosition.OnPoint(t.Position, walkTo, walkLanding));
+            Note($"{walkWhat}: {(reached ? "reached" : "MISSED")}, {JumpPosition.Across(t.Position, walkTo):0.00} across {t.Position.Y - walkTo.Y:+0.00;-0.00} high"
+                + (lost ? "; stopped on losing the footing" : completed ? "" : "; ran out of time"));
+            return then(t, reached);
+        });
+    }
+
+    // ---- Small pieces --------------------------------------------------------------------------------------------------
+
+    private JumpOrder Settle(JumpSeen s, Func<JumpSeen, bool, JumpOrder> then)
+    {
+        phase = Phase.Settle;
+        grounding = new JumpGrounding();
+        grounding.Check(s.Sample);
+        since = s.Seconds;
+        settled = then;
+        return JumpOrder.Hold;
+    }
+
+    private static JumpOrder Toward(JumpSeen s, Vector3 point, JumpMove pace) => new(pace, Heading.Of(point - s.Position));
+
+    private JumpOrder Finish(JumpEnd end, string why)
+    {
+        End = end;
+        phase = Phase.Done;
+        Note($"climb ended ({end}): {why}");
+        return JumpOrder.Hold;
+    }
+
+    private void Note(string text) => lines.Enqueue(text);
+
+    private static string Spot(Vector3 p) => FormattableString.Invariant($"({p.X:0.00} {p.Y:0.00} {p.Z:0.00})");
+}
