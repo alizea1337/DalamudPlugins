@@ -7,6 +7,7 @@ using Dalamud.Interface;
 using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.SavedPlaces;
@@ -98,8 +99,83 @@ internal sealed class RunPage : Page
 
     public override void Draw()
     {
+        if (!Context.Activities.AnyActive && (Context.Recovery.Pending != null || Runs.Checkpoint != null))
+        {
+            DrawRecovery();
+            return;
+        }
         if (Runs.Phase == RunPhase.Idle) DrawPreview();
         else DrawRun();
+    }
+
+    private void DrawRecovery()
+    {
+        Ui.Heading(L("Interrupted run"), L("Check the current counts before continuing. Nothing starts on its own."));
+        var width = MathF.Min(Ui.RemainingWidth(), 760 * Ui.S);
+        if (Context.Recovery.Pending is { } pending)
+        {
+            Ui.BeginCard(Palette.WithAlpha(Palette.Warn, 0.07f), width: width);
+            using (Ui.F.Strong.Push()) Ui.Text(pending.Kind switch
+            {
+                ActionKind.Purchase => L("Unconfirmed purchase"),
+                ActionKind.Company => L("Unconfirmed Grand Company hand-in"),
+                _ => L("Unconfirmed custom delivery"),
+            });
+            if (Context.Recovery.Evidence is { } evidence && ReferenceEquals(evidence.Action, pending))
+                DrawAction(evidence);
+            else Ui.Wrapped(L("Wait for your character and bags to load."));
+            Ui.EndCard();
+        }
+        if (Runs.Checkpoint is not { } saved) return;
+        Ui.BeginCard(width: width);
+        using (Ui.F.Strong.Push()) Ui.Wrapped(saved.Original.Name, Palette.Text);
+        Ui.Wrapped(L($"Started {saved.StartedUtc.ToLocalTime():g} • {ClassJobs.Abbreviation(saved.Job)}"));
+        if (!saved.Matches(Plans.Order))
+            Ui.Wrapped(L("Your active order has changed. Load the original order to resume, or forget this progress."), Palette.Warn);
+        else if (Runs.Review is not { } review || !ReferenceEquals(saved, review.Saved))
+            Ui.Wrapped(L("Waiting for your bags. If you used the saddlebag, open it once to refresh its contents."));
+        else
+        {
+            foreach (var item in review.Items)
+            {
+                var name = Plans.Catalog?.ItemName(item.Item) ?? L($"item {item.Item}");
+                Ui.Wrapped(L($"{name} • {item.Held:N0} held ({item.High:N0} HQ) • gained {item.Gain:N0} ({item.HighGain:N0} HQ)"), Palette.Text);
+            }
+            Ui.Wrapped(L("Gains include any stock added since the start. Resuming checks the plan again with your current settings and leaves the queue untouched."));
+            Ui.Wrapped(review.Budget > 0
+                ? L($"Approval starts a fresh vendor limit of {review.Budget:N0} gil, in addition to earlier purchases.")
+                : L("Approval allows new vendor purchases without a gil limit."), Palette.Warn);
+            if (Ui.Button(L("Approve and resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, enabled: Context.Recovery.Pending == null))
+                Services.Framework.RunOnFrameworkThread(() => Runs.Recover(review));
+        }
+        if (Ui.LinkButton(L("Forget saved progress"), Palette.Warn))
+            Services.Framework.RunOnFrameworkThread(() => Runs.Forget(saved));
+        Ui.EndCard();
+    }
+
+    private void DrawAction(ActionEvidence evidence)
+    {
+        var action = evidence.Action;
+        var item = Plans.Catalog?.ItemName(action.Item) ?? L($"item {action.Item}");
+        var changed = action.Job != evidence.Job;
+        var name = item + (action.HighQuality ? " HQ" : "");
+        Ui.Wrapped(L($"{action.Quantity} × {name} • {action.Before} before, {evidence.Held} now"),
+            action.MatchesCount(evidence.Held) ? Palette.Text : Palette.Warn);
+        Ui.Wrapped(L($"Job then {ClassJobs.Abbreviation(action.Job)} • now {ClassJobs.Abbreviation(evidence.Job)}"),
+            changed ? Palette.Warn : Palette.TextMuted);
+        Ui.Wrapped(evidence.Request switch
+        {
+            RequestEvidence.Open => L("The request is still on the list."),
+            RequestEvidence.Changed => L("The request changed or is no longer listed."),
+            RequestEvidence.Counted => L("The client has counted another delivery."),
+            RequestEvidence.Reset => L("The allowance has reset since this hand-in."),
+            _ when action.Kind == ActionKind.Purchase => L($"Check whether you paid {action.Gil:N0} gil."),
+            _ when action.Kind == ActionKind.Company => L("Open the officer's list to check the request."),
+            _ => L("Open Custom Deliveries in Timers to check the request."),
+        });
+        Ui.Wrapped(L("Check the result in game. Clearing this notice does not repeat the action."));
+        if (Ui.Button(L("I checked the result"), Ui.Kind.Secondary, FontAwesomeIcon.Check))
+            Services.Framework.RunOnFrameworkThread(() => Context.Recovery.Acknowledge(evidence));
     }
 
     // ------------------------------------------------------------------ live run

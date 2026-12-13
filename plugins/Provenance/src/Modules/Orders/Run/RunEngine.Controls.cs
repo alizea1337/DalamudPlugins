@@ -265,7 +265,7 @@ internal sealed partial class RunEngine
                 : L($"Done, but {skipped.Count} recipes were skipped: {skippedList}.");
         var headline = skipped.Count > 0 ? L("Order not finished") : L("Order done");
         var running = Phase == RunPhase.Running;
-        var advance = core.Config.OrderQueue.ShouldContinue(running, hosted, skipped.Count > 0);
+        var advance = !recovered && core.Config.OrderQueue.ShouldContinue(running, hosted, skipped.Count > 0);
         if (!advance && running && !hosted && ReturnAfterOrder(RunPhase.Finished, headline, detail, skipped.Count > 0)) return;
         End(RunPhase.Finished, headline, detail, skipped.Count > 0);
         if (advance) continueQueueFor = Services.PlayerState.ContentId;
@@ -347,6 +347,7 @@ internal sealed partial class RunEngine
             plans.Invalidate();
         }
         Phase = phase;
+        if (!hosted) EndCheckpoint(problem);
         continueQueueFor = null;
         EndedAt = DateTime.Now;
         Headline = headline;

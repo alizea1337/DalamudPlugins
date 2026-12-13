@@ -1,0 +1,103 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Modules.Orders.Logic;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Modules.Orders.Run;
+
+internal sealed record RecoveryPreview(OrderCheckpoint Saved, RecoveredStock[] Items, uint Job, int Budget);
+
+internal sealed partial class RunEngine
+{
+    private ulong checkpointOwner;
+    private DateTime nextReview;
+    private bool recovered;
+    public OrderCheckpoint? Checkpoint => !hosted && core.Recovery.Owner != 0
+        ? core.Config.InterruptedOrders.GetValueOrDefault(core.Recovery.Owner) : null;
+    public RecoveryPreview? Review { get; private set; }
+
+    private string? SaveCheckpoint(OrderCheckpoint? previous)
+    {
+        checkpointOwner = 0;
+        recovered = previous != null;
+        if (!core.Config.Recovery.Enabled && previous == null) return null;
+        var owner = core.Recovery.Owner;
+        if (!Services.Framework.IsInFrameworkUpdateThread || owner == 0 || !Services.PlayerState.IsLoaded
+            || owner != Services.PlayerState.ContentId || GameState.AreaLoads.Loading || !Stock.BagsReady() || stockAtRunStart is not { } start)
+            return L("Wait for your character and bags to load.");
+        if (!ReferenceEquals(previous, Checkpoint)) return L("Review the interrupted order on the Run page first.");
+        if (previous == null)
+        {
+            core.Config.InterruptedOrders[owner] = OrderCheckpoint.Capture(plans.Order, start.All, start.Hq, start.Retainers,
+                start.Saddlebag, GameState.CurrentJob, DateTime.UtcNow);
+            core.Config.Save();
+        }
+        checkpointOwner = owner;
+        Review = null;
+        return null;
+    }
+
+    private void EndCheckpoint(bool problem)
+    {
+        if (!problem && checkpointOwner != 0 && core.Config.InterruptedOrders.Remove(checkpointOwner))
+            core.Config.Save();
+        checkpointOwner = 0;
+        Review = null;
+        nextReview = default;
+    }
+
+    private void ObserveReview()
+    {
+        if (hosted) return;
+        var saved = Checkpoint;
+        if (!ReferenceEquals(saved, Review?.Saved)) Review = null;
+        if (saved == null || !core.Main.IsOpen || core.Activities.AnyActive || DateTime.UtcNow < nextReview) return;
+        nextReview = DateTime.UtcNow.AddSeconds(1);
+        Review = Compare(saved);
+    }
+
+    private RecoveryPreview? Compare(OrderCheckpoint saved)
+    {
+        if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != core.Recovery.Owner
+            || GameState.CurrentJob == 0 || GameState.AreaLoads.Loading || !Stock.BagsReady() || saved.Saddlebag && !Stock.SaddlebagLoaded()
+            || plans.StockEverywhere(saved.Saddlebag) is not { } now) return null;
+        return new(saved, saved.Compare(now.All, now.Hq, now.Retainers), GameState.CurrentJob, core.Config.Security.MaxGilPerRun);
+    }
+
+    public void Forget(OrderCheckpoint saved)
+    {
+        if (core.Activities.AnyActive || !Services.PlayerState.IsLoaded || core.Recovery.Owner != Services.PlayerState.ContentId
+            || !ReferenceEquals(saved, Checkpoint)) return;
+        core.Config.InterruptedOrders.Remove(core.Recovery.Owner);
+        Review = null;
+        core.Config.Save();
+    }
+
+    public void Recover(RecoveryPreview reviewed)
+    {
+        var saved = reviewed.Saved;
+        if (core.Activities.AnyActive || !ReferenceEquals(saved, Checkpoint) || core.Recovery.Pending != null
+            || !saved.Matches(plans.Order) || Compare(saved) is not { } current || reviewed.Budget != current.Budget
+            || reviewed.Job != current.Job || !reviewed.Items.SequenceEqual(current.Items))
+        {
+            nextReview = default;
+            Notify(L("Your order, job, bags or spending limit changed. Review the current figures first."), true);
+            return;
+        }
+
+        // Rebuild the ordinary plan from the beginning of this exact order. No worker, queue cursor,
+        // vendor confirmation or hand-in is restored. The player explicitly authorised a fresh budget.
+        plans.StockAtRunStart = new RunStock(saved.All, saved.Hq, saved.Retainers, saved.Saddlebag);
+        plans.RebuildCountingScripsAgain();
+        startChecks.Invalidate();
+        Shopper.ForgetTurnedAway();
+        if (TryStart(recovery: saved) is not { } why) return;
+        plans.StockAtRunStart = null;
+        plans.RebuildCountingScripsAgain();
+        startChecks.Invalidate();
+        Notify(L($"Can't start: {why}"), true);
+    }
+}

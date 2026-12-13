@@ -14,6 +14,8 @@ public sealed class Configuration : IPluginConfiguration
     public int Version { get; set; } = 1;
 
     public Order Order { get; set; } = new();
+    public Core.Logic.Run.ActionJournal Recovery { get; set; } = new();
+    public Dictionary<ulong, Modules.Orders.Logic.OrderCheckpoint> InterruptedOrders { get; set; } = new();
     public Modules.Orders.Logic.OrderQueue OrderQueue { get; set; } = new();
     /// <summary>Orders saved to use again (Browse, Favourites), newest first.</summary>
     public List<Modules.Orders.Logic.FavouriteOrder> Favourites { get; set; } = new();
@@ -84,6 +86,9 @@ public sealed class Configuration : IPluginConfiguration
         c.FirstInstall = saved == null;
         // Sections added in later versions are null in older files.
         c.Order ??= new();
+        c.Recovery ??= new();
+        c.Recovery.Pending ??= new();
+        c.InterruptedOrders ??= new();
         c.Order.Lines ??= new();
         c.Stock ??= new();
         c.Buying ??= new();

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
 using Provenance.Modules.Orders.Logic;
 using Xunit;
 using static Provenance.Tests.FakeCatalog;
@@ -23,5 +24,77 @@ public sealed class RecoveryTests
         var options = new PlannerOptions { TargetGained = (_, _) => now - before };
         var owned = new Dictionary<uint, int> { [Bow] = now };
         Assert.Equal(left, Planner.Build(order, new FakeCatalog(), owned, options)[Bow]!.Crafts);
+    }
+
+    [Fact]
+    public void The_checkpoint_keeps_only_ordered_items_and_cannot_replay_an_edited_recipe()
+    {
+        var order = new Order { Name = "Example" };
+        order.Add(Bow, 6, 234, true, source: SourcePreference.Craft);
+        order.Lines[0].TimedGathered = new() { [21] = 3 };
+        var all = new Dictionary<uint, int> { [Bow] = 7, [901] = 99 };
+        var hq = new Dictionary<uint, int> { [Bow] = 4, [901] = 9 };
+        var retainers = new Dictionary<uint, int> { [Bow] = 2 };
+        var saved = OrderCheckpoint.Capture(order, all, hq, retainers, true, 8, DateTime.UnixEpoch);
+        Assert.True(saved.Matches(order));
+        Assert.Single(saved.All);
+        Assert.Single(saved.Hq);
+        Assert.Null(saved.Original.Lines[0].TimedGathered);
+        all[Bow] = 10;
+        hq[Bow] = 8;
+        retainers[Bow] = 1;
+        var evidence = Assert.Single(saved.Compare(all, hq, retainers));
+        Assert.Equal(3, evidence.Gain);
+        Assert.Equal(3, evidence.HighGain);
+        Assert.Equal(7, saved.All[Bow]);
+        order.Lines[0].RecipeId++;
+        Assert.False(saved.Matches(order));
+        Assert.Equal(234u, saved.Original.Lines[0].RecipeId);
+        order.Lines[0].RecipeId--;
+        order.Lines[0].Mode = OrderMode.RestockTo;
+        Assert.False(saved.Matches(order));
+    }
+
+    [Fact]
+    public void An_unconfirmed_action_cannot_be_overwritten_or_resolved_on_a_different_character()
+    {
+        var journal = new ActionJournal();
+        var purchase = new PendingAction(ActionKind.Purchase, Bow, 3, 10, 8, 100, Gil: 400);
+        Assert.False(journal.Enabled);
+        journal.Enabled = true;
+        Assert.False(journal.TryRecord(0, purchase));
+        Assert.True(journal.TryRecord(21, purchase));
+        Assert.False(journal.TryRecord(21, purchase with { Before = 12 }));
+        Assert.False(journal.Resolve(20, purchase));
+        Assert.False(journal.Resolve(21, purchase with { }));
+        Assert.Same(purchase, journal.For(21));
+        Assert.Null(journal.For(20));
+        Assert.True(journal.Resolve(21, purchase));
+        Assert.Null(journal.For(21));
+    }
+
+    [Fact]
+    public void A_full_balance_change_is_evidence_only_and_never_blindly_clears_a_previous_purchase()
+    {
+        var journal = new ActionJournal { Enabled = true };
+        var purchase = new PendingAction(ActionKind.Purchase, Bow, 3, 10, 8, 100, Gil: 400);
+        Assert.True(journal.TryRecord(21, purchase));
+        Assert.False(purchase.MatchesCount(12));
+        Assert.True(purchase.MatchesCount(13));
+        Assert.False(purchase.MatchesCount(14));
+        Assert.Same(purchase, journal.For(21));
+    }
+
+    [Theory]
+    [InlineData(ActionKind.Company)]
+    [InlineData(ActionKind.Delivery)]
+    public void Hand_ins_need_the_original_allowance_and_the_exact_quantity_change(ActionKind kind)
+    {
+        var action = new PendingAction(kind, Bow, 3, 10, 8, 100, Reset: 120);
+        Assert.False(action.MatchesCount(13));
+        Assert.True(action.MatchesCount(7));
+        Assert.True(action.SameAllowance(119));
+        Assert.False(action.SameAllowance(120));
+        Assert.False(action.SameAllowance(0));
     }
 }

@@ -68,6 +68,18 @@ internal sealed class SecurityPage : Page
         { c.StayActiveDuringRuns = active; Save(); }
         Ui.EndCard();
 
+        Ui.BeginCard(width: w);
+        using (Ui.F.Strong.Push()) Ui.Text(L("Interrupted runs"));
+        var recovery = Config.Recovery.Enabled;
+        if (Ui.Checkbox(L("Keep progress for review"), ref recovery,
+                L("Save order targets, starting counts and any unconfirmed vendor purchase, Grand Company hand-in or custom delivery for this character. Review them on the Run page after an interruption."),
+                enabled: !Context.Activities.AnyActive))
+        {
+            Config.Recovery.Enabled = recovery;
+            Save();
+        }
+        Ui.EndCard();
+
         // Tripwire: being moved and players around
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text(L("Tripwire"));

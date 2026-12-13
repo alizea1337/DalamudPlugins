@@ -44,6 +44,8 @@ internal sealed class CoreContext
         Navigation = new Game.Nav.MapWatch(config);
         Mover = new Game.Nav.OwnNavigator(config, Navigation);
         reportSections.Add(Navigation);
+        Recovery = new ActionReview(this);
+        observers.Add(Recovery);
         observers.Add(SteadyHand);
     }
 
@@ -51,6 +53,7 @@ internal sealed class CoreContext
     public static string Version { get; } = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
 
     public Configuration Config { get; }
+    public ActionReview Recovery { get; }
     public PlanService Plans { get; }
     public IRecipeProduction RecipeProduction { get; set; } = null!;
     public Raphael Raphael { get; }

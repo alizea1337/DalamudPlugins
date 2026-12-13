@@ -57,6 +57,19 @@ internal static unsafe class Stock
         return counts;
     }
 
+    /// <summary>Missing containers during a login or transfer must not look like empty bags.</summary>
+    public static bool BagsReady()
+    {
+        var manager = InventoryManager.Instance();
+        if (manager == null) return false;
+        foreach (var type in Bags)
+        {
+            var bag = manager->GetInventoryContainer(type);
+            if (bag == null || !bag->IsLoaded) return false;
+        }
+        return true;
+    }
+
     /// <summary>The game has the saddlebag's contents (it can't be counted before that).</summary>
     public static bool SaddlebagLoaded()
     {

@@ -309,12 +309,25 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private Plan ActivePlan => scripPhase ? plans.ScripPlan : plans.Plan;
 
     /// <summary>Why a run can't start now, or null when it can.</summary>
-    public string? StartBlocker() => startChecks.StartBlocker(Active);
+    public string? StartBlocker()
+    {
+        if (!Active && !hosted)
+        {
+            if (core.Recovery.Blocker is { } pending) return pending;
+            if (Checkpoint != null) return L("Review the interrupted order on the Run page first.");
+        }
+        return startChecks.StartBlocker(Active);
+    }
 
     // ------------------------------------------------------------------ start / stages
 
     public void Start()
     {
+        if (core.Config.Recovery.Enabled && !Services.Framework.IsInFrameworkUpdateThread)
+        {
+            Services.Framework.RunOnFrameworkThread(Start);
+            return;
+        }
         // A run the player starts gives every vendor its chance again (a hosted batch keeps its expedition's list).
         continueQueueFor = null;
         Shopper.ForgetTurnedAway();
@@ -323,18 +336,19 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
     private ulong? continueQueueFor;
 
-    private string? TryStart(bool queued = false)
+    private string? TryStart(bool queued = false, OrderCheckpoint? recovery = null)
     {
         // Questionable as it is this moment: StartBlocker goes by the last look (the pages ask it every frame).
         OtherPlugins.Look();
-        if (StartBlocker() is { } why) return why;
+        if ((recovery == null ? StartBlocker() : startChecks.StartBlocker(Active)) is { } why) return why;
         timedOrderGathering = null;
         Gather.ObserveGatheringSlot = null;
         TakeAmounts();
         if (!hosted)
         {
-            if (plans.StockAtRunStart != null) plans.StockAtRunStart = null;
-            stockAtRunStart = plans.StockEverywhere();
+            if (recovery == null && plans.StockAtRunStart != null) plans.StockAtRunStart = null;
+            stockAtRunStart = recovery == null ? plans.StockEverywhere() : plans.StockAtRunStart;
+            if (SaveCheckpoint(recovery) is { } problem) return problem;
             core.Config.LastLoop = "order";
             if (!queued) DebugLog.BeginSession("order");
         }
@@ -428,7 +442,12 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             if (Phase == RunPhase.Finished) AdvanceQueue(character);
             return;
         }
-        if (!Active) return;
+        if (!Active) { ObserveReview(); return; }
+        if (checkpointOwner != 0 && Services.PlayerState.IsLoaded && checkpointOwner != Services.PlayerState.ContentId)
+        {
+            Stop(L("The character who started this order is no longer available."), true, now: true);
+            return;
+        }
 
         // The crafter, the gatherer and the fisher need every frame; the checks below only twice a second.
         var working = !pausedForDuty && !knockedOut && Phase is RunPhase.Running or RunPhase.Pausing or RunPhase.Stopping;
