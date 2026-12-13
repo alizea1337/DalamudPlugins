@@ -14,6 +14,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 public sealed class PathFollower
 {
     internal const float DefaultReach = 0.6f;
+    private const float MinSegmentSquared = 1e-8f;
 
     /// <summary>On the ground, a corner this far above or below is on another floor.</summary>
     public const float FloorRise = 2.5f;
@@ -75,12 +76,16 @@ public sealed class PathFollower
             var nearest = ToSegment(at, from, to);
             while (i < lines.Count && lines[i].From == to && Length(to - at) <= range)
             {
-                // A tight switchback can reach the next floor inside the circle.
-                // Check both the join and the projection before replacing the old floor.
+                // A switchback can turn back towards the walker without leaving
+                // the circle. Splitting at that turn keeps the result independent
+                // of the number of floor samples on the slope.
+                var towards = Flat(at - to);
+                var outgoing = Flat(lines[i].To - to);
+                if (Vector3.Dot(towards, Flat(to - from)) <= 0 && Vector3.Dot(towards, outgoing) > 0) break;
                 var here = ToSegment(at, to, lines[i].To);
-                if (MathF.Abs(to.Y - nearest.Y) >= height || MathF.Abs(here.Y - nearest.Y) >= height) break;
+                if (Flat(here - nearest).LengthSquared() < MinSegmentSquared && MathF.Abs(here.Y - nearest.Y) >= height) break;
                 if (Flat(here - at).LengthSquared() < Flat(nearest - at).LengthSquared()) nearest = here;
-                to = lines[i++].To;
+                (from, to) = lines[i++];
             }
 
             if (Length(nearest - at) <= range && MathF.Abs(at.Y - nearest.Y) < height) return true;
@@ -250,7 +255,7 @@ public sealed class PathFollower
         var ap = p - a;
         if (!flying) ab.Y = ap.Y = 0;
         var len = ab.LengthSquared();
-        if (len < 1e-8f) return a;
+        if (len < MinSegmentSquared) return a;
         var t = Math.Clamp(Vector3.Dot(ap, ab) / len, 0f, 1f);
         return a + (b - a) * t;
     }

@@ -1636,7 +1636,10 @@ public class NavWalkShortcutTests
     public void ATightSwitchbackCanReturnOnAnotherFloorWithoutLeavingReach(bool reverse, float z, float y, bool blocks, float x = 0)
     {
         Vector3[] ramp = [new(-10, 0, 0), new(.8f, 0, 0), new(.8f, 4, .5f), new(-10, 4, .5f)];
-        Assert.Equal(blocks, BlockedOnRamp(ramp, reverse, new Vector3(x, y, z)));
+        Vector3[] sampled = [ramp[0], ramp[1], new(.8f, 1, .125f), new(.8f, 2, .25f), new(.8f, 3, .375f), ramp[2], ramp[3]];
+        var post = new Vector3(x, y, z);
+        Assert.Equal(blocks, BlockedOnRamp(ramp, reverse, post));
+        Assert.Equal(blocks, BlockedOnRamp(sampled, reverse, post));
     }
 
     private static bool BlockedOnRamp(Vector3[] ramp, bool reverse, Vector3 post)
@@ -1645,6 +1648,15 @@ public class NavWalkShortcutTests
         var leg = new TripLeg(LegKind.Walk, ramp) { ShortcutLines = ramp.Zip(ramp.Skip(1)).ToArray() };
         var plan = new TripPlan([leg], false, "", null);
         return BlockedByPost(OnFoot(ramp[0], ramp[^1]), plan, post);
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(.00001f)]
+    public void TwoPassesDirectlyAboveEachOtherCanShareAProjectedCorner(float seam)
+    {
+        Vector3[] ramp = [new(-10, 0, 0), new(0, 0, 0), new(seam, 4, 0), new(10, 4, 0)];
+        Assert.True(BlockedOnRamp(ramp, false, new Vector3(0, 4, .1f)));
     }
 
     [Theory]
