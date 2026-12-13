@@ -5030,6 +5030,7 @@
  "Add it to the order queue: the run starts it after the current order": "Zur Auftragswarteschlange hinzufügen: Der Lauf startet ihn nach dem aktuellen Auftrag",
  "Queue {0}× {1} (HQ) as an order of its own: the run starts it after the current order.": "{0}× {1} (HQ) als eigenen Auftrag einreihen: Der Lauf startet ihn nach dem aktuellen Auftrag.",
  "Queue {0}× {1} as an order of its own: the run starts it after the current order.": "{0}× {1} als eigenen Auftrag einreihen: Der Lauf startet ihn nach dem aktuellen Auftrag.",
+ "Fill missing crafting, gathering and fishing entries, choose a Hunting Log target or visit a vista.": "Fülle fehlende Herstellungs-, Sammel- und Angeleinträge, wähle ein Ziel im Bestiarium oder besuche einen Aussichtspunkt.",
  "The game asks a question while accepting \"{0}\"; answer it yourself, then resume.": "Das Spiel stellt beim Annehmen von „{0}“ eine Frage; beantworte sie selbst und setze dann fort.",
  "A window Provenance doesn't expect here is open ({0}). Close it or accept \"{1}\" yourself, then resume.": "Ein Fenster, das Provenance hier nicht erwartet, ist offen ({0}). Schließe es oder nimm „{1}“ selbst an und setze dann fort.",
  "Couldn't read the offered quest's title. If it's \"{0}\", accept it yourself, then resume.": "Der Titel der angebotenen Quest konnte nicht gelesen werden. Wenn es „{0}“ ist, nimm sie selbst an und setze dann fort.",
