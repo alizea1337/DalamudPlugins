@@ -72,7 +72,7 @@ internal static partial class Ui
                 null => new RowChip(hint ? L("Unknown") : L("Checking…"), Palette.TextMuted),
             };
             var reward = e.Title.Length > 0 ? L($"Title: {e.Title}") : e.Item.Length > 0 ? L($"Reward: {e.Item}") : "";
-            var detail = e.Requirement.Length == 0 ? reward : reward.Length == 0 ? e.Requirement : $"{e.Requirement} · {reward}";
+            var detail = e.Requirement.Length == 0 ? reward : reward.Length == 0 ? e.Requirement : $"{e.Requirement.TrimEnd('.')} · {reward}";
             var lead = e.Icon != 0 ? RowLead.Item(e.Icon) : RowLead.Of(FontAwesomeIcon.Trophy);
             var chipW = ChipWidth(chip.Text, chip.Icon);
             var at = ListRow(lead, e.Name, detail.Length > 0 ? detail : null, actions: chipW, done: e.Done == true, width: width);

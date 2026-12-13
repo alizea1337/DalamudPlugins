@@ -723,8 +723,12 @@ internal sealed class DeliveriesPage : Page
         }
 
         // The two achievement series' last steps, each with a title.
-        if (c.Achievements.Rank != 0) DrawAchievement(c.Achievements.Rank + 4, L("reach the top level"));
-        if (c.TitleGoal is { } title) Ui.Wrapped(title.Name, Palette.TextMuted);
+        var achievements = new List<AchievementEntry>();
+        if (c.Achievements.Rank != 0 && Achievement(c.Achievements.Rank + 4, L("reach the top level")) is { } top) achievements.Add(top);
+        if (c.TitleGoal is { } title && Achievement(title.Id, L($"make {title.Required} deliveries")) is { } many) achievements.Add(many);
+        if (achievements.Count == 0) return;
+        ImGui.Dummy(new Vector2(0, 6 * s));
+        Ui.AchievementList(achievements, L("Achievements"), $"delach{c.Id}");
     }
 
     /// <summary>A locked client: only the story quests and their rewards, as something to look forward to.</summary>
@@ -743,15 +747,10 @@ internal sealed class DeliveriesPage : Page
         }
     }
 
-    private static void DrawAchievement(uint id, string what)
-    {
-        var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Achievement>().GetRowOrDefault(id);
-        if (row == null) return;
-        var s = Ui.S;
-        ImGui.Dummy(new Vector2(0, 6 * s));
-        Ui.AchievementList([new AchievementEntry(row.Value.Name.ExtractText(), what, AchievementWatch.Done(id), row.Value.Icon,
-            row.Value.Title.ValueNullable?.Masculine.ExtractText() ?? "")], L("Achievement"), $"delach{id}");
-    }
+    private static AchievementEntry? Achievement(uint id, string what)
+        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Achievement>().GetRowOrDefault(id) is { } row
+            ? new AchievementEntry(row.Name.ExtractText(), what, AchievementWatch.Done(id), row.Icon, row.Title.ValueNullable?.Masculine.ExtractText() ?? "")
+            : null;
 
     /// <summary>Item icons in a row, each with its name (and count) on hover.</summary>
     private static void Icons(GameCatalog catalog, IEnumerable<(uint ItemId, int Count, bool Hq)> items)

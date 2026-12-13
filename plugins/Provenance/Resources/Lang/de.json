@@ -5101,5 +5101,6 @@
  "Enough": "Genug",
  "\"You have\" counts the places ticked under Settings, General, Items you already have. Advanced melds can fail and use up materia, so the list adds what they can be expected to cost.": "„Du hast“ zählt die Orte, die unter Einstellungen, Allgemein, „Gegenstände, die du schon hast“ angehakt sind. Fortgeschrittene Einsetzungen können fehlschlagen und Materia verbrauchen, daher rechnet die Liste ein, was sie voraussichtlich kosten.",
  "Added 1 materia to the order.": "1 Materia zum Auftrag hinzugefügt.",
- "Added {0} materia to the order.": "{0} Materia zum Auftrag hinzugefügt."
+ "Added {0} materia to the order.": "{0} Materia zum Auftrag hinzugefügt.",
+ "make {0} deliveries": "{0} Lieferungen abschließen"
 }

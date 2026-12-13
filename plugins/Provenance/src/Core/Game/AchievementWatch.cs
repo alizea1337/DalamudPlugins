@@ -9,7 +9,7 @@ namespace Provenance.Core.Game;
 /// <summary>
 /// The character's completed achievements for the pages' achievement lists. The game only has them after the
 /// Achievements window opened once, so while a list waits for them this asks the game quietly, with the request the
-/// window itself sends (<c>RequestCompletedAchievements</c>), once per character for the session
+/// window itself sends (<c>RequestCompletedAchievements</c>), once per character per login
 /// (<see cref="AchievementLoad"/>). "Open the Achievements window" under a list opens the game's window instead.
 /// The pages draw on the framework thread and only set flags; <see cref="Observe"/> does the game calls.
 /// </summary>
@@ -39,7 +39,7 @@ internal sealed unsafe class AchievementWatch : IFrameObserver
     public void Observe()
     {
         var now = Environment.TickCount64;
-        if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded) { openUntil = 0; return; }
+        if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded) { openUntil = 0; Load.LoggedOut(); return; }
         var calm = !Scene.Busy && !Services.Condition[ConditionFlag.BetweenAreas] && !Services.Condition[ConditionFlag.BetweenAreas51];
 
         if (openUntil != 0)

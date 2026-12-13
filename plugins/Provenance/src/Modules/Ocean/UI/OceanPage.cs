@@ -309,7 +309,8 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
         var now = DateTime.UtcNow;
         if (who == 0 || !showAchievements || now >= watchUntil || now < readAfter) return;
         achievements = VoyageAchievements.Read();
-        readAfter = now.AddSeconds(5);
+        // Quickly while the game hasn't sent the states yet (the list asks for them), so they show as soon as they arrive.
+        readAfter = now.AddSeconds(achievements.Any(a => a.Done == null) ? 0.25 : 5);
     }
 
     // ------------------------------------------------------------------ compact card

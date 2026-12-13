@@ -48,6 +48,16 @@ public class AchievementLoadTests
     }
 
     [Fact]
+    public void LoggingOutLetsTheNextLoginAskAgain()
+    {
+        var load = new AchievementLoad();
+        load.Shown(0);
+        Assert.True(load.ShouldRequest(Alice, AchievementDataState.Invalid, safe: true, now: 10));
+        load.LoggedOut();
+        Assert.True(load.ShouldRequest(Alice, AchievementDataState.Invalid, safe: true, now: 20));
+    }
+
+    [Fact]
     public void TheHintWaitsAFewSecondsAfterTheListAppears()
     {
         var load = new AchievementLoad();

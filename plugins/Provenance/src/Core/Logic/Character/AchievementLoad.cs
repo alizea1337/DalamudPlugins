@@ -8,7 +8,7 @@ public enum AchievementDataState { Invalid, Requested, Loaded }
 /// <summary>
 /// When Provenance asks the game for the character's completed achievements, the request the Achievements window makes
 /// when it opens: only while an achievement list is on screen and waiting for them, at a safe moment, and once per
-/// character for the session (a failed answer isn't asked again; the list then offers to open the window). Also when the
+/// character per login (a failed answer isn't asked again; the list then offers to open the window). Also when the
 /// list shows its hint: a few seconds after it appeared still without the data, so a quiet load doesn't flash it.
 /// Times are milliseconds on one steady clock.
 /// </summary>
@@ -37,6 +37,9 @@ public sealed class AchievementLoad
     /// <param name="safe">Logged in, not between areas, no scene running, the Achievements window closed.</param>
     public bool ShouldRequest(ulong character, AchievementDataState state, bool safe, long now)
         => character != 0 && safe && state == AchievementDataState.Invalid && OnScreen(now) && asked.Add(character);
+
+    /// <summary>Logged out: the game may drop the data, so the next login may ask again.</summary>
+    public void LoggedOut() => asked.Clear();
 
     /// <summary>The list has waited long enough for a quiet load: show the hint and the link to the window.</summary>
     public bool HintDue(long now) => OnScreen(now) && now - shownSince >= HintAfter;
