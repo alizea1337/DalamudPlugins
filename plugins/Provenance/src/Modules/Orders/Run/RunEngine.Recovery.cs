@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
-using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Orders.Logic;
 using static Provenance.Core.Logic.Text.Loc;
@@ -78,9 +77,9 @@ internal sealed partial class RunEngine
     private bool CanEdit(OrderCheckpoint saved) => !core.Activities.AnyActive && Services.ClientState.IsLoggedIn
         && Services.PlayerState.IsLoaded && core.Recovery.Owner == Services.PlayerState.ContentId && ReferenceEquals(saved, Checkpoint);
 
-    public void LoadOrder(OrderCheckpoint saved, Order replacing)
+    public void LoadOrder(OrderCheckpoint saved, OrderReplacement replacing)
     {
-        if (!CanEdit(saved) || !ReferenceEquals(replacing, plans.Order) || saved.Matches(replacing)
+        if (!CanEdit(saved) || !replacing.Matches(plans.Order) || saved.Matches(plans.Order)
             || saved.LoadOrder() is not { } order) return;
         core.Config.Order = order;
         Review = null;

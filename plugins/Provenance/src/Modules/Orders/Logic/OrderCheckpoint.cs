@@ -6,6 +6,20 @@ using Provenance.Core.Logic.Planning;
 
 namespace Provenance.Modules.Orders.Logic;
 
+/// <summary>What the player agreed to replace. The editor can change lines in place before the next frame.</summary>
+internal sealed class OrderReplacement(Order current)
+{
+    private readonly string name = current.Name;
+    private readonly List<OrderLine> lines = Favourites.CopyLines(current.Lines);
+    private readonly (int, ulong, int)[] timed = Progress(current).ToArray();
+
+    private static IEnumerable<(int, ulong, int)> Progress(Order order) => order.Lines
+        .SelectMany((line, i) => line.TimedGathered?.Select(t => (i, t.Key, t.Value)) ?? []);
+
+    internal bool Matches(Order order) => current == order && name == order.Name
+        && Favourites.SameLines(lines, order.Lines) && Progress(order).SequenceEqual(timed);
+}
+
 internal readonly record struct RecoveredStock(uint Item, long Requested, int Held, int High, int Gain, int HighGain,
     int Counted, int CountedHigh, bool MixedQuality);
 

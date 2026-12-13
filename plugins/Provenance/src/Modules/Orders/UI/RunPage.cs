@@ -8,7 +8,6 @@ using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
-using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.SavedPlaces;
@@ -25,7 +24,7 @@ namespace Provenance.Modules.Orders.UI;
 internal sealed class RunPage : Page
 {
     private readonly OrdersModule module;
-    private (OrderCheckpoint Saved, Order Current, DateTime Until)? replace;
+    private (OrderCheckpoint Saved, OrderReplacement Current, DateTime Until)? replace;
 
     public RunPage(CoreContext core, OrdersModule module) : base(core) => this.module = module;
 
@@ -104,6 +103,7 @@ internal sealed class RunPage : Page
     public override void Draw()
     {
         var review = !Context.Activities.AnyActive && (Context.Recovery.Pending != null || Runs.Checkpoint != null);
+        if (!review || replace?.Until <= DateTime.UtcNow) replace = null;
         if (Runs.Phase != RunPhase.Idle) DrawRun(review);
         else if (review) DrawRecovery();
         else DrawPreview();
@@ -176,18 +176,23 @@ internal sealed class RunPage : Page
             return;
         }
         var current = Plans.Order;
-        var armed = replace is { } ask && ReferenceEquals(saved, ask.Saved) && current == ask.Current && DateTime.UtcNow < ask.Until;
+        var armed = replace is { } ask && ReferenceEquals(saved, ask.Saved) && ask.Current.Matches(current);
         if (!current.IsEmpty)
             Ui.Wrapped(L($"Loading this order replaces \"{current.Name}\" on Plan, including any timed gathering progress."), Palette.Warn);
         if (!Ui.Button(armed ? L("Replace the order?") : L("Load the saved order"),
                 armed ? Ui.Kind.Danger : Ui.Kind.Secondary, FontAwesomeIcon.FolderOpen, id: "##loadSavedOrder")) return;
+        var replacing = new OrderReplacement(current);
         if (!current.IsEmpty && !armed)
         {
-            replace = (saved, current, DateTime.UtcNow.AddSeconds(3));
+            replace = (saved, replacing, DateTime.UtcNow.AddSeconds(3));
             return;
         }
         replace = null;
-        Services.Framework.RunOnFrameworkThread(() => Runs.LoadOrder(saved, current));
+        Services.Framework.RunOnFrameworkThread(() =>
+        {
+            try { Runs.LoadOrder(saved, replacing); }
+            catch (Exception e) { Services.Log.Error(e, "Could not load the saved order"); }
+        });
     }
 
     private void DrawAction(ActionEvidence evidence)

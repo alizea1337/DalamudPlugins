@@ -68,6 +68,25 @@ public sealed class RecoveryTests
     }
 
     [Fact]
+    public void Replacing_an_order_requires_the_unchanged_order_that_the_player_saw()
+    {
+        var current = new Order { Name = "Current" };
+        current.Add(Bow, 6);
+        current.Lines[0].TimedGathered = new() { [21] = 3 };
+        var shown = new OrderReplacement(current);
+        Assert.True(shown.Matches(current));
+        current.Name = "Edited";
+        Assert.False(shown.Matches(current));
+        current.Name = "Current";
+        current.Lines[0].Quantity++;
+        Assert.False(shown.Matches(current));
+        current.Lines[0].Quantity--;
+        Assert.False(shown.Matches(DalamudConfigJson.Reload(current)));
+        current.Lines[0].TimedGathered![21]++;
+        Assert.False(shown.Matches(current));
+    }
+
+    [Fact]
     public void Loading_a_checkpoint_gives_an_independent_order_and_never_recreates_missing_timed_credit()
     {
         var order = new Order { Name = "Imported" };

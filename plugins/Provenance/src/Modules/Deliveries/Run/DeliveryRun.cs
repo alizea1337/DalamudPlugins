@@ -619,7 +619,11 @@ internal sealed unsafe class DeliveryRun : IActivity
         awaitingButton = null;
         Services.Framework.RunOnFrameworkThread(() =>
         {
-            if (core.Recovery.StillPending(this, unsent)) core.Recovery.Confirm(this);
+            try
+            {
+                if (core.Recovery.StillPending(this, unsent)) core.Recovery.Confirm(this);
+            }
+            catch (Exception e) { Services.Log.Error(e, "Could not clear the unsent delivery"); }
         });
     }
 
