@@ -18,7 +18,7 @@ internal sealed class CompanyRun : IActivity
 
     private readonly CoreContext core;
     private readonly Action<CompanyDay> remember;
-    private readonly CompanyOfficer officer = new();
+    private readonly CompanyOfficer officer;
     private readonly CompanyPreparation preparation;
     private Phase phase;
     private ulong character;
@@ -34,6 +34,7 @@ internal sealed class CompanyRun : IActivity
     public CompanyRun(CoreContext core, Action<CompanyDay> remember)
     {
         this.core = core;
+        officer = new CompanyOfficer(core.Recovery);
         this.remember = remember;
         preparation = new CompanyPreparation(core);
     }
@@ -61,6 +62,7 @@ internal sealed class CompanyRun : IActivity
     {
         if (Active) return null;
         if (core.Activities.Blocker(this) is { } busy) return busy;
+        if (core.Recovery.Blocker is { } review) return review;
         // Provisioning missions may ask for fish, which the preparation catches: AutoHook is paused for that.
         if (OtherPlugins.StartBlocker(core.Config.GrandCompany.Provisioning ? RunWork.Fishing : RunWork.None, lookFirst: true) is { } conflict) return conflict;
         if (core.PlaceTest.Running) return L("Finish the trip on the Places page first.");

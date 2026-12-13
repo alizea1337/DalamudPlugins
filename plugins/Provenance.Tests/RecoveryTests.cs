@@ -97,4 +97,26 @@ public sealed class RecoveryTests
         Assert.False(action.SameAllowance(120));
         Assert.False(action.SameAllowance(0));
     }
+
+    [Fact]
+    public void Officer_evidence_requires_the_same_company_job_quantity_item_and_allowance()
+    {
+        var row = new PendingAction(ActionKind.Company, Bow, 3, 5, 9, 100, Source: 1, RequestJob: 8, Reset: 120);
+        Assert.Equal(RequestEvidence.Open, row.Officer(1, 120, 8, Bow, 3));
+        Assert.Equal(RequestEvidence.Changed, row.Officer(2, 120, 8, Bow, 3));
+        Assert.Equal(RequestEvidence.Changed, row.Officer(1, 120, 9, Bow, 3));
+        Assert.Equal(RequestEvidence.Changed, row.Officer(1, 120, 8, Bow + 1, 3));
+        Assert.Equal(RequestEvidence.Changed, row.Officer(1, 120, 8, Bow, 2));
+        Assert.Equal(RequestEvidence.Reset, row.Officer(1, 121, 8, Bow, 3));
+    }
+
+    [Fact]
+    public void Weekly_evidence_checks_the_count_even_if_a_rank_up_changed_the_request()
+    {
+        var action = new PendingAction(ActionKind.Delivery, Bow, 1, 5, 9, 100, Source: 1, Used: 2, Reset: 120);
+        Assert.Equal(RequestEvidence.Open, action.Client(2, true));
+        Assert.Equal(RequestEvidence.Counted, action.Client(3, false));
+        Assert.Equal(RequestEvidence.Changed, action.Client(2, false));
+        Assert.Equal(RequestEvidence.Unknown, action.Client(1, true));
+    }
 }

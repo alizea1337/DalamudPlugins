@@ -1,3 +1,4 @@
+using System.Linq;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Logic.Diagnostics;
@@ -22,6 +23,16 @@ internal sealed class DeliveriesModule : IModule, IFrameObserver
         this.core = core;
         Titles = new(core.Config);
         Planning = new DeliveryPlanning(core, Titles.Count);
+        core.Recovery.Register(ActionKind.Delivery, action =>
+        {
+            if (!Game.Deliveries.Loaded || !Game.Deliveries.Known(action.Source) || core.Plans.Catalog is not { } catalog)
+                return RequestEvidence.Unknown;
+            var data = catalog.Deliveries();
+            var client = data.Clients.FirstOrDefault(c => c.Id == action.Source);
+            if (client == null) return RequestEvidence.Unknown;
+            var week = Game.Deliveries.Week(data, client);
+            return action.Client(week.Used, week.Requests.Any(request => request?.Item.ItemId == action.Item));
+        });
         Loop = new DeliveryRun(core, this);
         ReportSection = new DeliveriesReport(core, this);
         CompactView = new DeliveryCompact(core, this);

@@ -1640,6 +1640,7 @@
  "Open Custom Deliveries in Timers to check the request.": "Öffne die Sonderaufträge im Zeitgeber, um die Anfrage zu prüfen.",
  "Check the result in game. Clearing this notice does not repeat the action.": "Prüfe das Ergebnis im Spiel. Das Schließen dieses Hinweises wiederholt die Aktion nicht.",
  "I checked the result": "Ich habe das Ergebnis geprüft",
+ "Couldn’t save this action. Check the Run page before trying again.": "Diese Aktion konnte nicht gespeichert werden. Prüfe vor einem neuen Versuch die Seite Lauf.",
  "Limits for a run": "Grenzen für einen Lauf",
  "Links put the character down away from the way {0} times; stopped at {1}.": "Verbindungen haben den Charakter {0}-mal abseits des Weges abgesetzt; bei {1} gestoppt.",
  "Live · Title not yet earned ({0} deliveries needed, count unknown)": "Live · Titel noch nicht erworben ({0} Lieferungen nötig, Anzahl unbekannt)",

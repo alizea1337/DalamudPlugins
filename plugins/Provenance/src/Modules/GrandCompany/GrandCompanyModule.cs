@@ -21,6 +21,12 @@ internal sealed class GrandCompanyModule : IModule, IFrameObserver, IClassExperi
     public GrandCompanyModule(CoreContext core)
     {
         this.core = core;
+        core.Recovery.Register(ActionKind.Company, action =>
+        {
+            if (CompanyMissions.Read() is not { } day) return RequestEvidence.Unknown;
+            var row = day.Requests.FirstOrDefault(r => r.JobId == action.RequestJob);
+            return action.Officer(day.Company, day.Reset.ToUnixTimeSeconds(), row?.JobId ?? 0, row?.ItemId ?? 0, row?.Quantity ?? 0);
+        });
         Run = new CompanyRun(core, Remember);
         Page = new CompanyPage(core, this);
     }

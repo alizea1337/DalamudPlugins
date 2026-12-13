@@ -19,6 +19,10 @@ namespace Provenance.Modules.GrandCompany.Game;
 /// <summary>A visit to the character's own personnel officer. All methods run on the framework thread.</summary>
 internal sealed unsafe partial class CompanyOfficer
 {
+    private readonly ActionReview review;
+
+    public CompanyOfficer(ActionReview review) => this.review = review;
+
     private enum Step
     {
         Idle, Travel, Talk, Menu, Board, Ready, Tab, Row, Request, Options, Filled, Reward, Verify,
@@ -164,6 +168,7 @@ internal sealed unsafe partial class CompanyOfficer
         ReleaseHold();
         actor = 0;
         boardId = 0;
+        if (cap) review.Confirm(this); // The officer's loss warning was declined.
         Enter(cap ? Step.Limit : Step.Closed, cap ? L("Spend some company seals, then resume.") : L("Left the personnel officer"));
     }
 

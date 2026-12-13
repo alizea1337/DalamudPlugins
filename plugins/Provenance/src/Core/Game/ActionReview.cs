@@ -6,7 +6,6 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game;
 
-internal enum RequestEvidence { Unknown, Open, Changed, Counted, Reset }
 internal sealed record ActionEvidence(PendingAction Action, int Held, uint Job, RequestEvidence Request);
 
 /// <summary>Save before the action. Only its worker may confirm it in this session. After reload the player decides.</summary>
@@ -24,6 +23,8 @@ internal sealed class ActionReview(CoreContext core) : IFrameObserver
     public PendingAction? Pending => Journal.For(Owner);
     public ActionEvidence? Evidence { get; private set; }
     public string? Blocker => Pending != null ? L("Check the last purchase or hand-in on the Run page first.") : null;
+
+    public static string CouldNotRecord => L("Couldn’t save this action. Check the Run page before trying again.");
 
     public void Register(ActionKind kind, Func<PendingAction, RequestEvidence> read) => readers.Add(kind, read);
 

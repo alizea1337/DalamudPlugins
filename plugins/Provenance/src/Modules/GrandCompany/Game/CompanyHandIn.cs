@@ -14,6 +14,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Text;
+using Provenance.Core.Logic.Run;
 using Provenance.Modules.GrandCompany.Data;
 using Provenance.Modules.GrandCompany.Logic;
 using static Provenance.Core.Logic.Text.Loc;
@@ -161,6 +162,7 @@ internal sealed unsafe partial class CompanyOfficer
                 // Even a list arriving just before the officer timeout gets its one balance wait.
                 if (!waiting && submitted.WaitingForSeals) deadline = deadline.AddSeconds(2);
                 if (Receipt == null) return;
+                review.Confirm(this);
                 ReleaseHold();
                 Enter(Step.Delivered, L($"Delivered {itemName}"));
                 break;
@@ -302,6 +304,12 @@ internal sealed unsafe partial class CompanyOfficer
         if (result == SealCheck.Full) { SealsToSpend = spend; cap = true; Leave(); return; }
         var button = ((AddonGrandCompanySupplyReward*)reward)->DeliverButton;
         if (!Interact.ButtonReady(button)) return;
+        if (!review.Record(this, ActionKind.Company, expected.ItemId, expected.Quantity, before,
+                highQuality: hq, client: company, job: expected.JobId, reset: allowance.ToUnixTimeSeconds()))
+        {
+            Fail(ActionReview.CouldNotRecord);
+            return;
+        }
         submitted = new(expected, hq, before, balance.Value.Held, bonus);
         button->ClickAddonButton(reward);
         Enter(Step.Verify, L($"Waiting for the officer to confirm {itemName}"));

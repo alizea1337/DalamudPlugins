@@ -164,6 +164,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     {
         if (Active) return null;
         if (core.Activities.Blocker(this) is { } busy) return busy;
+        if (core.Recovery.Blocker is { } review) return review;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } inTheWay) return inTheWay;
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer == null) return L("Log in first.");
         if (Navigator.CantMove is { } cantMove) return cantMove;
@@ -786,8 +787,16 @@ internal sealed unsafe class DeliveryRun : IActivity
 
             case Visit.Fill:
                 Status = L($"Handing {Catalog!.ItemName(d.Request.Item.ItemId)} to {client.Name}");
-                if (ItemRequest.HandOver())
+                if (ItemRequest.CanHandOver)
                 {
+                    var item = d.Request.Item.ItemId;
+                    if (!core.Recovery.Record(this, ActionKind.Delivery, item, 1, GameState.Collectables(item).Count,
+                            client: client.Id, used: usedBefore, reset: DeliveryPick.GuaranteeEpoch + (Deliver.WeekNumber + 1) * DeliveryPick.Week))
+                    {
+                        Finish(ActionReview.CouldNotRecord, true);
+                        return;
+                    }
+                    if (!ItemRequest.HandOver()) { core.Recovery.Confirm(this); Wait(0.3); return; }
                     handedAt = RunNow;
                     deadline = RunNow.AddSeconds(30);
                     visit = Visit.After;
@@ -958,7 +967,7 @@ internal sealed unsafe class DeliveryRun : IActivity
                 case QuestionAnswer.Unclickable: FailVisit(Questions.UnclickableReason + "."); return;
             }
             if (allowLoss) Log(L($"{client.Name}: accepted the scrip cap warning."), false);
-            else { FailVisit(L("the scrips would go over the cap, so no more for them.")); Wait(1); return; }
+            else { core.Recovery.Confirm(this); FailVisit(L("the scrips would go over the cap, so no more for them.")); Wait(1); return; }
             Wait(1);
             return;
         }
@@ -1001,6 +1010,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         var usedNow = Deliver.Used(client.Id);
         if (usedNow > usedBefore)
         {
+            core.Recovery.Confirm(this);
             module.Titles.ConfirmedHandIn(client, usedBefore, usedNow);
             Delivered++;
             deliveredThisRound++;
