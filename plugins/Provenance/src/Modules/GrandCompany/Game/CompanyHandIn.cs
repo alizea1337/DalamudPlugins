@@ -32,6 +32,8 @@ internal sealed unsafe partial class CompanyOfficer
     private InventoryType bag;
     private short slot;
     private int before;
+    private CompanyHandIn? submitted;
+    public CompanyReceipt? Receipt { get; private set; }
     private bool hq, answeredQuality, safeCopies;
 
     public static int HandInQuantity(uint itemId) => Stock(itemId).LargestStack;
@@ -89,6 +91,8 @@ internal sealed unsafe partial class CompanyOfficer
         allowance = day.Reset;
         itemName = Services.Data.GetExcelSheet<Item>().GetRowOrDefault(request.ItemId)?.Name.ExtractText() ?? "";
         if (itemName.Length == 0) { Fail(L("Couldn't read the requested item's name from the game.")); return; }
+        submitted = null;
+        Receipt = null;
         hq = highQuality;
         slot = -1;
         answeredQuality = false;
@@ -151,7 +155,9 @@ internal sealed unsafe partial class CompanyOfficer
                 var day = ReadBoard();
                 if (day == null) return;
                 if (day.Company != company || day.Reset != allowance) { Fail(L("The officer's delivery list changed.")); return; }
-                if (day.Requests.Any(r => r.JobId == request.JobId) || GameState.BagCount(request.ItemId, hq) > before - request.Quantity) return;
+                if (submitted == null || InventoryManager.Instance() == null) return;
+                Receipt = submitted.Verify(day, GameState.BagCount(request.ItemId, hq), CompanyMissions.SealBalance()?.Held, Environment.TickCount64);
+                if (Receipt == null) return;
                 ReleaseHold();
                 Enter(Step.Delivered, L($"Delivered {itemName}"));
                 break;
@@ -286,11 +292,14 @@ internal sealed unsafe partial class CompanyOfficer
         var reward = Interact.Ready(RewardWindow);
         if (reward == null) return;
         if (!RewardMatches(reward)) { Fail(L("The reward window names a different item.")); return; }
-        var (result, spend) = CompanyHandover.CheckSeals(expected, hq, Number(reward, 9) ?? 0, SealBonus(), CompanyMissions.SealRoom());
-        if (result == SealCheck.Unknown) { Fail(L("Couldn't verify the officer's seal reward and your available space.")); return; }
+        var balance = CompanyMissions.SealBalance();
+        var bonus = SealBonus();
+        var (result, spend) = CompanyHandover.CheckSeals(expected, hq, Number(reward, 9) ?? 0, bonus, balance?.Room);
+        if (result == SealCheck.Unknown || balance == null) { Fail(L("Couldn't verify the officer's seal reward and your available space.")); return; }
         if (result == SealCheck.Full) { SealsToSpend = spend; cap = true; Leave(); return; }
         var button = ((AddonGrandCompanySupplyReward*)reward)->DeliverButton;
         if (!Interact.ButtonReady(button)) return;
+        submitted = new(expected, hq, before, balance.Value.Held, bonus, Environment.TickCount64 + 2000);
         button->ClickAddonButton(reward);
         Enter(Step.Verify, L($"Waiting for the officer to confirm {itemName}"));
     }

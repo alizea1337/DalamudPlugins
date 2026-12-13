@@ -79,8 +79,9 @@ internal static unsafe class CompanyMissions
             Services.PlayerState.ContentId, addon->Id, framework->FrameCounter, Environment.TickCount64);
     }
 
-    /// <summary>How many company seals this character can receive before reaching the current rank's limit.</summary>
-    public static uint? SealRoom()
+    public static uint? SealRoom() => SealBalance()?.Room;
+
+    public static (uint Held, uint Room)? SealBalance()
     {
         var company = CurrentCompany;
         if (company == 0) return null;
@@ -88,6 +89,6 @@ internal static unsafe class CompanyMissions
         if (inventory == null) return null;
         var cap = inventory->GetMaxCompanySeals(company);
         var held = inventory->GetCompanySeals(company);
-        return cap > 0 && held <= cap ? cap - held : null;
+        return cap > 0 && held <= cap ? (held, cap - held) : null;
     }
 }

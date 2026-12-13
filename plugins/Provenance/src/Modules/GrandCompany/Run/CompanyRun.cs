@@ -48,6 +48,7 @@ internal sealed class CompanyRun : IActivity
     public string? StatusLine => Status;
     public string? Problem { get; private set; }
     public int Delivered { get; private set; }
+    public CompanyReceipt? LastReceipt { get; private set; }
     public int Total => plan?.Requests.Count ?? 0;
     /// <summary>The supply and provisioning requests the run hands in, in its order.</summary>
     public IReadOnlyList<CompanyRequest> Requests => plan?.Pending ?? [];
@@ -79,6 +80,7 @@ internal sealed class CompanyRun : IActivity
         prepared = false;
         Paused = Pausing = false;
         Delivered = 0;
+        LastReceipt = null;
         Problem = preparationProblem = stopAfterPause = null;
         loadingBy = default;
         started = DateTime.UtcNow;
@@ -160,9 +162,12 @@ internal sealed class CompanyRun : IActivity
                         PauseAtCounter(amount == 1 ? L($"Spend at least {amount:N0} company seal, then resume.") : L($"Spend at least {amount:N0} company seals, then resume."));
                     else PauseAtCounter(L("Spend company seals, then resume to hand in this request."));
                 }
-                else if (officer.Delivered)
+                else if (officer.Delivered && officer.Receipt is { } receipt)
                 {
-                    plan!.Confirm(plan.Pending[0].JobId);
+                    plan!.Confirm(receipt.Request.JobId);
+                    LastReceipt = receipt;
+                    Note($"Hand-in confirmed: job {receipt.Request.JobId}, item {receipt.Request.ItemId} x{receipt.Request.Quantity}, "
+                        + $"HQ {receipt.HighQuality}, seal gain {receipt.Seals?.ToString() ?? "unconfirmed"}.");
                     Delivered++;
                     if (Pausing) FinishPause();
                     else ReadAtCounter();

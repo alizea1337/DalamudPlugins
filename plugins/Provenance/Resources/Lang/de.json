@@ -2572,6 +2572,8 @@
  "Save HQ items when normal quality is available": "HQ-Gegenstände aufheben, wenn normale Qualität verfügbar ist",
  "Hand in what fits": "Abgeben, was ins Siegellimit passt",
  "Try other ready requests before pausing at the seal limit.": "Gib erst andere fertige Anfragen ab, bevor du am Siegellimit pausierst.",
+ "Last hand-in • {0} × {1} • {2:N0} seals received": "Letzte Abgabe • {0} × {1} • {2:N0} Siegel erhalten",
+ "Last hand-in • {0} × {1} • Seal gain unconfirmed": "Letzte Abgabe • {0} × {1} • Erhaltene Siegel unbestätigt",
  "Supply and Provisioning": "Beschaffung und Verpflegung",
  "Supply missions": "Beschaffungsmissionen",
  "Swimming shadows first: {0}.": "Zuerst Schwimmende Schatten: {0}.",

@@ -119,4 +119,40 @@ public class CompanyPlannerTests
         Assert.Equal(rows, unknown.Select(f => f.Estimate.Request));
         Assert.All(unknown, f => Assert.Null(f.RoomAfter));
     }
+
+    [Fact]
+    public void Neither_seals_nor_a_stale_row_alone_confirms_a_hand_in()
+    {
+        var proof = new CompanyHandIn(Carpenter, true, 3, 500, 10, 2000);
+        Assert.Null(proof.Verify(Day(Carpenter), 2, 1160, 2500));
+        Assert.Null(proof.Verify(Day(), 3, 1160, 2500));
+        Assert.Null(proof.Verify(Day(), 2, 500, 1999));
+        Assert.Equal(660u, proof.Verify(Day(), 2, 1160, 1999)?.Seals);
+        Assert.True(proof.Verify(Day(), 2, 1160, 1999)?.HighQuality);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(500)]
+    [InlineData(600)]
+    [InlineData(1101)]
+    public void A_late_or_unrelated_seal_change_yields_an_unconfirmed_payout_without_retrying(int held)
+    {
+        var proof = new CompanyHandIn(Carpenter, true, 1, 500, 0, 2000);
+        var receipt = proof.Verify(Day(), 0, (uint)held, 2000);
+        Assert.NotNull(receipt);
+        Assert.Null(receipt.Seals);
+        var plan = new CompanyPlan(Day(Carpenter), All, _ => Learning);
+        plan.Confirm(receipt.Request.JobId);
+        Assert.Equal(CompanyStep.Done, plan.Next(Day(Carpenter), _ => 99, false).Step);
+    }
+
+    [Theory]
+    [InlineData(225)]
+    [InlineData(226)]
+    public void Both_roundings_of_the_allowance_are_valid_receipts(int change)
+    {
+        var proof = new CompanyHandIn(Carpenter with { Seals = 205 }, false, 1, 500, 10, 2000);
+        Assert.Equal((uint)change, proof.Verify(Day(), 0, 500u + (uint)change, 1000)?.Seals);
+    }
 }

@@ -68,6 +68,15 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
             using (Ui.F.Strong.Push()) Ui.Text(Run.Active ? L("Expedition") : L("Last expedition"));
             Ui.Wrapped(Run.Status, Run.Problem != null || Run.Paused ? Palette.Warn : Palette.Text);
             if (Run.Total > 0 && Run.Active) Ui.Muted(L($"{Run.Delivered} handed in this run"));
+            if (Run.LastReceipt is { } receipt && Plans.Catalog is { } catalog)
+            {
+                var item = catalog.ItemName(receipt.Request.ItemId) + (receipt.HighQuality ? " HQ" : "");
+                var count = receipt.Request.Quantity;
+                Ui.Wrapped(receipt.Seals is { } seals
+                    ? L($"Last hand-in • {count} × {item} • {seals:N0} seals received")
+                    : L($"Last hand-in • {count} × {item} • Seal gain unconfirmed"),
+                    receipt.Seals == null ? Palette.Warn : Palette.TextMuted);
+            }
             Ui.EndCard();
         }
         DrawRequests(width);

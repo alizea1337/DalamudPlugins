@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 namespace Provenance.Modules.GrandCompany.Logic;
 
@@ -25,6 +26,26 @@ internal readonly record struct CompanyStock(int NormalQuality, int HighQuality,
     public CompanyStock Add(int count, bool highQuality) => highQuality
         ? this with { HighQuality = HighQuality + count, LargestHighStack = Math.Max(LargestHighStack, count) }
         : this with { NormalQuality = NormalQuality + count, LargestNormalStack = Math.Max(LargestNormalStack, count) };
+}
+
+internal sealed record CompanyReceipt(CompanyRequest Request, bool HighQuality, uint? Seals, CompanyDay Day);
+
+/// <summary>Track the exact stack and seal balance across the one Deliver click.</summary>
+internal sealed record CompanyHandIn(CompanyRequest Request, bool HighQuality, int Before, uint HeldBefore,
+    int Bonus, long ReceiptBy)
+{
+    public CompanyReceipt? Verify(CompanyDay day, int inBags, uint? held, long milliseconds)
+    {
+        if (day.Requests.Any(r => r.JobId == Request.JobId) || inBags > Before - Request.Quantity) return null;
+        if (held > HeldBefore && CompanyHandover.Payout(Request, HighQuality, Bonus) is { } expected)
+        {
+            var change = held.Value - HeldBefore;
+            if (change == expected.Truncated || change == expected.Rounded)
+                return new(Request, HighQuality, change, day);
+        }
+        // The officer and bags already agree. A late balance can only affect the receipt.
+        return milliseconds < ReceiptBy ? null : new(Request, HighQuality, null, day);
+    }
 }
 
 internal static class CompanyHandover
