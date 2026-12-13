@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Orders.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -28,14 +29,20 @@ internal sealed partial class RunEngine
         if (!ReferenceEquals(previous, Checkpoint)) return L("Review the interrupted order on the Run page first.");
         if (previous == null)
         {
-            core.Config.InterruptedOrders[owner] = OrderCheckpoint.Capture(plans.Order, start.All, start.Hq, start.Retainers,
+            var saved = OrderCheckpoint.Capture(plans.Order, start.All, start.Hq, start.Retainers,
                 start.Saddlebag, GameState.CurrentJob, DateTime.UtcNow);
+            saved.Timed = CurrentTimed(owner);
+            core.Config.InterruptedOrders[owner] = saved;
             core.Config.Save();
         }
         checkpointOwner = owner;
         Review = null;
         return null;
     }
+
+    private Dictionary<uint, long> CurrentTimed(ulong owner) =>
+        OrderCheckpoint.TimedFor(plans.Order, owner, id =>
+            !core.Config.Stock.CountFinishedItems && plans.Plan[id]?.Supply == Supply.GatherTimed);
 
     private void EndCheckpoint(bool problem)
     {
@@ -64,7 +71,7 @@ internal sealed partial class RunEngine
         var countedHigh = new Dictionary<uint, int>();
         var counted = Stock.Snapshot(core.Config, countedHigh);
         return new(saved, saved.Compare(now.All, now.Hq, now.Retainers, counted, countedHigh), GameState.CurrentJob,
-            core.Config.Security.MaxGilPerRun, PlanService.SettingsOf(core.Config));
+            core.Config.Security.MaxGilPerRun, PlanService.SettingsOf(core.Config), CurrentTimed(core.Recovery.Owner));
     }
 
     public void Forget(OrderCheckpoint saved)

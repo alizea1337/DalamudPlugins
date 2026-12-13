@@ -46,6 +46,8 @@ internal sealed partial class RunEngine
             return;
         }
         if (!timedOrderGathering.ObserveSlot(item, BagNq)) return;
+        if (checkpointOwner == timedOrderGathering.Character && Checkpoint is { } saved)
+            saved.Timed = CurrentTimed(checkpointOwner);
         core.Config.Save();
         plans.Invalidate();
     }

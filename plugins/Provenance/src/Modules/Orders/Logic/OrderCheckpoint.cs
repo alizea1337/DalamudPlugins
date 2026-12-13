@@ -9,13 +9,21 @@ namespace Provenance.Modules.Orders.Logic;
 internal readonly record struct RecoveredStock(uint Item, long Requested, int Held, int High, int Gain, int HighGain,
     int Counted, int CountedHigh);
 
-internal sealed record RecoveryPreview(OrderCheckpoint Saved, RecoveredStock[] Items, uint Job, int Budget, PlanningSettings Settings)
+internal sealed record RecoveryPreview(OrderCheckpoint Saved, RecoveredStock[] Items, uint Job, int Budget, PlanningSettings Settings,
+    Dictionary<uint, long> Timed)
 {
+    // Timed Make More uses saved slot credit, even for items that have since left the bags.
+    // Reject a reloaded favourite with lost credit, or gains the interrupted run never confirmed.
+    internal bool TimedVerified => Saved.Timed.Count == Timed.Count
+        && Timed.All(t => Saved.Timed.TryGetValue(t.Key, out var saved) && t.Value == saved)
+        && Items.All(i => !Timed.TryGetValue(i.Item, out var earned) || earned >= Math.Min(i.Gain, i.Requested));
+
     // Planner caps each gain at the amount visible under the selected stock sources.
-    internal bool CanResume => Settings.StockInventory && Items.All(i => i.Gain <= i.Counted && i.HighGain <= i.CountedHigh);
+    internal bool CanResume => TimedVerified && Settings.StockInventory
+        && Items.All(i => i.Gain <= i.Counted && i.HighGain <= i.CountedHigh);
 
     internal bool Accepts(RecoveryPreview? current, Order order) =>
-        CanResume && current != null && ReferenceEquals(Saved, current.Saved) && Saved.Matches(order)
+        CanResume && current is { CanResume: true } && ReferenceEquals(Saved, current.Saved) && Saved.Matches(order)
         && Budget == current.Budget && Job == current.Job && Settings == current.Settings && Items.SequenceEqual(current.Items);
 }
 
@@ -23,6 +31,13 @@ internal sealed record RecoveryPreview(OrderCheckpoint Saved, RecoveredStock[] I
 public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, Dictionary<uint, int> Hq,
     Dictionary<uint, int> Retainers, bool Saddlebag, uint Job, DateTime StartedUtc)
 {
+    public Dictionary<uint, long> Timed { get; set; } = new();
+
+    internal static Dictionary<uint, long> TimedFor(Order order, ulong character, Func<uint, bool> timed) =>
+        order.Lines.Where(l => l.Quantity > 0).GroupBy(l => l.ItemId)
+            .Where(g => timed(g.Key) && g.All(l => l.Mode == OrderMode.MakeMore))
+            .ToDictionary(g => g.Key, g => g.Sum(l => (long)(l.TimedGathered?.GetValueOrDefault(character) ?? 0)));
+
     internal static OrderCheckpoint Capture(Order order, IReadOnlyDictionary<uint, int> all, IReadOnlyDictionary<uint, int> hq,
         IReadOnlyDictionary<uint, int> retainers, bool saddlebag, uint job, DateTime startedUtc)
     {

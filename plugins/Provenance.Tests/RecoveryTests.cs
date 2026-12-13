@@ -129,7 +129,7 @@ public sealed class RecoveryTests
         var hq = new Dictionary<uint, int>();
         var retainers = new Dictionary<uint, int>();
         var checkpoint = OrderCheckpoint.Capture(order, all, hq, retainers, false, 8, DateTime.UnixEpoch);
-        var reviewed = new RecoveryPreview(checkpoint, checkpoint.Compare(all, hq, retainers, all, hq), 8, 1000, new() { StockInventory = true });
+        var reviewed = new RecoveryPreview(checkpoint, checkpoint.Compare(all, hq, retainers, all, hq), 8, 1000, new() { StockInventory = true }, new());
         Assert.True(reviewed.Accepts(reviewed with { }, order));
         Assert.False(reviewed.Accepts(null, order));
         Assert.False(reviewed.Accepts(reviewed with { Budget = 0 }, order));
@@ -168,7 +168,7 @@ public sealed class RecoveryTests
         var empty = new Dictionary<uint, int>();
         var all = new Dictionary<uint, int> { [Bow] = 5 };
         var checkpoint = OrderCheckpoint.Capture(order, empty, empty, empty, true, 8, DateTime.UnixEpoch);
-        var off = new RecoveryPreview(checkpoint, checkpoint.Compare(all, empty, empty, empty, empty), 8, 1000, new());
+        var off = new RecoveryPreview(checkpoint, checkpoint.Compare(all, empty, empty, empty, empty), 8, 1000, new(), new());
         Assert.False(off.CanResume);
         Assert.False(off.Accepts(off, order));
         var on = off with { Settings = new() { StockInventory = true } };
@@ -178,5 +178,33 @@ public sealed class RecoveryTests
         Assert.False(visible.Accepts(on, order));
         Assert.False((on with { Items = checkpoint.Compare(all, all, empty, all, empty) }).CanResume);
         Assert.False((off with { Items = checkpoint.Compare(all, empty, empty, all, empty) }).CanResume);
+    }
+
+    [Fact]
+    public void A_reloaded_favourite_must_not_replay_timed_gathering_after_losing_this_characters_credit()
+    {
+        var order = new Order();
+        order.Add(Bow, 5, hq: false, source: SourcePreference.Gather);
+        var empty = new Dictionary<uint, int>();
+        var all = new Dictionary<uint, int> { [Bow] = 3 };
+        var checkpoint = OrderCheckpoint.Capture(order, empty, empty, empty, false, 16, DateTime.UnixEpoch);
+        var settings = new PlanningSettings { StockInventory = true };
+        var held = checkpoint.Compare(all, empty, empty, all, empty);
+
+        Dictionary<uint, long> Current() => OrderCheckpoint.TimedFor(order, 21, _ => true);
+        checkpoint.Timed = Current();
+        // Bags changed just before a crash, but no confirmed slot credit reached the save.
+        Assert.False(new RecoveryPreview(checkpoint, held, 16, 0, settings, Current()).CanResume);
+
+        order.Lines[0].TimedGathered = new() { [21] = 3, [44] = 2 };
+        checkpoint.Timed = Current();
+        var reviewed = new RecoveryPreview(checkpoint, held, 16, 0, settings, Current());
+        Assert.True(reviewed.Accepts(reviewed, order));
+        order.Lines[0].TimedGathered = new() { [44] = 3 };
+        var reloaded = reviewed with { Timed = Current() };
+        Assert.False(reloaded.CanResume);
+        Assert.False(reviewed.Accepts(reloaded, order));
+        // Even if those three have since left the bags, the planner still needs the original slot credit.
+        Assert.False((reloaded with { Items = checkpoint.Compare(empty, empty, empty, empty, empty) }).CanResume);
     }
 }
