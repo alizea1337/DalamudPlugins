@@ -66,6 +66,7 @@ public sealed class PathFollower
         // pushed sideways by an obstacle. Check each pass through that area
         // separately, as a ramp can cross it again on a different floor.
         var range = 2 * reach;
+        var height = GroundSettings.Game.AgentHeight;
         for (var i = 0; i < lines.Count;)
         {
             // Only the nearest point of this pass counts. A sample further
@@ -77,9 +78,11 @@ public sealed class PathFollower
                 var here = ToSegment(at, from, to);
                 if (Flat(here - at).LengthSquared() < Flat(nearest - at).LengthSquared()) nearest = here;
             }
-            while (i < lines.Count && lines[i].From == lines[i - 1].To && Length(lines[i].From - at) <= range);
+            // A tight switchback can reach the next floor without leaving the circle.
+            while (i < lines.Count && lines[i].From == lines[i - 1].To
+                && Length(lines[i].From - at) <= range && MathF.Abs(lines[i].From.Y - nearest.Y) < height);
 
-            if (Length(nearest - at) <= range && MathF.Abs(at.Y - nearest.Y) < GroundSettings.Game.AgentHeight) return true;
+            if (Length(nearest - at) <= range && MathF.Abs(at.Y - nearest.Y) < height) return true;
         }
         return false;
     }

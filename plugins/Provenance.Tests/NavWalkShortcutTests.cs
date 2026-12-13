@@ -1428,6 +1428,22 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
+    [InlineData(false, 0, 4, true)]
+    [InlineData(true, 0, 4, true)]
+    [InlineData(false, .5f, 0, true)]
+    [InlineData(true, .5f, 0, true)]
+    [InlineData(false, 0, 2, false)]
+    [InlineData(true, .5f, 2, false)]
+    public void ATightSwitchbackCanReturnOnAnotherFloorWithoutLeavingReach(bool reverse, float z, float y, bool blocks)
+    {
+        Vector3[] ramp = [new(-10, 0, 0), new(.8f, 0, 0), new(.8f, 4, .5f), new(-10, 4, .5f)];
+        if (reverse) Array.Reverse(ramp);
+        var leg = new TripLeg(LegKind.Walk, ramp) { ShortcutLines = ramp.Zip(ramp.Skip(1)).ToArray() };
+        var plan = new TripPlan([leg], false, "", null);
+        Assert.Equal(blocks, BlockedByPost(OnFoot(ramp[0], ramp[^1]), plan, new Vector3(0, y, z)));
+    }
+
+    [Theory]
     [InlineData(0, false)]
     [InlineData(3, true)]
     [InlineData(.5f, false)]
