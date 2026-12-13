@@ -1172,14 +1172,44 @@ public class NavRiddenTurnTests
         }
     }
 
+    [Fact]
+    public void OneSlowFrameBetweenBendsCannotPullTheNextFullStrideAcrossTheStep()
+    {
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(false, false, false, 16, degrees: 39.9f, gap: 2.4f);
+        Assert.Contains(2, Assert.Single(plan.Legs).ShortcutBends);
+        var rider = RideWithFrameDrop(request, plan, 16, 60, .5f, exact: false, drop: .072);
+        Assert.InRange(Stops(rider, request.To).Count, 0, 2); // At most one stop for each blocked bend.
+    }
+
+    [Theory]
+    [InlineData(60, .5f, .7f, .09)]
+    [InlineData(120, .5f, .65f, .1)]
+    [InlineData(120, .4f, .8f, .1)]
+    [InlineData(120, .05f, 1.02f, .1)]
+    [InlineData(224, .61f, .65f, .1)]
+    public void AFrameSpikeOnAFastRideKeepsTheLastFullStrideInsideTheTightTurn(int fps, float gap, float fromBend, double drop)
+    {
+        foreach (var reverse in new[] { false, true })
+        {
+            var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, reverse, 16, degrees: 39.9f, gap: gap);
+            Assert.Contains(2, Assert.Single(plan.Legs).ShortcutBends);
+            RideWithFrameDrop(request, plan, 16, fps, fromBend, exact: true, drop: drop);
+        }
+    }
+
     private static Rider RideWithFrameDrop(TripRequest request, TripPlan plan, int speed, int fps, float atGap, bool exact,
         double drop = 1.0 / 15)
     {
-        var leg = Assert.Single(plan.Legs);
+        var bend = Assert.Single(plan.Legs).Points[1];
+        return RideWithFrameDrop(request, plan, speed, fps, at => Vector3.Distance(at, bend) < atGap, exact, drop);
+    }
+
+    private static Rider RideWithFrameDrop(TripRequest request, TripPlan plan, int speed, int fps, Func<Vector3, bool> due, bool exact, double drop)
+    {
         var changed = false;
         double FrameTime(int i, Vector3 at)
         {
-            if (changed || Vector3.Distance(at, leg.Points[1]) >= atGap) return 1.0 / fps;
+            if (changed || !due(at)) return 1.0 / fps;
             changed = true;
             return drop;
         }
@@ -1213,17 +1243,10 @@ public class NavRiddenTurnTests
     public void OneLateUpdateBeforeAClearBendDoesNotForceAStandingTurn(int fps)
     {
         var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, true, false, 16);
-        foreach (var milliseconds in new[] { 69, 72, 85 })
+        foreach (var milliseconds in new[] { 69, 72, 85, 100 })
         for (var at = 8; at <= 13; at++)
         {
-            var hitch = false;
-            var rider = CheckedRide(request, plan, 16, fps, frameTime: (_, position) =>
-            {
-                if (hitch || position.Z < at) return 1d / fps;
-                hitch = true;
-                return milliseconds / 1000d;
-            });
-            Assert.True(hitch);
+            var rider = RideWithFrameDrop(request, plan, 16, fps, position => position.Z >= at, exact: true, drop: milliseconds / 1000d);
             Assert.Empty(Stops(rider, request.To));
         }
     }
