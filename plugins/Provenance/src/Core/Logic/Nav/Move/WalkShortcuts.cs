@@ -279,23 +279,30 @@ internal static class WalkShortcuts
     {
         const float step = .5f;
         var pieces = (int)MathF.Ceiling(Vector3.Distance(from, to) / step);
-        // A missing sample must not discard the rest of the walk or draw a
-        // chord through a different floor. Read up to that gap from the far end.
-        var reached = Trace(from, to, pieces);
-        if (reached < pieces) Trace(to, from, pieces - reached);
+        // Skip isolated missing samples without drawing chords across them.
+        // After two misses the last height is too far back. Trace from the far end.
+        var gap = Trace(from, to, pieces);
+        if (gap < pieces) Trace(to, from, pieces - gap);
 
         int Trace(Vector3 start, Vector3 end, int stop)
         {
             var previous = start;
+            var missing = false;
             for (var i = 1; i < stop; i++)
             {
                 cancel.ThrowIfCancellationRequested();
                 var sample = Vector3.Lerp(start, end, i / (float)pieces) with { Y = previous.Y };
-                if (maps.WallDistance(sample, step) is not { } floor) return i;
-                lines.Add((previous, floor.At));
+                if (maps.WallDistance(sample, step) is not { } floor)
+                {
+                    if (missing) return i;
+                    missing = true;
+                    continue;
+                }
+                if (!missing) lines.Add((previous, floor.At));
                 previous = floor.At;
+                missing = false;
             }
-            if (stop == pieces) lines.Add((previous, end));
+            if (stop == pieces && !missing) lines.Add((previous, end));
             return stop;
         }
     }

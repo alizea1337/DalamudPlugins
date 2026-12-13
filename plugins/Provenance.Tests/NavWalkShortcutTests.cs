@@ -918,7 +918,11 @@ public class NavWalkShortcutTests
     [InlineData(-4, 8)]
     [InlineData(4, 15)]
     [InlineData(-4, 15)]
-    public void ARejectedCurveReadDoesNotMoveTheSnagToAnotherDeckAtTheHeightOfTheEnds(float height, float missingZ = 0)
+    [InlineData(4, 8, 22)]
+    [InlineData(-4, 8, 22)]
+    [InlineData(4, 8, 8.5f)]
+    [InlineData(-4, 8, 8.5f)]
+    public void ARejectedCurveReadDoesNotMoveTheSnagToAnotherDeckAtTheHeightOfTheEnds(float height, float missingZ = 0, float secondGap = 0)
     {
         var scene = new ZoneScene.Builder();
         var slope = scene.Mesh([new(0, -height / 2, 0), new(30, -height / 2, 0), new(30, height, 15), new(0, height, 15),
@@ -930,7 +934,7 @@ public class NavWalkShortcutTests
         {
             Given = new GroundPath(PathEnd.Complete, around),
             RejectCurves = true,
-            MissingFloor = p => MathF.Abs(p.Z - missingZ) < .1f,
+            MissingFloor = p => MathF.Abs(p.Z - missingZ) < .1f || MathF.Abs(p.Z - secondGap) < .1f,
         };
         var request = OnFoot(around[0], around[^1]);
         var plan = Plan(maps, request, TripVariation.ExactMode);
