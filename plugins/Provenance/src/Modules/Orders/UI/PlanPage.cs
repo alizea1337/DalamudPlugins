@@ -252,29 +252,47 @@ internal sealed partial class PlanPage : Page
 
     private static string CraftCount(int crafts) => crafts == 1 ? L("1 craft") : L($"{crafts} crafts");
 
+    private bool queueOpen = true;
+    private IReadOnlyList<DropdownItem>? queueChoices;
+
     private void DrawQueue()
     {
         var queue = Config.OrderQueue;
         if (Config.Favourites.Count == 0 && queue.Pending.Count == 0 && queue.Prepared == null) return;
-        if (!ImGui.CollapsingHeader(L($"Order queue ({queue.Pending.Count})") + "###orderQueue")) return;
-        Ui.Wrapped(L("After the current order finishes, the run starts the next one in this list."), Palette.TextMuted);
-        if (Config.Favourites.Count > 0 && ImGui.BeginCombo("##queueOrder", L("Add a favourite order")))
+        var s = Ui.S;
+        Ui.BeginCard();
+        using (Ui.F.Strong.Push())
+            if (Ui.LinkButton(L($"Order queue ({queue.Pending.Count})"), Palette.Text,
+                    queueOpen ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronRight, id: "##orderQueue"))
+                queueOpen = !queueOpen;
+        if (!queueOpen)
         {
-            foreach (var favourite in Config.Favourites)
-                if (ImGui.Selectable(favourite.Name + "##queue" + favourite.Id))
+            Ui.EndCard();
+            ImGui.Dummy(new Vector2(0, 8 * s));
+            return;
+        }
+        using (Ui.F.Small.Push()) Ui.Wrapped(L("After the current order finishes, the run starts the next one in this list."), Palette.TextMuted);
+        ImGui.Dummy(new Vector2(0, 4 * s));
+        if (Config.Favourites.Count > 0)
+        {
+            if (Ui.DropdownField("##queueOrder", null, L("Add a favourite order"), MathF.Min(360 * s, Ui.CardInnerWidth), FontAwesomeIcon.Star))
+                queueChoices = Config.Favourites.Select(f => new DropdownItem(f.Name,
+                    Detail: f.Lines.Count == 1 ? L("1 item") : L($"{f.Lines.Count} items"))).ToList();
+            var pick = Ui.DropdownList("##queueOrder", queueChoices, -1, "");
+            if (pick >= 0 && pick < Config.Favourites.Count)
+            {
+                var favourite = Config.Favourites[pick];
+                if (Config.Order.IsEmpty && !module.Runs.Active)
                 {
-                    if (Config.Order.IsEmpty && !module.Runs.Active)
-                    {
-                        Config.Order = favourite.ToOrder();
-                        Changed();
-                    }
-                    else
-                    {
-                        queue.Add(favourite);
-                        Config.Save();
-                    }
+                    Config.Order = favourite.ToOrder();
+                    Changed();
                 }
-            ImGui.EndCombo();
+                else
+                {
+                    queue.Add(favourite);
+                    Config.Save();
+                }
+            }
         }
         if (queue.Pending.Count > 0 && (Config.Order.IsEmpty || module.Runs.Phase == Run.RunPhase.Finished)
             && !module.Runs.Active && Ui.Button(L("Load next order"), Ui.Kind.Secondary, FontAwesomeIcon.FolderOpen,
@@ -284,17 +302,26 @@ internal sealed partial class PlanPage : Page
             Changed();
         }
         DrawSharedPreparation(queue);
+        var remove = -1;
         for (var i = 0; i < queue.Pending.Count; i++)
         {
-            if (Ui.IconButton("##dequeue" + i, FontAwesomeIcon.Times, L("Remove from the queue")))
+            var next = queue.Pending[i];
+            var lines = next.Lines.Count;
+            var at = Ui.ListRow(RowLead.Of(FontAwesomeIcon.ListOl, Palette.Accent), $"{i + 1}. {next.Name}",
+                lines == 1 ? L("1 item") : L($"{lines} items"), actions: 30 * s);
+            var index = i;
+            Ui.AtRowEnd(at, () =>
             {
-                queue.Pending.RemoveAt(i);
-                Config.Save();
-                break;
-            }
-            ImGui.SameLine();
-            Ui.Wrapped($"{i + 1}. {queue.Pending[i].Name}");
+                if (Ui.IconButton("##dequeue" + index, FontAwesomeIcon.Times, L("Remove from the queue"))) remove = index;
+            });
         }
+        if (remove >= 0)
+        {
+            queue.Pending.RemoveAt(remove);
+            Config.Save();
+        }
+        Ui.EndCard();
+        ImGui.Dummy(new Vector2(0, 8 * s));
     }
 
     private void DrawOrderHeader()
