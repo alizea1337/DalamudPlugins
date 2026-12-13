@@ -83,7 +83,11 @@ internal sealed class DiademRun : IActivity
     public string? Start()
     {
         if (Active) return BusyMessage;
-        if (core.Activities.Blocker(this) is { } busy) return busy;
+        // Like Logbook crafting, a Kupo recipe can buy ingredients through the hosted order run.
+        // Check before leaving. Redeeming vouchers alone never starts a recipe.
+        var chosenGoal = Settings.Goal;
+        var chosenRecipe = chosenGoal == DiademGoal.Fortune ? Settings.FortuneRecipe : 0;
+        if (core.Activities.Blocker(this, usesJournal: chosenRecipe != 0) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } other) return other;
         if (core.PlaceTest.Running) return L("Finish the trip on the Places page first.");
         if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0
@@ -92,9 +96,9 @@ internal sealed class DiademRun : IActivity
         if (Fisher.GearInUse || core.Angler.Active || core.Activities.All.Any(a => a.ReelingIn)) return L("Put away your fishing gear first.");
         if (core.Plans.Catalog is not { } catalog) return L("The game data is still loading.");
         if (Navigator.CantMove is { } cantMove) return cantMove;
-        if (Settings.Goal == DiademGoal.Shopping && buyer.Settle() is { } receipt) return receipt;
-        if (Settings.Goal == DiademGoal.Shopping && Settings.Shopping.Count == 0) return L("Add an item to your shopping list first.");
-        goal = Settings.Goal;
+        if (chosenGoal == DiademGoal.Shopping && buyer.Settle() is { } receipt) return receipt;
+        if (chosenGoal == DiademGoal.Shopping && Settings.Shopping.Count == 0) return L("Add an item to your shopping list first.");
+        goal = chosenGoal;
         selectedItem = Settings.GatherItem;
         target = DiademGatherer.Targets(catalog).FirstOrDefault(t => t.ItemId == selectedItem);
         if (goal == DiademGoal.Gather && target == null) return L("Choose an item to gather first.");
@@ -109,7 +113,7 @@ internal sealed class DiademRun : IActivity
         character = Services.PlayerState.ContentId;
         goalCount = Math.Clamp(Settings.GatherCount, 1, 9999);
         stamp = Settings.Stamp;
-        recipe = Settings.FortuneRecipe;
+        recipe = chosenRecipe;
         inspect = Settings.InspectAfterGathering;
         gathered = false;
         Problem = false;
