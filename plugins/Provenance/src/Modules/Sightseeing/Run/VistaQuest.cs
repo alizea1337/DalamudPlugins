@@ -16,8 +16,8 @@ namespace Provenance.Modules.Sightseeing.Run;
 /// One Sightseeing Log unlock quest, from the player's click to the hand-in: travel to the giver, put on a class high enough
 /// (by its gearset), accept the quest (<see cref="QuestAccept"/>: only the offer with the quest's own title, buttons
 /// clicked, nothing while the game has scene tasks), then the core's step engine (<see cref="QuestStepper"/>) plays it to the
-/// report. A class changed for it is handed back as a <see cref="ClassReturn"/> (<see cref="TakeReturn"/>) on every way the
-/// run ends, and <see cref="VistaTrip"/> puts it back when it's safe. Every phase is bounded; anything the engine leaves to the player
+/// report. The class and gearset it started with are handed back as a <see cref="ClassReturn"/> (<see cref="TakeReturn"/>) on
+/// every way the run ends, and <see cref="VistaTrip"/> puts that class back when it's safe, whatever changed it. Every phase is bounded; anything the engine leaves to the player
 /// stops the run with its reason, and the page then offers to resume. Ticked by <see cref="VistaTrip"/> on the framework
 /// thread.
 /// </summary>
@@ -46,8 +46,8 @@ internal sealed unsafe class VistaQuest
     private uint job, jobBefore;
     /// <summary>The gearset worn when the run started (-1: none matches the class worn).</summary>
     private int gearsetBefore;
-    /// <summary>The class to put back once this run changed it; handed to the trip on any end (<see cref="TakeReturn"/>).</summary>
-    private ClassReturn? changedFrom;
+    /// <summary>The class and gearset the run started with, to compare with on any end; handed to the trip (<see cref="TakeReturn"/>).</summary>
+    private ClassReturn? startedOn;
     /// <summary>Where the character stood when the class change or the accept began: moving away is the player's.</summary>
     private Vector3? anchor;
     private StepperState lastState;
@@ -81,7 +81,9 @@ internal sealed unsafe class VistaQuest
         giverTrips = classTries = 0;
         jobBefore = GameState.CurrentJob;
         gearsetBefore = GameState.CurrentGearset;
-        changedFrom = null;
+        // Whatever changes the class from here (this run, the step engine for the quest's class or a fight, a resumed quest),
+        // the trip compares with this at the end and puts it back.
+        startedOn = new ClassReturn(jobBefore, gearsetBefore);
         anchor = null;
         job = verdict.Can == UnlockCan.GoAsOther ? verdict.Job : jobBefore;
         accept = null;
@@ -102,12 +104,12 @@ internal sealed unsafe class VistaQuest
         return e;
     }
 
-    /// <summary>The class to put back, once the run changed it and is over (or stopped); null otherwise. Taken once.</summary>
+    /// <summary>The class the run started with, once it's over (or stopped); null otherwise. Taken once.</summary>
     public ClassReturn? TakeReturn()
     {
         if (Active) return null;
-        var r = changedFrom;
-        changedFrom = null;
+        var r = startedOn;
+        startedOn = null;
         return r;
     }
 
@@ -215,7 +217,9 @@ internal sealed unsafe class VistaQuest
         if (GameState.CurrentJob == job)
         {
             EnterPhase(Phase.Accept);
-            accept = new QuestAccept(q.Name, now);
+            // The same accept goes on (its talks count on); its clock starts again after the class change.
+            if (accept == null) accept = new QuestAccept(q.Name, now);
+            else accept.Arrived(now);
             return;
         }
         // Without a gearset to come back to, the class isn't changed (the page doesn't offer it either).
@@ -232,7 +236,7 @@ internal sealed unsafe class VistaQuest
             return;
         }
         if (GameState.InCraftingStance) Interact.Close("RecipeNote");
-        else if (GameState.EquipGearset(set)) changedFrom ??= new ClassReturn(jobBefore, gearsetBefore, job, now);
+        else GameState.EquipGearset(set);
         Note($"class: gearset {set + 1} for {job}, try {classTries}");
         waitUntil = now.AddSeconds(2);
     }
@@ -348,7 +352,8 @@ internal sealed unsafe class VistaQuest
         EnterPhase(Phase.Play);
         lastState = StepperState.Idle;
         // Cutscenes are skipped, a /say stays allowed (none of these quests has one), fights use the combat job picked under Settings.
-        stepper.Begin(Quest!.QuestId, new StepOptions(PauseForCutscenes: false, LeaveOutSay: false, core.Config.Combat.ClassJob));
+        stepper.Begin(Quest!.QuestId, new StepOptions(PauseForCutscenes: false, LeaveOutSay: false, core.Config.Combat.ClassJob,
+            EmoteAtPlace: true));
     }
 
     private void TickPlay(UnlockQuest q, DateTime now)
