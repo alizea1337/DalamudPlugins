@@ -105,6 +105,18 @@ public sealed class QueuePrepTests
     }
 
     [Fact]
+    public void A_restarted_timed_goal_credits_previous_slots_for_the_same_character_only()
+    {
+        var current = Want("A", TimedLog, 2);
+        var queue = new OrderQueue { Pending = [Want("B", TimedLog, 3)] };
+        var combined = QueuePrep.Preview(current, queue, false, Build)!.Apply(current, queue)!;
+        combined.Lines[0].TimedGathered = new() { [123] = 5, [987] = 1 };
+        Assert.Equal([(2L, 2L), (3L, 3L)], queue.Prepared!.Progress((_, _) => 3, combined, 123));
+        Assert.Equal([(1L, 2L), (0L, 3L)], queue.Prepared.Progress((_, _) => 1, combined, 987));
+        Assert.Null(queue.Prepared.Undo(combined, queue));
+    }
+
+    [Fact]
     public void Stale_preview_and_edited_combined_order_cannot_replace_the_queue()
     {
         var current = Want("A", Lumber, 2);

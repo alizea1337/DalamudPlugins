@@ -26,7 +26,7 @@ public sealed class PreparedOrders
     }
 
     /// <summary>Show net gains in queue order. Never credit the same output to two favourites.</summary>
-    public IReadOnlyList<(long Have, long Want)> Progress(Func<uint, bool, int> gained)
+    public IReadOnlyList<(long Have, long Want)> Progress(Func<uint, bool, int> gained, Order? current = null, ulong character = 0)
     {
         var left = new Dictionary<uint, int>();
         var result = new List<(long, long)>();
@@ -36,7 +36,12 @@ public sealed class PreparedOrders
             foreach (var line in order.Lines)
             {
                 if (!left.TryGetValue(line.ItemId, out var available))
-                    available = Math.Max(0, gained(line.ItemId, HqOnly.Contains(line.ItemId)));
+                {
+                    // Saved gathering slot credit already includes this run. Never add it to bag gains.
+                    var slots = current?.Lines.FirstOrDefault(l => l.ItemId == line.ItemId)?.TimedGathered;
+                    available = slots != null && character != 0 ? slots.GetValueOrDefault(character)
+                        : Math.Max(0, gained(line.ItemId, HqOnly.Contains(line.ItemId)));
+                }
                 var taken = Math.Min(available, line.Quantity);
                 have += taken;
                 want += line.Quantity;
@@ -61,7 +66,7 @@ internal sealed record QueuePrep(Order Current, Order Next, Order Combined, IRea
     private static bool Compatible(OrderLine a, OrderLine b)
         => a.ItemId == b.ItemId && a.Mode == b.Mode && a.RecipeId == b.RecipeId && a.Source == b.Source && a.Hq == b.Hq;
 
-    private static Order Copy(Order order) => new() { Name = order.Name, PreparationId = order.PreparationId, Lines = Favourites.CopyLines(order.Lines) };
+    internal static Order Copy(Order order) => new() { Name = order.Name, PreparationId = order.PreparationId, Lines = Favourites.CopyLines(order.Lines) };
 
     public static QueuePrep? Preview(Order current, OrderQueue queue, bool countFinished, Func<Order, Plan> build)
     {
