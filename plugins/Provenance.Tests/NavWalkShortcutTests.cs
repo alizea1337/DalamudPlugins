@@ -683,9 +683,12 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AMatchingTargetCannotSendTheWalkerBackToAnOldDeparture(bool movedBack)
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    public void AMatchingTargetCannotSendTheWalkerBackToAnOldDeparture(bool movedBack, bool beforeTick, bool linkFirst)
     {
         var (driver, trip, retry) = WalkingAfterThePost();
         var target = retry with { To = retry.To + 4 * Vector3.UnitX };
@@ -697,14 +700,43 @@ public class NavWalkShortcutTests
             Assert.Null(driver.Go(target, 133, 5.4, character: 1).Plan);
         }
         var end = new TripSense { Time = 10, Position = retry.To };
-        Assert.Null(driver.Tick(new NavWorld(end, 133)).Plan);
-        var stale = PlainWalk([retry.From, retry.From + 4 * Vector3.UnitX, target.To]);
+        var frame = beforeTick ? end with { Position = end.Position - Vector3.UnitZ } : end;
+        Assert.Null(driver.Tick(new NavWorld(frame, 133)).Plan);
+        Assert.Equal(beforeTick ? TripPhase.Walk : TripPhase.Replanning, trip.Phase);
+        var corner = retry.From + 4 * Vector3.UnitX;
+        var stale = linkFirst
+            ? new TripPlan([TripLeg.Taking(Teleporter(retry.From, corner)), new TripLeg(LegKind.Walk, [corner, target.To])], false, "", null)
+            : PlainWalk([retry.From, corner, target.To]);
         var window = RoutePlanWindow.ForTrip(trip, 5.2);
-        Assert.False(driver.PlannedFor(owner, stale, window, 10.1, out var next, inAir: false));
+        Assert.False(driver.PlannedFor(owner, stale, window, 10.1, out var next, inAir: false, position: end.Position));
+        // OwnNavigator queues the replacement before ticking the arrival frame.
+        trip.QueueQuery();
+        if (beforeTick) Assert.Null(driver.Tick(new NavWorld(end with { Time = 10.1 }, 133)).Plan);
         Assert.Equal(target.To, next!.To);
         Assert.Equal(TripPhase.Replanning, trip.Phase);
         Assert.True(driver.PlannedFor(trip.ReleaseQuery(10.2), PlainWalk([end.Position, target.To]), window, 10.3));
         Assert.Equal(target.To, trip.WayEnd);
+    }
+
+    [Fact]
+    public void AnApproachToTheOppositeSideCannotRenewTheSearchWhenAlreadyInRange()
+    {
+        var (driver, trip, retry) = WalkingAfterThePost();
+        var target = retry with { To = retry.To + 4 * Vector3.UnitX };
+        Assert.NotNull(driver.Go(target, 133, 5.2, character: 1).Plan);
+        trip.QueueQuery();
+        var end = new TripSense { Time = 10, Position = retry.To };
+        Assert.Null(driver.Tick(new NavWorld(end, 133)).Plan);
+        var before = target with { From = end.Position, To = retry.To + .7f * Vector3.UnitX };
+        Assert.Equal(GoResult.Retargeted, driver.Go(before, 133, 10.1, character: 1).Result);
+        var owner = trip.ReleaseQuery(10.2);
+        var latest = before with { To = retry.To - .7f * Vector3.UnitX };
+        Assert.Null(driver.Go(latest, 133, 10.3, character: 1).Plan);
+        var window = RoutePlanWindow.ForTrip(trip, 5.2);
+        Assert.False(driver.PlannedFor(owner, PlainWalk([end.Position, before.To]), window, 10.4,
+            out var reaim, inAir: false));
+        Assert.Equal(latest.To, reaim!.To);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
     }
 
     [Fact]

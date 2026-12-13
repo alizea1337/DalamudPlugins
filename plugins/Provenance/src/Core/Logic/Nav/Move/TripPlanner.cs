@@ -1498,7 +1498,7 @@ public static class TripPlanner
     }
 
     /// <summary>A walk shorter than this before or after a link is left out (a leg ends within 0.8 of its end anyway).</summary>
-    private const float NothingToWalk = 1f;
+    internal const float NothingToWalk = 1f;
 
     /// <summary>
     /// The ground between two activities, split exactly where the character must jump or walk off a ledge. A walk with no

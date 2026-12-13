@@ -858,7 +858,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             StartPlanning(RetryDestination(original) with { WalkOff = false }, retry: true);
             return;
         }
-        if (!driver.PlannedFor(planningOwner, plan, planWindow, Now, out var reaim, inAir: state.Flying || state.Diving))
+        if (!driver.PlannedFor(planningOwner, plan, planWindow, Now, out var reaim, inAir: request.InAir, position: request.From))
         {
             if (reaim != null) StartPlanning(reaim, retry: true);
             else CancelPlanning(keepLink: true);
@@ -883,7 +883,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
             routeRevision = planningRevision;
         }
         if (driver.Trip is { TimeLimit: > 0 } trip && plan.Failure == null) Note($"time limit {trip.TimeLimit:0} s");
-        if (reaim != null) StartPlanning(reaim);
+        // An interim route is part of the same search. Do not grant a new
+        // deadline every time an older answer can move us a little closer.
+        if (reaim != null) StartPlanning(reaim, retry: true);
         else if (!plan.WalkToLaunch && plan.Failure == null && driver.Trip is { WayEnd: { } end } t && Vector3.Distance(end, t.Request.To) is var off and > 1f)
             Note($"the way ends {off:0.0} yalms from the goal itself, as near as the map's ground reaches");
     }

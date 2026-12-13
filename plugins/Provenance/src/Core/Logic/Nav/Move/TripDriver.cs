@@ -354,7 +354,7 @@ public sealed class TripDriver
         => PlannedFor(owner, plan, window, now, out _, inAir: false);
 
     internal bool PlannedFor(TripRequest owner, TripPlan plan, RoutePlanWindow window, double now, out TripRequest? reaim,
-        bool inAir)
+        bool inAir, Vector3? position = null)
     {
         reaim = null;
         if (trip is not { Over: false } current || !current.OwnsQuery(owner)) return false;
@@ -365,12 +365,9 @@ public sealed class TripDriver
             return false;
         }
         var oldGoal = !ReferenceEquals(current.Request, owner) && !ReachesLatest(plan, current.Request);
-        // A follow-up can finish at the old endpoint. Even a matching goal
-        // does not make the route from the previous departure safe here.
-        var leftStart = current.FollowingPreviousRoute && current.Phase == TripPhase.Replanning
-            && lastPosition is { } here && plan.Legs is [{ Kind: LegKind.Walk, Points: [var start, ..] }, ..]
-            && !PathFollower.NearGround(here, start, PathFollower.DefaultReach);
-        if (leftStart || oldGoal && (current.FollowingPreviousRoute || !UsefulApproach(plan, owner)))
+        var here = position ?? lastPosition ?? owner.From;
+        var leftStart = current.FollowingPreviousRoute && LeftGroundApproach(plan, here);
+        if (leftStart || oldGoal && (current.FollowingPreviousRoute || !UsefulApproach(plan, owner, current.Request, here)))
         {
             current.CancelQuery();
             if (window.CanRetry(now)) reaim = current.Request;
@@ -396,18 +393,31 @@ public sealed class TripDriver
         return true;
     }
 
-    // A route that cannot move the character must not grant a new search
-    // window every time a moving target changes position.
-    private static bool UsefulApproach(TripPlan plan, TripRequest owner)
+    // Publication precedes the movement tick. Even a matching goal can start
+    // behind us by now. A flight has its own check in CheckDeparture.
+    private static bool LeftGroundApproach(TripPlan plan, Vector3 here)
+    {
+        if (plan.Failure != null || plan.Legs.Count == 0) return false;
+        var first = plan.Legs[0];
+        if (first.Kind == LegKind.Fly || first.Points.Count == 0) return false;
+        if (first.Kind == LegKind.Walk && first.Points.Count >= 2)
+            return !PathFollower.GroundStepNear(here, first.Points[0], first.Points[1], PathFollower.DefaultReach);
+        // The planner can omit the short walk up to a link or crossing.
+        return !PathFollower.NearGround(here, first.Points[0], TripPlanner.NothingToWalk);
+    }
+
+    // Only follow an interim route if it can advance towards the moving goal.
+    private static bool UsefulApproach(TripPlan plan, TripRequest owner, TripRequest latest, Vector3 here)
     {
         if (plan.Failure != null || plan.Legs.Count == 0 || plan.Legs[^1].Points.Count == 0) return false;
         var end = plan.Legs[^1].Points[^1];
         if (plan.Legs.Count == 1)
         {
             var leg = plan.Legs[0];
-            var start = leg.Points[0];
-            if (leg.Kind == LegKind.Walk && PathFollower.NearGround(start, end, Trip.EndArrive)) return false;
-            if (leg.Kind == LegKind.Fly && Vector3.Distance(start, end) <= Trip.EndArrive) return false;
+            if (leg.Kind == LegKind.Walk && (PathFollower.NearGround(here, end, Trip.EndArrive)
+                || PathFollower.NearGround(here, latest.To, latest.Range))) return false;
+            if (leg.Kind == LegKind.Fly && (Vector3.Distance(here, end) <= Trip.EndArrive
+                || Vector3.Distance(here, latest.To) <= latest.Range)) return false;
         }
         return !owner.PreciseEnd || PathFollower.AtStandingPosition(end, owner.To, owner.Range);
     }
