@@ -369,7 +369,8 @@ public sealed class TripDriver
             reaim = current.Request;
             current.UpdatePlanningRequest(owner);
             current.Planned(plan, now);
-            current.FollowPreviousRoute(reaim);
+            if (current.DeferUntilTransferEnds(reaim)) reaim = null;
+            else current.FollowPreviousRoute(reaim);
             return true;
         }
         var id = ActiveRequest;

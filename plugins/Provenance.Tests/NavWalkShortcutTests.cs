@@ -408,6 +408,29 @@ public class NavWalkShortcutTests
     }
 
     [Fact]
+    public void ARecoveryAnswerThatStartsWithATransferWaitsUntilItEndsToReaim()
+    {
+        var (driver, request, _) = WalkIntoPost(222, mayFly: true);
+        var trip = driver.Trip!;
+        var retry = driver.Tick(AtPost(5)).Plan!;
+        var owner = trip.ReleaseQuery(5);
+        var latest = request with { To = request.To + 4 * Vector3.UnitX };
+        Assert.Null(driver.Go(latest, 133, 5.2, character: 1).Plan);
+        var route = new TripPlan([new TripLeg(LegKind.Walk, [retry.From, retry.To])], true, "", null);
+        Assert.True(driver.PlannedFor(owner, route, RoutePlanWindow.ForTrip(trip, 5), 5.3, out var reaim));
+        Assert.Null(reaim);
+        Assert.Equal(TripPhase.Mount, trip.Phase);
+        Assert.Equal(TripPress.Mount, driver.Tick(AtPost(5.4)).Press);
+        Assert.Null(driver.Tick(AtPost(5.5)).Plan);
+        var mounted = AtPost(7).Character with { Mounted = true };
+        driver.Tick(new NavWorld(mounted, 133));
+        var plan = driver.Tick(new NavWorld(mounted with { Time = 7.1 }, 133)).Plan!;
+        Assert.Equal(latest.To, plan.To);
+        Assert.True(plan.Mounted);
+        Assert.True(trip.Variation.SkipShortcuts);
+    }
+
+    [Fact]
     public void AFailedSearchForThePreviousGoalCanReaimOnlyWithinTheOriginalBudget()
     {
         var (driver, request, _) = WalkIntoPost(222);
