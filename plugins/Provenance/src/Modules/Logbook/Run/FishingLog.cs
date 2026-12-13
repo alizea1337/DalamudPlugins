@@ -30,7 +30,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     private readonly Dictionary<uint, ExchangeOffer?> exchanges = [];
     private DateTimeOffset refreshExchanges;
     private uint exchangeTerritory;
-    private VendorSpending spending = new();
+    private readonly VendorSpending spending = new();
     private DateTime nextWindowCheck;
     private Fisher? fisher;
     private BookBuyer? exchange;
@@ -181,7 +181,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
         fisher?.Dispose();
         fisher = null;
         exchanges.Clear();
-        spending = new VendorSpending();
+        spending.Reset(core.Config.Security.MaxGilPerRun);
         failure = null;
         stopping = betweenWindows = NeedsReview = false;
     }

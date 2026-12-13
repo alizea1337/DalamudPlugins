@@ -5,12 +5,22 @@ namespace Provenance.Core.Logic.Run;
 /// <summary>Gil committed at a vendor's displayed price, including a purchase awaiting the game's receipt.</summary>
 internal sealed class VendorSpending
 {
+    private int startingLimit;
     private long committed, pendingCost;
     private ExchangeReceipt? receipt;
     private object? buyer;
     public uint PendingItem { get; private set; }
 
-    public long? Remaining(int limit) => limit > 0 ? Math.Max(0, limit - committed) : null;
+    // A lower setting takes effect immediately. Raising the approved cap needs a new run.
+    private int Limit(int current) => startingLimit > 0 && (current <= 0 || current > startingLimit) ? startingLimit : current;
+    public bool WithinLimit(int limit) => Limit(limit) <= 0 || committed <= Limit(limit);
+
+    // Where travel also counts, use the stricter bound. A purchase can appear in both totals.
+    public long? Remaining(int limit, long netSpent = 0)
+    {
+        var cap = Limit(limit);
+        return cap > 0 ? Math.Max(0, cap - Math.Max(committed, netSpent)) : null;
+    }
     public uint PendingFor(object? shopper) => ReferenceEquals(buyer, shopper) ? PendingItem : 0;
 
     public void Order(uint item, int owned, int amount, long price, DateTime now, object? shopper = null)
@@ -20,7 +30,7 @@ internal sealed class VendorSpending
         buyer = shopper;
         pendingCost = amount * price;
         committed += pendingCost;
-        receipt = new ExchangeReceipt(owned, buying: true, now);
+        receipt = new ExchangeReceipt(owned, buying: true, now, amount);
     }
 
     public ExchangeState Read(int owned, DateTime now, object? shopper = null)
@@ -45,8 +55,9 @@ internal sealed class VendorSpending
         buyer = null;
     }
 
-    public void Reset()
+    public void Reset(int limit = 0)
     {
+        startingLimit = limit;
         Cancel(declined: false, buyer);
         committed = 0;
     }

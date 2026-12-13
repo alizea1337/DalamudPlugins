@@ -154,7 +154,7 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         boardingStarted = false;
         prepared = false;
         tackleShop = null;
-        tackleBudget.Reset();
+        tackleBudget.Reset(core.Config.Security.MaxGilPerRun);
         StopNumber = 0;
         Points = 0;
         Rewards = "";

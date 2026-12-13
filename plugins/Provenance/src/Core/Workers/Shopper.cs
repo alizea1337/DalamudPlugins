@@ -270,6 +270,14 @@ internal sealed unsafe class Shopper
         if (spending != null && Interact.Ready("SelectYesno") != null)
         {
             if (spending.PendingFor(this) == 0) { Fail(L("A purchase question was already open before buying.")); return true; }
+            if (!spending.WithinLimit(core.Config.Security.MaxGilPerRun))
+            {
+                var name = core.Plans.Catalog!.ItemName(spending.PendingItem);
+                if (!Scene.Busy && Questions.Answer(PurchaseQuestion.Value, yes: false) == QuestionAnswer.Answered)
+                    spending.Cancel(declined: true, this);
+                Fail(L($"The run reached its gil limit (Security tab) before buying {name}."));
+                return true;
+            }
             if (!spending.TryConfirm(DateTime.UtcNow, Scene.Busy, this)) { Wait(0.3); return true; }
         }
         switch (Questions.Answer(PurchaseQuestion.Value))

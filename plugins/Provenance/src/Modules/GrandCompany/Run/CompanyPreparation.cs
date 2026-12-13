@@ -47,6 +47,7 @@ internal sealed partial class CompanyPreparation
     // The completed hunter remains responsible for combat across a deferred PlanWork.
     private bool CheckingHunt => step == Step.Hunt || step == Step.Plan && hunter.PostDrop;
     private DateTime deadline, nextSafety, nextFieldCheck;
+    private readonly VendorSpending spending = new();
     private long startGil;
     private string? fieldProblem, stopAfterAction;
 
@@ -56,7 +57,7 @@ internal sealed partial class CompanyPreparation
         crafter = new Crafter(core, Log) { AvailableIngredient = SpareIngredient };
         // The player can edit their saved order in the field. Check protection before each reduction.
         gatherer = new Gatherer(core, Log, automaticReduction: false);
-        shopper = new Shopper(core, Log, GilLeft);
+        shopper = new Shopper(core, Log, GilLeft, spending);
         hunter = new Hunter(core, Log, Usable);
         exchange = new BookBuyer(core, Log);
         travel = new Homecoming(core, Log);
@@ -70,8 +71,10 @@ internal sealed partial class CompanyPreparation
     private GameCatalog Catalog => core.Plans.Catalog!;
     private static int InBags(uint id) => GameState.BagCount(id, false) + GameState.BagCount(id, true);
     private static void Log(string text, bool problem) => DebugLog.Write("grandcompany", (problem ? "[!] " : "") + text);
-    private long? GilLeft() => core.Config.Security.MaxGilPerRun <= 0 ? null :
-        Math.Max(0, core.Config.Security.MaxGilPerRun - (startGil - GameState.BagCount(1)));
+    private long? GilLeft() => spending.Remaining(core.Config.Security.MaxGilPerRun, startGil - GameState.BagCount(1));
+
+    // Returning to the officer and replanning still belong to the same expedition.
+    public void StartBudget() => spending.Reset(core.Config.Security.MaxGilPerRun);
 
     public void Begin(IReadOnlyList<CompanyRequest> fullRequests, int startingGil)
     {

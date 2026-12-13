@@ -123,7 +123,7 @@ internal sealed partial class CompanyPreparation
         {
             RememberGatherGoals();
             Set(Step.Fish, L("Fishing for supplies"), TimeSpan.FromHours(2));
-            fisher = new Fisher(core, Log, GilLeft, core.Angler, automaticReduction: false);
+            fisher = new Fisher(core, Log, GilLeft, core.Angler, automaticReduction: false, spending: spending);
             fisher.Begin(fieldWork, LeftToGather, NeededCollectables, (_, _) => { }, ReduceNow, IsReductionSource,
                 id => core.Plans.BookOffer(id) is { } offer && baitRestocks.CanRequest(id, Affordable(offer)));
             return;

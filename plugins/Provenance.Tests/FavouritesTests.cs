@@ -24,6 +24,23 @@ public class FavouritesTests
     }
 
     [Fact]
+    public void Outside_income_cannot_refill_the_queue_or_double_charge_the_same_purchase()
+    {
+        var limits = new OrderRunLimits();
+        var now = DateTime.UnixEpoch;
+        limits.Start(false, now, 10_000, vendorLimit: 1000);
+        limits.Vendors.Order(12, 0, 4, 200, now);
+        Assert.Equal(200L, limits.GilLeft(1000, 10_000));
+        limits.Vendors.Read(4, now.AddSeconds(1));
+        Assert.Equal(200L, limits.GilLeft(1000, 9200));
+        limits.Start(true, now.AddMinutes(1), 9700, vendorLimit: 2000);
+        Assert.Equal(200L, limits.GilLeft(2000, 9700));
+        Assert.Equal(100L, limits.GilLeft(1000, 9100));
+        limits.Start(false, now.AddMinutes(2), 9700, vendorLimit: 2000);
+        Assert.Equal(2000L, limits.GilLeft(2000, 9700));
+    }
+
+    [Fact]
     public void Queued_orders_share_the_first_orders_clock_spending_and_knockouts()
     {
         var limits = new OrderRunLimits();

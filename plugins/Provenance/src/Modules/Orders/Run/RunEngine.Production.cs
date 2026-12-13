@@ -83,7 +83,7 @@ internal sealed partial class RunEngine
         public void StartSession()
         {
             Cancel();
-            spending.Reset();
+            spending.Reset(core.Config.Security.MaxGilPerRun);
             run.Shopper.ForgetTurnedAway();
         }
 

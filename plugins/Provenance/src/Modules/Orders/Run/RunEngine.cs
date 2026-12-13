@@ -73,7 +73,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         {
             var limit = core.Config.Security.MaxGilPerRun;
             if (vendorSpending != null) return vendorSpending.Remaining(limit);
-            return limit > 0 ? limits.GilLeft(limit, GameState.BagCount(1)) : null;
+            return limits.GilLeft(limit, GameState.BagCount(1));
         }
     }
 
@@ -220,14 +220,14 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         hosted = owner != null;
         Crafter = new Crafter(core, Add);
         Crafter.Crafted += OnCrafted;
-        Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
+        Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending ?? limits.Vendors, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         Retainers = new RetainerRun(core, Add);
         Books = new BookBuyer(core, Add);
         TurnIn = new Appraiser(core, Add);
         Hunt = new Hunter(core, Add);
         Home = new Homecoming(core, Add);
         Gather = new Core.Workers.Gathering.Gatherer(core, Add, automaticReduction: !hosted) { ProtectManualNodes = hosted };
-        Fish = new Core.Workers.Fishing.Fisher(core, Add, () => GilLeft, angler, automaticReduction: !hosted, spending: vendorSpending)
+        Fish = new Core.Workers.Fishing.Fisher(core, Add, () => GilLeft, angler, automaticReduction: !hosted, spending: vendorSpending ?? limits.Vendors)
             { ProtectManualGear = hosted };
         cleanup = new ExtrasCleanup(Add, id => core.Plans.Catalog?.ItemName(id) ?? L($"item {id}"));
         startChecks = new StartChecks(core, plans, owner ?? this, () => ActivePlan, () => RetainerWork().Count, () => { HuntOrders(out var noSpot); return noSpot; });
@@ -349,7 +349,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         craftingBetween = false;
         yielding = false;
         NextWindow = null;
-        limits.Start(queued, DateTime.Now, hosted || queued ? 0 : GameState.BagCount(1));
+        limits.Start(queued, DateTime.Now, hosted || queued ? 0 : GameState.BagCount(1), core.Config.Security.MaxGilPerRun);
         EndedAt = null;
         Detail = "";
         Targets = Array.Empty<GatherTarget>();

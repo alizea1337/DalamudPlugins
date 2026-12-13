@@ -49,6 +49,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     private DateTime waitUntil;
     private DateTime deadline;
     private int tries;
+    private readonly VendorSpending spending = new();
     private long startGil;
     private int round;
     private int deliveredThisRound;
@@ -106,7 +107,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         this.module = module;
         crafter = new Crafter(core, Log);
         gatherer = new Gatherer(core, Log) { FallbackCollectability = id => aim.GetValueOrDefault(id) };
-        shopper = new Shopper(core, Log, GilLeft);
+        shopper = new Shopper(core, Log, GilLeft, spending);
     }
 
     // ------------------------------------------------------------------ as an activity
@@ -189,6 +190,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         Paused = Pausing = false;
         stopReason = null;
         startGil = GameState.BagCount(1);
+        spending.Reset(core.Config.Security.MaxGilPerRun);
         Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         DebugLog.BeginSession("deliveries");
@@ -1037,7 +1039,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         => plan.Deliveries.FirstOrDefault(d => d.Request.Item.ItemId == itemId) is { } d ? Usable(d.Request.Item) : 0;
 
     private long? GilLeft()
-        => core.Config.Security.MaxGilPerRun <= 0 ? null : Math.Max(0, core.Config.Security.MaxGilPerRun - (startGil - GameState.BagCount(1)));
+        => spending.Remaining(core.Config.Security.MaxGilPerRun, startGil - GameState.BagCount(1));
 
     public static string GoalName(DeliveryGoal? goal) => goal switch
     {
