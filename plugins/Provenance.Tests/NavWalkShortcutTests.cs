@@ -1,0 +1,361 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Move;
+using Xunit;
+using static Provenance.Tests.NavWallOffsetTests;
+
+namespace Provenance.Tests;
+
+public class NavWalkShortcutTests
+{
+    [Theory]
+    [InlineData(false, -1, 1)]
+    [InlineData(false, 1, -1)]
+    [InlineData(true, -1, 1)]
+    [InlineData(true, 1, -1)]
+    [InlineData(false, 1, 1)]
+    [InlineData(true, -1, -1)]
+    public void APostBesideAWallCornerBlocksTheShortcut(bool reverse, int side, int wallSide)
+    {
+        // The first wall ends behind the start. The post stands two yalms beyond the corner.
+        var wall = 10 + wallSide * 0.9f;
+        var post = 10 + side * 1.05f;
+        using var ground = Build(new ZoneScene.Builder().Floor(-10, -10, 40, 40, 0)
+            .Block(new Vector3(wall - 0.4f, 0, -6), new Vector3(wall + 0.4f, 3, -0.5f))
+            .Block(new Vector3(post - 0.3f, 0, 1.7f), new Vector3(post + 0.3f, 3, 2.3f)).Build());
+        Vector3[] around = [new(10, 0, 0), new(10 - 4 * side, 0, 5), new(10 - 4 * side, 0, 15), new(10, 0, 20)];
+        Assert.True(ground.WallDistance(around[0], 1)!.Value.Distance < Radius);
+        Assert.True(ground.WallDistance(new Vector3(10, 0, 2), 1)!.Value.Distance < Radius);
+        if (reverse) Array.Reverse(around);
+        Assert.True(ground.GroundPathClear(around));
+        Assert.True(ground.GroundTurnClear(around[0], around[^1]));
+        var maps = new RealMaps(ground) { Given = new GroundPath(PathEnd.Complete, around) };
+        var walk = Walk(Plan(maps, OnFoot(around[0], around[^1]), TripVariation.ExactMode));
+        Assert.Contains(walk, p => MathF.Abs(p.X - 10) > 3);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void ASideRayCanVetoAClearCentreAndWidthProbes(int side)
+    {
+        Vector3[] around = [Vector3.Zero, new(4, 0, 5), new(4, 0, 10), new(0, 0, 15)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [around[1]],
+            Clear = (a, b) => !(a.X * side > 0 && b.X * side > 0 && a.Z == 0 && b.Z == 15),
+        };
+        Assert.Contains(Walk(Plan(maps, OnFoot(around[0], around[^1]), TripVariation.ExactMode)), p => p.X > 3);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheWalkCanPassInFrontOfAPostEvenWhenSkippingOneCornerHitsIt(bool exact)
+    {
+        // Old Gridania. The whole search took the far side of the post, even though the road is open.
+        using var ground = Build(new ZoneScene.Builder().Floor(-10, -10, 40, 50, 0)
+            .Block(new Vector3(8.2f, 0, 17.7f), new Vector3(8.8f, 3, 18.3f)).Build());
+        Vector3[] around = [Vector3.Zero, new(10, 0, 18), new(10, 0, 21), new(6, 0, 26), new(6.5f, 0, 31), new(6.5f, 0, 34)];
+        Assert.True(ground.GroundPathClear(around));
+        Assert.False(ground.GroundTurnClear(around[0], around[2]));
+        Assert.True(ground.GroundTurnClear(around[0], around[^1]));
+
+        var maps = new RealMaps(ground) { Given = new GroundPath(PathEnd.Complete, around) };
+        const int reportSeed = 2108641403;
+        var plan = Plan(maps, OnFoot(around[0], around[^1]), new TripVariation(reportSeed, exact));
+        var walk = Walk(plan);
+        Assert.Equal(new[] { around[0], around[^1] }, walk);
+        Assert.True(ground.GroundPathClear(walk));
+        Assert.All(walk, p => Assert.True(p.X < 8));
+        Assert.Equal(Vector3.Distance(around[0], around[^1]), plan.Legs[0].Length, 3);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RoundingAnEarlierCornerKeepsBothEndsOfTheCheckedLine(bool exact)
+    {
+        Vector3[] around = [new(-10, 0, -16), new(-4, 0, -16), Vector3.Zero, new(5, 0, 5),
+            new(5, 0, 10), new(0, 0, 15), new(-3, 0, 24)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            // Only the original shortcut can cross the opening.
+            Clear = (a, b) => (a == around[2] && b == around[5]) || ((b.Z - a.Z < 14 || b.Z - a.Z > 16)
+                && !(around.Contains(a) && around.Contains(b))),
+            Walls = [around[2], around[5]],
+        };
+        var plan = Plan(maps, OnFoot(around[0], around[^1]), new TripVariation(1, exact));
+        var points = Walk(plan);
+        Assert.DoesNotContain(around[1], points);
+        Assert.True(points.Count > 5); // The earlier corner was rounded.
+        Assert.Equal(around[2], points[^3]);
+        Assert.Equal(around[5], points[^2]);
+    }
+
+    [Fact]
+    public void AnOffsetCanMoveBothJoinsOnlyWhileItsNewSidesAreClear()
+    {
+        Vector3[] around = [new(-4, 0, -16), Vector3.Zero, new(5, 0, 5), new(5, 0, 10), new(0, 0, 15), new(-3, 0, 24)];
+        var rays = new List<(Vector3 From, Vector3 To)>();
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Clear = (a, b) =>
+            {
+                rays.Add((a, b));
+                return !(around.Contains(a) && around.Contains(b)) || (a == around[1] && b == around[4]);
+            },
+            Walls = [around[1], around[4]],
+        };
+        var request = OnFoot(around[0], around[^1]);
+        var trip = new TripVariation(1);
+        var points = Walk(Plan(maps, request, trip));
+        Assert.Equal(4, points.Count);
+        Assert.NotEqual(around[1], points[1]);
+        Assert.NotEqual(around[4], points[2]);
+        var side = SideRoom.LeftOf(points[2] - points[1]) * WallOffsets.LeastOffEdge(maps);
+        Assert.Contains((points[1], points[2]), rays);
+        Assert.Contains((points[1] + side, points[2] + side), rays);
+        Assert.Contains((points[1] - side, points[2] - side), rays);
+
+        // Same offsets, now with just the left side blocked. The moved centre still fits.
+        var clear = maps.Clear;
+        maps.Clear = (a, b) => (a, b) != (points[1] + side, points[2] + side) && clear(a, b);
+        Assert.True(maps.GroundTurnClear(points[1], points[2]));
+        var kept = Walk(Plan(maps, request, trip));
+        Assert.Equal([around[0], around[1], around[4], around[5]], kept);
+    }
+
+    [Fact]
+    public void ABlockedLinePastTheRejoinStillAllowsTheShorterCut()
+    {
+        Vector3[] around = [Vector3.Zero, new(5, 0, 5), new(5, 0, 10), new(0, 0, 15), new(0.5f, 0, 16)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            // Room along the line is ample, but the full segment to the goal crosses a gate.
+            Clear = (from, to) => from != around[0] || to != around[^1],
+        };
+        var walk = Walk(Plan(maps, OnFoot(around[0], around[^1]), TripVariation.ExactMode));
+        Assert.Equal(new[] { around[0], around[^2], around[^1] }, walk);
+    }
+
+    [Fact]
+    public void TheWalkCanLeaveAnEdgeIfTheWholeShortcutIsWalkableAndItsInteriorIsWide()
+    {
+        using var ground = Build(OneWall());
+        var start = ground.Nearest(new Vector3(21, 0, 4), 1f, 1f, walkOnly: true)!.Value + Vector3.UnitX * 0.02f;
+        Vector3[] around = [start, new(30, 0, 20), new(30, 0, 23), new(27, 0, 38)];
+        Assert.True(ground.GroundTurnClear(start, around[^1]), $"start {start}, wall {ground.WallDistance(start, 1)}");
+        Assert.True(ground.FreeWidth(start, around[^1], 1f)!.Value.Left < Radius);
+
+        var maps = new RealMaps(ground) { Given = new GroundPath(PathEnd.Complete, around) };
+        var walk = Walk(Plan(maps, OnFoot(start, around[^1]), TripVariation.ExactMode));
+        Assert.Equal(new[] { start, around[^1] }, walk);
+    }
+
+    [Fact]
+    public void AShorterWalkNeedsRoomOnBothSidesOfTheNewLine()
+    {
+        Vector3[] around = [Vector3.Zero, new(4, 0, 5), new(4, 0, 10), new(0, 0, 15)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Room = (_, _, reach) => new SideRoom(reach, 0.1f),
+        };
+        var walk = Walk(Plan(maps, OnFoot(around[0], around[^1]), TripVariation.ExactMode));
+        Assert.Contains(walk, p => p.X > 3);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AShortcutMustNotTurnAShortStepIntoASharpBendAtEitherEnd(bool reverse)
+    {
+        // Solution Nine. A shortcut across the bend left a 44 degree turn into a 0.72 yalm step.
+        Vector3[] way = [new(-350, 0, 157.8f), new(-320, 0, 160), new(-308.8f, 0, 163),
+            new(-308.4f, 0, 163.4f), new(-305.8f, 0, 167.8f), new(-305.4f, 0, 168.4f)];
+        var (a, b) = (way[0], way[4]);
+        if (reverse) Array.Reverse(way);
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, way))
+        {
+            Walls = [way[2]],
+            Clear = (from, to) => (from == a && to == b) || (from == b && to == a)
+                || (!way.Contains(from) && !way.Contains(to) && Vector3.Distance(from, to) > 35),
+        };
+        var walk = Walk(Plan(maps, OnFoot(way[0], way[^1]), TripVariation.ExactMode));
+        Assert.Equal(way, walk);
+    }
+
+    [Fact]
+    public void TheRunUpToATightCornerSurvivesAShortcut()
+    {
+        // A one-yalm step leads straight into a right angle. Keep the approach used to ease that bend.
+        Vector3[] way = [Vector3.Zero, new(5, 0, 3), new(10, 0, 3), new(15, 0, 0), new(16, 0, 0), new(16, 0, 8)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, way))
+        {
+            Clear = (from, to) => (!way.Contains(from) && !way.Contains(to)) || (from == way[0] && to == way[3]),
+            Walls = [way[1]],
+        };
+        var walk = Walk(Plan(maps, OnFoot(way[0], way[^1]), TripVariation.ExactMode));
+        Assert.Contains(walk, p => p.Z > 2 && p.X < 12);
+    }
+
+    [Theory]
+    [InlineData(20, 0, 18.5f, true)]
+    [InlineData(17, 1.5f, 16, false)] // The spot fits, but would force a 56 degree turn at the pinned join.
+    public void AVariedEndRejoinsAfterTheShortcutOnlyIfTheTurnFits(float endZ, float spotX, float spotZ, bool accepted)
+    {
+        using var ground = Build(new ZoneScene.Builder().Floor(-10, -10, 30, 40, 0).Build());
+        Vector3[] around = [Vector3.Zero, new(5, 0, 5), new(5, 0, 10), new(0, 0, 15), new(0, 0, endZ)];
+        var spot = new Vector3(spotX, 0, spotZ);
+        var request = OnFoot(around[0], around[^1]) with { VariedEnd = true, Range = 2.5f };
+        Vector3? rejoin = null;
+        var maps = new RealMaps(ground)
+        {
+            Search = (from, to) =>
+            {
+                if (to != spot) return new GroundPath(PathEnd.Complete, around);
+                rejoin = from;
+                return new GroundPath(PathEnd.Complete, [from, to]);
+            },
+        };
+        var plan = Plan(maps, request, new TripVariation(1) { EndSpot = spot });
+        Assert.Equal(accepted ? spot : (Vector3?)null, plan.EndSpot);
+        Assert.Equal(around[^2], rejoin);
+        Assert.Equal([around[0], around[^2], accepted ? spot : around[^1]], Walk(plan));
+    }
+
+    [Fact]
+    public void MovingOnlyANeighbourMustNotSharpenThePinnedTurn()
+    {
+        Vector3[] around = [Vector3.Zero, new(5, 0, 5), new(5, 0, 10), new(0, 0, 15), new(1.26f, 0, 16.8f), new(1.26f, 0, 26.8f)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Clear = (a, b) => !(around.Contains(a) && around.Contains(b)) || (a == around[0] && b == around[3]),
+            Walls = [around[4]],
+        };
+        var points = Walk(Plan(maps, OnFoot(around[0], around[^1]), new TripVariation(1)));
+        Assert.Equal(around[3], points[1]);
+        Assert.True(RiddenTurn.TurnAt(points[0], points[1], points[2]) <= RiddenTurn.SharpCorner);
+    }
+
+    [Fact]
+    public void AShortWalkDoesNotRequestFlightForTheOriginalDetour()
+    {
+        using var ground = Build(new ZoneScene.Builder().Floor(-10, -10, 30, 30, 0).Build());
+        Vector3[] around = [Vector3.Zero, new(18, 0, 0), new(18, 0, 6), new(0, 0, 6)];
+        var maps = new RealMaps(ground) { Given = new GroundPath(PathEnd.Complete, around) };
+        var request = OnFoot(around[0], around[^1]) with { MayMount = true, MayFly = true };
+        var plan = Plan(maps, request, TripVariation.ExactMode);
+        Assert.Equal([around[0], around[^1]], Walk(plan));
+        Assert.Equal(0, maps.FlightChecks);
+    }
+
+    [Fact]
+    public void TheMountDecisionUsesTheShorterWalk()
+    {
+        Vector3[] around = [Vector3.Zero, new(18, 0, 0), new(18, 0, 6), new(0, 0, 6)];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around));
+        var request = OnFoot(around[0], around[^1]) with { MayMount = true };
+        var times = new TripTimeModel { RunSpeed = 5, RideSpeed = 12 };
+        var plan = Plan(maps, request, TripVariation.ExactMode, times);
+        Assert.Equal(new[] { around[0], around[^1] }, Walk(plan));
+        Assert.False(plan.MountFirst);
+        var scored = Assert.Single(plan.Considered).Plan;
+        Assert.False(scored.MountFirst);
+        Assert.Equal(Walk(plan), Walk(scored));
+        Assert.Equal(WaypointTurns.Radius(times.RunSpeed, flying: false), scored.Legs[0].Turn);
+        Assert.Equal(6 / times.RunSpeed, plan.Seconds, 3);
+        Assert.Equal(plan.Seconds, Assert.Single(plan.Candidates).Seconds);
+        Assert.Equal(RouteRisk.Of(scored, request, maps, CancellationToken.None), plan.Risk);
+    }
+
+    [Theory]
+    [InlineData(2f)]
+    [InlineData(8f)]
+    [InlineData(18f)]
+    public void AShortcutDoesNotGrazeAPostEvenNearTheEnds(float z)
+    {
+        using var ground = Build(new ZoneScene.Builder().Floor(-10, -10, 40, 40, 0)
+            .Block(new Vector3(10.75f, 0, z - 0.3f), new Vector3(11.35f, 3, z + 0.3f)).Build());
+        Vector3[] around = [new(10, 0, 0), new(6, 0, 5), new(6, 0, 15), new(10, 0, 20)];
+        Assert.True(ground.GroundTurnClear(around[0], around[^1]));
+        Assert.True(ground.WallDistance(new Vector3(10, 0, z), 1f)!.Value.Distance < Radius);
+
+        var maps = new RealMaps(ground) { Given = new GroundPath(PathEnd.Complete, around) };
+        var walk = Walk(Plan(maps, OnFoot(around[0], around[^1]), TripVariation.ExactMode));
+        Assert.Contains(walk, p => p.X < 7);
+    }
+
+    private static TripPlan PlainWalk(Vector3[] points) => new([new TripLeg(LegKind.Walk, points)], false, "", null);
+
+    private static TripPlan Shorten(RealMaps maps, TripPlan plan, RouteKind kind = RouteKind.Ground, TripVariation? variation = null)
+        => WalkShortcuts.Apply(maps, plan, kind, varyEnd: false, variation ?? new TripVariation(1), CancellationToken.None);
+
+    [Fact]
+    public void OnlyAnOrdinaryWalkCanLoseItsCorners()
+    {
+        using var ground = Build(new ZoneScene.Builder().Floor(0, 0, 30, 30, 0).Build());
+        var maps = new RealMaps(ground);
+        Vector3[] way = [new(10, 0, 5), new(15, 0, 10), new(15, 0, 15), new(10, 0, 20)];
+        var plan = PlainWalk(way);
+        var walk = plan.Legs[0];
+        Assert.Equal([way[0], way[^1]], Walk(Shorten(maps, plan)));
+
+        void Unchanged(TripPlan original, RouteKind kind = RouteKind.Ground, TripVariation? trip = null)
+            => Assert.Equal(original, Shorten(maps, original, kind, trip));
+
+        Unchanged(plan, RouteKind.SecondGround);
+        Unchanged(plan with { Through = way[1] });
+        Unchanged(plan, trip: new TripVariation(1) { Through = way[1] });
+        Unchanged(plan with { StuckYalms = 1f });
+        Unchanged(plan with { Legs = [walk with { Pinned = new HashSet<int> { 1 } }] });
+        Unchanged(plan with { Legs = [walk with { Drop = 1 }] });
+
+        var next = way[^1] + Vector3.UnitZ * 3;
+        var jump = new GroundLink(way[^1], next, LinkKind.Jump, false, 1);
+        Unchanged(plan with { Legs = [walk, new(LegKind.Crossing, [way[^1], next], Crossing: jump)] });
+        Unchanged(plan with { Legs = [walk, new(LegKind.Walk, [way[^1], next])] });
+
+        maps.Given = new GroundPath(PathEnd.Complete, way);
+        var precise = OnFoot(way[0], way[^1]) with { PreciseEnd = true, Range = 0.3f };
+        Assert.Equal(way, Walk(Plan(maps, precise, TripVariation.ExactMode)));
+    }
+
+    [Fact]
+    public void AnOpenDeckAboveAPostDoesNotGiveTheWalkBelowAShortcut()
+    {
+        using var ground = Build(new ZoneScene.Builder().Floor(0, 0, 30, 30, 0)
+            .Block(new(9, 0, 12), new(11, 2, 13))
+            .Floor(0, 0, 30, 30, 4).Build());
+        var maps = new RealMaps(ground);
+        static Vector3[] Route(float y) => [new(10, y, 5), new(15, y, 10), new(15, y, 15), new(10, y, 20)];
+        var lower = Route(0);
+        var upper = Route(4);
+        Assert.True(ground.GroundPathClear(lower));
+        Assert.False(ground.GroundTurnClear(lower[0], lower[^1]));
+        Assert.Equal([upper[0], upper[^1]], Walk(Shorten(maps, PlainWalk(upper))));
+        Assert.Equal(lower, Walk(Shorten(maps, PlainWalk(lower))));
+    }
+
+    [Fact]
+    public void AShortcutAcrossASlopeNeedsBothSidesWithinAStepOfTheCentre()
+    {
+        var scene = new ZoneScene.Builder();
+        var slope = scene.Mesh([new(0, 0, 0), new(30, 30, 0), new(30, 30, 30), new(0, 0, 30)], [0, 2, 1, 0, 3, 2]);
+        using var ground = Build(scene.Place(slope, Matrix4x4.Identity, origin: ColliderOrigin.Terrain).Build());
+        var maps = new RealMaps(ground);
+        Vector3 At(float x, float z) => ground.WallDistance(new(x, x, z), 1)!.Value.At;
+        // A start half a yalm above the map still reaches the centre, but the downhill side is out of reach.
+        Vector3[] way = [At(10, 5) + Vector3.UnitY * 0.5f, At(14, 10), At(14, 15), At(10, 20)];
+        var side = Vector3.UnitX * WallOffsets.LeastOffEdge(maps);
+        Assert.True(ground.GroundPathClear(way));
+        Assert.True(ground.GroundTurnClear(way[0], way[^1]));
+        Assert.False(ground.GroundTurnClear(way[0] - side, way[^1] - side));
+        Assert.Equal(way, Walk(Shorten(maps, PlainWalk(way))));
+    }
+}

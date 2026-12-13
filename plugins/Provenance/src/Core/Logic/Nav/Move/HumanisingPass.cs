@@ -50,7 +50,7 @@ internal static class HumanisingPass
             var pinned = leg.Pinned;
 
             // 1. Corners off the walls (the same corners, moved).
-            if (offsets != null && !flying) points = offsets.Move(points, pinned);
+            if (offsets != null && !flying) points = WalkShortcuts.Offset(maps, leg, offsets, cancel);
 
             // 2. Corner arcs that fit the speed.
             if (leg.Turn > 0)
@@ -88,13 +88,13 @@ internal static class HumanisingPass
             // 5. Room to turn in (or swing out) at the sharp corners left, on a ridden walk.
             var (room, swing) = !flying && ridden[i] ? RiddenTurn.Room(maps, points, pinned, rideSpeed, ref corners, cancel) : (null, null);
 
-            if (ReferenceEquals(points, leg.Points) && room == null && swing == null) continue;
+            if (ReferenceEquals(points, leg.Points) && room == null && swing == null && leg.ShortcutStarts == null) continue;
             changed ??= [.. plan.Legs];
             // The arcs are made: no later pass may round again; the pinned corners are where they now are.
             changed[i] = leg with
             {
                 Points = points, Pinned = pinned, Turn = 0, TurnRoom = room ?? leg.TurnRoom, TurnOut = swing ?? leg.TurnOut, Raised = lifts ?? leg.Raised,
-                Drop = DropAt(leg, points, pinned),
+                Drop = DropAt(leg, points, pinned), ShortcutStarts = null,
             };
         }
         var side = bows?.Side ?? 0;

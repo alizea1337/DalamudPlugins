@@ -283,17 +283,20 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     internal float Turn { get; init; }
 
     /// <summary>
-    /// Points (by index) the humanising pass leaves where they are, besides the first and the last, and whose stretches it
-    /// doesn't bow: on a walk a crossing's ends and the corner leading up to it, the last stretch to an exact end; on a flight
-    /// its first two corners, the corner over its landing and its water crossings. The pass keeps the indices true as it adds
-    /// points.
+    /// Points (by index) kept through shaping and whose stretches cannot bow. A walk keeps a crossing's ends and the
+    /// corner leading up to it, the last stretch to an exact end and both ends of a shortcut (after checking its offsets).
+    /// A flight keeps its first two corners, the corner over its landing and its water crossings. The pass updates the
+    /// indices as it adds points.
     /// </summary>
     internal IReadOnlySet<int> Pinned { get; init; } = NoPins;
+
+    /// <summary>Before shaping only. On an ordinary shortened walk the only pins are both ends of these stretches.</summary>
+    internal IReadOnlyList<int>? ShortcutStarts { get; init; }
 
     /// <summary>The first air corner pinned only to retain the departure direction, safe to leave behind on rejoining.</summary>
     internal Vector3? FirstDirection { get; init; }
 
-    private static readonly IReadOnlySet<int> NoPins = new HashSet<int>();
+    internal static readonly IReadOnlySet<int> NoPins = new HashSet<int>();
 
     /// <summary>
     /// How deep the trip may cut each sharp corner of a ridden walk (by index; <see cref="RiddenTurn.Room"/>): the room the map
@@ -698,10 +701,8 @@ public static class TripPlanner
             }
             if (standIn == null) return failure;
         }
-        // Keep the choice of route and the comparison against alternatives independent of local shortcuts.
-        var chosen = Choose(maps, r, ways, model, trip, cancel);
-        var shortened = WalkShortcuts.Apply(maps, chosen, trip, cancel);
-        var placed = await EndSpot.Place(maps, r, shortened, trip, cancel).ConfigureAwait(false);
+        // The end spot before the shaping: its walk is shaped like the rest (the spot itself, the leg's end, never moves).
+        var placed = await EndSpot.Place(maps, r, Choose(maps, r, ways, model, trip, cancel), trip, cancel).ConfigureAwait(false);
         return HumanisingPass.Run(maps, placed, trip, cancel) with { StandIn = standIn };
     }
 
@@ -926,7 +927,10 @@ public static class TripPlanner
             }
             else if (noWayDown != null) (why, goalSide) = (noWayDown, false);
         }
-        var wantsAir = r.MayFly && (r.Mounted || r.MayMount) && (!onFoot || length >= FlyFrom);
+        // Price and compare the real walk. Keep the original corridor and routing cost for finding alternatives.
+        var primary = onFoot ? PrimaryWalk("") : null;
+        var walkingDistance = primary?.Legs is [{ ShortcutStarts: not null } shortened] ? shortened.Length : length;
+        var wantsAir = r.MayFly && (r.Mounted || r.MayMount) && (!onFoot || walkingDistance >= FlyFrom);
         var note = "";
         string? failure = null;
         if (wantsAir)
@@ -942,7 +946,7 @@ public static class TripPlanner
                         // A flight exists: it is taken (or the second flight); the ground is kept only as the fallback (and for the log).
                         ways.Add(RouteKind.Flight, flown);
                         if (made != null) await AddSecondFlight(maps, r, ways, made, flown, cancel, turns, variation, model).ConfigureAwait(false);
-                        if (onFoot) ways.Add(RouteKind.Ground, Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns), fallback: true);
+                        if (primary != null) ways.Add(RouteKind.Ground, primary, fallback: true);
                         return null;
                     }
                     if (!onFoot || !JoinedAtGoal(ground, r, maps)) return flown;
@@ -994,7 +998,7 @@ public static class TripPlanner
         }
 
         // A walk that still crosses a spot it failed at again and again is only the fallback to a way round it over links.
-        if (onFoot) ways.Add(RouteKind.Ground, Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns), fallback: viaLinks && crossesRepeatedSpot);
+        if (primary != null) ways.Add(RouteKind.Ground, primary with { Note = note }, fallback: viaLinks && crossesRepeatedSpot);
         // A second way on the ground: not for a walk off a ledge or one across a spot it failed at again and again (its way round is
         // the links', or none), and only for a walk long enough to have another that bends (a straight walk crosses open ground: there
         // is no other way worth taking). A re-plan of a trip on its second way looks for that way through its point however short or
@@ -1022,11 +1026,23 @@ public static class TripPlanner
             && Vector3.Distance(corners[^1], r.FloorHint ?? r.To) <= r.EndRange
             && (variation.BlockedEnd is not { } blocked || Vector3.Distance(corners[^1], blocked) >= EndSpot.AwayFromBlocked))
         {
-            ways.Add(RouteKind.Ground, Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns));
+            ways.Add(RouteKind.Ground, PrimaryWalk(note));
             return null;
         }
         return MapFailure(failure ?? L($"No way there: {why}."), passing, goalSide) with { StartBlocked = !passing && !goalSide };
+
+        TripPlan PrimaryWalk(string message)
+        {
+            var plain = Walked(r, corners, drop, downCrossings, ground, length, stuck, message, turns);
+            var way = WalkShortcuts.Apply(maps, plain, RouteKind.Ground, EndSpot.CanVary(r, variation), variation, cancel);
+            if (ReferenceEquals(way, plain)) return plain;
+            var leg = way.Legs[0];
+            var mount = ShouldMount(r, leg.Length);
+            return way with { MountFirst = mount, Legs = [leg with { Turn = turns.Ground(r.Mounted || mount) }] };
+        }
     }
+
+    private static bool ShouldMount(TripRequest r, float length) => r.MayMount && !r.Mounted && length >= RideFrom;
 
     /// <summary>
     /// The walk (ridden when it is far) as legs: split at its crossings, or walking off a ledge at its edge (one leg, whose
@@ -1036,7 +1052,7 @@ public static class TripPlanner
         float length, float stuck, string note, Turns turns)
     {
         var legs = new List<TripLeg>();
-        var mountFirst = r.MayMount && !r.Mounted && length >= RideFrom;
+        var mountFirst = ShouldMount(r, length);
         if (drop >= 0)
         {
             var pinned = new HashSet<int>(Pinned(corners.Count, downCrossings, r, leadIn: false)) { drop - 1, drop, drop + 1 };
@@ -1542,7 +1558,7 @@ public static class TripPlanner
         {
             var firstWalk = route.Walks[0];
             var approachLength = firstWalk.Crossings.Count == 0 ? firstWalk.Length : found[0].Length;
-            return r.MayMount && !r.Mounted && found[0].Kind == LegKind.Walk && approachLength >= RideFrom;
+            return found[0].Kind == LegKind.Walk && ShouldMount(r, approachLength);
         }
 
         var stuck = 0f;

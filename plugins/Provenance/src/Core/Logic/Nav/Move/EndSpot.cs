@@ -99,6 +99,10 @@ internal static class EndSpot
     /// <summary>A walk to the spot may be at most this much longer than the way it replaces, plus the circle's radius.</summary>
     private const float LongerMost = 1f;
 
+    /// <summary>Keep the original last approach available when the trip may draw a different place to stop.</summary>
+    public static bool CanVary(TripRequest r, TripVariation variation)
+        => !variation.Exact && !variation.TakeBest && r.VariedEnd && !r.PreciseEnd && r.SpotRange is >= LeastRange and <= MostRange;
+
     /// <summary>
     /// The plan walking its last stretch to a varied spot (with <see cref="TripPlan.EndSpot"/> set), or the plan as it is when
     /// its end doesn't vary or no spot fits.
@@ -109,7 +113,7 @@ internal static class EndSpot
         // know), and the draws, keyed on the goal, would give it again.
         // The caller's own reach (Travel asks the walk for a yalm less, as a margin for stopping on the way): the spot keeps inside it.
         var range = r.SpotRange;
-        if (variation.Exact || variation.TakeBest || !r.VariedEnd || r.PreciseEnd || range < LeastRange || range > MostRange) return plan;
+        if (!CanVary(r, variation)) return plan;
         if (plan.Failure != null || plan.Legs.Count == 0 || plan.Legs[^1] is not { Kind: LegKind.Walk, Drop: < 0, Crossing: null, Points.Count: >= 2 } last)
             return plan;
         var points = last.Points;
@@ -209,6 +213,7 @@ internal static class EndSpot
         for (var i = 0; i <= from; i++) points.Add(last.Points[i]);
         for (var i = 1; i < path.Corners.Count - 1; i++) points.Add(path.Corners[i]);
         points.Add(spot);
+        if (!WalkShortcuts.JoinsFit(last, points)) return null;
         // The corners kept before the new piece stay kept; a kept end stays the end.
         var pinned = new HashSet<int>();
         foreach (var p in last.Pinned)
