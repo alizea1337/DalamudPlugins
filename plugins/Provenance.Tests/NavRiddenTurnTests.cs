@@ -921,7 +921,7 @@ public class NavRiddenTurnTests
     [Fact]
     public void ADriverRetryRemembersTheBlockedShortcutUntilTheGoalIsReached()
     {
-        var (driver, request, now) = DriverAtBlockedBend();
+        var (driver, request, now, _) = DriverAtBlockedBend();
         driver.Stop(new NavFailure("waiting for map", Retryable: true), now);
         Assert.Equal(GoResult.Started, driver.Go(request, 133, now + 1, character: 1).Result);
         Assert.True(driver.Trip!.Variation.SkipShortcuts);
@@ -940,6 +940,55 @@ public class NavRiddenTurnTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RepeatedFailuresCannotExtendTheMinuteAfterTheOriginalShortcutSnag(bool externalStop)
+    {
+        var (driver, request, _, snagAt) = DriverAtBlockedBend();
+        void Fail(double time)
+        {
+            if (externalStop) driver.Stop(new NavFailure("busy", Retryable: true), time);
+            else
+            {
+                driver.Planned(new TripPlan([], false, "", "map changed") { Retryable = true }, time);
+                driver.Tick(new NavWorld(new TripSense { Time = time, Position = request.From }, 133));
+            }
+            Assert.True(driver.Failure?.Retryable);
+        }
+
+        foreach (var delay in new[] { 10, 30, 59, 60, 61 })
+        {
+            Fail(snagAt + delay - .5);
+            Assert.Equal(GoResult.Started, driver.Go(request, 133, snagAt + delay, character: 1).Result);
+            Assert.Equal(delay <= 60, driver.Trip!.Variation.SkipShortcuts);
+        }
+    }
+
+    [Theory]
+    [InlineData(.5f, true)]
+    [InlineData(2f, false)]
+    public void ReplacingABlockedTripKeepsTheOriginalSnagOnlyNearItsGoal(float shift, bool skip)
+    {
+        var (driver, request, now, _) = DriverAtBlockedBend();
+        var replacement = request with { MayFly = !request.MayFly, To = request.To + shift * Vector3.UnitX };
+        Assert.Equal(GoResult.Started, driver.Go(replacement, 133, now + 1, character: 1).Result);
+        Assert.Equal(skip, driver.Trip!.Variation.SkipShortcuts);
+    }
+
+    [Fact]
+    public void ReplacingANearbyRetryCannotMoveTheBlockedAreaWithTheTarget()
+    {
+        var (driver, request, now, _) = DriverAtBlockedBend();
+        var near = request with { MayFly = !request.MayFly, To = request.To + .5f * Vector3.UnitX };
+        Assert.Equal(GoResult.Started, driver.Go(near, 133, now + 1, character: 1).Result);
+        Assert.True(driver.Trip!.Variation.SkipShortcuts);
+        // Another half-yalm step is a full yalm from the original goal.
+        var further = request with { To = request.To + Vector3.UnitX };
+        Assert.Equal(GoResult.Started, driver.Go(further, 133, now + 2, character: 1).Result);
+        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+    }
+
+    [Theory]
     [InlineData(132, 1, 0, 1, false)]
     [InlineData(133, 2, 0, 1, false)]
     [InlineData(133, 1, 5, 1, false)]
@@ -947,24 +996,27 @@ public class NavRiddenTurnTests
     [InlineData(133, 1, 0, 1, true)]
     public void AnUnrelatedRideDoesNotInheritABlockedShortcut(uint zone, ulong character, float shift, int delay, bool cancel)
     {
-        var (driver, request, now) = DriverAtBlockedBend();
+        var (driver, request, now, _) = DriverAtBlockedBend();
         driver.Stop(cancel ? null : new NavFailure("busy", Retryable: true), now);
         driver.Go(request with { To = request.To + shift * Vector3.UnitX }, zone, now + delay, character: character);
         Assert.False(driver.Trip!.Variation.SkipShortcuts);
     }
 
-    private static (TripDriver Driver, TripRequest Request, double Now) DriverAtBlockedBend()
+    private static (TripDriver Driver, TripRequest Request, double Now, double SnagAt) DriverAtBlockedBend()
     {
         var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, false, 16);
         var driver = new TripDriver { Exact = true };
         driver.Go(request, 133, 0, character: 1);
         driver.Planned(plan, 0);
+        double? snagAt = null;
         for (var i = 0; i < 6 * 30; i++)
         {
             var sense = new TripSense(i / 30d, new(0, 0, MathF.Min(i * 16f / 30, 13)), 0, true, false, false, false);
-            if (driver.Tick(new NavWorld(sense, 133)).Plan is not { } retry) continue;
+            var order = driver.Tick(new NavWorld(sense, 133));
+            if (driver.Trip?.Variation.SkipShortcuts == true) snagAt ??= sense.Time;
+            if (order.Plan is not { } retry) continue;
             Assert.True(driver.Trip!.Variation.SkipShortcuts);
-            return (driver, retry, sense.Time);
+            return (driver, retry, sense.Time, snagAt!.Value);
         }
         throw new InvalidOperationException("The snag at the post did not lead to a new plan.");
     }
