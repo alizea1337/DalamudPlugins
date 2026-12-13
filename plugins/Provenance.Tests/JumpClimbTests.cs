@@ -335,6 +335,32 @@ public class JumpClimbTests
     }
 
     [Fact]
+    public void Near_or_past_its_landing_point_a_jump_gives_no_input_so_a_touch_of_the_ledge_cant_send_it_back()
+    {
+        // Seen in game: a landing at the jump's apex height touched the post exactly over the point, and the aim at the point,
+        // just behind the character, became its new direction off the post. In the air the game ignores input anyway.
+        var route = new JumpRoute([Walk(0, 0, 0), Walk(1, 0, 0), Jump(3, 0, 0, 0f)], Recorded: false);
+        var sim = new Sim(Vector3.Zero) { Stand = new Vector3(4, 0, 0) };
+        var climb = new JumpClimb(route, new Ground(), sim.Stand);
+        climb.Start(0, sim.T);
+        var steeredNear = false;
+        var flewNear = false;
+        for (var i = 0; i < 60 * 30 && !climb.Finished; i++)
+        {
+            var order = climb.Next(sim.Seen);
+            var near = JumpPosition.Across(sim.P, new Vector3(3, 0, 0)) <= 0.35f || sim.P.X > 3f;
+            if (sim.Air && near)
+            {
+                flewNear = true;
+                if (order.Move != JumpMove.None) steeredNear = true;
+            }
+            sim.Apply(order, climb);
+        }
+        Assert.True(flewNear);
+        Assert.False(steeredNear);
+    }
+
+    [Fact]
     public void The_return_to_the_entrance_starts_the_climbs_clock_again()
     {
         var climb = new JumpClimb(Flat, new Ground(), new Vector3(9, 0, 0));
@@ -409,7 +435,11 @@ public class JumpClimbTests
         Assert.Contains(lines, l => l.Contains("walking to leg 3 on this level"));
         // Back on leg 3, the climb tries the jump again from there.
         Assert.Contains(lines, l => l.StartsWith("back to leg 3: reached"));
-        Assert.Equal(2, lines.Count(l => l.StartsWith("jump leg 4/4")));
+        // Each miss comes down beside leg 4's point, on this level, so the climb walks back and tries again
+        // until the leg's three tries are used up.
+        Assert.Equal(3, lines.Count(l => l.StartsWith("jump leg 4/4")));
+        Assert.Equal(2, lines.Count(l => l.StartsWith("back to leg 3: reached")));
+        Assert.Equal(JumpEnd.LegFailed, climb.End);
     }
 
     [Fact]

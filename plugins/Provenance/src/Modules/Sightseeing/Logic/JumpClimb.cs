@@ -123,6 +123,8 @@ internal sealed class JumpClimb
     private bool predicts;
     private JumpFlight? flight;
     private FlightDecision flightResult;
+    /// <summary>Metres from the landing point within which an airborne jump gives no input (<see cref="NearOrPast"/>).</summary>
+    public const float NearPointMeters = 0.35f;
     // A jump still on the ground a fifth of a second after the press is never steered again (as grindless does).
     private bool flightLetGo;
     private readonly List<JumpSample> airborne = new();
@@ -430,10 +432,24 @@ internal sealed class JumpClimb
             // A jump that hasn't left the ground after a fifth of a second isn't pushed on towards the edge, not even once it
             // takes off late: the run-up it was timed on is gone.
             if (!step.Drops && flightResult == FlightDecision.WaitingForTakeoff && sample.Seconds - launch.Seconds > 0.2) flightLetGo = true;
-            return flightLetGo ? JumpOrder.Hold : Toward(s, step.Point, JumpMove.Run);
+            return flightLetGo || NearOrPast(s) ? JumpOrder.Hold : Toward(s, step.Point, JumpMove.Run);
         }
         // First contact, also off target: stop before anything can walk off.
         return Settle(s, AfterFlight);
+    }
+
+    /// <summary>
+    /// Airborne within <see cref="NearPointMeters"/> of the landing point, or past it along the jump: no input. The game keeps a
+    /// jump's direction in the air and takes new input only at a contact; the aim at a point just behind the character would turn
+    /// a touch of the ledge (a landing at the apex's height) into a jump back off it. A drop's walk off the ledge is not a flight yet.
+    /// </summary>
+    private bool NearOrPast(JumpSeen s)
+    {
+        if (!s.Airborne || step.Drops) return false;
+        if (JumpPosition.Across(s.Position, step.Point) <= NearPointMeters) return true;
+        var line = new Vector2(step.Point.X - launch.Position.X, step.Point.Z - launch.Position.Z);
+        var left = new Vector2(step.Point.X - s.Position.X, step.Point.Z - s.Position.Z);
+        return line.LengthSquared() > 0f && Vector2.Dot(line, left) <= 0f;
     }
 
     private JumpOrder AfterFlight(JumpSeen s, bool grounded)
