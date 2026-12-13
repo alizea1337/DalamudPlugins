@@ -16,7 +16,7 @@ internal sealed unsafe partial class TribeRun
     private RankCheckpoint? rankCheck;
     private string? rankPrompt;
     private TribeRankQuest? rankDestination;
-    private DateTime? rankTrip;
+    private RankTrip? rankTrip;
 
     private static RankReading Standing(TribeData data, Tribe tribe)
     {
@@ -97,33 +97,43 @@ internal sealed unsafe partial class TribeRun
 
     public void TravelForRank()
     {
-        if (!CanTravelForRank || !CanResumeReports() || rankDestination is not { } next || reported == null) return;
+        if (!CanTravelForRank || !CanResumeReports()) return;
+        rankTrip = new RankTrip(DateTime.UtcNow);
+        Paused = false;
+        Waiting = null;
+    }
+
+    private bool StartRankTrip()
+    {
+        if (rankDestination is not { } next || reported == null) return false;
         var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(next.QuestId);
         if (row?.IssuerLocation.ValueNullable is not { } at || at.Territory.RowId != next.Territory
             || row.Value.IssuerStart.RowId != next.Npc || QuestSteps.Accepted(next.QuestId) || Game.Tribes.QuestDone(next.QuestId)
             || Game.Tribes.Reputation(reported.TribeId).Rank != next.Rank)
-        {
-            rankDestination = null;
-            return;
-        }
-        if (at.X == 0 && at.Y == 0 && at.Z == 0) { rankDestination = null; return; }
-        Paused = false;
-        Waiting = null;
-        rankTrip = DateTime.UtcNow.AddMinutes(5);
+            return false;
+        if (at.X == 0 && at.Y == 0 && at.Z == 0) return false;
         travel.OnFoot = travel.NoFly = travel.KeepMount = false;
         travel.GoTo(next.NpcName, next.Territory, new Vector3(at.X, at.Y, at.Z), StepRules.TalkWithin, null,
             knownHeight: true, giver: next.Npc);
+        return true;
     }
 
     private void TickRankTrip()
     {
         if (Services.PlayerState.IsLoaded && rankCheck?.Before.SameDay(Services.PlayerState.ContentId, Game.Tribes.DayNumber) != true)
         { RestartDay(); return; }
-        if (DateTime.UtcNow < rankTrip)
+        var ready = Services.PlayerState.IsLoaded && Game.Tribes.Ready && !QuestSteps.Loading && !Scene.Busy;
+        switch (rankTrip!.Next(DateTime.UtcNow, travel.Current == QuestTravel.State.Idle, ready))
         {
-            travel.Tick();
-            Status = travel.Status;
-            if (travel.Current is not (QuestTravel.State.Arrived or QuestTravel.State.Failed)) return;
+            case RankTravel.Wait: return;
+            case RankTravel.Start:
+                if (StartRankTrip()) return;
+                break;
+            case RankTravel.Tick:
+                travel.Tick();
+                Status = travel.Status;
+                if (!travel.Done) return;
+                break;
         }
         rankTrip = null;
         rankDestination = null;

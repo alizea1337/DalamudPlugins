@@ -28,3 +28,16 @@ internal sealed record RankCheckpoint(RankReading Before, DateTime Finished)
         return now - Finished >= TimeSpan.FromSeconds(8) ? RankAction.Review : RankAction.Wait;
     }
 }
+
+internal enum RankTravel { Wait, Start, Tick, Expired }
+
+/// <summary>Pausing or defending cancels the navigation leg. Resume the same trip without extending its deadline.</summary>
+internal sealed record RankTrip(DateTime Started)
+{
+    public RankTravel Next(DateTime now, bool idle, bool ready)
+    {
+        if (now - Started >= TimeSpan.FromMinutes(5)) return RankTravel.Expired;
+        if (!idle) return RankTravel.Tick;
+        return ready ? RankTravel.Start : RankTravel.Wait;
+    }
+}

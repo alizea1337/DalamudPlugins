@@ -10,6 +10,17 @@ public sealed class RankCheckpointTests
     private static readonly RankReading Before = new(123, 700, 3, 90, 100, 8);
 
     [Fact]
+    public void A_cancelled_trip_resumes_travel_after_a_pause_or_fight_with_the_original_deadline()
+    {
+        var trip = new RankTrip(Now);
+        Assert.Equal(RankTravel.Start, trip.Next(Now, idle: true, ready: true));
+        Assert.Equal(RankTravel.Wait, trip.Next(Now, idle: true, ready: false));
+        Assert.Equal(RankTravel.Tick, trip.Next(Now.AddSeconds(3), idle: false, ready: false));
+        Assert.Equal(RankTravel.Start, trip.Next(Now.AddMinutes(2), idle: true, ready: true));
+        Assert.Equal(RankTravel.Expired, trip.Next(Now.AddMinutes(5), idle: true, ready: true));
+    }
+
+    [Fact]
     public void The_journal_and_bar_can_update_in_either_order()
     {
         var watch = new RankCheckpoint(Before, Now);

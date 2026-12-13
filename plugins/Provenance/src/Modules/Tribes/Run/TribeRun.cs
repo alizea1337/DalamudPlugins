@@ -369,13 +369,28 @@ internal sealed unsafe partial class TribeRun : IActivity
     public void Resume()
     {
         if (!Active || !(Paused || Pausing)) return;
-        if (rankPrompt != null && !CanResumeReports()) return;
+        if (rankPrompt != null && !Services.Framework.IsInFrameworkUpdateThread)
+        {
+            var pending = rankCheck;
+            Services.Framework.RunOnFrameworkThread(() =>
+            {
+                if (ReferenceEquals(pending, rankCheck) && rankPrompt != null) ResumeOnFrame();
+            });
+            return;
+        }
+        ResumeOnFrame();
+    }
+
+    private void ResumeOnFrame()
+    {
+        if (!Active || !(Paused || Pausing) || rankPrompt != null && !CanResumeReports()) return;
         journalWait.Reset();
         var wasPaused = Paused;
         Paused = Pausing = false;
         Waiting = null;
         WaitingForCutscene = false;
         Log(L("Resumed."), false);
+        if (rankTrip != null) return;
         if (rankPrompt != null)
         {
             // Re-read accepted quests, offers, rank and allowances, including anything done while paused.
