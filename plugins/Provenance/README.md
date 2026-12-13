@@ -5,7 +5,7 @@ crystals, shows where each one comes from, and then gets it all and crafts it fo
 books, vendors, monster drops, gathering, fishing and crafting in one run.
 
 Open it with `/provenance` (or `/prov`). The pages are in a sidebar: Browse and Plan on top, then
-Run under Status, Cosmic Exploration, Tribes, Custom Deliveries, Grand Company, Logbook, The Diadem and Ocean Fishing under Expeditions, Character and Places under Tools, and the settings, one page each for General, Interface, Crafting,
+Run under Status, Cosmic Exploration, Tribes, Custom Deliveries, Grand Company, Logbook, The Diadem, Ocean Fishing and Sightseeing Log under Expeditions, Character and Places under Tools, and the settings, one page each for General, Interface, Crafting,
 Gathering, Fishing, Monster drops, After the order, Navigation and Security. The *Places* page lists where a run
 crafts and where it goes when it ends: inn rooms, houses and apartments from your teleport list, and spots
 saved where you stand (with a name and how close the run has to get). Each place has two ticks, *Craft here*
@@ -34,6 +34,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   recipes to the order. The search takes filters too, such as `job:fsh is:reduction level:50-70` or `is:ready cat:metal`:
   see [Searching in Browse](docs/search.md), or the *?* next to the search.
 - **Order queue** (Plan): add favourites to run after the current order. A stop or failure keeps the remaining orders for later.
+  *Preview shared materials* checks the next favourite against the current order. *Combine orders* groups compatible
+  *Make more* requests into one plan and tracks each share. *Split orders* restores the originals before starting.
+  Restock targets and orders with saved timed gathering progress stay separate.
 - **Favourite orders** (Browse, the *Favourites* chip, or the star on an item to keep just that item): save the order as it is to make it again
   later. On the Plan page, *Save as favourite* keeps all the items together, with their quantities, recipes and HQ choices. Each favourite loads with one click (replacing the order, or added to it), renames in
   place, takes the current order over it, and copies out as Teamcraft text (one "10x Item" per
@@ -56,6 +59,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   which materia to keep or retrieve and what to meld in each slot, including advanced slots.
   *Edit stat targets* lets you set the unbuffed totals the plan should aim for.
 
+- Gathering and fishing windows use the game's server clock when available and the computer clock as a fallback.
+  If the game asks whether to spend a teleport ticket on a trip or the way home, choose in the game window.
 - **Run (gathering)**: Provenance gathers by itself. It picks the next node (timed nodes while
   they are up, then the current zone, then the cheapest teleport), changes into the gatherer's
   best gearset, travels and flies there, finds the node among its known spawn spots, and works the
@@ -115,7 +120,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
 - **Monster drops**: items only monsters drop are farmed with a basic combo on the combat job picked
   in Settings, in its highest item level gearset, one monster at a time. With Gysahl Greens in your
   bags the chocobo is called and put in the stance you pick (attacker by default). Spawn areas
-  come from Teamcraft's crowd-sourced data, so not every drop is covered.
+  come from Teamcraft's crowd-sourced data, so not every drop is covered. When one eligible spawn can supply
+  several drops, the run prefers that area and checks each item separately before moving on.
 - **Where it crafts**. By default an order uses the nearest reachable place marked *Craft here* in
   the current zone, choosing randomly between places with similar travel times. Turn on *Choose a
   random crafting place for each order* on the Places page to include farther spots. During a stretch of
@@ -129,7 +135,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
 - **After the order**: stay, go back to where the run started, or go to the nearest place ticked
   *Go here when a run ends* (staying put when it's already at one) (Settings).
 - **Security**: advanced unstuck, refusing trade requests, staying active (not marked Away) while a run
-  works, and limits for a run (gil, time, knock-outs, free inventory slots).
+  works, and limits for a run (gil, time, knock-outs, free inventory slots). Pending vendor orders count against
+  the gil limit. Receiving gil elsewhere does not refill the vendor allowance.
+  *Keep progress for review* in Security lets you check an interrupted order on Run before approving a fresh start.
 - **Logbook** under *Expeditions* shows the Crafting Log, the combined Miner and Botanist Gathering Log, and
   the Fish Guide. Choose a tab and select *Start missing entries*. Provenance works from your character's
   in-game records. It makes each missing recipe on its own class, gathers nearby discoveries, and uses the
@@ -202,9 +210,12 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   - Material Miracle is used on crafts whose rotation alone doesn't reach full quality; each of its
     conditions is then re-planned on from the game's numbers.
 - **Grand Company** (*Expeditions*) visits your personnel officer for daily Supply and Provisioning missions.
-  Choose crafting requests, gathering and fishing requests, or both. The run hands in eligible stacks from your
-  bags first, prepares missing items and returns to the officer. If a reward would take you over the company
-  seal cap, it pauses so you can spend seals and resume.
+  Select jobs, starred requests or just jobs that can earn EXP. The last officer list shows likely rewards
+  until the daily reset. The expedition checks the officer again, hands in eligible stacks from your bags,
+  then prepares missing items. By default it pauses before a reward would exceed the seal cap.
+  *Hand in what fits* lets it give the officer other ready items first.
+- **Sightseeing Log** (*Expeditions*) shows missing and recorded vistas and forecasts time and weather.
+  Travel takes you close. Make the final jumps and use the emote yourself.
 - **Custom Deliveries** (*Expeditions*): the week's custom deliveries for crafted and gathered requests,
   planned, made and handed in. The page shows the deliveries left of the 12 a week and when they reset, the
   bonus requests, and each client's level, this week's requests and what the next level brings; a locked
@@ -302,6 +313,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
       with the fight the run changes to the *Monster drops* job, and back to the crafter at the NPC for talks
       and hand-overs, always out of combat. That job needs level 50 and a saved gearset; without it the quest shows "needs …" and isn't
       accepted.
+  - *Pause for rank quests* is optional under *Rank up*. When a report fills the bar and more reports for
+    that society are ready, you can travel to the rank quest. Complete it yourself or resume for other rewards.
   - Goals: *Rank up* first takes the dailies that fill each society's bar, the lowest rank first;
     allowances still left after that go to more dailies, since they still pay currency, gil, crystals and
     EXP. A society whose bar is full waits for its rank quest: it gets

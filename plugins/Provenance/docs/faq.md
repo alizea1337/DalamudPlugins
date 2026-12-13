@@ -86,9 +86,21 @@ Open **Expeditions → Grand Company**. Choose **Supply missions** for your craf
 company's personnel officer to read the current requests. The expedition uses items already in your bags,
 prepares what is missing and returns for the hand-ins. The page shows which requests carry a bonus.
 
-If the next reward would take you above your seal cap, the expedition pauses. Spend some seals
+Choose individual jobs, **Starred requests only** or **Only jobs that can earn EXP**. The preview uses
+the last list verified at the officer for this character and company. After a reset, visit the officer again.
+You can keep HQ items when a normal stack will do. **Hand in what fits** tries other ready rewards that
+fit your remaining seal allowance first.
+
+By default, if the next reward would take you above your seal cap, the expedition pauses. Spend some seals
 and press **Resume**. It checks the officer's list and your seal balance again. When the daily
 allowance resets, start a new expedition to pick up the new requests.
+
+### Can I travel to a missing vista?
+
+Open **Sightseeing Log** under Expeditions. Search for a number, name, expansion or area, or choose
+**Ready now** to check the forecast. Travel gets you near the location. Make the jump, wait for the
+right conditions and use the emote shown. Only the game can record the vista. For the original areas,
+speak to Millith after completing the first twenty.
 
 ### Are the Doman Enclave or leves planned?
 
@@ -109,6 +121,33 @@ Pick the left stamp for second to fourth prize, the right side for a chance at f
 ### Can I queue several orders?
 
 On **Plan**, open **Order queue** and add favourite orders in the order you want to run them. With an empty order, the first favourite becomes the current one. Start the current order as usual. The queue keeps a copy of each favourite. A failed or stopped order holds the remaining queue for you. The time, gil and knock-out limits cover the whole queue. A pause at the end of an order holds the queue. Use **Load next order** on Plan to continue when ready. The trip home follows the last order, or a blocked order when the character can still travel safely.
+
+### Can two favourites share a gathering trip?
+
+Open **Order queue** on Plan and choose **Preview shared materials**. The preview counts stock once across
+the current order and the next favourite. Choose **Combine orders** to review them together before starting.
+Repeat this for the next order if you like. The original favourites stay unchanged. **Split orders** puts them
+back in the same order with their original quantities.
+
+Two orders for two and three pieces of lumber now ask for five in one plan. The first two go towards the first
+order. Matching items need the same recipe, source and HQ choice. Keep **Count ordered items I already have**
+off. Restocking, saved timed gathering progress, unresolved materials and an ordered item used to make another
+can prevent combining. A shared plan can still need several trips.
+
+### What happens if a run is interrupted?
+
+Enable **Keep progress for review** in Security before starting. On returning to the same character, check
+**Interrupted run** on Run. Compare the item and HQ counts with your bags. Items gained outside the run may
+count too. Check any unresolved purchase or delivery against the game before acknowledging it.
+**Approve and resume** starts a fresh vendor allowance in addition to earlier purchases. Choose
+**Forget saved progress** to discard the saved order progress. Nothing restarts automatically.
+
+### How does the gil limit work?
+
+A purchase reserves its displayed cost while the game confirms it. Buying bait uses the same vendor allowance.
+Receiving gil does not undo a purchase. The existing check on your wallet can also stop buying earlier after
+travel. A queue shares its limit. Lowering the limit takes effect immediately and an increase beyond the
+starting limit requires a new run.
 
 ### Can I switch instances at a crowded gathering node?
 
@@ -616,6 +655,11 @@ Reputation past a full bar is lost until the rank quest is done, so *Rank up* fi
 fill each society's bar, the lowest rank first. Allowances still left after that go to more dailies, since
 they still pay currency, gil, crystals and EXP. A society whose bar is full waits for its rank quest: it gets a
 notice, and its allowances go elsewhere. *Currency* and *Levelling* keep doing its dailies.
+
+Enable **Pause for rank quests** to pause between reports when one fills the bar and more are ready for
+that society. If the next quest and its giver are known, **Travel to the rank quest** takes you there.
+Do the quest yourself and press **Resume** to check today's journal and allowances again. You can also
+resume straight away if you only want the other rewards. Start again if the day or character changed.
 
 ### Which goal does the Tribes run pick for me?
 
