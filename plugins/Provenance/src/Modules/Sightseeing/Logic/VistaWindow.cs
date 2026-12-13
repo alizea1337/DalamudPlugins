@@ -5,8 +5,15 @@ using Provenance.Core.Logic.Timing;
 
 namespace Provenance.Modules.Sightseeing.Logic;
 
-internal sealed record VistaWindow(uint Hours, IReadOnlyList<uint> Skies)
+internal sealed class VistaWindow(uint hours, IReadOnlyList<uint> skies)
 {
+    public uint Hours { get; } = hours;
+    public IReadOnlyList<uint> Skies { get; } = skies;
+    private const long Hour = (long)Eorzea.RealSecondsPerHour;
+    private IReadOnlyList<(uint Weather, int Rate)>? cachedTable;
+    private DateTimeOffset cachedHour;
+    private DateTimeOffset? opening;
+
     // Adventure gives inclusive HHMM bounds. All timed rows are whole hours, including those crossing midnight.
     public static VistaWindow? FromSheet(int min, int max, uint weather, uint category, IReadOnlyList<uint> members)
     {
@@ -28,13 +35,23 @@ internal sealed record VistaWindow(uint Hours, IReadOnlyList<uint> Skies)
     // Only whole-hour boundaries can change either condition. Search a week at most, in real time.
     public DateTimeOffset? Next(IReadOnlyList<(uint Weather, int Rate)> table, DateTimeOffset now)
     {
-        const long hour = (long)Eorzea.RealSecondsPerHour;
+        // GatherData keeps each zone table for the lifetime of the catalogue.
+        var start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / Hour * Hour);
+        if (cachedHour != start || !ReferenceEquals(cachedTable, table))
+        {
+            opening = Search(table, start);
+            cachedHour = start;
+            cachedTable = table;
+        }
+        return opening < now ? now : opening;
+    }
+
+    private DateTimeOffset? Search(IReadOnlyList<(uint Weather, int Rate)> table, DateTimeOffset start)
+    {
         if (Skies.Count != 0 && !table.Any(r => r.Rate > 0 && Skies.Contains(r.Weather))) return null;
-        var end = now.AddDays(7);
-        var start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / hour * hour);
-        for (var t = start; t <= end; t = t.AddSeconds(hour))
-            if (IsOpen(table, t))
-                return t < now ? now : t;
+        var end = start.AddDays(7);
+        for (var t = start; t <= end; t = t.AddSeconds(Hour))
+            if (IsOpen(table, t)) return t;
         return null;
     }
 }

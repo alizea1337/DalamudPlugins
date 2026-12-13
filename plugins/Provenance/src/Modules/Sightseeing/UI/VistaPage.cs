@@ -78,11 +78,11 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
             last = book;
         }
         if (matches.Length == 0) Ui.Wrapped(L("No vistas match these filters."), wrapWidth: width);
-        for (var i = 0; i < Math.Min(shown, matches.Length); i++) DrawEntry(matches[i], book.Now, width);
+        for (var i = 0; i < Math.Min(shown, matches.Length); i++) DrawEntry(matches[i], book, width);
         if (shown < matches.Length && Ui.Button(L($"Show more ({matches.Length - shown} left)"), Ui.Kind.Secondary)) shown += Step;
     }
 
-    private void DrawEntry(VistaEntry entry, DateTimeOffset now, float width)
+    private void DrawEntry(VistaEntry entry, VistaSnapshot book, float width)
     {
         var v = entry.Spot;
         ImGui.PushID((int)v.Id);
@@ -91,9 +91,9 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
         Ui.Wrapped($"{v.Expansion}  ·  {v.Zone}  ·  {v.Emote}");
         if (v.MinTime != 0 || v.MaxTime != 0)
             Ui.Wrapped($"{v.MinTime / 100:00}:00–{v.MaxTime / 100:00}:59 ET" + (v.Weather.Length == 0 ? "" : $"  ·  {v.Weather}"));
-        Ui.Wrapped(Availability(entry, now), entry.CanGo ? Palette.Accent : Palette.Text);
-        if (v.NeedsFirst && entry.State is VistaState.Ready or VistaState.Later)
-            Ui.Wrapped(L("For entries 21–80, speak to Millith Ironheart in Old Gridania after recording the first 20."));
+        Ui.Wrapped(Availability(entry, book.Now), entry.ReadyNow ? Palette.Accent : Palette.Text);
+        if (v.NeedsFirst && entry.State is (VistaState.NeedsFirst or VistaState.Ready or VistaState.Later) && book.Guide is { } guide)
+            Ui.Wrapped(L($"Speak to {guide.Name} in {guide.Place} to unlock entries 21–80."));
 
         if (Ui.Button(L("Map"), Ui.Kind.Secondary, FontAwesomeIcon.MapMarkerAlt))
             Services.Framework.RunOnFrameworkThread(() =>
@@ -102,11 +102,11 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
                     && Services.GameGui.OpenMapWithMapLink(v.Territory, v.Map, v.Position)
                     ? null : L("The map could not be opened.");
             });
-        if (entry.CanGo)
+        if (entry.CanTravel(book.Now, Context.Config.Security.MaxRunMinutes))
         {
             ImGui.SameLine(0, 8 * Ui.S);
             if (Ui.Button(L("Travel"), Ui.Kind.Secondary, FontAwesomeIcon.Route, enabled: !Context.Activities.AnyActive,
-                tooltip: L("Travel to the area. Teleporting can cost gil. Finish the approach by hand.")))
+                tooltip: L("Travel to the area even if the window closes. Teleporting can cost gil. Finish the approach by hand.")))
                 Services.Framework.RunOnFrameworkThread(() => { problem = trip.Start(v); });
         }
         Ui.EndCard();
@@ -117,7 +117,7 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
     {
         VistaState.Recorded => L("Recorded"),
         VistaState.NeedsQuest => L($"Complete “{entry.Spot.QuestName}” to unlock these vistas."),
-        VistaState.NeedsFirst => L("Record the first 20 vistas, then speak to Millith Ironheart in Old Gridania."),
+        VistaState.NeedsFirst => L("Record the first 20 vistas."),
         VistaState.NoRoute => L("No route to this area. Use the map to get there by hand."),
         VistaState.Later when entry.Next is { } next => L($"Next window in {Math.Ceiling((next - now).TotalMinutes):N0} min"),
         VistaState.Ready => L("Ready now"),

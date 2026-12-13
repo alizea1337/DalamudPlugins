@@ -23,7 +23,19 @@ public class VistaBookTests
     {
         var entry = VistaEntry.Check(Spot(21, 21, true), recorded, quest, first, route, [], Now);
         Assert.Equal(state, entry.State);
-        Assert.Equal(state == VistaState.Ready, entry.CanGo);
+        Assert.Equal(state == VistaState.Ready, entry.ReadyNow);
+        Assert.Equal(state == VistaState.Ready, entry.CanTravel(Now, 0));
+    }
+
+    [Fact]
+    public void MissingLevelsNeverRenumberLaterVistasOrRestartTheSecondDawntrailPhase()
+    {
+        var first = new Dictionary<uint, uint> { [5] = 2162983 };
+        Assert.Equal(21, Vista.NumberInExpansion(2162708, 0, first));
+        Assert.Equal(2, Vista.NumberInExpansion(2162769, 1, first));
+        Assert.Equal(29, Vista.NumberInExpansion(2163011, 5, first));
+        Assert.Null(Vista.NumberInExpansion(2163011, 6, first));
+        Assert.Null(Vista.NumberInExpansion(2162982, 5, first));
     }
 
     [Fact]
@@ -40,10 +52,25 @@ public class VistaBookTests
         var future = VistaEntry.Check(spot, false, true, true, true, [(7, 100)], Now);
         Assert.Equal(VistaState.Later, future.State);
         Assert.Equal(Now.AddSeconds(1400), future.Next);
-        Assert.False(future.CanGo);
+        Assert.False(future.ReadyNow);
+        Assert.False(future.CanTravel(Now, 0));
         var unknown = VistaEntry.Check(spot, false, true, true, true, [], Now);
         Assert.Equal(VistaState.NoForecast, unknown.State);
-        Assert.False(unknown.CanGo);
+        Assert.False(unknown.ReadyNow);
+        Assert.False(unknown.CanTravel(Now, 0));
+    }
+
+    [Fact]
+    public void CanLeaveEarlyWithinTheTripLimitWithoutChangingTheReadyNowFilter()
+    {
+        var later = new VistaEntry(Spot(1), VistaState.Later, Now.AddMinutes(10));
+        Assert.True(later.CanTravel(Now, 0));
+        Assert.False(later.CanTravel(Now, 5));
+        Assert.True(later.CanTravel(Now.AddMinutes(5), 5));
+        Assert.False(later.CanTravel(Now.AddSeconds(-1), 15));
+        Assert.False((later with { State = VistaState.NeedsQuest }).CanTravel(Now, 0));
+        Assert.False((later with { State = VistaState.NoRoute }).CanTravel(Now, 0));
+        Assert.Empty(VistaEntry.Find([later], VistaFilter.Ready, ""));
     }
 
     [Fact]

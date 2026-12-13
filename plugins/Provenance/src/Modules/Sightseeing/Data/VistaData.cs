@@ -6,7 +6,7 @@ using Provenance.Modules.Sightseeing.Logic;
 
 namespace Provenance.Modules.Sightseeing.Data;
 
-internal sealed record VistaData(IReadOnlyList<Vista> Spots, int Unavailable)
+internal sealed record VistaData(IReadOnlyList<Vista> Spots, int Unavailable, (string Name, string Place)? Guide)
 {
     public const uint FirstQuest = 65698;
 
@@ -21,20 +21,22 @@ internal sealed record VistaData(IReadOnlyList<Vista> Spots, int Unavailable)
         var categories = Services.Data.GetExcelSheet<WeatherCategory>();
         var skies = Services.Data.GetExcelSheet<Weather>();
         var spots = new List<Vista>();
-        var numbers = new Dictionary<uint, int>();
+        var first = phases.GroupBy(p => p.Expansion.RowId).ToDictionary(g => g.Key, g => g.Min(p => p.AdventureBegin.RowId));
+        var name = Services.Data.GetExcelSheet<ENpcResident>().GetRowOrDefault(1009297)?.Singular.ExtractText();
+        var place = Services.Data.GetExcelSheet<PlaceName>().GetRowOrDefault(53)?.Name.ExtractText();
         var missing = 0;
         foreach (var row in adventures)
         {
             if (ReadSpot(row) is { } spot) spots.Add(spot);
             else missing++;
         }
-        return new(spots, missing);
+        return new(spots, missing, string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(place) ? null : (name, place));
 
         Vista? ReadSpot(Adventure row)
         {
             if (row.Level.ValueNullable is not { } level || level.Territory.ValueNullable is not { } zone
-                || zone.ExVersion.ValueNullable is not { } expansion) return null;
-            var number = numbers[expansion.RowId] = numbers.GetValueOrDefault(expansion.RowId) + 1;
+                || zone.ExVersion.ValueNullable is not { } expansion
+                || Vista.NumberInExpansion(row.RowId, expansion.RowId, first) is not { } number) return null;
             var questId = expansion.RowId switch
             {
                 0 => FirstQuest,

@@ -11,7 +11,8 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Sightseeing.Game;
 
-internal sealed record VistaSnapshot(DateTimeOffset Now, IReadOnlyList<VistaEntry> Entries, int Recorded, int Unavailable);
+internal sealed record VistaSnapshot(DateTimeOffset Now, IReadOnlyList<VistaEntry> Entries, int Recorded, int Unavailable,
+    (string Name, string Place)? Guide);
 
 /// <summary>Only the open page requests a snapshot. All game reads, including a fresh check on Go, run on the framework thread.</summary>
 internal sealed class VistaJournal(CoreContext core) : IFrameObserver, ISelfCheckPart
@@ -66,14 +67,15 @@ internal sealed class VistaJournal(CoreContext core) : IFrameObserver, ISelfChec
         var now = DateTimeOffset.FromUnixTimeSeconds(GameState.ServerTime());
         var entries = data.Spots.Select(v => VistaEntry.Check(v, recorded.Contains(v.Id), unlocked[v.QuestId],
             first, routes[v.Territory], catalog.Gather.WeatherTable(v.Territory), now)).ToArray();
-        return new(now, entries, recorded.Count, data.Unavailable);
+        return new(now, entries, recorded.Count, data.Unavailable, data.Guide);
     }
 
-    public bool CanStart(Vista spot)
+    public VistaEntry? ForTravel(Vista spot)
     {
-        if (character == 0 || character != Services.PlayerState.ContentId) return false;
+        if (character == 0 || character != Services.PlayerState.ContentId) return null;
         Snapshot = Read();
-        return Snapshot?.Entries.Any(e => e.Spot.Id == spot.Id && e.CanGo) == true;
+        return Snapshot is { } book ? book.Entries.FirstOrDefault(e => e.Spot.Id == spot.Id &&
+            e.CanTravel(book.Now, core.Config.Security.MaxRunMinutes)) : null;
     }
 
     public string Feature => "Sightseeing Log";

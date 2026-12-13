@@ -1,4 +1,6 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using Provenance.Core.Logic.Timing;
 using Provenance.Modules.Sightseeing.Logic;
 using Xunit;
@@ -56,7 +58,41 @@ public class VistaWindowTests
     }
 
     [Fact]
-    public void TripStopsWhenTheHourEndsOrTheWeatherIsNoLongerRight()
+    public void ReusesAWeeksSearchUntilTheHourOrWeatherTableChanges()
+    {
+        var spot = VistaWindow.FromSheet(800, 1159, 7, 0, [])!;
+        var table = new CountedTable();
+        Assert.Null(spot.Next(table, Hour(7)));
+        var reads = table.Reads;
+        Assert.True(reads > 0);
+        Assert.Null(spot.Next(table, Hour(8).AddSeconds(-1)));
+        Assert.Equal(reads, table.Reads);
+        Assert.Null(spot.Next(table, Hour(8)));
+        Assert.True(table.Reads > reads);
+
+        (uint, int)[] rain = [(7, 100)];
+        Assert.Equal(Hour(8), spot.Next(rain, Hour(8)));
+        Assert.Equal(Hour(8).AddSeconds(30), spot.Next(rain, Hour(8).AddSeconds(30)));
+        Assert.Equal(Hour(8), spot.Next(rain, Hour(7))); // A clock correction.
+    }
+
+    // The table contains rain but the full 100 percent has already gone to another sky.
+    private sealed class CountedTable : IReadOnlyList<(uint, int)>
+    {
+        public int Reads { get; private set; }
+        public int Count => 2;
+        public (uint, int) this[int index] => index == 0 ? (1u, 100) : (7u, 1);
+        public IEnumerator<(uint, int)> GetEnumerator()
+        {
+            Reads++;
+            yield return this[0];
+            yield return this[1];
+        }
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
+    public void WindowClosesWhenTheHourEndsOrTheWeatherIsNoLongerRight()
     {
         var vista = VistaWindow.FromSheet(1200, 1659, 7, 0, [])!;
         Assert.True(vista.IsOpen([(7, 100)], Hour(17).AddSeconds(-1)));

@@ -16,6 +16,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     private readonly Travel trip = new() { FailFast = true, AllowRecoveryTeleport = false };
     private DateTime deadline;
     private long checkedAt;
+    private bool wasOpen;
     private ulong character;
     private Vista? target;
 
@@ -38,15 +39,16 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             return L("Log in first.");
         if (Unsafe || GameState.ItemUseBlocker() != ItemBusy.None || Navigator.Busy) return L("Wait until you can travel freely.");
         if (Navigator.CantMove is { } reason) return reason;
-        if (!journal.CanStart(spot)) return L("The vista is no longer available. Check the log again.");
+        if (journal.ForTravel(spot) is not { } entry) return L("The vista is no longer available. Check the log again.");
 
         character = Services.PlayerState.ContentId;
         var security = core.Config.Security;
         Travel.AdvancedUnstuck = security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(security.StuckSeconds, 3, 30));
-        deadline = DateTime.UtcNow.AddMinutes(security.MaxRunMinutes > 0 ? Math.Min(10, security.MaxRunMinutes) : 10);
+        deadline = DateTime.UtcNow + VistaEntry.TripLimit(security.MaxRunMinutes);
         checkedAt = 0;
-        target = spot;
+        wasOpen = entry.ReadyNow;
+        target = entry.Spot;
         Failed = false;
         Status = L($"On the way to {spot.Name}");
         Note(Status);
@@ -75,13 +77,18 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             return;
         }
         var now = GameState.ServerTime();
-        if (now != checkedAt && (core.Plans.Catalog is not { } catalog
-            || !spot.Window.IsOpen(catalog.Gather.WeatherTable(spot.Territory), DateTimeOffset.FromUnixTimeSeconds(now))))
+        if (now != checkedAt)
         {
-            Stop(L("The vista window closed during the trip."), true);
-            return;
+            if (core.Plans.Catalog is not { } catalog)
+            {
+                Stop(L("The vista is no longer available. Check the log again."), true);
+                return;
+            }
+            var open = spot.Window.IsOpen(catalog.Gather.WeatherTable(spot.Territory), DateTimeOffset.FromUnixTimeSeconds(now));
+            if (wasOpen && !open) Echo.Print(L("The vista window closed. Continuing to the area."));
+            wasOpen = open;
+            checkedAt = now;
         }
-        checkedAt = now;
         if (trip.Current == Travel.State.Idle)
         {
             // Aim for the game's Level point with a little room to stop, never a guessed landing or a jump.
