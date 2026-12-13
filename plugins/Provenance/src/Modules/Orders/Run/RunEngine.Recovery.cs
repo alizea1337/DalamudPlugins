@@ -81,12 +81,18 @@ internal sealed partial class RunEngine
     {
         if (!CanEdit(saved) || !replacing.Matches(plans.Order) || saved.Matches(plans.Order)
             || saved.LoadOrder() is not { } order) return;
+        var previous = core.Config.Order;
         core.Config.Order = order;
+        try { core.Changed(); }
+        catch
+        {
+            core.Config.Order = previous;
+            throw;
+        }
         Review = null;
         nextReview = default;
-        core.Changed();
-        plans.RebuildCountingScripsAgain();
         startChecks.Invalidate();
+        plans.RebuildCountingScripsAgain();
     }
 
     public void Forget(OrderCheckpoint saved)
