@@ -137,8 +137,10 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   shared materials and gathering points. It works on other recipes while a timed node is closed and can wait
   for the next known window within your Security run time
   limit. With fewer than 10 bag slots free, it can sell spare items from the current run to an NPC vendor.
-  *Sell spare Logbook items* is on by default across all three tabs. *Start a Fish Guide voyage* chooses a
-  sailing where you can catch a missing fish.
+  *Sell spare Logbook items* is on by default for crafting, gathering and fishing. *Start a Fish Guide voyage* chooses a
+  sailing where you can catch a missing fish. The fourth tab, *Hunting Log*, groups remaining targets by area
+  for each class and your Grand Company. Pick a target to travel there or, for eligible open-world monsters,
+  hunt it with the displayed job. Trips stop after that target. The Hunting Log never sells your drops.
 - **Ocean Fishing** registers with Dryskthota for the Indigo or Ruby route, fishes all three grounds and changes
   tackle during spectral currents. It aims for voyage points by default. Switch on *Focus on voyage missions*
   to favour unfinished objectives. The page shows the sailing schedule, rewards and voyage achievements.

@@ -323,7 +323,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (firstBlock != null) { Hold(firstBlock); return; }
         if (unread > 0 || entries.Count == 0) { Hold(L("The game has not supplied all the log records. Resume to check again.")); return; }
         if (otherExpedition != null) { var ocean = L("Ocean Fishing"); End(L($"Only {ocean} entries remain."), false); return; }
-        End(L("All entries in this log are complete."), false);
+        End(worker.SingleTarget ? L("This target is complete.") : L("All entries in this log are complete."), false);
     }
 
     private void ChooseBatch(ILogBatchWorker batcher, DateTimeOffset now, DateTimeOffset? runUntil)
@@ -661,6 +661,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         if (requestedStop is { } stop) { End(stop, stopProblem); return; }
         if (requestedPause != null) { Hold(L("Paused")); return; }
+        if (worker.SingleTarget) { End(failure ?? Status, failure != null); return; }
         if (yieldedHunt && saleDue && (stoppingForBags || resurveyAfterHunt) && sales?.TryBegin() == true)
         {
             Current = null;

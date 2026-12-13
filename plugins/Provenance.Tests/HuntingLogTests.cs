@@ -1,0 +1,155 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Provenance.Modules.Logbook.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public sealed class HuntingLogTests
+{
+    private static readonly HuntingBook Gladiator = new(0, "Gladiator");
+    private static readonly HuntingBook Company = new(9, "Twin Adder");
+
+    [Theory]
+    [InlineData(0, 0, 10001, 5)]
+    [InlineData(7, 3, 260031, 5)]
+    [InlineData(11, 4, 290041, 5)]
+    [InlineData(9, 2, 2000021, 3)]
+    public void RowsForClassArcanistRogueOrCompany(int slot, int rank, uint first, int ranks)
+    {
+        var book = new HuntingBook(slot, "");
+        Assert.Equal(first, book.First(rank));
+        Assert.Equal(ranks, book.Ranks);
+    }
+
+    [Fact]
+    public void UnloadedOrMismatchedSlotsNeverShowFortyMissingTargets()
+    {
+        Assert.Null(Gladiator.Snapshot(false, 0, 0, new byte[40]));
+        Assert.Null(Company.Snapshot(true, 8, 0, new byte[40]));
+        Assert.Null(Company.Snapshot(true, 9, 4, new byte[40]));
+        Assert.Null(Gladiator.Snapshot(true, 0, -1, new byte[40]));
+        Assert.Null(Gladiator.Snapshot(true, 0, 1, new byte[39]));
+    }
+
+    [Fact]
+    public void BlankUnselectedSlotsAreAllowedButInconsistentDataDisablesTheSnapshot()
+    {
+        var slots = new (int Index, int Rank, bool Any)[12];
+        Assert.False(HuntingBook.Ready(slots));
+        slots[6] = (6, 2, true);
+        Assert.True(HuntingBook.Ready(slots));
+        slots[7] = (0, 0, true);
+        Assert.False(HuntingBook.Ready(slots));
+        slots[7] = (1, 0, false);
+        Assert.False(HuntingBook.Ready(slots));
+        slots[7] = (7, 0, false);
+        slots[8] = (8, 4, true);
+        Assert.False(HuntingBook.Ready(slots));
+    }
+
+    [Fact]
+    public void JoinUsesBothEntryAndTargetAndDoesNotReuseLastRanksCounters()
+    {
+        var counts = new byte[40];
+        counts[0] = 4;
+        counts[6] = 2;
+        var slot = Gladiator.Snapshot(true, 0, 1, counts)!;
+        var targets = new HuntingTarget[]
+        {
+            new(10001, 0, 123, "old", "enemy", 5, []),
+            new(10011, 0, 123, "current", "enemy", 4, []),
+            new(10012, 2, 234, "current", "other", 3, []),
+            new(10021, 0, 123, "later", "enemy", 3, []),
+        };
+        var current = slot.Open(targets);
+        var mark = Assert.Single(current);
+        Assert.Equal(234u, mark.Target.Npc);
+        Assert.Equal(1, mark.Remaining);
+        Assert.Equal(5, slot.Credit(targets[0]));
+        Assert.Null(slot.Credit(targets[3]));
+        Assert.Null(Company.Snapshot(true, 9, 1, counts)!.Credit(targets[1]));
+        Assert.Equal(3, Gladiator.Snapshot(true, 0, 2, new byte[40])!.Credit(mark.Target));
+        Assert.Empty(Gladiator.Snapshot(true, 0, 5, counts)!.Open(targets));
+    }
+
+    [Fact]
+    public void PrefersEquippedJobForThisClassAndRespectsCompanyMembership()
+    {
+        Assert.Equal(19u, Gladiator.Job(19, 21, _ => true));
+        Assert.Equal(19u, Gladiator.Job(21, 21, job => job == 19));
+        Assert.Equal(0u, Gladiator.Job(21, 21, job => job == 21));
+        Assert.Equal(28u, new HuntingBook(7, "").Job(28, 27, _ => true));
+        Assert.Equal(30u, new HuntingBook(11, "").Job(19, 27, _ => true));
+        Assert.Equal(21u, Company.Job(21, 19, _ => true));
+        Assert.Equal(19u, Company.Job(8, 19, job => job == 19));
+    }
+
+    [Fact]
+    public void TravelAndHuntingUseDifferentEvidence()
+    {
+        var flag = new HuntingArea("area", HuntingPlace.Flag, 140, new(1, 2));
+        Assert.True(flag.CanVisit);
+        Assert.False(flag.CanHunt(0, 100));
+        foreach (var place in new[] { HuntingPlace.Duty, HuntingPlace.Fate, HuntingPlace.Unknown })
+            Assert.False((flag with { Place = place }).CanVisit);
+        var field = flag with { Place = HuntingPlace.Field, Level = 14 };
+        Assert.False(field.CanHunt(1, 13));
+        Assert.False(field.CanHunt(2, 19));
+        Assert.True(field.CanHunt(1, 16));
+        Assert.False((field with { Level = 0 }).CanHunt(1, 16));
+        Assert.False((field with { Position = new(float.NaN, 1) }).CanHunt(1, 16));
+    }
+
+    [Fact]
+    public void ShippedPlacesAreKeyedByMonsterAndDoNotRouteIntoDutiesOrFates()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "plugins", "Provenance"))) dir = dir.Parent;
+        using var json = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir!.FullName, "plugins", "Provenance", "Resources", "hunting.json")));
+        var monsters = json.RootElement;
+        Assert.Equal(362, monsters.EnumerateObject().Count());
+        Assert.Equal("Duty", monsters.GetProperty("1188")[0].GetProperty("Place").GetString()); // doctore, Halatali
+        Assert.Equal("Fate", monsters.GetProperty("225")[0].GetProperty("Place").GetString());
+        foreach (var monster in monsters.EnumerateObject())
+        foreach (var pin in monster.Value.EnumerateArray())
+        {
+            Assert.True(pin.GetProperty("Zone").GetUInt32() > 0);
+            var area = new HuntingArea("", Enum.Parse<HuntingPlace>(pin.GetProperty("Place").GetString()!),
+                pin.GetProperty("Territory").GetUInt32(), new(pin.GetProperty("X").GetSingle(), pin.GetProperty("Z").GetSingle()),
+                pin.GetProperty("Level").GetInt32());
+            Assert.Equal(area.Place is HuntingPlace.Field or HuntingPlace.Flag, area.CanVisit);
+            Assert.Equal(area.Place == HuntingPlace.Field, area.Level > 0);
+            if (!area.CanVisit) Assert.Equal(0u, area.Territory);
+        }
+    }
+
+    [Fact]
+    public void MatchingNameAloneCannotStartCombat()
+    {
+        var area = new HuntingArea("zone", HuntingPlace.Field, 140, new(1, 2), 14);
+        Assert.True(area.CanEngage(1, 16, 140, 14, false));
+        Assert.False(area.CanEngage(1, 16, 140, 14, true));
+        Assert.False(area.CanEngage(1, 16, 141, 14, false));
+        Assert.False(area.CanEngage(1, 16, 140, 0, false));
+        Assert.False(area.CanEngage(1, 16, 140, 15, false));
+        Assert.False(area.CanEngage(1, 14, 140, 14, false));
+    }
+
+    [Fact]
+    public void NoKillCreditStopsTheSelectedTargetAndGenuineCreditResetsTheLimit()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var guard = new HuntingCredit(1, 5, now);
+        Assert.Equal(HuntingState.Working, guard.Check(1, 1, now));
+        Assert.Equal(HuntingState.Working, guard.Check(2, 2, now));
+        Assert.Equal(HuntingState.Working, guard.Check(2, 3, now));
+        Assert.Equal(HuntingState.Stalled, guard.Check(2, 4, now));
+        Assert.Equal(HuntingState.Stalled, guard.Check(2, 3, now.AddMinutes(6)));
+        Assert.Equal(HuntingState.Unread, guard.Check(null, 3, now));
+        Assert.Equal(HuntingState.Unread, guard.Check(1, 3, now));
+        Assert.Equal(HuntingState.Credited, guard.Check(5, 4, now));
+    }
+}

@@ -1,0 +1,107 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+
+namespace Provenance.Modules.Logbook.Logic;
+
+/// <summary>MonsterNote rows are grouped by *class* or Grand Company. The manager indexes them by slot.</summary>
+internal sealed record HuntingBook(int Slot, string Name)
+{
+    public bool Company => Slot is >= 8 and <= 10;
+    public int Ranks => Company ? 3 : 5;
+    public uint Class => Slot switch { >= 0 and <= 6 => (uint)Slot + 1, 7 => 26, 11 => 29, _ => 0 };
+    public uint First(int rank) => (Company ? (uint)(Slot - 7) * 1000000 : Class * 10000) + (uint)rank * 10 + 1;
+
+    /// <summary>Use the worn job when it belongs to the class, otherwise its job gearset or the starting class.</summary>
+    public uint Job(uint equipped, uint preferred, Func<uint, bool> available)
+    {
+        if (Company) return available(equipped) ? equipped : available(preferred) ? preferred : 0;
+        var job = Class switch { 26 => 27u, 29 => 30u, _ => Class + 18 };
+        if ((equipped == Class || equipped == job || Class == 26 && equipped == 28) && available(equipped)) return equipped;
+        if (available(job)) return job;
+        if (Class == 26 && available(28)) return 28;
+        return available(Class) ? Class : 0;
+    }
+
+    public static bool Ready(ReadOnlySpan<(int Index, int Rank, bool Any)> slots)
+    {
+        if (slots.Length != 12) return false;
+        var initialised = false;
+        for (var i = 0; i < slots.Length; i++)
+        {
+            var (index, rank, any) = slots[i];
+            if (index == 0 && rank == 0 && !any) continue;
+            if (index != i || rank < 0 || rank > (i is >= 8 and <= 10 ? 3 : 5)) return false;
+            if (i != 0) initialised = true;
+        }
+        return initialised;
+    }
+
+    // Before the game fills the log the entire array can be zero, including the Gladiator slot's (valid) index.
+    public HuntingSlot? Snapshot(bool initialised, int index, int rank, ReadOnlySpan<byte> counts)
+        => initialised && Slot is >= 0 and < 12 && index == Slot && rank >= 0 && rank <= Ranks && counts.Length == 40
+            ? new(this, rank, counts.ToArray()) : null;
+}
+
+internal enum HuntingPlace { Unknown, Duty, Fate, Flag, Field }
+internal sealed record HuntingArea(string Name, HuntingPlace Place, uint Territory = 0, Vector2 Position = default,
+    int Level = 0)
+{
+    public bool CanVisit => Place is HuntingPlace.Flag or HuntingPlace.Field && Territory > 0 &&
+        Math.Abs(Position.X) < 1024 && Math.Abs(Position.Y) < 1024;
+    public int Minimum(int rank) => Math.Max(rank * 10, Level + 2);
+    public bool CanHunt(int rank, int jobLevel)
+        => CanVisit && Place == HuntingPlace.Field && Level > 0 && jobLevel >= Minimum(rank);
+    public bool CanEngage(int rank, int currentLevel, uint territory, int actualLevel, bool inFate)
+        => !inFate && Territory == territory && actualLevel > 0 && actualLevel <= Level && CanHunt(rank, currentLevel);
+}
+
+internal sealed record HuntingTarget(uint Row, int Index, uint Npc, string Entry, string Name, int Needed,
+    IReadOnlyList<HuntingArea> Areas);
+
+internal sealed record HuntingMark(HuntingTarget Target, int Kills)
+{
+    public int Remaining => Target.Needed - Kills;
+}
+
+/// <summary>Only the current rank has counters. A new rank confirms the old rank even if its counters have reset.</summary>
+internal sealed record HuntingSlot(HuntingBook Book, int Rank, byte[] Counts)
+{
+    public int? Credit(HuntingTarget target)
+    {
+        if (target.Row < Book.First(0) || target.Row >= Book.First(Book.Ranks) ||
+            target.Index is < 0 or >= 4 || target.Needed <= 0) return null;
+        if (target.Row < Book.First(Rank)) return target.Needed;
+        if (target.Row >= Book.First(Rank + 1)) return null;
+        int count = Counts[(int)(target.Row - Book.First(Rank)) * 4 + target.Index];
+        return count <= target.Needed ? count : null;
+    }
+
+    public IReadOnlyList<HuntingMark> Open(IEnumerable<HuntingTarget> targets)
+        => targets.Select(t => (Target: t, Kills: Credit(t)))
+            .Where(x => x.Kills < x.Target.Needed).Select(x => new HuntingMark(x.Target, x.Kills!.Value)).ToArray();
+}
+
+internal enum HuntingState { Working, Credited, Unread, Stalled }
+
+/// <summary>Count only progress in the selected slot. Two fights without credit or six minutes without progress end it.</summary>
+internal sealed class HuntingCredit(int initial, int needed, DateTimeOffset started)
+{
+    private int last = initial, atLastCredit;
+    private DateTimeOffset changed = started;
+
+    public HuntingState Check(int? kills, int fights, DateTimeOffset now)
+    {
+        if (kills == null || kills < last || kills > needed) return HuntingState.Unread;
+        if (kills == needed) return HuntingState.Credited;
+        if (kills > last)
+        {
+            last = kills.Value;
+            atLastCredit = fights;
+            changed = now;
+        }
+        return fights - atLastCredit >= 2 || now - changed >= TimeSpan.FromMinutes(6)
+            ? HuntingState.Stalled : HuntingState.Working;
+    }
+}

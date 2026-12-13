@@ -18,6 +18,7 @@ public class LogbookSessionTests
         public readonly Dictionary<uint, LogOpportunity> Routes = [];
         public readonly List<(uint Id, int Gil)> Starts = [];
         public bool Stopping, Cancelled;
+        public bool SingleTarget { get; set; }
         public bool PausedAfterHunt { get; set; }
         public void ResumeHuntCheck() { PausedAfterHunt = Finished = false; }
         public bool Finished { get; set; }
@@ -36,6 +37,27 @@ public class LogbookSessionTests
         public void Tick() { }
         public void RequestStop() => Stopping = true;
         public void Cancel() => Cancelled = true;
+    }
+
+    [Theory]
+    [InlineData(false, null, 0)]
+    [InlineData(true, null, 1)]
+    [InlineData(false, "No kill credit", 0)]
+    [InlineData(true, "Still under attack", 1)]
+    public void HuntingLogStopsAtSelectedTargetAndOnlyRecordsRealCredit(bool credited, string? failure, int added)
+    {
+        var worker = new Worker { SingleTarget = true };
+        var session = Make(worker, Near);
+        for (var i = 0; i < 4; i++) session.Tick(Now, 130);
+        Assert.Single(worker.Starts);
+        worker.Credit[Near.Id] = credited;
+        worker.Finished = true;
+        worker.Failure = failure;
+        session.Tick(Now, 130);
+        Assert.False(session.Active);
+        Assert.Equal(added, session.Added);
+        Assert.Equal(failure != null, session.Problem);
+        Assert.Equal(failure ?? worker.Status, session.Status);
     }
 
     private static LogSession Make(Worker worker, params LogEntry[] entries) =>

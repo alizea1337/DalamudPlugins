@@ -28,17 +28,21 @@ internal sealed class LogbookModule : IModule, IFrameObserver
     {
         this.core = core;
         this.startVoyage = startVoyage;
+        Hunting = new(core);
         disciplines = new()
         {
             [LogKind.Crafting] = new CraftingLog(core),
             [LogKind.Gathering] = new GatheringLog(core),
             [LogKind.Fishing] = new FishingLog(core),
+            [LogKind.Hunting] = Hunting,
         };
         Run = new(core, disciplines);
         Page = new(core, this);
     }
 
     public string Name => "Logbook";
+    public HuntingLog Hunting { get; }
+    public ISelfCheckPart SelfCheck => Hunting;
     public LogbookPage Page { get; }
     public LogbookRun Run { get; }
     public IActivity Activity => Run;
@@ -60,6 +64,14 @@ internal sealed class LogbookModule : IModule, IFrameObserver
         return missing.Count == 0 ? L("Those voyage fish are already in your Fish Guide.") :
             startVoyage(new(missing, FishingLog.RecordedFish, ownsRod =>
                 new FishGuideCatches(core, disciplines[LogKind.Crafting].Recorded, Run.GearBlocker, ownsRod)));
+    }
+
+    public string? StartHunt(HuntingView view, HuntingTarget target, HuntingArea area, bool fight)
+    {
+        if (Run.Active) return Run.BusyMessage;
+        if (!LogbookCharacter.Ready || character != Services.PlayerState.ContentId)
+            return L("Wait for your character to finish loading.");
+        return Hunting.Pick(view, target, area, fight) ?? Run.Start(LogKind.Hunting);
     }
 
     public void Watch(LogKind kind)
@@ -107,6 +119,7 @@ internal sealed class LogbookModule : IModule, IFrameObserver
         if (!visible && !Run.Active) { scan = null; return; }
         var kind = visible ? watched : Run.Kind;
         if (scan != null && kind != scanning) scan = null;
+        if (kind == LogKind.Hunting) { Hunting.Observe(now); return; }
         if (now < readAfter.GetValueOrDefault(kind)) return;
         var discipline = disciplines[kind];
         scanning = kind;

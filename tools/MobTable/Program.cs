@@ -15,6 +15,12 @@ using System.Text.Json;
 using Lumina;
 using Lumina.Excel.Sheets;
 
+if (args is ["--log", var sqpack, var sightings, var flags, var outputPath])
+{
+    HuntingAreas.Build(sqpack, sightings, flags, outputPath);
+    return 0;
+}
+
 if (args.Length < 4)
 {
     Console.Error.WriteLine("usage: MobTable <sqpack> <drop-sources.json> <monsters.json> <mobs.json>");
@@ -89,8 +95,7 @@ static Vector2 Centre(List<Vector2> pts) => new(pts.Average(p => p.X), pts.Avera
 // Map coordinates (1..42 at scale 100) back to world units.
 static float World(float mapCoord, ushort sizeFactor, short offset)
 {
-    var c = sizeFactor / 100f;
-    return ((mapCoord - 1f) * c / 41f * 2048f - 1024f) / c - offset;
+    return HuntingAreas.World(mapCoord, sizeFactor, offset);
 }
 
 var output = new

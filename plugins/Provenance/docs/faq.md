@@ -449,6 +449,18 @@ item or bringing it out of storage does not earn that record. Logbook can use ma
 If two crafters have recipes for the same item, each recipe earns its own check mark. A shared Miner and
 Botanist discovery counts once.
 
+### How do I work on the Hunting Log?
+
+Choose a class or your Grand Company on the **Hunting Log** tab. It shows the current rank and the
+kills the game has credited for each remaining target. A class and its jobs share a log. The Grand
+Company log uses your current combat job or the one you picked in Settings.
+
+**Take me there** travels to the area and leaves the fight to you. **Hunt as…** can change gearsets,
+travel and fight for that target only. It needs a known open-world sighting, a job at least two levels
+above the highest sighting there and level 10, 20, 30 or 40 for class ranks 2 to 5. The trip stops
+after two fights without credit, six minutes without progress or ten minutes in one attempt. Drops
+do not count. Dungeon targets, FATE sightings and uncertain locations are left to you.
+
 ### Does Logbook craft one recipe at a time?
 
 The Crafting Log plans up to eight missing recipes together and counts each as soon as the game records it.
@@ -469,7 +481,7 @@ crafting food and medicine. Logbook checks again at the shop in case you changed
 would take items you already had or leave you short for a craft, the whole stack stays in your bags.
 Your minimum free-slot setting still applies when there is nothing spare to sell.
 
-**Sell spare Logbook items** is on by default. Untick it on any Logbook tab to keep all your items.
+**Sell spare Logbook items** is on by default. Untick it on the crafting, gathering or fishing tab to keep all your items. Hunting trips never sell anything.
 The same setting applies to the Crafting Log, Gathering Log and Fish Guide.
 On a voyage started from the Fish Guide, Logbook sells spare catches after you disembark.
 If you reach your free-slot limit at sea, it puts the rod away and waits for any remaining catches to reach your bags.

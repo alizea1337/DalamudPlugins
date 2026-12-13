@@ -1,0 +1,223 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Dalamud.Game.ClientState.Conditions;
+using Provenance.Core;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Diagnostics;
+using Provenance.Core.Workers;
+using Provenance.Core.Workers.Combat;
+using Provenance.Modules.Logbook.Data;
+using Provenance.Modules.Logbook.Game;
+using Provenance.Modules.Logbook.Logic;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Modules.Logbook.Run;
+
+internal sealed record HuntingView(HuntingBook Book, int? Rank, IReadOnlyList<HuntingMark> Open, uint Job, int Level);
+
+/// <summary>One explicit destination or target per trip. Survey and execution both read the selected log slot.</summary>
+internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckPart
+{
+    private readonly Lazy<HuntingCatalog> catalog = new(() => new());
+    private IReadOnlyList<HuntingBook> books = [];
+    private DateTime nextRead;
+    private uint company;
+    private HuntingView? picked;
+    private HuntingTarget? target;
+    private HuntingArea? area;
+    private bool hunt;
+    private Hunter? hunter;
+    private Travel? travel;
+    private HuntingCredit? credit;
+    private DateTimeOffset deadline;
+    private int count;
+
+    public IReadOnlyList<HuntingView> Views { get; private set; } = [];
+    public int CurrentSlot { get; private set; }
+    public bool SingleTarget => true;
+    public bool Finished { get; private set; }
+    public string? Failure { get; private set; }
+    public string Status { get; private set; } = "";
+
+    private uint Job(HuntingBook book)
+    {
+        var current = GameState.CurrentJob;
+        return book.Job(current, core.Config.Combat.ClassJob, id => id != 0 && BasicCombo.For(id) != null &&
+            GameState.JobLevel(id) > 0 && (current == id || GameState.BestGearset(id) >= 0));
+    }
+
+    public void Observe(DateTime now)
+    {
+        if (now < nextRead) return;
+        nextRead = now.AddSeconds(1);
+        if (books.Count == 0 || company != Services.PlayerState.GrandCompany.RowId)
+        {
+            company = Services.PlayerState.GrandCompany.RowId;
+            books = HuntingCatalog.Books(company);
+        }
+        var views = new List<HuntingView>(books.Count);
+        CurrentSlot = -1;
+        foreach (var book in books)
+        {
+            var job = Job(book);
+            if (!book.Company && job != 0 && job == GameState.CurrentJob) CurrentSlot = book.Slot;
+            var slot = HuntingReader.Read(book);
+            var targets = slot == null ? [] : catalog.Value.Targets(slot);
+            if (slot != null && slot.Rank < book.Ranks &&
+                (targets.Count == 0 || targets.Any(t => slot.Credit(t) == null))) slot = null;
+            views.Add(new(book, slot?.Rank, slot?.Open(targets) ?? [], job, job == 0 ? 0 : GameState.JobLevel(job)));
+        }
+        Views = views;
+    }
+
+    public string? Pick(HuntingView view, HuntingTarget selected, HuntingArea destination, bool fight)
+    {
+        if (!LogbookCharacter.Ready || !books.Any(b => ReferenceEquals(b, view.Book)) || view.Rank == null ||
+            !view.Open.Any(m => m.Target == selected) || !selected.Areas.Contains(destination) || !destination.CanVisit)
+            return L("Check the Hunting Log before setting out.");
+        picked = view;
+        target = selected;
+        area = destination;
+        hunt = fight;
+        return Blocker(out _);
+    }
+
+    private int? ReadCount()
+    {
+        if (picked == null || target == null || !LogbookCharacter.Ready ||
+            picked.Book.Company && Services.PlayerState.GrandCompany.RowId + 7 != picked.Book.Slot) return null;
+        return HuntingReader.Read(picked.Book)?.Credit(target);
+    }
+
+    private string? Blocker(out int kills)
+    {
+        kills = ReadCount() ?? -1;
+        if (picked?.Rank is not { } rank || target == null || area == null ||
+            kills < 0 || kills >= target.Needed || !area.CanVisit)
+            return L("Check the Hunting Log before setting out.");
+        if (Services.Condition[ConditionFlag.InCombat] || Scene.Busy) return L("Wait until you are free to act.");
+        if (hunt && (picked.Job == 0 || Job(picked.Book) != picked.Job ||
+            !area.CanHunt(rank, GameState.JobLevel(picked.Job)))) return L("Check the combat job, level and gearset for this target.");
+        return null;
+    }
+
+    public IReadOnlyList<LogEntry> Entries(GameCatalog _)
+        => target == null || picked == null || area == null ? [] :
+            [new(target.Row * 4 + (uint)target.Index, 0, hunt ? picked.Job : 0, area.Level, target.Name)];
+
+    public bool? Recorded(LogEntry entry) => ReadCount() is { } kills ? kills >= target!.Needed : null;
+    public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now) => new(Blocked: Blocker(out _));
+    public bool OwnsOutput(LogOutputAction action, uint itemId) => false;
+    public void StartSession(int startingGil) { } // Keep the player's selection through session start and pause.
+
+    public void Begin(LogEntry entry, int startingGil)
+    {
+        Failure = null;
+        Finished = false;
+        if (Blocker(out count) is { } reason) { Fail(reason); return; }
+        var mark = target!;
+        var place = area!;
+        var rank = picked!.Rank!.Value;
+        var now = DateTimeOffset.UtcNow;
+        deadline = now.AddMinutes(10);
+        if (!hunt)
+        {
+            travel = new Travel { GiveUpOnMapAnswer = true, AllowRecoveryTeleport = false };
+            travel.GoTo(mark.Name, place.Territory, place.Position, 12, null);
+            Status = travel.Status;
+            return;
+        }
+        credit = new(count, mark.Needed, now);
+        hunter = new Hunter(core, (line, _) => DebugLog.Write(LogbookRun.Key, line), _ => count,
+            npc => HuntingReader.Eligible(npc, place, rank, mark.Npc, entry.JobId));
+        MobSpot spawn = new(mark.Npc, mark.Name, place.Territory, place.Position, 24, place.Level);
+        hunter.Begin([new(mark.Npc, new(count, mark.Needed - count), [spawn])], entry.JobId);
+        Status = L("Getting ready to fight");
+    }
+
+    public void Tick()
+    {
+        if (Finished) return;
+        var now = DateTimeOffset.UtcNow;
+        if (now >= deadline) { Fail(L("The Hunting Log trip took too long.")); return; }
+        if (ReadCount() is not { } latest || latest < count)
+        {
+            Fail(L("Check the Hunting Log before setting out."));
+            return;
+        }
+        count = latest;
+        if (Scene.Busy)
+        {
+            if (hunter?.CheckDeadline() == true && hunter.Failure is { } blocked) Fail(blocked);
+            return;
+        }
+        if (travel != null)
+        {
+            travel.Tick();
+            Status = travel.Status;
+            if (travel.Current == Travel.State.Arrived) { Finished = true; Status = L("You reached the hunting area."); }
+            if (travel.Current == Travel.State.Failed) Fail(travel.Failure ?? L("Could not reach the hunting area."));
+            return;
+        }
+        if (hunter!.SettledFights is { } fights && credit!.Check(count, fights, now) == HuntingState.Stalled)
+        {
+            Fail(L("The kill count stopped changing. Check your Hunting Log."));
+            return;
+        }
+        hunter.Tick();
+        Status = hunter.Status;
+        if (hunter.Failure is { } why) Fail(why);
+        else if (hunter.Finished || hunter.IsPaused)
+        {
+            Finished = true;
+            if (count >= target!.Needed) Status = L("This target is complete.");
+        }
+    }
+
+    public void RequestStop()
+    {
+        if (hunter != null) hunter.RequestPause();
+        else Finished = true; // Cancelling the worker releases the trip.
+    }
+
+    private void Fail(string reason)
+    {
+        Finished = true;
+        Status = Failure = reason;
+    }
+
+    public void Cancel()
+    {
+        travel?.Cancel();
+        hunter?.Cancel();
+        travel = null;
+        hunter = null;
+        credit = null;
+        nextRead = default;
+    }
+
+    public void Reset()
+    {
+        Cancel();
+        books = [];
+        Views = [];
+        picked = null;
+        target = null;
+        area = null;
+    }
+
+    public string Feature => "Hunting Log";
+    public IEnumerable<CheckItem> Check()
+    {
+        const string slot = "current rank and kill counts";
+        const string table = "monster locations";
+        var booksNow = HuntingCatalog.Books(Services.PlayerState.GrandCompany.RowId);
+        yield return booksNow.Count >= 9 && booksNow.Any(book => HuntingReader.Read(book) != null)
+            ? CheckItem.Ok(Feature, CheckKind.Structure, slot)
+            : CheckItem.Broken(Feature, CheckKind.Structure, slot, "The log is unavailable or inconsistent.", "Hunting is left to you.");
+        yield return catalog.Value.HasLocations ? CheckItem.Ok(Feature, CheckKind.Table, table)
+            : CheckItem.Broken(Feature, CheckKind.Table, table, "The location table is unavailable.", "Hunting trips cannot start.");
+    }
+}

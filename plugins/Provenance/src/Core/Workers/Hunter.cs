@@ -41,6 +41,8 @@ internal sealed unsafe class Hunter
     private readonly Queue<HuntOrder> orders = new();
     private readonly HashSet<ulong> givenUp = new();
     private readonly Func<uint, int> count;
+    // The Hunting Log also checks the live enemy's level, zone and FATE before pulling it.
+    private readonly Func<IBattleNpc, bool>? logTarget;
     private HuntAttempts companion = new(), dismount = new();
     private readonly HuntEngagement engagement = new();
     private bool struck;
@@ -58,15 +60,19 @@ internal sealed unsafe class Hunter
     private bool pauseRequested;
     private int kills;
 
-    public Hunter(CoreContext core, Action<string, bool> log, Func<uint, int>? count = null)
+    public Hunter(CoreContext core, Action<string, bool> log, Func<uint, int>? count = null,
+        Func<IBattleNpc, bool>? logTarget = null)
     {
         this.core = core;
         this.log = log;
         this.count = count ?? GameState.BagCount;
+        this.logTarget = logTarget;
     }
 
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
+    /// <summary>Only check for missing credit after the game has had time to publish a kill.</summary>
+    public int? SettledFights => step == Step.Loot ? null : kills;
     /// <summary>The drop the failure belongs to (its monster couldn't be found); empty when it is the whole hunt's.</summary>
     public IReadOnlyCollection<uint> FailedItems { get; private set; } = [];
     public string UnconfirmedReason => calm.UnconfirmedReason;
@@ -202,7 +208,7 @@ internal sealed unsafe class Hunter
         Status = L("Paused");
     }
 
-    private string Name(uint item) => core.Plans.Catalog?.ItemName(item) ?? L($"item {item}");
+    private string Name(uint item) => logTarget != null ? L("kills") : core.Plans.Catalog?.ItemName(item) ?? L($"item {item}");
 
     public void Tick()
     {
@@ -265,7 +271,7 @@ internal sealed unsafe class Hunter
                         return;
                     case CalmState.Quiet:
                         step = Step.Done;
-                        Status = L("All monster drops in");
+                        Status = logTarget != null ? L("This target is complete.") : L("All monster drops in");
                         return;
                     case CalmState.TimedOut:
                         CheckDeadline();
@@ -427,6 +433,12 @@ internal sealed unsafe class Hunter
 
     private bool ContinueEngagement(IBattleNpc mob, IGameObject me)
     {
+        if (logTarget != null && !engagement.Defending && !logTarget(mob) && !AttackingParty(mob, me.GameObjectId, CompanionId))
+        {
+            Navigator.Stop();
+            AfterFight();
+            return false;
+        }
         if (struck) return true;
         // A previously defensive target can switch to somebody else during the walk.
         var defending = engagement.Defending = AttackingParty(mob, me.GameObjectId, CompanionId);
@@ -537,7 +549,8 @@ internal sealed unsafe class Hunter
         do
         {
             var order = orders.Dequeue();
-            log(kills == 1 ? L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fight.") : L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fights."), false);
+            if (logTarget != null) log(L("This target is complete."), false);
+            else log(kills == 1 ? L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fight.") : L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fights."), false);
             kills = 0;
         } while (orders.Count > 0 && Satisfied(Current));
         spots = new(orders.Count > 0 ? Current.Spots.Count : 1);
@@ -574,6 +587,7 @@ internal sealed unsafe class Hunter
     private void NoSpotLeft()
     {
         FailedItems = [Current.ItemId];
+        if (logTarget != null) { Fail(L($"Could not reach or find {Spot.Name}.")); return; }
         Fail(spots.NoneReached
             ? L($"Couldn't get to any place {Current.Spots[0].Name} is found for {Name(Current.ItemId)}; get the rest yourself.")
             : L($"Couldn't find {Current.Spots[0].Name} for {Name(Current.ItemId)}; get the rest yourself."));
@@ -623,7 +637,7 @@ internal sealed unsafe class Hunter
         => new(n.BattleNpcKind == BattleNpcSubKind.Combatant, !n.IsDead && n.CurrentHp > 0, n.IsTargetable);
 
     private bool OffensiveTarget(IBattleNpc n)
-        => Combatant(n).Farm(n.Address != 0 && kit != null && ActionManager.CanUseActionOnTarget(kit.Combo[0],
+        => Combatant(n).Farm(n.Address != 0 && kit != null && (logTarget == null || logTarget(n)) && ActionManager.CanUseActionOnTarget(kit.Combo[0],
             (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)n.Address));
 
     private IBattleNpc? Target() => Services.Objects.SearchById(engagement.Target) as IBattleNpc;

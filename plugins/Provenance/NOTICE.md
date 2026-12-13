@@ -209,6 +209,40 @@ which monsters drop which items and where they spawn, built by `tools/MobTable` 
 which items, Teamcraft's `libs/data/src/lib/json/reduction.json` as it is. All from
 <https://github.com/ffxiv-teamcraft/ffxiv-teamcraft>, MIT License, Copyright (c) 2017 Flavien Normand.
 
+For the Hunting Log, `tools/MobTable` converts non-FATE sightings from Teamcraft's
+[`monsters.json`](https://github.com/ffxiv-teamcraft/ffxiv-teamcraft/blob/10df8f61cf94791a32526d6032e405284d68e8ae/libs/data/src/lib/json/monsters.json)
+to world coordinates in `Resources/hunting.json`.
+
+## Hunty (Hunting Log)
+
+<https://github.com/Infiziert90/Hunty>, MIT License, Copyright (c) 2024 Infi.
+`tools/MobTable` matches the dungeon markers and map flags from
+[`Hunty/monsters.json`](https://github.com/Infiziert90/Hunty/blob/b3c9125ddc70056df72fda144ce5be2f9da82843/Hunty/monsters.json)
+against the game's zones and areas. `Resources/hunting.json` includes the dungeon markers and
+converts the flags to travel destinations where open-world sightings are missing.
+
+The MIT terms for these data sets follow.
+
+```
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## ECommons
 
 <https://github.com/NightmareXIV/ECommons>, MIT License, Copyright (c) 2023 NightmareXIV. Used for

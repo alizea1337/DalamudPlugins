@@ -35,11 +35,11 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     /// <summary>The crafting-log entries the run is working on together now (empty between batches).</summary>
     public IReadOnlyList<LogEntry> Planned => session?.Batch ?? [];
     public string? StatusLine => Active ? $"{KindName(Kind)} · {Status}" : null;
-    /// <summary>The Fishing log fishes (AutoHook is paused for it); the other two don't.</summary>
+    /// <summary>The Fishing log fishes (AutoHook is paused for it); the others don't.</summary>
     public RunWork Work => Active ? WorkOf(Kind) : RunWork.None;
     private static RunWork WorkOf(LogKind kind) => kind == LogKind.Fishing ? RunWork.Fishing : RunWork.None;
 
-    private static string KindName(LogKind kind) => kind switch { LogKind.Crafting => L("Crafting"), LogKind.Gathering => L("Gathering"), _ => L("Fishing") };
+    private static string KindName(LogKind kind) => kind switch { LogKind.Crafting => L("Crafting"), LogKind.Gathering => L("Gathering"), LogKind.Hunting => L("Hunting Log"), _ => L("Fishing") };
 
     public string? Start(LogKind kind)
     {
@@ -78,7 +78,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         core.Config.Save();
         DebugLog.BeginSession(Key);
         lines.Clear();
-        Note(kind switch { LogKind.Crafting => L("Started the Crafting log."), LogKind.Gathering => L("Started the Gathering log."), _ => L("Started the Fishing log.") });
+        Note(kind switch { LogKind.Crafting => L("Started the Crafting log."), LogKind.Gathering => L("Started the Gathering log."), LogKind.Hunting => L("Started a Hunting Log trip."), _ => L("Started the Fishing log.") });
         return null;
     }
 
@@ -131,7 +131,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         }
         loadingBy = default;
         if (run.Paused) return;
-        var sellOutputs = core.Config.LogbookSellWhenLow;
+        var sellOutputs = Kind != LogKind.Hunting && core.Config.LogbookSellWhenLow;
         var free = Stock.FreeSlots();
         if (sellOutputs) sales!.ScanRecipes(free);
         var minutes = core.Config.Security.MaxRunMinutes;

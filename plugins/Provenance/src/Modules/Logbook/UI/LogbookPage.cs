@@ -19,9 +19,11 @@ namespace Provenance.Modules.Logbook.UI;
 
 internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page(core), ICompactView, IPlanSection
 {
-    private static string[] Tabs => [L("Crafting"), L("Gathering"), L("Fishing")];
+    private static string[] Tabs => [L("Crafting"), L("Gathering"), L("Fishing"), L("Hunting Log")];
     private const int ListStep = 25;
     private int tab, shownCount = ListStep;
+    private int huntingSlot = -1;
+    private IReadOnlyList<DropdownItem>? huntingBooks;
     private string filter = "";
     private LogProgress? lastSnapshot;
     private IReadOnlyList<LogEntry> filtered = [];
@@ -43,6 +45,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
     {
         if (!Run.Active)
         {
+            if (kind == LogKind.Hunting) yield break;
             var progress = module.Preview(kind);
             var picked = kind == LogKind.Crafting ? PickedJobs : [];
             var canStart = progress != null && LogJobs.CanStart(progress, picked);
@@ -83,10 +86,10 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
     {
         var s = Ui.S;
         var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
-        Ui.Heading(L("Logbook"), L("Fills the gaps in your crafting log, gathering log and Fish Guide, one missing entry after another."));
+        Ui.Heading(L("Logbook"), L("Fill missing crafting, gathering and fishing entries or choose a Hunting Log target."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         if (Ui.Collecting) { DrawOptions(width); return; }
-        if (Ui.Segmented("Logbook logs", Tabs, ref tab, MathF.Min(width, 420 * s))) ResetList();
+        if (Ui.Segmented("Logbook logs", Tabs, ref tab, MathF.Min(width, 580 * s))) ResetList();
         ImGui.Dummy(new Vector2(0, 2 * s));
         module.Watch(Selected);
         OtherPluginsNotice.Draw(Context, width);
@@ -98,10 +101,93 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             ImGui.Dummy(new Vector2(0, 2 * s));
         }
         if (Run.Status.Length > 0) DrawRun(width);
+        if (Selected == LogKind.Hunting) { DrawHunting(width); return; }
         var snapshot = module.Preview(Selected);
         DrawProgress(snapshot, width);
         DrawOptions(width);
         if (snapshot is { Missing.Count: > 0 }) DrawMissing(snapshot, width);
+    }
+
+    private void DrawHunting(float width)
+    {
+        var views = module.Hunting.Views;
+        Ui.BeginCard(width: width);
+        if (views.Count == 0)
+        {
+            Ui.Wrapped(module.LoggedIn ? L("Reading your log…") : L("Log in to see your progress."));
+            Ui.EndCard();
+            return;
+        }
+        var selected = huntingSlot < 0 ? module.Hunting.CurrentSlot : huntingSlot;
+        var index = 0;
+        for (var i = 0; i < views.Count; i++)
+            if (views[i].Book.Slot == selected) index = i;
+        if (Ui.DropdownField("##huntingbook", views[index].Book.Name, L("Class or Grand Company"), Ui.CardInnerWidth, FontAwesomeIcon.BookOpen))
+            huntingBooks = views.Select(v => new DropdownItem(v.Book.Name, Job: v.Book.Class)).ToList();
+        var pick = Ui.DropdownList("##huntingbook", huntingBooks, index, "");
+        if (pick >= 0 && pick < views.Count) index = pick;
+        var view = views[index];
+        huntingSlot = view.Book.Slot;
+        if (view.Rank is not { } rank)
+            Ui.Wrapped(L("Open your Hunting Log in game to check this rank."), Palette.Warn);
+        else if (rank == view.Book.Ranks)
+            Ui.Wrapped(L("Every entry in this log is complete."), Palette.Good);
+        else
+        {
+            using (Ui.F.Strong.Push())
+                Ui.Wrapped(L($"Rank {rank + 1} of {view.Book.Ranks} · Kills left: {view.Open.Sum(m => m.Remaining)}"));
+            Ui.Wrapped(L("Travel to the area and fight yourself, or choose Hunt to let Provenance finish one target."), Palette.TextMuted);
+        }
+        Ui.EndCard();
+        if (view.Open.Count == 0) return;
+
+        var byArea = view.Open.SelectMany(mark => mark.Target.Areas.DefaultIfEmpty(new(L("Location unknown"), HuntingPlace.Unknown)),
+            (mark, area) => (mark, area)).GroupBy(pair => pair.area.Name).OrderBy(g => g.Key);
+        foreach (var group in byArea)
+        {
+            Ui.BeginCard(width: width);
+            using (Ui.F.Strong.Push()) Ui.Wrapped(group.Key);
+            foreach (var (mark, area) in group) DrawHuntingTarget(view, mark, area);
+            Ui.EndCard();
+        }
+    }
+
+    private void DrawHuntingTarget(HuntingView view, HuntingMark mark, HuntingArea area)
+    {
+        var target = mark.Target;
+        var rank = view.Rank!.Value;
+        ImGui.Dummy(new Vector2(0, 3 * Ui.S));
+        Ui.Wrapped(L($"{target.Entry} · {target.Name} · {mark.Kills}/{target.Needed}"));
+        var why = area.Place switch
+        {
+            HuntingPlace.Duty => L("Dungeon target. Complete this entry in the duty."),
+            HuntingPlace.Fate => L("Only seen in a FATE. Hunt this target yourself."),
+            HuntingPlace.Flag => L("Approximate location. Check the monster’s level before fighting."),
+            _ when !area.CanVisit => L("Location unknown"),
+            _ when view.Job == 0 => L("Equip a suitable combat job or save a gearset for it."),
+            _ when !area.CanHunt(rank, view.Level) => L($"{ClassJobs.Abbreviation(view.Job)} needs level {area.Minimum(rank)} for this hunt."),
+            _ => null,
+        };
+        if (why != null) Ui.Wrapped(why, Palette.TextMuted);
+        if (!area.CanVisit) return;
+        var id = $"##hunt{target.Row}-{target.Index}-{area.Territory}";
+        var free = !Context.Activities.AnyActive;
+        var visit = L("Take me there");
+        if (Ui.Button(visit, Ui.Kind.Secondary, FontAwesomeIcon.MapMarkerAlt, enabled: free, id: id))
+            SetOut(false);
+        if (why != null) return;
+        var fight = L($"Hunt as {ClassJobs.Abbreviation(view.Job)}");
+        if (Ui.ButtonWidth(visit, FontAwesomeIcon.MapMarkerAlt) + Ui.ButtonWidth(fight) + 8 * Ui.S <= Ui.CardInnerWidth)
+            ImGui.SameLine(0, 8 * Ui.S);
+        if (Ui.Button(fight, Ui.Kind.Ghost, enabled: free,
+            tooltip: L("Switch to this job if needed, travel and fight until this target is complete."), id: id + "fight"))
+            SetOut(true);
+
+        void SetOut(bool fight) => OnFramework(() =>
+        {
+            startProblem = module.StartHunt(view, target, area, fight);
+            if (startProblem != null) Services.Chat.PrintError("[Provenance] " + startProblem);
+        });
     }
 
     // ------------------------------------------------------------------ under way
@@ -113,7 +199,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         Ui.BeginCard(width: width);
         using (Ui.F.Strong.Push()) Ui.Text(Run.Active ? L("Under way") : L("Last expedition"));
         ImGui.Dummy(new Vector2(0, 2 * s));
-        if (Run.Active && Run.Current is { } entry && catalog != null)
+        if (Run.Active && Run.Kind != LogKind.Hunting && Run.Current is { } entry && catalog != null)
         {
             var start = ImGui.GetCursorScreenPos();
             var dl = ImGui.GetWindowDrawList();
@@ -128,7 +214,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         else Ui.Wrapped(Run.Status, Run.Paused || Run.Problem ? Palette.Warn : Palette.Text);
         ImGui.Dummy(new Vector2(0, 2 * s));
         var chipsLeft = ImGui.GetCursorScreenPos().X;
-        Ui.Chip(Run.Kind switch { LogKind.Crafting => L("Crafting log"), LogKind.Gathering => L("Gathering log"), _ => L("Fish Guide") }, Palette.Accent, FontAwesomeIcon.BookOpen);
+        Ui.Chip(Run.Kind switch { LogKind.Crafting => L("Crafting log"), LogKind.Gathering => L("Gathering log"), LogKind.Hunting => L("Hunting Log"), _ => L("Fish Guide") }, Palette.Accent, FontAwesomeIcon.BookOpen);
         if (Run.Planned.Count > 1)
         {
             var planned = L($"{Run.Planned.Count} entries planned together");
@@ -388,7 +474,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             var kind = CompactKind;
             module.Watch(kind);
             var progress = module.Preview(kind);
-            return new(Run.Paused ? Palette.Warn : Palette.Accent, kind switch { LogKind.Crafting => L("Crafting log"), LogKind.Gathering => L("Gathering log"), _ => L("Fishing log") }, Run.Status,
+            return new(Run.Paused ? Palette.Warn : Palette.Accent, kind switch { LogKind.Crafting => L("Crafting log"), LogKind.Gathering => L("Gathering log"), LogKind.Hunting => L("Hunting Log"), _ => L("Fishing log") }, Run.Status,
                 progress is { Total: > 0 } ? (float)progress.Completed / progress.Total : null,
                 progress == null ? "" : L($"{progress.Completed:N0} of {progress.Total:N0} complete") + (Run.Added > 0 ? L($", {Run.Added:N0} this run") : ""));
         }
@@ -405,7 +491,8 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             var log = CompactText.Latest(Run.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
             CompactNow? current = null;
             if (Run.Current is { } entry)
-                current = new(entry.Name, Run.Status, catalog?.ItemIcon(entry.ItemId) ?? 0, catalog == null ? entry.JobId : 0);
+                current = new(entry.Name, Run.Status, entry.ItemId == 0 ? 0 : catalog?.ItemIcon(entry.ItemId) ?? 0,
+                    catalog == null || entry.ItemId == 0 ? entry.JobId : 0);
             IReadOnlyList<CompactStep> next = [];
             if (module.Preview(Run.Kind) is { } progress)
             {
@@ -425,7 +512,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
     void IPlanSection.Draw(GameCatalog catalog)
     {
         Ui.BeginCard(width: MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S));
-        using (Ui.F.Strong.Push()) Ui.Text(Run.Kind switch { LogKind.Crafting => L("Logbook, crafting log"), LogKind.Gathering => L("Logbook, gathering log"), _ => L("Logbook, fishing log") });
+        using (Ui.F.Strong.Push()) Ui.Text(Run.Kind switch { LogKind.Crafting => L("Logbook, crafting log"), LogKind.Gathering => L("Logbook, gathering log"), LogKind.Hunting => L("Hunting Log"), _ => L("Logbook, fishing log") });
         Ui.Wrapped(Run.Status, Run.Paused ? Palette.Warn : Palette.Text);
         if (Ui.LinkButton(L("Open Logbook"), Palette.Accent, Icon))
         {

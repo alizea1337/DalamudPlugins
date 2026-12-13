@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace Provenance.Modules.Logbook.Logic;
 
-internal enum LogKind { Crafting, Gathering, Fishing }
+internal enum LogKind { Crafting, Gathering, Fishing, Hunting }
 
 /// <summary>Id identifies the game's log row; several recipes or gathering entries can yield the same item.</summary>
 internal sealed record LogEntry(uint Id, uint ItemId, uint JobId, int Level, string Name, uint OtherJobId = 0, string? Expedition = null);
@@ -50,6 +50,8 @@ internal interface ILogWorker
     string Status { get; }
     bool Finished { get; }
     string? Failure { get; }
+    /// <summary>A player-picked target ends at its destination or final count. Nothing else is queued.</summary>
+    bool SingleTarget => false;
     bool PausedAfterHunt => false;
     void ResumeHuntCheck() { }
     bool NeedsReview => false;
