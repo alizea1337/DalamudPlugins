@@ -4,7 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Run;
 
-namespace Provenance.Modules.Tribes.Logic;
+namespace Provenance.Core.Logic.Quests;
 
 public enum GiverAction { Approach, WalkToGiver, Dismount, Talk }
 

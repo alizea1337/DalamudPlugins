@@ -11,6 +11,8 @@ using FFXIVClientStructs.FFXIV.Component.Exd;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
+using Provenance.Core.Logic.Quests;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Logic;
 using Tribe = Provenance.Modules.Tribes.Logic.Tribe;

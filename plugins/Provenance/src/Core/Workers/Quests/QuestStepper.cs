@@ -6,13 +6,13 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Types;
 using Provenance.Core;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Quests;
 using Provenance.Core.Logic.Run;
-using Provenance.Modules.Tribes.Game;
-using Provenance.Modules.Tribes.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
-namespace Provenance.Modules.Tribes.Run;
+namespace Provenance.Core.Workers.Quests;
 
 /// <summary>Where the stepper is with its quest.</summary>
 internal enum StepperState
@@ -49,8 +49,9 @@ internal enum StepperState
 /// </param>
 /// <param name="Carryover">The batch's hand-in evidence when this daily was accepted before the reset.</param>
 /// <param name="SealsLost">Whether to hand in a daily at full reputation even when Company Seals would be lost.</param>
+/// <param name="PreferredMateriaStat">The stat whose materia a reward choice prefers (0: none).</param>
 internal sealed record StepOptions(bool PauseForCutscenes, bool LeaveOutSay, uint CombatJob = 0, bool TomestonesLost = false, bool StopAtReport = false,
-    CarryoverHandIn? Carryover = null, bool SealsLost = false);
+    CarryoverHandIn? Carryover = null, bool SealsLost = false, uint PreferredMateriaStat = 0);
 
 /// <summary>What the quest wants crafted.</summary>
 /// <param name="Product">The item to craft (its recipe for <paramref name="ClassJob"/>, the class the quest was accepted as).</param>
@@ -1843,7 +1844,7 @@ internal sealed unsafe class QuestStepper
             }
             var offered = QuestSteps.RewardOptions();
             var recognised = owner == QuestSteps.ResultOwner.This;
-            var preferredStat = core.Config.Tribes.PreferredMateriaStat;
+            var preferredStat = options.PreferredMateriaStat;
             var pick = recognised ? RewardChoice.Pick(offered, preferredStat) : null;
             var expectsChoice = script.OptionalRewards.Count > 0 || offered.Count > 0 || rewardTaken != null;
             var action = RewardChoice.Next(expectsChoice, pick, recognised ? rewardTaken : null, QuestSteps.CanComplete(), rewardSubmitted);

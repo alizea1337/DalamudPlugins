@@ -3,11 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core;
 using Provenance.Core.Game;
-using Provenance.Modules.Tribes.Game;
-using Provenance.Modules.Tribes.Logic;
+using Provenance.Core.Game.Quests;
+using Provenance.Core.Logic.Quests;
 using static Provenance.Core.Logic.Text.Loc;
 
-namespace Provenance.Modules.Tribes.Run;
+namespace Provenance.Core.Workers.Quests;
 
 /// <summary>
 /// The run's own work outside a quest's steps (a trip, the visit at the giver, between visits) has no quest's step to

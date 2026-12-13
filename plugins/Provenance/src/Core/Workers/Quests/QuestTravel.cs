@@ -4,15 +4,15 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
+using Provenance.Core.Data.Quests;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Quests;
 using Provenance.Core.Logic.Run;
-using Provenance.Modules.Tribes.Data;
-using Provenance.Modules.Tribes.Game;
-using Provenance.Modules.Tribes.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
-namespace Provenance.Modules.Tribes.Run;
+namespace Provenance.Core.Workers.Quests;
 
 /// <summary>
 /// Gets the character to a spot of an allied-society quest, through the portals the trip needs: into a sub-zone

@@ -1,6 +1,6 @@
 using System;
 
-namespace Provenance.Modules.Tribes.Logic;
+namespace Provenance.Core.Logic.Quests;
 
 /// <summary>Gives the quest script two seconds to set up its objects after an area load.</summary>
 internal sealed class QuestAreaSettle

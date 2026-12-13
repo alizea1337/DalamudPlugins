@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Quests;
+using Provenance.Core.Workers.Quests;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Game;
 using Provenance.Modules.Tribes.Logic;
@@ -346,7 +349,7 @@ internal sealed unsafe partial class TribeRun
         equipTries = 0;
         // To the hand-in: no stop at the report.
         stepper.Begin(row, new StepOptions(Settings.PauseForCutscenes, Settings.LeaveOutSay, core.Config.Combat.ClassJob, Settings.HandInLosingTomestones,
-            StopAtReport: false, SealsLost: Settings.HandInLosingSeals));
+            StopAtReport: false, SealsLost: Settings.HandInLosingSeals, PreferredMateriaStat: Settings.PreferredMateriaStat));
     }
 
     private void TickRankStepper(RankPlay p, DateTime now)

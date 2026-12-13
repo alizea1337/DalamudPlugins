@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using static Provenance.Core.Logic.Text.Loc;
 
-namespace Provenance.Modules.Tribes.Logic;
+namespace Provenance.Core.Logic.Quests;
 
 /// <summary>What the run does about what attacks it outside a quest's steps.</summary>
 public enum DefenceStep

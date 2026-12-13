@@ -4,7 +4,7 @@ using System.Linq;
 using System.Numerics;
 using static Provenance.Core.Logic.Text.Loc;
 
-namespace Provenance.Modules.Tribes.Logic;
+namespace Provenance.Core.Logic.Quests;
 
 /// <summary>Ga Zi's same-zone entrance and the daily objectives on the workshop floor.</summary>
 public sealed class KoboldWorkshop

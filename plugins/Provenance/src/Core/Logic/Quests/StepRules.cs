@@ -5,7 +5,7 @@ using System.Numerics;
 using Provenance.Core.Logic.Nav.Links;
 using static Provenance.Core.Logic.Text.Loc;
 
-namespace Provenance.Modules.Tribes.Logic;
+namespace Provenance.Core.Logic.Quests;
 
 /// <summary>What the step engine does next.</summary>
 public enum StepKind

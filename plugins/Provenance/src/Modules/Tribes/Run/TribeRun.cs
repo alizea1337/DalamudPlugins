@@ -11,12 +11,15 @@ using Dalamud.Interface.ImGuiNotification;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Quests;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers;
 using Provenance.Core.Workers.Gathering;
+using Provenance.Core.Workers.Quests;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Game;
 using Provenance.Modules.Tribes.Logic;
@@ -1160,7 +1163,7 @@ internal sealed unsafe partial class TribeRun : IActivity
             var title = StepRules.Normal(TribeData.CleanName(QuestSteps.OfferTitle() ?? ""));
             var mine = v.ToAccept.FirstOrDefault(q => !QuestSteps.Accepted(q.Quest.RowId)
                                                       && StepRules.Normal(TribeData.CleanName(q.Quest.Name)).Equals(title, StringComparison.CurrentCultureIgnoreCase));
-            if (mine != null && QuestSteps.OfferRequiresOlderDailies())
+            if (mine != null && QuestSteps.OfferRefusals().Any(r => TribeLeftovers.IsCarryoverReason(r, QuestSteps.PreviousDayRequirement)))
             {
                 ReplanForLeftovers(Leftovers(giverBlocked: true));
                 return;
@@ -1550,7 +1553,7 @@ internal sealed unsafe partial class TribeRun : IActivity
             }
             // The combat job (Settings, Monster drops) is for a fight of a quest accepted as a crafter (the Ixal's).
             stepper.Begin(row, new StepOptions(Settings.PauseForCutscenes, Settings.LeaveOutSay, core.Config.Combat.ClassJob, Settings.HandInLosingTomestones,
-                StopAtReport: !reporting, Carryover: carryover, SealsLost: Settings.HandInLosingSeals));
+                StopAtReport: !reporting, Carryover: carryover, SealsLost: Settings.HandInLosingSeals, PreferredMateriaStat: Settings.PreferredMateriaStat));
             Log(reporting ? L($"Turning in \"{pq.Quest.Name}\".") : L($"Working on \"{pq.Quest.Name}\" ({pq.Quest.Number})."), false);
             return;
         }

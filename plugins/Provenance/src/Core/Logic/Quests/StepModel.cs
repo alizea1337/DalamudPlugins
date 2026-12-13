@@ -4,7 +4,7 @@ using System.Linq;
 using System.Numerics;
 using static Provenance.Core.Logic.Text.Loc;
 
-namespace Provenance.Modules.Tribes.Logic;
+namespace Provenance.Core.Logic.Quests;
 
 // The step engine's picture of a quest: what the game data says about it (QuestScript, read once) and what the game
 // shows right now (StepSnapshot, read every decision). Plain data, so the decisions in StepRules can be tested

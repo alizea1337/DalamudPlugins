@@ -1,6 +1,6 @@
 using System;
 
-namespace Provenance.Modules.Tribes.Logic;
+namespace Provenance.Core.Logic.Quests;
 
 internal enum StrikeAttempt { Wait, Changed, Refused, Used }
 

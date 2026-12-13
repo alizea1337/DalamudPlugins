@@ -9,6 +9,8 @@ using Dalamud.Game.Text;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
+using Provenance.Core.Logic.Quests;
 using Provenance.Modules.Tribes.Logic;
 
 namespace Provenance.Modules.Tribes.Game;

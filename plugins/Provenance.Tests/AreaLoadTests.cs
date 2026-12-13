@@ -1,4 +1,5 @@
 using System;
+using Provenance.Core.Logic.Quests;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Tribes.Logic;
 using Xunit;

@@ -4,7 +4,7 @@ using System.Linq;
 using System.Numerics;
 using static Provenance.Core.Logic.Text.Loc;
 
-namespace Provenance.Modules.Tribes.Logic;
+namespace Provenance.Core.Logic.Quests;
 
 /// <summary>What the run makes of a mob near the character.</summary>
 public enum EnemyVerdict

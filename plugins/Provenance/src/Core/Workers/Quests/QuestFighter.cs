@@ -7,13 +7,13 @@ using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
+using Provenance.Core.Logic.Quests;
 using Provenance.Core.Workers;
 using Provenance.Core.Workers.Combat;
-using Provenance.Modules.Tribes.Game;
-using Provenance.Modules.Tribes.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
-namespace Provenance.Modules.Tribes.Run;
+namespace Provenance.Core.Workers.Quests;
 
 /// <summary>
 /// Fights one enemy for the quest stepper, the way <see cref="Hunter"/> farms monster drops: the chocobo out and in

@@ -1,3 +1,4 @@
+using Provenance.Core.Logic.Quests;
 using Provenance.Modules.Tribes.Logic;
 using Xunit;
 

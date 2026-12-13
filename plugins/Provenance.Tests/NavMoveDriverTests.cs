@@ -6,6 +6,7 @@ using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
+using Provenance.Core.Logic.Quests;
 using Provenance.Core.Logic.Text;
 using Provenance.Modules.Tribes.Logic;
 using Xunit;

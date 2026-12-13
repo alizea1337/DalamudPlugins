@@ -19,16 +19,16 @@ using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Data;
+using Provenance.Core.Data.Quests;
 using Provenance.Core.Game;
-using Provenance.Modules.Tribes.Data;
-using Provenance.Modules.Tribes.Logic;
+using Provenance.Core.Logic.Quests;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 using CsObjectKind = FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind;
 using SheetAction = Lumina.Excel.Sheets.Action;
 using GameMap = FFXIVClientStructs.FFXIV.Client.Game.UI.Map;
 using static Provenance.Core.Logic.Text.Loc;
 
-namespace Provenance.Modules.Tribes.Game;
+namespace Provenance.Core.Game.Quests;
 
 /// <summary>
 /// A quest's steps as the game shows them, and what the step engine does on them: the quest's data for the engine
@@ -947,22 +947,26 @@ internal static unsafe class QuestSteps
     // Its two other text nodes show the actual conditions, in the client's language.
     private static readonly Lazy<string> previousDayRequirement = new(() => AddonTexts(102262).FirstOrDefault() ?? "");
 
-    public static bool OfferRequiresOlderDailies()
+    /// <summary>The text "a daily from an earlier day is still in the journal", as the offer's refusal overlay shows it.</summary>
+    public static string PreviousDayRequirement => previousDayRequirement.Value;
+
+    /// <summary>The reasons the offer's refusal overlay shows while its Accept button is greyed out (empty otherwise).</summary>
+    public static List<string> OfferRefusals()
     {
+        var reasons = new List<string>();
         var a = Interact.Ready("JournalAccept");
-        if (a == null) return false;
+        if (a == null) return reasons;
         var button = ((AddonJournalAccept*)a)->AcceptButton;
-        if (button == null || button->IsEnabled) return false;
+        if (button == null || button->IsEnabled) return reasons;
         var overlay = a->GetNodeById(28);
-        if (overlay == null || !overlay->IsVisible()) return false;
+        if (overlay == null || !overlay->IsVisible()) return reasons;
         for (uint id = 30; id <= 31; id++)
         {
             var node = a->GetNodeById(id);
             if (node == null || node->Type != NodeType.Text || node->ParentNode != overlay || !node->IsVisible()) continue;
-            var reason = Dalamud.Utility.Utf8StringExtensions.ExtractText(((AtkTextNode*)node)->NodeText);
-            if (TribeLeftovers.IsCarryoverReason(reason, previousDayRequirement.Value)) return true;
+            reasons.Add(Dalamud.Utility.Utf8StringExtensions.ExtractText(((AtkTextNode*)node)->NodeText));
         }
-        return false;
+        return reasons;
     }
 
     /// <summary>The title of the quest the journal window offers (its title text, as shown), or null when none is offered.</summary>

@@ -4,7 +4,9 @@ using System.Linq;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Quests;
 using Provenance.Modules.Tribes.Game;
 using Provenance.Modules.Tribes.Logic;
 

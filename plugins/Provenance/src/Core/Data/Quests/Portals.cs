@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Text.Json;
-using Provenance.Modules.Tribes.Logic;
+using Provenance.Core.Logic.Quests;
 
-namespace Provenance.Modules.Tribes.Data;
+namespace Provenance.Core.Data.Quests;
 
 /// <summary>
 /// The NPCs and objects that warp the character after a question, in the zones of the crafter and gatherer society

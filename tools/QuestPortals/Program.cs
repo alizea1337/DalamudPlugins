@@ -24,7 +24,7 @@ using Lumina;
 using Lumina.Data.Files;
 using Lumina.Data.Parsing.Layer;
 using Lumina.Excel.Sheets;
-using Provenance.Core.Tribes;
+using Provenance.Core.Logic.Quests;
 
 if (args.Length < 2)
 {

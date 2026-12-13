@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
-namespace Provenance.Modules.Tribes.Logic;
+namespace Provenance.Core.Logic.Quests;
 
 /// <summary>
 /// An NPC or object that warps the character after a Yes/No question: into a sub-zone (Zirgorteh the Open-armed,
