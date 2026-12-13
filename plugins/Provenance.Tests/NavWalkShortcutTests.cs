@@ -101,14 +101,16 @@ public class NavWalkShortcutTests
         Assert.Equal(cut ? around.Length - 2 : around.Length, Assert.Single(plan.Legs).Points.Count);
     }
 
-    [Fact]
-    public void TooLittleRoomToTurnBeforeTheFirstBendCostsTimeEvenWithAnOpenExit()
+    [Theory]
+    [InlineData(.4f)]
+    [InlineData(1.5f)]
+    public void TooLittleRoomToTurnBeforeTheFirstBendCostsTimeEvenWithAnOpenExit(float exit)
     {
         // The two bends meet well after the first one. By the time the short exit permits
         // a turn, the rider has reached the first bend and has to turn on the spot.
         var join = new Vector3(0, 0, 15);
         var bevel = join + Heading(21) * 2.4f;
-        Vector3[] around = [Vector3.Zero, new(2, 0, 5), new(2, 0, 10), join, bevel, bevel + Heading(42) * 0.4f];
+        Vector3[] around = [Vector3.Zero, new(2, 0, 5), new(2, 0, 10), join, bevel, bevel + Heading(42) * exit];
         var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
         {
             Walls = [around[1]],
@@ -117,6 +119,18 @@ public class NavWalkShortcutTests
         var plan = WalkShortcuts.Apply(maps, PlainWalk(around), RouteKind.Ground, false, new TripVariation(1, true),
             default, rideSpeed: 12);
         Assert.Equal(around, Assert.Single(plan.Legs).Points);
+    }
+
+    [Fact]
+    public void ABlockedBendAlsoCostsTheSlowApproachBeforeTheFirstCorner()
+    {
+        // Saving 10.59 yalms would cover the second step and a turn at the curve's peak
+        // rate. It does not cover slowing before the first corner and turning on the spot.
+        foreach (var reverse in new[] { false, true })
+        {
+            var (_, plan, _) = ShortcutBevel(true, false, reverse, 16, offset: 9);
+            Assert.Equal(6, Assert.Single(Assert.Single(plan.Considered).Plan.Legs).Points.Count);
+        }
     }
 
     [Fact]

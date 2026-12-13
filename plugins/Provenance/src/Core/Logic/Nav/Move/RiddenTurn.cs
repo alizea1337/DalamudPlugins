@@ -501,9 +501,10 @@ public static class RiddenTurn
         return (best, shown);
     }
 
-    // The turn needs to start before the follower passes the first bend of the group.
-    internal static float JoinedLead(IReadOnlyList<Vector3> points, TurnCorner k, float leastCut, float reach)
-        => MathF.Max(Flat(points[k.First] - k.Apex).Length() + reach, Lead(k.Turn, leastCut));
+    // Both pricing and steering leave a stride to start the turn before the
+    // follower passes the first bend of the group.
+    internal static float JoinedLead(IReadOnlyList<Vector3> points, TurnCorner k, float leastCut, float reach, float speed)
+        => MathF.Max(Flat(points[k.First] - k.Apex).Length() + reach, Lead(k.Turn, leastCut)) + speed * Trip.LateStrideSeconds;
 
     // A cut is measured across the incoming straight. At the middle of the curve the
     // distance between two cuts is larger by 1 / cos(half the turn). Project the
@@ -516,7 +517,7 @@ public static class RiddenTurn
     internal static bool FitsMovingTurn(ITripMaps maps, IReadOnlyList<Vector3> points, TurnCorner k, float speed)
     {
         var least = LeastCut(k.Turn, speed);
-        var lead = JoinedLead(points, k, least, PathFollower.DefaultReach);
+        var lead = JoinedLead(points, k, least, PathFollower.DefaultReach, speed);
         var cut = MathF.Max(least, CutFor(k.Turn, lead));
         var available = MathF.Min(WayBefore(points, k, TripLeg.NoPins), WayAfter(points, k, TripLeg.NoPins).Length);
         return lead <= available && JoinedRoom(k, InsideRoom(maps, points, k, available, cut).Shown) >= cut;

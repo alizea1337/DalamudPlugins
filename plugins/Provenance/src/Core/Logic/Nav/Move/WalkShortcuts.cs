@@ -99,8 +99,8 @@ internal static class WalkShortcuts
         return plan with { Legs = [shortened] };
     }
 
-    // At a tight join, allow for turning in place and covering one corner reach per short step
-    // at creep speed. The length estimate already pays for that distance at normal riding speed.
+    // At a tight join, a long stride can require slowing even before the first corner comes
+    // within reach. The length estimate already pays for that distance at riding speed.
     private static float TurnSeconds(ITripMaps maps, IReadOnlyList<Vector3> points, IReadOnlySet<int> joins,
         float speed, CancellationToken cancel)
     {
@@ -109,8 +109,11 @@ internal static class WalkShortcuts
         {
             cancel.ThrowIfCancellationRequested();
             if (canProbe && RiddenTurn.FitsMovingTurn(maps, points, k, speed)) continue;
-            var slow = (k.Last - k.First) * PathFollower.DefaultReach;
-            seconds += k.Turn / RiddenTurn.RateMost + slow / speed * (1f / Trip.CreepInput - 1);
+            var approach = MathF.Max(0, speed * (float)Trip.LongestRidingFrame - Trip.CreepCorridor - PathFollower.DefaultReach);
+            var slow = approach + (k.Last - k.First) * PathFollower.DefaultReach;
+            // Estimate the turn in place at the ground steering rate. A creep asks the game to
+            // face the exit, so the real completion time depends on how quickly the mount turns.
+            seconds += k.Turn / SteerLimits.OnFoot.MaxTurn + slow / speed * (1f / Trip.CreepInput - 1);
         }
         return seconds;
     }
