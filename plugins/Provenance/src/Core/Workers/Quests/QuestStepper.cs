@@ -985,10 +985,10 @@ internal sealed unsafe class QuestStepper
 
             case StepKind.Emote when p.Target == null && p.Spot != null:
             {
-                // An emote at a place (no one to do it at): with nothing targeted, once, then the step is left to count.
-                var emoted = memory.Public.Note(p.Key, now).Count;
+                // An emote at a place (no one to do it at): once, then the step is left to count. A try counts once it's sent.
                 if (Seat.IsSeatEmote(p.Id)) Seat.KeepOwnPose(SettlePublic + OwnPoseMargin);
                 if (!QuestSteps.EmoteHere(p.Text!)) { AskUser(L($"Couldn't do {p.Text}; do it yourself at the marked place, then resume.")); return; }
+                var emoted = memory.Public.Note(p.Key, now).Count;
                 settleUntil = now + SettlePublic;
                 Status = L($"{p.Text} at the marked place");
                 Note($"emote {p.Text} ({p.Id}) at the spot of level {p.Level}, {Vector3.Distance(snap.Player, p.Spot.Value):0.0} yalms from it, attempt {emoted} of {StepRules.PublicTries(StepKind.Emote)}, key {p.Key}");

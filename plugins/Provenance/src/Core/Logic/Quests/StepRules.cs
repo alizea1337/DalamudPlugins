@@ -1087,10 +1087,10 @@ public static class StepRules
             plan = new StepPlan(kind, what) { Target = target, Territory = s.Territory, Within = PublicWithin, Text = text, Id = id, Key = PublicKey(q, s, line, kind) };
             near = target.Name;
         }
-        else if (line.Spots.FirstOrDefault(p => p.Area || p.Object == 0) is { } area)
+        else if ((kind == StepKind.Say || spots.Count == 0) && line.Spots.FirstOrDefault(p => p.Area || p.Object == 0) is { } area)
         {
-            // A phrase said or an emote done at a place, not to someone (the line's spot is an area nobody stands on): go
-            // into the area and do it there. The live marker gives the area's real size when there is one; an emote goes
+            // A phrase said or an emote done at a place, not to someone (the line's spot is an area nobody stands on; an
+            // emote only when the line names nobody at all, else that one is gone to first): go into the area and do it there. The live marker gives the area's real size when there is one; an emote goes
             // close to the area's centre, where its trigger is.
             var marker = s.Markers.FirstOrDefault(k => k.Level == area.Level);
             plan = new StepPlan(kind, what)

@@ -5148,5 +5148,6 @@
  "Show the vistas": "Aussichtspunkte zeigen",
  "You were attacked, so “{0}” stopped.": "Du wurdest angegriffen, deshalb wurde „{0}“ angehalten.",
  "Change back to {0} yourself.": "Wechsle selbst zurück zu {0}.",
- "The reward window of \"{0}\" didn't close. Complete it yourself, then resume.": "Das Belohnungsfenster von „{0}“ hat sich nicht geschlossen. Schließe es selbst ab und setze dann fort."
+ "The reward window of \"{0}\" didn't close. Complete it yourself, then resume.": "Das Belohnungsfenster von „{0}“ hat sich nicht geschlossen. Schließe es selbst ab und setze dann fort.",
+ "Couldn't choose a reward for \"{0}\". Choose one and complete it yourself, then resume.": "Für „{0}“ konnte keine Belohnung gewählt werden. Wähle selbst eine, schließe die Quest ab und setze dann fort."
 }

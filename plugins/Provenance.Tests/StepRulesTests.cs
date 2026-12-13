@@ -882,6 +882,21 @@ public class StepRulesTests
     }
 
     [Fact]
+    public void AnEmoteAtSomeoneNotInViewGoesToThemFirstEvenWithAPlaceOnTheLine()
+    {
+        // A society emote line naming its NPC and an area: the NPC is travelled to, never an emote at the area.
+        var area = new ScriptSpot(9000002, Zone, new Vector3(80, 0, 0), 0, true);
+        var q = new QuestScript
+        {
+            Quest = 65536 + 3919, Giver = Giver,
+            Todos = new[] { new ScriptTodo(1, 2, 1, new[] { Npc(1034000, 10), area }, "/psych the dwarf.") },
+            Emotes = new Dictionary<int, EmoteFact> { [1] = new EmoteFact(30, "/psych") },
+        };
+        var plan = Decide(q, Snap(2, Array.Empty<StepObject>()));
+        Assert.False(plan.Kind == StepKind.Emote && plan.Target == null, $"emoted at the place: {plan}");
+    }
+
+    [Fact]
     public void AnEmoteAtPeopleTheQuestDoesntNameIsThePlayers()
     {
         var quest = new TribeQuest(65536 + 2318, 8, "Moogle emote daily", TribeQuestKind.Daily, 3, 2, 1017171, 1017171,

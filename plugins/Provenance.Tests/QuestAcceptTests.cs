@@ -41,6 +41,56 @@ public class QuestAcceptTests
         Assert.Equal(AcceptStep.Done, a.Next(result with { Completed = true }, T0.AddSeconds(13)).Step);
     }
 
+    private static readonly RewardOption Gil = new(0, RewardChoice.GilItem, false, RewardChoice.GilIcon, 500, "Gil", 0);
+    private static readonly RewardOption Shard = new(1, 2, false, 20002, 3, "Fire Shard", 1);
+
+    [Fact]
+    public void ARewardToChooseIsPickedByTheEngineRuleBeforeComplete()
+    {
+        var a = new QuestAccept(Name, T0);
+        var result = Nothing with { OwnResult = true, CanComplete = true, Rewards = new[] { Shard, Gil }, ExpectsChoice = true };
+        var d = a.Next(result, T0.AddSeconds(1));
+        Assert.Equal(AcceptStep.PickReward, d.Step);
+        Assert.Equal(RewardChoice.Pick(new[] { Shard, Gil }), d.Reward);
+        a.Picked(d.Reward!, T0.AddSeconds(1));
+        Assert.Equal(AcceptStep.Complete, a.Next(result, T0.AddSeconds(3)).Step);
+    }
+
+    [Fact]
+    public void AChoiceExpectedButUnreadIsNeverCompletedBlind()
+    {
+        var a = new QuestAccept(Name, T0);
+        var result = Nothing with { OwnResult = true, CanComplete = true, ExpectsChoice = true };
+        Assert.Equal(AcceptStep.Wait, a.Next(result, T0.AddSeconds(1)).Step);
+        Assert.Equal(AcceptStep.Ask, a.Next(result, T0.AddSeconds(91)).Step);
+    }
+
+    [Fact]
+    public void ARewardPickThatDoesntHoldIsThePlayersAfterThreeTries()
+    {
+        var a = new QuestAccept(Name, T0);
+        var result = Nothing with { OwnResult = true, CanComplete = false, Rewards = new[] { Shard, Gil }, ExpectsChoice = true };
+        for (var i = 0; i < QuestAccept.MaxRewardPicks; i++)
+        {
+            var at = T0.AddSeconds(1 + i * 2);
+            var d = a.Next(result, at);
+            Assert.Equal(AcceptStep.PickReward, d.Step);
+            a.Picked(d.Reward!, at);
+        }
+        Assert.Equal(AcceptStep.Ask, a.Next(result, T0.AddSeconds(20)).Step);
+    }
+
+    [Fact]
+    public void ArrivingAfterAnotherTripStartsTheClockAgainButKeepsTheTalks()
+    {
+        var a = new QuestAccept(Name, T0);
+        a.Talked();
+        a.Arrived(T0.AddSeconds(80));
+        Assert.Equal(AcceptStep.Talk, a.Next(Nothing, T0.AddSeconds(150)).Step);
+        Assert.Equal(1, a.Talks);
+        Assert.Equal(AcceptStep.Ask, a.Next(Nothing, T0.AddSeconds(171)).Step);
+    }
+
     [Fact]
     public void AResultWindowWaitingForAChoiceIsWaitedOnThenThePlayers()
     {

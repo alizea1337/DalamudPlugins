@@ -52,6 +52,27 @@ internal static unsafe class GameState
         return best;
     }
 
+    /// <summary>The gearset worn now (its index in the list), or -1 when what's worn isn't a saved gearset.</summary>
+    public static int CurrentGearset
+    {
+        get
+        {
+            var module = RaptureGearsetModule.Instance();
+            if (module == null) return -1;
+            var i = module->CurrentGearsetIndex;
+            return i >= 0 && i < 100 && GearsetJob(i) == CurrentJob && CurrentJob != 0 ? i : -1;
+        }
+    }
+
+    /// <summary>The class (job) a saved gearset is for, or 0 when there's no gearset at that index.</summary>
+    public static uint GearsetJob(int index)
+    {
+        var module = RaptureGearsetModule.Instance();
+        if (module == null || index is < 0 or >= 100) return 0;
+        var e = module->Entries[index];
+        return (e.Flags & RaptureGearsetModule.GearsetFlag.Exists) == 0 ? 0u : e.ClassJob;
+    }
+
     public static bool EquipGearset(int index)
     {
         var module = RaptureGearsetModule.Instance();

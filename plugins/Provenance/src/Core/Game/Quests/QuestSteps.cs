@@ -789,11 +789,10 @@ internal static unsafe class QuestSteps
         return true;
     }
 
-    /// <summary>Does an emote at no one (a quest's place), as typing its command with nothing targeted does.</summary>
+    /// <summary>Does an emote at a quest's place, as typing its command does (the player's target is left as it is).</summary>
     public static bool EmoteHere(string command)
     {
         if (command.Length < 2 || command[0] != '/') return false;
-        Services.Targets.Target = null;
         Chat.SendMessage(command);
         return true;
     }
