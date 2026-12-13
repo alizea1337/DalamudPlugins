@@ -698,8 +698,10 @@ public static class TripPlanner
             }
             if (standIn == null) return failure;
         }
-        // The end spot before the shaping: its walk is shaped like the rest (the spot itself, the leg's end, never moves).
-        var placed = await EndSpot.Place(maps, r, Choose(maps, r, ways, model, trip, cancel), trip, cancel).ConfigureAwait(false);
+        // Keep the choice of route and the comparison against alternatives independent of local shortcuts.
+        var chosen = Choose(maps, r, ways, model, trip, cancel);
+        var shortened = WalkShortcuts.Apply(maps, chosen, trip, cancel);
+        var placed = await EndSpot.Place(maps, r, shortened, trip, cancel).ConfigureAwait(false);
         return HumanisingPass.Run(maps, placed, trip, cancel) with { StandIn = standIn };
     }
 
