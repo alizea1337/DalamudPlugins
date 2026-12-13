@@ -90,7 +90,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     {
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
         "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--no-shortcuts", "--drop-extra", "--bow-side", "--raise",
-        "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing", "--end-range", "--blocked-end", "--blocked-landing",
+        "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing", "--land-on-goal", "--end-range", "--blocked-end", "--blocked-landing",
         "--refused-landing", "--refused-before", "--refused-known", "--occupied", "--ride-follows", "--through", "--rise", "--floor-hint",
     };
 
@@ -203,6 +203,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             parts.Add(Number(r.Rise));
         }
         if (r.ExactLanding) parts.Add("--exact-landing");
+        if (r.LandOnGoal) parts.Add("--land-on-goal");
         if (r.RideFollows) parts.Add("--ride-follows");
         if (!r.WalkOff) parts.Add("--no-walk-off");
         parts.Add("--floor");
@@ -332,6 +333,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             EndRange = Value("--end-range") is { } endRangeText ? ReadFloat(endRangeText, "--end-range") : 0,
             Occupied = Values("--occupied").Select(text => ReadSpot(text, "--occupied")).ToArray(),
             ExactLanding = Has("--exact-landing"),
+            LandOnGoal = Has("--land-on-goal"),
             RideFollows = Has("--ride-follows"),
             Rise = Value("--rise") is { } riseText ? ReadFloat(riseText, "--rise") : TripPlanner.BesideRise,
             Floor = floor,

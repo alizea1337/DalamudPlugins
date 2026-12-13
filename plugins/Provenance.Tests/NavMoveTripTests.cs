@@ -1704,6 +1704,54 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void ALandingOnTheGoalItselfIsNeverBroughtDownBesideItsSpot()
+    {
+        // A vista on a plank (LandOnGoal): kept 1.5 yalms short of the spot, the mount is not brought down where it is (beside a
+        // plank that is the ground far below); the trip ends with a reason after the same 6 seconds.
+        var landing = new Vector3(0, 0, 120);
+        var sim = new Sim { Mounted = true, Flying = true, At = new Vector3(0, 1.5f, 118.2f), Speed = 15f, WallAtZ = 118.5f };
+        var r = new TripRequest(sim.At, landing, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false) { LandOnGoal = true };
+        var leg = new TripLeg(LegKind.Fly, new[] { sim.At, landing + new Vector3(0, TripPlanner.Hover, 0) }, AirMode.Fly, Land: true);
+        var trip = Started(sim, r, new TripPlan(new[] { leg }, false, "", null));
+        sim.Run(trip, 10, t => t.Over);
+        Assert.DoesNotContain(TripPress.Dismount, sim.Presses);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("0, 0, 120", trip.Failure);
+    }
+
+    [Fact]
+    public void ALandingOnTheGoalItselfIsBroughtDownOnlyRightOverItsSpot()
+    {
+        var spot = new Vector3(0, 0, 50);
+        var sim = new Sim { Mounted = true, Flying = true, At = spot + new Vector3(0.9f, TripPlanner.Hover, 0), Speed = 6f };
+        var r = new TripRequest(sim.At, spot, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false) { LandOnGoal = true };
+        var leg = new TripLeg(LegKind.Fly, new[] { sim.At, spot + new Vector3(0, TripPlanner.Hover, 0) }, AirMode.Fly, Land: true);
+        var trip = Started(sim, r, new TripPlan(new[] { leg }, false, "", null));
+        Vector3? pressedAt = null;
+        for (var end = sim.T + 10; sim.T < end && pressedAt == null && !trip.Over; )
+        {
+            sim.Step(trip);
+            if (sim.Presses.Contains(TripPress.Dismount)) pressedAt = sim.At;
+        }
+        var at = Assert.IsType<Vector3>(pressedAt);
+        Assert.True(Vector2.Distance(new(at.X, at.Z), new(spot.X, spot.Z)) <= 0.5f, $"brought down at {at}, too far from {spot}");
+    }
+
+    [Fact]
+    public void ALandingOnTheGoalItselfThatComesDownAwayEndsTheTripAtOnce()
+    {
+        // Down off the plank (the mount drifted): there is no way back up on foot, so the trip ends rather than working out a way.
+        var landing = new Vector3(0, 0, 120);
+        var sim = new Sim { Mounted = true, Flying = true, At = new Vector3(0, 20, 0), Speed = 15f, LandDrift = new Vector3(0, 0, 3), GroundAt = p => p.Z > 121.5f ? 2f : 0f };
+        var r = new TripRequest(sim.At, landing + new Vector3(1.5f, 0, 0), 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false)
+            { LandOnGoal = true };
+        var trip = Started(sim, r, LevelThenDown(landing));
+        sim.Run(trip, 60, t => t.Phase is TripPhase.Replanning or TripPhase.Failed);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("Came down away from the landing spot", trip.Failure);
+    }
+
+    [Fact]
     public void ALandingTheGameRefusesIsTriedOnceElsewhereThenTheTripEndsWithAReason()
     {
         // Dismount pressed twice over the spot and the mount stays up (Heritage Found's aetheryte base): the way is worked out again,

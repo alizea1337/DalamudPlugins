@@ -39,6 +39,11 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     // The climb under way, or the one waiting while the trip takes the character back to the entrance.
     private JumpClimb? climb, paused;
     private bool climbed;
+    /// <summary>
+    /// This vista's trip lands on its Level point itself: the second try once the ordinary trip ended on other ground (a plank or an
+    /// awning the flight map has no free air over, Loth ast Gnath, The Jewel of the Desert).
+    /// </summary>
+    private bool landOnSpot;
     // A tour through the log: the vistas already tried, and how the tour went so far. Null on a single trip.
     private HashSet<uint>? tour;
     private int tourRecorded, tourSkipped;
@@ -255,6 +260,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         route = sightseeing.FinishVistas && Climbs ? JumpRoutes.For(spot.Id) : null;
         climb = paused = null;
         climbed = false;
+        landOnSpot = false;
         Failed = false;
         Status = tour != null ? L($"Tour: on the way to {spot.Name}") : L($"On the way to {spot.Name}");
         Note(Status);
@@ -340,9 +346,12 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         }
         if (trip.Current == Travel.State.Failed)
         {
-            // A trip within the vista's own zone that failed: the stall rule counts these (a take-off that can't start here).
-            setOutFailed = Services.ClientState.TerritoryType == spot.Territory && setOutZone == spot.Territory;
-            Done(route == null && JumpRoutes.NeedsPuzzle(spot.Id) ? PuzzleLeftToYou(spot)
+            // A trip within the vista's own zone that failed: the stall rule counts these (a take-off that can't start here). The landing on
+            // the spot set out (it is a second try from where the first one ended).
+            setOutFailed = !landOnSpot && Services.ClientState.TerritoryType == spot.Territory && setOutZone == spot.Territory;
+            if (landOnSpot) Note($"vista {spot.Id}: the landing on the spot failed: {trip.Failure}");
+            Done(landOnSpot ? CantLandOn(spot)
+                : route == null && JumpRoutes.NeedsPuzzle(spot.Id) ? PuzzleLeftToYou(spot)
                 : trip.Failure ?? L("Could not reach the vista. Use the map to finish on foot."), true);
             return;
         }
@@ -544,6 +553,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             if (Services.ClientState.TerritoryType == spot.Territory && (route is null || !climbed)
                 && Vector3.Distance(me.Position, spot.Position) > OffMapAfter && MathF.Abs(me.Position.Y - spot.Position.Y) > Landing.MaxHeightOff)
             {
+                if (TryLandingOnSpot(spot, "ended on other ground")) return;
                 Done(L($"{spot.Name} stands on a ledge Provenance's ground map doesn't have. Get onto it yourself and use {spot.Emote}."), true);
                 return;
             }
@@ -616,6 +626,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             case VisitEnd.CantStand when route == null && JumpRoutes.NeedsPuzzle(spot.Id):
                 Done(PuzzleLeftToYou(spot), true);
                 break;
+            case VisitEnd.CantStand when TryLandingOnSpot(spot, "couldn't step into the spot"):
+                break;
             case VisitEnd.CantStand:
                 Done(L($"Couldn't step into the spot for {spot.Name}. Finish it yourself: stand right at the vista and use {spot.Emote}."), true);
                 break;
@@ -630,6 +642,27 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
                 break;
         }
     }
+
+    /// <summary>
+    /// The second try for a vista on a ledge the trip couldn't reach (once per vista, not on a climb): a flight that lands on the Level point
+    /// itself, strictly (never down beside it). False where it can't be tried: then the caller tells the player to finish it.
+    /// </summary>
+    private bool TryLandingOnSpot(Vista spot, string why)
+    {
+        if (landOnSpot || route != null || Services.ClientState.TerritoryType != spot.Territory) return false;
+        landOnSpot = true;
+        visit = null;
+        Note($"vista {spot.Id}: {why}; trying once more by air, landing on the spot itself");
+        var p = spot.Position;
+        trip.GoTo(spot.Name, spot.Territory, new Vector2(p.X, p.Z), LandOnSpotWithin, () => p, p.Y, useSavedLanding: false, landOnGoal: true);
+        return true;
+    }
+
+    private static string CantLandOn(Vista spot)
+        => L($"Provenance couldn't land on the ledge {spot.Name} stands on. Get onto it yourself and use {spot.Emote}.");
+
+    /// <summary>The landing on the spot ends this near its Level point (inside a plank about two yalms wide).</summary>
+    private const float LandOnSpotWithin = 1f;
 
     /// <summary>Arriving farther than this from the Level point, and well above or below it, the trip ended on other ground than the spot's.</summary>
     private const float OffMapAfter = 30f;

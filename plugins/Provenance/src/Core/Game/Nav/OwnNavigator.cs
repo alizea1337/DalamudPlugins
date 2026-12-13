@@ -254,9 +254,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0)
+        float rise = 0, bool landOnGoal = false)
         => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, preciseEnd, floor, mapWaitSeconds, variedWithin,
-            exactLanding, rideFollows, rise);
+            exactLanding, rideFollows, rise, landOnGoal);
 
     /// <summary>
     /// A trip (the one going on carries on when it goes there already, or takes the new goal when it moved a little).
@@ -270,9 +270,10 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <param name="exactLanding">A flight lands on the first spot that works (<see cref="TripRequest.ExactLanding"/>).</param>
     /// <param name="rideFollows">The caller mounts up straight after this walk (<see cref="TripRequest.RideFollows"/>).</param>
     /// <param name="rise">How far above or below the goal counts as there (<see cref="TripRequest.Rise"/>); 0: the usual.</param>
+    /// <param name="landOnGoal">A flight lands on the goal itself (<see cref="TripRequest.LandOnGoal"/>).</param>
     public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, bool preciseEnd = false,
         RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0)
+        float rise = 0, bool landOnGoal = false)
     {
         if (disposed) return false;
         // A trip takes over from a direct drive: a caller still steering is told on its next ask.
@@ -300,7 +301,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             MayFly: mayFly && (state.Flying || state.Diving || Travel.MayFlyHere()),
             MayMount: mayMount && (row?.Mount ?? false),
             Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving)
-            { PreciseEnd = preciseEnd, VariedEnd = variedWithin > 0 && !preciseEnd, EndRange = preciseEnd ? 0 : variedWithin, ExactLanding = exactLanding, RideFollows = rideFollows && (row?.Mount ?? false), Floor = floor, MapWaitSeconds = mapWaitSeconds,
+            { PreciseEnd = preciseEnd, VariedEnd = variedWithin > 0 && !preciseEnd, EndRange = preciseEnd ? 0 : variedWithin, ExactLanding = exactLanding, RideFollows = rideFollows && (row?.Mount ?? false), Floor = floor, LandOnGoal = landOnGoal, MapWaitSeconds = mapWaitSeconds,
               Rise = preciseEnd ? TripPlanner.BesideRise : rise,
               Occupied = preciseEnd ? Array.Empty<Vector3>() : PlayersNear(to, MathF.Max(variedWithin, 0f) + OccupiedReach + LandingReach) };
         // A cast refuses only a new trip: the one going on may be casting its own mount.

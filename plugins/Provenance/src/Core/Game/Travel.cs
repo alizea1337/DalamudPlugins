@@ -117,6 +117,8 @@ internal sealed unsafe partial class Travel
     /// it as found, not on a varied spot near it.
     /// </summary>
     private bool exactLanding;
+    /// <summary>A flight lands on the target itself (<see cref="GoTo"/>'s <c>landOnGoal</c>).</summary>
+    private bool landOnGoal;
     private Func<Vector3?>? exact;
     private string what = "";
     private DateTime deadline;
@@ -328,8 +330,12 @@ internal sealed unsafe partial class Travel
     /// ends at a varied spot on the side it arrives from. Never for a spot to stand on (a fishing stand, a recorded stand), and
     /// never on the way to a saved landing, a walk out of a building.
     /// </param>
+    /// <param name="landOnGoal">
+    /// A flight comes down on the exact target itself, strictly (a vista on a plank or an awning the flight map has no free air over,
+    /// <see cref="TripRequest.LandOnGoal"/>). Needs <paramref name="exactPosition"/>.
+    /// </param>
     public void GoTo(string description, uint territoryId, Vector2 approximateXz, float withinYalms, Func<Vector3?>? exactPosition, float? height = null,
-        bool useAethernet = true, bool useSavedLanding = true, bool variedEnd = false, bool exactLanding = false)
+        bool useAethernet = true, bool useSavedLanding = true, bool variedEnd = false, bool exactLanding = false, bool landOnGoal = false)
     {
         // A spot the player saved for this NPC: the trip ends there, at its height (walked to like any known spot).
         var saved = useSavedLanding && Landings?.Invoke() is { Count: > 0 } all ? Logic.Run.SavedLandings.For(all, territoryId, approximateXz) : null;
@@ -352,6 +358,7 @@ internal sealed unsafe partial class Travel
         // A saved landing is the player's own spot: the trip ends on it.
         this.variedEnd = variedEnd && saved == null;
         this.exactLanding = saved != null || exactLanding;
+        this.landOnGoal = landOnGoal && saved == null && exactPosition != null;
         exact = exactPosition;
         stuckCount = ladderSkip = 0;
         // Server-load refusals are counted per trip, not per Travel object.
@@ -824,7 +831,7 @@ internal sealed unsafe partial class Travel
     {
         // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
         var accepted = within is { } range ? Navigator.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
-                exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise)
+                exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise, landOnGoal: landOnGoal && fly && !openSpot)
             : Navigator.MoveTo(destination, fly, mayMount, floor: floor);
         var planning = accepted && Navigator.Pathfinding;
         walkLeg.Issued(accepted ? Navigator.ActiveRequest : null, followTarget ? destination : null, floor, planning);
@@ -900,6 +907,13 @@ internal sealed unsafe partial class Travel
         float? arrivalRise = KeepMount ? null : seen.HasValue ? maxRise : Math.Max(SpotRise, range);
         // Provenance's own navigation lands its flight itself: nothing below cuts in while it does (see OwnTripLanding).
         var ownLanding = OwnTripLanding;
+        // A trip that lands on the target itself (a plank, an awning) ended still in the air: none of the landings below (getting off
+        // here, coming down on a floor nearby) would put the character on it, only on the ground beside it.
+        if (landOnGoal && walkingTo != null && !Navigator.Busy && Services.Condition[ConditionFlag.InFlight])
+        {
+            FailToReach(Navigator.Failure?.Text ?? L($"Couldn't land on the spot for {what}."));
+            return;
+        }
         // Provenance's own trip to a varied spot inside the range walks on to it; then the game is asked whether it can interact.
         if ((seen.HasValue || marker.HasValue) && TravelLeg.Arrives(me, target, range, arrivalRise, Navigator.ToEndSpot) && !ownLanding)
         {

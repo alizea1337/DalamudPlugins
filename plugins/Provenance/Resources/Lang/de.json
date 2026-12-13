@@ -5156,5 +5156,9 @@
  "Needs {0}: change class yourself (what you wear isn't a saved gearset)": "Braucht {0}: Wechsle selbst die Klasse (deine Ausrüstung ist kein gespeichertes Ausrüstungsset)",
  "Travels to the quest giver, accepts the quest, talks it through and hands it in. Cutscenes are skipped. Moving the character while it changes class or accepts, or a step Provenance can't do, stops it.": "Reist zum Auftraggeber, nimmt die Quest an, führt die Gespräche und gibt sie ab. Zwischensequenzen werden übersprungen. Wenn du dich bewegst, während es die Klasse wechselt oder annimmt, oder ein Schritt kommt, den Provenance nicht kann, hält es an.",
  "Changing your class back first.": "Erst wird deine Klasse zurückgewechselt.",
- "There's no saved gearset for {0} to change back with. Change back yourself.": "Für {0} gibt es kein gespeichertes Ausrüstungsset zum Zurückwechseln. Wechsle selbst zurück."
+ "There's no saved gearset for {0} to change back with. Change back yourself.": "Für {0} gibt es kein gespeichertes Ausrüstungsset zum Zurückwechseln. Wechsle selbst zurück.",
+ "Came down away from the landing spot {0}, at {1}.": "Abseits des Landeplatzes {0} heruntergekommen, bei {1}.",
+ "Couldn't get right over the landing spot {0}; not landing beside it.": "Nicht genau über den Landeplatz {0} gekommen; daneben wird nicht gelandet.",
+ "Couldn't land on the spot for {0}.": "Auf der Stelle für {0} ließ sich nicht landen.",
+ "Provenance couldn't land on the ledge {0} stands on. Get onto it yourself and use {1}.": "Provenance konnte nicht auf dem Vorsprung landen, auf dem {0} liegt. Geh selbst hinauf und nutze {1}."
 }

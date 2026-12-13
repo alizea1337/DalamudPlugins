@@ -246,6 +246,12 @@ public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool May
     /// </summary>
     public bool RideFollows { get; init; }
     public RouteFloor Floor { get; init; }
+    /// <summary>
+    /// The trip lands on its goal itself (a vista on a plank or an awning the flight map has no free air over): a flight ending
+    /// within <see cref="TripPlanner.LandingAcross"/> across and <see cref="TripPlanner.LandDepth"/> above the goal comes down on it,
+    /// and the landing is strict (<see cref="Trip"/>: over the spot within a little, never down elsewhere).
+    /// </summary>
+    public bool LandOnGoal { get; init; }
     /// <summary>The original map point when To has been projected onto its floor.</summary>
     internal Vector3? FloorHint { get; init; }
     public double? MapWaitSeconds { get; init; }
@@ -662,7 +668,7 @@ public static class TripPlanner
     /// <summary>A flight that lands ends this high over the ground (then the mount is brought down).</summary>
     public const float Hover = 1f;
     /// <summary>The free space under a flight's end must reach the ground within this.</summary>
-    private const float LandDepth = 12f;
+    internal const float LandDepth = 12f;
     /// <summary>Looking for a tunnel's mouth: every this many yalms out along the walking path from the goal.</summary>
     private const float MouthStep = 6f;
     /// <summary>A tunnel's mouth is looked for this far out along the walking path at most.</summary>
@@ -1889,6 +1895,9 @@ public static class TripPlanner
         Landed? joined = null;
         var end = air.Points[^1];
         var miss = Vector3.Distance(end.Position, r.To);
+        if (r.LandOnGoal && end.Medium == AirMedium.Air && Flat(end.Position, r.To) <= LandingAcross
+            && end.Position.Y >= r.To.Y && end.Position.Y - r.To.Y <= LandDepth)
+            return (new TripPlan(new[] { Along(air, mode, r.To, turns, takeOff) }, !r.Mounted, "", null), "");
         TripPlan? direct = null;
         var below = end.Medium == AirMedium.Air ? maps.GroundUnder(end.Position, LandDepth) : new NavAnswer<float?>(NavStatus.Ready, null);
         if (!below.IsReady) return (NotAnswered(below.Status, L("the ground where the flight lands")), "");
@@ -1956,7 +1965,7 @@ public static class TripPlanner
     /// <summary>The ground under a landing's free air must be this near the height of the goal's ground there.</summary>
     private const float SameLevel = 1f;
     /// <summary>A landing's free air lies at most this far across from the point of the goal's ground it is for.</summary>
-    private const float LandingAcross = 4f;
+    internal const float LandingAcross = 4f;
     /// <summary>At most this many landings on the goal's ground are checked with a walk.</summary>
     internal const int LandingChecks = 6;
 

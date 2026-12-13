@@ -143,6 +143,11 @@ public sealed partial class Trip
     /// straight down (a dive steered at the spot swings past it, the flight's turns being gradual).
     /// </summary>
     private const float LandOver = 1f;
+    /// <summary>
+    /// The same for a trip that lands on its goal itself (<see cref="TripRequest.LandOnGoal"/>: a vista on a plank about two yalms
+    /// wide): the mount comes straight down, so this near the middle keeps it on the plank.
+    /// </summary>
+    private const float LandOnGoalOver = 0.4f;
     /// <summary>Getting back over the spot gets this long; then the mount is brought down where it is.</summary>
     private const double LandSettle = 6;
     /// <summary>
@@ -1353,6 +1358,12 @@ public sealed partial class Trip
                 NextLeg(s.Time);
                 return TripOrder.Still();
             }
+            // Off a plank or an awning there is no way back up on foot: the trip ends rather than working one out.
+            if (Request.LandOnGoal)
+            {
+                Fail(L($"Came down away from the landing spot {NavText.Where(spot)}, at {NavText.Where(s.Position)}."));
+                return TripOrder.Still();
+            }
             if (++landedAway > MostLandedAway)
             {
                 Fail(L($"Came down away from the landing spot {NavText.Where(spot)} {landedAway} times, last at {NavText.Where(s.Position)}."));
@@ -1363,17 +1374,34 @@ public sealed partial class Trip
             Enter(TripPhase.Replanning, s.Time);
             return TripOrder.Still();
         }
-        if (tries == 0 && Across(s.Position, spot) > LandOver && s.Time - phaseSince < LandSettle)
+        var over = Request.LandOnGoal ? LandOnGoalOver : LandOver;
+        if (tries == 0 && Across(s.Position, spot) > over)
         {
-            var wanted = Heading.Of(spot - s.Position);
-            var (heading, pitch) = Steer(s, true).Step(wanted, 0f, (float)Frame(s));
-            return new TripOrder(MathF.Abs(Heading.Wrap(heading - wanted)) <= FlightFacing, heading, pitch, TripPress.None, false);
+            if (s.Time - phaseSince < LandSettle)
+            {
+                var wanted = Heading.Of(spot - s.Position);
+                var (heading, pitch) = Steer(s, true).Step(wanted, 0f, (float)Frame(s));
+                return new TripOrder(MathF.Abs(Heading.Wrap(heading - wanted)) <= FlightFacing, heading, pitch, TripPress.None, false);
+            }
+            // Brought down beside a plank, the mount would land on the ground far below: the trip ends in the air instead.
+            if (Request.LandOnGoal)
+            {
+                Fail(L($"Couldn't get right over the landing spot {NavText.Where(spot)}; not landing beside it."));
+                return TripOrder.Still();
+            }
         }
         // Still coming down (a high or slow descent): not refused yet, however long the presses ago, within a bound.
         if (float.IsNaN(descentLow) || s.Position.Y < descentLow - Descending)
             (descentLow, descentAt) = (s.Position.Y, s.Time);
         var press = Try(s, LandTry, TripPress.Dismount);
         if (press == null && s.Time - descentAt < StillAfter && s.Time - phaseSince < LandLongest) return TripOrder.Still();
+        if (press == null && Request.LandOnGoal)
+        {
+            // Landing elsewhere is no use for a spot on a plank: the trip ends with the mount still up.
+            LandingRefused = true;
+            Fail(L($"Couldn't land at {NavText.Where(spot)}"));
+            return TripOrder.Still();
+        }
         if (press == null)
         {
             // Still up after Dismount twice: the game won't set the mount down here (Heritage Found's aetheryte base). Bringing it down on
