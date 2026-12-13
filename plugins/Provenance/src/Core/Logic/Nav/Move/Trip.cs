@@ -455,7 +455,7 @@ public sealed partial class Trip
     /// <summary>How much higher the trip's first plan with a long flight cruises (null before): kept for every re-plan.</summary>
     private float? raise;
     private readonly TripVariation variation;
-    /// <summary>The re-plan under way follows getting stuck (a step aside).</summary>
+    /// <summary>The re-plan under way follows getting stuck, with or without a step aside.</summary>
     private bool stuckReplan;
     private bool shortcutBlocked;
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
@@ -1390,8 +1390,8 @@ public sealed partial class Trip
                 {
                     if (watchBevel && !shortcutBlocked)
                     {
-                        // The shortcut may pass too close to a post. Try the original way once
-                        // from here, without spending the ordinary step-aside recovery.
+                        // Choose the best route afresh without shortcuts. Leave the ordinary
+                        // step aside available if the new route also gets stuck.
                         shortcutBlocked = stuckReplan = true;
                         Enter(TripPhase.Replanning, s.Time);
                         replanAsked = false;
@@ -1470,6 +1470,10 @@ public sealed partial class Trip
                 asides++;
                 asideHeading = Heading.Wrap(wanted + (left ? 1 : -1) * MathF.PI / 2);
                 stuckReplan = true;
+                // Turning in advances the follower past the whole bend. A post on that
+                // curve must rule out the shortcut just like a post on the approach.
+                if (s.Mounted && (f.AtShortcutBend || curve != null && f.LeavingShortcutBend))
+                    shortcutBlocked = true;
                 // Stuck on the way to the varied spot: what blocks it is likely there, and the draws (keyed on the goal) would give it again.
                 if (ToEndSpot && leg == legs.Count - 1) (blockedEnd, endSpot) = (endSpot, null);
                 // So is the landing drawn for the way, once the trip has been on its flight: getting stuck there or after is evidence

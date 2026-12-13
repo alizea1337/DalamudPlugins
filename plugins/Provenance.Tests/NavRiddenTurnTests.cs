@@ -869,6 +869,31 @@ public class NavRiddenTurnTests
         Assert.InRange(Worst(rider, Checked(Assert.Single(plan.Legs))), 0, GroundSettings.Game.AgentRadius);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APostOnTheTurnInOrAtFullInputBlocksTheShortcutBeforeTheStepAsideReplans(bool room)
+    {
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, room, false, 16);
+        var trip = new Trip(request, 1, null, exact: true);
+        trip.Planned(plan, 0);
+        var rider = new Rider(request.From, 0, 16);
+        const double dt = 1d / 144;
+        // Once the checked curve starts the follower already aims past both bends.
+        // Without a curve, catch the mount before it starts approaching slowly.
+        for (var i = 0; i < 144 && (room ? rider.Facing < 3 * Deg : rider.At.Z < 13); i++) rider.Step(trip, dt);
+        Assert.True(rider.Frames[^1].Order.Underway());
+        Assert.True(rider.At.Z < 15);
+        Assert.Equal(room, rider.Facing >= 3 * Deg);
+        var order = TripOrder.Still();
+        for (var i = 0; i < 144 * 6 && !trip.Over && !order.Replan; i++)
+            order = trip.Tick(new TripSense(rider.T + i * dt, rider.At, rider.Facing, true, false, false, false));
+        Assert.True(order.Replan);
+        Assert.Equal(1, trip.Asides);
+        Assert.True(trip.Variation.TakeBest);
+        Assert.True(trip.Variation.SkipShortcuts);
+    }
+
     [Fact]
     public void AStalledShortcutApproachAsksOnceForTheUncutWayAndKeepsItForThisTrip()
     {
@@ -887,7 +912,7 @@ public class NavRiddenTurnTests
         Assert.False(trip.Tick(At(16)).Replan);
 
         // A new plan from here could cut across the same obstacle. Keep both original corners
-        // through a replay of the recovery and on later map changes, but only on this trip.
+        // through a replay of the recovery and on later map changes.
         var from = At(16).Position;
         Vector3[] around = [from, from + new Vector3(1, 0, -4), request.To + new Vector3(-1, 0, -4), request.To];
         var maps = new NavWallOffsetTests.CornerWalls(new GroundPath(PathEnd.Complete, around))
