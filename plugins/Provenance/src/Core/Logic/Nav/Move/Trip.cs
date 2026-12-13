@@ -699,6 +699,16 @@ public sealed partial class Trip
         return true;
     }
 
+    internal string RetargetLine(TripRequest? plan)
+    {
+        var action = replanOnLanding ? "working out the way after landing"
+            : StandingQueryOwner != null ? "waiting for the current search"
+            : WaitingForReplanMap ? "waiting for the map"
+            : plan == null ? "waiting to plan from the next position"
+            : "working out the way while moving";
+        return $"new goal {NavText.Where(request.To)}; {action}";
+    }
+
     // The initial worker can also supply a route that mounts or takes off before the new goal's route arrives.
     internal void FollowPreviousRoute(TripRequest latest)
     {

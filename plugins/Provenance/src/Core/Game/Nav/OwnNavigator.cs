@@ -320,10 +320,10 @@ internal sealed unsafe class OwnNavigator : IDisposable
                 return true;
             case GoResult.Retargeted:
                 this.announce = announce;
-                if (driver.Trip?.Phase == TripPhase.Planning) break;
+                if (driver.Trip is not { } changed || changed.Phase == TripPhase.Planning) break;
                 // A pending map on the approach cannot describe a way from the far side.
-                if (planningRequest != null && driver.Trip is { TargetMovedDuringTransfer: true }) CancelPlanning(keepLink: true);
-                Note($"new goal {NavText.Where(to)}; {(plan == null ? "waiting to plan from the next position" : "working out the way while moving")}");
+                if (planningRequest != null && changed.TargetMovedDuringTransfer) CancelPlanning(keepLink: true);
+                Note(changed.RetargetLine(plan));
                 break;
             default:
                 Release();

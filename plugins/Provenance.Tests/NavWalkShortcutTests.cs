@@ -391,6 +391,7 @@ public class NavWalkShortcutTests
         {
             latest = latest with { To = latest.To + 4 * Vector3.UnitX };
             var change = driver.Go(latest, 133, 5 + i * .1, character: 1);
+            Assert.EndsWith("waiting for the current search", trip.RetargetLine(change.Plan));
             Assert.Equal(GoResult.Retargeted, change.Result);
             Assert.Null(change.Plan);
             Assert.Same(latest, trip.Request);
