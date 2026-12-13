@@ -321,8 +321,11 @@ internal sealed unsafe class OwnNavigator : IDisposable
             case GoResult.Retargeted:
                 this.announce = announce;
                 if (driver.Trip is not { } changed || changed.Phase == TripPhase.Planning) break;
-                // A pending map on the approach cannot describe a way from the far side.
-                if (planningRequest != null && changed.TargetMovedDuringTransfer) CancelPlanning(keepLink: true);
+                if (planningRequest != null && plan == null)
+                {
+                    if (changed.TargetMovedDuringTransfer) CancelPlanning(keepLink: true);
+                    else if (planning == null) planningRequest = changed.MapDestination(planningRequest);
+                }
                 Note(changed.RetargetLine(plan));
                 break;
             default:
@@ -942,9 +945,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
     }
 
     private TripRequest RetryDestination(TripRequest original)
-        => driver.Trip is { StandingQueryOwner: { } owner, Request: var latest } && !ReferenceEquals(owner, latest)
-            ? latest with { MayFly = latest.MayFly && original.MayFly, WalkOff = latest.WalkOff && original.WalkOff }
-            : original;
+        => driver.Trip?.MapDestination(original) ?? original;
 
     private void StartPlanning(TripRequest request, bool retry = false, RoutePlanWindow? pendingReplan = null)
     {

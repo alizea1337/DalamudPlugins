@@ -142,8 +142,10 @@ public class NavWalkShortcutTests
         Assert.Equal(1, trip.Asides);
     }
 
-    [Fact]
-    public void ALaterOrdinaryStepAsideKeepsThePendingQueryForTheMovingGoal()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALaterOrdinaryStepAsideKeepsThePendingQueryForTheMovingGoal(bool waitingForMap)
     {
         var (driver, request, _) = WalkIntoPost(222, mayFly: true);
         var trip = driver.Trip!;
@@ -156,12 +158,25 @@ public class NavWalkShortcutTests
         Assert.Equal(TripPhase.Cruise, trip.Phase);
         var moved = request with { From = air, To = request.To + 4 * Vector3.UnitX, Mounted = true, Flying = true };
         Assert.Equal(GoResult.Retargeted, driver.Go(moved, 133, 9.26, character: 1).Result);
-        var query = trip.ReleaseQuery(9.26);
+        var query = waitingForMap ? null : trip.ReleaseQuery(9.26);
         for (var i = 250; i < 289; i++) Fly(i);
         Assert.Equal(TripPhase.StepAside, trip.Phase);
         Assert.Equal(2, trip.Asides);
         Assert.True(trip.Variation.SkipShortcuts);
         Assert.False(trip.SteppingOffShortcut);
+        if (waitingForMap)
+        {
+            var pending = moved with { WalkOff = false };
+            moved = moved with { To = moved.To + 4 * Vector3.UnitX };
+            var change = driver.Go(moved, 133, 9.92, waitingForMap: true, character: 1);
+            Assert.Equal(GoResult.Retargeted, change.Result);
+            Assert.Null(change.Plan);
+            var refreshed = trip.MapDestination(pending);
+            Assert.Equal(moved.To, refreshed.To);
+            Assert.False(refreshed.WalkOff);
+            query = trip.ReleaseQuery(9.97);
+        }
+        Assert.NotNull(query);
         Assert.True(driver.PlannedFor(query, Flight(moved.To), RoutePlanWindow.ForTrip(trip, 9.26), 10));
         Assert.Equal(moved.To, trip.WayEnd);
 

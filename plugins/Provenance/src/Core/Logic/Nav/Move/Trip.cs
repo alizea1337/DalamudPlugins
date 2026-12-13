@@ -503,6 +503,15 @@ public sealed partial class Trip
     }
 
     internal void CancelQuery() => StandingQueryOwner = null;
+
+    // Keep the map wait and any restrictions from a retry, but plan to the
+    // latest goal before releasing the query under that goal's identity.
+    internal TripRequest MapDestination(TripRequest original)
+        => (StandingQueryOwner != null && !ReferenceEquals(StandingQueryOwner, request)
+            || HasOwnSnag && Phase == TripPhase.StepAside && !asideForShortcut)
+            ? request with { MayFly = request.MayFly && original.MayFly, WalkOff = request.WalkOff && original.WalkOff }
+            : original;
+
     internal bool OwnsQuery(TripRequest owner) => !TargetMovedDuringTransfer
         && (ReferenceEquals(owner, request) || ReferenceEquals(owner, StandingQueryOwner));
 
