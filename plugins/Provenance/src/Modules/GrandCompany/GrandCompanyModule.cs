@@ -31,7 +31,8 @@ internal sealed class GrandCompanyModule : IModule, IFrameObserver, IClassExperi
     {
         if (character == 0 || character != Services.PlayerState.ContentId) return null;
         var request = Preview?.Day.ExperienceRequest(job, CompanyMissions.CurrentCompany, GameState.ServerTime());
-        return request != null && core.Plans.Catalog is { } catalog
+        return request != null && core.Config.GrandCompany.Selection.Includes(request, CompanyMissions.Progress(job))
+            && core.Plans.Catalog is { } catalog
             ? new(L($"Your last visit showed a Grand Company request for {request.Quantity} × {catalog.ItemName(request.ItemId)} worth {request.Experience:N0} EXP."), Page, true) : null;
     }
 

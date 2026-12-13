@@ -26,6 +26,15 @@ internal static unsafe class CompanyMissions
         }
     }
 
+    public static CompanyLevel Progress(uint job)
+    {
+        var level = GameState.JobLevel(job);
+        var cap = GameState.CraftingAndGatheringLevelCap;
+        var fullLevel = level > 0 && level < cap
+            ? Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ParamGrow>().GetRowOrDefault((uint)level)?.ExpToNext ?? 0 : 0;
+        return new(level, cap, fullLevel);
+    }
+
     public static CompanyDay? Read()
     {
         if (!Services.Framework.IsInFrameworkUpdateThread) return null;

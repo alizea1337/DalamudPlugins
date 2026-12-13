@@ -11,6 +11,7 @@ using Provenance.Core.Logic.Run;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using Provenance.Modules.GrandCompany.Logic;
 using Provenance.Modules.GrandCompany.Run;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -34,7 +35,7 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
             if (!Run.Active)
             {
                 yield return new(L("Start"), Ui.Kind.Primary, FontAwesomeIcon.Play, Start,
-                    Enabled: Config.GrandCompany.Supply || Config.GrandCompany.Provisioning,
+                    Enabled: Config.GrandCompany.Selection.AnyJob,
                     Tooltip: L("Visit your personnel officer, prepare the requested items and hand them in."));
                 yield break;
             }
@@ -84,12 +85,50 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
             settings.Supply = supply;
             Config.Save();
         }
+        if (supply) DrawJobs(ClassJobs.Crafters);
         if (Ui.Checkbox(L("Provisioning missions"), ref provisioning, L("Requests for Miner, Botanist and Fisher."), enabled: !Run.Active))
         {
             settings.Provisioning = provisioning;
             Config.Save();
         }
+        if (provisioning) DrawJobs(ClassJobs.Gatherers);
+        var bonusOnly = settings.BonusOnly;
+        if (Ui.Checkbox(L("Starred requests only"), ref bonusOnly, enabled: !Run.Active))
+        {
+            settings.BonusOnly = bonusOnly;
+            Config.Save();
+        }
+        var levelling = settings.Levelling;
+        if (Ui.Checkbox(L("Only jobs that can earn EXP"), ref levelling, enabled: !Run.Active))
+        {
+            settings.Levelling = levelling;
+            Config.Save();
+        }
+        if (!settings.Selection.AnyJob) Ui.Wrapped(L("Select at least one crafting or gathering job."), Palette.Warn);
         Ui.EndCard();
+    }
+
+    private void DrawJobs(uint[] jobs)
+    {
+        if (Ui.Collecting) return;
+        var settings = Config.GrandCompany;
+        var gap = 6 * Ui.S;
+        ImGui.Indent(30 * Ui.S);
+        ImGui.BeginDisabled(Run.Active);
+        var right = ImGui.GetCursorScreenPos().X + Ui.RemainingWidth();
+        foreach (var job in jobs)
+        {
+            var name = ClassJobs.Abbreviation(job);
+            if (job != jobs[0] && ImGui.GetItemRectMax().X + gap + Ui.ToggleChipWidth(name, job) <= right)
+                ImGui.SameLine(0, gap);
+            if (Ui.ToggleChip("##companyJob" + job, name, Palette.Accent, settings.Selection.IncludesJob(job), job))
+            {
+                settings.ExcludedJobs ^= CompanySelection.JobBit(job);
+                Config.Save();
+            }
+        }
+        ImGui.EndDisabled();
+        ImGui.Unindent(30 * Ui.S);
     }
 
     private void DrawRequests(float width)

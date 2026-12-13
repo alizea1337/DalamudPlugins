@@ -22,7 +22,8 @@ internal sealed class CompanyRun : IActivity
     private ulong character;
     private int startingGil;
     private byte company;
-    private bool supply, provisioning, prepared;
+    private CompanySelection selection;
+    private bool prepared;
     private CompanyPlan? plan;
     private IReadOnlyList<CompanyRequest> toPrepare = [];
     private DateTime readBy, loadingBy, pauseBy, started;
@@ -40,7 +41,7 @@ internal sealed class CompanyRun : IActivity
     public bool Active => phase != Phase.Idle;
     public bool Working => Active && !Paused;
     /// <summary>With provisioning missions the run may fish; it's known only once the board is read, so the setting at the start goes.</summary>
-    public RunWork Work => Active && provisioning ? RunWork.Fishing : RunWork.None;
+    public RunWork Work => Active && selection.Provisioning ? RunWork.Fishing : RunWork.None;
     public bool Paused { get; private set; }
     public bool Pausing { get; private set; }
     public string Status { get; private set; } = "";
@@ -66,14 +67,13 @@ internal sealed class CompanyRun : IActivity
         if (core.Plans.Catalog == null) return L("The game data is still loading.");
         if (Navigator.CantMove is { } cantMove) return cantMove;
         var options = core.Config.GrandCompany;
-        if (!options.Supply && !options.Provisioning) return L("Select Supply missions, Provisioning missions, or both.");
+        if (!options.Selection.AnyJob) return L("Select at least one crafting or gathering job.");
 
         company = faction;
         character = Services.PlayerState.ContentId;
         startingGil = GameState.BagCount(1);
         preparation.StartBudget();
-        supply = options.Supply;
-        provisioning = options.Provisioning;
+        selection = options.Selection;
         plan = null;
         toPrepare = [];
         prepared = false;
@@ -221,7 +221,7 @@ internal sealed class CompanyRun : IActivity
             Finish(L("The officer's list changed. Start again to read today's requests."), true);
             return;
         }
-        plan ??= new CompanyPlan(live, supply, provisioning);
+        plan ??= new CompanyPlan(live, selection, CompanyMissions.Progress);
         var decision = plan.Next(live, CompanyOfficer.HandInQuantity, prepared);
         switch (decision.Step)
         {
