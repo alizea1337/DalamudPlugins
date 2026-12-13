@@ -257,6 +257,7 @@ public class NavWalkShortcutTests
         var walk = Follow(5.2, stepping: false);
         Assert.Equal(request.To, walk!.To);
         Assert.Equal(1, trip.Asides);
+        Assert.Equal(0, driver.Trip!.Asides);
         driver.Stop(now: 6);
         Assert.False(driver.KeepForRetarget(leg.Request, request.To, RouteFloor.Exact));
         driver.Go(request, 133, 7, character: 1);
@@ -313,6 +314,18 @@ public class NavWalkShortcutTests
         Assert.NotNull(reaim);
         Assert.False(trip.Departing(reaim, feet.Position, false, false, false).MayMount);
         Assert.True(driver.Tick(new NavWorld(feet with { Time = now + .4 }, 133)).Move);
+
+        // Travel can see another move after the follow-up worker is gone.
+        var follow = trip.ReleaseQuery(now + .5);
+        Assert.True(driver.PlannedFor(follow, PlainWalk([feet.Position, latest.To]), RoutePlanWindow.ForTrip(trip, now + .5), now + .6));
+        Assert.False(trip.QueryPending);
+        var moved = latest with { To = latest.To + 4 * Vector3.UnitX };
+        if (!driver.KeepForRetarget(driver.ActiveRequest, moved.To, moved.Floor)) driver.Stop(now: now + .7);
+        var update = driver.Go(moved, 133, now + .7, character: 1);
+        Assert.Same(trip, driver.Trip);
+        Assert.Equal(GoResult.Retargeted, update.Result);
+        Assert.False(trip.Departing(update.Plan!, feet.Position, false, false, false).MayMount);
+        Assert.Equal(TripPress.None, driver.Tick(new NavWorld(feet with { Time = now + .8 }, 133)).Press);
     }
 
     private static NavLink Teleporter(Vector3 entry, Vector3 exit)
@@ -435,6 +448,7 @@ public class NavWalkShortcutTests
             Assert.True(next.Move);
             Assert.Null(next.Plan);
             latest = latest with { From = lifted, Flying = true, To = latest.To + 4 * Vector3.UnitX };
+            Assert.True(driver.KeepForRetarget(driver.ActiveRequest, latest.To, latest.Floor));
             Assert.Null(driver.Go(latest, 133, 6.31, character: 1).Plan);
             next = Fly(6.4, top);
         }

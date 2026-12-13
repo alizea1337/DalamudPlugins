@@ -464,6 +464,9 @@ public sealed partial class Trip
     internal bool SteppingOffShortcut => Phase == TripPhase.StepAside && asideForShortcut;
     internal bool WaitingForTransfer { get; private set; }
     private bool mountDeclined;
+    internal bool KeepForRetarget => QueryPending || mountDeclined || WaitingForTransfer || replanOnLanding
+        || Phase is not (TripPhase.Walk or TripPhase.Cruise) || ClimbingRamp;
+    private bool ClimbingRamp => Phase == TripPhase.Cruise && legs[leg].Ramp is { } ramp && follower?.Next == ramp.End;
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
     private int asides;
@@ -738,7 +741,7 @@ public sealed partial class Trip
     // from the exit for the latest destination.
     internal bool DeferUntilTransferEnds(TripRequest latest)
     {
-        if (!WaitingForTransfer && !IsTransfer(Phase)) return false;
+        if (!WaitingForTransfer && !IsTransfer(Phase) && !ClimbingRamp) return false;
         UpdatePlanningRequest(latest);
         WaitingForTransfer = true;
         return true;

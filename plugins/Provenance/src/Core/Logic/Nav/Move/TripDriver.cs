@@ -232,8 +232,7 @@ public sealed class TripDriver
     {
         if (!request.HasValue || request != ActiveRequest) return false;
         if (Pathfinding) return true;
-        return floor == RouteFloor.Exact && trip is { } current
-            && (current.QueryPending || current.Phase is not (TripPhase.Walk or TripPhase.Cruise))
+        return floor == RouteFloor.Exact && trip is { KeepForRetarget: true } current
             && Vector3.Distance(current.Request.To, goal) <= RetargetReach;
     }
 
