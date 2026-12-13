@@ -319,7 +319,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             case GoResult.Retargeted:
                 this.announce = announce;
                 if (driver.Trip?.Phase == TripPhase.Planning) break;
-                Note($"new goal {NavText.Where(to)}; {(plan == null ? "working out the way after landing" : "working out the way while moving")}");
+                Note($"new goal {NavText.Where(to)}; {(plan == null ? "waiting to plan from the next position" : "working out the way while moving")}");
                 break;
             default:
                 Release();
@@ -493,7 +493,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         if (order.Plan is { } again) StartPlanning(again);
         // A retarget may still be waiting for map tiles. Recovery will ask
         // from the new position once the step aside is complete.
-        else if (planningRequest != null && driver.Trip is { SteppingOffShortcut: true }) CancelPlanning();
+        else if (planningRequest != null && driver.Trip is { Phase: TripPhase.StepAside, RecoveringShortcut: true }) CancelPlanning();
 
         if (order.Hooks)
         {

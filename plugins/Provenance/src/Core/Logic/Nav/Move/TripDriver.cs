@@ -286,8 +286,16 @@ public sealed class TripDriver
             if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return Reuse(GoResult.Same);
             // A deferred marker keeps its provisional position until the next query resolves the floor.
             if (running.DeferForLanding(r)) return Reuse(GoResult.Retargeted);
-            if (sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
-                && off <= RetargetReach && running.Retarget(r.To, r.Range, r.Rise))
+            var movingTarget = sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
+                && off <= RetargetReach;
+            if (movingTarget && running.RecoveringShortcut)
+            {
+                // Keep the original step and deadline. The step asks for a route
+                // when it finishes. A query already in progress needs a new goal now.
+                running.UpdatePlanningRequest(r);
+                return Reuse(GoResult.Retargeted, running.Phase == TripPhase.StepAside ? null : r);
+            }
+            if (movingTarget && running.Retarget(r.To, r.Range, r.Rise))
             {
                 var plan = running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving,
                     Floor = RouteFloor.Exact, FloorHint = null };

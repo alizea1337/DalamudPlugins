@@ -73,43 +73,91 @@ public class NavWalkShortcutTests
         Assert.Equal(blocks, BlockedByPost(request, plan, new Vector3(push, floor, z)));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ALateRetargetCannotReplaceTheStepAsideAtABlockedShortcut(bool failed)
+    private static NavWorld AtPost(double now) => new(new TripSense { Time = now, Position = new(.9f, 0, 7) }, 133);
+
+    private static (TripDriver Driver, TripRequest Request, TripPlan Plan) WalkIntoPost(int frames)
     {
         var from = Vector3.Zero;
-        var goal = 20 * Vector3.UnitZ;
+        var goal = 40 * Vector3.UnitZ;
         var request = OnFoot(from, goal);
         var line = new TripLeg(LegKind.Walk, [from, goal]) { ShortcutLines = [(from, goal)] };
         var plan = new TripPlan([line], false, "", null);
         var driver = new TripDriver { Exact = true };
         driver.Go(request, 133, 0, character: 1);
         driver.Planned(plan, 0);
+        for (var i = 0; i < frames; i++) driver.Tick(AtPost(i / 60d));
+        return (driver, request with { From = AtPost(0).Character.Position }, plan);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALateRetargetCannotReplaceTheStepAsideAtABlockedShortcut(bool failed)
+    {
+        var (driver, request, plan) = WalkIntoPost(204);
         var trip = driver.Trip!;
-        var post = new Vector3(.9f, 0, 7);
-        NavWorld At(double now) => new(new TripSense { Time = now, Position = post }, 133);
-        for (var i = 0; i < 204; i++) driver.Tick(At(i / 60d));
-        var target = request with { From = post, To = goal + 2 * Vector3.UnitX };
+        var target = request with { To = request.To + 2 * Vector3.UnitX };
         Assert.Equal(GoResult.Retargeted, driver.Go(target, 133, 3.4, character: 1).Result);
         var pending = trip.ReleaseQuery(3.4);
         var window = RoutePlanWindow.ForTrip(trip, 3.4);
         Assert.False(trip.Variation.SkipShortcuts);
-        for (var i = 204; i < 222; i++) driver.Tick(At(i / 60d));
+        for (var i = 204; i < 222; i++) driver.Tick(AtPost(i / 60d));
         Assert.Equal(TripPhase.StepAside, trip.Phase);
         Assert.True(trip.Variation.SkipShortcuts);
         Assert.False(driver.PlannedFor(pending, failed ? TripPlan.Fail("late") : plan, window, 3.7));
         Assert.Equal(TripPhase.StepAside, trip.Phase);
-        var replan = driver.Tick(At(5)).Plan;
+        var replan = driver.Tick(AtPost(5)).Plan;
         Assert.Equal(target.To, replan!.To);
         Assert.True(trip.Variation.SkipShortcuts);
         Assert.Equal(1, trip.Asides);
         var current = trip.ReleaseQuery(5);
         Assert.False(driver.PlannedFor(pending, plan, window, 5.1));
-        var safe = new TripPlan([new TripLeg(LegKind.Walk, [post, target.To])], false, "", null);
+        var safe = new TripPlan([new TripLeg(LegKind.Walk, [target.From, target.To])], false, "", null);
         Assert.True(driver.PlannedFor(current, safe, RoutePlanWindow.ForTrip(trip, 5), 5.2));
         Assert.Equal(TripPhase.Walk, trip.Phase);
         Assert.True(trip.Variation.SkipShortcuts);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TrackingTheGoalDuringShortcutRecoveryCannotRestartTheTrip(bool waitingForPlan)
+    {
+        var (driver, request, _) = WalkIntoPost(222);
+        var trip = driver.Trip!;
+        Assert.Equal(TripPhase.StepAside, trip.Phase);
+        if (waitingForPlan) Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        var now = waitingForPlan ? 5.1 : 3.8;
+        var latest = request with { To = request.To + 3 * Vector3.UnitX };
+        var move = driver.Go(latest, 133, now, character: 1);
+        Assert.Equal(GoResult.Retargeted, move.Result);
+        Assert.Same(trip, driver.Trip);
+        Assert.Equal(waitingForPlan, move.Plan != null);
+        var next = move.Plan ?? driver.Tick(AtPost(5)).Plan;
+        Assert.Equal(latest.To, next!.To);
+        Assert.True(trip.Variation.SkipShortcuts);
+        Assert.Equal(1, trip.Asides);
+    }
+
+    [Fact]
+    public void ATargetThatKeepsMovingCannotExtendTheRecoveryQueryForever()
+    {
+        var (driver, request, _) = WalkIntoPost(222);
+        var trip = driver.Trip!;
+        Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        for (var second = 1; second <= Trip.PlanLimit.TotalSeconds; second++)
+        {
+            var goal = request.To + (second % 2 == 0 ? 0 : 3) * Vector3.UnitX;
+            var now = 5 + second;
+            Assert.Equal(GoResult.Retargeted, driver.Go(request with { To = goal }, 133, now, character: 1).Result);
+            Assert.Equal(goal, trip.ReleaseQuery(now).To);
+            driver.Tick(AtPost(now));
+            Assert.Equal(TripPhase.Replanning, trip.Phase);
+            Assert.True(trip.Variation.SkipShortcuts);
+        }
+        driver.Tick(AtPost(5 + Trip.PlanLimit.TotalSeconds + .02));
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Equal(1, trip.Asides);
     }
 
     private static bool BlockedByPost(TripRequest request, TripPlan plan, Vector3 post)
