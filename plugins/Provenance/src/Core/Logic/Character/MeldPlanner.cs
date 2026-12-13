@@ -42,12 +42,14 @@ public sealed record MeldPiece(int Slot, uint ItemId, int Location, bool Hq, int
         (ItemId == other.ItemId && Hq == other.Hq && Current.AsSpan().SequenceEqual(other.Current));
 }
 
-public sealed record ItemMeldPlan(MeldPiece Piece, uint[] Melds, MeldStats Gain, int Kept)
+/// <param name="Cost">
+/// The materia the change can be expected to use up, rounded: the failed tries of its new advanced melds (100/p - 1 each)
+/// and the removed materia that doesn't come back.
+/// </param>
+public sealed record ItemMeldPlan(MeldPiece Piece, uint[] Melds, MeldStats Gain, int Kept, int Cost = 0)
 {
     public int Removed => Piece.Current.Length - Kept;
     public int Added => Melds.Length - Kept;
-    /// <summary>Removed melds that sat past the guaranteed slots: landed advanced melds, costly to land again.</summary>
-    public int AdvancedRemoved => Math.Max(0, Piece.Current.Length - Math.Max(Kept, Piece.Guaranteed));
 
     public MeldStats GainOn(MeldPiece other, IReadOnlyList<MeldMateria> choices)
     {
@@ -90,6 +92,12 @@ public sealed record MeldPlan(MeldStats After, ItemMeldPlan[] Items, MeldStats T
 public static class MeldPlanner
 {
     public const long DefaultSearchBudget = 1_000_000;
+    /// <summary>
+    /// What a point of weighted stats is worth in materia the plan expects to use up: four. A change must gain more than
+    /// a quarter point per expected materia, so a few points never pay for landing advanced melds again, while a real
+    /// improvement (a junk or capped meld replaced) does.
+    /// </summary>
+    public const int PointInMateria = 4;
     // General-purpose priorities. Players can set specific totals when a recipe, fish or node needs them.
     public static MeldStats Weights(uint job) => ClassJobs.IsCrafter(job) ? new(1, 2, 4) : job == 18 ? new(2, 1, 5) : new(1, 1, 4);
 
@@ -101,7 +109,7 @@ public static class MeldPlanner
         var options = pieces.Select(piece =>
         {
             cancellation.ThrowIfCancellationRequested();
-            return Arrangements(piece, materia, known).OrderBy(p => p.AdvancedRemoved).ThenByDescending(p => p.Gain.Score(weights))
+            return Arrangements(piece, materia, known).OrderByDescending(p => Value(p.Gain, p.Cost, weights))
                 .ThenBy(p => p.Removed).ThenBy(p => p.Added).ToArray();
         }).ToArray();
         MeldStats Total(ItemMeldPlan[] items) => items.Aggregate(before, (total, item) => total + item.Gain);
@@ -151,6 +159,9 @@ public static class MeldPlanner
 
     private static bool Meets(MeldStats total, MeldStats targets) => total.Min(targets) == targets;
 
+    /// <summary>Weighted stats less the materia expected to be used up, in quarter points.</summary>
+    private static int Value(MeldStats stats, int cost, MeldStats weights) => stats.Score(weights) * PointInMateria - cost;
+
     private sealed record Selection(MeldStats After, ItemMeldPlan[] Items, bool Complete, long Visited);
 
     private static Selection Choose(ItemMeldPlan[][] options, List<ItemMeldPlan[]> examples, MeldStats before, MeldStats weights,
@@ -161,14 +172,14 @@ public static class MeldPlanner
         var after = Total(best);
         if (Meets(after, targets)) return new(after, best, true, 0);
 
-        // Explicit player targets outrank automatic requirements. After both, landed advanced melds stay (removing one
-        // throws away the materia its failed tries cost), then more useful stats win. Retrieval and new melds only
-        // decide ties.
-        (int, int, int, int, int, int) Rank(MeldStats total, int lost, int removed, int added) =>
+        // Explicit player targets outrank automatic requirements. After both, more useful stats win, less the materia
+        // the changes can be expected to use up (failed advanced melds, removed materia that breaks). Retrieval and new
+        // melds only decide ties.
+        (int, int, int, int, int) Rank(MeldStats total, int cost, int removed, int added) =>
             ((total.Min(personal) - personal).Score(weights), (total.Min(targets) - targets).Score(weights),
-                -lost, total.Score(weights), -removed, -added);
-        (int, int, int, int, int, int) RankOf(ItemMeldPlan[] items, MeldStats total) =>
-            Rank(total, items.Sum(i => i.AdvancedRemoved), items.Sum(i => i.Removed), items.Sum(i => i.Added));
+                Value(total, cost, weights), -removed, -added);
+        (int, int, int, int, int) RankOf(ItemMeldPlan[] items, MeldStats total) =>
+            Rank(total, items.Sum(i => i.Cost), items.Sum(i => i.Removed), items.Sum(i => i.Added));
         var bestRank = RankOf(best, after);
         foreach (var example in examples.Skip(1))
         {
@@ -181,7 +192,7 @@ public static class MeldPlanner
         for (var i = 0; i < options.Length; i++)
         {
             var other = after - best[i].Gain;
-            var pick = options[i].MaxBy(p => Rank(other + p.Gain, p.AdvancedRemoved, p.Removed, p.Added))!;
+            var pick = options[i].MaxBy(p => Rank(other + p.Gain, p.Cost + best.Where((_, j) => j != i).Sum(b => b.Cost), p.Removed, p.Added))!;
             best[i] = pick;
             after = other + pick.Gain;
         }
@@ -194,21 +205,23 @@ public static class MeldPlanner
             (m & 1) != 0 ? weights.Primary : 0, (m & 2) != 0 ? weights.Secondary : 0,
             (m & 4) != 0 ? weights.Points : 0)).ToArray();
         var upper = new int[options.Length + 1, 8];
+        var upperValue = new int[options.Length + 1];
         var lower = new MeldStats[options.Length + 1];
         for (var i = options.Length - 1; i >= 0; i--)
         {
+            upperValue[i] = upperValue[i + 1] + options[i].Max(p => Value(p.Gain, p.Cost, weights));
             for (var mask = 1; mask < masks.Length; mask++)
                 upper[i, mask] = upper[i + 1, mask] + options[i].Max(p => p.Gain.Score(masks[mask]));
             lower[i] = lower[i + 1] + new MeldStats(options[i].Min(p => p.Gain.Primary),
                 options[i].Min(p => p.Gain.Secondary), options[i].Min(p => p.Gain.Points));
         }
         var path = new ItemMeldPlan[options.Length];
-        var seen = new Dictionary<(int, MeldStats), (int, int, int, int)>();
+        var seen = new Dictionary<(int, MeldStats), (int, int, int)>();
         long visited = 0;
         Search(0, before, 0, 0, 0);
         return new(after, best, visited <= budget, visited);
 
-        void Search(int index, MeldStats total, int lost, int removed, int added)
+        void Search(int index, MeldStats total, int cost, int removed, int added)
         {
             cancellation.ThrowIfCancellationRequested();
             if (++visited > budget) return;
@@ -219,18 +232,18 @@ public static class MeldPlanner
                 personalBound = Math.Min(personalBound, (total - personal).Score(masks[mask]) + upper[index, mask]);
                 targetBound = Math.Min(targetBound, (total - targets).Score(masks[mask]) + upper[index, mask]);
             }
-            var score = total.Score(weights);
-            if ((personalBound, targetBound, -lost, score + upper[index, 7], -removed, -added).CompareTo(bestRank) <= 0) return;
+            var value = Value(total, cost, weights);
+            if ((personalBound, targetBound, value + upperValue[index], -removed, -added).CompareTo(bestRank) <= 0) return;
             if (index == options.Length)
             {
-                bestRank = Rank(total, lost, removed, added);
+                bestRank = Rank(total, cost, removed, added);
                 after = total;
                 Array.Copy(path, best, path.Length);
                 return;
             }
             // Above this value even the largest future loss leaves the target met.
             var key = (index, total.Min(targets - lower[index]));
-            var merit = (-lost, score, -removed, -added);
+            var merit = (value, -removed, -added);
             if (seen.TryGetValue(key, out var previous) && merit.CompareTo(previous) <= 0) return;
             // Bounding the cache only affects repeated work, never the winning plan.
             if (seen.Count == 100_000) seen.Clear();
@@ -238,7 +251,7 @@ public static class MeldPlanner
             foreach (var item in options[index])
             {
                 path[index] = item;
-                Search(index + 1, total + item.Gain, lost + item.AdvancedRemoved, removed + item.Removed, added + item.Added);
+                Search(index + 1, total + item.Gain, cost + item.Cost, removed + item.Removed, added + item.Added);
                 if (visited > budget || firstFeasible && Meets(after, targets)) break;
             }
         }
@@ -255,11 +268,25 @@ public static class MeldPlanner
         Search(0, default, 0);
         return best.Values.ToList();
 
+        // Failed tries of the new advanced melds, and removed materia that doesn't come back.
+        int Cost(int slot, int kept)
+        {
+            var expected = 0.0;
+            for (var i = kept; i < piece.Current.Length; i++)
+                expected += (100 - (known.GetValueOrDefault(piece.Current[i])?.ReturnRate ?? 100)) / 100.0;
+            for (var i = kept; i < slot; i++)
+                if (i >= piece.Guaranteed && known.GetValueOrDefault(slots[i])?.Chance(piece, i) is > 0 and < 100 and var chance)
+                    expected += 100.0 / chance - 1;
+            return (int)Math.Round(expected);
+        }
+
         void Search(int slot, MeldStats stats, int kept)
         {
             var gain = stats - original;
-            if (!best.TryGetValue(gain, out var prior) || kept > prior.Kept || (kept == prior.Kept && slot < prior.Melds.Length))
-                best[gain] = new(piece, slots[..slot], gain, kept);
+            var cost = Cost(slot, kept);
+            if (!best.TryGetValue(gain, out var prior) || cost < prior.Cost ||
+                (cost == prior.Cost && (kept > prior.Kept || (kept == prior.Kept && slot < prior.Melds.Length))))
+                best[gain] = new(piece, slots[..slot], gain, kept, cost);
             if (slot == slots.Length) return;
 
             var existing = slot < piece.Current.Length ? piece.Current[slot] : 0;

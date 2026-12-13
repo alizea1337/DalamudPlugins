@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Character;
 using Xunit;
@@ -99,5 +100,30 @@ public class MeldStepsTests
         var item = new ItemMeldPlan(Piece([1, 2]), [1, 2], default, 2);
 
         Assert.Empty(MeldSteps.Shopping([item], Choices));
+    }
+
+    [Fact]
+    public void The_order_gets_what_is_still_missing_and_a_line_too_small_is_raised()
+    {
+        MateriaNeed[] needs = [new(1, 5, 0, 0), new(2, 3, 0, 0), new(3, 2, 0, 0), new(4, 4, 0, 0)];
+        var have = new Dictionary<uint, int> { [1] = 1, [3] = 2 };
+        var onOrder = new Dictionary<uint, int> { [2] = 1, [4] = 6 };
+
+        var changes = MeldSteps.ForOrder(needs, have, onOrder);
+
+        // 1: 4 missing, none ordered. 2: 3 missing, 1 ordered, so 2 more. 3: enough in the bags. 4: enough on the order.
+        Assert.Equal([(1u, 4), (2u, 2)], changes);
+    }
+
+    [Fact]
+    public void Bag_counts_that_moved_since_the_check_make_the_list_stale()
+    {
+        MateriaNeed[] needs = [new(1, 5, 0, 0), new(2, 3, 0, 0)];
+        var atCheck = new Dictionary<uint, int> { [1] = 2 };
+
+        Assert.False(MeldSteps.Changed(needs, atCheck, new Dictionary<uint, int> { [1] = 2, [9] = 40 }));
+        Assert.True(MeldSteps.Changed(needs, atCheck, new Dictionary<uint, int> { [1] = 1 }));
+        Assert.True(MeldSteps.Changed(needs, atCheck, new Dictionary<uint, int> { [1] = 2, [2] = 1 }));
+        Assert.True(MeldSteps.Changed(needs, null, new Dictionary<uint, int>()));
     }
 }

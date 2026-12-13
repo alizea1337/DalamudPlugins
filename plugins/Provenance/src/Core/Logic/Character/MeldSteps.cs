@@ -72,5 +72,21 @@ public static class MeldSteps
             .OrderByDescending(n => n.Count + n.Extra).ThenBy(n => n.ItemId).ToList();
     }
 
+    /// <summary>
+    /// What the order still needs for the plan: for each materia short after <paramref name="have"/>, the amount to add on
+    /// top of what <paramref name="onOrder"/> already asks for. A line big enough already gets nothing.
+    /// </summary>
+    public static IReadOnlyList<(uint ItemId, int Add)> ForOrder(IEnumerable<MateriaNeed> needs, IReadOnlyDictionary<uint, int> have,
+        IReadOnlyDictionary<uint, int> onOrder)
+        => needs.Select(n => (n.ItemId, Add: n.ToGet(have.GetValueOrDefault(n.ItemId)) - onOrder.GetValueOrDefault(n.ItemId)))
+            .Where(c => c.Add > 0).ToList();
+
+    /// <summary>
+    /// The plan's materia counts moved since the check that read the gear (a meld or a removal in between), or that check
+    /// counted none: the shopping list would be off until the character is checked again.
+    /// </summary>
+    public static bool Changed(IEnumerable<MateriaNeed> needs, IReadOnlyDictionary<uint, int>? atCheck, IReadOnlyDictionary<uint, int> now)
+        => atCheck == null || needs.Any(n => atCheck.GetValueOrDefault(n.ItemId) != now.GetValueOrDefault(n.ItemId));
+
     private static MeldMateria? Find(IReadOnlyList<MeldMateria> choices, uint id) => choices.FirstOrDefault(m => m.ItemId == id);
 }

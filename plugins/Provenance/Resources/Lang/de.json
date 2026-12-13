@@ -1261,7 +1261,6 @@
  "For bug reports: the debug log notes the steps and targets the run would pick. It only watches, it never acts.": "Für Fehlerberichte: Das Debug-Protokoll notiert die Schritte und Ziele, die der Lauf wählen würde. Er sieht nur zu und handelt nie.",
  "For completing this level:": "Für das Abschließen dieser Stufe:",
  "For the cosmic tools the loop picks the planet itself: whichever open planet's missions bring the class it's on the most research it still needs.": "Bei den Kosmo-Werkzeugen wählt die Schleife den Planeten selbst: den offenen Planeten, dessen Missionen der aktuellen Klasse die meiste noch fehlende Forschung bringen.",
- "For {0}, each point of {1} counts as {2}, {3} as {4}, and {5} as {6}. Your targets take priority. Equal results favour keeping your melds.": "Für {0} zählt jeder Punkt {1} als {2}, {3} als {4} und {5} als {6}. Deine Ziele haben Vorrang. Bei gleichem Ergebnis bleibt deine Materia eingesetzt.",
  "Forgot the landing spot for {0}.": "Landepunkt für {0} vergessen.",
  "Fortunes drawn": "Lose gezogen",
  "Foundation's aetheryte": "Der Ätheryt von Fundament",
@@ -5091,7 +5090,6 @@
  "A guaranteed meld: it always succeeds.": "Eine sichere Einsetzung: Sie gelingt immer.",
  "Materia to get": "Zu besorgende Materia",
  "Add missing materia to the order": "Fehlende Materia zum Auftrag hinzufügen",
- "Puts the missing materia sold at a scrip exchange on the order. The run earns the scrips with collectables if needed, then buys them; you meld them yourself.": "Setzt die fehlende Materia, die bei einem Scheine-Tausch verkauft wird, auf den Auftrag. Der Lauf verdient die Scheine bei Bedarf mit Sammlerstücken und kauft sie dann; einsetzen musst du sie selbst.",
  "{0} to meld · you have {1:N0}": "{0} einzusetzen · du hast {1:N0}",
  " · +~{0} for failed advanced melds": " · +~{0} für fehlgeschlagene fortgeschrittene Einsetzungen",
  " · {0} back from removals": " · {0} zurück aus Entfernungen",
@@ -5103,5 +5101,10 @@
  "make {0} deliveries": "{0} Lieferungen abschließen",
  "Checking which of these you have…": "Es wird geprüft, welche davon du schon hast…",
  "The game was busy: try again when it's free.": "Das Spiel war beschäftigt: Versuch es noch einmal, wenn es frei ist.",
- "Provenance can't read your achievements since the last game update.": "Seit dem letzten Spiel-Update kann Provenance deine Errungenschaften nicht lesen."
+ "Provenance can't read your achievements since the last game update.": "Seit dem letzten Spiel-Update kann Provenance deine Errungenschaften nicht lesen.",
+ "For {0}, each point of {1} counts as {2}, {3} as {4}, and {5} as {6}. Your targets take priority. After them, a change has to be worth the materia it can be expected to use up: failed advanced melds and removed materia that doesn't come back.": "Für {0} zählt jeder Punkt {1} als {2}, {3} als {4} und {5} als {6}. Deine Ziele haben Vorrang. Danach muss eine Änderung die Materia wert sein, die sie voraussichtlich verbraucht: fehlgeschlagene fortgeschrittene Einsetzungen und entfernte Materia, die nicht zurückkommt.",
+ ", ": ", ",
+ "Your materia changed since your character was last checked, so the plan and this list may be off. Check again to bring them up to date.": "Deine Materia hat sich seit der letzten Prüfung deines Charakters geändert, daher können der Plan und diese Liste abweichen. Prüfe erneut, um sie zu aktualisieren.",
+ "Puts the materia still missing that a scrip exchange sells on the order. The run earns the scrips with collectables if needed, then buys them; you meld them yourself.": "Setzt die noch fehlende Materia, die ein Scheine-Tausch verkauft, auf den Auftrag. Der Lauf verdient die Scheine bei Bedarf mit Sammlerstücken und kauft sie dann; einsetzen musst du sie selbst.",
+ "The order already asks for enough of this materia.": "Der Auftrag enthält schon genug von dieser Materia."
 }

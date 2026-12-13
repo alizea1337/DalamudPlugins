@@ -123,6 +123,11 @@ public sealed class CharacterProfile
     public List<uint> MasterBooks { get; set; } = new();
     /// <summary>Folklore tomes read, by the tome's item id.</summary>
     public List<uint> FolkloreTomes { get; set; } = new();
+    /// <summary>
+    /// Meld materia owned at this check (by item id, where the stock settings count), so the materia helper can tell when
+    /// a meld or a removal since then makes its shopping list stale. Null for checks saved before it existed.
+    /// </summary>
+    public Dictionary<uint, int>? MateriaAtCheck { get; set; }
 
     /// <summary>Base stats per discipline and level ("Hand:100"), kept between checks.</summary>
     public Dictionary<string, int[]> BaseStats { get; set; } = new();

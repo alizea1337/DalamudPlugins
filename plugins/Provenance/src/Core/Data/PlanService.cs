@@ -1091,6 +1091,10 @@ internal sealed class PlanService : IDisposable
         if (catalog == null) return null;
         var profile = CharacterReader.Read(catalog, Profile);
         if (profile == null) return null;
+        // The materia in the bags at the same moment as the gear, for the materia helper's shopping list.
+        RefreshStock();
+        profile.MateriaAtCheck = catalog.MeldMateriaFor(Discipline.Hand).Concat(catalog.MeldMateriaFor(Discipline.Land))
+            .Select(m => m.ItemId).Distinct().Where(id => owned.GetValueOrDefault(id) > 0).ToDictionary(id => id, id => owned[id]);
         var c = config();
         CancelMeldPlan();
         c.Characters[profile.ContentId] = profile;

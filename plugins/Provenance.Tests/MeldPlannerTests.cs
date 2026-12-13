@@ -244,4 +244,42 @@ public class MeldPlannerTests
         var needed = MeldPlanner.Build(8, before, [piece], materia, new(0, 1050, 0));
         Assert.True(needed.After.Secondary >= 1050);
     }
+
+    private static MeldMateria Rated(uint id, int stat, int value) => new(id, stat, value, 1, [10, 5, 5, 5], [10, 5, 5, 5]);
+
+    [Fact]
+    public void A_junk_landed_advanced_meld_is_replaced_when_the_gain_is_large()
+    {
+        // Slot 2 holds a low-grade +6 that landed at 10%; a +20 there is worth the expected 9 materia to land it again.
+        MeldMateria[] materia = [Rated(1, 0, 20), Rated(9, 0, 6)];
+        var piece = new MeldPiece(0, 100, 0, true, 700, 1, true, new(100, 100, 100), [1, 9]);
+
+        var plan = MeldPlanner.Build(8, new MeldStats(1000, 1000, 500), [piece], materia, default);
+
+        Assert.Equal(1u, plan.Items[0].Melds[1]);
+    }
+
+    [Fact]
+    public void A_landed_advanced_meld_on_a_capped_stat_is_replaced()
+    {
+        // Craftsmanship has room for one +20 only: the landed second one adds nothing.
+        MeldMateria[] materia = [Rated(1, 0, 20), Rated(2, 1, 11)];
+        var piece = new MeldPiece(0, 100, 0, true, 700, 1, true, new(20, 100, 100), [1, 1]);
+
+        var plan = MeldPlanner.Build(8, new MeldStats(1000, 1000, 500), [piece], materia, default);
+
+        Assert.Equal(2u, plan.Items[0].Melds[1]);
+    }
+
+    [Fact]
+    public void Four_new_risky_melds_for_one_point_lose_to_keeping()
+    {
+        // Slot 2's +19 could become +20, but only by removing and landing slots 2 to 5 again.
+        MeldMateria[] materia = [Rated(1, 0, 20), Rated(9, 0, 19)];
+        var piece = new MeldPiece(0, 100, 0, true, 700, 1, true, new(200, 100, 100), [1, 9, 1, 1, 1]);
+
+        var plan = MeldPlanner.Build(8, new MeldStats(1000, 1000, 500), [piece], materia, default);
+
+        Assert.Equal(0, plan.Items[0].Removed);
+    }
 }

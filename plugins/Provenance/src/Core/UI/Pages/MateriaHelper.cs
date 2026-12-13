@@ -20,8 +20,20 @@ namespace Provenance.Core.UI.Pages;
 internal sealed class MateriaHelper
 {
     private static readonly uint[] Jobs = [.. ClassJobs.Crafters, .. ClassJobs.Gatherers];
-    private static string[] Slots => [L("Main hand"), L("Off hand"), L("Head"), L("Body"), L("Hands"), L("Waist"), L("Legs"), L("Feet"),
-        L("Ears"), L("Neck"), L("Wrists"), L("Right ring"), L("Left ring")];
+    private static string[]? slotNames;
+    private static string? slotLanguage;
+    /// <summary>The slot names, built again only when the language changes.</summary>
+    private static string[] Slots
+    {
+        get
+        {
+            var first = L("Main hand");
+            if (slotNames != null && slotLanguage == first) return slotNames;
+            slotLanguage = first;
+            return slotNames = [first, L("Off hand"), L("Head"), L("Body"), L("Hands"), L("Waist"), L("Legs"), L("Feet"),
+                L("Ears"), L("Neck"), L("Wrists"), L("Right ring"), L("Left ring")];
+        }
+    }
     /// <summary>Below this an advanced meld's chance shows in the warning colour.</summary>
     private const int LowChance = 25;
     private static readonly TimeSpan NoteFor = TimeSpan.FromSeconds(30);
@@ -37,7 +49,10 @@ internal sealed class MateriaHelper
     private MeldPlan? sharedPlan;
     private readonly List<string> sharedWarnings = new();
     private IReadOnlyList<MateriaNeed> shopping = Array.Empty<MateriaNeed>();
-    private MeldCount totalCount;
+    private HashSet<uint> soldForScrips = new();
+    private readonly Dictionary<int, IReadOnlyList<MeldStep>> pieceSteps = new();
+    private readonly Dictionary<int, string> pieceCounts = new();
+    private string totalCounts = "";
     private (string Text, bool Problem, DateTime At)? orderNote;
     private IReadOnlyList<DropdownItem>? jobOptions;
 
@@ -169,7 +184,7 @@ internal sealed class MateriaHelper
 
         // The pieces to change, then the ones that stay as they are folded into one line.
         ImGui.Dummy(new Vector2(0, 8 * s));
-        SubTitle(L("Pieces to change"), CountText(totalCount));
+        SubTitle(L("Pieces to change"), totalCounts);
         foreach (var item in changed) PieceRow(item, profile, catalog, choices, discipline);
         var kept = plan.Items.Where(i => i.Removed == 0 && i.Added == 0).ToArray();
         if (kept.Length > 0)
@@ -183,7 +198,7 @@ internal sealed class MateriaHelper
         }
 
         ImGui.Dummy(new Vector2(0, 10 * s));
-        Shopping(plans, config, catalog);
+        Shopping(profile, plans, config, catalog);
     }
 
     /// <summary>
@@ -194,7 +209,15 @@ internal sealed class MateriaHelper
     {
         sharedPlan = plan;
         shopping = MeldSteps.Shopping(plan.Items, choices);
-        totalCount = MeldSteps.Count(plan.Items);
+        soldForScrips = shopping.Where(n => catalog.Exchanges.For(n.ItemId).Count > 0).Select(n => n.ItemId).ToHashSet();
+        totalCounts = CountText(MeldSteps.Count(plan.Items));
+        pieceSteps.Clear();
+        pieceCounts.Clear();
+        foreach (var item in plan.Items)
+        {
+            pieceSteps[item.Piece.Slot] = MeldSteps.Of(item, choices);
+            pieceCounts[item.Piece.Slot] = CountText(MeldSteps.Count(item));
+        }
         sharedWarnings.Clear();
         foreach (var jobWithTarget in profile.Jobs.Where(j => j.ClassJobId != selected && j.MeldGearComplete &&
                      j.MeldGear != null && profile.MeldTargets.ContainsKey(j.ClassJobId)))
@@ -241,7 +264,7 @@ internal sealed class MateriaHelper
         var meaning = discipline == Discipline.Hand ? L("Craftsmanship increases progress, Control increases quality and CP pays for crafting actions.") :
             selected == 18 ? L("Gathering helps land fish, Perception helps with large catches and GP pays for fishing actions.") :
             L("Gathering helps you gather successfully, Perception helps with Gatherer's Boon and GP pays for gathering actions.");
-        Ui.Tooltip(meaning + "\n\n" + L($"For {SettingRows.JobName(selected)}, each point of {ClassJobs.StatName(discipline, 0)} counts as {weights.Primary}, {ClassJobs.StatName(discipline, 1)} as {weights.Secondary}, and {ClassJobs.StatName(discipline, 2)} as {weights.Points}. Your targets take priority. Equal results favour keeping your melds."));
+        Ui.Tooltip(meaning + "\n\n" + L($"For {SettingRows.JobName(selected)}, each point of {ClassJobs.StatName(discipline, 0)} counts as {weights.Primary}, {ClassJobs.StatName(discipline, 1)} as {weights.Secondary}, and {ClassJobs.StatName(discipline, 2)} as {weights.Points}. Your targets take priority. After them, a change has to be worth the materia it can be expected to use up: failed advanced melds and removed materia that doesn't come back."));
         if (enableTargets)
         {
             ImGui.SetCursorScreenPos(new Vector2(start.X + width - linkSize.X, start.Y + (lineH - linkSize.Y) / 2));
@@ -352,7 +375,7 @@ internal sealed class MateriaHelper
         if (count.Melds > 0) parts.Add(count.Melds == 1 ? L("1 meld") : L($"{count.Melds} melds"));
         if (count.Removals > 0) parts.Add(count.Removals == 1 ? L("1 removal") : L($"{count.Removals} removals"));
         if (count.Advanced > 0) parts.Add(L($"{count.Advanced} advanced"));
-        return string.Join(", ", parts);
+        return string.Join(L(", "), parts);
     }
 
     private void PieceRow(ItemMeldPlan item, CharacterProfile profile, GameCatalog catalog, IReadOnlyList<MeldMateria> choices, Discipline discipline)
@@ -371,7 +394,7 @@ internal sealed class MateriaHelper
             .Select(st => $"{ClassJobs.StatName(discipline, st)} {item.Gain[st]:+#,0;-#,0}"));
         var open = expanded == p.Slot;
         var at = Ui.ListRow(RowLead.Item(catalog.ItemIcon(p.ItemId), p.Hq), title, gains.Length > 0 ? gains : null,
-            value: CountText(MeldSteps.Count(item)), actions: 30 * s);
+            value: pieceCounts.GetValueOrDefault(p.Slot), actions: 30 * s);
         Ui.AtRowEnd(at, () =>
         {
             if (Ui.IconButton("##meldpiece" + p.Slot, open ? FontAwesomeIcon.AngleDown : FontAwesomeIcon.AngleRight,
@@ -391,7 +414,7 @@ internal sealed class MateriaHelper
             if (item.Kept > 0)
                 Ui.Wrapped(item.Kept == 1 ? L("Keeps the meld in slot 1.") : L($"Keeps the melds in slots 1 to {item.Kept}."), Palette.TextMuted);
             var number = 0;
-            foreach (var step in MeldSteps.Of(item, choices))
+            foreach (var step in pieceSteps.GetValueOrDefault(p.Slot) ?? MeldSteps.Of(item, choices))
                 if (step.Kind != MeldStepKind.Keep) StepRow(++number, step, catalog);
             ImGui.Dummy(new Vector2(0, 4 * s));
         }
@@ -450,18 +473,23 @@ internal sealed class MateriaHelper
 
     /// <summary>
     /// Each materia the plan melds: how many, how many you have, how many to get (with the expected failures of advanced
-    /// melds), and a way to put the missing ones on the order when a scrip exchange sells them.
+    /// melds), and a way to put the missing ones on the order when a scrip exchange sells them. When the materia in the
+    /// bags moved since the check that read the gear, the list would be off: it asks for a new check instead.
     /// </summary>
-    private void Shopping(PlanService plans, Configuration config, GameCatalog catalog)
+    private void Shopping(CharacterProfile profile, PlanService plans, Configuration config, GameCatalog catalog)
     {
-        var s = Ui.S;
         if (shopping.Count == 0) return;
         var owned = plans.Owned;
-        var missing = shopping.Where(n => n.ToGet(owned.GetValueOrDefault(n.ItemId)) > 0).ToArray();
         var start = ImGui.GetCursorScreenPos();
         SubTitle(L("Materia to get"));
-        var buyable = missing.Where(n => catalog.Exchanges.For(n.ItemId).Count > 0).ToArray();
-        if (buyable.Length > 0)
+        if (MeldSteps.Changed(shopping, profile.MateriaAtCheck, owned))
+        {
+            Ui.Wrapped(L("Your materia changed since your character was last checked, so the plan and this list may be off. Check again to bring them up to date."), Palette.TextMuted);
+            if (Ui.Button(L("Check again"), Ui.Kind.Secondary, FontAwesomeIcon.UserCheck, id: "##meldcheck")) plans.CheckCharacter();
+            return;
+        }
+        var missing = shopping.Where(n => soldForScrips.Contains(n.ItemId) && n.ToGet(owned.GetValueOrDefault(n.ItemId)) > 0).ToArray();
+        if (missing.Length > 0)
         {
             var after = ImGui.GetCursorScreenPos();
             var label = L("Add missing materia to the order");
@@ -470,9 +498,9 @@ internal sealed class MateriaHelper
             using (Ui.F.Strong.Push()) lineH = ImGui.GetTextLineHeight();
             ImGui.SetCursorScreenPos(new Vector2(start.X + Ui.CardInnerWidth - size.X, start.Y + (lineH - size.Y) / 2));
             if (Ui.LinkButton(label, Palette.Accent, FontAwesomeIcon.Plus,
-                    L("Puts the missing materia sold at a scrip exchange on the order. The run earns the scrips with collectables if needed, then buys them; you meld them yourself."),
+                    L("Puts the materia still missing that a scrip exchange sells on the order. The run earns the scrips with collectables if needed, then buys them; you meld them yourself."),
                     "##meldorder"))
-                AddToOrder(buyable, plans, config, catalog);
+                AddToOrder(missing, plans, config, catalog);
             ImGui.SetCursorScreenPos(after);
             ImGui.Dummy(Vector2.Zero);
         }
@@ -495,19 +523,22 @@ internal sealed class MateriaHelper
     }
 
     /// <summary>
-    /// Puts the missing materia on the order to hold the whole amount (what you have already counts), leaving out what is
-    /// on it already and what a run can't get by itself, and says which were left out and why.
+    /// Puts what is still missing on the order as a one-off amount ("make more", like the page's other buys), raising a
+    /// line that asks for too little, leaving out what a run can't get by itself, and says what happened.
     /// </summary>
     private void AddToOrder(IReadOnlyList<MateriaNeed> needs, PlanService plans, Configuration config, GameCatalog catalog)
     {
-        var ordered = config.Order.Lines.Where(l => l.Quantity > 0).Select(l => l.ItemId).ToHashSet();
+        var owned = plans.Owned;
+        var onOrder = new Dictionary<uint, int>();
+        foreach (var line in config.Order.Lines.Where(l => l.Quantity > 0))
+            onOrder[line.ItemId] = onOrder.GetValueOrDefault(line.ItemId) + (line.Mode == OrderMode.RestockTo
+                ? Math.Max(0, line.Quantity - owned.GetValueOrDefault(line.ItemId)) : line.Quantity);
         var added = 0;
         var skipped = new List<string>();
-        foreach (var need in needs)
+        foreach (var (id, amount) in MeldSteps.ForOrder(needs, owned, onOrder))
         {
-            if (ordered.Contains(need.ItemId)) continue;
-            if (plans.BookBlocker(need.ItemId) is { } why) { skipped.Add($"{catalog.ItemName(need.ItemId)} ({why})"); continue; }
-            config.Order.Add(need.ItemId, Math.Max(1, need.Count + need.Extra - need.Returned), 0, false, OrderMode.RestockTo);
+            if (plans.BookBlocker(id) is { } why) { skipped.Add($"{catalog.ItemName(id)} ({why})"); continue; }
+            config.Order.Add(id, amount, 0, false);
             added++;
         }
         if (added > 0)
@@ -517,11 +548,12 @@ internal sealed class MateriaHelper
         }
         var text = added switch
         {
+            0 when skipped.Count == 0 => L("The order already asks for enough of this materia."),
             0 => L("Nothing added."),
             1 => L("Added 1 materia to the order."),
             _ => L($"Added {added} materia to the order."),
         };
         if (skipped.Count > 0) text += L($" Left out {skipped.Count}, which a run can't get: {string.Join("; ", skipped)}.");
-        orderNote = (text, added == 0 || skipped.Count > 0, DateTime.UtcNow);
+        orderNote = (text, skipped.Count > 0, DateTime.UtcNow);
     }
 }
