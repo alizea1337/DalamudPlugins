@@ -277,6 +277,10 @@ public class NavWalkShortcutTests
         Assert.True(driver.Tick(new NavWorld(feet with { Time = now + .4 }, 133)).Move);
     }
 
+    private static NavLink Teleporter(Vector3 entry, Vector3 exit)
+        => new(1, 133, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2),
+            entry, exit, 1, 0, 0, 0, [], false, 0, false, 0, "");
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -290,8 +294,7 @@ public class NavWalkShortcutTests
         Assert.Null(driver.Go(latest, 133, 5.2, character: 1).Plan);
         var entry = retry.From + 1.5f * Vector3.UnitZ;
         var exit = entry + 4 * Vector3.UnitZ;
-        var link = new NavLink(1, 133, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2),
-            entry, exit, 1, 0, 0, 0, [], false, 0, false, 0, "");
+        var link = Teleporter(entry, exit);
         var way = new TripPlan([new TripLeg(LegKind.Walk, [retry.From, entry]), TripLeg.Taking(link),
             new TripLeg(LegKind.Walk, [exit, retry.To])], false, "", null);
         Assert.True(driver.PlannedFor(owner, way, RoutePlanWindow.ForTrip(trip, 5), 5.3, out var reaim));
@@ -325,8 +328,7 @@ public class NavWalkShortcutTests
         var entry = request.From + 1.5f * Vector3.UnitZ;
         var exit = entry + 4 * Vector3.UnitZ;
         var hover = exit + TripPlanner.Hover * Vector3.UnitY;
-        var link = new NavLink(1, 133, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2),
-            entry, exit, 1, 0, 0, 0, [], false, 0, false, 0, "");
+        var link = Teleporter(entry, exit);
         var crossing = new GroundLink(entry, exit, phase == TripPhase.Door ? LinkKind.Door : LinkKind.Jump, false, 37);
         var leg = phase switch
         {
@@ -1554,10 +1556,7 @@ public class NavWalkShortcutTests
     public void AShortcutCrossingItselfChecksEachPassOnItsOwnFloor(bool reverse, float x, float y, float z, bool blocks)
     {
         Vector3[] ramp = [new(0, 0, -12), new(0, 0, 6), new(6, 2, 6), new(6, 4, 0), new(-12, 4, 0)];
-        if (reverse) Array.Reverse(ramp);
-        var leg = new TripLeg(LegKind.Walk, ramp) { ShortcutLines = ramp.Zip(ramp.Skip(1)).ToArray() };
-        var plan = new TripPlan([leg], false, "", null);
-        Assert.Equal(blocks, BlockedByPost(OnFoot(ramp[0], ramp[^1]), plan, new Vector3(x, y, z)));
+        Assert.Equal(blocks, BlockedOnRamp(ramp, reverse, new Vector3(x, y, z)));
     }
 
     [Theory]
@@ -1570,10 +1569,15 @@ public class NavWalkShortcutTests
     public void ATightSwitchbackCanReturnOnAnotherFloorWithoutLeavingReach(bool reverse, float z, float y, bool blocks)
     {
         Vector3[] ramp = [new(-10, 0, 0), new(.8f, 0, 0), new(.8f, 4, .5f), new(-10, 4, .5f)];
+        Assert.Equal(blocks, BlockedOnRamp(ramp, reverse, new Vector3(0, y, z)));
+    }
+
+    private static bool BlockedOnRamp(Vector3[] ramp, bool reverse, Vector3 post)
+    {
         if (reverse) Array.Reverse(ramp);
         var leg = new TripLeg(LegKind.Walk, ramp) { ShortcutLines = ramp.Zip(ramp.Skip(1)).ToArray() };
         var plan = new TripPlan([leg], false, "", null);
-        Assert.Equal(blocks, BlockedByPost(OnFoot(ramp[0], ramp[^1]), plan, new Vector3(0, y, z)));
+        return BlockedByPost(OnFoot(ramp[0], ramp[^1]), plan, post);
     }
 
     [Theory]
