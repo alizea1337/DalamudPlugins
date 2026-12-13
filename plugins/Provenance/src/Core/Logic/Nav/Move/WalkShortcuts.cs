@@ -257,18 +257,14 @@ internal static class WalkShortcuts
         {
             cancel.ThrowIfCancellationRequested();
             var (from, to) = (points[i], points[i + 1]);
-            var pieces = SideRoom.Probes(Vector3.Distance(from, to));
-            if (pieces > 1)
-            {
-                var line = new Vector3[pieces + 1];
-                for (var j = 0; j <= pieces; j++) line[j] = Vector3.Lerp(from, to, j / (float)pieces);
-                if (maps.GroundCurve(line, 0) is { } placed)
-                {
-                    for (var j = 1; j < placed.Count; j++) lines.Add((placed[j - 1], placed[j]));
-                    continue;
-                }
-            }
-            lines.Add((from, to));
+            // A dip between two 4-yalm samples can exceed FloorRise. Include
+            // their midpoints too, keeping the whole query in one map read.
+            var pieces = 2 * SideRoom.Probes(Vector3.Distance(from, to));
+            var line = new Vector3[pieces + 1];
+            for (var j = 0; j <= pieces; j++) line[j] = Vector3.Lerp(from, to, j / (float)pieces);
+            if (maps.GroundCurve(line, 0) is { } placed)
+                for (var j = 1; j < placed.Count; j++) lines.Add((placed[j - 1], placed[j]));
+            else lines.Add((from, to));
         }
         return lines;
     }

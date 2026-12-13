@@ -31,7 +31,12 @@ public class NavWalkShortcutTests
             Walls = [new(offset, 0, 5)],
             Clear = (a, b) => !(around.Contains(a) && around.Contains(b))
                 || (a == Vector3.Zero && b == join) || (a == join && b == Vector3.Zero),
-            Fits = line => { checkedCurve = true; return room && (fits == null || fits(line)); },
+            Fits = line =>
+            {
+                // Sampling the floor along the straight shortcut is not a turn probe.
+                checkedCurve |= line.Any(p => Vector3.Cross(p - line[0], line[^1] - line[0]).LengthSquared() > 1e-6f);
+                return room && (fits == null || fits(line));
+            },
         };
         var request = OnFoot(around[0], around[^1]) with { MayMount = true, Mounted = true };
         var plan = Plan(maps, request, new TripVariation(1, exact) { SkipShortcuts = skipShortcuts }, new TripTimeModel { RideSpeed = speed });
@@ -815,6 +820,24 @@ public class NavWalkShortcutTests
         };
         var plan = PlainWalk(around);
         Assert.Same(plan, WalkShortcuts.Apply(maps, plan, RouteKind.Ground, false, TripVariation.ExactMode, default));
+    }
+
+    [Theory]
+    [InlineData(2.9f)]
+    [InlineData(-2.9f)]
+    public void ASnagOnANarrowRiseOrDipBetweenTheWidthProbesStillBlocksTheShortcut(float height)
+    {
+        var scene = new ZoneScene.Builder().Floor(0, 0, 30, 13, 0).Floor(0, 17, 30, 30, 0);
+        var crest = scene.Mesh([new(0, 0, 13), new(30, 0, 13), new(30, height, 15), new(0, height, 15),
+            new(30, 0, 17), new(0, 0, 17)], [0, 2, 1, 0, 3, 2, 3, 4, 2, 3, 5, 4]);
+        using var ground = Build(scene.Place(crest, Matrix4x4.Identity, origin: ColliderOrigin.Terrain).Build());
+        Vector3[] around = [new(10, 0, 5), new(15, 0, 10), new(15, 0, 20), new(10, 0, 25)];
+        var maps = new RealMaps(ground) { Given = new GroundPath(PathEnd.Complete, around) };
+        var request = OnFoot(around[0], around[^1]);
+        var plan = Plan(maps, request, TripVariation.ExactMode);
+        Assert.Equal([around[0], around[^1]], Walk(plan));
+        // The character stands on the scene's surface. The baked map can smooth out the dip.
+        Assert.True(BlockedByPost(request, plan, new(10, height, 15)));
     }
 
     [Theory]
