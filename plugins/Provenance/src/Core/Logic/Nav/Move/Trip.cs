@@ -318,11 +318,9 @@ public sealed partial class Trip
     /// </param>
     /// <param name="refusedBefore">A landing the game refused an earlier trip to the same place (null: none): no plan comes down near it.</param>
     /// <param name="refusedKnown">Landings the game refused on earlier days near the goal (null: none): no plan comes down near them.</param>
-    /// <param name="shortcutSnag">The original goal and time of a snag carried over from a recent attempt.</param>
     public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead, bool exact = false, int asidesBefore = 0,
-        Vector3? refusedBefore = null, IReadOnlyList<Vector3>? refusedKnown = null, (Vector3 Goal, double At)? shortcutSnag = null)
+        Vector3? refusedBefore = null, IReadOnlyList<Vector3>? refusedKnown = null)
     {
-        InheritedSnag = shortcutSnag;
         this.refusedKnown = refusedKnown;
         asides = this.asidesBefore = asidesBefore;
         this.refusedBefore = refusedBefore;
@@ -379,7 +377,7 @@ public sealed partial class Trip
     public TripVariation Variation => variation with
     {
         Keep = stuckReplan ? null : PassedThrough() ? Plain(Chosen) : Chosen, Through = stuckReplan || PassedThrough() ? null : through,
-        TakeBest = stuckReplan, SkipShortcuts = ShortcutSnag != null, BowSide = bowSide, Raise = raise,
+        TakeBest = stuckReplan, SkipShortcuts = ShortcutBlockedAt != null, BowSide = bowSide, Raise = raise,
         RaisedBy = RaisedNow(), EndSpot = endSpot, Landing = landing, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
         RefusedLanding = refusedLanding, RefusedBefore = refusedBefore, RefusedKnown = refusedKnown,
     };
@@ -461,17 +459,12 @@ public sealed partial class Trip
     private readonly TripVariation variation;
     /// <summary>The re-plan under way follows getting stuck, with or without a step aside.</summary>
     private bool stuckReplan;
-    // A trip gets one recovery without shortcuts, even if its target moves or
-    // resolves to a different floor. Only the block from an earlier trip expires.
-    private (Vector3 Goal, double At)? ownSnag;
-    internal (Vector3 Goal, double At)? InheritedSnag { get; private set; }
-    internal (Vector3 Goal, double At)? ShortcutSnag => ownSnag ?? InheritedSnag;
-    internal bool HasOwnSnag => ownSnag.HasValue;
+    internal double? ShortcutBlockedAt { get; set; }
+    internal bool HasOwnSnag { get; private set; }
     private bool asideForShortcut;
     internal bool SteppingOffShortcut => Phase == TripPhase.StepAside && asideForShortcut;
     internal bool WaitingForTransfer { get; private set; }
     private bool mountDeclined;
-    internal void ForgetInheritedSnag() => InheritedSnag = null;
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
     private int asides;
@@ -498,12 +491,15 @@ public sealed partial class Trip
 
     internal void QueueQuery() => queryQueued = true;
 
+    internal void CheckShortcutTime(double now)
+    {
+        if (ShortcutBlockedAt is { } at && !TripDriver.RecentSnag(at, now)) ShortcutBlockedAt = null;
+    }
+
     internal TripRequest ReleaseQuery(double now)
     {
-        // The map may have taken time to load or changed under the walker.
-        if (InheritedSnag is { } snag && (Vector3.Distance(snag.Goal, request.To) > TripDriver.SameLeast
-            || !TripDriver.RecentSnag(snag.At, now)))
-            ForgetInheritedSnag();
+        // A map wait can use up the rest of the minute before a plan starts.
+        CheckShortcutTime(now);
         queryQueued = false;
         releasedQuery = request;
         return request;
@@ -1485,7 +1481,7 @@ public sealed partial class Trip
                     (shortStepSince, shortStepCorner, shortStepGap) = (s.Time, f.Next, gap);
                 if (s.Time - shortStepSince >= 1)
                 {
-                    if (watchBevel && ShortcutSnag == null) return RetryWithoutShortcut(s);
+                    if (watchBevel && ShortcutBlockedAt == null) return RetryWithoutShortcut(s);
                     NoHeadway = true;
                     // A fresh plan may choose a different end spot. At a blocked corner let
                     // NavEndRule use its no-headway recovery instead of asking for the same route.
@@ -1585,7 +1581,7 @@ public sealed partial class Trip
                 if (landing != null && flightReached) (blockedLanding, landing) = (landing, null);
                 Enter(TripPhase.StepAside, s.Time);
                 return TripOrder.Still();
-            case StuckVerdict.Fail when snag && ShortcutSnag == null && noHeadway:
+            case StuckVerdict.Fail when snag && ShortcutBlockedAt == null && noHeadway:
                 // A plain stretch may already have used the step aside before this shortcut was planned.
                 return RetryWithoutShortcut(s);
             case StuckVerdict.Fail:
@@ -1605,7 +1601,8 @@ public sealed partial class Trip
 
     private void BlockShortcut(TripSense s)
     {
-        ownSnag ??= (request.To, s.Time);
+        ShortcutBlockedAt ??= s.Time;
+        HasOwnSnag = true;
         // A retarget released before the snag may still come back with the
         // shortcut. Give the recovery a fresh request so OwnsQuery rejects it.
         if (unfinishedRetarget.HasValue) request = request with { From = s.Position };

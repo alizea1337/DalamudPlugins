@@ -919,7 +919,7 @@ public class NavRiddenTurnTests
     }
 
     [Fact]
-    public void ADriverRetryRemembersTheBlockedShortcutUntilTheGoalIsReached()
+    public void ACompletedRetryDoesNotClearTheMinuteAfterABlockedShortcut()
     {
         var (driver, request, now, _) = DriverAtBlockedBend();
         driver.Stop(new NavFailure("waiting for map", Retryable: true), now);
@@ -936,7 +936,7 @@ public class NavRiddenTurnTests
         driver.Tick(new NavWorld(new TripSense { Time = now + 4, Position = request.To, Mounted = true }, 133));
         Assert.True(driver.TakeEnd()?.Arrived);
         driver.Go(request, 133, now + 5, character: 1);
-        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+        Assert.True(driver.Trip!.Variation.SkipShortcuts);
     }
 
     [Theory]
@@ -967,8 +967,9 @@ public class NavRiddenTurnTests
     [Theory]
     [InlineData(true, 60, true)]
     [InlineData(true, 61, false)]
-    [InlineData(false, 61, true)]
-    public void AMapChangeExpiresAnInheritedSnagButKeepsThisTripsOwnRecovery(bool retry, int delay, bool skip)
+    [InlineData(false, 60, true)]
+    [InlineData(false, 61, false)]
+    public void AMapChangeChecksTheOriginalDeadlineOnAnyTrip(bool retry, int delay, bool skip)
     {
         var (driver, request, now, snagAt) = DriverAtBlockedBend();
         if (retry)
@@ -1001,11 +1002,11 @@ public class NavRiddenTurnTests
     }
 
     [Theory]
-    [InlineData(RouteFloor.Flag, 5, 0, true)]
-    [InlineData(RouteFloor.Nearby, 5, 0, true)]
-    [InlineData(RouteFloor.Flag, 0, 5, false)]
-    [InlineData(RouteFloor.Nearby, 0, 5, false)]
-    public void TheRetryUsesTheFloorUnderTheMarkerRatherThanTheMarkerHeight(RouteFloor floor, float markerY, float floorY, bool skip)
+    [InlineData(RouteFloor.Flag, 5, 0)]
+    [InlineData(RouteFloor.Nearby, 5, 0)]
+    [InlineData(RouteFloor.Flag, 0, 5)]
+    [InlineData(RouteFloor.Nearby, 0, 5)]
+    public void ResolvingAMarkerCannotClearTheZoneBlock(RouteFloor floor, float markerY, float floorY)
     {
         var (driver, request, now, _) = DriverAtBlockedBend();
         driver.Stop(new NavFailure("busy", Retryable: true), now);
@@ -1014,22 +1015,22 @@ public class NavRiddenTurnTests
         var trip = driver.Trip!;
         trip.UpdatePlanningRequest(marker with { FloorHint = marker.To, To = request.To + floorY * Vector3.UnitY });
         trip.ReleaseQuery(now + 1);
-        Assert.Equal(skip, trip.Variation.SkipShortcuts);
+        Assert.True(trip.Variation.SkipShortcuts);
     }
 
     [Theory]
-    [InlineData(.5f, true)]
-    [InlineData(2f, false)]
-    public void ReplacingABlockedTripKeepsTheOriginalSnagOnlyNearItsGoal(float shift, bool skip)
+    [InlineData(.5f)]
+    [InlineData(2f)]
+    public void ReplacingABlockedTripKeepsTheBlockAtAnyGoal(float shift)
     {
         var (driver, request, now, _) = DriverAtBlockedBend();
         var replacement = request with { MayFly = !request.MayFly, To = request.To + shift * Vector3.UnitX };
         Assert.Equal(GoResult.Started, driver.Go(replacement, 133, now + 1, character: 1).Result);
-        Assert.Equal(skip, driver.Trip!.Variation.SkipShortcuts);
+        Assert.True(driver.Trip!.Variation.SkipShortcuts);
     }
 
     [Fact]
-    public void ReplacingANearbyRetryCannotMoveTheBlockedAreaWithTheTarget()
+    public void SuccessiveReplacementsKeepTheBlockBeyondTheOriginalGoal()
     {
         var (driver, request, now, _) = DriverAtBlockedBend();
         var near = request with { MayFly = !request.MayFly, To = request.To + .5f * Vector3.UnitX };
@@ -1038,7 +1039,7 @@ public class NavRiddenTurnTests
         // Another half-yalm step is a full yalm from the original goal.
         var further = request with { To = request.To + Vector3.UnitX };
         Assert.Equal(GoResult.Started, driver.Go(further, 133, now + 2, character: 1).Result);
-        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+        Assert.True(driver.Trip!.Variation.SkipShortcuts);
     }
 
     [Theory]
@@ -1053,16 +1054,16 @@ public class NavRiddenTurnTests
         Assert.Equal(target, trip.ReleaseQuery(now).To);
         Assert.True(trip.Variation.SkipShortcuts);
 
-        // A separate retry at the shifted goal must still check the original place of the snag.
+        // A separate trip to the new floor still belongs to this zone.
         driver.Stop(new NavFailure("busy", Retryable: true), now);
         Assert.Equal(GoResult.Started, driver.Go(request with { To = target }, 133, now + 1, character: 1).Result);
-        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+        Assert.True(driver.Trip!.Variation.SkipShortcuts);
     }
 
     [Theory]
     [InlineData(5, 5f)]
     [InlineData(61, .5f)]
-    public void FollowingAMovingTargetNeverRearmsTheSameTripsBlockedShortcut(int delay, float firstShift)
+    public void FollowingAMovingTargetChecksTheOriginalMinuteOnEachPlan(int delay, float firstShift)
     {
         var (driver, request, now, snagAt) = DriverAtBlockedBend();
         var trip = driver.Trip!;
@@ -1077,9 +1078,9 @@ public class NavRiddenTurnTests
             Assert.Equal(GoResult.Retargeted, move.Result);
             Assert.Same(trip, driver.Trip);
             Assert.Equal(goal, move.Plan!.To);
-            Assert.True(trip.Variation.SkipShortcuts);
+            Assert.Equal(time - snagAt <= 60, trip.Variation.SkipShortcuts);
             trip.ReleaseQuery(time);
-            Assert.True(trip.Variation.SkipShortcuts);
+            Assert.Equal(time - snagAt <= 60, trip.Variation.SkipShortcuts);
             driver.Planned(WalkTo(goal), time);
             time++;
         }
@@ -1088,12 +1089,12 @@ public class NavRiddenTurnTests
     }
 
     [Theory]
-    [InlineData(false, 5, 5, false)]
-    [InlineData(true, 5, 5, false)]
+    [InlineData(false, 5, 5, true)]
+    [InlineData(true, 5, 5, true)]
     [InlineData(false, .625f, 5, true)]
     [InlineData(true, .625f, 5, true)]
     [InlineData(true, .625f, 61, false)]
-    public void RetargetingTheSameTripChecksTheOriginalSnag(bool walking, float shift, int delay, bool skip)
+    public void RetargetingChecksTimeSinceTheSnagAtAnyDistance(bool walking, float shift, int delay, bool skip)
     {
         var (driver, request, now, snagAt) = DriverAtBlockedBend();
         driver.Stop(new NavFailure("busy", Retryable: true), now);
@@ -1111,17 +1112,17 @@ public class NavRiddenTurnTests
     }
 
     [Theory]
-    [InlineData(132, 1, 0, 1, false)]
-    [InlineData(133, 2, 0, 1, false)]
-    [InlineData(133, 1, 5, 1, false)]
-    [InlineData(133, 1, 0, 61, false)]
-    [InlineData(133, 1, 0, 1, true)]
-    public void AnUnrelatedRideDoesNotInheritABlockedShortcut(uint zone, ulong character, float shift, int delay, bool cancel)
+    [InlineData(132, 1, 0, 1, false, false)]
+    [InlineData(133, 2, 0, 1, false, false)]
+    [InlineData(133, 1, 5, 1, false, true)]
+    [InlineData(133, 1, 0, 61, false, false)]
+    [InlineData(133, 1, 0, 1, true, true)]
+    public void OnlyZoneCharacterAndTimeDecideWhetherARideSkipsShortcuts(uint zone, ulong character, float shift, int delay, bool cancel, bool skip)
     {
         var (driver, request, now, _) = DriverAtBlockedBend();
         driver.Stop(cancel ? null : new NavFailure("busy", Retryable: true), now);
         driver.Go(request with { To = request.To + shift * Vector3.UnitX }, zone, now + delay, character: character);
-        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+        Assert.Equal(skip, driver.Trip!.Variation.SkipShortcuts);
     }
 
     [Theory]
@@ -1165,7 +1166,7 @@ public class NavRiddenTurnTests
     }
 
     [Fact]
-    public void AnIgnoredAdjustmentDoesNotMoveTheDestinationUsedToCheckAnInheritedBlock()
+    public void AnIgnoredAdjustmentKeepsTheAcceptedDestinationAndTheZoneBlock()
     {
         var (driver, request, now, _) = DriverAtBlockedBend();
         driver.Stop(new NavFailure("busy", Retryable: true), now);

@@ -92,6 +92,40 @@ public class NavWalkShortcutTests
         return (driver, request with { From = AtPost(0).Character.Position }, plan);
     }
 
+    [Fact]
+    public void StoppingAtThePostProtectsEveryDestinationOnlyForThisCharacterAndZone()
+    {
+        var (driver, request, _) = WalkIntoPost(222);
+        Assert.Equal(TripPhase.StepAside, driver.Trip!.Phase);
+        driver.Stop(null, 3.8);
+        var far = request with { To = request.To + 100 * Vector3.UnitX };
+        foreach (var (zone, character, skip) in new[] { (133u, 1UL, true), (132u, 1UL, false), (133u, 2UL, false), (133u, 1UL, true) })
+        {
+            Assert.Equal(GoResult.Started, driver.Go(far, zone, 4, character: character).Result);
+            driver.Trip!.ReleaseQuery(4);
+            Assert.Equal(skip, driver.Trip.Variation.SkipShortcuts);
+            driver.Stop(null, 4);
+        }
+    }
+
+    [Fact]
+    public void AnUnknownCharacterCanFinishItsOwnDetourButCannotShareIt()
+    {
+        var (_, request, plan) = WalkIntoPost(0);
+        var driver = new TripDriver { Exact = true };
+        driver.Go(request, 133, 0);
+        driver.Planned(plan, 0);
+        for (var i = 0; i < 222; i++) driver.Tick(AtPost(i / 60d));
+        Assert.True(driver.Trip!.Variation.SkipShortcuts);
+        Assert.Equal(GoResult.Same, driver.Go(request, 133, 3.8).Result);
+        Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        driver.Trip.ReleaseQuery(5);
+        Assert.True(driver.Trip.Variation.SkipShortcuts);
+        driver.Stop(null, 6);
+        driver.Go(request, 133, 7);
+        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -223,7 +257,7 @@ public class NavWalkShortcutTests
         driver.Stop(now: 6);
         Assert.False(driver.KeepForRetarget(leg.Request, request.To, RouteFloor.Exact));
         driver.Go(request, 133, 7, character: 1);
-        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+        Assert.True(driver.Trip!.Variation.SkipShortcuts);
     }
 
     [Fact]

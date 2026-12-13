@@ -147,12 +147,24 @@ public sealed class TripDriver
     /// </summary>
     private int asides;
     private Vector3? asidesGoal;
-    // Keep the original goal and time through retries. A later failure
-    // cannot extend the minute or move the area where the block applies.
-    private const double ShortcutRetrySeconds = 60;
-    private (Vector3 Goal, double At)? shortcutRetry;
+    // A real snag starts the minute. Stops, arrivals and new destinations have no bearing on it.
+    private readonly List<(ulong Character, uint Zone, double At)> shortcutSnags = [];
     private bool characterChanged;
-    internal static bool RecentSnag(double at, double now) => now - at is >= 0 and <= ShortcutRetrySeconds;
+    internal static bool RecentSnag(double at, double now) => now - at is >= 0 and <= 60;
+
+    private void RecordSnag(double at)
+    {
+        shortcutSnags.RemoveAll(previous => !RecentSnag(previous.At, at));
+        shortcutSnags.Add((character, territory, at));
+    }
+
+    private double? BlockedAt(ulong owner, uint zone, double now)
+    {
+        foreach (var snag in shortcutSnags)
+            if (snag.Character == owner && snag.Zone == zone && RecentSnag(snag.At, now)) return snag.At;
+        return null;
+    }
+
     /// <summary>The last landing the game refused one of this driver's trips, its zone and when (null: none).</summary>
     private (Vector3 Spot, uint Zone, double At)? refused;
     private double lastNow = double.NaN;
@@ -247,21 +259,16 @@ public sealed class TripDriver
             return (GoResult.Refused, null);
         }
 
-        // The flag or search marker may be on another floor. Compare its
-        // walkable destination once the map has supplied it, at query release.
-        bool StillApplies((Vector3 Goal, double At) snag, TripRequest goal)
-            => zone != 0 && zone == territory && character != 0 && character == this.character && RecentSnag(snag.At, now)
-                && (goal.Floor != RouteFloor.Exact && goal.FloorHint == null || Vector3.Distance(snag.Goal, goal.To) <= SameLeast);
-
         if (trip is { Over: false } running && zone == territory)
         {
-            // Same keeps the accepted destination. A change of character makes
-            // the whole trip unsuitable for passing a block to a later one.
             (GoResult, TripRequest?) Reuse(GoResult result, TripRequest? plan = null)
             {
-                characterChanged |= character != this.character;
-                var accepted = result == GoResult.Same ? running.Request : r;
-                if (running.InheritedSnag is { } prior && !StillApplies(prior, accepted)) running.ForgetInheritedSnag();
+                if (character != this.character)
+                {
+                    characterChanged = true;
+                    running.ShortcutBlockedAt = null;
+                }
+                running.CheckShortcutTime(now);
                 return (result, plan);
             }
 
@@ -322,8 +329,6 @@ public sealed class TripDriver
         Failure = null;
         ended = null;
         Short = null;
-        var snag = shortcutRetry is { } retry && StillApplies(retry, r) ? shortcutRetry : null;
-        shortcutRetry = null;
         characterChanged = false;
         territory = zone;
         this.character = character;
@@ -334,7 +339,10 @@ public sealed class TripDriver
             ? no.Spot : null;
         lastNow = now;
         var known = refusals?.Near(zone, r.To, RefusalsNear, unixSeconds());
-        trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore, known is { Length: > 0 } ? known : null, snag);
+        trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore, known is { Length: > 0 } ? known : null)
+        {
+            ShortcutBlockedAt = BlockedAt(character, zone, now),
+        };
         trip.Begin(now);
         return (GoResult.Started, r);
     }
@@ -502,10 +510,8 @@ public sealed class TripDriver
     /// A trip has ended: its times for the log, its samples into the measured values and its steady stretches into the speed book
     /// (the values and speeds it used are said first).
     /// </summary>
-    private void Ended(Trip t, bool retryable = false)
+    private void Ended(Trip t)
     {
-        if (!characterChanged && (t.Ended is TripEnd.Failed or TripEnd.Replaced || retryable))
-            shortcutRetry = t.ShortcutSnag;
         // Its ledge lines not yet said (a trip replaced or stopped mid-jump says how the jump ended there): said with the trip's end.
         while (t.TakeLedgeLine() is { } ledge) endedLedges.Add(ledge);
         endedTimes = t.TimesLine;
@@ -577,7 +583,10 @@ public sealed class TripDriver
         }
         busySince = double.NaN;
 
+        var blockedAt = t.ShortcutBlockedAt;
         var order = t.Tick(s with { MayLearn = s.MayLearn && w.InjectedLastFrame });
+        if (t.ShortcutBlockedAt is { } at && at != blockedAt && !characterChanged && character != 0 && territory != 0)
+            RecordSnag(at);
         if (t.Over)
         {
             Finish(s.Time, s.Position);
@@ -620,7 +629,7 @@ public sealed class TripDriver
         var t = trip;
         trip = null;
         if (!t.Over) t.Stop(why?.Text ?? L("Stopped."), how);
-        Ended(t, why?.Retryable == true);
+        Ended(t);
         if (why != null)
         {
             Failure = why;
