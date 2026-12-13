@@ -1550,7 +1550,7 @@ public sealed partial class Trip
         {
             var exit = Flat(path.Points[path.Next + 2] - end);
             var available = exit.Length();
-            if (available > .001f) aim = end + exit * MathF.Min(1, MathF.Min(lead - length, CreepCorridor) / available);
+            if (available > .001f) aim = end + exit * MathF.Min(1, MathF.Min(lead - length, path.Reach) / available);
         }
         return Heading.Of(aim - position);
     }
@@ -1562,9 +1562,10 @@ public sealed partial class Trip
         // Only reserve a whole stride when it could run past the second bend.
         var between = path.BetweenShortcutBends;
         if (between && gap < path.Reach) return true;
-        // While aiming into the bend, allow up to one reach to turn along its short step.
-        // Between the corners leave just the normal clearance beyond the exit.
-        var step = between ? 0f : Across(path.Target, path.Points[path.Next + 1]);
+        // Only a gentle approach can start turning into the next step at full speed.
+        // A sharp first corner needs the same clearance as the exit.
+        var step = between || path.TurnAt(path.Next) > RiddenTurn.SharpCorner
+            ? 0f : Across(path.Target, path.Points[path.Next + 1]);
         var room = Math.Clamp(step, CreepCorridor, path.Reach);
         if (rideSpeed * LateStrideSeconds > gap + step + room) return true;
         if (rideSpeed * frame > gap + CreepCorridor) return true;
@@ -1611,7 +1612,9 @@ public sealed partial class Trip
             standingPinned = pins.Contains(cornerBefore);
             return;
         }
-        if (curve != null) return;
+        // The map measured the pair as a whole. If its curve didn't fit,
+        // the second bend has no separate clearance for a moving turn.
+        if (curve != null || f.BetweenShortcutBends) return;
         if (RiddenTurn.CornerAt(f.Points, f.Next, pins) is not { Turn: > RiddenTurn.SharpCorner and <= RiddenTurn.SharpestCurved } k) return;
         var joined = bends.Contains(k.First + 1);
         if (joined)

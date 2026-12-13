@@ -19,11 +19,11 @@ public class NavWalkShortcutTests
 
     internal static (TripRequest Request, TripPlan Plan, bool CheckedCurve) ShortcutBevel(bool exact, bool room, bool reverse,
         float speed = TripTimeModel.StartingRideSpeed, float offset = 10, float degrees = 38, float gap = 0.5f,
-        bool skipShortcuts = false, Func<IReadOnlyList<Vector3>, bool>? fits = null)
+        bool skipShortcuts = false, Func<IReadOnlyList<Vector3>, bool>? fits = null, float? exitDegrees = null)
     {
         var join = new Vector3(0, 0, 15);
         var bevel = join + Heading(degrees) * gap;
-        Vector3[] around = [Vector3.Zero, new(offset, 0, 5), new(offset, 0, 10), join, bevel, bevel + Heading(2 * degrees) * 12];
+        Vector3[] around = [Vector3.Zero, new(offset, 0, 5), new(offset, 0, 10), join, bevel, bevel + Heading(exitDegrees ?? 2 * degrees) * 12];
         if (reverse) Array.Reverse(around);
         var checkedCurve = false;
         var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))

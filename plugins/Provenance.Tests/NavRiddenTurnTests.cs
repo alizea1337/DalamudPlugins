@@ -1173,6 +1173,24 @@ public class NavRiddenTurnTests
     }
 
     [Fact]
+    public void TheSecondBendOfABlockedShortcutTurnCannotStartItsOwnUncheckedCurve()
+    {
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(false, false, false, 16, offset: 15,
+            degrees: 39.9f, gap: 2.05f, exitDegrees: 99.9f);
+        Assert.Contains(2, Assert.Single(plan.Legs).ShortcutBends);
+        CheckedRide(request, plan, 16, 240, exact: false);
+    }
+
+    [Fact]
+    public void ALateStrideCannotBypassASquareCornerOnTheApproachToAShortcut()
+    {
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, true, 16, offset: 15,
+            degrees: 35, gap: 2.4f, exitDegrees: 125);
+        Assert.Contains(2, Assert.Single(plan.Legs).ShortcutBends);
+        RideWithFrameDrop(request, plan, 16, 60, .9f, exact: true, drop: .1);
+    }
+
+    [Fact]
     public void OneSlowFrameBetweenBendsCannotPullTheNextFullStrideAcrossTheStep()
     {
         var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(false, false, false, 16, degrees: 39.9f, gap: 2.4f);
@@ -1187,6 +1205,7 @@ public class NavRiddenTurnTests
     [InlineData(120, .4f, .8f, .1)]
     [InlineData(120, .05f, 1.02f, .1)]
     [InlineData(224, .61f, .65f, .1)]
+    [InlineData(240, .5f, .65f, .1)]
     public void AFrameSpikeOnAFastRideKeepsTheLastFullStrideInsideTheTightTurn(int fps, float gap, float fromBend, double drop)
     {
         foreach (var reverse in new[] { false, true })

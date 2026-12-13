@@ -187,8 +187,9 @@ public sealed class PathFollower
             && Vector2.DistanceSquared(new(now.X, now.Z), new(corner.X, corner.Z)) <= VerticalHold * VerticalHold)
             return true;
         var within = flying && TurnAt(Next) <= GentleTurn ? MathF.Max(reach, GentleReach) : reach;
-        // After the first bend, keep close to the short segment before aiming down the exit.
-        if (BetweenShortcutBends) within = MathF.Min(within, Trip.CreepCorridor);
+        // Stay close to a sharp first corner and each short step before aiming down the exit.
+        if (BetweenShortcutBends || AtShortcutBend && TurnAt(Next) > RiddenTurn.SharpCorner)
+            within = MathF.Min(within, Trip.CreepCorridor);
         if (Length(ToSegment(corner, previous, now) - corner) <= within) return true;
         if (Next == 0) return false;
         // Run on past it: beyond the corner along the way to it, and not far beside that way.
