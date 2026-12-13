@@ -52,7 +52,7 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
         if (Ui.Collecting) return;
         journal.Request();
         var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S);
-        Ui.Heading(Title, L("Travel close to a vista, then make the final jumps and use the emote yourself. Only the game can record it."));
+        Ui.Heading(Title, L("Travel to a vista, step into its spot and use its emote when the time and weather match. Only the game can record it."));
         if (problem != null) Ui.Wrapped(problem, Palette.Warn, width);
         if (trip.Status.Length > 0) Ui.Wrapped(trip.Status, trip.Failed ? Palette.Warn : Palette.Text, width);
         if (journal.Snapshot is not { } book)
@@ -67,6 +67,15 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
         Ui.Bar("##vistaProgress", book.Entries.Count == 0 ? 0 : (float)book.Recorded / book.Entries.Count, Palette.Accent, Ui.CardInnerWidth);
         if (book.Unavailable > 0)
             using (Ui.F.Small.Push()) Ui.Wrapped(L($"{book.Unavailable} vistas have incomplete game data and are hidden."), Palette.Warn);
+        ImGui.Dummy(new Vector2(0, 4 * Ui.S));
+        var finish = Config.Sightseeing.FinishVistas;
+        if (Ui.Checkbox(L("Use the emote at the vista"), ref finish,
+                L("Steps into the spot, waits for the time and weather, and uses the emote once, with one more try if the log misses it. Jump puzzles and ledges stay with you."),
+                enabled: !trip.Active))
+        {
+            Config.Sightseeing.FinishVistas = finish;
+            Config.Save();
+        }
         ImGui.Dummy(new Vector2(0, 4 * Ui.S));
         var filters = new[] { L("Missing"), L("Ready now"), L("Recorded") };
         bool changed;

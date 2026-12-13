@@ -92,6 +92,9 @@ public sealed class LayoutLayer
     /// </summary>
     public readonly List<LayoutMarker> Markers = new();
 
+    /// <summary>The layer's event ranges (trigger volumes): key, shape (TriggerBoxShape: 1 box, 2 sphere, 3 cylinder), transform.</summary>
+    public readonly List<(uint Key, int Shape, LayoutTransform Transform)> EventRanges = new();
+
     /// <summary>
     /// Shown while these variants of the zone are in force (the territory's own and, where the game has picked
     /// one, a stage): "only for" needs one of them in the list, "not for" none of them.
@@ -126,7 +129,7 @@ public sealed class ZoneFiles
 /// </summary>
 public static class LayoutReader
 {
-    public const byte BgPart = 1, SharedGroup = 6, EventNpc = 8, Aetheryte = 12, PopRange = 40, EventObject = 45, CollisionBox = 57;
+    public const byte BgPart = 1, SharedGroup = 6, EventNpc = 8, Aetheryte = 12, PopRange = 40, EventObject = 45, EventRange = 49, CollisionBox = 57;
 
     /// <summary>All files start alike: a magic, the size, a number of chunks, then the chunk's magic and size.</summary>
     private const int Body = 0x14;
@@ -220,6 +223,8 @@ public static class LayoutReader
             // An event object's base id (its EObj row) follows the instance's header (type, key, name, transform).
             if (type == EventObject) layer.EventObjects.Add((d.UInt(instance + 0x30), Transform(d, instance + 0x0C)));
             if (type == EventNpc) layer.EventNpcs.Add((d.UInt(instance + 0x30), Transform(d, instance + 0x0C)));
+            // An event range's trigger box starts with its shape right after the header.
+            if (type == EventRange) layer.EventRanges.Add((d.UInt(instance + 0x04), d.Int(instance + 0x30), Transform(d, instance + 0x0C)));
             if (type is EventNpc or Aetheryte or PopRange or EventObject)
                 layer.Markers.Add(new LayoutMarker(type, d.UInt(instance + 0x04), type == PopRange ? 0 : d.UInt(instance + 0x30), Transform(d, instance + 0x0C)));
             if (Item(d, instance, type) is not { } item) continue;

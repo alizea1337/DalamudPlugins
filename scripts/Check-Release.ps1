@@ -91,6 +91,10 @@ try {
         Invoke-Step "Check the travel-time table" {
             dotnet run --project (Join-Path $src "tools/NavLab") -c Release -- traveltable check --file (Join-Path $src "plugins/Provenance/Resources/travel-times.bin")
         }
+        # The shipped Sightseeing volumes still match the game's layout files.
+        Invoke-Step "Check the vista volume table" {
+            dotnet run --project (Join-Path $src "tools/NavLab") -c Release -- vistatable check --out (Join-Path $src "plugins/Provenance/Resources/vista-spots.json")
+        }
     }
 
     Write-Host ""

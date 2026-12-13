@@ -34,6 +34,7 @@
     <EmbeddedResource Include="Resources/vendors.json" LogicalName="Provenance.Resources.vendors.json" />
     <EmbeddedResource Include="Resources/npcroles.json" LogicalName="Provenance.Resources.npcroles.json" />
     <EmbeddedResource Include="Resources/hunting.json" LogicalName="Provenance.Resources.hunting.json" />
+    <EmbeddedResource Include="Resources/vista-spots.json" LogicalName="Provenance.Resources.vista-spots.json" />
     <EmbeddedResource Include="Resources/mobs.json" LogicalName="Provenance.Resources.mobs.json" />
     <EmbeddedResource Include="Resources/reduction.json" LogicalName="Provenance.Resources.reduction.json" />
     <EmbeddedResource Include="Resources/nodes.json" LogicalName="Provenance.Resources.nodes.json" />

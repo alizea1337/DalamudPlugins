@@ -1725,7 +1725,6 @@
  "Could not reach the vista. Use the map to finish on foot.": "Der Aussichtspunkt war nicht erreichbar. Gehe den Rest des Weges mit Hilfe der Karte zu Fuß.",
  "Near {0}. Find the vista and use {1} when the conditions match.": "Du bist in der Nähe von {0}. Suche den Aussichtspunkt und nutze {1}, wenn die Bedingungen stimmen.",
  "Sightseeing Log": "Eorzea Incognita",
- "Travel close to a vista, then make the final jumps and use the emote yourself. Only the game can record it.": "Reise in die Nähe eines Aussichtspunkts. Springe das letzte Stück und führe das Emote selbst aus. Den Eintrag bestätigt das Spiel.",
  "Log in and wait for the Sightseeing Log to load.": "Melde dich an und warte, bis Eorzea Incognita geladen ist.",
  "{0} of {1} vistas recorded": "{0} von {1} Aussichtspunkten entdeckt",
  "{0} vistas have incomplete game data and are hidden.": "Für {0} Aussichtspunkte fehlen Spieldaten. Sie sind ausgeblendet.",
@@ -4987,5 +4986,16 @@
  "Hunt as {0}: switch job if needed, travel and fight until this target is complete.": "Als {0} jagen: Wechselt bei Bedarf den Job, reist hin und kämpft, bis dieses Ziel erledigt ist.",
  "Click again to forget": "Zum Verwerfen erneut klicken",
  "Find a vista by name, area, expansion or number": "Aussichtspunkt nach Name, Gebiet, Erweiterung oder Nummer suchen",
- "In {0:N0} min": "In {0:N0} Min."
+ "In {0:N0} min": "In {0:N0} Min.",
+ "Using {0} at {1}": "Führe {0} bei {1} aus",
+ "Stepping into the spot for {0}": "Gehe an die Stelle für {0}",
+ "At {0}: waiting for the time and weather to match": "Bei {0}: warte auf passende Uhrzeit und Wetter",
+ "At {0}: getting ready for {1}": "Bei {0}: bereit für {1}",
+ "{0} is recorded in the Sightseeing Log.": "{0} ist jetzt in Eorzea Incognita eingetragen.",
+ "Couldn't step into the spot for {0}. Finish it yourself: stand at the map pin and use {1}.": "Die Stelle für {0} war nicht erreichbar. Mach den Rest selbst: Stell dich an die Kartenmarkierung und führe {1} aus.",
+ "The game didn't let you use {0} here. Finish {1} yourself.": "Das Spiel hat {0} hier nicht zugelassen. Schließe {1} selbst ab.",
+ "{0} wasn't recorded at {1}. Try it yourself from the middle of the spot.": "{0} wurde bei {1} nicht eingetragen. Versuche es selbst aus der Mitte der Stelle.",
+ "Travel to a vista, step into its spot and use its emote when the time and weather match. Only the game can record it.": "Reise zu einem Aussichtspunkt, stell dich an die Stelle und führe das Emote aus, wenn Uhrzeit und Wetter passen. Den Eintrag bestätigt nur das Spiel.",
+ "Use the emote at the vista": "Emote am Aussichtspunkt ausführen",
+ "Steps into the spot, waits for the time and weather, and uses the emote once, with one more try if the log misses it. Jump puzzles and ledges stay with you.": "Geht an die Stelle, wartet auf Uhrzeit und Wetter und führt das Emote einmal aus, mit einem weiteren Versuch, falls das Tagebuch es nicht erfasst. Sprungrätsel und Vorsprünge bleiben dir überlassen."
 }

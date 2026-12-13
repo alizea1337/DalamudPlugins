@@ -10,7 +10,11 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Sightseeing.Run;
 
-/// <summary>One chosen approach. The game alone credits the vista. Leave ledges, precision jumps and emotes to the player.</summary>
+/// <summary>
+/// One chosen approach. With <see cref="SightseeingSettings.FinishVistas"/> on, the trip then steps into the vista's volume,
+/// waits for the time and weather and uses the emote (<see cref="VistaVisit"/>); the game alone credits the vista. Ledges and
+/// jump puzzles it can't walk into are left to the player.
+/// </summary>
 internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActivity
 {
     private readonly Travel trip = new() { FailFast = true, AllowRecoveryTeleport = false };
@@ -19,6 +23,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     private bool wasOpen;
     private ulong character;
     private Vista? target;
+    private VistaVisit? visit;
+    private Vector3 lastSeen;
 
     public string Name => "sightseeing";
     public string BusyMessage => L("Stop the sightseeing trip first.");
@@ -49,6 +55,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         checkedAt = 0;
         wasOpen = entry.ReadyNow;
         target = entry.Spot;
+        visit = null;
         Failed = false;
         Status = L($"On the way to {spot.Name}");
         Note(Status);
@@ -106,14 +113,102 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             Stop(trip.Failure ?? L("Could not reach the vista. Use the map to finish on foot."), true);
             return;
         }
-        Stop(L($"Near {spot.Name}. Find the vista and use {spot.Emote} when the conditions match."));
-        Echo.Print(Status);
+        if (!core.Config.Sightseeing.FinishVistas)
+        {
+            Stop(L($"Near {spot.Name}. Find the vista and use {spot.Emote} when the conditions match."));
+            Echo.Print(Status);
+            return;
+        }
+        Visit(spot);
+    }
+
+    /// <summary>The last steps, once the trip has arrived: everything is read fresh each frame.</summary>
+    private void Visit(Vista spot)
+    {
+        if (Services.Objects.LocalPlayer is not { } me) return;
+        if (visit == null)
+        {
+            visit = new VistaVisit(Seat.IsSeatEmote(spot.EmoteId));
+            lastSeen = me.Position;
+            Note($"vista {spot.Id}: arrived {Vector3.Distance(me.Position, spot.Position):0.0} yalms from the Level point; emote {spot.EmoteId}");
+        }
+        var c = Services.Condition;
+        var block = GameState.ItemUseBlocker();
+        var moved = Vector3.DistanceSquared(me.Position, lastSeen) > 0.0004f;
+        lastSeen = me.Position;
+        var seen = new VisitSeen(
+            Recorded: Services.Unlocks.IsAdventureComplete(Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Adventure>().GetRow(spot.Id)),
+            Inside: spot.Volume.Contains(me.Position),
+            Mounted: c[ConditionFlag.Mounted] || c[ConditionFlag.InFlight],
+            Still: !moved && !c[ConditionFlag.Jumping] && block is not (ItemBusy.Casting or ItemBusy.ActionLock),
+            Busy: Scene.Busy || block is ItemBusy.Scene or ItemBusy.Loading or ItemBusy.Event or ItemBusy.Occupied,
+            WindowOpen: wasOpen,
+            EmoteUsable: VistaEmote.Usable(spot.EmoteId),
+            Walking: Navigator.Busy,
+            Seated: Seat.Current() != null);
+        switch (visit.Next(seen, DateTime.UtcNow))
+        {
+            case VisitDo.Walk:
+                WalkInto(spot, spot.Volume.Stand(spot.Position), me.Position);
+                break;
+            case VisitDo.StepCloser:
+                // The second try stands in the middle, as far from every edge as the spot allows.
+                WalkInto(spot, new Vector3(spot.Volume.Centre.X, spot.Position.Y, spot.Volume.Centre.Z), me.Position);
+                break;
+            case VisitDo.Dismount:
+                Travel.GetOff();
+                break;
+            case VisitDo.Emote:
+                if (Seat.IsSeatEmote(spot.EmoteId)) Seat.KeepOwnPose(VistaVisit.RecordWait + TimeSpan.FromSeconds(4));
+                var taken = VistaEmote.Use(spot.EmoteId);
+                Note($"vista {spot.Id}: emote {spot.EmoteId} press {visit.Presses} (taken {taken}); margins {spot.Volume.HorizontalMargin(me.Position):0.00} across, "
+                    + $"{spot.Volume.VerticalMargin(me.Position):0.00} up; {Vector3.Distance(me.Position, spot.Position):0.00} yalms from the Level point");
+                Status = L($"Using {spot.Emote} at {spot.Name}");
+                break;
+            case VisitDo.StandUp:
+                if (Seat.Current() is { } pose) Seat.StandUp(pose, 1);
+                break;
+            default:
+                if (!visit.Finished) Status = !seen.Inside ? L($"Stepping into the spot for {spot.Name}")
+                    : !seen.WindowOpen ? L($"At {spot.Name}: waiting for the time and weather to match")
+                    : L($"At {spot.Name}: getting ready for {spot.Emote}");
+                break;
+        }
+        if (!visit.Finished) return;
+        var end = visit.End;
+        Note($"vista {spot.Id}: visit ended {end} after {visit.Presses} presses");
+        switch (end)
+        {
+            case VisitEnd.Recorded:
+                Stop(L($"{spot.Name} is recorded in the Sightseeing Log."));
+                Echo.Print(Status);
+                break;
+            case VisitEnd.CantStand:
+                Stop(L($"Couldn't step into the spot for {spot.Name}. Finish it yourself: stand at the map pin and use {spot.Emote}."), true);
+                break;
+            case VisitEnd.EmoteRefused:
+                Stop(L($"The game didn't let you use {spot.Emote} here. Finish {spot.Name} yourself."), true);
+                break;
+            default:
+                Stop(L($"{spot.Emote} wasn't recorded at {spot.Name}. Try it yourself from the middle of the spot."), true);
+                break;
+        }
+    }
+
+    /// <summary>On foot from where the trip ended: the volume is often under a yalm across, so the end is precise.</summary>
+    private void WalkInto(Vista spot, Vector3 stand, Vector3 from)
+    {
+        var range = Math.Clamp(spot.Volume.HorizontalMargin(stand) * 0.6f, 0.15f, 0.6f);
+        var started = Navigator.MoveCloseTo(stand, fly: false, range, mayMount: false, preciseEnd: true, rise: MathF.Max(0.5f, spot.Volume.Half.Y));
+        Note($"vista {spot.Id}: walk to the stand ({Vector3.Distance(from, stand):0.00} yalms, within {range:0.00}; started {started})");
     }
 
     public void Stop(string? reason = null, bool problem = false, bool now = false)
     {
         if (!Active) return;
         trip.Cancel();
+        if (visit is { Finished: false }) Navigator.Stop();
+        visit = null;
         target = null;
         Status = reason ?? L("Stopped.");
         Failed = problem;

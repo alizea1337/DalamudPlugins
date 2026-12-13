@@ -39,6 +39,7 @@ public sealed class Configuration : IPluginConfiguration
     public List<uint> LogbookCraftJobs { get; set; } = new();
     public Modules.Ocean.OceanSettings Ocean { get; set; } = new();
     public Modules.Diadem.DiademSettings Diadem { get; set; } = new();
+    public Modules.Sightseeing.SightseeingSettings Sightseeing { get; set; } = new();
     /// <summary>The Crafter page: the recipe open in the crafting log, how many, and whether to aim for HQ.</summary>
     public Modules.Workbench.WorkbenchSettings Workbench { get; set; } = new();
     /// <summary>What was started last ("order", "cosmic", "deliveries", "tribes"): the compact strip shows that one when nothing runs.</summary>

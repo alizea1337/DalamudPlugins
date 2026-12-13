@@ -8,7 +8,7 @@ namespace Provenance.Modules.Sightseeing.Logic;
 // Id is the Adventure row, Number starts at one again in each expansion, as it does in the game.
 internal sealed record Vista(uint Id, int Number, string Expansion, string Name, string Zone, uint Territory, uint Map,
     Vector3 Position, uint QuestId, string QuestName, bool NeedsFirst, string Emote,
-    int MinTime, int MaxTime, VistaWindow Window, string Weather)
+    int MinTime, int MaxTime, VistaWindow Window, string Weather, ushort EmoteId, VistaVolume Volume)
 {
     // Adventure ids run consecutively, including rows whose Level is unreadable. ARR and HW predate AdventureExPhase.
     public static int? NumberInExpansion(uint row, uint expansion, IReadOnlyDictionary<uint, uint> first)

@@ -11,7 +11,8 @@ public class VistaBookTests
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
     private static Vista Spot(uint id, int number = 1, bool needsFirst = false) => new(
         id, number, "A Realm Reborn", "Barracuda Piers", "Limsa Lominsa", 128, 27, new Vector3(1, 2, 3),
-        65698, "A Sight to Behold", needsFirst, "/lookout", 0, 0, new VistaWindow(0xffffff, []), "");
+        65698, "A Sight to Behold", needsFirst, "/lookout", 0, 0, new VistaWindow(0xffffff, []), "", 0,
+        VistaVolume.FromLevel(new Vector3(1, 2, 3), 0));
 
     [Theory]
     [InlineData(true, false, false, false, VistaState.Recorded)]

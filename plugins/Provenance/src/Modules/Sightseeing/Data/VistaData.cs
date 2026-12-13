@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Numerics;
 using Lumina.Excel.Sheets;
@@ -13,6 +15,23 @@ internal sealed record VistaData(IReadOnlyList<Vista> Spots, int Unavailable, (s
     // Game sheets, checked against all 340 rows in December 2026. AdventureExPhase starts at Stormblood.
     // The earlier unlocks are Quest SubCts817_00162 and HeaVny807_02107. See also
     // https://ffxiv.consolegameswiki.com/wiki/Sightseeing_Log#Unlock
+    /// <summary>The trigger volumes NavLab's vistatable read from the layout files (never read in game).</summary>
+    private static Dictionary<uint, VistaVolume> ShippedVolumes()
+    {
+        try
+        {
+            using var stream = typeof(VistaData).Assembly.GetManifestResourceStream("Provenance.Resources.vista-spots.json");
+            if (stream == null) return new();
+            using var reader = new StreamReader(stream);
+            return VistaVolumes.Parse(reader.ReadToEnd());
+        }
+        catch (Exception e)
+        {
+            Services.Log.Warning(e, "Sightseeing: couldn't read vista-spots.json");
+            return new();
+        }
+    }
+
     public static VistaData Read()
     {
         var adventures = Services.Data.GetExcelSheet<Adventure>();
@@ -25,6 +44,7 @@ internal sealed record VistaData(IReadOnlyList<Vista> Spots, int Unavailable, (s
         var name = Services.Data.GetExcelSheet<ENpcResident>().GetRowOrDefault(1009297)?.Singular.ExtractText();
         var place = Services.Data.GetExcelSheet<PlaceName>().GetRowOrDefault(53)?.Name.ExtractText();
         var missing = 0;
+        var volumes = ShippedVolumes();
         foreach (var row in adventures)
         {
             if (ReadSpot(row) is { } spot) spots.Add(spot);
@@ -64,7 +84,8 @@ internal sealed record VistaData(IReadOnlyList<Vista> Spots, int Unavailable, (s
             if (weather.Any(string.IsNullOrWhiteSpace)) return null;
             return new(row.RowId, number, expansion.Name.ExtractText(), row.Name.ExtractText(), zoneName,
                 zone.RowId, map.RowId, position, questId, quest.Name.ExtractText(), expansion.RowId == 0 && !row.Unknown1,
-                command, row.MinTime, row.MaxTime, window, string.Join(" / ", weather));
+                command, row.MinTime, row.MaxTime, window, string.Join(" / ", weather), (ushort)row.Emote.RowId,
+                volumes.TryGetValue(row.RowId, out var volume) ? volume : VistaVolume.FromLevel(position, level.Radius));
         }
     }
 }
