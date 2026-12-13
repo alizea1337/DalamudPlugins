@@ -129,11 +129,17 @@ internal sealed unsafe class VistaQuest
             End(L($"You were attacked, so “{q.Name}” stopped."), true);
             return;
         }
-        // Changing class and accepting happen where the character stands: moving it away is the player taking over.
-        if (phase is Phase.Class or Phase.Accept && Moved())
+        // Changing class and accepting happen where the character stands: moving it away is the player taking over. While the
+        // game holds the character (a talk, a cutscene, a loading screen) it may place it elsewhere: measured again afterwards.
+        if (phase is Phase.Class or Phase.Accept)
         {
-            End(L($"You moved, so “{q.Name}” stopped."), true);
-            return;
+            if (QuestSteps.Occupied || QuestSteps.InCutscene || QuestSteps.Loading) anchor = null;
+            else if (anchor == null) anchor = Services.Objects.LocalPlayer?.Position;
+            else if (Moved())
+            {
+                End(L($"You moved, so “{q.Name}” stopped."), true);
+                return;
+            }
         }
         switch (phase)
         {

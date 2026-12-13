@@ -36,7 +36,7 @@ public sealed class ClassReturn(uint job, int gearset, uint questJob, DateTime s
     public static readonly TimeSpan Settle = TimeSpan.FromSeconds(2.5);
     public const int MaxPresses = 3;
 
-    private DateTime pressedAt;
+    private DateTime pressedAt, start = started;
 
     /// <summary>The class (job) worn before the change.</summary>
     public uint Job { get; } = job;
@@ -47,6 +47,9 @@ public sealed class ClassReturn(uint job, int gearset, uint questJob, DateTime s
     public string Why { get; private set; } = "";
     /// <summary>The <see cref="ReturnDo.Tell"/> is because the gearset worn before is gone or now for another class.</summary>
     public bool GearsetGone { get; private set; }
+
+    /// <summary>The run is over and hands the class back: the wait for a safe moment starts now, not at the change.</summary>
+    public void HandedOver(DateTime now) => start = now;
 
     public void Pressed(DateTime now)
     {
@@ -67,7 +70,7 @@ public sealed class ClassReturn(uint job, int gearset, uint questJob, DateTime s
         }
         if (pressedAt != default && now - pressedAt < Settle) return ReturnDo.Wait;
         if (Presses >= MaxPresses) return Tell($"{Presses} changes didn't take");
-        if (now - started >= Limit) return Tell("no safe moment came");
+        if (now - start >= Limit) return Tell("no safe moment came");
         return v.Safe ? ReturnDo.Equip : ReturnDo.Wait;
     }
 

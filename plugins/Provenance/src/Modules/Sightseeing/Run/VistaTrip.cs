@@ -109,6 +109,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     private void TakeReturn()
     {
         if (unlock.TakeReturn() is not { } r) return;
+        r.HandedOver(DateTime.UtcNow);
         returning = r;
         returnCharacter = character;
         Note($"class to put back: {r.Job} by gearset {r.Gearset + 1}");

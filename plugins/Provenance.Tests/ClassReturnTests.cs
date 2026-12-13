@@ -54,6 +54,18 @@ public class ClassReturnTests
     }
 
     [Fact]
+    public void TheLimitRunsFromTheHandOverNotFromTheChange()
+    {
+        var r = Return();
+        r.HandedOver(T0.AddMinutes(10));
+        Assert.Equal(ReturnDo.Equip, r.Next(On(Paladin), T0.AddMinutes(11)));
+        var waiting = Return();
+        waiting.HandedOver(T0.AddMinutes(10));
+        Assert.Equal(ReturnDo.Wait, waiting.Next(On(Paladin, safe: false), T0.AddMinutes(10) + ClassReturn.Limit - TimeSpan.FromSeconds(1)));
+        Assert.Equal(ReturnDo.Tell, waiting.Next(On(Paladin, safe: false), T0.AddMinutes(10) + ClassReturn.Limit));
+    }
+
+    [Fact]
     public void ALostGearsetIsSaidSoTheMessageCanNameIt()
     {
         var lost = Return();
