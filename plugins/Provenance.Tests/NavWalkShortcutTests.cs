@@ -263,6 +263,10 @@ public class NavWalkShortcutTests
         var latest = FollowDuringTransfer(driver, request, phase);
         if (phase == TripPhase.Link)
         {
+            // A map requested on the approach must not claim the new goal
+            // if its tiles finally arrive while the link is in use.
+            var late = trip.ReleaseQuery(6.21);
+            Assert.False(driver.PlannedFor(late, TripPlan.Fail("old approach"), RoutePlanWindow.ForTrip(trip, 6.21), 6.25));
             Assert.Same(link, Step(6.3, entry).Take);
             driver.LinkTaken(6.4, exit);
         }

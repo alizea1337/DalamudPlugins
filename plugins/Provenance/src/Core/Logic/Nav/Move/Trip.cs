@@ -503,7 +503,8 @@ public sealed partial class Trip
     }
 
     internal void CancelQuery() => StandingQueryOwner = null;
-    internal bool OwnsQuery(TripRequest owner) => ReferenceEquals(owner, request) || ReferenceEquals(owner, StandingQueryOwner);
+    internal bool OwnsQuery(TripRequest owner) => !TargetMovedDuringTransfer
+        && (ReferenceEquals(owner, request) || ReferenceEquals(owner, StandingQueryOwner));
 
     internal void UpdatePlanningRequest(TripRequest updated, RoutePlanWindow? window = null)
     {
