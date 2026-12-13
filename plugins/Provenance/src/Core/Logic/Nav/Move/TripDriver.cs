@@ -151,6 +151,7 @@ public sealed class TripDriver
     // cannot extend the minute or move the area where the block applies.
     private const double ShortcutRetrySeconds = 60;
     private (Vector3 Goal, double At)? shortcutRetry;
+    private bool characterChanged;
     internal static bool RecentSnag(double at, double now) => now - at is >= 0 and <= ShortcutRetrySeconds;
     /// <summary>The last landing the game refused one of this driver's trips, its zone and when (null: none).</summary>
     private (Vector3 Spot, uint Zone, double At)? refused;
@@ -239,14 +240,21 @@ public sealed class TripDriver
 
         // The flag or search marker may be on another floor. Compare its
         // walkable destination once the map has supplied it, at query release.
-        bool StillApplies((Vector3 Goal, double At) snag) => zone == territory && character != 0 && character == this.character
-            && RecentSnag(snag.At, now)
-            && (r.Floor != RouteFloor.Exact && r.FloorHint == null || Vector3.Distance(snag.Goal, r.To) <= SameLeast);
+        bool StillApplies((Vector3 Goal, double At) snag, TripRequest goal)
+            => zone != 0 && zone == territory && character != 0 && character == this.character && RecentSnag(snag.At, now)
+                && (goal.Floor != RouteFloor.Exact && goal.FloorHint == null || Vector3.Distance(snag.Goal, goal.To) <= SameLeast);
 
         if (trip is { Over: false } running && zone == territory)
         {
-            // Even a repeated request that keeps the same plan can change its owner.
-            if (running.InheritedSnag is { } prior && !StillApplies(prior)) running.ForgetInheritedSnag();
+            // Same keeps the accepted destination. A change of character makes
+            // the whole trip unsuitable for passing a block to a later one.
+            (GoResult, TripRequest?) Reuse(GoResult result, TripRequest? plan = null)
+            {
+                characterChanged |= character != this.character;
+                var accepted = result == GoResult.Same ? running.Request : r;
+                if (running.InheritedSnag is { } prior && !StillApplies(prior, accepted)) running.ForgetInheritedSnag();
+                return (result, plan);
+            }
 
             var old = running.Request;
             var off = Vector3.Distance(old.To, r.To);
@@ -272,19 +280,19 @@ public sealed class TripDriver
                 if (window != running.InitialPlanWindow || off > sameWithin || floorChanged || waitingForMap && (off > 0 || old.Range != r.Range))
                 {
                     running.UpdatePlanningRequest(r, window);
-                    return (GoResult.Retargeted, running.InitialQueryOwner == null ? r : null);
+                    return Reuse(GoResult.Retargeted, running.InitialQueryOwner == null ? r : null);
                 }
             }
-            if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return (GoResult.Same, null);
+            if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return Reuse(GoResult.Same);
             // A deferred marker keeps its provisional position until the next query resolves the floor.
-            if (running.DeferForLanding(r)) return (GoResult.Retargeted, null);
+            if (running.DeferForLanding(r)) return Reuse(GoResult.Retargeted);
             if (sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
                 && off <= RetargetReach && running.Retarget(r.To, r.Range, r.Rise))
             {
                 var plan = running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving,
                     Floor = RouteFloor.Exact, FloorHint = null };
                 if (foundTarget) running.UpdatePlanningRequest(plan);
-                return (GoResult.Retargeted, plan);
+                return Reuse(GoResult.Retargeted, plan);
             }
         }
         if (!r.PreciseEnd && trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
@@ -294,8 +302,9 @@ public sealed class TripDriver
         Failure = null;
         ended = null;
         Short = null;
-        var snag = shortcutRetry is { } retry && StillApplies(retry) ? shortcutRetry : null;
+        var snag = shortcutRetry is { } retry && StillApplies(retry, r) ? shortcutRetry : null;
         shortcutRetry = null;
+        characterChanged = false;
         territory = zone;
         this.character = character;
         busySince = double.NaN;
@@ -470,7 +479,7 @@ public sealed class TripDriver
     /// </summary>
     private void Ended(Trip t, bool retryable = false)
     {
-        if (t.Ended is TripEnd.Failed or TripEnd.Replaced || retryable)
+        if (!characterChanged && (t.Ended is TripEnd.Failed or TripEnd.Replaced || retryable))
             shortcutRetry = t.ShortcutSnag;
         // Its ledge lines not yet said (a trip replaced or stopped mid-jump says how the jump ended there): said with the trip's end.
         while (t.TakeLedgeLine() is { } ledge) endedLedges.Add(ledge);

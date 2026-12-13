@@ -1152,17 +1152,45 @@ public class NavRiddenTurnTests
         Assert.Equal(skip, trip.Variation.SkipShortcuts);
     }
 
-    private static (TripDriver Driver, TripRequest Request, double Now, double SnagAt) DriverAtBlockedBend(ulong character = 1)
+    [Theory]
+    [InlineData(0, 133)]
+    [InlineData(2, 133)]
+    [InlineData(1, 0)]
+    public void ATripWithoutOneKnownOwnerAndZoneCannotHandOnItsOwnSnag(ulong repeatedBy, uint zone)
+    {
+        var (driver, request, now, _) = DriverAtBlockedBend(1, repeatedBy, zone);
+        driver.Stop(new NavFailure("busy", Retryable: true), now);
+        driver.Go(request, zone, now + 1, character: 1);
+        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+    }
+
+    [Fact]
+    public void AnIgnoredAdjustmentDoesNotMoveTheDestinationUsedToCheckAnInheritedBlock()
+    {
+        var (driver, request, now, _) = DriverAtBlockedBend();
+        driver.Stop(new NavFailure("busy", Retryable: true), now);
+        var retry = request with { To = request.To + .625f * Vector3.UnitX };
+        driver.Go(retry, 133, now + 1, character: 1);
+        var trip = driver.Trip!;
+        var adjustment = request with { To = request.To + Vector3.UnitX };
+        Assert.Equal(GoResult.Same, driver.Go(adjustment, 133, now + 2, character: 1).Result);
+        Assert.Equal(retry.To, trip.ReleaseQuery(now + 2).To);
+        Assert.True(trip.Variation.SkipShortcuts);
+    }
+
+    private static (TripDriver Driver, TripRequest Request, double Now, double SnagAt) DriverAtBlockedBend(
+        ulong character = 1, ulong? repeatedBy = null, uint zone = 133)
     {
         var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, false, 16);
         var driver = new TripDriver { Exact = true };
-        driver.Go(request, 133, 0, character: character);
+        driver.Go(request, zone, 0, character: character);
+        if (repeatedBy.HasValue) Assert.Equal(GoResult.Same, driver.Go(request, zone, 0, character: repeatedBy.Value).Result);
         driver.Planned(plan, 0);
         double? snagAt = null;
         for (var i = 0; i < 6 * 30; i++)
         {
             var sense = new TripSense(i / 30d, new(0, 0, MathF.Min(i * 16f / 30, 13)), 0, true, false, false, false);
-            var order = driver.Tick(new NavWorld(sense, 133));
+            var order = driver.Tick(new NavWorld(sense, zone));
             if (driver.Trip?.Variation.SkipShortcuts == true) snagAt ??= sense.Time;
             if (order.Plan is not { } retry) continue;
             Assert.True(driver.Trip!.Variation.SkipShortcuts);
