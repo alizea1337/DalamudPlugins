@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.45.0
+
+**Hunting and Sightseeing Logs, Grand Company choices, safer spending and interrupted orders**
+
+- **Spending.** Purchases stay within the gil limit you approved for the run, even when gil arrives from elsewhere. A purchase you already confirmed keeps its cost if the run is cancelled.
+- **Interrupted orders.** With Keep progress for review (Security) on, an interrupted order is saved for this character. Review what it bought, handed in and gained before you start it again with a fresh gil limit.
+- **Combined orders.** On Plan you can preview shared materials and combine compatible Make more requests from the order queue, then split them again. Each request keeps its own progress.
+- **Grand Company.** Choose which jobs to supply, starred requests and jobs that still earn EXP. The preview shows seal room and rewards that fit. Each delivery is confirmed once. Jobs that reach maximum level during preparation are listed and their items stay in your bags.
+- **Tribal quests.** Pause for rank quests stops between reports so you can take a rank quest. The quest itself stays manual.
+- **Hunting Log.** Track your Hunting Log, travel to a target, or hunt one eligible field target at a time. Dungeon and FATE targets stay manual.
+- **Sightseeing Log.** Track vistas with their time and weather windows and travel to them. Emotes and jumps stay manual.
+- **Timed nodes and fish.** Gathering and fishing windows use the game's server clock.
+- **Monster drops.** When one monster drops several items you need, Provenance hunts it instead of travelling to separate spots, if it is no harder than the original choice.
+- **Teleports.** When the game asks whether to pay with an Aetheryte Ticket, you choose. Provenance waits and does not start a second teleport while the question or a teleport is pending.
+- **Crafting.** A recipe finished before the run fails is always kept in History.
+
 ## 0.44.1
 
 **Pausing after the last craft no longer waits**
