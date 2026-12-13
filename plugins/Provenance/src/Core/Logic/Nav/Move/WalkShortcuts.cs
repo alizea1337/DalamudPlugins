@@ -279,31 +279,41 @@ internal static class WalkShortcuts
     {
         const float step = .5f;
         var pieces = (int)MathF.Ceiling(Vector3.Distance(from, to) / step);
-        // Skip isolated missing samples without drawing chords across them.
-        // After two misses the last height is too far back. Trace from the far end.
-        var gap = Trace(from, to, pieces);
-        if (gap < pieces) Trace(to, from, pieces - gap);
+        // A gap can leave the last height too far from a slope. Try the
+        // remaining stretch from the far end, at most once in each direction.
+        var reached = Trace(from, to, pieces);
+        if (reached < pieces) Trace(to, from, pieces - reached);
 
         int Trace(Vector3 start, Vector3 end, int stop)
         {
             var previous = start;
-            var missing = false;
+            var last = 0;
+            var rise = 0f;
             for (var i = 1; i < stop; i++)
             {
                 cancel.ThrowIfCancellationRequested();
-                var sample = Vector3.Lerp(start, end, i / (float)pieces) with { Y = previous.Y };
-                if (maps.WallDistance(sample, step) is not { } floor)
+                var sample = Vector3.Lerp(start, end, i / (float)pieces);
+                var steps = i - last;
+                // After a gap only resume on the same connected floor.
+                Vector3? Read(float height)
                 {
-                    if (missing) return i;
-                    missing = true;
-                    continue;
+                    if (maps.WallDistance(sample with { Y = height }, step) is not { } room) return null;
+                    return steps == 1 || maps.GroundTurnClear(previous, room.At) ? room.At : null;
                 }
-                if (!missing) lines.Add((previous, floor.At));
-                previous = floor.At;
-                missing = false;
+
+                // Use the last rise as a search hint on a slope. Leave gaps
+                // open even when the map confirms the floor beyond them.
+                var floor = Read(previous.Y);
+                if (floor == null && steps > 1 && rise != 0) floor = Read(previous.Y + rise * steps);
+                if (floor is not { } here) continue;
+                if (steps == 1) lines.Add((previous, here));
+                rise = (here.Y - previous.Y) / steps;
+                previous = here;
+                last = i;
             }
-            if (stop == pieces && !missing) lines.Add((previous, end));
-            return stop;
+            if (last != pieces - 1) return last;
+            lines.Add((previous, end));
+            return pieces;
         }
     }
 

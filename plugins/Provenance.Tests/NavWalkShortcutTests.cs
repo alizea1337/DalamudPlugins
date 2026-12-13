@@ -927,7 +927,17 @@ public class NavWalkShortcutTests
     [InlineData(-4, 8, 22)]
     [InlineData(4, 8, 8.5f)]
     [InlineData(-4, 8, 8.5f)]
-    public void ARejectedCurveReadDoesNotMoveTheSnagToAnotherDeckAtTheHeightOfTheEnds(float height, float missingZ = 0, float secondGap = 0)
+    [InlineData(4, 8, 22, 2)]
+    [InlineData(-4, 8, 22, 2)]
+    [InlineData(4, 8, 22, 3)]
+    [InlineData(-4, 8, 22, 3)]
+    [InlineData(9, 8, 22, 3)]
+    [InlineData(-9, 8, 22, 3)]
+    // At the next readable sample the other deck is closer to the last height than the slope.
+    [InlineData(4, 6.5f, 17.5f, 13)]
+    [InlineData(-4, 6.5f, 17.5f, 13)]
+    public void ARejectedCurveReadDoesNotMoveTheSnagToAnotherDeckAtTheHeightOfTheEnds(
+        float height, float missingZ = 0, float secondGap = 0, int missedSamples = 1)
     {
         var scene = new ZoneScene.Builder();
         var slope = scene.Mesh([new(0, -height / 2, 0), new(30, -height / 2, 0), new(30, height, 15), new(0, height, 15),
@@ -939,7 +949,7 @@ public class NavWalkShortcutTests
         {
             Given = new GroundPath(PathEnd.Complete, around),
             RejectCurves = true,
-            MissingFloor = p => MathF.Abs(p.Z - missingZ) < .1f || MathF.Abs(p.Z - secondGap) < .1f,
+            MissingFloor = p => InGap(p.Z, missingZ) || InGap(p.Z, secondGap),
         };
         var request = OnFoot(around[0], around[^1]);
         var plan = Plan(maps, request, TripVariation.ExactMode);
@@ -949,6 +959,8 @@ public class NavWalkShortcutTests
         Assert.True(MathF.Abs(post.Y - deck.Y) > PathFollower.FloorRise);
         Assert.True(BlockedByPost(request, plan, post));
         Assert.False(BlockedByPost(request, plan, deck));
+
+        bool InGap(float z, float start) => z > start - .1f && z < start + .5f * (missedSamples - 1) + .1f;
     }
 
     [Theory]
