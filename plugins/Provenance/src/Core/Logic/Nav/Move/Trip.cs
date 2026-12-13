@@ -1573,8 +1573,7 @@ public sealed partial class Trip
             {
                 // A shallow turn's apex can be past the first bend. Start before the follower
                 // passes it, allowing one stride, and stay inside the room the map checked.
-                var lead = MathF.Max(Across(f.Points[k.First], k.Apex) + f.Reach,
-                    RiddenTurn.Lead(k.Turn, least)) + rideSpeed * (float)LongestRidingFrame;
+                var lead = RiddenTurn.JoinedLead(f.Points, k, least, f.Reach) + rideSpeed * (float)LongestRidingFrame;
                 cut = MathF.Min(most, MathF.Max(cut, RiddenTurn.CutFor(k.Turn, lead)));
             }
             if (away > RiddenTurn.Lead(k.Turn, cut) + halfStep) return;

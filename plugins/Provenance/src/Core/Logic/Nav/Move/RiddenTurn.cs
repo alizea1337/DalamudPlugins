@@ -417,6 +417,23 @@ public static class RiddenTurn
         return (length, i);
     }
 
+    // Both pricing and steering count the ordinary sharp turns before a shortcut. Beyond
+    // the probe budget a joined turn still needs marking, but gets no room to turn in.
+    internal static (TurnCorner Bend, bool CanProbe)? NextSharp(IReadOnlyList<Vector3> points, IReadOnlySet<int> pinned,
+        ref int next, ref int budget)
+    {
+        while (next < points.Count - 1)
+        {
+            if (CornerAt(points, next++, pinned) is not { } k) continue;
+            next = k.Last + 1;
+            if (k.Turn <= SharpCorner) continue;
+            var probe = budget > 0 && k.Turn <= SharpestCurved;
+            if (probe) budget--;
+            return (k, probe);
+        }
+        return null;
+    }
+
     /// <summary>
     /// The room to turn in at each sharp corner of a ridden walk (by index): the deepest cut whose curve the map shows as a whole
     /// line on walkable ground (<see cref="ITripMaps.GroundCurve"/>, every shallower one too), plus <see cref="SafeCut"/>. Pinned
@@ -434,13 +451,12 @@ public static class RiddenTurn
         IReadOnlySet<int> pinned, float speed, ref int budget, CancellationToken cancel = default)
     {
         Dictionary<int, float>? room = null, swing = null;
-        for (var c = 1; c < points.Count - 1 && budget > 0; c++)
+        var next = 1;
+        while (budget > 0 && NextSharp(points, pinned, ref next, ref budget) is { } sharp)
         {
-            if (CornerAt(points, c, pinned) is not { } k) continue;
-            c = k.Last;
-            if (k.Turn <= SharpCorner || k.Turn > SharpestCurved) continue;
+            if (!sharp.CanProbe) continue;
+            var k = sharp.Bend;
             cancel.ThrowIfCancellationRequested();
-            budget--;
             var before = WayBefore(points, k, pinned);
             var after = WayAfter(points, k, pinned).Length;
             var (best, shown) = InsideRoom(maps, points, k, MathF.Min(before, after));
@@ -485,14 +501,19 @@ public static class RiddenTurn
         return (best, shown);
     }
 
+    // The turn needs to start before the follower passes the first bend of the group.
+    internal static float JoinedLead(IReadOnlyList<Vector3> points, TurnCorner k, float leastCut, float reach)
+        => MathF.Max(Flat(points[k.First] - k.Apex).Length() + reach, Lead(k.Turn, leastCut));
+
     // Price a shortcut on the raw line. Swinging out or taking a tighter, faster turn
     // can still save time once the final approach is known.
     internal static bool FitsMovingTurn(ITripMaps maps, IReadOnlyList<Vector3> points, TurnCorner k, float speed)
     {
-        if (k.Turn > SharpestCurved) return false;
-        var cut = LeastCut(k.Turn, speed);
+        var least = LeastCut(k.Turn, speed);
+        var lead = JoinedLead(points, k, least, PathFollower.DefaultReach);
+        var cut = MathF.Max(least, CutFor(k.Turn, lead));
         var available = MathF.Min(WayBefore(points, k, TripLeg.NoPins), WayAfter(points, k, TripLeg.NoPins).Length);
-        return Lead(k.Turn, cut) <= available && InsideRoom(maps, points, k, available, cut).Shown >= cut;
+        return lead <= available && InsideRoom(maps, points, k, available, cut).Shown >= cut;
     }
 
     /// <summary>

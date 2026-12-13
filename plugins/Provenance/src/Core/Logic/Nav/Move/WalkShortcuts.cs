@@ -104,12 +104,11 @@ internal static class WalkShortcuts
     private static float TurnSeconds(ITripMaps maps, IReadOnlyList<Vector3> points, IReadOnlySet<int> joins,
         float speed, CancellationToken cancel)
     {
-        var budget = RiddenTurn.MostCorners;
         var seconds = 0f;
-        foreach (var k in JoinedBends(points, joins))
+        foreach (var (k, canProbe) in JoinedBends(points, joins))
         {
             cancel.ThrowIfCancellationRequested();
-            if (budget-- > 0 && RiddenTurn.FitsMovingTurn(maps, points, k, speed)) continue;
+            if (canProbe && RiddenTurn.FitsMovingTurn(maps, points, k, speed)) continue;
             var slow = (k.Last - k.First) * PathFollower.DefaultReach;
             seconds += k.Turn / RiddenTurn.RateMost + slow / speed * (1f / Trip.CreepInput - 1);
         }
@@ -156,7 +155,7 @@ internal static class WalkShortcuts
     {
         if (joins.Count == 0) return TripLeg.NoPins;
         HashSet<int>? bends = null;
-        foreach (var k in JoinedBends(points, joins))
+        foreach (var (k, _) in JoinedBends(points, joins))
         {
             bends ??= [];
             for (var i = k.First + 1; i <= k.Last; i++) bends.Add(i);
@@ -164,16 +163,17 @@ internal static class WalkShortcuts
         return bends ?? TripLeg.NoPins;
     }
 
-    private static IEnumerable<TurnCorner> JoinedBends(IReadOnlyList<Vector3> points, IReadOnlySet<int> joins)
+    private static IEnumerable<(TurnCorner Bend, bool CanProbe)> JoinedBends(IReadOnlyList<Vector3> points, IReadOnlySet<int> joins)
     {
-        for (var c = 1; c < points.Count - 1; c++)
+        var next = 1;
+        var budget = RiddenTurn.MostCorners;
+        while (RiddenTurn.NextSharp(points, TripLeg.NoPins, ref next, ref budget) is { } sharp)
         {
-            if (RiddenTurn.CornerAt(points, c, TripLeg.NoPins) is not { } k) continue;
-            c = k.Last;
-            if (k.First == k.Last || k.Turn <= RiddenTurn.SharpCorner) continue;
+            var k = sharp.Bend;
+            if (k.First == k.Last) continue;
             var join = k.First;
             while (join <= k.Last && !joins.Contains(join)) join++;
-            if (join <= k.Last) yield return k;
+            if (join <= k.Last) yield return sharp;
         }
     }
 

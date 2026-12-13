@@ -78,6 +78,46 @@ public class NavWalkShortcutTests
         Assert.Equal(around, Assert.Single(Assert.Single(plan.Considered).Plan.Legs).Points);
     }
 
+    [Theory]
+    [InlineData(39, true)]
+    [InlineData(40, false)]
+    public void EarlierSharpTurnsUseUpTheProbeBudgetBeforeTheShortcut(int turns, bool cut)
+    {
+        var prefix = new List<Vector3> { Vector3.Zero };
+        for (var i = 0; i <= turns; i++)
+            prefix.Add(prefix[^1] - (i % 2 == 0 ? Vector3.UnitZ : Vector3.UnitX) * 20);
+        prefix.Reverse();
+        var join = new Vector3(0, 0, 15);
+        var bevel = join + Heading(38) * 0.5f;
+        Vector3[] around = [.. prefix, new(5, 0, 5), new(5, 0, 10), join, bevel, bevel + Heading(76) * 12];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [around[^5]],
+            Clear = (a, b) => !around.Contains(a) || !around.Contains(b) || a == Vector3.Zero && b == join,
+        };
+        var plan = WalkShortcuts.Apply(maps, PlainWalk(around), RouteKind.Ground, false, new TripVariation(1, true),
+            default, rideSpeed: 16);
+        Assert.Equal(cut ? around.Length - 2 : around.Length, Assert.Single(plan.Legs).Points.Count);
+    }
+
+    [Fact]
+    public void TooLittleRoomToTurnBeforeTheFirstBendCostsTimeEvenWithAnOpenExit()
+    {
+        // The two bends meet well after the first one. By the time the short exit permits
+        // a turn, the rider has reached the first bend and has to turn on the spot.
+        var join = new Vector3(0, 0, 15);
+        var bevel = join + Heading(21) * 2.4f;
+        Vector3[] around = [Vector3.Zero, new(2, 0, 5), new(2, 0, 10), join, bevel, bevel + Heading(42) * 0.4f];
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [around[1]],
+            Clear = (a, b) => !around.Contains(a) || !around.Contains(b) || a == Vector3.Zero && b == join,
+        };
+        var plan = WalkShortcuts.Apply(maps, PlainWalk(around), RouteKind.Ground, false, new TripVariation(1, true),
+            default, rideSpeed: 12);
+        Assert.Equal(around, Assert.Single(plan.Legs).Points);
+    }
+
     [Fact]
     public void ALongerDetourStillPaysForAStandingTurnInTheScoreAndTheChosenRide()
     {
