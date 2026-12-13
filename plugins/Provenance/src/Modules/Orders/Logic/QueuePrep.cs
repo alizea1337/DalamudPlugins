@@ -7,7 +7,6 @@ using Provenance.Core.Logic.Planning;
 namespace Provenance.Modules.Orders.Logic;
 
 /// <summary>Original requests remain separate for progress and for splitting the plan again.</summary>
-[Serializable]
 public sealed class PreparedOrders
 {
     public List<Order> Originals { get; set; } = new();
@@ -16,6 +15,14 @@ public sealed class PreparedOrders
 
     public bool Matches(Order order) => Originals is { Count: > 1 } && Combined?.Lines != null
         && Combined.PreparationId != null && Combined.PreparationId == order.PreparationId && QueuePrep.SameLines(Combined, order);
+
+    // Splitting puts the original lines back into the editor. A checkpoint needs its own copies.
+    internal PreparedOrders Copy() => new()
+    {
+        Combined = QueuePrep.Copy(Combined),
+        Originals = Originals.Select(QueuePrep.Copy).ToList(),
+        HqOnly = new(HqOnly),
+    };
 
     public Order? Undo(Order current, OrderQueue queue)
     {

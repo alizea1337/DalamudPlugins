@@ -46,6 +46,7 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     Dictionary<uint, int> Retainers, bool Saddlebag, uint Job, DateTime StartedUtc)
 {
     public Dictionary<uint, long> Timed { get; set; } = new();
+    public PreparedOrders? Prepared { get; set; }
 
     internal static Dictionary<uint, long> TimedFor(Order order, ulong character, Func<uint, bool> timed) =>
         order.Lines.Where(l => l.Quantity > 0).GroupBy(l => l.ItemId)
@@ -53,13 +54,16 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
             .ToDictionary(g => g.Key, g => g.Sum(l => (long)(l.TimedGathered?.GetValueOrDefault(character) ?? 0)));
 
     internal static OrderCheckpoint Capture(Order order, IReadOnlyDictionary<uint, int> all, IReadOnlyDictionary<uint, int> hq,
-        IReadOnlyDictionary<uint, int> retainers, bool saddlebag, uint job, DateTime startedUtc)
+        IReadOnlyDictionary<uint, int> retainers, bool saddlebag, uint job, DateTime startedUtc, PreparedOrders? prepared = null)
     {
-        var original = new Order { Name = order.Name, PreparationId = order.PreparationId, Lines = Favourites.CopyLines(order.Lines) };
+        var original = QueuePrep.Copy(order);
         var targets = original.Lines.Select(l => l.ItemId).Distinct().ToArray();
         Dictionary<uint, int> Counts(IReadOnlyDictionary<uint, int> values) =>
             targets.ToDictionary(id => id, id => values.GetValueOrDefault(id));
-        return new(original, Counts(all), Counts(hq), Counts(retainers), saddlebag, job, startedUtc);
+        return new(original, Counts(all), Counts(hq), Counts(retainers), saddlebag, job, startedUtc)
+        {
+            Prepared = prepared?.Matches(order) == true ? prepared.Copy() : null,
+        };
     }
 
     // Use the active order, including its per-character timed gathering progress. Never replace edits.
@@ -70,8 +74,12 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     // The checkpoint knows totals, not which lines earned them. Never invent missing slot credit.
     internal bool CanLoadOrder => Timed.Values.All(n => n == 0);
 
-    internal Order? LoadOrder() => CanLoadOrder
-        ? new Order { Name = Original.Name, Lines = Favourites.CopyLines(Original.Lines) } : null;
+    internal Order? LoadOrder(OrderQueue queue)
+    {
+        if (!CanLoadOrder) return null;
+        if (Prepared?.Matches(Original) == true) queue.Prepared = Prepared.Copy();
+        return QueuePrep.Copy(Original);
+    }
 
     internal RecoveredStock[] Compare(IReadOnlyDictionary<uint, int> all, IReadOnlyDictionary<uint, int> hq,
         IReadOnlyDictionary<uint, int> retainers, IReadOnlyDictionary<uint, int> counted, IReadOnlyDictionary<uint, int> countedHigh)

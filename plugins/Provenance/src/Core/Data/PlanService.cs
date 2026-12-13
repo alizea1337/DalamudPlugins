@@ -111,6 +111,9 @@ internal sealed class PlanService : IDisposable
 
     public Logic.Orders.Order Order => temporaryOrder ?? config().Order;
 
+    public Func<Logic.Orders.Order, bool>? CountOwnedTargets { private get; set; }
+    public bool CountFinishedTargets => CountOwnedTargets?.Invoke(Order) ?? config().Stock.CountFinishedItems;
+
     public int? QualityFor(uint recipeId) => exactQuality > 0 && exactRecipes is [var only] && only.RecipeId == recipeId ? exactQuality : null;
 
     public void PrepareRecipe(RecipeInfo recipe, int minimumQuality = 0)
@@ -504,8 +507,7 @@ internal sealed class PlanService : IDisposable
         var options = OptionsFor(catalog);
         if (temporaryOrder == null && order == config().Order)
         {
-            // A combined Make more order keeps this agreement after a pause or settings change.
-            options = options with { CountOwnedTargets = config().CountFinishedTargets() };
+            options = options with { CountOwnedTargets = CountFinishedTargets };
             if (Services.PlayerState.IsLoaded)
                 options = options with { TimedGatheringCharacter = Services.PlayerState.ContentId };
         }

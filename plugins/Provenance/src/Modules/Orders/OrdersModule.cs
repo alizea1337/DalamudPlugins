@@ -21,6 +21,7 @@ internal sealed class OrdersModule : IModule
     {
         this.core = core;
         Runs = new RunEngine(core, core.Angler);
+        core.Plans.CountOwnedTargets = order => core.Config.OrderQueue.CountFinished(order, core.Config.Stock.CountFinishedItems, Runs.Checkpoint);
         ReportSection = new OrdersReport(core, this);
         CompactView = new RunCompact(core, this);
     }

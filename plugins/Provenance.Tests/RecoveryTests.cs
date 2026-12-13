@@ -27,11 +27,17 @@ public sealed class RecoveryTests
         var config = new OrderSettings { Recovery = { Enabled = true } };
         var purchase = new PendingAction(ActionKind.Purchase, Bow, 3, 10, 8, 100, Gil: 400);
         Assert.True(config.Recovery.TryRecord(character, purchase));
-        config.Order.Add(Bow, 6, hq: false, source: SourcePreference.Gather);
+        config.Order.Add(TimedLog, 6, hq: false, source: SourcePreference.Gather);
+        config.Order.Add(Lumber, 2);
+        config.OrderQueue.Pending.Add(new Order { Name = "Another", Lines = [new(Lumber, 3)] });
+        var preview = QueuePrep.Preview(config.Order, config.OrderQueue, false,
+            o => Planner.Build(o, new FakeCatalog(), new Dictionary<uint, int>(), new PlannerOptions()))!;
+        config.Order = preview.Apply(config.Order, config.OrderQueue)!;
         config.Order.Lines[0].TimedGathered = new() { [character] = 3, [44] = 1 };
-        var saved = OrderCheckpoint.Capture(config.Order, new Dictionary<uint, int> { [Bow] = 7 },
-            new Dictionary<uint, int> { [Bow] = 4 }, new Dictionary<uint, int> { [Bow] = 2 }, true, 16, DateTime.UnixEpoch);
-        saved.Timed = OrderCheckpoint.TimedFor(config.Order, character, _ => true);
+        var saved = OrderCheckpoint.Capture(config.Order, new Dictionary<uint, int> { [Lumber] = 7 },
+            new Dictionary<uint, int> { [Lumber] = 4 }, new Dictionary<uint, int> { [Lumber] = 2 }, true, 16,
+            DateTime.UnixEpoch, config.OrderQueue.Prepared);
+        saved.Timed = OrderCheckpoint.TimedFor(config.Order, character, id => id == TimedLog);
         config.InterruptedOrders.Add(character, saved);
 
         var loaded = DalamudConfigJson.Reload(config);
@@ -40,13 +46,16 @@ public sealed class RecoveryTests
         Assert.Null(loaded.Recovery.For(44));
         var checkpoint = loaded.InterruptedOrders[character];
         Assert.True(checkpoint.Matches(loaded.Order));
-        Assert.Equal(7, checkpoint.All[Bow]);
-        Assert.Equal(4, checkpoint.Hq[Bow]);
-        Assert.Equal(2, checkpoint.Retainers[Bow]);
+        Assert.True(loaded.OrderQueue.Prepared!.Matches(loaded.Order));
+        Assert.True(checkpoint.Prepared!.Matches(loaded.Order));
+        Assert.Equal(Lumber, Assert.Single(loaded.OrderQueue.Prepared.HqOnly));
+        Assert.Equal(7, checkpoint.All[Lumber]);
+        Assert.Equal(4, checkpoint.Hq[Lumber]);
+        Assert.Equal(2, checkpoint.Retainers[Lumber]);
         Assert.True(checkpoint.Saddlebag);
         Assert.Equal(16u, checkpoint.Job);
         Assert.Equal(DateTime.UnixEpoch, checkpoint.StartedUtc);
-        Assert.Equal(3, checkpoint.Timed[Bow]);
+        Assert.Equal(3, checkpoint.Timed[TimedLog]);
         Assert.Equal(1, loaded.Order.Lines[0].TimedGathered![44]);
         Assert.Equal(3, loaded.Order.Lines[0].TimedGathered![character]);
     }
@@ -62,6 +71,9 @@ public sealed class RecoveryTests
         Assert.Equal("Old", loaded.Order.Name);
         Assert.Equal(3, Assert.Single(loaded.Order.Lines).Quantity);
         Assert.Equal("Next", Assert.Single(loaded.OrderQueue.Pending).Name);
+        Assert.Null(loaded.OrderQueue.Prepared);
+        Assert.Null(loaded.Order.PreparationId);
+        Assert.DoesNotContain("\"PreparationId\"", DalamudConfigJson.Write(loaded));
         Assert.False(loaded.Recovery.Enabled);
         Assert.Empty(loaded.Recovery.Pending);
         Assert.Empty(loaded.InterruptedOrders);
@@ -87,19 +99,36 @@ public sealed class RecoveryTests
     }
 
     [Fact]
+    public void An_older_combined_checkpoint_without_a_breakdown_still_requires_new_stock()
+    {
+        var empty = new Dictionary<uint, int>();
+        var original = new Order { Name = "A + B", PreparationId = "saved-batch", Lines = [new(Lumber, 5)] };
+        var saved = OrderCheckpoint.Capture(original, empty, empty, empty, false, 8, DateTime.UnixEpoch);
+        var queue = new OrderQueue();
+        var restored = saved.LoadOrder(queue)!;
+        Assert.Null(queue.Prepared);
+        Assert.True(saved.Matches(restored));
+        var options = new PlannerOptions { CountOwnedTargets = queue.CountFinished(restored, true, saved) };
+        Assert.Equal(5, Planner.Build(restored, new FakeCatalog(), new Dictionary<uint, int> { [Lumber] = 5 }, options)[Lumber]!.Crafts);
+        restored.PreparationId = null;
+        Assert.True(queue.CountFinished(restored, true, saved));
+    }
+
+    [Fact]
     public void Loading_a_checkpoint_gives_an_independent_order_and_never_recreates_missing_timed_credit()
     {
         var order = new Order { Name = "Imported" };
         order.Add(Bow, 6, 234, source: SourcePreference.Craft);
         var empty = new Dictionary<uint, int>();
         var saved = OrderCheckpoint.Capture(order, empty, empty, empty, false, 8, DateTime.UnixEpoch);
-        var loaded = saved.LoadOrder();
+        var queue = new OrderQueue();
+        var loaded = saved.LoadOrder(queue);
         Assert.NotNull(loaded);
         Assert.True(saved.Matches(loaded));
         loaded.Lines[0].Quantity++;
         Assert.Equal(6, saved.Original.Lines[0].Quantity);
         saved.Timed[Bow] = 3;
-        Assert.Null(saved.LoadOrder());
+        Assert.Null(saved.LoadOrder(queue));
     }
 
     [Theory]

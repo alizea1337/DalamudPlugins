@@ -56,8 +56,6 @@ internal sealed class StartChecks
     {
         var plan = plans.Plan;
         if (active) return L("A run is already going.");
-        if (plans == core.Plans && core.Config.Stock.CountFinishedItems && core.Config.OrderQueue.Prepared?.Matches(plans.Order) == true)
-            return L("Turn off counting finished items or split the combined order first.");
         if (core.Activities.Blocker(run, usesJournal: true) is { } busy) return busy;
         if (OtherPlugins.StartBlocker(Work) is { } inTheWay) return inTheWay;
         if (StartRules.OrderBlocker(plans.Catalog != null, plans.Order.IsEmpty, plan.CanStart, plans.Ready,

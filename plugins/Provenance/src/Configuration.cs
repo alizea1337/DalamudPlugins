@@ -20,7 +20,6 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Orders saved to use again (Browse, Favourites), newest first.</summary>
     public List<Modules.Orders.Logic.FavouriteOrder> Favourites { get; set; } = new();
     public StockSettings Stock { get; set; } = new();
-    internal bool CountFinishedTargets() => OrderQueue.CountFinished(Order, Stock.CountFinishedItems);
     public BuyingSettings Buying { get; set; } = new();
     public ImportSettings Import { get; set; } = new();
     public BrowseSettings Browse { get; set; } = new();

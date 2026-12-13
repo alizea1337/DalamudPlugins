@@ -4807,7 +4807,7 @@
  "Paused at the reward warning because it lists an unrecognised reward. Answer it, then resume.": "Bei der Belohnungswarnung pausiert, weil sie eine unbekannte Belohnung nennt. Beantworte sie und setze den Lauf fort.",
  "Paused at the reward warning because Company Seals would be lost. Answer it, then resume.": "Bei der Belohnungswarnung pausiert, weil Staatstaler verloren gehen würden. Beantworte sie und setze den Lauf fort.",
  "Paused at the reward warning because Allagan Tomestones would be lost. Answer it, then resume.": "Bei der Belohnungswarnung pausiert, weil Allagische Steine verloren gehen würden. Beantworte sie und setze den Lauf fort.",
- "Turn off counting finished items or split the combined order first.": "Schalte die Anrechnung fertiger Gegenstände aus oder trenne zuerst die Aufträge.",
+ "Combined orders always use Make more. Finished items you already had do not count.": "Kombinierte Aufträge verwenden immer „Mehr herstellen“. Bereits vorhandene fertige Gegenstände zählen nicht mit.",
  "Combined orders": "Zusammengelegte Aufträge",
  "{0}: {1:N0} of {2:N0} gained": "{0}: {1:N0} von {2:N0} erhalten",
  "Split orders": "Aufträge trennen",

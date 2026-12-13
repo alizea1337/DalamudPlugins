@@ -29,7 +29,13 @@ public sealed class OrderQueue
     public List<Order> Pending { get; set; } = new();
     public PreparedOrders? Prepared { get; set; }
 
-    public bool CountFinished(Order order, bool configured) => configured && Prepared?.Matches(order) != true;
+    public bool CountFinished(Order order, bool configured, OrderCheckpoint? saved = null)
+    {
+        if (!configured || order.PreparationId == null) return configured;
+        if (Prepared?.Combined?.PreparationId == order.PreparationId) return !Prepared.Matches(order);
+        // A previous version saved the combined order without its breakdown. It is still Make more.
+        return saved?.Matches(order) != true;
+    }
 
     public void Add(FavouriteOrder favourite)
     {

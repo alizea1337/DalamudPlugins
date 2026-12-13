@@ -30,7 +30,7 @@ internal sealed partial class RunEngine
         if (previous == null)
         {
             var saved = OrderCheckpoint.Capture(plans.Order, start.All, start.Hq, start.Retainers,
-                start.Saddlebag, GameState.CurrentJob, DateTime.UtcNow);
+                start.Saddlebag, GameState.CurrentJob, DateTime.UtcNow, core.Config.OrderQueue.Prepared);
             saved.Timed = CurrentTimed(owner);
             core.Config.InterruptedOrders[owner] = saved;
             core.Config.Save();
@@ -40,7 +40,7 @@ internal sealed partial class RunEngine
         return null;
     }
 
-    private Dictionary<uint, long> CurrentTimed(ulong owner) => core.Config.CountFinishedTargets()
+    private Dictionary<uint, long> CurrentTimed(ulong owner) => plans.CountFinishedTargets
         ? new() : OrderCheckpoint.TimedFor(plans.Order, owner, id => plans.Plan[id]?.Supply == Supply.GatherTimed);
 
     private void EndCheckpoint(bool problem)
@@ -70,7 +70,7 @@ internal sealed partial class RunEngine
         var countedHigh = new Dictionary<uint, int>();
         var counted = Stock.Snapshot(core.Config, countedHigh);
         return new(saved, saved.Compare(now.All, now.Hq, now.Retainers, counted, countedHigh), GameState.CurrentJob,
-            core.Config.Security.MaxGilPerRun, PlanService.SettingsOf(core.Config) with { CountFinishedItems = core.Config.CountFinishedTargets() },
+            core.Config.Security.MaxGilPerRun, PlanService.SettingsOf(core.Config) with { CountFinishedItems = plans.CountFinishedTargets },
             CurrentTimed(core.Recovery.Owner));
     }
 
@@ -79,14 +79,17 @@ internal sealed partial class RunEngine
 
     public void LoadOrder(OrderCheckpoint saved, OrderReplacement replacing)
     {
-        if (!CanEdit(saved) || !replacing.Matches(plans.Order) || saved.Matches(plans.Order)
-            || saved.LoadOrder() is not { } order) return;
+        if (!CanEdit(saved) || !replacing.Matches(plans.Order) || saved.Matches(plans.Order)) return;
         var previous = core.Config.Order;
+        var queue = core.Config.OrderQueue;
+        var previousBatch = queue.Prepared;
+        if (saved.LoadOrder(queue) is not { } order) return;
         core.Config.Order = order;
         try { core.Changed(); }
         catch
         {
             core.Config.Order = previous;
+            queue.Prepared = previousBatch;
             throw;
         }
         Review = null;

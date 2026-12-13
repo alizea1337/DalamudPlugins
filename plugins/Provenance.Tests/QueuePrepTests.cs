@@ -64,8 +64,7 @@ public sealed class QueuePrepTests
         var current = Want("A", Lumber, 3);
         var queue = new OrderQueue { Pending = [Want("B", Lumber, 2), Want("C", Lumber, 1)] };
         for (var i = 0; i < 2; i++) current = QueuePrep.Preview(current, queue, false, Build)!.Apply(current, queue)!;
-        var json = System.Text.Json.JsonSerializer.Serialize(queue);
-        var loaded = System.Text.Json.JsonSerializer.Deserialize<OrderQueue>(json)!;
+        var loaded = DalamudConfigJson.Reload(queue);
         var originals = loaded.Prepared!;
         Assert.Equal([(3L, 3L), (1L, 2L), (0L, 1L)], originals.Progress((_, _) => 4));
         Assert.Equal("A", originals.Undo(current, loaded)!.Name);
@@ -99,9 +98,34 @@ public sealed class QueuePrepTests
         Assert.True(queue.Prepared!.Matches(combined));
         Assert.False(queue.CountFinished(combined, true));
         Assert.True(queue.CountFinished(Want("Next delivery", Lumber, 5), true));
-        var reloaded = System.Text.Json.JsonSerializer.Deserialize<Order>(System.Text.Json.JsonSerializer.Serialize(combined))!;
+        var reloaded = DalamudConfigJson.Reload(combined);
         Assert.True(queue.Prepared.Matches(reloaded));
         Assert.Equal("A", queue.Prepared.Undo(reloaded, queue)!.Name);
+    }
+
+    [Fact]
+    public void Replacing_another_characters_order_restores_the_breakdown_without_changing_the_queue()
+    {
+        var first = Want("A", Lumber, 3);
+        var queue = new OrderQueue { Pending = [Want("B", Lumber, 2), Want("C", Ore, 4)] };
+        var combined = QueuePrep.Preview(first, queue, false, Build)!.Apply(first, queue)!;
+        var empty = new Dictionary<uint, int>();
+        var saved = OrderCheckpoint.Capture(combined, empty, empty, empty, false, 8, DateTime.UnixEpoch, queue.Prepared);
+        // Another character splits and edits the shared plan while the owner is away.
+        queue.Prepared!.Undo(combined, queue)!.Lines[0].Quantity = 99;
+        Assert.Equal("B", queue.TakeNext()!.Name);
+        var reload = DalamudConfigJson.Reload(saved);
+        var restored = reload.LoadOrder(queue)!;
+        Assert.True(reload.Matches(restored));
+        Assert.True(queue.Prepared!.Matches(restored));
+        Assert.False(queue.CountFinished(restored, true));
+        Assert.Equal("C", Assert.Single(queue.Pending).Name);
+        Assert.Equal([(3L, 3L), (1L, 2L)], queue.Prepared.Progress((_, hq) => hq ? 4 : 5));
+        var back = queue.Prepared.Undo(restored, queue)!;
+        Assert.Equal(3, Assert.Single(back.Lines).Quantity);
+        Assert.Equal(new[] { "B", "C" }, queue.Pending.Select(o => o.Name));
+        back.Lines[0].Quantity++;
+        Assert.Equal(3, reload.Prepared!.Originals[0].Lines[0].Quantity);
     }
 
     [Fact]

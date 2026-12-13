@@ -312,6 +312,8 @@ internal sealed partial class PlanPage : Page
             ImGui.PopStyleColor();
         }
         Ui.Tooltip(L("Rename the order"));
+        if (Config.Stock.CountFinishedItems && !Plans.CountFinishedTargets)
+            Ui.Wrapped(L("Combined orders always use Make more. Finished items you already had do not count."), Palette.Warn);
         DrawEstimateLine();
 
         var actions = ImGui.GetCursorScreenPos();
