@@ -380,17 +380,56 @@ public class JumpClimbTests
     }
 
     [Fact]
-    public void A_hop_that_lands_just_below_its_point_on_an_unmapped_roof_keeps_the_foothold_and_goes_on()
+    public void A_hop_that_lands_just_below_its_point_on_an_unmapped_roof_walks_the_rest_and_goes_on()
     {
-        // Seen in game: a standing hop onto a sloping roof came down 0.21 across and 0.14 below its recorded point, where
-        // there's no floor map to walk the rest. Counted as a miss, the climb had no way back and gave up.
+        // Seen in game: a standing hop onto a sloping roof came down 0.21 across and 0.14 below its recorded point, where the
+        // rays see no floor. Counted as a miss, the climb had no way back; kept where it landed, the next standing hop, timed
+        // from the point, came down short.
         var route = new JumpRoute([Walk(0, 0, 0), Jump(1.5f, 0.14f, 0, 0f), Jump(3, 0.14f, 0, 0f)], Recorded: true);
         var sim = new Sim(Vector3.Zero) { Stand = new Vector3(9, 0, 0), AirVelocity = new Vector3(1.86f, 0, 0) };
         var (_, lines) = Run(route, sim, new Ground { Walk = JumpFloorPath.Unavailable }, frames: 60 * 5);
         Assert.Contains(lines, l => l.StartsWith("jump leg 2/3: Touchdown"));
-        Assert.Contains(lines, l => l.Contains("leg 2: landing correction blocked (Unavailable); keeping the foothold"));
+        Assert.Contains(lines, l => l.StartsWith("leg 2: no floor seen under the landing (Unavailable); walking the 0.17 to the point"));
+        Assert.Contains(lines, l => l.StartsWith("leg 2 align: reached"));
         Assert.DoesNotContain(lines, l => l.StartsWith("leg 2/3 missed"));
         Assert.Contains(lines, l => l.StartsWith("jump leg 3/3"));
+    }
+
+    [Fact]
+    public void A_hop_whose_walk_to_its_point_on_an_unmapped_roof_gets_nowhere_keeps_the_foothold()
+    {
+        var route = new JumpRoute([Walk(0, 0, 0), Jump(1.5f, 0.14f, 0, 0f), Jump(3, 0.14f, 0, 0f)], Recorded: true);
+        var sim = new Sim(Vector3.Zero) { Stand = new Vector3(9, 0, 0), AirVelocity = new Vector3(1.86f, 0, 0) };
+        var climb = new JumpClimb(route, new Ground { Walk = JumpFloorPath.Unavailable }, sim.Stand);
+        var lines = new List<string>();
+        climb.Start(0, sim.T);
+        for (var i = 0; i < 60 * 30 && !climb.Finished; i++)
+        {
+            sim.Apply(climb.Next(sim.Seen), climb);
+            while (climb.TakeLine() is { } line)
+            {
+                lines.Add(line);
+                // The roof won't let the character up the last bit; free again for the next hop.
+                if (line.StartsWith("leg 2: no floor seen")) sim.Stuck = true;
+                if (line.StartsWith("leg 2: keeping")) sim.Stuck = false;
+            }
+        }
+        Assert.Contains(lines, l => l.StartsWith("leg 2 align: MISSED"));
+        Assert.Contains(lines, l => l == "leg 2: keeping the foothold");
+        Assert.DoesNotContain(lines, l => l.StartsWith("leg 2/3 missed"));
+        Assert.Contains(lines, l => l.StartsWith("jump leg 3/3"));
+    }
+
+    [Fact]
+    public void A_hop_that_lands_above_its_point_on_an_unmapped_roof_doesnt_walk_down_to_it()
+    {
+        // Downhill over a floor the rays can't see could go over the roof's edge before the guard notices.
+        var route = new JumpRoute([Walk(0, 0, 0), Jump(1.5f, -0.14f, 0, 0f), Jump(3, -0.14f, 0, 0f)], Recorded: true);
+        var sim = new Sim(Vector3.Zero) { Stand = new Vector3(9, 0, 0), AirVelocity = new Vector3(1.86f, 0, 0) };
+        var (_, lines) = Run(route, sim, new Ground { Walk = JumpFloorPath.Unavailable }, frames: 60 * 5);
+        Assert.Contains(lines, l => l.StartsWith("jump leg 2/3: Touchdown"));
+        Assert.DoesNotContain(lines, l => l.StartsWith("leg 2: no floor seen"));
+        Assert.Contains(lines, l => l.StartsWith("leg 2: landing correction blocked (Unavailable)"));
     }
 
     [Fact]

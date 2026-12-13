@@ -110,6 +110,8 @@ internal sealed class JumpClimb
     private double stallSince;
     private string walkWhat = "";
     private Func<JumpSeen, bool, JumpOrder>? walkedThen;
+    // Whether the character came to rest after the last walk (a walk's caller sees only whether it reached its point).
+    private bool walkSettled;
 
     // Jumping.
     private JumpStep step;
@@ -475,14 +477,28 @@ internal sealed class JumpClimb
         if (JumpPosition.NeedsLandingAlignment(s.Position, step.Point, route.Recorded, nextStep, step.LandingTolerance))
         {
             var floor = ground.InspectWalk(s.Position, step.Point);
+            var tolerance = step.LandingTolerance;
             if (!JumpLanding.CanCorrect(s.Position, step.Point, route.Recorded, floor))
             {
-                // Settled just off the point where no floor map shows the rest (a hop onto a sloping roof): stand there and go on.
-                var keep = floor != JumpFloorPath.Blocked && JumpLanding.CloseFoothold(s.Position, step.Point);
-                Note($"leg {leg + 1}: landing correction blocked ({floor}); {(keep ? "keeping the foothold" : "too far off the point")}");
-                return LegDone(s, keep);
+                // Only up to the point: a walk down an unseen roof could go over its edge before the guard notices the drop.
+                if (floor == JumpFloorPath.Blocked || !JumpLanding.CloseFoothold(s.Position, step.Point) || s.Position.Y > step.Point.Y)
+                {
+                    Note($"leg {leg + 1}: landing correction blocked ({floor})");
+                    return LegDone(s, false);
+                }
+                // Touched down just off the point where the rays see no floor (a hop onto a sloping roof): the next standing hop
+                // is timed from the point, so walk the rest, guarded against a fall; if that fails, stand where it landed.
+                Note($"leg {leg + 1}: no floor seen under the landing ({floor}); walking the {JumpPosition.Across(s.Position, step.Point):0.00} to the point");
+                var point = step.Point;
+                return Walk(s, $"leg {leg + 1} align", point, MathF.Min(route.ArriveMeters, tolerance * 0.75f), tolerance, true,
+                    new JumpCorrectionGuard(s.Position, point), null, LegLimit, (t, ok) =>
+                    {
+                        if (ok) return LegDone(t, true);
+                        var keep = walkSettled && !walkLost && !t.Airborne && JumpLanding.CloseFoothold(t.Position, point);
+                        Note($"leg {leg + 1}: {(keep ? "keeping the foothold" : "lost the foothold")}");
+                        return LegDone(t, keep);
+                    });
             }
-            var tolerance = step.LandingTolerance;
             return Walk(s, $"leg {leg + 1} align", step.Point, MathF.Min(route.ArriveMeters, tolerance * 0.75f), tolerance, true,
                 new JumpCorrectionGuard(s.Position, step.Point), null, LegLimit, LegDone);
         }
@@ -723,6 +739,7 @@ internal sealed class JumpClimb
         var then = walkedThen!;
         return Settle(s, (t, grounded) =>
         {
+            walkSettled = grounded;
             var reached = completed && grounded && !lost && !t.Airborne && (into ? t.Inside : JumpPosition.OnPoint(t.Position, walkTo, walkLanding));
             Note($"{walkWhat}: {(reached ? "reached" : "MISSED")}, {JumpPosition.Across(t.Position, walkTo):0.00} across {t.Position.Y - walkTo.Y:+0.00;-0.00} high"
                 + (lost ? "; stopped on losing the footing" : completed ? "" : "; ran out of time"));
