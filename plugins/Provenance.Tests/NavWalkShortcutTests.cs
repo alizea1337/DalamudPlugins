@@ -649,14 +649,45 @@ public class NavWalkShortcutTests
         DriverOrder AtEnd(double time) => driver.Tick(new NavWorld(new TripSense { Time = time, Position = retry.To }, 133));
     }
 
-    [Fact]
-    public void ANewSearchFromTheOldEndpointCanAdvanceTowardsAMovingTarget()
+    private static (TripDriver Driver, Trip Trip, TripRequest Retry) WalkingAfterThePost()
     {
         var (driver, request, _) = WalkIntoPost(222);
         var trip = driver.Trip!;
         var retry = driver.Tick(AtPost(5)).Plan!;
         driver.Planned(PlainWalk([retry.From, retry.To]), 5.1);
-        var target = request with { To = request.To + 10 * Vector3.UnitZ };
+        return (driver, trip, retry);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMatchingTargetCannotSendTheWalkerBackToAnOldDeparture(bool movedBack)
+    {
+        var (driver, trip, retry) = WalkingAfterThePost();
+        var target = retry with { To = retry.To + 4 * Vector3.UnitX };
+        Assert.NotNull(driver.Go(target, 133, 5.2, character: 1).Plan);
+        var owner = trip.ReleaseQuery(5.2);
+        if (movedBack)
+        {
+            Assert.Null(driver.Go(target with { To = target.To + 4 * Vector3.UnitX }, 133, 5.3, character: 1).Plan);
+            Assert.Null(driver.Go(target, 133, 5.4, character: 1).Plan);
+        }
+        var end = new TripSense { Time = 10, Position = retry.To };
+        Assert.Null(driver.Tick(new NavWorld(end, 133)).Plan);
+        var stale = PlainWalk([retry.From, retry.From + 4 * Vector3.UnitX, target.To]);
+        var window = RoutePlanWindow.ForTrip(trip, 5.2);
+        Assert.False(driver.PlannedFor(owner, stale, window, 10.1, out var next, inAir: false));
+        Assert.Equal(target.To, next!.To);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.True(driver.PlannedFor(trip.ReleaseQuery(10.2), PlainWalk([end.Position, target.To]), window, 10.3));
+        Assert.Equal(target.To, trip.WayEnd);
+    }
+
+    [Fact]
+    public void ANewSearchFromTheOldEndpointCanAdvanceTowardsAMovingTarget()
+    {
+        var (driver, trip, retry) = WalkingAfterThePost();
+        var target = retry with { To = retry.To + 10 * Vector3.UnitZ };
         Assert.NotNull(driver.Go(target, 133, 5.2, character: 1).Plan);
         trip.QueueQuery();
         var end = new TripSense { Time = 10, Position = retry.To };
@@ -672,14 +703,13 @@ public class NavWalkShortcutTests
         Assert.True(driver.Tick(new NavWorld(end with { Time = 10.4 }, 133)).Move);
     }
 
-    [Fact]
-    public void AnObsoleteFollowUpCannotTurnBackAtTheOldEndOrRenewTheSearchDeadline()
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(.4f, .5f)]
+    public void AnObsoleteFollowUpCannotTurnBackAtTheOldEndOrRenewTheSearchDeadline(float x, float y)
     {
-        var (driver, request, _) = WalkIntoPost(222);
-        var trip = driver.Trip!;
-        var retry = driver.Tick(AtPost(5)).Plan!;
-        driver.Planned(PlainWalk([retry.From, retry.To]), 5.1);
-        var target = request with { To = request.To + 4 * Vector3.UnitX };
+        var (driver, trip, retry) = WalkingAfterThePost();
+        var target = retry with { To = retry.To + 4 * Vector3.UnitX };
         Assert.NotNull(driver.Go(target, 133, 5.2, character: 1).Plan);
         var window = RoutePlanWindow.ForTrip(trip, 5.2);
         var old = trip.ReleaseQuery(5.2);
@@ -696,7 +726,7 @@ public class NavWalkShortcutTests
             var owner = trip.ReleaseQuery(second);
             target = target with { To = retry.To + (second % 2 == 0 ? 8 : 4) * Vector3.UnitX };
             Assert.Null(driver.Go(target, 133, second + .1, character: 1).Plan);
-            Assert.False(driver.PlannedFor(owner, PlainWalk([retry.To, retry.To]), window, second + .2,
+            Assert.False(driver.PlannedFor(owner, PlainWalk([retry.To, retry.To + new Vector3(x, y, 0)]), window, second + .2,
                 out var reaim, inAir: false));
             if (!window.CanRetry(second + .2))
             {
@@ -716,11 +746,8 @@ public class NavWalkShortcutTests
     [InlineData(false)]
     public void DroppingTheOnlySearchAtTheOldEndAsksAgainOnTheNextFrame(bool released)
     {
-        var (driver, request, _) = WalkIntoPost(222);
-        var trip = driver.Trip!;
-        var retry = driver.Tick(AtPost(5)).Plan!;
-        driver.Planned(PlainWalk([retry.From, retry.To]), 5.1);
-        var latest = request with { To = request.To + 4 * Vector3.UnitX };
+        var (driver, trip, retry) = WalkingAfterThePost();
+        var latest = retry with { To = retry.To + 4 * Vector3.UnitX };
         Assert.NotNull(driver.Go(latest, 133, 5.2, character: 1).Plan);
         trip.QueueQuery();
         var dropped = released ? trip.ReleaseQuery(5.3) : null;

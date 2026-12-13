@@ -364,17 +364,21 @@ public sealed class TripDriver
             PlanningExpired(now, window);
             return false;
         }
-        if (!ReferenceEquals(current.Request, owner) && !ReachesLatest(plan, current.Request))
+        var oldGoal = !ReferenceEquals(current.Request, owner) && !ReachesLatest(plan, current.Request);
+        // A follow-up can finish at the old endpoint. Even a matching goal
+        // does not make the route from the previous departure safe here.
+        var leftStart = current.FollowingPreviousRoute && current.Phase == TripPhase.Replanning
+            && lastPosition is { } here && plan.Legs is [{ Kind: LegKind.Walk, Points: [var start, ..] }, ..]
+            && !PathFollower.NearGround(here, start, PathFollower.DefaultReach);
+        if (leftStart || oldGoal && (current.FollowingPreviousRoute || !UsefulApproach(plan, owner)))
         {
-            // A follow-up may finish during a step aside or after the old route
-            // ends. Its approach still starts behind us. Keep the same deadline.
-            if (current.FollowingPreviousRoute || !UsefulApproach(plan, owner))
-            {
-                current.CancelQuery();
-                if (window.CanRetry(now)) reaim = current.Request;
-                else PlanningExpired(now, window);
-                return false;
-            }
+            current.CancelQuery();
+            if (window.CanRetry(now)) reaim = current.Request;
+            else PlanningExpired(now, window);
+            return false;
+        }
+        if (oldGoal)
+        {
             var replanning = current.Phase == TripPhase.Replanning;
             reaim = current.Request;
             current.UpdatePlanningRequest(owner);
@@ -398,8 +402,15 @@ public sealed class TripDriver
     private static bool UsefulApproach(TripPlan plan, TripRequest owner)
     {
         if (plan.Failure != null || plan.Legs.Count == 0 || plan.Legs[^1].Points.Count == 0) return false;
-        if (plan.Legs is [{ Kind: LegKind.Walk or LegKind.Fly, Length: <= Trip.EndArrive }]) return false;
-        return !owner.PreciseEnd || PathFollower.AtStandingPosition(plan.Legs[^1].Points[^1], owner.To, owner.Range);
+        var end = plan.Legs[^1].Points[^1];
+        if (plan.Legs.Count == 1)
+        {
+            var leg = plan.Legs[0];
+            var start = leg.Points[0];
+            if (leg.Kind == LegKind.Walk && PathFollower.NearGround(start, end, Trip.EndArrive)) return false;
+            if (leg.Kind == LegKind.Fly && Vector3.Distance(start, end) <= Trip.EndArrive) return false;
+        }
+        return !owner.PreciseEnd || PathFollower.AtStandingPosition(end, owner.To, owner.Range);
     }
 
     internal static bool ReachesLatest(TripPlan plan, TripRequest latest)

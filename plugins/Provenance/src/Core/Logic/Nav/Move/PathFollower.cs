@@ -239,7 +239,7 @@ public sealed class PathFollower
     private bool Near(Vector3 a, Vector3 b, float range)
         => flying ? Vector3.Distance(a, b) <= range : NearGround(a, b, range);
 
-    private static bool NearGround(Vector3 a, Vector3 b, float range)
+    internal static bool NearGround(Vector3 a, Vector3 b, float range)
         => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z)) <= range && MathF.Abs(a.Y - b.Y) <= MathF.Max(FloorRise, range);
 
     private const float StandingFloor = 0.5f;
