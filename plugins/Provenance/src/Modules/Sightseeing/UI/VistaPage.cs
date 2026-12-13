@@ -70,11 +70,27 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
         ImGui.Dummy(new Vector2(0, 4 * Ui.S));
         var finish = Config.Sightseeing.FinishVistas;
         if (Ui.Checkbox(L("Use the emote at the vista"), ref finish,
-                L("Steps into the spot, waits for the time and weather, and uses the emote once, with one more try if the log misses it. Jump puzzles and ledges stay with you."),
+                L("Steps into the spot, waits for the time and weather, and uses the emote once, with one more try if the log misses it. Ledges stay with you."),
                 enabled: !trip.Active))
         {
             Config.Sightseeing.FinishVistas = finish;
             Config.Save();
+        }
+        using (var drawn = Ui.Reveal(Config.Sightseeing.FinishVistas, Ui.Last))
+        {
+            if (drawn)
+            {
+                ImGui.Dummy(new Vector2(0, 2 * Ui.S));
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * Ui.S);
+                var climb = Config.Sightseeing.ClimbJumpPuzzles;
+                if (Ui.Checkbox(L("Climb jump puzzles"), ref climb,
+                        L("Climbs the four jump puzzles Provenance has a recorded route for, jump by jump. A missed jump is tried again a few times; after that the climb is left to you. The other puzzles stay with you."),
+                        enabled: !trip.Active))
+                {
+                    Config.Sightseeing.ClimbJumpPuzzles = climb;
+                    Config.Save();
+                }
+            }
         }
         ImGui.Dummy(new Vector2(0, 4 * Ui.S));
         var filters = new[] { L("Missing"), L("Ready now"), L("Recorded") };

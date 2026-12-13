@@ -8,4 +8,7 @@ public sealed class SightseeingSettings
 {
     /// <summary>At the vista, step into the spot, wait for the time and weather, and use the emote once (plus one retry).</summary>
     public bool FinishVistas { get; set; } = true;
+
+    /// <summary>With <see cref="FinishVistas"/> on, climb the jump puzzles Provenance has a recorded route for.</summary>
+    public bool ClimbJumpPuzzles { get; set; } = true;
 }

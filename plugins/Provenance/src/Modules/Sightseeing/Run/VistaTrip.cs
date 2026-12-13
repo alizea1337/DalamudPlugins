@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core;
@@ -12,8 +13,10 @@ namespace Provenance.Modules.Sightseeing.Run;
 
 /// <summary>
 /// One chosen approach. With <see cref="SightseeingSettings.FinishVistas"/> on, the trip then steps into the vista's volume,
-/// waits for the time and weather and uses the emote (<see cref="VistaVisit"/>); the game alone credits the vista. Ledges and
-/// jump puzzles it can't walk into are left to the player.
+/// waits for the time and weather and uses the emote (<see cref="VistaVisit"/>); the game alone credits the vista. A jump puzzle
+/// with a recorded route (<see cref="JumpRoutes"/>) is climbed first, with <see cref="SightseeingSettings.ClimbJumpPuzzles"/> on: the
+/// trip travels to the route's entrance and <see cref="JumpClimb"/> steers each step through the navigator's direct drive. Ledges
+/// and the puzzles without a route are left to the player.
 /// </summary>
 internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActivity
 {
@@ -27,6 +30,12 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     private Vector3 still;
     private DateTime movedAt;
     private Lumina.Excel.Sheets.Adventure? row;
+    private static readonly Stopwatch Clock = Stopwatch.StartNew();
+    private readonly JumpGround ground = new();
+    private JumpRoute? route;
+    // The climb under way, or the one waiting while the trip takes the character back to the entrance.
+    private JumpClimb? climb, paused;
+    private bool climbed;
 
     public string Name => "sightseeing";
     public string BusyMessage => L("Stop the sightseeing trip first.");
@@ -58,6 +67,10 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         wasOpen = entry.ReadyNow;
         target = entry.Spot;
         visit = null;
+        var sightseeing = core.Config.Sightseeing;
+        route = sightseeing.FinishVistas && sightseeing.ClimbJumpPuzzles ? JumpRoutes.For(spot.Id) : null;
+        climb = paused = null;
+        climbed = false;
         Failed = false;
         Status = L($"On the way to {spot.Name}");
         Note(Status);
@@ -98,11 +111,32 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             wasOpen = open;
             checkedAt = now;
         }
+        if (climb != null)
+        {
+            Climb(spot);
+            return;
+        }
         if (trip.Current == Travel.State.Idle)
         {
-            // Aim for the game's Level point with a little room to stop, never a guessed landing or a jump.
-            var p = spot.Position;
-            trip.GoTo(spot.Name, spot.Territory, new Vector2(p.X, p.Z), 5, null, p.Y, useSavedLanding: false);
+            if (route is { } r && !climbed && OnTheWayUp(spot, r)) return;
+            if (route != null && climbed)
+            {
+                // At the top (or already in the spot) without travelling: never ask for a trip from a roof.
+                Visit(spot);
+                return;
+            }
+            if (route is { } climbing && !climbed)
+            {
+                // A climb starts at its entrance, on foot: the first step walks straight onto it.
+                var e = climbing.Entrance;
+                trip.GoTo(spot.Name, spot.Territory, new Vector2(e.X, e.Z), 2, null, e.Y, useSavedLanding: false);
+            }
+            else
+            {
+                // Aim for the game's Level point with a little room to stop, never a guessed landing or a jump.
+                var p = spot.Position;
+                trip.GoTo(spot.Name, spot.Territory, new Vector2(p.X, p.Z), 5, null, p.Y, useSavedLanding: false);
+            }
         }
         trip.Tick();
         if (!trip.Done)
@@ -112,7 +146,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         }
         if (trip.Current == Travel.State.Failed)
         {
-            Stop(trip.Failure ?? L("Could not reach the vista. Use the map to finish on foot."), true);
+            Stop(route == null && JumpRoutes.NeedsPuzzle(spot.Id) ? PuzzleLeftToYou(spot)
+                : trip.Failure ?? L("Could not reach the vista. Use the map to finish on foot."), true);
             return;
         }
         if (!core.Config.Sightseeing.FinishVistas)
@@ -121,8 +156,110 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             Echo.Print(Status);
             return;
         }
+        if (route is { } up && !climbed)
+        {
+            BeginClimb(spot, up, 0);
+            return;
+        }
         Visit(spot);
     }
+
+    private static double Seconds => Clock.Elapsed.TotalSeconds;
+
+    /// <summary>
+    /// Before travelling: already in the vista's spot (the visit does the rest), or already standing on the route (a trip started
+    /// part of the way up) climbs on from there. Never from a ledge it merely stands near.
+    /// </summary>
+    private bool OnTheWayUp(Vista spot, JumpRoute r)
+    {
+        if (Services.ClientState.TerritoryType != spot.Territory || Services.Objects.LocalPlayer is not { } me) return false;
+        if (spot.Volume.Contains(me.Position))
+        {
+            climbed = true;
+            return false;
+        }
+        var leg = JumpClimb.StandingLeg(r, ground, me.Position, JumpBody.Airborne());
+        if (leg <= 0) return false;
+        BeginClimb(spot, r, leg);
+        return true;
+    }
+
+    private void BeginClimb(Vista spot, JumpRoute r, int leg)
+    {
+        if (paused is { } waiting)
+        {
+            climb = waiting;
+            paused = null;
+            climb.ResumeAtEntrance();
+        }
+        else
+        {
+            climb = new JumpClimb(r, ground, spot.Volume.Stand(spot.Position));
+            climb.Start(leg, Seconds);
+        }
+        // The climb has its own bound; the trip's limit must not run out on a roof.
+        var until = DateTime.UtcNow + JumpClimb.Limit + TimeSpan.FromMinutes(3);
+        if (until > deadline) deadline = until;
+        Note($"vista {spot.Id}: climbing the jump route from leg {climb.Leg + 1}/{r.Length}");
+    }
+
+    /// <summary>A frame of the climb: everything read fresh; the drive is asked for again or let go every frame.</summary>
+    private void Climb(Vista spot)
+    {
+        if (Services.Objects.LocalPlayer is not { } me || climb == null) return;
+        if (Services.ClientState.TerritoryType != spot.Territory)
+        {
+            Stop(L($"You left {spot.Name}. Start the trip again when you want to record it."), true);
+            return;
+        }
+        var c = Services.Condition;
+        var order = climb.Next(new JumpSeen(me.Position, JumpBody.Airborne(), Seconds, c[ConditionFlag.Mounted] || c[ConditionFlag.InFlight],
+            JumpBody.SpeedBuff(), spot.Volume.Contains(me.Position)));
+        if (order.Dismount) Travel.GetOff();
+        if (order.Move == JumpMove.None) Navigator.Release();
+        else if (!Navigator.Drive(order.Heading, order.Move == JumpMove.Walk))
+        {
+            Stop(Navigator.CantMove ?? L($"You moved the character, so the climb to {spot.Name} stopped."), true);
+            return;
+        }
+        if (order.PressJump) climb.Pressed(Navigator.Jump());
+        while (climb.TakeLine() is { } line) Note($"vista {spot.Id}: {line}");
+        if (climb.TakeSlowWarning())
+            Echo.Print(L("Jumps are timed to whole frames: below about 40 frames a second they miss more often. A higher frame rate, or no frame limit while climbing, helps."));
+        Status = L($"Climbing to {spot.Name}: step {Math.Min(climb.Leg + 1, climb.Route.Length)} of {climb.Route.Length}");
+        if (!climb.Finished) return;
+        Navigator.Release();
+        switch (climb.End)
+        {
+            case JumpEnd.Top:
+                climbed = true;
+                climb = null;
+                break;
+            case JumpEnd.NeedsEntrance:
+                // Back at street level with no way onto the route: the trip takes the character to the entrance, once.
+                paused = climb;
+                climb = null;
+                trip.Cancel();
+                Status = L($"Going back to the start of the climb to {spot.Name}");
+                break;
+            case JumpEnd.LegFailed or JumpEnd.TooManyMisses:
+                Stop(L($"Missed a jump on the climb to {spot.Name} too often. Finish the climb yourself and use {spot.Emote} at the top."), true);
+                break;
+            case JumpEnd.CantDismount:
+                Stop(L($"Couldn't get off the mount at {spot.Name}. Land, then start the trip again."), true);
+                break;
+            case JumpEnd.TookTooLong:
+                Stop(L($"The climb to {spot.Name} took too long. Finish it yourself and use {spot.Emote} at the top."), true);
+                break;
+            default:
+                Stop(L($"Couldn't get back onto the climb to {spot.Name}. Get down to the street or back onto the way up, then start the trip again."), true);
+                break;
+        }
+    }
+
+    private string PuzzleLeftToYou(Vista spot) => JumpRoutes.For(spot.Id) == null
+        ? L($"{spot.Name} needs a jump puzzle Provenance has no route for. Climb up yourself and use {spot.Emote} in the spot.")
+        : L($"{spot.Name} sits at the top of a jump puzzle. Climb up yourself (or turn on climbing jump puzzles), then use {spot.Emote}.");
 
     /// <summary>The last steps, once the trip has arrived: everything is read fresh each frame.</summary>
     private void Visit(Vista spot)
@@ -138,7 +275,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             WaitForWindow(spot);
         }
         // A teleport or a door while waiting: the vista's coordinates mean nothing in another zone.
-        if (Services.ClientState.TerritoryType != spot.Territory || Vector3.Distance(me.Position, spot.Position) > 30)
+        if (Services.ClientState.TerritoryType != spot.Territory || Vector3.Distance(me.Position, spot.Position) > 30
+            && (route is not { } r || !climbed || Vector3.Distance(me.Position, r.Top) > 30))
         {
             Stop(L($"You left {spot.Name}. Start the trip again when you want to record it."), true);
             return;
@@ -201,6 +339,9 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
                 Stop(L($"{spot.Name} is recorded in the Sightseeing Log."));
                 Echo.Print(Status);
                 break;
+            case VisitEnd.CantStand when route == null && JumpRoutes.NeedsPuzzle(spot.Id):
+                Stop(PuzzleLeftToYou(spot), true);
+                break;
             case VisitEnd.CantStand:
                 Stop(L($"Couldn't step into the spot for {spot.Name}. Finish it yourself: stand right at the vista and use {spot.Emote}."), true);
                 break;
@@ -243,6 +384,9 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     {
         if (!Active) return;
         trip.Cancel();
+        // The climb's drive is let go on every way out.
+        if (climb != null || paused != null) Navigator.Release();
+        climb = paused = null;
         // The visit's own walk belongs to this trip, also when the visit ended while it still ran.
         if (visit != null && Navigator.Busy) Navigator.Stop();
         visit = null;

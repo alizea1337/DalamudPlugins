@@ -4991,7 +4991,6 @@
  "The game didn't let you use {0} here. Finish {1} yourself.": "Das Spiel hat {0} hier nicht zugelassen. Schließe {1} selbst ab.",
  "Travel to a vista, step into its spot and use its emote when the time and weather match. Only the game can record it.": "Reise zu einem Aussichtspunkt, stell dich an die Stelle und führe das Emote aus, wenn Uhrzeit und Wetter passen. Den Eintrag bestätigt nur das Spiel.",
  "Use the emote at the vista": "Emote am Aussichtspunkt ausführen",
- "Steps into the spot, waits for the time and weather, and uses the emote once, with one more try if the log misses it. Jump puzzles and ledges stay with you.": "Geht an die Stelle, wartet auf Uhrzeit und Wetter und führt das Emote einmal aus, mit einem weiteren Versuch, falls das Tagebuch es nicht erfasst. Sprungrätsel und Vorsprünge bleiben dir überlassen.",
  "A rank quest: the run plays it only when you press \"Play the rank quest\" while it pauses for it": "Eine Rangquest: Der Lauf spielt sie nur, wenn du „Rangquest spielen“ drückst, während er dafür pausiert",
  "Couldn't accept \"{0}\" within {1:0} seconds. Accept it yourself, then resume.": "„{0}“ konnte nicht innerhalb von {1:0} Sekunden angenommen werden. Nimm sie selbst an und setze dann fort.",
  "The menu doesn't offer \"{0}\". Pick it yourself, then resume.": "Das Menü bietet „{0}“ nicht an. Wähle sie selbst und setze dann fort.",
@@ -5043,5 +5042,18 @@
  "Hunting": "Bestiarium",
  "Sightseeing": "Eorzea Incognita",
  "Hunt every target": "Alle Ziele jagen",
- "Hunt the {0} targets of this rank one after another as {1}. Dungeon and FATE targets stay with you.": "Jage die {0} Ziele dieses Rangs nacheinander als {1}. Ziele in Dungeons und FATEs bleiben dir überlassen."
+ "Hunt the {0} targets of this rank one after another as {1}. Dungeon and FATE targets stay with you.": "Jage die {0} Ziele dieses Rangs nacheinander als {1}. Ziele in Dungeons und FATEs bleiben dir überlassen.",
+ "Steps into the spot, waits for the time and weather, and uses the emote once, with one more try if the log misses it. Ledges stay with you.": "Geht an die Stelle, wartet auf Uhrzeit und Wetter und führt das Emote einmal aus, mit einem weiteren Versuch, falls das Tagebuch es nicht erfasst. Vorsprünge bleiben dir überlassen.",
+ "Climb jump puzzles": "Sprungrätsel erklettern",
+ "Climbs the four jump puzzles Provenance has a recorded route for, jump by jump. A missed jump is tried again a few times; after that the climb is left to you. The other puzzles stay with you.": "Erklettert die vier Sprungrätsel, für die Provenance einen aufgezeichneten Weg hat, Sprung für Sprung. Ein verfehlter Sprung wird ein paar Mal wiederholt; danach bleibt der Aufstieg dir überlassen. Die anderen Sprungrätsel bleiben dir überlassen.",
+ "You moved the character, so the climb to {0} stopped.": "Du hast deinen Charakter bewegt, darum wurde der Aufstieg zu {0} beendet.",
+ "Jumps are timed to whole frames: below about 40 frames a second they miss more often. A higher frame rate, or no frame limit while climbing, helps.": "Sprünge werden auf ganze Bilder genau abgepasst: Unter etwa 40 Bildern pro Sekunde gehen sie öfter daneben. Eine höhere Bildrate oder keine Bildratenbegrenzung beim Klettern hilft.",
+ "Climbing to {0}: step {1} of {2}": "Aufstieg zu {0}: Schritt {1} von {2}",
+ "Going back to the start of the climb to {0}": "Zurück zum Anfang des Aufstiegs zu {0}",
+ "Missed a jump on the climb to {0} too often. Finish the climb yourself and use {1} at the top.": "Ein Sprung auf dem Aufstieg zu {0} ging zu oft daneben. Klettere selbst weiter und führe oben {1} aus.",
+ "Couldn't get off the mount at {0}. Land, then start the trip again.": "Absteigen bei {0} hat nicht geklappt. Lande und starte die Reise erneut.",
+ "The climb to {0} took too long. Finish it yourself and use {1} at the top.": "Der Aufstieg zu {0} hat zu lange gedauert. Klettere selbst weiter und führe oben {1} aus.",
+ "Couldn't get back onto the climb to {0}. Get down to the street or back onto the way up, then start the trip again.": "Der Weg zurück auf den Aufstieg zu {0} war nicht zu finden. Geh hinunter auf die Straße oder zurück auf den Weg nach oben und starte die Reise erneut.",
+ "{0} needs a jump puzzle Provenance has no route for. Climb up yourself and use {1} in the spot.": "{0} liegt hinter einem Sprungrätsel, für das Provenance keinen Weg hat. Klettere selbst hinauf und führe {1} an der Stelle aus.",
+ "{0} sits at the top of a jump puzzle. Climb up yourself (or turn on climbing jump puzzles), then use {1}.": "{0} liegt oben auf einem Sprungrätsel. Klettere selbst hinauf (oder schalte „Sprungrätsel erklettern“ ein) und führe dann {1} aus."
 }
