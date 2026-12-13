@@ -1465,6 +1465,7 @@ public sealed partial class Trip
         var snag = verdict != StuckVerdict.Fine
             && (s.Mounted && (f.AtShortcutBend || curve != null && f.LeavingShortcutBend)
                 || f.OnShortcut(s.Position, legs[leg].ShortcutLines));
+        var noHeadway = guard.Cause is StuckCause.NoHeadway or StuckCause.BlockedWhereOpen;
         switch (verdict)
         {
             case StuckVerdict.StepAside when walkingToLaunch:
@@ -1489,11 +1490,11 @@ public sealed partial class Trip
                 if (landing != null && flightReached) (blockedLanding, landing) = (landing, null);
                 Enter(TripPhase.StepAside, s.Time);
                 return TripOrder.Still();
-            case StuckVerdict.Fail when snag && !ShortcutBlocked && guard.Cause is StuckCause.NoHeadway or StuckCause.BlockedWhereOpen:
+            case StuckVerdict.Fail when snag && !ShortcutBlocked && noHeadway:
                 // A plain stretch may already have used the step aside before this shortcut was planned.
                 return RetryWithoutShortcut(s);
             case StuckVerdict.Fail:
-                NoHeadway = guard.Cause is StuckCause.NoHeadway or StuckCause.BlockedWhereOpen;
+                NoHeadway = noHeadway;
                 if (NoHeadway && observed && observedRecovery is { } recovery && MathF.Abs(Heading.Wrap(wanted - recovery.Heading)) <= MathF.PI / 2)
                     GroundFailure = (guard.Cause, wanted);
                 Fail(guard.Cause switch
@@ -1564,8 +1565,7 @@ public sealed partial class Trip
         if (between && gap < path.Reach) return true;
         // Only a gentle approach can start turning into the next step at full speed.
         // A sharp first corner needs the same clearance as the exit.
-        var step = between || path.TurnAt(path.Next) > RiddenTurn.SharpCorner
-            ? 0f : Across(path.Target, path.Points[path.Next + 1]);
+        var step = path.TightShortcutBend ? 0f : Across(path.Target, path.Points[path.Next + 1]);
         var room = Math.Clamp(step, CreepCorridor, path.Reach);
         if (rideSpeed * LateStrideSeconds > gap + step + room) return true;
         if (rideSpeed * frame > gap + CreepCorridor) return true;

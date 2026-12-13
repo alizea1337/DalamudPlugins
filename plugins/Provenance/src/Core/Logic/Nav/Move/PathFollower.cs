@@ -55,6 +55,7 @@ public sealed class PathFollower
     internal IReadOnlySet<int> ShortcutBends { get; init; } = TripLeg.NoPins;
     internal bool AtShortcutBend => WalkShortcuts.AtBend(ShortcutBends, Next);
     internal bool BetweenShortcutBends => ShortcutBends.Contains(Next);
+    internal bool TightShortcutBend => BetweenShortcutBends || AtShortcutBend && TurnAt(Next) > RiddenTurn.SharpCorner;
     internal bool LeavingShortcutBend => ShortcutBends.Contains(Next - 1);
 
     internal bool OnShortcut(Vector3 at, IReadOnlyList<(Vector3 From, Vector3 To)>? lines)
@@ -188,7 +189,7 @@ public sealed class PathFollower
             return true;
         var within = flying && TurnAt(Next) <= GentleTurn ? MathF.Max(reach, GentleReach) : reach;
         // Stay close to a sharp first corner and each short step before aiming down the exit.
-        if (BetweenShortcutBends || AtShortcutBend && TurnAt(Next) > RiddenTurn.SharpCorner)
+        if (TightShortcutBend)
             within = MathF.Min(within, Trip.CreepCorridor);
         if (Length(ToSegment(corner, previous, now) - corner) <= within) return true;
         if (Next == 0) return false;
