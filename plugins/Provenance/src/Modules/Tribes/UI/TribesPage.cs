@@ -211,7 +211,7 @@ internal sealed class TribesPage : Page
                 Ui.Wrapped(Loop.Visiting is { } tribe ? $"\"{quest.Name}\", {tribe.Name}" : $"\"{quest.Name}\"", Palette.TextMuted);
         ImGui.Dummy(new Vector2(0, 4 * s));
         if (Loop.CanTravelForRank && Ui.Button(L("Travel to the rank quest"), Ui.Kind.Secondary, FontAwesomeIcon.MapMarkerAlt,
-                id: "##ranktrip")) Services.Framework.RunOnFrameworkThread(Loop.TravelForRank);
+                id: "##ranktrip")) Loop.TravelForRank();
         if (Ui.Button(L("Resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, id: "##tribesresume",
                 tooltip: cutscene ? L("Carries on with the quest.") : L("Carries on from the step you did."))) Loop.Resume();
         ImGui.EndGroup();

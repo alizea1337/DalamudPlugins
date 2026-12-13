@@ -369,16 +369,8 @@ internal sealed unsafe partial class TribeRun : IActivity
     public void Resume()
     {
         if (!Active || !(Paused || Pausing)) return;
-        if (rankPrompt != null && !Services.Framework.IsInFrameworkUpdateThread)
-        {
-            var pending = rankCheck;
-            Services.Framework.RunOnFrameworkThread(() =>
-            {
-                if (ReferenceEquals(pending, rankCheck) && rankPrompt != null) ResumeOnFrame();
-            });
-            return;
-        }
-        ResumeOnFrame();
+        if (rankPrompt != null) _ = RunRankAction(ResumeOnFrame);
+        else ResumeOnFrame();
     }
 
     private void ResumeOnFrame()

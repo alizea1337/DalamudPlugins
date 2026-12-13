@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using System.Threading.Tasks;
 using Provenance.Core.Game;
 using Provenance.Modules.Tribes.Data;
 using Provenance.Modules.Tribes.Game;
@@ -9,7 +10,7 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Run;
 
-internal sealed unsafe partial class TribeRun
+internal sealed partial class TribeRun
 {
     private RankReading? rankBefore;
     private TribeQuest? reported;
@@ -51,7 +52,7 @@ internal sealed unsafe partial class TribeRun
             case RankAction.Restart: RestartDay(); return true;
             case RankAction.Continue: rankCheck = null; return false;
             case RankAction.Review:
-                rankPrompt = L("The journal and reputation bar have not settled. Check both before resuming.");
+                rankPrompt = L("Check your journal and reputation bar. If you resume while the last daily is still in your journal, the run will stop.");
                 break;
             default:
                 rankPrompt = L($"{tribe.Name} reputation is full. Complete the rank quest first, or resume now for the other rewards.");
@@ -79,7 +80,12 @@ internal sealed unsafe partial class TribeRun
 
     private bool CanResumeReports()
     {
-        if (!Game.Tribes.Ready || QuestSteps.Loading || !Services.PlayerState.IsLoaded || Scene.Busy) return false;
+        if (!Game.Tribes.Ready || QuestSteps.Loading || !Services.PlayerState.IsLoaded || Scene.Busy)
+        {
+            Status = L("Wait for the game to finish loading or the scene to end, then try again.");
+            Log(Status, false);
+            return false;
+        }
         if (rankCheck?.Before.SameDay(Services.PlayerState.ContentId, Game.Tribes.DayNumber) != true)
         {
             RestartDay();
@@ -95,13 +101,30 @@ internal sealed unsafe partial class TribeRun
 
     public bool CanTravelForRank => Active && Paused && rankDestination != null && rankTrip == null;
 
-    public void TravelForRank()
+    // Both buttons can queue work from the draw thread. Ignore a click if the checkpoint has changed.
+    private async Task RunRankAction(Action action)
+    {
+        var pending = rankCheck;
+        try
+        {
+            await Services.Framework.RunOnFrameworkThread(() =>
+            {
+                if (ReferenceEquals(pending, rankCheck) && rankPrompt != null) action();
+            }).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            Services.Log.Error(e, "Could not handle the rank quest prompt");
+        }
+    }
+
+    public void TravelForRank() => _ = RunRankAction(() =>
     {
         if (!CanTravelForRank || !CanResumeReports()) return;
         rankTrip = new RankTrip(DateTime.UtcNow);
         Paused = false;
         Waiting = null;
-    }
+    });
 
     private bool StartRankTrip()
     {
@@ -123,7 +146,8 @@ internal sealed unsafe partial class TribeRun
         if (Services.PlayerState.IsLoaded && rankCheck?.Before.SameDay(Services.PlayerState.ContentId, Game.Tribes.DayNumber) != true)
         { RestartDay(); return; }
         var ready = Services.PlayerState.IsLoaded && Game.Tribes.Ready && !QuestSteps.Loading && !Scene.Busy;
-        switch (rankTrip!.Next(DateTime.UtcNow, travel.Current == QuestTravel.State.Idle, ready))
+        var action = rankTrip!.Next(DateTime.UtcNow, travel.Current == QuestTravel.State.Idle, ready);
+        switch (action)
         {
             case RankTravel.Wait: return;
             case RankTravel.Start:
@@ -137,7 +161,9 @@ internal sealed unsafe partial class TribeRun
         }
         rankTrip = null;
         rankDestination = null;
-        if (travel.Current != QuestTravel.State.Arrived)
+        if (action == RankTravel.Expired)
+            Log(L("The trip to the rank quest timed out. Travel there yourself or resume."), false);
+        else if (travel.Current != QuestTravel.State.Arrived)
             Log(L("Could not reach the rank quest. Travel there yourself or resume."), true);
         AwaitUser(rankPrompt!);
     }
