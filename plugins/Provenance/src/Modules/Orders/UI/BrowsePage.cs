@@ -303,7 +303,7 @@ internal sealed partial class BrowsePage : Page
         var bit = 1 << (int)(job - 8);
         if (Ui.ToggleChip("##job_" + job, ClassJobs.Abbreviation(job), Palette.ClassJobColor(job), (b.JobMask & bit) != 0, job)) { b.JobMask ^= bit; Config.Save(); }
         var lvl = PlanService.JobLevel(job);
-        var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>().GetRowOrDefault(job)?.Name.ExtractText() ?? ClassJobs.Abbreviation(job);
+        var name = Core.Game.JobNames.Of(job);
         Ui.Tooltip(lvl > 0 ? L($"{name}, your level {lvl}") : name);
     }
 

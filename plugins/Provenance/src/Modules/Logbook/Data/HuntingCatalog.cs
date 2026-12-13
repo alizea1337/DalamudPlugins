@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using Lumina.Excel.Sheets;
+using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Text;
 using Provenance.Modules.Logbook.Logic;
 
 namespace Provenance.Modules.Logbook.Data;
@@ -37,7 +39,7 @@ internal sealed class HuntingCatalog
         foreach (var id in new uint[] { 1, 2, 3, 4, 5, 6, 7, 26, 29 })
         {
             if (classes.GetRowOrDefault(id) is not { } job) continue;
-            var book = new HuntingBook((int)job.MonsterNote.RowId, job.Name.ExtractText());
+            var book = new HuntingBook((int)job.MonsterNote.RowId, ClassJobs.DisplayName(job.Name.ExtractText(), job.RowId));
             if (book.Class == id) books.Add(book);
         }
         if (company is >= 1 and <= 3 &&
@@ -62,7 +64,7 @@ internal sealed class HuntingCatalog
                 if (note.Count[index] == 0) continue;
                 if (note.MonsterNoteTarget[index].ValueNullable is not { } target ||
                     target.BNpcName.ValueNullable is not { } npc || npc.RowId == 0) return [];
-                targets.Add(new(row, index, npc.RowId, note.Name.ExtractText(), npc.Singular.ExtractText(),
+                targets.Add(new(row, index, npc.RowId, note.Name.ExtractText(), MonsterName(npc.Singular.ExtractText()),
                     note.Count[index], Areas(target)));
             }
         }
@@ -89,4 +91,9 @@ internal sealed class HuntingCatalog
         }
         return areas;
     }
+
+    /// <summary>The English sheet writes monster names in lower case; the Hunting Log shows each word capitalised.
+    /// Other languages keep their own casing apart from the first letter.</summary>
+    private static string MonsterName(string name) => Services.ClientState.ClientLanguage == Dalamud.Game.ClientLanguage.English
+        ? TextCase.TitleWords(name) : TextCase.FirstCapital(name);
 }

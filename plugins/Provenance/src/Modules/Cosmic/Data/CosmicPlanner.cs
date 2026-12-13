@@ -890,10 +890,5 @@ internal sealed class CosmicPlanner
             minutesWithout is { } mw ? mw - minutesWith : null, with.CreditsPerHour - without.CreditsPerHour);
     }
 
-    public static string JobName(uint classJob)
-    {
-        var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>().GetRowOrDefault(classJob)?.Name.ExtractText() ?? "";
-        return name.Length == 0 ? Core.Logic.Character.ClassJobs.Abbreviation(classJob)
-            : string.Join(' ', name.Split(' ').Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..]));
-    }
+    public static string JobName(uint classJob) => Core.Game.JobNames.Of(classJob);
 }

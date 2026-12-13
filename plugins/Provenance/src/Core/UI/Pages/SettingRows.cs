@@ -140,12 +140,7 @@ internal static class SettingRows
     }
 
     /// <summary>The job's name as the game has it, each word capitalised ("Paladin"); its abbreviation when the name is missing.</summary>
-    public static string JobName(uint classJob)
-    {
-        var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>().GetRowOrDefault(classJob)?.Name.ExtractText() ?? "";
-        return name.Length == 0 ? Logic.Character.ClassJobs.Abbreviation(classJob)
-            : string.Join(' ', name.Split(' ').Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..]));
-    }
+    public static string JobName(uint classJob) => Game.JobNames.Of(classJob);
 
     private static string[] Stances => new[] { L("Free"), L("Defender"), L("Attacker"), L("Healer") };
 

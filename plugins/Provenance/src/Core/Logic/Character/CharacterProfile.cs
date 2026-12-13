@@ -40,6 +40,16 @@ public static class ClassJobs
         _ => "?",
     };
 
+    /// <summary>
+    /// A job's name for display: the game's own name with each word capitalised (the English sheet writes "carpenter"),
+    /// or its abbreviation when the game gives none.
+    /// </summary>
+    public static string DisplayName(string? gameName, uint classJob)
+    {
+        var name = gameName?.Trim() ?? "";
+        return name.Length == 0 ? Abbreviation(classJob) : Text.TextCase.TitleWords(name);
+    }
+
     public enum Role { Tank, Healer, Dps, Other }
 
     /// <summary>Combat role of a job or starting class.</summary>
