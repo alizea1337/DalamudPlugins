@@ -111,7 +111,8 @@ public sealed class TripDriver
     /// <summary>A trip waits this long at most while the character talks to someone or casts.</summary>
     public static readonly TimeSpan BusyLimit = TimeSpan.FromMinutes(1);
     /// <summary>A trip asked for again to within its range of the same place (at least this, at most <see cref="SameMost"/>) carries on.</summary>
-    private const float SameLeast = 0.75f, SameMost = 3f;
+    internal const float SameLeast = 0.75f;
+    private const float SameMost = 3f;
     /// <summary>A new goal this near the old one re-aims the trip going on instead of starting a new one.</summary>
     private const float RetargetReach = 15f;
     /// <summary>The character moved at least this since the last frame.</summary>
@@ -235,8 +236,11 @@ public sealed class TripDriver
             return (GoResult.Refused, null);
         }
 
+        // The flag or search marker may be on another floor. Compare its
+        // walkable destination once the map has supplied it, at query release.
         bool StillApplies((Vector3 Goal, double At) snag) => zone == territory && character == this.character
-            && now - snag.At is >= 0 and <= ShortcutRetrySeconds && Vector3.Distance(snag.Goal, r.To) <= SameLeast;
+            && now - snag.At is >= 0 and <= ShortcutRetrySeconds
+            && (r.Floor != RouteFloor.Exact && r.FloorHint == null || Vector3.Distance(snag.Goal, r.To) <= SameLeast);
 
         if (trip is { Over: false } running && zone == territory)
         {

@@ -484,6 +484,8 @@ public sealed partial class Trip
 
     internal TripRequest ReleaseQuery()
     {
+        if (ShortcutSnag is { } snag && Vector3.Distance(snag.Goal, request.To) > TripDriver.SameLeast)
+            ForgetShortcutSnag();
         InitialQueryOwner = Phase == TripPhase.Planning ? request : null;
         return request;
     }

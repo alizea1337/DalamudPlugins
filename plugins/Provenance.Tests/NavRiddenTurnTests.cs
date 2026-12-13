@@ -965,6 +965,23 @@ public class NavRiddenTurnTests
     }
 
     [Theory]
+    [InlineData(RouteFloor.Flag, 5, 0, true)]
+    [InlineData(RouteFloor.Nearby, 5, 0, true)]
+    [InlineData(RouteFloor.Flag, 0, 5, false)]
+    [InlineData(RouteFloor.Nearby, 0, 5, false)]
+    public void TheRetryUsesTheFloorUnderTheMarkerRatherThanTheMarkerHeight(RouteFloor floor, float markerY, float floorY, bool skip)
+    {
+        var (driver, request, now, _) = DriverAtBlockedBend();
+        driver.Stop(new NavFailure("busy", Retryable: true), now);
+        var marker = request with { Floor = floor, To = request.To + markerY * Vector3.UnitY };
+        Assert.Equal(GoResult.Started, driver.Go(marker, 133, now + 1, character: 1).Result);
+        var trip = driver.Trip!;
+        trip.UpdatePlanningRequest(marker with { FloorHint = marker.To, To = request.To + floorY * Vector3.UnitY });
+        trip.ReleaseQuery();
+        Assert.Equal(skip, trip.Variation.SkipShortcuts);
+    }
+
+    [Theory]
     [InlineData(.5f, true)]
     [InlineData(2f, false)]
     public void ReplacingABlockedTripKeepsTheOriginalSnagOnlyNearItsGoal(float shift, bool skip)
