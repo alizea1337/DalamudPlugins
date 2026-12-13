@@ -66,10 +66,13 @@ internal static unsafe class Questions
     public static QuestionShape Shape(ReadOnlySeString text) => QuestionShape.FromMacro(text.ToMacroString());
 
     /// <summary>The text of the Yes/No that's up, or null (none up, or its text can't be read).</summary>
-    public static string? Prompt()
+    public static string? Prompt() => Prompt(0);
+
+    /// <summary>When a caller owns a particular window, read only that instance.</summary>
+    public static string? Prompt(uint expectedId)
     {
         var yesno = Interact.Ready("SelectYesno");
-        if (yesno == null) return null;
+        if (yesno == null || expectedId != 0 && yesno->Id != expectedId) return null;
         try { return new AddonMaster.SelectYesno((nint)yesno).Text; }
         catch (Exception) { return null; }
     }

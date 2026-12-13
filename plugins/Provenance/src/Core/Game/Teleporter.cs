@@ -7,7 +7,9 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Excel.Sheets;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.SavedPlaces;
+using Provenance.Core.Logic.Text;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game;
@@ -409,22 +411,66 @@ internal static unsafe class Teleporter
         return null;
     }
 
-    /// <summary>Starts the Teleport cast. Returns why it couldn't, or null when the cast started.</summary>
-    public static string? Teleport(Destination d)
+    /// <summary>For a one-off command with no automatic arrival retry.</summary>
+    public static string? Teleport(Destination d) => Teleport(d, out _);
+
+    /// <summary>Null means the game accepted the request. The cast may still need a decision from the player.</summary>
+    public static string? Teleport(Destination d, out TeleportTicket? ticket)
     {
+        ticket = null;
         // Asked to stand up first: the trip tries again once the character stands.
         if (Seat.StandFirst("a teleport")) { NoteRefusal(d, "you are sitting"); return L("you are sitting"); }
         if (Blocked() is { } why) { NoteRefusal(d, why); return why; }
         var telepo = Telepo.Instance();
         if (telepo == null) { NoteRefusal(d, "the teleport menu isn't available"); return L("the teleport menu isn't available"); }
+        if (telepo->ActiveTeleportRequest) return L("a teleport request is already pending");
+        if (Interact.IsOpen("SelectYesno")) return L("a question is already open");
+        var before = telepo->UseTicketInvoker.AddonId;
         MoveIntent.Expect(40, "teleport to " + (d.Estate ?? d.Name));
         if (telepo->Teleport(d.AetheryteId, d.SubIndex))
         {
+            var after = telepo->UseTicketInvoker.AddonId;
+            if (telepo->ActiveTeleportRequest || after != 0 && after != before)
+                ticket = new(Environment.TickCount64, before, after);
             DebugLog.Write("travel", $"teleport to {d.Estate ?? d.Name} (aetheryte {d.AetheryteId}, zone {d.TerritoryId}, {d.GilCost} gil) from zone {Services.ClientState.TerritoryType}");
             return null;
         }
         NoteRefusal(d, "the game refused the teleport");
         return L("the game refused the teleport");
+    }
+
+    // Addon 102686 asks to spend a ticket. Addon 3217 is the ordinary destination and fee confirmation.
+    internal const uint TicketRow = 102686;
+    private static readonly Lazy<IReadOnlyList<QuestionShape>> ticketTexts = new(() => Questions.Addon(TicketRow));
+
+    /// <summary>Read only. Both payment choices, and any pending game request, belong to the player.</summary>
+    public static (string Status, bool Failed)? WaitForTicket(TeleportTicket? ticket)
+    {
+        if (ticket == null || ticket.Finished) return null;
+        var telepo = Telepo.Instance();
+        var pending = telepo != null && telepo->ActiveTeleportRequest;
+        var invoker = telepo == null ? 0u : telepo->UseTicketInvoker.AddonId;
+        var dialog = invoker == 0 ? 0u : Interact.VisibleWindow("SelectYesno");
+        var busy = Scene.Busy;
+        var prompt = !busy && !ticket.Asked && invoker != 0 && invoker == dialog ? Questions.Prompt(invoker) : null;
+        var step = ticket.Observe(Environment.TickCount64, pending, Services.Condition[ConditionFlag.Casting],
+            busy, invoker, dialog, prompt, prompt == null ? [] : ticketTexts.Value);
+        switch (step)
+        {
+            case TicketStep.Ask:
+            case TicketStep.Choosing:
+                var choice = L("Choose whether to use an aetheryte ticket in the game's window.");
+                if (step == TicketStep.Ask) Echo.Print(choice);
+                return (choice, false);
+            case TicketStep.Travelling:
+                return (L("Waiting for the teleport to finish"), false);
+            case TicketStep.Timeout:
+                return (L("The ticket decision or the teleport took too long. Check the game window before trying again."), true);
+            case TicketStep.Stale:
+                return (L("The game still has a pending teleport request. Check the game window before trying again."), true);
+            default:
+                return null;
+        }
     }
 
     private static (uint Aetheryte, string Why) lastRefusal;

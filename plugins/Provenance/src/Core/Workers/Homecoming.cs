@@ -7,6 +7,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Maps;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.SavedPlaces;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -37,6 +38,7 @@ internal sealed unsafe class Homecoming
     private Then then;
     private GameCatalog.Inn? inn;
     private Teleporter.Destination? home;
+    private TeleportTicket? ticket;
     private SavedPlace? spot;
     private bool allowLocalTeleport = true;
     /// <summary>The trip may end anywhere inside a house, apartment or inn room when the walk to its saved point fails.</summary>
@@ -418,7 +420,7 @@ internal sealed unsafe class Homecoming
                 Status = spot != null ? L($"Teleporting to {home!.Estate ?? home.Name}") : L("Teleporting home");
                 // Already in the zone: done for a trip home; a house or apartment still needs its ward and plot.
                 if (spot == null && Services.ClientState.TerritoryType == arriveIn) { Arrived(); return; }
-                if (Teleporter.Teleport(home!) is { } why)
+                if (Teleporter.Teleport(home!, out ticket) is { } why)
                 {
                     if (DateTime.UtcNow > deadline) { Fail(spot != null ? L($"Couldn't teleport there: {why}.") : L($"Couldn't teleport home: {why}.")); return; }
                     Wait(1);
@@ -432,6 +434,12 @@ internal sealed unsafe class Homecoming
             case Step.Arriving:
                 // The zone may not change on a teleport within a housing district. Require a completed loading screen.
                 var loaded = EntryLoaded;
+                if (!loaded && Teleporter.WaitForTicket(ticket) is { } wait)
+                {
+                    if (wait.Failed) Fail(wait.Status);
+                    else Status = wait.Status;
+                    return;
+                }
                 var landed = Services.ClientState.TerritoryType == arriveIn;
                 if (landed && Services.Objects.LocalPlayer != null && (loaded || spot == null))
                 {
@@ -553,6 +561,7 @@ internal sealed unsafe class Homecoming
     private bool AwaitEntry()
     {
         if (!EntryLoaded) return false;
+        ticket = null;
         step = spot?.IsHome == true ? Step.Entering : Step.Arriving;
         deadline = DateTime.UtcNow.AddSeconds(45);
         return true;

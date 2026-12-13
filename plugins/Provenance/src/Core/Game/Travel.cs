@@ -84,6 +84,7 @@ internal sealed unsafe partial class Travel
     /// </summary>
     public static Func<long?>? GilLeft { get; set; }
     private readonly TeleportClock teleportClock = new();
+    private TeleportTicket? ticket;
     private static double Seconds => Environment.TickCount64 / 1000.0;
     private const uint Jump = 2;
     /// <summary>Beyond this a ride may follow a walk outside, or the mount may be needed to confirm flight.</summary>
@@ -553,7 +554,7 @@ internal sealed unsafe partial class Travel
                 }
                 Status = L($"Teleporting to {dest.Name}");
                 teleportedTo = dest.AetheryteId;
-                if (Teleporter.Teleport(dest) is { } why)
+                if (Teleporter.Teleport(dest, out ticket) is { } why)
                 {
                     switch (TeleportRefusals.After(inZoneChoice, DateTime.UtcNow > deadline))
                     {
@@ -702,6 +703,13 @@ internal sealed unsafe partial class Travel
 
             case State.Arriving:
                 var loaded = GameState.AreaLoads.FinishedSince(arrivalLoad);
+                if (!loaded && Teleporter.WaitForTicket(ticket) is { } wait)
+                {
+                    teleportClock.CutShort(); // A player's decision is not time spent casting.
+                    if (wait.Failed) Fail(wait.Status);
+                    else Status = wait.Status;
+                    return;
+                }
                 if (loaded && Services.ClientState.TerritoryType == territory && player != null)
                 {
                     forceTeleport = false;
@@ -1840,6 +1848,7 @@ internal sealed unsafe partial class Travel
     {
         if (next != Current) Note($"{what}: {Current} -> {next}");
         if (next != State.Walking) pathFailNoted = false;
+        if (next != State.Arriving) ticket = null;
         if (next == State.Arriving) { arrivalLoad = GameState.AreaLoads.Sequence; arrivingAt = Environment.TickCount64; }
         WatchCongestion(next == State.Arriving);
         walkLeg.ResetIdle();
