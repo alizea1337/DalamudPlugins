@@ -179,7 +179,7 @@ internal sealed unsafe partial class Fisher
     private bool PredatorDue(FishInfo f, FishingSpotInfo s)
     {
         if (Places(f.ItemId).Spots.FirstOrDefault(x => x.Spot.Id == s.Id) is not { Predator: not 0 } place) return true;
-        var c = Candidate(f.ItemId, f, place, DateTimeOffset.UtcNow, s.TerritoryId) with { Resting = false };
+        var c = Candidate(f.ItemId, f, place, GameState.ScheduleNow, s.TerritoryId) with { Resting = false };
         return SpotChoice.Workable(c, Lead(f) + TimeSpan.FromMinutes(1));
     }
 
@@ -383,7 +383,7 @@ internal sealed unsafe partial class Fisher
     {
         if (pool is not { } p) return false;
         var table = Data.WeatherTable(p.TerritoryId);
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         if (!SpotNodes.NoneBite(wanted, table, now)) return false;
         if (DateTime.UtcNow >= nextCheck)
         {
@@ -473,7 +473,7 @@ internal sealed unsafe partial class Fisher
             return UnpaidFish();
         var at = pool ?? spot;
         var where = at != null ? SpotName(at) : L("the spearfishing spot");
-        if (at != null && SpotNodes.NoneBite(wanted, Data.WeatherTable(at.TerritoryId), DateTimeOffset.UtcNow))
+        if (at != null && SpotNodes.NoneBite(wanted, Data.WeatherTable(at.TerritoryId), GameState.ScheduleNow))
             return wanted.Count == 1 ? L($"{Names(wanted)} doesn't bite at {where} any more for now; leaving the spearfishing node.") : L($"{Names(wanted)} don't bite at {where} any more for now; leaving the spearfishing node.");
         if (now - lastGigAt > NoGigLimit)
             return L($"Nothing wanted swam by at {where} for {NoGigLimit.TotalMinutes:0} minutes; leaving the spearfishing node.");

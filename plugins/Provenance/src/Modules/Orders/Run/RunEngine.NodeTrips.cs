@@ -26,7 +26,7 @@ internal sealed partial class RunEngine
     private bool TickNodeTrip(GatherDecision decision, bool busy)
     {
         var catalog = core.Plans.Catalog!;
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         var lead = TimeSpan.FromMinutes(Settings.TimedLeadMinutes);
         if (tripSpot is { } spot)
         {
@@ -97,7 +97,7 @@ internal sealed partial class RunEngine
     private (uint ItemId, TimedSpot Spot, TimeSpan Wait)? NextTimedSpot()
     {
         var catalog = core.Plans.Catalog!;
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         (uint, TimedSpot, TimeSpan)? best = null;
         var bestWait = TimeSpan.MaxValue;
         foreach (var t in workTargets.Where(t => Timed(t) && WorkLeft(t) > 0 && !Gather.Unreachable.Contains(t.ItemId)))

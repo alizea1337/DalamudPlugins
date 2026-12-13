@@ -989,7 +989,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         var place = PlaceAt(f, s.Id);
         if (!(place?.Timed ?? Places(f.ItemId).Windowed)) return "";
         var predator = place?.Predator ?? 0;
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         string text;
         if (place is not { Opens: { } opens }) text = L("doesn't bite within the forecast");
         else if (opens <= now)

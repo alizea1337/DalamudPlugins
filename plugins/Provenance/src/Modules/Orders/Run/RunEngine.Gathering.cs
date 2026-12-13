@@ -348,7 +348,7 @@ internal sealed partial class RunEngine
     private GatherDecision Decide()
     {
         var catalog = core.Plans.Catalog!;
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         // Targets neither worker can get don't hold the stage in gathering (their worker reports them).
         var targets = workTargets.Select(t => new ScheduledTarget(t.ItemId,
             t.Supply == Supply.Fish ? Supply.Fish : Timed(t) ? Supply.GatherTimed : Supply.Gather,
@@ -361,7 +361,7 @@ internal sealed partial class RunEngine
     /// <summary>The timed item still to gather whose window opens first among those <paramref name="counts"/> (open now: zero), for the gatherer's GP reserve; null when none.</summary>
     private (uint ItemId, TimeSpan OpensIn)? NextTimedWindow(Func<uint, bool> counts)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         var windows = new List<(uint, TimeSpan)>();
         foreach (var t in workTargets)
             if (Timed(t) && Reachable(t) && WorkLeft(t) > 0 && LandWait(t.ItemId, now) is { } wait) windows.Add((t.ItemId, wait));

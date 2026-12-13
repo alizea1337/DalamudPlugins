@@ -90,7 +90,7 @@ internal sealed partial class Fisher
 
     private FishPlaces Places(uint itemId)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         if (places.TryGetValue(itemId, out var known) && DateTime.UtcNow - known.CheckedAt < PlacesKeep && known.Spots.All(p => p.Closes > now))
             return known;
         var result = new FishPlaces { CheckedAt = DateTime.UtcNow };
@@ -156,7 +156,7 @@ internal sealed partial class Fisher
 
     /// <summary>A fish's next window at a spot as it counts now (see <see cref="Effective"/>); null when the spot isn't usable.</summary>
     private Place? PlaceAt(FishInfo f, uint spotId)
-        => Places(f.ItemId).Spots.FirstOrDefault(p => p.Spot.Id == spotId) is { } place ? Effective(f.ItemId, f, place, DateTimeOffset.UtcNow) : null;
+        => Places(f.ItemId).Spots.FirstOrDefault(p => p.Spot.Id == spotId) is { } place ? Effective(f.ItemId, f, place, GameState.ScheduleNow) : null;
 
     /// <summary>Nothing worked at the spot <see cref="BrokenAfter"/> times this run: it isn't used again.</summary>
     private bool IsBroken(uint spotId) => brokenCounts.GetValueOrDefault(spotId) >= BrokenAfter;
@@ -195,7 +195,7 @@ internal sealed partial class Fisher
         if (!p.Windowed) return null;
         if (FishingUnderIntuition(itemId)) return TimeSpan.Zero;
         if (p.Blocker != null) return TimeSpan.MaxValue;
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         var best = TimeSpan.MaxValue;
         foreach (var raw in p.Spots)
         {
@@ -263,7 +263,7 @@ internal sealed partial class Fisher
         var f = Data.Fish(itemId)!;
         // The run waits for any window within the forecast (window after window as it moves on). A fish with none
         // at any spot it can use can't be had by a run; the plan blocks it as well. It counts again once one comes.
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         if (p.Windowed && p.Spots.All(x => Effective(itemId, f, x, now).Opens == null)) return NoWindow(f, p);
         if (f.Spear) return null;
         var bait = PlanBait(f, Math.Max(1, catches), canRestock);
@@ -302,7 +302,7 @@ internal sealed partial class Fisher
         if (CatchWindow.For(f, Data.Fish, AnyWeather).Links.FirstOrDefault() is { } link)
         {
             if (!f.Restricted) return L($"it's mooched from {Name(link.ItemId)}, which doesn't bite in {days}");
-            var now = DateTimeOffset.UtcNow;
+            var now = GameState.ScheduleNow;
             if (p.Spots.Any(x => FishWindow.NextOpen(f, Data.WeatherTable(x.Spot.TerritoryId), now, Forecast) != null))
                 return L($"it and the {Name(link.ItemId)} it's mooched from don't bite at the same time in {days}");
         }
@@ -328,7 +328,7 @@ internal sealed partial class Fisher
         if (!fresh && ranked is { } r && DateTime.UtcNow - r.At < TimeSpan.FromSeconds(1)) return r.Picks;
         var picks = new List<Pick>();
         if (core.Plans.Catalog == null) return picks;
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         var here = Services.ClientState.TerritoryType;
         var best = new List<Pick>();
         foreach (var t in targets)
@@ -390,7 +390,7 @@ internal sealed partial class Fisher
     /// <summary>"Waiting for Silverfin: bites in 8 min (in Fog)", for the fish that comes soonest.</summary>
     private string WaitingStatus(List<GatherTarget> needed)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         var here = Services.ClientState.TerritoryType;
         (string Text, TimeSpan Wait)? best = null;
         foreach (var t in needed)
@@ -414,7 +414,7 @@ internal sealed partial class Fisher
     private void SetTarget(Pick pick)
     {
         CurrentWindowCloses = pick.Candidate.Closes == TimeSpan.MaxValue
-            ? DateTimeOffset.MaxValue : DateTimeOffset.UtcNow + pick.Candidate.Closes;
+            ? DateTimeOffset.MaxValue : GameState.ScheduleNow + pick.Candidate.Closes;
         var sameSpot = spot?.Id == pick.Spot.Id;
         if (!sameSpot)
         {
@@ -458,8 +458,8 @@ internal sealed partial class Fisher
         var p = Places(t.ItemId);
         if (p.Blocker != null || p.Spots.FirstOrDefault(x => x.Spot.Id == spot.Id) is not { } place) return false;
         // Under way, the way there is already being made: judge as if there.
-        var c = Candidate(t.ItemId, fish, place, DateTimeOffset.UtcNow, spot.TerritoryId) with { Resting = false };
-        if (SingleCatch) return DateTimeOffset.UtcNow < CurrentWindowCloses && SpotChoice.Workable(c, TimeSpan.MaxValue);
+        var c = Candidate(t.ItemId, fish, place, GameState.ScheduleNow, spot.TerritoryId) with { Resting = false };
+        if (SingleCatch) return GameState.ScheduleNow < CurrentWindowCloses && SpotChoice.Workable(c, TimeSpan.MaxValue);
         return SpotChoice.Workable(c, Lead(fish) + TimeSpan.FromMinutes(1));
     }
 }

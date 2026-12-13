@@ -27,7 +27,7 @@ internal static class EmptySpotEvidence
         {
             var me = Services.Objects.LocalPlayer;
             if (me == null) return;
-            var now = DateTimeOffset.UtcNow;
+            var now = GameState.ScheduleNow;
             var nearby = Services.Objects.Where(o => o.ObjectKind == ObjectKind.GatheringPoint)
                 .Select(o => new NearbyNode(o.BaseId, Vector3.Distance(o.Position, me.Position), o.IsTargetable))
                 .OrderBy(n => n.Distance).Take(EmptySpotLog.MaxNearby).ToList();

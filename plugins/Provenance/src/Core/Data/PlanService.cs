@@ -427,7 +427,7 @@ internal sealed class PlanService : IDisposable
     private List<Logic.Scrips.ScripCandidate> EarningCandidates(uint currency, int missing, GameCatalog catalog)
     {
         var list = new List<Logic.Scrips.ScripCandidate>();
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         var trip = config().Timings.SecondsPerFishingTrip;
         var options = OptionsFor(catalog);
         // The same for every candidate.
@@ -566,8 +566,8 @@ internal sealed class PlanService : IDisposable
     public FishOutlook? Outlook(uint itemId)
     {
         if (Catalog is not { } catalog || catalog.Gather.Fish(itemId) is not { } fish) return null;
-        var now = DateTimeOffset.UtcNow;
-        if (outlooks.TryGetValue(itemId, out var known) && now - known.At < OutlookFor) return known;
+        var now = GameState.ScheduleNow;
+        if (outlooks.TryGetValue(itemId, out var known) && now >= known.At && now - known.At < OutlookFor) return known;
         var data = catalog.Gather;
         string? blocker = null;
         var spots = new List<FishingSpotInfo>();
@@ -727,7 +727,7 @@ internal sealed class PlanService : IDisposable
 
     /// <summary>The estimate's view of fish: catch time from the fish data, windows from the outlook.</summary>
     private FishInputs FishInputsFor()
-        => new(id => Outlook(id) is { } o ? new FishTime(CatchSeconds(id), o.Windows) : null, DateTimeOffset.UtcNow);
+        => new(id => Outlook(id) is { } o ? new FishTime(CatchSeconds(id), o.Windows) : null, GameState.ScheduleNow);
 
     /// <summary>"18:00–06:00 ET in Fog or Rain after Clear Skies": when a fish bites; "" for fish that bite any time.</summary>
     public static string BiteRule(FishInfo fish) => Rule(fish, Array.Empty<FishInfo>()).Text;

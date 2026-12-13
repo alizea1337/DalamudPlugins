@@ -318,7 +318,7 @@ internal sealed partial class RunEngine
         // Left because its node closed, not because it is in: it still has work.
         if (!workTargets.Any(t => t.ItemId == before && t.Supply == Supply.GatherTimed && Left(t) > 0)) return;
         if (workTargets.Any(t => t.ItemId == item && t.Supply == Supply.GatherTimed)) return;
-        if (LandWait(before, DateTimeOffset.UtcNow) is not { } wait || wait <= TimeSpan.Zero || wait == TimeSpan.MaxValue) return;
+        if (LandWait(before, GameState.ScheduleNow) is not { } wait || wait <= TimeSpan.Zero || wait == TimeSpan.MaxValue) return;
         var opens = Core.Logic.Estimating.Estimator.Describe(wait);
         Add(L($"{ItemName(before)}'s node is closed (opens in {opens}); gathering {ItemName(item)} meanwhile."), false);
     }

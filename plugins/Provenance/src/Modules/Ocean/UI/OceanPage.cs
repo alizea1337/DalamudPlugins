@@ -230,7 +230,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
         Ui.BeginCard(width: width);
         using (Ui.F.Strong.Push()) Ui.Text(L("Sailing schedule"));
         ImGui.Dummy(new Vector2(0, 2 * s));
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         var dl = ImGui.GetWindowDrawList();
         var inner = Ui.CardInnerWidth;
         var first = true;

@@ -24,6 +24,13 @@ internal static unsafe class GameState
     public static bool InDuty => Services.Condition[ConditionFlag.BoundByDuty] ||
         Services.Condition[ConditionFlag.BoundByDuty56] || Services.Condition[ConditionFlag.BoundByDuty95];
 
+    // Take one snapshot on the framework thread. Forecasts and planners only read the published value.
+    private static long scheduleSeconds;
+    public static void SampleSchedule(bool loggedIn) => System.Threading.Volatile.Write(ref scheduleSeconds,
+        loggedIn ? FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.GetServerTime() : 0);
+    public static DateTimeOffset ScheduleNow => Logic.Timing.ScheduleClock.At(
+        System.Threading.Volatile.Read(ref scheduleSeconds), DateTimeOffset.UtcNow);
+
     /// <summary>Server time (Unix seconds), or the PC's clock when the game has none.</summary>
     public static long ServerTime()
     {

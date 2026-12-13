@@ -98,7 +98,7 @@ internal sealed partial class RunEngine
     /// <summary>A land target is up now or opens within the lead, going by the targets alone.</summary>
     private bool LandWorkByTargets()
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         var lead = TimeSpan.FromMinutes(Settings.TimedLeadMinutes);
         foreach (var t in workTargets)
         {
@@ -115,7 +115,7 @@ internal sealed partial class RunEngine
     /// </summary>
     private TimeSpan? LandNextWindow(bool closed = false)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         TimeSpan? best = null;
         foreach (var t in workTargets.Where(t => Timed(t) && WorkLeft(t) > 0 && !Gather.Unreachable.Contains(t.ItemId)))
             if (LandWait(t.ItemId, now, closed) is { } w && (best == null || w < best))

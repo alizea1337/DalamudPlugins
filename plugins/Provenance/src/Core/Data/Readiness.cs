@@ -161,7 +161,7 @@ internal static class Readiness
 
         // A run waits for a window within the forecast; with none, the fisher gives the fish up and the run stops
         // before crafting. This clears by itself once a window comes into the forecast.
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         if (outlook.OpensIn(now) == null)
         {
             issues.Add(new ReadinessIssue(line.ItemId, FishAccess.Fisher, NoWindow(outlook, catalog), true));

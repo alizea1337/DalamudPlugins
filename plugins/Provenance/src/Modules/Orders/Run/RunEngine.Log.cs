@@ -52,7 +52,7 @@ internal sealed partial class RunEngine
         if (catalog == null || target.Supply != Supply.Reduce) return Array.Empty<ReductionSource>();
         var ids = reduceFor.Where(kv => kv.Value.ItemId == target.ItemId).Select(kv => kv.Key).ToList();
         if (ids.Count == 0) ids = Reduction.Sources(catalog, target.ItemId, core.Config.Fishing.FishForReduction).ToList();
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         var list = new List<ReductionSource>();
         foreach (var id in ids)
         {

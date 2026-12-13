@@ -202,7 +202,7 @@ internal sealed unsafe class Gatherer
             if (current is { } c)
                 foreach (var s in BasePositions(c.ItemId, n))
                 {
-                    var visited = ConfirmEmptySite ? TimedWindows.WasEmpty(n, s, now) : spotSearch.Visited(s);
+                    var visited = ConfirmEmptySite ? TimedWindows.WasEmpty(n, s, GameState.ScheduleNow) : spotSearch.Visited(s);
                     yield return $"  spawn spot: point {s.Point} at {s.At.X:0.0}, {s.At.Y:0.0}, {s.At.Z:0.0}{(visited ? " (visited)" : "")}";
                 }
             yield return $"spot travelled to: {spot.At.X:0.0}, {spot.At.Y:0.0}, {spot.At.Z:0.0}";
@@ -432,7 +432,7 @@ internal sealed unsafe class Gatherer
             }
             if (step != Step.Gear) timedGear.Reset();
         }
-        if (visit?.OpensAt > DateTimeOffset.UtcNow && step is Step.Approach or Step.Interact) return;
+        if (visit?.OpensAt > GameState.ScheduleNow && step is Step.Approach or Step.Interact) return;
         switch (step)
         {
             case Step.Upkeep:
@@ -457,7 +457,7 @@ internal sealed unsafe class Gatherer
     private void Choose()
     {
         if (visit == null && upkeep.Begin(neededCollectables, reduceNow())) { Go(Step.Upkeep); return; }
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         var here = Services.ClientState.TerritoryType;
         var unlocked = Teleporter.Unlocked();
         var reach = new Dictionary<uint, bool>();
@@ -638,7 +638,7 @@ internal sealed unsafe class Gatherer
     }
 
     /// <summary>The chosen node is timed and its window has closed: it won't be at any of its spots until the next one.</summary>
-    private bool WindowClosed => node is { Timed: true } n && !WindowAvailable(n, DateTimeOffset.UtcNow);
+    private bool WindowClosed => node is { Timed: true } n && !WindowAvailable(n, GameState.ScheduleNow);
 
     public static bool OnGatheringWorld(GatherPoint site)
     {
@@ -686,7 +686,7 @@ internal sealed unsafe class Gatherer
             liveDestination = null;
             var spots = BasePositions(current!.Value.ItemId, node);
             var from = inZone ? me : visit?.Position;
-            var now = DateTimeOffset.UtcNow;
+            var now = GameState.ScheduleNow;
             var open = ConfirmEmptySite ? TimedWindows.Remaining(node, spots, from, now) : spotSearch.Remaining(spots, from);
             if (open.Count == 0)
             {
@@ -764,7 +764,7 @@ internal sealed unsafe class Gatherer
         var now = DateTime.UtcNow;
         return Services.Objects
             .Where(o => o.ObjectKind == ObjectKind.GatheringPoint && o.IsTargetable && nodePoints.Contains(o.BaseId)
-                        && (!ConfirmEmptySite || !TimedWindows.FailedLiveSpot(node!, new(o.BaseId, o.Position), now))
+                        && (!ConfirmEmptySite || !TimedWindows.FailedLiveSpot(node!, new(o.BaseId, o.Position), GameState.ScheduleNow))
                         && (includeSkipped || !skipNodes.TryGetValue(o.GameObjectId, out var until) || now >= until))
             .OrderBy(o => Vector3.DistanceSquared(o.Position, me))
             .FirstOrDefault();
@@ -792,7 +792,7 @@ internal sealed unsafe class Gatherer
             CheckFromAir(me);
             return;
         }
-        if (visit?.OpensAt is { } opens && opens > DateTimeOffset.UtcNow)
+        if (visit?.OpensAt is { } opens && opens > GameState.ScheduleNow)
         {
             Status = L($"Waiting for {Catalog.ItemName(current!.Value.ItemId)}. The node opens at {opens.LocalDateTime:g} local time.");
             Wait(0.5);
@@ -806,10 +806,11 @@ internal sealed unsafe class Gatherer
             live ??= LiveNode(includeSkipped: true);
             var stand = Catalog.Gather.StandFor(spot.Point, spot.At);
             var reached = Services.ClientState.TerritoryType == node!.TerritoryId && Vector3.Distance(me.Position, stand) <= NodeHere;
-            var now = DateTimeOffset.UtcNow;
+            var now = GameState.ScheduleNow;
             if (!Eorzea.IsUp(node.Mask, now)) { LeaveClosedWindow(); return; }
             var skippedUntil = live != null && skipNodes.TryGetValue(live.GameObjectId, out var until) ? until : (DateTime?)null;
-            switch (TimedWindows.Arrival(node, spot, now, reached, live == null ? null : Across(live.Position, me.Position), skippedUntil))
+            switch (TimedWindows.Arrival(node, spot, now, reached, live == null ? null : Across(live.Position, me.Position),
+                ScheduleClock.Translate(skippedUntil, DateTimeOffset.UtcNow, now)))
             {
                 case SpotArrival.WaitForNode:
                     WaitForSkippedNode();
@@ -871,14 +872,14 @@ internal sealed unsafe class Gatherer
         var seen = false;
         foreach (var o in Services.Objects)
             if (o.ObjectKind == ObjectKind.GatheringPoint && nodePoints.Contains(o.BaseId)) { seen = true; break; }
-        var age = node.Timed ? AirCheck.WindowAge(node.Mask, DateTimeOffset.UtcNow) : null;
+        var age = node.Timed ? AirCheck.WindowAge(node.Mask, GameState.ScheduleNow) : null;
         if (air.Observe(me.Position, seen, now - airSettledSince, age) != AirVerdict.Empty) return;
         DebugLog.Write("gather", $"air check: no node of group {node.BaseId} in the object table, {Across(me.Position, spot.At):0} yalms from its spot "
             + $"(item {current!.Value.ItemId}, timed {node.Timed}, window open {age?.TotalSeconds:0} s); calling the spot empty without landing");
         RecordEmpty(EmptyHow.Air);
         travel.Cancel();
         Navigator.Stop();
-        if (ConfirmEmptySite) TimedWindows.ObserveEmpty(node, spot, DateTimeOffset.UtcNow, true, false);
+        if (ConfirmEmptySite) TimedWindows.ObserveEmpty(node, spot, GameState.ScheduleNow, true, false);
         else MarkTravelledSpot();
         NextSpot();
     }
@@ -905,7 +906,7 @@ internal sealed unsafe class Gatherer
 
     private void FailedTimedSpot(GatheringSpot failed, string why)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         if (WindowClosed) { LeaveClosedWindow(); return; }
         TimedWindows.FailedApproach(node!, failed, now, why);
         NextSpot();
@@ -1234,7 +1235,7 @@ internal sealed unsafe class Gatherer
     private void OnVisitStart()
     {
         visitClick = default;
-        rareOpenedAt = node is { OncePerWindow: true } ? DateTimeOffset.UtcNow : null;
+        rareOpenedAt = node is { OncePerWindow: true } ? GameState.ScheduleNow : null;
         lastRareSwing = false;
         rareSlotsTried.Clear();
         rotationItem = 0;
@@ -1430,7 +1431,7 @@ internal sealed unsafe class Gatherer
         if (NextTimedWindow(item => HasTimedPoint(item, job)) is { } next && TimedRotationNeed(next.ItemId, (int)p.MaxGp) is { } need)
         {
             reserve = TimedGpReserve.Decide(true, next.OpensIn, need, gp, (int)p.MaxGp);
-            var opens = (DateTimeOffset.UtcNow + (next.OpensIn > TimeSpan.Zero ? next.OpensIn : TimeSpan.Zero)).LocalDateTime.ToString("t", Culture);
+            var opens = (GameState.ScheduleNow + (next.OpensIn > TimeSpan.Zero ? next.OpensIn : TimeSpan.Zero)).LocalDateTime.ToString("t", Culture);
             note = reserve.Kind switch
             {
                 ReserveKind.Kept => L($"keeping {reserve.Kept} GP for the timed node at {opens}"),

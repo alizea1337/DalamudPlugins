@@ -513,7 +513,7 @@ internal sealed unsafe class Angler : IDisposable
                 castBlockedSince = null;
                 failedCasts = 0;
                 // A window that opens (and closes) during the fight still counts as seen.
-                if (plan!.Window.IsOpen(DateTimeOffset.UtcNow)) windowSeenOpen = true;
+                if (plan!.Window.IsOpen(GameState.ScheduleNow)) windowSeenOpen = true;
                 Status = L("In combat; fishing after the fight");
                 return;
             }
@@ -623,7 +623,7 @@ internal sealed unsafe class Angler : IDisposable
 
     private RodSnapshot Snapshot(RodRead read, RodPhase phase, IPlayerCharacter me, DateTime now)
     {
-        var at = DateTimeOffset.UtcNow;
+        var at = GameState.ScheduleNow;
         var window = plan!.Window.At(at);
         if (window.Open) windowSeenOpen = true;
         var predatorWindows = plan.PredatorWindows.ToDictionary(kv => kv.Key, kv => kv.Value.At(at));

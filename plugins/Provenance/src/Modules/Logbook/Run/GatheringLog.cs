@@ -65,7 +65,15 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
             surveyCharacter = Services.PlayerState.ContentId;
             surveyZone = Services.ClientState.TerritoryType;
         }
-        return survey.Inspect(entry, now).Opportunity;
+        var at = GameState.ScheduleNow;
+        var trip = survey.Inspect(entry, at).Opportunity;
+        // LogSession's limits, retries and departure countdowns all run on the local clock.
+        return trip with
+        {
+            OpensAt = ScheduleClock.Translate(trip.OpensAt, at, now),
+            DepartsAt = ScheduleClock.Translate(trip.DepartsAt, at, now),
+            ArrivesAt = ScheduleClock.Translate(trip.ArrivesAt, at, now),
+        };
     }
 
     public void Begin(LogEntry entry, int startingGil)
@@ -76,7 +84,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         Status = L($"Gathering {entry.Name}");
         if (Recorded(entry) is not false || core.Plans.Catalog is not { } catalog) return;
         if (gatherer.NodeWindowOpen) { NeedsReview = true; pendingFailure = L("Close the gathering window before starting Logbook."); return; }
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         var (opportunity, chosen) = new GatheringSurvey(core, catalog).Inspect(entry, now);
         if (chosen == null) { pendingFailure = opportunity.Blocked; return; }
         if (opportunity.DepartsAt > now) { WindowClosed = true; return; }
@@ -125,7 +133,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
             current = null;
         }
         else if (gatherer.Failure is { } why) { pendingFailure = why; RequestStop(); }
-        else if (gatherer.Waiting && site.Timed && !Eorzea.IsUp(site.Mask, now))
+        else if (gatherer.Waiting && site.Timed && !Eorzea.IsUp(site.Mask, GameState.ScheduleNow))
         { WindowClosed = true; RequestStop(); }
     }
 

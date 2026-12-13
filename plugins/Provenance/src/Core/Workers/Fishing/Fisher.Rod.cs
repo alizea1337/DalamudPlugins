@@ -549,7 +549,7 @@ internal sealed unsafe partial class Fisher
     {
         var s = spot!;
         var t = current!.Value;
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         var here = Services.ClientState.TerritoryType;
         var lead = Lead(fish!);
         var other = Places(t.ItemId).Spots.Any(p => p.Spot.Id != s.Id && SpotChoice.Workable(Candidate(t.ItemId, fish!, p, now, here), lead));

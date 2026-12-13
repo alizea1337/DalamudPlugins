@@ -1174,7 +1174,7 @@ internal sealed partial class PlanPage : Page
         var fish = outlook.Fish;
         if (outlook.Restricted)
         {
-            var (status, brief) = WindowStatus(outlook, DateTimeOffset.UtcNow);
+            var (status, brief) = WindowStatus(outlook, GameState.ScheduleNow);
             var rule = Rule(fish, outlook.Times.Links);
             chips.Add(new ChipText(new[] { L($"bites {rule.Text}, {status}"), brief }, Palette.SupplyColor(Supply.Fish),
                 rule.Hours ? FontAwesomeIcon.Clock : FontAwesomeIcon.CloudSun));
@@ -1289,7 +1289,7 @@ internal sealed partial class PlanPage : Page
     {
         if (Plans.Outlook(line.ItemId) is not { } outlook) return "";
         var fish = outlook.Fish;
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         var parts = new List<string>();
         var where = outlook.Spots.FirstOrDefault() is { } spot ? SpotName(spot) : null;
         if (outlook.Restricted)
@@ -1428,7 +1428,7 @@ internal sealed partial class PlanPage : Page
     /// <summary>"timed node, up for 12 min" / "timed node, opens in 12 min" (and the same without "timed node"), from the node's Eorzea hours.</summary>
     private static string[] TimedChip(uint mask)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = GameState.ScheduleNow;
         if (mask == 0) return new[] { L("timed node") };
         if (Core.Logic.Timing.Eorzea.IsUp(mask, now))
         {
