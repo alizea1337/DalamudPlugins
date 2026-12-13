@@ -296,6 +296,9 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     /// <summary>After shaping, the second and later bends of each sharp ridden turn that includes a shortcut join.</summary>
     internal IReadOnlySet<int> ShortcutBends { get; init; } = NoPins;
 
+    /// <summary>Time allowed for braking and turning at tight joins in the scored ride.</summary>
+    internal float ShortcutTurnSeconds { get; init; }
+
     /// <summary>The first air corner pinned only to retain the departure direction, safe to leave behind on rejoining.</summary>
     internal Vector3? FirstDirection { get; init; }
 
@@ -1058,7 +1061,8 @@ public static class TripPlanner
         TripPlan PrimaryWalk()
         {
             var plain = Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns);
-            var way = WalkShortcuts.Apply(maps, plain, RouteKind.Ground, EndSpot.CanVary(r, plain, variation), variation, cancel);
+            var way = WalkShortcuts.Apply(maps, plain, RouteKind.Ground, EndSpot.CanVary(r, plain, variation), variation, cancel,
+                rideSpeed: r.Mounted || plain.MountFirst ? model.RideSpeed : null);
             if (ReferenceEquals(way, plain)) return plain;
             var leg = way.Legs[0];
             var mount = ShouldMount(r, leg.Length);

@@ -475,6 +475,16 @@ public static class RiddenTurn
         return (room, swing);
     }
 
+    // One probe for pricing a shortcut before shaping. Only Room on the final line grants room to turn in.
+    internal static bool FitsMovingTurn(ITripMaps maps, IReadOnlyList<Vector3> points, TurnCorner k, float speed)
+    {
+        if (k.Turn > SharpestCurved) return false;
+        var cut = LeastCut(k.Turn, speed);
+        var lead = Lead(k.Turn, cut);
+        return lead <= WayBefore(points, k, TripLeg.NoPins) && lead <= WayAfter(points, k, TripLeg.NoPins).Length
+            && Whole(maps, points, k, lead, Curve(k.Before, k.Apex, k.After, cut));
+    }
+
     /// <summary>
     /// Whether a curve round a corner lies whole on walkable ground: from the way's point before its start to the one after its end
     /// (both on the ground already), <paramref name="lead"/> along the way either side of the corner's apex.

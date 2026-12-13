@@ -277,6 +277,7 @@ public sealed record TripTimeModel
                         seconds = sprinted + (leg.Length - sprinted * SprintSpeed) / (jogging ? JogSpeed : RunSpeed);
                     }
                     else seconds = leg.Length / (ridden[i] ? RideSpeed : jogging ? JogSpeed : RunSpeed);
+                    if (ridden[i]) seconds += leg.ShortcutTurnSeconds;
                     times.Add(ridden[i] ? TripTimeKind.Ride : TripTimeKind.Walk, seconds);
                     break;
             }

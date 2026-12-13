@@ -18,16 +18,16 @@ public class NavWalkShortcutTests
         new(MathF.Sin(degrees * MathF.PI / 180), 0, MathF.Cos(degrees * MathF.PI / 180));
 
     internal static (TripRequest Request, TripPlan Plan, bool CheckedCurve) ShortcutBevel(bool exact, bool room, bool reverse,
-        float speed = TripTimeModel.StartingRideSpeed)
+        float speed = TripTimeModel.StartingRideSpeed, float offset = 10)
     {
         var join = new Vector3(0, 0, 15);
         var bevel = join + Heading(38) * 0.5f;
-        Vector3[] around = [Vector3.Zero, new(5, 0, 5), new(5, 0, 10), join, bevel, bevel + Heading(76) * 12];
+        Vector3[] around = [Vector3.Zero, new(offset, 0, 5), new(offset, 0, 10), join, bevel, bevel + Heading(76) * 12];
         if (reverse) Array.Reverse(around);
         var checkedCurve = false;
         var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
         {
-            Walls = [new(5, 0, 5)],
+            Walls = [new(offset, 0, 5)],
             Clear = (a, b) => !(around.Contains(a) && around.Contains(b))
                 || (a == Vector3.Zero && b == join) || (a == join && b == Vector3.Zero),
             Fits = _ => { checkedCurve = true; return room; },
@@ -35,6 +35,36 @@ public class NavWalkShortcutTests
         var request = OnFoot(around[0], around[^1]) with { MayMount = true, Mounted = true };
         var plan = Plan(maps, request, new TripVariation(1, exact), new TripTimeModel { RideSpeed = speed });
         return (request, plan, checkedCurve);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AShortCutPastTwoBendsMustPayForAnExpectedStandingTurn(bool room, bool reverse)
+    {
+        // The small detour saves 4.14 yalms, about a quarter second at 16 y/s.
+        // On this path the mount loses more than that if it has to brake and turn in place.
+        var (_, plan, _) = ShortcutBevel(true, room, reverse, 16, offset: 5);
+        var scored = Assert.Single(plan.Considered).Plan;
+        var way = Assert.Single(scored.Legs);
+        Assert.Equal(room ? 4 : 6, way.Points.Count);
+        Assert.Equal(way.Length / 16, scored.Seconds, 3);
+    }
+
+    [Fact]
+    public void ALongerDetourStillPaysForAStandingTurnInTheScoreAndTheChosenRide()
+    {
+        var (_, plan, _) = ShortcutBevel(true, false, false, 16, offset: 10);
+        var scored = Assert.Single(plan.Considered).Plan;
+        var way = Assert.Single(scored.Legs);
+        Assert.Equal(4, way.Points.Count);
+        var original = 2 * MathF.Sqrt(125) + 5 + 0.5f + 12;
+        Assert.InRange(scored.Seconds, way.Length / 16 + 0.2f, (original - 0.5f) / 16);
+        Assert.Equal(scored.Seconds, Assert.Single(plan.Candidates).Seconds, 3);
+        Assert.Equal(scored.Seconds, plan.Seconds, 3);
+        Assert.Equal(plan.Seconds, Assert.Single(plan.Legs).Seconds, 3);
     }
 
     [Theory]

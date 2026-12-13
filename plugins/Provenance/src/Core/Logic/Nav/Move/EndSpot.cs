@@ -165,7 +165,8 @@ internal static class EndSpot
             if (placed != null) return placed;
         }
         // As with a placed spot, keep the scored candidate and its mount decision.
-        var finish = WalkShortcuts.Apply(maps, plan, plan.Kind, varyEnd: false, variation, cancel, finishOnly: true);
+        var finish = WalkShortcuts.Apply(maps, plan, plan.Kind, varyEnd: false, variation, cancel, finishOnly: true,
+            rideSpeed: r.Mounted || plan.MountFirst ? (plan.Times ?? TripTimeModel.Starting).RideSpeed : null);
         if (!ReferenceEquals(finish, plan) && (!plan.MountFirst || finish.Legs[0].Length >= TripPlanner.RideFrom))
             plan = plan.Reestimated(finish.Legs, candidateFollows: false);
         return Fallback();

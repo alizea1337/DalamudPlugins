@@ -30,7 +30,7 @@ internal static class WalkShortcuts
     private const float Reach = 48f, Saving = 0.5f;
 
     public static TripPlan Apply(ITripMaps maps, TripPlan plan, RouteKind? kind, bool varyEnd, TripVariation variation, CancellationToken cancel,
-        bool finishOnly = false)
+        bool finishOnly = false, float? rideSpeed = null)
     {
         // Only ordinary walks. Preserve alternative routes, crossings, run-ups, ledges and exact approaches.
         if (variation.SkipShortcuts || kind != RouteKind.Ground || plan.Through != null || variation.Through != null || plan.StuckYalms > 0
@@ -87,7 +87,33 @@ internal static class WalkShortcuts
             pinned.Add(i);
             pinned.Add(i + 1);
         }
-        return plan with { Legs = [leg with { Points = kept, Pinned = pinned, ShortcutStarts = starts }] };
+        var shortened = leg with { Points = kept, Pinned = pinned, ShortcutStarts = starts };
+        if (rideSpeed is { } speed && (!plan.MountFirst || shortened.Length >= TripPlanner.RideFrom))
+        {
+            var delay = TurnSeconds(maps, kept, pinned, speed, cancel);
+            // A second pass to the goal pays only for the extra turns it adds.
+            var extra = (delay - leg.ShortcutTurnSeconds) * speed;
+            if (extra > 0 && leg.Length - shortened.Length < Saving + extra) return plan;
+            shortened = shortened with { ShortcutTurnSeconds = delay };
+        }
+        return plan with { Legs = [shortened] };
+    }
+
+    // At a tight join, allow for turning in place and covering one corner reach per short step
+    // at creep speed. The length estimate already pays for that distance at normal riding speed.
+    private static float TurnSeconds(ITripMaps maps, IReadOnlyList<Vector3> points, IReadOnlySet<int> joins,
+        float speed, CancellationToken cancel)
+    {
+        var budget = RiddenTurn.MostCorners;
+        var seconds = 0f;
+        foreach (var k in JoinedBends(points, joins))
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (budget-- > 0 && RiddenTurn.FitsMovingTurn(maps, points, k, speed)) continue;
+            var slow = (k.Last - k.First) * PathFollower.DefaultReach;
+            seconds += k.Turn / RiddenTurn.RateMost + slow / speed * (1f / Trip.CreepInput - 1);
+        }
+        return seconds;
     }
 
     // Let the walk leave the map edge if the new lines still fit. A moved corner can depend on its
@@ -124,6 +150,16 @@ internal static class WalkShortcuts
     {
         if (joins.Count == 0) return TripLeg.NoPins;
         HashSet<int>? bends = null;
+        foreach (var k in JoinedBends(points, joins))
+        {
+            bends ??= [];
+            for (var i = k.First + 1; i <= k.Last; i++) bends.Add(i);
+        }
+        return bends ?? TripLeg.NoPins;
+    }
+
+    private static IEnumerable<TurnCorner> JoinedBends(IReadOnlyList<Vector3> points, IReadOnlySet<int> joins)
+    {
         for (var c = 1; c < points.Count - 1; c++)
         {
             if (RiddenTurn.CornerAt(points, c, TripLeg.NoPins) is not { } k) continue;
@@ -131,11 +167,8 @@ internal static class WalkShortcuts
             if (k.First == k.Last || k.Turn <= RiddenTurn.SharpCorner) continue;
             var join = k.First;
             while (join <= k.Last && !joins.Contains(join)) join++;
-            if (join > k.Last) continue;
-            bends ??= [];
-            for (var i = k.First + 1; i <= k.Last; i++) bends.Add(i);
+            if (join <= k.Last) yield return k;
         }
-        return bends ?? TripLeg.NoPins;
     }
 
     // Offsets and a new end spot can change the step beside a shortcut even when both ends stayed put.

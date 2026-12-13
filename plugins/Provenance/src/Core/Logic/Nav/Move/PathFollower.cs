@@ -12,6 +12,8 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// </summary>
 public sealed class PathFollower
 {
+    internal const float DefaultReach = 0.6f;
+
     /// <summary>On the ground, a corner this far above or below is on another floor.</summary>
     public const float FloorRise = 2.5f;
     /// <summary>Ran on past a corner and no further than this beside the way to it: it counts as passed.</summary>
@@ -35,7 +37,7 @@ public sealed class PathFollower
     /// <param name="flying">In the air or under water: heights count.</param>
     /// <param name="arrive">The leg is done this near its end.</param>
     /// <param name="reach">A corner is passed this near the way the character went.</param>
-    public PathFollower(IReadOnlyList<Vector3> points, bool flying, float arrive, float reach = 0.6f, bool preciseEnd = false)
+    public PathFollower(IReadOnlyList<Vector3> points, bool flying, float arrive, float reach = DefaultReach, bool preciseEnd = false)
     {
         if (points.Count == 0) throw new ArgumentException("A path needs at least one point.", nameof(points));
         this.points = points;
