@@ -982,7 +982,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         if (trip.Phase == TripPhase.Planning || request.FloorHint != trip.Request.FloorHint)
             trip.UpdatePlanningRequest(trip.Request with { From = from, To = request.To, FloorHint = request.FloorHint,
                 Mounted = state.Mounted, Flying = state.Flying, Diving = state.Diving });
-        planningOwner = trip.ReleaseQuery();
+        planningOwner = trip.ReleaseQuery(now);
         var tripMaps = new NavTripMaps(maps, planWindow.QueryTime(Now, retryingPlan));
         planningMaps = tripMaps;
         planningGround = maps.Ground;

@@ -151,6 +151,7 @@ public sealed class TripDriver
     // cannot extend the minute or move the area where the block applies.
     private const double ShortcutRetrySeconds = 60;
     private (Vector3 Goal, double At)? shortcutRetry;
+    internal static bool RecentSnag(double at, double now) => now - at is >= 0 and <= ShortcutRetrySeconds;
     /// <summary>The last landing the game refused one of this driver's trips, its zone and when (null: none).</summary>
     private (Vector3 Spot, uint Zone, double At)? refused;
     private double lastNow = double.NaN;
@@ -239,7 +240,7 @@ public sealed class TripDriver
         // The flag or search marker may be on another floor. Compare its
         // walkable destination once the map has supplied it, at query release.
         bool StillApplies((Vector3 Goal, double At) snag) => zone == territory && character == this.character
-            && now - snag.At is >= 0 and <= ShortcutRetrySeconds
+            && RecentSnag(snag.At, now)
             && (r.Floor != RouteFloor.Exact && r.FloorHint == null || Vector3.Distance(snag.Goal, r.To) <= SameLeast);
 
         if (trip is { Over: false } running && zone == territory)

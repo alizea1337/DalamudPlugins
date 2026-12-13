@@ -364,7 +364,7 @@ public class NavMoveDriverTests
         var first = Request(Vector3.Zero, target);
         driver.Go(first, Zone, 0);
         var trip = driver.Trip!;
-        var owner = trip.ReleaseQuery();
+        var owner = trip.ReleaseQuery(0);
         var latest = first with { To = target + 4 * Vector3.UnitX, Range = 5 };
         // A second update brings the moving target back into the original path's reach.
         Assert.Null(driver.Go(first with { To = target + 10 * Vector3.UnitX }, Zone, 1).Plan);
@@ -384,14 +384,14 @@ public class NavMoveDriverTests
         var first = Request(Vector3.Zero, 30 * Vector3.UnitZ);
         driver.Go(first, Zone, 0);
         var trip = driver.Trip!;
-        var owner = trip.ReleaseQuery();
+        var owner = trip.ReleaseQuery(0);
         var latest = first with { To = first.To + 6 * Vector3.UnitX };
         Assert.Null(driver.Go(latest, Zone, 21).Plan);
         Assert.False(driver.PlannedFor(owner, TripPlan.Fail("No way to the old position."), trip.InitialPlanWindow, 30, out var next));
         Assert.Same(latest, next);
         Assert.Null(driver.Failure);
         Assert.Equal(TimeSpan.FromSeconds(5), trip.InitialPlanWindow.Remaining(30));
-        var newOwner = trip.ReleaseQuery();
+        var newOwner = trip.ReleaseQuery(30);
         var far = first with { To = 300 * Vector3.UnitX };
         Assert.Equal(GoResult.Started, driver.Go(far, Zone, 31).Result);
         Assert.False(driver.PlannedFor(newOwner, Walk(first.From, latest.To), trip.InitialPlanWindow, 32));

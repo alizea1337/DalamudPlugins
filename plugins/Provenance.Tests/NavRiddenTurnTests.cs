@@ -965,6 +965,42 @@ public class NavRiddenTurnTests
     }
 
     [Theory]
+    [InlineData(true, 60, true)]
+    [InlineData(true, 61, false)]
+    [InlineData(false, 61, true)]
+    public void AMapChangeExpiresAnInheritedSnagButKeepsThisTripsOwnRecovery(bool retry, int delay, bool skip)
+    {
+        var (driver, request, now, snagAt) = DriverAtBlockedBend();
+        if (retry)
+        {
+            driver.Stop(new NavFailure("busy", Retryable: true), now);
+            driver.Go(request, 133, snagAt + 59, character: 1);
+        }
+        var trip = driver.Trip!;
+        var plannedAt = retry ? snagAt + 59 : now;
+        trip.ReleaseQuery(plannedAt);
+        Assert.True(trip.Variation.SkipShortcuts);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, request.To])], false, "", null), plannedAt);
+        Assert.True(trip.MapChanged(snagAt + delay));
+        var sense = new TripSense { Time = snagAt + delay, Position = request.From, Mounted = true };
+        Assert.NotNull(driver.Tick(new NavWorld(sense, 133)).Plan);
+        trip.ReleaseQuery(snagAt + delay);
+        Assert.Equal(skip, trip.Variation.SkipShortcuts);
+    }
+
+    [Fact]
+    public void WaitingForTheMapCanUseUpTheRestOfTheMinuteBeforeTheFirstPlan()
+    {
+        var (driver, request, now, snagAt) = DriverAtBlockedBend();
+        driver.Stop(new NavFailure("busy", Retryable: true), now);
+        driver.Go(request, 133, snagAt + 59, character: 1);
+        var trip = driver.Trip!;
+        Assert.True(trip.Variation.SkipShortcuts);
+        trip.ReleaseQuery(snagAt + 61);
+        Assert.False(trip.Variation.SkipShortcuts);
+    }
+
+    [Theory]
     [InlineData(RouteFloor.Flag, 5, 0, true)]
     [InlineData(RouteFloor.Nearby, 5, 0, true)]
     [InlineData(RouteFloor.Flag, 0, 5, false)]
@@ -977,7 +1013,7 @@ public class NavRiddenTurnTests
         Assert.Equal(GoResult.Started, driver.Go(marker, 133, now + 1, character: 1).Result);
         var trip = driver.Trip!;
         trip.UpdatePlanningRequest(marker with { FloorHint = marker.To, To = request.To + floorY * Vector3.UnitY });
-        trip.ReleaseQuery();
+        trip.ReleaseQuery(now + 1);
         Assert.Equal(skip, trip.Variation.SkipShortcuts);
     }
 

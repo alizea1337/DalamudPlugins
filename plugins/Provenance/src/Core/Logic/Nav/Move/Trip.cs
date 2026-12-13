@@ -323,6 +323,7 @@ public sealed partial class Trip
         Vector3? refusedBefore = null, IReadOnlyList<Vector3>? refusedKnown = null, (Vector3 Goal, double At)? shortcutSnag = null)
     {
         ShortcutSnag = shortcutSnag;
+        inheritedSnag = shortcutSnag.HasValue;
         this.refusedKnown = refusedKnown;
         asides = this.asidesBefore = asidesBefore;
         this.refusedBefore = refusedBefore;
@@ -462,7 +463,12 @@ public sealed partial class Trip
     /// <summary>The re-plan under way follows getting stuck, with or without a step aside.</summary>
     private bool stuckReplan;
     internal (Vector3 Goal, double At)? ShortcutSnag { get; private set; }
-    internal void ForgetShortcutSnag() => ShortcutSnag = null;
+    private bool inheritedSnag;
+    internal void ForgetShortcutSnag()
+    {
+        ShortcutSnag = null;
+        inheritedSnag = false;
+    }
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
     private int asides;
@@ -482,9 +488,12 @@ public sealed partial class Trip
     internal RoutePlanWindow InitialPlanWindow { get; private set; }
     internal TripRequest? InitialQueryOwner { get; private set; }
 
-    internal TripRequest ReleaseQuery()
+    internal TripRequest ReleaseQuery(double now)
     {
-        if (ShortcutSnag is { } snag && Vector3.Distance(snag.Goal, request.To) > TripDriver.SameLeast)
+        // The map may have taken time to load or changed under the walker.
+        // Only a retry expires. This trip keeps its own recovery to the same goal.
+        if (ShortcutSnag is { } snag && (Vector3.Distance(snag.Goal, request.To) > TripDriver.SameLeast
+            || inheritedSnag && !TripDriver.RecentSnag(snag.At, now)))
             ForgetShortcutSnag();
         InitialQueryOwner = Phase == TripPhase.Planning ? request : null;
         return request;

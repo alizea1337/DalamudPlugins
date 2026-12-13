@@ -131,7 +131,7 @@ public class NavMoveTripPlannerTests
         var trip = driver.Trip!;
         var window = trip.InitialPlanWindow;
         Assert.Equal(RoutePlanStep.Plan, window.Decide(RouteCoverage.MissingTiles, 20));
-        var owner = trip.ReleaseQuery();
+        var owner = trip.ReleaseQuery(20);
         var answer = new TaskCompletionSource<NavAnswer<GroundPath?>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var maps = new FakeMaps { PendingWalk = answer.Task };
         var worker = TripPlanner.Plan(maps, first, CancellationToken.None);
