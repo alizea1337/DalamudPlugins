@@ -946,6 +946,20 @@ public class NavWalkShortcutTests
         Assert.False(BlockedByPost(request, plan, deck));
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(3, true)]
+    public void APostUnderACrestCannotMatchALowerSampleFurtherDownTheSlope(float height, bool blocks)
+    {
+        var a = new Vector3(0, 0, 10);
+        var b = new Vector3(0, 0, 20);
+        var crest = new Vector3(0, 3, 15);
+        var slope = new Vector3(0, 2.4f, 16);
+        var leg = new TripLeg(LegKind.Walk, [a, b]) { ShortcutLines = [(a, crest), (crest, slope), (slope, b)] };
+        var plan = new TripPlan([leg], false, "", null);
+        Assert.Equal(blocks, BlockedByPost(OnFoot(a, b), plan, new Vector3(0, height, 15)));
+    }
+
     [Fact]
     public void AShortcutAcrossASlopeNeedsBothSidesWithinAStepOfTheCentre()
     {
