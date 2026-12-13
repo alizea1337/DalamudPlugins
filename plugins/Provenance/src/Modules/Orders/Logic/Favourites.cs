@@ -27,6 +27,7 @@ public sealed class FavouriteOrder
 public sealed class OrderQueue
 {
     public List<Order> Pending { get; set; } = new();
+    public PreparedOrders? Prepared { get; set; }
 
     public void Add(FavouriteOrder favourite)
     {
@@ -46,6 +47,7 @@ public sealed class OrderQueue
     public Order? TakeNext()
     {
         if (Pending.Count == 0) return null;
+        Prepared = null;
         var next = Pending[0];
         Pending.RemoveAt(0);
         return next;

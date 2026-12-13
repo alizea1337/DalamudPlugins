@@ -22,7 +22,7 @@ namespace Provenance.Modules.Orders.UI;
 /// The order as totals: what is being made, then every material once, summed over the whole order and
 /// grouped by how it is obtained (gather, fish, buy, monsters, craft first), with have/need for each.
 /// </summary>
-internal sealed class PlanPage : Page
+internal sealed partial class PlanPage : Page
 {
     private const float RowHeight = 36f;
 
@@ -255,7 +255,7 @@ internal sealed class PlanPage : Page
     private void DrawQueue()
     {
         var queue = Config.OrderQueue;
-        if (Config.Favourites.Count == 0 && queue.Pending.Count == 0) return;
+        if (Config.Favourites.Count == 0 && queue.Pending.Count == 0 && queue.Prepared == null) return;
         if (!ImGui.CollapsingHeader(L($"Order queue ({queue.Pending.Count})") + "###orderQueue")) return;
         Ui.Wrapped(L("After the current order finishes, the run starts the next one in this list."), Palette.TextMuted);
         if (Config.Favourites.Count > 0 && ImGui.BeginCombo("##queueOrder", L("Add a favourite order")))
@@ -283,6 +283,7 @@ internal sealed class PlanPage : Page
             Config.Order = queue.TakeNext()!;
             Changed();
         }
+        DrawSharedPreparation(queue);
         for (var i = 0; i < queue.Pending.Count; i++)
         {
             if (Ui.IconButton("##dequeue" + i, FontAwesomeIcon.Times, L("Remove from the queue")))

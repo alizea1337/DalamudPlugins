@@ -1,0 +1,105 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Logic.Orders;
+using Provenance.Core.Logic.Planning;
+
+namespace Provenance.Modules.Orders.Logic;
+
+/// <summary>Original requests remain separate for progress and for splitting the plan again.</summary>
+[Serializable]
+public sealed class PreparedOrders
+{
+    public List<Order> Originals { get; set; } = new();
+    public Order Combined { get; set; } = new();
+    public HashSet<uint> HqOnly { get; set; } = new();
+
+    public bool Matches(Order order) => Originals is { Count: > 1 } && Combined?.Lines != null && QueuePrep.Same(Combined, order);
+
+    public Order? Undo(Order current, OrderQueue queue)
+    {
+        if (queue.Prepared != this || !Matches(current) || current.Lines.Any(l => l.TimedGathered is { Count: > 0 })) return null;
+        queue.Pending.InsertRange(0, Originals.Skip(1));
+        queue.Prepared = null;
+        return Originals[0];
+    }
+
+    /// <summary>Show net gains in queue order. Never credit the same output to two favourites.</summary>
+    public IReadOnlyList<(long Have, long Want)> Progress(Func<uint, bool, int> gained)
+    {
+        var left = new Dictionary<uint, int>();
+        var result = new List<(long, long)>();
+        foreach (var order in Originals)
+        {
+            long have = 0, want = 0;
+            foreach (var line in order.Lines)
+            {
+                if (!left.TryGetValue(line.ItemId, out var available))
+                    available = Math.Max(0, gained(line.ItemId, HqOnly.Contains(line.ItemId)));
+                var taken = Math.Min(available, line.Quantity);
+                have += taken;
+                want += line.Quantity;
+                left[line.ItemId] = available - taken;
+            }
+            result.Add((have, want));
+        }
+        return result;
+    }
+}
+
+internal sealed record SharedMaterial(uint Item, int Remaining, Supply Source);
+
+/// <summary>Try only the next order. The normal planner reserves stock, prices and yields once for the combined run.</summary>
+internal sealed record QueuePrep(Order Current, Order Next, Order Combined, IReadOnlyList<SharedMaterial> Shared, HashSet<uint> HqOnly)
+{
+    internal static bool Same(Order a, Order b) => a.Name == b.Name && a.Lines.Count == b.Lines.Count
+        && a.Lines.Zip(b.Lines).All(p => p.First.Quantity == p.Second.Quantity && Compatible(p.First, p.Second));
+
+    private static bool Compatible(OrderLine a, OrderLine b)
+        => a.ItemId == b.ItemId && a.Mode == b.Mode && a.RecipeId == b.RecipeId && a.Source == b.Source && a.Hq == b.Hq;
+
+    private static Order Copy(Order order) => new() { Name = order.Name, Lines = Favourites.CopyLines(order.Lines) };
+
+    public static QueuePrep? Preview(Order current, OrderQueue queue, bool countFinished, Func<Order, Plan> build)
+    {
+        if (countFinished || current.IsEmpty || queue.Pending.FirstOrDefault() is not { IsEmpty: false } next) return null;
+        var lines = current.Lines.Concat(next.Lines).ToList();
+        if (lines.Any(l => l.ItemId == 0 || l.TimedGathered is { Count: > 0 } || l.Mode != OrderMode.MakeMore || l.Quantity <= 0)) return null;
+        foreach (var group in lines.GroupBy(l => l.ItemId))
+            if (group.Sum(l => (long)l.Quantity) > 9999 || !group.All(l => Compatible(group.First(), l))) return null;
+
+        var together = new Order { Name = current.Name + " + " + next.Name };
+        together.Merge(lines);
+        var plan = build(together);
+        if (!Safe(plan)) return null;
+        // An ordered output must not also be consumed by another recipe. Check the full tree, even if stock covers it.
+        var targets = together.Lines.Select(l => l.ItemId).ToHashSet();
+        bool ConsumesTarget(PlanTreeNode node) => node.Children.Any(c => targets.Contains(c.ItemId) || ConsumesTarget(c));
+        if (plan.Tree.Any(ConsumesTarget)) return null;
+        var first = build(current);
+        var second = build(next);
+        if (!Safe(first) || !Safe(second)) return null;
+        // Combining must not change an existing recipe or how its materials are obtained.
+        if (first.Lines.Concat(second.Lines).Any(l => l.Remaining > 0 && (plan[l.ItemId] is not { } p
+            || p.Supply != l.Supply || p.Recipe?.RecipeId != l.Recipe?.RecipeId))) return null;
+        var shared = plan.Lines.Where(l => l.Remaining > 0 && first[l.ItemId]?.Needed > 0 && second[l.ItemId]?.Needed > 0)
+            .Select(l => new SharedMaterial(l.ItemId, l.Remaining, l.Supply)).OrderBy(l => l.Item).ToList();
+        if (shared.Count == 0) return null;
+        return new(Copy(current), Copy(next), together, shared, plan.Lines.Where(l => l.HqTarget > 0).Select(l => l.ItemId).ToHashSet());
+    }
+
+    private static bool Safe(Plan plan) => plan.CanStart && plan.Lines.All(l => l.TimedProgress == 0 && l.PreferenceWhyNot == null
+        && l.Supply is not (Supply.Exchange or Supply.Learn or Supply.Reduce) && l.MissingBait == 0);
+
+    public Order? Apply(Order current, OrderQueue queue)
+    {
+        if (!Same(Current, current) || queue.Pending.FirstOrDefault() is not { } next || !Same(Next, next)
+            || current.Lines.Concat(next.Lines).Any(l => l.TimedGathered is { Count: > 0 })) return null;
+        var original = queue.Prepared is { } previous && previous.Matches(current)
+            ? previous.Originals.Select(Copy).ToList() : [Copy(current)];
+        original.Add(Copy(next));
+        queue.Prepared = new PreparedOrders { Originals = original, Combined = Copy(Combined), HqOnly = HqOnly };
+        queue.Pending.RemoveAt(0);
+        return Copy(Combined);
+    }
+}
