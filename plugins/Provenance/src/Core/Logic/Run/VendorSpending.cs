@@ -11,7 +11,7 @@ internal sealed class VendorSpending
     private object? buyer;
     public uint PendingItem { get; private set; }
 
-    // A lower setting takes effect immediately. Raising the approved cap needs a new run.
+    // A run started without a cap follows the live setting. Otherwise the starting cap is the ceiling.
     private int Limit(int current) => startingLimit > 0 && (current <= 0 || current > startingLimit) ? startingLimit : current;
     public bool WithinLimit(int limit) => Limit(limit) <= 0 || committed <= Limit(limit);
 
@@ -44,11 +44,14 @@ internal sealed class VendorSpending
     public bool TryConfirm(DateTime now, bool sceneBusy, object? shopper = null)
         => ReferenceEquals(buyer, shopper) && receipt?.TryConfirm(now, sceneBusy, true) == true;
 
+    // A shop window can remain visible after Yes. A second button click cannot prove the first was cancelled.
+    public bool CanDecline(object? shopper) => ReferenceEquals(buyer, shopper) && receipt is { ConfirmationAttempted: false };
+
     // A missing acknowledgement can still arrive late. Only a declined confirmation frees the reserved gil.
     public void Cancel(bool declined, object? shopper = null)
     {
         if (!ReferenceEquals(buyer, shopper)) return;
-        if (declined) committed -= pendingCost;
+        if (declined && CanDecline(shopper)) committed -= pendingCost;
         PendingItem = 0;
         pendingCost = 0;
         receipt = null;

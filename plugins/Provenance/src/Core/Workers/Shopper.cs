@@ -270,12 +270,14 @@ internal sealed unsafe class Shopper
         if (spending != null && Interact.Ready("SelectYesno") != null)
         {
             if (spending.PendingFor(this) == 0) { Fail(L("A purchase question was already open before buying.")); return true; }
-            if (!spending.WithinLimit(core.Config.Security.MaxGilPerRun))
+            if (spending.CanDecline(this) && !spending.WithinLimit(core.Config.Security.MaxGilPerRun))
             {
                 var name = core.Plans.Catalog!.ItemName(spending.PendingItem);
-                if (!Scene.Busy && Questions.Answer(PurchaseQuestion.Value, yes: false) == QuestionAnswer.Answered)
-                    spending.Cancel(declined: true, this);
-                Fail(L($"The run reached its gil limit (Security tab) before buying {name}."));
+                var declined = !Scene.Busy && Questions.Answer(PurchaseQuestion.Value, yes: false) == QuestionAnswer.Answered;
+                if (declined) spending.Cancel(declined: true, this);
+                Fail(declined
+                    ? L($"The run reached its gil limit (Security tab) before buying {name}.")
+                    : L($"The run reached its gil limit before buying {name}. Check the open question before continuing."));
                 return true;
             }
             if (!spending.TryConfirm(DateTime.UtcNow, Scene.Busy, this)) { Wait(0.3); return true; }
@@ -363,8 +365,11 @@ internal sealed unsafe class Shopper
     {
         travel.Cancel();
         if (spending?.PendingFor(this) > 0)
-            spending.Cancel(Services.ClientState.IsLoggedIn && !Scene.Busy
-                && Questions.Answer(PurchaseQuestion.Value, yes: false) == QuestionAnswer.Answered, this);
+        {
+            var declined = spending.CanDecline(this) && Services.ClientState.IsLoggedIn && !Scene.Busy
+                && Questions.Answer(PurchaseQuestion.Value, yes: false) == QuestionAnswer.Answered;
+            spending.Cancel(declined, this);
+        }
         if (!OtherPurchasePending && step is Step.Talk or Step.Menu or Step.Buying or Step.Closing) Interact.Close("Shop");
         step = Step.Idle;
     }

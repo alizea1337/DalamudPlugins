@@ -7,7 +7,7 @@ namespace Provenance.Tests;
 public sealed class RecipeVendorSpendingTests
 {
     [Fact]
-    public void The_limit_cannot_be_raised_or_removed_during_a_run_and_can_be_reduced()
+    public void The_starting_limit_is_the_ceiling_unless_the_run_started_unlimited()
     {
         var budget = new VendorSpending();
         budget.Reset(1000);
@@ -21,6 +21,56 @@ public sealed class RecipeVendorSpendingTests
         budget.Reset(0);
         Assert.Null(budget.Remaining(0));
         Assert.Equal(500L, budget.Remaining(500));
+        Assert.Equal(1500L, budget.Remaining(1500));
+    }
+
+    [Fact]
+    public void A_lingering_question_after_yes_cannot_refund_the_budget_before_a_late_receipt()
+    {
+        var budget = new VendorSpending();
+        var buyer = new object();
+        var now = DateTime.UnixEpoch;
+        budget.Reset(1000);
+        budget.Order(31, 0, 4, 200, now, buyer);
+        Assert.True(budget.CanDecline(buyer));
+        Assert.False(budget.CanDecline(new object()));
+        Assert.True(budget.TryConfirm(now, false, buyer));
+        Assert.False(budget.CanDecline(buyer));
+        Assert.False(budget.WithinLimit(500));
+        Assert.False(budget.TryConfirm(now.AddSeconds(1), false, buyer));
+        Assert.Equal(ExchangeState.Waiting, budget.Read(0, now.AddSeconds(2), buyer));
+        Assert.Equal(200L, budget.Remaining(1000));
+        Assert.Equal(ExchangeState.Received, budget.Read(4, now.AddSeconds(3), buyer));
+        Assert.Equal(200L, budget.Remaining(1000));
+    }
+
+    [Fact]
+    public void Cancelling_after_yes_clears_the_pending_item_but_keeps_its_price()
+    {
+        var budget = new VendorSpending();
+        var buyer = new object();
+        var now = DateTime.UnixEpoch;
+        budget.Reset(1000);
+        budget.Order(31, 0, 4, 200, now, buyer);
+        Assert.True(budget.TryConfirm(now, false, buyer));
+
+        budget.Cancel(declined: true, buyer);
+        Assert.Equal(0u, budget.PendingItem);
+        Assert.Equal(200L, budget.Remaining(1000));
+        Assert.False(budget.WithinLimit(500));
+    }
+
+    [Fact]
+    public void An_unconfirmed_partial_delivery_keeps_the_full_price_reserved()
+    {
+        var budget = new VendorSpending();
+        var now = DateTime.UnixEpoch;
+        budget.Reset(1000);
+        budget.Order(31, 0, 4, 200, now);
+        Assert.Equal(ExchangeState.Waiting, budget.Read(2, now.AddSeconds(11)));
+        Assert.Equal(ExchangeState.TimedOut, budget.Read(2, now.AddSeconds(12)));
+        Assert.Equal(0u, budget.PendingItem);
+        Assert.Equal(200L, budget.Remaining(1000));
     }
 
     [Fact]

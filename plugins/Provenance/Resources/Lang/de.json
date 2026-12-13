@@ -2962,6 +2962,7 @@
  "The run can't get these by itself. Put them in your inventory or saddlebag and this list updates on its own; bait only counts in your inventory, where it can be cast.": "Der Lauf kann diese nicht selbst beschaffen. Lege sie in dein Inventar oder deine Satteltasche, dann aktualisiert sich diese Liste von allein; Köder zählt nur im Inventar, wo er ausgeworfen werden kann.",
  "The run does it": "Der Lauf erledigt es",
  "The run doesn't do unlock quests.": "Der Lauf erledigt keine Freischaltquests.",
+ "The run reached its gil limit before buying {0}. Check the open question before continuing.": "Der Lauf hat vor dem Kauf von {0} sein Gil-Limit erreicht. Prüfe die offene Abfrage, bevor du fortfährst.",
  "The run reached its gil limit (Security tab) before buying {0}.": "Der Lauf hat sein Gil-Limit (Reiter Sicherheit) erreicht, bevor {0} gekauft wurde.",
  "The run reached its time limit of {0} minutes (Security tab).": "Der Lauf hat sein Zeitlimit von {0} Minuten erreicht (Reiter Sicherheit).",
  "The run started somewhere it can't travel back to (a house or a duty); staying here.": "Der Lauf hat an einem Ort begonnen, zu dem er nicht zurückreisen kann (ein Haus oder eine Instanz); bleibe hier.",

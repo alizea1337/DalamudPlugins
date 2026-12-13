@@ -8,7 +8,7 @@ internal enum ExchangeState { Waiting, Received, TimedOut }
 internal sealed class ExchangeReceipt(int owned, bool buying, DateTime sent, long countExpected = 1)
 {
     private readonly DateTime deadline = sent.AddSeconds(12);
-    private bool confirmed;
+    public bool ConfirmationAttempted { get; private set; }
 
     public ExchangeState Read(int count, DateTime now)
     {
@@ -19,8 +19,8 @@ internal sealed class ExchangeReceipt(int owned, bool buying, DateTime sent, lon
 
     public bool TryConfirm(DateTime now, bool sceneBusy, bool buttonReady)
     {
-        if (!buying || confirmed || now >= deadline || sceneBusy || !buttonReady) return false;
-        confirmed = true;
+        if (!buying || ConfirmationAttempted || now >= deadline || sceneBusy || !buttonReady) return false;
+        ConfirmationAttempted = true;
         return true;
     }
 }
