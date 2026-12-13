@@ -107,6 +107,55 @@ public enum StepKinds : uint
     /// pygmy bombs, the Vanu Vanu's dancers and totem, the Moogles' malingerer…).
     /// </summary>
     EmoteUnnamed = 1 << 18,
+    /// <summary>A solo duty, entered through a duty prompt and fought in an instance (<c>QUESTBATTLE*</c>; three rank quests).</summary>
+    QuestBattle = 1 << 19,
+    /// <summary>
+    /// Goes into a copy of a zone only the quest uses (<c>TERRITORYTYPE*</c>: the Kobolds' and Sahagin's rank quests, a
+    /// Pixie and the Omicron ones). Unlike <see cref="SubZone"/> this isn't set for an ordinary spot in another zone.
+    /// </summary>
+    PrivateArea = 1 << 20,
+}
+
+/// <summary>
+/// The step kinds a quest's script arguments (<c>Quest.QuestParams</c>: an instruction name and its value) show by
+/// themselves, with no other sheet: the game data reader and the tests (a fixture of the rank quests' arguments) use the
+/// same table. Items, crafts, gathering and zones need other sheets and are read by the data reader.
+/// </summary>
+public static class QuestArgKinds
+{
+    /// <summary>Status 404 "Transporting": something carried in both arms.</summary>
+    public const uint CarryStatus = 404;
+
+    /// <summary>Status 416 "Transparent": a Sylph's spell that hides the player.</summary>
+    public const uint StealthStatus = 416;
+
+    /// <summary>The kinds one argument shows (None for most: talk, objects, cutscenes, items).</summary>
+    public static StepKinds Of(string name, uint value)
+    {
+        if (Numbered(name, "ENEMY")) return StepKinds.Combat;
+        if (Numbered(name, "STATUS"))
+            return value switch { CarryStatus => StepKinds.Carry, StealthStatus => StepKinds.Stealth, _ => StepKinds.None };
+        if (Numbered(name, "EVENTRANGE")) return StepKinds.EnterArea;
+        if (Numbered(name, "TERRITORYTYPE")) return value != 0 ? StepKinds.SubZone | StepKinds.PrivateArea : StepKinds.None;
+        if (Numbered(name, "SNP") || Numbered(name, "SNP_") || Numbered(name, "SNIPE_")) return StepKinds.Snipe;
+        if (Numbered(name, "QUESTBATTLE")) return StepKinds.QuestBattle;
+        if (name.StartsWith("BIND_LEAD", StringComparison.Ordinal) || name.StartsWith("SEQEV_TSURE", StringComparison.Ordinal)
+            || name is "ET_DOUKOU" or "ET_GOEI")
+            return StepKinds.Escort;
+        if (name == "MOUNT0") return value != 0 ? StepKinds.Mount : StepKinds.None;
+        if (name == "ACTION0") return value != 0 ? StepKinds.MountAction : StepKinds.None;
+        return StepKinds.None;
+    }
+
+    /// <summary>
+    /// An emote the script itself names (<c>EMOTE_DANCE_BANUBANU</c>). Dailies read their emotes from the journal text
+    /// instead, so this is asked for story quests only.
+    /// </summary>
+    public static bool ScriptEmote(string name) => name.StartsWith("EMOTE", StringComparison.Ordinal);
+
+    /// <summary>The name is the prefix followed by digits only (<c>ENEMY0</c>, not <c>ENEMY_LIST</c>).</summary>
+    public static bool Numbered(string name, string prefix)
+        => name.StartsWith(prefix, StringComparison.Ordinal) && name.Length > prefix.Length && name.AsSpan(prefix.Length).IndexOfAnyExceptInRange('0', '9') < 0;
 }
 
 /// <summary>A recipe that makes a crafting daily's item for one crafter, with the crystals one craft takes.</summary>

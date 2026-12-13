@@ -55,24 +55,10 @@ internal sealed partial class TribeRun
                 rankPrompt = L("Check your journal and reputation bar. If you resume while the last daily is still in your journal, the run will stop.");
                 break;
             default:
-                rankPrompt = L($"{tribe.Name} reputation is full. Complete the rank quest first, or resume now for the other rewards.");
-                if (tribe.RankQuest(live.Rank) is { } next)
-                {
-                    if (next.OneOfFirst.Count > 0 && !next.OneOfFirst.Any(q => Game.Tribes.QuestDone(q.QuestId)))
-                    {
-                        var names = string.Join(", ", next.OneOfFirst.Select(q => q.Name));
-                        rankPrompt += " " + L($"Complete one of these quests first: {names}.");
-                    }
-                    else
-                    {
-                        rankPrompt += " " + L($"{next.Name} starts with {next.NpcName} in {next.Place}.");
-                        if (next.Npc != 0 && next.Territory != 0 && !QuestSteps.Accepted(next.QuestId)
-                            && !Game.Tribes.QuestDone(next.QuestId)) rankDestination = next;
-                    }
-                }
+                OfferRank(data, tribe, live);
                 break;
         }
-        AwaitUser(rankPrompt);
+        AwaitUser(rankPrompt!);
         return true;
     }
 
@@ -99,7 +85,7 @@ internal sealed partial class TribeRun
         return true;
     }
 
-    public bool CanTravelForRank => Active && Paused && rankDestination != null && rankTrip == null;
+    public bool CanTravelForRank => Active && Paused && rankDestination != null && rankTrip == null && rankPlay == null;
 
     // Both buttons can queue work from the draw thread. Ignore a click if the checkpoint has changed.
     private async Task RunRankAction(Action action)

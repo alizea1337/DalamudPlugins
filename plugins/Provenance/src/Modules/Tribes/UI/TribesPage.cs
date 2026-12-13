@@ -212,6 +212,11 @@ internal sealed class TribesPage : Page
         ImGui.Dummy(new Vector2(0, 4 * s));
         if (Loop.CanTravelForRank && Ui.Button(L("Travel to the rank quest"), Ui.Kind.Secondary, FontAwesomeIcon.MapMarkerAlt,
                 id: "##ranktrip")) Loop.TravelForRank();
+        // Play: only quests Provenance has been checked on; the others keep their button greyed with the reason.
+        foreach (var offer in Loop.RankOffers)
+            if (Ui.Button(offer.Label, Ui.Kind.Secondary, FontAwesomeIcon.Book, enabled: offer.Problem == null,
+                    tooltip: offer.Problem ?? L($"Travels to the giver, accepts \"{offer.Name}\" and plays it to the hand-in, then plans the day again. It stops and asks at anything it doesn't know."),
+                    id: $"##rankplay{offer.QuestId}")) Loop.PlayRank(offer.QuestId);
         if (Ui.Button(L("Resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, id: "##tribesresume",
                 tooltip: cutscene ? L("Carries on with the quest.") : L("Carries on from the step you did."))) Loop.Resume();
         ImGui.EndGroup();
@@ -540,7 +545,7 @@ internal sealed class TribesPage : Page
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
             var readyNames = Join(ready.Select(d => d.Tribe.Name));
-            Ui.Wrapped(L($"Rank quest ready for {readyNames}. Do it yourself for now: a button for it comes in a later version."),
+            Ui.Wrapped(L($"Rank quest ready for {readyNames}. Open the society to see whether Provenance can play it."),
                 Palette.Text);
         }
         Ui.EndCard();
@@ -743,7 +748,11 @@ internal sealed class TribesPage : Page
                 var either = JoinOr(first.Select(q => $"\"{q.Name}\""));
                 Ui.Wrapped(L($"Before it, one of {either} (either does)."), Palette.TextMuted);
             }
-            using (Ui.F.Small.Push()) Ui.Wrapped(L("Do it yourself for now: a button for it comes in a later version."), Palette.TextMuted);
+            var verdict = data.Quest(rq.QuestId) is { } rankQuest ? RankQuestPolicy.Judge(rankQuest) : null;
+            using (Ui.F.Small.Push())
+                Ui.Wrapped(verdict is { CanPlay: false, Reason: { } why } ? why
+                    : L("Provenance can play it: with \"Pause for rank quests\" on, the run pauses when a daily fills the bar and offers \"Play the rank quest\"."),
+                    Palette.TextMuted);
             return;
         }
         if (day.AtTop)

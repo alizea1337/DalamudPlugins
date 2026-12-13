@@ -1,0 +1,130 @@
+using System;
+using Provenance.Modules.Tribes.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class RankAcceptTests
+{
+    private static readonly DateTime T0 = new(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc);
+    private const string Name = "The Nest of Honor";
+
+    private static AcceptView Nothing => new(false, false, false, null, null, null, false);
+
+    private static AcceptDecision Next(AcceptView v, double seconds = 1, RankAccept? a = null)
+        => (a ?? new RankAccept(Name, T0)).Next(v, T0.AddSeconds(seconds));
+
+    [Fact]
+    public void NothingOpenTalksToTheGiver() => Assert.Equal(AcceptStep.Talk, Next(Nothing).Step);
+
+    [Fact]
+    public void TheQuestInTheJournalIsDone() => Assert.Equal(AcceptStep.Done, Next(Nothing with { Accepted = true, Question = "?" }).Step);
+
+    [Fact]
+    public void TalkIsClickedThrough() => Assert.Equal(AcceptStep.SkipTalk, Next(Nothing with { TalkOpen = true }).Step);
+
+    [Fact]
+    public void AMenuWithTheQuestPicksItsEntry()
+    {
+        var d = Next(Nothing with { Menu = new[] { "Daily quests", " the nest of honor ", "Nothing" } });
+        Assert.Equal(AcceptStep.Pick, d.Step);
+        Assert.Equal(1, d.Entry);
+    }
+
+    [Fact]
+    public void AMenuWithoutTheQuestAsksThePlayer()
+    {
+        var d = Next(Nothing with { Menu = new[] { "Purchase items", "Nothing" } });
+        Assert.Equal(AcceptStep.Ask, d.Step);
+        Assert.Contains(Name, d.Reason);
+    }
+
+    [Fact]
+    public void TheOfferWithTheQuestsTitleIsAcceptedAndAnyOtherDeclined()
+    {
+        Assert.Equal(AcceptStep.Accept, Next(Nothing with { Offer = "The Nest of Honor" }).Step);
+        Assert.Equal(AcceptStep.Decline, Next(Nothing with { Offer = "Sundrop the Beat" }).Step);
+    }
+
+    [Fact]
+    public void AfterAcceptIsPressedItWaitsForTheJournalBeforePressingAgain()
+    {
+        var a = new RankAccept(Name, T0);
+        a.Pressed(T0.AddSeconds(1));
+        Assert.Equal(AcceptStep.Wait, a.Next(Nothing with { Offer = Name }, T0.AddSeconds(2)).Step);
+        Assert.Equal(AcceptStep.Wait, a.Next(Nothing, T0.AddSeconds(2)).Step);
+        Assert.Equal(AcceptStep.Accept, a.Next(Nothing with { Offer = Name }, T0.AddSeconds(5)).Step);
+    }
+
+    [Fact]
+    public void AYesNoQuestionIsThePlayers()
+    {
+        var d = Next(Nothing with { Question = "Commence the duty?" });
+        Assert.Equal(AcceptStep.Ask, d.Step);
+        Assert.Contains("Commence the duty?", d.Reason);
+    }
+
+    [Fact]
+    public void NothingIsClickedWhileTheSceneIsBusy()
+    {
+        Assert.Equal(AcceptStep.Wait, Next(Nothing with { SceneBusy = true, Offer = Name }).Step);
+        Assert.Equal(AcceptStep.Wait, Next(Nothing with { SceneBusy = true, TalkOpen = true }).Step);
+    }
+
+    [Fact]
+    public void ABusyGameIsntTalkedTo() => Assert.Equal(AcceptStep.Wait, Next(Nothing with { GameBusy = true }).Step);
+
+    [Fact]
+    public void PastNinetySecondsThePlayerIsAskedWhateverIsOpen()
+    {
+        var d = Next(Nothing with { Offer = Name }, 90);
+        Assert.Equal(AcceptStep.Ask, d.Step);
+        Assert.Contains("90 seconds", d.Reason);
+        Assert.Equal(AcceptStep.Accept, Next(Nothing with { Offer = Name }, 89).Step);
+    }
+
+    [Fact]
+    public void ThreeTalksWithoutAnOfferAskThePlayer()
+    {
+        var a = new RankAccept(Name, T0);
+        for (var i = 0; i < RankAccept.MaxTalks; i++)
+        {
+            Assert.Equal(AcceptStep.Talk, a.Next(Nothing, T0.AddSeconds(i)).Step);
+            a.Talked();
+        }
+        var d = a.Next(Nothing, T0.AddSeconds(10));
+        Assert.Equal(AcceptStep.Ask, d.Step);
+        Assert.Contains("3 times", d.Reason);
+    }
+
+    [Fact]
+    public void ThePlayClockCountsOnlyWorkingTime()
+    {
+        var clock = new RankPlayClock(T0);
+        Assert.False(clock.Expired(T0.AddMinutes(44)));
+        clock.Pause(T0.AddMinutes(30));
+        // A long pause (a cutscene watched, a step the player did) doesn't count.
+        Assert.False(clock.Expired(T0.AddMinutes(120)));
+        clock.Resume(T0.AddMinutes(120));
+        Assert.False(clock.Expired(T0.AddMinutes(134)));
+        Assert.True(clock.Expired(T0.AddMinutes(135)));
+    }
+
+    [Fact]
+    public void AQuestIsStartedThreeTimesAtMost()
+    {
+        Assert.True(RankPlayClock.MayStart(0));
+        Assert.True(RankPlayClock.MayStart(2));
+        Assert.False(RankPlayClock.MayStart(3));
+    }
+
+    [Fact]
+    public void ARankCheckpointAfterAPlayedQuestGoesOnOnceTheRankRises()
+    {
+        var before = new RankReading(1, 10, 5, 10000, 10000, 8);
+        var check = new RankCheckpoint(before, T0);
+        Assert.Equal(RankAction.Continue, check.Read(before with { Rank = 6, Value = 0, Needed = 12000 }, false, T0.AddSeconds(1)));
+        Assert.Equal(RankAction.Wait, check.Read(before, false, T0.AddSeconds(3)));
+        Assert.Equal(RankAction.Review, check.Read(before, false, T0.AddSeconds(8)));
+    }
+}

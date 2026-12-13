@@ -244,6 +244,7 @@ internal sealed unsafe partial class TribeRun : IActivity
         excluded.Clear();
         excludedCarryovers.Clear();
         excludedGivers.Clear();
+        rankPlays.Clear();
         fromRetainers.Clear();
         gatheredCrystals.Clear();
         crystalWant.Clear();
@@ -354,6 +355,7 @@ internal sealed unsafe partial class TribeRun : IActivity
 
     private void PauseNow()
     {
+        rankPlay?.Clock.Pause(DateTime.UtcNow);
         travel.Cancel();
         stepper.Pause();
         if (gathering || step == Step.Gather) gatherer.Pause();
@@ -383,6 +385,7 @@ internal sealed unsafe partial class TribeRun : IActivity
         WaitingForCutscene = false;
         Log(L("Resumed."), false);
         if (rankTrip != null) return;
+        if (rankPlay != null) { ResumeRankPlay(wasPaused); return; }
         if (rankPrompt != null)
         {
             // Re-read accepted quests, offers, rank and allowances, including anything done while paused.
@@ -444,6 +447,7 @@ internal sealed unsafe partial class TribeRun : IActivity
     /// <param name="logged">The stepper already wrote it to the run's log.</param>
     private void AwaitUser(string what, bool cutscene = false, bool logged = false)
     {
+        rankPlay?.Clock.Pause(DateTime.UtcNow);
         travel.Cancel();
         if (gathering || step == Step.Gather) gatherer.Pause();
         defender.Reset();
@@ -536,6 +540,7 @@ internal sealed unsafe partial class TribeRun : IActivity
             // Outside a quest's steps nothing else defends the character: the run's own work waits for the defender.
             if (OwnWork() && Defend()) return;
 
+            if (rankPlay != null) { TickRankPlay(); return; }
             if (rankTrip != null) { TickRankTrip(); return; }
 
             // The stepper, the crafter and the gatherer need every frame.
@@ -993,7 +998,7 @@ internal sealed unsafe partial class TribeRun : IActivity
     /// accepts and leaving at the giver, and the planning between visits. Nothing else defends the character then.
     /// </summary>
     private bool OwnWork()
-        => rankTrip != null || step == Step.Planning
+        => rankTrip != null || rankPlay is { Phase: not RankPhase.Play } || step == Step.Planning
            || step == Step.Tour && (visitStep is Visit.Travel or Visit.SwitchJob or Visit.Accept or Visit.Leave
                                     || visitStep == Visit.Crafts && craftTrip != null && !crafting);
 
@@ -1419,6 +1424,8 @@ internal sealed unsafe partial class TribeRun : IActivity
         rankTrip = null;
         rankPrompt = null;
         rankDestination = null;
+        rankPlay = null;
+        rankOffers = Array.Empty<RankOffer>();
         if (batch?.HasCarryovers == true) Services.Chat.LogMessage += OnQuestLog;
     }
 
@@ -1696,7 +1703,8 @@ internal sealed unsafe partial class TribeRun : IActivity
     /// </summary>
     private void QuestProblem(string why, string ask)
     {
-        if (quest != null && batch != null && !GameWantsThePlayer(quest)) LeaveToPlayer(quest, why);
+        // A rank quest being played isn't one of the batch's dailies: the player is asked.
+        if (quest != null && batch != null && rankPlay == null && !GameWantsThePlayer(quest)) LeaveToPlayer(quest, why);
         else AwaitUser(ask);
     }
 
@@ -1989,6 +1997,7 @@ internal sealed unsafe partial class TribeRun : IActivity
         foreach (var (row, why) in excluded) yield return $"given up today: {row - 0x10000}: {why}";
         foreach (var (row, why) in excludedCarryovers) yield return $"prior-day quest left to the player: {row - 0x10000}: {why}";
         foreach (var (npc, why) in excludedGivers) yield return $"giver given up today: {npc}: {why}";
+        foreach (var l in DescribeRankPlay()) yield return l;
         if (gathering || step == Step.Gather)
             foreach (var l in gatherer.Describe()) yield return "gatherer: " + l;
         if (crafting && crafter.LastSolve.Length > 0) yield return "crafter: " + crafter.LastSolve;

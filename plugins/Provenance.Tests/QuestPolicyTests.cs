@@ -126,14 +126,17 @@ public class QuestPolicyTests
     }
 
     [Fact]
-    public void ABattleSocietysRankAndStoryQuestsAreNotTheRunsYet()
+    public void ABattleSocietysRankAndStoryQuestsAreNotDoneWithTheDailies()
     {
+        // A rank quest is played only from its own button: 1219 is on the checked list, so the reason points there.
         var rank = QuestPolicy.Judge(Battle(1219, 1, StepKinds.Combat | StepKinds.Mount, TribeQuestKind.RankUp));
         Assert.Equal(PolicyRule.RankQuest, rank.Rule);
-        Assert.Contains("do it yourself for now", rank.Reason);
+        Assert.Contains("Play the rank quest", rank.Reason);
         Assert.Equal(PolicyRule.StoryQuest, QuestPolicy.Judge(Battle(1218, 1, StepKinds.Combat, TribeQuestKind.Unlock)).Rule);
-        // The Sylphs' stealth rank quest: a rank quest first.
-        Assert.Equal(PolicyRule.RankQuest, QuestPolicy.Judge(Battle(1254, 2, StepKinds.Stealth | StepKinds.Carry, TribeQuestKind.RankUp)).Rule);
+        // The Sylphs' stealth rank quest: a rank quest first, with the rank quests' own reason.
+        var stealth = QuestPolicy.Judge(Battle(1254, 2, StepKinds.Stealth | StepKinds.Carry, TribeQuestKind.RankUp));
+        Assert.Equal(PolicyRule.RankQuest, stealth.Rule);
+        Assert.Contains("unseen", stealth.Reason);
     }
 
     // ------------------------------------------------------------------ the Ixal
@@ -225,7 +228,7 @@ public class QuestPolicyTests
     }
 
     [Fact]
-    public void RankAndStoryQuestsAreNotTheRunsYet()
+    public void RankAndStoryQuestsAreNotDoneWithTheDailies()
     {
         Assert.Equal(PolicyRule.RankQuest, QuestPolicy.Judge(Quest(5331, 20, StepKinds.Emote, kind: TribeQuestKind.RankUp)).Rule);
         Assert.Equal(PolicyRule.StoryQuest, QuestPolicy.Judge(Quest(5330, 20, StepKinds.None, kind: TribeQuestKind.Unlock)).Rule);
@@ -270,8 +273,8 @@ public class QuestPolicyTests
             Assert.False(string.IsNullOrWhiteSpace(reason));
             Assert.False(reason.EndsWith("."));
             Assert.True(char.IsUpper(reason[0]));
-            // Nothing is promised for "a later version" except the rank quests' button.
-            Assert.True(!reason.Contains("later version") || reason.StartsWith("A rank quest"));
+            // Nothing is promised for "a later version".
+            Assert.DoesNotContain("later version", reason);
         }
         // Every rule but Run has a quest above (or in the never-list) that gets it.
         var rules = refused.Select(r => QuestPolicy.Judge(r.Quest, r.Options).Rule).Append(PolicyRule.Never).Distinct().ToHashSet();

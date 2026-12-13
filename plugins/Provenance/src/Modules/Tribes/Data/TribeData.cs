@@ -114,12 +114,6 @@ internal sealed class TribeData
     /// </summary>
     private static readonly HashSet<ushort> SayWithoutText = new() { 2295, 1497, 1501, 1507, 1515, 1568, 2277 };
 
-    /// <summary>Status 404 "Transporting": the quest has something carried in both arms.</summary>
-    private const uint CarryStatus = 404;
-
-    /// <summary>Status 416 "Transparent": a Sylph's spell that hides the player for the Sylphs' stealth quests.</summary>
-    private const uint StealthStatus = 416;
-
     /// <summary><c>QuestListenerParams.QuestUInt8A</c> on a battle NPC: a defeat, a key item used on it, a defeat that gives a key item.</summary>
     private const byte ListenDefeat = 5, ListenItem = 8, ListenDefeatForItem = 9;
 
@@ -160,10 +154,11 @@ internal sealed class TribeData
         var questSheet = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>();
         var society = questSheet.Where(q => ids.Contains(q.BeastTribe.RowId)).ToList();
 
-        // Crafting and gathering data for every daily at once: one pass over each big sheet.
+        // Crafting and gathering data for every quest at once: one pass over each big sheet.
         var craftItems = new HashSet<uint>();
         var gatherItems = new HashSet<uint>();
-        foreach (var q in society.Where(IsDaily))
+        // Dailies and the rank and stela quests the "Play the rank quest" button plays (unlock quests aren't played).
+        foreach (var q in society.Where(q => IsDaily(q) || q.BeastReputationRank.RowId != 0))
         foreach (var p in q.QuestParams)
         {
             var name = p.ScriptInstruction.ExtractText();
@@ -251,23 +246,17 @@ internal sealed class TribeData
                 steps |= StepKinds.KeyItem;
                 if (Services.Data.GetExcelSheet<EventItem>().GetRowOrDefault(value) is { } ev && ev.Action.RowId != 0) steps |= StepKinds.UseItem;
             }
-            else if (name == "MOUNT0" && value != 0) { mount = value; steps |= StepKinds.Mount; }
-            else if (name == "ACTION0" && value != 0) { action = value; steps |= StepKinds.MountAction; }
-            else if (Is(name, "ENEMY")) steps |= StepKinds.Combat;
-            else if (Is(name, "STATUS"))
+            else
             {
-                if (value == CarryStatus) steps |= StepKinds.Carry;
-                else if (value == StealthStatus) steps |= StepKinds.Stealth;
+                // The kinds an argument shows by itself (fights, carry and stealth, areas, zones of the quest's own, the
+                // minigame, a solo duty, an escort, the quest mount): one table with the tests' fixture.
+                steps |= QuestArgKinds.Of(name, value);
+                if (name == "MOUNT0" && value != 0) mount = value;
+                else if (name == "ACTION0" && value != 0) action = value;
+                else if (Is(name, "TERRITORYTYPE") && value != 0 && value != tribeTerritory && !subZones.Contains(value)) subZones.Add(value);
+                // Dailies read their emotes from the journal text below; a story quest's script names its own.
+                else if (!daily && QuestArgKinds.ScriptEmote(name)) steps |= StepKinds.Emote;
             }
-            else if (Is(name, "EVENTRANGE")) steps |= StepKinds.EnterArea;
-            else if (Is(name, "TERRITORYTYPE") && value != 0)
-            {
-                steps |= StepKinds.SubZone;
-                if (value != tribeTerritory && !subZones.Contains(value)) subZones.Add(value);
-            }
-            else if (Is(name, "SNP") || Is(name, "SNP_") || Is(name, "SNIPE_")) steps |= StepKinds.Snipe;
-            else if (name.StartsWith("BIND_LEAD", StringComparison.Ordinal) || name.StartsWith("SEQEV_TSURE", StringComparison.Ordinal) || name == "ET_DOUKOU")
-                steps |= StepKinds.Escort;
         }
         if (q.ClassJobCategory1.RowId != 0) steps |= StepKinds.OtherClass;
         // The known minigames, however their script spells the argument.
@@ -572,7 +561,8 @@ internal sealed class TribeData
         return new Vector2(To(level.X, map.OffsetX), To(level.Z, map.OffsetY));
     }
 
-    private static string NpcName(uint npc)
+    /// <summary>An ENpc's name in the client's language, capitalised.</summary>
+    internal static string NpcName(uint npc)
         => Capitalise(Services.Data.GetExcelSheet<ENpcResident>().GetRowOrDefault(npc)?.Singular.ExtractText() ?? "");
 
     private static string PlaceName(uint territory)

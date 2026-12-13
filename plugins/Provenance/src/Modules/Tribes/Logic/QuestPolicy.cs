@@ -16,7 +16,7 @@ public enum PolicyRule
     Stealth,
     /// <summary>A step the engine can't do reliably yet (aiming the Dwarves' cannon, an emote nobody is named for).</summary>
     NeedsHint,
-    /// <summary>A rank quest: the page offers a button for it in a later version.</summary>
+    /// <summary>A rank quest: never done with the dailies; "Play the rank quest" plays those <see cref="RankQuestPolicy"/> allows.</summary>
     RankQuest,
     /// <summary>A story quest that isn't a daily or a rank quest (unlock and side quests).</summary>
     StoryQuest,
@@ -50,8 +50,8 @@ public readonly record struct PolicyOptions(bool LeaveOutSay = false, uint Accep
 /// ARR FATE dailies, and Ixal "Deliverance" (a quota of hand-ins, not quest steps). These aren't accepted.</item>
 /// <item>Do it yourself for now: the three Sylph stealth dailies ("Now You See Me", "Waterbringer", "Mist
 /// Opportunities": done while a spell keeps you unseen, which runs out and is topped up at blooms on the way); the nine
-/// Ixal dailies with a step for a Miner, Botanist or Fisher partway through; rank quests (a button for them comes
-/// later) and story quests.</item>
+/// Ixal dailies with a step for a Miner, Botanist or Fisher partway through; story quests. Rank quests are never
+/// done with the dailies: the "Play the rank quest" button plays the ones <see cref="RankQuestPolicy"/> allows.</item>
 /// <item>Gatherer dailies on Fisher (the data has no spot or bait for the quest fish): taken as Miner or Botanist only.</item>
 /// <item>The Dwarves' "Demolition Demo" (3923) and "Substitute Tester" (3929) fire the Rolling Tankard's cannon, a line
 /// in front of the mount (Action 20121, cast type 12, 20 yalms): the mount has to face each target, and 3929 picks its
@@ -130,8 +130,10 @@ public static class QuestPolicy
         if (quest.Has(StepKinds.Snipe)) return new QuestJudgement(PolicyRule.Never, Localised(Minigame));
         switch (quest.Kind)
         {
+            // Never with the dailies: a rank quest is played only from its own button ("Play the rank quest").
             case TribeQuestKind.RankUp:
-                return new QuestJudgement(PolicyRule.RankQuest, L("A rank quest: do it yourself for now, a button for it comes in a later version"));
+                return new QuestJudgement(PolicyRule.RankQuest, RankQuestPolicy.Judge(quest) is { CanPlay: false, Reason: { } why }
+                    ? why : L("A rank quest: the run plays it only when you press \"Play the rank quest\" while it pauses for it"));
             case TribeQuestKind.Unlock or TribeQuestKind.Side:
                 return new QuestJudgement(PolicyRule.StoryQuest, L("A story quest: the run only does dailies"));
         }
