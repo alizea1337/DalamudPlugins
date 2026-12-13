@@ -5,6 +5,9 @@ namespace Provenance.Core.Logic.Nav.Move;
 
 internal enum TicketStep { None, Ask, Choosing, Travelling, Timeout, Interrupted, Stale }
 
+/// <summary>How Provenance answers the game's question whether to spend an Aetheryte Ticket on a teleport.</summary>
+public enum TicketUse { Ask, UseTicket, PayGil }
+
 /// <summary>Created only for a newly accepted request with an active server wait or a fresh ticket invoker.</summary>
 internal sealed class TeleportTicket(long started, uint previous, uint issued)
 {

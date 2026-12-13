@@ -146,6 +146,7 @@ public sealed class Plugin : IDalamudPlugin
         posture = new Core.Workers.Posture(Context);
         Core.Game.Interact.WatchActivities(Activities);
         Core.Game.Travel.Landings = () => Config.Landings;
+        Core.Game.Teleporter.TicketChoice = () => Config.Navigation.TicketUse;
         // A teleport's time goes into the movement values measured on this PC.
         Core.Game.Travel.Measured = Context.Navigation.Experience.Measured;
         // A teleport within the zone that the teleport choice weighs is held to the run's gil limit.
@@ -640,6 +641,7 @@ public sealed class Plugin : IDalamudPlugin
         Activities.Unload((a, e) => Services.Log.Error(e, "Stopping {Activity} on unload failed", a.Name));
         Navigator.Forget();
         Core.Game.Travel.Measured = null;
+        Core.Game.Teleporter.TicketChoice = null;
         Core.Game.Travel.GilLeft = null;
         try { Core.Game.Interact.Forget(); }
         catch (Exception e) { Services.Log.Error(e, "Couldn't stop listening for the game's refusals to talk"); }

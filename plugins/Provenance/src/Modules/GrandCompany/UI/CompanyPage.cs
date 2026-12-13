@@ -7,6 +7,7 @@ using Dalamud.Interface;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Game;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
@@ -70,12 +71,12 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
             if (Run.Total > 0 && Run.Active) Ui.Muted(L($"{Run.Delivered} handed in this run"));
             if (Run.LastReceipt is { } receipt && Plans.Catalog is { } catalog)
             {
-                var item = catalog.ItemName(receipt.Request.ItemId) + (receipt.HighQuality ? " " + L("HQ") : "");
-                var count = receipt.Request.Quantity;
-                Ui.Wrapped(receipt.Seals is { } seals
-                    ? L($"Last hand-in • {count} × {item} • {seals:N0} seals received")
-                    : L($"Last hand-in • {count} × {item} • Seal gain unconfirmed"),
-                    receipt.Seals == null ? Palette.Warn : Palette.TextMuted);
+                ImGui.Dummy(new Vector2(0, 2 * Ui.S));
+                Ui.ListRow(RowLead.Item(catalog.ItemIcon(receipt.Request.ItemId), receipt.HighQuality),
+                    $"{receipt.Request.Quantity} × {catalog.ItemName(receipt.Request.ItemId)}", L("Last hand-in"),
+                    receipt.HighQuality ? new RowChip(L("HQ"), Palette.Gold) : null,
+                    receipt.Seals is { } seals ? L($"+{seals:N0} seals") : L("Seals not confirmed yet"),
+                    receipt.Seals == null ? Palette.Warn : Palette.Good);
             }
             Ui.EndCard();
         }
@@ -101,20 +102,23 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
             Config.Save();
         }
         if (provisioning) DrawJobs(ClassJobs.Gatherers);
+        ImGui.Dummy(new Vector2(0, 4 * Ui.S));
+        using (Ui.F.Strong.Push()) Ui.Text(L("Which requests"));
         var bonusOnly = settings.BonusOnly;
-        if (Ui.Checkbox(L("Starred requests only"), ref bonusOnly, enabled: !Run.Active))
+        if (Ui.Checkbox(L("Starred requests only"), ref bonusOnly, L("Hand in only the requests your officer marks with a star."), enabled: !Run.Active))
         {
             settings.BonusOnly = bonusOnly;
             Config.Save();
         }
         var levelling = settings.Levelling;
-        if (Ui.Checkbox(L("Only jobs that can earn EXP"), ref levelling, enabled: !Run.Active))
+        if (Ui.Checkbox(L("Only jobs that can earn EXP"), ref levelling, L("Leave out jobs at the maximum level."), enabled: !Run.Active))
         {
             settings.Levelling = levelling;
             Config.Save();
         }
         var preferNormal = settings.PreferNormal;
-        if (Ui.Checkbox(L("Save HQ items when normal quality is available"), ref preferNormal, enabled: !Run.Active))
+        if (Ui.Checkbox(L("Save HQ items when normal quality is available"), ref preferNormal,
+                L("Hand in a normal quality stack when you have one and keep your HQ items."), enabled: !Run.Active))
         {
             settings.PreferNormal = preferNormal;
             Config.Save();
@@ -143,41 +147,74 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
             var name = ClassJobs.Abbreviation(job);
             if (job != jobs[0] && ImGui.GetItemRectMax().X + gap + Ui.ToggleChipWidth(name, job) <= right)
                 ImGui.SameLine(0, gap);
-            if (Ui.ToggleChip("##companyJob" + job, name, Palette.Accent, settings.Selection.IncludesJob(job), job))
+            if (Ui.ToggleChip("##companyJob" + job, name, Palette.ClassJobColor(job), settings.Selection.IncludesJob(job), job))
             {
                 settings.ExcludedJobs ^= CompanySelection.JobBit(job);
                 Config.Save();
             }
+            Ui.Tooltip(JobNames.Of(job));
         }
         ImGui.EndDisabled();
         ImGui.Unindent(30 * Ui.S);
+        ImGui.Dummy(new Vector2(0, 2 * Ui.S));
     }
 
     private void DrawRequests(float width)
     {
         Ui.BeginCard(width: width);
+        var preview = module.Preview;
         using (Ui.F.Strong.Push()) Ui.Text(L("Today's requests"));
-        if (module.Preview is not { } preview || Plans.Catalog is not { } catalog)
+        if (preview != null)
         {
-            Ui.Wrapped(L("Start the expedition or open the supply and provisioning list at your personnel officer to see today's requests."));
+            ImGui.SameLine(0, 10 * Ui.S);
+            Ui.Muted(L($"resets at {preview.Day.Reset.LocalDateTime:t}"));
         }
-        else
+        if (preview == null || Plans.Catalog is not { } catalog)
         {
-            var day = preview.Day;
-            Ui.Wrapped(L($"Last officer list • {preview.Rows.Count} of {day.Requests.Count} selected • Resets at {day.Reset.LocalDateTime:t} local time."));
-            if (day.Requests.Count == 0) Ui.Wrapped(L("Your officer has no outstanding requests today."), Palette.Text);
-            else if (preview.Rows.Count == 0) Ui.Wrapped(L("No requests match your selection."), Palette.Warn);
-            else
-            {
-                var seals = SealText(preview.Seals);
-                var room = preview.Room is { } space ? L($"Room for {space:N0} seals") : L("Seal limit unknown");
-                Ui.Wrapped(L($"Estimated total • {seals} • {preview.Experience:N0} EXP • {room}"),
-                    preview.Seals > preview.Room ? Palette.Warn : Palette.Text);
-                if (preview.Rows.Any(r => !r.Estimate.Ready))
-                    Ui.Wrapped(L("Estimates assume normal quality until a full stack is ready."));
-                foreach (var row in preview.Rows) DrawRequest(row, catalog);
-            }
+            Ui.Wrapped(L("Start the expedition or open the supply and provisioning list at your personnel officer to see today's requests."), Palette.TextMuted);
+            Ui.EndCard();
+            return;
         }
+        var day = preview.Day;
+        if (day.Requests.Count == 0)
+        {
+            Ui.Wrapped(L("Your officer has no outstanding requests today."), Palette.TextMuted);
+            Ui.EndCard();
+            return;
+        }
+        if (preview.Rows.Count == 0)
+        {
+            Ui.Wrapped(L($"None of the {day.Requests.Count} requests match your choices above."), Palette.Warn);
+            Ui.EndCard();
+            return;
+        }
+
+        // The totals, as figures side by side.
+        ImGui.Dummy(new Vector2(0, 2 * Ui.S));
+        var over = preview.Seals > preview.Room;
+        var col = Ui.CardInnerWidth / 4;
+        var origin = ImGui.GetCursorScreenPos();
+        var stats = new (string Value, string Label, Vector4? Color)[]
+        {
+            (L($"{preview.Rows.Count} of {day.Requests.Count}"), L("requests chosen"), null),
+            (preview.Seals is { } total ? total.ToString("N0", Culture) : "?", L("seals expected"), over ? Palette.Warn : null),
+            (preview.Experience.ToString("N0", Culture), L("EXP expected"), null),
+            (preview.Room is { } space ? space.ToString("N0", Culture) : "?", L("seals of room left"), null),
+        };
+        var bottom = origin.Y;
+        for (var i = 0; i < stats.Length; i++)
+        {
+            ImGui.SetCursorScreenPos(origin + new Vector2(col * i, 0));
+            Ui.Stat(stats[i].Value, stats[i].Label, stats[i].Color);
+            bottom = MathF.Max(bottom, ImGui.GetItemRectMax().Y);
+        }
+        ImGui.SetCursorScreenPos(new Vector2(origin.X, bottom));
+        ImGui.Dummy(new Vector2(0, 2 * Ui.S));
+        if (over) Ui.Wrapped(L("These hand-ins would go over your seal limit. The run pauses when the limit is reached."), Palette.Warn);
+        if (preview.Rows.Any(r => !r.Estimate.Ready))
+            using (Ui.F.Small.Push()) Ui.Wrapped(L("Rewards for items you still need to make are worked out at normal quality."), Palette.TextMuted);
+        ImGui.Dummy(new Vector2(0, 4 * Ui.S));
+        foreach (var row in preview.Rows) DrawRequest(row, catalog);
         Ui.EndCard();
     }
 
@@ -185,40 +222,19 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
     {
         var estimate = row.Estimate;
         var request = estimate.Request;
-        var name = catalog.ItemName(request.ItemId);
-        var job = ClassJobs.Abbreviation(request.JobId);
-        var title = $"{job}   {request.Quantity} × {name}";
-        ImGui.Dummy(new Vector2(0, 4 * Ui.S));
-        Ui.Wrapped(request.Bonus ? L($"{title} • Starred") : title, Palette.Text);
-        using var font = Ui.F.Small.Push();
-        var have = estimate.Stock.LargestStack;
-        var stock = estimate.Ready ? L("Ready to hand in") : L($"{have} of {request.Quantity} in a usable stack");
-        var room = row.RoomAfter switch
-        {
-            null => L("Space after hand-in unknown"),
-            < 0 and var shortfall => L($"Free up {-shortfall:N0} more seals in total"),
-            var remaining => L($"Room for {remaining:N0} more seals afterwards"),
-        };
-        Ui.Wrapped($"{stock} • {RewardText(estimate, estimate.HighQuality)} • {room}",
-            row.RoomAfter < 0 ? Palette.Warn : Palette.TextMuted);
-        if (ClassJobs.IsCrafter(request.JobId) && estimate.Stock.LargestNormalStack >= request.Quantity
-            && estimate.Stock.LargestHighStack >= request.Quantity)
-        {
-            var alternative = RewardText(estimate, !estimate.HighQuality);
-            Ui.Wrapped(L($"Also available • {alternative}"));
-        }
-    }
-
-    private static string SealText(long? seals) => seals is { } amount ? L($"{amount:N0} seals") : L("Seal reward unknown");
-
-    private static string RewardText(CompanyEstimate estimate, bool highQuality)
-    {
-        var reward = estimate.Reward(highQuality);
-        var quality = highQuality ? L("HQ") : L("Normal quality");
-        var exp = estimate.Job.Capped ? L("At maximum level")
-            : reward.LevelPercent is { } percent ? L($"{reward.Experience:N0} EXP ({percent:N1}% of a full level)")
-            : L($"{reward.Experience:N0} EXP");
-        return $"{quality} • {SealText(reward.Seals)} • {exp}";
+        var job = JobNames.Of(request.JobId);
+        var stock = estimate.Ready
+            ? estimate.HighQuality ? L("HQ stack ready") : L("ready to hand in")
+            : L($"{estimate.Stock.LargestStack} of {request.Quantity} in one stack");
+        var detail = row.RoomAfter < 0 ? L($"{job} · {stock} · {-row.RoomAfter:N0} seals over the limit") : $"{job} · {stock}";
+        var reward = estimate.Expected;
+        var exp = estimate.Job.Capped ? L("max level") : L($"{reward.Experience:N0} EXP");
+        var value = reward.Seals is { } seals ? L($"{seals:N0} seals · {exp}") : exp;
+        Ui.ListRow(RowLead.Item(catalog.ItemIcon(request.ItemId), estimate.HighQuality),
+            $"{request.Quantity} × {catalog.ItemName(request.ItemId)}", detail,
+            request.Bonus ? new RowChip(L("Starred"), Palette.Gold, FontAwesomeIcon.Star) : new RowChip(ClassJobs.Abbreviation(request.JobId), Palette.ClassJobColor(request.JobId), Job: request.JobId),
+            value, estimate.Ready ? Palette.Text : Palette.TextMuted,
+            done: false, detailColor: row.RoomAfter < 0 ? Palette.Warn : null);
     }
 
     CompactClaim ICompactView.Claim => new(Run.Active, false, CompanyRun.Key, false);

@@ -5,6 +5,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.Game.Nav;
 using Provenance.Core.Logic.Nav.Maps;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.UI.Theme;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -88,8 +89,28 @@ internal sealed class NavigationPage : Page
             nav.TurnCamera = camera;
             Config.Save();
         }
+        ImGui.Dummy(new Vector2(0, 8 * s));
+        var ticketHint = L("When the game asks whether to spend an Aetheryte Ticket on a teleport. Ask me: the trip waits for your answer.");
+        using (Ui.Setting(L("Aetheryte Tickets"), L("Ask me, Use a ticket, Pay gil. ") + ticketHint))
+        {
+            var pick = (int)nav.TicketUse;
+            if (Ui.Segmented("##ticketuse", TicketChoices, ref pick, 360 * s))
+            {
+                nav.TicketUse = (TicketUse)pick;
+                Config.Save();
+            }
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            Ui.Wrapped(Ui.Collecting ? ticketHint : nav.TicketUse switch
+            {
+                TicketUse.UseTicket => L("Provenance answers the game's ticket question with Yes and uses a ticket."),
+                TicketUse.PayGil => L("Provenance answers the game's ticket question with No and pays gil."),
+                _ => ticketHint,
+            }, Palette.TextMuted);
+        }
         Ui.EndCard();
     }
+
+    private static string[] TicketChoices => [L("Ask me"), L("Use a ticket"), L("Pay gil")];
 
     /// <summary>This zone's map: what it is doing, how far it has got, and the flight map.</summary>
     private void DrawZone(float w)

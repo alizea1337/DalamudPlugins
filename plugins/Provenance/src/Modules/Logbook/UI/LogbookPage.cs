@@ -8,6 +8,7 @@ using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Run;
+using Provenance.Core.Game;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
@@ -128,16 +129,23 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         if (pick >= 0 && pick < views.Count) index = pick;
         var view = views[index];
         huntingSlot = view.Book.Slot;
+        ImGui.Dummy(new Vector2(0, 4 * Ui.S));
         if (view.Rank is not { } rank)
             Ui.Wrapped(L("Open your Hunting Log in game to check this rank."), Palette.Warn);
         else if (rank == view.Book.Ranks)
-            Ui.Wrapped(L("Every entry in this log is complete."), Palette.Good);
+        {
+            Ui.Icon(FontAwesomeIcon.Check, Palette.Accent);
+            ImGui.SameLine(0, 8 * Ui.S);
+            Ui.Text(L("Every entry in this log is complete."), Palette.Accent);
+        }
         else
         {
-            using (Ui.F.Strong.Push())
-                Ui.Wrapped(L($"Rank {rank + 1} of {view.Book.Ranks} · Kills left: {view.Open.Sum(m => m.Remaining)}"));
+            using (Ui.F.Strong.Push()) Ui.Text(L($"Rank {rank + 1} of {view.Book.Ranks}"));
+            ImGui.SameLine(0, 10 * Ui.S);
+            Ui.Muted(L($"{view.Open.Sum(m => m.Remaining):N0} kills to go"));
             if (view.Job != 0 && view.Open.Any(m => m.Target.Areas.Any(area => area.CanHunt(rank, view.Level))))
-                Ui.Wrapped(L($"Travel to the area and fight yourself, or choose \"{HuntButton(view)}\" to let Provenance finish one target."), Palette.TextMuted);
+                using (Ui.F.Small.Push())
+                    Ui.Wrapped(L($"The map pin travels to the area. The crosshair also fights as {JobNames.Of(view.Job)} until that target is complete."), Palette.TextMuted);
         }
         Ui.EndCard();
         if (view.Open.Count == 0) return;
@@ -147,44 +155,49 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         foreach (var group in byArea)
         {
             Ui.BeginCard(width: width);
-            using (Ui.F.Strong.Push()) Ui.Wrapped(group.Key);
+            Ui.Icon(FontAwesomeIcon.MapMarkerAlt, Palette.TextMuted, small: true);
+            ImGui.SameLine(0, 8 * Ui.S);
+            using (Ui.F.Strong.Push()) Ui.Text(group.Key);
+            ImGui.Dummy(new Vector2(0, 2 * Ui.S));
             foreach (var (mark, area) in group) DrawHuntingTarget(view, mark, area);
             Ui.EndCard();
         }
     }
 
-    private static string HuntButton(HuntingView view) => L($"Hunt as {ClassJobs.Abbreviation(view.Job)}");
-
     private void DrawHuntingTarget(HuntingView view, HuntingMark mark, HuntingArea area)
     {
+        var s = Ui.S;
         var target = mark.Target;
         var rank = view.Rank!.Value;
-        ImGui.Dummy(new Vector2(0, 3 * Ui.S));
-        Ui.Wrapped(L($"{target.Entry} · {target.Name} · {mark.Kills}/{target.Needed}"));
         var why = area.Place switch
         {
-            HuntingPlace.Duty => L("Dungeon target. Complete this entry in the duty."),
-            HuntingPlace.Fate => L("Only seen in a FATE. Hunt this target yourself."),
-            HuntingPlace.Flag => L("Approximate location. Check the monster’s level before fighting."),
+            HuntingPlace.Duty => L("In a dungeon. Complete this entry in the duty."),
+            HuntingPlace.Fate => L("Only seen in a FATE. Hunt this one yourself."),
+            HuntingPlace.Flag => L("Rough location. Check the monster's level before fighting."),
             _ when !area.CanVisit => L("Location unknown"),
             _ when view.Job == 0 => L("Equip a suitable combat job or save a gearset for it."),
-            _ when !area.CanHunt(rank, view.Level) => L($"{ClassJobs.Abbreviation(view.Job)} needs level {area.Minimum(rank)} for this hunt."),
+            _ when !area.CanHunt(rank, view.Level) => L($"{JobNames.Of(view.Job)} needs level {area.Minimum(rank)} for this hunt."),
             _ => null,
         };
-        if (why != null) Ui.Wrapped(why, Palette.TextMuted);
+        var free = !Context.Activities.AnyActive;
+        var hunt = area.CanVisit && why == null;
+        var room = (area.CanVisit ? 30 * s : 0) + (hunt ? 38 * s : 0);
+        var at = Ui.ListRow(RowLead.Of(FontAwesomeIcon.Paw, Palette.ClassJobColor(view.Job)), target.Name,
+            why ?? target.Entry, null, $"{mark.Kills} / {target.Needed}", Palette.Text, room,
+            detailColor: why != null && area.Place is HuntingPlace.Duty or HuntingPlace.Fate ? Palette.Warn : null);
         if (!area.CanVisit) return;
         var id = $"##hunt{target.Row}-{target.Index}-{area.Territory}";
-        var free = !Context.Activities.AnyActive;
-        var visit = L("Take me there");
-        if (Ui.Button(visit, Ui.Kind.Secondary, FontAwesomeIcon.MapMarkerAlt, enabled: free, id: id))
-            SetOut(false);
-        if (why != null) return;
-        var fight = HuntButton(view);
-        if (Ui.ButtonWidth(visit, FontAwesomeIcon.MapMarkerAlt) + Ui.ButtonWidth(fight) + 8 * Ui.S <= Ui.CardInnerWidth)
-            ImGui.SameLine(0, 8 * Ui.S);
-        if (Ui.Button(fight, Ui.Kind.Ghost, enabled: free,
-            tooltip: L("Switch to this job if needed, travel and fight until this target is complete."), id: id + "fight"))
-            SetOut(true);
+        Ui.AtRowEnd(at, () =>
+        {
+            if (Ui.IconButton(id, FontAwesomeIcon.MapMarkerAlt, free ? L("Take me there") : L("Wait until the current run ends."), Ui.Kind.Secondary, enabled: free))
+                SetOut(false);
+            if (!hunt) return;
+            ImGui.SameLine(0, 8 * s);
+            if (Ui.IconButton(id + "fight", FontAwesomeIcon.Crosshairs,
+                    free ? L($"Hunt as {JobNames.Of(view.Job)}: switch job if needed, travel and fight until this target is complete.")
+                        : L("Wait until the current run ends."), Ui.Kind.Secondary, enabled: free))
+                SetOut(true);
+        });
 
         void SetOut(bool fight) => OnFramework(() =>
         {

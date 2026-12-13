@@ -25,6 +25,7 @@ internal sealed class RunPage : Page
 {
     private readonly OrdersModule module;
     private (OrderCheckpoint Saved, OrderReplacement Current, DateTime Until)? replace;
+    private DateTime forgetUntil;
 
     public RunPage(CoreContext core, OrdersModule module) : base(core) => this.module = module;
 
@@ -116,6 +117,8 @@ internal sealed class RunPage : Page
         if (Context.Recovery.Pending is { } pending)
         {
             Ui.BeginCard(Palette.WithAlpha(Palette.Warn, 0.07f), width: width);
+            Ui.Icon(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, small: true);
+            ImGui.SameLine(0, 8 * Ui.S);
             using (Ui.F.Strong.Push()) Ui.Text(pending.Kind switch
             {
                 ActionKind.Purchase => L("Unconfirmed purchase"),
@@ -126,27 +129,35 @@ internal sealed class RunPage : Page
             });
             if (Context.Recovery.Evidence is { } evidence && ReferenceEquals(evidence.Action, pending))
                 DrawAction(evidence);
-            else Ui.Wrapped(L("Wait for your character and bags to load."));
+            else Ui.Wrapped(L("Wait for your character and bags to load."), Palette.TextMuted);
             Ui.EndCard();
         }
         if (Runs.Checkpoint is not { } saved) return;
         Ui.BeginCard(width: width);
-        using (Ui.F.Strong.Push()) Ui.Wrapped(saved.Original.Name, Palette.Text);
-        Ui.Wrapped(L($"Started {saved.StartedUtc.ToLocalTime():g} • {ClassJobs.Abbreviation(saved.Job)}"));
+        using (Ui.F.Strong.Push()) Ui.Text(Ui.Fit(saved.Original.Name, Ui.CardInnerWidth * 0.55f));
+        ImGui.SameLine(0, 10 * Ui.S);
+        Ui.Muted(L($"started {saved.StartedUtc.ToLocalTime():g} as {JobNames.Of(saved.Job)}"));
         if (!saved.Matches(Plans.Order))
             DrawLoadOrder(saved);
         else if (!Config.Recovery.Enabled)
             Ui.Wrapped(L("Turn on Keep progress for review in Security to resume this order."), Palette.Warn);
         else if (Runs.Review is not { } review || !ReferenceEquals(saved, review.Saved))
-            Ui.Wrapped(L("Waiting for your bags. If you used the saddlebag, open it once to refresh its contents."));
+            Ui.Wrapped(L("Waiting for your bags. If you used the saddlebag, open it once to refresh its contents."), Palette.TextMuted);
         else
         {
-            Ui.Wrapped(L($"Current job • {ClassJobs.Abbreviation(review.Job)}"));
+            if (review.Job != saved.Job)
+                Ui.Wrapped(L($"You are now on {JobNames.Of(review.Job)}."), Palette.Warn);
+            ImGui.Dummy(new Vector2(0, 2 * Ui.S));
             foreach (var item in review.Items)
             {
                 var name = Plans.Catalog?.ItemName(item.Item) ?? L($"item {item.Item}");
-                Ui.Wrapped(L($"{item.Requested:N0} × {name} • {item.Held:N0} held ({item.High:N0} HQ) • gained {item.Gain:N0} ({item.HighGain:N0} HQ)"), Palette.Text);
+                var held = item.High > 0 ? L($"{item.Held:N0} held, {item.High:N0} of them HQ") : L($"{item.Held:N0} held");
+                var gained = item.HighGain > 0 ? L($"{item.Gain:N0} gained, {item.HighGain:N0} of them HQ") : L($"{item.Gain:N0} gained");
+                Ui.ListRow(RowLead.Item(Plans.Catalog?.ItemIcon(item.Item) ?? 0), $"{item.Requested:N0} × {name}", $"{held} · {gained}",
+                    item.MixedQuality ? new RowChip(L("HQ and normal"), Palette.Warn) : null,
+                    item.Gain > 0 ? L($"+{item.Gain:N0}") : null, Palette.Good);
             }
+            ImGui.Dummy(new Vector2(0, 4 * Ui.S));
             if (!review.Settings.StockInventory)
                 Ui.Wrapped(L("Turn on Inventory and crystals in General before resuming."), Palette.Warn);
             else if (!review.TimedVerified)
@@ -156,15 +167,32 @@ internal sealed class RunPage : Page
             else if (!review.CanResume)
                 Ui.Wrapped(L("Some gains are outside the stock you count. Move them to your bags or check your settings in General."), Palette.Warn);
             if (review.Settings.CountFinishedItems) Ui.Wrapped(L("Your settings count finished items you already had."), Palette.Warn);
-            Ui.Wrapped(L("Gains include any stock added since the start. Resuming checks the plan again with your current settings and leaves the queue untouched."));
+            using (Ui.F.Small.Push())
+                Ui.Wrapped(L("Gains include any stock added since the start. Resuming checks the plan again with your current settings and leaves the queue untouched."), Palette.TextMuted);
+            ImGui.Dummy(new Vector2(0, 2 * Ui.S));
+            Ui.Icon(FontAwesomeIcon.Coins, Palette.Warn, small: true);
+            ImGui.SameLine(0, 8 * Ui.S);
             Ui.Wrapped(review.Budget > 0
                 ? L($"Approval starts a fresh vendor limit of {review.Budget:N0} gil, in addition to earlier purchases.")
                 : L("Approval allows new vendor purchases without a gil limit."), Palette.Warn);
-            if (Ui.Button(L("Approve and resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, enabled: review.CanResume && Context.Recovery.Pending == null))
+            ImGui.Dummy(new Vector2(0, 4 * Ui.S));
+            var blocked = Context.Recovery.Pending != null ? L("Check the unconfirmed action above first.") : null;
+            if (Ui.Button(L("Approve and resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, enabled: review.CanResume && Context.Recovery.Pending == null,
+                    tooltip: blocked))
                 Services.Framework.RunOnFrameworkThread(() => Runs.Recover(review));
+            ImGui.SameLine(0, 10 * Ui.S);
         }
-        if (Ui.LinkButton(L("Forget saved progress"), Palette.Warn))
-            Services.Framework.RunOnFrameworkThread(() => Runs.Forget(saved));
+        var forgetArmed = forgetUntil > DateTime.UtcNow;
+        if (Ui.Button(forgetArmed ? L("Click again to forget") : L("Forget saved progress"), forgetArmed ? Ui.Kind.Danger : Ui.Kind.Ghost,
+                FontAwesomeIcon.Trash, id: "##forgetSaved", tooltip: L("Delete the saved progress. Nothing in the game changes.")))
+        {
+            if (!forgetArmed) forgetUntil = DateTime.UtcNow.AddSeconds(3);
+            else
+            {
+                forgetUntil = default;
+                Services.Framework.RunOnFrameworkThread(() => Runs.Forget(saved));
+            }
+        }
         Ui.EndCard();
     }
 
@@ -199,13 +227,7 @@ internal sealed class RunPage : Page
     {
         var action = evidence.Action;
         var item = Plans.Catalog?.ItemName(action.Item) ?? L($"item {action.Item}");
-        var changed = action.Job != evidence.Job;
-        var name = item + (action.HighQuality ? " HQ" : "");
-        Ui.Wrapped(L($"{action.Quantity} × {name} • {action.Before} before, {evidence.Held} now"),
-            action.MatchesCount(evidence.Held) ? Palette.Text : Palette.Warn);
-        Ui.Wrapped(L($"Job then {ClassJobs.Abbreviation(action.Job)} • now {ClassJobs.Abbreviation(evidence.Job)}"),
-            changed ? Palette.Warn : Palette.TextMuted);
-        Ui.Wrapped(evidence.Request switch
+        var check = evidence.Request switch
         {
             RequestEvidence.Open => L("The request is still on the list."),
             RequestEvidence.Changed => L("The request changed or is no longer listed."),
@@ -216,8 +238,16 @@ internal sealed class RunPage : Page
             _ when action.Kind == ActionKind.Appraisal => L("Check the collectable and your scrip balance."),
             _ when action.Kind == ActionKind.Company => L("Open the officer's list to check the request."),
             _ => L("Open Custom Deliveries in Timers to check the request."),
-        });
-        Ui.Wrapped(L("Check the result in game. Clearing this notice does not repeat the action."));
+        };
+        ImGui.Dummy(new Vector2(0, 2 * Ui.S));
+        Ui.ListRow(RowLead.Item(Plans.Catalog?.ItemIcon(action.Item) ?? 0, action.HighQuality), $"{action.Quantity} × {item}", check,
+            action.HighQuality ? new RowChip(L("HQ"), Palette.Gold) : null,
+            L($"{action.Before} before, {evidence.Held} now"), action.MatchesCount(evidence.Held) ? Palette.Text : Palette.Warn);
+        if (action.Job != evidence.Job)
+            Ui.Wrapped(L($"You were on {JobNames.Of(action.Job)} then and are on {JobNames.Of(evidence.Job)} now."), Palette.Warn);
+        using (Ui.F.Small.Push())
+            Ui.Wrapped(L("Check the result in game. Clearing this notice does not repeat the action."), Palette.TextMuted);
+        ImGui.Dummy(new Vector2(0, 2 * Ui.S));
         if (Ui.Button(L("I checked the result"), Ui.Kind.Secondary, FontAwesomeIcon.Check))
             Services.Framework.RunOnFrameworkThread(() => Context.Recovery.Acknowledge(evidence));
     }

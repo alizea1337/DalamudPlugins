@@ -452,7 +452,13 @@ internal static unsafe class Teleporter
     private static readonly Lazy<IReadOnlyList<QuestionShape>> ticketTexts = new(() => Questions.Addon(TicketRow));
     private static readonly Lazy<string?> ticketName = new(() => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(7569)?.Name.ExtractText());
 
-    /// <summary>Read only. Both payment choices, and any pending game request, belong to the player.</summary>
+    /// <summary>The player's choice for the ticket question (Navigation settings); null or Ask leaves it to the player.</summary>
+    public static Func<TicketUse>? TicketChoice { get; set; }
+
+    /// <summary>
+    /// Watches the ticket question for our own teleport. With "Use a ticket" or "Pay gil" chosen, the question is answered
+    /// once, only when its text fits the game's own ticket question; otherwise both payment choices belong to the player.
+    /// </summary>
     public static (string Status, bool Failed)? WaitForTicket(TeleportTicket? ticket, bool? congested = null)
     {
         if (ticket == null || ticket.Finished) return null;
@@ -466,6 +472,14 @@ internal static unsafe class Teleporter
             busy, invoker, dialog, prompt, prompt == null ? [] : ticketTexts.Value, congested);
         switch (step)
         {
+            case TicketStep.Ask when TicketChoice?.Invoke() is TicketUse.UseTicket or TicketUse.PayGil:
+                var use = TicketChoice!.Invoke() == TicketUse.UseTicket;
+                if (Questions.Answer(ticketTexts.Value, yes: use) == QuestionAnswer.Answered)
+                {
+                    DebugLog.Write("travel", use ? "ticket question answered: use a ticket" : "ticket question answered: pay gil");
+                    return (use ? L("Using an Aetheryte Ticket for the teleport") : L("Paying gil for the teleport"), false);
+                }
+                goto case TicketStep.Choosing;
             case TicketStep.Ask:
             case TicketStep.Choosing:
                 var choice = string.IsNullOrWhiteSpace(ticketName.Value)

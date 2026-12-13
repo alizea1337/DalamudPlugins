@@ -63,12 +63,17 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
 
         Ui.BeginCard(width: width);
         using (Ui.F.Strong.Push()) Ui.Text(L($"{book.Recorded} of {book.Entries.Count} vistas recorded"));
-        if (book.Unavailable > 0) Ui.Wrapped(L($"{book.Unavailable} vistas have incomplete game data and are hidden."), Palette.Warn);
-        ImGui.SetNextItemWidth(Ui.CardInnerWidth);
+        ImGui.Dummy(new Vector2(0, 2 * Ui.S));
+        Ui.Bar("##vistaProgress", book.Entries.Count == 0 ? 0 : (float)book.Recorded / book.Entries.Count, Palette.Accent, Ui.CardInnerWidth);
+        if (book.Unavailable > 0)
+            using (Ui.F.Small.Push()) Ui.Wrapped(L($"{book.Unavailable} vistas have incomplete game data and are hidden."), Palette.Warn);
+        ImGui.Dummy(new Vector2(0, 4 * Ui.S));
+        var filters = new[] { L("Missing"), L("Ready now"), L("Recorded") };
         bool changed;
+        changed = Ui.Segmented("vistaFilter", filters, ref filter, MathF.Min(320 * Ui.S, Ui.CardInnerWidth - 8 * Ui.S));
+        ImGui.SetNextItemWidth(Ui.CardInnerWidth);
         using (Ui.F.Body.Push())
-            changed = ImGui.InputTextWithHint("##vistaSearch", L("Find a vista by name, area, expansion or number"), ref query, 100);
-        changed |= Ui.Segmented("vistaFilter", [L("Missing"), L("Ready now"), L("Recorded")], ref filter);
+            changed |= ImGui.InputTextWithHint("##vistaSearch", L("Find a vista by name, area, expansion or number"), ref query, 100);
         Ui.EndCard();
 
         if (changed) shown = Step;
@@ -77,50 +82,69 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
             matches = VistaEntry.Find(book.Entries, (VistaFilter)filter, query);
             last = book;
         }
-        if (matches.Length == 0) Ui.Wrapped(L("No vistas match these filters."), wrapWidth: width);
-        for (var i = 0; i < Math.Min(shown, matches.Length); i++) DrawEntry(matches[i], book, width);
-        if (shown < matches.Length && Ui.Button(L($"Show more ({matches.Length - shown} left)"), Ui.Kind.Secondary)) shown += Step;
-    }
-
-    private void DrawEntry(VistaEntry entry, VistaSnapshot book, float width)
-    {
-        var v = entry.Spot;
-        ImGui.PushID((int)v.Id);
         Ui.BeginCard(width: width);
-        using (Ui.F.Strong.Push()) Ui.Wrapped($"{v.Number:000}   {v.Name}", Palette.Text);
-        Ui.Wrapped($"{v.Expansion}  ·  {v.Zone}  ·  {v.Emote}");
-        if (v.MinTime != 0 || v.MaxTime != 0)
-            Ui.Wrapped($"{v.MinTime / 100:00}:00–{v.MaxTime / 100:00}:59 ET" + (v.Weather.Length == 0 ? "" : $"  ·  {v.Weather}"));
-        Ui.Wrapped(Availability(entry, book.Now), entry.ReadyNow ? Palette.Accent : Palette.Text);
-        if (v.NeedsFirst && entry.State is (VistaState.NeedsFirst or VistaState.Ready or VistaState.Later) && book.Guide is { } guide)
-            Ui.Wrapped(L($"Speak to {guide.Name} in {guide.Place} to unlock entries 21–80."));
-
-        if (Ui.Button(L("Map"), Ui.Kind.Secondary, FontAwesomeIcon.MapMarkerAlt))
-            Services.Framework.RunOnFrameworkThread(() =>
-            {
-                problem = Services.ClientState.IsLoggedIn && !Scene.Busy
-                    && Services.GameGui.OpenMapWithMapLink(v.Territory, v.Map, v.Position)
-                    ? null : L("The map could not be opened.");
-            });
-        if (entry.CanTravel(book.Now, Context.Config.Security.MaxRunMinutes))
+        if (matches.Length == 0) Ui.Wrapped(L("No vistas match these filters."), Palette.TextMuted);
+        for (var i = 0; i < Math.Min(shown, matches.Length); i++) DrawEntry(matches[i], book);
+        if (shown < matches.Length)
         {
-            ImGui.SameLine(0, 8 * Ui.S);
-            if (Ui.Button(L("Travel"), Ui.Kind.Secondary, FontAwesomeIcon.Route, enabled: !Context.Activities.AnyActive,
-                tooltip: L("Travel to the area even if the window closes. Teleporting can cost gil. Finish the approach by hand.")))
-                Services.Framework.RunOnFrameworkThread(() => { problem = trip.Start(v); });
+            ImGui.Dummy(new Vector2(0, 2 * Ui.S));
+            if (Ui.LinkButton(L($"Show more ({matches.Length - shown} left)"), Palette.Accent, FontAwesomeIcon.ChevronDown)) shown += Step;
         }
         Ui.EndCard();
+    }
+
+    private void DrawEntry(VistaEntry entry, VistaSnapshot book)
+    {
+        var s = Ui.S;
+        var v = entry.Spot;
+        ImGui.PushID((int)v.Id);
+        var parts = new List<string> { v.Zone, v.Emote };
+        if (v.MinTime != 0 || v.MaxTime != 0) parts.Add($"{v.MinTime / 100:00}:00–{v.MaxTime / 100:00}:59 ET");
+        if (v.Weather.Length > 0) parts.Add(v.Weather);
+        var where = string.Join(" · ", parts.Where(p => p.Length > 0));
+        var guideNote = entry.State == VistaState.NeedsFirst && book.Guide is { } guide
+            ? L($"Speak to {guide.Name} in {guide.Place} to unlock entries 21–80.") : null;
+        var locked = entry.State is VistaState.NeedsQuest or VistaState.NeedsFirst or VistaState.NoRoute;
+        var detail = guideNote ?? (locked ? Availability(entry) : where);
+        var chip = entry.State switch
+        {
+            VistaState.Recorded => new RowChip(L("Recorded"), Palette.Good, FontAwesomeIcon.Check),
+            VistaState.Ready => new RowChip(L("Ready now"), Palette.Accent, FontAwesomeIcon.Eye),
+            VistaState.Later when entry.Next is { } next => new RowChip(L($"In {Math.Ceiling((next - book.Now).TotalMinutes):N0} min"), Palette.TextMuted, FontAwesomeIcon.Clock),
+            VistaState.NoRoute => new RowChip(L("No route"), Palette.Warn, FontAwesomeIcon.Route),
+            VistaState.NeedsQuest or VistaState.NeedsFirst => new RowChip(L("Locked"), Palette.Warn, FontAwesomeIcon.Lock),
+            _ => new RowChip(L("Not this week"), Palette.TextMuted, FontAwesomeIcon.CloudSun),
+        };
+        var travel = entry.CanTravel(book.Now, Context.Config.Security.MaxRunMinutes);
+        var room = 30 * s + (travel ? 38 * s : 0);
+        var at = Ui.ListRow(RowLead.Of(FontAwesomeIcon.Binoculars, entry.ReadyNow ? Palette.Accent : Palette.TextMuted),
+            v.Name, detail, chip, L($"No. {v.Number:000}"), Palette.TextMuted, room, entry.State == VistaState.Recorded,
+            guideNote != null || locked ? Palette.Warn : null);
+        Ui.AtRowEnd(at, () =>
+        {
+            if (Ui.IconButton("##map", FontAwesomeIcon.MapMarkedAlt, L("Show on the map"), Ui.Kind.Secondary))
+                Services.Framework.RunOnFrameworkThread(() =>
+                {
+                    problem = Services.ClientState.IsLoggedIn && !Scene.Busy
+                        && Services.GameGui.OpenMapWithMapLink(v.Territory, v.Map, v.Position)
+                        ? null : L("The map could not be opened.");
+                });
+            if (!travel) return;
+            ImGui.SameLine(0, 8 * s);
+            var free = !Context.Activities.AnyActive;
+            if (Ui.IconButton("##travel", FontAwesomeIcon.Route,
+                    free ? L("Travel to the area even if the window closes. Teleporting can cost gil. Finish the approach by hand.")
+                        : L("Wait until the current run ends."), Ui.Kind.Secondary, enabled: free))
+                Services.Framework.RunOnFrameworkThread(() => { problem = trip.Start(v); });
+        });
         ImGui.PopID();
     }
 
-    private static string Availability(VistaEntry entry, DateTimeOffset now) => entry.State switch
+    /// <summary>Why a locked vista can't be done yet.</summary>
+    private static string Availability(VistaEntry entry) => entry.State switch
     {
-        VistaState.Recorded => L("Recorded"),
         VistaState.NeedsQuest => L($"Complete “{entry.Spot.QuestName}” to unlock these vistas."),
         VistaState.NeedsFirst => L("Record the first 20 vistas."),
-        VistaState.NoRoute => L("No route to this area. Use the map to get there by hand."),
-        VistaState.Later when entry.Next is { } next => L($"Next window in {Math.Ceiling((next - now).TotalMinutes):N0} min"),
-        VistaState.Ready => L("Ready now"),
-        _ => L("No matching conditions found in the next seven days."),
+        _ => L("No route to this area. Use the map to get there by hand."),
     };
 }

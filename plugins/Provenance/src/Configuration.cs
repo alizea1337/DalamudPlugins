@@ -295,6 +295,9 @@ public sealed class NavigationSettings
     public bool ShowMapGround { get; set; } = true;
     /// <summary>"Turn the camera the way the character is going" while Provenance's own navigation moves it. Off: the camera is left alone.</summary>
     public bool TurnCamera { get; set; }
+    /// <summary>"Aetheryte Tickets": when the game asks whether to spend a ticket on a teleport, leave it to the player
+    /// (Ask), use a ticket, or pay gil. Provenance answers only that question, recognised by the game's own text.</summary>
+    public Core.Logic.Nav.Move.TicketUse TicketUse { get; set; } = Core.Logic.Nav.Move.TicketUse.Ask;
 }
 
 /// <summary>The Security tab: getting unstuck, trades, other plugins, the tripwire, and limits for a run.</summary>

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
@@ -61,12 +63,14 @@ internal sealed partial class PlanPage
                         && module.Runs.PreparedGains() is { } gains ? batch.Progress(gains.Of, Config.Order, Services.PlayerState.ContentId) : null;
                 });
             }
-            Ui.Wrapped(L("Combined orders"), Palette.Text);
+            ImGui.Dummy(new Vector2(0, 2 * Ui.S));
+            using (Ui.F.Strong.Push()) Ui.Text(L("Combined orders"));
             for (var i = 0; i < batch.Originals.Count; i++)
             {
-                var name = batch.Originals[i].Name;
-                Ui.Wrapped(active && progress?.Count == batch.Originals.Count
-                    ? L($"{name}: {progress[i].Have:N0} of {progress[i].Want:N0} gained") : name);
+                var shownProgress = active && progress?.Count == batch.Originals.Count;
+                Ui.ListRow(RowLead.Of(FontAwesomeIcon.LayerGroup, Palette.Accent), batch.Originals[i].Name,
+                    value: shownProgress ? L($"{progress![i].Have:N0} of {progress[i].Want:N0} gained") : null,
+                    valueColor: shownProgress && progress![i].Have >= progress[i].Want ? Palette.Accent : Palette.TextMuted);
             }
             if (!active && !current.Lines.Any(l => l.TimedGathered is { Count: > 0 })
                 && Ui.Button(L("Split orders"), Ui.Kind.Secondary, FontAwesomeIcon.Undo, id: "##splitPlan",
@@ -90,10 +94,16 @@ internal sealed partial class PlanPage
             || last.Count != Config.Stock.CountFinishedItems || DateTime.UtcNow >= last.Until)) noOverlap = null;
         if (noOverlap != null) Ui.Wrapped(L("No compatible overlap with the next order. Use Make more, keep recipe, source and quality choices alike and turn off counting finished items."), Palette.TextMuted);
         if (prep == null) return;
-        Ui.Wrapped(L($"Still needed across {prep.Current.Name} and {prep.Next.Name}, counting stock once"), Palette.Text);
+        ImGui.Dummy(new Vector2(0, 4 * Ui.S));
+        using (Ui.F.Strong.Push()) Ui.Text(L("Shared materials"));
+        using (Ui.F.Small.Push())
+            Ui.Wrapped(L($"Still needed for {prep.Current.Name} and {prep.Next.Name} together, counting your stock once."), Palette.TextMuted);
         foreach (var item in prep.Shared)
-            Ui.Wrapped($"{item.Remaining:N0} × {catalog.ItemName(item.Item)}", Palette.TextMuted);
-        Ui.Wrapped(L("Combining moves the next order into this plan. Check the full plan before starting."), Palette.TextMuted);
+            Ui.ListRow(RowLead.Item(catalog.ItemIcon(item.Item), prep.HqOnly.Contains(item.Item)), catalog.ItemName(item.Item),
+                value: L($"{item.Remaining:N0} still needed"), valueColor: Palette.Text);
+        ImGui.Dummy(new Vector2(0, 2 * Ui.S));
+        using (Ui.F.Small.Push())
+            Ui.Wrapped(L("Combining moves the next order into this plan. Check the full plan before starting."), Palette.TextMuted);
         if (!Ui.Button(L("Combine orders"), Ui.Kind.Primary, FontAwesomeIcon.Plus, id: "##combinePlan")) return;
         var shown = prep;
         Services.Framework.RunOnFrameworkThread(() => CombineNext(queue, shown));
