@@ -1392,15 +1392,7 @@ public sealed partial class Trip
                     (shortStepSince, shortStepCorner, shortStepGap) = (s.Time, f.Next, gap);
                 if (s.Time - shortStepSince >= 1)
                 {
-                    if (watchBevel && !ShortcutBlocked)
-                    {
-                        // Choose the best route afresh without shortcuts. Leave the ordinary
-                        // step aside available if the new route also gets stuck.
-                        ShortcutBlocked = stuckReplan = true;
-                        Enter(TripPhase.Replanning, s.Time);
-                        replanAsked = false;
-                        return Replanning(s);
-                    }
+                    if (watchBevel && !ShortcutBlocked) return RetryWithoutShortcut(s);
                     NoHeadway = true;
                     // A fresh plan may choose a different end spot. At a blocked corner let
                     // NavEndRule use its no-headway recovery instead of asking for the same route.
@@ -1471,7 +1463,10 @@ public sealed partial class Trip
         }
         var observed = !f.Flying && s.Time - groundObservableSince >= StuckLimits.OnFoot.Window.TotalSeconds;
         var open = !f.Flying && openAhead != null && openAhead(s.Position, s.Position + Heading.Direction(wanted) * OpenAheadDistance);
-        switch (guard.Check(s.Time, f.Remaining(s.Position), s.Position, order.Move ? order.Heading : null, open))
+        var verdict = guard.Check(s.Time, f.Remaining(s.Position), s.Position, order.Move ? order.Heading : null, open);
+        // Turning in advances the follower past both corners while the mount is still on the curve.
+        var snag = verdict != StuckVerdict.Fine && s.Mounted && (f.AtShortcutBend || curve != null && f.LeavingShortcutBend);
+        switch (verdict)
         {
             case StuckVerdict.StepAside when walkingToLaunch:
             case StuckVerdict.Fail when walkingToLaunch:
@@ -1486,10 +1481,7 @@ public sealed partial class Trip
                 asides++;
                 asideHeading = Heading.Wrap(wanted + (left ? 1 : -1) * MathF.PI / 2);
                 stuckReplan = true;
-                // Turning in advances the follower past the whole bend. A post on that
-                // curve must rule out the shortcut just like a post on the approach.
-                if (s.Mounted && (f.AtShortcutBend || curve != null && f.LeavingShortcutBend))
-                    ShortcutBlocked = true;
+                if (snag) ShortcutBlocked = true;
                 // Stuck on the way to the varied spot: what blocks it is likely there, and the draws (keyed on the goal) would give it again.
                 if (ToEndSpot && leg == legs.Count - 1) (blockedEnd, endSpot) = (endSpot, null);
                 // So is the landing drawn for the way, once the trip has been on its flight: getting stuck there or after is evidence
@@ -1498,6 +1490,9 @@ public sealed partial class Trip
                 if (landing != null && flightReached) (blockedLanding, landing) = (landing, null);
                 Enter(TripPhase.StepAside, s.Time);
                 return TripOrder.Still();
+            case StuckVerdict.Fail when snag && !ShortcutBlocked && guard.Cause is StuckCause.NoHeadway or StuckCause.BlockedWhereOpen:
+                // A plain stretch may already have used the step aside before this shortcut was planned.
+                return RetryWithoutShortcut(s);
             case StuckVerdict.Fail:
                 NoHeadway = guard.Cause is StuckCause.NoHeadway or StuckCause.BlockedWhereOpen;
                 if (NoHeadway && observed && observedRecovery is { } recovery && MathF.Abs(Heading.Wrap(wanted - recovery.Heading)) <= MathF.PI / 2)
@@ -1511,6 +1506,15 @@ public sealed partial class Trip
                 return TripOrder.Still();
         }
         return f.Flying ? order : WithSprint(order, s, f);
+    }
+
+    // Choose the best route afresh without shortcuts. Keep the ordinary step-aside budget as it is.
+    private TripOrder RetryWithoutShortcut(TripSense s)
+    {
+        ShortcutBlocked = stuckReplan = true;
+        Enter(TripPhase.Replanning, s.Time);
+        replanAsked = false;
+        return Replanning(s);
     }
 
     /// <summary>The mount's speed on the ground, from the last frame's step (kept while it stands or a frame is long).</summary>

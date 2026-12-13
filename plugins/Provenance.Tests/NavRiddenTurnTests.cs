@@ -878,15 +878,31 @@ public class NavRiddenTurnTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void APostOnTheTurnInOrAtFullInputBlocksTheShortcutBeforeTheStepAsideReplans(bool room)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void APostOnTheTurnInOrAtFullInputBlocksTheShortcutEvenAfterAnEarlierStepAside(bool room, bool usedAside)
     {
         var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, room, false, 16);
-        var trip = new Trip(request, 1, null, exact: true);
-        trip.Planned(plan, 0);
+        var trip = new Trip(request, 1, (_, _) => room, exact: true);
         var rider = new Rider(request.From, 0, 16);
         const double dt = 1d / 144;
+        if (usedAside)
+        {
+            // An earlier snag on a plain stretch has spent the ordinary step aside.
+            trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, request.To])], false, "", null), 0);
+            for (var i = 0; i < 144 * 6; i++)
+            {
+                var first = trip.Tick(new TripSense(rider.T, request.From, 0, true, false, false, false));
+                rider.T += dt;
+                if (first.Replan) break;
+            }
+            Assert.Equal(TripPhase.Replanning, trip.Phase);
+            Assert.False(trip.Variation.SkipShortcuts);
+            Assert.Equal(1, trip.Asides);
+        }
+        trip.Planned(plan, rider.T);
         // Once the checked curve starts the follower already aims past both bends.
         // Without a curve, catch the mount before it starts approaching slowly.
         for (var i = 0; i < 144 && (room ? rider.Facing < 3 * Deg : rider.At.Z < 13); i++) rider.Step(trip, dt);
