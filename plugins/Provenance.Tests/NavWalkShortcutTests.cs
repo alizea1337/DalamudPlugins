@@ -1566,10 +1566,14 @@ public class NavWalkShortcutTests
     [InlineData(true, .5f, 0, true)]
     [InlineData(false, 0, 2, false)]
     [InlineData(true, .5f, 2, false)]
-    public void ATightSwitchbackCanReturnOnAnotherFloorWithoutLeavingReach(bool reverse, float z, float y, bool blocks)
+    [InlineData(false, .5f, 0, true, .7f)]
+    [InlineData(true, .5f, 0, true, .7f)]
+    [InlineData(false, 0, 4, true, .7f)]
+    [InlineData(true, 0, 4, true, .7f)]
+    public void ATightSwitchbackCanReturnOnAnotherFloorWithoutLeavingReach(bool reverse, float z, float y, bool blocks, float x = 0)
     {
         Vector3[] ramp = [new(-10, 0, 0), new(.8f, 0, 0), new(.8f, 4, .5f), new(-10, 4, .5f)];
-        Assert.Equal(blocks, BlockedOnRamp(ramp, reverse, new Vector3(0, y, z)));
+        Assert.Equal(blocks, BlockedOnRamp(ramp, reverse, new Vector3(x, y, z)));
     }
 
     private static bool BlockedOnRamp(Vector3[] ramp, bool reverse, Vector3 post)

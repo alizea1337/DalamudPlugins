@@ -71,16 +71,17 @@ public sealed class PathFollower
         {
             // Only the nearest point of this pass counts. A sample further
             // down a slope can be near the walker's height on another floor.
-            var nearest = lines[i].From;
-            do
+            var (from, to) = lines[i++];
+            var nearest = ToSegment(at, from, to);
+            while (i < lines.Count && lines[i].From == to && Length(to - at) <= range)
             {
-                var (from, to) = lines[i++];
-                var here = ToSegment(at, from, to);
+                // A tight switchback can reach the next floor inside the circle.
+                // Check both the join and the projection before replacing the old floor.
+                var here = ToSegment(at, to, lines[i].To);
+                if (MathF.Abs(to.Y - nearest.Y) >= height || MathF.Abs(here.Y - nearest.Y) >= height) break;
                 if (Flat(here - at).LengthSquared() < Flat(nearest - at).LengthSquared()) nearest = here;
+                to = lines[i++].To;
             }
-            // A tight switchback can reach the next floor without leaving the circle.
-            while (i < lines.Count && lines[i].From == lines[i - 1].To
-                && Length(lines[i].From - at) <= range && MathF.Abs(lines[i].From.Y - nearest.Y) < height);
 
             if (Length(nearest - at) <= range && MathF.Abs(at.Y - nearest.Y) < height) return true;
         }
