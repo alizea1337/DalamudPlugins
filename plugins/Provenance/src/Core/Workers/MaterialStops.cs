@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Combat;
 using Provenance.Core.Logic.Planning;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -19,7 +20,7 @@ internal static class MaterialStops
         var job = core.Config.Combat.ClassJob;
         var level = job == 0 ? 0 : GameState.JobLevel(job);
         var reach = new Dictionary<uint, bool>();
-        var orders = new List<HuntOrder>();
+        var orders = new List<DropRoute<MobSpot>>();
         foreach (var line in plan.Lines.Where(l => l.Supply == Supply.Drop && l.Remaining > 0))
         {
             var spots = catalog.Mobs.For(line.ItemId)
@@ -27,9 +28,10 @@ internal static class MaterialStops
                 .Where(s => reach.TryGetValue(s.TerritoryId, out var r) ? r : reach[s.TerritoryId] = Teleporter.CanReach(s.TerritoryId))
                 .ToList();
             if (spots.Count == 0) { noSpot ??= line.ItemId; continue; }
-            orders.Add(new HuntOrder(line.ItemId, new Logic.Combat.HuntGoal(bagCount(line.ItemId), line.Remaining), spots));
+            orders.Add(new DropRoute<MobSpot>(line.ItemId, new HuntGoal(bagCount(line.ItemId), line.Remaining), spots));
         }
-        return orders;
+        return SharedDrops.Prefer(orders, spot => spot.TerritoryId)
+            .Select(route => new HuntOrder(route.Item, route.Goal, route.Spots)).ToList();
     }
 
     /// <summary>
