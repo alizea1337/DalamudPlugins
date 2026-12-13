@@ -491,7 +491,7 @@ public sealed partial class Trip
     internal RoutePlanWindow InitialPlanWindow { get; private set; }
     // Let a search released while standing still finish before aiming at a moving target again.
     internal TripRequest? StandingQueryOwner { get; private set; }
-    internal bool WaitingForReplanMap => Phase == TripPhase.Replanning && replanAsked && StandingQueryOwner == null;
+    internal bool WaitingForReplanMap => HasOwnSnag && Phase == TripPhase.Replanning && replanAsked && StandingQueryOwner == null;
 
     internal TripRequest ReleaseQuery(double now)
     {
@@ -514,7 +514,7 @@ public sealed partial class Trip
     // Keep the map wait and any restrictions from a retry, but plan to the
     // latest goal before releasing the query under that goal's identity.
     internal TripRequest MapDestination(TripRequest original)
-        => (StandingQueryOwner != null && !ReferenceEquals(StandingQueryOwner, request)
+        => (WaitingForReplanMap || StandingQueryOwner != null && !ReferenceEquals(StandingQueryOwner, request)
             || HasOwnSnag && Phase == TripPhase.StepAside && !asideForShortcut)
             ? request with { MayFly = request.MayFly && original.MayFly, WalkOff = request.WalkOff && original.WalkOff }
             : original;

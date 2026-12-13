@@ -605,6 +605,25 @@ public class NavWalkShortcutTests
     }
 
     [Fact]
+    public void MovingWhileTheRecoveryMapIsPendingKeepsTheFallbackRestrictions()
+    {
+        var (driver, request, _) = WalkIntoPost(222, mayFly: true);
+        var trip = driver.Trip!;
+        var pending = driver.Tick(AtPost(5)).Plan! with { MayFly = false, WalkOff = false };
+        var latest = request with { To = request.To + 4 * Vector3.UnitX };
+        var change = driver.Go(latest, 133, 6, waitingForMap: true, character: 1);
+        Assert.Equal(GoResult.Retargeted, change.Result);
+        Assert.True(trip.WaitingForReplanMap);
+        var refreshed = trip.MapDestination(pending);
+        Assert.Equal(latest.To, refreshed.To);
+        Assert.False(refreshed.MayFly);
+        Assert.False(refreshed.WalkOff);
+        Assert.Equal(latest.To, trip.ReleaseQuery(7).To);
+        Assert.False(trip.WaitingForReplanMap);
+        Assert.Null(driver.Tick(AtPost(7.1)).Plan);
+    }
+
+    [Fact]
     public void ATargetThatKeepsMovingCannotExtendTheRecoveryQueryForever()
     {
         var (driver, request, _) = WalkIntoPost(222);

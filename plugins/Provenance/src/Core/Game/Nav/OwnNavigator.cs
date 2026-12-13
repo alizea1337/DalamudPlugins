@@ -321,10 +321,14 @@ internal sealed unsafe class OwnNavigator : IDisposable
             case GoResult.Retargeted:
                 this.announce = announce;
                 if (driver.Trip is not { } changed || changed.Phase == TripPhase.Planning) break;
-                if (planningRequest != null && plan == null)
+                if (planningRequest != null && (plan == null || changed.WaitingForReplanMap))
                 {
                     if (changed.WaitingForTransfer) CancelPlanning(keepLink: true);
-                    else if (planning == null) planningRequest = changed.MapDestination(planningRequest);
+                    else if (planning == null)
+                    {
+                        planningRequest = changed.MapDestination(planningRequest);
+                        plan = null; // The wait already has a deadline and a next coverage check.
+                    }
                 }
                 Note(changed.RetargetLine(plan));
                 break;
