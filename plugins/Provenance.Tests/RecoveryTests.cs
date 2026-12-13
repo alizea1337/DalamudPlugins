@@ -103,7 +103,8 @@ public sealed class RecoveryTests
     {
         var empty = new Dictionary<uint, int>();
         var original = new Order { Name = "A + B", PreparationId = "saved-batch", Lines = [new(Lumber, 5)] };
-        var saved = OrderCheckpoint.Capture(original, empty, empty, empty, false, 8, DateTime.UnixEpoch);
+        // This older format predates both the combined marker and the saved breakdown.
+        var saved = new OrderCheckpoint(original, empty, empty, empty, false, 8, DateTime.UnixEpoch);
         var queue = new OrderQueue();
         var restored = saved.LoadOrder(queue)!;
         Assert.Null(queue.Prepared);

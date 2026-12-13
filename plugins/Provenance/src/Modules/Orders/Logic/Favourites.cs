@@ -34,7 +34,7 @@ public sealed class OrderQueue
         if (!configured || order.PreparationId == null) return configured;
         if (Prepared?.Combined?.PreparationId == order.PreparationId) return !Prepared.Matches(order);
         // A previous version saved the combined order without its breakdown. It is still Make more.
-        return saved?.Matches(order) != true;
+        return saved?.Combined == false || saved?.Matches(order) != true;
     }
 
     public void Add(FavouriteOrder favourite)

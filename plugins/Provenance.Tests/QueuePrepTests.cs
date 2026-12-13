@@ -104,6 +104,30 @@ public sealed class QueuePrepTests
     }
 
     [Fact]
+    public void An_edited_batch_still_counts_owned_targets_after_another_character_moves_the_queue_on()
+    {
+        var first = Want("A", Lumber, 3);
+        var queue = new OrderQueue { Pending = [Want("B", Lumber, 2), Want("C", Lumber, 1)] };
+        var edited = QueuePrep.Preview(first, queue, false, Build)!.Apply(first, queue)!;
+        edited.Lines[0].Quantity = 8;
+        Assert.True(queue.CountFinished(edited, true));
+
+        var empty = new Dictionary<uint, int>();
+        var saved = DalamudConfigJson.Reload(OrderCheckpoint.Capture(edited, empty, empty, empty, false, 8,
+            DateTime.UnixEpoch, queue.Prepared));
+        Assert.Equal("C", queue.TakeNext()!.Name);
+        var restored = saved.LoadOrder(queue)!;
+        Assert.True(saved.Matches(restored));
+        Assert.Null(queue.Prepared);
+        Assert.True(queue.CountFinished(restored, true, saved));
+        Assert.False(queue.CountFinished(restored, false, saved));
+        var options = new PlannerOptions { CountOwnedTargets = queue.CountFinished(restored, true, saved),
+            HqOwned = id => id == Lumber ? 5 : 0 };
+        var plan = Planner.Build(restored, new FakeCatalog(), new Dictionary<uint, int> { [Lumber] = 5 }, options);
+        Assert.Equal(3, plan[Lumber]!.Remaining);
+    }
+
+    [Fact]
     public void Replacing_another_characters_order_restores_the_breakdown_without_changing_the_queue()
     {
         var first = Want("A", Lumber, 3);

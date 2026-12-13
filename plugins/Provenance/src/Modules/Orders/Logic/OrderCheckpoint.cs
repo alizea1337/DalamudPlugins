@@ -47,6 +47,8 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
 {
     public Dictionary<uint, long> Timed { get; set; } = new();
     public PreparedOrders? Prepared { get; set; }
+    // Older checkpoints have only the preparation ID. Editing a batch keeps that ID but releases its stock rule.
+    public bool? Combined { get; set; }
 
     internal static Dictionary<uint, long> TimedFor(Order order, ulong character, Func<uint, bool> timed) =>
         order.Lines.Where(l => l.Quantity > 0).GroupBy(l => l.ItemId)
@@ -60,9 +62,11 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
         var targets = original.Lines.Select(l => l.ItemId).Distinct().ToArray();
         Dictionary<uint, int> Counts(IReadOnlyDictionary<uint, int> values) =>
             targets.ToDictionary(id => id, id => values.GetValueOrDefault(id));
+        var batch = prepared?.Matches(order) == true ? prepared : null;
         return new(original, Counts(all), Counts(hq), Counts(retainers), saddlebag, job, startedUtc)
         {
-            Prepared = prepared?.Matches(order) == true ? prepared.Copy() : null,
+            Prepared = batch?.Copy(),
+            Combined = batch != null,
         };
     }
 
