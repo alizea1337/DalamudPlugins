@@ -10,5 +10,8 @@ public sealed class CompanySettings
     public bool BonusOnly { get; set; }
     public bool Levelling { get; set; }
 
-    internal CompanySelection Selection => new(Supply, Provisioning, ExcludedJobs, BonusOnly, Levelling);
+    public bool PreferNormal { get; set; }
+    public bool FitsFirst { get; set; }
+
+    internal CompanySelection Selection => new(Supply, Provisioning, ExcludedJobs, BonusOnly, Levelling, PreferNormal, FitsFirst);
 }

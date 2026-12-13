@@ -23,7 +23,7 @@ internal readonly record struct CompanyLevel(int Level, int Cap, long FullLevel)
 }
 
 internal readonly record struct CompanySelection(bool Supply, bool Provisioning, int ExcludedJobs = 0,
-    bool BonusOnly = false, bool Levelling = false)
+    bool BonusOnly = false, bool Levelling = false, bool PreferNormal = false, bool FitsFirst = false)
 {
     public static int JobBit(uint job) => job is >= 8 and <= 18 ? 1 << (int)(job - 8) : 0;
     public bool IncludesJob(uint job) => (ExcludedJobs & JobBit(job)) == 0 &&
@@ -38,7 +38,7 @@ internal readonly record struct CompanySelection(bool Supply, bool Provisioning,
 
 public enum CompanyStep { HandIn, Prepare, Done, Short, Changed }
 
-public sealed record CompanyDecision(CompanyStep Step, IReadOnlyList<CompanyRequest> Requests);
+public sealed record CompanyDecision(CompanyStep Step, IReadOnlyList<CompanyRequest> Requests, bool HighQuality = false);
 
 /// <summary>One visit's selection. Check it against the live officer list before deciding what to hand over.</summary>
 public sealed class CompanyPlan
@@ -47,6 +47,8 @@ public sealed class CompanyPlan
     public DateTimeOffset Reset => original.Reset;
     public IReadOnlyList<CompanyRequest> Requests { get; }
 
+    internal IReadOnlyList<CompanyRequest> Pending { get; private set; } = [];
+    private readonly HashSet<uint> confirmed = new();
     private readonly CompanySelection selection;
     private readonly Func<uint, CompanyLevel>? levels;
 
@@ -65,7 +67,16 @@ public sealed class CompanyPlan
         ? selection.IncludesJob(request.JobId)
         : selection.Includes(request, levels(request.JobId));
 
+    internal void Confirm(uint job)
+    {
+        confirmed.Add(job);
+        Pending = Pending.Where(r => r.JobId != job).ToArray();
+    }
+
     public CompanyDecision Next(CompanyDay live, Func<uint, int> inBags, bool prepared)
+        => Next(live, id => new CompanyStock().Add(inBags(id), false), prepared, 0, null);
+
+    internal CompanyDecision Next(CompanyDay live, Func<uint, CompanyStock> stock, bool prepared, int bonus, uint? room)
     {
         if (live.Company != original.Company || live.Reset != original.Reset)
             return new(CompanyStep.Changed, []);
@@ -73,6 +84,7 @@ public sealed class CompanyPlan
         var pending = new List<CompanyRequest>();
         foreach (var expected in Requests)
         {
+            if (confirmed.Contains(expected.JobId)) continue;
             var request = live.Requests.FirstOrDefault(r => r.JobId == expected.JobId);
             if (request == null) continue; // Already handed in, including by the player.
             if (request.ItemId != expected.ItemId || request.Quantity != expected.Quantity || request.Bonus != expected.Bonus)
@@ -80,9 +92,11 @@ public sealed class CompanyPlan
             if (Selected(request)) pending.Add(request); // Preparation can bring a job to its level cap.
         }
 
-        if (pending.Count == 0) return new(CompanyStep.Done, []);
-        var ready = pending.FirstOrDefault(r => inBags(r.ItemId) >= r.Quantity);
-        if (ready != null) return new(CompanyStep.HandIn, [ready]);
+        var forecast = CompanyForecast.Build(pending, levels ?? (_ => default), stock, selection, bonus, room);
+        Pending = forecast.Select(row => row.Estimate.Request).ToArray();
+        if (forecast.Count == 0) return new(CompanyStep.Done, []);
+        var next = forecast[0].Estimate;
+        if (next.Ready) return new(CompanyStep.HandIn, [next.Request], next.HighQuality);
         return new(prepared ? CompanyStep.Short : CompanyStep.Prepare, pending);
     }
 }

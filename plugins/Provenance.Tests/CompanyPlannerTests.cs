@@ -53,4 +53,70 @@ public class CompanyPlannerTests
         Assert.False(none.AnyJob);
         Assert.True((none with { ExcludedJobs = none.ExcludedJobs ^ CompanySelection.JobBit(18) }).AnyJob);
     }
+
+    [Fact]
+    public void Hand_in_what_fits_defers_an_expensive_ready_job_then_leaves_it_for_a_single_cap_check()
+    {
+        var expensive = Miner with { Seals = 550 };
+        var day = Day(expensive, Carpenter, Fisher);
+        CompanyStock Stock(uint item) => item == Fisher.ItemId ? default : new CompanyStock().Add(10, false);
+        var normal = new CompanyPlan(day, All, _ => Learning);
+        Assert.Equal(expensive, Assert.Single(normal.Next(day, Stock, false, 0, 400).Requests));
+        var plan = new CompanyPlan(day, All with { FitsFirst = true }, _ => Learning);
+        Assert.Equal(Carpenter, Assert.Single(plan.Next(day, Stock, false, 0, 400).Requests));
+        Assert.Equal([Carpenter, expensive, Fisher], plan.Pending);
+        plan.Confirm(Carpenter.JobId);
+        Assert.Equal(expensive, Assert.Single(plan.Next(day, Stock, false, 0, 100).Requests));
+        Assert.Equal([expensive, Fisher], plan.Pending);
+        Assert.Equal(CompanyStep.Prepare, plan.Next(Day(Carpenter, Fisher), Stock, false, 0, 100).Step);
+    }
+
+    [Fact]
+    public void A_full_normal_stack_can_save_HQ_without_combining_fragments_or_downgrading_when_only_HQ_fits()
+    {
+        var day = Day(Miner with { Seals = 550 }, Carpenter);
+        var both = new CompanyStock().Add(10, true).Add(10, false);
+        var choices = All with { FitsFirst = true };
+        var plan = new CompanyPlan(day, choices, _ => Learning);
+        Assert.Equal(Miner.JobId, Assert.Single(plan.Next(day, _ => both, false, 0, 400).Requests).JobId);
+        var save = new CompanyPlan(day, choices with { PreferNormal = true }, _ => Learning);
+        var next = save.Next(day, _ => both, false, 0, 400);
+        Assert.Equal(Carpenter, Assert.Single(next.Requests));
+        Assert.False(next.HighQuality);
+        var partial = new CompanyStock().Add(2, false).Add(2, false).Add(3, true);
+        var larger = Day(Carpenter with { Quantity = 3 });
+        Assert.True(new CompanyPlan(larger, choices with { PreferNormal = true }, _ => Learning)
+            .Next(larger, _ => partial, false, 0, 1000).HighQuality);
+    }
+
+    [Fact]
+    public void Starred_seals_are_already_doubled_and_the_projection_counts_HQ_and_allowance_once()
+    {
+        var stock = new CompanyStock().Add(10, true);
+        var estimate = new CompanyEstimate(Carpenter with { Bonus = true }, stock, Learning, 10, false);
+        Assert.Equal(330u, estimate.Reward(false).Seals);
+        Assert.Equal(660u, estimate.Reward(true).Seals);
+        Assert.Equal(40d, estimate.Expected.LevelPercent);
+        Assert.Equal(2000L, estimate.Expected.Experience);
+        var provision = new CompanyEstimate(Miner, stock, Capped, 10, false);
+        Assert.Equal(440u, provision.Expected.Seals);
+        Assert.Equal(0L, provision.Expected.Experience);
+        Assert.Null(provision.Expected.LevelPercent);
+        var unknown = new CompanyEstimate(Carpenter, default, Learning with { FullLevel = 0 }, -1, false);
+        Assert.Null(unknown.Expected.LevelPercent);
+        Assert.Null(unknown.Expected.Seals);
+    }
+
+    [Fact]
+    public void Preview_tracks_remaining_room_in_delivery_order_and_never_treats_an_unknown_as_free()
+    {
+        var ready = new CompanyStock().Add(10, false);
+        var rows = new[] { Miner with { Seals = 550 }, Carpenter, Fisher };
+        var forecast = CompanyForecast.Build(rows, _ => Learning, _ => ready, All with { FitsFirst = true }, 0, 400);
+        Assert.Equal([Carpenter, rows[0], Fisher], forecast.Select(f => f.Estimate.Request));
+        Assert.Equal([100L, -450L, -650L], forecast.Select(f => f.RoomAfter));
+        var unknown = CompanyForecast.Build(rows, _ => Learning, _ => ready, All with { FitsFirst = true }, -1, 400);
+        Assert.Equal(rows, unknown.Select(f => f.Estimate.Request));
+        Assert.All(unknown, f => Assert.Null(f.RoomAfter));
+    }
 }

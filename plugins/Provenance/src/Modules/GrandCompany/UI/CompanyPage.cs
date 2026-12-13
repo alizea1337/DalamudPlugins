@@ -104,6 +104,19 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
             settings.Levelling = levelling;
             Config.Save();
         }
+        var preferNormal = settings.PreferNormal;
+        if (Ui.Checkbox(L("Save HQ items when normal quality is available"), ref preferNormal, enabled: !Run.Active))
+        {
+            settings.PreferNormal = preferNormal;
+            Config.Save();
+        }
+        var fitsFirst = settings.FitsFirst;
+        if (Ui.Checkbox(L("Hand in what fits"), ref fitsFirst,
+                L("Try other ready requests before pausing at the seal limit."), enabled: !Run.Active))
+        {
+            settings.FitsFirst = fitsFirst;
+            Config.Save();
+        }
         if (!settings.Selection.AnyJob) Ui.Wrapped(L("Select at least one crafting or gathering job."), Palette.Warn);
         Ui.EndCard();
     }
@@ -171,7 +184,7 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
         get
         {
             if (!Run.Active || Plans.Catalog is not { } catalog) return CompactDetails.Empty with { Glyph = Icon };
-            var next = CompactText.First(Run.Requests.Skip(Run.Delivered).Select(r =>
+            var next = CompactText.First(Run.Requests.Select(r =>
                 new CompactStep(catalog.ItemName(r.ItemId), L($"{r.Quantity} to hand in"), catalog.ItemIcon(r.ItemId))), 3);
             return new(Icon, null, next, [], "");
         }

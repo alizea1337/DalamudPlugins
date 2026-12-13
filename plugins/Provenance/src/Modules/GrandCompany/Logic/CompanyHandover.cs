@@ -43,27 +43,33 @@ internal static class CompanyHandover
     }
 
     /// <summary>The listed reward includes the day's demand bonus. HQ doubles crafting rewards. Seal allowances apply to the payout.</summary>
+    public static (long Quality, uint Truncated, uint Rounded)? Payout(CompanyRequest request, bool highQuality, int bonusPercent)
+    {
+        if (request.JobId is < 8 or > 18 || request.Seals <= 0 || bonusPercent is not (0 or 5 or 10 or 15))
+            return null;
+        var quality = (long)request.Seals * (highQuality && request.JobId < 16 ? 2 : 1);
+        var hundredths = quality * (100 + bonusPercent);
+        var rounded = (hundredths + 50) / 100;
+        return rounded <= uint.MaxValue ? (quality, (uint)(hundredths / 100), (uint)rounded) : null;
+    }
+
     public static (SealCheck Check, uint? SealsToSpend) CheckSeals(CompanyRequest request, bool highQuality, int shown, int bonusPercent, uint? room)
     {
-        var listed = request.Seals;
-        if (request.JobId is < 8 or > 18 || listed <= 0 || shown <= 0 || room == null || bonusPercent is not (0 or 5 or 10 or 15))
+        if (shown <= 0 || room == null || Payout(request, highQuality, bonusPercent) is not { } expected)
             return (SealCheck.Unknown, null);
-        var qualityReward = (long)listed * (highQuality && request.JobId < 16 ? 2 : 1);
-        var hundredths = qualityReward * (100 + bonusPercent);
-        var truncated = hundredths / 100;
-        var rounded = (hundredths + 50) / 100;
+        var listed = request.Seals;
+        var (qualityReward, truncated, rounded) = expected;
         var showsBase = request.Bonus && (long)shown * 2 == listed;
-        long payout;
+        uint payout;
         if (showsBase || shown == listed || shown == qualityReward)
         {
             // The officer can list bonuses separately. At the one-seal boundary the native loss warning settles
             // the rounding; the hand-in always declines that warning. Below both totals, allow for the higher one.
             payout = room.Value == truncated ? truncated : rounded;
         }
-        else if (shown == truncated || shown == rounded) payout = shown;
+        else if (shown == truncated || shown == rounded) payout = (uint)shown;
         else return (SealCheck.Unknown, null);
 
-        if (payout > uint.MaxValue) return (SealCheck.Unknown, null);
-        return payout <= room.Value ? (SealCheck.Fits, null) : (SealCheck.Full, (uint)payout - room.Value);
+        return payout <= room.Value ? (SealCheck.Fits, null) : (SealCheck.Full, payout - room.Value);
     }
 }

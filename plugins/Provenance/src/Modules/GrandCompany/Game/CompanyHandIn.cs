@@ -72,7 +72,7 @@ internal sealed unsafe partial class CompanyOfficer
         return gearsets != null && !gearsets->IsItemRegisteredToGearset(item);
     }
 
-    public void BeginDelivery(CompanyRequest expected)
+    public void BeginDelivery(CompanyRequest expected, bool highQuality)
     {
         if (!Ready || ReadBoard() is not { } day || day.Company != company)
         {
@@ -80,7 +80,7 @@ internal sealed unsafe partial class CompanyOfficer
             return;
         }
         request = day.Requests.FirstOrDefault(r => r.JobId == expected.JobId);
-        if (request == null || request.ItemId != expected.ItemId || request.Quantity != expected.Quantity
+        if (request == null || request != expected
             || request.JobId is < 8 or > 18 || request.Seals <= 0)
         {
             Fail(L("The officer's request changed before the hand-in."));
@@ -89,6 +89,7 @@ internal sealed unsafe partial class CompanyOfficer
         allowance = day.Reset;
         itemName = Services.Data.GetExcelSheet<Item>().GetRowOrDefault(request.ItemId)?.Name.ExtractText() ?? "";
         if (itemName.Length == 0) { Fail(L("Couldn't read the requested item's name from the game.")); return; }
+        hq = highQuality;
         slot = -1;
         answeredQuality = false;
         lastDismissed = 0;
@@ -238,29 +239,21 @@ internal sealed unsafe partial class CompanyOfficer
 
     private void ChooseStack(AtkUnitBase* menu, AgentNpcTrade* trade, CompanyRequest expected)
     {
-        var preferHigh = expected.JobId < 16; // HQ raises crafting rewards only.
+        // The plan chose a specific quality. Never substitute another one if the picker has changed.
         var pick = -1;
-        var unsafeNormal = false;
-        var unsafeHigh = false;
+        safeCopies = true;
         for (var i = 0; i < trade->SelectedTurnInSlotItemOptions; i++)
         {
             var item = trade->SelectedTurnInSlotItemOptionValues[i].Value;
-            if (item == null || item->IsSymbolic) { unsafeNormal = unsafeHigh = true; continue; }
-            if (item->ItemId != expected.ItemId || item->Quantity < expected.Quantity) continue;
-            var quality = item->IsHighQuality();
-            if (!CanOffer(item, expected.ItemId))
-            {
-                if (quality) unsafeHigh = true; else unsafeNormal = true;
-                continue;
-            }
-            if (pick >= 0 && (quality != preferHigh || hq == preferHigh)) continue;
+            if (item == null || item->IsSymbolic) { safeCopies = false; continue; }
+            if (item->ItemId != expected.ItemId || item->Quantity < expected.Quantity || item->IsHighQuality() != hq) continue;
+            if (!CanOffer(item, expected.ItemId)) { safeCopies = false; continue; }
+            if (pick >= 0) continue;
             pick = i;
             bag = item->Container;
             slot = item->Slot;
-            hq = quality;
         }
         if (pick < 0) { Fail(L($"There is no eligible stack of {expected.Quantity} {itemName} in your main bags.")); return; }
-        safeCopies = !(hq ? unsafeHigh : unsafeNormal);
         before = GameState.BagCount(expected.ItemId, hq);
         Callback.Fire(menu, true, 0, pick, 1021003, 0, 0);
         Enter(Step.Filled, L($"Offering {itemName}"));
@@ -302,7 +295,7 @@ internal sealed unsafe partial class CompanyOfficer
         Enter(Step.Verify, L($"Waiting for the officer to confirm {itemName}"));
     }
 
-    private static int SealBonus()
+    public static int SealBonus()
     {
         var player = Services.Objects.LocalPlayer;
         if (player == null) return -1;

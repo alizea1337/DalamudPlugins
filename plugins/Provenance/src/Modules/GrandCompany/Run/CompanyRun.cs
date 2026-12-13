@@ -50,7 +50,7 @@ internal sealed class CompanyRun : IActivity
     public int Delivered { get; private set; }
     public int Total => plan?.Requests.Count ?? 0;
     /// <summary>The supply and provisioning requests the run hands in, in its order.</summary>
-    public IReadOnlyList<CompanyRequest> Requests => plan?.Requests ?? [];
+    public IReadOnlyList<CompanyRequest> Requests => plan?.Pending ?? [];
 
     public string? Start()
     {
@@ -162,6 +162,7 @@ internal sealed class CompanyRun : IActivity
                 }
                 else if (officer.Delivered)
                 {
+                    plan!.Confirm(plan.Pending[0].JobId);
                     Delivered++;
                     if (Pausing) FinishPause();
                     else ReadAtCounter();
@@ -222,12 +223,12 @@ internal sealed class CompanyRun : IActivity
             return;
         }
         plan ??= new CompanyPlan(live, selection, CompanyMissions.Progress);
-        var decision = plan.Next(live, CompanyOfficer.HandInQuantity, prepared);
+        var decision = plan.Next(live, CompanyOfficer.Stock, prepared, CompanyOfficer.SealBonus(), CompanyMissions.SealRoom());
         switch (decision.Step)
         {
             case CompanyStep.HandIn:
                 phase = Phase.Deliver;
-                officer.BeginDelivery(decision.Requests[0]);
+                officer.BeginDelivery(decision.Requests[0], decision.HighQuality);
                 Status = officer.Status;
                 break;
             case CompanyStep.Prepare:
