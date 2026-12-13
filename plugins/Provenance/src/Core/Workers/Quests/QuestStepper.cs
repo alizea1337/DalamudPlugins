@@ -983,6 +983,19 @@ internal sealed unsafe class QuestStepper
                 return;
             }
 
+            case StepKind.Emote when p.Target == null && p.Spot != null:
+            {
+                // An emote at a place (no one to do it at): with nothing targeted, once, then the step is left to count.
+                var emoted = memory.Public.Note(p.Key, now).Count;
+                if (Seat.IsSeatEmote(p.Id)) Seat.KeepOwnPose(SettlePublic + OwnPoseMargin);
+                if (!QuestSteps.EmoteHere(p.Text!)) { AskUser(L($"Couldn't do {p.Text}; do it yourself at the marked place, then resume.")); return; }
+                settleUntil = now + SettlePublic;
+                Status = L($"{p.Text} at the marked place");
+                Note($"emote {p.Text} ({p.Id}) at the spot of level {p.Level}, {Vector3.Distance(snap.Player, p.Spot.Value):0.0} yalms from it, attempt {emoted} of {StepRules.PublicTries(StepKind.Emote)}, key {p.Key}");
+                Log(emoted > 1 ? L($"Did {p.Text} at the marked place again.") : L($"Did {p.Text} at the marked place."), false);
+                return;
+            }
+
             case StepKind.Emote:
             {
                 if (target == null) { AskUser(L($"Couldn't do {p.Text}; do it yourself at {p.Target?.Name}, then resume.")); return; }
@@ -2003,6 +2016,8 @@ internal sealed unsafe class QuestStepper
             // A spot whose height is known: at the foot of its cliff isn't there.
             StepKind.Go => flat <= p.Within && (!p.Height || onQuestMount || Math.Abs(me.Y - Travel.FloorNear(a).Y) <= Math.Max(Travel.SpotRise, p.Within)),
             StepKind.Say when p.Target == null => flat <= p.Within,
+            // An emote at a place: inside its trigger, on its floor (not on a ledge above or below it).
+            StepKind.Emote when p.Target == null => flat <= p.Within && Math.Abs(me.Y - a.Y) <= 3f,
             StepKind.UseItem when p.Use == ItemUse.Self => flat <= p.Within,
             _ => Vector3.Distance(me, a) <= p.Within,
         };
@@ -2051,7 +2066,7 @@ internal sealed unsafe class QuestStepper
         {
             StepKind.Talk => L($"talk to {p.Target?.Name}"),
             StepKind.Say => L($"say “{p.Text}” near {spot}"),
-            StepKind.Emote => L($"{p.Text} at {p.Target?.Name}"),
+            StepKind.Emote => p.Target == null ? L($"{p.Text} at the marked place") : L($"{p.Text} at {p.Target.Name}"),
             StepKind.UseItem => p.Target != null ? L($"use the {QuestSteps.ItemName(p.Id)} on {p.Target.Name}") : L($"use the {QuestSteps.ItemName(p.Id)}"),
             StepKind.MountAction => L($"the mount's action on {p.Target?.Name ?? p.Enemy?.Name}"),
             StepKind.Fight => L($"fight {p.Enemy?.Name}"),

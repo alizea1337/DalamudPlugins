@@ -1087,15 +1087,17 @@ public static class StepRules
             plan = new StepPlan(kind, what) { Target = target, Territory = s.Territory, Within = PublicWithin, Text = text, Id = id, Key = PublicKey(q, s, line, kind) };
             near = target.Name;
         }
-        else if (kind == StepKind.Say && line.Spots.FirstOrDefault(p => p.Area || p.Object == 0) is { } area)
+        else if (line.Spots.FirstOrDefault(p => p.Area || p.Object == 0) is { } area)
         {
-            // A phrase said at a place, not to someone (the line's spot is an area nobody stands on): go into the area and
-            // say it there, once. The live marker gives the area's real size when there is one.
+            // A phrase said or an emote done at a place, not to someone (the line's spot is an area nobody stands on): go
+            // into the area and do it there. The live marker gives the area's real size when there is one; an emote goes
+            // close to the area's centre, where its trigger is.
             var marker = s.Markers.FirstOrDefault(k => k.Level == area.Level);
             plan = new StepPlan(kind, what)
             {
                 Spot = marker?.Position ?? area.Position, Territory = marker?.Territory ?? area.Territory, Level = area.Level,
-                Within = marker is { IsArea: true } ? Math.Clamp(marker.Radius * 0.5f, 3f, 15f) : AreaSayWithin,
+                Within = kind == StepKind.Emote ? AreaEmoteWithin
+                    : marker is { IsArea: true } ? Math.Clamp(marker.Radius * 0.5f, 3f, 15f) : AreaSayWithin,
                 Text = text, Id = id, Key = PublicKey(q, s, line, kind),
             };
             near = null;
@@ -1128,6 +1130,9 @@ public static class StepRules
 
     /// <summary>How close to an area's spot a phrase is said when the game shows no marker for the area.</summary>
     public const float AreaSayWithin = 6f;
+
+    /// <summary>How close to an area's spot an emote is done: its trigger can be small, so near the centre.</summary>
+    public const float AreaEmoteWithin = 2.5f;
 
     /// <summary>
     /// What a public action is counted under: the quest, the line and the quest's state (sequence and variables), not

@@ -789,6 +789,15 @@ internal static unsafe class QuestSteps
         return true;
     }
 
+    /// <summary>Does an emote at no one (a quest's place), as typing its command with nothing targeted does.</summary>
+    public static bool EmoteHere(string command)
+    {
+        if (command.Length < 2 || command[0] != '/') return false;
+        Services.Targets.Target = null;
+        Chat.SendMessage(command);
+        return true;
+    }
+
     /// <summary>
     /// Uses a key item: on the target (targeted, then the item, as the key item menu does), on the ground at the target
     /// or a spot, or on yourself; only when the game says it can be used now. Why the game refused comes back in

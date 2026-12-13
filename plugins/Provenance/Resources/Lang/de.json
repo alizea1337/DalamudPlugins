@@ -5106,5 +5106,9 @@
  ", ": ", ",
  "Your materia changed since your character was last checked, so the plan and this list may be off. Check again to bring them up to date.": "Deine Materia hat sich seit der letzten Prüfung deines Charakters geändert, daher können der Plan und diese Liste abweichen. Prüfe erneut, um sie zu aktualisieren.",
  "Puts the materia still missing that a scrip exchange sells on the order. The run earns the scrips with collectables if needed, then buys them; you meld them yourself.": "Setzt die noch fehlende Materia, die ein Scheine-Tausch verkauft, auf den Auftrag. Der Lauf verdient die Scheine bei Bedarf mit Sammlerstücken und kauft sie dann; einsetzen musst du sie selbst.",
- "The order already asks for enough of this materia.": "Der Auftrag enthält schon genug von dieser Materia."
+ "The order already asks for enough of this materia.": "Der Auftrag enthält schon genug von dieser Materia.",
+ "Couldn't do {0}; do it yourself at the marked place, then resume.": "{0} hat nicht geklappt; mach es selbst an der markierten Stelle und setze dann fort.",
+ "{0} at the marked place": "{0} an der markierten Stelle",
+ "Did {0} at the marked place again.": "{0} an der markierten Stelle noch einmal ausgeführt.",
+ "Did {0} at the marked place.": "{0} an der markierten Stelle ausgeführt."
 }

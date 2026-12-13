@@ -844,6 +844,44 @@ public class StepRulesTests
     }
 
     [Fact]
+    public void AQuestWithNothingBetweenAcceptAndReportIsReportedToItsGiver()
+    {
+        // "Sights of the North": no to-do lines, the giver takes the report.
+        var q = new QuestScript { Quest = 67643, Giver = 1013715, TargetEnd = 1013715 };
+        var plan = Decide(q, Snap(255, new[] { Obj(1, 1013715, 5) }));
+        Assert.Equal(StepKind.Talk, plan.Kind);
+        Assert.Equal(1013715u, plan.Target!.BaseId);
+    }
+
+    [Fact]
+    public void AnEmoteForAPlaceIsDoneInsideItOnceMore()
+    {
+        // "A Sight to Behold": "Seek out a place where “afore the Fane...” and /lookout upon your surroundings."
+        var area = new ScriptSpot(4841736, Zone, new Vector3(50, 0, 0), 0, true);
+        var q = new QuestScript
+        {
+            Quest = 65536 + 162, Giver = 1000384, TargetEnd = 1009297,
+            Todos = new[] { new ScriptTodo(2, 3, 1, new[] { area }, "Seek out a place where “afore the Fane...” and /lookout upon your surroundings.") },
+            Emotes = new Dictionary<int, EmoteFact> { [2] = new EmoteFact(66, "/lookout") },
+        };
+        var s = Snap(3, Array.Empty<StepObject>(), new[] { new TodoProgress(2, false, 0, 1, 0) });
+        var m = new StepMemory();
+        m.Observe(s.Signature(), T0);
+
+        var plan = StepRules.Decide(q, s, m, T0);
+        Assert.Equal(StepKind.Emote, plan.Kind);
+        Assert.Null(plan.Target);
+        Assert.Equal(area.Position, plan.Spot);
+        Assert.Equal(StepRules.AreaEmoteWithin, plan.Within);
+        m.Public.Note(plan.Key, T0);
+        Assert.Equal(StepKind.Emote, StepRules.Decide(q, s, m, T0.AddSeconds(16)).Kind);
+        m.Public.Note(plan.Key, T0.AddSeconds(16));
+        var after = StepRules.Decide(q, s, m, T0.AddSeconds(40));
+        Assert.Equal(StepKind.AskUser, after.Kind);
+        Assert.Contains("at the marked place", after.What);
+    }
+
+    [Fact]
     public void AnEmoteAtPeopleTheQuestDoesntNameIsThePlayers()
     {
         var quest = new TribeQuest(65536 + 2318, 8, "Moogle emote daily", TribeQuestKind.Daily, 3, 2, 1017171, 1017171,

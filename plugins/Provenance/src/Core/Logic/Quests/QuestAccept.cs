@@ -4,7 +4,7 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Quests;
 
-/// <summary>What the accept phase does next at a rank quest's giver.</summary>
+/// <summary>What the accept phase does next at a quest's giver.</summary>
 public enum AcceptStep
 {
     /// <summary>The quest is in the journal: on to its steps.</summary>
@@ -35,17 +35,19 @@ public sealed record AcceptDecision(AcceptStep Step, int Entry = -1, string? Rea
 /// <param name="TalkOpen">A talk window waits to be clicked through.</param>
 /// <param name="AcceptEnabled">The offer's Accept button can be pressed (false: the game says a requirement isn't met).</param>
 /// <param name="OtherWindow">The name of another window in the way (a request, a reward, a shop, the teleport list), or null.</param>
+/// <param name="Completed">The quest is already done (one with nothing between accept and report can end in the same talk).</param>
+/// <param name="OwnResult">The quest's own result window is open (left to the step engine once the journal has the quest).</param>
 public readonly record struct AcceptView(bool Accepted, bool SceneBusy, bool GameBusy, string? Offer, bool QuestionOpen,
-    IReadOnlyList<string>? Menu, bool TalkOpen, bool AcceptEnabled = true, string? OtherWindow = null);
+    IReadOnlyList<string>? Menu, bool TalkOpen, bool AcceptEnabled = true, string? OtherWindow = null, bool Completed = false, bool OwnResult = false);
 
 /// <summary>
-/// The accept phase of a rank quest (or stela quest), as a table: talk to the giver, click through the talk, pick the
+/// The accept phase of a quest (an allied society's rank or stela quest, a Sightseeing Log unlock quest), as a table: talk to the giver, click through the talk, pick the
 /// quest's title in a menu, accept the offer with its title and decline any other; everything else (a Yes/No question, a
 /// menu without the quest, an offer whose title can't be read or whose Accept is greyed, any other window) is the
 /// player's at once. Bounded by <see cref="Limit"/> and <see cref="MaxTalks"/> in all, trips back to the giver included;
 /// nothing is clicked while the game has scene tasks pending.
 /// </summary>
-public sealed class RankAccept
+public sealed class QuestAccept
 {
     /// <summary>The whole accept phase at most (as the dailies' accepts).</summary>
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(90);
@@ -59,7 +61,7 @@ public sealed class RankAccept
     private DateTime pressedAt;
 
     /// <param name="questName">The quest's title as the game shows it (compared without control characters, ignoring case).</param>
-    public RankAccept(string questName, DateTime started)
+    public QuestAccept(string questName, DateTime started)
     {
         name = StepRules.Normal(questName);
         this.started = started;
@@ -74,10 +76,12 @@ public sealed class RankAccept
 
     public AcceptDecision Next(AcceptView v, DateTime now)
     {
-        if (v.Accepted) return new AcceptDecision(AcceptStep.Done);
+        if (v.Accepted || v.Completed) return new AcceptDecision(AcceptStep.Done);
         if (now - started >= Limit)
             return new AcceptDecision(AcceptStep.Ask, Reason: L($"Couldn't accept \"{name}\" within {Limit.TotalSeconds:0} seconds. Accept it yourself, then resume."));
         if (v.SceneBusy) return new AcceptDecision(AcceptStep.Wait);
+        // The quest's own result right after the accept: the journal catches up in a moment (bounded by Limit above).
+        if (v.OwnResult) return new AcceptDecision(AcceptStep.Wait);
         // A question first: it can sit in front of the offer (after Accept), and nothing behind it is clicked.
         if (v.QuestionOpen)
             return new AcceptDecision(AcceptStep.Ask, Reason: L($"The game asks a question while accepting \"{name}\"; answer it yourself, then resume."));

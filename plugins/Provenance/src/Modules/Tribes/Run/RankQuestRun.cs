@@ -20,7 +20,7 @@ internal sealed record RankOffer(uint QuestId, string Name, string Label, string
 
 /// <summary>
 /// "Play the rank quest": from the run's rank prompt (a daily filled the bar), on the player's click only. The run
-/// travels to the giver, puts on the class, accepts the quest (<see cref="RankAccept"/>), plays it with the step engine to
+/// travels to the giver, puts on the class, accepts the quest (<see cref="QuestAccept"/>), plays it with the step engine to
 /// the hand-in, waits for the new rank, then plans the day again. Only quests <see cref="RankQuestPolicy"/> allows; a Qitari
 /// stela quest is the player's pick of the two. Every wait is bounded (the trip 5 minutes, the accepts 90 seconds and
 /// three talks, the quest 45 minutes of play); any window or question it doesn't know stops it to ask, and it never starts
@@ -41,7 +41,7 @@ internal sealed unsafe partial class TribeRun
         public RankPlayClock Clock { get; } = new(now);
         public RankPhase Phase { get; set; }
         public RankTrip? Trip { get; set; }
-        public RankAccept? Accept { get; set; }
+        public QuestAccept? Accept { get; set; }
         public RankCheckpoint? Check { get; set; }
         public DateTime DoneAt { get; set; }
         public int GiverTrips { get; set; }
@@ -158,13 +158,13 @@ internal sealed unsafe partial class TribeRun
     }
 
     /// <summary>
-    /// On to the accepts. One <see cref="RankAccept"/> covers the trips back to the giver too (its 90 seconds and three
+    /// On to the accepts. One <see cref="QuestAccept"/> covers the trips back to the giver too (its 90 seconds and three
     /// talks are in all); a fresh one only when the player resumes after a stop.
     /// </summary>
     private void ToRankAccept(RankPlay p, DateTime now, bool fresh = false)
     {
         p.Phase = RankPhase.Accept;
-        if (fresh || p.Accept == null) p.Accept = new RankAccept(p.Quest.Name, now);
+        if (fresh || p.Accept == null) p.Accept = new QuestAccept(p.Quest.Name, now);
         equipTries = 0;
     }
 
@@ -326,7 +326,7 @@ internal sealed unsafe partial class TribeRun
         }
         if (!Interact.TryStart(npc).HasValue) { Wait(0.5); return; }
         p.Accept.Talked();
-        DebugLog.Write("tribes", $"rank accept: talk to {npcId}, try {p.Accept.Talks} of {RankAccept.MaxTalks}");
+        DebugLog.Write("tribes", $"rank accept: talk to {npcId}, try {p.Accept.Talks} of {QuestAccept.MaxTalks}");
         Wait(1.5);
     }
 

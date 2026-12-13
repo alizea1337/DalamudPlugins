@@ -5,21 +5,34 @@ using Xunit;
 
 namespace Provenance.Tests;
 
-public class RankAcceptTests
+public class QuestAcceptTests
 {
     private static readonly DateTime T0 = new(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc);
     private const string Name = "The Nest of Honor";
 
     private static AcceptView Nothing => new(false, false, false, null, false, null, false);
 
-    private static AcceptDecision Next(AcceptView v, double seconds = 1, RankAccept? a = null)
-        => (a ?? new RankAccept(Name, T0)).Next(v, T0.AddSeconds(seconds));
+    private static AcceptDecision Next(AcceptView v, double seconds = 1, QuestAccept? a = null)
+        => (a ?? new QuestAccept(Name, T0)).Next(v, T0.AddSeconds(seconds));
 
     [Fact]
     public void NothingOpenTalksToTheGiver() => Assert.Equal(AcceptStep.Talk, Next(Nothing).Step);
 
     [Fact]
     public void TheQuestInTheJournalIsDone() => Assert.Equal(AcceptStep.Done, Next(Nothing with { Accepted = true, QuestionOpen = true }).Step);
+
+    [Fact]
+    public void AQuestFinishedInTheSameTalkIsDone() => Assert.Equal(AcceptStep.Done, Next(Nothing with { Completed = true, TalkOpen = true }).Step);
+
+    [Fact]
+    public void TheQuestsOwnResultWindowWaitsForTheJournalInsteadOfAsking()
+    {
+        // A quest with nothing to do between accept and report can show its result straight after the accept.
+        var d = Next(Nothing with { OwnResult = true, OtherWindow = null });
+        Assert.Equal(AcceptStep.Wait, d.Step);
+        Assert.Equal(AcceptStep.Done, Next(Nothing with { OwnResult = true, Accepted = true }).Step);
+        Assert.Equal(AcceptStep.Ask, Next(Nothing with { OwnResult = true }, seconds: 91).Step);
+    }
 
     [Fact]
     public void TalkIsClickedThrough() => Assert.Equal(AcceptStep.SkipTalk, Next(Nothing with { TalkOpen = true }).Step);
@@ -50,7 +63,7 @@ public class RankAcceptTests
     [Fact]
     public void AfterAcceptIsPressedItWaitsForTheJournalBeforePressingAgain()
     {
-        var a = new RankAccept(Name, T0);
+        var a = new QuestAccept(Name, T0);
         a.Pressed(T0.AddSeconds(1));
         Assert.Equal(AcceptStep.Wait, a.Next(Nothing with { Offer = Name }, T0.AddSeconds(2)).Step);
         Assert.Equal(AcceptStep.Wait, a.Next(Nothing, T0.AddSeconds(2)).Step);
@@ -68,7 +81,7 @@ public class RankAcceptTests
     [Fact]
     public void AQuestionInFrontOfTheOfferStopsBeforeAcceptIsPressedAgain()
     {
-        var a = new RankAccept(Name, T0);
+        var a = new QuestAccept(Name, T0);
         a.Pressed(T0);
         Assert.Equal(AcceptStep.Ask, a.Next(Nothing with { Offer = Name, QuestionOpen = true }, T0.AddSeconds(5)).Step);
     }
@@ -115,8 +128,8 @@ public class RankAcceptTests
     [Fact]
     public void ThreeTalksWithoutAnOfferAskThePlayer()
     {
-        var a = new RankAccept(Name, T0);
-        for (var i = 0; i < RankAccept.MaxTalks; i++)
+        var a = new QuestAccept(Name, T0);
+        for (var i = 0; i < QuestAccept.MaxTalks; i++)
         {
             Assert.Equal(AcceptStep.Talk, a.Next(Nothing, T0.AddSeconds(i)).Step);
             a.Talked();
