@@ -299,14 +299,15 @@ public sealed class TripDriver
             if (running.DeferForLanding(r)) return (GoResult.Retargeted, null);
             var movingTarget = sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
                 && off <= RetargetReach;
-            if (movingTarget && running.DeferUntilTransferEnds(r)) return (GoResult.Retargeted, null);
-            if (movingTarget && running.HasOwnSnag && running.Phase is TripPhase.StepAside or TripPhase.Replanning)
+            if (movingTarget && running.HasOwnSnag
+                && (running.Phase is TripPhase.StepAside or TripPhase.Replanning || running.WaitingAtOldEntrance))
             {
                 // A step asks for the latest goal once it ends. While waiting for the
                 // map, update that goal. A released search can re-aim in PlannedFor.
                 running.UpdatePlanningRequest(r);
                 return (GoResult.Retargeted, running.WaitingForReplanMap ? r : null);
             }
+            if (movingTarget && running.DeferUntilTransferEnds(r)) return (GoResult.Retargeted, null);
             if (movingTarget && running.Retarget(r.To, r.Range, r.Rise))
             {
                 var plan = running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving,

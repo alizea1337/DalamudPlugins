@@ -233,6 +233,13 @@ public sealed class PathFollower
         return beside <= PastBeside;
     }
 
+    internal static bool CanJoinWalk(TripLeg leg, Vector3 here)
+    {
+        var path = new PathFollower(leg.Points, false, Trip.EndArrive) { ShortcutBends = leg.ShortcutBends };
+        path.Advance(here, here);
+        return GroundStepNear(here, path.points[path.Next - 1], path.Target, path.reach);
+    }
+
     internal static bool GroundStepNear(Vector3 at, Vector3 from, Vector3 to, float range)
         => NearGround(at, ToSegment(at, from, to, flying: false), range);
 

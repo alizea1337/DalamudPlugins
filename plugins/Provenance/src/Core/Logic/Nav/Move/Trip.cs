@@ -744,6 +744,8 @@ public sealed partial class Trip
     internal bool CanWaitAtEntrance => Phase is TripPhase.Door or TripPhase.Mount
         || Phase == TripPhase.Link && legs[leg].Link?.Holder.Type != LinkTrigger.Pad;
 
+    internal bool WaitingAtOldEntrance => unfinishedRetarget.HasValue && !WaitingForTransfer && CanWaitAtEntrance;
+
     // Finish an action already under way before planning
     // from the exit for the latest destination.
     internal bool DeferUntilTransferEnds(TripRequest latest)
@@ -954,7 +956,7 @@ public sealed partial class Trip
             Fail(L("Took too long to get there."));
             return TripOrder.Still();
         }
-        if (unfinishedRetarget is { } pending && !WaitingForTransfer && CanWaitAtEntrance)
+        if (WaitingAtOldEntrance && unfinishedRetarget is { } pending)
         {
             WaitAtOldEnd(pending, s.Time, keepPending: true);
             return TripOrder.Still();

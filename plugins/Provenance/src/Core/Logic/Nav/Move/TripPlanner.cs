@@ -1511,9 +1511,7 @@ public static class TripPlanner
         if (first.Kind != LegKind.Walk || first.Points.Count == 1)
             return PathFollower.Near(here, first.Points[0], NothingToWalk, flying: false);
 
-        var path = new PathFollower(first.Points, false, Trip.EndArrive) { ShortcutBends = first.ShortcutBends };
-        path.Advance(here, here);
-        return PathFollower.GroundStepNear(here, path.Points[path.Next - 1], path.Target, path.Reach);
+        return PathFollower.CanJoinWalk(first, here);
     }
 
     /// <summary>

@@ -525,7 +525,11 @@ public class NavWalkShortcutTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void ADetourDoesNotStartAnOldDoorOrLinkBeforeTheNewRouteArrives(bool door, bool first)
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    public void ADetourDoesNotStartAnOldDoorOrLinkBeforeTheNewRouteArrives(bool door, bool first, bool moveAgain = false)
     {
         var (driver, request, _) = WalkIntoPost(222);
         var trip = driver.Trip!;
@@ -545,11 +549,24 @@ public class NavWalkShortcutTests
         var follow = trip.ReleaseQuery(5.31);
         for (var i = 0; i < 3; i++)
         {
+            if (moveAgain && i == (first ? 0 : 1))
+            {
+                latest = latest with { To = latest.To + 4 * Vector3.UnitX };
+                Assert.Null(driver.Go(latest, 133, 5.45 + .1 * i, character: 1).Plan);
+                Assert.False(trip.WaitingForTransfer);
+                Assert.True(trip.OwnsQuery(follow));
+            }
             var order = driver.Tick(new NavWorld(new TripSense { Time = 5.5 + .1 * i, Position = entry }, 133));
             Assert.False(trip.WaitingForTransfer);
             Assert.Null(order.Take);
             Assert.False(order.Move);
             Assert.True(trip.OwnsQuery(follow));
+        }
+        if (moveAgain)
+        {
+            Assert.False(driver.PlannedFor(follow, PlainWalk([retry.From, follow.To]), window, 5.8, out var updated, inAir: false));
+            Assert.Equal(latest.To, updated!.To);
+            follow = trip.ReleaseQuery(5.85);
         }
         Assert.True(driver.PlannedFor(follow, PlainWalk([entry, latest.To]), window, 5.9, out _, inAir: false));
         Assert.Equal(TripPhase.Walk, trip.Phase);
@@ -1059,7 +1076,14 @@ public class NavWalkShortcutTests
             Assert.Null(driver.Tick(AtPost(5.6)).Plan);
             Assert.True(driver.TakeEnd()?.Arrived);
         }
-        else Assert.True(driver.Busy);
+        else
+        {
+            var sense = AtPost(5.6).Character with { Mounted = landing, Flying = landing };
+            driver.Tick(new NavWorld(sense, 133));
+            Assert.Null(driver.TakeEnd());
+            Assert.True(driver.Busy);
+            Assert.NotEqual(TripEnd.Arrived, trip.Ended);
+        }
     }
 
     [Fact]
