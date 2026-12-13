@@ -568,7 +568,7 @@ public sealed class RiddenCurve
     /// step) further along than the nearest point, pulled back towards the curve by what the character has drifted beside it.
     /// Null once it is done: its end passed, or less than a step of it left (the rate has eased out to next to nothing there).
     /// </summary>
-    public float? Heading(Vector3 at, float step)
+    public float? Heading(Vector3 at, float step, bool followStride = false)
     {
         if (Done) return null;
         // The nearest point, from the piece last nearest on (the character only goes forwards along it).
@@ -576,8 +576,11 @@ public sealed class RiddenCurve
         var bestAlong = 0f;
         var bestSegment = segment;
         var nearest = points[segment];
-        for (var i = Math.Max(0, segment - 1); i < Math.Min(points.Count - 1, segment + 6); i++)
+        // On a short shortcut curve one stride can span more than six pieces. Keep looking
+        // while the nearest piece is the last one tried, up to the end of this curve.
+        for (var i = Math.Max(0, segment - 1); i < points.Count - 1; i++)
         {
+            if (i >= segment + 6 && (!followStride || bestSegment < i - 1)) break;
             var a = new Vector2(points[i].X, points[i].Z);
             var ab = new Vector2(points[i + 1].X, points[i + 1].Z) - a;
             var length = ab.Length();

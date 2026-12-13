@@ -18,11 +18,11 @@ public class NavWalkShortcutTests
         new(MathF.Sin(degrees * MathF.PI / 180), 0, MathF.Cos(degrees * MathF.PI / 180));
 
     internal static (TripRequest Request, TripPlan Plan, bool CheckedCurve) ShortcutBevel(bool exact, bool room, bool reverse,
-        float speed = TripTimeModel.StartingRideSpeed, float offset = 10)
+        float speed = TripTimeModel.StartingRideSpeed, float offset = 10, float degrees = 38, float gap = 0.5f, bool skipShortcuts = false)
     {
         var join = new Vector3(0, 0, 15);
-        var bevel = join + Heading(38) * 0.5f;
-        Vector3[] around = [Vector3.Zero, new(offset, 0, 5), new(offset, 0, 10), join, bevel, bevel + Heading(76) * 12];
+        var bevel = join + Heading(degrees) * gap;
+        Vector3[] around = [Vector3.Zero, new(offset, 0, 5), new(offset, 0, 10), join, bevel, bevel + Heading(2 * degrees) * 12];
         if (reverse) Array.Reverse(around);
         var checkedCurve = false;
         var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
@@ -33,7 +33,7 @@ public class NavWalkShortcutTests
             Fits = _ => { checkedCurve = true; return room; },
         };
         var request = OnFoot(around[0], around[^1]) with { MayMount = true, Mounted = true };
-        var plan = Plan(maps, request, new TripVariation(1, exact), new TripTimeModel { RideSpeed = speed });
+        var plan = Plan(maps, request, new TripVariation(1, exact) { SkipShortcuts = skipShortcuts }, new TripTimeModel { RideSpeed = speed });
         return (request, plan, checkedCurve);
     }
 

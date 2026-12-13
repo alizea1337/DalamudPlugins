@@ -959,6 +959,176 @@ public class NavRiddenTurnTests
         Assert.InRange(Worst(rider, Checked(Assert.Single(plan.Legs))), 0, GroundSettings.Game.AgentRadius);
     }
 
+    [Theory]
+    [InlineData(21, 1.8f, true, true, 16, 15)]
+    [InlineData(21, 0.25f, true, false, 16, 16)]
+    [InlineData(39.9f, 0.35f, false, false, 9, 240)]
+    [InlineData(-39, 0.25f, false, false, 9, 240)]
+    [InlineData(-25, 1.8f, true, true, 9, 16)]
+    [InlineData(25, 2.4f, false, true, 12, 240)]
+    public void TheMountFollowsTheWholeShortcutBendAcrossAnglesAndSpacings(float degrees, float gap, bool room,
+        bool reverse, int speed, int fps)
+    {
+        foreach (var exact in new[] { true, false })
+        {
+            var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(exact, room, reverse, speed, degrees: degrees, gap: gap);
+            var leg = Assert.Single(plan.Legs);
+            Assert.Contains(2, leg.ShortcutBends);
+            var trip = new Trip(request, seed: 1, openAhead: null, exact: exact);
+            var rider = Ride(trip, plan, request, speed, fps);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            Assert.InRange(Worst(rider, Checked(leg)), 0, GroundSettings.Game.AgentRadius);
+            if (room) Assert.Empty(Stops(rider, request.To));
+        }
+    }
+
+    [Theory]
+    [InlineData(144, 0.25f, 0.3f)]
+    [InlineData(60, 0.5f, 0.2f)]
+    public void OneFrameAtFifteenFpsBetweenBlockedBendsStaysInsideTheCheckedTurn(int fps, float gap, float fromBend)
+    {
+        foreach (var reverse in new[] { true, false })
+        {
+            var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, reverse, 16, degrees: 39.9f, gap: gap);
+            RideWithFrameDrop(request, plan, 16, fps, fromBend, exact: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheMountCanTakeTheShorterSideOfABlockAndTurnOnTheGroundMap(bool reverse)
+    {
+        using var ground = NavWallOffsetTests.Build(new ZoneScene.Builder().Floor(-10, -10, 40, 40, 0)
+            .Block(new Vector3(4, 0, 6), new Vector3(6, 3, 8))
+            .Block(new Vector3(11, 0, 13), new Vector3(13, 3, 15)).Build());
+        Vector3[] around = [new(1, 0, 0), new(10, 0, 5), new(10, 0, 10), new(1, 0, 15), new(2, 0, 16.4f), new(14, 0, 20.4f)];
+        if (reverse) Array.Reverse(around);
+        Assert.True(ground.GroundPathClear(around));
+        Assert.False(ground.GroundTurnClear(around[0], around[^1]));
+        var maps = new NavWallOffsetTests.RealMaps(ground) { Given = new GroundPath(PathEnd.Complete, around) };
+        var request = Riding(around[0], around[^1]);
+        var plan = Plan(maps, request, 16, new TripVariation(1, true));
+        var leg = Assert.Single(plan.Legs);
+        Assert.True(ground.GroundPathClear(leg.Points));
+        Assert.Equal(4, leg.Points.Count);
+        Assert.Contains(2, leg.ShortcutBends);
+        Assert.True(leg.TurnRoom.ContainsKey(1));
+        foreach (var fps in new[] { 15, 30, 60, 144 })
+        {
+            var trip = new Trip(request, seed: 1, openAhead: null, exact: true);
+            var rider = Ride(trip, plan, request, 16, fps);
+            Assert.Equal(TripPhase.Done, trip.Phase);
+            Assert.Empty(Stops(rider, request.To));
+            Assert.True(ground.GroundPathClear(rider.Frames.Select(f => f.At).ToArray()));
+            Assert.InRange(Worst(rider, Checked(leg)), 0, GroundSettings.Game.AgentRadius);
+        }
+    }
+
+    [Theory]
+    [InlineData(15)]
+    [InlineData(20)]
+    [InlineData(60)]
+    [InlineData(144)]
+    public void TheRideThatPaysForABlockedTurnArrivesSoonerThanTheOriginalDetour(int fps)
+    {
+        foreach (var reverse in new[] { false, true })
+        {
+            int Frames(bool skip)
+            {
+                var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, reverse, 16, skipShortcuts: skip);
+                Assert.Equal(skip, Assert.Single(plan.Legs).ShortcutBends.Count == 0);
+                var trip = new Trip(request, seed: 1, openAhead: null, exact: true);
+                var rider = Ride(trip, plan, request, 16, fps);
+                Assert.Equal(TripPhase.Done, trip.Phase);
+                return rider.Frames.Count;
+            }
+            Assert.True(Frames(false) < Frames(true));
+        }
+    }
+
+    [Theory]
+    [InlineData(21, 0.25f, false, 60, 1.7f)]
+    [InlineData(39.9f, 0.5f, true, 144, 3f)]
+    public void TheMountCanStillEnterAClearCurveAfterASingleLongerFrame(float degrees, float gap, bool reverse, int fps, float atGap)
+    {
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(false, true, reverse, 12, degrees: degrees, gap: gap);
+        var rider = RideWithFrameDrop(request, plan, 12, fps, atGap, exact: false);
+        Assert.Empty(Stops(rider, request.To));
+    }
+
+    private static Rider RideWithFrameDrop(TripRequest request, TripPlan plan, int speed, int fps, float atGap, bool exact)
+    {
+        var leg = Assert.Single(plan.Legs);
+        var changed = false;
+        double FrameTime(int i, Vector3 at)
+        {
+            if (changed || Vector3.Distance(at, leg.Points[1]) >= atGap) return 1.0 / fps;
+            changed = true;
+            return 1.0 / 15;
+        }
+        var trip = new Trip(request, seed: 1, openAhead: null, exact: exact);
+        var rider = Ride(trip, plan, request, speed, fps, frameTime: FrameTime);
+        Assert.True(changed);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.InRange(Worst(rider, Checked(leg)), 0, GroundSettings.Game.AgentRadius);
+        return rider;
+    }
+
+    [Fact]
+    public void TheGameClockCanRoundAFrameUpAtExactlyFifteenFps()
+    {
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, true, false, 16);
+        var trip = new Trip(request, seed: 1, openAhead: null, exact: true);
+        static double At(int frame) => Math.Round(frame * (double)TimeSpan.TicksPerSecond / 15) / TimeSpan.TicksPerSecond;
+        var rider = Ride(trip, plan, request, 16, 15, frameTime: (i, _) => At(i + 1) - At(i));
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Empty(Stops(rider, request.To));
+        Assert.InRange(Worst(rider, Checked(Assert.Single(plan.Legs))), 0, GroundSettings.Game.AgentRadius);
+    }
+
+    [Fact]
+    public void AlternatingSlowAndFullOrdersAtABlockedShortcutStillReplan()
+    {
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, false, 16);
+        var trip = new Trip(request, seed: 1, openAhead: null, exact: true);
+        trip.Planned(plan, 0);
+        const double stopped = 53.0 / 60;
+        var time = 0d;
+        TripOrder Tick() => trip.Tick(new TripSense(time, new(0, 0, (float)Math.Min(time, stopped) * 16),
+            0, true, false, false, false));
+        for (var i = 0; i <= 53; i++)
+        {
+            time = i / 60.0;
+            Tick();
+        }
+        var slow = false;
+        var full = false;
+        for (var i = 0; time - stopped < 1.25; i++)
+        {
+            time += i % 6 == 0 ? 1.0 / 15 : 1.0 / 60;
+            var order = Tick();
+            slow |= order.Creep;
+            full |= order.Underway();
+            if (order.Replan) break;
+        }
+        Assert.True(slow && full);
+        Assert.InRange(time - stopped, 1, 1.2);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.True(trip.Variation.SkipShortcuts);
+    }
+
+    [Fact]
+    public void AFrameDropRightAfterTheFirstTurnCannotCarryTheMountAcrossATinyBevel()
+    {
+        var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(true, false, false, 16, degrees: 39.9f, gap: 0.2f);
+        var trip = new Trip(request, seed: 1, openAhead: null, exact: true);
+        // The frame after the first short step lasts 1/15 s. At full speed that is over a yalm.
+        var rider = Ride(trip, plan, request, 16, 120, frameTime: (i, _) => i == 110 ? 1.0 / 15 : 1.0 / 120);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.InRange(Worst(rider, Checked(Assert.Single(plan.Legs))), 0, GroundSettings.Game.AgentRadius);
+    }
+
     [Fact]
     public void ABevelledCornerWithNoRoomShownIsNeverCutOnTheSafeCutAlone()
     {

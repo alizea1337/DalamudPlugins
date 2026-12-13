@@ -135,7 +135,9 @@ internal static class WalkShortcuts
         float radius, CancellationToken cancel, int[]? where)
     {
         var clearance = WallOffsets.LeastOffEdge(maps);
-        return WaypointTurns.Round(points, flying: false, radius, ChordFits, joins.Contains, where: where, connects: maps.GroundTurnClear);
+        var bends = where != null ? RiddenBends(points, joins) : TripLeg.NoPins;
+        return WaypointTurns.Round(points, flying: false, radius, ChordFits, c => joins.Contains(c) && !AtBend(bends, c),
+            where: where, connects: maps.GroundTurnClear);
 
         bool ChordFits(Vector3 a, Vector3 b)
         {
@@ -143,6 +145,10 @@ internal static class WalkShortcuts
             return maps.GroundTurnClear(a, b) && WideEnough(maps, a, b, SideRoom.LeftOf(b - a) * clearance, clearance);
         }
     }
+
+    // Rounding just one end splits a turn the mount has to take as a whole.
+    public static bool AtBend(IReadOnlySet<int> bends, int corner)
+        => bends.Count > 0 && (bends.Contains(corner) || bends.Contains(corner + 1));
 
     // Follow the same groups as RiddenTurn.Room. Either end of a bevel can be the unrounded
     // join. Mark only the short stretches inside that turn, by the index of the bend they reach.

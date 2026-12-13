@@ -57,10 +57,12 @@ internal static class HumanisingPass
             if (leg.Turn > 0)
             {
                 var given = points;
+                var joined = leg.ShortcutStarts != null && ridden[i] ? WalkShortcuts.RiddenBends(given, pinned) : TripLeg.NoPins;
                 var where = new int[given.Count];
                 var rounded = flying
                     ? WaypointTurns.Round(given, flying: true, leg.Turn, maps.AirTurnClear, c => !pinned.Contains(c), where: where)
-                    : WaypointTurns.Round(given, flying: false, leg.Turn, maps.GroundTurnClear, c => !pinned.Contains(c),
+                    : WaypointTurns.Round(given, flying: false, leg.Turn, maps.GroundTurnClear,
+                        c => !pinned.Contains(c) && !WalkShortcuts.AtBend(joined, c),
                         Exempt(maps, given, leg.Points), where);
                 pinned = Kept(where, pinned);
                 points = rounded;
