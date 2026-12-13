@@ -245,6 +245,7 @@ public sealed partial class Trip
     // While the old legs still steer, keep the reason to retry if they end before a new route is accepted.
     private static string AwaitingRetarget => L("The route to the new destination was not ready in time.");
     private (string Reason, bool NeedsMap)? unfinishedRetarget;
+    internal bool FollowingPreviousRoute => unfinishedRetarget.HasValue;
     /// <summary>The time of the last frame seen (ticked or waited).</summary>
     private double lastSeen = double.NaN;
     /// <summary>A link failed and a way without it was asked for: a second failure ends the trip.</summary>
@@ -498,6 +499,8 @@ public sealed partial class Trip
     {
         // A map wait can use up the rest of the minute before a plan starts.
         CheckShortcutTime(now);
+        // A search released after the old route ended starts here, at rest.
+        if (Phase == TripPhase.Replanning) unfinishedRetarget = null;
         queryQueued = false;
         releasedQuery = request;
         return request;

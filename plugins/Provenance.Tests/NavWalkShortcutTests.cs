@@ -620,6 +620,68 @@ public class NavWalkShortcutTests
         DriverOrder AtEnd(double time) => driver.Tick(new NavWorld(new TripSense { Time = time, Position = retry.To }, 133));
     }
 
+    [Fact]
+    public void ANewSearchFromTheOldEndpointCanAdvanceTowardsAMovingTarget()
+    {
+        var (driver, request, _) = WalkIntoPost(222);
+        var trip = driver.Trip!;
+        var retry = driver.Tick(AtPost(5)).Plan!;
+        driver.Planned(PlainWalk([retry.From, retry.To]), 5.1);
+        var target = request with { To = request.To + 10 * Vector3.UnitZ };
+        Assert.NotNull(driver.Go(target, 133, 5.2, character: 1).Plan);
+        trip.QueueQuery();
+        var end = new TripSense { Time = 10, Position = retry.To };
+        Assert.Null(driver.Tick(new NavWorld(end, 133)).Plan);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        var owner = trip.ReleaseQuery(10.1);
+        var latest = target with { From = end.Position, To = target.To + 4 * Vector3.UnitZ };
+        Assert.Null(driver.Go(latest, 133, 10.2, character: 1).Plan);
+        var approach = PlainWalk([end.Position, target.To]);
+        Assert.True(driver.PlannedFor(owner, approach, RoutePlanWindow.ForTrip(trip, 5.2), 10.3,
+            out var reaim, inAir: false));
+        Assert.Equal(latest.To, reaim!.To);
+        Assert.True(driver.Tick(new NavWorld(end with { Time = 10.4 }, 133)).Move);
+    }
+
+    [Fact]
+    public void AnObsoleteFollowUpCannotTurnBackAtTheOldEndOrRenewTheSearchDeadline()
+    {
+        var (driver, request, _) = WalkIntoPost(222);
+        var trip = driver.Trip!;
+        var retry = driver.Tick(AtPost(5)).Plan!;
+        driver.Planned(PlainWalk([retry.From, retry.To]), 5.1);
+        var target = request with { To = request.To + 4 * Vector3.UnitX };
+        Assert.NotNull(driver.Go(target, 133, 5.2, character: 1).Plan);
+        var window = RoutePlanWindow.ForTrip(trip, 5.2);
+        var old = trip.ReleaseQuery(5.2);
+        target = target with { To = target.To + 4 * Vector3.UnitX };
+        Assert.Null(driver.Go(target, 133, 5.3, character: 1).Plan);
+        var end = new TripSense { Time = 10, Position = retry.To };
+        Assert.Null(driver.Tick(new NavWorld(end, 133)).Plan);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        var stale = PlainWalk([retry.From, retry.From + 4 * Vector3.UnitX, old.To]);
+        Assert.False(driver.PlannedFor(old, stale, window, 10.1, out var next, inAir: false));
+        Assert.Equal(target.To, next!.To);
+        for (var second = 11; second <= 40; ++second)
+        {
+            var owner = trip.ReleaseQuery(second);
+            target = target with { To = retry.To + (second % 2 == 0 ? 8 : 4) * Vector3.UnitX };
+            Assert.Null(driver.Go(target, 133, second + .1, character: 1).Plan);
+            Assert.False(driver.PlannedFor(owner, PlainWalk([retry.To, retry.To]), window, second + .2,
+                out var reaim, inAir: false));
+            if (!window.CanRetry(second + .2))
+            {
+                Assert.Null(reaim);
+                Assert.False(driver.Busy);
+                Assert.True(driver.Failure?.Retryable);
+                return;
+            }
+            Assert.Equal(target.To, reaim!.To);
+            Assert.Equal(TripPhase.Replanning, trip.Phase);
+        }
+        Assert.Fail("Each answer renewed the original deadline.");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

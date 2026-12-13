@@ -1165,6 +1165,24 @@ public class NavRiddenTurnTests
         Assert.False(driver.Trip!.Variation.SkipShortcuts);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void AReturningCharacterUsesTheOriginalZoneDeadlineOnTheSameRequest(ulong other)
+    {
+        var (driver, request, now, at) = DriverAtBlockedBend();
+        driver.Stop(null, now);
+        driver.Go(request, 133, now + 1, character: 1);
+        Assert.True(driver.Trip!.Variation.SkipShortcuts);
+        Assert.Equal(GoResult.Same, driver.Go(request, 133, now + 2, character: other).Result);
+        Assert.False(driver.Trip.Variation.SkipShortcuts);
+        Assert.Equal(GoResult.Same, driver.Go(request, 133, now + 3, character: 1).Result);
+        driver.Trip.ReleaseQuery(at + 59);
+        Assert.True(driver.Trip.Variation.SkipShortcuts);
+        driver.Trip.ReleaseQuery(at + 61);
+        Assert.False(driver.Trip.Variation.SkipShortcuts);
+    }
+
     [Fact]
     public void AnIgnoredAdjustmentKeepsTheAcceptedDestinationAndTheZoneBlock()
     {

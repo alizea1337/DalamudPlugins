@@ -264,12 +264,11 @@ public sealed class TripDriver
         {
             (GoResult, TripRequest?) Reuse(GoResult result, TripRequest? plan = null)
             {
-                if (character != this.character)
-                {
-                    characterChanged = true;
-                    running.ShortcutBlockedAt = null;
-                }
-                running.CheckShortcutTime(now);
+                // A missing or changed ID cannot share new snags. A returning
+                // known character can still use its own unexpired block.
+                characterChanged |= character != this.character;
+                if (characterChanged) running.ShortcutBlockedAt = BlockedAt(character, zone, now);
+                else running.CheckShortcutTime(now);
                 return (result, plan);
             }
 
@@ -367,10 +366,9 @@ public sealed class TripDriver
         }
         if (!ReferenceEquals(current.Request, owner) && !ReachesLatest(plan, current.Request))
         {
-            // While moving there is already a useful route. Never start a stale
-            // approach from behind the character. Retry within the same window.
-            if (current.Phase is TripPhase.Walk or TripPhase.Cruise || plan.Failure != null || plan.Legs.Count == 0 || owner.PreciseEnd &&
-                !PathFollower.AtStandingPosition(plan.Legs[^1].Points[^1], owner.To, owner.Range))
+            // A follow-up may finish during a step aside or after the old route
+            // ends. Its approach still starts behind us. Keep the same deadline.
+            if (current.FollowingPreviousRoute || !UsefulApproach(plan, owner))
             {
                 current.CancelQuery();
                 if (window.CanRetry(now)) reaim = current.Request;
@@ -393,6 +391,15 @@ public sealed class TripDriver
         if (current.Phase == TripPhase.Failed && plan is { NeedsTiles: true, Failure: { } reason })
             End(new NavFailure(reason, Retryable: true, MapRequest: id), now);
         return true;
+    }
+
+    // A route that cannot move the character must not grant a new search
+    // window every time a moving target changes position.
+    private static bool UsefulApproach(TripPlan plan, TripRequest owner)
+    {
+        if (plan.Failure != null || plan.Legs.Count == 0 || plan.Legs[^1].Points.Count == 0) return false;
+        if (plan.Legs is [{ Kind: LegKind.Walk or LegKind.Fly, Length: <= Trip.EndArrive }]) return false;
+        return !owner.PreciseEnd || PathFollower.AtStandingPosition(plan.Legs[^1].Points[^1], owner.To, owner.Range);
     }
 
     internal static bool ReachesLatest(TripPlan plan, TripRequest latest)
