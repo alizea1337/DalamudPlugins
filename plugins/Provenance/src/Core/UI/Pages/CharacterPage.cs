@@ -143,7 +143,7 @@ internal sealed partial class CharacterPage : Page
         foreach (var job in ClassJobs.Crafters)
         {
             var books = catalog.MasterBooks.Where(b => b.Job.HasValue && (uint)b.Job.Value + 8 == job).ToList();
-            BookRow(job, books.Count, books.Count - missingBooks[job].Count, missingBooks[job], "master");
+            BookRow(job, books.Select(b => b.Name).ToList(), books.Count - missingBooks[job].Count, missingBooks[job], "master");
         }
         ImGui.Dummy(new Vector2(0, 6 * s));
         var missingTomes = ClassJobs.Gatherers.ToDictionary(job => job, job =>
@@ -154,7 +154,7 @@ internal sealed partial class CharacterPage : Page
         foreach (var job in ClassJobs.Gatherers)
         {
             var tomes = catalog.FolkloreTomes.Where(t => t.ClassJobId == job).ToList();
-            BookRow(job, tomes.Count, tomes.Count - missingTomes[job].Count, missingTomes[job], "folklore");
+            BookRow(job, tomes.Select(t => t.Name).ToList(), tomes.Count - missingTomes[job].Count, missingTomes[job], "folklore");
         }
     }
 
@@ -353,8 +353,13 @@ internal sealed partial class CharacterPage : Page
         }
     }
 
-    private void BookRow(uint job, int total, int have, List<(uint ItemId, string Name)> missing, string section)
+    /// <summary>
+    /// One job's line: glyph, "3 of 14", a bar, a chevron link that shows the missing books, and a round add button.
+    /// Open, the missing books follow as chips under the books' shared name ("Master Blacksmith": "I", "Glamours" …).
+    /// </summary>
+    private void BookRow(uint job, IReadOnlyList<string> allNames, int have, List<(uint ItemId, string Name)> missing, string section)
     {
+        var total = allNames.Count;
         if (total == 0) return;
         var s = Ui.S;
         var start = ImGui.GetCursorScreenPos();
@@ -368,8 +373,15 @@ internal sealed partial class CharacterPage : Page
         var canOpen = missing.Count > 0;
         var ordered = Ordered();
         var toAdd = missing.Where(b => !ordered.Contains(b.ItemId)).Select(b => b.ItemId).ToList();
+        var onOrder = toAdd.Count == 0;
 
-        if (ImGui.InvisibleButton("##books" + job, new Vector2(width, h)) && canOpen)
+        // The chevron link that opens and closes the list sits at the row's right end; the rest of the row opens it too.
+        var hint = isOpen ? L("Hide") : onOrder ? L($"{missing.Count} missing, on the order") : L($"{missing.Count} missing");
+        var chevron = isOpen ? FontAwesomeIcon.ChevronUp : FontAwesomeIcon.ChevronDown;
+        var linkSize = canOpen ? Ui.LinkButtonSize(hint, chevron) : Vector2.Zero;
+        var rowWidth = canOpen ? width - linkSize.X - 4 * s : width;
+
+        if (ImGui.InvisibleButton("##books" + job, new Vector2(rowWidth, h)) && canOpen)
         {
             if (!expanded.Remove(job)) expanded.Add(job);
         }
@@ -387,16 +399,14 @@ internal sealed partial class CharacterPage : Page
         var count = have == total ? L($"all {total}") : L($"{have} of {total}");
         dl.AddText(new Vector2(start.X + 88 * s, textY), Palette.U32(have == total ? Palette.Accent : Palette.Text), count);
         ImGui.SetCursorScreenPos(new Vector2(start.X + 174 * s, start.Y + (h - 6 * s) / 2));
-        Ui.Bar("##bookbar" + job, total == 0 ? 0 : have / (float)total, have == total ? Palette.Accent : color, MathF.Min(260 * s, width - 324 * s));
+        Ui.Bar("##bookbar" + job, have / (float)total, have == total ? Palette.Accent : color,
+            MathF.Max(40 * s, MathF.Min(260 * s, width - 174 * s - MathF.Max(linkSize.X, 150 * s) - 16 * s)));
         if (canOpen)
         {
-            var onOrder = toAdd.Count == 0;
-            var hint = isOpen ? L("hide missing") : onOrder ? L($"{missing.Count} missing, on the order") : L($"{missing.Count} missing");
-            using (Ui.F.Small.Push())
+            ImGui.SetCursorScreenPos(new Vector2(start.X + width - linkSize.X, start.Y + (h - linkSize.Y) / 2));
+            if (Ui.LinkButton(hint, onOrder && !isOpen ? Palette.Accent : Palette.TextMuted, chevron, null, "##booklist" + job))
             {
-                var hw = ImGui.CalcTextSize(hint).X;
-                var hintColor = hovered ? Palette.Text : onOrder && !isOpen ? Palette.Accent : Palette.TextMuted;
-                dl.AddText(new Vector2(start.X + width - hw - 10 * s, start.Y + (h - ImGui.GetTextLineHeight()) / 2), Palette.U32(hintColor), hint);
+                if (!expanded.Remove(job)) expanded.Add(job);
             }
         }
         if (toAdd.Count > 0)
@@ -412,12 +422,85 @@ internal sealed partial class CharacterPage : Page
                 AddBooks(toAdd, section);
         }
         ImGui.SetCursorScreenPos(new Vector2(start.X, start.Y + h + 2 * s));
-        if (isOpen && canOpen)
+        if (isOpen && canOpen) BookChips(allNames, missing, ordered, section, start.X + 88 * s, start.X + width);
+    }
+
+    /// <summary>
+    /// The missing books as a wrapping row of chips under their shared name, in the game's order. A chip shows
+    /// the book's icon and what's left of its name; one on the order shows a tick in the accent, one in the bags
+    /// (bought, not read) in green. Clicking a chip puts just that book on the order.
+    /// </summary>
+    private void BookChips(IReadOnlyList<string> allNames, List<(uint ItemId, string Name)> missing, HashSet<uint> ordered, string section, float left, float right)
+    {
+        var catalog = Plans.Catalog;
+        if (catalog == null) return;
+        var s = Ui.S;
+        var (prefix, _) = BookNames.Split(allNames);
+        var y = ImGui.GetCursorScreenPos().Y;
+        var dl = ImGui.GetWindowDrawList();
+        float lineH;
+        using (Ui.F.Small.Push())
         {
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 88 * s);
-            Ui.Wrapped(string.Join(", ", missing.Select(b => ordered.Contains(b.ItemId) ? L($"{b.Name} (on the order)") : b.Name)), Palette.TextMuted, width - 80 * s);
-            ImGui.Dummy(new Vector2(0, 2 * s));
+            lineH = ImGui.GetTextLineHeight();
+            if (prefix.Length > 0)
+            {
+                dl.AddText(new Vector2(left, y), Palette.U32(Palette.TextMuted), prefix);
+                y += lineH + 6 * s;
+            }
         }
+        var h = 24 * s;
+        var gap = 6 * s;
+        var icon = 16 * s;
+        var x = left;
+        foreach (var (id, name) in missing)
+        {
+            var label = BookNames.Shorten(name, prefix);
+            var on = ordered.Contains(id);
+            var inBags = !on && Game.GameState.BagCount(id) > 0;
+            float tw;
+            using (Ui.F.Small.Push()) tw = ImGui.CalcTextSize(label).X;
+            var lead = on ? Ui.IconSize(FontAwesomeIcon.Check, small: true).X : icon;
+            var w = 6 * s + lead + 6 * s + tw + 10 * s;
+            if (x > left && x + w > right) { x = left; y += h + gap; }
+            var pos = new Vector2(x, y);
+            ImGui.SetCursorScreenPos(pos);
+            var clicked = ImGui.InvisibleButton("##book" + id, new Vector2(w, h));
+            var hover = ImGui.IsItemHovered();
+            var tint = on ? Palette.Accent : inBags ? Palette.Good : Palette.Text;
+            var fill = on || inBags ? Palette.WithAlpha(tint, hover ? 0.24f : 0.16f) : hover ? Palette.RaisedHover : Palette.Raised;
+            dl.AddRectFilled(pos, pos + new Vector2(w, h), Palette.U32(fill), h / 2);
+            if (on)
+                using (Ui.F.IconSmall.Push())
+                    dl.AddText(new Vector2(x + 8 * s, y + (h - Ui.IconSize(FontAwesomeIcon.Check, small: true).Y) / 2), Palette.U32(tint), FontAwesomeIcon.Check.ToIconString());
+            else
+                Ui.DrawItemIcon(dl, catalog.ItemIcon(id), new Vector2(x + 5 * s, y + (h - icon) / 2), icon);
+            using (Ui.F.Small.Push())
+                dl.AddText(new Vector2(x + 6 * s + lead + 6 * s, y + (h - lineH) / 2), Palette.U32(tint), label);
+            if (hover)
+            {
+                if (!on) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                Ui.Tooltip(BookTip(id, name, on, inBags));
+            }
+            if (clicked && !on) AddBooks(new[] { id }, section);
+            x += w + gap;
+        }
+        ImGui.SetCursorScreenPos(new Vector2(left, y + h + 2 * s));
+        ImGui.Dummy(new Vector2(0, 2 * s));
+    }
+
+    /// <summary>A book chip's tooltip: its full name, where it's sold, and what clicking it does.</summary>
+    private string BookTip(uint id, string name, bool on, bool inBags)
+    {
+        var lines = new List<string> { name };
+        if (Plans.Catalog?.Exchanges.For(id).OrderBy(o => o.Cost).FirstOrDefault() is { } o)
+            lines.Add(L($"Sold for {o.Cost:N0} {o.CurrencyName} by {o.Who} in {o.PlaceName}."));
+        if (on) lines.Add(L("On the order."));
+        else
+        {
+            if (inBags) lines.Add(L("In your bags, not read yet."));
+            lines.Add(Plans.BookBlocker(id) is { } why ? L($"A run can't get it by itself: {why}.") : L("Click to put it on the order."));
+        }
+        return string.Join("\n", lines);
     }
 
     // ------------------------------------------------------------------ food and medicine
