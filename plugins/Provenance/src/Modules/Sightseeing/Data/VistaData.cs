@@ -16,7 +16,7 @@ internal sealed record VistaData(IReadOnlyList<Vista> Spots, int Unavailable, (s
     // The earlier unlocks are Quest SubCts817_00162 and HeaVny807_02107. See also
     // https://ffxiv.consolegameswiki.com/wiki/Sightseeing_Log#Unlock
     /// <summary>The trigger volumes NavLab's vistatable read from the layout files (never read in game).</summary>
-    private static Dictionary<uint, VistaVolume> ShippedVolumes()
+    internal static Dictionary<uint, VistaVolume> ShippedVolumes()
     {
         try
         {

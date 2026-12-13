@@ -49,14 +49,23 @@ public readonly record struct VistaVolume(Vector3 Centre, Vector3 Half, float Ya
     /// <summary>
     /// Where to stand: the Level point when it lies well inside (it is on the ground the designers chose), else the middle
     /// of the volume at the Level point's height. The game misses emotes near the edge, so "well inside" is a third of
-    /// the narrowest half width, at most half a yalm.
+    /// the narrowest half width (at most half a yalm), and never less than the closest the walk can promise to stop.
     /// </summary>
     public Vector3 Stand(Vector3 level)
     {
-        var wanted = MathF.Min(0.5f, Narrowest / 3);
+        var wanted = MathF.Max(MathF.Min(0.5f, Narrowest / 3), 1.5f * NearestStop);
         if (HorizontalMargin(level) >= wanted && VerticalMargin(level) >= 0) return level;
-        return new Vector3(Centre.X, level.Y, Centre.Z);
+        return Middle(level.Y);
     }
+
+    /// <summary>The middle of the volume at the given height.</summary>
+    public Vector3 Middle(float y) => new(Centre.X, y, Centre.Z);
+
+    /// <summary>The closest our precise walk ends to its goal, in yalms.</summary>
+    public const float NearestStop = 0.1f;
+
+    /// <summary>How close to <paramref name="stand"/> the walk must stop: inside the volume wherever on that circle it stops.</summary>
+    public float WalkRange(Vector3 stand) => Math.Clamp(HorizontalMargin(stand) * 0.6f, NearestStop, 0.6f);
 }
 
 /// <summary>The shipped table of vista volumes, keyed by the Adventure row (built offline by NavLab's vistatable).</summary>

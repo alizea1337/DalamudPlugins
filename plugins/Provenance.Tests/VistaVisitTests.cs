@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Provenance.Modules.Sightseeing.Logic;
 using Xunit;
@@ -15,6 +16,18 @@ public class VistaVolumeTests
         Assert.True(box.Contains(new Vector3(10, 0, 13)));
         Assert.False(box.Contains(new Vector3(13, 0, 10)));
         Assert.False(box.Contains(new Vector3(10, 1.5f, 10)));
+    }
+
+    [Fact]
+    public void The_turn_matches_the_layout_rotation_about_the_vertical()
+    {
+        const float yaw = 0.5f;
+        var box = new VistaVolume(new Vector3(3, 2, -5), new Vector3(2, 1, 0.5f), yaw, false);
+        var local = new Vector3(1.5f, 0.2f, 0.3f);
+        var expected = Vector3.Transform(local, Matrix4x4.CreateRotationY(yaw)) + box.Centre;
+        Assert.True(Vector3.Distance(expected, box.ToWorld(local)) < 1e-4f);
+        Assert.True(box.Contains(expected));
+        Assert.False(box.Contains(Vector3.Transform(local, Matrix4x4.CreateRotationY(-yaw)) + box.Centre));
     }
 
     [Fact]
@@ -58,6 +71,7 @@ public class VistaVolumeTests
         var stand = box.Stand(new Vector3(2.9f, -1, 0));
         Assert.Equal(0, stand.X, 3);
         Assert.Equal(-1, stand.Y, 3);
+        Assert.Equal(0, stand.Z, 3);
     }
 
     [Fact]
@@ -75,8 +89,15 @@ public class VistaVolumeTests
         while (dir != null && !System.IO.Directory.Exists(System.IO.Path.Combine(dir.FullName, "plugins", "Provenance"))) dir = dir.Parent;
         var path = System.IO.Path.Combine(dir!.FullName, "plugins", "Provenance", "Resources", "vista-spots.json");
         var read = VistaVolumes.Parse(System.IO.File.ReadAllText(path));
-        Assert.True(read.Count >= 300, $"only {read.Count} volumes");
+        Assert.Equal(340, read.Count);
         Assert.All(read.Values, v => Assert.True(v.Half.X > 0 && v.Half.Y > 0 && v.Half.Z > 0));
+        // Wherever the walk stops on its range circle round the stand, it stops inside: also for the narrowest volumes.
+        foreach (var v in read.Values)
+        foreach (var offset in new[] { Vector3.Zero, new Vector3(0.3f, 0, 0), new Vector3(0, 0, -0.4f), new Vector3(1, 0, 1) })
+        {
+            var stand = v.Stand(v.ToWorld(offset));
+            Assert.True(v.HorizontalMargin(stand) >= v.WalkRange(stand), $"volume at {v.Centre}: stand margin {v.HorizontalMargin(stand)} < range {v.WalkRange(stand)}");
+        }
     }
 }
 
@@ -131,7 +152,7 @@ public class VistaVisitTests
     public void Outside_the_volume_it_walks_first_and_gives_up_when_it_cannot_get_in()
     {
         var (actions, visit) = Run((_, now) => Ready(now) with { Inside = false }, 120);
-        Assert.Equal([VisitDo.Walk, VisitDo.Walk], actions);
+        Assert.Equal([VisitDo.Walk, VisitDo.StepCloser], actions);
         Assert.True(visit.Finished);
         Assert.False(visit.Succeeded);
         Assert.Equal(VisitEnd.CantStand, visit.End);
@@ -200,6 +221,73 @@ public class VistaVisitTests
             if (act != VisitDo.Wait) actions.Add(act);
         }
         Assert.Equal([VisitDo.Emote, VisitDo.StandUp], actions);
+        Assert.True(visit.Succeeded);
+    }
+
+    [Fact]
+    public void A_mount_that_will_not_let_go_ends_after_four_presses()
+    {
+        var (actions, visit) = Run((_, now) => Ready(now) with { Mounted = true }, 30);
+        Assert.Equal(Enumerable.Repeat(VisitDo.Dismount, VistaVisit.MostDismounts), actions);
+        Assert.Equal(VisitEnd.CantDismount, visit.End);
+    }
+
+    [Fact]
+    public void Mounted_outside_the_volume_it_gets_off_before_walking()
+    {
+        var visit = new VistaVisit(false);
+        Assert.Equal(VisitDo.Dismount, visit.Next(Ready(T0) with { Mounted = true, Inside = false }, T0));
+        Assert.Equal(VisitDo.Walk, visit.Next(Ready(T0) with { Inside = false }, T0.AddSeconds(1)));
+    }
+
+    [Fact]
+    public void A_seat_emote_that_is_not_recorded_is_pressed_once_and_stood_up_from()
+    {
+        var pressed = false;
+        var visit = new VistaVisit(true);
+        var actions = new List<VisitDo>();
+        for (var tick = 0; tick < 300 && !visit.Finished; tick++)
+        {
+            var now = T0.AddMilliseconds(tick * 100);
+            var act = visit.Next(Ready(now) with { Seated = pressed }, now);
+            if (act == VisitDo.Emote) pressed = true;
+            if (act == VisitDo.StandUp) pressed = false;
+            if (act != VisitDo.Wait) actions.Add(act);
+        }
+        Assert.Equal([VisitDo.Emote, VisitDo.StandUp], actions);
+        Assert.Equal(VisitEnd.NotRecorded, visit.End);
+    }
+
+    [Fact]
+    public void Seated_by_the_player_it_stands_before_the_emote()
+    {
+        var seated = true;
+        var visit = new VistaVisit(false);
+        var actions = new List<VisitDo>();
+        for (var tick = 0; tick < 100 && visit.Presses == 0; tick++)
+        {
+            var now = T0.AddMilliseconds(tick * 100);
+            var act = visit.Next(Ready(now) with { Seated = seated }, now);
+            if (act == VisitDo.StandUp) seated = false;
+            if (act != VisitDo.Wait) actions.Add(act);
+        }
+        Assert.Equal([VisitDo.StandUp, VisitDo.Emote], actions);
+    }
+
+    [Fact]
+    public void A_walk_that_keeps_going_is_cut_off_after_its_limit()
+    {
+        var (actions, visit) = Run((_, now) => Ready(now) with { Inside = false, Walking = true }, 90);
+        Assert.Equal([VisitDo.Walk, VisitDo.StepCloser], actions);
+        Assert.Equal(VisitEnd.CantStand, visit.End);
+    }
+
+    [Fact]
+    public void Recorded_during_a_walk_finishes_at_once()
+    {
+        var visit = new VistaVisit(false);
+        Assert.Equal(VisitDo.Walk, visit.Next(Ready(T0) with { Inside = false }, T0));
+        visit.Next(Ready(T0) with { Recorded = true, Inside = false, Walking = true }, T0.AddSeconds(2));
         Assert.True(visit.Succeeded);
     }
 }

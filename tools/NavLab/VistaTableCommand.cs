@@ -33,6 +33,7 @@ public sealed class VistaTableCommand : ICommand
         var shapes = new Dictionary<int, int>();
         var missing = new List<string>();
         var outside = new List<string>();
+        var turned = 0;
         foreach (var (territory, vistas) in wanted.OrderBy(w => w.Key))
         {
             var ranges = new Dictionary<uint, (int Shape, LayoutTransform Transform)>();
@@ -59,7 +60,15 @@ public sealed class VistaTableCommand : ICommand
                 }
                 shapes[r.Shape] = shapes.GetValueOrDefault(r.Shape) + 1;
                 var t = r.Transform;
-                var volume = new VistaVolume(t.Translation, new Vector3(MathF.Abs(t.Scale.X), MathF.Abs(t.Scale.Y), MathF.Abs(t.Scale.Z)), t.Rotation.Y, r.Shape == 3);
+                // The plugin turns a volume about the vertical only: read the yaw from the whole rotation (a yaw may be stored as
+                // X = Z = pi), and refuse a tilted one rather than ship it wrong.
+                var m = t.MatrixIn(LayoutTransform.Order);
+                var up = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitY, m));
+                if (MathF.Abs(up.Y) < 0.999f) throw new BenchException($"Vista {adventure}: its volume is tilted ({t.Rotation}); the plugin can't use it.");
+                var side = Vector3.TransformNormal(Vector3.UnitX, m);
+                var yaw = MathF.Atan2(-side.Z, side.X);
+                var volume = new VistaVolume(t.Translation, new Vector3(MathF.Abs(t.Scale.X), MathF.Abs(t.Scale.Y), MathF.Abs(t.Scale.Z)), yaw, r.Shape == 3);
+                if (MathF.Abs(MathF.IEEERemainder(yaw - t.Rotation.Y, 2 * MathF.PI)) > 0.001f) turned++;
                 table[adventure] = volume;
                 if (levels.GetRowOrDefault(levelId) is { } lv && !volume.Contains(new Vector3(lv.X, lv.Y, lv.Z)))
                     outside.Add($"{adventure} (level point {volume.HorizontalMargin(new Vector3(lv.X, lv.Y, lv.Z)):0.00} across, {volume.VerticalMargin(new Vector3(lv.X, lv.Y, lv.Z)):0.00} up)");
@@ -72,7 +81,7 @@ public sealed class VistaTableCommand : ICommand
             throw new BenchException($"The shipped table differs from the installed game. Rebuild it with navlab vistatable build. File: {destination}");
         Console.WriteLine($"{args[0]}: {table.Count} of {total} vistas have a volume ({shapes.GetValueOrDefault(1)} boxes, {shapes.GetValueOrDefault(3)} cylinders).");
         foreach (var m in missing) Console.WriteLine("  no volume: " + m);
-        Console.WriteLine($"{outside.Count} Level points lie outside their volume.");
+        Console.WriteLine($"{outside.Count} Level points lie outside their volume; {turned} yaws were read from a rotation stored about X and Z.");
         foreach (var o in outside) Console.WriteLine("  outside: " + o);
         return 0;
     }

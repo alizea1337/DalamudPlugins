@@ -88,5 +88,12 @@ internal sealed class VistaJournal(CoreContext core) : IFrameObserver, ISelfChec
             ? CheckItem.Ok(Feature, CheckKind.Data, what)
             : CheckItem.Broken(Feature, CheckKind.Data, what, "some Adventure rows could not be matched",
                 "those vistas are unavailable", "check Adventure, AdventureExPhase, Level and WeatherCategory");
+        var volumes = VistaData.ShippedVolumes();
+        var without = book.Spots.Count(v => !volumes.ContainsKey(v.Id));
+        const string spots = "vista trigger volumes (vista-spots.json)";
+        yield return without == 0
+            ? CheckItem.Ok(Feature, CheckKind.Data, spots)
+            : CheckItem.Broken(Feature, CheckKind.Data, spots, $"{without} vistas have no shipped volume",
+                "those vistas use a small circle round the Level point, which the game may not credit", "cd tools/NavLab; dotnet run -c Release -- vistatable build");
     }
 }

@@ -1714,7 +1714,6 @@
  "Making": "Herzustellen",
  "Manipulation isn't learned on this crafter yet; it comes from a class quest.": "Manipulation ist für diesen Handwerker noch nicht gelernt; sie kommt aus einer Klassenquest.",
  "Many items from aetherial reduction come from a fish as well as from gathered collectables. Off by default, because fishing can take hours of bad luck and the plan can't tell how long it will take; gathering can be planned. On: the run also fishes for them, with their bait, while no node of theirs is up; fish that only bite in a time window or weather are left out. Off: only gathered collectables are reduced, and the run waits for their nodes (crafting meanwhile); an item that only comes from fish is then one to get yourself.": "Viele Gegenstände aus der ätherischen Reduktion stammen ebenso von einem Fisch wie von gesammelten Sammlerstücken. Standardmäßig aus, weil Fischen stundenlang Pech haben kann und der Plan nicht sagen kann, wie lange es dauert; Sammeln lässt sich planen. An: Der Lauf fischt sie auch, mit ihrem Köder, solange kein Sammelpunkt von ihnen aktiv ist; Fische, die nur zu bestimmten Zeiten oder bei bestimmtem Wetter beißen, bleiben außen vor. Aus: Nur gesammelte Sammlerstücke werden reduziert, und der Lauf wartet auf deren Sammelpunkte (und stellt währenddessen her); ein Gegenstand, der nur von Fischen kommt, ist dann einer, den du selbst besorgen musst.",
- "The vista window closed. Continuing to the area.": "Das Zeitfenster für den Aussichtspunkt ist vorbei. Die Reise geht weiter.",
  "Stop the sightseeing trip first.": "Beende zuerst die Reise zum Aussichtspunkt.",
  "Wait until you can travel freely.": "Warte, bis du wieder frei reisen kannst.",
  "The vista is no longer available. Check the log again.": "Der Aussichtspunkt ist nicht mehr verfügbar. Prüfe die Liste erneut.",
@@ -4989,9 +4988,7 @@
  "At {0}: waiting for the time and weather to match": "Bei {0}: warte auf passende Uhrzeit und Wetter",
  "At {0}: getting ready for {1}": "Bei {0}: bereit für {1}",
  "{0} is recorded in the Sightseeing Log.": "{0} ist jetzt in Eorzea Incognita eingetragen.",
- "Couldn't step into the spot for {0}. Finish it yourself: stand at the map pin and use {1}.": "Die Stelle für {0} war nicht erreichbar. Mach den Rest selbst: Stell dich an die Kartenmarkierung und führe {1} aus.",
  "The game didn't let you use {0} here. Finish {1} yourself.": "Das Spiel hat {0} hier nicht zugelassen. Schließe {1} selbst ab.",
- "{0} wasn't recorded at {1}. Try it yourself from the middle of the spot.": "{0} wurde bei {1} nicht eingetragen. Versuche es selbst aus der Mitte der Stelle.",
  "Travel to a vista, step into its spot and use its emote when the time and weather match. Only the game can record it.": "Reise zu einem Aussichtspunkt, stell dich an die Stelle und führe das Emote aus, wenn Uhrzeit und Wetter passen. Den Eintrag bestätigt nur das Spiel.",
  "Use the emote at the vista": "Emote am Aussichtspunkt ausführen",
  "Steps into the spot, waits for the time and weather, and uses the emote once, with one more try if the log misses it. Jump puzzles and ledges stay with you.": "Geht an die Stelle, wartet auf Uhrzeit und Wetter und führt das Emote einmal aus, mit einem weiteren Versuch, falls das Tagebuch es nicht erfasst. Sprungrätsel und Vorsprünge bleiben dir überlassen.",
@@ -5023,5 +5020,10 @@
  "\"{0}\" wasn't accepted after {1} tries. Accept it yourself, then resume.": "„{0}“ wurde nach {1} Versuchen nicht angenommen. Nimm sie selbst an und setze dann fort.",
  "Rank quest ready for {0}. Open the society to see whether Provenance can play it.": "Rangquest bereit für {0}. Öffne das Stammesvolk, um zu sehen, ob Provenance sie spielen kann.",
  "Travels to the giver, accepts \"{0}\" and plays it to the hand-in, then plans the day again. It stops and asks at anything it doesn't know.": "Reist zur Auftraggeberin oder zum Auftraggeber, nimmt „{0}“ an und spielt sie bis zur Abgabe, dann wird der Tag neu geplant. Bei allem Unbekannten hält es an und fragt dich.",
- "Provenance can play it: with \"Pause for rank quests\" on, the run pauses when a daily fills the bar and offers \"Play the rank quest\".": "Provenance kann sie spielen: Mit „Für Rangquests pausieren“ pausiert der Lauf, wenn eine Tagesquest die Leiste füllt, und bietet „Rangquest spielen“ an."
+ "Provenance can play it: with \"Pause for rank quests\" on, the run pauses when a daily fills the bar and offers \"Play the rank quest\".": "Provenance kann sie spielen: Mit „Für Rangquests pausieren“ pausiert der Lauf, wenn eine Tagesquest die Leiste füllt, und bietet „Rangquest spielen“ an.",
+ "The vista window closed.": "Das Zeitfenster des Aussichtspunkts ist vorbei.",
+ "You left {0}. Start the trip again when you want to record it.": "Du hast {0} verlassen. Starte die Reise erneut, wenn du ihn eintragen willst.",
+ "Couldn't step into the spot for {0}. Finish it yourself: stand right at the vista and use {1}.": "Die Stelle für {0} war nicht erreichbar. Mach den Rest selbst: Stell dich direkt an den Aussichtspunkt und führe {1} aus.",
+ "Couldn't get off the mount at {0}. Land, then use {1} yourself.": "Absteigen bei {0} hat nicht geklappt. Lande und führe {1} selbst aus.",
+ "{0} wasn't recorded at {1}. Try it yourself a step closer to the vista.": "{0} wurde bei {1} nicht eingetragen. Versuche es selbst einen Schritt näher am Aussichtspunkt."
 }
