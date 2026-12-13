@@ -420,7 +420,7 @@ internal sealed unsafe class Hunter
 
     private bool Engage(IBattleNpc mob, bool defend)
     {
-        if (!engagement.Select(mob.GameObjectId, defend, DateTime.UtcNow)) return false;
+        if (!engagement.Select(mob.GameObjectId, defend, DateTime.UtcNow, logTarget?.Invoke(mob) == true)) return false;
         if (defend) travel.Cancel();
         dismount = new();
         struck = closingIn = false;
@@ -485,7 +485,7 @@ internal sealed unsafe class Hunter
         var mob = Target();
         if (mob == null || mob.IsDead || mob.CurrentHp == 0)
         {
-            kills++;
+            if (logTarget == null || engagement.CountLogFight(struck, deathSeen: mob != null)) kills++;
             Go(Step.Loot);
             return;
         }

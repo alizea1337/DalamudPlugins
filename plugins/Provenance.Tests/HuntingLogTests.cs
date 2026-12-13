@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using Provenance.Core.Logic.Combat;
 using Provenance.Modules.Logbook.Logic;
 using Xunit;
 
@@ -136,6 +137,45 @@ public sealed class HuntingLogTests
         Assert.False(area.CanEngage(1, 16, 140, 0, false));
         Assert.False(area.CanEngage(1, 16, 140, 15, false));
         Assert.False(area.CanEngage(1, 14, 140, 14, false));
+    }
+
+    [Fact]
+    public void DefendingOnTheWayDoesNotConsumeTheTwoFightsWithoutCredit()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var guard = new HuntingCredit(0, 3, now);
+        var engagement = new HuntEngagement();
+        var fights = 0;
+        HuntingState Defend(ulong id, bool eligible)
+        {
+            engagement.Select(id, true, now.UtcDateTime, eligible);
+            if (engagement.CountLogFight(struck: true, deathSeen: true)) fights++;
+            engagement.Clear();
+            return guard.Check(0, fights, now);
+        }
+
+        Assert.Equal(HuntingState.Working, Defend(1, false));
+        Assert.Equal(HuntingState.Working, Defend(2, false));
+        Assert.Equal(0, fights);
+        Assert.Equal(HuntingState.Working, Defend(3, true));
+        Assert.Equal(HuntingState.Stalled, Defend(4, true));
+    }
+
+    [Fact]
+    public void OnlyCountAnEligibleOpponentThatWasStruckAndSeenToDie()
+    {
+        var engagement = new HuntEngagement();
+        var now = DateTime.UnixEpoch;
+        engagement.Select(1, false, now, true);
+        Assert.False(engagement.CountLogFight(struck: false, deathSeen: true));
+        Assert.False(engagement.CountLogFight(struck: true, deathSeen: false));
+        // A selected monster can turn on us without becoming a different fight.
+        Assert.False(engagement.Select(1, true, now, false));
+        Assert.True(engagement.CountLogFight(struck: true, deathSeen: true));
+        engagement.Select(2, true, now, false);
+        Assert.False(engagement.CountLogFight(struck: true, deathSeen: true));
+        engagement.Clear();
+        Assert.False(engagement.CountLogFight(struck: true, deathSeen: true));
     }
 
     [Fact]
