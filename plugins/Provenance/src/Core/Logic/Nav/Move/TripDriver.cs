@@ -227,13 +227,14 @@ public sealed class TripDriver
 
     public bool Pathfinding => trip is { Phase: TripPhase.Planning or TripPhase.Replanning };
 
-    /// <summary>Let Go update this request without Travel first stopping its pending query or losing its own blocked shortcut.</summary>
+    /// <summary>Protect a pending search or a transfer already under way when the destination moves.</summary>
     internal bool KeepForRetarget(ulong? request, Vector3 goal, RouteFloor floor)
     {
         if (!request.HasValue || request != ActiveRequest) return false;
         if (Pathfinding) return true;
-        return floor == RouteFloor.Exact && trip is { HasOwnSnag: true }
-            && Vector3.Distance(trip.Request.To, goal) <= RetargetReach;
+        return floor == RouteFloor.Exact && trip is { } current
+            && (current.QueryPending || current.Phase is not (TripPhase.Walk or TripPhase.Cruise))
+            && Vector3.Distance(current.Request.To, goal) <= RetargetReach;
     }
 
     /// <summary>Why the last trip ended without arriving; kept until a new trip starts.</summary>
@@ -296,7 +297,7 @@ public sealed class TripDriver
                 if (window != running.InitialPlanWindow || off > sameWithin || floorChanged || waitingForMap && (off > 0 || old.Range != r.Range))
                 {
                     running.UpdatePlanningRequest(r, window);
-                    return Reuse(GoResult.Retargeted, running.StandingQueryOwner == null ? r : null);
+                    return Reuse(GoResult.Retargeted, running.SearchRunning ? null : r);
                 }
             }
             if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return Reuse(GoResult.Same);
@@ -305,7 +306,7 @@ public sealed class TripDriver
             var movingTarget = sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
                 && off <= RetargetReach;
             if (movingTarget && running.DeferUntilTransferEnds(r)) return Reuse(GoResult.Retargeted);
-            if (movingTarget && running.HasOwnSnag && running.Phase is TripPhase.StepAside or TripPhase.Replanning)
+            if (movingTarget && running.Phase is TripPhase.StepAside or TripPhase.Replanning)
             {
                 // A step asks for the latest goal once it ends. While waiting for the
                 // map, update that goal. A released search can re-aim in PlannedFor.
@@ -314,12 +315,11 @@ public sealed class TripDriver
             }
             if (movingTarget && running.Retarget(r.To, r.Range, r.Rise))
             {
-                // Travel used to start a fresh walk here after a snag. Keep its snapshot
-                // of players near the new goal, including on any later re-plan.
                 var plan = running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving,
-                    Floor = RouteFloor.Exact, FloorHint = null, Occupied = running.HasOwnSnag ? r.Occupied : old.Occupied };
-                if (foundTarget || running.HasOwnSnag) running.UpdatePlanningRequest(plan);
-                return Reuse(GoResult.Retargeted, plan);
+                    Floor = RouteFloor.Exact, FloorHint = null, Occupied = r.Occupied };
+                running.UpdatePlanningRequest(plan);
+                // Keep following the current route. One worker finishes and checks the latest goal.
+                return Reuse(GoResult.Retargeted, running.QueryPending ? null : plan);
             }
         }
         if (!r.PreciseEnd && trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
@@ -367,8 +367,9 @@ public sealed class TripDriver
         }
         if (!ReferenceEquals(current.Request, owner) && !ReachesLatest(plan, current.Request))
         {
-            // A failure or an empty route to the previous goal says nothing about the new destination.
-            if (plan.Failure != null || plan.Legs.Count == 0 || owner.PreciseEnd &&
+            // While moving there is already a useful route. Never start a stale
+            // approach from behind the character. Retry within the same window.
+            if (current.Phase is TripPhase.Walk or TripPhase.Cruise || plan.Failure != null || plan.Legs.Count == 0 || owner.PreciseEnd &&
                 !PathFollower.AtStandingPosition(plan.Legs[^1].Points[^1], owner.To, owner.Range))
             {
                 current.CancelQuery();
@@ -376,13 +377,14 @@ public sealed class TripDriver
                 else PlanningExpired(now, window);
                 return false;
             }
+            var replanning = current.Phase == TripPhase.Replanning;
             reaim = current.Request;
             current.UpdatePlanningRequest(owner);
             current.Planned(plan, now);
             // Every flight starts in TakeOff, even when it can already fly.
             // Waiting for a fresh plan in that case would never start moving.
             var aloft = (inAir ?? reaim.InAir) && current.Phase == TripPhase.TakeOff && plan.Legs[0].Ramp == null;
-            if (!aloft && current.DeferUntilTransferEnds(reaim)) reaim = null;
+            if (replanning && !aloft && current.DeferUntilTransferEnds(reaim)) reaim = null;
             else current.FollowPreviousRoute(reaim);
             return true;
         }

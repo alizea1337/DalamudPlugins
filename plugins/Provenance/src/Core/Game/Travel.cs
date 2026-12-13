@@ -1138,7 +1138,7 @@ internal sealed unsafe partial class Travel
             if (!retarget && lastIssuedTo is { } before && Vector3.Distance(before, dest) <= 1f && DateTime.UtcNow - lastIssue < TravelLeg.ReissueEvery) return;
             // How the walk before this one ended, read before a new one starts (which forgets it).
             var endedArrived = Navigator.Failure == null;
-            // Stopping here would discard a pending query or the trip's record of a blocked shortcut.
+            // Finish a pending search or transfer even when the target moves.
             if (retarget && !foundTarget && !Navigator.KeepForRetarget(walkLeg.Request, dest, routeFloor)) Navigator.Stop();
             flying = MayFlyTrip;
             if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : WalkWithin,

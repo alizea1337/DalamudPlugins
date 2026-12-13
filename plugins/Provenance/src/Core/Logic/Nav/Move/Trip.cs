@@ -459,7 +459,6 @@ public sealed partial class Trip
     /// <summary>The re-plan under way follows getting stuck, with or without a step aside.</summary>
     private bool stuckReplan;
     internal double? ShortcutBlockedAt { get; set; }
-    internal bool HasOwnSnag { get; private set; }
     private bool asideForShortcut;
     internal bool SteppingOffShortcut => Phase == TripPhase.StepAside && asideForShortcut;
     internal bool WaitingForTransfer { get; private set; }
@@ -484,10 +483,9 @@ public sealed partial class Trip
     // At the old endpoint a follow-up may still be waiting for tiles or already running.
     private bool queryQueued;
     private TripRequest? releasedQuery;
-    private bool QueryPending => queryQueued || releasedQuery != null;
-    private bool WaitingForRecovery => HasOwnSnag && Phase == TripPhase.Replanning && QueryPending;
-    internal TripRequest? StandingQueryOwner => Phase == TripPhase.Planning || WaitingForRecovery ? releasedQuery : null;
-    internal bool WaitingForReplanMap => WaitingForRecovery && releasedQuery == null;
+    internal bool QueryPending => queryQueued || releasedQuery != null;
+    internal bool WaitingForReplanMap => Phase == TripPhase.Replanning && queryQueued;
+    internal bool SearchRunning => releasedQuery != null;
 
     internal void QueueQuery() => queryQueued = true;
 
@@ -528,13 +526,13 @@ public sealed partial class Trip
     // Keep the map wait and any restrictions from a retry, but plan to the
     // latest goal before releasing the query under that goal's identity.
     internal TripRequest MapDestination(TripRequest original)
-        => (WaitingForReplanMap || StandingQueryOwner != null && !ReferenceEquals(StandingQueryOwner, request)
-            || HasOwnSnag && Phase == TripPhase.StepAside && !asideForShortcut)
+        => (queryQueued || SearchRunning && !ReferenceEquals(releasedQuery, request)
+            || Phase == TripPhase.StepAside && !asideForShortcut)
             ? request with { MayFly = request.MayFly && original.MayFly, WalkOff = request.WalkOff && original.WalkOff }
             : original;
 
     internal bool OwnsQuery(TripRequest owner) => !WaitingForTransfer
-        && (ReferenceEquals(owner, request) || ReferenceEquals(owner, StandingQueryOwner));
+        && (ReferenceEquals(owner, request) || ReferenceEquals(owner, releasedQuery));
 
     internal void UpdatePlanningRequest(TripRequest updated, RoutePlanWindow? window = null)
     {
@@ -733,11 +731,11 @@ public sealed partial class Trip
     private static bool IsTransfer(TripPhase phase) => phase is TripPhase.Mount or TripPhase.TakeOff or TripPhase.Land
         or TripPhase.Link or TripPhase.Door or TripPhase.Crossing;
 
-    // Keep an action already under way and the trip's own shortcut block. Plan
-    // once from the position reached by the action, for the latest destination.
+    // Finish an action already under way before planning
+    // from the exit for the latest destination.
     internal bool DeferUntilTransferEnds(TripRequest latest)
     {
-        if (!HasOwnSnag || !(WaitingForTransfer || IsTransfer(Phase))) return false;
+        if (!WaitingForTransfer && !IsTransfer(Phase)) return false;
         UpdatePlanningRequest(latest);
         WaitingForTransfer = true;
         return true;
@@ -753,7 +751,7 @@ public sealed partial class Trip
     internal string RetargetLine(TripRequest? plan)
     {
         var action = replanOnLanding ? "working out the way after landing"
-            : StandingQueryOwner != null ? "waiting for the current search"
+            : SearchRunning ? "waiting for the current search"
             : WaitingForReplanMap ? "waiting for the map"
             : plan == null ? "waiting to plan from the next position"
             : "working out the way while moving";
@@ -990,7 +988,7 @@ public sealed partial class Trip
     private bool StartOnFoot(double now)
     {
         if (legs[leg].Kind is not (LegKind.Walk or LegKind.Crossing)) return false;
-        if (HasOwnSnag) mountDeclined = true;
+        mountDeclined = true;
         Note = L("Continuing on foot.");
         StartLeg(now);
         return true;
@@ -1605,7 +1603,7 @@ public sealed partial class Trip
     private void BlockShortcut(TripSense s)
     {
         ShortcutBlockedAt ??= s.Time;
-        HasOwnSnag = true;
+        CancelQuery();
         // A retarget released before the snag may still come back with the
         // shortcut. Give the recovery a fresh request so OwnsQuery rejects it.
         if (unfinishedRetarget.HasValue) request = request with { From = s.Position };
@@ -2080,7 +2078,7 @@ public sealed partial class Trip
             {
                 // We can reach the old end before the follow-up search finishes.
                 // Hold its existing window and owner, without issuing a second query.
-                if (HasOwnSnag && (queryQueued || ReferenceEquals(releasedQuery, request)))
+                if (QueryPending)
                 {
                     Enter(TripPhase.Replanning, now, keepQuery: true);
                     return;
@@ -2211,7 +2209,7 @@ public sealed partial class Trip
             if (!keepQuery) CancelQuery();
         }
         // The old way can reach a link before the search for the new goal finishes.
-        else if (HasOwnSnag && unfinishedRetarget.HasValue && IsTransfer(phase)) WaitingForTransfer = true;
+        else if (unfinishedRetarget.HasValue && IsTransfer(phase)) WaitingForTransfer = true;
         if (phase is TripPhase.StepAside or TripPhase.Replanning) LedgeOutcome("a new way was worked out before it came down");
         Phase = phase;
         phaseSince = now;

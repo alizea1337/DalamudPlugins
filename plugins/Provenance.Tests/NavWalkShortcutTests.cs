@@ -220,14 +220,14 @@ public class NavWalkShortcutTests
     }
 
     [Fact]
-    public void TravelKeepsItsOwnRecoveryWhenAVisibleTargetMovesDuringTheStepAndAgainOnFoot()
+    public void TravelFinishesTheStepThenKeepsTheZoneBlockThroughAnOrdinaryRestart()
     {
         var (driver, request, _) = WalkIntoPost(222);
         var trip = driver.Trip!;
         var leg = new TravelLeg();
         leg.Issued(driver.ActiveRequest, request.To, RouteFloor.Exact);
 
-        TripRequest? Follow(double now)
+        TripRequest? Follow(double now, bool stepping)
         {
             var goal = request.To + 4 * Vector3.UnitX;
             Assert.True(leg.GoalMoved(request.To, goal, RouteFloor.Exact, 3));
@@ -235,23 +235,26 @@ public class NavWalkShortcutTests
             Assert.False(driver.KeepForRetarget(leg.Request + 1, goal, RouteFloor.Exact));
             Assert.False(driver.KeepForRetarget(leg.Request, goal, RouteFloor.Nearby));
             Assert.False(driver.KeepForRetarget(leg.Request, goal + 20 * Vector3.UnitX, RouteFloor.Exact));
-            if (!driver.KeepForRetarget(leg.Request, goal, RouteFloor.Exact)) driver.Stop(now: now);
+            var keep = driver.KeepForRetarget(leg.Request, goal, RouteFloor.Exact);
+            Assert.Equal(stepping, keep);
+            if (!keep) driver.Stop(now: now);
             request = request with { To = goal };
             var move = driver.Go(request, 133, now, character: 1);
-            Assert.Equal(GoResult.Retargeted, move.Result);
-            Assert.Same(trip, driver.Trip);
-            Assert.True(trip.Variation.SkipShortcuts);
+            Assert.Equal(stepping ? GoResult.Retargeted : GoResult.Started, move.Result);
+            if (stepping) Assert.Same(trip, driver.Trip);
+            else Assert.NotSame(trip, driver.Trip);
+            Assert.True(driver.Trip!.Variation.SkipShortcuts);
             leg.Issued(driver.ActiveRequest, goal, RouteFloor.Exact);
             return move.Plan;
         }
 
         Assert.Equal(TripPhase.StepAside, trip.Phase);
-        Assert.Null(Follow(3.8));
+        Assert.Null(Follow(3.8, stepping: true));
         var replan = driver.Tick(AtPost(5)).Plan!;
         Assert.Equal(request.To, replan.To);
         driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [replan.From, replan.To])], false, "", null), 5.1);
         Assert.Equal(TripPhase.Walk, trip.Phase);
-        var walk = Follow(5.2);
+        var walk = Follow(5.2, stepping: false);
         Assert.Equal(request.To, walk!.To);
         Assert.Equal(1, trip.Asides);
         driver.Stop(now: 6);
@@ -466,8 +469,10 @@ public class NavWalkShortcutTests
         return request;
     }
 
-    [Fact]
-    public void MovingTheGoalAfterRecoveryUsesThePlayersNearTheNewStoppingPlace()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MovingTheGoalAfterRecoveryUsesThePlayersNearTheNewStoppingPlace(bool viaTravel)
     {
         var (driver, request, _) = WalkIntoPost(222, variedEnd: true);
         var trip = driver.Trip!;
@@ -476,12 +481,13 @@ public class NavWalkShortcutTests
         // This player was outside the search radius around the previous destination.
         var goal = request.To - 15 * Vector3.UnitZ;
         var player = goal - 2.8f * Vector3.UnitZ;
-        Assert.True(driver.KeepForRetarget(driver.ActiveRequest, goal, RouteFloor.Exact));
+        Assert.False(driver.KeepForRetarget(driver.ActiveRequest, goal, RouteFloor.Exact));
+        if (viaTravel) driver.Stop(now: 5.2);
         var move = driver.Go(request with { To = goal, Occupied = [player] }, 133, 5.2, character: 1);
-        Assert.Equal(GoResult.Retargeted, move.Result);
+        Assert.Equal(viaTravel ? GoResult.Started : GoResult.Retargeted, move.Result);
         Assert.Equal(player, Assert.Single(move.Plan!.Occupied));
-        Assert.Equal(player, Assert.Single(trip.Request.Occupied));
-        Assert.True(trip.Variation.SkipShortcuts);
+        Assert.Equal(player, Assert.Single(driver.Trip!.Request.Occupied));
+        Assert.True(driver.Trip.Variation.SkipShortcuts);
     }
 
     [Fact]
@@ -495,6 +501,49 @@ public class NavWalkShortcutTests
         Assert.True(driver.KeepForRetarget(driver.ActiveRequest, goal, RouteFloor.Exact));
         Assert.False(driver.KeepForRetarget(null, goal, RouteFloor.Exact));
         Assert.False(driver.KeepForRetarget(driver.ActiveRequest + 1, goal, RouteFloor.Exact));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AReleasedFollowUpCanFinishWhileTheTargetKeepsMoving(bool flying, bool afterSnag)
+    {
+        var (driver, request, _) = WalkIntoPost(afterSnag ? 222 : 50, mayFly: flying);
+        var trip = driver.Trip!;
+        if (afterSnag) Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        var from = request.From + (flying ? 6 : 0) * Vector3.UnitY;
+        request = request with { From = from, Mounted = flying, Flying = flying };
+        TripPlan Route(Vector3 target) =>
+            new([new TripLeg(flying ? LegKind.Fly : LegKind.Walk, [from, target])], false, "", null);
+        driver.Planned(Route(request.To), 5.1);
+        var sense = new TripSense(5.2, from, 0, flying, flying, false, false);
+        driver.Tick(new NavWorld(sense, 133));
+        Assert.Equal(flying ? TripPhase.Cruise : TripPhase.Walk, trip.Phase);
+        var move = request with { To = request.To + 4 * Vector3.UnitX };
+        Assert.NotNull(driver.Go(move, 133, 5.3, character: 1).Plan);
+        var window = RoutePlanWindow.ForTrip(trip, 5.3);
+        var worker = trip.ReleaseQuery(5.3);
+        for (var i = 1; i <= 7; ++i)
+        {
+            move = move with { To = move.To + 4 * Vector3.UnitX };
+            Assert.True(driver.KeepForRetarget(driver.ActiveRequest, move.To, move.Floor));
+            var update = driver.Go(move, 133, 5.3 + i * .1, character: 1);
+            Assert.Equal(GoResult.Retargeted, update.Result);
+            Assert.Null(update.Plan);
+            Assert.True(trip.OwnsQuery(worker));
+            Assert.Equal(afterSnag, trip.Variation.SkipShortcuts);
+        }
+        // The character already has a usable route. A stale answer cannot send it
+        // back towards the position it left while that search was running.
+        Assert.False(driver.PlannedFor(worker, Route(worker.To), window, 6.1, out var latest));
+        Assert.Equal(move.To, latest!.To);
+        Assert.Equal(request.To, trip.WayEnd);
+        Assert.False(trip.OwnsQuery(worker));
+        Assert.True(driver.Tick(new NavWorld(sense with { Time = 6.15 }, 133)).Move);
+        Assert.True(driver.PlannedFor(trip.ReleaseQuery(6.2), Route(move.To), window, 6.3));
+        Assert.Equal(move.To, trip.WayEnd);
     }
 
     [Fact]
