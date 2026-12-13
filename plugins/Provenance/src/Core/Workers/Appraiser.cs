@@ -225,6 +225,7 @@ internal sealed unsafe class Appraiser
                     var refused = items[0];
                     var currency = catalog.Collectable(refused)?.Currency;
                     items.RemoveAll(i => i == refused || currency is { } blocked && catalog.Collectable(i)?.Currency == blocked);
+                    core.Recovery.Confirm(this);
                     receipt = null;
                     phase = 0;
                     selectingItem = 0;
@@ -247,6 +248,7 @@ internal sealed unsafe class Appraiser
                 case ExchangeState.Waiting: Wait(0.3); return;
                 case ExchangeState.TimedOut: Fail(L("The appraiser did not take the collectable.")); return;
             }
+            core.Recovery.Confirm(this);
             receipt = null;
             turnedIn++;
             tries = 0;
@@ -308,6 +310,11 @@ internal sealed unsafe class Appraiser
                 }
                 var button = new AddonMaster.CollectablesShop(window).TradeButton;
                 if (!Interact.ButtonReady(button)) { Wait(0.3); return; }
+                if (!core.Recovery.Record(this, ActionKind.Appraisal, item, 1, GameState.Collectables(item).Count))
+                {
+                    Fail(ActionReview.CouldNotRecord);
+                    return;
+                }
                 receipt = new ExchangeReceipt(Eligible(item), buying: false, DateTime.UtcNow);
                 button->ClickAddonButton(window);
                 Wait(1.0);

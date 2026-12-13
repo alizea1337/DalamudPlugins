@@ -72,7 +72,7 @@ internal sealed class SecurityPage : Page
         using (Ui.F.Strong.Push()) Ui.Text(L("Interrupted runs"));
         var recovery = Config.Recovery.Enabled;
         if (Ui.Checkbox(L("Keep progress for review"), ref recovery,
-                L("Save order targets, starting counts and any unconfirmed vendor purchase, Grand Company hand-in or custom delivery for this character. Review them on the Run page after an interruption."),
+                L("Save order targets, starting counts and unconfirmed purchases, exchanges and hand-ins for this character. Review them on the Run page after an interruption."),
                 enabled: !Context.Activities.AnyActive))
         {
             Config.Recovery.Enabled = recovery;

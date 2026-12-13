@@ -28,7 +28,7 @@ internal sealed class ActionReview(CoreContext core) : IFrameObserver
 
     public void Register(ActionKind kind, Func<PendingAction, RequestEvidence> read) => readers.Add(kind, read);
 
-    public bool Record(object source, ActionKind kind, uint item, int quantity, int before, long gil = 0,
+    public bool Record(object source, ActionKind kind, uint item, long quantity, int before, long gil = 0,
         bool highQuality = false, uint client = 0, uint job = 0, int used = 0, long reset = 0)
     {
         if (!Journal.Enabled) return Pending == null;
@@ -76,7 +76,7 @@ internal sealed class ActionReview(CoreContext core) : IFrameObserver
         var count = action.Kind switch
         {
             ActionKind.Company => GameState.BagCount(action.Item, action.HighQuality),
-            ActionKind.Delivery => GameState.Collectables(action.Item).Count,
+            ActionKind.Delivery or ActionKind.Appraisal => GameState.Collectables(action.Item).Count,
             _ => GameState.BagCount(action.Item),
         };
         var request = RequestEvidence.Unknown;

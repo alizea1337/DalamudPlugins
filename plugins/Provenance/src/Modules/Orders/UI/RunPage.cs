@@ -119,6 +119,8 @@ internal sealed class RunPage : Page
             using (Ui.F.Strong.Push()) Ui.Text(pending.Kind switch
             {
                 ActionKind.Purchase => L("Unconfirmed purchase"),
+                ActionKind.Exchange => L("Unconfirmed exchange"),
+                ActionKind.Appraisal => L("Unconfirmed collectable hand-in"),
                 ActionKind.Company => L("Unconfirmed Grand Company hand-in"),
                 _ => L("Unconfirmed custom delivery"),
             });
@@ -175,6 +177,8 @@ internal sealed class RunPage : Page
             RequestEvidence.Counted => L("The client has counted another delivery."),
             RequestEvidence.Reset => L("The allowance has reset since this hand-in."),
             _ when action.Kind == ActionKind.Purchase => L($"Check whether you paid {action.Gil:N0} gil."),
+            _ when action.Kind == ActionKind.Exchange => L("Check the purchase and your currency balance."),
+            _ when action.Kind == ActionKind.Appraisal => L("Check the collectable and your scrip balance."),
             _ when action.Kind == ActionKind.Company => L("Open the officer's list to check the request."),
             _ => L("Open Custom Deliveries in Timers to check the request."),
         });

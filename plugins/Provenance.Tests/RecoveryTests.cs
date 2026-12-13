@@ -141,4 +141,15 @@ public sealed class RecoveryTests
         order.Lines[0].Quantity++;
         Assert.False(reviewed.Accepts(reviewed, order));
     }
+
+    [Fact]
+    public void An_exchange_counts_received_units_while_an_appraisal_takes_one_collectable()
+    {
+        var exchange = new PendingAction(ActionKind.Exchange, Bow, 6, 8, 8, 100);
+        Assert.True(exchange.MatchesCount(14));
+        Assert.False(exchange.MatchesCount(10));
+        var appraisal = new PendingAction(ActionKind.Appraisal, Bow, 1, 4, 8, 100);
+        Assert.True(appraisal.MatchesCount(3));
+        Assert.False(appraisal.MatchesCount(5));
+    }
 }

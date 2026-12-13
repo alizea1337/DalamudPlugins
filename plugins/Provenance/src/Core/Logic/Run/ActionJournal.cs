@@ -4,13 +4,13 @@ namespace Provenance.Core.Logic.Run;
 
 internal enum RequestEvidence { Unknown, Open, Changed, Counted, Reset }
 
-public enum ActionKind { Purchase, Company, Delivery }
+public enum ActionKind { Purchase, Company, Delivery, Exchange, Appraisal }
 
 /// <summary>Evidence for the player, never instructions to repeat an action.</summary>
-public sealed record PendingAction(ActionKind Kind, uint Item, int Quantity, int Before, uint Job, long Submitted,
+public sealed record PendingAction(ActionKind Kind, uint Item, long Quantity, int Before, uint Job, long Submitted,
     long Gil = 0, bool HighQuality = false, uint Source = 0, uint RequestJob = 0, int Used = 0, long Reset = 0)
 {
-    internal bool MatchesCount(int held) => (long)held - Before == (Kind == ActionKind.Purchase ? Quantity : -Quantity);
+    internal bool MatchesCount(int held) => (long)held - Before == (Kind is ActionKind.Purchase or ActionKind.Exchange ? Quantity : -Quantity);
     internal bool SameAllowance(long now) => now > 0 && now >= Submitted && now < Reset;
 
     internal RequestEvidence Officer(uint company, long reset, uint job, uint item, int quantity)

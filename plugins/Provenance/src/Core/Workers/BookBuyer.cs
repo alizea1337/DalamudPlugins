@@ -250,6 +250,7 @@ internal sealed unsafe class BookBuyer
         if (state == ExchangeState.TimedOut) { Fail(L($"The exchange did not hand over {name}.")); return; }
         if (state == ExchangeState.Received)
         {
+            if (BeforeExchange == null) core.Recovery.Confirm(this);
             spent += purchase!.Cost;
             purchase = null;
             search?.Bought();
@@ -371,6 +372,12 @@ internal sealed unsafe class BookBuyer
         if (BeforeExchange?.Invoke(owned, have, amount) == false)
         {
             Fail(L("Review the previous exchange before spending again."));
+            return;
+        }
+        // Expeditions with a BeforeExchange callback already keep a persistent receipt of their own.
+        if (BeforeExchange == null && !core.Recovery.Record(this, ActionKind.Exchange, row.Item, (long)amount * row.Units, owned))
+        {
+            Fail(ActionReview.CouldNotRecord);
             return;
         }
         purchase = new ExchangePurchase(row, amount, owned, DateTime.UtcNow);
