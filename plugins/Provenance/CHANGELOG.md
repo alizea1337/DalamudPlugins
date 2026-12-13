@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.46.1
+
+**Following moving targets**
+
+- If you get stuck on a shortcut, Provenance avoids shortcuts for one minute for that character in that zone, even if you stop or change destination.
+- When a target moves during a walk or flight, Provenance lets the current search finish and checks the latest destination. If the search is cancelled at the end of the old route, it asks for a new route on the next frame.
+
 ## 0.46.0
 
 **Vista emotes and tours, unlock quests, materia helper and shorter walks**
