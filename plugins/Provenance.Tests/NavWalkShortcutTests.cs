@@ -416,6 +416,46 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
+    [InlineData(TripPhase.Mount)]
+    [InlineData(TripPhase.Door)]
+    [InlineData(TripPhase.Link)]
+    public void NoObsoleteActionStartsWhileAnOrdinaryTargetsNewWayIsPending(TripPhase phase)
+    {
+        var driver = new TripDriver();
+        var request = OnFoot(Vector3.Zero, 40 * Vector3.UnitZ) with { MayMount = true };
+        driver.Go(request, 133, 0, character: 1);
+        var trip = driver.Trip!;
+        var owner = trip.ReleaseQuery(0);
+        var latest = request with { To = request.To + 4 * Vector3.UnitX };
+        Assert.Null(driver.Go(latest, 133, .2, character: 1).Plan);
+        var entry = 2 * Vector3.UnitZ;
+        var exit = entry + 4 * Vector3.UnitZ;
+        var first = new TripLeg(LegKind.Walk, [request.From, entry]);
+        var old = phase switch
+        {
+            TripPhase.Mount => new TripPlan([first], true, "", null),
+            TripPhase.Link => new TripPlan([first, TripLeg.Taking(Teleporter(entry, exit))], false, "", null),
+            _ => new TripPlan([first, new TripLeg(LegKind.Crossing, [entry, exit],
+                Crossing: new GroundLink(entry, exit, LinkKind.Door, false, 37))], false, "", null),
+        };
+        Assert.True(driver.PlannedFor(owner, old, trip.InitialPlanWindow, .4, out var reaim, inAir: false));
+        Assert.Same(latest, reaim);
+        var follow = trip.ReleaseQuery(.41);
+        var here = phase == TripPhase.Mount ? request.From : entry;
+        for (var i = 0; i < 3; i++)
+        {
+            var order = driver.Tick(new NavWorld(new TripSense { Time = .6 + .1 * i, Position = here }, 133));
+            Assert.Null(order.Take);
+            Assert.Equal(TripPress.None, order.Press);
+            Assert.False(order.Move);
+            Assert.Null(order.Plan);
+        }
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.True(driver.PlannedFor(follow, PlainWalk([here, latest.To]), RoutePlanWindow.ForTrip(trip, .41), 1));
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void ReachingALinkWithTheFollowUpSearchPendingProtectsTheRide(bool waitingForMap)

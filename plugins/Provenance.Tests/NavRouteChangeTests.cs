@@ -25,6 +25,24 @@ public class NavRouteChangeTests
     }
 
     [Fact]
+    public void AReplyThatPredatesTheMapChangeCannotLeaveAPhantomRequest()
+    {
+        var start = Vector3.Zero;
+        var goal = 10 * Vector3.UnitZ;
+        var trip = new Trip(new TripRequest(start, goal, 1, false, false, false, false, false), 1, null);
+        var plan = new TripPlan([new TripLeg(LegKind.Walk, [start, goal])], false, "", null);
+        trip.Planned(plan, 0);
+        Assert.True(trip.MapChanged(1));
+        trip.QueueQuery();
+        trip.ReleaseQuery(1.1);
+        trip.Planned(plan, 1.2);
+        Assert.False(trip.QueryPending);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.True(trip.Tick(new TripSense { Time = 1.3, Position = start }).Replan);
+        Assert.False(trip.Tick(new TripSense { Time = 1.4, Position = start }).Replan);
+    }
+
+    [Fact]
     public void AChangedTileHalfwayAlongTheRemainingWalkReplansFromTheCurrentPosition()
     {
         var from = new Vector3(5, 0, 5);

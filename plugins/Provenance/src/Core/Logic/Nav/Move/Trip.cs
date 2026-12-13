@@ -628,12 +628,12 @@ public sealed partial class Trip
     /// <summary>The way is worked out (first, or again after a step aside).</summary>
     public void Planned(TripPlan plan, double now)
     {
+        var pending = QueryPending;
+        CompleteQuery();
         if (Over || planPredatesMapChange) return;
         Clock(now);
         // A new way to a moving target can finish on the thread pool while we are mid-jump.
         // Start a fresh search from the landing rather than steering to its old ground path in the air.
-        var pending = QueryPending;
-        CompleteQuery();
         if (LeavingLedge || awaitFeet || replanOnLanding && (FlyingToLanding || Phase == TripPhase.Replanning && !pending))
         {
             replanOnLanding = true;
@@ -948,6 +948,14 @@ public sealed partial class Trip
             Fail(L("Took too long to get there."));
             return TripOrder.Still();
         }
+        // An interim route can get us to a door before the new path arrives.
+        // Wait there instead of starting an obsolete action. A floor pad fires
+        // automatically, and a transfer already under way has to finish.
+        if (unfinishedRetarget.HasValue && QueryPending && !WaitingForTransfer
+            && (Phase is TripPhase.Door or TripPhase.Mount
+                || Phase == TripPhase.Link && legs[leg].Link?.Holder.Type != LinkTrigger.Pad))
+            Enter(TripPhase.Replanning, s.Time, keepQuery: true);
+
         var phase = Phase;
         var order = Phase switch
         {
