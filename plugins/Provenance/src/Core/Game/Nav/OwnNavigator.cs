@@ -940,7 +940,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
     }
 
     private TripRequest RetryDestination(TripRequest original)
-        => driver.Trip is { InitialQueryOwner: { } owner, Request: var latest } && !ReferenceEquals(owner, latest)
+        => driver.Trip is { StandingQueryOwner: { } owner, Request: var latest } && !ReferenceEquals(owner, latest)
             ? latest with { MayFly = latest.MayFly && original.MayFly, WalkOff = latest.WalkOff && original.WalkOff }
             : original;
 

@@ -241,6 +241,95 @@ public class NavWalkShortcutTests
     }
 
     [Fact]
+    public void AReleasedRecoverySearchCanFinishWhileTheTargetKeepsMoving()
+    {
+        var (driver, request, _) = WalkIntoPost(222);
+        var trip = driver.Trip!;
+        var retry = driver.Tick(AtPost(5)).Plan!;
+        var window = RoutePlanWindow.ForTrip(trip, 5);
+        var owner = trip.ReleaseQuery(5);
+        var latest = request;
+        for (var i = 1; i <= 8; i++)
+        {
+            latest = latest with { To = latest.To + 4 * Vector3.UnitX };
+            var change = driver.Go(latest, 133, 5 + i * .1, character: 1);
+            Assert.Equal(GoResult.Retargeted, change.Result);
+            Assert.Null(change.Plan);
+            Assert.Same(latest, trip.Request);
+            Assert.True(trip.Variation.SkipShortcuts);
+            Assert.Null(driver.Tick(AtPost(5 + i * .1)).Plan);
+        }
+
+        var first = new TripPlan([new TripLeg(LegKind.Walk, [retry.From, retry.To])], false, "", null);
+        Assert.True(driver.PlannedFor(owner, first, window, 6, out var reaim));
+        Assert.Same(latest, reaim);
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+        Assert.Equal(retry.To, trip.WayEnd);
+        Assert.True(driver.Tick(AtPost(6.1)).Move);
+        Assert.False(driver.PlannedFor(owner, first, window, 6.2));
+        var updated = new TripPlan([new TripLeg(LegKind.Walk, [retry.From, latest.To])], false, "", null);
+        Assert.True(driver.PlannedFor(trip.ReleaseQuery(6.3), updated, RoutePlanWindow.ForTrip(trip, 6.3), 6.5));
+        Assert.Equal(latest.To, trip.WayEnd);
+        Assert.True(trip.Variation.SkipShortcuts);
+    }
+
+    [Fact]
+    public void AFailedSearchForThePreviousGoalCanReaimOnlyWithinTheOriginalBudget()
+    {
+        var (driver, request, _) = WalkIntoPost(222);
+        var trip = driver.Trip!;
+        Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        var first = trip.ReleaseQuery(5);
+        var window = RoutePlanWindow.ForTrip(trip, 5);
+        var moved = request with { To = request.To + 4 * Vector3.UnitX };
+        Assert.Null(driver.Go(moved, 133, 6, character: 1).Plan);
+        Assert.False(driver.PlannedFor(first, TripPlan.Fail("old goal"), window, 7, out var retry));
+        Assert.Same(moved, retry);
+        Assert.False(trip.Over);
+        var second = trip.ReleaseQuery(7);
+        Assert.Null(driver.Go(request, 133, 8, character: 1).Plan);
+        Assert.False(driver.PlannedFor(second, TripPlan.Fail("late"), window, 5 + window.Remaining(5).TotalSeconds, out var expired));
+        Assert.Null(expired);
+        Assert.False(driver.Busy);
+        Assert.True(driver.Failure!.Retryable);
+    }
+
+    [Fact]
+    public void ARecoverySearchThatAlreadyReachesTheMovingTargetDoesNotPlanAgain()
+    {
+        var (driver, request, _) = WalkIntoPost(222);
+        var trip = driver.Trip!;
+        var retry = driver.Tick(AtPost(5)).Plan!;
+        var owner = trip.ReleaseQuery(5);
+        var moved = request with { To = request.To + 4 * Vector3.UnitX };
+        Assert.Null(driver.Go(moved, 133, 5.2, character: 1).Plan);
+        var returned = request with { To = request.To + .4f * Vector3.UnitX };
+        Assert.Null(driver.Go(returned, 133, 5.4, character: 1).Plan);
+        var answer = new TripPlan([new TripLeg(LegKind.Walk, [retry.From, retry.To])], false, "", null);
+        Assert.True(driver.PlannedFor(owner, answer, RoutePlanWindow.ForTrip(trip, 5), 6, out var reaim));
+        Assert.Null(reaim);
+        Assert.Same(returned, trip.Request);
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+        Assert.True(trip.Variation.SkipShortcuts);
+    }
+
+    [Fact]
+    public void MovingBeforeTheNextRecoveryQueryDoesNotLaunchTwoSearches()
+    {
+        var (driver, request, _) = WalkIntoPost(222);
+        var trip = driver.Trip!;
+        Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, request.To])], false, "", null), 5.1);
+        Assert.True(trip.MapChanged(6));
+        var moved = request with { To = request.To + 4 * Vector3.UnitX };
+        var change = driver.Go(moved, 133, 6.1, character: 1);
+        Assert.Equal(GoResult.Retargeted, change.Result);
+        Assert.Null(change.Plan);
+        Assert.Equal(moved.To, driver.Tick(AtPost(6.2)).Plan!.To);
+        Assert.Null(driver.Tick(AtPost(6.3)).Plan);
+    }
+
+    [Fact]
     public void ATargetThatKeepsMovingCannotExtendTheRecoveryQueryForever()
     {
         var (driver, request, _) = WalkIntoPost(222);

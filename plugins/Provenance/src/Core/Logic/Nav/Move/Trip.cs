@@ -487,7 +487,9 @@ public sealed partial class Trip
     /// </summary>
     public RouteKind? Chosen { get; private set; }
     internal RoutePlanWindow InitialPlanWindow { get; private set; }
-    internal TripRequest? InitialQueryOwner { get; private set; }
+    // Let a search released while standing still finish before aiming at a moving target again.
+    internal TripRequest? StandingQueryOwner { get; private set; }
+    internal bool WaitingForReplanMap => Phase == TripPhase.Replanning && replanAsked && StandingQueryOwner == null;
 
     internal TripRequest ReleaseQuery(double now)
     {
@@ -495,12 +497,12 @@ public sealed partial class Trip
         if (InheritedSnag is { } snag && (Vector3.Distance(snag.Goal, request.To) > TripDriver.SameLeast
             || !TripDriver.RecentSnag(snag.At, now)))
             ForgetInheritedSnag();
-        InitialQueryOwner = Phase == TripPhase.Planning ? request : null;
+        StandingQueryOwner = Phase == TripPhase.Planning || Phase == TripPhase.Replanning && HasOwnSnag ? request : null;
         return request;
     }
 
-    internal void CancelQuery() => InitialQueryOwner = null;
-    internal bool OwnsQuery(TripRequest owner) => ReferenceEquals(owner, request) || ReferenceEquals(owner, InitialQueryOwner);
+    internal void CancelQuery() => StandingQueryOwner = null;
+    internal bool OwnsQuery(TripRequest owner) => ReferenceEquals(owner, request) || ReferenceEquals(owner, StandingQueryOwner);
 
     internal void UpdatePlanningRequest(TripRequest updated, RoutePlanWindow? window = null)
     {

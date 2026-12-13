@@ -289,7 +289,7 @@ public sealed class TripDriver
                 if (window != running.InitialPlanWindow || off > sameWithin || floorChanged || waitingForMap && (off > 0 || old.Range != r.Range))
                 {
                     running.UpdatePlanningRequest(r, window);
-                    return Reuse(GoResult.Retargeted, running.InitialQueryOwner == null ? r : null);
+                    return Reuse(GoResult.Retargeted, running.StandingQueryOwner == null ? r : null);
                 }
             }
             if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return Reuse(GoResult.Same);
@@ -299,10 +299,10 @@ public sealed class TripDriver
                 && off <= RetargetReach;
             if (movingTarget && running.HasOwnSnag && running.Phase is TripPhase.StepAside or TripPhase.Replanning)
             {
-                // Keep the original step and deadline. The step asks for a route
-                // when it finishes. A query already in progress needs a new goal now.
+                // A step asks for the latest goal once it ends. While waiting for the
+                // map, update that goal. A released search can re-aim in PlannedFor.
                 running.UpdatePlanningRequest(r);
-                return Reuse(GoResult.Retargeted, running.Phase == TripPhase.StepAside ? null : r);
+                return Reuse(GoResult.Retargeted, running.WaitingForReplanMap ? r : null);
             }
             if (movingTarget && running.Retarget(r.To, r.Range, r.Rise))
             {
