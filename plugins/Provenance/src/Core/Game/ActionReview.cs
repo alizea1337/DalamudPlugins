@@ -42,6 +42,10 @@ internal sealed class ActionReview(CoreContext core) : IFrameObserver
         return true;
     }
 
+    public bool StillPending(object source, PendingAction action) =>
+        Services.Framework.IsInFrameworkUpdateThread && Owner == Character && ReferenceEquals(worker, source)
+        && Journal.IsPending(Owner, action);
+
     public void Confirm(object source)
     {
         if (live == null || !ReferenceEquals(worker, source) || Owner != Character) return;

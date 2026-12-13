@@ -92,6 +92,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     /// <summary>This hand-over's cutscene was noted in the debug log.</summary>
     private bool cutsceneSeen;
     private DateTime calmSince;
+    private PendingAction? awaitingButton;
     /// <summary>When the hand-over was sent: its aftermath gets a few minutes at most, whatever plays.</summary>
     private DateTime handedAt;
     /// <summary>Leaving a client: windows close once the game is between script steps.</summary>
@@ -285,6 +286,7 @@ internal sealed unsafe class DeliveryRun : IActivity
 
     private void Finish(string reason, bool problem)
     {
+        CancelUnsent();
         Paused = Pausing = false;
         crafter.Release("the run ended");
         CancelWorkers();
@@ -611,9 +613,20 @@ internal sealed unsafe class DeliveryRun : IActivity
         visit = Visit.Travel;
     }
 
+    private void CancelUnsent()
+    {
+        if (awaitingButton is not { } unsent) return;
+        awaitingButton = null;
+        Services.Framework.RunOnFrameworkThread(() =>
+        {
+            if (core.Recovery.StillPending(this, unsent)) core.Recovery.Confirm(this);
+        });
+    }
+
     /// <summary>Done with this client: close its windows once the game is between script steps, then the next.</summary>
     private void NextVisit()
     {
+        CancelUnsent();
         visit = Visit.Leave;
         leaveBy = RunNow.AddSeconds(30);
         Wait(0.3);
@@ -786,20 +799,25 @@ internal sealed unsafe class DeliveryRun : IActivity
 
             case Visit.Fill:
                 Status = L($"Handing {Catalog!.ItemName(d.Request.Item.ItemId)} to {client.Name}");
+                if (RunNow > deadline) { FailVisit(L("the hand-over window didn't take the item.")); return; }
                 if (ItemRequest.CanHandOver)
                 {
                     var item = d.Request.Item.ItemId;
-                    if (!core.Recovery.Record(this, ActionKind.Delivery, item, 1, GameState.Collectables(item).Count,
-                            client: client.Id, used: usedBefore, reset: DeliveryPick.GuaranteeEpoch + (Deliver.WeekNumber + 1) * DeliveryPick.Week))
+                    var recorded = awaitingButton is { } staged
+                        ? core.Recovery.StillPending(this, staged) && Stock.BagsReady()
+                        : core.Recovery.Record(this, ActionKind.Delivery, item, 1, GameState.Collectables(item).Count,
+                            client: client.Id, used: usedBefore, reset: DeliveryPick.GuaranteeEpoch + (Deliver.WeekNumber + 1) * DeliveryPick.Week);
+                    if (!recorded)
                     {
                         Finish(ActionReview.CouldNotRecord, true);
                         return;
                     }
+                    // Only a definite no-click may reuse the entry. A thrown click still needs review.
+                    awaitingButton = null;
                     if (!ItemRequest.HandOver())
                     {
-                        core.Recovery.Confirm(this);
-                        if (RunNow > deadline) FailVisit(L("the hand-over window didn't take the item."));
-                        else Wait(0.3);
+                        awaitingButton = core.Recovery.Pending;
+                        Wait(0.3);
                         return;
                     }
                     handedAt = RunNow;
@@ -814,7 +832,6 @@ internal sealed unsafe class DeliveryRun : IActivity
                     FailVisit(L($"no {Catalog!.ItemName(d.Request.Item.ItemId)} with collectability {d.Request.Item.Low} or more in the bags."));
                     return;
                 }
-                if (RunNow > deadline) { FailVisit(L("the hand-over window didn't take the item.")); return; }
                 Wait(0.4);
                 return;
 

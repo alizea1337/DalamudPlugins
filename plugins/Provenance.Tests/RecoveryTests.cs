@@ -146,6 +146,20 @@ public sealed class RecoveryTests
     }
 
     [Fact]
+    public void A_delivery_waiting_for_the_button_requires_the_same_live_entry_and_character()
+    {
+        var journal = new ActionJournal { Enabled = true };
+        var staged = new PendingAction(ActionKind.Delivery, Bow, 1, 5, 9, 100, Source: 1, Used: 2, Reset: 120);
+        Assert.True(journal.TryRecord(21, staged));
+        Assert.True(journal.IsPending(21, staged));
+        Assert.False(journal.IsPending(22, staged));
+        Assert.False(DalamudConfigJson.Reload(journal).IsPending(21, staged));
+        Assert.True(journal.Resolve(21, staged));
+        Assert.True(journal.TryRecord(21, staged with { }));
+        Assert.False(journal.IsPending(21, staged));
+    }
+
+    [Fact]
     public void A_full_balance_change_is_evidence_only_and_never_blindly_clears_a_previous_purchase()
     {
         var journal = new ActionJournal { Enabled = true };

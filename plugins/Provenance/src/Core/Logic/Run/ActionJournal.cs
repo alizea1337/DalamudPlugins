@@ -40,6 +40,8 @@ public sealed class ActionJournal
         Enabled && character != 0 && Pending.TryAdd(character, action);
 
     // A worker or review button must refer to this very entry, never another with similar contents.
+    internal bool IsPending(ulong character, PendingAction action) => ReferenceEquals(For(character), action);
+
     internal bool Resolve(ulong character, PendingAction action) =>
-        ReferenceEquals(For(character), action) && Pending.Remove(character);
+        IsPending(character, action) && Pending.Remove(character);
 }
