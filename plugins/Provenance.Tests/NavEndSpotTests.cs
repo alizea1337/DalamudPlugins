@@ -473,6 +473,43 @@ public class NavEndSpotTests
     }
 
     [Fact]
+    public void WhenEveryDrawFailsTheLastStretchCanStillTakeAClearShortcut()
+    {
+        Vector3[] around = [Vector3.Zero, new(5, 0, 5), new(5, 0, 10), new(0, 0, 15)];
+        var maps = new NavWallOffsetTests.CornerWalls(new GroundPath(PathEnd.Complete, around)) { Walls = [around[1]] };
+        var plan = Plan(maps, ToAnNpc(around[0], around[^1]), new TripVariation(1));
+        Assert.Null(plan.EndSpot);
+        Assert.Equal([around[0], around[^1]], Way(plan));
+        Assert.Equal(2.5f, plan.Seconds);
+        Assert.True(plan.Candidates[plan.Chosen].Seconds > plan.Seconds);
+    }
+
+    [Fact]
+    public void AFailedDrawCannotTurnAScoredRideIntoAShortWalk()
+    {
+        Vector3[] around = [Vector3.Zero, new(18, 0, 0), new(18, 0, 6), new(0, 0, 6)];
+        var maps = new NavWallOffsetTests.CornerWalls(new GroundPath(PathEnd.Complete, around)) { Walls = [around[1]] };
+        var request = ToAnNpc(around[0], around[^1]) with { MayMount = true };
+        var plan = Plan(maps, request, new TripVariation(1));
+        Assert.True(plan.MountFirst);
+        Assert.Contains(Way(plan), p => p.X > 10);
+    }
+
+    [Fact]
+    public void TheLastShortcutKeepsTheExitOfAnEarlierOne()
+    {
+        Vector3[] around = [Vector3.Zero, new(5, 0, 5), new(5, 0, 10), new(0, 0, 15),
+            new(0, 0, 20), new(5, 0, 25), new(5, 0, 30), new(0, 0, 35)];
+        var maps = new NavWallOffsetTests.CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [around[1], around[5]],
+            Clear = (a, b) => !(around.Contains(a) && around.Contains(b)) || a == around[0] && b == around[3] || b == around[^1],
+        };
+        var plan = Plan(maps, ToAnNpc(around[0], around[^1]), new TripVariation(1));
+        Assert.Equal([around[0], around[3], around[4], around[^1]], Way(plan));
+    }
+
+    [Fact]
     public void WhereNoVariedCircleFitsAndTheGroundStopsShortTheTripEndsOnTheNearestGround()
     {
         // A node set deep in a cliff face: its goal moved 1.8 yalms across onto the ground leaves no room inside the reach for a varied

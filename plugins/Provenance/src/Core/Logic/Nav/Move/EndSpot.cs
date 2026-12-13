@@ -122,8 +122,8 @@ internal static class EndSpot
     }
 
     /// <summary>
-    /// The plan walking its last stretch to a varied spot (with <see cref="TripPlan.EndSpot"/> set), or the plan as it is when
-    /// its end doesn't vary or no spot fits.
+    /// Walk to a varied spot when one fits. Otherwise keep the original end and, after unsuccessful draws,
+    /// try the reserved shortcut to that end.
     /// </summary>
     public static async Task<TripPlan> Place(ITripMaps maps, TripRequest r, TripPlan plan, TripVariation variation, CancellationToken cancel)
     {
@@ -164,6 +164,10 @@ internal static class EndSpot
             var placed = await WalkTo(maps, plan, last, from, spot, replaced + radius + LongerMost, cancel).ConfigureAwait(false);
             if (placed != null) return placed;
         }
+        // As with a placed spot, keep the scored candidate and its mount decision.
+        var finish = WalkShortcuts.Apply(maps, plan, plan.Kind, varyEnd: false, variation, cancel, finishOnly: true);
+        if (!ReferenceEquals(finish, plan) && (!plan.MountFirst || finish.Legs[0].Length >= TripPlanner.RideFrom))
+            plan = plan.Reestimated(finish.Legs, candidateFollows: false);
         return Fallback();
 
         TripPlan Fallback() => nearest != null ? plan with { EndSpot = nearest } : plan;
@@ -219,7 +223,7 @@ internal static class EndSpot
         for (var i = 0; i <= from; i++) points.Add(last.Points[i]);
         for (var i = 1; i < path.Corners.Count - 1; i++) points.Add(path.Corners[i]);
         points.Add(spot);
-        if (!WalkShortcuts.JoinsFit(last, points)) return null;
+        if (!WalkShortcuts.JoinsFit(maps, last, points, cancel)) return null;
         // The corners kept before the new piece stay kept; a kept end stays the end.
         var pinned = new HashSet<int>();
         foreach (var p in last.Pinned)

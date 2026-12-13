@@ -16,7 +16,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// shortcut on the chosen walk (at most another <see cref="MaxChecks"/>). Each can cost dozens of ground
 /// queries (following the floor, measuring width and casting both sides), or several thousand in the worst case.
 /// Keep the joins fixed through bows, then round them with both sides checked. Leave a varied end its own
-/// approach for <see cref="EndSpot.Place"/>.
+/// approach for <see cref="EndSpot.Place"/>, reserving one check to the goal if no spot fits.
 /// </remarks>
 internal static class WalkShortcuts
 {
@@ -29,22 +29,27 @@ internal static class WalkShortcuts
     /// <summary>Only local detours up to this length and saving at least half a yalm are worth changing.</summary>
     private const float Reach = 48f, Saving = 0.5f;
 
-    public static TripPlan Apply(ITripMaps maps, TripPlan plan, RouteKind kind, bool varyEnd, TripVariation variation, CancellationToken cancel)
+    public static TripPlan Apply(ITripMaps maps, TripPlan plan, RouteKind? kind, bool varyEnd, TripVariation variation, CancellationToken cancel,
+        bool finishOnly = false)
     {
         // Only ordinary walks. Preserve alternative routes, crossings, run-ups, ledges and exact approaches.
         if (kind != RouteKind.Ground || plan.Through != null || variation.Through != null || plan.StuckYalms > 0
-            || plan.Legs is not [{ Kind: LegKind.Walk, Crossing: null, Drop: < 0, Pinned.Count: 0 } leg]) return plan;
+            || plan.Legs is not [{ Kind: LegKind.Walk, Crossing: null, Drop: < 0 } leg]
+            || leg.Pinned.Count > 0 && (!finishOnly || leg.ShortcutStarts == null)) return plan;
         var points = leg.Points;
         var furthest = points.Count - (varyEnd ? 2 : 1);
         if (furthest < MinSteps) return plan;
         Span<float> lengths = stackalloc float[LookAhead + 1];
         List<Vector3>? kept = null;
         List<int>? starts = null;
-        var checks = 0;
-        for (var i = 0; i < points.Count; i++)
+        var left = finishOnly ? 1 : varyEnd ? MaxChecks - 1 : MaxChecks;
+        // After a failed draw only try a line to the goal. Keep the step out of every earlier shortcut.
+        var first = finishOnly ? Math.Max(0, furthest - LookAhead) : 0;
+        if (finishOnly && leg.ShortcutStarts is { Count: > 0 } earlier) first = Math.Max(first, earlier[^1] + 2);
+        for (var i = first; i < points.Count; i++)
         {
             kept?.Add(points[i]);
-            if (i + MinSteps > furthest || checks >= MaxChecks) continue;
+            if (i + MinSteps > furthest || left == 0) continue;
             cancel.ThrowIfCancellationRequested();
             var last = Math.Min(LookAhead, furthest - i);
             lengths[0] = 0;
@@ -52,19 +57,22 @@ internal static class WalkShortcuts
                 lengths[step] = lengths[step - 1] + Vector3.Distance(points[i + step - 1], points[i + step]);
 
             // Single bends are left to the arc pass. Only replace a run of corners.
-            for (var step = last; step >= MinSteps && checks < MaxChecks; step--)
+            var least = finishOnly ? last : MinSteps;
+            for (var step = last; step >= least && left > 0; step--)
             {
                 var j = i + step;
                 var direct = Vector3.Distance(points[i], points[j]);
                 if (lengths[step] > Reach || direct < WaypointTurns.LeastGroundStretch || lengths[step] - direct < Saving) continue;
                 if (!GentleJoin(kept ?? points, kept == null ? i : kept.Count - 1, -1, points[j])
                     || !GentleJoin(points, j, 1, points[i])) continue;
-                checks++;
-                if (!Clear(maps, points[i], points[j])) continue;
+                left--;
+                var previous = kept == null ? i - 1 : kept.Count - 2;
+                if (!Clear(maps, points[i], points[j], previous < 0 ? null : (kept ?? points)[previous],
+                    j + 1 < points.Count ? points[j + 1] : null)) continue;
                 if (kept == null)
                 {
                     kept = new List<Vector3>(points.Count);
-                    starts = [];
+                    starts = leg.ShortcutStarts == null ? [] : [.. leg.ShortcutStarts];
                     for (var k = 0; k <= i; k++) kept.Add(points[k]);
                 }
                 starts!.Add(kept.Count - 1);
@@ -89,20 +97,9 @@ internal static class WalkShortcuts
     {
         if (leg.ShortcutStarts == null) return offsets.Move(leg.Points, leg.Pinned);
         var moved = offsets.Move(leg.Points, TripLeg.NoPins);
-        if (JoinsFit(leg, moved) && LinesFit()) return moved;
+        if (JoinsFit(maps, leg, moved, cancel)) return moved;
         var fixedEnds = offsets.Move(leg.Points, leg.Pinned);
-        return JoinsFit(leg, fixedEnds) ? fixedEnds : leg.Points;
-
-        bool LinesFit()
-        {
-            foreach (var i in leg.ShortcutStarts)
-            {
-                cancel.ThrowIfCancellationRequested();
-                if (moved[i] == leg.Points[i] && moved[i + 1] == leg.Points[i + 1]) continue;
-                if (!Clear(maps, moved[i], moved[i + 1])) return false;
-            }
-            return true;
-        }
+        return JoinsFit(maps, leg, fixedEnds, cancel) ? fixedEnds : leg.Points;
     }
 
     // Round the joins last, while the temporary pins still identify them. The untrimmed part of the
@@ -121,13 +118,28 @@ internal static class WalkShortcuts
         }
     }
 
-    // A changed approach or neighbour can sharpen the turn even when both ends stayed put.
-    public static bool JoinsFit(TripLeg leg, IReadOnlyList<Vector3> points)
+    // Offsets and a new end spot can change the step beside a shortcut even when both ends stayed put.
+    public static bool JoinsFit(ITripMaps maps, TripLeg leg, IReadOnlyList<Vector3> points, CancellationToken cancel)
     {
         if (leg.ShortcutStarts == null) return true;
         foreach (var i in leg.ShortcutStarts)
+        {
+            cancel.ThrowIfCancellationRequested();
             if (!GentleJoin(points, i, -1, points[i + 1]) || !GentleJoin(points, i + 1, 1, points[i])) return false;
+            if (Changed(i) || Changed(i + 1))
+            {
+                if (!Clear(maps, points[i], points[i + 1], i == 0 ? null : points[i - 1],
+                    i + 2 < points.Count ? points[i + 2] : null)) return false;
+            }
+            else
+            {
+                if (i > 0 && Changed(i - 1) && !StepFits(maps, points[i], points[i - 1], entering: true)) return false;
+                if (i + 2 < points.Count && Changed(i + 2) && !StepFits(maps, points[i + 1], points[i + 2], entering: false)) return false;
+            }
+        }
         return true;
+
+        bool Changed(int at) => at >= leg.Points.Count || points[at] != leg.Points[at];
     }
 
     // Look outwards from either end. A short step into a sharp turn has no room for
@@ -142,7 +154,7 @@ internal static class WalkShortcuts
             || RiddenTurn.TurnAt(way[at], way[next], way[beyond]) <= RiddenTurn.SharpCorner;
     }
 
-    private static bool Clear(ITripMaps maps, Vector3 from, Vector3 to)
+    private static bool Clear(ITripMaps maps, Vector3 from, Vector3 to, Vector3? before, Vector3? after)
     {
         if (!maps.GroundTurnClear(from, to)) return false;
         // Check the whole line and both sides in case a post falls between width probes.
@@ -157,6 +169,8 @@ internal static class WalkShortcuts
         if (maps.WallDistance(from, clearance) is not { } start || maps.WallDistance(to, clearance) is not { } end) return false;
         if (start.Distance < clearance || end.Distance < clearance)
         {
+            if (before is { } p && !StepFits(maps, from, p, entering: true, start.Distance)) return false;
+            if (after is { } q && !StepFits(maps, to, q, entering: false, end.Distance)) return false;
             if (maps.GroundCurve([from, from + inset, to - inset, to], clearance) is not { } line) return false;
             if (start.Distance < clearance) a = line[1];
             if (end.Distance < clearance) b = line[2];
@@ -164,6 +178,17 @@ internal static class WalkShortcuts
         var side = SideRoom.LeftOf(along) * clearance;
         return WideEnough(maps, a, b, side, clearance)
             && EndClear(maps, from, a, side, arriving: false) && EndClear(maps, to, b, side, arriving: true);
+    }
+
+    // A tapered end can pin an entire short step against the map edge where the original bend
+    // would have moved away. Check its middle on its own floor, in walking order.
+    private static bool StepFits(ITripMaps maps, Vector3 join, Vector3 neighbour, bool entering, float? distance = null)
+    {
+        if (((join - neighbour) with { Y = 0 }).Length() > SideRoom.ProbeStep) return true;
+        var clearance = WallOffsets.LeastOffEdge(maps);
+        if ((distance ?? maps.WallDistance(join, clearance)?.Distance) >= clearance) return true;
+        var (start, end) = entering ? (neighbour, join) : (join, neighbour);
+        return maps.GroundCurve([start, (start + end) / 2, end], clearance) != null;
     }
 
     private static bool WideEnough(ITripMaps maps, Vector3 a, Vector3 b, Vector3 side, float clearance)

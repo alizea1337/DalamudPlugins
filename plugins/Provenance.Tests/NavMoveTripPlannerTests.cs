@@ -1927,11 +1927,13 @@ public class NavMoveTripPlannerTests
         else Assert.DoesNotContain(plan.Candidates, c => c.Kind == RouteKind.Links);
     }
 
-    [Fact]
-    public async Task AShorterWalkStillAllowsALiftAtTheEdgeOfTheLeeway()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AKnownLiftAtTheEdgeOfTheLeewayCanBeKeptWithOrWithoutAShortcut(bool shortcut)
     {
         var goal = new Vector3(0, 0, 6);
-        var maps = OpenDetour(goal);
+        var maps = shortcut ? OpenDetour(goal) : new FakeMaps();
         var times = new TripTimeModel { LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 6f } };
         var keep = new TripVariation(1) { Keep = RouteKind.Links };
         var plan = await TripPlanner.Plan(maps, Request(goal, mayMount: false), CancellationToken.None, [Lift(Vector3.Zero, goal)], keep, times);
@@ -1939,11 +1941,14 @@ public class NavMoveTripPlannerTests
         Assert.Equal(6f, plan.Seconds);
     }
 
-    [Fact]
-    public async Task ASlowRunStillSearchesForAFasterLiftWhenThePlanHasNoTimeLeft()
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.25f)] // The lift's 24.6 standard yalms cost more than even the original 24.5-yalm walk.
+    [InlineData(10f)]
+    public async Task ASlowRunStillSearchesForAFasterLiftWhenThePlanHasNoTimeLeft(float offset)
     {
         var goal = new Vector3(0, 0, 24);
-        var maps = OpenDetour(goal, offset: 10);
+        var maps = offset == 0 ? new FakeMaps() : OpenDetour(goal, offset);
         maps.TimeLeft = TimeSpan.Zero;
         var lift = Lift(new(0, 0, 1), new(0, 0, 23));
         var times = new TripTimeModel { RunSpeed = 5, LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 4.1f } };

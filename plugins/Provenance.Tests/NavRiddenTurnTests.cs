@@ -629,6 +629,43 @@ public class NavRiddenTurnTests
             }
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void TheMountStaysWithinTheCheckedMarginAtAShortcutBevel(bool exact, bool room)
+    {
+        foreach (var speed in new[] { 9f, 12f, 16f })
+        foreach (var reverse in new[] { false, true })
+        {
+            var (request, plan, _) = NavWalkShortcutTests.ShortcutBevel(exact, room, reverse, speed);
+            var leg = Assert.Single(plan.Legs);
+            Assert.Equal(4, leg.Points.Count);
+            var lines = Checked(leg);
+            foreach (var fps in new[] { 5, 6, 7, 8, 9, 10, 11, 12, 20, 30, 60, 120 })
+            {
+                var trip = new Trip(request, seed: 1, openAhead: null, exact: exact);
+                var rider = Ride(trip, plan, request, speed, fps);
+                Assert.Equal(TripPhase.Done, trip.Phase);
+                var stops = Stops(rider, request.To);
+                // Stops includes the first reduced step. At low FPS that can start a full stride
+                // before the bend, even on open ground. A blocked turn must still slow at the bend.
+                float ToBevel(Vector3 p) => MathF.Min(Vector3.Distance(p, leg.Points[1]), Vector3.Distance(p, leg.Points[2]));
+                if (room && fps >= 20) Assert.Empty(stops);
+                if (!room)
+                {
+                    Assert.NotEmpty(stops);
+                    Assert.Contains("ridden corner", trip.TakeCreepLine());
+                    Assert.Contains(rider.Frames, f => !f.Order.Underway() && ToBevel(f.At) < 1.2f);
+                }
+                Assert.All(stops, p => Assert.True(ToBevel(p) < MathF.Max(1.2f, speed / fps)));
+                var worst = Worst(rider, lines);
+                Assert.True(worst <= GroundSettings.Game.AgentRadius, $"{speed} y/s, {fps} fps, reverse {reverse}: {worst:0.000} outside the checked lines");
+            }
+        }
+    }
+
     [Fact]
     public void ABevelledCornerWithNoRoomShownIsNeverCutOnTheSafeCutAlone()
     {

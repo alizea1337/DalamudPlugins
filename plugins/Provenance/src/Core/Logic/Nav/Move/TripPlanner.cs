@@ -972,11 +972,13 @@ public static class TripPlanner
         if (onFoot) primary ??= PrimaryWalk();
         // Price the walk that will be taken. Secondary ways retain their via point and link walks
         // their exact approaches, so neither can assume these savings. Keep costs for forced detours.
-        var walkCost = routingCost;
-        if (links is { Count: > 0 } && primary?.Legs is [{ ShortcutStarts: not null } cut])
+        var walkCost = primary?.Legs is [{ ShortcutStarts: not null } cut] ? cut.Length : routingCost;
+        if (links is { Count: > 0 } && primary != null && !crossesRepeatedSpot)
         {
-            // Link costs use the map's standard run speed. A slower runner can still save time on a lift.
-            walkCost = MathF.Max(cut.Length, model.Estimate(primary, r).Seconds * NavFilter.RunSpeed);
+            // This bounds the search, not the score. A slow run or mounting can take longer than
+            // even the original detour at the map's standard speed. A quicker lift must still be tried.
+            var timed = model.Estimate(primary, r).Seconds * NavFilter.RunSpeed + primary.StuckYalms;
+            walkCost = MathF.Max(walkCost, timed);
         }
 
         // On the ground: a link may be the only way, the way round a spot the walk failed at again and again, quicker than
@@ -988,7 +990,7 @@ public static class TripPlanner
         // (it may be drawn).
         var viaLinks = false;
         var required = !onFoot || crossesRepeatedSpot;
-        // A way over links dearer than the walk by more than the leeway can never be drawn: the search stops there.
+        // RouteChoice can keep or draw a link exactly at the limit, even on a walk without shortcuts.
         var ceiling = walkCost + LeewayYalms(walkCost);
         if (links is { Count: > 0 } && Cheapest(links, linkCost) is var cheapest && (required || cheapest <= ceiling))
         {

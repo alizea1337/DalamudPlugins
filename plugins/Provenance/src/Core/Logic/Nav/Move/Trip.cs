@@ -1367,8 +1367,13 @@ public sealed partial class Trip
             var shortCorner = f.Next < f.Points.Count - 1
                 && (stride > gap + CreepCorridor && f.TurnAt(f.Next) > RiddenTurn.SharpCorner
                     || stride > f.Reach && stride + f.Reach >= gap && f.TurnAt(f.Next) > RiddenTurn.SharpestCurved);
+            // A full step can clear both bends before either is seen. Use the bounded short step
+            // through the bevel, even when the mount has just begun turning at the first bend.
+            var approachBevel = curve == null && !standingPinned && !afterHitch && stride > gap + CreepCorridor
+                && (ContinuesSharpTurn(f.Points, f.Next, legs[leg].Pinned)
+                    || RiddenTurn.CornerAt(f.Points, f.Next, legs[leg].Pinned) is { Turn: > RiddenTurn.SharpCorner } sharp && sharp.Last > f.Next);
             var correctSpot = ReturningToSpot(f, s.Position, gap);
-            if (curve == null && !turningStanding && (shortCorner || correctSpot))
+            if (approachBevel || curve == null && !turningStanding && (shortCorner || correctSpot))
             {
                 // At 5 fps the last two yalms can take longer than a second at reduced input.
                 if (double.IsNaN(shortStepSince) || shortStepCorner != f.Next || gap <= shortStepGap - .1f)
@@ -1498,7 +1503,7 @@ public sealed partial class Trip
         if (turningStanding) return;
         var pins = legs[leg].Pinned;
         // A sharp corner passed at its point (not turned in for): turned standing there.
-        if (f.Next != cornerBefore && PassedTurn(f.Points, cornerBefore, pins) > RiddenTurn.SharpCorner)
+        if (f.Next != cornerBefore && SharpTurnAt(f.Points, cornerBefore, pins))
         {
             curve = null;
             turningStanding = true;
@@ -1507,6 +1512,8 @@ public sealed partial class Trip
         }
         if (curve != null) return;
         if (RiddenTurn.CornerAt(f.Points, f.Next, pins) is not { Turn: > RiddenTurn.SharpCorner and <= RiddenTurn.SharpestCurved } k) return;
+        // A step longer than the approach and its margin can jump across a bevel before the turn starts.
+        if (k.First != k.Last && rideSpeed * FrameSoFar(s) > f.Reach + CreepCorridor) return;
         var away = Across(s.Position, k.Apex);
         var halfStep = rideSpeed * (float)Math.Max(FrameSoFar(s), 1 / 60.0) / 2;
         var (most, room) = TurnMost(f, s, k);
@@ -1541,14 +1548,19 @@ public sealed partial class Trip
     }
 
     /// <summary>
-    /// How sharply the way turns at a corner just passed: a pinned corner on its own (passed exactly), any other as the turn-in judges it
-    /// (<see cref="RiddenTurn.CornerAt"/>, never joined across a pinned corner).
+    /// A sharp turn passed at its points needs a standing turn at both ends of a bevel. Its last bend alone may be gentle,
+    /// but the mount has only just turned at the first and cannot swing wide on the way out. Never join across a pin.
     /// </summary>
-    private static float PassedTurn(IReadOnlyList<Vector3> points, int c, IReadOnlySet<int> pins)
+    private static bool SharpTurnAt(IReadOnlyList<Vector3> points, int c, IReadOnlySet<int> pins)
     {
-        if (c <= 0 || c >= points.Count - 1) return 0;
-        return pins.Contains(c) ? RiddenTurn.TurnAt(points[c - 1], points[c], points[c + 1]) : RiddenTurn.CornerAt(points, c, pins)?.Turn ?? 0;
+        if (c <= 0 || c >= points.Count - 1) return false;
+        if (pins.Contains(c)) return RiddenTurn.TurnAt(points[c - 1], points[c], points[c + 1]) > RiddenTurn.SharpCorner;
+        return RiddenTurn.CornerAt(points, c, pins) is { Turn: > RiddenTurn.SharpCorner }
+            || ContinuesSharpTurn(points, c, pins);
     }
+
+    private static bool ContinuesSharpTurn(IReadOnlyList<Vector3> points, int c, IReadOnlySet<int> pins)
+        => RiddenTurn.CornerAt(points, c - 1, pins) is { Turn: > RiddenTurn.SharpCorner } previous && previous.Last >= c;
 
     /// <summary>The turn at a corner starts on its curve: its corners (a bevelled corner has several) are left behind.</summary>
     private void Turn(PathFollower f, TurnCorner k, RiddenCurve on)
@@ -1666,7 +1678,11 @@ public sealed partial class Trip
 
         if (!path.Flying && turningStanding)
         {
-            var on = WayOnAhead(path, s.Position) ?? wanted;
+            // At a bevel the mount can still be beside the first bend. Pull it onto the exit within one
+            // reach diameter or one long stride, then aim down the rest of the stretch.
+            var joined = ContinuesSharpTurn(path.Points, path.Next - 1, legs[leg].Pinned);
+            var pull = joined ? MathF.Max(2 * path.Reach, rideSpeed * dt) : WayPull;
+            var on = WayOnAhead(path, s.Position, pull) ?? wanted;
             if (standingPinned)
             {
                 // A pinned corner (a crossing's run-up, a lift's lead-in, a walk-over) is a narrow exact spot: no creep, which would carry
@@ -1694,6 +1710,7 @@ public sealed partial class Trip
             // would carry it further out.
             // A creep can also end at the clearance limit before the mount faces the exit.
             // Resume on the checked segment rather than carrying the old heading into the wall.
+            if (joined && !afterHitch && rideSpeed * dt > path.Reach) wanted = on;
             steering.Reset(afterHitch ? wanted : on);
             turningStanding = standingPinned = afterHitch = false;
             creepSince = double.NaN;
@@ -1745,14 +1762,14 @@ public sealed partial class Trip
         return best == float.MaxValue ? 0 : best;
     }
 
-    private static float? WayOnAhead(PathFollower f, Vector3 at)
+    private static float? WayOnAhead(PathFollower f, Vector3 at, float pull)
     {
         if (f.Next <= 0 || f.Next >= f.Points.Count) return null;
         var (from, to) = (f.Points[f.Next - 1], f.Points[f.Next]);
         var way = Flat(to - from);
         if (way.LengthSquared() < 1e-6f) return null;
         var d = Vector3.Normalize(way);
-        var ahead = MathF.Max(Vector3.Dot(Flat(at - from), d), 0) + WayPull;
+        var ahead = MathF.Max(Vector3.Dot(Flat(at - from), d), 0) + pull;
         return ahead >= way.Length() ? null : Heading.Of(from + d * ahead - at);
     }
 

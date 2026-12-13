@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Threading;
+using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Move;
@@ -16,12 +17,8 @@ public class NavWalkShortcutTests
     private static Vector3 Heading(float degrees) =>
         new(MathF.Sin(degrees * MathF.PI / 180), 0, MathF.Cos(degrees * MathF.PI / 180));
 
-    [Theory]
-    [InlineData(true, true, false)]
-    [InlineData(false, true, true)]
-    [InlineData(true, false, true)]
-    [InlineData(false, false, false)]
-    public void TheMountChecksTheWholeBevelAtEitherEndOfAShortcut(bool exact, bool room, bool reverse)
+    internal static (TripRequest Request, TripPlan Plan, bool CheckedCurve) ShortcutBevel(bool exact, bool room, bool reverse,
+        float speed = TripTimeModel.StartingRideSpeed)
     {
         var join = new Vector3(0, 0, 15);
         var bevel = join + Heading(38) * 0.5f;
@@ -36,7 +33,19 @@ public class NavWalkShortcutTests
             Fits = _ => { checkedCurve = true; return room; },
         };
         var request = OnFoot(around[0], around[^1]) with { MayMount = true, Mounted = true };
-        var leg = Assert.Single(Plan(maps, request, new TripVariation(1, exact)).Legs);
+        var plan = Plan(maps, request, new TripVariation(1, exact), new TripTimeModel { RideSpeed = speed });
+        return (request, plan, checkedCurve);
+    }
+
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    public void TheMountChecksTheWholeBevelAtEitherEndOfAShortcut(bool exact, bool room, bool reverse)
+    {
+        var (_, plan, checkedCurve) = ShortcutBevel(exact, room, reverse);
+        var leg = Assert.Single(plan.Legs);
         Assert.Equal(4, leg.Points.Count);
         var turn = RiddenTurn.CornerAt(leg.Points, 1, leg.Pinned);
         Assert.NotNull(turn);
@@ -78,18 +87,22 @@ public class NavWalkShortcutTests
         Assert.Equal([around[0], join, around[^1]], Walk(Plan(maps, request, trip)));
     }
 
-    [Fact]
-    public void TheJoinStillRoundsAfterAnEarlierArcAddsPoints()
+    [Theory]
+    [InlineData(true, 12f)]
+    [InlineData(false, 60f)]
+    public void TheJoinStillRoundsAfterAnEarlierArcOrBowAddsPoints(bool exact, float approach)
     {
         var join = new Vector3(0, 0, 15);
-        Vector3[] around = [new(-12, 0, -14), new(0, 0, -14), Vector3.Zero, new(5, 0, 5), new(5, 0, 10), join, join + Heading(35) * 12];
+        Vector3[] around = [new(-approach, 0, -14), new(0, 0, -14), Vector3.Zero, new(5, 0, 5), new(5, 0, 10), join, join + Heading(35) * 12];
         var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
         {
             Walls = [around[3]],
             Clear = (a, b) => !(around.Contains(a) && around.Contains(b)) || (a == Vector3.Zero && b == join),
         };
         var request = OnFoot(around[0], around[^1]) with { MayMount = true, Mounted = true };
-        var way = Walk(Plan(maps, request, TripVariation.ExactMode));
+        var way = Walk(Plan(maps, request, new TripVariation(1, exact)));
+        // The middle of the long approach bows well before the first corner arc.
+        if (!exact) Assert.Contains(way, p => p.X < -20 && MathF.Abs(p.Z + 14) > 0.5f);
         Assert.True(way.Count(p => p.Z < 0) > 2);
         Assert.DoesNotContain(around[1], way);
         Assert.DoesNotContain(around[3], way);
@@ -286,6 +299,34 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
+    [InlineData(true, 0.8f)]
+    [InlineData(false, 0.8f)]
+    [InlineData(true, 2.8f)]
+    [InlineData(false, 2.8f)]
+    public void AShortcutAtAWallLeavesRoomOnTheShortStepBesideIt(bool reverse, float length)
+    {
+        // The direct line and both its sides fit, but the next step would follow the map edge.
+        var join = new Vector3(0, 0, 15);
+        var next = join + Heading(10) * length;
+        Vector3[] around = [Vector3.Zero, new(5, 0, 5), new(5, 0, 10), join, next, next + Heading(25) * 10];
+        if (reverse) Array.Reverse(around);
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, around))
+        {
+            Walls = [join, (join + next) / 2, next],
+            Clear = (a, b) => !(around.Contains(a) && around.Contains(b))
+                || (a == Vector3.Zero && b == join) || (a == join && b == Vector3.Zero),
+        };
+        var request = OnFoot(around[0], around[^1]);
+        var way = Walk(Plan(maps, request, TripVariation.ExactMode));
+        Assert.Contains(way, p => p.X > 4 && p.Z <= 11);
+
+        // Same angles and distances with space off the wall.
+        maps.Walls = [join, next];
+        var open = Walk(Plan(maps, request, TripVariation.ExactMode));
+        Assert.DoesNotContain(open, p => p.X > 4 && p.Z <= 11);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AShortcutMustNotTurnAShortStepIntoASharpBendAtEitherEnd(bool reverse)
@@ -342,6 +383,45 @@ public class NavWalkShortcutTests
         Assert.Equal(accepted ? spot : (Vector3?)null, plan.EndSpot);
         Assert.Equal(around[^2], rejoin);
         Assert.Equal([around[0], around[^2], accepted ? spot : around[^1]], Walk(plan));
+    }
+
+    [Fact]
+    public async Task AVariedStopMustLeaveRoomOnTheNewStepOutOfTheShortcut()
+    {
+        var join = new Vector3(0, 0, 15);
+        var goal = new Vector3(0, 0, 18);
+        var spot = new Vector3(0, 0, 16.5f);
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, [join, spot])) { Walls = [join] };
+        var request = OnFoot(Vector3.Zero, goal) with { VariedEnd = true, Range = 2.5f };
+        var variation = new TripVariation(1) { EndSpot = spot };
+        var plain = PlainWalk([Vector3.Zero, new(5, 0, 5), new(5, 0, 10), join, goal]);
+        var plan = WalkShortcuts.Apply(maps, plain, RouteKind.Ground, true, variation, default);
+        Assert.Equal(spot, (await EndSpot.Place(maps, request, plan, variation, default)).EndSpot);
+        maps.Walls = [join, (join + spot) / 2];
+        var blocked = await EndSpot.Place(maps, request, plan, variation, default);
+        Assert.Null(blocked.EndSpot);
+        Assert.Equal([Vector3.Zero, join, goal], Walk(blocked));
+    }
+
+    [Fact]
+    public void AnOffsetOnTheNeighbourMustLeaveRoomOnTheStepOutOfTheShortcut()
+    {
+        var join = new Vector3(0, 0, 15);
+        var next = new Vector3(0, 0, 18);
+        var plan = PlainWalk([Vector3.Zero, new(5, 0, 5), new(5, 0, 10), join, next, next + Heading(25) * 10]);
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, plan.Legs[0].Points))
+        {
+            Walls = [join, next],
+            Clear = (a, b) => a != Vector3.Zero || b == join,
+        };
+        var variation = new TripVariation(1);
+        var leg = Assert.Single(WalkShortcuts.Apply(maps, plan, RouteKind.Ground, false, variation, default).Legs);
+        Assert.Equal(4, leg.Points.Count);
+        var open = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps, variation), default);
+        Assert.NotEqual(next, open[2]);
+        maps.Walls = [join, next, (join + open[2]) / 2];
+        var blocked = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps, variation), default);
+        Assert.Equal(next, blocked[2]);
     }
 
     [Fact]
