@@ -401,8 +401,7 @@ public sealed class TripDriver
     {
         if (current.ZoneSnagAt is not { } at || !RecentSnag(at, now)) return false;
         foreach (var leg in plan.Legs)
-            if (leg.ShortcutLines is { Count: > 0 } || leg.ShortcutBends.Count > 0 || leg.ShortcutStarts is { Count: > 0 })
-                return true;
+            if (leg.HasShortcut) return true;
         return false;
     }
 

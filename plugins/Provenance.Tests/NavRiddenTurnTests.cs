@@ -1221,8 +1221,10 @@ public class NavRiddenTurnTests
         Assert.True(trip.Variation.SkipShortcuts);
     }
 
-    [Fact]
-    public void LearningTheCharacterAfterDepartureDoesNotSpendThisRidesDetour()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    public void LearningTheCharacterAfterDepartureReplacesTheShortcutWithoutStartingAnotherMinute(int frames)
     {
         var (driver, _, now, first) = DriverAtBlockedBend();
         driver.Stop(null, now);
@@ -1231,19 +1233,29 @@ public class NavRiddenTurnTests
         Assert.True(driver.NeedsCharacter);
         driver.Planned(plan, now + 1);
         Assert.False(driver.Trip!.Variation.SkipShortcuts);
-        driver.ResolveCharacter(1, 133, now + 1);
+        for (var i = 0; i < frames; i++)
+        {
+            var step = new TripSense(now + 1 + i / 30d, new(0, 0, i * 16f / 30), 0, true, false, false, false);
+            Assert.Null(driver.Tick(new NavWorld(step, 133)).Plan);
+        }
+        driver.ResolveCharacter(1, 133, now + 1 + frames / 30d);
         Assert.False(driver.NeedsCharacter);
         Assert.True(driver.Trip.Variation.SkipShortcuts);
-        // This leg was planned before the character was known and still contains the bend.
-        for (var i = 0; i < 6 * 30; i++)
-        {
-            var sense = new TripSense(now + 1 + i / 30d, new(0, 0, MathF.Min(i * 16f / 30, 13)), 0, true, false, false, false);
-            if (driver.Tick(new NavWorld(sense, 133)).Plan == null) continue;
-            driver.Trip!.ReleaseQuery(first + 65);
-            Assert.True(driver.Trip.Variation.SkipShortcuts);
-            return;
-        }
-        Assert.Fail("The new obstruction did not get its own detour.");
+        var here = new Vector3(0, 0, frames * 16f / 30);
+        var sense = new TripSense(now + 1 + frames / 30d, here, 0, true, false, false, false);
+        var order = driver.Tick(new NavWorld(sense, 133));
+        Assert.False(order.Move);
+        Assert.Equal(here, order.Plan!.From);
+        Assert.Equal(request.To, order.Plan.To);
+        Assert.False(driver.Trip.HasOwnSnag);
+        Assert.Null(driver.Tick(new NavWorld(sense with { Time = sense.Time + .1 }, 133)).Plan);
+        var query = driver.Trip.ReleaseQuery(sense.Time + .2);
+        Assert.True(driver.Trip.Variation.SkipShortcuts);
+        var safe = new TripPlan([new TripLeg(LegKind.Walk, [here, request.To])], false, "", null);
+        Assert.True(driver.PlannedFor(query, safe, RoutePlanWindow.ForTrip(driver.Trip, sense.Time), sense.Time + .3, out _, inAir: false));
+        Assert.Equal(TripPhase.Walk, driver.Trip.Phase);
+        driver.Trip.ReleaseQuery(first + 61);
+        Assert.False(driver.Trip.Variation.SkipShortcuts);
     }
 
     private static (TripDriver Driver, TripRequest Request, double Now, double SnagAt) DriverAtBlockedBend(

@@ -1481,6 +1481,15 @@ public sealed partial class Trip
             return TripOrder.Still();
         }
 
+        // The character may have become known after this route was installed.
+        // Leave any automatic pad or landing above to finish first.
+        if (ZoneSnagAt is { } at && !f.Flying && legs[leg].HasShortcut && TripDriver.RecentSnag(at, s.Time)
+            && !LeavingLedge && s.MoveState == 0 && !s.Flying && !s.Diving)
+        {
+            Enter(TripPhase.Replanning, s.Time);
+            return Replanning(s);
+        }
+
         var guard = f.Flying ? airGuard : groundGuard;
         // A corner just passed on foot: a sharp one earns a short pause.
         if (f.Next != cornerBefore && !f.Flying && !s.Mounted && f.TurnAt(cornerBefore) > SharpCorner)

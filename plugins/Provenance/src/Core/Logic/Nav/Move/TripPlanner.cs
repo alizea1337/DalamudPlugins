@@ -302,6 +302,8 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     /// <summary>After shaping, the second and later bends of each sharp ridden turn that includes a shortcut join.</summary>
     internal IReadOnlySet<int> ShortcutBends { get; init; } = NoPins;
 
+    internal bool HasShortcut => ShortcutLines is { Count: > 0 } || ShortcutBends.Count > 0 || ShortcutStarts is { Count: > 0 };
+
     /// <summary>Time allowed for braking and turning at tight joins in the scored ride.</summary>
     internal float ShortcutTurnSeconds { get; init; }
 
