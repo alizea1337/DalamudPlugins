@@ -73,6 +73,13 @@ internal sealed unsafe class Hunter
     public string? Failure { get; private set; }
     /// <summary>Only check for missing credit after the game has had time to publish a kill.</summary>
     public int? SettledFights => step == Step.Loot ? null : kills;
+    public bool EngagedLogTarget => engagement.LogTarget;
+
+    public void ResumeTravelAfterScene(DateTime start, DateTime now)
+    {
+        if (step == Step.Travel) travel.ResumeAfterScene(start, now);
+    }
+
     /// <summary>The drop the failure belongs to (its monster couldn't be found); empty when it is the whole hunt's.</summary>
     public IReadOnlyCollection<uint> FailedItems { get; private set; } = [];
     public string UnconfirmedReason => calm.UnconfirmedReason;

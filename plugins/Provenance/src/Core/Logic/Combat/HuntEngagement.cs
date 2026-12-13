@@ -15,20 +15,20 @@ internal sealed class HuntEngagement
 
     public ulong Target { get; private set; }
     private DateTime started;
-    private bool logTarget;
+    public bool LogTarget { get; private set; }
 
     public bool Defending { get; set; }
 
     // Eligibility belongs to the selected enemy. An unrelated attacker, a lost target or a monster
     // someone else killed before our first strike tells us nothing about Hunting Log credit.
-    public bool CountLogFight(bool struck, bool deathSeen) => logTarget && struck && deathSeen;
+    public bool CountLogFight(bool struck, bool deathSeen) => LogTarget && struck && deathSeen;
 
     public bool Select(ulong target, bool defend, DateTime now, bool eligible = false)
     {
         Defending = defend;
         if (target == Target) return false;
         Target = target;
-        logTarget = eligible;
+        LogTarget = eligible;
         started = now;
         return true;
     }
@@ -42,7 +42,7 @@ internal sealed class HuntEngagement
     public void Clear()
     {
         Target = 0;
-        logTarget = false;
+        LogTarget = false;
         Defending = false;
     }
 

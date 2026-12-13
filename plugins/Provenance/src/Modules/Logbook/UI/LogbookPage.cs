@@ -136,7 +136,8 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         {
             using (Ui.F.Strong.Push())
                 Ui.Wrapped(L($"Rank {rank + 1} of {view.Book.Ranks} · Kills left: {view.Open.Sum(m => m.Remaining)}"));
-            Ui.Wrapped(L("Travel to the area and fight yourself, or choose Hunt to let Provenance finish one target."), Palette.TextMuted);
+            if (view.Job != 0 && view.Open.Any(m => m.Target.Areas.Any(area => area.CanHunt(rank, view.Level))))
+                Ui.Wrapped(L($"Travel to the area and fight yourself, or choose \"{HuntButton(view)}\" to let Provenance finish one target."), Palette.TextMuted);
         }
         Ui.EndCard();
         if (view.Open.Count == 0) return;
@@ -151,6 +152,8 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             Ui.EndCard();
         }
     }
+
+    private static string HuntButton(HuntingView view) => L($"Hunt as {ClassJobs.Abbreviation(view.Job)}");
 
     private void DrawHuntingTarget(HuntingView view, HuntingMark mark, HuntingArea area)
     {
@@ -176,7 +179,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         if (Ui.Button(visit, Ui.Kind.Secondary, FontAwesomeIcon.MapMarkerAlt, enabled: free, id: id))
             SetOut(false);
         if (why != null) return;
-        var fight = L($"Hunt as {ClassJobs.Abbreviation(view.Job)}");
+        var fight = HuntButton(view);
         if (Ui.ButtonWidth(visit, FontAwesomeIcon.MapMarkerAlt) + Ui.ButtonWidth(fight) + 8 * Ui.S <= Ui.CardInnerWidth)
             ImGui.SameLine(0, 8 * Ui.S);
         if (Ui.Button(fight, Ui.Kind.Ghost, enabled: free,

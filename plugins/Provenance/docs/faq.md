@@ -457,9 +457,11 @@ Company log uses your current combat job or the one you picked in Settings.
 
 **Take me there** travels to the area and leaves the fight to you. **Hunt as…** can change gearsets,
 travel and fight for that target only. It needs a known open-world sighting, a job at least two levels
-above the highest sighting there and level 10, 20, 30 or 40 for class ranks 2 to 5. The trip stops
-after two fights without credit, six minutes without progress or ten minutes in one attempt. Drops
-do not count. Dungeon targets, FATE sightings and uncertain locations are left to you.
+above the highest sighting there and level 10, 20, 30 or 40 for class ranks 2 to 5. Each attempt lasts
+at most ten minutes, including travel. Once the first fight with an eligible target starts, the hunt
+stops after six minutes without progress or two eligible kills without credit. If the game stops showing
+the count, Provenance waits up to five seconds for it to return. Drops do not count. Dungeon targets,
+FATE sightings and uncertain locations are left to you.
 
 ### Does Logbook craft one recipe at a time?
 

@@ -23,6 +23,13 @@ internal sealed class TravelLeg(ulong? request = null)
 
     public void ResetIdle() => movementIdle = retryIdle = null;
 
+    public static (DateTime Step, DateTime Walk) ResumeDeadlines(DateTime step, DateTime walk, bool arriving,
+        DateTime start, DateTime now)
+    {
+        var delay = now > start ? now - start : TimeSpan.Zero;
+        return (!arriving && step > start ? step + delay : step, walk > start ? walk + delay : walk);
+    }
+
     private void BeginPlanning()
     {
         // Keep the reissue allowance if this query fails. Steering gets a fresh allowance when a route is accepted.

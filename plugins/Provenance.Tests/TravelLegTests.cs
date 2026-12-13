@@ -10,6 +10,18 @@ namespace Provenance.Tests;
 public class TravelLegTests
 {
     [Fact]
+    public void AScenePreservesTheRemainingTripTimeButDoesNotExtendATeleportAlreadySent()
+    {
+        var start = DateTime.UnixEpoch;
+        var resume = start.AddMinutes(2);
+        var step = start.AddSeconds(12);
+        var walk = start.AddMinutes(1);
+        Assert.Equal((resume.AddSeconds(12), resume.AddMinutes(1)), TravelLeg.ResumeDeadlines(step, walk, false, start, resume));
+        Assert.Equal((step, resume.AddMinutes(1)), TravelLeg.ResumeDeadlines(step, walk, true, start, resume));
+        Assert.Equal((start, start), TravelLeg.ResumeDeadlines(start, start, false, start, resume));
+    }
+
+    [Fact]
     public void AlternateLaunchWalkAllowsSixSecondsButEndsAsSoonAsNavigationStops()
     {
         var start = DateTime.UnixEpoch;

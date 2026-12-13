@@ -83,24 +83,35 @@ internal sealed record HuntingSlot(HuntingBook Book, int Rank, byte[] Counts)
             .Where(x => x.Kills < x.Target.Needed).Select(x => new HuntingMark(x.Target, x.Kills!.Value)).ToArray();
 }
 
-internal enum HuntingState { Working, Credited, Unread, Stalled }
+internal enum HuntingState { Working, Credited, Unread, Unavailable, Stalled }
 
 /// <summary>Count only progress in the selected slot. Two fights without credit or six minutes without progress end it.</summary>
-internal sealed class HuntingCredit(int initial, int needed, DateTimeOffset started)
+internal sealed class HuntingCredit(int initial, int needed)
 {
-    private int last = initial, atLastCredit;
-    private DateTimeOffset changed = started;
+    public int Count { get; private set; } = initial;
+    private int? atLastCredit = 0;
+    private DateTimeOffset? unreadSince;
+    private DateTimeOffset? changed;
 
-    public HuntingState Check(int? kills, int fights, DateTimeOffset now)
+    public HuntingState Check(int? kills, int? fights, DateTimeOffset now, bool engaged = false)
     {
-        if (kills == null || kills < last || kills > needed) return HuntingState.Unread;
-        if (kills == needed) return HuntingState.Credited;
-        if (kills > last)
+        // Gear, travel and unrelated attackers use only the overall trip deadline.
+        if (engaged || fights > 0) changed ??= now;
+        if (kills == null || kills < Count || kills > needed)
         {
-            last = kills.Value;
-            atLastCredit = fights;
-            changed = now;
+            unreadSince ??= now;
+            return now - unreadSince >= TimeSpan.FromSeconds(5) ? HuntingState.Unavailable : HuntingState.Unread;
         }
+        unreadSince = null;
+        if (kills > Count)
+        {
+            Count = kills.Value;
+            atLastCredit = fights;
+            if (changed.HasValue) changed = now;
+        }
+        if (Count == needed) return HuntingState.Credited;
+        if (fights == null) return HuntingState.Working; // Travel only, or waiting for the last fight to settle.
+        atLastCredit ??= fights;
         return fights - atLastCredit >= 2 || now - changed >= TimeSpan.FromMinutes(6)
             ? HuntingState.Stalled : HuntingState.Working;
     }

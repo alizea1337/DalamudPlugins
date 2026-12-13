@@ -143,7 +143,7 @@ public sealed class HuntingLogTests
     public void DefendingOnTheWayDoesNotConsumeTheTwoFightsWithoutCredit()
     {
         var now = DateTimeOffset.UnixEpoch;
-        var guard = new HuntingCredit(0, 3, now);
+        var guard = new HuntingCredit(0, 3);
         var engagement = new HuntEngagement();
         var fights = 0;
         HuntingState Defend(ulong id, bool eligible)
@@ -179,10 +179,45 @@ public sealed class HuntingLogTests
     }
 
     [Fact]
+    public void MissingOrRegressingCountsHaveOneFiveSecondGraceUntilAValidRead()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var guard = new HuntingCredit(1, 3);
+        Assert.Equal(HuntingState.Unread, guard.Check(null, 0, now));
+        Assert.Equal(HuntingState.Working, guard.Check(2, 1, now.AddSeconds(4)));
+        Assert.Equal(HuntingState.Unread, guard.Check(1, 1, now.AddSeconds(5)));
+        Assert.Equal(HuntingState.Unread, guard.Check(null, 1, now.AddSeconds(9)));
+        Assert.Equal(HuntingState.Unavailable, guard.Check(1, 1, now.AddSeconds(10)));
+    }
+
+    [Fact]
+    public void TravelAndUnrelatedFightsDoNotStartTheMissingCreditClock()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var guard = new HuntingCredit(0, 3);
+        Assert.Equal(HuntingState.Working, guard.Check(0, 0, now.AddMinutes(6)));
+        var engaged = now.AddMinutes(7);
+        Assert.Equal(HuntingState.Working, guard.Check(0, 0, engaged, engaged: true));
+        Assert.Equal(HuntingState.Working, guard.Check(0, 0, engaged.AddSeconds(359)));
+        Assert.Equal(HuntingState.Stalled, guard.Check(0, 0, engaged.AddMinutes(6)));
+    }
+
+    [Fact]
+    public void CreditDuringLootAppliesToTheFightThatJustFinished()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var guard = new HuntingCredit(0, 3);
+        Assert.Equal(HuntingState.Working, guard.Check(1, null, now));
+        Assert.Equal(HuntingState.Working, guard.Check(1, 1, now));
+        Assert.Equal(HuntingState.Working, guard.Check(1, 2, now));
+        Assert.Equal(HuntingState.Stalled, guard.Check(1, 3, now));
+    }
+
+    [Fact]
     public void NoKillCreditStopsTheSelectedTargetAndGenuineCreditResetsTheLimit()
     {
         var now = DateTimeOffset.UtcNow;
-        var guard = new HuntingCredit(1, 5, now);
+        var guard = new HuntingCredit(1, 5);
         Assert.Equal(HuntingState.Working, guard.Check(1, 1, now));
         Assert.Equal(HuntingState.Working, guard.Check(2, 2, now));
         Assert.Equal(HuntingState.Working, guard.Check(2, 3, now));

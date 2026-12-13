@@ -5,6 +5,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Combat;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Workers;
 using Provenance.Core.Workers.Combat;
@@ -32,7 +33,7 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
     private Travel? travel;
     private HuntingCredit? credit;
     private DateTimeOffset deadline;
-    private int count;
+    private DateTime? sceneSince;
 
     public IReadOnlyList<HuntingView> Views { get; private set; } = [];
     public int CurrentSlot { get; private set; }
@@ -116,12 +117,13 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
     {
         Failure = null;
         Finished = false;
-        if (Blocker(out count) is { } reason) { Fail(reason); return; }
+        if (Blocker(out var count) is { } reason) { Fail(reason); return; }
         var mark = target!;
         var place = area!;
         var rank = picked!.Rank!.Value;
         var now = DateTimeOffset.UtcNow;
         deadline = now.AddMinutes(10);
+        credit = new(count, mark.Needed);
         if (!hunt)
         {
             travel = new Travel { GiveUpOnMapAnswer = true, AllowRecoveryTeleport = false };
@@ -129,8 +131,7 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
             Status = travel.Status;
             return;
         }
-        credit = new(count, mark.Needed, now);
-        hunter = new Hunter(core, (line, _) => DebugLog.Write(LogbookRun.Key, line), _ => count,
+        hunter = new Hunter(core, (line, _) => DebugLog.Write(LogbookRun.Key, line), _ => credit.Count,
             npc => HuntingReader.Eligible(npc, place, rank, mark.Npc, entry.JobId));
         MobSpot spawn = new(mark.Npc, mark.Name, place.Territory, place.Position, 24, place.Level);
         hunter.Begin([new(mark.Npc, new(count, mark.Needed - count), [spawn])], entry.JobId);
@@ -142,15 +143,18 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         if (Finished) return;
         var now = DateTimeOffset.UtcNow;
         if (now >= deadline) { Fail(L("The Hunting Log trip took too long.")); return; }
-        if (ReadCount() is not { } latest || latest < count)
+        var state = credit!.Check(ReadCount(), hunter?.SettledFights, now, hunter?.EngagedLogTarget == true);
+        if (state == HuntingState.Unavailable) { Fail(L("Could not read the Hunting Log. Check it in game.")); return; }
+        if (Scene.Busy) sceneSince ??= now.UtcDateTime;
+        else if (sceneSince is { } start)
         {
-            Fail(L("Check the Hunting Log before setting out."));
-            return;
+            travel?.ResumeAfterScene(start, now.UtcDateTime);
+            hunter?.ResumeTravelAfterScene(start, now.UtcDateTime);
+            sceneSince = null;
         }
-        count = latest;
-        if (Scene.Busy)
+        if (state == HuntingState.Unread || sceneSince.HasValue)
         {
-            if (hunter?.CheckDeadline() == true && hunter.Failure is { } blocked) Fail(blocked);
+            if (hunter?.CheckDeadline(CalmInterruption.Unobserved) == true && hunter.Failure is { } blocked) Fail(blocked);
             return;
         }
         if (travel != null)
@@ -161,18 +165,18 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
             if (travel.Current == Travel.State.Failed) Fail(travel.Failure ?? L("Could not reach the hunting area."));
             return;
         }
-        if (hunter!.SettledFights is { } fights && credit!.Check(count, fights, now) == HuntingState.Stalled)
+        if (state == HuntingState.Stalled)
         {
             Fail(L("The kill count stopped changing. Check your Hunting Log."));
             return;
         }
-        hunter.Tick();
+        hunter!.Tick();
         Status = hunter.Status;
         if (hunter.Failure is { } why) Fail(why);
         else if (hunter.Finished || hunter.IsPaused)
         {
             Finished = true;
-            if (count >= target!.Needed) Status = L("This target is complete.");
+            if (credit.Count >= target!.Needed) Status = L("This target is complete.");
         }
     }
 
@@ -195,6 +199,7 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         travel = null;
         hunter = null;
         credit = null;
+        sceneSince = null;
         nextRead = default;
     }
 

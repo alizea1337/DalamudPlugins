@@ -468,6 +468,16 @@ internal sealed unsafe partial class Travel
         Enter(State.ToCrystal, 120);
     }
 
+    // Only for callers with their own hard deadline. An outstanding teleport still runs on real time.
+    public void ResumeAfterScene(DateTime start, DateTime now)
+    {
+        if (Done || Current == State.Idle) return;
+        (deadline, walkDeadline) = TravelLeg.ResumeDeadlines(deadline, walkDeadline, Current == State.Arriving, start, now);
+        walkLeg.ResetIdle();
+        standstill.Reset();
+        crystalTrip?.ResumeAfterScene(start, now);
+    }
+
     public void Cancel()
     {
         WatchCongestion(false);
