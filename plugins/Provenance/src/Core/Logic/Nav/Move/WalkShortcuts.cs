@@ -298,7 +298,8 @@ internal static class WalkShortcuts
                 if (gap && maps.WalkHeight(previous, sample) is { } y) sample.Y = y;
                 if (maps.WallDistance(sample, step) is not { } room) continue;
                 if (gap && !maps.GroundTurnClear(previous, room.At)) continue;
-                if (!gap) lines.Add((previous, room.At));
+                // Keep the first point after a gap even if the next one is missing too.
+                lines.Add((gap ? room.At : previous, room.At));
                 previous = room.At;
                 last = i;
             }

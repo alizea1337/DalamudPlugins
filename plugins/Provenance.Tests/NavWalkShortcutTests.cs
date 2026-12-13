@@ -1075,6 +1075,11 @@ public class NavWalkShortcutTests
     [InlineData(-4, 8, 22, 3)]
     [InlineData(9, 8, 22, 3)]
     [InlineData(-9, 8, 22, 3)]
+    // The crest itself is the only confirmed point between two gaps.
+    [InlineData(4, 14, 15.5f, 2)]
+    [InlineData(-4, 14, 15.5f, 2)]
+    [InlineData(9, 13, 15.5f, 4)]
+    [InlineData(-9, 13, 15.5f, 4)]
     // At the next readable sample the other deck is closer to the last height than the slope.
     [InlineData(4, 6.5f, 17.5f, 13)]
     [InlineData(-4, 6.5f, 17.5f, 13)]
