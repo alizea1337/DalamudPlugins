@@ -273,6 +273,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
         float rise = 0)
     {
         if (disposed) return false;
+        // A trip takes over from a direct drive (its caller has let go or is about to).
+        drive = null;
+        RestoreWalking();
         if (Services.Objects.LocalPlayer is not { } me)
         {
             End(new NavFailure(L("The character isn't there."), Retryable: true));
@@ -351,6 +354,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
         CancelPlanning();
         driver.Stop(now: Now);
         NoteTimes();
+        drive = null;
+        driveInterrupted = false;
         Release();
     }
 
@@ -428,6 +433,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         catch (Exception e)
         {
             Services.Log.Error(e, "Provenance's navigation failed");
+            drive = null;
             End(new NavFailure(L("Provenance's navigation ran into an error (the log has it); stopped.")));
         }
     }
@@ -493,7 +499,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             hooks.Camera(config.Navigation.TurnCamera);
             hooks.Steer(order.Move, order.Heading, order.Pitch, order.Creep ? Trip.CreepInput : order.Lift ? 0f : 1f);
         }
-        else Release();
+        else if (!TickDrive()) Release();
         if (!Press(order.Press) && order.Press == TripPress.Jump && driver.Trip is { } jumping)
         {
             if (jumping.Phase == TripPhase.TakeOff) jumping.TakeOffJumpRefused();
@@ -1162,7 +1168,102 @@ internal sealed unsafe class OwnNavigator : IDisposable
         if (driver.TakeEnd() is { } end) lastOutcome = end.Text;
     }
 
-    private void Release() => hooks.Disable();
+    private void Release()
+    {
+        hooks.Disable();
+        RestoreWalking();
+    }
+
+    // ---- Direct drive: a caller steers straight along a heading, while no trip of the navigator's own runs ----
+
+    /// <summary>A drive not asked for again within this long is let go, whatever the frames say.</summary>
+    public const double DriveTimeout = 0.5;
+
+    private readonly record struct DriveAsk(float Heading, bool Walk, uint Frame, double At);
+
+    private DriveAsk? drive;
+    private bool driveFresh, driveInterrupted;
+    private bool? walkBefore;
+
+    /// <summary>
+    /// Steers the character along <paramref name="heading"/> (the game's rotation, radians) this frame and the next, through
+    /// the same input hooks a trip uses, at walking pace when <paramref name="walk"/>. The caller asks again every frame: a
+    /// drive not asked for on this frame or the one before (or for <see cref="DriveTimeout"/>) is let go by itself, so a
+    /// caller that stops being ticked can't leave the character running. False, and nothing moves, while a trip runs, when
+    /// the hooks are missing, or after the player's own movement (or a hook fault) took over, until <see cref="ReleaseDrive"/>.
+    /// Framework thread.
+    /// </summary>
+    public bool Drive(float heading, bool walk)
+    {
+        if (disposed || driver.Busy || driveInterrupted || !hooks.Ensure()) return false;
+        if (drive == null)
+        {
+            driveFresh = true;
+            Note("direct drive");
+        }
+        drive = new DriveAsk(heading, walk, MoveHooks.Frame, Now);
+        return true;
+    }
+
+    /// <summary>Lets go of a direct drive at once (never a trip's steering), the walking toggle as the player had it.</summary>
+    public void ReleaseDrive()
+    {
+        driveInterrupted = false;
+        if (drive == null) return;
+        drive = null;
+        Note("direct drive released");
+        if (!driver.Busy) Release();
+    }
+
+    /// <summary>Presses Jump for a direct-drive caller (only while no trip runs), as a trip does: only when the game says it can be used now.</summary>
+    public bool PressJump() => !disposed && !driver.Busy && Press(TripPress.Jump);
+
+    /// <summary>A frame of the direct drive, when one is asked for: false lets the hooks go.</summary>
+    private bool TickDrive()
+    {
+        if (drive is not { } ask) return false;
+        if (MoveHooks.Frame - ask.Frame > 1 || Now - ask.At > DriveTimeout)
+        {
+            drive = null;
+            Note("direct drive let go: not asked for again");
+            return false;
+        }
+        if (driveFresh)
+        {
+            // A drive starts with the hooks' notes of earlier input and faults cleared.
+            driveFresh = false;
+            hooks.Enable(config.Navigation.TurnCamera);
+        }
+        else if (hooks.Input != InputSeen.None || hooks.Fault != null)
+        {
+            drive = null;
+            driveInterrupted = true;
+            Note($"direct drive stopped: {(hooks.Fault != null ? $"the movement override failed ({hooks.Fault})" : $"{hooks.Input} input took over")}");
+            return false;
+        }
+        else if (!hooks.Active) hooks.Enable(config.Navigation.TurnCamera);
+        hooks.Camera(config.Navigation.TurnCamera);
+        SetWalking(ask.Walk);
+        hooks.Steer(true, ask.Heading, 0);
+        return true;
+    }
+
+    /// <summary>The game's walk toggle for the drive; the player's own setting is kept and put back on release.</summary>
+    private void SetWalking(bool walk)
+    {
+        var control = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.Instance();
+        if (control == null) return;
+        walkBefore ??= control->IsWalking;
+        if (control->IsWalking != walk) control->IsWalking = walk;
+    }
+
+    private void RestoreWalking()
+    {
+        if (walkBefore is not { } before) return;
+        walkBefore = null;
+        var control = FFXIVClientStructs.FFXIV.Client.Game.Control.Control.Instance();
+        if (control != null) control->IsWalking = before;
+    }
 
     private double Now => clock.Elapsed.TotalSeconds;
 
@@ -1184,6 +1285,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
         CancelPlanning();
         driver.Stop(now: Now);
         disposed = true;
+        drive = null;
+        RestoreWalking();
         hooks.Dispose();
         try { running?.UnregisterFunc(); }
         catch (Exception e) { Services.Log.Warning(e, "Couldn't withdraw {Name}", RunningIpc); }

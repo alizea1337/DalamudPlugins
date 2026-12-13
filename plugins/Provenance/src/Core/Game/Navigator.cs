@@ -112,6 +112,20 @@ internal static class Navigator
 
     public static void Stop() => own?.Stop();
 
+    /// <summary>
+    /// Direct drive, for a caller that times its own steps (a jump puzzle): steers along <paramref name="heading"/> this frame and the
+    /// next, walking or running, while no trip runs. Ask again every frame; an ask not repeated is let go by itself within a frame
+    /// or two (<see cref="OwnNavigator.Drive"/>). False when it can't steer (a trip runs, the movement is missing, or the player's own
+    /// movement took over): the caller stops and calls <see cref="Release"/>.
+    /// </summary>
+    public static bool Drive(float heading, bool walk) => own?.Drive(heading, walk) ?? false;
+
+    /// <summary>Lets go of a direct drive at once; call it on every way out of the caller's steps.</summary>
+    public static void Release() => own?.ReleaseDrive();
+
+    /// <summary>Presses Jump for a direct-drive caller (not during a trip), only when the game says it can be used now.</summary>
+    public static bool Jump() => own?.PressJump() ?? false;
+
     /// <summary>The walking path (no flying) between two points, worked out in the background; null when it can't be asked.</summary>
     public static Task<List<Vector3>>? GroundPath(Vector3 from, Vector3 to) => own?.GroundPath(from, to);
 
