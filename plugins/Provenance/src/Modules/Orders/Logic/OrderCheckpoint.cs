@@ -51,6 +51,12 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     // Use the active order, including its per-character timed gathering progress. Never replace edits.
     internal bool Matches(Order order) => Original.Name == order.Name && Favourites.SameLines(Original.Lines, order.Lines);
 
+    // The checkpoint knows totals, not which lines earned them. Never invent missing slot credit.
+    internal bool CanLoadOrder => Timed.Values.All(n => n == 0);
+
+    internal Order? LoadOrder() => CanLoadOrder
+        ? new Order { Name = Original.Name, Lines = Favourites.CopyLines(Original.Lines) } : null;
+
     internal RecoveredStock[] Compare(IReadOnlyDictionary<uint, int> all, IReadOnlyDictionary<uint, int> hq,
         IReadOnlyDictionary<uint, int> retainers, IReadOnlyDictionary<uint, int> counted, IReadOnlyDictionary<uint, int> countedHigh)
     {

@@ -11,6 +11,78 @@ namespace Provenance.Tests;
 
 public sealed class RecoveryTests
 {
+    // The test project compiles the saved Logic types, without the Dalamud plugin host.
+    private sealed class OrderSettings
+    {
+        public Order Order { get; set; } = new();
+        public ActionJournal Recovery { get; set; } = new();
+        public Dictionary<ulong, OrderCheckpoint> InterruptedOrders { get; set; } = new();
+        public OrderQueue OrderQueue { get; set; } = new();
+    }
+
+    [Fact]
+    public void Dalamud_reload_keeps_each_characters_receipt_baseline_and_confirmed_slot_counts()
+    {
+        const ulong character = 0x1234_5678_89ab_cdef;
+        var config = new OrderSettings { Recovery = { Enabled = true } };
+        var purchase = new PendingAction(ActionKind.Purchase, Bow, 3, 10, 8, 100, Gil: 400);
+        Assert.True(config.Recovery.TryRecord(character, purchase));
+        config.Order.Add(Bow, 6, hq: false, source: SourcePreference.Gather);
+        config.Order.Lines[0].TimedGathered = new() { [character] = 3, [44] = 1 };
+        var saved = OrderCheckpoint.Capture(config.Order, new Dictionary<uint, int> { [Bow] = 7 },
+            new Dictionary<uint, int> { [Bow] = 4 }, new Dictionary<uint, int> { [Bow] = 2 }, true, 16, DateTime.UnixEpoch);
+        saved.Timed = OrderCheckpoint.TimedFor(config.Order, character, _ => true);
+        config.InterruptedOrders.Add(character, saved);
+
+        var loaded = DalamudConfigJson.Reload(config);
+        Assert.True(loaded.Recovery.Enabled);
+        Assert.Equal(purchase, loaded.Recovery.For(character));
+        Assert.Null(loaded.Recovery.For(44));
+        var checkpoint = loaded.InterruptedOrders[character];
+        Assert.True(checkpoint.Matches(loaded.Order));
+        Assert.Equal(7, checkpoint.All[Bow]);
+        Assert.Equal(4, checkpoint.Hq[Bow]);
+        Assert.Equal(2, checkpoint.Retainers[Bow]);
+        Assert.True(checkpoint.Saddlebag);
+        Assert.Equal(16u, checkpoint.Job);
+        Assert.Equal(DateTime.UnixEpoch, checkpoint.StartedUtc);
+        Assert.Equal(3, checkpoint.Timed[Bow]);
+        Assert.Equal(1, loaded.Order.Lines[0].TimedGathered![44]);
+        Assert.Equal(3, loaded.Order.Lines[0].TimedGathered![character]);
+    }
+
+    [Fact]
+    public void A_pre_journal_config_keeps_the_order_and_queue_without_enabling_recovery()
+    {
+        var loaded = DalamudConfigJson.Read<OrderSettings>("""
+            { "$type":"Provenance.Configuration, Provenance",
+              "Order":{"Name":"Old", "Lines":[{"ItemId":42,"Quantity":3}]},
+              "OrderQueue":{"Pending":[{"Name":"Next","Lines":[{"ItemId":23,"Quantity":5}]}]} }
+            """);
+        Assert.Equal("Old", loaded.Order.Name);
+        Assert.Equal(3, Assert.Single(loaded.Order.Lines).Quantity);
+        Assert.Equal("Next", Assert.Single(loaded.OrderQueue.Pending).Name);
+        Assert.False(loaded.Recovery.Enabled);
+        Assert.Empty(loaded.Recovery.Pending);
+        Assert.Empty(loaded.InterruptedOrders);
+    }
+
+    [Fact]
+    public void Loading_a_checkpoint_gives_an_independent_order_and_never_recreates_missing_timed_credit()
+    {
+        var order = new Order { Name = "Imported" };
+        order.Add(Bow, 6, 234, source: SourcePreference.Craft);
+        var empty = new Dictionary<uint, int>();
+        var saved = OrderCheckpoint.Capture(order, empty, empty, empty, false, 8, DateTime.UnixEpoch);
+        var loaded = saved.LoadOrder();
+        Assert.NotNull(loaded);
+        Assert.True(saved.Matches(loaded));
+        loaded.Lines[0].Quantity++;
+        Assert.Equal(6, saved.Original.Lines[0].Quantity);
+        saved.Timed[Bow] = 3;
+        Assert.Null(saved.LoadOrder());
+    }
+
     [Theory]
     [InlineData(4, 11, 4)]
     [InlineData(17, 18, 4)]

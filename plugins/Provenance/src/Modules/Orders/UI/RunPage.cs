@@ -8,12 +8,14 @@ using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using Provenance.Modules.Orders.Logic;
 using Provenance.Modules.Orders.Run;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -23,6 +25,7 @@ namespace Provenance.Modules.Orders.UI;
 internal sealed class RunPage : Page
 {
     private readonly OrdersModule module;
+    private (OrderCheckpoint Saved, Order Current, DateTime Until)? replace;
 
     public RunPage(CoreContext core, OrdersModule module) : base(core) => this.module = module;
 
@@ -100,13 +103,10 @@ internal sealed class RunPage : Page
 
     public override void Draw()
     {
-        if (!Context.Activities.AnyActive && (Context.Recovery.Pending != null || Runs.Checkpoint != null))
-        {
-            DrawRecovery();
-            return;
-        }
-        if (Runs.Phase == RunPhase.Idle) DrawPreview();
-        else DrawRun();
+        var review = !Context.Activities.AnyActive && (Context.Recovery.Pending != null || Runs.Checkpoint != null);
+        if (Runs.Phase != RunPhase.Idle) DrawRun(review);
+        else if (review) DrawRecovery();
+        else DrawPreview();
     }
 
     private void DrawRecovery()
@@ -134,7 +134,7 @@ internal sealed class RunPage : Page
         using (Ui.F.Strong.Push()) Ui.Wrapped(saved.Original.Name, Palette.Text);
         Ui.Wrapped(L($"Started {saved.StartedUtc.ToLocalTime():g} • {ClassJobs.Abbreviation(saved.Job)}"));
         if (!saved.Matches(Plans.Order))
-            Ui.Wrapped(L("Your active order has changed. Load the original order to resume, or forget this progress."), Palette.Warn);
+            DrawLoadOrder(saved);
         else if (!Config.Recovery.Enabled)
             Ui.Wrapped(L("Turn on Keep progress for review in Security to resume this order."), Palette.Warn);
         else if (Runs.Review is not { } review || !ReferenceEquals(saved, review.Saved))
@@ -168,6 +168,28 @@ internal sealed class RunPage : Page
         Ui.EndCard();
     }
 
+    private void DrawLoadOrder(OrderCheckpoint saved)
+    {
+        if (!saved.CanLoadOrder)
+        {
+            Ui.Wrapped(L("The order on Plan has changed. Only the original order with its timed gathering progress can resume."), Palette.Warn);
+            return;
+        }
+        var current = Plans.Order;
+        var armed = replace is { } ask && ReferenceEquals(saved, ask.Saved) && current == ask.Current && DateTime.UtcNow < ask.Until;
+        if (!current.IsEmpty)
+            Ui.Wrapped(L($"Loading this order replaces \"{current.Name}\" on Plan, including any timed gathering progress."), Palette.Warn);
+        if (!Ui.Button(armed ? L("Replace the order?") : L("Load the saved order"),
+                armed ? Ui.Kind.Danger : Ui.Kind.Secondary, FontAwesomeIcon.FolderOpen, id: "##loadSavedOrder")) return;
+        if (!current.IsEmpty && !armed)
+        {
+            replace = (saved, current, DateTime.UtcNow.AddSeconds(3));
+            return;
+        }
+        replace = null;
+        Services.Framework.RunOnFrameworkThread(() => Runs.LoadOrder(saved, current));
+    }
+
     private void DrawAction(ActionEvidence evidence)
     {
         var action = evidence.Action;
@@ -197,7 +219,7 @@ internal sealed class RunPage : Page
 
     // ------------------------------------------------------------------ live run
 
-    private void DrawRun()
+    private void DrawRun(bool review)
     {
         var s = Ui.S;
         var crafting = Runs.Crafting;
@@ -243,6 +265,7 @@ internal sealed class RunPage : Page
         var left = Runs.TimeLeft();
         Ui.Muted(Elapsed() + (left is { } l && l > TimeSpan.Zero ? ", " + L($"{Core.Logic.Estimating.Estimator.Describe(l)} left") : ""));
         Ui.EndCard();
+        if (review) DrawRecovery();
         OtherPluginsNotice.Draw(Context);
 
         if (Runs.Stage == RunStage.Gather)

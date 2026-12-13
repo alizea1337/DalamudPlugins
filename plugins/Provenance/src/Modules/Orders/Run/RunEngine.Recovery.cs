@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Orders.Logic;
 using static Provenance.Core.Logic.Text.Loc;
@@ -74,10 +75,24 @@ internal sealed partial class RunEngine
             core.Config.Security.MaxGilPerRun, PlanService.SettingsOf(core.Config), CurrentTimed(core.Recovery.Owner));
     }
 
+    private bool CanEdit(OrderCheckpoint saved) => !core.Activities.AnyActive && Services.ClientState.IsLoggedIn
+        && Services.PlayerState.IsLoaded && core.Recovery.Owner == Services.PlayerState.ContentId && ReferenceEquals(saved, Checkpoint);
+
+    public void LoadOrder(OrderCheckpoint saved, Order replacing)
+    {
+        if (!CanEdit(saved) || !ReferenceEquals(replacing, plans.Order) || saved.Matches(replacing)
+            || saved.LoadOrder() is not { } order) return;
+        core.Config.Order = order;
+        Review = null;
+        nextReview = default;
+        core.Changed();
+        plans.RebuildCountingScripsAgain();
+        startChecks.Invalidate();
+    }
+
     public void Forget(OrderCheckpoint saved)
     {
-        if (core.Activities.AnyActive || !Services.PlayerState.IsLoaded || core.Recovery.Owner != Services.PlayerState.ContentId
-            || !ReferenceEquals(saved, Checkpoint)) return;
+        if (!CanEdit(saved)) return;
         core.Config.InterruptedOrders.Remove(core.Recovery.Owner);
         Review = null;
         core.Config.Save();
