@@ -739,6 +739,11 @@ public sealed partial class Trip
     private static bool IsTransfer(TripPhase phase) => phase is TripPhase.Mount or TripPhase.TakeOff or TripPhase.Land
         or TripPhase.Link or TripPhase.Door or TripPhase.Crossing;
 
+    // A floor pad fires on contact. At other entrances we can wait for
+    // the latest route without pressing a button or walking through.
+    internal bool CanWaitAtEntrance => Phase is TripPhase.Door or TripPhase.Mount
+        || Phase == TripPhase.Link && legs[leg].Link?.Holder.Type != LinkTrigger.Pad;
+
     // Finish an action already under way before planning
     // from the exit for the latest destination.
     internal bool DeferUntilTransferEnds(TripRequest latest)
@@ -948,13 +953,11 @@ public sealed partial class Trip
             Fail(L("Took too long to get there."));
             return TripOrder.Still();
         }
-        // An interim route can get us to a door before the new path arrives.
-        // Wait there instead of starting an obsolete action. A floor pad fires
-        // automatically, and a transfer already under way has to finish.
-        if (unfinishedRetarget.HasValue && QueryPending && !WaitingForTransfer
-            && (Phase is TripPhase.Door or TripPhase.Mount
-                || Phase == TripPhase.Link && legs[leg].Link?.Holder.Type != LinkTrigger.Pad))
-            Enter(TripPhase.Replanning, s.Time, keepQuery: true);
+        if (unfinishedRetarget.HasValue && !WaitingForTransfer && CanWaitAtEntrance)
+        {
+            WaitAtOldEnd(s.Time, keepPending: true);
+            return TripOrder.Still();
+        }
 
         var phase = Phase;
         var order = Phase switch
@@ -2115,24 +2118,28 @@ public sealed partial class Trip
         leg++;
         if (leg >= legs.Count)
         {
-            if (unfinishedRetarget is { } pending)
+            if (unfinishedRetarget.HasValue)
             {
-                // We can reach the old end before the follow-up search finishes.
-                // Hold its existing window and owner, without issuing a second query.
-                if (HasOwnSnag && QueryPending)
-                {
-                    Enter(TripPhase.Replanning, now, keepQuery: true);
-                    return;
-                }
-                unfinishedRetarget = null;
-                FailureNeedsMap = pending.NeedsMap;
-                Fail(pending.Reason, retryable: true);
+                WaitAtOldEnd(now, keepPending: HasOwnSnag);
                 return;
             }
             Phase = TripPhase.Done;
             return;
         }
         StartLeg(now);
+    }
+
+    private void WaitAtOldEnd(double now, bool keepPending)
+    {
+        if (keepPending && QueryPending)
+        {
+            Enter(TripPhase.Replanning, now, keepQuery: true);
+            return;
+        }
+        if (unfinishedRetarget is not { } pending) return;
+        unfinishedRetarget = null;
+        FailureNeedsMap = pending.NeedsMap;
+        Fail(pending.Reason, retryable: true);
     }
 
     /// <summary>Following the current leg starts: its follower, from the character's facing.</summary>
@@ -2249,10 +2256,10 @@ public sealed partial class Trip
             WaitingForTransfer = false;
             if (!keepQuery) CancelQuery();
         }
-        // The old way can reach a link before the search for the new goal finishes.
-        else if (HasOwnSnag && unfinishedRetarget.HasValue && IsTransfer(phase)) WaitingForTransfer = true;
         if (phase is TripPhase.StepAside or TripPhase.Replanning) LedgeOutcome("a new way was worked out before it came down");
         Phase = phase;
+        if (HasOwnSnag && unfinishedRetarget.HasValue && IsTransfer(phase) && !CanWaitAtEntrance)
+            WaitingForTransfer = true;
         phaseSince = now;
         surfacingSince = null;
         tries = 0;
