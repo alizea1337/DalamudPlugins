@@ -21,7 +21,8 @@ public readonly record struct MeldStats(int Primary, int Secondary, int Points)
         With(materia.Stat, Math.Min(room[materia.Stat], this[materia.Stat] + materia.Value));
 }
 
-public sealed record MeldMateria(uint ItemId, int Stat, int Value, int RequiredLevel, byte[] HqChances, byte[] NqChances)
+/// <param name="ReturnRate">Percent chance the materia comes back when it is removed from gear (by grade).</param>
+public sealed record MeldMateria(uint ItemId, int Stat, int Value, int RequiredLevel, byte[] HqChances, byte[] NqChances, int ReturnRate = 100)
 {
     public int Chance(MeldPiece piece, int slot)
     {

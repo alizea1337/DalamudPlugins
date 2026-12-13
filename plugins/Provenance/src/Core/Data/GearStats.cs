@@ -136,7 +136,7 @@ internal static class GearStats
                 if (row.Value[grade] > 0 && row.Item[grade].RowId != 0 && row.Item[grade].ValueNullable is { } item &&
                     grades.GetRowOrDefault((uint)grade) is { } rules)
                     list.Add(new(item.RowId, stat, row.Value[grade], (int)item.LevelItem.RowId,
-                        rules.OvermeldHQPercent.ToArray(), rules.OvermeldNQPercent.ToArray()));
+                        rules.OvermeldHQPercent.ToArray(), rules.OvermeldNQPercent.ToArray(), rules.ReturnRate));
         }
         return list;
     }
