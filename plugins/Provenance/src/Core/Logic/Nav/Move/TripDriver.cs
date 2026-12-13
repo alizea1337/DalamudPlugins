@@ -220,7 +220,7 @@ public sealed class TripDriver
     {
         if (!request.HasValue || request != ActiveRequest) return false;
         if (Pathfinding) return true;
-        return floor == RouteFloor.Exact && trip is { HasOwnSnag: true, Phase: TripPhase.StepAside or TripPhase.Walk or TripPhase.Cruise }
+        return floor == RouteFloor.Exact && trip is { HasOwnSnag: true }
             && Vector3.Distance(trip.Request.To, goal) <= RetargetReach;
     }
 
@@ -297,6 +297,7 @@ public sealed class TripDriver
             if (running.DeferForLanding(r)) return Reuse(GoResult.Retargeted);
             var movingTarget = sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
                 && off <= RetargetReach;
+            if (movingTarget && running.DeferUntilTransferEnds(r)) return Reuse(GoResult.Retargeted);
             if (movingTarget && running.HasOwnSnag && running.Phase is TripPhase.StepAside or TripPhase.Replanning)
             {
                 // A step asks for the latest goal once it ends. While waiting for the

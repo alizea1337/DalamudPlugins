@@ -469,6 +469,7 @@ public sealed partial class Trip
     internal bool HasOwnSnag => ownSnag.HasValue;
     private bool asideForShortcut;
     internal bool SteppingOffShortcut => Phase == TripPhase.StepAside && asideForShortcut;
+    internal bool TargetMovedDuringTransfer { get; private set; }
     internal void ForgetInheritedSnag() => InheritedSnag = null;
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
@@ -674,6 +675,26 @@ public sealed partial class Trip
     {
         if (Phase is not (TripPhase.Walk or TripPhase.Cruise)) return false;
         FollowPreviousRoute(request with { To = to, Range = range, Rise = rise });
+        return true;
+    }
+
+    // Keep an action already under way and the trip's own shortcut block. Plan
+    // once from the position reached by the action, for the latest destination.
+    internal bool DeferUntilTransferEnds(TripRequest latest)
+    {
+        if (!HasOwnSnag || !TargetMovedDuringTransfer && Phase is not (TripPhase.Mount or TripPhase.TakeOff or TripPhase.Land
+            or TripPhase.Link or TripPhase.Door or TripPhase.Crossing))
+            return false;
+        UpdatePlanningRequest(latest);
+        TargetMovedDuringTransfer = true;
+        return true;
+    }
+
+    private bool ReplanAfterTransfer(double now)
+    {
+        if (!TargetMovedDuringTransfer) return false;
+        Enter(TripPhase.Replanning, now);
+        replanAsked = false;
         return true;
     }
 
@@ -1435,6 +1456,7 @@ public sealed partial class Trip
 
         // On a forward take-off's ramp: climbing to its end (first, as reaching it leaves the ramp behind and the corner aimed at moves on).
         var ramped = RampClimb(f, s);
+        if (ramped == null && ReplanAfterTransfer(s.Time)) return Replanning(s);
         var to = f.Target - s.Position;
         var wanted = Heading.Of(to);
         var turnRate = 0f;
@@ -1969,6 +1991,7 @@ public sealed partial class Trip
 
     private void StartLeg(double now)
     {
+        if (ReplanAfterTransfer(now)) return;
         var current = legs[leg];
         if (current.Kind == LegKind.Fly) flightReached = true;
         if (current.Kind == LegKind.Fly) Enter(TripPhase.TakeOff, now);
@@ -1994,6 +2017,7 @@ public sealed partial class Trip
     private void NextLeg(double now)
     {
         observedRecovery = null;
+        if (ReplanAfterTransfer(now)) return;
         leg++;
         if (leg >= legs.Count)
         {
@@ -2119,6 +2143,7 @@ public sealed partial class Trip
 
     private void Enter(TripPhase phase, double now)
     {
+        if (phase == TripPhase.Replanning) TargetMovedDuringTransfer = false;
         if (phase is TripPhase.StepAside or TripPhase.Replanning) LedgeOutcome("a new way was worked out before it came down");
         Phase = phase;
         phaseSince = now;

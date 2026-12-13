@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Run;
 using Xunit;
@@ -207,6 +208,139 @@ public class NavWalkShortcutTests
         Assert.False(driver.KeepForRetarget(leg.Request, request.To, RouteFloor.Exact));
         driver.Go(request, 133, 7, character: 1);
         Assert.False(driver.Trip!.Variation.SkipShortcuts);
+    }
+
+    [Fact]
+    public void MovingWhileMountingKeepsTheRecoveryAndWaitsForTheMount()
+    {
+        var (driver, request, _) = WalkIntoPost(222, mayFly: true);
+        var trip = driver.Trip!;
+        Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        var walk = new TripLeg(LegKind.Walk, [request.From, request.To]);
+        driver.Planned(new TripPlan([walk], true, "", null), 5.1);
+        Assert.Equal(TripPress.Mount, driver.Tick(AtPost(5.2)).Press);
+        var current = FollowDuringTransfer(driver, request, TripPhase.Mount);
+        var mounted = AtPost(6.5).Character with { Mounted = true };
+        var order = driver.Tick(new NavWorld(mounted, 133));
+        var next = order.Plan ?? driver.Tick(new NavWorld(mounted with { Time = 6.6 }, 133)).Plan;
+        Assert.NotNull(next);
+        Assert.Equal(current.To, next.To);
+        Assert.True(next.Mounted);
+        Assert.True(trip.Variation.SkipShortcuts);
+        Assert.Null(driver.Tick(new NavWorld(mounted with { Time = 6.7 }, 133)).Plan);
+    }
+
+    [Theory]
+    [InlineData(TripPhase.Link)]
+    [InlineData(TripPhase.Door)]
+    [InlineData(TripPhase.Crossing)]
+    [InlineData(TripPhase.Land)]
+    public void MovingDuringTheLastTransferPlansOnceFromTheExitWithoutAnotherShortcut(TripPhase phase)
+    {
+        var (driver, request, _) = WalkIntoPost(222, mayFly: true);
+        var trip = driver.Trip!;
+        Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        var entry = request.From + 1.5f * Vector3.UnitZ;
+        var exit = entry + 4 * Vector3.UnitZ;
+        var hover = exit + TripPlanner.Hover * Vector3.UnitY;
+        var link = new NavLink(1, 133, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2),
+            entry, exit, 1, 0, 0, 0, [], false, 0, false, 0, "");
+        var crossing = new GroundLink(entry, exit, phase == TripPhase.Door ? LinkKind.Door : LinkKind.Jump, false, 37);
+        var leg = phase switch
+        {
+            TripPhase.Link => TripLeg.Taking(link),
+            TripPhase.Land => new TripLeg(LegKind.Fly, [hover, hover], Land: true),
+            _ => new TripLeg(LegKind.Crossing, [entry, exit], Crossing: crossing),
+        };
+        driver.Planned(new TripPlan([leg], false, "", null), 5.1);
+        if (phase == TripPhase.Land)
+        {
+            Step(5.2, hover, flying: true);
+            Step(5.3, hover, flying: true);
+            request = request with { From = hover, Flying = true, Mounted = true };
+        }
+        if (phase == TripPhase.Link) Assert.Same(link, Step(5.2, entry).Take);
+        var latest = FollowDuringTransfer(driver, request, phase);
+        if (phase == TripPhase.Link)
+        {
+            Assert.Same(link, Step(6.3, entry).Take);
+            driver.LinkTaken(6.4, exit);
+        }
+        else if (phase == TripPhase.Crossing)
+        {
+            Step(6.3, request.From);
+            Assert.Equal(TripPress.Jump, Step(6.54, entry).Press);
+            Step(6.8, entry + Vector3.UnitY, state: 4);
+            Step(7.3, exit);
+        }
+        else Step(6.5, exit);
+        var next = Step(7.4, exit).Plan;
+        Assert.NotNull(next);
+        Assert.Equal(exit, next.From);
+        Assert.Equal(latest.To, next.To);
+        Assert.False(next.Flying);
+        Assert.True(trip.Variation.SkipShortcuts);
+        Assert.Null(Step(7.5, exit).Plan);
+
+        DriverOrder Step(double time, Vector3 at, byte state = 0, bool flying = false)
+            => driver.Tick(new NavWorld(new TripSense(time, at, 0, flying, flying, false, state != 0,
+                MoveState: state, DoorOpen: true), 133));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MovingDuringTakeOffKeepsTheRecoveryAndLetsTheRampFinish(bool ramp)
+    {
+        var (driver, request, _) = WalkIntoPost(222, mayFly: true);
+        var trip = driver.Trip!;
+        Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        var top = request.From + new Vector3(0, 6, 6);
+        var flight = new TripLeg(LegKind.Fly, [request.From, top, request.To + 8 * Vector3.UnitY])
+        {
+            Ramp = ramp ? new TakeOffRamp(0, 1, 0, 8.5f, null) : null,
+        };
+        driver.Planned(new TripPlan([flight], false, "", null), 5.1);
+        var latest = FollowDuringTransfer(driver, request with { Mounted = true }, TripPhase.TakeOff);
+        var lifted = request.From + 2 * Vector3.UnitY;
+        var next = Fly(6.3, lifted);
+        if (ramp)
+        {
+            Assert.True(next.Move);
+            Assert.Null(next.Plan);
+            latest = latest with { From = lifted, Flying = true, To = latest.To + 4 * Vector3.UnitX };
+            Assert.Null(driver.Go(latest, 133, 6.31, character: 1).Plan);
+            next = Fly(6.4, top);
+        }
+        var ready = ramp ? top : lifted;
+        var plan = next.Plan ?? Fly(6.5, ready).Plan;
+        Assert.NotNull(plan);
+        Assert.Equal(ready, plan.From);
+        Assert.True(plan.Flying);
+        Assert.Equal(latest.To, plan.To);
+        Assert.True(trip.Variation.SkipShortcuts);
+        Assert.Null(Fly(6.6, ready).Plan);
+
+        DriverOrder Fly(double time, Vector3 at) => driver.Tick(new NavWorld(new TripSense(time, at, 0, true, true, false, false), 133));
+    }
+
+    private static TripRequest FollowDuringTransfer(TripDriver driver, TripRequest request, TripPhase phase)
+    {
+        var trip = driver.Trip!;
+        Assert.Equal(phase, trip.Phase);
+        foreach (var time in new[] { 5.8, 6d, 6.2 })
+        {
+            request = request with { To = request.To + 4 * Vector3.UnitX };
+            Assert.True(driver.KeepForRetarget(driver.ActiveRequest, request.To, request.Floor));
+            var change = driver.Go(request, 133, time, character: 1);
+            Assert.Equal(GoResult.Retargeted, change.Result);
+            Assert.Same(trip, driver.Trip);
+            Assert.Equal(phase, trip.Phase);
+            Assert.Null(change.Plan);
+            Assert.Equal(request.To, trip.Request.To);
+            Assert.True(trip.Variation.SkipShortcuts);
+        }
+        return request;
     }
 
     [Fact]
