@@ -1895,9 +1895,13 @@ public static class TripPlanner
         Landed? joined = null;
         var end = air.Points[^1];
         var miss = Vector3.Distance(end.Position, r.To);
-        if (r.LandOnGoal && end.Medium == AirMedium.Air && Flat(end.Position, r.To) <= LandingAcross
-            && end.Position.Y >= r.To.Y && end.Position.Y - r.To.Y <= LandDepth)
-            return (new TripPlan(new[] { Along(air, mode, r.To, turns, takeOff) }, !r.Mounted, "", null), "");
+        if (r.LandOnGoal)
+        {
+            // Only right on the goal: a landing beside a plank or an awning is the ground below it.
+            return end.Medium == AirMedium.Air && Flat(end.Position, r.To) <= LandingAcross && end.Position.Y >= r.To.Y && end.Position.Y - r.To.Y <= LandDepth
+                ? (new TripPlan(new[] { Along(air, mode, r.To, turns, takeOff) }, !r.Mounted, "", null), "")
+                : (new TripPlan(Array.Empty<TripLeg>(), false, "", L("No open air close enough over the spot to land right on it.")), "");
+        }
         TripPlan? direct = null;
         var below = end.Medium == AirMedium.Air ? maps.GroundUnder(end.Position, LandDepth) : new NavAnswer<float?>(NavStatus.Ready, null);
         if (!below.IsReady) return (NotAnswered(below.Status, L("the ground where the flight lands")), "");

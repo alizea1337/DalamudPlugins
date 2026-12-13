@@ -350,7 +350,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             // the spot set out (it is a second try from where the first one ended).
             setOutFailed = !landOnSpot && Services.ClientState.TerritoryType == spot.Territory && setOutZone == spot.Territory;
             if (landOnSpot) Note($"vista {spot.Id}: the landing on the spot failed: {trip.Failure}");
-            Done(landOnSpot ? CantLandOn(spot)
+            Done(landOnSpot && !trip.StoppedByPlayer && !trip.SteeringConflict ? CantLandOn(spot)
                 : route == null && JumpRoutes.NeedsPuzzle(spot.Id) ? PuzzleLeftToYou(spot)
                 : trip.Failure ?? L("Could not reach the vista. Use the map to finish on foot."), true);
             return;
@@ -649,7 +649,9 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     /// </summary>
     private bool TryLandingOnSpot(Vista spot, string why)
     {
-        if (landOnSpot || route != null || Services.ClientState.TerritoryType != spot.Territory) return false;
+        // Not for a jump puzzle (climbed, or left to the player), and only where the character may fly.
+        if (landOnSpot || route != null || JumpRoutes.For(spot.Id) != null || JumpRoutes.NeedsPuzzle(spot.Id)
+            || Services.ClientState.TerritoryType != spot.Territory || trip.NoFly || !Travel.MayFlyIn(spot.Territory)) return false;
         landOnSpot = true;
         visit = null;
         Note($"vista {spot.Id}: {why}; trying once more by air, landing on the spot itself");
@@ -662,7 +664,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         => L($"Provenance couldn't land on the ledge {spot.Name} stands on. Get onto it yourself and use {spot.Emote}.");
 
     /// <summary>The landing on the spot ends this near its Level point (inside a plank about two yalms wide).</summary>
-    private const float LandOnSpotWithin = 1f;
+    private const float LandOnSpotWithin = Core.Logic.Nav.Move.Trip.LandOnGoalNear;
 
     /// <summary>Arriving farther than this from the Level point, and well above or below it, the trip ended on other ground than the spot's.</summary>
     private const float OffMapAfter = 30f;

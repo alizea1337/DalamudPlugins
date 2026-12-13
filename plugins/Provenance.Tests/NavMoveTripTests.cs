@@ -1734,7 +1734,24 @@ public class NavMoveTripTests
             if (sim.Presses.Contains(TripPress.Dismount)) pressedAt = sim.At;
         }
         var at = Assert.IsType<Vector3>(pressedAt);
-        Assert.True(Vector2.Distance(new(at.X, at.Z), new(spot.X, spot.Z)) <= 0.5f, $"brought down at {at}, too far from {spot}");
+        Assert.True(Vector2.Distance(new(at.X, at.Z), new(spot.X, spot.Z)) <= 0.41f, $"brought down at {at}, too far from {spot}");
+    }
+
+    [Fact]
+    public void ALandingOnTheGoalItselfThatDriftedAfterTheFirstPressIsNotPressedAgain()
+    {
+        // Right over the spot, Dismount pressed; the game doesn't bring the mount down and it drifts 1 yalm: no second press there.
+        var spot = new Vector3(0, 0, 50);
+        var sim = new Sim { Mounted = true, Flying = true, At = spot + new Vector3(0, TripPlanner.Hover, 0), LandWorks = false };
+        var r = new TripRequest(sim.At, spot, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false) { LandOnGoal = true };
+        var leg = new TripLeg(LegKind.Fly, new[] { sim.At, spot + new Vector3(0, TripPlanner.Hover, 0) }, AirMode.Fly, Land: true);
+        var trip = Started(sim, r, new TripPlan(new[] { leg }, false, "", null));
+        sim.Run(trip, 2, _ => sim.Presses.Contains(TripPress.Dismount));
+        Assert.Single(sim.Presses, p => p == TripPress.Dismount);
+        sim.At += new Vector3(1, 0, 0);
+        sim.Run(trip, 10, t => t.Over);
+        Assert.Single(sim.Presses, p => p == TripPress.Dismount);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
     }
 
     [Fact]

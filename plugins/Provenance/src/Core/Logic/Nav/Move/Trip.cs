@@ -148,6 +148,8 @@ public sealed partial class Trip
     /// wide): the mount comes straight down, so this near the middle keeps it on the plank.
     /// </summary>
     private const float LandOnGoalOver = 0.4f;
+    /// <summary>Down within this across of the spot is down on it, for such a trip (the trip's own reach, as Travel arrives).</summary>
+    internal const float LandOnGoalNear = 1f;
     /// <summary>Getting back over the spot gets this long; then the mount is brought down where it is.</summary>
     private const double LandSettle = 6;
     /// <summary>
@@ -1343,6 +1345,13 @@ public sealed partial class Trip
         if (!s.Flying && !s.Diving)
         {
             Landed(s.Time);
+            // Off a plank or an awning there is no way back up on foot: the trip ends rather than working one out (before any re-plan).
+            if (Request.LandOnGoal)
+            {
+                if (Across(s.Position, spot) <= LandOnGoalNear && MathF.Abs(s.Position.Y - spot.Y) <= LandedLevel) NextLeg(s.Time);
+                else Fail(L($"Came down away from the landing spot {NavText.Where(spot)}, at {NavText.Where(s.Position)}."));
+                return TripOrder.Still();
+            }
             if (mapChangedDuringTransfer)
             {
                 ReplanAfterMapChange(s.Time);
@@ -1356,12 +1365,6 @@ public sealed partial class Trip
             if (Across(s.Position, spot) <= LandedNear && MathF.Abs(s.Position.Y - spot.Y) <= LandedLevel)
             {
                 NextLeg(s.Time);
-                return TripOrder.Still();
-            }
-            // Off a plank or an awning there is no way back up on foot: the trip ends rather than working one out.
-            if (Request.LandOnGoal)
-            {
-                Fail(L($"Came down away from the landing spot {NavText.Where(spot)}, at {NavText.Where(s.Position)}."));
                 return TripOrder.Still();
             }
             if (++landedAway > MostLandedAway)
@@ -1394,6 +1397,12 @@ public sealed partial class Trip
         if (float.IsNaN(descentLow) || s.Position.Y < descentLow - Descending)
             (descentLow, descentAt) = (s.Position.Y, s.Time);
         var press = Try(s, LandTry, TripPress.Dismount);
+        // A later press for a spot on a plank: only while still right over it (the mount may have drifted after the first).
+        if (press == TripPress.Dismount && Request.LandOnGoal && Across(s.Position, spot) > over)
+        {
+            Fail(L($"Couldn't get right over the landing spot {NavText.Where(spot)}; not landing beside it."));
+            return TripOrder.Still();
+        }
         if (press == null && s.Time - descentAt < StillAfter && s.Time - phaseSince < LandLongest) return TripOrder.Still();
         if (press == null && Request.LandOnGoal)
         {

@@ -35,9 +35,17 @@ public class NavLandOnGoalTests
         return ground;
     }
 
-    private static TripPlan Plan(bool landOnGoal)
+    /// <summary>The plank shut in by a great block round it: open air is only far off, beyond 4 yalms across and 12 above.</summary>
+    private static ZoneScene PlankShutIn() => new ZoneScene.Builder()
+        .Floor(-60, -60, 60, 60, 0)
+        .Block(new Vector3(-6, 0, -4), new Vector3(6, 30, 4))
+        .Floor(6, -1.5f, 8, 1.5f, 20)
+        .Block(new Vector3(0, 21, -8), new Vector3(16, 40, 8))
+        .Build();
+
+    private static TripPlan Plan(bool landOnGoal, ZoneScene? shape = null)
     {
-        var scene = TowerWithPlank();
+        var scene = shape ?? TowerWithPlank();
         using var ground = Ground(scene);
         var maps = new LoadedTripMaps(ground, AirMapBuilder.Build(scene), ZoneFixes.Empty);
         var r = new TripRequest(new Vector3(40, 0, 40), Plank, 5, MayFly: true, MayMount: true, Mounted: true, Flying: false, Diving: false)
@@ -53,6 +61,14 @@ public class NavLandOnGoalTests
         var last = plan.Legs[^1];
         Assert.True(last is { Kind: LegKind.Fly, Land: true }, $"the last leg is {last.Kind}, landing {last.Land}");
         Assert.Equal(Plank + new Vector3(0, TripPlanner.Hover, 0), last.Points[^1]);
+    }
+
+    [Fact]
+    public void WithNoOpenAirCloseEnoughOverThePlankTheLandingOnItFailsRatherThanLandingBeside()
+    {
+        var plan = Plan(landOnGoal: true, PlankShutIn());
+        Assert.True(plan.Failure != null, string.Join(" | ", plan.Legs.Select(l => $"{l.Kind} land {l.Land} end {l.Points[^1]}")));
+        Assert.DoesNotContain(plan.Legs, l => l is { Kind: LegKind.Fly, Land: true });
     }
 
     [Fact]
