@@ -215,6 +215,15 @@ public sealed class TripDriver
 
     public bool Pathfinding => trip is { Phase: TripPhase.Planning or TripPhase.Replanning };
 
+    /// <summary>Let Go update this request without Travel first stopping its pending query or losing its own blocked shortcut.</summary>
+    internal bool KeepForRetarget(ulong? request, Vector3 goal, RouteFloor floor)
+    {
+        if (!request.HasValue || request != ActiveRequest) return false;
+        if (Pathfinding) return true;
+        return floor == RouteFloor.Exact && trip is { HasOwnSnag: true, Phase: TripPhase.StepAside or TripPhase.Walk or TripPhase.Cruise }
+            && Vector3.Distance(trip.Request.To, goal) <= RetargetReach;
+    }
+
     /// <summary>Why the last trip ended without arriving; kept until a new trip starts.</summary>
     public NavFailure? Failure { get; private set; }
 

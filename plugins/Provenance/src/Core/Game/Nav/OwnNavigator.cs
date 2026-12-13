@@ -180,6 +180,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     public bool AtLinkFor(ulong request) => driver.AtLinkFor(request);
 
+    public bool KeepForRetarget(ulong? request, Vector3 goal, RouteFloor floor) => driver.KeepForRetarget(request, goal, floor);
+
     public bool Pathfinding => driver.Pathfinding;
     public string? RouteMapStatus { get; private set; }
     public Vector3? ResolvedFloor => driver.Trip is { Over: false, Request: { FloorHint: not null } request } ? request.To : null;

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Move;
+using Provenance.Core.Logic.Run;
 using Xunit;
 using static Provenance.Tests.NavWallOffsetTests;
 
@@ -137,6 +138,60 @@ public class NavWalkShortcutTests
         Assert.Equal(latest.To, next!.To);
         Assert.True(trip.Variation.SkipShortcuts);
         Assert.Equal(1, trip.Asides);
+    }
+
+    [Fact]
+    public void TravelKeepsItsOwnRecoveryWhenAVisibleTargetMovesDuringTheStepAndAgainOnFoot()
+    {
+        var (driver, request, _) = WalkIntoPost(222);
+        var trip = driver.Trip!;
+        var leg = new TravelLeg();
+        leg.Issued(driver.ActiveRequest, request.To, RouteFloor.Exact);
+
+        TripRequest? Follow(double now)
+        {
+            var goal = request.To + 4 * Vector3.UnitX;
+            Assert.True(leg.GoalMoved(request.To, goal, RouteFloor.Exact, 3));
+            Assert.False(driver.Pathfinding);
+            Assert.False(driver.KeepForRetarget(leg.Request + 1, goal, RouteFloor.Exact));
+            Assert.False(driver.KeepForRetarget(leg.Request, goal, RouteFloor.Nearby));
+            Assert.False(driver.KeepForRetarget(leg.Request, goal + 20 * Vector3.UnitX, RouteFloor.Exact));
+            if (!driver.KeepForRetarget(leg.Request, goal, RouteFloor.Exact)) driver.Stop(now: now);
+            request = request with { To = goal };
+            var move = driver.Go(request, 133, now, character: 1);
+            Assert.Equal(GoResult.Retargeted, move.Result);
+            Assert.Same(trip, driver.Trip);
+            Assert.True(trip.Variation.SkipShortcuts);
+            leg.Issued(driver.ActiveRequest, goal, RouteFloor.Exact);
+            return move.Plan;
+        }
+
+        Assert.Equal(TripPhase.StepAside, trip.Phase);
+        Assert.Null(Follow(3.8));
+        var replan = driver.Tick(AtPost(5)).Plan!;
+        Assert.Equal(request.To, replan.To);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [replan.From, replan.To])], false, "", null), 5.1);
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+        var walk = Follow(5.2);
+        Assert.Equal(request.To, walk!.To);
+        Assert.Equal(1, trip.Asides);
+        driver.Stop(now: 6);
+        Assert.False(driver.KeepForRetarget(leg.Request, request.To, RouteFloor.Exact));
+        driver.Go(request, 133, 7, character: 1);
+        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+    }
+
+    [Fact]
+    public void TravelStillStopsOrdinaryWalksAndKeepsOnlyItsOwnPendingQuery()
+    {
+        var (driver, request, _) = WalkIntoPost(50);
+        var goal = request.To + 4 * Vector3.UnitX;
+        Assert.False(driver.KeepForRetarget(driver.ActiveRequest, goal, RouteFloor.Exact));
+        driver.Stop(now: 1);
+        driver.Go(request, 133, 2, character: 1);
+        Assert.True(driver.KeepForRetarget(driver.ActiveRequest, goal, RouteFloor.Exact));
+        Assert.False(driver.KeepForRetarget(null, goal, RouteFloor.Exact));
+        Assert.False(driver.KeepForRetarget(driver.ActiveRequest + 1, goal, RouteFloor.Exact));
     }
 
     [Fact]

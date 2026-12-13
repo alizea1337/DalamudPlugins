@@ -53,6 +53,9 @@ internal static class Navigator
     /// <summary>The request's trip is at a link, its holder talked to or not yet (the take bounds that time itself).</summary>
     public static bool AtLinkFor(ulong? request) => request is { } id && own != null && own.AtLinkFor(id);
 
+    public static bool KeepForRetarget(ulong? request, Vector3 goal, RouteFloor floor)
+        => own?.KeepForRetarget(request, goal, floor) == true;
+
     /// <summary>True while a path is still being worked out: the character stands still meanwhile (a long flight can take several seconds).</summary>
     public static bool Pathfinding => own?.Pathfinding ?? false;
     public static string? RouteMapStatus => own?.RouteMapStatus;

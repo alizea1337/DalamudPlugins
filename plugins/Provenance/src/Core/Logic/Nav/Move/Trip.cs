@@ -466,7 +466,8 @@ public sealed partial class Trip
     private (Vector3 Goal, double At)? ownSnag;
     internal (Vector3 Goal, double At)? InheritedSnag { get; private set; }
     internal (Vector3 Goal, double At)? ShortcutSnag => ownSnag ?? InheritedSnag;
-    internal bool RecoveringShortcut => ownSnag.HasValue && Phase is TripPhase.StepAside or TripPhase.Replanning;
+    internal bool HasOwnSnag => ownSnag.HasValue;
+    internal bool RecoveringShortcut => HasOwnSnag && Phase is TripPhase.StepAside or TripPhase.Replanning;
     internal void ForgetInheritedSnag() => InheritedSnag = null;
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
