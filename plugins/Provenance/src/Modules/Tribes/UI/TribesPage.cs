@@ -210,6 +210,8 @@ internal sealed class TribesPage : Page
             using (Ui.F.Small.Push())
                 Ui.Wrapped(Loop.Visiting is { } tribe ? $"\"{quest.Name}\", {tribe.Name}" : $"\"{quest.Name}\"", Palette.TextMuted);
         ImGui.Dummy(new Vector2(0, 4 * s));
+        if (Loop.CanTravelForRank && Ui.Button(L("Travel to the rank quest"), Ui.Kind.Secondary, FontAwesomeIcon.MapMarkerAlt,
+                id: "##ranktrip")) Loop.TravelForRank();
         if (Ui.Button(L("Resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, id: "##tribesresume",
                 tooltip: cutscene ? L("Carries on with the quest.") : L("Carries on from the step you did."))) Loop.Resume();
         ImGui.EndGroup();
@@ -416,6 +418,13 @@ internal sealed class TribesPage : Page
         if (Ui.Checkbox(L("Pause for cutscenes"), ref v, L("Off: the run skips quest cutscenes. On: it pauses so you can watch, and Resume carries on.")))
         {
             S.PauseForCutscenes = v;
+            Config.Save();
+        }
+        v = S.PauseForRankQuest;
+        if (Ui.Checkbox(L("Pause for rank quests"), ref v,
+                L("Under Rank up, pause if a daily fills the bar and more reports are ready for that society.")))
+        {
+            S.PauseForRankQuest = v;
             Config.Save();
         }
         v = S.LeaveOutSay;

@@ -13,6 +13,8 @@ public sealed class TribeSettings
     public HashSet<uint> LeftOut { get; set; } = new();
     /// <summary>Pause the run for quest cutscenes, so they can be watched; otherwise the run skips them.</summary>
     public bool PauseForCutscenes { get; set; }
+    /// <summary>Under Rank up, offer the rank quest between reports when the reputation bar fills.</summary>
+    public bool PauseForRankQuest { get; set; }
     /// <summary>
     /// Leave out dailies that say a phrase in /say (public chat). Otherwise the run says only the quest's own phrase, once
     /// per step and never again: if the game misses it, the run asks the player to do that step.

@@ -46,7 +46,7 @@ namespace Provenance.Modules.Tribes.Run;
 /// visit takes the dailies on is put on before talking to the giver, and the stepper changes back to a quest's own class
 /// after a crafting or gathering detour; /say and emotes are the stepper's (once, and one retry).
 /// </remarks>
-internal sealed unsafe class TribeRun : IActivity
+internal sealed unsafe partial class TribeRun : IActivity
 {
     private enum Step { Idle, Planning, Retainers, Gather, Tour, Finished }
     /// <summary>
@@ -369,12 +369,19 @@ internal sealed unsafe class TribeRun : IActivity
     public void Resume()
     {
         if (!Active || !(Paused || Pausing)) return;
+        if (rankPrompt != null && !CanResumeReports()) return;
         journalWait.Reset();
         var wasPaused = Paused;
         Paused = Pausing = false;
         Waiting = null;
         WaitingForCutscene = false;
         Log(L("Resumed."), false);
+        if (rankPrompt != null)
+        {
+            // Re-read accepted quests, offers, rank and allowances, including anything done while paused.
+            AfterVisit();
+            return;
+        }
         if (!wasPaused)
         {
             // Never mind the pause asked for.
@@ -521,6 +528,8 @@ internal sealed unsafe class TribeRun : IActivity
 
             // Outside a quest's steps nothing else defends the character: the run's own work waits for the defender.
             if (OwnWork() && Defend()) return;
+
+            if (rankTrip != null) { TickRankTrip(); return; }
 
             // The stepper, the crafter and the gatherer need every frame.
             if (step == Step.Tour && visitStep is Visit.Objectives or Visit.Crafts or Visit.Reports) { TickBatch(); return; }
@@ -977,7 +986,7 @@ internal sealed unsafe class TribeRun : IActivity
     /// accepts and leaving at the giver, and the planning between visits. Nothing else defends the character then.
     /// </summary>
     private bool OwnWork()
-        => step == Step.Planning
+        => rankTrip != null || step == Step.Planning
            || step == Step.Tour && (visitStep is Visit.Travel or Visit.SwitchJob or Visit.Accept or Visit.Leave
                                     || visitStep == Visit.Crafts && craftTrip != null && !crafting);
 
@@ -1397,6 +1406,12 @@ internal sealed unsafe class TribeRun : IActivity
     {
         if (batch?.HasCarryovers == true) Services.Chat.LogMessage -= OnQuestLog;
         batch = next;
+        rankBefore = null;
+        rankCheck = null;
+        reported = null;
+        rankTrip = null;
+        rankPrompt = null;
+        rankDestination = null;
         if (batch?.HasCarryovers == true) Services.Chat.LogMessage += OnQuestLog;
     }
 
@@ -1463,13 +1478,15 @@ internal sealed unsafe class TribeRun : IActivity
         if (quest == null)
         {
             if (DateTime.UtcNow < waitUntil) return;
-            if (Services.Objects.LocalPlayer is not { } me || QuestSteps.Loading || !Game.Tribes.Ready)
+            if (Services.Objects.LocalPlayer is not { } me || QuestSteps.Loading || !Game.Tribes.Ready
+                || reporting && Settings.PauseForRankQuest && !Services.PlayerState.IsLoaded)
             {
                 WaitForJournal();
                 return;
             }
             journalWait.Reset();
             var now = DateTime.UtcNow;
+            if (rankCheck != null && CheckRank(now)) return;
             if (batch.HasCarryovers)
                 foreach (var done in batch.TakeHandIns(QuestSteps.Accepted, QuestSteps.CompletedToday, now))
                 {
@@ -1508,7 +1525,13 @@ internal sealed unsafe class TribeRun : IActivity
             quest = pq;
             lastState = StepperState.Idle;
             equipTries = 0;
-            if (reporting) batch.TurningIn(TurnInOf(row).Npc);
+            rankBefore = null;
+            if (reporting)
+            {
+                batch.TurningIn(TurnInOf(row).Npc);
+                if (Settings.PauseForRankQuest && plan.Goal == TribeGoal.RankUp)
+                    WatchReport(pq.Quest);
+            }
             // The combat job (Settings, Monster drops) is for a fight of a quest accepted as a crafter (the Ixal's).
             stepper.Begin(row, new StepOptions(Settings.PauseForCutscenes, Settings.LeaveOutSay, core.Config.Combat.ClassJob, Settings.HandInLosingTomestones,
                 StopAtReport: !reporting, Carryover: carryover, SealsLost: Settings.HandInLosingSeals));
@@ -1573,6 +1596,8 @@ internal sealed unsafe class TribeRun : IActivity
                 // The stepper wrote "Finished …" to the log.
                 Completed++;
                 batch.Done(number);
+                if (rankBefore is { } before) rankCheck = new RankCheckpoint(before, DateTime.UtcNow);
+                rankBefore = null;
                 DebugLog.Write("tribes", $"{quest.Quest.Number} done; {Completed} done this run");
                 quest = null;
                 Wait(1);
