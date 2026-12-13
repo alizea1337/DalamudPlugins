@@ -255,10 +255,14 @@ public static class Planner
             var stock = !ignoreStock ? held
                 : exact == null && options.TargetGained is { } gained ? Math.Clamp(gained(id, hqOnly), 0, held)
                 : 0;
-            // Make-more lines never take stock off: with both kinds on one item, only the restock lines' share can be covered.
+            // On a mixed target, existing stock covers only the restock share. Gains since starting
+            // also cover make-more, still capped at what is actually held so no unit counts twice.
             if (line.IsTarget && exact == null && !options.CountOwnedTargets && restockTotal.TryGetValue(id, out var restockShare)
                 && targets.Any(t => t.ItemId == id && t.Mode == OrderMode.MakeMore))
-                stock = Math.Min(stock, restockShare);
+            {
+                var sinceStart = Math.Clamp(options.TargetGained?.Invoke(id, hqOnly) ?? 0, 0, held);
+                stock = (int)Math.Min(stock, (long)restockShare + sinceStart);
+            }
             var needed = other;
             if (isBait)
             {
