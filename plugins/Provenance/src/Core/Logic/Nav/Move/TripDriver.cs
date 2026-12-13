@@ -379,14 +379,13 @@ public sealed class TripDriver
         }
         if (oldGoal)
         {
-            var replanning = current.Phase == TripPhase.Replanning;
             reaim = current.Request;
             current.UpdatePlanningRequest(owner);
             current.Planned(plan, now);
             // Every flight starts in TakeOff, even when it can already fly.
             // Waiting for a fresh plan in that case would never start moving.
             var aloft = inAir && current.Phase == TripPhase.TakeOff && plan.Legs[0].Ramp == null;
-            if (replanning && !aloft && current.DeferUntilTransferEnds(reaim)) reaim = null;
+            if (!aloft && current.DeferUntilTransferEnds(reaim)) reaim = null;
             else current.FollowPreviousRoute(reaim);
             return true;
         }

@@ -347,6 +347,30 @@ public class NavWalkShortcutTests
         => new(1, 133, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2),
             entry, exit, 1, 0, 0, 0, [], false, 0, false, 0, "");
 
+    [Fact]
+    public void TheFirstSearchCanStartWithALinkWhileTheTargetMoves()
+    {
+        var driver = new TripDriver();
+        var request = OnFoot(Vector3.Zero, 40 * Vector3.UnitZ);
+        driver.Go(request, 133, 0, character: 1);
+        var trip = driver.Trip!;
+        var owner = trip.ReleaseQuery(0);
+        var latest = request with { To = request.To + 4 * Vector3.UnitX };
+        Assert.Null(driver.Go(latest, 133, .2, character: 1).Plan);
+        var link = Teleporter(request.From, 8 * Vector3.UnitZ);
+        var route = new TripPlan([TripLeg.Taking(link), new TripLeg(LegKind.Walk, [link.To, request.To])], false, "", null);
+        Assert.True(driver.PlannedFor(owner, route, trip.InitialPlanWindow, .4, out var reaim, inAir: false));
+        Assert.Null(reaim);
+        Assert.Equal(TripPhase.Link, trip.Phase);
+        Assert.Same(link, driver.Tick(new NavWorld(new TripSense { Time = .5, Position = link.From }, 133)).Take);
+        Assert.False(driver.PlannedFor(owner, route, trip.InitialPlanWindow, .6));
+        driver.LinkTaken(1, link.To);
+        var next = driver.Tick(new NavWorld(new TripSense { Time = 1.1, Position = link.To }, 133)).Plan!;
+        Assert.Equal(link.To, next.From);
+        Assert.Equal(latest.To, next.To);
+        Assert.False(trip.Variation.SkipShortcuts);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
