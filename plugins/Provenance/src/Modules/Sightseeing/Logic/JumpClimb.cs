@@ -477,8 +477,10 @@ internal sealed class JumpClimb
             var floor = ground.InspectWalk(s.Position, step.Point);
             if (!JumpLanding.CanCorrect(s.Position, step.Point, route.Recorded, floor))
             {
-                Note($"leg {leg + 1}: landing correction blocked ({floor}); keeping the foothold");
-                return LegDone(s, false);
+                // Settled just off the point where no floor map shows the rest (a hop onto a sloping roof): stand there and go on.
+                var keep = floor != JumpFloorPath.Blocked && JumpLanding.CloseFoothold(s.Position, step.Point);
+                Note($"leg {leg + 1}: landing correction blocked ({floor}); {(keep ? "keeping the foothold" : "too far off the point")}");
+                return LegDone(s, keep);
             }
             var tolerance = step.LandingTolerance;
             return Walk(s, $"leg {leg + 1} align", step.Point, MathF.Min(route.ArriveMeters, tolerance * 0.75f), tolerance, true,

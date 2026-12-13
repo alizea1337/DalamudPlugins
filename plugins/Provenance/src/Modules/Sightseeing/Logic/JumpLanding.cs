@@ -17,6 +17,12 @@ internal static class JumpLanding
         => floor != JumpFloorPath.Blocked && JumpPosition.OnPoint(from, target, 1f, floor == JumpFloorPath.Supported ? 0.3f : 0.1f)
         && (recorded || floor == JumpFloorPath.Supported);
 
+    /// <summary>Metres across and in height a settled landing may sit off its point and still count when it can't be walked onto.</summary>
+    public const float CloseAcross = 0.35f, CloseHeight = 0.3f;
+
+    /// <summary>A settled landing near enough its point to jump on from where it stands (a hop onto a sloping roof).</summary>
+    public static bool CloseFoothold(Vector3 position, Vector3 target) => JumpPosition.OnPoint(position, target, CloseAcross, CloseHeight);
+
     /// <summary>A refused launch on its own ledge or a blocked correction is not a fall: still beside the missed leg or the one before.</summary>
     public static bool RetainedFoothold(JumpRoute route, Vector3 position, int missedLeg)
     {
