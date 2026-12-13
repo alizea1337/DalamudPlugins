@@ -749,6 +749,25 @@ public sealed partial class Trip
         return true;
     }
 
+    // A moving target may have come to us while its old route was being
+    // calculated. Only an ordinary approach can finish without its last leg.
+    internal bool TryFinishRetarget(TripPlan plan, Vector3 here, bool inAir, double now)
+    {
+        if (request.Floor != RouteFloor.Exact || request.VariedEnd || request.PreciseEnd
+            || replanOnLanding || awaitFeet || plan.Failure != null || plan.Legs.Count != 1) return false;
+        var last = plan.Legs[0];
+        if (last.Kind != (inAir ? LegKind.Fly : LegKind.Walk) || last.Land || last.Surface
+            || !PathFollower.Near(here, request.To, request.Range, inAir)
+            || !inAir && !TripPlanner.GetsThere(here, request.To, request.Range, request.Rise)) return false;
+
+        Clock(now);
+        CompleteQuery();
+        unfinishedRetarget = null;
+        ShortBy = 0;
+        Phase = TripPhase.Done;
+        return true;
+    }
+
     // If the moving rider has left the new path, take the next sample at rest.
     internal void WaitForNewStart(double now) => Enter(TripPhase.Replanning, now);
 

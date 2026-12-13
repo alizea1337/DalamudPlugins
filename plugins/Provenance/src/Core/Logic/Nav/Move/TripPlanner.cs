@@ -1509,7 +1509,7 @@ public static class TripPlanner
         var first = plan.Legs[0];
         if (first.Kind == LegKind.Fly || first.Points.Count == 0) return true;
         if (first.Kind != LegKind.Walk || first.Points.Count == 1)
-            return PathFollower.NearGround(here, first.Points[0], NothingToWalk);
+            return PathFollower.Near(here, first.Points[0], NothingToWalk, flying: false);
 
         var path = new PathFollower(first.Points, false, Trip.EndArrive) { ShortcutBends = first.ShortcutBends };
         path.Advance(here, here);

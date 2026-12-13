@@ -359,9 +359,10 @@ public sealed class TripDriver
         }
         var oldGoal = !ReferenceEquals(current.Request, owner) && !ReachesLatest(plan, current.Request);
         var here = position ?? lastPosition ?? owner.From;
+        if (oldGoal && current.HasOwnSnag && current.TryFinishRetarget(plan, here, inAir, now)) return false;
         var following = current.HasOwnSnag && current.FollowingPreviousRoute;
         var leftRoute = following && !oldGoal && !TripPlanner.CanJoinGroundRoute(plan, here);
-        if (leftRoute || oldGoal && (following || !UsefulApproach(plan, owner, current.Request, here, current.HasOwnSnag)))
+        if (leftRoute || oldGoal && (following || !CanAdvance(plan, owner, here, current.HasOwnSnag)))
         {
             current.CancelQuery();
             if (window.CanRetry(now))
@@ -391,20 +392,16 @@ public sealed class TripDriver
         return true;
     }
 
-    // Only follow an interim route if it can advance towards the moving goal.
-    private static bool UsefulApproach(TripPlan plan, TripRequest owner, TripRequest latest, Vector3 here, bool recovery)
+    // A route to an old target is only an interim step. After a snag,
+    // a leg we would finish immediately cannot advance the recovery.
+    private static bool CanAdvance(TripPlan plan, TripRequest owner, Vector3 here, bool recovery)
     {
         if (plan.Failure != null || plan.Legs.Count == 0 || plan.Legs[^1].Points.Count == 0) return false;
-        var end = plan.Legs[^1].Points[^1];
-        if (recovery && plan.Legs.Count == 1)
-        {
-            var leg = plan.Legs[0];
-            if (leg.Kind == LegKind.Walk && (PathFollower.NearGround(here, end, Trip.EndArrive)
-                || PathFollower.NearGround(here, latest.To, latest.Range))) return false;
-            if (leg.Kind == LegKind.Fly && (Vector3.Distance(here, end) <= Trip.EndArrive
-                || Vector3.Distance(here, latest.To) <= latest.Range)) return false;
-        }
-        return !owner.PreciseEnd || PathFollower.AtStandingPosition(end, owner.To, owner.Range);
+        var last = plan.Legs[^1];
+        var end = last.Points[^1];
+        if (owner.PreciseEnd && !PathFollower.AtStandingPosition(end, owner.To, owner.Range)) return false;
+        return !recovery || plan.Legs.Count > 1 || last.Kind is not (LegKind.Walk or LegKind.Fly)
+            || !PathFollower.Near(here, end, Trip.EndArrive, last.Kind == LegKind.Fly);
     }
 
     internal static bool ReachesLatest(TripPlan plan, TripRequest latest)

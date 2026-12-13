@@ -853,8 +853,10 @@ public class NavWalkShortcutTests
         Assert.Equal(target.To, trip.WayEnd);
     }
 
-    [Fact]
-    public void AnApproachToTheOppositeSideCannotRenewTheSearchWhenAlreadyInRange()
+    [Theory]
+    [InlineData(.7f)]
+    [InlineData(.95f)]
+    public void ATargetThatMovesIntoReachEndsTheDetourWithoutAnotherSearch(float distance)
     {
         var (driver, trip, retry) = WalkingAfterThePost();
         var target = retry with { To = retry.To + 4 * Vector3.UnitX };
@@ -865,13 +867,43 @@ public class NavWalkShortcutTests
         var before = target with { From = end.Position, To = retry.To + .7f * Vector3.UnitX };
         Assert.Equal(GoResult.Retargeted, driver.Go(before, 133, 10.1, character: 1).Result);
         var owner = trip.ReleaseQuery(10.2);
-        var latest = before with { To = retry.To - .7f * Vector3.UnitX };
+        var latest = before with { To = retry.To - distance * Vector3.UnitX };
         Assert.Null(driver.Go(latest, 133, 10.3, character: 1).Plan);
         var window = RoutePlanWindow.ForTrip(trip, 5.2);
         Assert.False(driver.PlannedFor(owner, PlainWalk([end.Position, before.To]), window, 10.4,
             out var reaim, inAir: false));
-        Assert.Equal(latest.To, reaim!.To);
-        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Null(reaim);
+        Assert.False(trip.QueryPending);
+        var order = driver.Tick(new NavWorld(end with { Time = 10.5 }, 133));
+        Assert.False(order.Move);
+        Assert.Null(order.Plan);
+        Assert.True(driver.TakeEnd()?.Arrived);
+        Assert.Null(driver.TakeEnd());
+        Assert.Null(driver.Failure);
+    }
+
+    [Theory]
+    [InlineData(0, false, true)]
+    [InlineData(4, false, false)]
+    [InlineData(0, true, false)]
+    public void ANewTargetWithinReachNeedsTheRightFloorAndNoLanding(float height, bool landing, bool reached)
+    {
+        var (driver, request, _) = WalkIntoPost(222, mayFly: true);
+        var trip = driver.Trip!;
+        var start = driver.Tick(AtPost(5)).Plan!.From;
+        var owner = trip.ReleaseQuery(5);
+        var latest = request with { To = start + new Vector3(.3f, height, 0) };
+        // Bring the target back to the character while the request is in flight.
+        for (var shift = 10; shift <= 30; shift += 10)
+            Assert.Null(driver.Go(request with { To = request.To - shift * Vector3.UnitZ }, 133, 5 + shift * .01, character: 1).Plan);
+        Assert.Null(driver.Go(latest, 133, 5.4, character: 1).Plan);
+        var leg = landing ? new TripLeg(LegKind.Fly, [start, request.To], Land: true)
+            : new TripLeg(LegKind.Walk, [start, request.To]);
+        var route = new TripPlan([leg], false, "", null);
+        driver.PlannedFor(owner, route, RoutePlanWindow.ForTrip(trip, 5), 5.5, out var reaim, inAir: landing, position: start);
+        Assert.Equal(reached, trip.Ended == TripEnd.Arrived);
+        if (reached) Assert.Null(reaim);
+        else Assert.True(driver.Busy);
     }
 
     [Fact]

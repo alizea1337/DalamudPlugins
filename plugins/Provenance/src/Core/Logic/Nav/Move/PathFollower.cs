@@ -172,7 +172,7 @@ public sealed class PathFollower
             }
             Next++;
         }
-        if (preciseEnd ? AtStandingPosition(now, End, arrive) : Near(End, now, arrive)) Arrived = true;
+        if (preciseEnd ? AtStandingPosition(now, End, arrive) : Near(End, now, arrive, flying)) Arrived = true;
     }
 
     /// <summary>
@@ -236,10 +236,10 @@ public sealed class PathFollower
     internal static bool GroundStepNear(Vector3 at, Vector3 from, Vector3 to, float range)
         => NearGround(at, ToSegment(at, from, to, flying: false), range);
 
-    private bool Near(Vector3 a, Vector3 b, float range)
+    internal static bool Near(Vector3 a, Vector3 b, float range, bool flying)
         => flying ? Vector3.Distance(a, b) <= range : NearGround(a, b, range);
 
-    internal static bool NearGround(Vector3 a, Vector3 b, float range)
+    private static bool NearGround(Vector3 a, Vector3 b, float range)
         => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z)) <= range && MathF.Abs(a.Y - b.Y) <= MathF.Max(FloorRise, range);
 
     private const float StandingFloor = 0.5f;
