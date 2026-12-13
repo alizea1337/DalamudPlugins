@@ -534,7 +534,7 @@ public sealed partial class Trip
     // Keep the map wait and any restrictions from a retry, but plan to the
     // latest goal before releasing the query under that goal's identity.
     internal TripRequest MapDestination(TripRequest original)
-        => (WaitingForReplanMap || SearchRunning && !ReferenceEquals(releasedQuery, request)
+        => (SearchRunning && !ReferenceEquals(releasedQuery, request)
             || HasOwnSnag && (queryQueued || Phase == TripPhase.StepAside && !asideForShortcut))
             ? request with { MayFly = request.MayFly && original.MayFly, WalkOff = request.WalkOff && original.WalkOff }
             : original;
@@ -954,9 +954,9 @@ public sealed partial class Trip
             Fail(L("Took too long to get there."));
             return TripOrder.Still();
         }
-        if (unfinishedRetarget.HasValue && !WaitingForTransfer && CanWaitAtEntrance)
+        if (unfinishedRetarget is { } pending && !WaitingForTransfer && CanWaitAtEntrance)
         {
-            WaitAtOldEnd(s.Time, keepPending: true);
+            WaitAtOldEnd(pending, s.Time, keepPending: true);
             return TripOrder.Still();
         }
 
@@ -2129,9 +2129,9 @@ public sealed partial class Trip
         leg++;
         if (leg >= legs.Count)
         {
-            if (unfinishedRetarget.HasValue)
+            if (unfinishedRetarget is { } pending)
             {
-                WaitAtOldEnd(now, keepPending: HasOwnSnag);
+                WaitAtOldEnd(pending, now, keepPending: HasOwnSnag);
                 return;
             }
             Phase = TripPhase.Done;
@@ -2140,14 +2140,13 @@ public sealed partial class Trip
         StartLeg(now);
     }
 
-    private void WaitAtOldEnd(double now, bool keepPending)
+    private void WaitAtOldEnd((string Reason, bool NeedsMap) pending, double now, bool keepPending)
     {
         if (keepPending && QueryPending)
         {
             Enter(TripPhase.Replanning, now, keepQuery: true);
             return;
         }
-        if (unfinishedRetarget is not { } pending) return;
         unfinishedRetarget = null;
         FailureNeedsMap = pending.NeedsMap;
         Fail(pending.Reason, retryable: true);

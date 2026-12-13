@@ -357,11 +357,13 @@ public sealed class TripDriver
         var oldGoal = !ReferenceEquals(current.Request, owner) && !ReachesLatest(plan, current.Request);
         var here = position ?? lastPosition ?? owner.From;
         if (oldGoal && current.HasOwnSnag && current.CheckArrivalNextTick(plan, here, inAir, now)) return false;
-        var recovering = current.HasOwnSnag && current.FollowingPreviousRoute;
-        var checkStart = current.FollowingPreviousRoute
-            && (current.HasOwnSnag || current.Phase == TripPhase.Replanning || current.CanWaitAtEntrance);
-        var leftRoute = checkStart && !oldGoal && !TripPlanner.CanJoinGroundRoute(plan, here);
-        var obsolete = oldGoal && (recovering || !CanAdvance(plan, owner, here, current.HasOwnSnag));
+        // While a detour still moves us, wait for the latest answer. An
+        // ordinary walk only needs a new departure check at a held entrance.
+        var following = current.FollowingPreviousRoute;
+        var leftRoute = !oldGoal && following
+            && (current.HasOwnSnag || current.Phase == TripPhase.Replanning || current.CanWaitAtEntrance)
+            && !TripPlanner.CanJoinGroundRoute(plan, here);
+        var obsolete = oldGoal && (current.HasOwnSnag && following || !CanAdvance(plan, owner, here, current.HasOwnSnag));
         if (leftRoute || obsolete || ContainsBlockedShortcut(current, plan, now))
         {
             current.CancelQuery();

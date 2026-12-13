@@ -4,8 +4,9 @@
 
 **Following moving targets**
 
-- If you get stuck on a shortcut, Provenance avoids shortcuts for one minute for that character in that zone, even if you stop or change destination.
-- When a target moves during a walk or flight, Provenance lets the current search finish and checks the latest destination. If the search is cancelled at the end of the old route, it asks for a new route on the next frame.
+- If you get stuck on a shortcut, Provenance avoids shortcuts for the rest of that trip. Other trips by the same character in that zone avoid them for one minute from the moment you got stuck.
+- When a target moves, Provenance can pick up the route further along while riding. It waits before using a door, taking a lift or mounting for an old destination.
+- If the target comes within reach during a detour, you can finish there. If the route is lost at the old destination, Provenance tries again from where you are.
 
 ## 0.46.0
 
