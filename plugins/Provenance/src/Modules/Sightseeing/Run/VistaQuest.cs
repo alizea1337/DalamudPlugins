@@ -16,18 +16,21 @@ namespace Provenance.Modules.Sightseeing.Run;
 /// One Sightseeing Log unlock quest, from the player's click to the hand-in: travel to the giver, put on a class high enough
 /// (by its gearset), accept the quest (<see cref="QuestAccept"/>: only the offer with the quest's own title, buttons
 /// clicked, nothing while the game has scene tasks), then the core's step engine (<see cref="QuestStepper"/>) plays it to the
-/// report, and the class worn before is put back on. Every phase is bounded; anything the engine leaves to the player
+/// report. A class changed for it is handed back as a <see cref="ClassReturn"/> (<see cref="TakeReturn"/>) on every way the
+/// run ends, and <see cref="VistaTrip"/> puts it back when it's safe. Every phase is bounded; anything the engine leaves to the player
 /// stops the run with its reason, and the page then offers to resume. Ticked by <see cref="VistaTrip"/> on the framework
 /// thread.
 /// </summary>
 internal sealed unsafe class VistaQuest
 {
-    private enum Phase { Travel, Class, Accept, Play, ClassBack }
+    private enum Phase { Travel, Class, Accept, Play }
 
     /// <summary>The whole quest at most (several talks, a trip or two, cutscenes skipped).</summary>
     public static readonly TimeSpan Limit = TimeSpan.FromMinutes(20);
     private static readonly TimeSpan TravelLimit = TimeSpan.FromMinutes(6);
     private const int MaxGiverTrips = 2, MaxClassTries = 4;
+    /// <summary>How far the character may move while it changes class or accepts before the run takes it as the player's (yalms, flat).</summary>
+    private const float MovedAway = 3f;
 
     /// <summary>The windows that stand in the way of an accept and that the accept table doesn't handle, by addon name.</summary>
     private static readonly string[] InTheWayOfAccept =
@@ -41,8 +44,12 @@ internal sealed unsafe class VistaQuest
     private DateTime deadline, travelUntil, waitUntil;
     private int giverTrips, classTries;
     private uint job, jobBefore;
-    /// <summary>The class worn before this run changed it (0: unchanged), to put back on any end.</summary>
-    private uint changedFrom;
+    /// <summary>The gearset worn when the run started (-1: none matches the class worn).</summary>
+    private int gearsetBefore;
+    /// <summary>The class to put back once this run changed it; handed to the trip on any end (<see cref="TakeReturn"/>).</summary>
+    private ClassReturn? changedFrom;
+    /// <summary>Where the character stood when the class change or the accept began: moving away is the player's.</summary>
+    private Vector3? anchor;
     private StepperState lastState;
     private (string Text, bool Problem)? ended;
 
@@ -73,6 +80,9 @@ internal sealed unsafe class VistaQuest
         waitUntil = default;
         giverTrips = classTries = 0;
         jobBefore = GameState.CurrentJob;
+        gearsetBefore = GameState.CurrentGearset;
+        changedFrom = null;
+        anchor = null;
         job = verdict.Can == UnlockCan.GoAsOther ? verdict.Job : jobBefore;
         accept = null;
         lastState = StepperState.Idle;
@@ -92,12 +102,21 @@ internal sealed unsafe class VistaQuest
         return e;
     }
 
+    /// <summary>The class to put back, once the run changed it and is over (or stopped); null otherwise. Taken once.</summary>
+    public ClassReturn? TakeReturn()
+    {
+        if (Active) return null;
+        var r = changedFrom;
+        changedFrom = null;
+        return r;
+    }
+
     /// <summary>A frame; <see cref="TakeEnd"/> says when it's over.</summary>
     public void Tick()
     {
         if (Quest is not { } q) return;
         var now = DateTime.UtcNow;
-        if (now >= deadline && phase != Phase.ClassBack)
+        if (now >= deadline)
         {
             End(L($"“{q.Name}” took more than {Limit.TotalMinutes:0} minutes. Finish it yourself, or resume the quest."), true);
             return;
@@ -110,13 +129,18 @@ internal sealed unsafe class VistaQuest
             End(L($"You were attacked, so “{q.Name}” stopped."), true);
             return;
         }
+        // Changing class and accepting happen where the character stands: moving it away is the player taking over.
+        if (phase is Phase.Class or Phase.Accept && Moved())
+        {
+            End(L($"You moved, so “{q.Name}” stopped."), true);
+            return;
+        }
         switch (phase)
         {
             case Phase.Travel: TickTravel(q, now); break;
             case Phase.Class: TickClass(q, now); break;
             case Phase.Accept: TickAccept(q, now); break;
             case Phase.Play: TickPlay(q, now); break;
-            case Phase.ClassBack: TickClassBack(q, now); break;
         }
     }
 
@@ -159,19 +183,39 @@ internal sealed unsafe class VistaQuest
             return;
         }
         Note("at the giver");
-        phase = job != GameState.CurrentJob ? Phase.Class : Phase.Accept;
-        accept ??= new QuestAccept(q.Name, now);
+        EnterPhase(job != GameState.CurrentJob ? Phase.Class : Phase.Accept);
+        // A trip back to the giver starts the accept's clock again: the trips have their own limit.
+        if (accept == null) accept = new QuestAccept(q.Name, now);
+        else accept.Arrived(now);
+    }
+
+    private void EnterPhase(Phase next)
+    {
+        phase = next;
+        anchor = Services.Objects.LocalPlayer?.Position;
+    }
+
+    private bool Moved()
+    {
+        if (anchor is not { } from || Services.Objects.LocalPlayer?.Position is not { } at) return false;
+        var flat = new Vector2(at.X - from.X, at.Z - from.Z);
+        return flat.Length() > MovedAway;
     }
 
     private void TickClass(UnlockQuest q, DateTime now)
     {
         if (now < waitUntil) return;
         Status = L($"Changing to {ClassJobs.Abbreviation(job)} for “{q.Name}”");
-        if (changedFrom == 0) changedFrom = jobBefore;
         if (GameState.CurrentJob == job)
         {
-            phase = Phase.Accept;
+            EnterPhase(Phase.Accept);
             accept = new QuestAccept(q.Name, now);
+            return;
+        }
+        // Without a gearset to come back to, the class isn't changed (the page doesn't offer it either).
+        if (gearsetBefore < 0 || GameState.GearsetJob(gearsetBefore) != jobBefore)
+        {
+            End(L($"“{q.Name}” needs {ClassJobs.Abbreviation(job)}, and Provenance changes class only from a saved gearset it can change back to. Change class yourself, then press the button again."), true);
             return;
         }
         if (QuestSteps.Busy || Scene.Busy) { waitUntil = now.AddSeconds(0.5); return; }
@@ -182,7 +226,7 @@ internal sealed unsafe class VistaQuest
             return;
         }
         if (GameState.InCraftingStance) Interact.Close("RecipeNote");
-        else GameState.EquipGearset(set);
+        else if (GameState.EquipGearset(set)) changedFrom ??= new ClassReturn(jobBefore, gearsetBefore, job, now);
         Note($"class: gearset {set + 1} for {job}, try {classTries}");
         waitUntil = now.AddSeconds(2);
     }
@@ -208,7 +252,8 @@ internal sealed unsafe class VistaQuest
         var view = new AcceptView(QuestSteps.Accepted(row), Scene.Busy, QuestSteps.Busy,
             offerOpen ? Clean(QuestSteps.OfferTitle() ?? "") : null, QuestSteps.Question() != null, QuestSteps.Menu()?.Entries,
             Interact.IsOpen("Talk"), AcceptEnabled: !offerOpen || QuestSteps.AcceptEnabled(), OtherWindow: other,
-            Completed: Completed(row), OwnResult: ownResult, CanComplete: ownResult && QuestSteps.CanComplete());
+            Completed: Completed(row), OwnResult: ownResult, CanComplete: ownResult && QuestSteps.CanComplete(),
+            Rewards: ownResult ? QuestSteps.RewardOptions() : null, ExpectsChoice: script is { OptionalRewards.Count: > 0 });
         var d = accept!.Next(view, now);
         Status = L($"Accepting “{q.Name}”");
         switch (d.Step)
@@ -241,6 +286,14 @@ internal sealed unsafe class VistaQuest
                 {
                     accept.Completing(now);
                     Note($"the quest's result came with the accept: Complete pressed ({accept.Completes} of {QuestAccept.MaxCompletes})");
+                }
+                waitUntil = now.AddSeconds(1);
+                return;
+            case AcceptStep.PickReward:
+                if (d.Reward is { } reward && QuestSteps.PickReward(reward))
+                {
+                    accept.Picked(reward, now);
+                    Note($"reward picked: slot {reward.Slot}, item {reward.ItemId}");
                 }
                 waitUntil = now.AddSeconds(1);
                 return;
@@ -286,7 +339,7 @@ internal sealed unsafe class VistaQuest
 
     private void BeginPlay()
     {
-        phase = Phase.Play;
+        EnterPhase(Phase.Play);
         lastState = StepperState.Idle;
         // Cutscenes are skipped, a /say stays allowed (none of these quests has one), fights use the combat job picked under Settings.
         stepper.Begin(Quest!.QuestId, new StepOptions(PauseForCutscenes: false, LeaveOutSay: false, core.Config.Combat.ClassJob));
@@ -323,36 +376,11 @@ internal sealed unsafe class VistaQuest
         }
     }
 
-    /// <summary>The quest is done: the class worn before goes back on (by its gearset), then the run ends.</summary>
+    /// <summary>The quest is done; a class changed for it goes back on through the trip (<see cref="TakeReturn"/>).</summary>
     private void Finish(UnlockQuest q)
     {
         Note("done");
-        stepper.Stop();
-        classTries = 0;
-        waitUntil = default;
-        if (changedFrom != 0 && GameState.CurrentJob != jobBefore && GameState.BestGearset(jobBefore) >= 0)
-        {
-            phase = Phase.ClassBack;
-            deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
-            return;
-        }
         End(L($"“{q.Name}” is done. Its vistas are unlocked."), false);
-    }
-
-    private void TickClassBack(UnlockQuest q, DateTime now)
-    {
-        if (now < waitUntil) return;
-        var done = L($"“{q.Name}” is done. Its vistas are unlocked.");
-        if (GameState.CurrentJob == jobBefore) { End(done, false); return; }
-        if (now >= deadline || ++classTries > MaxClassTries)
-        {
-            End(done + " " + L($"Couldn't change back to {ClassJobs.Abbreviation(jobBefore)}."), false);
-            return;
-        }
-        Status = L($"Changing back to {ClassJobs.Abbreviation(jobBefore)}");
-        if (QuestSteps.Busy || Scene.Busy) { classTries--; waitUntil = now.AddSeconds(0.5); return; }
-        GameState.EquipGearset(GameState.BestGearset(jobBefore));
-        waitUntil = now.AddSeconds(2);
     }
 
     private void End(string text, bool problem)
@@ -360,22 +388,7 @@ internal sealed unsafe class VistaQuest
         Note($"{(problem ? "[!] " : "")}end in {phase}: {text}");
         stepper.Stop();
         travel.Cancel();
-        // A run that stops after changing class puts the class back once if it can now; otherwise it tells the player.
-        if (problem && changedFrom != 0 && GameState.CurrentJob != changedFrom)
-        {
-            var set = GameState.BestGearset(changedFrom);
-            if (set >= 0 && !QuestSteps.Busy && !Scene.Busy && !GameState.InCraftingStance && GameState.EquipGearset(set))
-            {
-                Note($"class put back to {changedFrom}");
-                changedFrom = 0;
-            }
-            else
-            {
-                text += " " + L($"Change back to {ClassJobs.Abbreviation(changedFrom)} yourself.");
-                changedFrom = 0;
-            }
-        }
-        if (!problem) changedFrom = 0;
+        anchor = null;
         Status = text;
         Quest = null;
         ended = (text, problem);
@@ -388,6 +401,7 @@ internal sealed unsafe class VistaQuest
         Note($"stopped in {phase}");
         stepper.Stop();
         travel.Cancel();
+        anchor = null;
         Quest = null;
         ended = null;
     }

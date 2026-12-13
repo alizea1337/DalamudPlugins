@@ -73,7 +73,7 @@ internal sealed class VistaJournal(CoreContext core) : IFrameObserver, ISelfChec
     }
 
     /// <summary>The locked vistas by quest, with what the character has for each quest (its earlier quests, a class high enough).</summary>
-    private static List<UnlockOffer> Offers(VistaData data, IReadOnlyList<VistaEntry> entries, Lumina.Excel.ExcelSheet<Quest> quests)
+    private List<UnlockOffer> Offers(VistaData data, IReadOnlyList<VistaEntry> entries, Lumina.Excel.ExcelSheet<Quest> quests)
     {
         var offers = new List<UnlockOffer>();
         var groups = VistaUnlock.Group(entries);
@@ -85,7 +85,8 @@ internal sealed class VistaJournal(CoreContext core) : IFrameObserver, ISelfChec
         foreach (var g in groups)
         {
             if (!data.Unlocks.TryGetValue(g.QuestId, out var unlock)) continue;
-            var facts = new UnlockFacts(Done(g.QuestId), QuestSteps.Accepted(g.QuestId), done, job, GameState.JobLevel, j => GameState.BestGearset(j) >= 0);
+            var facts = new UnlockFacts(Done(g.QuestId), QuestSteps.Accepted(g.QuestId), done, job, GameState.JobLevel, j => GameState.BestGearset(j) >= 0,
+                WearsGearset: GameState.CurrentGearset >= 0, PreferredJob: core.Config.Combat.ClassJob);
             offers.Add(new UnlockOffer(g, unlock, VistaUnlock.Judge(unlock, facts)));
         }
         return offers;

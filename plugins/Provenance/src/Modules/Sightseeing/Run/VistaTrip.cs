@@ -6,6 +6,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
+using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Sightseeing.Game;
 using Provenance.Modules.Sightseeing.Logic;
@@ -46,6 +47,9 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     private static readonly TimeSpan BetweenWait = TimeSpan.FromSeconds(20);
     // An unlock quest under way (the trip's other kind of run): it travels, accepts and plays the quest itself.
     private readonly VistaQuest unlock = new(core);
+    // The class an unlock quest changed, to put back once it's safe (ticked every frame, also after the run is over).
+    private ClassReturn? returning;
+    private ulong returnCharacter;
 
     public string Name => "sightseeing";
     public string BusyMessage => L("Stop the sightseeing trip first.");
@@ -69,6 +73,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     public string? StartUnlock(uint questId)
     {
         if (Blocked() is { } blocked) return blocked;
+        if (returning is { } back) return L($"Provenance is still changing you back to {ClassJobs.Abbreviation(back.Job)}. Try again in a moment.");
         if (journal.ForUnlock(questId) is not { } offer || !offer.Verdict.CanStart) return L("That quest can't be done now. Check the log again.");
         if (QuestSteps.Script(questId) == null) return L($"Couldn't read the data of “{offer.Quest.Name}”.");
         tour = null;
@@ -88,6 +93,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             return;
         }
         unlock.Tick();
+        TakeReturn();
         if (unlock.TakeEnd() is not { } end)
         {
             Status = unlock.Status;
@@ -99,6 +105,57 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         else Echo.Print(end.Text);
     }
     public bool Failed { get; private set; }
+
+    private void TakeReturn()
+    {
+        if (unlock.TakeReturn() is not { } r) return;
+        returning = r;
+        returnCharacter = character;
+        Note($"class to put back: {r.Job} by gearset {r.Gearset + 1}");
+    }
+
+    /// <summary>Puts back the class an unlock quest changed (<see cref="ClassReturn"/>): bounded, only when it's safe.</summary>
+    private void TickReturn()
+    {
+        if (returning is not { } r) return;
+        // Logged out: wait for the login (the limit still runs), then the character is compared.
+        if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded) return;
+        var c = Services.Condition;
+        var safe = Services.Objects.LocalPlayer is { IsDead: false } && !c[ConditionFlag.InCombat] && !GameState.InDuty
+                   && !QuestSteps.Occupied && !QuestSteps.InCutscene && !QuestSteps.Loading && !Scene.Busy && !GameState.InCraftingStance;
+        var view = new ReturnView(GameState.CurrentJob, safe, Services.PlayerState.ContentId == returnCharacter, core.Activities.AnyActive,
+            GameState.GearsetJob(r.Gearset) == r.Job);
+        var now = DateTime.UtcNow;
+        switch (r.Next(view, now))
+        {
+            case ReturnDo.Equip:
+                var pressed = GameState.EquipGearset(r.Gearset);
+                r.Pressed(now);
+                Note($"class back: gearset {r.Gearset + 1}, press {r.Presses} ({(pressed ? "sent" : "refused")})");
+                return;
+            case ReturnDo.Done:
+                returning = null;
+                Note($"class back on {r.Job} after {r.Presses} presses");
+                if (r.Presses > 0) Echo.Print(L($"Changed back to {ClassJobs.Abbreviation(r.Job)}."));
+                return;
+            case ReturnDo.Drop:
+                returning = null;
+                Note("class changed by the player meanwhile: left alone");
+                return;
+            case ReturnDo.Tell:
+                returning = null;
+                TellReturn(r);
+                return;
+        }
+    }
+
+    private void TellReturn(ClassReturn r)
+    {
+        Note($"[!] class not put back on {r.Job}: {(r.Why.Length > 0 ? r.Why : "the plugin stopped")}");
+        Services.Chat.PrintError("[Provenance] " + (r.GearsetGone
+            ? L($"The gearset for {ClassJobs.Abbreviation(r.Job)} is gone, so Provenance couldn't change you back. Change back yourself.")
+            : L($"Provenance couldn't change you back to {ClassJobs.Abbreviation(r.Job)}. Change back yourself.")));
+    }
 
     public string? Start(Vista spot)
     {
@@ -189,6 +246,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
 
     public void Tick()
     {
+        TickReturn();
         if (unlock.Active)
         {
             TickUnlock();
@@ -621,6 +679,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     {
         if (!Active) return;
         unlock.Stop();
+        TakeReturn();
         EndVista();
         tour = null;
         between = null;
@@ -631,5 +690,14 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     }
 
     public void Note(string text) => DebugLog.Write(Name, text);
-    public void Unload() => Stop();
+    public void Unload()
+    {
+        Stop();
+        // Nothing ticks after an unload: a class still to put back is the player's.
+        if (returning is { } r)
+        {
+            returning = null;
+            TellReturn(r);
+        }
+    }
 }

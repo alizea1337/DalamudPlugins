@@ -191,6 +191,7 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
                 UnlockCan.NeedsQuest => unlocks + " · " + L($"Needs “{v.Quest}” first"),
                 UnlockCan.NeedsLevel => unlocks + " · " + L($"Needs a class at level {v.Level} with a gearset"),
                 UnlockCan.GoAsOther => unlocks + " · " + L($"Changes to {ClassJobs.Abbreviation(v.Job)} for it, and back afterwards"),
+                UnlockCan.ChangeYourself => unlocks + " · " + L($"Needs {ClassJobs.Abbreviation(v.Job)}: change class yourself (what you wear isn't a saved gearset)"),
                 UnlockCan.Resume => unlocks + " · " + L("In your journal"),
                 _ => unlocks,
             };
@@ -208,7 +209,7 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
                 var free = !Context.Activities.AnyActive;
                 ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() - new Vector2(0, 2 * s));
                 if (Ui.Button(label, Ui.Kind.Secondary, FontAwesomeIcon.Play, enabled: free, id: "##unlock",
-                        tooltip: free ? L("Travels to the quest giver, accepts the quest, talks it through and hands it in. Cutscenes are skipped. Moving the character or a step Provenance can't do stops it.")
+                        tooltip: free ? L("Travels to the quest giver, accepts the quest, talks it through and hands it in. Cutscenes are skipped. Moving the character while it changes class or accepts, or a step Provenance can't do, stops it.")
                             : L("Wait until the current run ends.")))
                     Services.Framework.RunOnFrameworkThread(() =>
                     {

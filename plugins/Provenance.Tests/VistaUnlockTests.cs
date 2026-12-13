@@ -51,14 +51,46 @@ public class VistaUnlockTests
         Assert.Equal(UnlockCan.NeedsQuest, VistaUnlock.Judge(either, Facts(done: [])).Can);
     }
 
+    private const uint Marauder = 3, Warrior = 21, Miner = 16;
+
     [Fact]
-    public void TooLowOnTheClassWornSwitchesToTheHighestClassWithAGearset()
+    public void TooLowOnTheClassWornSwitchesToTheHighestCombatClassWithAGearset()
     {
-        var levels = new Dictionary<uint, int> { [Paladin] = 40, [Carpenter] = 55, [Gladiator] = 90 };
-        // Gladiator is higher but has no gearset: never worn without one.
-        var v = VistaUnlock.Judge(SightsOfTheNorth, Facts(levels: levels, gearsets: [Paladin, Carpenter]));
+        var levels = new Dictionary<uint, int> { [Paladin] = 40, [Carpenter] = 90, [Gladiator] = 90, [Warrior] = 60 };
+        // Gladiator is higher but has no gearset: never worn without one; Carpenter is never changed to (it can't fight).
+        var quest = SightsOfTheNorth with { Jobs = [Gladiator, Carpenter, Paladin, Warrior] };
+        var v = VistaUnlock.Judge(quest, Facts(levels: levels, gearsets: [Paladin, Carpenter, Warrior]));
         Assert.Equal(UnlockCan.GoAsOther, v.Can);
+        Assert.Equal(Warrior, v.Job);
+    }
+
+    [Fact]
+    public void ACrafterOrGathererWornThatQualifiesStaysOn()
+    {
+        var v = VistaUnlock.Judge(SightsOfTheNorth, Facts(job: Carpenter, levels: new Dictionary<uint, int> { [Carpenter] = 60, [Paladin] = 90 }));
+        Assert.Equal(UnlockCan.Go, v.Can);
         Assert.Equal(Carpenter, v.Job);
+    }
+
+    [Fact]
+    public void TheCombatJobPickedUnderSettingsComesFirst()
+    {
+        var quest = SightsOfTheNorth with { Jobs = [Paladin, Warrior, Marauder] };
+        var levels = new Dictionary<uint, int> { [Miner] = 10, [Paladin] = 90, [Warrior] = 60 };
+        var facts = Facts(job: Miner, levels: levels, gearsets: [Paladin, Warrior, Miner]) with { PreferredJob = Warrior };
+        Assert.Equal(Warrior, VistaUnlock.Judge(quest, facts).Job);
+        Assert.Equal(Paladin, VistaUnlock.Judge(quest, facts with { PreferredJob = Marauder }).Job);
+    }
+
+    [Fact]
+    public void NoChangeIsOfferedWhenTheClassWornCantBeChangedBackTo()
+    {
+        var levels = new Dictionary<uint, int> { [Miner] = 10, [Paladin] = 90 };
+        var v = VistaUnlock.Judge(SightsOfTheNorth with { Jobs = [Paladin] },
+            Facts(job: Miner, levels: levels) with { WearsGearset = false });
+        Assert.Equal(UnlockCan.ChangeYourself, v.Can);
+        Assert.Equal(Paladin, v.Job);
+        Assert.False(v.CanStart);
     }
 
     [Fact]

@@ -16,8 +16,10 @@ internal sealed record UnlockQuest(uint QuestId, string Name, int Level, IReadOn
 /// <param name="Done">The quests (sheet rows) completed, at least those the unlock quests name.</param>
 /// <param name="LevelOf">A class's level (0 when not unlocked).</param>
 /// <param name="HasGearset">A gearset is saved for the class (Provenance only changes class by gearset).</param>
+/// <param name="WearsGearset">The class worn is a saved gearset, so a change for the quest can be undone afterwards.</param>
+/// <param name="PreferredJob">The combat job picked under Settings (0: none): chosen first when a change is needed.</param>
 internal sealed record UnlockFacts(bool Completed, bool Accepted, IReadOnlySet<uint> Done, uint CurrentJob,
-    Func<uint, int> LevelOf, Func<uint, bool> HasGearset);
+    Func<uint, int> LevelOf, Func<uint, bool> HasGearset, bool WearsGearset = true, uint PreferredJob = 0);
 
 public enum UnlockCan
 {
@@ -32,6 +34,11 @@ public enum UnlockCan
     NeedsQuest,
     /// <summary>No class with a gearset is at <see cref="UnlockVerdict.Level"/> yet.</summary>
     NeedsLevel,
+    /// <summary>
+    /// <see cref="UnlockVerdict.Job"/> could take it, but the class worn isn't a saved gearset, so Provenance couldn't change
+    /// back afterwards: the player changes class.
+    /// </summary>
+    ChangeYourself,
 }
 
 internal sealed record UnlockVerdict(UnlockCan Can, uint Job = 0, string? Quest = null, uint QuestId = 0, int Level = 0)
@@ -60,10 +67,17 @@ internal static class VistaUnlock
             return new(UnlockCan.NeedsQuest, Quest: missing.Name, QuestId: missing.Id);
         }
         if (q.Jobs.Contains(f.CurrentJob) && f.LevelOf(f.CurrentJob) >= q.Level) return new(UnlockCan.Go, f.CurrentJob);
-        var other = q.Jobs.Where(j => j != f.CurrentJob && f.LevelOf(j) >= q.Level && f.HasGearset(j))
-            .OrderByDescending(f.LevelOf).ThenBy(j => j).FirstOrDefault();
-        return other != 0 ? new(UnlockCan.GoAsOther, other) : new(UnlockCan.NeedsLevel, Level: q.Level);
+        // A change is to a combat class only (the step engine fights on the class worn): the combat job picked under
+        // Settings when it qualifies, else the highest.
+        bool Fits(uint j) => j != f.CurrentJob && Combat(j) && f.LevelOf(j) >= q.Level && f.HasGearset(j);
+        var other = q.Jobs.Contains(f.PreferredJob) && Fits(f.PreferredJob) ? f.PreferredJob
+            : q.Jobs.Where(Fits).OrderByDescending(f.LevelOf).ThenBy(j => j).FirstOrDefault();
+        if (other == 0) return new(UnlockCan.NeedsLevel, Level: q.Level);
+        return f.WearsGearset ? new(UnlockCan.GoAsOther, other) : new(UnlockCan.ChangeYourself, other);
     }
+
+    /// <summary>A class that fights: not a crafter or gatherer.</summary>
+    public static bool Combat(uint job) => job != 0 && job is not (>= 8 and <= 18);
 
     public static IReadOnlyList<UnlockGroup> Group(IEnumerable<VistaEntry> entries)
         => entries.Where(e => e.State == VistaState.NeedsQuest).GroupBy(e => e.Spot.QuestId)
