@@ -44,6 +44,19 @@ internal sealed record HuntingBook(int Slot, string Name)
             ? new(this, rank, counts.ToArray()) : null;
 }
 
+internal enum HuntControl { Ready, Wait, KnockedOut }
+
+internal static class HuntHealth
+{
+    // Stun rows from the Status sheet. Other debuffs can leave the character free to fight.
+    public static bool IsStun(uint id) => id is 2 or 142 or 149 or 201 or 1343 or 1513 or 1521 or 1522 or 2656 or
+        2953 or 3408 or 3465 or 4163 or 4374 or 4378 or 4433 or 5043 or 5411 or 5803;
+
+    public static HuntControl Check(uint hp, bool dead, bool stunned)
+        => hp == 0 ? HuntControl.KnockedOut : stunned ? HuntControl.Wait
+            : dead ? HuntControl.KnockedOut : HuntControl.Ready;
+}
+
 internal enum HuntingPlace { Unknown, Duty, Fate, Flag, Field }
 internal sealed record HuntingArea(string Name, HuntingPlace Place, uint Territory = 0, Vector2 Position = default,
     int Level = 0)

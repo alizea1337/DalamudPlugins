@@ -14,6 +14,24 @@ public sealed class HuntingLogTests
     private static readonly HuntingBook Company = new(9, "Twin Adder");
 
     [Theory]
+    [InlineData(2u)]
+    [InlineData(142u)]
+    [InlineData(149u)]
+    [InlineData(201u)]
+    [InlineData(5803u)]
+    public void Stun_waits_for_control_then_resumes_but_zero_HP_still_ends_the_hunt(uint effect)
+    {
+        Assert.True(HuntHealth.IsStun(effect));
+        Assert.False(HuntHealth.IsStun(18)); // Poison
+        Assert.Equal(HuntControl.Wait, HuntHealth.Check(80, dead: false, stunned: true));
+        Assert.Equal(HuntControl.Wait, HuntHealth.Check(80, dead: true, stunned: true));
+        Assert.Equal(HuntControl.Ready, HuntHealth.Check(80, dead: false, stunned: false));
+        Assert.Equal(HuntControl.KnockedOut, HuntHealth.Check(0, dead: true, stunned: true));
+        Assert.Equal(HuntControl.KnockedOut, HuntHealth.Check(0, dead: false, stunned: false));
+        Assert.Equal(HuntControl.KnockedOut, HuntHealth.Check(80, dead: true, stunned: false));
+    }
+
+    [Theory]
     [InlineData(0, 0, 10001, 5)]
     [InlineData(7, 3, 260031, 5)]
     [InlineData(11, 4, 290041, 5)]

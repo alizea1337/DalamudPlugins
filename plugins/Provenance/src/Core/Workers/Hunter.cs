@@ -75,9 +75,20 @@ internal sealed unsafe class Hunter
     public int? SettledFights => step == Step.Loot ? null : kills;
     public bool EngagedLogTarget => engagement.LogTarget;
 
-    public void ResumeTravelAfterScene(DateTime start, DateTime now)
+    public void SuspendApproach()
+    {
+        if (step is not (Step.Approach or Step.Fight)) return;
+        Navigator.Stop();
+        nextMove = default;
+        closingIn = false;
+    }
+
+    public void ResumeAfterInterruption(DateTime start, DateTime now)
     {
         if (step == Step.Travel) travel.ResumeAfterScene(start, now);
+        if (step is not (Step.Approach or Step.Fight) || now <= start) return;
+        engagement.Resume(start, now);
+        stepSince += now - start;
     }
 
     /// <summary>The drop the failure belongs to (its monster couldn't be found); empty when it is the whole hunt's.</summary>

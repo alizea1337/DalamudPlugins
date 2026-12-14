@@ -46,6 +46,11 @@ internal sealed class HuntEngagement
         Defending = false;
     }
 
+    public void Resume(DateTime since, DateTime now)
+    {
+        if (Target != 0 && now > since) started += now - since;
+    }
+
     public HuntLimit CheckLimit(DateTime now, bool pause, bool postDrop)
     {
         if (Target == 0 || postDrop && Defending || now - started < Limit) return HuntLimit.Continue;

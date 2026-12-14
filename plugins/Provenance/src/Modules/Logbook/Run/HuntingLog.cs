@@ -36,7 +36,7 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
     private Travel? travel;
     private HuntingCredit? credit;
     private DateTimeOffset deadline;
-    private DateTime? sceneSince;
+    private DateTime? interruptedSince;
 
     public IReadOnlyList<HuntingView> Views { get; private set; } = [];
     public int CurrentSlot { get; private set; }
@@ -197,16 +197,24 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         if (Finished) return;
         var now = DateTimeOffset.UtcNow;
         if (now >= deadline) { Fail(L("The Hunting Log trip took too long.")); return; }
+        // Keep the selected monster and let the existing trip deadline bound a stuck status.
+        if (hunter != null && Services.Objects.LocalPlayer is { } player && HuntingReader.Control(player) == HuntControl.Wait)
+        {
+            if (interruptedSince == null) hunter.SuspendApproach();
+            interruptedSince ??= now.UtcDateTime;
+            Status = L("Waiting for the stun to wear off");
+            return;
+        }
         var state = credit!.Check(ReadCount(), hunter?.SettledFights, now, hunter?.EngagedLogTarget == true);
         if (state == HuntingState.Unavailable) { Fail(L("Could not read the Hunting Log. Check it in game.")); return; }
-        if (Scene.Busy) sceneSince ??= now.UtcDateTime;
-        else if (sceneSince is { } start)
+        if (Scene.Busy) interruptedSince ??= now.UtcDateTime;
+        else if (interruptedSince is { } start)
         {
             travel?.ResumeAfterScene(start, now.UtcDateTime);
-            hunter?.ResumeTravelAfterScene(start, now.UtcDateTime);
-            sceneSince = null;
+            hunter?.ResumeAfterInterruption(start, now.UtcDateTime);
+            interruptedSince = null;
         }
-        if (state == HuntingState.Unread || sceneSince.HasValue)
+        if (state == HuntingState.Unread || interruptedSince.HasValue)
         {
             if (hunter?.CheckDeadline(CalmInterruption.Unobserved) == true && hunter.Failure is { } blocked) Fail(blocked);
             return;
@@ -253,7 +261,7 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         travel = null;
         hunter = null;
         credit = null;
-        sceneSince = null;
+        interruptedSince = null;
         nextRead = default;
     }
 

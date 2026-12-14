@@ -25,6 +25,21 @@ public sealed class HuntEngagementTests
     }
 
     [Fact]
+    public void Stun_freezes_the_fight_timer_without_changing_targets_or_resetting_the_limit()
+    {
+        var start = DateTime.UnixEpoch;
+        var fight = new HuntEngagement();
+        fight.Select(10, true, start, eligible: true);
+        var stunned = start.AddSeconds(119);
+        fight.Resume(stunned, stunned.AddSeconds(5));
+        Assert.Equal(HuntLimit.Continue, fight.CheckLimit(start.AddSeconds(124), false, false));
+        Assert.Equal(10ul, fight.Target);
+        Assert.True(fight.LogTarget);
+        Assert.True(fight.Defending);
+        Assert.Equal(HuntLimit.Leave, fight.CheckLimit(start.AddSeconds(125), false, false));
+    }
+
+    [Fact]
     public void Dispatching_an_empty_hunt_finishes_without_a_quiet_check()
     {
         Assert.Equal(HuntStep.NoOrders, HuntGoal.FirstStep(0));

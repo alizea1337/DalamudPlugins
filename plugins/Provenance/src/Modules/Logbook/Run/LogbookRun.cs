@@ -107,7 +107,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
             Stop(L("The character changed or logged out."), true, true);
             return;
         }
-        if (who == 0 || Services.Objects.LocalPlayer == null ||
+        if (who == 0 || Services.Objects.LocalPlayer is not { } player ||
             Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51])
         {
             outputs?.Tick();
@@ -116,7 +116,10 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
             if (now >= loadingBy) Stop(L("The area did not finish loading."), true, true);
             return;
         }
-        if (InDuty || Services.Objects.LocalPlayer.IsDead)
+        var knockedOut = player.IsDead;
+        if (Kind == LogKind.Hunting && (knockedOut || player.CurrentHp == 0))
+            knockedOut = HuntingReader.Control(player) == HuntControl.KnockedOut;
+        if (InDuty || knockedOut)
         {
             Stop(L("Your character can no longer work on this log."), true, true);
             return;

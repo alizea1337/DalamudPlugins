@@ -8,6 +8,13 @@ namespace Provenance.Modules.Logbook.Game;
 
 internal static unsafe class HuntingReader
 {
+    public static HuntControl Control(IBattleChara player)
+    {
+        foreach (var status in player.StatusList)
+            if (HuntHealth.IsStun(status.StatusId)) return HuntHealth.Check(player.CurrentHp, player.IsDead, true);
+        return HuntHealth.Check(player.CurrentHp, player.IsDead, false);
+    }
+
     public static bool Eligible(IBattleNpc enemy, HuntingArea area, int rank, uint npc, uint job)
         => enemy.Address != 0 && enemy.NameId == npc && Services.Objects.LocalPlayer is { } player &&
             player.ClassJob.RowId == job && area.CanEngage(rank, player.Level, Services.ClientState.TerritoryType,
