@@ -395,11 +395,10 @@ public sealed class TripDriver
         return true;
     }
 
-    // A trip can learn its character after its search started. Enforce
-    // the zone block before installing an answer made without it.
+    // The block may have changed since the search started, e.g. on learning the character.
     private static bool ContainsBlockedShortcut(Trip current, TripPlan plan, double now)
     {
-        if (current.ZoneSnagAt is not { } at || !RecentSnag(at, now)) return false;
+        if (!current.HasOwnSnag && (current.ZoneSnagAt is not { } at || !RecentSnag(at, now))) return false;
         foreach (var leg in plan.Legs)
             if (leg.HasShortcut) return true;
         return false;

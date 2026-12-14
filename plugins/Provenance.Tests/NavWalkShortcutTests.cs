@@ -139,6 +139,25 @@ public class NavWalkShortcutTests
     }
 
     [Fact]
+    public void EvenALateWorkerCannotPublishAShortcutOnTheTripThatHitThePost()
+    {
+        var (driver, request, shortcut) = WalkIntoPost(222);
+        var trip = driver.Trip!;
+        Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        driver.Planned(PlainWalk([request.From, request.To]), 5.1);
+        Assert.True(trip.MapChanged(65));
+        Assert.NotNull(driver.Tick(AtPost(65)).Plan);
+        var owner = trip.ReleaseQuery(65);
+        var window = RoutePlanWindow.ForTrip(trip, 65);
+        Assert.False(driver.PlannedFor(owner, shortcut, window, 65.2, out var retry, inAir: false));
+        Assert.Equal(request.To, retry!.To);
+        Assert.True(trip.Variation.SkipShortcuts);
+        Assert.True(driver.PlannedFor(trip.ReleaseQuery(65.3), PlainWalk([request.From, request.To]),
+            window, 65.4, out _, inAir: false));
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+    }
+
+    [Fact]
     public void AnUnknownCharacterCanFinishItsOwnDetourButCannotShareIt()
     {
         var (_, request, plan) = WalkIntoPost(0);
