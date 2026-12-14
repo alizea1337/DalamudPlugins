@@ -57,6 +57,108 @@ public class TalkTriesTests
         Assert.True(next.Within > 0);
     }
 
+    [Fact]
+    public void RefusedForSightWithinTheGamesReachItClicksOnceMoreWithoutTheSightCheckThenStepsAsBefore()
+    {
+        // Ferreol, 2026-12-14: "unable from this location" at 1.9 yalms, the game's own reach check saying in reach.
+        var t = new TalkTries();
+        Refused(t, 0, Counter);
+
+        // Not straight away: the gap between clicks holds.
+        Assert.Equal(TalkMove.Wait, t.Next(At(0.5), Antoinaut, Counter, stepRunning: false, clickBlind: true).Move);
+        var blind = t.Next(At(1.1), Antoinaut, Counter, stepRunning: false, clickBlind: true);
+        Assert.Equal(TalkMove.Click, blind.Move);
+        Assert.True(blind.NoSight);
+
+        // Refused that way too: the steps follow as before, and no second click without the check.
+        t.Clicked(At(1.1), Antoinaut, Counter);
+        t.Seen(At(1.2), TalkTries.UnableFromHere);
+        Assert.Equal(TalkMove.Step, t.Next(At(2.2), Antoinaut, Counter, stepRunning: false, clickBlind: true).Move);
+    }
+
+    [Fact]
+    public void WithoutLeaveToClickBlindARefusalForSightStepsAsBefore()
+    {
+        // A gathering node, or out of the game's reach: never without the sight check.
+        var t = new TalkTries();
+        Refused(t, 0, Counter);
+        Assert.Equal(TalkMove.Step, t.Next(At(1.5), Antoinaut, Counter, stepRunning: false, clickBlind: false).Move);
+    }
+
+    [Fact]
+    public void AClickTheGameDidNotTakeWithNoWordIsTriedOnceWithoutTheSightCheck()
+    {
+        // Ul'dah's aetheryte, 6.7 yalms below it after a teleport: six clicks, none taken, no refusal heard.
+        var t = new TalkTries();
+        Assert.Equal(TalkMove.Click, t.Next(At(0), Antoinaut, Counter, stepRunning: false, clickBlind: true).Move);
+        t.Clicked(At(0), Antoinaut, Counter);
+        t.NotTaken();
+
+        var blind = t.Next(At(1.5), Antoinaut, Counter, stepRunning: false, clickBlind: true);
+        Assert.Equal(TalkMove.Click, blind.Move);
+        Assert.True(blind.NoSight);
+        t.Clicked(At(1.5), Antoinaut, Counter);
+        t.NotTaken();
+
+        // Only once for the target.
+        var again = t.Next(At(3), Antoinaut, Counter, stepRunning: false, clickBlind: true);
+        Assert.Equal(TalkMove.Click, again.Move);
+        Assert.False(again.NoSight);
+    }
+
+    [Theory]
+    [InlineData(TalkTries.TooFar)]
+    [InlineData(TalkTries.TooFarBelow)]
+    public void AClickRefusedForDistanceIsNeverTriedWithoutTheSightCheck(uint refusal)
+    {
+        var t = new TalkTries();
+        Assert.Equal(TalkMove.Click, t.Next(At(0), Antoinaut, Counter, stepRunning: false, clickBlind: true).Move);
+        t.Clicked(At(0), Antoinaut, Counter);
+        t.NotTaken();
+        t.Seen(At(0.1), refusal);
+        var next = t.Next(At(1.5), Antoinaut, Counter, stepRunning: false, clickBlind: true);
+        Assert.Equal(TalkMove.Step, next.Move);
+        Assert.False(next.NoSight);
+    }
+
+    [Fact]
+    public void TheClickWithoutTheSightCheckIsOncePerTargetEvenWhenItsTriesStartAgain()
+    {
+        var t = new TalkTries();
+        Refused(t, 0, Counter);
+        Assert.True(t.Next(At(1.5), Antoinaut, Counter, stepRunning: false, clickBlind: true).NoSight);
+        t.Clicked(At(1.5), Antoinaut, Counter);
+        t.Seen(At(1.6), TalkTries.UnableFromHere);
+
+        // Another target in between starts the tries afresh; back at the first one, no second click without the check.
+        Assert.Equal(TalkMove.Click, t.Next(At(3), 0x4000_9999, Counter, stepRunning: false).Move);
+        Refused(t, 5, Counter);
+        var again = t.Next(At(6.5), Antoinaut, Counter, stepRunning: false, clickBlind: true);
+        Assert.False(again.NoSight);
+        Assert.Equal(TalkMove.Step, again.Move);
+
+        // Much later it may be tried once more.
+        Refused(t, 200, Counter + new Vector3(5, 0, 0));
+        Assert.True(t.Next(At(201.5), Antoinaut, Counter + new Vector3(5, 0, 0), stepRunning: false, clickBlind: true).NoSight);
+    }
+
+    [Fact]
+    public void OnTheMountOrMovedOffTheRefusedSpotTheClickKeepsTheSightCheck()
+    {
+        var t = new TalkTries();
+        Refused(t, 0, Counter);
+        Assert.False(t.Next(At(1.5), Antoinaut, Counter, stepRunning: false, clickBlind: true, mounted: true).NoSight);
+
+        var u = new TalkTries();
+        Refused(u, 0, Counter);
+        Assert.Equal(TalkMove.Wait, u.Next(At(0.5), Antoinaut, Counter, stepRunning: false, clickBlind: true).Move);
+        Assert.False(u.Next(At(1.5), Antoinaut, Counter + new Vector3(1, 0, 0), stepRunning: false, clickBlind: true).NoSight);
+    }
+
+    [Fact]
+    public void AnOrdinaryClickKeepsTheSightCheck()
+        => Assert.False(new TalkTries().Next(At(0), Antoinaut, Counter, stepRunning: false, clickBlind: true).NoSight);
+
     /// <summary>Clicks once, and the game answers with the refusal.</summary>
     private static void Refused(TalkTries t, double seconds, Vector3 from)
     {

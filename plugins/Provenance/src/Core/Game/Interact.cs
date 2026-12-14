@@ -119,14 +119,28 @@ internal static unsafe class Interact
         // Seated, the game refuses the click: no click goes out, the character stands up first and the caller tries again.
         if (Seat.StandFirst("talking to " + o.Name.TextValue)) return null;
         var guarded = Services.Objects.LocalPlayer is { } me ? me.Position : (Vector3?)null;
-        if (guarded is { } from && !Guard(o, from, mayRide)) return null;
+        var noSight = false;
+        if (guarded is { } from && !Guard(o, from, mayRide, out noSight)) return null;
         if (travels) MoveIntent.Expect(30, "talking to " + o.Name.TextValue);
         var ts = TargetSystem.Instance();
         if (ts == null) return null;
         ts->Target = (GameObjectStruct*)o.Address;
         if (guarded is { } at) Tries.Clicked(DateTime.UtcNow, o.GameObjectId, at, OnMount);
-        return ts->InteractWithObject((GameObjectStruct*)o.Address, true) != 0;
+        var busy = GameState.Occupied;
+        var taken = ts->InteractWithObject((GameObjectStruct*)o.Address, !noSight) != 0;
+        // Not taken while the game is busy (a shop or a talk still winding down) says nothing about the spot.
+        if (!taken && !busy) Tries.NotTaken();
+        if (noSight)
+            DebugLog.Write("travel", $"clicked {o.Name.TextValue} once without the game's sight check, {Distance(o):0.0} yalms away "
+                + $"(in its reach): {(taken ? "taken" : "not taken")}");
+        return taken;
     }
+
+    /// <summary>
+    /// What may be clicked once without the game client's sight check (<see cref="TalkTries"/>): an NPC or a crystal, never a
+    /// gathering node or another object (owner, 2026-12-14).
+    /// </summary>
+    private static bool MayClickBlind(IGameObject o) => o.ObjectKind == ObjectKind.EventNpc || IsCrystal(o);
 
     /// <summary>The clicks on an NPC or object (with Provenance's own navigation), and the game's refusals heard for them.</summary>
     private static readonly TalkTries Tries = new();
@@ -137,8 +151,9 @@ internal static unsafe class Interact
     private static Vector3? stepSpot;
 
     /// <summary>Whether a click may go out now; otherwise steps nearer, waits or gives up (said once in the debug log).</summary>
-    private static bool Guard(IGameObject o, Vector3 me, bool mayRide)
+    private static bool Guard(IGameObject o, Vector3 me, bool mayRide, out bool noSight)
     {
+        noSight = false;
         Listen();
         var now = DateTime.UtcNow;
         // A step nearer that ended: the navigation's reason when it couldn't make it (each trip starts without one).
@@ -150,11 +165,13 @@ internal static unsafe class Interact
             otherWalkRunning: activeRequest.HasValue && !stepRunning, waitingForMap: stepRunning && Navigator.WaitingForRouteMap,
             pathfinding: stepRunning && Navigator.Pathfinding, stepMapExpired: failure?.MapExpiredFor(stepRequest) == true, mounted: OnMount,
             // Across only: the map's ground sits a little above the floor the character stands on (0.2 at Engerrand's stall).
-            stepReachedSpot: !stepRunning && stepSpot is { } sent && Vector2.Distance(new(me.X, me.Z), new(sent.X, sent.Z)) <= SpotArrive + 0.1f);
+            stepReachedSpot: !stepRunning && stepSpot is { } sent && Vector2.Distance(new(me.X, me.Z), new(sent.X, sent.Z)) <= SpotArrive + 0.1f,
+            clickBlind: MayClickBlind(o) && !GameState.Occupied && InReach(o) == true);
         if (d.Move != TalkMove.Wait && d.Move != TalkMove.StopStep) { stepRequest = null; stepSpot = null; }
         switch (d.Move)
         {
             case TalkMove.Click:
+                noSight = d.NoSight;
                 return true;
             case TalkMove.Step:
                 Step(o, me, d, mayRide);

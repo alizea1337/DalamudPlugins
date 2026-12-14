@@ -20,7 +20,11 @@ public enum TalkMove
     GiveUp,
 }
 
-public readonly record struct TalkDecision(TalkMove Move, float Within = 0, string Reason = "", bool OtherSide = false);
+/// <param name="NoSight">
+/// Click without the game client's own sight line from the character to the target: once per target, after the client refused
+/// for sight (or didn't take the click, with no word) from a spot the game's reach check calls in reach.
+/// </param>
+public readonly record struct TalkDecision(TalkMove Move, float Within = 0, string Reason = "", bool OtherSide = false, bool NoSight = false);
 
 /// <summary>
 /// Guards the clicks on an NPC or an object: at most one a second, and never again from the same spot once the game
@@ -75,6 +79,14 @@ public sealed class TalkTries
     private DateTime gaveUpAt;
     private Vector3 gaveUpFrom;
     private bool gaveUpMounted;
+    /// <summary>The last target a click without the sight check was spent on, and when: once per target in <see cref="BlindAgainAfter"/>.</summary>
+    private (ulong Target, DateTime At)? lastBlind;
+    /// <summary>A target gets one click without the sight check in this long, however often its tries start afresh.</summary>
+    public static readonly TimeSpan BlindAgainAfter = TimeSpan.FromMinutes(2);
+    /// <summary>The next click goes out without the sight check.</summary>
+    private bool blindDue;
+    /// <summary>The last click wasn't taken by the game, and no refusal was heard for it.</summary>
+    private bool notTaken;
 
     /// <summary>Given up on a target holds this long, or until the character moves (the player may walk round the counter).</summary>
     public static readonly TimeSpan GiveUpFor = TimeSpan.FromSeconds(20);
@@ -98,13 +110,17 @@ public sealed class TalkTries
     /// <param name="pathfinding">The navigator is still working out the route.</param>
     /// <param name="stepMapExpired">The owned step ended because the navigator could not verify its map in time.</param>
     /// <param name="mounted">The character is on its mount now.</param>
+    /// <param name="clickBlind">
+    /// The caller allows one click without the game client's sight check: an NPC or a crystal (never a gathering node), with the
+    /// game's own reach check saying the character is in reach.
+    /// </param>
     /// <param name="stepReachedSpot">
     /// The step ended on the map spot it was sent to: a click is due there even when the step was shorter than
     /// <see cref="SameSpot"/> (a spot a few tenths round a stall's corner).
     /// </param>
     public TalkDecision Next(DateTime now, ulong id, Vector3 me, bool stepRunning, string? stepFailure = null,
         bool stepLanding = false, bool otherWalkRunning = false, bool waitingForMap = false, bool pathfinding = false,
-        bool stepMapExpired = false, bool mounted = false, bool stepReachedSpot = false)
+        bool stepMapExpired = false, bool mounted = false, bool stepReachedSpot = false, bool clickBlind = false)
     {
         if (id != target) Start(id);
         // The game refused a click made from the mount, and the character has got off it since (the gatherer lands when opening from
@@ -161,14 +177,26 @@ public sealed class TalkTries
                     : L("the game doesn't let the character do that from where it stands, and there's no ground nearer to it"));
             }
         }
-        if (refused && Vector3.Distance(me, clickedFrom) <= SameSpot)
+        var sameSpot = Vector3.Distance(me, clickedFrom) <= SameSpot;
+        // The client's sight line is refused where the game's reach says yes, and not the same way twice from one spot (Engerrand's
+        // saved spot, Ferreol at 1.9 yalms, the plaza below Ul'dah's aetheryte): one click without it before stepping round.
+        if (clickBlind && !mounted && !clickedMounted && sameSpot && !blindDue && BlindLeft(id, now)
+            && (refused && LastRefusal == UnableFromHere || !refused && notTaken))
+        {
+            lastBlind = (id, now);
+            blindDue = true;
+            refused = false;
+        }
+        if (refused && sameSpot)
         {
             if (steps >= MaxSteps) return Give(now, me, EvenNearer);
             return StepFrom(now, me);
         }
         refused = false;
-        return now - clickedAt < Gap ? new TalkDecision(TalkMove.Wait) : new TalkDecision(TalkMove.Click);
+        return now - clickedAt < Gap ? new TalkDecision(TalkMove.Wait) : new TalkDecision(TalkMove.Click, NoSight: blindDue && clickBlind && !mounted && sameSpot);
     }
+
+    private bool BlindLeft(ulong id, DateTime now) => lastBlind is not { } last || last.Target != id || now - last.At >= BlindAgainAfter;
 
     /// <summary>
     /// The next step, from where the character stands: the first one nearer, the second one to another side of the target
@@ -192,13 +220,20 @@ public sealed class TalkTries
         clickedFrom = me;
         clickedMounted = mounted;
         refused = false;
+        notTaken = false;
+        blindDue = false;
     }
+
+    /// <summary>The last click wasn't taken by the game (its answer was no); a refusal heard for it (<see cref="Seen"/>) explains it.</summary>
+    public void NotTaken() => notTaken = true;
 
     /// <summary>A log message the game showed: a refusal right after a click is its answer.</summary>
     public void Seen(DateTime now, uint logMessage)
     {
         if (!IsRefusal(logMessage) || target == 0 || now - clickedAt > AnswerWithin) return;
         refused = true;
+        // The click's answer was heard: not a click the game took without a word.
+        notTaken = false;
         LastRefusal = logMessage;
         if (refusedFrom.Count == 0 || Vector3.Distance(refusedFrom[^1], clickedFrom) > SameSpot) refusedFrom.Add(clickedFrom);
         // The last try refused: given up now, so the caller can say why before its own count of tries runs out.
@@ -230,6 +265,7 @@ public sealed class TalkTries
         stepping = false;
         waitingForStepRoute = false;
         gaveUp = null;
+        blindDue = notTaken = false;
     }
 
     private TalkDecision Give(DateTime now, Vector3 me, string why)
