@@ -751,6 +751,12 @@ public sealed partial class Trip
     private bool ApproachingPad => Phase == TripPhase.Walk && leg + 1 < legs.Count
         && legs[leg + 1].Link?.Holder.Type == LinkTrigger.Pad;
 
+    private const float PadApproach = 5;
+
+    // At the edge the lift may have fired before we see a change in height.
+    internal bool NearPad(Vector3 here) => ApproachingPad
+        && (Vector3.Distance(here, legs[leg + 1].Link!.From) <= PadApproach || OnPad(here));
+
     internal bool CanWaitAtEntrance => Phase is TripPhase.Door or TripPhase.Mount or TripPhase.TakeOff or TripPhase.Crossing or TripPhase.Link
         || ApproachingPad;
 
@@ -991,6 +997,12 @@ public sealed partial class Trip
         var alreadyFlying = Phase == TripPhase.TakeOff && (s.Flying || s.Diving) && legs[leg].Ramp == null;
         if (!alreadyFlying && WaitingAtOldEntrance && unfinishedRetarget is { } pending)
         {
+            // Stay still but retain the pad until the pending search answers or times out.
+            if (QueryPending && NearPad(s.Position))
+            {
+                Hold(s.Time);
+                return TripOrder.Still();
+            }
             WaitAtOldEnd(pending, s.Time, keepPending: true);
             return TripOrder.Still();
         }
@@ -1501,7 +1513,7 @@ public sealed partial class Trip
         var from = before ?? (hasPrevious ? previous : here);
         return link is { Holder.Type: LinkTrigger.Pad } pad
             && (Vector3.Distance(here, pad.From) <= 3.2f || pad.NearPadLanding(here)
-                || Vector3.Distance(from, pad.From) <= 5 && MathF.Abs(here.Y - pad.From.Y) > 2);
+                || Vector3.Distance(from, pad.From) <= PadApproach && MathF.Abs(here.Y - pad.From.Y) > 2);
     }
 
     private TripOrder Following(TripSense s, Vector3 before)

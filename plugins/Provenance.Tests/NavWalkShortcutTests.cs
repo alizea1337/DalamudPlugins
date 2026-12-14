@@ -712,6 +712,47 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void ANewGoalAtTheEdgeOfAPadKeepsWatchingForAnAutomaticRide(bool travel, bool ride)
+    {
+        var (driver, request, _) = WalkIntoPost(0);
+        var trip = driver.Trip!;
+        var entry = request.From + 10 * Vector3.UnitZ;
+        var exit = entry + new Vector3(40, 30, 0);
+        var pad = Teleporter(entry, exit) with { Holder = new LinkHolder(LinkTrigger.Pad, 2) };
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, entry]), TripLeg.Taking(pad)], false, "", null), 5);
+        var edge = entry - 3.5f * Vector3.UnitZ;
+        if (travel) Assert.True(Step(5.1, edge).Move);
+        var latest = request with { From = edge, To = request.To + 4 * Vector3.UnitX };
+        Assert.NotNull(driver.Go(latest, 133, 5.2, character: 1, continuing: travel ? driver.ActiveRequest : null).Plan);
+        var owner = driver.Trip!.ReleaseQuery(5.2);
+        var window = RoutePlanWindow.ForTrip(driver.Trip!, 5.2);
+        var wait = Step(5.3, edge);
+        Assert.False(wait.Move);
+        Assert.Null(wait.Take);
+        var here = ride ? entry + 4 * Vector3.UnitY : edge;
+        var accepted = driver.PlannedFor(owner, PlainWalk([edge, latest.To]), window, 5.4, out _, inAir: false, position: here);
+        Assert.Equal(!ride, accepted);
+        if (!ride)
+        {
+            Assert.True(Step(5.5, edge).Move);
+            return;
+        }
+        Assert.Same(trip, driver.Trip);
+        Assert.False(Step(5.5, here).Move);
+        Assert.Same(pad, Step(5.6, here).Take);
+        driver.LinkTaken(6, exit);
+        var next = Step(6.1, exit).Plan!;
+        Assert.Equal(exit, next.From);
+        Assert.Equal(latest.To, next.To);
+
+        DriverOrder Step(double time, Vector3 at) => driver.Tick(new NavWorld(new TripSense { Time = time, Position = at }, 133));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void ReachingAnAutomaticPadWithTheFollowUpSearchPendingProtectsTheRide(bool waitingForMap)

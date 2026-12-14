@@ -327,6 +327,11 @@ public sealed class TripDriver
             }
             if ((continuing.HasValue || movingTarget && running.HasOwnSnag) && running.DeferUntilTransferEnds(r))
                 return Reuse(GoResult.Retargeted, null);
+            if (continuing.HasValue && running.NearPad(r.From))
+            {
+                running.FollowPreviousRoute(r);
+                return Reuse(GoResult.Retargeted, r);
+            }
             if (movingTarget && running.HasOwnSnag && running.CanWaitAtEntrance && running.Phase != TripPhase.Walk)
             {
                 running.WaitForNewStart(now);
