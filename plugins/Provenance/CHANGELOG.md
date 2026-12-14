@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.49.0
+
+**Orders**
+
+- A large order no longer gathers until the bags are full. When space runs low, it crafts a batch from what it has gathered at a safe spot, then goes back to gathering. This works even with crafting during timed waits turned off.
+- A timed node or fish that opens soon still comes first when it fits, with a slot kept spare for high-quality results and other fish.
+- After two trips in a row that craft nothing, the order stops trying and keeps to your free-slot limit as before. Materia waits until the batch is done.
+- High-quality ingredients that count towards the order are no longer gathered again.
+
 ## 0.48.0
 
 **Hunting Log**
