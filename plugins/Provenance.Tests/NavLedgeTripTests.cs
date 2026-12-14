@@ -8,6 +8,77 @@ namespace Provenance.Tests;
 
 public class NavLedgeTripTests
 {
+    [Fact]
+    public void AnOldRoutePublishedMidJumpCannotInterruptTheLanding()
+    {
+        var trip = Started(Jump);
+        trip.Tick(Feet(0, RunUp));
+        Assert.Equal(TripPress.Jump, trip.Tick(Feet(.24, Jump.From)).Press);
+        var air = new Vector3(0, 1.8f, 2);
+        trip.Tick(Feet(.66, air, 4));
+        var latest = trip.Request with { To = Jump.To + 12 * Vector3.UnitX };
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [RunUp, Jump.To])], false, "", null), .67);
+        trip.FollowPreviousRoute(latest);
+        trip.QueueQuery();
+        trip.Tick(Feet(.7, air, 4));
+        Assert.Equal(TripPhase.Crossing, trip.Phase);
+        Assert.True(trip.NeedsFooting);
+        trip.Tick(Feet(.9, Jump.To, 5));
+        trip.Tick(Feet(1.07, Jump.To));
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Equal(latest.To, trip.Request.To);
+    }
+
+    [Fact]
+    public void ANewGoalOnlyHoldsTheWalkWithinFiveYalmsOfTheDrop()
+    {
+        var edge = 10 * Vector3.UnitZ;
+        var below = new Vector3(0, -2, 11.5f);
+        var goal = new Vector3(0, -2, 20);
+        var trip = new Trip(new TripRequest(Vector3.Zero, goal, 1, false, true, false, false, false), 7, null);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, edge, below, goal], Drop: 1)], false, "", null), 0);
+        Assert.True(trip.Retarget(goal + 4 * Vector3.UnitX, 1));
+        trip.ReleaseQuery(0);
+        for (var i = 0; i < 10; i++)
+            Assert.True(trip.Tick(Feet(i / 12d, i * .5f * Vector3.UnitZ)).Move);
+        Assert.False(trip.Tick(Feet(10 / 12d, 5 * Vector3.UnitZ)).Move);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FinishingAWalkOffLegBeforeTheFallFlagClearsAllowsRetargets(bool duringFall)
+    {
+        var edge = 10 * Vector3.UnitZ;
+        var below = new Vector3(0, -2, 11.5f);
+        var goal = new Vector3(0, -2, 20);
+        var driver = new TripDriver();
+        var request = new TripRequest(Vector3.Zero, goal, 1, false, true, false, false, false);
+        driver.Go(request, 133, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, edge, below], Drop: 1),
+            new TripLeg(LegKind.Walk, [below, goal])], false, "", null), 0);
+        var trip = driver.Trip!;
+        for (var i = 0; i <= 20; i++) trip.Tick(Feet(i / 12d, i * .5f * Vector3.UnitZ));
+        trip.Tick(Feet(1.75, new Vector3(0, -.5f, 10.5f), 4));
+        Assert.True(trip.TransferUnderWay);
+        var latest = request with { From = below, To = goal + 4 * Vector3.UnitX };
+        if (duringFall) Assert.Null(driver.Go(latest, 133, 1.8).Plan);
+        trip.Tick(Feet(1.9, below, 4));
+        if (duringFall)
+        {
+            Assert.True(trip.NeedsFooting);
+            Assert.Null(driver.Tick(new NavWorld(Feet(1.95, below, 4), 133)).Plan);
+            var plan = driver.Tick(new NavWorld(Feet(2, below), 133)).Plan;
+            Assert.Equal(latest.To, plan?.To);
+            Assert.Equal(below, plan?.From);
+            return;
+        }
+        trip.Tick(Feet(2, below));
+        Assert.False(trip.TransferUnderWay);
+        Assert.NotNull(driver.Go(latest, 133, 2.1).Plan);
+    }
+
     private static readonly GroundLink Jump = new(Vector3.Zero, new(0, 0, 4), LinkKind.Jump, false, 37);
     private static readonly Vector3 RunUp = new(0, 0, -1.5f);
 

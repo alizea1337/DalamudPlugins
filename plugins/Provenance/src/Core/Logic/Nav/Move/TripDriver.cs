@@ -149,15 +149,20 @@ public sealed class TripDriver
     private Vector3? asidesGoal;
     private const double ShortcutRetrySeconds = 60;
     private readonly List<(ulong Character, uint Zone, double At)> shortcutSnags = [];
+    // The last trip's character and territory remain current until the next Go. Only Travel's re-issue straight after the
+    // trip ended inherits its snag (within FinishedSnagCarry seconds of the end), never a later trip to the same goal.
+    private (TripRequest Request, double At, double EndedAt)? finishedSnag;
+    internal const double FinishedSnagCarry = 5;
     internal static bool RecentSnag(double at, double now) => now - at is >= 0 and <= ShortcutRetrySeconds;
 
     // The game can report 0 while loading. Only fill a missing identity during
     // the same active trip. Never infer the owner of a completed anonymous trip.
-    internal bool NeedsCharacter => character == 0 && Busy;
+    internal bool NeedsCharacter => character == 0 && Busy || finishedSnag.HasValue;
 
     internal void ResolveCharacter(ulong id, uint zone, double now)
     {
-        if (id == 0 || !NeedsCharacter || zone != territory) return;
+        if (finishedSnag.HasValue && (id != character || zone != territory)) finishedSnag = null;
+        if (id == 0 || character != 0 || !Busy || zone != territory) return;
         character = id;
         trip!.ZoneSnagAt = BlockedAt(id, zone, now);
     }
@@ -223,11 +228,18 @@ public sealed class TripDriver
             ? LinkEventState.Taking : LinkEventState.None;
     }
 
-    /// <summary>
-    /// Once the take owns the link it bounds its own waits, including a refused talk.
-    /// Until then Travel still checks for a moving target.
-    /// </summary>
+    private bool targetMoved;
+    private bool Pursuing => targetMoved || trip is { HasOwnSnag: true };
+
     public bool AtLinkFor(ulong? request) => request == ActiveRequest && trip is { LinkUnderWay: true };
+
+    // Ordinary trips leave dismounting and busy waits to the link. A pursuit
+    // can still turn away until the game has taken over.
+    internal bool HoldAtLinkFor(ulong? request, bool moved) => Pursuing || moved
+        ? AtLinkFor(request)
+        : request.HasValue && request == ActiveRequest && trip is { Phase: TripPhase.Link };
+
+    internal bool HoldForTransfer(bool moved) => (Pursuing || moved) && trip is { Over: false, TransferUnderWay: true };
 
     public bool Pathfinding => trip is { Phase: TripPhase.Planning or TripPhase.Replanning };
 
@@ -239,6 +251,15 @@ public sealed class TripDriver
         return floor == RouteFloor.Exact && trip is { HasOwnSnag: true } current
             && Vector3.Distance(current.Request.To, goal) <= RetargetReach;
     }
+
+    // Departure and nearby players are sampled afresh when Travel issues the next walk.
+    private static bool OnlyTravelModeChanged(TripRequest old, TripRequest next) =>
+        (old.RideFollows != next.RideFollows || old.MayFly != next.MayFly)
+        && old with
+        {
+            RideFollows = next.RideFollows, MayFly = next.MayFly, From = next.From,
+            Mounted = next.Mounted, Flying = next.Flying, Diving = next.Diving, Occupied = next.Occupied,
+        } == next;
 
     /// <summary>Why the last trip ended without arriving; kept until a new trip starts.</summary>
     public NavFailure? Failure { get; private set; }
@@ -253,8 +274,10 @@ public sealed class TripDriver
     /// <paramref name="continuing"/> only when following the same target, even if it needs a whole new route.
     /// </summary>
     public (GoResult Result, TripRequest? Plan) Go(TripRequest r, uint zone, double now, NavFailure? refusal = null, bool waitingForMap = false,
-        ulong character = 0, ulong? continuing = null)
+        ulong character = 0, ulong? continuing = null, bool targetMoved = false)
     {
+        // A final link can finish after Tick, before Travel asks for the next walk.
+        if (trip is { Over: true, HasOwnSnag: true }) Finish(now, r.From);
         var matches = continuing == null || continuing == ActiveRequest;
         var keepRoute = continuing == null || KeepForRetarget(continuing, r.To, r.Floor);
         requestNumber++;
@@ -262,32 +285,40 @@ public sealed class TripDriver
         if (refusal != null)
         {
             End(refusal, now);
+            finishedSnag = null;
             Failure = refusal;
             return (GoResult.Refused, null);
         }
 
-        double? snagAt = null;
+        double? snagAt = matches && zone == territory && character == this.character
+            && finishedSnag is { } last && now - last.EndedAt is >= 0 and <= FinishedSnagCarry && OnlyTravelModeChanged(last.Request, r)
+            ? last.At : null;
+        finishedSnag = null;
+        var pursuit = false;
         if (matches && trip is { Over: false } running && zone == territory
             && (character == 0 || this.character == 0 || this.character == character))
         {
-            if (continuing.HasValue)
+            var old = running.Request;
+            var foundTarget = old.Floor == RouteFloor.Nearby && r.Floor == RouteFloor.Exact;
+            var modeChange = running.HasOwnSnag && OnlyTravelModeChanged(old, r);
+            if (continuing.HasValue || modeChange)
             {
                 snagAt = running.ShortcutSnagAt;
+                pursuit = continuing.HasValue && (this.targetMoved || targetMoved);
                 if (character == 0) character = this.character;
             }
             // A new caller can replace an anonymous trip. Only a reused route
             // belongs to the character we just learned about.
             (GoResult, TripRequest?) Reuse(GoResult result, TripRequest? plan)
             {
+                if (result == GoResult.Retargeted && targetMoved) this.targetMoved = true;
                 ResolveCharacter(character, zone, now);
                 return (result, plan);
             }
 
             running.CheckShortcutTime(now);
-            var old = running.Request;
             var off = Vector3.Distance(old.To, r.To);
             var initial = running.Phase == TripPhase.Planning;
-            var foundTarget = old.Floor == RouteFloor.Nearby && r.Floor == RouteFloor.Exact;
             var floorChanged = old.Floor != r.Floor;
             if (old.Floor != RouteFloor.Exact && (!floorChanged || foundTarget && !initial))
             {
@@ -318,16 +349,17 @@ public sealed class TripDriver
             var movingTarget = sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
                 && off <= RetargetReach;
             if (movingTarget && running.HasOwnSnag
-                && (running.Phase is TripPhase.StepAside or TripPhase.Replanning || running.WaitingAtOldEntrance))
+                && (running.Phase is TripPhase.StepAside or TripPhase.Replanning || running.WaitingAtOldEntrance(r.From)))
             {
                 // A step asks for the latest goal once it ends. While waiting for the
                 // map, update that goal. A released search can re-aim in PlannedFor.
                 running.UpdatePlanningRequest(r);
                 return Reuse(GoResult.Retargeted, running.WaitingForReplanMap ? r : null);
             }
-            if ((continuing.HasValue || movingTarget && running.HasOwnSnag) && running.DeferUntilTransferEnds(r))
+            var followTransfer = pursuit || continuing.HasValue && running.HasOwnSnag;
+            if ((followTransfer || movingTarget && running.HasOwnSnag) && running.DeferUntilTransferEnds(r))
                 return Reuse(GoResult.Retargeted, null);
-            if (continuing.HasValue && running.NearPad(r.From))
+            if (followTransfer && running.NearPad(r.From))
             {
                 running.FollowPreviousRoute(r);
                 return Reuse(GoResult.Retargeted, r);
@@ -346,7 +378,7 @@ public sealed class TripDriver
                 return Reuse(GoResult.Retargeted, running.HasOwnSnag && running.QueryPending ? null : plan);
             }
         }
-        if (!r.PreciseEnd && trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
+        if (!snagAt.HasValue && !r.PreciseEnd && trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
             && Vector3.Distance(near.End, r.From) <= ShortStay && now - near.At < ShortHold && zone == territory)
             return (GoResult.AsCloseAsItGets, null);
         End(null, now, TripEnd.Replaced);
@@ -361,6 +393,7 @@ public sealed class TripDriver
         Vector3? refusedBefore = refused is { } no && no.Zone == zone && now - no.At <= RefusedHold && Vector3.Distance(no.Spot, r.To) <= RefusedNear
             ? no.Spot : null;
         lastNow = now;
+        targetMoved = pursuit;
         var known = refusals?.Near(zone, r.To, RefusalsNear, unixSeconds());
         trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore, known is { Length: > 0 } ? known : null)
         {
@@ -461,10 +494,15 @@ public sealed class TripDriver
 
     internal void PlanningExpired(double now, RoutePlanWindow window)
     {
-        var mapReason = window.MapRetryReason ?? window.QueryMapReason;
-        var reason = mapReason ?? L("Working out the way there took too long.");
-        if (Pathfinding) Stop(new NavFailure(reason, Retryable: true, MapRequest: mapReason != null ? ActiveRequest : null), now);
-        else trip?.UpdateRetargetWait(reason, needsMap: mapReason != null);
+        if (Pathfinding)
+        {
+            // A first search's own tile wait makes a map failure only for a pursuit; an ordinary trip times out plainly.
+            var mapReason = window.MapRetryReason ?? (Pursuing ? window.QueryMapReason : null);
+            Stop(new NavFailure(mapReason ?? L("Working out the way there took too long."), Retryable: true,
+                MapRequest: mapReason != null ? ActiveRequest : null), now);
+        }
+        // A re-aim that waited for tiles keeps that wait's map flag (UpdateMapWait), whatever kind of trip it is.
+        else trip?.RetargetExpired(window.MapRetryReason ?? L("Working out the way there took too long."), window.MapRetryReason != null);
     }
 
     internal void UpdateMapWait(ref RoutePlanWindow window, string? reason)
@@ -521,7 +559,8 @@ public sealed class TripDriver
     {
         playerWindowRequest = null;
         if (trip is { Over: false }) End(why, now);
-        if (why != null) Failure = why;
+        if (why == null) finishedSnag = null;
+        else Failure = why;
     }
 
     /// <summary>How the last trip ended, once (null when that was said already, or none has ended).</summary>
@@ -569,12 +608,13 @@ public sealed class TripDriver
     /// A trip has ended: its times for the log, its samples into the measured values and its steady stretches into the speed book
     /// (the values and speeds it used are said first).
     /// </summary>
-    private void Ended(Trip t)
+    private void Ended(Trip t, double now, bool allowRestart = true)
     {
         // Only a real snag contributes a timestamp. A stop or replacement
         // cannot give a borrowed block another minute.
         if (t.ShortcutSnagAt is { } at && character != 0 && territory != 0)
         {
+            if (allowRestart) finishedSnag = (t.Request, at, now);
             shortcutSnags.RemoveAll(previous => !RecentSnag(previous.At, at)
                 || previous.Character == character && previous.Zone == territory);
             shortcutSnags.Add((character, territory, at));
@@ -600,6 +640,7 @@ public sealed class TripDriver
         var before = trip;
         var phase = before?.Phase;
         var order = Advance(w);
+        if (w.Territory != territory || !w.Present) finishedSnag = null;
         learning?.Observe(before, phase, w, order);
         return order;
     }
@@ -670,7 +711,7 @@ public sealed class TripDriver
         var t = trip;
         trip = null;
         hooks = false;
-        Ended(t);
+        Ended(t, now);
         if (t.Phase == TripPhase.Done)
         {
             ended = new NavEnd(true, null, t.ShortBy, t.Asides);
@@ -693,7 +734,7 @@ public sealed class TripDriver
         var t = trip;
         trip = null;
         if (!t.Over) t.Stop(why?.Text ?? L("Stopped."), how);
-        Ended(t);
+        Ended(t, now, allowRestart: why != null && !why.ByPlayer);
         if (why != null)
         {
             Failure = why;

@@ -20,6 +20,79 @@ namespace Provenance.Tests;
 /// </summary>
 public class NavMoveDriverTests
 {
+    [Fact]
+    public void SightingTheNpcDuringAnOrdinaryLandingPlansImmediately()
+    {
+        var hover = TripPlanner.Hover * Vector3.UnitY;
+        var marker = Request(hover, Vector3.Zero) with
+        {
+            Floor = RouteFloor.Nearby, MayFly = true, MayMount = true, Flying = true, Mounted = true,
+        };
+        var driver = new TripDriver();
+        driver.Go(marker, Zone, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Fly, [hover + Vector3.UnitZ, hover], Land: true)], false, "", null), 0);
+        var flying = new TripSense(0, hover, 0, true, true, false, false);
+        driver.Tick(new NavWorld(flying, Zone));
+        driver.Tick(new NavWorld(flying with { Time = Frame }, Zone));
+        Assert.Equal(TripPhase.Land, driver.Trip!.Phase);
+        Assert.False(driver.HoldForTransfer(moved: false));
+        Assert.True(driver.HoldForTransfer(moved: true));
+        var npc = marker with { Floor = RouteFloor.Exact, To = 4 * Vector3.UnitX };
+        Assert.Same(npc, driver.Go(npc, Zone, 2 * Frame, continuing: driver.ActiveRequest).Plan);
+    }
+
+    [Fact]
+    public void AFirstSearchThatWaitedForTilesStillGivesAPlainTimeout()
+    {
+        var driver = new TripDriver();
+        driver.Go(Request(Vector3.Zero, 30 * Vector3.UnitZ), Zone, 0);
+        var window = RoutePlanWindow.ForTrip(driver.Trip!, 0);
+        driver.Trip!.ReleaseQuery(1);
+        driver.UpdateMapWait(ref window, "Still building the map.");
+        driver.PlanningExpired(40, window);
+        Assert.True(driver.Failure?.Retryable);
+        Assert.Null(driver.Failure!.MapRequest);
+        Assert.Equal("Working out the way there took too long.", driver.Failure.Text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyATargetTravelSawMoveMakesAFirstSearchsTileWaitAMapFailure(bool targetMoved)
+    {
+        // A re-aim Travel sends for its own reasons (a walk-out spot, a new destination) is no pursuit.
+        var driver = new TripDriver();
+        driver.Go(Request(Vector3.Zero, 30 * Vector3.UnitZ), Zone, 0);
+        var latest = Request(Vector3.Zero, 30 * Vector3.UnitZ + 4 * Vector3.UnitX);
+        driver.Go(latest, Zone, 0.5, continuing: driver.ActiveRequest, targetMoved: targetMoved);
+        var id = driver.ActiveRequest;
+        var window = RoutePlanWindow.ForTrip(driver.Trip!, 0.5);
+        driver.Trip!.ReleaseQuery(1);
+        driver.UpdateMapWait(ref window, "Still building the map.");
+        driver.PlanningExpired(40, window);
+        Assert.True(driver.Failure?.Retryable);
+        Assert.Equal(targetMoved ? id : null, driver.Failure!.MapRequest);
+    }
+
+    [Fact]
+    public void AnOrdinaryReaimThatWaitedForTilesStillReportsTheMapWhenItsOldWalkEnds()
+    {
+        var world = new World();
+        var end = 20 * Vector3.UnitZ;
+        var driver = Walking(world, end);
+        Assert.Equal(GoResult.Retargeted, driver.Go(Request(world.At, end + 10 * Vector3.UnitX), Zone, 0).Result);
+        Assert.False(driver.Pathfinding);
+        var window = RoutePlanWindow.ForTrip(driver.Trip!, 0);
+        Assert.Equal(RoutePlanStep.Wait, driver.CheckPlanWindow(ref window, RouteCoverage.Unverified, 0, null, 0, out _));
+        var id = driver.ActiveRequest;
+        driver.PlanningExpired(40, window);
+        world.T = 1;
+        for (var i = 0; i < 200 && driver.Busy; i++) world.Step(driver);
+        var failure = Assert.IsType<NavFailure>(Assert.IsType<NavEnd>(driver.TakeEnd()).Failure);
+        Assert.True(failure.Retryable);
+        Assert.Equal(id, failure.MapRequest);
+    }
+
     private const double Frame = 1 / 30.0;
     private const uint Zone = 132;
 
@@ -317,7 +390,8 @@ public class NavMoveDriverTests
         var lift = new NavLink(1, Zone, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2),
             end, end + 50 * Vector3.UnitX, 1, 0, 0, 0, [], false, 0, false, 0, "");
         driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [world.At, end]), TripLeg.Taking(lift)], false, "", null), 1);
-        driver.Go(Request(world.At, end + 4 * Vector3.UnitX), Zone, 2);
+        // The target itself moved past the entrance (a pursuit).
+        driver.Go(Request(world.At, end + 4 * Vector3.UnitX), Zone, 2, targetMoved: true);
         var id = driver.ActiveRequest;
         var window = RoutePlanWindow.ForTrip(trip, 2);
         var coverage = missingTiles ? RouteCoverage.MissingTiles : RouteCoverage.Covered;
@@ -1158,6 +1232,8 @@ public class NavMoveDriverTests
         var request = d.ActiveRequest;
         Assert.False(d.AtLinkFor(request));
         d.Planned(new TripPlan([TripLeg.Taking(lift), new TripLeg(LegKind.Walk, [arrival, new Vector3(-691, -153, -707)])], false, "", null), 0);
+        Assert.True(d.HoldAtLinkFor(request, moved: false));
+        Assert.False(d.HoldAtLinkFor(request, moved: true));
         d.Tick(new NavWorld(new TripSense(0, holder, 0, false, false, false, false), 959));
         Assert.True(d.AtLinkFor(request));
         Assert.False(d.AtLinkFor(request + 1));

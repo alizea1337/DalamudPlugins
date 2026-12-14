@@ -22,6 +22,132 @@ namespace Provenance.Tests;
 /// </summary>
 public class NavRiddenTurnTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TravelCanChangeModeAfterTheSnaggedWalkHasFinished(bool flight)
+    {
+        var (driver, request, at, ended) = FinishedBlockedWalk();
+        var next = flight ? request with { MayFly = !request.MayFly } : request with { RideFollows = !request.RideFollows };
+        Assert.Equal(GoResult.Started, driver.Go(next, 133, ended + 1, character: 1).Result);
+        Assert.Equal(at, driver.Trip!.ShortcutSnagAt);
+        Assert.True(driver.Trip.Variation.SkipShortcuts);
+    }
+
+    [Fact]
+    public void AModeChangeLongAfterTheSnaggedWalkFinishedStartsWithoutItsSnag()
+    {
+        // Travel gave up after the walk; a later run to the same goal with flight off is a trip of its own.
+        var (driver, request, _, ended) = FinishedBlockedWalk();
+        var next = request with { MayFly = !request.MayFly };
+        Assert.Equal(GoResult.Started, driver.Go(next, 133, ended + TripDriver.FinishedSnagCarry + 1, character: 1).Result);
+        Assert.Null(driver.Trip!.ShortcutSnagAt);
+    }
+
+    private static (TripDriver Driver, TripRequest Next, double SnagAt, double Ended) FinishedBlockedWalk()
+    {
+        var (driver, request, now, at) = DriverAtBlockedBend();
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, request.To])], false, "", null), now);
+        var feet = new TripSense(now + 1, request.To, 0, true, false, false, false);
+        driver.Tick(new NavWorld(feet, 133));
+        Assert.False(driver.Busy);
+        Assert.True(driver.TakeEnd()?.Arrived);
+        return (driver, request with { From = feet.Position }, at, feet.Time);
+    }
+
+    [Theory]
+    [InlineData("zone")]
+    [InlineData("character")]
+    [InlineData("zoneVisit")]
+    [InlineData("characterSwitch")]
+    [InlineData("goal")]
+    [InlineData("floor")]
+    [InlineData("range")]
+    [InlineData("unchanged")]
+    [InlineData("refused")]
+    public void OnlyTheNextMatchingModeChangeCanInheritTheFinishedWalksSnag(string change)
+    {
+        var (driver, request, _, ended) = FinishedBlockedWalk();
+        var flip = request with { RideFollows = !request.RideFollows };
+        if (change == "zoneVisit") driver.Tick(new NavWorld(new TripSense { Time = ended + 0.5 }, 134));
+        if (change == "characterSwitch") driver.ResolveCharacter(2, 133, ended + 0.5);
+        var other = change switch
+        {
+            "goal" => flip with { To = flip.To + Vector3.UnitX },
+            "floor" => flip with { Floor = RouteFloor.Nearby },
+            "range" => flip with { Range = flip.Range + 1 },
+            "unchanged" => request,
+            _ => flip,
+        };
+        driver.Go(other, change == "zone" ? 134u : 133u, ended + 1, character: change == "character" ? 2UL : 1UL,
+            refusal: change == "refused" ? new NavFailure("busy") : null);
+        Assert.Null(driver.Trip?.ShortcutSnagAt);
+        driver.Go(flip, 133, ended + 2, character: 1);
+        Assert.Null(driver.Trip!.ShortcutSnagAt);
+    }
+
+    [Fact]
+    public void AModeRestartCanFollowTheLastLinkBeforeTheNextTick()
+    {
+        var (driver, request, now, at) = DriverAtBlockedBend();
+        var lift = new NavLink(1, 133, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2),
+            request.From, request.To, 1, 0, 0, 0, [], false, 0, false, 0, "");
+        driver.Planned(new TripPlan([TripLeg.Taking(lift)], false, "", null), now);
+        driver.LinkTaken(now + 1, request.To);
+        Assert.False(driver.Busy);
+        var next = request with { From = request.To, RideFollows = !request.RideFollows };
+        Assert.Equal(GoResult.Started, driver.Go(next, 133, now + 1.1, character: 1).Result);
+        Assert.Equal(at, driver.Trip!.ShortcutSnagAt);
+    }
+
+    [Fact]
+    public void ChangingRideModeNearAPadStartsANewWalkWithTheSnag()
+    {
+        var (driver, request, now, at) = DriverAtBlockedBend();
+        var entry = request.From + 4 * Vector3.UnitZ;
+        var pad = new NavLink(1, 133, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Pad, 2),
+            entry, entry + 30 * Vector3.UnitY, 1, 0, 0, 0, [], false, 0, false, 0, "");
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, entry]), TripLeg.Taking(pad)], false, "", null), now);
+        var old = driver.Trip!;
+        Assert.True(old.NearPad(request.From));
+        var next = request with { RideFollows = !request.RideFollows };
+        Assert.Equal(GoResult.Started, driver.Go(next, 133, now + .1, character: 1).Result);
+        Assert.NotSame(old, driver.Trip);
+        Assert.Equal(at, driver.Trip!.ShortcutSnagAt);
+    }
+
+    [Fact]
+    public void AModeChangeDuringLandingSeedsANewTripInsteadOfUpdatingTheOldFlight()
+    {
+        var (driver, request, now, at) = DriverAtBlockedBend();
+        var hover = request.To + TripPlanner.Hover * Vector3.UnitY;
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Fly, [hover + Vector3.UnitZ, hover], Land: true)], false, "", null), now);
+        var flying = new TripSense(now + .1, hover, 0, true, true, false, false);
+        driver.Tick(new NavWorld(flying, 133));
+        driver.Tick(new NavWorld(flying with { Time = now + .2 }, 133));
+        var old = driver.Trip!;
+        Assert.Equal(TripPhase.Land, old.Phase);
+        var next = request with { From = hover, Flying = true, MayFly = !request.MayFly };
+        var change = driver.Go(next, 133, now + .3, character: 1);
+        Assert.Equal(GoResult.Started, change.Result);
+        Assert.Same(next, change.Plan);
+        Assert.NotSame(old, driver.Trip);
+        Assert.Equal(at, driver.Trip!.ShortcutSnagAt);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ChangingModeAtTheSameGoalKeepsTheOriginalSnag(bool flight)
+    {
+        var (driver, request, now, at) = DriverAtBlockedBend();
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, request.To])], false, "", null), now);
+        var changed = flight ? request with { MayFly = !request.MayFly } : request with { RideFollows = !request.RideFollows };
+        Assert.Equal(GoResult.Started, driver.Go(changed, 133, at + 61, character: 1).Result);
+        Assert.Equal(at, driver.Trip!.ShortcutSnagAt);
+        Assert.True(driver.Trip.Variation.SkipShortcuts);
+    }
+
     private const float Deg = MathF.PI / 180f;
 
     /// <summary>A flat floor with crates on it: the walk as given, a line clear where it crosses no crate.</summary>

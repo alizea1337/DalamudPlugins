@@ -750,16 +750,17 @@ public sealed partial class Trip
     private bool ApproachingPad => Phase == TripPhase.Walk && leg + 1 < legs.Count
         && legs[leg + 1].Link?.Holder.Type == LinkTrigger.Pad;
 
-    private const float PadApproach = 5;
+    private const float EntranceApproach = 5;
 
     // At the edge the lift may have fired before we see a change in height.
     internal bool NearPad(Vector3 here) => ApproachingPad
-        && (Vector3.Distance(here, legs[leg + 1].Link!.From) <= PadApproach || OnPad(here));
+        && (Vector3.Distance(here, legs[leg + 1].Link!.From) <= EntranceApproach || OnPad(here));
 
     internal bool CanWaitAtEntrance => Phase is TripPhase.Door or TripPhase.Mount or TripPhase.TakeOff or TripPhase.Crossing or TripPhase.Link
         || ApproachingPad || ApproachingWalkOff;
 
-    internal bool WaitingAtOldEntrance => unfinishedRetarget.HasValue && !WaitingForTransfer && CanWaitAtEntrance;
+    internal bool WaitingAtOldEntrance(Vector3 here) => unfinishedRetarget.HasValue && !TransferUnderWay && CanWaitAtEntrance
+        && (!ApproachingWalkOff || Vector3.Distance(here, legs[leg].Points[legs[leg].Drop]) <= EntranceApproach);
 
     // Travel must not dismount under a roof while a crossing is in progress.
     // Entering a phase alone does not mean the first action has happened yet.
@@ -837,6 +838,9 @@ public sealed partial class Trip
         // How short of the new goal the way ends is known once its way is there.
         ShortBy = 0;
     }
+
+    internal void RetargetExpired(string reason, bool mapRetry)
+        => UpdateRetargetWait(reason, mapRetry || unfinishedRetarget is { NeedsMap: true });
 
     internal void UpdateRetargetWait(string? reason, bool needsMap)
     {
@@ -993,7 +997,7 @@ public sealed partial class Trip
         // Even flights already in the air enter TakeOff. They can continue
         // straight into cruise without starting a launch on the old route.
         var alreadyFlying = Phase == TripPhase.TakeOff && (s.Flying || s.Diving) && legs[leg].Ramp == null;
-        if (!alreadyFlying && WaitingAtOldEntrance && unfinishedRetarget is { } pending)
+        if (!alreadyFlying && WaitingAtOldEntrance(s.Position) && unfinishedRetarget is { } pending)
         {
             // Stay still but retain the pad until the pending search answers or times out.
             if (QueryPending && NearPad(s.Position))
@@ -1519,7 +1523,7 @@ public sealed partial class Trip
         var from = before ?? (hasPrevious ? previous : here);
         return link is { Holder.Type: LinkTrigger.Pad } pad
             && (Vector3.Distance(here, pad.From) <= 3.2f || pad.NearPadLanding(here)
-                || Vector3.Distance(from, pad.From) <= PadApproach && MathF.Abs(here.Y - pad.From.Y) > 2);
+                || Vector3.Distance(from, pad.From) <= EntranceApproach && MathF.Abs(here.Y - pad.From.Y) > 2);
     }
 
     private TripOrder Following(TripSense s, Vector3 before)
@@ -2230,6 +2234,17 @@ public sealed partial class Trip
     private void NextLeg(double now)
     {
         observedRecovery = null;
+        if (ledgeTaken is { WalkOff: true })
+        {
+            LedgeOutcome("walk ended before the landing was confirmed");
+            // A goal changed during the fall still needs a grounded departure.
+            if (replanOnLanding || mapChangedDuringTransfer)
+            {
+                awaitFeet = true;
+                ReplanFromLedge(now);
+                return;
+            }
+        }
         if (ReplanAfterTransfer(now)) return;
         leg++;
         if (leg >= legs.Count)

@@ -746,7 +746,7 @@ public class NavWalkShortcutTests
         var edge = entry - 3.5f * Vector3.UnitZ;
         if (travel) Assert.True(Step(5.1, edge).Move);
         var latest = request with { From = edge, To = request.To + 4 * Vector3.UnitX };
-        Assert.NotNull(driver.Go(latest, 133, 5.2, character: 1, continuing: travel ? driver.ActiveRequest : null).Plan);
+        Assert.NotNull(driver.Go(latest, 133, 5.2, character: 1, continuing: travel ? driver.ActiveRequest : null, targetMoved: travel).Plan);
         var owner = driver.Trip!.ReleaseQuery(5.2);
         var window = RoutePlanWindow.ForTrip(driver.Trip!, 5.2);
         var wait = Step(5.3, edge);
@@ -822,7 +822,7 @@ public class NavWalkShortcutTests
         if (mounted) driver.Trip!.TakeOffJumpRefused();
         else driver.Trip!.MountRefused();
         var latest = request with { To = request.To + 4 * Vector3.UnitX, Mounted = mounted };
-        var change = driver.Go(latest, 133, 5.3, character: 1, continuing: driver.ActiveRequest);
+        var change = driver.Go(latest, 133, 5.3, character: 1, continuing: driver.ActiveRequest, targetMoved: true);
         Assert.NotNull(change.Plan);
         Assert.Equal(TripPress.None, driver.Tick(new NavWorld(here with { Time = 10.4 }, 133)).Press);
     }
@@ -839,7 +839,7 @@ public class NavWalkShortcutTests
         var here = AtPost(5.2).Character with { Mounted = true, ManualTakeOff = manual };
         Assert.Equal(TripPress.Jump, driver.Tick(new NavWorld(here, 133)).Press);
         var latest = request with { To = request.To + 4 * Vector3.UnitX, Mounted = true };
-        Assert.Null(driver.Go(latest, 133, 5.3, character: 1, continuing: driver.ActiveRequest).Plan);
+        Assert.Null(driver.Go(latest, 133, 5.3, character: 1, continuing: driver.ActiveRequest, targetMoved: true).Plan);
         if (inHop)
         {
             var up = here with { Time = 5.45, MoveState = 3, Position = here.Position + Vector3.UnitY };
@@ -893,7 +893,7 @@ public class NavWalkShortcutTests
         var latest = request with { To = request.To + 4 * Vector3.UnitX };
         // A target entering a building must not start a dismount during a crossing.
         Assert.Equal(started, trip.TransferUnderWay);
-        var change = driver.Go(latest, 133, 5.5, character: 1, continuing: driver.ActiveRequest);
+        var change = driver.Go(latest, 133, 5.5, character: 1, continuing: driver.ActiveRequest, targetMoved: true);
         if (!started)
         {
             Assert.Equal(latest.To, change.Plan!.To);

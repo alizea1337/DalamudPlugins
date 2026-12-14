@@ -50,8 +50,8 @@ internal static class Navigator
     public static LinkEventState LinkEventFor(ulong? request)
         => request is { } id && own != null ? own.LinkEventFor(id) : LinkEventState.None;
 
-    /// <summary>The request's trip has handed over a link or boarded a pad.</summary>
-    public static bool AtLinkFor(ulong? request) => request is { } id && own != null && own.AtLinkFor(id);
+    /// <summary>The link owns this request's idle wait.</summary>
+    public static bool AtLinkFor(ulong? request, bool moved) => request is { } id && own != null && own.AtLinkFor(id, moved);
 
     /// <summary>True while a path is still being worked out: the character stands still meanwhile (a long flight can take several seconds).</summary>
     public static bool Pathfinding => own?.Pathfinding ?? false;
@@ -62,7 +62,7 @@ internal static class Navigator
 
     /// <summary>The trip is bringing the character down: a flight that lands lies ahead or is under way (<see cref="Trip.Landing"/>).</summary>
     public static bool Landing => own?.Landing ?? false;
-    public static bool TransferUnderWay => own?.TransferUnderWay ?? false;
+    public static bool HoldForTransfer(bool moved) => own?.HoldForTransfer(moved) ?? false;
 
     /// <summary>
     /// The trip is walking to the varied spot it ends at, inside its caller's range (<see cref="Trip.ToEndSpot"/>): the caller lets
@@ -99,13 +99,14 @@ internal static class Navigator
     /// <param name="rise">How far above or below the destination the trip counts as there (<see cref="TripRequest.Rise"/>); 0: the usual.</param>
     /// <param name="landOnGoal">A flight lands on the destination itself (<see cref="TripRequest.LandOnGoal"/>).</param>
     /// <param name="continuing">The active request when Travel follows the same moving target.</param>
+    /// <param name="targetMoved">Travel saw the target itself move (not a marker found, not a walk-out spot): the trip is a pursuit.</param>
     public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false)
     {
         AskToStand();
         return own?.MoveCloseTo(destination, fly, range, mayMount, preciseEnd, mapWaitSeconds, floor, variedWithin, exactLanding, rideFollows, rise,
-            landOnGoal, continuing) ?? false;
+            landOnGoal, continuing, targetMoved) ?? false;
     }
 
     /// <summary>An open alternative with a short dry walk back to the stand.</summary>

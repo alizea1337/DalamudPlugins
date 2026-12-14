@@ -830,14 +830,15 @@ internal sealed unsafe partial class Travel
     /// <param name="rideFollows">Travel mounts up straight after this walk (a walk out of a building): no Sprint on it.</param>
     /// <param name="rise">How far above or below the destination the walk counts as there (<see cref="WalkRise"/>); 0: the navigator's usual.</param>
     /// <param name="continuing">The walk's active request when following the same moving target.</param>
+    /// <param name="targetMoved">The sighted target itself moved since the walk was sent (a pursuit).</param>
     private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null,
         RouteFloor floor = RouteFloor.Exact, bool followTarget = false, bool variedEnd = false, bool openSpot = false, bool rideFollows = false,
-        float rise = 0f, ulong? continuing = null)
+        float rise = 0f, ulong? continuing = null, bool targetMoved = false)
     {
         // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
         var accepted = within is { } range ? Navigator.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
                 exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise, landOnGoal: landOnGoal && fly && !openSpot,
-                continuing: continuing)
+                continuing: continuing, targetMoved: targetMoved)
             : Navigator.MoveTo(destination, fly, mayMount, floor: floor);
         var planning = accepted && Navigator.Pathfinding;
         walkLeg.Issued(accepted ? Navigator.ActiveRequest : null, followTarget ? destination : null, floor, planning);
@@ -882,13 +883,21 @@ internal sealed unsafe partial class Travel
             return;
         }
         // A link bounds its own waits, including a refused talk tried again.
-        if (transport == LinkEventState.Taking || Navigator.AtLinkFor(walkLeg.Request))
+        if (transport == LinkEventState.Taking)
         {
             walkLeg.ResetIdle();
             return;
         }
         var seen = exact?.Invoke();
         var active = Navigator.ActiveRequest;
+        // Check the first movement before deciding whether the old link or landing owns this frame.
+        var moved = !walkingOut && seen is { } sight && walkingTo is { } sent && !walkLeg.FollowsMarker(active)
+            && walkLeg.GoalMoved(sent, sight, RouteFloor.Exact, 3);
+        if (Navigator.AtLinkFor(walkLeg.Request, moved))
+        {
+            walkLeg.ResetIdle();
+            return;
+        }
         var guess = walkLeg.MarkerHint(active, new Vector3(approx.X, approxHeight ?? me.Y, approx.Y));
         if (AwaitRouteMap(me, seen ?? guess, seen.HasValue ? RouteFloor.Exact : RouteFloor.Nearby, active)) return;
         // A planner can repeat its search after a layout change. Pin only the floor of the accepted route.
@@ -912,7 +921,7 @@ internal sealed unsafe partial class Travel
         // paths up or round).
         float? arrivalRise = KeepMount ? null : seen.HasValue ? maxRise : Math.Max(SpotRise, range);
         // Provenance's own navigation lands its flight itself: nothing below cuts in while it does (see OwnTripLanding).
-        var transferring = walkLeg.Owns(active) && Navigator.TransferUnderWay;
+        var transferring = walkLeg.Owns(active) && Navigator.HoldForTransfer(moved);
         var ownLanding = OwnTripLanding || transferring;
         // A trip that lands on the target itself (a plank, an awning) ended still in the air: none of the landings below (getting off
         // here, coming down on a floor nearby) would put the character on it, only on the ground beside it.
@@ -1029,6 +1038,8 @@ internal sealed unsafe partial class Travel
         var dest = outSpot ?? (routeFloor == RouteFloor.Nearby && ground == null ? guess : target);
         var foundTarget = follow && seen.HasValue && walkLeg.FollowsMarker(active);
         var retarget = walkingTo is { } w && (foundTarget || walkLeg.GoalMoved(w, dest, routeFloor, 3));
+        // Only the sighted target itself moving makes a pursuit: not a marker's target found, not a walk-out spot.
+        var targetMoved = retarget && !foundTarget && !walkingOut && seen.HasValue;
         if (!Navigator.Busy || retarget)
         {
             if (!hoverChecked && !retarget && walkingTo != null && !walkingOut && seen.HasValue
@@ -1166,7 +1177,7 @@ internal sealed unsafe partial class Travel
             if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : WalkWithin,
                 floor: routeFloor, followTarget: follow,
                 variedEnd: variedEnd && outSpot == null, openSpot: outSpot != null,
-                rise: outSpot == null ? WalkRise : 0f, continuing: retarget ? walkLeg.Request : null,
+                rise: outSpot == null ? WalkRise : 0f, continuing: retarget ? walkLeg.Request : null, targetMoved: targetMoved,
                 rideFollows: walkingOut && !OnFoot && !onFootRest && Vector3.Distance(me, target) > RideFrom))
             {
                 walkingTo = dest;
