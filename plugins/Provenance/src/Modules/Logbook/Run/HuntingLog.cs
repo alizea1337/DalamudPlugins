@@ -42,6 +42,7 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
     public IReadOnlyList<HuntingView> Views { get; private set; } = [];
     public int CurrentSlot { get; private set; }
     public bool SingleTarget => !whole;
+    public bool TrackKillCredit => true;
     public bool NeedsReview => Failure != null && hunter != null &&
         HuntingPlan.HoldAfterFailure(whole, hunter.UnsafeToContinue, Services.Condition[ConditionFlag.InCombat] || hunter.Defending);
     public string? DoneText => whole ? L("Every target Provenance can hunt in this log is done. Dungeon and FATE targets stay with you.") : null;

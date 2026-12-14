@@ -18,6 +18,7 @@ public class LogbookSessionTests
         public readonly Dictionary<uint, LogOpportunity> Routes = [];
         public readonly List<(uint Id, int Gil)> Starts = [];
         public bool Stopping, Cancelled;
+        public bool TrackKillCredit { get; init; }
         public bool SingleTarget { get; set; }
         public bool PausedAfterHunt { get; set; }
         public void ResumeHuntCheck() { PausedAfterHunt = Finished = false; }
@@ -63,6 +64,50 @@ public class LogbookSessionTests
     private static LogSession Make(Worker worker, params LogEntry[] entries) =>
         new(worker, entries, 5000);
 
+    [Fact]
+    public void Confirmed_kill_survives_an_unreadable_log_during_defence_only_for_this_entry()
+    {
+        var worker = new Worker { TrackKillCredit = true };
+        var session = Make(worker, Near, Far);
+        Frames(session, Now);
+        var first = Assert.Single(worker.Starts).Id;
+        worker.Credit[first] = true;
+        session.Tick(Now.AddSeconds(1), 130);
+        Assert.True(worker.Stopping);
+        worker.Credit[first] = null;
+        worker.Finished = worker.NeedsReview = true;
+        worker.Failure = "Defence failed";
+        Frames(session, Now.AddSeconds(2));
+        Assert.True(session.Paused);
+        Assert.Equal(1, session.Added);
+        Assert.Equal(first, Assert.Single(session.TakeRecorded()).Id);
+
+        worker.Credit[first] = true;
+        worker.NeedsReview = false;
+        session.Resume(Now.AddSeconds(3));
+        Frames(session, Now.AddSeconds(4));
+        Assert.NotEqual(first, worker.Starts[^1].Id);
+        Assert.False(worker.Stopping);
+        worker.Finished = worker.NeedsReview = true;
+        Frames(session, Now.AddSeconds(5));
+        Assert.Equal(1, session.Added);
+        Assert.Empty(session.TakeRecorded());
+    }
+
+    [Fact]
+    public void Other_workers_still_leave_the_last_action_for_review_before_counting_it()
+    {
+        var worker = new Worker();
+        var session = Make(worker, Near);
+        Frames(session, Now);
+        worker.Credit[Near.Id] = true;
+        worker.Finished = worker.NeedsReview = true;
+        Frames(session, Now.AddSeconds(1));
+        Assert.True(session.Paused);
+        Assert.Equal(0, session.Added);
+        Assert.Empty(session.TakeRecorded());
+    }
+
     [Theory]
     [InlineData(true, true, false)]
     [InlineData(false, true, true)]
@@ -70,7 +115,7 @@ public class LogbookSessionTests
     public void A_failed_defence_never_restarts_on_the_next_log_target_even_after_credit(bool credited,
         bool unsafeToContinue, bool stillInCombat)
     {
-        var worker = new Worker();
+        var worker = new Worker { TrackKillCredit = true };
         var session = Make(worker, Near, Far);
         Frames(session, Now);
         var first = Assert.Single(worker.Starts).Id;

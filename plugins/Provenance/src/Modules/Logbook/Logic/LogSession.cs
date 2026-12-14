@@ -49,6 +49,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private DateTimeOffset? firstOpening;
     private LogEntry? windowEntry, pausedHunt;
     private bool resurveyAfterHunt;
+    private bool confirmedKill;
 
     private readonly ILogBatchWorker? batcher = worker as ILogBatchWorker;
     /// <summary>The entries the worker is on now (batch mode), and those of them the game has recorded.</summary>
@@ -301,6 +302,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             Current = entry;
             phase = Phase.Work;
             workerStopping = stoppingForBags = false;
+            confirmedKill = false;
             deadline = now.Add(ActionTime);
             worker.Begin(entry, startingGil);
             Status = worker.Status;
@@ -658,7 +660,12 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     {
         if (batcher != null) { WorkBatch(batcher, now, saleDue); return; }
         var entry = Current!;
-        if (!workerStopping && worker.Recorded(entry) == true && !worker.Finished) RequestWorkerStop(now);
+        // A stun or an interruption during defence can hide the log after it has already credited the kill.
+        if (!confirmedKill && (!workerStopping || worker.TrackKillCredit) && worker.Recorded(entry) == true)
+        {
+            confirmedKill = worker.TrackKillCredit;
+            if (!worker.Finished) RequestWorkerStop(now);
+        }
         worker.Tick();
         Status = requestedStop ?? requestedPause ?? worker.Status;
         var review = worker.NeedsReview;
@@ -670,7 +677,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
         var failure = worker.Failure;
         var windowClosed = worker.WindowClosed;
-        var credited = worker.Recorded(entry) == true;
+        var credited = confirmedKill || (!review || worker.TrackKillCredit) && worker.Recorded(entry) == true;
         var yieldedHunt = worker.PausedAfterHunt;
         if (!review && requestedPause != null && requestedStop == null && yieldedHunt)
         {
