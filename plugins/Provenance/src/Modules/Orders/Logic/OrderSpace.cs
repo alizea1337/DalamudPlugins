@@ -29,18 +29,22 @@ internal readonly record struct OrderStack(int Total, int Hq, int Limit, int Kee
 internal sealed class OrderSpace
 {
     private int? attemptedAt;
+    // Detours in a row that crafted nothing. After two the run leaves space to its ordinary stop.
+    private int failures;
+    private bool made;
     private int selectedAt;
     private uint? selected;
     private int left;
 
     public bool Active => selected != null;
+    public bool GaveUp => failures >= 2;
 
     // Measure progress in gathered units, including those already spent on crafts. An unreachable
     // crafting place or a deferred recipe must not send us straight back on the same trip.
     public bool TryStart(IEnumerable<(RecipeInfo Recipe, int Left)> jobs, int free, int reserve, int gathered,
         Func<uint, OrderStack> stack)
     {
-        if (Active || !NearLimit(free, reserve) || gathered <= attemptedAt) return false;
+        if (Active || GaveUp || !NearLimit(free, reserve) || gathered <= attemptedAt) return false;
         // A paused recipe resumes first. Never put its remainder ahead of an ingredient still
         // in the queue, even if an owned copy would be enough to start the first synthesis.
         var queue = jobs.ToList();
@@ -54,6 +58,7 @@ internal sealed class OrderSpace
             if (count == 0) continue;
             selected = recipe.RecipeId;
             left = count;
+            made = false;
             selectedAt = gathered;
             return true;
         }
@@ -61,21 +66,34 @@ internal sealed class OrderSpace
     }
 
     public bool Allows(RecipeInfo recipe) => !Active || selected == recipe.RecipeId && left > 0;
-    public bool Confirmed(RecipeInfo recipe) => selected == recipe.RecipeId && left > 0 && --left == 0;
+    public bool Confirmed(RecipeInfo recipe)
+    {
+        if (selected != recipe.RecipeId || left <= 0) return false;
+        made = true;
+        return --left == 0;
+    }
+
     public void End(bool interrupted = false)
     {
-        if (Active && !interrupted) attemptedAt = selectedAt;
+        if (Active && made) failures = 0;
+        if (Active && !interrupted)
+        {
+            attemptedAt = selectedAt;
+            if (!made) failures++;
+        }
         selected = null;
     }
 
     // Room for an NQ and an HQ stack, plus one empty slot above the player's stop.
     public static bool NearLimit(int free, int reserve) => free - reserve is > 0 and <= 3;
 
-    public static bool WindowFits(int remaining, OrderStack held, int free, int reserve)
+    /// <param name="extraSlots">Slots kept back for results that may open a stack of their own: HQ, by-catch.</param>
+    public static bool WindowFits(int remaining, OrderStack held, int free, int reserve, int extraSlots = 0)
     {
-        if (free <= reserve || remaining <= 0) return false;
-        if (held.Limit <= 1) return remaining < free - reserve;
-        return remaining <= held.Room(false) + (long)(free - reserve - 1) * held.Limit;
+        var spare = free - reserve - extraSlots;
+        if (spare <= 0 || remaining <= 0) return false;
+        if (held.Limit <= 1) return remaining < spare;
+        return remaining <= held.Room(false) + (long)(spare - 1) * held.Limit;
     }
 
     public static bool NeedsSlot(GatherTarget target, int remaining, OrderStack held)

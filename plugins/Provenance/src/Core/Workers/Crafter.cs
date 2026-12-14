@@ -261,13 +261,17 @@ internal sealed unsafe class Crafter
     /// <summary>Include recipes waiting for materials so a partial batch cannot jump ahead of a prerequisite.</summary>
     public IEnumerable<(RecipeInfo Recipe, int Left)> RemainingBatches()
     {
-        if (UnfinishedCurrent is { } current && availability.CanTry(current.Recipe))
-            yield return (current.Recipe, current.Crafts - doneThisJob);
+        // A strict HQ job spends the reserved HQ, which a space batch can't predict: it offers nothing, and holds back
+        // the same recipe's later job.
+        if (UnfinishedCurrent is { } current && (current.RequireHq || availability.CanTry(current.Recipe)))
+            yield return (current.Recipe, current.RequireHq ? 0 : current.Crafts - doneThisJob);
         foreach (var job in pending)
-            if (availability.CanTry(job.Recipe)) yield return (job.Recipe, job.Crafts);
+            if (job.RequireHq || availability.CanTry(job.Recipe)) yield return (job.Recipe, job.RequireHq ? 0 : job.Crafts);
     }
 
     public Func<RecipeInfo, bool>? CanCraftBetweenWindows { get; init; }
+    /// <summary>The host needs the free slots for its own plan (a batch crafted to make room): no materia meanwhile.</summary>
+    public Func<bool>? HoldMateria { get; init; }
     private bool Allowed(CraftJob job) => !availability.BetweenWindows || CanCraftBetweenWindows?.Invoke(job.Recipe) != false;
     private bool ReadyToCraft(CraftJob job) => Allowed(job) && availability.CanTry(job.Recipe) && Missing(job) == null;
 
@@ -727,6 +731,7 @@ internal sealed unsafe class Crafter
 
     private bool MateriaNow(CraftJob? next = null)
     {
+        if (HoldMateria?.Invoke() == true) return false;
         if (materia.EligibleLast(DateTime.UtcNow, GameState.CurrentJob, Current?.Recipe.Job.ClassJobId()) is not { } last)
             return false;
         if (MountedOrFlying)

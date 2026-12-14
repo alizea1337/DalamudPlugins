@@ -285,14 +285,18 @@ home world before using that place.
 Yes. With the default limit of two free slots, Provenance starts checking at five free slots.
 It keeps gathering if ordinary materials fit in existing stacks. Fishing and aetherial reduction
 can need extra slots for by-catch or collectables. When space is tight it looks for a
-ready recipe in the order that could free more slots than its output takes. It finishes the
+ready recipe in the order whose batch uses up whole stacks of its ingredients. It finishes the
 current node or catch, crafts a batch at a safe spot and goes back for the remaining materials.
-The batch counts towards the order, including any ingredients it used. A timed node or fish still
-takes priority when the remaining amount fits above your limit.
+The batch counts towards the order, including any ingredients it used. A timed node or fish that
+opens soon still takes priority when the remaining amount fits above your limit, with a slot spare
+for high-quality results and other fish.
 
 This works even with crafting during timed waits turned off. It leaves space for both normal and
-high-quality results. Leftover materials and mixed qualities can still take up slots. If there is
-no suitable batch, or the bags reach the limit during a node or catch, the usual stop still applies.
+high-quality results, but a batch that splits into both can take back the slots it freed. Leftover
+materials can still take up slots. Materia waits until the batch is done. Ingredients kept for
+high-quality results are never used for this. After two trips in a row that craft nothing, it stops
+trying for the rest of the order. If there is no suitable batch, or the bags reach the limit during
+a node or catch, the usual stop still applies.
 Earning scrips has its own rules for handing in collectables.
 
 ### How does an order pick up a craft after a gathering window?

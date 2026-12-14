@@ -53,7 +53,7 @@ internal sealed partial class RunEngine
         knockedOut = false;
         revivedAt = default;
         Add(L("Back up; carrying on."), false);
-        if (Phase == RunPhase.Running && Stage == RunStage.Gather && !craftingBetween) HandBackToGathering(log: false);
+        if (Phase == RunPhase.Running && Stage == RunStage.Gather && !craftingBetween) HandBackToGathering(log: false, interrupted: true);
         else if (Stage == RunStage.ToPlace) ResumeTripToPlace(); // up again: the trip starts over from here
         return false;
     }
@@ -79,7 +79,7 @@ internal sealed partial class RunEngine
         if (inDuty) return true;
         pausedForDuty = false;
         Add(L("Duty over; carrying on."), false);
-        if (Phase == RunPhase.Running && Stage == RunStage.Gather && !craftingBetween) HandBackToGathering(log: false);
+        if (Phase == RunPhase.Running && Stage == RunStage.Gather && !craftingBetween) HandBackToGathering(log: false, interrupted: true);
         else if (Stage == RunStage.ToPlace) ResumeTripToPlace(); // back from the duty: the trip starts over from here
         return false;
     }

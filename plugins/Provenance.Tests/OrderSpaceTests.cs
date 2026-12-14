@@ -278,4 +278,60 @@ public class OrderSpaceTests
         Assert.False(OrderSpace.NearLimit(6, reserve));
         Assert.True(OrderSpace.NearLimit(13, 10));
     }
+
+    [Fact]
+    public void Two_failed_trips_in_a_row_end_the_detours_until_a_batch_is_made()
+    {
+        var space = new OrderSpace();
+        OrderStack Stock(uint id) => id == 13 ? new(16, 0, 9999) : new(id == Water.ItemId ? 0 : 4, 0, 999);
+        Assert.True(space.TryStart([(Water, 67)], 5, 2, 8, Stock));
+        space.End();
+        Assert.True(space.TryStart([(Water, 67)], 5, 2, 9, Stock));
+        space.End();
+        Assert.False(space.TryStart([(Water, 67)], 5, 2, 10, Stock));
+        Assert.False(space.TryStart([(Water, 67)], 5, 2, 100, Stock));
+    }
+
+    [Fact]
+    public void A_made_batch_clears_an_earlier_failed_trip()
+    {
+        var space = new OrderSpace();
+        OrderStack Stock(uint id) => id == 13 ? new(16, 0, 9999) : new(id == Water.ItemId ? 0 : 4, 0, 999);
+        Assert.True(space.TryStart([(Water, 67)], 5, 2, 8, Stock));
+        space.End();
+        Assert.True(space.TryStart([(Water, 67)], 5, 2, 9, Stock));
+        space.Confirmed(Water);
+        space.End();
+        Assert.True(space.TryStart([(Water, 67)], 5, 2, 10, Stock));
+        space.End();
+        Assert.True(space.TryStart([(Water, 67)], 5, 2, 11, Stock));
+    }
+
+    [Fact]
+    public void A_window_leaves_a_slot_for_high_quality_results_and_by_catch()
+    {
+        Assert.True(OrderSpace.WindowFits(99, new(900, 0, 999), 3, 2));
+        Assert.False(OrderSpace.WindowFits(99, new(900, 0, 999), 3, 2, extraSlots: 1));
+        Assert.True(OrderSpace.WindowFits(99, new(900, 0, 999), 4, 2, extraSlots: 1));
+        Assert.False(OrderSpace.WindowFits(99, new(900, 0, 999), 4, 2, extraSlots: 2));
+        Assert.False(OrderSpace.WindowFits(1, new(0, 0, 1), 4, 2, extraSlots: 1));
+    }
+
+    [Fact]
+    public void A_batch_cut_short_by_a_window_still_counts_as_made()
+    {
+        var space = new OrderSpace();
+        OrderStack Stock(uint id) => id == 13 ? new(16, 0, 9999) : new(id == Water.ItemId ? 0 : 4, 0, 999);
+        Assert.True(space.TryStart([(Water, 67)], 5, 2, 8, Stock));
+        space.End();
+        Assert.True(space.TryStart([(Water, 67)], 5, 2, 9, Stock));
+        space.Confirmed(Water);
+        space.End(interrupted: true);
+        Assert.True(space.TryStart([(Water, 67)], 5, 2, 9, Stock));
+        space.End();
+        Assert.False(space.GaveUp);
+        Assert.True(space.TryStart([(Water, 67)], 5, 2, 10, Stock));
+        space.End();
+        Assert.True(space.GaveUp);
+    }
 }

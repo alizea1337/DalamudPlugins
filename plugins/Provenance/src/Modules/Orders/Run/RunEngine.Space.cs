@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Lumina.Excel.Sheets;
@@ -13,6 +14,9 @@ namespace Provenance.Modules.Orders.Run;
 internal sealed partial class RunEngine
 {
     private OrderSpace orderSpace = new();
+    // The bag scan and batch sizing are not done every frame while the bags sit just above the stop.
+    private DateTime nextSpaceCheck;
+    private int checkedFree = -1;
 
     // Leave the hard stop, hosted activities and scrip turn-ins in charge of their own limits.
     // A land node must finish first. A fisher needs an explicit request to land the catch and stop.
@@ -23,6 +27,10 @@ internal sealed partial class RunEngine
             if (hosted || scripPhase || !OrderSpace.NearLimit(free, MinFreeSlots) || !craftQueueBuilt || !CraftingLeft()
                 || tripSpot != null || switchingTo != null || LandWorkInProgress || Fish.UpkeepBusy
                 || worker == Worker.Land && busy || GameState.AreaLoads.Loading || InDuty) return false;
+            // A slot taken since the last look (a by-catch, a new stack) is looked at at once.
+            if (orderSpace.GaveUp || DateTime.UtcNow < nextSpaceCheck && free == checkedFree) return false;
+            nextSpaceCheck = DateTime.UtcNow.AddSeconds(2);
+            checkedFree = free;
 
             var hq = new Dictionary<uint, int>();
             if (Stock.InBags(hq) is not { } bags) return false;
@@ -57,6 +65,8 @@ internal sealed partial class RunEngine
         orderSpace.End(interrupted: true);
         return false;
     }
+
+    private static bool MayComeHq(uint id) => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(id) is { CanBeHq: true };
 
     private static int StackLimit(uint id)
         => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(id) is { IsCollectable: false } row ? (int)row.StackSize : 0;
