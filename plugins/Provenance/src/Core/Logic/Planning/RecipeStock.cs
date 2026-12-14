@@ -8,7 +8,7 @@ namespace Provenance.Core.Logic.Planning;
 /// reach a synthesis. After the retainer visit only items actually in the bags count.</summary>
 internal sealed class RecipeStock
 {
-    private readonly Dictionary<uint, int>? excluded;
+    private readonly IReadOnlyDictionary<uint, int>? excluded;
     private readonly HashSet<uint> completed = [];
     private IReadOnlyDictionary<uint, int>? withdrawals;
     private IReadOnlyDictionary<uint, int> Bags { get; set; }
@@ -21,35 +21,32 @@ internal sealed class RecipeStock
     public RecipeStock(IReadOnlyDictionary<uint, int> bags, bool countInventory, IReadOnlyDictionary<uint, int>? retainers)
     {
         Bags = bags;
-        excluded = countInventory ? null : new(bags);
+        excluded = countInventory ? null : new Dictionary<uint, int>(bags);
         withdrawals = retainers;
         Available = Count();
     }
 
-    /// <summary>One synthesis earns the log entry. Every synthesis spends ingredients, including any
-    /// ignored starting stock. Don't subtract those same units again on the next bag refresh.</summary>
+    /// <summary>One non-scrip synthesis earns the log entry. With inventory counting off,
+    /// the starting quantities stay reserved for the whole batch, even after a craft.</summary>
     public void Crafted(RecipeInfo recipe, bool forScrips = false)
     {
         if (!forScrips) completed.Add(recipe.RecipeId);
-        if (excluded == null) return;
-        foreach (var ingredient in recipe.Ingredients)
-            if (excluded.TryGetValue(ingredient.ItemId, out var initial))
-                excluded[ingredient.ItemId] = System.Math.Max(0, initial - ingredient.Amount);
     }
 
-    /// <summary>Retire only the supplies requested for this scrip round. Other ingredients can still
-    /// be collected on the ordinary log visit later, including when inventory counting is off.</summary>
-    public void ReceiveScripDelivery(IReadOnlyDictionary<uint, int> bags, IReadOnlyDictionary<uint, int> requested)
+    /// <summary>Subtract deliveries since the visit began. Keep only the balance still recorded
+    /// across all retainers, including those not visited this round.</summary>
+    public void ReceiveScripDelivery(IReadOnlyDictionary<uint, int> bags, IReadOnlyDictionary<uint, int> beforeVisit,
+        IReadOnlyDictionary<uint, int> postVisitTotals)
     {
         if (withdrawals != null)
         {
-            var later = new Dictionary<uint, int>(withdrawals);
-            foreach (var (id, amount) in requested)
+            var later = new Dictionary<uint, int>();
+            foreach (var (id, amount) in withdrawals)
             {
-                // A whole stack can arrive. A short delivery invalidates the remembered amount.
-                var delivered = bags.GetValueOrDefault(id) - Bags.GetValueOrDefault(id);
-                if (delivered < amount || delivered >= later.GetValueOrDefault(id)) later.Remove(id);
-                else later[id] -= delivered;
+                var delivered = beforeVisit.TryGetValue(id, out var before)
+                    ? System.Math.Max(0, bags.GetValueOrDefault(id) - before) : 0;
+                var remaining = System.Math.Min(amount - delivered, postVisitTotals.GetValueOrDefault(id));
+                if (remaining > 0) later[id] = remaining;
             }
             withdrawals = later;
         }

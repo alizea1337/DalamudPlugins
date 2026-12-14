@@ -146,6 +146,18 @@ public sealed class PlanBlameTests
     }
 
     [Fact]
+    public void Scrip_delivery_counts_only_ore_that_arrived_during_the_visit()
+    {
+        var stock = new RecipeStock(new Dictionary<uint, int>(), true, new Dictionary<uint, int> { [Ore] = 5 });
+        // Three ore arrived since the last plan, then the retainer delivered two.
+        var before = new Dictionary<uint, int> { [Ore] = 3 };
+        stock.ReceiveScripDelivery(new Dictionary<uint, int> { [Ore] = 5 }, before, new Dictionary<uint, int> { [Ore] = 3 });
+
+        Assert.Equal(5, stock.OnHand(Ore));
+        Assert.Equal(8, stock.Available[Ore]);
+    }
+
+    [Fact]
     public void The_scrip_craft_counts_a_delivered_stack_once_and_keeps_unrequested_ore_for_later()
     {
         var catalog = new FakeCatalog();
@@ -155,12 +167,31 @@ public sealed class PlanBlameTests
         var stock = new RecipeStock(initial, false, new Dictionary<uint, int> { [Ore] = 7 });
         var bags = new Dictionary<uint, int> { [Ore] = 8 };
         // The game moved a stack of five for a request of two. Another retainer still holds two.
-        stock.ReceiveScripDelivery(bags, new Dictionary<uint, int> { [Ore] = 2 });
+        stock.ReceiveScripDelivery(bags, initial, new Dictionary<uint, int> { [Ore] = 2 });
         var round = ScripPlanner.PlanRound(tasks, catalog, stock.Available, new PlannerOptions());
         Assert.Equal(0, round[Ore]!.Remaining);
         Assert.Equal(0, stock.ToWithdraw(round[Ore]!));
         Assert.Equal(7, stock.Available[Ore]);
         Assert.Equal(5, stock.OnHand(Ore));
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(3, 3)]
+    [InlineData(8, 5)]
+    public void A_short_scrip_delivery_only_keeps_ore_still_in_the_retainer_cache(int cachedAfterVisit, int stillToFetch)
+    {
+        var catalog = new FakeCatalog();
+        var ring = catalog.AddRecipe(Ring, Job.Goldsmith, 5, 1, (Ore, 7));
+        var stock = new RecipeStock(new Dictionary<uint, int>(), true, new Dictionary<uint, int> { [Ore] = 7 });
+        var promised = Planner.CraftOnce(ring, catalog, stock.Available, new PlannerOptions());
+        var after = new Dictionary<uint, int>();
+        if (cachedAfterVisit > 0) after[Ore] = cachedAfterVisit;
+
+        stock.ReceiveScripDelivery(new Dictionary<uint, int> { [Ore] = 2 }, new Dictionary<uint, int> { [Ore] = 0 }, after);
+
+        Assert.Equal(stillToFetch, stock.ToWithdraw(promised[Ore]!));
+        Assert.Equal(2 + stillToFetch, stock.Available[Ore]);
     }
 
     [Theory]
@@ -195,13 +226,18 @@ public sealed class PlanBlameTests
             return (plan, blocks);
         });
 
-        stock.ReceiveScripDelivery(bags, new Dictionary<uint, int> { [Ore] = 4, [FireShard] = 2 });
-        Assert.Equal(0, stock.ToWithdraw(promised[Ore]!));
+        stock.ReceiveScripDelivery(bags, new Dictionary<uint, int> { [Ore] = ignoredOre, [FireShard] = 0 },
+            new Dictionary<uint, int> { [Ore] = 2, [Mystery] = 1 });
+        Assert.Equal(2, stock.ToWithdraw(promised[Ore]!));
+        Assert.Equal(4, stock.Available[Ore]);
         Assert.Equal(new[] { charm, independent }, result.Kept);
         Assert.Equal(ring.RecipeId, Assert.Single(result.LeftOut).Key);
         Assert.Equal(catalog.ItemName(Ore), result.LeftOut[ring.RecipeId]);
         Assert.Equal(Supply.Exchange, result.Plan![FancyDye]!.Supply);
         Assert.Equal(1, stock.ToWithdraw(result.Plan[Mystery]!));
+        // Only the ordinary visit retires the balance if the other retainer cannot deliver.
+        stock.Refresh(bags, afterRetainers: true);
+        Assert.Equal(0, stock.ToWithdraw(promised[Ore]!));
         Assert.Equal(2, stock.Available[Ore]);
     }
 

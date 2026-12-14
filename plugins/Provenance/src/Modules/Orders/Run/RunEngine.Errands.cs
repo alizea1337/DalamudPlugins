@@ -28,17 +28,25 @@ internal sealed partial class RunEngine
         return false;
     }
 
-    // The retainer cache can change during the visit. Keep the quantities that sent this round there.
-    private (Plan Round, Dictionary<uint, int> Requested)? scripVisit;
+    private (Plan Round, Dictionary<uint, int> BeforeVisit)? scripVisit;
 
     private void StartRetainers()
     {
         TakeAmounts();
+        scripVisit = null;
         var work = core.Config.Stock.Retainers ? RetainerWork() : new();
         if (work.Count == 0) { StartLearning(); return; }
+        if (scripPhase && plans.LogStock != null)
+        {
+            if (Stock.InBags() is not { } bags)
+            {
+                Stop(L("Wait for your bags to finish loading."), true, now: true);
+                return;
+            }
+            var requested = work.SelectMany(r => r.Items).Select(i => i.Item).Distinct();
+            scripVisit = (ActivePlan, requested.ToDictionary(id => id, id => bags.GetValueOrDefault(id)));
+        }
         Stage = RunStage.Retainers;
-        scripVisit = scripPhase && plans.LogStock != null
-            ? (ActivePlan, work.SelectMany(r => r.Items).GroupBy(i => i.Item).ToDictionary(g => g.Key, g => g.Sum(i => i.Amount))) : null;
         Headline = L("Taking items from retainers");
         Retainers.Begin(work);
         Add(work.Count == 1 ? L($"Taking items from {work.Count} retainer.") : L($"Taking items from {work.Count} retainers."), false);

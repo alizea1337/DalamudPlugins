@@ -122,11 +122,22 @@ internal sealed partial class RunEngine
             if (Failure == null) Start();
         }
 
-        private PlanBlame.Prepare PrepareBatch(RecipeStock stock, IReadOnlyDictionary<uint, int>? scripBags = null) => recipes =>
+        /// <param name="noScripRound">
+        /// After an ordinary retainer visit the batch earns no more scrips: an exchange item it would still have to earn scrips for
+        /// leaves out only the entries that need it.
+        /// </param>
+        private PlanBlame.Prepare PrepareBatch(RecipeStock stock, IReadOnlyDictionary<uint, int>? scripBags = null, bool noScripRound = false) => recipes =>
         {
             var name = recipes.Count == 1 ? plans.Catalog!.ItemName(recipes[0].ItemId) : L($"{recipes.Count} log entries");
             plans.PrepareRecipes(recipes, name, stock);
             var blocks = run.RecipeBlocks();
+            if (noScripRound && plans.ScripTasks.Count > 0)
+                foreach (var cost in plans.ScripCosts())
+                    if (cost.Amount > plans.BuyNowAmount(cost.ItemId))
+                    {
+                        DebugLog.Write("crafter", $"after the retainer visit item {cost.ItemId} still needs scrips this batch no longer earns: its entries are left out");
+                        blocks.Add((cost.ItemId, L($"{plans.Catalog!.ItemName(cost.ItemId)} needs scrips this batch can no longer earn.")));
+                    }
             if (scripBags != null)
             {
                 // Fewer entries can need fewer collectables. A partial delivery may now be enough.
@@ -150,26 +161,32 @@ internal sealed partial class RunEngine
         {
             if (Stock.InBags() is not { } bags)
             {
-                run.errandReview = L("Wait for your bags to finish loading.");
-                run.Stop(run.errandReview, true, now: true);
+                // The bags are still loading after the delivery: keep this batch and its confirmed delivery, and look again on the
+                // next ticks, for BagsLoadWait at most (a new batch would count the delivered items as starting stock).
+                bagsWaitSince ??= DateTime.UtcNow;
+                if (DateTime.UtcNow - bagsWaitSince < BagsLoadWait) return;
+                bagsWaitSince = null;
+                run.Stop(L("Wait for your bags to finish loading."), true, now: true);
                 return;
             }
+            bagsWaitSince = null;
             if (failure != null) run.Add(failure, true);
             PlanBlame.Result settled;
             if (run.scripVisit is { } visit)
             {
+                var postVisitTotals = RetainerCache.Totals(core.Config);
                 if (PlanBlame.MissingScripMaterials(visit.Round, plans.ScripTasks, stock, bags).Count == 0)
                 {
-                    stock.ReceiveScripDelivery(bags, visit.Requested);
+                    stock.ReceiveScripDelivery(bags, visit.BeforeVisit, postVisitTotals);
                     run.StartLearning();
                     return;
                 }
                 // Compare each smaller round's promised supplies with the delivery before retiring the cache.
                 run.scripPhase = false;
                 settled = PlanBlame.Settle(kept, PrepareBatch(stock, bags));
-                stock.ReceiveScripDelivery(bags, visit.Requested);
+                stock.ReceiveScripDelivery(bags, visit.BeforeVisit, postVisitTotals);
             }
-            else settled = PlanBlame.AfterDelivery(kept, stock, bags, PrepareBatch(stock),
+            else settled = PlanBlame.AfterDelivery(kept, stock, bags, PrepareBatch(stock, noScripRound: true),
                 failure == null ? null : id => L($"Still missing {plans.Catalog!.ItemName(id)}. {failure}"));
             if (ApplyBatch(settled) is { } problem) { run.Stop(problem, true, now: true); return; }
             if (run.scripVisit != null)
@@ -178,19 +195,25 @@ internal sealed partial class RunEngine
                 plans.Invalidate();
                 plans.Tick();
             }
-            run.scripPhase = plans.ScripTasks.Count > 0;
+            run.scripPhase = run.scripVisit != null && plans.ScripTasks.Count > 0;
             if (run.scripPhase && run.ScripBuysNow() > 0) run.BeginBookStop();
             else if (!run.scripPhase && run.scripVisit != null) run.StartRetainers();
             else run.StartLearning();
         }
 
+        /// <summary>How long a finished retainer visit waits for the bags to load before the batch stops.</summary>
+        private static readonly TimeSpan BagsLoadWait = TimeSpan.FromSeconds(5);
+        private DateTime? bagsWaitSince;
+
         private bool Reset(bool isBatch, bool handBack)
         {
             Cancel();
+            bagsWaitSince = null;
             Failure = null;
             NeedsReview = false;
             run.windDownNeedsReview = false;
             run.errandReview = null;
+            run.scripVisit = null;
             stoppingWithRod = false;
             guard = new RecipeProductionGuard();
             batch = isBatch;

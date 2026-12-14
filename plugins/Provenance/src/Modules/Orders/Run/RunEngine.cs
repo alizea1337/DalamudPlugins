@@ -495,9 +495,13 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         {
             case RunStage.Learn: TickLearning(); break;
             case RunStage.Retainers:
-                if (Retainers.Finished && !Retainers.NeedsReview && Phase == RunPhase.Running
+                if (Retainers.Finished && !Retainers.NeedsReview && Phase != RunPhase.Stopping
                     && recipes != null && plans.LogStock is { } stock)
-                    recipes.AfterVisit(stock, Retainers.Failure);
+                {
+                    // Keep the finished visit intact until resume, including any recoverable failure.
+                    if (Phase == RunPhase.Running) recipes.AfterVisit(stock, Retainers.Failure);
+                    else if (Phase == RunPhase.Pausing) PauseErrand();
+                }
                 else TickErrand(Retainers.Finished, Retainers.Failure, Retainers.IsPaused, Retainers.Status, StartLearning);
                 break;
             case RunStage.Vendors:
@@ -541,8 +545,15 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         Detail = status;
         if (failure != null) { Stop(failure, true, now: true); return; }
         if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? L("Stopped."), pendingStopProblem, now: true); return; }
-        if (paused && Phase == RunPhase.Pausing) { Phase = RunPhase.Paused; Headline = L("Paused"); Add(L("Paused."), false); return; }
+        if (paused && Phase == RunPhase.Pausing) { PauseErrand(); return; }
         if (finished && Phase == RunPhase.Running) next();
+    }
+
+    private void PauseErrand()
+    {
+        Phase = RunPhase.Paused;
+        Headline = L("Paused");
+        Add(L("Paused."), false);
     }
 
     /// <summary>

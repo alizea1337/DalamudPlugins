@@ -273,27 +273,41 @@ public sealed class ExactRecipePlanTests
     }
 
     [Fact]
-    public void Replanning_after_an_exchange_does_not_exclude_starting_ore_the_craft_already_spent()
+    public void Replanning_after_an_exchange_keeps_starting_ore_excluded()
     {
         var catalog = new FakeCatalog();
         var ingot = catalog.RecipesFor(Ingot)[0];
         var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ore, 3));
         var initial = new Dictionary<uint, int> { [Ore] = 2, [Log] = 4 };
         var stock = new RecipeStock(initial, countInventory: false, null);
+        stock.Refresh(new Dictionary<uint, int> { [Ore] = 4, [Log] = 4 }, afterRetainers: false);
         stock.Crafted(ingot);
 
         // Two more ore arrived and two went into the ingot. The four logs haven't been touched.
         var bags = new Dictionary<uint, int> { [Ore] = 2, [Log] = 4, [Ingot] = 1 };
         var held = stock.Refresh(bags, afterRetainers: true);
         var plan = Planner.CraftEachOnce([ingot, gorget], catalog, held, new PlannerOptions(), stock.Completed);
-        Assert.Equal(1, plan[Ore]!.Remaining);
+        Assert.Equal(3, plan[Ore]!.Remaining);
+        Assert.Equal(0, stock.OnHand(Ore));
         Assert.Equal(0, stock.OnHand(Log));
         Assert.Equal(2, initial[Ore]);
         Assert.Equal(gorget, Assert.Single(plan.CraftSteps).Recipe);
     }
 
     [Fact]
-    public void A_craft_for_scrips_spends_ignored_materials_without_completing_a_log_entry()
+    public void Starting_stock_stays_untouched_when_counting_is_off()
+    {
+        var bags = new Dictionary<uint, int> { [Ore] = 2 };
+        var stock = new RecipeStock(bags, false, null);
+        bags[Ore] += 3;
+        stock.Crafted(new FakeCatalog().RecipesFor(Ingot)[0]);
+        bags[Ore] -= 2;
+
+        Assert.Equal(1, stock.Refresh(bags, afterRetainers: true)[Ore]);
+    }
+
+    [Fact]
+    public void A_craft_for_scrips_keeps_starting_ore_excluded_without_completing_a_log_entry()
     {
         var catalog = new FakeCatalog();
         var ingot = catalog.RecipesFor(Ingot)[0];
@@ -303,7 +317,7 @@ public sealed class ExactRecipePlanTests
         var held = stock.Refresh(new Dictionary<uint, int> { [Ore] = 2 }, afterRetainers: false);
 
         Assert.Empty(stock.Completed);
-        Assert.Equal(1, Planner.CraftOnce(gorget, catalog, held, new PlannerOptions())[Ore]!.Remaining);
+        Assert.Equal(3, Planner.CraftOnce(gorget, catalog, held, new PlannerOptions())[Ore]!.Remaining);
     }
 
     [Fact]
@@ -318,7 +332,7 @@ public sealed class ExactRecipePlanTests
         stock.Crafted(gorget);
         var held = stock.Refresh(new Dictionary<uint, int> { [Ore] = 1 }, afterRetainers: true);
 
-        Assert.Equal(1, stock.OnHand(Ore));
+        Assert.Equal(0, stock.OnHand(Ore));
         Assert.Empty(Planner.CraftEachOnce([ingot, gorget], catalog, held, new PlannerOptions(), stock.Completed).CraftSteps);
     }
 

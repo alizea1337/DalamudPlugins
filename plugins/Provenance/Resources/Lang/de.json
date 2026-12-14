@@ -3324,6 +3324,7 @@
  "Check the retainer window and your bags before resuming.": "Prüfe das Gehilfenfenster und deine Taschen, bevor du fortfährst.",
  "Still missing {0}. {1}": "Es fehlt noch {0}. {1}",
  "Still missing {0} for the scrip exchange.": "Für den Tausch gegen Scheine fehlt noch {0}.",
+ "{0} needs scrips this batch can no longer earn.": "{0} braucht Scheine, die diese Runde nicht mehr verdienen kann.",
  "Wait for your bags to finish loading.": "Warte, bis deine Taschen fertig geladen sind.",
  "Wait for your character to finish loading.": "Warte, bis dein Charakter fertig geladen ist.",
  "Waiting at the node for {0} to bite": "Warte am Platz darauf, dass {0} beißt",
