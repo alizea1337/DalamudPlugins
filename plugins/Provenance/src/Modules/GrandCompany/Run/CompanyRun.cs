@@ -101,8 +101,8 @@ internal sealed class CompanyRun : IActivity
     }
 
     /// <summary>
-    /// With today's list saved from an earlier visit, the items still missing are bought, crafted or gathered first and the officer
-    /// is visited only to hand them in; that visit checks the live list against the saved one. Without a saved list, or with
+    /// With today's list saved from an earlier visit, the items still missing are bought, crafted or gathered first (even when
+    /// others are ready already) and the officer is visited only to hand them in; that visit checks the live list against the saved one. Without a saved list, or with
     /// nothing to prepare, the run starts at the officer.
     /// </summary>
     private bool PrepareFromLastVisit()
@@ -111,9 +111,12 @@ internal sealed class CompanyRun : IActivity
         if (saved == null) return false;
         var fromMemory = new CompanyPlan(saved, selection, CompanyMissions.Progress);
         var decision = fromMemory.Next(saved, CompanyOfficer.Stock, false, CompanyOfficer.SealBonus(), CompanyMissions.SealRoom());
-        if (decision.Step != CompanyStep.Prepare) return false;
+        // Some items may be ready already; the visit waits until every missing one is prepared, so it's made once.
+        var pending = fromMemory.Pending;
+        if (decision.Step is not (CompanyStep.Prepare or CompanyStep.HandIn)
+            || pending.All(r => CompanyOfficer.Stock(r.ItemId).LargestStack >= r.Quantity)) return false;
         plan = fromMemory;
-        toPrepare = decision.Requests;
+        toPrepare = pending;
         DebugLog.Write(Key, $"today's list from the last visit ({saved.Requests.Count} request(s)); preparing {toPrepare.Count} before visiting the officer");
         phase = Phase.Prepare;
         prepared = true;
