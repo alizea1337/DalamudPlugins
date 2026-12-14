@@ -303,9 +303,11 @@ public class NavMoveDriverTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void WaitingAtAnOldEntranceKeepsTheActualCauseOfTheSearchTimeout(bool missingTiles)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void WaitingAtAnOldEntranceKeepsTheActualCauseOfTheSearchTimeout(bool missingTiles, bool waitBeforeSearch)
     {
         var world = new World();
         var end = 30 * Vector3.UnitZ;
@@ -318,17 +320,24 @@ public class NavMoveDriverTests
         var id = driver.ActiveRequest;
         var window = RoutePlanWindow.ForTrip(trip, 2);
         var coverage = missingTiles ? RouteCoverage.MissingTiles : RouteCoverage.Covered;
-        Assert.Equal(RoutePlanStep.Plan, driver.CheckPlanWindow(ref window, coverage, 2, null, 50, out _));
-        trip.ReleaseQuery(2);
+        trip.QueueQuery();
+        if (!waitBeforeSearch) StartSearch(2);
         world.T = 7;
         world.At = end;
         world.Step(driver);
         world.Step(driver);
         Assert.Equal(TripPhase.Replanning, trip.Phase);
+        if (waitBeforeSearch) StartSearch(8);
         driver.PlanningExpired(37, window);
         Assert.False(driver.Busy);
         Assert.True(driver.Failure?.Retryable);
         Assert.Equal(missingTiles ? id : null, driver.Failure!.MapRequest);
+
+        void StartSearch(double now)
+        {
+            Assert.Equal(RoutePlanStep.Plan, driver.CheckPlanWindow(ref window, coverage, now, null, 50, out _));
+            trip.ReleaseQuery(now);
+        }
     }
 
     [Theory]

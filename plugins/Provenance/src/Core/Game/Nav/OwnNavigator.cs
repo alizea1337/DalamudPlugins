@@ -470,6 +470,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
     {
         if (driver.NeedsCharacter)
             driver.ResolveCharacter(NavigationExperience.Character, Services.ClientState.TerritoryType, Now);
+        if (planning != null && planningMaps is { WaitedForMap: true })
+            driver.UpdateMapWait(ref planWindow, L("The map for the new destination was not ready in time."));
         if (planning is { IsCompleted: false } && planningMaps is { Current: false } && planningRequest is { } stale)
             ReviewMap(stale, null);
         if (planning is { IsCompleted: false } && planWindow.Remaining(Now) == TimeSpan.Zero)
@@ -498,8 +500,6 @@ internal sealed unsafe class OwnNavigator : IDisposable
                 CancelPlanning(keepLink: travelling.Phase == TripPhase.Link);
             }
         }
-        if (planning != null && planningMaps is { WaitedForMap: true })
-            driver.Trip?.UpdateRetargetWait(L("The map for the new destination was not ready in time."), needsMap: true);
         var sense = World();
         var order = driver.Tick(sense);
         TraceFlightStart(sense.Character, order);

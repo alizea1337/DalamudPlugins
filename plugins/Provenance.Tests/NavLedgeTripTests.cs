@@ -366,9 +366,10 @@ public class NavLedgeTripTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void A_target_moving_at_a_walk_off_changes_course_before_the_edge_or_after_landing(bool leftEdge)
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void A_target_moving_at_a_walk_off_changes_course_before_the_edge_or_after_landing(bool leftEdge, bool delayed)
     {
         var edge = new Vector3(0, 0, 10);
         var below = new Vector3(0, -2, 11.5f);
@@ -396,13 +397,19 @@ public class NavLedgeTripTests
         Assert.Null(driver.Go(latest with { From = falling }, 133, 1.76, continuing: driver.ActiveRequest).Plan);
         Assert.Same(trip, driver.Trip);
         Assert.Null(Step(1.8, falling + new Vector3(0, -.5f, .4f)).Plan);
-        var plan = Step(1.9, below).Plan ?? Step(2, below).Plan;
+        var landing = delayed ? 4.2 : 1.9;
+        if (delayed)
+        {
+            Assert.Null(Step(3.9, falling, 4).Plan);
+            Assert.Null(Step(4.0, falling, 4).Plan);
+        }
+        var plan = Step(landing, below).Plan ?? Step(landing + .1, below).Plan;
         Assert.NotNull(plan);
         Assert.Equal(below, plan.From);
         Assert.Equal(latest.To, plan.To);
-        Assert.Null(Step(2.1, below).Plan);
+        Assert.Null(Step(landing + .2, below).Plan);
 
-        DriverOrder Step(double time, Vector3 at) => driver.Tick(new NavWorld(Feet(time, at), 133));
+        DriverOrder Step(double time, Vector3 at, byte state = 0) => driver.Tick(new NavWorld(Feet(time, at, state), 133));
     }
 
     [Fact]

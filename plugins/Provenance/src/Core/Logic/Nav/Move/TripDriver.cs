@@ -461,10 +461,16 @@ public sealed class TripDriver
 
     internal void PlanningExpired(double now, RoutePlanWindow window)
     {
-        var mapReason = window.MapRetryReason ?? trip?.RetargetMapReason;
+        var mapReason = window.MapRetryReason ?? window.QueryMapReason;
         var reason = mapReason ?? L("Working out the way there took too long.");
         if (Pathfinding) Stop(new NavFailure(reason, Retryable: true, MapRequest: mapReason != null ? ActiveRequest : null), now);
         else trip?.UpdateRetargetWait(reason, needsMap: mapReason != null);
+    }
+
+    internal void UpdateMapWait(ref RoutePlanWindow window, string? reason)
+    {
+        window.QueryMapReason = reason;
+        trip?.UpdateRetargetWait(reason, needsMap: reason != null);
     }
 
     internal RoutePlanStep CheckPlanWindow(ref RoutePlanWindow window, RouteCoverage coverage, double now, string? problem, int percent,
@@ -476,13 +482,13 @@ public sealed class TripDriver
         {
             case RoutePlanStep.Plan:
                 var missing = coverage == RouteCoverage.MissingTiles;
-                trip?.UpdateRetargetWait(missing ? L("The map for the new destination is still being built.") : null, missing);
+                UpdateMapWait(ref window, missing ? L("The map for the new destination is still being built.") : null);
                 break;
             case RoutePlanStep.Wait:
                 if (Pathfinding)
                     waitStatus = coverage == RouteCoverage.Unverified ? L("Checking the map for this route")
                         : L($"Waiting for the map for this route ({percent}%)");
-                else trip?.UpdateRetargetWait(problem ?? L("The map for this route is still being checked."), needsMap: true);
+                else UpdateMapWait(ref window, problem ?? L("The map for this route is still being checked."));
                 break;
             case RoutePlanStep.Unavailable:
                 Stop(new NavFailure(problem ?? L("The map for this zone is unavailable.")), now);

@@ -837,8 +837,6 @@ public sealed partial class Trip
         ShortBy = 0;
     }
 
-    internal string? RetargetMapReason => unfinishedRetarget is { NeedsMap: true } pending ? pending.Reason : null;
-
     internal void UpdateRetargetWait(string? reason, bool needsMap)
     {
         if (unfinishedRetarget.HasValue) unfinishedRetarget = (reason ?? AwaitingRetarget, needsMap);
@@ -1530,7 +1528,13 @@ public sealed partial class Trip
         {
             var falling = LeavingLedge;
             WatchWalkOff(s, f);
-            if (falling && !LeavingLedge && ReplanFromLedge(s.Time)) return TripOrder.Still();
+            if (falling && !LeavingLedge && ReplanFromLedge(s.Time))
+            {
+                // The walk-off observation can also end on a miss. Check real footing
+                // on the next frame before releasing a ground search.
+                awaitFeet = true;
+                return TripOrder.Still();
+            }
         }
         if (f.OvershotStandingPosition)
         {

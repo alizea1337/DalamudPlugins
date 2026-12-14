@@ -15,6 +15,8 @@ internal record struct RoutePlanWindow
     private double? WaitUntil { get; set; }
     private bool VerifyOnly { get; init; }
     internal string? MapRetryReason { get; private set; }
+    // A worker can still be waiting for tiles after its previous route has ended.
+    internal string? QueryMapReason { get; set; }
 
     public RoutePlanWindow(double now, double? mapWaitSeconds = null)
     {
