@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Provenance.Core.Logic.Quests;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -74,14 +75,25 @@ public static class GuildUnlockPlan
             .OrderBy(g => g.City == here ? -1 : (int)g.City).ThenBy(g => g.Job).Select(g => g.Job).ToList();
 
     /// <summary>
-    /// A Yes/No question that is one of the quest's own (a question row of its text sheet): the intro quest's "join the
-    /// guild?" is answered Yes, any other question is the player's.
+    /// A Yes/No question that is one of the class quests' own (<see cref="Questions"/>): the guild's "join?" and the
+    /// guildmaster's "are you ready?" are answered Yes, any other question is the player's.
     /// </summary>
     public static bool OwnPrompt(IEnumerable<string> prompts, string question)
     {
         var asked = StepRules.Normal(question);
         return asked.Length > 0 && prompts.Any(p => StepRules.Normal(p).Equals(asked, StringComparison.CurrentCultureIgnoreCase));
     }
+
+    /// <summary>
+    /// The Yes/No question lines of a guild quest's text sheet (key to text). The quests write them under several key
+    /// shapes: <c>_Q1_000_1</c>, <c>_Q1_1</c>, <c>_SYSTEM_Q0</c>, and in "Way of the Goldsmith" the question sits in an
+    /// <c>_A1_000_1</c> row with Yes and No in the Q rows. So every Q and A row counts (Yes and No never match a question);
+    /// spoken lines and journal lines don't.
+    /// </summary>
+    public static IReadOnlyList<string> Questions(IReadOnlyDictionary<string, string> lines)
+        => lines.Where(kv => kv.Value.Length > 0 && QuestionRow.IsMatch(kv.Key)).Select(kv => kv.Value).ToList();
+
+    private static readonly Regex QuestionRow = new(@"_(SYSTEM_)?[QA]\d+(_\d+)*$", RegexOptions.Compiled);
 
     private static string EnglishName(GuildCity city) => city switch
     {

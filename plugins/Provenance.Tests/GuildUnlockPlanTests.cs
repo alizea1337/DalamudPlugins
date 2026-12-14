@@ -95,4 +95,24 @@ public sealed class GuildUnlockPlanTests
         Assert.False(GuildUnlockPlan.OwnPrompt(prompts, "Teleport to Ul'dah?"));
         Assert.False(GuildUnlockPlan.OwnPrompt(prompts, ""));
     }
+
+    /// <summary>The guild quests write their Yes/No question under several key shapes (game data, all 22 quests).</summary>
+    [Theory]
+    [InlineData("TEXT_CLSGLD001_00187_Q1_000_1", "Join the Goldsmiths' Guild?")]
+    [InlineData("TEXT_CLSGLD011_00608_A1_000_1", "Have you aspirations to become a goldsmith?")]
+    [InlineData("TEXT_CLSALC001_00190_Q1_1", "Do you wish to join the Alchemists' Guild?")]
+    [InlineData("TEXT_CLSWVR011_00534_SYSTEM_Q0", "Are you prepared to suffer?")]
+    [InlineData("TEXT_CLSFSH011_01107_Q1_000_001", "Are you prepared to fish like you've never fished before?")]
+    public void A_guild_quests_question_is_found_whatever_its_key(string key, string question)
+    {
+        var lines = new Dictionary<string, string>
+        {
+            [key] = question,
+            ["TEXT_CLSGLD011_00608_SERENDIPITY_000_7"] = "Do you perchance have aspirations to become a goldsmith?",
+            ["TEXT_CLSGLD011_00608_SEQ_00"] = "Jemime would have you reaffirm your desire to join the Goldsmiths' Guild.",
+        };
+        var questions = GuildUnlockPlan.Questions(lines);
+        Assert.True(GuildUnlockPlan.OwnPrompt(questions, question));
+        Assert.False(GuildUnlockPlan.OwnPrompt(questions, "Do you perchance have aspirations to become a goldsmith?"));
+    }
 }

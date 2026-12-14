@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Provenance.Core;
 using Provenance.Core.Game;
+using Provenance.Core.Data.Quests;
 using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Quests;
@@ -17,8 +18,8 @@ namespace Provenance.Modules.Guilds.Run;
 
 /// <summary>
 /// Unlocks the crafting and gathering classes the player ticked, on their click only: one trip, a city at a time
-/// (<see cref="GuildUnlockPlan.Order"/>). Per class: travel to the intro quest's giver and take it on (the guild's own
-/// "join?" question is answered Yes, nothing else), accept "Way of the …" (<see cref="QuestAccept"/>: buttons clicked, only the
+/// (<see cref="GuildUnlockPlan.Order"/>). Per class: travel to the intro quest's giver and take it on (the class quests'
+/// own questions, "join?" and the guildmaster's "are you ready?", are answered Yes, nothing else), accept "Way of the …" (<see cref="QuestAccept"/>: buttons clicked, only the
 /// offer with the quest's own title, nothing while the game has scene tasks), then the core's step engine
 /// (<see cref="QuestStepper"/>) plays it to the guildmaster and completes it: the class is unlocked with the quest's completion
 /// (its reward is the tool; nothing asks for it to be put on), and gear isn't touched. A class that can't be done is skipped with its reason and the trip goes on; every
@@ -51,6 +52,8 @@ internal sealed unsafe class GuildRun : IActivity
     private Phase phase;
     private DateTime classDeadline, travelUntil, waitUntil, settleUntil;
     private int giverTrips, yesAnswers;
+    /// <summary>The Yes/No questions of the current class's two quests, from their text sheets.</summary>
+    private IReadOnlyList<string> questions = Array.Empty<string>();
     /// <summary>The guild's own question is answered this many times at most per class, then the class is skipped.</summary>
     private const int MaxYes = 3;
     private Vector3? anchor;
@@ -151,6 +154,7 @@ internal sealed unsafe class GuildRun : IActivity
             var job = todo.Dequeue();
             if (GuildUnlockPlan.For(job) is not { } guild || Completed(guild.WayQuest)) continue;
             current = guild;
+            questions = QuestionsOf(guild);
             classDeadline = now + ClassLimit;
             giverTrips = 0;
             lastState = StepperState.Idle;
@@ -261,15 +265,7 @@ internal sealed unsafe class GuildRun : IActivity
         if (now < waitUntil) return;
         var guild = current!;
         var script = QuestSteps.Script(quest);
-        // The intro is taken on at one talk with the guild's own question; only a question from its own texts is answered.
-        if (quest == guild.IntroQuest && QuestSteps.Question() is { } question && !Scene.Busy && script != null
-            && GuildUnlockPlan.OwnPrompt(script.MenuPrompts, question))
-        {
-            if (++yesAnswers > MaxYes) { Skip(L("the guild kept asking its question"), now); return; }
-            if (QuestSteps.Yes()) Note($"quest {quest}: answered Yes to its own question ({yesAnswers} of {MaxYes})");
-            waitUntil = now.AddSeconds(1);
-            return;
-        }
+        if (OwnQuestion(now)) return;
         var offerOpen = Interact.Ready("JournalAccept") != null;
         var ownResult = script != null && QuestSteps.ResultFor(script, out _) == QuestSteps.ResultOwner.This;
         var other = OtherWindow() ?? (Interact.IsOpen("JournalResult") && !ownResult ? "JournalResult" : null);
@@ -354,6 +350,8 @@ internal sealed unsafe class GuildRun : IActivity
     private void TickPlay(DateTime now)
     {
         if (now < waitUntil) return;
+        // Before the step engine sees it: the guildmaster's own question isn't one the engine knows.
+        if (OwnQuestion(now)) return;
         stepper.Tick();
         if (stepper.TakeNotice() is { } notice) Echo.Print(notice);
         var state = stepper.State;
@@ -381,6 +379,24 @@ internal sealed unsafe class GuildRun : IActivity
                 return;
         }
     }
+
+    /// <summary>
+    /// Answers Yes to a question from the class's two quests (<see cref="GuildUnlockPlan.Questions"/>: the guild's "join?",
+    /// the guildmaster's "are you ready?"); true while one is up, so nothing else acts on it. Any other question is left.
+    /// </summary>
+    private bool OwnQuestion(DateTime now)
+    {
+        if (QuestSteps.Question() is not { } question || !GuildUnlockPlan.OwnPrompt(questions, question)) return false;
+        if (Scene.Busy) { waitUntil = now.AddSeconds(0.3); return true; }
+        if (++yesAnswers > MaxYes) { Skip(L("the guild kept asking its question"), now); return true; }
+        if (QuestSteps.Yes()) Note($"quest {quest}: answered Yes to the guild's own question ({yesAnswers} of {MaxYes})");
+        waitUntil = now.AddSeconds(1);
+        return true;
+    }
+
+    private static IReadOnlyList<string> QuestionsOf(GuildQuestPair guild)
+        => new[] { guild.IntroQuest, guild.WayQuest }
+            .SelectMany(row => QuestFacts.Of(row) is { } facts ? GuildUnlockPlan.Questions(facts.Text) : Array.Empty<string>()).ToList();
 
     private static bool Completed(uint row)
         => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(row) is { } q && Services.Unlocks.IsQuestCompleted(q);
