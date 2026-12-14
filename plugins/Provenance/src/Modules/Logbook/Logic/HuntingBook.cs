@@ -60,7 +60,7 @@ internal static class HuntHealth
 
 internal enum HuntingPlace { Unknown, Duty, Fate, Flag, Field }
 internal sealed record HuntingArea(string Name, HuntingPlace Place, uint Territory = 0, Vector2 Position = default,
-    int Level = 0)
+    int Level = 0, float? Height = null)
 {
     public bool CanVisit => Place is HuntingPlace.Flag or HuntingPlace.Field && Territory > 0 &&
         Math.Abs(Position.X) < 1024 && Math.Abs(Position.Y) < 1024;

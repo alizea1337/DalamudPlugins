@@ -183,6 +183,38 @@ public sealed class HuntingLogTests
         Assert.False(area.CanEngage(0, 100, territory, level, true));
     }
 
+    [Theory]
+    [InlineData(1832, 99.9f, -719.3f, 24.0f)]
+    [InlineData(1833, 79.9f, -684.3f, 24.8f)]
+    [InlineData(1834, 79.9f, -684.3f, 24.8f)]
+    [InlineData(1835, 79.9f, -684.3f, 24.8f)]
+    [InlineData(1836, 25f, -774.2f, 21.7f)]
+    public void The_mines_use_the_walkable_tunnel_floor_instead_of_the_surface(int npc, float x, float z, float height)
+    {
+        using var json = ShippedPlaces();
+        var pin = Assert.Single(json.RootElement.GetProperty(npc.ToString()).EnumerateArray());
+        Assert.Equal(180u, pin.GetProperty("Territory").GetUInt32());
+        Assert.Equal(238u, pin.GetProperty("Location").GetUInt32());
+        Assert.Equal(x, pin.GetProperty("X").GetSingle());
+        Assert.Equal(z, pin.GetProperty("Z").GetSingle());
+        Assert.True(pin.TryGetProperty("Height", out var y));
+        Assert.Equal(height, y.GetSingle());
+    }
+
+    [Theory]
+    [InlineData(60, 152, 539.5f, -59.9f)] // 3rd Cohort Secutor
+    [InlineData(223, 152, -69.9f, 189.8f)] // Ziz Gorlin
+    [InlineData(1850, 155, -874.1f, 30f)] // Baritine Croc
+    public void Target_approaches_use_the_points_reached_on_foot_in_NavLab(int npc, uint territory, float x, float z)
+    {
+        using var json = ShippedPlaces();
+        var pin = Assert.Single(json.RootElement.GetProperty(npc.ToString()).EnumerateArray());
+        Assert.Equal(territory, pin.GetProperty("Territory").GetUInt32());
+        Assert.Equal(x, pin.GetProperty("X").GetSingle());
+        Assert.Equal(z, pin.GetProperty("Z").GetSingle());
+        Assert.False(pin.TryGetProperty("Height", out _));
+    }
+
     private static JsonDocument ShippedPlaces()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

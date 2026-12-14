@@ -186,13 +186,13 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         if (!hunt)
         {
             travel = new Travel { GiveUpOnMapAnswer = true, AllowRecoveryTeleport = false };
-            travel.GoTo(mark.Name, place.Territory, place.Position, 12, null);
+            travel.GoTo(mark.Name, place.Territory, place.Position, 12, null, place.Height);
             Status = travel.Status;
             return;
         }
         hunter = new Hunter(core, (line, _) => DebugLog.Write(LogbookRun.Key, line), _ => credit.Count,
             npc => HuntingReader.Classify(npc, place, rank, mark.Npc, entry.JobId));
-        MobSpot spawn = new(mark.Npc, mark.Name, place.Territory, place.Position, 24, place.Level);
+        MobSpot spawn = new(mark.Npc, mark.Name, place.Territory, place.Position, 24, place.Level, place.Height);
         hunter.Begin([new(mark.Npc, new(count, mark.Needed - count), [spawn])], entry.JobId);
         Status = L("Getting ready to fight");
     }

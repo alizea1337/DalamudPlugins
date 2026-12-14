@@ -8,7 +8,7 @@ using Lumina.Excel.Sheets;
 namespace Provenance.Core.Data;
 
 /// <summary>Where a monster spawns: its zone, the middle of a spawn area (world X/Z), the area's radius and the level seen there.</summary>
-internal sealed record MobSpot(uint NameId, string Name, uint TerritoryId, Vector2 Position, float Radius, int Level)
+internal sealed record MobSpot(uint NameId, string Name, uint TerritoryId, Vector2 Position, float Radius, int Level, float? Height = null)
 {
     public string PlaceName => Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(TerritoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
 }

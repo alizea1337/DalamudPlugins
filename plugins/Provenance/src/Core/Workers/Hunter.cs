@@ -407,7 +407,7 @@ internal sealed unsafe class Hunter
         if (spots.NextTrip(RecentlyFailed) is not { } trip) { NoSpotLeft(); return; }
         var spot = Current.Spots[trip.Spot];
         travel.AllowInZoneTeleport = trip.AllowShortcut;
-        var height = spots.FromAbove && Services.ClientState.TerritoryType == spot.TerritoryId ? TopGround(spot.Position)?.Y : null;
+        var height = spot.Height ?? (spots.FromAbove && Services.ClientState.TerritoryType == spot.TerritoryId ? TopGround(spot.Position)?.Y : null);
         travel.GoTo(L($"{spot.Name} in {spot.PlaceName}"), spot.TerritoryId, spot.Position, Math.Clamp(spot.Radius * 0.5f, 10f, 40f), null, height);
         Go(Step.Travel);
     }
@@ -427,7 +427,7 @@ internal sealed unsafe class Hunter
     /// </summary>
     private static float OtherGroundAbove(MobSpot spot, IGameObject me)
     {
-        if (Services.ClientState.TerritoryType != spot.TerritoryId || TopGround(spot.Position) is not { } top) return 0;
+        if (spot.Height != null || Services.ClientState.TerritoryType != spot.TerritoryId || TopGround(spot.Position) is not { } top) return 0;
         var usual = Travel.FloorNear(new Vector3(spot.Position.X, me.Position.Y, spot.Position.Y));
         var up = top.Y - usual.Y;
         return up > OtherGround ? up : 0;

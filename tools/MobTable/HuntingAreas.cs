@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Lumina;
 using Lumina.Excel.Sheets;
 
@@ -7,7 +8,8 @@ using Lumina.Excel.Sheets;
 // Sources and licences in plugins/Provenance/NOTICE.md. This table is independent of item drops.
 internal static class HuntingAreas
 {
-    private sealed record Area(uint Zone, uint Location, string Place, uint Territory = 0, float X = 0, float Z = 0, int Level = 0);
+    private sealed record Area(uint Zone, uint Location, string Place, uint Territory = 0, float X = 0, float Z = 0, int Level = 0,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] float? Height = null);
 
     public static void Build(string sqpack, string sightings, string flags, string output)
     {
@@ -76,7 +78,8 @@ internal static class HuntingAreas
                 var wx = MathF.Round(World(x, map.SizeFactor, map.OffsetX), 1);
                 var wz = MathF.Round(World(y, map.SizeFactor, map.OffsetY), 1);
                 if (Math.Abs(wx) >= 1024 || Math.Abs(wz) >= 1024) continue;
-                areas.Add(new(zone, location, level > 0 ? "Field" : "Flag", territory, wx, wz, level));
+                var area = new Area(zone, location, level > 0 ? "Field" : "Flag", territory, wx, wz, level);
+                areas.Add(level > 0 ? Approach(id, area) : area);
             }
             if (areas.Count > 0)
                 result.Add(id, areas);
@@ -87,6 +90,23 @@ internal static class HuntingAreas
         Console.WriteLine($"{targets.Count} targets, {targets.Values.Count(t => !result.ContainsKey(t.BNpcName.RowId))} unmatched");
         File.WriteAllText(output, JsonSerializer.Serialize(result));
     }
+
+    // NavLab walks from the local aetherytes. Match the original point too so a new sighting
+    // never inherits the height of an old tunnel or an adjustment for a different position.
+    private static Area Approach(uint npc, Area area)
+        => (area.Territory, area.Location, npc, area.X, area.Z) switch
+        {
+            // The surface above U'Ghamaro Mines is on a different floor from the monsters.
+            (180, 238, 1832, 99.9f, -719.3f) => area with { Height = 24f },
+            (180, 238, 1833 or 1834 or 1835, 79.9f, -684.3f) => area with { Height = 24.8f },
+            (180, 238, 1836, 25f, -774.2f) => area with { Height = 21.7f },
+            // Walkable ground within the East Shroud spawn areas, clear of the rocks.
+            (152, 74, 223, -74.9f, 174.8f) => area with { X = -69.9f, Z = 189.8f },
+            (152, 76, 60, 524.5f, -74.9f) => area with { X = 539.5f, Z = -59.9f },
+            // Baritine Croc. The first sighting is cut off, use the regular sighting at (4.0, 22.1).
+            (155, 383, 1850, -949.1f, -30f) => area with { X = -874.1f, Z = 30f },
+            _ => area,
+        };
 
     // Regular spawns missing from the sightings. Keys are TerritoryType, PlaceNameLocation
     // and BNpcName from MonsterNoteTarget. See NOTICE.md for the level and map sources.

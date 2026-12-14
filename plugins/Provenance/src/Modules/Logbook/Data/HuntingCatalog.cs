@@ -12,7 +12,7 @@ namespace Provenance.Modules.Logbook.Data;
 /// <summary>Localised names and counts come from the client. A shipped pin must still match both live place IDs.</summary>
 internal sealed class HuntingCatalog
 {
-    private sealed record Pin(uint Zone, uint Location, string Place, uint Territory, float X, float Z, int Level);
+    private sealed record Pin(uint Zone, uint Location, string Place, uint Territory, float X, float Z, int Level, float? Height = null);
     private readonly Dictionary<uint, Pin[]> pins;
     private readonly Dictionary<uint, IReadOnlyList<HuntingTarget>> ranks = [];
 
@@ -87,7 +87,7 @@ internal sealed class HuntingCatalog
                 (Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(pin.Territory) is not { } territory ||
                  territory.PlaceName.RowId != zone.RowId || territory.TerritoryIntendedUse.RowId != 1))
                 areas.Add(new(name, HuntingPlace.Unknown));
-            else areas.Add(new(name, kind, pin.Territory, new(pin.X, pin.Z), pin.Level));
+            else areas.Add(new(name, kind, pin.Territory, new(pin.X, pin.Z), pin.Level, pin.Height));
         }
         return areas;
     }
