@@ -509,13 +509,20 @@ Choose a class or your Grand Company on the **Hunting Log** tab. It shows the cu
 kills the game has credited for each remaining target. A class and its jobs share a log. The Grand
 Company log uses your current combat job or the one you picked in Settings.
 
-**Take me there** travels to the area and leaves the fight to you. **Hunt as…** can change gearsets,
-travel and fight for that target only. It needs a known open-world sighting, a job at least two levels
-above the highest sighting there and level 10, 20, 30 or 40 for class ranks 2 to 5. Each attempt lasts
-at most ten minutes, including travel. Once the first fight with an eligible target starts, the hunt
-stops after six minutes without progress or two eligible kills without credit. If the game stops showing
-the count, Provenance waits up to five seconds for it to return. Drops do not count. Dungeon targets,
-FATE sightings and uncertain locations are left to you.
+**Take me there** travels to the area and leaves the fight to you. **Hunt as…** works on one target.
+**Hunt every target** works through the eligible entries in the selected log. Your job needs to be at
+least two levels above the highest known level of the monster in that area. Class ranks 2 to 5 also
+require level 10, 20, 30 or 40 respectively. Dungeon and FATE monsters are left to you, even when
+ordinary monsters in the area have the same name.
+
+If another monster attacks you or your chocobo, the hunter deals with it first, then resumes the hunt.
+Only kills the game credits to the entry count. If you're stunned, the hunter waits for it to wear off
+and checks the target again. A knock-out ends the run.
+
+Each target has a ten-minute limit including travel and stuns. Once the first fight with an eligible
+target starts, the hunt stops after six minutes without progress or two eligible kills without credit.
+If the game stops showing the count, Provenance waits up to five seconds for it to return. These shorter
+timers pause during a stun.
 
 ### Does Logbook craft one recipe at a time?
 

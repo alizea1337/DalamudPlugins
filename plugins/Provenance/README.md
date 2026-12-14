@@ -152,8 +152,10 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   With fewer than 10 bag slots free, it can sell spare items from the current run to an NPC vendor.
   *Sell spare Logbook items* is on by default for crafting, gathering and fishing. *Start a Fish Guide voyage* chooses a
   sailing where you can catch a missing fish. The fourth tab, *Hunting Log*, groups remaining targets by area
-  for each class and your Grand Company. Pick a target to travel there or, for eligible open-world monsters,
-  hunt it with the displayed job. Trips stop after that target. The Hunting Log never sells your drops.
+  for each class and your Grand Company. Pick a target to travel there or hunt it with the displayed job.
+  *Hunt every target* works through the open-world targets your job can handle. The hunter deals with
+  other monsters that attack you or your chocobo and waits for stuns to wear off. Dungeon and FATE
+  monsters stay with you. The Hunting Log never sells your drops.
 - **Ocean Fishing** registers with Dryskthota for the Indigo or Ruby route, fishes all three grounds and changes
   tackle during spectral currents. It aims for voyage points by default. Switch on *Focus on voyage missions*
   to favour unfinished objectives. The page shows the sailing schedule, rewards and voyage achievements.
