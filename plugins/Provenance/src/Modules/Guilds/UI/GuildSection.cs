@@ -65,7 +65,7 @@ internal sealed class GuildSection(GuildRun run)
         }
         if (offer.Count > 0)
         {
-            Ui.Wrapped(L("Takes each ticked class's first guild quests until the guild unlocks the class. Teleports cost gil; the quests stay in your journal."), Palette.TextMuted);
+            Ui.Wrapped(L("Does each ticked class's first two guild quests: the class is unlocked when the second is complete. Teleports cost gil; your gear isn't changed."), Palette.TextMuted);
             foreach (var entry in offer)
             {
                 var on = entry.Why == null && !leftOut.Contains(entry.Job);

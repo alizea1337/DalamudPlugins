@@ -16,8 +16,6 @@ internal static unsafe class GuildState
         _ => (9, 3),
     };
 
-    public static bool Unlocked(uint job) => GameState.JobLevel(job) > 0;
-
     public static GuildUnlockInput Read()
     {
         var combat = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>()

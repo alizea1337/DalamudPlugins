@@ -682,7 +682,7 @@ internal sealed partial class PlanPage : Page
                 // A class this character hasn't unlocked: the guild trip can unlock it, on this click only.
                 if (issue.ClassJobId != 0 && Context.ClassUnlocker is { } unlocker && unlocker.CanUnlock(issue.ClassJobId) && unlockOffered.Add(issue.ClassJobId)
                     && Ui.LinkButton(L($"Unlock {Core.Logic.Character.ClassJobs.Abbreviation(issue.ClassJobId)}"), Palette.Accent, FontAwesomeIcon.Unlock,
-                        L("Takes the class's first guild quests until its guild unlocks it."), $"##unlock{issue.ClassJobId}_{issue.ItemId}")
+                        L("Does the class's first two guild quests, which unlock it."), $"##unlock{issue.ClassJobId}_{issue.ItemId}")
                     && unlocker.Unlock(issue.ClassJobId) is { } refused)
                     Services.Chat.PrintError("[Provenance] " + refused);
                 ImGui.EndGroup();

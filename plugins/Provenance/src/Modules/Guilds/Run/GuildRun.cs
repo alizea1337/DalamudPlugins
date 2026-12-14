@@ -20,8 +20,8 @@ namespace Provenance.Modules.Guilds.Run;
 /// (<see cref="GuildUnlockPlan.Order"/>). Per class: travel to the intro quest's giver and take it on (the guild's own
 /// "join?" question is answered Yes, nothing else), accept "Way of the …" (<see cref="QuestAccept"/>: buttons clicked, only the
 /// offer with the quest's own title, nothing while the game has scene tasks), then the core's step engine
-/// (<see cref="QuestStepper"/>) plays it to the guildmaster, until the class reads unlocked (its level above 0): the quest stays
-/// in the journal, gear isn't touched. A class that can't be done is skipped with its reason and the trip goes on; every
+/// (<see cref="QuestStepper"/>) plays it to the guildmaster and completes it: the class is unlocked with the quest's completion
+/// (its reward is the tool; nothing asks for it to be put on), and gear isn't touched. A class that can't be done is skipped with its reason and the trip goes on; every
 /// phase is bounded, and anything the run doesn't know stops it to ask. Framework thread.
 /// </summary>
 internal sealed unsafe class GuildRun : IActivity
@@ -114,9 +114,9 @@ internal sealed unsafe class GuildRun : IActivity
             return;
         }
         if (!Services.PlayerState.IsLoaded || Services.Objects.LocalPlayer == null) return;
-        if (GuildState.Unlocked(guild.Job))
+        if (Completed(guild.WayQuest))
         {
-            Note($"class {guild.Job} unlocked");
+            Note($"class {guild.Job} unlocked (level {GameState.JobLevel(guild.Job)})");
             unlocked.Add(guild.Job);
             NextClass(now);
             return;
@@ -149,7 +149,7 @@ internal sealed unsafe class GuildRun : IActivity
         while (todo.Count > 0)
         {
             var job = todo.Dequeue();
-            if (GuildUnlockPlan.For(job) is not { } guild || GuildState.Unlocked(job)) continue;
+            if (GuildUnlockPlan.For(job) is not { } guild || Completed(guild.WayQuest)) continue;
             current = guild;
             classDeadline = now + ClassLimit;
             giverTrips = 0;
@@ -366,13 +366,14 @@ internal sealed unsafe class GuildRun : IActivity
         {
             case StepperState.Working:
                 Status = stepper.Status;
+                settleUntil = default;
                 return;
             case StepperState.Done or StepperState.WaitingForUser:
-                // The class reads unlocked at the top of the next frame; played this far without that, it's the player's.
+                // The quest reads complete at the top of the next frame; played this far without that, it's the player's.
                 if (settleUntil == default) { settleUntil = now.AddSeconds(2); return; }
                 if (now < settleUntil) return;
                 Note($"[!] steps ended {state} without the unlock: {stepper.Problem}");
-                Skip(L($"“{QuestName(quest)}” went as far as Provenance can take it without unlocking the class: finish it yourself"), now);
+                Skip(L($"“{QuestName(quest)}” went as far as Provenance can take it without being completed: finish it yourself"), now);
                 return;
             default:
                 Note($"[!] steps ended {state}: {stepper.Problem}");
