@@ -305,6 +305,35 @@ public class NavMoveDriverTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void WaitingAtAnOldEntranceKeepsTheActualCauseOfTheSearchTimeout(bool missingTiles)
+    {
+        var world = new World();
+        var end = 30 * Vector3.UnitZ;
+        var driver = Walking(world, end);
+        var trip = driver.Trip!;
+        var lift = new NavLink(1, Zone, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2),
+            end, end + 50 * Vector3.UnitX, 1, 0, 0, 0, [], false, 0, false, 0, "");
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [world.At, end]), TripLeg.Taking(lift)], false, "", null), 1);
+        driver.Go(Request(world.At, end + 4 * Vector3.UnitX), Zone, 2);
+        var id = driver.ActiveRequest;
+        var window = RoutePlanWindow.ForTrip(trip, 2);
+        var coverage = missingTiles ? RouteCoverage.MissingTiles : RouteCoverage.Covered;
+        Assert.Equal(RoutePlanStep.Plan, driver.CheckPlanWindow(ref window, coverage, 2, null, 50, out _));
+        trip.ReleaseQuery(2);
+        world.T = 7;
+        world.At = end;
+        world.Step(driver);
+        world.Step(driver);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        driver.PlanningExpired(37, window);
+        Assert.False(driver.Busy);
+        Assert.True(driver.Failure?.Retryable);
+        Assert.Equal(missingTiles ? id : null, driver.Failure!.MapRequest);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void ARetryableRetargetFailureIsDeliveredWhenTheOldWalkEnds(bool needsTiles)
     {
         var world = new World();

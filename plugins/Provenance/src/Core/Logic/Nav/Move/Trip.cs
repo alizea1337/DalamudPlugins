@@ -831,8 +831,7 @@ public sealed partial class Trip
         ShortBy = 0;
     }
 
-    internal void RetargetExpired(string reason, bool mapRetry)
-        => UpdateRetargetWait(reason, mapRetry || unfinishedRetarget is { NeedsMap: true });
+    internal string? RetargetMapReason => unfinishedRetarget is { NeedsMap: true } pending ? pending.Reason : null;
 
     internal void UpdateRetargetWait(string? reason, bool needsMap)
     {

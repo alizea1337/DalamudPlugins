@@ -456,9 +456,10 @@ public sealed class TripDriver
 
     internal void PlanningExpired(double now, RoutePlanWindow window)
     {
-        var reason = window.MapRetryReason ?? L("Working out the way there took too long.");
-        if (Pathfinding) Stop(new NavFailure(reason, Retryable: true, MapRequest: window.MapRetryReason != null ? ActiveRequest : null), now);
-        else trip?.RetargetExpired(reason, window.MapRetryReason != null);
+        var mapReason = window.MapRetryReason ?? trip?.RetargetMapReason;
+        var reason = mapReason ?? L("Working out the way there took too long.");
+        if (Pathfinding) Stop(new NavFailure(reason, Retryable: true, MapRequest: mapReason != null ? ActiveRequest : null), now);
+        else trip?.UpdateRetargetWait(reason, needsMap: mapReason != null);
     }
 
     internal RoutePlanStep CheckPlanWindow(ref RoutePlanWindow window, RouteCoverage coverage, double now, string? problem, int percent,
