@@ -14,9 +14,10 @@ public sealed class AirPathCommand : ICommand
 {
     public string Name => "airpath";
 
-    public string Help => "airpath <territory[@STAGE]> <x y z> <x y z> [--mode fly|dive|either] [--png out.png]\n"
+    public string Help => "airpath <territory[@STAGE]> <x y z> <x y z> [--mode fly|dive|either] [--png out.png] [--slice y x0 z0 x1 z1]\n"
         + "One path from the first point to the second (each snapped to the nearest free position first): how it ended,\n"
-        + "its corners, its length, what the search cost, and the check against the zone's triangles. --png draws it.";
+        + "its corners, its length, what the search cost, and the check against the zone's triangles. --png draws it.\n"
+        + "--slice prints the map seen from above at one height, one character a yalm (. free, # not, digits the path's corners).";
 
     public int Run(string[] args, Bench bench)
     {
@@ -66,6 +67,26 @@ public sealed class AirPathCommand : ICommand
             Png.Write(args[pngAt + 1], width, height, rgb);
             Console.WriteLine($"  -> {Path.GetFullPath(args[pngAt + 1])}");
         }
+        var sliceAt = Array.IndexOf(args, "--slice");
+        if (sliceAt >= 0 && sliceAt + 5 < args.Length) Slice(map, path, args.Skip(sliceAt + 1).Take(5).Select(a => float.Parse(a, System.Globalization.CultureInfo.InvariantCulture)).ToArray());
         return path.Complete ? 0 : 1;
+    }
+
+    private static void Slice(AirMap map, AirPath path, float[] v)
+    {
+        var (y, x0, z0, x1, z1) = (v[0], v[1], v[2], v[3], v[4]);
+        Console.WriteLine($"  the map at height {y:0.0} from x {x0:0} to {x1:0} (left to right), z {z1:0} down to {z0:0}:");
+        for (var z = MathF.Floor(z1); z >= z0; z--)
+        {
+            var line = new System.Text.StringBuilder($"  {z,6:0} ");
+            for (var x = MathF.Floor(x0); x <= x1; x++)
+            {
+                var corner = -1;
+                for (var i = 0; i < path.Points.Count; i++)
+                    if (MathF.Round(path.Points[i].Position.X) == x && MathF.Round(path.Points[i].Position.Z) == z) corner = i;
+                line.Append(corner >= 0 ? (char)('0' + corner % 10) : map.RegionAt(new Vector3(x, y, z)) >= 0 ? '.' : '#');
+            }
+            Console.WriteLine(line.ToString());
+        }
     }
 }
