@@ -489,8 +489,9 @@ internal sealed unsafe class Hunter
         if (logEnemy != null)
         {
             var contact = engagement.Contact(Combatant(mob).Live ? logEnemy(mob) : HuntEnemy.Excluded,
-                mob.StatusFlags.HasFlag(StatusFlags.InCombat), AttackingParty(mob, me.GameObjectId, CompanionId),
-                HuntEngagement.NoTarget(mob.TargetObjectId), struck, DateTime.UtcNow);
+                fighting: mob.StatusFlags.HasFlag(StatusFlags.InCombat),
+                attackingUs: AttackingParty(mob, me.GameObjectId, CompanionId),
+                noTarget: HuntEngagement.NoTarget(mob.TargetObjectId), struck, DateTime.UtcNow);
             if (contact == HuntContact.Fight && (engagement.Defending || struck ||
                 orders.Count > 0 && !Satisfied(Current) && OffensiveTarget(mob))) return true;
             Navigator.Stop();
@@ -693,10 +694,11 @@ internal sealed unsafe class Hunter
     private static ulong CompanionId => Services.Buddies.CompanionBuddy?.GameObject?.GameObjectId ?? 0;
     private bool AttackingParty(IBattleNpc mob, ulong player, ulong buddy)
     {
-        if (!Combatant(mob).Live || !mob.StatusFlags.HasFlag(StatusFlags.InCombat)) return false;
-        var target = mob.TargetObjectId;
-        var cast = logEnemy != null && HuntEngagement.NoTarget(target) && mob.IsCasting ? mob.CastTargetObjectId : 0;
-        return HuntEngagement.Defends(true, true, target, player, buddy, cast);
+        var live = Combatant(mob).Live;
+        var fighting = live && mob.StatusFlags.HasFlag(StatusFlags.InCombat);
+        var target = fighting ? mob.TargetObjectId : 0;
+        var cast = fighting && logEnemy != null && HuntEngagement.NoTarget(target) && mob.IsCasting ? mob.CastTargetObjectId : 0;
+        return HuntEngagement.Defends(live, fighting, target, player, buddy, cast);
     }
 
     private static HuntCombatant Combatant(IBattleNpc n)

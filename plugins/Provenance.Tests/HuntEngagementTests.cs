@@ -127,16 +127,18 @@ public sealed class HuntEngagementTests
         var fight = new HuntEngagement();
         var now = DateTime.UnixEpoch;
         fight.Select(20, true, now);
-        Assert.Equal(HuntContact.Fight, fight.Contact(HuntEnemy.Other, true, true, false, true, now));
-        Assert.Equal(HuntContact.Wait, fight.Contact(HuntEnemy.Other, true, false, true, true, now));
-        Assert.Equal(HuntContact.Leave, fight.Contact(HuntEnemy.Other, true, false, true, true, now.AddSeconds(2)));
-        Assert.Equal(HuntContact.Fight, fight.Contact(HuntEnemy.Other, true, true, false, true, now.AddSeconds(3)));
-        Assert.Equal(HuntContact.Leave, fight.Contact(HuntEnemy.Other, true, false, false, true, now.AddSeconds(4)));
-        Assert.Equal(HuntContact.Leave, fight.Contact(HuntEnemy.Excluded, true, true, false, true, now.AddSeconds(4)));
+        HuntContact Attacker(bool attackingUs, bool noTarget, int seconds, HuntEnemy enemy = HuntEnemy.Other)
+            => fight.Contact(enemy, fighting: true, attackingUs, noTarget, struck: true, now.AddSeconds(seconds));
+        Assert.Equal(HuntContact.Fight, Attacker(attackingUs: true, noTarget: false, 0));
+        Assert.Equal(HuntContact.Wait, Attacker(attackingUs: false, noTarget: true, 0));
+        Assert.Equal(HuntContact.Leave, Attacker(attackingUs: false, noTarget: true, 2));
+        Assert.Equal(HuntContact.Fight, Attacker(attackingUs: true, noTarget: false, 3));
+        Assert.Equal(HuntContact.Leave, Attacker(attackingUs: false, noTarget: false, 4));
+        Assert.Equal(HuntContact.Leave, Attacker(attackingUs: true, noTarget: false, 4, HuntEnemy.Excluded));
         fight.Select(10, false, now, eligible: true);
-        Assert.Equal(HuntContact.Fight, fight.Contact(HuntEnemy.Mark, false, false, true, false, now));
-        Assert.Equal(HuntContact.Leave, fight.Contact(HuntEnemy.Mark, true, false, false, true, now));
-        Assert.Equal(HuntContact.Leave, fight.Contact(HuntEnemy.Other, false, false, true, false, now));
+        Assert.Equal(HuntContact.Fight, fight.Contact(HuntEnemy.Mark, fighting: false, attackingUs: false, noTarget: true, struck: false, now));
+        Assert.Equal(HuntContact.Leave, Attacker(attackingUs: false, noTarget: false, 0, HuntEnemy.Mark));
+        Assert.Equal(HuntContact.Leave, fight.Contact(HuntEnemy.Other, fighting: false, attackingUs: false, noTarget: true, struck: false, now));
     }
 
     [Fact]
