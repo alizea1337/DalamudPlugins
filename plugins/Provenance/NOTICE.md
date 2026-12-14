@@ -219,7 +219,16 @@ to world coordinates in `Resources/hunting.json`.
 `tools/MobTable` matches the dungeon markers and map flags from
 [`Hunty/monsters.json`](https://github.com/Infiziert90/Hunty/blob/b3c9125ddc70056df72fda144ce5be2f9da82843/Hunty/monsters.json)
 against the game's zones and areas. `Resources/hunting.json` includes the dungeon markers and
-converts the flags to travel destinations where open-world sightings are missing.
+converts the flags to world coordinates where open-world sightings are missing.
+
+The offline builder checks the territory, named area and monster against the client sheets.
+For gaps in sightings it uses field levels checked against the
+[Hunting Log lists](https://eorzea-weather.com/en/hunting-log) and individual location records for
+[Treant Sapling](https://ffxiv.gamerescape.com/wiki/Treant_Sapling),
+[Goblin Hunter](https://ffxiv.gamerescape.com/wiki/Goblin_Hunter),
+[Amalj'aa Ranger](https://ffxiv.gamerescape.com/wiki/Amalj%27aa_Ranger) and
+[Ixali Windtalon](https://ffxiv.gamerescape.com/wiki/Ixali_Windtalon).
+The game can also spawn the latter three in FATEs. The hunter checks each live enemy separately.
 
 The MIT terms for these data sets follow.
 

@@ -60,13 +60,15 @@ internal static class HuntingAreas
                 var local = sighted.Where(p => p.GetProperty("map").GetUInt32() == mapId && p.GetProperty("zoneid").GetUInt32() == zone).ToArray();
                 var field = local.Where(p => p.GetProperty("fate").GetUInt32() == 0 &&
                     p.GetProperty("level").GetInt32() is > 0 and <= 100).ToArray();
-                if (field.Length == 0 && (local.Length > 0 ? local : sighted) is { Length: > 0 } known &&
-                    known.All(p => p.GetProperty("fate").GetUInt32() != 0))
+                // A monster can have both regular and FATE spawns, even in the same place.
+                var level = field.Length > 0 ? field.Max(p => p.GetProperty("level").GetInt32())
+                    : hasPin ? FieldLevel(territory, location, id) : 0;
+                if (level == 0 && local.Length > 0 && local.All(p => p.GetProperty("fate").GetUInt32() != 0))
                 {
                     areas.Add(new(zone, location, "Fate"));
                     continue;
                 }
-                // A flag without a level-verified sighting supports travel only. For several sightings use the highest level.
+                // An unverified flag still supports travel only. Never take coordinates from a FATE.
                 if (!hasPin && field.Length == 0) continue;
                 float x = field.Length == 0 ? pin.GetProperty("xCoord").GetSingle() : field[0].GetProperty("x").GetSingle();
                 float y = field.Length == 0 ? pin.GetProperty("yCoord").GetSingle() : field[0].GetProperty("y").GetSingle();
@@ -74,8 +76,7 @@ internal static class HuntingAreas
                 var wx = MathF.Round(World(x, map.SizeFactor, map.OffsetX), 1);
                 var wz = MathF.Round(World(y, map.SizeFactor, map.OffsetY), 1);
                 if (Math.Abs(wx) >= 1024 || Math.Abs(wz) >= 1024) continue;
-                areas.Add(new(zone, location, field.Length > 0 ? "Field" : "Flag", territory, wx, wz,
-                    field.Length > 0 ? field.Max(p => p.GetProperty("level").GetInt32()) : 0));
+                areas.Add(new(zone, location, level > 0 ? "Field" : "Flag", territory, wx, wz, level));
             }
             if (areas.Count > 0)
                 result.Add(id, areas);
@@ -86,6 +87,70 @@ internal static class HuntingAreas
         Console.WriteLine($"{targets.Count} targets, {targets.Values.Count(t => !result.ContainsKey(t.BNpcName.RowId))} unmatched");
         File.WriteAllText(output, JsonSerializer.Serialize(result));
     }
+
+    // Regular spawns missing from the sightings. Keys are TerritoryType, PlaceNameLocation
+    // and BNpcName from MonsterNoteTarget. See NOTICE.md for the level and map sources.
+    private static int FieldLevel(uint territory, uint location, uint npc)
+        => (territory, location, npc) switch
+        {
+            // Western La Noscea, the Isles of Umbra
+            (138, 173, 1852) => 40,
+            (138, 173, 1853) => 41,
+            (138, 173, 1854) => 42,
+            // Eastern Thanalan, Wellwick Wood
+            (145, 252, 251) => 27,
+            // Central Shroud
+            (148, 68, 47 or 49) => 4,
+            (148, 68, 197) => 7,
+            (148, 68, 128) => 12,
+            (148, 69, 196) => 6,
+            (148, 69, 41 or 195) => 8,
+            (148, 69, 21 or 43 or 56 or 120) => 9,
+            (148, 70, 10 or 22) => 10,
+            (148, 70, 13) => 11,
+            (148, 70, 129) => 12,
+            (148, 70, 20) => 13,
+            (148, 70, 54) => 14,
+            (148, 71, 221) => 30,
+            (148, 71, 207 or 238) => 31,
+            (148, 71, 48 or 236) => 32,
+            (148, 71, 55 or 130) => 33,
+            (148, 72, 91 or 131) => 43,
+            // East Shroud
+            (152, 73, 225) => 11,
+            (152, 73, 39) => 12,
+            (152, 73, 12 or 107) => 13,
+            (152, 73, 14) => 14,
+            (152, 74, 220) => 16,
+            (152, 74, 223) => 17,
+            (152, 74, 6 or 239 or 240 or 241) => 18,
+            (152, 74, 7) => 19,
+            (152, 74, 36 or 214 or 2157) => 21,
+            (152, 75, 16 or 232) => 21,
+            (152, 75, 229 or 230 or 231) => 23,
+            (152, 75, 38 or 44 or 211) => 24,
+            (152, 76, 222) => 40,
+            (152, 76, 233) => 41,
+            (152, 76, 58 or 59) => 42,
+            (152, 76, 64 or 65 or 66) => 43,
+            (152, 76, 60 or 61) => 44,
+            (152, 76, 237) => 48,
+            (152, 76, 33 or 53) => 49,
+            (152, 77, 164 or 567) => 46,
+            (152, 77, 67 or 68) => 47,
+            (152, 77, 69 or 162 or 163 or 165 or 166) => 48,
+            // North Shroud, Proud Creek
+            (154, 86, 436) => 47,
+            // Outer La Noscea
+            (180, 175, 62) => 30,
+            (180, 175, 106 or 365 or 398 or 407 or 412) => 34,
+            (180, 176, 46) => 34,
+            (180, 176, 371 or 375 or 377 or 562) => 44,
+            (180, 176, 270) => 48,
+            (180, 238, 1832 or 1833 or 1834 or 1835) => 48,
+            (180, 238, 1836) => 49,
+            _ => 0,
+        };
 
     public static float World(float mapCoord, ushort sizeFactor, short offset)
     {

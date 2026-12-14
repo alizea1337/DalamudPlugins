@@ -104,23 +104,58 @@ public sealed class HuntingLogTests
         Assert.False((field with { Position = new(float.NaN, 1) }).CanHunt(1, 16));
     }
 
-    [Fact]
-    public void ShippedPlacesAreKeyedByMonsterAndDoNotRouteIntoDutiesOrFates()
+    [Theory]
+    [InlineData(195, 148, 69, 8)] // Hoglet
+    [InlineData(120, 148, 69, 9)] // Anole
+    [InlineData(47, 148, 68, 4)] // Forest Funguar
+    [InlineData(197, 148, 68, 7)] // Bog Yarzon
+    [InlineData(225, 152, 73, 11)] // Goblin Hunter, its FATE is in Western La Noscea
+    [InlineData(251, 145, 252, 27)] // Amalj'aa Ranger
+    [InlineData(436, 154, 86, 47)] // Ixali Windtalon
+    public void Field_targets_can_be_hunted_but_never_their_FATE_counterparts(int npc, uint territory, uint location, int level)
+    {
+        using var json = ShippedPlaces();
+        var pin = Assert.Single(json.RootElement.GetProperty(npc.ToString()).EnumerateArray());
+        Assert.Equal(location, pin.GetProperty("Location").GetUInt32());
+        var area = ReadArea(pin);
+        Assert.True(area.CanHunt(0, level + 2));
+        Assert.False(area.CanHunt(0, level + 1));
+        Assert.True(area.CanEngage(0, level + 2, territory, level, false));
+        Assert.False(area.CanEngage(0, 100, territory, level, true));
+    }
+
+    private static JsonDocument ShippedPlaces()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "plugins", "Provenance"))) dir = dir.Parent;
-        using var json = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir!.FullName, "plugins", "Provenance", "Resources", "hunting.json")));
+        return JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir!.FullName, "plugins", "Provenance", "Resources", "hunting.json")));
+    }
+
+    private static HuntingArea ReadArea(JsonElement pin)
+        => new("", Enum.Parse<HuntingPlace>(pin.GetProperty("Place").GetString()!),
+            pin.GetProperty("Territory").GetUInt32(), new(pin.GetProperty("X").GetSingle(), pin.GetProperty("Z").GetSingle()),
+            pin.GetProperty("Level").GetInt32());
+
+    [Fact]
+    public void ShippedPlacesAreKeyedByMonsterAndDoNotRouteIntoDutiesOrFates()
+    {
+        using var json = ShippedPlaces();
         var monsters = json.RootElement;
         Assert.Equal(362, monsters.EnumerateObject().Count());
         Assert.Equal("Duty", monsters.GetProperty("1188")[0].GetProperty("Place").GetString()); // doctore, Halatali
-        Assert.Equal("Fate", monsters.GetProperty("225")[0].GetProperty("Place").GetString());
+        // The duty names in MonsterNoteTarget are areas inside ordinary outdoor zones.
+        string[] duty = ["35", "1188", "1189", "1190", "1194", "1196", "1354", "1548", "1549", "1557",
+            "1559", "1565", "1567", "1569", "1574", "1575", "1580", "1585", "1592", "1594"];
+        Assert.Equal(368, monsters.EnumerateObject().Sum(m => m.Value.GetArrayLength()));
+        Assert.All(duty, id => Assert.True(monsters.TryGetProperty(id, out _)));
         foreach (var monster in monsters.EnumerateObject())
         foreach (var pin in monster.Value.EnumerateArray())
         {
             Assert.True(pin.GetProperty("Zone").GetUInt32() > 0);
-            var area = new HuntingArea("", Enum.Parse<HuntingPlace>(pin.GetProperty("Place").GetString()!),
-                pin.GetProperty("Territory").GetUInt32(), new(pin.GetProperty("X").GetSingle(), pin.GetProperty("Z").GetSingle()),
-                pin.GetProperty("Level").GetInt32());
+            var area = ReadArea(pin);
+            Assert.Equal(duty.Contains(monster.Name) ? HuntingPlace.Duty : HuntingPlace.Field, area.Place);
+            Assert.False(area.CanEngage(0, 100, area.Territory, area.Level, inFate: true));
+            Assert.Equal(area.Place == HuntingPlace.Field, area.CanHunt(4, 100));
             Assert.Equal(area.Place is HuntingPlace.Field or HuntingPlace.Flag, area.CanVisit);
             Assert.Equal(area.Place == HuntingPlace.Field, area.Level > 0);
             if (!area.CanVisit) Assert.Equal(0u, area.Territory);
