@@ -92,6 +92,24 @@ public class OrderSpaceTests
     }
 
     [Fact]
+    public void Using_owned_hq_does_not_replace_missing_gathering_or_mark_needed_nq_as_surplus()
+    {
+        var nq = 0;
+        var hq = 2;
+        var stock = new GatherStock(_ => nq, _ => hq);
+        var target = new GatherTarget(44034, Supply.Gather, 4, (uint)(stock.AtDispatch(44034) + 4));
+        Assert.Equal(4, stock.KeepNormal(target));
+        hq = 5;
+        Assert.Equal(4, stock.KeepNormal(target));
+        hq = 0;
+        stock.Crafted(Water, [target]);
+        Assert.Equal(4, GatherTargets.Left(target, stock.Counted));
+        nq = 5;
+        Assert.Equal(4, stock.KeepNormal(target));
+        Assert.Equal(0, GatherTargets.Left(target, stock.Counted));
+    }
+
+    [Fact]
     public void A_busy_scene_or_interrupted_trip_can_retry_without_another_gather()
     {
         var space = new OrderSpace();

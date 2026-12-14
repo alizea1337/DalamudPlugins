@@ -103,7 +103,7 @@ internal sealed partial class RunEngine
         => Targets.Where(t => !Items.IsCrystal(t.ItemId) && t.Supply != Supply.Reduce && (Settings.DiscardTimedExtras || !Windowed(t)))
             .Select(t =>
             {
-                var keep = Math.Max(0, (int)t.Target - gathered.Used(t.ItemId));
+                var keep = gathered.KeepNormal(t);
                 if (timedOrderGathering?.ExtraGathered(t) is { } extra)
                     keep = Math.Max(keep, BagNq(t.ItemId) - extra);
                 return (t.ItemId, keep);

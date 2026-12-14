@@ -25,8 +25,23 @@ public readonly record struct GatherProgress(int Got, int Total, int KindsDone, 
 internal sealed class GatherStock(Func<uint, int> gathered, Func<uint, int>? highQuality = null)
 {
     private readonly Dictionary<uint, int> used = new();
+    private readonly Dictionary<uint, int> startingHq = new();
 
     public int Used(uint itemId) => used.GetValueOrDefault(itemId);
+    public int AtDispatch(uint itemId)
+    {
+        var hq = highQuality?.Invoke(itemId) ?? 0;
+        if (hq > 0) startingHq[itemId] = hq;
+        return gathered(itemId) + hq;
+    }
+
+    // Cleanup only handles NQ. Offset at most the HQ stock counted at dispatch.
+    public int KeepNormal(GatherTarget t)
+    {
+        var held = startingHq.TryGetValue(t.ItemId, out var initial) ? Math.Min(initial, highQuality?.Invoke(t.ItemId) ?? 0) : 0;
+        return Math.Max(0, (int)t.Target - Used(t.ItemId) - held);
+    }
+
     public int Counted(uint itemId) => gathered(itemId) + (highQuality?.Invoke(itemId) ?? 0) + Used(itemId);
 
     public void Crafted(RecipeInfo recipe, IReadOnlyList<GatherTarget> targets)
