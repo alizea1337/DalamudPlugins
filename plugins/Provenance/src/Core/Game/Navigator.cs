@@ -53,9 +53,6 @@ internal static class Navigator
     /// <summary>The request's trip is at a link, its holder talked to or not yet (the take bounds that time itself).</summary>
     public static bool AtLinkFor(ulong? request) => request is { } id && own != null && own.AtLinkFor(id);
 
-    public static bool KeepForRetarget(ulong? request, Vector3 goal, RouteFloor floor)
-        => own?.KeepForRetarget(request, goal, floor) == true;
-
     /// <summary>True while a path is still being worked out: the character stands still meanwhile (a long flight can take several seconds).</summary>
     public static bool Pathfinding => own?.Pathfinding ?? false;
     public static string? RouteMapStatus => own?.RouteMapStatus;
@@ -102,11 +99,11 @@ internal static class Navigator
     /// <param name="landOnGoal">A flight lands on the destination itself (<see cref="TripRequest.LandOnGoal"/>).</param>
     public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null)
     {
         AskToStand();
         return own?.MoveCloseTo(destination, fly, range, mayMount, preciseEnd, mapWaitSeconds, floor, variedWithin, exactLanding, rideFollows, rise,
-            landOnGoal) ?? false;
+            landOnGoal, continuing) ?? false;
     }
 
     /// <summary>An open alternative with a short dry walk back to the stand.</summary>

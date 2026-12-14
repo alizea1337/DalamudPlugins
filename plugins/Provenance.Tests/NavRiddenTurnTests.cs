@@ -990,6 +990,66 @@ public class NavRiddenTurnTests
     }
 
     [Fact]
+    public void ReplacingTheWalkOfTheSamePursuitKeepsItsSnagAcrossFloorsDistancesAndModes()
+    {
+        var (driver, request, now, at) = DriverAtBlockedBend();
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, request.To])], false, "", null), now);
+        foreach (var target in new[]
+        {
+            request with { To = request.To + 20 * Vector3.UnitX },
+            request with { Floor = RouteFloor.Nearby },
+            request with { RideFollows = !request.RideFollows },
+        })
+        {
+            var old = driver.Trip!;
+            var change = driver.Go(target, 133, at + 61, character: 1, continuing: driver.ActiveRequest);
+            Assert.Equal(GoResult.Started, change.Result);
+            var current = driver.Trip!;
+            Assert.NotSame(old, current);
+            Assert.Equal(at, current.ShortcutSnagAt);
+            current.ReleaseQuery(at + 61);
+            Assert.True(current.Variation.SkipShortcuts);
+            driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [target.From, target.To])], false, "", null), at + 61);
+        }
+        driver.Stop(null, at + 62);
+        driver.Go(request, 133, at + 63, character: 1);
+        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+    }
+
+    [Fact]
+    public void ALateCharacterCanClaimAnAnonymousSnagOnlyAlongTheSamePursuit()
+    {
+        var (driver, request, now, at) = DriverAtBlockedBend(0);
+        var moved = request with { To = request.To + 21 * Vector3.UnitX };
+        var active = driver.ActiveRequest;
+        driver.Go(moved, 133, now + 1, continuing: active);
+        Assert.True(driver.NeedsCharacter);
+        Assert.True(driver.Trip!.HasOwnSnag);
+        driver.ResolveCharacter(1, 133, now + 2);
+        driver.Stop(null, now + 3);
+        driver.Go(moved, 133, at + 59, character: 1, continuing: active);
+        Assert.True(driver.Trip!.Variation.SkipShortcuts);
+        Assert.False(driver.Trip.HasOwnSnag);
+        driver.Trip.ReleaseQuery(at + 61);
+        Assert.False(driver.Trip.Variation.SkipShortcuts);
+    }
+
+    [Theory]
+    [InlineData(133, 1, true)]
+    [InlineData(133, 2, false)]
+    [InlineData(132, 1, false)]
+    public void AStaleRequestOrADifferentCharacterOrZoneEndsThePursuit(uint zone, ulong character, bool stale)
+    {
+        var (driver, request, now, at) = DriverAtBlockedBend();
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, request.To])], false, "", null), now);
+        var id = driver.ActiveRequest;
+        var move = driver.Go(request with { To = request.To + 4 * Vector3.UnitX }, zone, at + 61,
+            character: character, continuing: stale ? id + 1 : id);
+        Assert.Equal(GoResult.Started, move.Result);
+        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+    }
+
+    [Fact]
     public void WaitingForTheMapCanUseUpTheRestOfTheMinuteBeforeTheFirstPlan()
     {
         var (driver, request, now, snagAt) = DriverAtBlockedBend();

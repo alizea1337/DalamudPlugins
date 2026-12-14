@@ -594,8 +594,9 @@ public sealed partial class Trip
     private TripEnd? stoppedAs;
 
     /// <summary>Working the way out starts now.</summary>
-    public void Begin(double now)
+    public void Begin(double now, double? shortcutSnagAt = null)
     {
+        ShortcutSnagAt = shortcutSnagAt;
         Phase = TripPhase.Planning;
         clockAt = now;
         planSince = now;

@@ -249,11 +249,14 @@ public sealed class TripDriver
     /// <summary>
     /// A trip to <paramref name="r"/>.To: the one going on when it goes there already (or re-aimed when the goal moved a
     /// little), else a new one. <paramref name="refusal"/>: navigation doesn't move the character now. <paramref name="character"/>:
-    /// the character's content id (0: unknown), the key its speeds are kept under in the speed book.
+    /// the character's content id (0: unknown), the key its speeds are kept under in the speed book. Travel supplies
+    /// <paramref name="continuing"/> only when following the same target, even if it needs a whole new route.
     /// </summary>
     public (GoResult Result, TripRequest? Plan) Go(TripRequest r, uint zone, double now, NavFailure? refusal = null, bool waitingForMap = false,
-        ulong character = 0)
+        ulong character = 0, ulong? continuing = null)
     {
+        var matches = continuing == null || continuing == ActiveRequest;
+        var keepRoute = continuing == null || KeepForRetarget(continuing, r.To, r.Floor);
         requestNumber++;
         playerWindowRequest = null;
         if (refusal != null)
@@ -263,9 +266,15 @@ public sealed class TripDriver
             return (GoResult.Refused, null);
         }
 
-        ResolveCharacter(character, zone, now);
-        if (trip is { Over: false } running && zone == territory && (character == 0 || this.character == character))
+        double? snagAt = null;
+        if (matches) ResolveCharacter(character, zone, now);
+        if (matches && trip is { Over: false } running && zone == territory && (character == 0 || this.character == character))
         {
+            if (continuing.HasValue)
+            {
+                snagAt = running.ShortcutSnagAt;
+                character = this.character;
+            }
             running.CheckShortcutTime(now);
             var old = running.Request;
             var off = Vector3.Distance(old.To, r.To);
@@ -280,7 +289,8 @@ public sealed class TripDriver
             }
             // A re-aimed request keeps the old one's end setting, so a different one (varied or not, the caller's reach, how far above or
             // below counts as there) is a new trip.
-            var sameMode = old.MayFly == r.MayFly && old.PreciseEnd == r.PreciseEnd && old.MayMount == r.MayMount && old.VariedEnd == r.VariedEnd
+            var sameMode = (keepRoute || foundTarget) && old.MayFly == r.MayFly && old.PreciseEnd == r.PreciseEnd
+                && old.MayMount == r.MayMount && old.VariedEnd == r.VariedEnd
                 && old.EndRange == r.EndRange && old.RideFollows == r.RideFollows && old.Rise == r.Rise;
             var sameWithin = r.PreciseEnd ? r.Range : Math.Clamp(r.Range, SameLeast, SameMost);
             var sameRadius = !r.PreciseEnd || running.Request.Range == r.Range;
@@ -336,7 +346,7 @@ public sealed class TripDriver
         {
             ZoneSnagAt = BlockedAt(character, zone, now),
         };
-        trip.Begin(now);
+        trip.Begin(now, snagAt);
         return (GoResult.Started, r);
     }
 

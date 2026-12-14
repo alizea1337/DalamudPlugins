@@ -180,8 +180,6 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     public bool AtLinkFor(ulong request) => driver.AtLinkFor(request);
 
-    public bool KeepForRetarget(ulong? request, Vector3 goal, RouteFloor floor) => driver.KeepForRetarget(request, goal, floor);
-
     public bool Pathfinding => driver.Pathfinding;
     public string? RouteMapStatus { get; private set; }
     public Vector3? ResolvedFloor => driver.Trip is { Over: false, Request: { FloorHint: not null } request } ? request.To : null;
@@ -254,9 +252,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null)
         => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, preciseEnd, floor, mapWaitSeconds, variedWithin,
-            exactLanding, rideFollows, rise, landOnGoal);
+            exactLanding, rideFollows, rise, landOnGoal, continuing);
 
     /// <summary>
     /// A trip (the one going on carries on when it goes there already, or takes the new goal when it moved a little).
@@ -273,7 +271,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <param name="landOnGoal">A flight lands on the goal itself (<see cref="TripRequest.LandOnGoal"/>).</param>
     public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, bool preciseEnd = false,
         RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null)
     {
         if (disposed) return false;
         // A trip takes over from a direct drive: a caller still steering is told on its next ask.
@@ -306,7 +304,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
               Occupied = preciseEnd ? Array.Empty<Vector3>() : PlayersNear(to, MathF.Max(variedWithin, 0f) + OccupiedReach + LandingReach) };
         // A cast refuses only a new trip: the one going on may be casting its own mount.
         var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy), waitingForMap: RouteMapStatus != null,
-            character: NavigationExperience.Character);
+            character: NavigationExperience.Character, continuing: continuing);
         // A new trip ends the one going on: its times are written before the new one starts.
         NoteTimes();
         switch (result)

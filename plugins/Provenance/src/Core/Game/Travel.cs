@@ -835,7 +835,8 @@ internal sealed unsafe partial class Travel
     {
         // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
         var accepted = within is { } range ? Navigator.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
-                exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise, landOnGoal: landOnGoal && fly && !openSpot)
+                exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise, landOnGoal: landOnGoal && fly && !openSpot,
+                continuing: followTarget || openSpot ? walkLeg.Request : null)
             : Navigator.MoveTo(destination, fly, mayMount, floor: floor);
         var planning = accepted && Navigator.Pathfinding;
         walkLeg.Issued(accepted ? Navigator.ActiveRequest : null, followTarget ? destination : null, floor, planning);
@@ -1156,8 +1157,8 @@ internal sealed unsafe partial class Travel
             if (!retarget && lastIssuedTo is { } before && Vector3.Distance(before, dest) <= 1f && DateTime.UtcNow - lastIssue < TravelLeg.ReissueEvery) return;
             // How the walk before this one ended, read before a new one starts (which forgets it).
             var endedArrived = Navigator.Failure == null;
-            // Finish a pending search or transfer even when the target moves.
-            if (retarget && !foundTarget && !Navigator.KeepForRetarget(walkLeg.Request, dest, routeFloor)) Navigator.Stop();
+            // Let the driver replace our own route without losing the pursuit's shortcut block.
+            if (retarget && !walkLeg.Owns(active)) Navigator.Stop();
             flying = MayFlyTrip;
             if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : WalkWithin,
                 floor: routeFloor, followTarget: follow,
