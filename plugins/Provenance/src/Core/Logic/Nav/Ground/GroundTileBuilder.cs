@@ -45,7 +45,7 @@ public sealed partial class GroundTileBuilder
     private const int AreaObstacle = RcRecast.RC_NULL_AREA;
     private const int AreaWater = 10;
     private const int AreaWaterNoLanding = 11;
-    private const int AreaGround = 20;
+    internal const int AreaGround = 20;
     private const int AreaGroundNoLanding = 21;
     internal static bool IsDryGround(int area) => area is AreaGround or AreaGroundNoLanding;
     /// <summary>The triangle is not part of the ground map at all.</summary>
@@ -412,6 +412,33 @@ public sealed partial class GroundTileBuilder
         if (data == null) return new GroundTile(tile, fingerprint, null, found, partition, $"too many corners for one Detour tile ({mesh.nverts})");
         GroundTile.MakeRoomForLinks(data, landing.Count);
         return new GroundTile(tile, fingerprint, data, found, partition, detailDropped: detailDropped);
+    }
+
+    /// <summary>
+    /// The solid columns cut straight from the triangles round a tile, with no map made from them: what a climb plans on.
+    /// The field covers the tile and a border wide enough for the longest jump, and it
+    /// is the same field <see cref="JumpFinder"/> proves jumps in. Null when no triangle touches the tile or a piece of
+    /// solid lay beyond the height a grid holds.
+    /// </summary>
+    internal JumpField? Field(ZoneScene scene, TileCoord tile, ZoneFixes? fixes = null)
+    {
+        var s = Settings;
+        fixes ??= ZoneFixes.Empty;
+        var found = Gather(scene, tile);
+        if (found == 0) return null;
+        var geometry = fixes.Touching(SourceBox(scene, tile, s));
+        var halo = SourceBorder(s);
+        var width = s.TileCells + 2 * halo;
+        var baseY = (int)Math.Floor((lowest - 1.0) * (1f / s.CellHeight));
+        var field = new SpanGrid();
+        field.Reset(width, width, tile.X * s.TileCells - halo, tile.Z * s.TileCells - halo, baseY, s.CellSize, s.CellHeight);
+        field.Rasterize(verts, areas, found, s.WalkableClimbCells, tops);
+        FillSolids(scene, field);
+        DropGroundUnderWater(field);
+        if (field.Clipped > 0) return null;
+        var blocks = Array.FindAll(geometry, f => f.Kind == FixKind.Block);
+        foreach (var fix in blocks) Block(fix.Volume!, field);
+        return new JumpField(field, s, Array.ConvertAll(blocks, f => f.Volume!));
     }
 
     /// <summary>Cuts the open space into regions one way, and makes the polygons and their detail meshes from them.</summary>
