@@ -161,7 +161,8 @@ public sealed class TripDriver
 
     internal void ResolveCharacter(ulong id, uint zone, double now)
     {
-        if (finishedSnag.HasValue && (id != character || zone != territory)) finishedSnag = null;
+        // A frame that reads no character (0, while loading) says nothing about who is playing.
+        if (finishedSnag.HasValue && id != 0 && (id != character || zone != territory)) finishedSnag = null;
         if (id == 0 || character != 0 || !Busy || zone != territory) return;
         character = id;
         trip!.ZoneSnagAt = BlockedAt(id, zone, now);

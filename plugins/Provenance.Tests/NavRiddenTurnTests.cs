@@ -35,6 +35,15 @@ public class NavRiddenTurnTests
     }
 
     [Fact]
+    public void AFrameWithNoCharacterReadKeepsTheFinishedWalksSnagForTheReissue()
+    {
+        var (driver, request, at, ended) = FinishedBlockedWalk();
+        driver.ResolveCharacter(0, 133, ended + 0.2);
+        Assert.Equal(GoResult.Started, driver.Go(request with { MayFly = !request.MayFly }, 133, ended + 0.5, character: 1).Result);
+        Assert.Equal(at, driver.Trip!.ShortcutSnagAt);
+    }
+
+    [Fact]
     public void AModeChangeLongAfterTheSnaggedWalkFinishedStartsWithoutItsSnag()
     {
         // Travel gave up after the walk; a later run to the same goal with flight off is a trip of its own.
