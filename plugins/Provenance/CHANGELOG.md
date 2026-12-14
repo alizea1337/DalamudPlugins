@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.48.0
+
+**Hunting Log**
+
+- More targets can be hunted: missing area levels for all nine classes and the three Grand Companies are filled in, and monsters seen only in FATEs are no longer mistaken for ordinary spawns.
+- Other monsters that attack you or your chocobo are fought off first, between entries and on the way too, then the trip carries on where it stopped.
+- If a monster is still attacking when the hunt gives up on it, the run stops for you to take over instead of moving to the next target.
+- Stuns, sleep and petrification are waited out; the fight carries on with the same target and the short time limits pause meanwhile. A knock-out ends the run.
+- Walks to a monster reach the right floor in caves, mines and on cliffs, and stay clear of water and ledges.
+- When a target is out of range or sight, the hunter closes in instead of standing still.
+
 ## 0.47.0
 
 **Talking to NPCs**

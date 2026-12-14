@@ -517,13 +517,13 @@ ordinary monsters in the area have the same name.
 
 The hunter also defends you and your chocobo against other monsters, then resumes the hunt.
 If it cannot finish defending you, **Hunt every target** pauses for you to take over.
-Only kills the game credits to the entry count. If you're stunned, the hunter waits for it to wear off
+Only kills the game credits to the entry count. If you're stunned, asleep or petrified, the hunter waits for it to wear off
 and checks the target again. A knock-out ends the run.
 
 Each target has a ten-minute limit including travel and stuns. Once the first fight with an eligible
 target starts, the hunt stops after six minutes without progress or two eligible kills without credit.
 If the game stops showing the count, Provenance waits up to five seconds for it to return. These shorter
-timers pause during a stun.
+timers pause during a stun, and so do the short waits while searching.
 
 ### Does Logbook craft one recipe at a time?
 
