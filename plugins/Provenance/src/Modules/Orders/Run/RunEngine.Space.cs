@@ -1,0 +1,67 @@
+using System.Collections.Generic;
+using System.Linq;
+using Lumina.Excel.Sheets;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Run;
+using Provenance.Modules.Orders.Logic;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Modules.Orders.Run;
+
+internal sealed partial class RunEngine
+{
+    private OrderSpace orderSpace = new();
+
+    // Leave the hard stop, hosted activities and scrip turn-ins in charge of their own limits.
+    // A land node must finish first. A fisher needs an explicit request to land the catch and stop.
+    private bool TryMakeRoom(int free, bool busy)
+    {
+        if (!orderSpace.Active)
+        {
+            if (hosted || scripPhase || !OrderSpace.NearLimit(free, MinFreeSlots) || !craftQueueBuilt || !CraftingLeft()
+                || tripSpot != null || switchingTo != null || LandWorkInProgress || Fish.UpkeepBusy
+                || worker == Worker.Land && busy || GameState.AreaLoads.Loading || InDuty) return false;
+
+            var hq = new Dictionary<uint, int>();
+            if (Stock.InBags(hq) is not { } bags) return false;
+            OrderStack Stack(uint id) => new(bags.GetValueOrDefault(id), hq.GetValueOrDefault(id), StackLimit(id), Crafter.ReservedHq(id));
+            if (!Targets.Any(t => OrderSpace.NeedsSlot(t, Left(t), Stack(t.ItemId)))) return false;
+            var progress = GatherTargets.Progress(Targets, Left);
+            if (!orderSpace.TryStart(Crafter.ReadyBatches(), free, MinFreeSlots, progress.Got, Stack)) return false;
+        }
+
+        if (!FisherIn())
+        {
+            Headline = L("Finishing this catch");
+            Detail = Fish.Status;
+            return true;
+        }
+        if (!busy && !LandWorkInProgress && !Fish.UpkeepBusy && !Scene.Busy && !GameState.AreaLoads.Loading && !InDuty)
+        {
+            var decision = Decide();
+            if (decision.Mode == GatherMode.CraftForSpace && TickBetweenWindows(decision, work: false))
+            {
+                NextWindow = null;
+                return true;
+            }
+        }
+        orderSpace.End();
+        return false;
+    }
+
+    private static int StackLimit(uint id)
+        => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(id) is { IsCollectable: false } row ? (int)row.StackSize : 0;
+
+    // Called again just before each synthesis. The previous output might have used a new HQ stack.
+    private bool MayCraftForSpace(RecipeInfo recipe)
+    {
+        if (!orderSpace.Active) return true;
+        if (!orderSpace.Allows(recipe)) return false;
+        var id = recipe.ItemId;
+        var hq = GameState.BagCount(id, true);
+        var output = new OrderStack(GameState.BagCount(id, false) + hq, hq, StackLimit(id));
+        return OrderSpace.OutputFits(recipe, output, Stock.FreeSlots(), MinFreeSlots);
+    }
+}

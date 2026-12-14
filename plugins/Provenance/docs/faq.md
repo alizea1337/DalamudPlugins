@@ -280,6 +280,19 @@ When the chosen place is a house or apartment, the run checks its estate telepor
 address. If the game cannot confirm a shared house's world while you are visiting another world, return to your
 home world before using that place.
 
+### Can a large order make room while gathering?
+
+Yes. With the default limit of two free slots, Provenance starts checking at five free slots.
+It keeps gathering if the remaining materials fit in existing stacks. Otherwise it looks for a
+ready recipe in the order that could free more slots than its output takes. It finishes the
+current node or catch, crafts a batch at a safe spot and goes back for the remaining materials.
+The batch counts towards the order, including any ingredients it used.
+
+This works even with crafting during timed waits turned off. It leaves space for both normal and
+high-quality results. Leftover materials and mixed qualities can still take up slots. If there is
+no suitable batch, or the bags reach the limit during a node or catch, the usual stop still applies.
+Earning scrips has its own rules for handing in collectables.
+
 ### How does an order pick up a craft after a gathering window?
 
 The order waits for the current synthesis to finish, closes the crafting log and switches to gathering.

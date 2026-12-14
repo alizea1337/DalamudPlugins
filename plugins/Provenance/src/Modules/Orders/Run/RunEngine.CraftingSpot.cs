@@ -47,8 +47,8 @@ internal sealed partial class RunEngine
             if (placeBetween) HandBackToGathering(log: false);
             return false;
         }
-        var craft = decision.Mode == GatherMode.CraftMeanwhile;
-        var next = decision.NextWindow!.Value;
+        var craft = decision.Mode is GatherMode.CraftMeanwhile or GatherMode.CraftForSpace;
+        var next = decision.NextWindow;
         if (action == WaitAction.ContinueTrip)
         {
             Headline = craft ? L($"Going to craft at {placeBetweenWhat}") : L($"Going to wait at {placeBetweenWhat}");
@@ -114,6 +114,12 @@ internal sealed partial class RunEngine
 
     private void WaitTripFailed(string why)
     {
+        if (orderSpace.Active)
+        {
+            HandBackToGathering(log: false);
+            Add(why, true);
+            return;
+        }
         if (placeBetween) HandBackToGathering(log: false);
         gatheringWait.Failed(DateTimeOffset.UtcNow, why);
         Headline = WaitingHeadline();
@@ -129,12 +135,11 @@ internal sealed partial class RunEngine
     }
 
     /// <summary>
-    /// Only closed windows left, none opening for a while: craft what can be crafted until shortly before. The rod
-    /// is in, so the crafter can change jobs (and it gets off the mount by itself).
+    /// The rod is in. Craft a batch for space or work until the next window is due.
     /// </summary>
-    private void StartCraftingBetween(TimeSpan next)
+    private void StartCraftingBetween(TimeSpan? next)
     {
-        if (hosted && !SafeHere()) { HandBackToGathering(log: false); return; }
+        if ((hosted || orderSpace.Active) && !SafeHere()) { HandBackToGathering(log: false); return; }
         Gather.Pause();
         Fish.Pause();
         craftingBetween = true;
@@ -142,7 +147,8 @@ internal sealed partial class RunEngine
         gatheringWait.Reset();
         Crafter.Resume();
         Headline = CraftingWhile();
-        Add(L($"{CraftMeanwhileReason(next)}; crafting in the meantime."), false);
+        Add(next is { } window ? L($"{CraftMeanwhileReason(window)}; crafting in the meantime.")
+            : L("The bags are nearly full. Crafting part of the order to make room."), false);
     }
 
     /// <summary>

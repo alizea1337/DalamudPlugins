@@ -154,6 +154,7 @@ internal sealed partial class RunEngine
 
     private void CancelNodeTrip()
     {
+        if (!craftingBetween) orderSpace.End();
         tripGear.Reset();
         if (placeBetween)
         {

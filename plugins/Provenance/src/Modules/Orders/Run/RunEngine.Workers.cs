@@ -15,6 +15,7 @@ internal sealed partial class RunEngine
     /// <summary>Clears the worker hand-over state for a new gathering stage.</summary>
     private void ResetWorkers()
     {
+        orderSpace = new();
         worker = Worker.Land;
         switchingTo = null;
         handoverAt = default;

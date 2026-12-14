@@ -61,6 +61,7 @@ internal sealed partial class RunEngine
     /// <summary>Everything gathered: craft whatever is left (or all of it when nothing was gathered).</summary>
     private void StartCrafting()
     {
+        orderSpace.End();
         // To a crafting place first, when there's something to craft (the Places page's rules pick it). Without one,
         // never out in the field where monsters attack: to the nearest aetheryte of the zone first.
         if (!placeTried && CraftingLeft())
@@ -193,5 +194,10 @@ internal sealed partial class RunEngine
     {
         if (Stage == RunStage.Gather) gathered.Crafted(recipe, Targets);
         plans.LogStock?.Crafted(recipe, forScrips: scripPhase);
+        if (Stage == RunStage.Gather && orderSpace.Confirmed(recipe) && Phase != RunPhase.Stopping)
+        {
+            yielding = true;
+            Crafter.RequestYield();
+        }
     }
 }

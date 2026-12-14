@@ -81,7 +81,7 @@ internal sealed partial class RunEngine
         else if (Stage == RunStage.Hunt) Hunt.Resume();
         else if (Stage == RunStage.Craft || craftingBetween)
         {
-            if (scripYieldForRoom) Crafter.RequestYield();
+            if (scripYieldForRoom || yielding && orderSpace.Active) Crafter.RequestYield();
             else Crafter.Resume();
         }
         else if (Stage == RunStage.Return && wasPaused && !Home.Begin(core.Config.AfterOrder, startedAt) && pendingEnd is { } end)

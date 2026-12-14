@@ -218,7 +218,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         this.plans = plans;
         this.vendorSpending = vendorSpending;
         hosted = owner != null;
-        Crafter = new Crafter(core, Add);
+        Crafter = new Crafter(core, Add) { CanCraftBetweenWindows = MayCraftForSpace };
         Crafter.Crafted += OnCrafted;
         Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending ?? limits.Vendors, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         Retainers = new RetainerRun(core, Add);
@@ -486,7 +486,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             return;
         }
 
-        var bagsFull = FullBags.SlotStop(Stock.FreeSlots(), MinFreeSlots, turnInFirst && Stage == RunStage.TurnIn);
+        var free = Stock.FreeSlots();
+        var bagsFull = FullBags.SlotStop(free, MinFreeSlots, turnInFirst && Stage == RunStage.TurnIn);
         if (Phase == RunPhase.Running && (bagsFull || scripYieldForRoom) && TryTurnInForCraftRoom()) return;
         if (bagsFull && Phase != RunPhase.Stopping && !(scripYieldForRoom && Phase is RunPhase.Pausing or RunPhase.Paused) && !ExtractingMateria)
         { Stop(L($"Only {MinFreeSlots} inventory slots left."), true); return; }
@@ -514,7 +515,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
                 break;
             case RunStage.Return: TickReturn(); break;
             case RunStage.ToPlace: TickToPlace(); break;
-            case RunStage.Gather: TickGathering(); break;
+            case RunStage.Gather: TickGathering(free); break;
             case RunStage.TurnIn: TickErrand(TurnIn.Finished, TurnIn.Failure, false, TurnIn.Status, AfterTurnIn); break;
             default: TickCrafting(); break;
         }

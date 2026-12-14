@@ -162,6 +162,7 @@ internal sealed partial class RunEngine
     /// <summary>"Crafting while timed nodes are closed (next opens in 12 min)" or "Crafting while waiting for Sculptor (bites in 12 min)".</summary>
     private string CraftingWhile()
     {
+        if (orderSpace.Active) return L("Crafting to free up bag space");
         var land = LandNextWindow();
         if (SoonestFishWindow() is { } fish && (land is not { } l || fish.Wait <= l))
             return L($"Crafting while waiting for {ItemName(fish.ItemId)} (bites in {Short(fish.Wait)})");

@@ -255,7 +255,20 @@ internal sealed unsafe class Crafter
     public bool HasReadyWork()
         => (Current != null && doneThisJob < Current.Crafts && ReadyToCraft(Current)) || pending.Any(ReadyToCraft);
 
-    private bool ReadyToCraft(CraftJob job) => availability.CanTry(job.Recipe) && Missing(job) == null;
+    public int ReservedHq(uint id) => reservedHq?.GetValueOrDefault(id) ?? 0;
+
+    /// <summary>The unmade portion of each ready job, in the same order the crafter will try them.</summary>
+    public IEnumerable<(RecipeInfo Recipe, int Left)> ReadyBatches()
+    {
+        if (Current != null && doneThisJob < Current.Crafts && ReadyToCraft(Current))
+            yield return (Current.Recipe, Current.Crafts - doneThisJob);
+        foreach (var job in pending)
+            if (ReadyToCraft(job)) yield return (job.Recipe, job.Crafts);
+    }
+
+    public Func<RecipeInfo, bool>? CanCraftBetweenWindows { get; init; }
+    private bool Allowed(CraftJob job) => !availability.BetweenWindows || CanCraftBetweenWindows?.Invoke(job.Recipe) != false;
+    private bool ReadyToCraft(CraftJob job) => Allowed(job) && availability.CanTry(job.Recipe) && Missing(job) == null;
 
     /// <summary>A gathering or fishing window is due. Its next gap may try those gearsets again.</summary>
     public void AllowDeferredJobs() => availability.RetryDeferred();
@@ -348,6 +361,8 @@ internal sealed unsafe class Crafter
         {
             if (serving?.Expired(DateTime.UtcNow) == true) serving = null;
             preClickReplans = 0;
+            // A previous window may have paused mid-batch on a different recipe.
+            if (Current != null && doneThisJob < Current.Crafts && !Allowed(Current)) { DeferCurrent(); return; }
             var next = Current != null && doneThisJob < Current.Crafts ? Step.SwitchJob : Step.NextRecipe;
             if (step == Step.LeaveStance) afterLeave = next;
             else Go(next);
@@ -1295,6 +1310,8 @@ internal sealed unsafe class Crafter
             // Also runs on a retry, but never once the synthesis window has opened.
             var job = Current!;
             if (result != null) { Fail(UnconfirmedSynthesis(), reviewResult: true); return; }
+            // Travel, extraction or the previous result can have changed the available space.
+            if (!Allowed(job)) { DeferCurrent(); return; }
             if (GameState.CurrentJob != job.Recipe.Job.ClassJobId()) { RecoverRecipeJob(); return; }
             var servingDue = job.UseConsumables && NextServing(report: false) != null;
             var start = CraftStartCheck.Decide(plannedFor, GameState.LiveStats(Discipline.Hand), job.UseConsumables, preClickReplans, servingDue);

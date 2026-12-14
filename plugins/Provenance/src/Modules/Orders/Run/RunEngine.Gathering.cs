@@ -94,7 +94,7 @@ internal sealed partial class RunEngine
         LogReductionSources(targets);
     }
 
-    private void TickGathering()
+    private void TickGathering(int free)
     {
         if (Gather.Failure is { } failure) { Stop(failure, true, now: true); return; }
         // Let the land worker observe the result of its accepted click before handing its targets to another worker.
@@ -232,6 +232,7 @@ internal sealed partial class RunEngine
                 return;
         }
 
+        if (TryMakeRoom(free, busy)) return;
         var decision = Decide();
         NextWindow = decision.NextWindow;
         if (decision.Mode == GatherMode.Gather) Crafter.AllowDeferredJobs();
@@ -336,6 +337,8 @@ internal sealed partial class RunEngine
     /// <summary>Back from crafting between windows (or a pause, a duty, a knock-out): whoever has work carries on.</summary>
     private void HandBackToGathering(bool log)
     {
+        var forSpace = orderSpace.Active;
+        orderSpace.End();
         if (placeBetween) { Home.Cancel(); placeBetween = false; }
         tripGear.Reset();
         craftingBetween = false;
@@ -344,7 +347,7 @@ internal sealed partial class RunEngine
         var next = want ?? worker;
         Activate(next);
         Headline = next == Worker.Fish ? L("Fishing") : L("Gathering");
-        if (log) Add(next == Worker.Fish ? L("Back to fishing.") : L("Back to gathering for the timed nodes."), false);
+        if (log) Add(next == Worker.Fish ? L("Back to fishing.") : forSpace ? L("Back to gathering.") : L("Back to gathering for the timed nodes."), false);
     }
 
     private GatherDecision Decide()
@@ -356,8 +359,8 @@ internal sealed partial class RunEngine
             t.Supply == Supply.Fish ? Supply.Fish : Timed(t) ? Supply.GatherTimed : Supply.Gather,
             Reachable(t) ? WorkLeft(t) : 0, Timed(t) ? catalog.TimedMask(t.ItemId) : 0,
             t.Supply == Supply.Fish ? FishWait(t.ItemId) : Timed(t) ? LandWait(t.ItemId, now) ?? TimeSpan.MaxValue : null));
-        var allowed = Settings.CraftWhileWaiting && Crafter.HasReadyWork();
-        return Interleave.Decide(targets, now, TimeSpan.FromMinutes(Settings.TimedLeadMinutes), allowed);
+        var allowed = !orderSpace.Active && Settings.CraftWhileWaiting && Crafter.HasReadyWork();
+        return Interleave.Decide(targets, now, TimeSpan.FromMinutes(Settings.TimedLeadMinutes), allowed, orderSpace.Active);
     }
 
     /// <summary>The timed item still to gather whose window opens first among those <paramref name="counts"/> (open now: zero), for the gatherer's GP reserve; null when none.</summary>
