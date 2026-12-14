@@ -14,9 +14,10 @@ using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Logic.Diagnostics;
+using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
-using BGCollisionModule = FFXIVClientStructs.FFXIV.Common.Component.BGCollision.BGCollisionModule;
+using RaycastHit = FFXIVClientStructs.FFXIV.Common.Component.BGCollision.RaycastHit;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace Provenance.Core.Game;
@@ -210,12 +211,23 @@ internal static unsafe class Interact
     /// <summary>Sight for a step is checked this far above the spot and the target (as NavLab's sight check is run).</summary>
     private static readonly Vector3 SightLift = new(0, 1.5f, 0);
 
-    /// <summary>Nothing solid on the straight line between the two points (the game's collision, framework thread).</summary>
+    /// <summary>
+    /// Nothing solid on the straight line between the two points (the game's collision, framework thread). The filter names the
+    /// collision kinds, as the flight start check does: the plain overload misses ordinary terrain marked only 0x2000, such as
+    /// the front of Engerrand's stall in Limsa Lominsa Lower Decks.
+    /// </summary>
     private static bool ClearSight(Vector3 from, Vector3 to)
     {
         var ray = to - from;
         var length = ray.Length();
-        return length < 1e-3f || !BGCollisionModule.RaycastMaterialFilter(from, ray / length, out _, length);
+        if (length < 1e-3f) return true;
+        var framework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
+        var collision = framework == null ? null : framework->BGCollisionModule;
+        if (collision == null || collision->ShuttingDown) return false;
+        int* filter = stackalloc int[] { (int)Surfaces.CollisionKinds, 0, 0, 0 };
+        var direction = ray / length;
+        RaycastHit hit = default;
+        return !collision->RaycastMaterialFilter(&hit, &from, &direction, length, 1, filter);
     }
 
     /// <summary>The map's ground for a step is looked for this far round each point asked, across and up or down (yalms).</summary>
