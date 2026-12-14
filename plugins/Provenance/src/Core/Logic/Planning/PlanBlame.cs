@@ -55,9 +55,8 @@ public static class PlanBlame
     }
 
     /// <summary>
-    /// Prepares the batch, leaving out every entry a problem belongs to and preparing the rest again, until the plan
-    /// can start. Each pass leaves out at least one entry, so it ends. Fails when every entry is left out or a problem
-    /// belongs to no entry (the first problem is the reason).
+    /// Prepares the batch, keeping the first recipes that fit when several compete for a limited material.
+    /// Each pass removes at least one recipe. The last successful preparation is the one the run will start.
     /// </summary>
     public static Result Settle(IReadOnlyList<RecipeInfo> recipes, Prepare prepare)
     {
@@ -67,15 +66,22 @@ public static class PlanBlame
         {
             var (plan, blocks) = prepare(kept);
             if (blocks.Count == 0) return new Result(kept, leftOut, plan, null);
-            var blamed = new List<RecipeInfo>();
+            var problems = blocks.Select(b => (Users: TargetsNeeding(plan, [b.ItemId]), b.Reason)).ToList();
+            if (problems.Any(p => p.Users.Count == 0)) return new Result([], leftOut, null, blocks[0].Reason);
+
+            // A shared shortage need not block every user. Try each against the stock left by earlier
+            // entries, including any parts they make. At most one trial per entry in this small batch.
+            var accepted = new List<RecipeInfo>();
             foreach (var recipe in kept)
-                if (blocks.FirstOrDefault(b => TargetsNeeding(plan, [b.ItemId]).Contains(recipe.ItemId)) is { Reason: { } why })
-                {
-                    blamed.Add(recipe);
-                    leftOut[recipe.RecipeId] = why;
-                }
-            if (blamed.Count == 0 || blamed.Count == kept.Count) return new Result([], leftOut, null, blocks[0].Reason);
-            kept.RemoveAll(blamed.Contains);
+            {
+                var problem = problems.FirstOrDefault(p => p.Users.Contains(recipe.ItemId));
+                if (problem.Users == null) continue;
+                if (problem.Users.Count > 1 && prepare([.. accepted, recipe]).Blocks.Count == 0)
+                    accepted.Add(recipe);
+                else leftOut[recipe.RecipeId] = problem.Reason;
+            }
+            if (kept.RemoveAll(r => leftOut.ContainsKey(r.RecipeId)) == 0 || kept.Count == 0)
+                return new Result([], leftOut, null, blocks[0].Reason);
         }
     }
 }

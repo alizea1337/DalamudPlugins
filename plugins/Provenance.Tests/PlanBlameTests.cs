@@ -12,11 +12,33 @@ public sealed class PlanBlameTests
     private const uint Charm = 610, Ring = 611;
 
     // Prepares the way the run does: the planner's plan, and every material it can't get with the reason it gives.
-    private static PlanBlame.Prepare PlanWith(FakeCatalog catalog) => recipes =>
+    private static PlanBlame.Prepare PlanWith(FakeCatalog catalog, Dictionary<uint, int>? stock = null) => recipes =>
     {
-        var plan = Planner.CraftEachOnce(recipes, catalog, new Dictionary<uint, int>(), new PlannerOptions());
+        var plan = Planner.CraftEachOnce(recipes, catalog, stock ?? new(), new PlannerOptions());
         return (plan, plan.Missing.Select(l => (l.ItemId, $"{catalog.ItemName(l.ItemId)}: {l.ManualReason}.")).ToList());
     };
+
+    [Theory]
+    [InlineData(2, 2, Charm, Ring)]
+    [InlineData(3, 1, Ring, Charm)]
+    public void A_shared_material_shortage_keeps_the_first_recipe_that_the_remaining_stock_can_cover(
+        int charmCost, int ringCost, uint kept, uint omitted)
+    {
+        var catalog = new FakeCatalog();
+        var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (Mystery, charmCost));
+        var ring = catalog.AddRecipe(Ring, Job.Goldsmith, 6, 1, (Mystery, ringCost));
+        var lumber = catalog.RecipesFor(Lumber)[0];
+        var batch = new[] { charm, ring, lumber };
+        var prepare = PlanWith(catalog, new() { [Mystery] = 2 });
+
+        var result = PlanBlame.Settle(batch, prepare);
+
+        Assert.Null(result.Failure);
+        Assert.Equal(new[] { kept, Lumber }, result.Kept.Select(r => r.ItemId));
+        Assert.Equal(batch.Single(r => r.ItemId == omitted).RecipeId, Assert.Single(result.LeftOut).Key);
+        Assert.True(result.Plan!.CanStart);
+        Assert.Equal(result.Kept.Select(r => r.ItemId), result.Plan.CraftSteps.Select(s => s.ItemId));
+    }
 
     [Fact]
     public void An_entry_whose_material_cannot_be_bought_is_left_out_and_the_others_still_go()
