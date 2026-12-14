@@ -522,11 +522,18 @@ FATE sightings and uncertain locations are left to you.
 The Crafting Log plans up to eight missing recipes together and counts each as soon as the game records it.
 It groups recipes that need the same materials or different items from the same gathering point. Among equally
 convenient points, it prefers the one with more items still needed. Limited gathering attempts can mean a return
-visit. The batch takes account of free bag slots and the gil limit in Security. A recipe that
-can't be made is left out with the reason, and the rest go on. When a vendor can't be reached or talked to, the
-run buys from another vendor that sells the same item; if none does, only the recipes that need that item are left
-out. If the cause of a batch failure is unclear, Logbook tries the unfinished recipes individually. A failed
-retry leaves the other recipes in the queue. While a timed node is closed, Logbook can work on other recipes.
+visit. The batch takes account of free bag slots and the gil limit in Security. While a timed node is closed,
+Logbook can work on other recipes.
+
+The Crafting Log counts shared ingredients once across the batch. If two recipes need five ore between them
+and you have two, it gathers three more. Move saddlebag items into your bags first. With *Retainers* on,
+Logbook can fetch ingredients from retainers and checks what actually arrived before gathering.
+
+If a vendor is unavailable, the run tries another vendor. Recipes covered by your stock can still go ahead.
+Logbook gives a reason for each recipe it has to leave out.
+If an earlier craft uses up an ingredient and a later recipe is skipped for lack of it, Logbook checks the bags
+again and tries the unfinished recipe once on its own. It also tries unfinished recipes individually when the
+cause of a batch failure is unclear. A failed retry leaves the other recipes in the queue.
 
 ### What does Logbook sell when my bags are nearly full?
 
