@@ -70,6 +70,8 @@ internal static class ClimbPlanner
             if (index.TryGetValue(key, out var known))
             {
                 if (done[known] || cost[known] <= seconds) return;
+                // A jump's landing and a standing point may share a key: the cheaper one's own point is where the next leg starts.
+                at[known] = p;
                 cost[known] = seconds;
                 from[known] = parent;
                 via[known] = leg;
