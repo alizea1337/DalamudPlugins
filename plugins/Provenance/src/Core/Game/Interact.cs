@@ -318,17 +318,19 @@ internal static unsafe class Interact
     }
 
     /// <summary>
-    /// The tick box some Yes/No windows hold their Yes back with ("Purchase despite being unable to equip."). Clicks it when
-    /// it is shown, enabled and not ticked, and returns false: look again next frame. True when there is nothing to tick
-    /// (no box, hidden, disabled or already ticked): the Yes button then tells whether it can be pressed.
+    /// Ticks the box some Yes/No windows hold their Yes back with ("Purchase despite being unable to equip."): a click, then
+    /// the box drawn ticked, as ECommons' own tick does (the click alone leaves it drawn empty). Call once per window: a
+    /// second click would untick it. False when there is no box to tick (none, hidden or disabled).
     /// </summary>
     public static bool TickConfirm(AtkUnitBase* window)
     {
-        if (window == null) return true;
+        if (window == null) return false;
         var box = ((AddonSelectYesno*)window)->ConfirmCheckBox;
-        if (box == null || box->AtkResNode == null || !box->AtkResNode->IsVisible() || !box->IsEnabled || box->IsChecked) return true;
+        if (box == null || box->AtkResNode == null || !box->AtkResNode->IsVisible() || !box->IsEnabled) return false;
+        if (box->IsChecked) return true;
         box->ClickCheckBox(window);
-        return false;
+        box->SetChecked(true);
+        return true;
     }
 
     /// <summary>Clicks No on this Yes/No window, only when its No button is where it should be.</summary>

@@ -316,14 +316,37 @@ internal sealed unsafe class Shopper
     private bool AnswerCannotEquip()
     {
         var window = Interact.Ready("SelectYesno");
-        if (window == null || !Logic.Text.QuestionShape.AnyFits(Questions.Prompt(), CannotEquipQuestion.Value)) return false;
+        if (window == null || !Logic.Text.QuestionShape.AnyFits(Questions.Prompt(), CannotEquipQuestion.Value))
+        {
+            equipTicked = false;
+            return false;
+        }
         if (Scene.Busy) { Wait(0.3); return true; }
-        if (!Interact.TickConfirm(window)) { Wait(0.3); return true; }
-        // Ticked: the Yes button is enabled by now; still disabled means the window isn't as expected, so nothing is forced.
-        if (QuestSteps.Yes()) Wait(0.5);
-        else Fail(L($"Stopped buying: {Questions.UnclickableReason}."));
+        if (!equipTicked)
+        {
+            // Once per window: a second click would untick the box.
+            equipTicked = true;
+            equipTickedAt = DateTime.UtcNow;
+            DebugLog.Write("shop", Interact.TickConfirm(window) ? "can't-equip question: box ticked" : "can't-equip question: no box to tick");
+            Wait(0.3);
+            return true;
+        }
+        // The game enables the Yes button once the box is ticked. If it hasn't after a moment, the button is pressed as
+        // ECommons presses one (enabled, then clicked): the box only gates the button on this side, and this question is
+        // the shop's own for the purchase under way. The purchase's own time limit (12 s) ends it all.
+        var forced = DateTime.UtcNow - equipTickedAt > TimeSpan.FromSeconds(1.5);
+        if (forced ? Interact.Yes(window) : QuestSteps.Yes())
+        {
+            DebugLog.Write("shop", forced ? "can't-equip question: Yes pressed (its button was still greyed out)" : "can't-equip question: Yes pressed");
+            equipTicked = false;
+            Wait(0.5);
+        }
+        else Wait(0.3);
         return true;
     }
+
+    private bool equipTicked;
+    private DateTime equipTickedAt;
 
     private void Buy()
     {
