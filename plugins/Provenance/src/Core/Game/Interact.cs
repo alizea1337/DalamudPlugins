@@ -185,8 +185,17 @@ internal static unsafe class Interact
             if (Navigator.NearestPoint(asked[i], i == 0 ? StepSpots.MostFrom : SpotHalfAcross, SpotHalfHeight) is { } p) ground.Add(p);
         // "Unable from this location": something stands between (a stall's front, a counter's end), so the step goes where the
         // target can be seen, whichever side that is.
+        var blocked = new List<(float Distance, string Hit)>();
         var spot = StepSpots.Pick(target, ground, Tries.RefusedFrom, d.OtherSide,
-            Tries.LastRefusal == TalkTries.UnableFromHere ? at => ClearSight(at + SightLift, target + SightLift) : null);
+            Tries.LastRefusal == TalkTries.UnableFromHere ? at =>
+            {
+                if (SightBlock(at + SightLift, target + SightLift) is not { } hit) return true;
+                blocked.Add((Vector3.Distance(at, target), $"from {at.X:0.0} {at.Y:0.0} {at.Z:0.0}: {hit}"));
+                return false;
+            } : null);
+        if (spot == null && blocked.Count > 0)
+            DebugLog.Write("travel", $"no spot by {o.Name.TextValue} sees it: {blocked.Count} blocked, nearest "
+                + string.Join("; ", blocked.OrderBy(b => b.Distance).Take(3).Select(b => b.Hit)));
         var heard = Tries.LastRefusal switch
         {
             TalkTries.UnableFromHere => "unable from this location",
@@ -211,23 +220,27 @@ internal static unsafe class Interact
     /// <summary>Sight for a step is checked this far above the spot and the target (as NavLab's sight check is run).</summary>
     private static readonly Vector3 SightLift = new(0, 1.5f, 0);
 
+    /// <summary>The sight line ends this short of the target: an NPC stands inside its stall's own boxes.</summary>
+    private const float SightShortOf = 0.5f;
+
     /// <summary>
-    /// Nothing solid on the straight line between the two points (the game's collision, framework thread). The filter names the
-    /// collision kinds, as the flight start check does: the plain overload misses ordinary terrain marked only 0x2000, such as
-    /// the front of Engerrand's stall in Limsa Lominsa Lower Decks.
+    /// What stops the straight line between the two points (the game's collision, framework thread), or null when nothing does.
+    /// The filter names the collision kinds, as the flight start check does: the plain overload misses ordinary terrain marked
+    /// only 0x2000, such as the front of Engerrand's stall in Limsa Lominsa Lower Decks.
     /// </summary>
-    private static bool ClearSight(Vector3 from, Vector3 to)
+    private static string? SightBlock(Vector3 from, Vector3 to)
     {
         var ray = to - from;
-        var length = ray.Length();
-        if (length < 1e-3f) return true;
+        var length = ray.Length() - SightShortOf;
+        if (length < 1e-3f) return null;
         var framework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
         var collision = framework == null ? null : framework->BGCollisionModule;
-        if (collision == null || collision->ShuttingDown) return false;
+        if (collision == null || collision->ShuttingDown) return "no collision module";
         int* filter = stackalloc int[] { (int)Surfaces.CollisionKinds, 0, 0, 0 };
-        var direction = ray / length;
+        var direction = Vector3.Normalize(ray);
         RaycastHit hit = default;
-        return !collision->RaycastMaterialFilter(&hit, &from, &direction, length, 1, filter);
+        return collision->RaycastMaterialFilter(&hit, &from, &direction, length, 1, filter)
+            ? $"hit at {hit.Point.X:0.0} {hit.Point.Y:0.0} {hit.Point.Z:0.0}, material {hit.Material:X}" : null;
     }
 
     /// <summary>The map's ground for a step is looked for this far round each point asked, across and up or down (yalms).</summary>
