@@ -20,7 +20,7 @@ namespace Provenance.Core.Game.Nav;
 internal sealed unsafe class MoveProbe
 {
     private const string Area = "move";
-    private const float Ahead = 14f, Side = 8f, Behind = 3f;
+    private const float Side = 8f, Behind = 3f;
     private static readonly float WalkableCos = MathF.Cos(56f * MathF.PI / 180f);
 
     private const double FaceSeconds = 0.8;
@@ -43,11 +43,14 @@ internal sealed unsafe class MoveProbe
             foreach (var t in MoveTests.All) DebugLog.Write(Area, $"test {t.Name}: {t.What}");
             return;
         }
-        if (what == "all")
+        if (what.StartsWith("all", StringComparison.Ordinal))
         {
+            // all, or allN: every test N times (5 at most), in rounds.
+            var times = what.Length > 3 && int.TryParse(what[3..], out var n) ? Math.Clamp(n, 1, 5) : 1;
             queue.Clear();
-            foreach (var t in MoveTests.All) queue.Enqueue(t.Name);
-            DebugLog.Write(Area, $"all {queue.Count} tests queued");
+            for (var k = 0; k < times; k++)
+                foreach (var t in MoveTests.All) queue.Enqueue(t.Name);
+            DebugLog.Write(Area, $"all: {queue.Count} tests queued");
             Command(queue.Dequeue());
             return;
         }
@@ -112,7 +115,7 @@ internal sealed unsafe class MoveProbe
         for (var k = 0; k < 24; k++)
         {
             var h = first + k * MathF.PI / 12;
-            if (Blocked(at, h, side) == null) return h;
+            if (Blocked(at, h, side, t.Room) == null) return h;
         }
         return null;
     }
@@ -233,10 +236,10 @@ internal sealed unsafe class MoveProbe
     }
 
     /// <summary>Why the floor round the character won't do, or null: open and level ahead, to the left (rotation +90°) and a little behind.</summary>
-    private static string? Blocked(Vector3 at, float rotation, float side)
+    private static string? Blocked(Vector3 at, float rotation, float side, float ahead)
     {
         Vector3 Dir(float r) => new(MathF.Sin(r), 0, MathF.Cos(r));
-        foreach (var (dir, length, name) in new[] { (Dir(rotation), Ahead, "ahead"), (Dir(rotation + MathF.PI / 2), side, "to the left"), (Dir(rotation - MathF.PI / 2), 1.5f, "to the right"), (-Dir(rotation), Behind, "behind") })
+        foreach (var (dir, length, name) in new[] { (Dir(rotation), ahead, "ahead"), (Dir(rotation + MathF.PI / 2), side, "to the left"), (Dir(rotation - MathF.PI / 2), 1.5f, "to the right"), (-Dir(rotation), Behind, "behind") })
         {
             foreach (var lift in new[] { 0.5f, 1.5f })
                 if (BGCollisionModule.RaycastMaterialFilter(at + Vector3.UnitY * lift, dir, out _, length)) return $"something solid {name}";

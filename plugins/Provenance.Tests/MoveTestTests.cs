@@ -34,16 +34,30 @@ public sealed class MoveTestTests
     }
 
     [Fact]
-    public void The_apex_is_the_first_airborne_frame_lower_than_the_one_before()
+    public void The_apex_comes_after_lift_off_never_in_the_crouch()
     {
+        // The airborne flag is on through the crouch, and the floor's height wobbles there: no apex before the feet leave.
         var run = new MoveTestRun(new MoveTest("release", "",
             [new(MoveCue.Start, 0f, Move: true), new(MoveCue.Start, 0.1f, Jump: true), new(MoveCue.Apex, 0f, Move: false)]), 0f);
-        run.Next(Ground(0));
-        Assert.True(run.Next(Ground(0.11)).Jump);
-        Assert.True(run.Next(Air(0.15, 0.5f)).Move);
-        Assert.True(run.Next(Air(0.2, 1.2f)).Move);
-        Assert.True(run.Next(Air(0.25, 1.4f)).Move);
-        Assert.False(run.Next(Air(0.3, 1.3f)).Move);
+        run.Next(Ground(0, 4f));
+        Assert.True(run.Next(Ground(0.11, 4f)).Jump);
+        Assert.True(run.Next(Air(0.13, 4f)).Move);
+        Assert.True(run.Next(Air(0.15, 3.99f)).Move);
+        Assert.True(run.Next(Air(0.2, 4.5f)).Move);
+        Assert.True(run.Next(Air(0.25, 5.8f)).Move);
+        Assert.False(run.Next(Air(0.3, 5.7f)).Move);
+    }
+
+    [Fact]
+    public void Lift_off_is_the_first_frame_risen_above_the_crouch()
+    {
+        var run = new MoveTestRun(new MoveTest("side", "",
+            [new(MoveCue.Start, 0f, Move: true), new(MoveCue.Start, 0.1f, Jump: true), new(MoveCue.LiftOff, 0f, Turn: 90f)]), 0f);
+        run.Next(Ground(0, 4f));
+        run.Next(Ground(0.11, 4f));
+        Assert.Equal(0f, run.Next(Air(0.13, 4f)).Heading, 3);
+        Assert.Equal(0f, run.Next(Air(0.17, 4.01f)).Heading, 3);
+        Assert.Equal(MathF.PI / 2, run.Next(Air(0.2, 4.1f)).Heading, 3);
     }
 
     [Fact]

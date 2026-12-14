@@ -8,9 +8,12 @@ public enum MoveCue
 {
     /// <summary>The previous step (or the test's start).</summary>
     Start,
-    /// <summary>The first frame off the ground after the previous step.</summary>
-    Airborne,
-    /// <summary>The first frame off the ground that is lower than the one before it, after the previous step.</summary>
+    /// <summary>
+    /// The first frame risen above the crouch after the previous step: the airborne flag comes on with the crouch (0.09 s before
+    /// the feet leave), so lift-off is the first frame <see cref="RiseMeters"/> above where the crouch began.
+    /// </summary>
+    LiftOff,
+    /// <summary>The first frame after lift-off lower than the one before it (the top of the arc), after the previous step.</summary>
     Apex,
     /// <summary>The first frame back on the ground after being off it, after the previous step.</summary>
     Landed,
@@ -22,8 +25,8 @@ public enum MoveCue
 /// </summary>
 public readonly record struct MoveStep(MoveCue Cue, float After, bool? Move = null, float? Turn = null, bool? Walk = null, bool Jump = false);
 
-/// <summary>A scripted series of inputs that measures one thing about how the character moves.</summary>
-public sealed record MoveTest(string Name, string What, MoveStep[] Steps);
+/// <summary>A scripted series of inputs that measures one thing about how the character moves; <see cref="Room"/> is the open floor it needs ahead, in yalms.</summary>
+public sealed record MoveTest(string Name, string What, MoveStep[] Steps, float Room = 14f);
 
 /// <summary>A frame of the character as the test sees it (seconds, feet, off the ground).</summary>
 public readonly record struct MoveFrame(double Time, Vector3 Position, bool Airborne);
@@ -41,10 +44,13 @@ public sealed class MoveTestRun(MoveTest test, float startHeading)
     public const double Limit = 10;
     public const double SettleSeconds = 0.5;
     private const float StillMeters = 0.005f;
+    /// <summary>Risen this far above the crouch, the feet have left the ground.</summary>
+    public const float RiseMeters = 0.02f;
 
     private int next;
     private double? start, cueAt, cueSeen, stillSince;
-    private bool airSinceStep, move, walk, ended;
+    private bool airSinceStep, move, walk, ended, lifted;
+    private float crouchY;
     private float turn;
     private MoveFrame? previous;
 
@@ -55,11 +61,16 @@ public sealed class MoveTestRun(MoveTest test, float startHeading)
         start ??= f.Time;
         cueAt ??= f.Time;
         if (ended || f.Time - start.Value > Limit) return End();
+        // The jump under way: where its crouch began, and whether the feet have left the ground since.
+        if (f.Airborne && previous is not { Airborne: true }) { crouchY = previous?.Position.Y ?? f.Position.Y; lifted = false; }
+        var wasLifted = lifted;
+        if (f.Airborne && f.Position.Y > crouchY + RiseMeters) lifted = true;
+        if (!f.Airborne) lifted = false;
         var jump = false;
         if (next < test.Steps.Length)
         {
             var step = test.Steps[next];
-            var cue = CueTime(step.Cue, f);
+            var cue = CueTime(step.Cue, f, wasLifted);
             if (cue is { } at && f.Time - at >= step.After)
             {
                 if (step.Move is { } m) move = m;
@@ -84,14 +95,14 @@ public sealed class MoveTestRun(MoveTest test, float startHeading)
     }
 
     /// <summary>When the step's cue came (it stays come once seen), or null while it hasn't.</summary>
-    private double? CueTime(MoveCue cue, MoveFrame f)
+    private double? CueTime(MoveCue cue, MoveFrame f, bool wasLifted)
     {
         if (cueSeen != null) return cueSeen;
         var come = cue switch
         {
             MoveCue.Start => true,
-            MoveCue.Airborne => f.Airborne,
-            MoveCue.Apex => f.Airborne && previous is { Airborne: true } p && f.Position.Y < p.Position.Y,
+            MoveCue.LiftOff => lifted && !wasLifted,
+            MoveCue.Apex => lifted && wasLifted && previous is { } p && f.Position.Y < p.Position.Y,
             MoveCue.Landed => !f.Airborne && airSinceStep,
             _ => false,
         };
@@ -118,27 +129,37 @@ public static class MoveTests
     private static MoveStep Stop(MoveCue cue = MoveCue.Start, float after = 0f) => new(cue, after, Move: false);
     private static MoveStep JumpAfter(float after) => new(MoveCue.Start, after, Jump: true);
 
-    public static readonly MoveTest[] All =
-    [
-        new("accel", "run 2 s from standing, then let go: speed up and slow down", [Go(), Stop(after: 2f)]),
-        new("walk", "walk 2 s from standing, then let go", [new(MoveCue.Start, 0.3f, Move: true, Walk: true), Stop(after: 2f)]),
-        new("turn90", "run, turn a quarter left, run on, stop: the turn rate and the curve", [Go(), new(MoveCue.Start, 1.5f, Turn: 90f), Stop(after: 1.5f)]),
-        new("turn180", "run, turn back, run on, stop", [Go(), new(MoveCue.Start, 1.5f, Turn: 180f), Stop(after: 1.5f)]),
-        new("hop", "a standing jump, nothing held", [JumpAfter(0.3f)]),
-        new("hopfwd", "forward and Jump on the same frame from standing, held to the landing", [new(MoveCue.Start, 0.3f, Move: true, Jump: true), Stop(MoveCue.Landed)]),
-        new("hopfwd2", "forward, Jump 0.1 s later, held to the landing", [Go(), JumpAfter(0.1f), Stop(MoveCue.Landed)]),
-        new("runjump", "run 1.5 s, jump, hold forward to the landing", [Go(), JumpAfter(1.5f), Stop(MoveCue.Landed)]),
-        new("walkjump", "walk 1.5 s, jump, hold to the landing", [new(MoveCue.Start, 0.3f, Move: true, Walk: true), JumpAfter(1.5f), Stop(MoveCue.Landed)]),
-        new("release", "run, jump, let go of forward at the top", [Go(), JumpAfter(1.5f), Stop(MoveCue.Apex)]),
-        new("releaseearly", "run, jump, let go of forward just after leaving the ground", [Go(), JumpAfter(1.5f), Stop(MoveCue.Airborne, 0.05f)]),
-        new("late", "a standing jump, forward pressed at the top", [JumpAfter(0.3f), new(MoveCue.Apex, 0f, Move: true), Stop(MoveCue.Landed)]),
-        new("lateearly", "a standing jump, forward pressed just after leaving the ground", [JumpAfter(0.3f), new(MoveCue.Airborne, 0.05f, Move: true), Stop(MoveCue.Landed)]),
-        new("reverse", "run, jump, turn back at the top, hold forward", [Go(), JumpAfter(1.5f), new(MoveCue.Apex, 0f, Turn: 180f), Stop(MoveCue.Landed)]),
-        new("reverseearly", "run, jump, turn back just after leaving the ground", [Go(), JumpAfter(1.5f), new(MoveCue.Airborne, 0.05f, Turn: 180f), Stop(MoveCue.Landed)]),
-        new("side", "run, jump, turn a quarter left at the top, hold forward", [Go(), JumpAfter(1.5f), new(MoveCue.Apex, 0f, Turn: 90f), Stop(MoveCue.Landed)]),
-        new("sideearly", "run, jump, turn a quarter left just after leaving the ground", [Go(), JumpAfter(1.5f), new(MoveCue.Airborne, 0.05f, Turn: 90f), Stop(MoveCue.Landed)]),
-        new("twice", "run, jump, turn back at the top, then forward again 0.1 s later: does a second change count", [Go(), JumpAfter(1.5f), new(MoveCue.Apex, 0f, Turn: 180f), new(MoveCue.Start, 0.1f, Turn: 0f), Stop(MoveCue.Landed)]),
-        new("chain", "run, jump, jump again the moment it lands, hold forward", [Go(), JumpAfter(1.5f), new(MoveCue.Landed, 0f, Jump: true), Stop(MoveCue.Landed)]),
-        new("short", "run 0.3 s, jump, hold forward: a short run-up", [Go(), JumpAfter(0.3f), Stop(MoveCue.Landed)]),
-    ];
+    public static readonly MoveTest[] All = Build();
+
+    private static MoveTest[] Build()
+    {
+        var tests = new System.Collections.Generic.List<MoveTest>
+        {
+            new("accel", "run 2 s from standing, then let go: speed up and slow down", [Go(), Stop(after: 2f)]),
+            new("walk", "walk 2 s from standing, then let go", [new(MoveCue.Start, 0.3f, Move: true, Walk: true), Stop(after: 2f)]),
+            new("turn90", "run, turn a quarter left, run on, stop: the turn rate and the curve", [Go(), new(MoveCue.Start, 1.5f, Turn: 90f), Stop(after: 1.5f)]),
+            new("turn180", "run, turn back, run on, stop", [Go(), new(MoveCue.Start, 1.5f, Turn: 180f), Stop(after: 1.5f)]),
+            new("hop", "a standing jump, nothing held", [JumpAfter(0.3f)]),
+            new("runjump", "run 1.5 s, jump, hold forward to the landing", [Go(), JumpAfter(1.5f), Stop(MoveCue.Landed)]),
+            new("walkjump", "walk 1.5 s, jump, hold to the landing", [new(MoveCue.Start, 0.3f, Move: true, Walk: true), JumpAfter(1.5f), Stop(MoveCue.Landed)]),
+            new("chain", "run, jump, jump again the moment it lands, hold forward", [Go(), JumpAfter(1.5f), new(MoveCue.Landed, 0f, Jump: true), Stop(MoveCue.Landed)], Room: 20f),
+        };
+        // What a change of input does at each moment of a running jump: in the crouch, just after lift-off, at the top, past it.
+        var moments = new (string Name, MoveCue Cue, float After)[]
+        {
+            ("c03", MoveCue.Start, 0.03f), ("c06", MoveCue.Start, 0.06f), ("l05", MoveCue.LiftOff, 0.05f), ("a00", MoveCue.Apex, 0f), ("a15", MoveCue.Apex, 0.15f),
+        };
+        foreach (var (name, cue, after) in moments)
+        {
+            tests.Add(new($"release-{name}", $"run, jump, let go of forward ({name})", [Go(), JumpAfter(1.5f), new(cue, after, Move: false)]));
+            tests.Add(new($"side-{name}", $"run, jump, turn a quarter left ({name}), hold to the landing", [Go(), JumpAfter(1.5f), new(cue, after, Turn: 90f), Stop(MoveCue.Landed)]));
+            tests.Add(new($"reverse-{name}", $"run, jump, turn back ({name}), hold to the landing", [Go(), JumpAfter(1.5f), new(cue, after, Turn: 180f), Stop(MoveCue.Landed)]));
+            tests.Add(new($"late-{name}", $"a standing jump, forward pressed ({name}), held to the landing", [JumpAfter(0.3f), new(cue, after, Move: true), Stop(MoveCue.Landed)]));
+        }
+        // Standing starts: forward leading Jump by a few frames' time.
+        foreach (var lead in new[] { 0f, 0.013f, 0.026f, 0.04f, 0.06f, 0.1f })
+            tests.Add(new($"lead-{lead * 1000:0}", $"from standing, forward then Jump {lead * 1000:0} ms later, held to the landing",
+                [new(MoveCue.Start, 0.3f, Move: true, Jump: lead == 0f), .. lead == 0f ? System.Array.Empty<MoveStep>() : [JumpAfter(lead)], Stop(MoveCue.Landed)]));
+        return tests.ToArray();
+    }
 }
