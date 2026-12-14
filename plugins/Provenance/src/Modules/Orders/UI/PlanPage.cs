@@ -655,6 +655,7 @@ internal sealed partial class PlanPage : Page
         ImGui.Dummy(new Vector2(0, 4 * s));
 
         var first = true;
+        var unlockOffered = new HashSet<uint>();
         foreach (var issue in issues.OrderByDescending(i => i.Blocking))
         {
             if (!first) ImGui.Dummy(new Vector2(0, 4 * s));
@@ -678,6 +679,12 @@ internal sealed partial class PlanPage : Page
                     }
                 }
                 using (Ui.F.Small.Push()) Ui.Wrapped(issue.Text, issue.Blocking ? Palette.Text : Palette.TextMuted, width - (issue.ItemId != 0 ? 38 * s : 0));
+                // A class this character hasn't unlocked: the guild trip can unlock it, on this click only.
+                if (issue.ClassJobId != 0 && Context.ClassUnlocker is { } unlocker && unlocker.CanUnlock(issue.ClassJobId) && unlockOffered.Add(issue.ClassJobId)
+                    && Ui.LinkButton(L($"Unlock {Core.Logic.Character.ClassJobs.Abbreviation(issue.ClassJobId)}"), Palette.Accent, FontAwesomeIcon.Unlock,
+                        L("Takes the class's first guild quests until its guild unlocks it."), $"##unlock{issue.ClassJobId}_{issue.ItemId}")
+                    && unlocker.Unlock(issue.ClassJobId) is { } refused)
+                    Services.Chat.PrintError("[Provenance] " + refused);
                 ImGui.EndGroup();
             });
         }

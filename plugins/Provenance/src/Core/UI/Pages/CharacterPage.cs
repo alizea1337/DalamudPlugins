@@ -133,6 +133,11 @@ internal sealed partial class CharacterPage : Page
         Grid(ClassJobs.Gatherers, 3, p);
         materia.Draw(p, Plans, Config);
 
+        if (Context.ClassUnlocker is { Shows: true } unlocker)
+        {
+            SectionTitle(L("Unlock classes"));
+            unlocker.Draw();
+        }
         if (catalog == null) return;
         DrawGuildQuests(p, catalog);
         var missingBooks = ClassJobs.Crafters.ToDictionary(job => job, job =>

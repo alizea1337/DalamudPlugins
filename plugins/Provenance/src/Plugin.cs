@@ -43,6 +43,7 @@ public sealed class Plugin : IDalamudPlugin
     internal Modules.GrandCompany.GrandCompanyModule GrandCompany { get; }
     internal Modules.Sightseeing.SightseeingModule Sightseeing { get; }
     internal Modules.Workbench.WorkbenchModule Workbench { get; }
+    internal Modules.Guilds.GuildsModule Guilds { get; }
     /// <summary>The order run (the commands start, pause and stop it).</summary>
     private RunEngine Runs => Orders.Runs;
     /// <summary>
@@ -126,6 +127,7 @@ public sealed class Plugin : IDalamudPlugin
         Sightseeing.Page.Embedded = true;
         Logbook.Page.Vistas = Sightseeing.Page;
         Workbench = new Modules.Workbench.WorkbenchModule(Context);
+        Guilds = new Modules.Guilds.GuildsModule(Context);
         // In the order they tick.
         Context.Add(Orders);
         Context.Add(Logbook);
@@ -137,6 +139,7 @@ public sealed class Plugin : IDalamudPlugin
         Context.Add(GrandCompany);
         Context.Add(Sightseeing);
         Context.Add(Workbench);
+        Context.Add(Guilds);
         // The Run page shows the order run's log between runs too: a note with nothing under way goes there.
         Activities.NotesWhenIdle = Runs;
         // Cutscenes: the game's own skip, triggered only while the delivery run waits out a hand-over or the allied

@@ -1,0 +1,415 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Provenance.Core;
+using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
+using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Quests;
+using Provenance.Core.Logic.Run;
+using Provenance.Core.Workers.Quests;
+using Provenance.Modules.Guilds.Game;
+using Provenance.Modules.Guilds.Logic;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Modules.Guilds.Run;
+
+/// <summary>
+/// Unlocks the crafting and gathering classes the player ticked, on their click only: one trip, a city at a time
+/// (<see cref="GuildUnlockPlan.Order"/>). Per class: travel to the intro quest's giver and take it on (the guild's own
+/// "join?" question is answered Yes, nothing else), accept "Way of the …" (<see cref="QuestAccept"/>: buttons clicked, only the
+/// offer with the quest's own title, nothing while the game has scene tasks), then the core's step engine
+/// (<see cref="QuestStepper"/>) plays it to the guildmaster, until the class reads unlocked (its level above 0): the quest stays
+/// in the journal, gear isn't touched. A class that can't be done is skipped with its reason and the trip goes on; every
+/// phase is bounded, and anything the run doesn't know stops it to ask. Framework thread.
+/// </summary>
+internal sealed unsafe class GuildRun : IActivity
+{
+    private enum Phase { Travel, Accept, Play }
+
+    /// <summary>One class at most, from setting out to the unlock.</summary>
+    private static readonly TimeSpan ClassLimit = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan TravelLimit = TimeSpan.FromMinutes(6);
+    private const int MaxGiverTrips = 2;
+    /// <summary>How far the character may move while accepting before the run takes it as the player's (yalms, flat).</summary>
+    private const float MovedAway = 3f;
+
+    private static readonly string[] InTheWayOfAccept =
+        { "Request", "TelepotTown", "Shop", "ShopExchangeItem", "ShopExchangeCurrency", "InclusionShop", "RecipeNote", "Trade" };
+
+    private readonly CoreContext core;
+    private readonly QuestStepper stepper;
+    private readonly QuestTravel travel = new();
+    private readonly Queue<uint> todo = new();
+    private readonly List<uint> unlocked = new();
+    private readonly List<(uint Job, string Why)> skipped = new();
+    private GuildQuestPair? current;
+    /// <summary>The quest worked on now: the intro, then "Way of the …".</summary>
+    private uint quest;
+    private QuestAccept? accept;
+    private Phase phase;
+    private DateTime classDeadline, travelUntil, waitUntil, settleUntil;
+    private int giverTrips, yesAnswers;
+    /// <summary>The guild's own question is answered this many times at most per class, then the class is skipped.</summary>
+    private const int MaxYes = 3;
+    private Vector3? anchor;
+    private ulong character;
+    private StepperState lastState;
+
+    public GuildRun(CoreContext core)
+    {
+        this.core = core;
+        stepper = new QuestStepper(core, (text, problem) =>
+        {
+            Note((problem ? "[!] " : "") + text);
+            if (problem) Services.Chat.PrintError("[Provenance] " + text);
+        });
+    }
+
+    public string Name => "guilds";
+    public string BusyMessage => L("Stop the class unlocking first.");
+    public bool Active => current != null;
+    public bool Working => Active;
+    public bool Paused => false;
+    public string Status { get; private set; } = "";
+    public string? StatusLine => Active ? Status : null;
+    public bool SkipCutscenesNow => Active && phase == Phase.Play && stepper.SkipCutscenesNow;
+    /// <summary>The last trip ended on a problem.</summary>
+    public bool Failed { get; private set; }
+    /// <summary>When the last trip ended (its summary shows on the Character page for a while).</summary>
+    public DateTime EndedAt { get; private set; }
+
+    /// <summary>Starts a trip for the ticked classes; the reason it can't start, or null.</summary>
+    public string? Start(IReadOnlyList<uint> jobs)
+    {
+        if (core.Activities.Blocker(this) is { } busy) return busy;
+        if (OtherPlugins.StartBlocker(RunWork.None, lookFirst: true) is { } conflict) return conflict;
+        if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.Objects.LocalPlayer == null) return L("Log in first.");
+        if (GameState.InDuty || QuestSteps.InCombat || Navigator.Busy || GameState.ItemUseBlocker() != ItemBusy.None) return L("Wait until you can travel freely.");
+        var offer = GuildUnlockPlan.Offer(GuildState.Read());
+        var go = jobs.Where(j => offer.Any(e => e.Job == j && e.Why == null)).ToList();
+        if (go.Count == 0) return L("None of the ticked classes can be unlocked now.");
+        todo.Clear();
+        unlocked.Clear();
+        skipped.Clear();
+        foreach (var job in GuildUnlockPlan.Order(go, GuildUnlockPlan.CityOf(Services.ClientState.TerritoryType))) todo.Enqueue(job);
+        character = Services.PlayerState.ContentId;
+        Failed = false;
+        var security = core.Config.Security;
+        Travel.AdvancedUnstuck = security.AdvancedUnstuck;
+        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(security.StuckSeconds, 3, 30));
+        Note($"start: {string.Join(", ", todo)}");
+        NextClass(DateTime.UtcNow);
+        return null;
+    }
+
+    public void Tick()
+    {
+        if (current is not { } guild) return;
+        var now = DateTime.UtcNow;
+        if (!Services.ClientState.IsLoggedIn || Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != character)
+        {
+            Stop(L("The character changed or logged out."), true);
+            return;
+        }
+        if (!Services.PlayerState.IsLoaded || Services.Objects.LocalPlayer == null) return;
+        if (GuildState.Unlocked(guild.Job))
+        {
+            Note($"class {guild.Job} unlocked");
+            unlocked.Add(guild.Job);
+            NextClass(now);
+            return;
+        }
+        if (now >= classDeadline) { Skip(L("it took more than 10 minutes"), now); return; }
+        if (GameState.InDuty) { Stop(L("You entered a duty, so the class unlocking stopped."), true); return; }
+        if (Services.Objects.LocalPlayer is { IsDead: true }) { Stop(L("You were knocked out, so the class unlocking stopped."), true); return; }
+        if (phase is Phase.Travel or Phase.Accept && QuestSteps.InCombat) { Stop(L("You were attacked, so the class unlocking stopped."), true); return; }
+        if (phase == Phase.Accept)
+        {
+            if (QuestSteps.Occupied || QuestSteps.InCutscene || QuestSteps.Loading) anchor = null;
+            else if (anchor == null) anchor = Services.Objects.LocalPlayer?.Position;
+            else if (Moved()) { Stop(L("You moved, so the class unlocking stopped."), true); return; }
+        }
+        switch (phase)
+        {
+            case Phase.Travel: TickTravel(now); break;
+            case Phase.Accept: TickAccept(now); break;
+            case Phase.Play: TickPlay(now); break;
+        }
+    }
+
+    /// <summary>On to the next ticked class, or the end of the trip with what was unlocked and what was skipped.</summary>
+    private void NextClass(DateTime now)
+    {
+        stepper.Stop();
+        travel.Cancel();
+        accept = null;
+        anchor = null;
+        while (todo.Count > 0)
+        {
+            var job = todo.Dequeue();
+            if (GuildUnlockPlan.For(job) is not { } guild || GuildState.Unlocked(job)) continue;
+            current = guild;
+            classDeadline = now + ClassLimit;
+            giverTrips = 0;
+            lastState = StepperState.Idle;
+            Note($"class {job}: intro {guild.IntroQuest} {(Completed(guild.IntroQuest) ? "done" : "to do")}, way {guild.WayQuest} {(QuestSteps.Accepted(guild.WayQuest) ? "accepted" : "to do")}");
+            yesAnswers = 0;
+            if (QuestSteps.Accepted(guild.WayQuest) && QuestSteps.AcceptJob(guild.WayQuest) is var acceptedAs and not 0 && acceptedAs != GameState.CurrentJob)
+            {
+                // Played on, the step engine would change to the class it was taken on as: gear stays the player's.
+                current = guild;
+                Skip(L($"its quest was taken on as {ClassJobs.Abbreviation(acceptedAs)}: change to that class, then press the button again"), now);
+                return;
+            }
+            if (QuestSteps.Accepted(guild.WayQuest)) BeginPlay();
+            else ToTravel(Completed(guild.IntroQuest) ? guild.WayQuest : guild.IntroQuest, now);
+            if (current != null) return;
+        }
+        current = null;
+        Finish();
+    }
+
+    /// <summary>What this trip unlocked and what it skipped, with why.</summary>
+    private string Summary()
+    {
+        var done = unlocked.Count == 0 ? "" : L($"Unlocked: {string.Join(", ", unlocked.Select(ClassJobs.Abbreviation))}.");
+        var left = skipped.Count == 0 ? "" : L($"Not unlocked: {string.Join("; ", skipped.Select(s => $"{ClassJobs.Abbreviation(s.Job)} ({s.Why})"))}.");
+        return string.Join(" ", new[] { done, left }.Where(t => t.Length > 0));
+    }
+
+    private void Finish()
+    {
+        Status = Summary();
+        if (Status.Length == 0) Status = L("Nothing was unlocked.");
+        Failed = skipped.Count > 0;
+        EndedAt = DateTime.UtcNow;
+        Note($"end: {Status}");
+        if (Failed) Services.Chat.PrintError("[Provenance] " + Status);
+        else Echo.Print(Status);
+    }
+
+    /// <summary>Gives up on the class under way and goes on with the next.</summary>
+    private void Skip(string why, DateTime now)
+    {
+        if (current is { } guild)
+        {
+            Note($"[!] class {guild.Job} skipped: {why}");
+            skipped.Add((guild.Job, why));
+        }
+        NextClass(now);
+    }
+
+    private void ToTravel(uint questId, DateTime now)
+    {
+        if (questId != quest) giverTrips = 0;
+        quest = questId;
+        phase = Phase.Travel;
+        travelUntil = now + TravelLimit;
+        travel.Cancel();
+        if (Giver(questId) is not { } giver) { Skip(L("couldn't tell where its quest starts"), now); return; }
+        travel.OnFoot = travel.NoFly = travel.KeepMount = false;
+        travel.GoTo(NpcName(giver.Npc), giver.Territory, giver.At, StepRules.TalkWithin, null, knownHeight: true, giver: giver.Npc);
+        Status = L($"On the way to the {ClassJobs.Abbreviation(current!.Job)} guild");
+        Note($"quest {questId}: to giver {giver.Npc} in {giver.Territory}");
+    }
+
+    private static (uint Npc, uint Territory, Vector3 At)? Giver(uint questId)
+    {
+        var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(questId);
+        if (row?.IssuerLocation.ValueNullable is not { } at || at.Territory.RowId == 0 || at.X == 0 && at.Y == 0 && at.Z == 0) return null;
+        return (row.Value.IssuerStart.RowId, at.Territory.RowId, new Vector3(at.X, at.Y, at.Z));
+    }
+
+    private void TickTravel(DateTime now)
+    {
+        if (QuestSteps.InCutscene || QuestSteps.Loading) return;
+        if (now >= travelUntil) { Skip(L("the trip to its guild took too long"), now); return; }
+        travel.Tick();
+        Status = travel.Status;
+        if (!travel.Done) return;
+        if (travel.Current != QuestTravel.State.Arrived)
+        {
+            Skip(L($"couldn't reach its guild ({travel.Failure ?? L("the trip failed")})"), now);
+            return;
+        }
+        Note($"quest {quest}: at the giver");
+        phase = Phase.Accept;
+        anchor = Services.Objects.LocalPlayer?.Position;
+        if (accept == null) accept = new QuestAccept(QuestName(quest), now);
+        else accept.Arrived(now);
+    }
+
+    private bool Moved()
+    {
+        if (anchor is not { } from || Services.Objects.LocalPlayer?.Position is not { } at) return false;
+        return new Vector2(at.X - from.X, at.Z - from.Z).Length() > MovedAway;
+    }
+
+    private static string? OtherWindow()
+    {
+        foreach (var name in InTheWayOfAccept)
+            if (Interact.IsOpen(name)) return name;
+        return null;
+    }
+
+    private static string Clean(string text) => StepRules.Normal(new string(text.Where(c => c is < '' or > '').ToArray()).Trim());
+
+    private void TickAccept(DateTime now)
+    {
+        if (now < waitUntil) return;
+        var guild = current!;
+        var script = QuestSteps.Script(quest);
+        // The intro is taken on at one talk with the guild's own question; only a question from its own texts is answered.
+        if (quest == guild.IntroQuest && QuestSteps.Question() is { } question && !Scene.Busy && script != null
+            && GuildUnlockPlan.OwnPrompt(script.MenuPrompts, question))
+        {
+            if (++yesAnswers > MaxYes) { Skip(L("the guild kept asking its question"), now); return; }
+            if (QuestSteps.Yes()) Note($"quest {quest}: answered Yes to its own question ({yesAnswers} of {MaxYes})");
+            waitUntil = now.AddSeconds(1);
+            return;
+        }
+        var offerOpen = Interact.Ready("JournalAccept") != null;
+        var ownResult = script != null && QuestSteps.ResultFor(script, out _) == QuestSteps.ResultOwner.This;
+        var other = OtherWindow() ?? (Interact.IsOpen("JournalResult") && !ownResult ? "JournalResult" : null);
+        var view = new AcceptView(QuestSteps.Accepted(quest), Scene.Busy, QuestSteps.Busy,
+            offerOpen ? Clean(QuestSteps.OfferTitle() ?? "") : null, QuestSteps.Question() != null, QuestSteps.Menu()?.Entries,
+            Interact.IsOpen("Talk"), AcceptEnabled: !offerOpen || QuestSteps.AcceptEnabled(), OtherWindow: other,
+            Completed: Completed(quest), OwnResult: ownResult, CanComplete: ownResult && QuestSteps.CanComplete(),
+            Rewards: ownResult ? QuestSteps.RewardOptions() : null, ExpectsChoice: script is { OptionalRewards.Count: > 0 });
+        var d = accept!.Next(view, now);
+        Status = L($"Taking on the {ClassJobs.Abbreviation(guild.Job)} guild's quest");
+        switch (d.Step)
+        {
+            case AcceptStep.Done:
+                Note($"quest {quest}: accepted (completed {view.Completed})");
+                if (quest == guild.IntroQuest)
+                {
+                    accept = null;
+                    if (Completed(guild.IntroQuest) || QuestSteps.Accepted(guild.IntroQuest)) ToTravel(guild.WayQuest, now);
+                    else Skip(L("its first quest couldn't be taken on"), now);
+                }
+                else BeginPlay();
+                return;
+            case AcceptStep.Wait: waitUntil = now.AddSeconds(0.3); return;
+            case AcceptStep.SkipTalk: Interact.SkipTalk(); waitUntil = now.AddSeconds(0.3); return;
+            case AcceptStep.Pick:
+                if (QuestSteps.Menu() is { } menu && d.Entry < menu.Entries.Count) { Note($"menu entry {d.Entry} of {menu.Entries.Count}"); menu.Select(d.Entry); }
+                waitUntil = now.AddSeconds(1);
+                return;
+            case AcceptStep.Accept:
+                if (QuestSteps.Accept()) { accept.Pressed(now); Note($"quest {quest}: accept pressed"); }
+                waitUntil = now.AddSeconds(1);
+                return;
+            case AcceptStep.Complete:
+                if (QuestSteps.PressComplete()) { accept.Completing(now); Note($"quest {quest}: Complete pressed"); }
+                waitUntil = now.AddSeconds(1);
+                return;
+            case AcceptStep.PickReward:
+                if (d.Reward is { } reward && QuestSteps.PickReward(reward)) { accept.Picked(reward, now); Note($"quest {quest}: reward slot {reward.Slot}"); }
+                waitUntil = now.AddSeconds(1);
+                return;
+            case AcceptStep.Decline:
+                if (QuestSteps.Decline()) Note($"quest {quest}: another quest offered, declined");
+                waitUntil = now.AddSeconds(1);
+                return;
+            case AcceptStep.Ask:
+                // A window or question the run doesn't answer, or the giver's refusal (the level 10 class quest not done:
+                // the talks run out): this class is the player's, the trip goes on.
+                Note($"[!] quest {quest}: {d.Reason}");
+                Skip(L("its quest couldn't be taken on (a requirement not met, or a window Provenance doesn't answer)"), now);
+                return;
+        }
+
+        var start = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(quest);
+        var npcId = start?.IssuerStart.RowId ?? 0;
+        var territory = start?.IssuerLocation.ValueNullable?.Territory.RowId ?? 0;
+        var npc = QuestTravel.GiverNpc(territory, npcId);
+        var action = QuestTravel.ActionAtGiver(npc);
+        if (npc == null || action == GiverAction.Approach)
+        {
+            if (++giverTrips > MaxGiverTrips) { Skip(L("couldn't get to its quest giver"), now); return; }
+            ToTravel(quest, now);
+            return;
+        }
+        if (action == GiverAction.Dismount) { QuestSteps.GetOff(); waitUntil = now.AddSeconds(1.5); return; }
+        if (Interact.Refusal(npc) is { } refused) { Skip(L($"its quest giver couldn't be talked to ({refused})"), now); return; }
+        if (!Interact.TryStart(npc).HasValue) { waitUntil = now.AddSeconds(0.5); return; }
+        accept.Talked();
+        Note($"quest {quest}: talk to {npcId}, try {accept.Talks} of {QuestAccept.MaxTalks}");
+        waitUntil = now.AddSeconds(1.5);
+    }
+
+    private void BeginPlay()
+    {
+        phase = Phase.Play;
+        quest = current!.WayQuest;
+        lastState = StepperState.Idle;
+        settleUntil = default;
+        // Cutscenes are skipped; the run ends at the unlock, before the quest asks for the tool to be put on.
+        stepper.Begin(quest, new StepOptions(PauseForCutscenes: false, LeaveOutSay: false, core.Config.Combat.ClassJob));
+    }
+
+    private void TickPlay(DateTime now)
+    {
+        if (now < waitUntil) return;
+        stepper.Tick();
+        if (stepper.TakeNotice() is { } notice) Echo.Print(notice);
+        var state = stepper.State;
+        if (state != lastState)
+        {
+            Note($"steps: {lastState} -> {state}, {stepper.Status}");
+            lastState = state;
+        }
+        switch (state)
+        {
+            case StepperState.Working:
+                Status = stepper.Status;
+                return;
+            case StepperState.Done or StepperState.WaitingForUser:
+                // The class reads unlocked at the top of the next frame; played this far without that, it's the player's.
+                if (settleUntil == default) { settleUntil = now.AddSeconds(2); return; }
+                if (now < settleUntil) return;
+                Note($"[!] steps ended {state} without the unlock: {stepper.Problem}");
+                Skip(L($"“{QuestName(quest)}” went as far as Provenance can take it without unlocking the class: finish it yourself"), now);
+                return;
+            default:
+                Note($"[!] steps ended {state}: {stepper.Problem}");
+                Skip(L("its quest couldn't go on"), now);
+                return;
+        }
+    }
+
+    private static bool Completed(uint row)
+        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(row) is { } q && Services.Unlocks.IsQuestCompleted(q);
+
+    private static string QuestName(uint row)
+        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(row)?.Name.ExtractText() ?? "";
+
+    private static string NpcName(uint npc)
+    {
+        var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ENpcResident>().GetRowOrDefault(npc)?.Singular.ExtractText() ?? "";
+        return name.Length == 0 ? L("the quest giver") : char.ToUpperInvariant(name[0]) + name[1..];
+    }
+
+    public void Stop(string? reason = null, bool problem = false, bool now = false)
+    {
+        if (!Active) return;
+        stepper.Stop();
+        travel.Cancel();
+        current = null;
+        todo.Clear();
+        anchor = null;
+        accept = null;
+        Status = string.Join(" ", new[] { reason ?? L("Stopped."), Summary() }.Where(t => t.Length > 0));
+        Failed = problem;
+        EndedAt = DateTime.UtcNow;
+        Note($"stopped: {Status}");
+        if (problem) Services.Chat.PrintError("[Provenance] " + Status);
+    }
+
+    public void Unload() => Stop();
+
+    public void Note(string text) => DebugLog.Write(Name, text);
+}

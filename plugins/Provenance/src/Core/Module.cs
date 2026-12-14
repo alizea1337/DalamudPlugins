@@ -16,6 +16,25 @@ internal interface IClassExperience
 internal sealed record ExperienceActivity(string Description, Page Page, bool Daily);
 
 /// <summary>
+/// Unlocks crafting and gathering classes the character hasn't unlocked yet (a module's trip to the guilds): the Character
+/// page shows its part, an order's "hasn't unlocked" issue offers it. Only ever started by the player's click. Framework thread.
+/// </summary>
+internal interface IClassUnlocker
+{
+    /// <summary>It has something to show on the Character page (a class not yet unlocked, or a trip under way or just ended).</summary>
+    bool Shows { get; }
+
+    /// <summary>Its rows on the Character page, under the page's heading.</summary>
+    void Draw();
+
+    /// <summary>A trip can unlock this class now.</summary>
+    bool CanUnlock(uint job);
+
+    /// <summary>Starts a trip for one class (the readiness issue's offer); why it can't, or null.</summary>
+    string? Unlock(uint job);
+}
+
+/// <summary>
 /// One of Provenance's activity modules as the core sees it: the order run, Cosmic Exploration, the custom
 /// deliveries, the allied societies. The core knows no module by name; a module plugs into the core's connection
 /// points through this, and only <c>Plugin.cs</c> lists the modules (<see cref="CoreContext.Add"/>, in the order

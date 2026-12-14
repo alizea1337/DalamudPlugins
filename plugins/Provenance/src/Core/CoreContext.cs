@@ -23,6 +23,9 @@ internal sealed class CoreContext
     private readonly List<IClassExperience> experienceSources = new();
     internal IReadOnlyList<IClassExperience> ExperienceSources => experienceSources;
 
+    /// <summary>The module that unlocks crafting and gathering classes, if one is added.</summary>
+    internal IClassUnlocker? ClassUnlocker { get; private set; }
+
     private readonly List<IFrameObserver> observers = new();
     private readonly List<IReportSection> reportSections = new();
     private readonly List<ICompactView> compactViews = new();
@@ -116,6 +119,7 @@ internal sealed class CoreContext
     {
         Activities.Add(module.Activity);
         if (module is IClassExperience experience) experienceSources.Add(experience);
+        if (module is IClassUnlocker unlocker) ClassUnlocker = unlocker;
         if (module.Observer is { } observer) observers.Add(observer);
         if (module.ReportSection is { } section) reportSections.Add(section);
         if (module.CompactView is { } compact) compactViews.Add(compact);
