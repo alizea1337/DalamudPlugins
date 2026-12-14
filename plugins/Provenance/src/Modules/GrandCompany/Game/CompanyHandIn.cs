@@ -159,6 +159,12 @@ internal sealed unsafe partial class CompanyOfficer
                     verifyWait = "a hand-in window is still open";
                     return;
                 }
+                // The officer can show the list again in a new window after a hand-in; with the same officer it's still ours.
+                if (Interact.Ready(BoardWindow) is var shown && shown != null && shown->Id != boardId && WithOfficer())
+                {
+                    DebugLog.Write("gc-supply", $"the delivery list came back as window {shown->Id} (was {boardId}); reading that one");
+                    boardId = shown->Id;
+                }
                 var day = ReadBoard();
                 if (day == null)
                 {
