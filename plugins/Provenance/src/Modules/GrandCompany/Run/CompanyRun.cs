@@ -109,6 +109,11 @@ internal sealed class CompanyRun : IActivity
     {
         var saved = CompanyDay.Recall(core.Config.GrandCompany.OfficerVisits, character, company, GameState.ServerTime());
         if (saved == null) return false;
+        if (!saved.SealsUnchanged(CompanyMissions.SealBalance()?.Held))
+        {
+            DebugLog.Write(Key, "today's list from the last visit, but the seals changed since: reading the officer's list first");
+            return false;
+        }
         var fromMemory = new CompanyPlan(saved, selection, CompanyMissions.Progress);
         var decision = fromMemory.Next(saved, CompanyOfficer.Stock, false, CompanyOfficer.SealBonus(), CompanyMissions.SealRoom());
         // Some items may be ready already; the visit waits until every missing one is prepared, so it's made once.
@@ -196,7 +201,7 @@ internal sealed class CompanyRun : IActivity
                 {
                     plan!.Confirm(receipt.Request.JobId);
                     LastReceipt = receipt;
-                    remember(receipt.Day);
+                    remember(receipt.Day with { HeldSeals = CompanyMissions.SealBalance()?.Held });
                     Note($"Hand-in confirmed: job {receipt.Request.JobId}, item {receipt.Request.ItemId} x{receipt.Request.Quantity}, "
                         + $"HQ {receipt.HighQuality}, seal gain {receipt.Seals?.ToString() ?? "unconfirmed"}.");
                     Delivered++;
@@ -258,7 +263,7 @@ internal sealed class CompanyRun : IActivity
             Finish(L("The officer's list changed. Start again to read today's requests."), true);
             return;
         }
-        remember(live);
+        remember(live with { HeldSeals = CompanyMissions.SealBalance()?.Held });
         plan ??= new CompanyPlan(live, selection, CompanyMissions.Progress);
         var skipped = plan.CappedJobs.Count;
         var decision = plan.Next(live, CompanyOfficer.Stock, prepared, CompanyOfficer.SealBonus(), CompanyMissions.SealRoom());

@@ -8,8 +8,15 @@ namespace Provenance.Modules.GrandCompany.Logic;
 public sealed record CompanyRequest(uint JobId, uint ItemId, int Quantity, bool Bonus, int Seals, int Experience);
 
 /// <summary>The personnel officer's outstanding requests, valid until the next company allowance.</summary>
-public sealed record CompanyDay(byte Company, DateTimeOffset Reset, IReadOnlyList<CompanyRequest> Requests)
+/// <param name="HeldSeals">The company seals held when the list was saved (null: not known).</param>
+public sealed record CompanyDay(byte Company, DateTimeOffset Reset, IReadOnlyList<CompanyRequest> Requests, uint? HeldSeals = null)
 {
+    /// <summary>
+    /// Whether the seals are still what they were when the list was saved. A hand-in made by hand changes them (and so does
+    /// earning or spending seals elsewhere): then the saved list may hold a request already done, and the run reads the officer's first.
+    /// </summary>
+    internal bool SealsUnchanged(uint? held) => HeldSeals is { } saved && held == saved;
+
     internal bool Current(byte company, long serverTime)
         => company is >= 1 and <= 3 && company == Company && serverTime > 0
             && serverTime >= Reset.ToUnixTimeSeconds() - 86400 && serverTime < Reset.ToUnixTimeSeconds();

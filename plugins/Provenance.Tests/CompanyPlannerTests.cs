@@ -192,6 +192,20 @@ public class CompanyPlannerTests
     }
 
     [Fact]
+    public void A_saved_list_is_prepared_from_only_while_the_seals_are_as_when_it_was_saved()
+    {
+        // A hand-in made by hand (or seals earned or spent since) changes the seals: the run then reads the officer's list first.
+        const ulong character = ulong.MaxValue - 11;
+        var day = Day(Carpenter) with { Reset = DateTimeOffset.UnixEpoch.AddDays(2).AddHours(20), HeldSeals = 12_000 };
+        var restored = DalamudConfigJson.Reload(new Dictionary<ulong, CompanyDay> { [character] = day });
+        var visit = CompanyDay.Recall(restored, character, day.Company, day.Reset.ToUnixTimeSeconds() - 1)!;
+        Assert.True(visit.SealsUnchanged(12_000));
+        Assert.False(visit.SealsUnchanged(12_205));
+        Assert.False(visit.SealsUnchanged(null));
+        Assert.False((visit with { HeldSeals = null }).SealsUnchanged(12_000));
+    }
+
+    [Fact]
     public void Officer_visits_survive_the_Dalamud_config_round_trip()
     {
         const ulong character = ulong.MaxValue - 10;

@@ -65,7 +65,7 @@ internal sealed class GrandCompanyModule : IModule, IFrameObserver, IClassExperi
         if (who == 0 || !day.Current(CompanyMissions.CurrentCompany, GameState.ServerTime())) return;
         var visits = core.Config.GrandCompany.OfficerVisits ??= new();
         var last = CompanyDay.Recall(visits, who, day.Company, GameState.ServerTime());
-        if (last != null && last.Requests.SequenceEqual(day.Requests)) return;
+        if (last != null && last.Requests.SequenceEqual(day.Requests) && last.HeldSeals == day.HeldSeals) return;
         visits[who] = day;
         core.Config.Save();
         nextRead = default;
