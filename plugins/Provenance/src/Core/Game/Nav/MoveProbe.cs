@@ -40,6 +40,9 @@ internal sealed unsafe class MoveProbe
 
     public bool On => run != null;
 
+    /// <summary>A test running, being prepared, or queued (with the walk back between tests).</summary>
+    public bool Active => run != null || pending != null || queue.Count > 0 || homeWalkSince >= 0;
+
     public void Command(string what)
     {
         if (what is "" or "list")
@@ -64,6 +67,7 @@ internal sealed unsafe class MoveProbe
         }
         if (what == "stop")
         {
+            if (run == null && Active) Services.Chat.Print("[Provenance] Movement tests stopped.");
             queue.Clear();
             if (homeWalkSince >= 0) { Navigator.Stop(); homeWalkSince = -1; }
             if (pending != null) { if (walkTo != null) Navigator.Stop(); Abandon("stopped"); }
@@ -82,6 +86,9 @@ internal sealed unsafe class MoveProbe
         if (c[ConditionFlag.Mounted] || c[ConditionFlag.InFlight] || c[ConditionFlag.Swimming] || c[ConditionFlag.InCombat] || Navigator.Busy)
         {
             Services.Chat.PrintError("[Provenance] Movement tests run on foot, out of a fight, with no trip under way.");
+            // The rest of a queue would be refused the same way, one chat line a frame.
+            queue.Clear();
+            home = null;
             return;
         }
         pending = chosen;
@@ -235,7 +242,9 @@ internal sealed unsafe class MoveProbe
             Finish($"the drive stopped: {Navigator.DriveStopped}");
             return;
         }
-        if (order.Jump && !Navigator.Jump()) DebugLog.Write(Area, "  jump refused by the game");
+        // A refused jump never lifts off, so the steps waiting for the lift-off or the landing would hold forward to the
+        // test's time limit, far past the floor that was checked: the test ends here.
+        if (order.Jump && !Navigator.Jump()) Finish("the game refused the jump");
     }
 
     /// <summary>A frame of walking back to where the queue started; false once there (within 2 yalms) and the next test may start.</summary>

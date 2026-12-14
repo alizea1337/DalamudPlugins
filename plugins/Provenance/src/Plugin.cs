@@ -405,6 +405,7 @@ public sealed class Plugin : IDalamudPlugin
     private void StopCommand()
     {
         if (soak.On) { soak.Abort("/prov stop"); return; }
+        if (moveProbe.Active) { moveProbe.Command("stop"); return; }
         var walking = Navigator.Busy;
         if (walking) Navigator.Stop();
         // A trip from the Places page never runs alongside an activity; its own status there says it was stopped.

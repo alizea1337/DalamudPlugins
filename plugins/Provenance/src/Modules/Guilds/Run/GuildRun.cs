@@ -169,7 +169,8 @@ internal sealed unsafe class GuildRun : IActivity
             }
             if (QuestSteps.Accepted(guild.WayQuest)) BeginPlay();
             else ToTravel(Completed(guild.IntroQuest) ? guild.WayQuest : guild.IntroQuest, now);
-            if (current != null) return;
+            // A skip inside ToTravel has already gone on to the next class, or finished the trip.
+            return;
         }
         current = null;
         Finish();
@@ -388,8 +389,9 @@ internal sealed unsafe class GuildRun : IActivity
     {
         if (QuestSteps.Question() is not { } question || !GuildUnlockPlan.OwnPrompt(questions, question)) return false;
         if (Scene.Busy) { waitUntil = now.AddSeconds(0.3); return true; }
-        if (++yesAnswers > MaxYes) { Skip(L("the guild kept asking its question"), now); return true; }
-        if (QuestSteps.Yes()) Note($"quest {quest}: answered Yes to the guild's own question ({yesAnswers} of {MaxYes})");
+        if (yesAnswers >= MaxYes) { Skip(L("the guild kept asking its question"), now); return true; }
+        // Only a click that went through counts: the button can be not ready yet while the window fades in.
+        if (QuestSteps.Yes()) Note($"quest {quest}: answered Yes to the guild's own question ({++yesAnswers} of {MaxYes})");
         waitUntil = now.AddSeconds(1);
         return true;
     }
