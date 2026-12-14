@@ -22,6 +22,7 @@ internal sealed class HuntEngagement
     public bool LogTarget { get; private set; }
 
     public bool Defending { get; set; }
+    public HuntStep AfterFight { get; private set; } = HuntStep.Search;
 
     // Eligibility belongs to the selected enemy. An unrelated attacker, a lost target or a monster
     // someone else killed before our first strike tells us nothing about Hunting Log credit.
@@ -33,7 +34,7 @@ internal sealed class HuntEngagement
     {
         HuntStep.Search or HuntStep.Travel or HuntStep.Calm => true,
         HuntStep.Approach or HuntStep.Fight => !Defending || huntingLog && LogTarget,
-        HuntStep.Gear => postDrop,
+        HuntStep.Gear => postDrop || huntingLog,
         _ => false
     };
 
@@ -64,10 +65,13 @@ internal sealed class HuntEngagement
         return !Defending && !fighting && enemy == HuntEnemy.Mark ? HuntContact.Fight : HuntContact.Leave;
     }
 
-    public bool Select(ulong target, bool defend, DateTime now, bool eligible = false)
+    public bool Select(ulong target, bool defend, DateTime now, bool eligible = false, HuntStep? interrupted = null)
     {
         Defending = defend;
         if (target == Target) return false;
+        // A fight on the way out cancels travel. Restart the trip after the last attacker,
+        // even if we changed defenders before the interrupted fight ended.
+        if (interrupted is HuntStep.Gear or HuntStep.Travel) AfterFight = HuntStep.Gear;
         lostTarget = null;
         Target = target;
         LogTarget = eligible;
@@ -84,6 +88,7 @@ internal sealed class HuntEngagement
     public void Clear()
     {
         Target = 0;
+        AfterFight = HuntStep.Search;
         lostTarget = null;
         LogTarget = false;
         Defending = false;
@@ -103,8 +108,14 @@ internal sealed class HuntEngagement
     }
 
     public static bool MayStrike(bool needed, bool fighting, bool defending) => defending || needed && !fighting;
-    public static bool Defends(bool live, bool fighting, ulong target, ulong player, ulong buddy)
-        => live && fighting && (target == player || buddy != 0 && target == buddy);
+    public static bool NoTarget(ulong target) => target is 0 or 0xE000_0000;
+
+    public static bool Defends(bool live, bool fighting, ulong target, ulong player, ulong buddy, ulong castTarget = 0)
+    {
+        if (!live || !fighting) return false;
+        if (NoTarget(target)) target = castTarget;
+        return !NoTarget(target) && (target == player || target == buddy);
+    }
 }
 
 internal enum HuntLimit { Continue, Leave, Pause }

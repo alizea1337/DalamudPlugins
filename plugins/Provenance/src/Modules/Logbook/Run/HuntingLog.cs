@@ -93,6 +93,7 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
     /// <summary>Every target of the book's current rank that the job can hunt, one after another (the log moves on by itself).</summary>
     public string? PickAll(HuntingView view)
     {
+        if (Services.Condition[ConditionFlag.InCombat] || Scene.Busy) return L("Wait until you are free to act.");
         if (!LogbookCharacter.Ready || !books.Any(b => ReferenceEquals(b, view.Book)) || view.Rank == null)
             return L("Check the Hunting Log before setting out.");
         if (view.Job == 0) return L("Equip a suitable combat job or save a gearset for it.");
@@ -130,7 +131,8 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         if (picked?.Rank is not { } rank || target == null || area == null ||
             kills < 0 || kills >= target.Needed || !area.CanVisit)
             return L("Check the Hunting Log before setting out.");
-        if (Services.Condition[ConditionFlag.InCombat] || Scene.Busy) return L("Wait until you are free to act.");
+        if (Scene.Busy || Services.Condition[ConditionFlag.InCombat] &&
+            !HuntingPlan.CanDefendBetweenEntries(whole, picked.Job, GameState.CurrentJob)) return L("Wait until you are free to act.");
         if (hunt && (picked.Job == 0 || Job(picked.Book) != picked.Job ||
             !area.CanHunt(rank, GameState.JobLevel(picked.Job)))) return L("Check the combat job, level and gearset for this target.");
         return null;

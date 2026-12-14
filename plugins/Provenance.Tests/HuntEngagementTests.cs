@@ -25,6 +25,32 @@ public sealed class HuntEngagementTests
     }
 
     [Fact]
+    public void An_attack_at_handover_or_on_the_way_out_resumes_the_interrupted_trip()
+    {
+        var fight = new HuntEngagement();
+        Assert.False(fight.LookForAttacker(HuntStep.Gear, huntingLog: false, postDrop: false));
+        foreach (var step in new[] { HuntStep.Gear, HuntStep.Travel, HuntStep.Search })
+        {
+            Assert.True(fight.LookForAttacker(step, huntingLog: true, postDrop: false));
+            fight.Select(20, true, DateTime.UnixEpoch, interrupted: step);
+            Assert.Equal(step == HuntStep.Search ? HuntStep.Search : HuntStep.Gear, fight.AfterFight);
+            fight.Clear();
+            Assert.Equal(HuntStep.Search, fight.AfterFight);
+        }
+    }
+
+    [Fact]
+    public void A_cast_at_the_player_or_chocobo_can_confirm_aggro_in_a_target_gap_only()
+    {
+        Assert.True(HuntEngagement.Defends(true, true, 0, 100, 200, castTarget: 100));
+        Assert.True(HuntEngagement.Defends(true, true, 0xE000_0000, 100, 200, castTarget: 200));
+        Assert.False(HuntEngagement.Defends(true, true, 300, 100, 200, castTarget: 100));
+        Assert.False(HuntEngagement.Defends(true, false, 0, 100, 200, castTarget: 100));
+        Assert.False(HuntEngagement.Defends(false, true, 0, 100, 200, castTarget: 100));
+        Assert.False(HuntEngagement.Defends(true, true, 0, 0, 0));
+    }
+
+    [Fact]
     public void Two_unrelated_attackers_take_priority_even_after_the_mark_hits_back()
     {
         var fight = new HuntEngagement();

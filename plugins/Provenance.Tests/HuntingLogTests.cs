@@ -14,6 +14,15 @@ public sealed class HuntingLogTests
     private static readonly HuntingBook Company = new(9, "Twin Adder");
 
     [Fact]
+    public void Only_a_running_whole_log_on_the_equipped_job_can_handover_during_combat()
+    {
+        Assert.True(HuntingPlan.CanDefendBetweenEntries(true, 4, 4));
+        Assert.False(HuntingPlan.CanDefendBetweenEntries(false, 4, 4));
+        Assert.False(HuntingPlan.CanDefendBetweenEntries(true, 4, 22));
+        Assert.False(HuntingPlan.CanDefendBetweenEntries(true, 0, 0));
+    }
+
+    [Fact]
     public void An_unrelated_enemy_is_defence_only_and_FATE_enemies_are_excluded_even_when_attacking()
     {
         var area = new HuntingArea("Greentear", HuntingPlace.Field, 148, Level: 5);

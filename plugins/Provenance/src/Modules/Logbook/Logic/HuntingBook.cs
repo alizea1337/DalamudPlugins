@@ -139,6 +139,9 @@ internal sealed class HuntingCredit(int initial, int needed)
 /// <summary>What a whole-book hunt works through: each open target with the first area this job's level can hunt it in.</summary>
 internal static class HuntingPlan
 {
+    public static bool CanDefendBetweenEntries(bool whole, uint job, uint equipped)
+        => whole && job != 0 && job == equipped;
+
     /// <summary>The area to hunt the target in at this rank, or null when none (a dungeon, a FATE, too low, unknown).</summary>
     public static HuntingArea? Area(HuntingTarget target, int rank, int level) => target.Areas.FirstOrDefault(a => a.CanHunt(rank, level));
 

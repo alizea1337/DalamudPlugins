@@ -280,6 +280,14 @@ internal sealed unsafe class Hunter
             return;
         }
 
+        // Wait for a confirmed attacker or the end of combat before pulling another mark or preparing a trip.
+        // The Hunting Log's trip deadline still applies even when no eligible enemy appears.
+        if (logEnemy != null && step is Step.Gear or Step.Search && Services.Condition[ConditionFlag.InCombat])
+        {
+            Status = L("Waiting for the fight to be over");
+            return;
+        }
+
         switch (step)
         {
             case Step.Calm:
@@ -442,7 +450,8 @@ internal sealed unsafe class Hunter
     private bool Engage(IBattleNpc mob, bool defend)
     {
         var enemy = logEnemy?.Invoke(mob);
-        if (enemy == HuntEnemy.Excluded || !engagement.Select(mob.GameObjectId, defend, DateTime.UtcNow, enemy == HuntEnemy.Mark)) return false;
+        if (enemy == HuntEnemy.Excluded || !engagement.Select(mob.GameObjectId, defend, DateTime.UtcNow,
+            enemy == HuntEnemy.Mark, interrupted: defend && logEnemy != null ? step : null)) return false;
         if (defend) travel.Cancel();
         if (defend && logEnemy != null)
         {
@@ -464,7 +473,7 @@ internal sealed unsafe class Hunter
         {
             var contact = engagement.Contact(Combatant(mob).Live ? logEnemy(mob) : HuntEnemy.Excluded,
                 mob.StatusFlags.HasFlag(StatusFlags.InCombat), AttackingParty(mob, me.GameObjectId, CompanionId),
-                mob.TargetObjectId is 0 or 0xE0000000, struck, DateTime.UtcNow);
+                HuntEngagement.NoTarget(mob.TargetObjectId), struck, DateTime.UtcNow);
             if (contact == HuntContact.Fight && (engagement.Defending || struck ||
                 orders.Count > 0 && !Satisfied(Current) && OffensiveTarget(mob))) return true;
             Navigator.Stop();
@@ -564,11 +573,10 @@ internal sealed unsafe class Hunter
     private void AfterKill()
     {
         // A fight while waiting for calm after the last drop (something attacked): back to waiting, the quiet time anew.
-        LeaveTarget();
         if (orders.Count == 0) { AfterFight(); return; }
         if (Satisfied(Current)) { Complete(); return; }
-        if (pauseRequested) { PauseHere(); return; }
-        Go(Step.Search);
+        if (pauseRequested) { LeaveTarget(); PauseHere(); return; }
+        AfterFight();
     }
 
     /// <summary>
@@ -603,8 +611,9 @@ internal sealed unsafe class Hunter
     /// <summary>A fight is over or left: searching again, or after the last drop back to waiting for calm.</summary>
     private void AfterFight()
     {
+        var next = engagement.AfterFight;
         LeaveTarget();
-        if (orders.Count > 0) { Go(Step.Search); return; }
+        if (orders.Count > 0) { Go(next); return; }
         calm.Interrupted(DateTime.UtcNow);
         Go(Step.Calm);
     }
@@ -674,8 +683,13 @@ internal sealed unsafe class Hunter
     }
 
     private static ulong CompanionId => Services.Buddies.CompanionBuddy?.GameObject?.GameObjectId ?? 0;
-    private static bool AttackingParty(IBattleNpc mob, ulong player, ulong buddy)
-        => HuntEngagement.Defends(Combatant(mob).Live, mob.StatusFlags.HasFlag(StatusFlags.InCombat), mob.TargetObjectId, player, buddy);
+    private bool AttackingParty(IBattleNpc mob, ulong player, ulong buddy)
+    {
+        if (!Combatant(mob).Live || !mob.StatusFlags.HasFlag(StatusFlags.InCombat)) return false;
+        var target = mob.TargetObjectId;
+        var cast = logEnemy != null && HuntEngagement.NoTarget(target) && mob.IsCasting ? mob.CastTargetObjectId : 0;
+        return HuntEngagement.Defends(true, true, target, player, buddy, cast);
+    }
 
     private static HuntCombatant Combatant(IBattleNpc n)
         => new(n.BattleNpcKind == BattleNpcSubKind.Combatant, !n.IsDead && n.CurrentHp > 0, n.IsTargetable);
