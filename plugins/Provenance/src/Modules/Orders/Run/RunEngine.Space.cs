@@ -38,6 +38,7 @@ internal sealed partial class RunEngine
         var decision = Decide();
         if (decision.Mode != GatherMode.CraftForSpace)
         {
+            if (reelInSince != null) CancelSwitch();
             orderSpace.End(interrupted: true);
             return false;
         }
@@ -47,13 +48,11 @@ internal sealed partial class RunEngine
             Detail = Fish.Status;
             return true;
         }
-        if (!busy && !LandWorkInProgress && !Fish.UpkeepBusy && !Scene.Busy && !GameState.AreaLoads.Loading && !InDuty)
+        if (!busy && !LandWorkInProgress && !Fish.UpkeepBusy && !Scene.Busy && !GameState.AreaLoads.Loading && !InDuty
+            && TickBetweenWindows(decision, work: false))
         {
-            if (TickBetweenWindows(decision, work: false))
-            {
-                NextWindow = null;
-                return true;
-            }
+            NextWindow = null;
+            return true;
         }
         orderSpace.End(interrupted: true);
         return false;
@@ -61,12 +60,6 @@ internal sealed partial class RunEngine
 
     private static int StackLimit(uint id)
         => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(id) is { IsCollectable: false } row ? (int)row.StackSize : 0;
-
-    private static bool FitsExistingStack(uint id, int left)
-    {
-        var stack = new OrderStack(GameState.BagCount(id, false), 0, StackLimit(id));
-        return stack.Limit > 1 && stack.Room(false) >= left;
-    }
 
     // Called again just before each synthesis. The previous output might have used a new HQ stack.
     private bool MayCraftForSpace(RecipeInfo recipe)

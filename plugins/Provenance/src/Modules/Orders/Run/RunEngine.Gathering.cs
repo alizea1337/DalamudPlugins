@@ -354,15 +354,24 @@ internal sealed partial class RunEngine
     {
         var catalog = core.Plans.Catalog!;
         var now = GameState.ScheduleNow;
-        var spareSlot = orderSpace.Active && Core.Data.Stock.FreeSlots() > MinFreeSlots + 1;
-        // Targets neither worker can get don't hold the stage in gathering (their worker reports them).
-        var targets = workTargets.Select(t => new ScheduledTarget(t.ItemId,
-            t.Supply == Supply.Fish ? Supply.Fish : Timed(t) ? Supply.GatherTimed : Supply.Gather,
-            Reachable(t) ? WorkLeft(t) : 0, Timed(t) ? catalog.TimedMask(t.ItemId) : 0,
-            t.Supply == Supply.Fish ? FishWait(t.ItemId) : Timed(t) ? LandWait(t.ItemId, now) ?? TimeSpan.MaxValue : null,
-            spareSlot || orderSpace.Active && Timed(t) && FitsExistingStack(t.ItemId, WorkLeft(t))));
+        var free = orderSpace.Active ? Core.Data.Stock.FreeSlots() : 0;
         var allowed = !orderSpace.Active && Settings.CraftWhileWaiting && Crafter.HasReadyWork();
-        return Interleave.Decide(targets, now, TimeSpan.FromMinutes(Settings.TimedLeadMinutes), allowed, orderSpace.Active);
+        return Interleave.Decide(workTargets.Select(Schedule), now, TimeSpan.FromMinutes(Settings.TimedLeadMinutes), allowed, orderSpace.Active);
+
+        // Targets neither worker can get don't hold the stage in gathering (their worker reports them).
+        ScheduledTarget Schedule(GatherTarget t)
+        {
+            var id = t.ItemId;
+            var left = Reachable(t) ? WorkLeft(t) : 0;
+            var timed = Timed(t);
+            var fish = t.Supply == Supply.Fish;
+            var wait = fish ? FishWait(id) : timed ? LandWait(id, now) ?? TimeSpan.MaxValue : (TimeSpan?)null;
+            if (orderSpace.Active && fish && wait <= FishLead(id)) wait = TimeSpan.Zero;
+            var fits = orderSpace.Active && wait != null && left > 0
+                && OrderSpace.WindowFits(left, new(GameState.BagCount(id, false), 0, StackLimit(id)), free, MinFreeSlots);
+            return new(id, fish ? Supply.Fish : timed ? Supply.GatherTimed : Supply.Gather,
+                left, timed ? catalog.TimedMask(id) : 0, wait, fits);
+        }
     }
 
     /// <summary>The timed item still to gather whose window opens first among those <paramref name="counts"/> (open now: zero), for the gatherer's GP reserve; null when none.</summary>

@@ -71,6 +71,13 @@ internal sealed class OrderSpace
     // Room for an NQ and an HQ stack, plus one empty slot above the player's stop.
     public static bool NearLimit(int free, int reserve) => free - reserve is > 0 and <= 3;
 
+    public static bool WindowFits(int remaining, OrderStack held, int free, int reserve)
+    {
+        if (free <= reserve || remaining <= 0) return false;
+        if (held.Limit <= 1) return remaining < free - reserve;
+        return remaining <= held.Room(false) + (long)(free - reserve - 1) * held.Limit;
+    }
+
     public static bool NeedsSlot(GatherTarget target, int remaining, OrderStack held)
         => remaining > 0 && !Items.IsCrystal(target.ItemId) &&
             (target.Supply is Supply.Fish or Supply.Reduce || held.Limit <= 1 || remaining > held.Room(false));

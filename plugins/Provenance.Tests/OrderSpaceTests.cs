@@ -116,6 +116,18 @@ public class OrderSpaceTests
     }
 
     [Fact]
+    public void A_timed_window_must_fit_the_whole_target_above_the_stop()
+    {
+        Assert.False(OrderSpace.WindowFits(2, new(0, 0, 1), 4, 2));
+        Assert.False(OrderSpace.WindowFits(2, new(0, 0, 0), 4, 2));
+        Assert.True(OrderSpace.WindowFits(1, new(0, 0, 1), 4, 2));
+        Assert.False(OrderSpace.WindowFits(1, new(0, 0, 1), 3, 2));
+        Assert.True(OrderSpace.WindowFits(99, new(900, 0, 999), 3, 2));
+        Assert.False(OrderSpace.WindowFits(100, new(900, 0, 999), 3, 2));
+        Assert.False(OrderSpace.WindowFits(1000, new(0, 0, 999), 4, 2));
+    }
+
+    [Fact]
     public void A_timed_target_with_room_can_interrupt_a_batch_even_with_ordinary_gathering_left()
     {
         var lead = TimeSpan.FromMinutes(2);

@@ -287,7 +287,8 @@ It keeps gathering if ordinary materials fit in existing stacks. Fishing and aet
 can need extra slots for by-catch or collectables. When space is tight it looks for a
 ready recipe in the order that could free more slots than its output takes. It finishes the
 current node or catch, crafts a batch at a safe spot and goes back for the remaining materials.
-The batch counts towards the order, including any ingredients it used.
+The batch counts towards the order, including any ingredients it used. A timed node or fish still
+takes priority when the remaining amount fits above your limit.
 
 This works even with crafting during timed waits turned off. It leaves space for both normal and
 high-quality results. Leftover materials and mixed qualities can still take up slots. If there is
