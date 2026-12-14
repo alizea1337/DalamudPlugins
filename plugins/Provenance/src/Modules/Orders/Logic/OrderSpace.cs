@@ -1,7 +1,103 @@
+using System;
+using System.Collections.Generic;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
+
 namespace Provenance.Modules.Orders.Logic;
 
-internal static class OrderSpace
+internal readonly record struct OrderStack(int Total, int Hq, int Limit, int KeepHq = 0)
 {
+    public int Available => Total - Math.Min(Hq, KeepHq);
+
+    // Two partly filled stacks need not be compacted. Only bank slots for a quality used up entirely.
+    private int Emptied(int count, int used) => count > 0 && used == count ? 1 + (count - 1) / Limit : 0;
+    private int Freed(int used, int takeHq) => Emptied(Hq, takeHq) + Emptied(Total - Hq, used - takeHq);
+
+    public int Released(int used)
+    {
+        var nqFirst = Freed(used, Math.Max(0, used - (Total - Hq)));
+        var hqFirst = Freed(used, Math.Min(used, Available - (Total - Hq)));
+        return Math.Min(nqFirst, hqFirst);
+    }
+
+    public int Room(bool high) => (Limit - (high ? Hq : Total - Hq) % Limit) % Limit;
+}
+
+internal sealed class OrderSpace
+{
+    private int? attemptedAt;
+    private uint? selected;
+    private int left;
+
+    public bool Active => selected != null;
+
+    // Measure progress in gathered units, including those already spent on crafts. An unreachable
+    // crafting place or a deferred recipe must not send us straight back on the same trip.
+    public bool TryStart(IEnumerable<(RecipeInfo Recipe, int Left)> jobs, int free, int reserve, int gathered,
+        Func<uint, OrderStack> stack)
+    {
+        if (Active || !NearLimit(free, reserve) || gathered <= attemptedAt) return false;
+        var seen = new HashSet<uint>();
+        foreach (var (recipe, remaining) in jobs)
+        {
+            // A strict HQ job can precede a second job for the same recipe. Respect that split.
+            if (!seen.Add(recipe.RecipeId)) continue;
+            var count = Batch(recipe, remaining, free, reserve, stack);
+            if (count == 0) continue;
+            selected = recipe.RecipeId;
+            left = count;
+            attemptedAt = gathered;
+            return true;
+        }
+        return false;
+    }
+
+    public bool Allows(RecipeInfo recipe) => !Active || selected == recipe.RecipeId && left > 0;
+    public bool Confirmed(RecipeInfo recipe) => selected == recipe.RecipeId && left > 0 && --left == 0;
+    public void End() => selected = null;
+
     // Room for an NQ and an HQ stack, plus one empty slot above the player's stop.
     public static bool NearLimit(int free, int reserve) => free - reserve is > 0 and <= 3;
+
+    public static bool NeedsSlot(GatherTarget target, int remaining, OrderStack held)
+        => remaining > 0 && !Items.IsCrystal(target.ItemId) &&
+            (target.Supply is Supply.Fish or Supply.Reduce || held.Limit <= 1 || remaining > held.Room(false));
+
+    public static bool OutputFits(RecipeInfo recipe, OrderStack output, int free, int reserve)
+        => output.Limit > 1 && recipe.Yield > 0 && recipe.Yield <= output.Limit && free > reserve
+            && (free - reserve > 1 || output.Room(false) >= recipe.Yield && (!recipe.CanHq || output.Room(true) >= recipe.Yield));
+
+    /// <summary>Up to one stack of an already queued recipe. Only confirmed crafts count against the order.</summary>
+    public static int Batch(RecipeInfo recipe, int remaining, int free, int reserve, Func<uint, OrderStack> stack)
+    {
+        var output = stack(recipe.ItemId);
+        if (!OutputFits(recipe, output, free, reserve)) return 0;
+        var crafts = Math.Min(remaining, output.Limit / recipe.Yield);
+        foreach (var input in recipe.Ingredients)
+        {
+            var held = stack(input.ItemId);
+            if (input.Amount <= 0 || held.Limit <= 0) return 0;
+            crafts = Math.Min(crafts, held.Available / input.Amount);
+        }
+        if (crafts <= 0) return 0;
+
+        // Keep space for both qualities until the ingredients actually disappear. With just one
+        // slot to spend, stop before a split between HQ and NQ could start a second new stack.
+        var nq = output.Room(false) / recipe.Yield;
+        var hq = recipe.CanHq ? output.Room(true) / recipe.Yield : int.MaxValue;
+        var existing = Math.Min(crafts, Math.Min(nq, hq));
+        if (free - reserve == 2 && recipe.CanHq) crafts = Math.Min(crafts, nq + hq + 1);
+        if (free - reserve > 1 && crafts > existing && Released(crafts) > 1) return crafts;
+        return existing > 0 && Released(existing) > 0 ? existing : 0;
+
+        int Released(int count)
+        {
+            var released = 0;
+            foreach (var input in recipe.Ingredients)
+                if (!Items.IsCrystal(input.ItemId))
+                    released += stack(input.ItemId).Released(input.Amount * count);
+            return released;
+        }
+    }
 }
