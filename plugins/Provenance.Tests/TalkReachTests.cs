@@ -71,7 +71,7 @@ public class TalkTriesTests
         Assert.True(blind.NoSight);
 
         // Refused that way too: the steps follow as before, and no second click without the check.
-        t.Clicked(At(1.1), Antoinaut, Counter);
+        t.Clicked(At(1.1), Antoinaut, Counter, noSight: true);
         t.Seen(At(1.2), TalkTries.UnableFromHere);
         Assert.Equal(TalkMove.Step, t.Next(At(2.2), Antoinaut, Counter, stepRunning: false, clickBlind: true).Move);
     }
@@ -97,7 +97,7 @@ public class TalkTriesTests
         var blind = t.Next(At(1.5), Antoinaut, Counter, stepRunning: false, clickBlind: true);
         Assert.Equal(TalkMove.Click, blind.Move);
         Assert.True(blind.NoSight);
-        t.Clicked(At(1.5), Antoinaut, Counter);
+        t.Clicked(At(1.5), Antoinaut, Counter, noSight: true);
         t.NotTaken();
 
         // Only once for the target.
@@ -127,7 +127,7 @@ public class TalkTriesTests
         var t = new TalkTries();
         Refused(t, 0, Counter);
         Assert.True(t.Next(At(1.5), Antoinaut, Counter, stepRunning: false, clickBlind: true).NoSight);
-        t.Clicked(At(1.5), Antoinaut, Counter);
+        t.Clicked(At(1.5), Antoinaut, Counter, noSight: true);
         t.Seen(At(1.6), TalkTries.UnableFromHere);
 
         // Another target in between starts the tries afresh; back at the first one, no second click without the check.
@@ -140,6 +140,21 @@ public class TalkTriesTests
         // Much later it may be tried once more.
         Refused(t, 200, Counter + new Vector3(5, 0, 0));
         Assert.True(t.Next(At(201.5), Antoinaut, Counter + new Vector3(5, 0, 0), stepRunning: false, clickBlind: true).NoSight);
+    }
+
+    [Fact]
+    public void TheOneClickWithoutTheSightCheckIsUsedOnlyWhenItGoesOut()
+    {
+        var t = new TalkTries();
+        Refused(t, 0, Counter);
+        Assert.Equal(TalkMove.Wait, t.Next(At(0.5), Antoinaut, Counter, stepRunning: false, clickBlind: true).Move);
+        // The game is busy for a moment when the click is due: an ordinary click goes out, and the click without the check is kept.
+        var due = t.Next(At(1.5), Antoinaut, Counter, stepRunning: false, clickBlind: false);
+        Assert.Equal(TalkMove.Click, due.Move);
+        Assert.False(due.NoSight);
+        t.Clicked(At(1.5), Antoinaut, Counter);
+        t.Seen(At(1.6), TalkTries.UnableFromHere);
+        Assert.True(t.Next(At(3), Antoinaut, Counter, stepRunning: false, clickBlind: true).NoSight);
     }
 
     [Fact]

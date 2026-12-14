@@ -183,7 +183,6 @@ public sealed class TalkTries
         if (clickBlind && !mounted && !clickedMounted && sameSpot && !blindDue && BlindLeft(id, now)
             && (refused && LastRefusal == UnableFromHere || !refused && notTaken))
         {
-            lastBlind = (id, now);
             blindDue = true;
             refused = false;
         }
@@ -212,8 +211,8 @@ public sealed class TalkTries
         return new TalkDecision(TalkMove.Step, StepWithin[steps++], OtherSide: otherSide);
     }
 
-    /// <summary>A click went out (to <paramref name="id"/>, from <paramref name="me"/>, on the mount or not).</summary>
-    public void Clicked(DateTime now, ulong id, Vector3 me, bool mounted = false)
+    /// <summary>A click went out (to <paramref name="id"/>, from <paramref name="me"/>, on the mount or not, <paramref name="noSight"/>: without the client's sight check).</summary>
+    public void Clicked(DateTime now, ulong id, Vector3 me, bool mounted = false, bool noSight = false)
     {
         if (id != target) Start(id);
         clickedAt = now;
@@ -222,6 +221,8 @@ public sealed class TalkTries
         refused = false;
         notTaken = false;
         blindDue = false;
+        // The once-per-target click without the sight check is used up only when it really went out.
+        if (noSight) lastBlind = (id, now);
     }
 
     /// <summary>The last click wasn't taken by the game (its answer was no); a refusal heard for it (<see cref="Seen"/>) explains it.</summary>
