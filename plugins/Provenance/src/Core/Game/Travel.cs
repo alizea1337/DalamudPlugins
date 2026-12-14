@@ -831,12 +831,12 @@ internal sealed unsafe partial class Travel
     /// <param name="rise">How far above or below the destination the walk counts as there (<see cref="WalkRise"/>); 0: the navigator's usual.</param>
     private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null,
         RouteFloor floor = RouteFloor.Exact, bool followTarget = false, bool variedEnd = false, bool openSpot = false, bool rideFollows = false,
-        float rise = 0f)
+        float rise = 0f, ulong? continuing = null)
     {
         // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
         var accepted = within is { } range ? Navigator.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
                 exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise, landOnGoal: landOnGoal && fly && !openSpot,
-                continuing: followTarget || openSpot ? walkLeg.Request : null)
+                continuing: continuing)
             : Navigator.MoveTo(destination, fly, mayMount, floor: floor);
         var planning = accepted && Navigator.Pathfinding;
         walkLeg.Issued(accepted ? Navigator.ActiveRequest : null, followTarget ? destination : null, floor, planning);
@@ -1163,7 +1163,7 @@ internal sealed unsafe partial class Travel
             if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : WalkWithin,
                 floor: routeFloor, followTarget: follow,
                 variedEnd: variedEnd && outSpot == null, openSpot: outSpot != null,
-                rise: outSpot == null ? WalkRise : 0f,
+                rise: outSpot == null ? WalkRise : 0f, continuing: retarget ? walkLeg.Request : null,
                 rideFollows: walkingOut && !OnFoot && !onFootRest && Vector3.Distance(me, target) > RideFrom))
             {
                 walkingTo = dest;
@@ -1238,7 +1238,8 @@ internal sealed unsafe partial class Travel
             return true;
         }
         if (DateTime.UtcNow > walkDeadline) { Navigator.Stop(); Fail(L($"Took too long to reach {what}.")); return true; }
-        if (step == TravelMapStep.UpdateGoal && MoveTo(goal, flying, MayMount, WalkWithin, floor: floor, followTarget: true, variedEnd: variedEnd, rise: WalkRise))
+        if (step == TravelMapStep.UpdateGoal && MoveTo(goal, flying, MayMount, WalkWithin, floor: floor,
+            followTarget: true, variedEnd: variedEnd, rise: WalkRise, continuing: walkLeg.Request))
         {
             walkingTo = lastIssuedTo = goal;
             lastIssue = DateTime.UtcNow;

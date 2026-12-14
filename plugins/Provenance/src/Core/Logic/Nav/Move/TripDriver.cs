@@ -267,14 +267,22 @@ public sealed class TripDriver
         }
 
         double? snagAt = null;
-        if (matches) ResolveCharacter(character, zone, now);
-        if (matches && trip is { Over: false } running && zone == territory && (character == 0 || this.character == character))
+        if (matches && trip is { Over: false } running && zone == territory
+            && (character == 0 || this.character == 0 || this.character == character))
         {
             if (continuing.HasValue)
             {
                 snagAt = running.ShortcutSnagAt;
-                character = this.character;
+                if (character == 0) character = this.character;
             }
+            // A new caller can replace an anonymous trip. Only a reused route
+            // belongs to the character we just learned about.
+            (GoResult, TripRequest?) Reuse(GoResult result, TripRequest? plan)
+            {
+                ResolveCharacter(character, zone, now);
+                return (result, plan);
+            }
+
             running.CheckShortcutTime(now);
             var old = running.Request;
             var off = Vector3.Distance(old.To, r.To);
@@ -301,12 +309,12 @@ public sealed class TripDriver
                 if (window != running.InitialPlanWindow || off > sameWithin || floorChanged || waitingForMap && (off > 0 || old.Range != r.Range))
                 {
                     running.UpdatePlanningRequest(r, window);
-                    return (GoResult.Retargeted, running.SearchRunning ? null : r);
+                    return Reuse(GoResult.Retargeted, running.SearchRunning ? null : r);
                 }
             }
-            if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return (GoResult.Same, null);
+            if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return Reuse(GoResult.Same, null);
             // A deferred marker keeps its provisional position until the next query resolves the floor.
-            if (running.DeferForLanding(r)) return (GoResult.Retargeted, null);
+            if (running.DeferForLanding(r)) return Reuse(GoResult.Retargeted, null);
             var movingTarget = sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby
                 && off <= RetargetReach;
             if (movingTarget && running.HasOwnSnag
@@ -315,15 +323,15 @@ public sealed class TripDriver
                 // A step asks for the latest goal once it ends. While waiting for the
                 // map, update that goal. A released search can re-aim in PlannedFor.
                 running.UpdatePlanningRequest(r);
-                return (GoResult.Retargeted, running.WaitingForReplanMap ? r : null);
+                return Reuse(GoResult.Retargeted, running.WaitingForReplanMap ? r : null);
             }
-            if (movingTarget && running.DeferUntilTransferEnds(r)) return (GoResult.Retargeted, null);
+            if (movingTarget && running.DeferUntilTransferEnds(r)) return Reuse(GoResult.Retargeted, null);
             if (movingTarget && running.Retarget(r.To, r.Range, r.Rise))
             {
                 var plan = running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving,
                     Floor = RouteFloor.Exact, FloorHint = null, Occupied = running.HasOwnSnag ? r.Occupied : old.Occupied };
                 if (foundTarget || running.HasOwnSnag) running.UpdatePlanningRequest(plan);
-                return (GoResult.Retargeted, running.HasOwnSnag && running.QueryPending ? null : plan);
+                return Reuse(GoResult.Retargeted, running.HasOwnSnag && running.QueryPending ? null : plan);
             }
         }
         if (!r.PreciseEnd && trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)

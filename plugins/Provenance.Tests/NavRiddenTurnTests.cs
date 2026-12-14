@@ -1041,6 +1041,18 @@ public class NavRiddenTurnTests
     }
 
     [Fact]
+    public void ANewTripCannotClaimTheSnagOfAnUnidentifiedPredecessor()
+    {
+        var (driver, request, now, _) = DriverAtBlockedBend(0);
+        var other = request with { To = request.To + 21 * Vector3.UnitX };
+        Assert.Equal(GoResult.Started, driver.Go(other, 133, now + 1, character: 2).Result);
+        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+        driver.Stop(null, now + 2);
+        driver.Go(request, 133, now + 3, character: 2);
+        Assert.False(driver.Trip!.Variation.SkipShortcuts);
+    }
+
+    [Fact]
     public void ALateCharacterCanClaimAnAnonymousSnagOnlyAlongTheSamePursuit()
     {
         var (driver, request, now, at) = DriverAtBlockedBend(0);
