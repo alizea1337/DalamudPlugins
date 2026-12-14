@@ -131,7 +131,7 @@ internal sealed partial class RunEngine
             var name = recipes.Count == 1 ? plans.Catalog!.ItemName(recipes[0].ItemId) : L($"{recipes.Count} log entries");
             plans.PrepareRecipes(recipes, name, stock);
             var blocks = run.RecipeBlocks();
-            if (noScripRound && plans.ScripTasks.Count > 0)
+            if (noScripRound)
                 foreach (var cost in plans.ScripCosts())
                     if (cost.Amount > plans.BuyNowAmount(cost.ItemId))
                     {
@@ -163,8 +163,11 @@ internal sealed partial class RunEngine
             {
                 // The bags are still loading after the delivery: keep this batch and its confirmed delivery, and look again on the
                 // next ticks, for BagsLoadWait at most (a new batch would count the delivered items as starting stock).
-                bagsWaitSince ??= DateTime.UtcNow;
-                if (DateTime.UtcNow - bagsWaitSince < BagsLoadWait) return;
+                // A gap in the checks (a pause in between) starts the wait over.
+                var now = DateTime.UtcNow;
+                if (bagsWaitSince == null || now - bagsWaitLast > TimeSpan.FromSeconds(1)) bagsWaitSince = now;
+                bagsWaitLast = now;
+                if (now - bagsWaitSince < BagsLoadWait) return;
                 bagsWaitSince = null;
                 run.Stop(L("Wait for your bags to finish loading."), true, now: true);
                 return;
@@ -204,6 +207,7 @@ internal sealed partial class RunEngine
         /// <summary>How long a finished retainer visit waits for the bags to load before the batch stops.</summary>
         private static readonly TimeSpan BagsLoadWait = TimeSpan.FromSeconds(5);
         private DateTime? bagsWaitSince;
+        private DateTime bagsWaitLast;
 
         private bool Reset(bool isBatch, bool handBack)
         {
