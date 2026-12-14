@@ -251,9 +251,10 @@ internal sealed unsafe class Hunter
             Go(orders.Count == 0 ? Step.Calm : Step.Gear);
         }
         var active = step is Step.Approach or Step.Fight;
+        var target = active ? Target() : null;
         // Let Fight observe a dead mark before switching, so another attacker can't hide a kill.
         if (engagement.LookForAttacker(step, logEnemy != null, PostDrop) &&
-            (logEnemy == null || !active || Target() is { IsDead: false, CurrentHp: > 0 }) &&
+            (logEnemy == null || !active || target is { IsDead: false, CurrentHp: > 0 }) &&
             Attacker(me) is { } attacker)
         {
             if (!calm.ObserveAttacker(currentJob, classJob, kit != null, DateTime.UtcNow) ||
@@ -261,7 +262,7 @@ internal sealed unsafe class Hunter
         }
 
         var limit = engagement.CheckLimit(DateTime.UtcNow, pauseRequested, PostDrop);
-        if (active && limit != HuntLimit.Continue && Target() is { IsDead: false, CurrentHp: > 0 } stuck)
+        if (limit != HuntLimit.Continue && target is { IsDead: false, CurrentHp: > 0 } stuck)
         {
             GiveUp(stuck, me, L("the fight took too long"));
             if (limit == HuntLimit.Pause && !IsPaused && !Finished) PauseHere();
@@ -330,8 +331,21 @@ internal sealed unsafe class Hunter
                 if (travel.Current == Travel.State.Arrived) Go(Step.Search);
                 return;
             case Step.Search: Search(me); return;
-            case Step.Approach: Approach(me); return;
-            case Step.Fight: Fight(me); return;
+            case Step.Approach:
+            case Step.Fight:
+                if ((target == null || target.IsDead || target.CurrentHp == 0) &&
+                    engagement.WaitForLoot(step, struck, deathSeen: target != null))
+                {
+                    if (logEnemy != null && (closingIn || step == Step.Approach)) Navigator.Stop();
+                    if (logEnemy == null || engagement.CountLogFight(struck, deathSeen: target != null)) kills++;
+                    Go(Step.Loot);
+                    return;
+                }
+                if (target == null) { Navigator.Stop(); AfterFight(); return; }
+                if (!ContinueEngagement(target, me)) return;
+                if (step == Step.Approach) Approach(me, target);
+                else Fight(me, target);
+                return;
             case Step.Loot:
                 // Solo kills drop straight into the bags; give the game a moment.
                 if (DateTime.UtcNow - stepSince < TimeSpan.FromSeconds(1.5)) return;
@@ -493,11 +507,8 @@ internal sealed unsafe class Hunter
         return false;
     }
 
-    private void Approach(IGameObject me)
+    private void Approach(IGameObject me, IBattleNpc mob)
     {
-        var mob = Target();
-        if (mob == null) { Navigator.Stop(); AfterFight(); return; }
-        if (!ContinueEngagement(mob, me)) return;
         Status = L($"Going for {mob.Name}");
         var distance = Vector3.Distance(me.Position, mob.Position);
         if (!(PostDrop && engagement.Defending) && DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(45)) { GiveUp(mob, me, L("couldn't reach it")); return; }
@@ -524,17 +535,8 @@ internal sealed unsafe class Hunter
         }
     }
 
-    private void Fight(IGameObject me)
+    private void Fight(IGameObject me, IBattleNpc mob)
     {
-        var mob = Target();
-        if (mob == null || mob.IsDead || mob.CurrentHp == 0)
-        {
-            if (logEnemy != null && closingIn) Navigator.Stop();
-            if (logEnemy == null || engagement.CountLogFight(struck, deathSeen: mob != null)) kills++;
-            Go(Step.Loot);
-            return;
-        }
-        if (!ContinueEngagement(mob, me)) return;
         Status = L($"Fighting {mob.Name} ({mob.CurrentHp * 100 / Math.Max(1, mob.MaxHp)}%)");
         if (Vector3.Distance(me.Position, mob.Position) > Range(mob) + 2) { Go(Step.Approach); return; }
         if (Services.Targets.Target?.GameObjectId != mob.GameObjectId) Services.Targets.Target = mob;

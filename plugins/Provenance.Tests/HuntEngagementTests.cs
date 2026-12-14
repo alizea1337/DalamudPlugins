@@ -11,6 +11,29 @@ namespace Provenance.Tests;
 
 public sealed class HuntEngagementTests
 {
+    [Theory]
+    [InlineData(597u)]
+    [InlineData(598u)]
+    [InlineData(599u)]
+    public void The_log_also_reacts_to_action_status_range_and_sight_refusals(uint refusal)
+    {
+        Assert.Equal(HuntMove.Closer, HuntEngagement.Movement(0, refusal, false, huntingLog: true));
+        Assert.Equal(HuntMove.None, HuntEngagement.Movement(42, refusal, false, huntingLog: false));
+    }
+
+    [Fact]
+    public void A_struck_mark_seen_dying_during_reapproach_settles_like_a_death_in_range()
+    {
+        var fight = new HuntEngagement();
+        fight.Select(10, true, DateTime.UnixEpoch, eligible: true);
+        Assert.True(fight.WaitForLoot(HuntStep.Fight, struck: true, deathSeen: true));
+        Assert.True(fight.WaitForLoot(HuntStep.Approach, struck: true, deathSeen: true));
+        Assert.False(fight.WaitForLoot(HuntStep.Approach, struck: false, deathSeen: true));
+        Assert.False(fight.WaitForLoot(HuntStep.Approach, struck: true, deathSeen: false));
+        fight.Select(11, true, DateTime.UnixEpoch);
+        Assert.False(fight.WaitForLoot(HuntStep.Approach, struck: true, deathSeen: true));
+    }
+
     [Fact]
     public void A_stun_stops_navigation_on_the_way_out_as_well_as_during_a_fight()
     {

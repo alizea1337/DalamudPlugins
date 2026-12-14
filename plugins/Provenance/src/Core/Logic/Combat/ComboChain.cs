@@ -18,6 +18,10 @@ public readonly record struct ComboStep(uint Base, uint Adjusted, uint ComboFrom
 /// </summary>
 public static class ComboChain
 {
+    /// <summary>LogMessage rows for a blocked view (562, 599) or a target out of reach (565–566, 597–598).</summary>
+    public static bool OutOfReach(uint status, bool includeActionStatus = true)
+        => status is 562 or 565 or 566 || includeActionStatus && status is 597 or 598 or 599;
+
     /// <summary>
     /// The action to use now: the step that continues <paramref name="last"/> (the combo action the game remembers, or
     /// the one this plugin used last while the combo window is open), else the opener. 0 while the step it should be

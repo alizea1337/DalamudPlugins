@@ -29,6 +29,10 @@ internal sealed class HuntEngagement
     // someone else killed before our first strike tells us nothing about Hunting Log credit.
     public bool CountLogFight(bool struck, bool deathSeen) => LogTarget && struck && deathSeen;
 
+    // Called on a lost or dead enemy. A delayed hit can kill the mark while we close the gap again.
+    public bool WaitForLoot(HuntStep step, bool struck, bool deathSeen)
+        => step == HuntStep.Fight || step == HuntStep.Approach && CountLogFight(struck, deathSeen);
+
     public static bool MovingWhenStunned(HuntStep step) => step is HuntStep.Travel or HuntStep.Approach or HuntStep.Fight;
 
     // Keep checking for adds even after the mark fights back. Once we switch to one,
@@ -116,7 +120,7 @@ internal sealed class HuntEngagement
     {
         // A log hunt also checks reach without the recast timer when no combo step is ready.
         if (next == 0 && !huntingLog) return HuntMove.None;
-        if (placement is 562 or 565 or 566) return HuntMove.Closer; // No line of sight or out of range.
+        if (ComboChain.OutOfReach(placement, includeActionStatus: huntingLog)) return HuntMove.Closer;
         return closingIn && placement == 0 ? HuntMove.Stop : HuntMove.None;
     }
 

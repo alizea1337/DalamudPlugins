@@ -7,6 +7,7 @@ using Dalamud.Game.ClientState.Objects.Types;
 using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
+using Provenance.Core.Logic.Combat;
 using Provenance.Core.Logic.Quests;
 using Provenance.Core.Workers;
 using Provenance.Core.Workers.Combat;
@@ -83,12 +84,6 @@ internal sealed unsafe class QuestFighter
 
     /// <summary>The game's "Invalid target." (LogMessage 563), as <c>ActionManager.GetActionStatus</c> returns it.</summary>
     private const uint InvalidTarget = 563;
-
-    /// <summary>
-    /// Refusals for where the character stands (LogMessage rows): 562 "Target not in line of sight.", 565 and 566
-    /// "Target is not in range.", 597 and 598 "Target out of range.", 599 "Cannot see target."
-    /// </summary>
-    private static bool Positional(uint status) => status is 562 or 565 or 566 or 597 or 598 or 599;
 
     private readonly CoreContext core;
     private BasicCombo.Kit? kit;
@@ -414,9 +409,9 @@ internal sealed unsafe class QuestFighter
         // Not used. Between two actions that's the recast, and the next try comes at once. Refused for where the
         // character stands (no line of sight, out of range, not facing), it turns to the enemy and closes in, and tries
         // less often.
-        var why = Positional(placement) ? placement : BasicCombo.Refusal(kit, me, mob);
+        var why = ComboChain.OutOfReach(placement) ? placement : BasicCombo.Refusal(kit, me, mob);
         if (why == InvalidTarget) { NotOurs(mob); return; }
-        if (!Positional(why))
+        if (!ComboChain.OutOfReach(why))
         {
             Wait(0.1);
             return;
