@@ -122,14 +122,18 @@ internal sealed partial class RunEngine
             if (Failure == null) Start();
         }
 
-        private PlanBlame.Prepare PrepareBatch(RecipeStock stock, IReadOnlyDictionary<uint, uint>? shortForScrips = null) => recipes =>
+        private PlanBlame.Prepare PrepareBatch(RecipeStock stock, IReadOnlyDictionary<uint, int>? scripBags = null) => recipes =>
         {
             var name = recipes.Count == 1 ? plans.Catalog!.ItemName(recipes[0].ItemId) : L($"{recipes.Count} log entries");
             plans.PrepareRecipes(recipes, name, stock);
             var blocks = run.RecipeBlocks();
-            if (shortForScrips != null)
-                foreach (var (item, ingredient) in PlanBlame.BlockedExchanges(plans.ScripCosts(), shortForScrips, plans.BuyNowAmount))
+            if (scripBags != null)
+            {
+                // Fewer entries can need fewer collectables. A partial delivery may now be enough.
+                var missing = PlanBlame.MissingScripMaterials(plans.ScripPlan, plans.ScripTasks, scripBags);
+                foreach (var (item, ingredient) in PlanBlame.BlockedExchanges(plans.ScripCosts(), missing, plans.BuyNowAmount))
                     blocks.Add((item, L($"Still missing {plans.Catalog!.ItemName(ingredient)} for the scrip exchange.")));
+            }
             return (plans.Plan, blocks);
         };
 
@@ -151,19 +155,25 @@ internal sealed partial class RunEngine
                 return;
             }
             if (failure != null) run.Add(failure, true);
-            IReadOnlyDictionary<uint, uint>? shortForScrips = null;
-            if (run.scripVisit is { } round)
+            PlanBlame.Result settled;
+            if (run.scripVisit is { } visit)
             {
-                shortForScrips = PlanBlame.MissingScripMaterials(round, plans.ScripTasks, bags);
-                if (shortForScrips.Count == 0) { run.StartLearning(); return; }
+                stock.ReceiveScripDelivery(bags, visit.Requested);
+                if (PlanBlame.MissingScripMaterials(visit.Round, plans.ScripTasks, bags).Count == 0)
+                {
+                    run.StartLearning();
+                    return;
+                }
                 // Nothing in this round has started. Recalculate the scrip budget for each subset.
                 run.scripPhase = false;
+                settled = PlanBlame.Settle(kept, PrepareBatch(stock, bags));
             }
-            var settled = PlanBlame.AfterDelivery(kept, stock, bags, PrepareBatch(stock, shortForScrips),
+            else settled = PlanBlame.AfterDelivery(kept, stock, bags, PrepareBatch(stock),
                 failure == null ? null : id => L($"Still missing {plans.Catalog!.ItemName(id)}. {failure}"));
             if (ApplyBatch(settled) is { } problem) { run.Stop(problem, true, now: true); return; }
             run.scripPhase = plans.ScripTasks.Count > 0;
             if (run.scripPhase && run.ScripBuysNow() > 0) run.BeginBookStop();
+            else if (!run.scripPhase && run.scripVisit != null) run.StartRetainers();
             else run.StartLearning();
         }
 

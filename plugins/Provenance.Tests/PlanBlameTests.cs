@@ -145,6 +145,43 @@ public sealed class PlanBlameTests
     }
 
     [Fact]
+    public void One_collectable_still_funds_one_exchange_and_the_later_log_visit_keeps_its_own_items()
+    {
+        var catalog = new FakeCatalog();
+        catalog.SetSources(FancyDye, new ItemSources(Obtain.Exchange, 0, Places: Place.OpenWorld));
+        const uint purple = 33913;
+        var option = new CollectableOption(Ingot, 9, 1, purple, 10, 12, 14, 500, 650, 800, 0, true);
+        var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (FancyDye, 1));
+        var ring = catalog.AddRecipe(Ring, Job.Goldsmith, 5, 1, (FancyDye, 1));
+        var independent = catalog.AddRecipe(612, Job.Goldsmith, 5, 1, (Mystery, 1));
+        var expected = new Dictionary<uint, int> { [Ore] = 4, [FireShard] = 2, [Mystery] = 1 };
+        var stock = new RecipeStock(new Dictionary<uint, int>(), false, expected);
+        var bags = new Dictionary<uint, int> { [Ore] = 2, [FireShard] = 2 };
+        var options = new PlannerOptions { BuyExchange = (_, _) => new BookPurchase(true, "earned with collectables") };
+        stock.ReceiveScripDelivery(bags, new HashSet<uint> { Ore, FireShard });
+        var result = PlanBlame.Settle([charm, ring, independent], selected =>
+        {
+            var (plan, problems) = PrepareDelivery(catalog, stock, options)(selected);
+            var needed = plan[FancyDye]?.Remaining ?? 0;
+            ScripTask[] tasks = [new(option, needed, needed * 10)];
+            var round = ScripPlanner.PlanRound(tasks, catalog, expected, options);
+            var missing = PlanBlame.MissingScripMaterials(round, tasks, bags);
+            var blocks = problems.ToList();
+            var costs = new[] { new ScripCost(FancyDye, purple, 10, needed) };
+            foreach (var (item, ingredient) in PlanBlame.BlockedExchanges(costs, missing, _ => 0))
+                blocks.Add((item, catalog.ItemName(ingredient)));
+            return (plan, blocks);
+        });
+
+        Assert.Equal(new[] { charm, independent }, result.Kept);
+        Assert.Equal(ring.RecipeId, Assert.Single(result.LeftOut).Key);
+        Assert.Equal(catalog.ItemName(Ore), result.LeftOut[ring.RecipeId]);
+        Assert.Equal(Supply.Exchange, result.Plan![FancyDye]!.Supply);
+        Assert.Equal(1, stock.ToWithdraw(result.Plan[Mystery]!));
+        Assert.Equal(2, stock.Available[Ore]);
+    }
+
+    [Fact]
     public void A_short_delivery_keeps_the_first_recipe_and_can_still_gather_the_missing_ore()
     {
         var catalog = new FakeCatalog();

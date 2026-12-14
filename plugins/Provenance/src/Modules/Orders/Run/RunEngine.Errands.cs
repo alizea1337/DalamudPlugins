@@ -29,7 +29,7 @@ internal sealed partial class RunEngine
     }
 
     // The retainer cache can change during the visit. Keep the quantities that sent this round there.
-    private Plan? scripVisit;
+    private (Plan Round, HashSet<uint> Requested)? scripVisit;
 
     private void StartRetainers()
     {
@@ -37,7 +37,8 @@ internal sealed partial class RunEngine
         var work = core.Config.Stock.Retainers ? RetainerWork() : new();
         if (work.Count == 0) { StartLearning(); return; }
         Stage = RunStage.Retainers;
-        scripVisit = scripPhase && plans.LogStock != null ? ActivePlan : null;
+        scripVisit = scripPhase && plans.LogStock != null
+            ? (ActivePlan, work.SelectMany(r => r.Items).Select(i => i.Item).ToHashSet()) : null;
         Headline = L("Taking items from retainers");
         Retainers.Begin(work);
         Add(work.Count == 1 ? L($"Taking items from {work.Count} retainer.") : L($"Taking items from {work.Count} retainers."), false);

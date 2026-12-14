@@ -37,6 +37,14 @@ internal sealed class RecipeStock
                 excluded[ingredient.ItemId] = System.Math.Max(0, initial - ingredient.Amount);
     }
 
+    /// <summary>Retire only the supplies requested for this scrip round. Other ingredients can still
+    /// be collected on the ordinary log visit later, including when inventory counting is off.</summary>
+    public void ReceiveScripDelivery(IReadOnlyDictionary<uint, int> bags, IReadOnlySet<uint> requested)
+    {
+        if (withdrawals != null) withdrawals = withdrawals.Where(kv => !requested.Contains(kv.Key)).ToDictionary();
+        Refresh(bags, afterRetainers: false);
+    }
+
     /// <summary>Exchange rounds can precede the retainer visit. Once that visit ends, never add the cache back.</summary>
     public IReadOnlyDictionary<uint, int> Refresh(IReadOnlyDictionary<uint, int> bags, bool afterRetainers)
     {
