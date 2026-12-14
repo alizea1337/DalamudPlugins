@@ -230,7 +230,8 @@ For gaps in sightings it uses field levels checked against the
 [Ixali Windtalon](https://ffxiv.gamerescape.com/wiki/Ixali_Windtalon).
 The game can also spawn the latter three in FATEs. The hunter checks each live enemy separately.
 
-NavLab supplies the tunnel heights in U'Ghamaro Mines and the nearby walking destinations
+Where several floors overlap, the builder uses heights measured on walkable ground in NavLab
+and checked against the available sightings. NavLab also supplies nearby walking destinations
 for Ziz Gorlin and 3rd Cohort Secutor in the East Shroud. For Baritine Croc the builder uses
 a second open-world sighting from the same Teamcraft data.
 

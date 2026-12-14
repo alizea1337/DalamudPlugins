@@ -96,6 +96,23 @@ internal static class HuntingAreas
     private static Area Approach(uint npc, Area area)
         => (area.Territory, area.Location, npc, area.X, area.Z) switch
         {
+            // From the nearest aetheryte a flat marker can send the hunter onto a cliff, under a
+            // bridge or to the wrong end of a cave. These floors were reached on foot in NavLab.
+            (140, 245, 217, -279.7f, -714.3f) => area with { Height = 15.3f },
+            (140, 245, 227, -369.6f, -624.4f) => area with { Height = 17.7f },
+            (140, 245, 278, -389.6f, -584.4f) => area with { Height = 24.4f },
+            (140, 244, 298, -184.8f, -274.7f) => area with { Height = 15f },
+            (140, 245, 309, -424.6f, -479.5f) => area with { Height = 23.6f },
+            (140, 245, 635, -219.8f, -304.7f) => area with { Height = 15f },
+            (140, 245, 636, -284.7f, -294.7f) => area with { Height = 15f },
+            (145, 252, 272, 69.9f, 20f) => area with { Height = -4.7f },
+            (145, 253, 275, 399.6f, 254.8f) => area with { Height = -20.9f },
+            (145, 252, 301, 20f, -50f) => area with { Height = 2.2f },
+            (153, 80, 45, 144.9f, 174.8f) => area with { Height = 31.3f },
+            (153, 82, 112, 364.6f, 74.9f) => area with { Height = -3.8f },
+            (155, 381, 658, 464.5f, -309.7f) => area with { Height = 249.5f },
+            (155, 380, 660, 469.5f, 324.7f) => area with { Height = 233.2f },
+            (156, 410, 793, 504.5f, -759.3f) => area with { Height = -4.4f },
             // The surface above U'Ghamaro Mines is on a different floor from the monsters.
             (180, 238, 1832, 99.9f, -719.3f) => area with { Height = 24f },
             (180, 238, 1833 or 1834 or 1835, 79.9f, -684.3f) => area with { Height = 24.8f },

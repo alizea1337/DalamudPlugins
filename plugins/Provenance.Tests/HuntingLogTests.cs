@@ -184,17 +184,33 @@ public sealed class HuntingLogTests
     }
 
     [Theory]
-    [InlineData(1832, 99.9f, -719.3f, 24.0f)]
-    [InlineData(1833, 79.9f, -684.3f, 24.8f)]
-    [InlineData(1834, 79.9f, -684.3f, 24.8f)]
-    [InlineData(1835, 79.9f, -684.3f, 24.8f)]
-    [InlineData(1836, 25f, -774.2f, 21.7f)]
-    public void The_mines_use_the_walkable_tunnel_floor_instead_of_the_surface(int npc, float x, float z, float height)
+    [InlineData(217, 140, 245, -279.7f, -714.3f, 15.3f)]
+    [InlineData(227, 140, 245, -369.6f, -624.4f, 17.7f)]
+    [InlineData(278, 140, 245, -389.6f, -584.4f, 24.4f)]
+    [InlineData(298, 140, 244, -184.8f, -274.7f, 15f)]
+    [InlineData(309, 140, 245, -424.6f, -479.5f, 23.6f)]
+    [InlineData(635, 140, 245, -219.8f, -304.7f, 15f)]
+    [InlineData(636, 140, 245, -284.7f, -294.7f, 15f)]
+    [InlineData(272, 145, 252, 69.9f, 20f, -4.7f)]
+    [InlineData(275, 145, 253, 399.6f, 254.8f, -20.9f)]
+    [InlineData(301, 145, 252, 20f, -50f, 2.2f)]
+    [InlineData(45, 153, 80, 144.9f, 174.8f, 31.3f)]
+    [InlineData(112, 153, 82, 364.6f, 74.9f, -3.8f)]
+    [InlineData(658, 155, 381, 464.5f, -309.7f, 249.5f)]
+    [InlineData(660, 155, 380, 469.5f, 324.7f, 233.2f)]
+    [InlineData(793, 156, 410, 504.5f, -759.3f, -4.4f)]
+    [InlineData(1832, 180, 238, 99.9f, -719.3f, 24.0f)]
+    [InlineData(1833, 180, 238, 79.9f, -684.3f, 24.8f)]
+    [InlineData(1834, 180, 238, 79.9f, -684.3f, 24.8f)]
+    [InlineData(1835, 180, 238, 79.9f, -684.3f, 24.8f)]
+    [InlineData(1836, 180, 238, 25f, -774.2f, 21.7f)]
+    public void Stacked_areas_use_the_walkable_spawn_floor_from_NavLab(int npc, uint territory, uint location,
+        float x, float z, float height)
     {
         using var json = ShippedPlaces();
         var pin = Assert.Single(json.RootElement.GetProperty(npc.ToString()).EnumerateArray());
-        Assert.Equal(180u, pin.GetProperty("Territory").GetUInt32());
-        Assert.Equal(238u, pin.GetProperty("Location").GetUInt32());
+        Assert.Equal(territory, pin.GetProperty("Territory").GetUInt32());
+        Assert.Equal(location, pin.GetProperty("Location").GetUInt32());
         Assert.Equal(x, pin.GetProperty("X").GetSingle());
         Assert.Equal(z, pin.GetProperty("Z").GetSingle());
         Assert.True(pin.TryGetProperty("Height", out var y));
