@@ -124,6 +124,25 @@ public sealed class ExactRecipePlanTests
     }
 
     [Fact]
+    public void The_log_only_fetches_parts_that_the_planned_syntheses_do_not_already_supply()
+    {
+        var catalog = new FakeCatalog();
+        var rivets = catalog.RecipesFor(Rivets)[0]; // three at a time
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Rivets, 3));
+        var bags = new Dictionary<uint, int> { [Rivets] = 2 };
+
+        var plan = Planner.CraftEachOnce([gorget, rivets], catalog, bags, new PlannerOptions());
+
+        Assert.Equal(0, plan[Rivets]!.FromStock);
+        Assert.Equal(1, plan[Rivets]!.Crafts);
+        Assert.Equal(2, plan[Ore]!.Remaining);
+        var shield = catalog.RecipesFor(Shield)[0]; // another two
+        var more = Planner.CraftEachOnce([gorget, rivets, shield], catalog, bags, new PlannerOptions());
+        Assert.Equal(2, more[Rivets]!.FromStock);
+        Assert.Equal(1, more[Rivets]!.Crafts);
+    }
+
+    [Fact]
     public void A_locked_log_recipe_in_a_batch_stays_blocked_without_another_jobs_recipe()
     {
         var catalog = new FakeCatalog();

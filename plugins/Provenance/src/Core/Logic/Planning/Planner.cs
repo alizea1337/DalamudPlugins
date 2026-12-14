@@ -342,6 +342,9 @@ public static class Planner
 
             if (line.Supply != Supply.Craft || line.Recipe == null) return;
             line.Crafts = (line.Remaining + line.Recipe.Yield - 1) / line.Recipe.Yield;
+            // A log synthesis can supply several parts. Only the balance needs fetching from stock.
+            if (exact != null && line.Recipe.Yield > 1)
+                line.FromStock = Math.Max(0, line.Needed - line.Produced);
             if (line.IsTarget && line.Hq && exact == null)
             {
                 var hq = targets.Where(t => t.ItemId == id && t.Hq);
