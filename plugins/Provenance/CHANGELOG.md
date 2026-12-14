@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.47.0
+
+**Talking to NPCs**
+
+- When the game says you are "unable to do that from this location" although the NPC is in reach, Provenance clicks once more before stepping round (NPCs and aetherytes only, never gathering points). It steps to open floor that can see the NPC, such as a stall's open corner, never onto a counter.
+- No teleport or gearset change while a shop or a conversation is still closing; this ended in "Unable to execute command while occupied" after buying. A teleport within the zone waits a few seconds for it instead of walking the whole way.
+
+**Walking and flying**
+
+- Walks no longer curve round the far side of a pillar when the straight way past it is clear (the personnel officer in Ul'dah).
+- Flights glide over a tight weave (between two lamp posts at Costa del Sol) instead of stopping to turn.
+- Walking out from under a roof to a target whose height isn't known yet heads for the floor near it.
+- Following an NPC that moves is steadier: lifts, pads and walk-offs already under way are finished, a ride waits for the new route, and only a target that really moved counts as being followed.
+
+**Grand Company**
+
+- With today's supply list saved from an earlier visit, a run prepares the missing items first and visits the officer once to hand them in. If your company seals changed since (a hand-in made by hand, for example), it reads the officer's list first.
+- Stop ends the run at once unless a craft, catch or fight is under way.
+
+**Buying**
+
+- The shop's "unable to equip" warning has its box ticked and is confirmed.
+- Vendors that only stand during seasonal events are no longer chosen.
+
+**Logbook**
+
+- A batch that runs short of a shared material keeps the entries it can still make and leaves out only those that need the missing item, with the reason.
+- The items in your bags when a batch starts stay untouched for the whole batch. Items delivered by your retainers are counted as they arrive, and a short delivery is settled within the same batch.
+- After the retainer visit the batch waits a few seconds for your bags to load instead of stopping.
+
+**Guilds**
+
+- Missing crafting and gathering classes can be unlocked from the Character page: Provenance travels to each guild and plays the class quest, answering its questions.
+
 ## 0.46.1
 
 **Following moving targets**
