@@ -6,7 +6,7 @@ using Provenance.Core.Logic.Run;
 
 namespace Provenance.Modules.Orders.Logic;
 
-internal readonly record struct OrderStack(int Total, int Hq, int Limit, int KeepHq = 0)
+internal readonly record struct OrderStack(int Total, int Hq, int Limit, int KeepHq = 0, bool GatheringMore = false)
 {
     public int Available => Total - Math.Min(Hq, KeepHq);
 
@@ -16,6 +16,7 @@ internal readonly record struct OrderStack(int Total, int Hq, int Limit, int Kee
 
     public int Released(int used)
     {
+        if (GatheringMore) return 0; // The next node would reopen this stack.
         var nqFirst = Freed(used, Math.Max(0, used - (Total - Hq)));
         var hqFirst = Freed(used, Math.Min(used, Available - (Total - Hq)));
         return Math.Min(nqFirst, hqFirst);
@@ -27,6 +28,7 @@ internal readonly record struct OrderStack(int Total, int Hq, int Limit, int Kee
 internal sealed class OrderSpace
 {
     private int? attemptedAt;
+    private int selectedAt;
     private uint? selected;
     private int left;
 
@@ -47,7 +49,7 @@ internal sealed class OrderSpace
             if (count == 0) continue;
             selected = recipe.RecipeId;
             left = count;
-            attemptedAt = gathered;
+            selectedAt = gathered;
             return true;
         }
         return false;
@@ -55,7 +57,11 @@ internal sealed class OrderSpace
 
     public bool Allows(RecipeInfo recipe) => !Active || selected == recipe.RecipeId && left > 0;
     public bool Confirmed(RecipeInfo recipe) => selected == recipe.RecipeId && left > 0 && --left == 0;
-    public void End() => selected = null;
+    public void End(bool interrupted = false)
+    {
+        if (Active && !interrupted) attemptedAt = selectedAt;
+        selected = null;
+    }
 
     // Room for an NQ and an HQ stack, plus one empty slot above the player's stop.
     public static bool NearLimit(int free, int reserve) => free - reserve is > 0 and <= 3;

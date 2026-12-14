@@ -251,17 +251,18 @@ internal sealed unsafe class Crafter
     public bool WaitingForReadyRecipe => step == Step.WaitingForReadyRecipe;
     public bool Started => step != Step.Idle;
 
+    private CraftJob? ReadyCurrent => Current != null && doneThisJob < Current.Crafts && ReadyToCraft(Current) ? Current : null;
+
     /// <summary>Whether an available recipe can start with the materials in the bags.</summary>
-    public bool HasReadyWork()
-        => (Current != null && doneThisJob < Current.Crafts && ReadyToCraft(Current)) || pending.Any(ReadyToCraft);
+    public bool HasReadyWork() => ReadyCurrent != null || pending.Any(ReadyToCraft);
 
     public int ReservedHq(uint id) => reservedHq?.GetValueOrDefault(id) ?? 0;
 
     /// <summary>The unmade portion of each ready job, in the same order the crafter will try them.</summary>
     public IEnumerable<(RecipeInfo Recipe, int Left)> ReadyBatches()
     {
-        if (Current != null && doneThisJob < Current.Crafts && ReadyToCraft(Current))
-            yield return (Current.Recipe, Current.Crafts - doneThisJob);
+        if (ReadyCurrent is { } current)
+            yield return (current.Recipe, current.Crafts - doneThisJob);
         foreach (var job in pending)
             if (ReadyToCraft(job)) yield return (job.Recipe, job.Crafts);
     }
@@ -361,8 +362,6 @@ internal sealed unsafe class Crafter
         {
             if (serving?.Expired(DateTime.UtcNow) == true) serving = null;
             preClickReplans = 0;
-            // A previous window may have paused mid-batch on a different recipe.
-            if (Current != null && doneThisJob < Current.Crafts && !Allowed(Current)) { DeferCurrent(); return; }
             var next = Current != null && doneThisJob < Current.Crafts ? Step.SwitchJob : Step.NextRecipe;
             if (step == Step.LeaveStance) afterLeave = next;
             else Go(next);
@@ -449,6 +448,13 @@ internal sealed unsafe class Crafter
                     Pause();
                     return;
                 }
+            }
+            // A previous window may have paused mid-batch on a different recipe. Only the framework
+            // tick may check the live inventory, as the player can resume from the drawing thread.
+            if (step == Step.SwitchJob && Current != null && doneThisJob < Current.Crafts && !Allowed(Current))
+            {
+                DeferCurrent();
+                return;
             }
             // Crafting: the serve process stays (it ends a few minutes after the last tick in a pause, and when the run stops).
             if (serveKey != null && !WaitingForReadyRecipe)

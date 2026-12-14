@@ -26,8 +26,10 @@ internal sealed partial class RunEngine
 
             var hq = new Dictionary<uint, int>();
             if (Stock.InBags(hq) is not { } bags) return false;
-            OrderStack Stack(uint id) => new(bags.GetValueOrDefault(id), hq.GetValueOrDefault(id), StackLimit(id), Crafter.ReservedHq(id));
-            if (!Targets.Any(t => OrderSpace.NeedsSlot(t, Left(t), Stack(t.ItemId)))) return false;
+            var outstanding = Targets.Where(t => Left(t) > 0).ToDictionary(t => t.ItemId, Left);
+            OrderStack Stack(uint id) => new(bags.GetValueOrDefault(id), hq.GetValueOrDefault(id), StackLimit(id),
+                Crafter.ReservedHq(id), outstanding.ContainsKey(id));
+            if (!Targets.Any(t => OrderSpace.NeedsSlot(t, outstanding.GetValueOrDefault(t.ItemId), Stack(t.ItemId)))) return false;
             var progress = GatherTargets.Progress(Targets, Left);
             if (!orderSpace.TryStart(Crafter.ReadyBatches(), free, MinFreeSlots, progress.Got, Stack)) return false;
         }
@@ -47,7 +49,7 @@ internal sealed partial class RunEngine
                 return true;
             }
         }
-        orderSpace.End();
+        orderSpace.End(interrupted: true);
         return false;
     }
 

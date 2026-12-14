@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Scrips;
@@ -36,6 +38,83 @@ public class OrderSpaceTests
         Assert.Equal(0, GatherTargets.Left(targets[1], stock.Counted));
         Assert.Equal(0, GatherTargets.Left(targets[2], stock.Counted));
         Assert.Equal(200, GatherTargets.Left(targets[3], stock.Counted));
+    }
+
+    [Fact]
+    public void The_order_finishes_600_grade_four_draughts_with_one_water_left_over()
+    {
+        var catalog = new FakeCatalog();
+        foreach (var id in new uint[] { 44034, 44071, 44040, 13 })
+            catalog.SetSources(id, new ItemSources(Obtain.Gather, 0));
+        var water = catalog.AddRecipe(44051, Job.Alchemist, 98, 3, (44034, 2), (44071, 2), (13, 8));
+        var draught = catalog.AddRecipe(49235, Job.Alchemist, 100, 3, (49228, 1), (44051, 1), (44040, 1),
+            (46246, 1), (19, 3), (18, 3));
+        var bags = new Dictionary<uint, int> { [49228] = 200, [46246] = 200, [19] = 600, [18] = 600 };
+        var order = new Order();
+        order.Add(draught.ItemId, 600);
+        var plan = Planner.Build(order, catalog, bags, new PlannerOptions());
+        var stock = new GatherStock(id => bags.GetValueOrDefault(id));
+        var targets = GatherTargets.Build(plan, stock.Counted);
+        int Left(GatherTarget t) => GatherTargets.Left(t, stock.Counted);
+        void Craft(RecipeInfo recipe)
+        {
+            foreach (var ingredient in recipe.Ingredients)
+            {
+                Assert.True(bags[ingredient.ItemId] >= ingredient.Amount);
+                bags[ingredient.ItemId] -= ingredient.Amount;
+            }
+            bags[recipe.ItemId] = bags.GetValueOrDefault(recipe.ItemId) + recipe.Yield;
+            stock.Crafted(recipe, targets);
+        }
+
+        Assert.True(plan.CanStart);
+        Assert.Equal(67, plan[water.ItemId]!.Crafts);
+        Assert.Equal(200, plan[draught.ItemId]!.Crafts);
+        foreach (var t in targets.Where(t => t.ItemId != 44040)) bags[t.ItemId] = Left(t);
+        var space = new OrderSpace();
+        Assert.True(space.TryStart(plan.CraftSteps.Select(l => (l.Recipe!, l.Crafts)), 5, 2,
+            GatherTargets.Progress(targets, Left).Got, id => new(bags.GetValueOrDefault(id), 0, 999)));
+        for (var i = 1; i <= 67; i++)
+        {
+            Assert.True(space.Allows(water));
+            Assert.False(space.Allows(draught));
+            Craft(water);
+            Assert.Equal(i == 67, space.Confirmed(water));
+        }
+        space.End();
+        var last = Assert.Single(targets.Where(t => Left(t) > 0));
+        Assert.Equal(44040u, last.ItemId);
+        bags[last.ItemId] = Left(last);
+        Assert.True(GatherTargets.AllDone(targets, stock.Counted));
+        for (var i = 0; i < plan[draught.ItemId]!.Crafts; i++) Craft(draught);
+        Assert.Equal(600, bags[draught.ItemId]);
+        Assert.Equal(1, bags[water.ItemId]);
+    }
+
+    [Fact]
+    public void A_busy_scene_or_interrupted_trip_can_retry_without_another_gather()
+    {
+        var space = new OrderSpace();
+        bool Start() => space.TryStart([(Water, 67)], 5, 2, 8,
+            id => id == 13 ? new(16, 0, 9999) : new(id == Water.ItemId ? 0 : 4, 0, 999));
+        Assert.True(Start());
+        space.End(interrupted: true);
+        Assert.True(Start());
+        space.End();
+        Assert.False(Start());
+    }
+
+    [Fact]
+    public void Do_not_reopen_the_same_stack_after_each_node()
+    {
+        OrderStack Stock(uint id) => id switch
+        {
+            44034 => new(134, 0, 999),
+            44071 => new(4, 0, 999, GatheringMore: true),
+            13 => new(536, 0, 9999),
+            _ => new(30, 20, 999)
+        };
+        Assert.Equal(0, OrderSpace.Batch(Water, 67, 5, 2, Stock));
     }
 
     [Fact]

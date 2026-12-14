@@ -71,7 +71,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   between nodes and catches. Between nodes it extracts materia (never filling the bags to the free-slot limit) and reduces spare
   collectables. Node positions it sees are remembered on your PC (never uploaded). *Pause*
   finishes the current node (or catch) first. When space runs low, an order can craft a batch to free
-  slots, then carry on gathering. The run still stops at the free-slot limit or on a knock-out.
+  slots, then carry on gathering. The run still stops at the free-slot limit or after too many knock-outs.
   A duty pauses it until the duty ends.
   Every stop shows a notification and a chat line.
 - **Run (fishing)**: Provenance fishes by itself too, rod fishing and spearfishing, with logic ported

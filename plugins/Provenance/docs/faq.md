@@ -283,7 +283,8 @@ home world before using that place.
 ### Can a large order make room while gathering?
 
 Yes. With the default limit of two free slots, Provenance starts checking at five free slots.
-It keeps gathering if the remaining materials fit in existing stacks. Otherwise it looks for a
+It keeps gathering if ordinary materials fit in existing stacks. Fishing and aetherial reduction
+can need extra slots for by-catch or collectables. When space is tight it looks for a
 ready recipe in the order that could free more slots than its output takes. It finishes the
 current node or catch, crafts a batch at a safe spot and goes back for the remaining materials.
 The batch counts towards the order, including any ingredients it used.
