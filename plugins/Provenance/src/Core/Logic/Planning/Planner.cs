@@ -250,7 +250,8 @@ public static class Planner
             var ignoreStock = line.IsTarget && (exact != null || !countTarget);
             // Made in high quality: only the HQ ones owned count (NQ ones would pull the quality down).
             var hqOnly = line.Hq && options.HqOwned != null;
-            var held = Math.Max(0, isBait && options.BaitOnHand != null ? options.BaitOnHand(id)
+            line.FromBagsOnly = isBait && options.BaitOnHand != null;
+            var held = Math.Max(0, line.FromBagsOnly ? options.BaitOnHand!(id)
                 : hqOnly ? options.HqOwned!(id)
                 : owned.GetValueOrDefault(id));
             // A run planning again mid-way counts what it made or gathered since it began, never what was there before.

@@ -176,6 +176,39 @@ public sealed class PlanBlameTests
     }
 
     [Fact]
+    public void When_the_ingot_entry_comes_last_its_yield_still_covers_the_first_consumer()
+    {
+        var catalog = new FakeCatalog();
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var first = catalog.RecipesFor(Spinnerbait)[0];
+        var second = catalog.RecipesFor(CrowFly)[0];
+        var bags = new Dictionary<uint, int> { [Ore] = 2, [FireShard] = 1 };
+        var stock = new RecipeStock(bags, true, new Dictionary<uint, int> { [Ingot] = 1 });
+        var blocked = PlanBlame.AfterFailedVisit([first, second, ingot], catalog, new PlannerOptions(), stock, bags);
+
+        Assert.Equal(second.RecipeId, Assert.Single(blocked).Key);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void A_failed_bell_cannot_block_a_fish_recipe_using_bait_in_the_bags(int spareBait)
+    {
+        var catalog = new FakeCatalog();
+        var stew = catalog.RecipesFor(TroutStew)[0];
+        var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (FancyDye, 1));
+        var bags = new Dictionary<uint, int> { [Lugworm] = 2 };
+        var stock = new RecipeStock(bags, false, new Dictionary<uint, int> { [FancyDye] = 1, [Lugworm] = spareBait });
+        var options = new PlannerOptions { FishBaits = _ => [(Lugworm, 1.0)], BaitOnHand = id => bags.GetValueOrDefault(id) };
+        var before = Planner.CraftOnce(stew, catalog, stock.Available, options);
+        Assert.Equal(2, before[Lugworm]!.FromStock);
+        Assert.Equal(0, stock.ToWithdraw(before[Lugworm]!));
+
+        var blocked = PlanBlame.AfterFailedVisit([charm, stew], catalog, options, stock, bags);
+        Assert.Equal(charm.RecipeId, Assert.Single(blocked).Key);
+    }
+
+    [Fact]
     public void A_failed_bell_does_not_blame_unrelated_materials_or_a_completed_entry()
     {
         var catalog = new FakeCatalog();

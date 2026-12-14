@@ -172,6 +172,8 @@ public sealed class PlanLine
     public int Needed { get; internal set; }
     /// <summary>Taken from items already owned.</summary>
     public int FromStock { get; internal set; }
+    /// <summary>The bait count came directly from the bags. No part of it is a retainer withdrawal.</summary>
+    internal bool FromBagsOnly { get; set; }
     /// <summary>Amount already gathered for this timed order, including any of it reserved for recipes.</summary>
     public int TimedProgress { get; internal set; }
     public int Covered => Math.Max(FromStock, TimedProgress);

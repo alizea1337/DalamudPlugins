@@ -192,6 +192,6 @@ internal sealed partial class RunEngine
     private void OnCrafted(RecipeInfo recipe)
     {
         if (Stage == RunStage.Gather) gathered.Crafted(recipe, Targets);
-        ActiveLogStock?.Crafted(recipe);
+        plans.LogStock?.Crafted(recipe, forScrips: scripPhase);
     }
 }

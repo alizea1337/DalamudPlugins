@@ -28,9 +28,9 @@ internal sealed class RecipeStock
 
     /// <summary>One synthesis earns the log entry. Every synthesis spends ingredients, including any
     /// ignored starting stock. Don't subtract those same units again on the next bag refresh.</summary>
-    public void Crafted(RecipeInfo recipe)
+    public void Crafted(RecipeInfo recipe, bool forScrips = false)
     {
-        completed.Add(recipe.RecipeId);
+        if (!forScrips) completed.Add(recipe.RecipeId);
         if (excluded == null) return;
         foreach (var ingredient in recipe.Ingredients)
             if (excluded.TryGetValue(ingredient.ItemId, out var initial))
@@ -60,7 +60,7 @@ internal sealed class RecipeStock
         return counts;
     }
 
-    public int ToWithdraw(PlanLine line) => System.Math.Max(0, line.FromStock - OnHand(line.ItemId));
+    public int ToWithdraw(PlanLine line) => line.FromBagsOnly ? 0 : System.Math.Max(0, line.FromStock - OnHand(line.ItemId));
 
     public bool WithdrawalMissing(PlanLine line, IReadOnlyDictionary<uint, int> bags)
         => ToWithdraw(line) > 0 && line.FromStock > OnHand(line.ItemId, bags);

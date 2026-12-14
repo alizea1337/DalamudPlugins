@@ -293,6 +293,20 @@ public sealed class ExactRecipePlanTests
     }
 
     [Fact]
+    public void A_craft_for_scrips_spends_ignored_materials_without_completing_a_log_entry()
+    {
+        var catalog = new FakeCatalog();
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ore, 3));
+        var stock = new RecipeStock(new Dictionary<uint, int> { [Ore] = 2 }, false, null);
+        stock.Crafted(ingot, forScrips: true);
+        var held = stock.Refresh(new Dictionary<uint, int> { [Ore] = 2 }, afterRetainers: false);
+
+        Assert.Empty(stock.Completed);
+        Assert.Equal(1, Planner.CraftOnce(gorget, catalog, held, new PlannerOptions())[Ore]!.Remaining);
+    }
+
+    [Fact]
     public void Confirmed_final_crafts_finish_the_log_even_when_one_part_is_crafted_twice()
     {
         var catalog = new FakeCatalog();

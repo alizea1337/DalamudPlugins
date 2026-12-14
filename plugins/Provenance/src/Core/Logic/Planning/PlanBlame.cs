@@ -56,7 +56,7 @@ public static class PlanBlame
             var plan = Planner.CraftEachOnce(selected, catalog, stock.Available, options, stock.Completed);
             return (plan, plan.Lines.Where(l => stock.WithdrawalMissing(l, bags))
                 .Select(l => (l.ItemId, catalog.ItemName(l.ItemId))).ToList());
-        });
+        }, withdrawals: true);
         stock.Refresh(bags, afterRetainers: true);
         return result.LeftOut;
     }
@@ -84,7 +84,7 @@ public static class PlanBlame
     /// Prepares the batch, keeping the first recipes that fit when several compete for a limited material.
     /// Each pass removes at least one recipe. The last successful preparation is the one the run will start.
     /// </summary>
-    public static Result Settle(IReadOnlyList<RecipeInfo> recipes, Prepare prepare)
+    public static Result Settle(IReadOnlyList<RecipeInfo> recipes, Prepare prepare, bool withdrawals = false)
     {
         var kept = recipes.ToList();
         var leftOut = new Dictionary<uint, string>();
@@ -92,7 +92,10 @@ public static class PlanBlame
         {
             var (plan, blocks) = prepare(kept);
             if (blocks.Count == 0) return new Result(kept, leftOut, plan, null);
-            var problems = blocks.Select(b => (Users: TargetsNeeding(plan, [b.ItemId]), b.Reason)).ToList();
+            // A missing extra ingot affects its consumers. The log recipe that makes the first
+            // ingot can still supply one of them, even if it comes last in the batch.
+            var problems = blocks.Select(b => (Users: TargetsNeeding(plan, [b.ItemId])
+                .Where(id => !withdrawals || id != b.ItemId).ToList(), b.Reason)).ToList();
             if (problems.Any(p => p.Users.Count == 0)) return new Result([], leftOut, null, blocks[0].Reason);
 
             // A shared shortage need not block every user. Try each against the stock left by earlier
