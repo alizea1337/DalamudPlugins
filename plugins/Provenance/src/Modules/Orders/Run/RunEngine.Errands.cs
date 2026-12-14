@@ -12,6 +12,14 @@ namespace Provenance.Modules.Orders.Run;
 // The order run: the stops before gathering (retainers, vendors, monster drops) and what each has to do.
 internal sealed partial class RunEngine
 {
+    // Pair each dispatch with the bags on this tick. Never send the worker shopping on an unreadable inventory.
+    private bool LogMaterialsReady()
+    {
+        if (scripPhase || bookStop || plans.RefreshLogMaterials()) return true;
+        Stop(L("Wait for your bags to finish loading."), true, now: true);
+        return false;
+    }
+
     private void StartRetainers()
     {
         TakeAmounts();
@@ -25,6 +33,7 @@ internal sealed partial class RunEngine
 
     private void StartVendors()
     {
+        if (!LogMaterialsReady()) return;
         plans.Invalidate();
         TakeAmounts();
         var purchases = Purchases();
@@ -44,6 +53,7 @@ internal sealed partial class RunEngine
     /// <summary>Monster drops after the vendors, before gathering.</summary>
     private void StartHunt()
     {
+        if (!LogMaterialsReady()) return;
         plans.RefreshForHunt();
         TakeAmounts();
         var orders = HuntOrders(out _);
@@ -64,10 +74,12 @@ internal sealed partial class RunEngine
     {
         var result = new Dictionary<ulong, (string Name, List<(uint, int)> Items)>();
         if (!Services.PlayerState.IsLoaded || RetainerCache.For(core.Config, Services.PlayerState.ContentId) is not { } retainers) return new();
-        var onHand = Stock.OnHand(core.Config);
+        var logStock = scripPhase ? null : plans.LogStock;
+        var onHand = logStock == null ? Stock.OnHand(core.Config) : null;
         foreach (var line in ActivePlan.Lines)
         {
-            var need = Math.Min(line.Needed, line.FromStock) - onHand.GetValueOrDefault(line.ItemId);
+            var held = logStock?.OnHand(line.ItemId) ?? onHand!.GetValueOrDefault(line.ItemId);
+            var need = Math.Min(line.Needed, line.FromStock) - held;
             foreach (var (id, stock) in retainers.OrderByDescending(r => r.Value.Items.GetValueOrDefault(line.ItemId)))
             {
                 if (need <= 0) break;

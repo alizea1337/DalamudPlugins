@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using Provenance.Core.Logic.Planning;
 
 namespace Provenance.Core.Data;
 
@@ -88,7 +89,12 @@ internal static unsafe class Stock
         return hq;
     }
 
-    /// <summary>Bags and saddlebag only (what a craft or a vendor can use without visiting a retainer).</summary>
+    /// <summary>A Crafting Log batch can fetch from retainers, but has no saddlebag withdrawal step.</summary>
+    public static RecipeStock? ForRecipes(Configuration config)
+        => InBags() is { } bags ? new RecipeStock(bags, config.Stock.Inventory,
+            config.Stock.Retainers ? RetainerCache.Totals(config) : null) : null;
+
+    /// <summary>Bags and saddlebag counted by the order's stock settings.</summary>
     public static Dictionary<uint, int> OnHand(Configuration config)
     {
         var counts = new Dictionary<uint, int>();

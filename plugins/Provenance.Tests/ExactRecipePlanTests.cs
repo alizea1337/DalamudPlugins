@@ -124,6 +124,35 @@ public sealed class ExactRecipePlanTests
     }
 
     [Fact]
+    public void A_part_missing_after_the_retainer_visit_exposes_the_whole_shared_ore_shortage()
+    {
+        var catalog = new FakeCatalog();
+        var rivets = catalog.RecipesFor(Rivets)[0];
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ingot, 1));
+        var bags = new Dictionary<uint, int> { [Ore] = 1 };
+        var retainers = new Dictionary<uint, int> { [Ingot] = 2 };
+        var stock = new RecipeStock(bags, countInventory: true, retainers);
+        Plan Make(IReadOnlyDictionary<uint, int> held)
+            => Planner.CraftEachOnce([rivets, gorget], catalog, held, new PlannerOptions());
+
+        Assert.Equal(0, Make(stock.Available)[Ingot]!.Crafts);
+        Assert.Equal(3, Make(stock.AfterVisit(bags))[Ore]!.Remaining);
+        Assert.Equal(1, Make(stock.AfterVisit(new Dictionary<uint, int> { [Ore] = 1, [Ingot] = 1 }))[Ore]!.Remaining);
+        Assert.Equal(0, Make(stock.AfterVisit(new Dictionary<uint, int> { [Ingot] = 2 }))[Ingot]!.Crafts);
+    }
+
+    [Fact]
+    public void Ignoring_inventory_still_counts_materials_actually_brought_to_the_bags()
+    {
+        var bags = new Dictionary<uint, int> { [Ore] = 9 };
+        var stock = new RecipeStock(bags, countInventory: false, new Dictionary<uint, int> { [Ore] = 3 });
+        Assert.Equal(3, stock.Available[Ore]);
+        Assert.Equal(0, stock.AfterVisit(bags).GetValueOrDefault(Ore));
+        Assert.Equal(2, stock.AfterVisit(new Dictionary<uint, int> { [Ore] = 11 })[Ore]);
+        Assert.Equal(0, stock.AfterVisit(new Dictionary<uint, int> { [Ore] = 7 }).GetValueOrDefault(Ore));
+    }
+
+    [Fact]
     public void The_log_only_fetches_parts_that_the_planned_syntheses_do_not_already_supply()
     {
         var catalog = new FakeCatalog();

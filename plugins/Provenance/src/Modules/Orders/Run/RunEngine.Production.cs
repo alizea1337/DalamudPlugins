@@ -98,10 +98,16 @@ internal sealed partial class RunEngine
         public void Begin(IReadOnlyList<RecipeInfo> recipes, bool handBackForWindows)
         {
             if (!Reset(isBatch: true, handBackForWindows)) return;
+            if (Stock.ForRecipes(core.Config) is not { } stock)
+            {
+                Failure = L("Wait for your bags to finish loading.");
+                NeedsReview = true;
+                return;
+            }
             var name = recipes.Count == 1 ? plans.Catalog!.ItemName(recipes[0].ItemId) : L($"{recipes.Count} log entries");
             var settled = PlanBlame.Settle(recipes, kept =>
             {
-                plans.PrepareRecipes(kept, name);
+                plans.PrepareRecipes(kept, name, stock);
                 return (plans.Plan, Blocks());
             });
             foreach (var (id, why) in settled.LeftOut) leftOut[id] = why;

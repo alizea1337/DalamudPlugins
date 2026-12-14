@@ -21,6 +21,7 @@ internal sealed partial class RunEngine
     /// <summary>Books and tomes from the bags come before buying and gathering: recipes and legendary nodes need them.</summary>
     private void StartLearning()
     {
+        if (!LogMaterialsReady()) return;
         plans.Invalidate();
         TakeAmounts();
         // What an exchange sells and the scrips at hand pay for: books and tomes not in the bags, and materials sold
