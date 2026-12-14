@@ -71,10 +71,10 @@ public static class PlanBlame
     /// <summary>The round's ingredients belong to collectables, not directly to log recipes.
     /// Trace a short delivery to the currency each affected collectable would have earned.</summary>
     internal static IReadOnlyDictionary<uint, uint> MissingScripMaterials(Plan round, IReadOnlyList<ScripTask> tasks,
-        IReadOnlyDictionary<uint, int> bags)
+        RecipeStock stock, IReadOnlyDictionary<uint, int> bags)
     {
         var missing = new Dictionary<uint, uint>();
-        foreach (var line in round.Lines.Where(l => l.FromStock > bags.GetValueOrDefault(l.ItemId)))
+        foreach (var line in round.Lines.Where(l => stock.WithdrawalMissing(l, bags)))
         {
             var targets = TargetsNeeding(round, [line.ItemId]);
             foreach (var task in tasks)

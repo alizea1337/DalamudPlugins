@@ -133,15 +133,16 @@ public sealed class PlanBlameTests
         var option = new CollectableOption(Ingot, 9, 1, purple, 10, 12, 14, 500, 650, 800, 0, true);
         ScripTask[] tasks = [new(option, 1, 10)];
         var bags = new Dictionary<uint, int> { [Ore] = 1, [FireShard] = 1 };
-        var round = ScripPlanner.PlanRound(tasks, catalog, new Dictionary<uint, int> { [Ore] = 2, [FireShard] = 1 }, new PlannerOptions());
-        var missing = PlanBlame.MissingScripMaterials(round, tasks, bags);
+        var stock = new RecipeStock(new Dictionary<uint, int>(bags), true, new Dictionary<uint, int> { [Ore] = 1 });
+        var round = ScripPlanner.PlanRound(tasks, catalog, stock.Available, new PlannerOptions());
+        var missing = PlanBlame.MissingScripMaterials(round, tasks, stock, bags);
         Assert.Equal(Ore, missing[purple]);
         ScripCost[] costs = [new(Charm, purple, 100, 2), new(Ring, orange, 100, 1), new(FancyDye, purple, 50, 1)];
         var problem = Assert.Single(PlanBlame.BlockedExchanges(costs, missing, _ => 1));
         Assert.Equal((Charm, Ore), problem);
 
         bags[Ore]++;
-        Assert.Empty(PlanBlame.MissingScripMaterials(round, tasks, bags));
+        Assert.Empty(PlanBlame.MissingScripMaterials(round, tasks, stock, bags));
     }
 
     [Fact]
@@ -162,8 +163,10 @@ public sealed class PlanBlameTests
         Assert.Equal(5, stock.OnHand(Ore));
     }
 
-    [Fact]
-    public void One_collectable_still_funds_one_exchange_and_the_later_log_visit_keeps_its_own_items()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void One_collectable_still_funds_one_exchange_and_the_later_log_visit_keeps_its_own_items(int ignoredOre)
     {
         var catalog = new FakeCatalog();
         catalog.SetSources(FancyDye, new ItemSources(Obtain.Exchange, 0, Places: Place.OpenWorld));
@@ -173,8 +176,8 @@ public sealed class PlanBlameTests
         var ring = catalog.AddRecipe(Ring, Job.Goldsmith, 5, 1, (FancyDye, 1));
         var independent = catalog.AddRecipe(612, Job.Goldsmith, 5, 1, (Mystery, 1));
         var expected = new Dictionary<uint, int> { [Ore] = 4, [FireShard] = 2, [Mystery] = 1 };
-        var stock = new RecipeStock(new Dictionary<uint, int>(), false, expected);
-        var bags = new Dictionary<uint, int> { [Ore] = 2, [FireShard] = 2 };
+        var stock = new RecipeStock(new Dictionary<uint, int> { [Ore] = ignoredOre }, false, expected);
+        var bags = new Dictionary<uint, int> { [Ore] = ignoredOre + 2, [FireShard] = 2 };
         var options = new PlannerOptions { BuyExchange = (_, _) => new BookPurchase(true, "earned with collectables") };
         var promised = ScripPlanner.PlanRound([new ScripTask(option, 2, 20)], catalog, stock.Available, options);
         Assert.Equal(4, stock.ToWithdraw(promised[Ore]!));
@@ -184,7 +187,7 @@ public sealed class PlanBlameTests
             var needed = plan[FancyDye]?.Remaining ?? 0;
             ScripTask[] tasks = [new(option, needed, needed * 10)];
             var round = ScripPlanner.PlanRound(tasks, catalog, stock.Available, options);
-            var missing = PlanBlame.MissingScripMaterials(round, tasks, bags);
+            var missing = PlanBlame.MissingScripMaterials(round, tasks, stock, bags);
             var blocks = problems.ToList();
             var costs = new[] { new ScripCost(FancyDye, purple, 10, needed) };
             foreach (var (item, ingredient) in PlanBlame.BlockedExchanges(costs, missing, _ => 0))

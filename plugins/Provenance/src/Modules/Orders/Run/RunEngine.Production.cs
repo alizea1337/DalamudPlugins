@@ -130,7 +130,7 @@ internal sealed partial class RunEngine
             if (scripBags != null)
             {
                 // Fewer entries can need fewer collectables. A partial delivery may now be enough.
-                var missing = PlanBlame.MissingScripMaterials(plans.ScripPlan, plans.ScripTasks, scripBags);
+                var missing = PlanBlame.MissingScripMaterials(plans.ScripPlan, plans.ScripTasks, stock, scripBags);
                 foreach (var (item, ingredient) in PlanBlame.BlockedExchanges(plans.ScripCosts(), missing, plans.BuyNowAmount))
                     blocks.Add((item, L($"Still missing {plans.Catalog!.ItemName(ingredient)} for the scrip exchange.")));
             }
@@ -158,7 +158,7 @@ internal sealed partial class RunEngine
             PlanBlame.Result settled;
             if (run.scripVisit is { } visit)
             {
-                if (PlanBlame.MissingScripMaterials(visit.Round, plans.ScripTasks, bags).Count == 0)
+                if (PlanBlame.MissingScripMaterials(visit.Round, plans.ScripTasks, stock, bags).Count == 0)
                 {
                     stock.ReceiveScripDelivery(bags, visit.Requested);
                     run.StartLearning();
