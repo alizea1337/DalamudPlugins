@@ -1017,6 +1017,30 @@ public class NavRiddenTurnTests
     }
 
     [Fact]
+    public void RecheckingArrivalBeforeTheFirstWayOfAReplacementStillSetsATravelDeadline()
+    {
+        var (driver, request, now, _) = DriverAtBlockedBend();
+        var here = request.From;
+        var far = request with { To = here + 10 * Vector3.UnitZ, RideFollows = !request.RideFollows, Range = 1 };
+        var near = far with { To = here - .8f * Vector3.UnitZ };
+        Assert.Equal(GoResult.Started, driver.Go(far, 133, now, character: 1, continuing: driver.ActiveRequest).Result);
+        var trip = driver.Trip!;
+        var owner = trip.ReleaseQuery(now);
+        Assert.Null(driver.Go(near, 133, now + .1, character: 1, continuing: driver.ActiveRequest).Plan);
+        var way = new TripPlan([new TripLeg(LegKind.Walk, [here, far.To])], false, "", null);
+        Assert.False(driver.PlannedFor(owner, way, trip.InitialPlanWindow, now + .2, out _, inAir: false, position: here));
+        Assert.Null(driver.Go(far, 133, now + .3, character: 1, continuing: driver.ActiveRequest).Plan);
+        var sense = new TripSense { Time = now + .4, Position = here, Mounted = true };
+        Assert.NotNull(driver.Tick(new NavWorld(sense, 133)).Plan);
+        Assert.True(driver.PlannedFor(trip.ReleaseQuery(now + .5), way, trip.InitialPlanWindow,
+            now + .6, out _, inAir: false, position: here));
+        Assert.True(trip.TimeLimit > 0);
+        driver.Tick(new NavWorld(sense with { Time = now + 100 }, 133));
+        Assert.False(driver.Busy);
+        Assert.NotNull(driver.Failure);
+    }
+
+    [Fact]
     public void ALateCharacterCanClaimAnAnonymousSnagOnlyAlongTheSamePursuit()
     {
         var (driver, request, now, at) = DriverAtBlockedBend(0);

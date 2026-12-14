@@ -665,8 +665,9 @@ public sealed partial class Trip
             return;
         }
         if (plan.Note.Length > 0) Note = plan.Note;
-        // The short approach cannot set the time budget for the whole journey.
-        var again = Phase == TripPhase.Replanning && !walkingToLaunch;
+        // An arrival check can cause a replan before the first timed route.
+        // A short approach to a launch cannot set the whole journey's budget either.
+        var again = TimeLimit > 0 && Phase == TripPhase.Replanning && !walkingToLaunch;
         GroundAfterLaunch = false; // Only the immediate fallback plan must stay on the ground.
         walkingToLaunch = plan.WalkToLaunch;
         triedLaunch |= walkingToLaunch;
