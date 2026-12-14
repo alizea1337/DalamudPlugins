@@ -647,6 +647,71 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void AStaleApproachCannotWalkOntoAnAutomaticPad(bool snag, bool padFirst)
+    {
+        var (driver, request, _) = WalkIntoPost(snag ? 222 : 0);
+        if (snag) Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        else
+        {
+            driver.Stop();
+            driver.Go(request, 133, 5, character: 1);
+        }
+        var trip = driver.Trip!;
+        var owner = trip.ReleaseQuery(5);
+        var latest = request with { To = request.To + 4 * Vector3.UnitX };
+        Assert.Null(driver.Go(latest, 133, 5.2, character: 1).Plan);
+        var entry = request.From + 6 * Vector3.UnitZ;
+        var exit = entry + new Vector3(40, 30, 0);
+        var pad = Teleporter(entry, exit) with { Holder = new LinkHolder(LinkTrigger.Pad, 2) };
+        var walk = new TripLeg(LegKind.Walk, [request.From, entry]);
+        var ride = TripLeg.Taking(pad);
+        var old = new TripPlan(padFirst ? [ride] : [walk, ride], false, "", null);
+        var window = RoutePlanWindow.ForTrip(trip, 5);
+        Assert.True(driver.PlannedFor(owner, old, window, 5.3, out var reaim, inAir: false, position: request.From));
+        Assert.Same(latest, reaim);
+        var follow = trip.ReleaseQuery(5.4);
+        var wait = driver.Tick(AtPost(5.5));
+        Assert.False(wait.Move);
+        Assert.Null(wait.Take);
+        Assert.Equal(TripPress.None, wait.Press);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.True(driver.PlannedFor(follow, PlainWalk([request.From, latest.To]), window, 5.6, out _, inAir: false));
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APublishedAnswerCannotInterruptAnAutomaticRideBeforeTheNextMovementTick(bool snag)
+    {
+        var (driver, request, _) = WalkIntoPost(snag ? 222 : 0);
+        var trip = driver.Trip!;
+        if (snag) Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        var entry = request.From + 6 * Vector3.UnitZ;
+        var exit = entry + new Vector3(40, 30, 0);
+        var pad = Teleporter(entry, exit) with { Holder = new LinkHolder(LinkTrigger.Pad, 2) };
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, entry]), TripLeg.Taking(pad)], false, "", null), 5.1);
+        var latest = request with { To = request.To + 4 * Vector3.UnitX };
+        Assert.NotNull(driver.Go(latest, 133, 5.2, character: 1).Plan);
+        var owner = trip.ReleaseQuery(5.2);
+        Assert.False(driver.PlannedFor(owner, PlainWalk([entry, latest.To]), RoutePlanWindow.ForTrip(trip, 5.2),
+            5.3, out var retry, inAir: false, position: entry));
+        Assert.Null(retry);
+        trip.CancelQuery();
+        var here = new TripSense { Time = 5.3, Position = entry };
+        Assert.False(driver.Tick(new NavWorld(here, 133)).Move);
+        Assert.Same(pad, driver.Tick(new NavWorld(here with { Time = 5.4 }, 133)).Take);
+        driver.LinkTaken(6, exit);
+        var fresh = driver.Tick(new NavWorld(here with { Time = 6.1, Position = exit }, 133)).Plan!;
+        Assert.Equal(exit, fresh.From);
+        Assert.Equal(latest.To, fresh.To);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void ReachingAnAutomaticPadWithTheFollowUpSearchPendingProtectsTheRide(bool waitingForMap)

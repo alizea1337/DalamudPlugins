@@ -375,6 +375,8 @@ public sealed class TripDriver
         }
         var oldGoal = !ReferenceEquals(current.Request, owner) && !ReachesLatest(plan, current.Request);
         var here = position ?? lastPosition ?? owner.From;
+        // Results arrive before Tick observes a pad carrying us away from this departure.
+        if (current.FollowingPreviousRoute && current.OnPad(here)) return false;
         if (oldGoal && current.HasOwnSnag && current.CheckArrivalNextTick(plan, here, inAir, now, window)) return false;
         // While a detour still moves us, wait for the latest answer. An
         // ordinary walk only needs a new departure check at a held entrance.

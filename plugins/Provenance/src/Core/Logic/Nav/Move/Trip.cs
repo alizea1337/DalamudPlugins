@@ -749,10 +749,12 @@ public sealed partial class Trip
     private static bool IsTransfer(TripPhase phase) => phase is TripPhase.Mount or TripPhase.TakeOff or TripPhase.Land
         or TripPhase.Link or TripPhase.Door or TripPhase.Crossing;
 
-    // A floor pad fires on contact. At other entrances we can wait for
-    // the latest route without pressing a button or walking through.
-    internal bool CanWaitAtEntrance => Phase is TripPhase.Door or TripPhase.Mount or TripPhase.TakeOff or TripPhase.Crossing
-        || Phase == TripPhase.Link && legs[leg].Link?.Holder.Type != LinkTrigger.Pad;
+    // A pad fires on contact, so wait on its approach while we can still stop.
+    private bool ApproachingPad => Phase == TripPhase.Walk && leg + 1 < legs.Count
+        && legs[leg + 1].Link?.Holder.Type == LinkTrigger.Pad;
+
+    internal bool CanWaitAtEntrance => Phase is TripPhase.Door or TripPhase.Mount or TripPhase.TakeOff or TripPhase.Crossing or TripPhase.Link
+        || ApproachingPad;
 
     internal bool WaitingAtOldEntrance => unfinishedRetarget.HasValue && !WaitingForTransfer && CanWaitAtEntrance;
 
@@ -969,6 +971,13 @@ public sealed partial class Trip
         {
             Fail(L("Took too long to get there."));
             return TripOrder.Still();
+        }
+        if ((ApproachingPad || Phase == TripPhase.Link && FollowingPreviousRoute) && OnPad(s.Position, before))
+        {
+            var boarding = Phase == TripPhase.Walk;
+            if (boarding) NextLeg(s.Time);
+            if (FollowingPreviousRoute) WaitingForTransfer = true;
+            if (boarding) return TripOrder.Still();
         }
         // Even flights already in the air enter TakeOff. They can continue
         // straight into cruise without starting a launch on the old route.
@@ -1463,20 +1472,22 @@ public sealed partial class Trip
         return Replanning(s);
     }
 
-    private TripOrder Following(TripSense s, Vector3 before)
+    internal bool OnPad(Vector3 here, Vector3? before = null)
     {
         // Solution Nine's pads fire within 3.9 yalms, before the follower reaches the centre.
         // Yield to the ride even if a busy frame took us straight to the landing.
         // In game, only the east outbound pad (10611851) is confirmed to fire this early; the other three lanes are derived, and 3.2 yalms
         // is a guess for them. If one fires later, the character waits short of it until the link's own wait runs out (the link is then
         // marked unusable for the session). Not measured on those lanes yet.
-        if (Phase == TripPhase.Walk && leg + 1 < legs.Count && legs[leg + 1].Link is { Holder.Type: LinkTrigger.Pad } pad
-            && (Vector3.Distance(s.Position, pad.From) <= 3.2f || pad.NearPadLanding(s.Position)
-                || Vector3.Distance(before, pad.From) <= 5 && MathF.Abs(s.Position.Y - pad.From.Y) > 2))
-        {
-            NextLeg(s.Time);
-            return TripOrder.Still();
-        }
+        var link = ApproachingPad ? legs[leg + 1].Link : Phase == TripPhase.Link ? legs[leg].Link : null;
+        var from = before ?? (hasPrevious ? previous : here);
+        return link is { Holder.Type: LinkTrigger.Pad } pad
+            && (Vector3.Distance(here, pad.From) <= 3.2f || pad.NearPadLanding(here)
+                || Vector3.Distance(from, pad.From) <= 5 && MathF.Abs(here.Y - pad.From.Y) > 2);
+    }
+
+    private TripOrder Following(TripSense s, Vector3 before)
+    {
         var f = follower!;
         var cornerBefore = f.Next;
         f.Advance(before, s.Position);
