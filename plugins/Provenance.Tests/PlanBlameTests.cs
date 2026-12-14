@@ -145,6 +145,24 @@ public sealed class PlanBlameTests
     }
 
     [Fact]
+    public void The_scrip_craft_counts_a_delivered_stack_once_and_keeps_unrequested_ore_for_later()
+    {
+        var catalog = new FakeCatalog();
+        var option = new CollectableOption(Ingot, 9, 1, 33913, 10, 12, 14, 500, 650, 800, 0, true);
+        ScripTask[] tasks = [new(option, 1, 10)];
+        var initial = new Dictionary<uint, int> { [Ore] = 3 };
+        var stock = new RecipeStock(initial, false, new Dictionary<uint, int> { [Ore] = 7 });
+        var bags = new Dictionary<uint, int> { [Ore] = 8 };
+        // The game moved a stack of five for a request of two. Another retainer still holds two.
+        stock.ReceiveScripDelivery(bags, new Dictionary<uint, int> { [Ore] = 2 });
+        var round = ScripPlanner.PlanRound(tasks, catalog, stock.Available, new PlannerOptions());
+        Assert.Equal(0, round[Ore]!.Remaining);
+        Assert.Equal(0, stock.ToWithdraw(round[Ore]!));
+        Assert.Equal(7, stock.Available[Ore]);
+        Assert.Equal(5, stock.OnHand(Ore));
+    }
+
+    [Fact]
     public void One_collectable_still_funds_one_exchange_and_the_later_log_visit_keeps_its_own_items()
     {
         var catalog = new FakeCatalog();
@@ -158,13 +176,14 @@ public sealed class PlanBlameTests
         var stock = new RecipeStock(new Dictionary<uint, int>(), false, expected);
         var bags = new Dictionary<uint, int> { [Ore] = 2, [FireShard] = 2 };
         var options = new PlannerOptions { BuyExchange = (_, _) => new BookPurchase(true, "earned with collectables") };
-        stock.ReceiveScripDelivery(bags, new HashSet<uint> { Ore, FireShard });
+        var promised = ScripPlanner.PlanRound([new ScripTask(option, 2, 20)], catalog, stock.Available, options);
+        Assert.Equal(4, stock.ToWithdraw(promised[Ore]!));
         var result = PlanBlame.Settle([charm, ring, independent], selected =>
         {
             var (plan, problems) = PrepareDelivery(catalog, stock, options)(selected);
             var needed = plan[FancyDye]?.Remaining ?? 0;
             ScripTask[] tasks = [new(option, needed, needed * 10)];
-            var round = ScripPlanner.PlanRound(tasks, catalog, expected, options);
+            var round = ScripPlanner.PlanRound(tasks, catalog, stock.Available, options);
             var missing = PlanBlame.MissingScripMaterials(round, tasks, bags);
             var blocks = problems.ToList();
             var costs = new[] { new ScripCost(FancyDye, purple, 10, needed) };
@@ -173,6 +192,8 @@ public sealed class PlanBlameTests
             return (plan, blocks);
         });
 
+        stock.ReceiveScripDelivery(bags, new Dictionary<uint, int> { [Ore] = 4, [FireShard] = 2 });
+        Assert.Equal(0, stock.ToWithdraw(promised[Ore]!));
         Assert.Equal(new[] { charm, independent }, result.Kept);
         Assert.Equal(ring.RecipeId, Assert.Single(result.LeftOut).Key);
         Assert.Equal(catalog.ItemName(Ore), result.LeftOut[ring.RecipeId]);

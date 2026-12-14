@@ -39,9 +39,20 @@ internal sealed class RecipeStock
 
     /// <summary>Retire only the supplies requested for this scrip round. Other ingredients can still
     /// be collected on the ordinary log visit later, including when inventory counting is off.</summary>
-    public void ReceiveScripDelivery(IReadOnlyDictionary<uint, int> bags, IReadOnlySet<uint> requested)
+    public void ReceiveScripDelivery(IReadOnlyDictionary<uint, int> bags, IReadOnlyDictionary<uint, int> requested)
     {
-        if (withdrawals != null) withdrawals = withdrawals.Where(kv => !requested.Contains(kv.Key)).ToDictionary();
+        if (withdrawals != null)
+        {
+            var later = new Dictionary<uint, int>(withdrawals);
+            foreach (var (id, amount) in requested)
+            {
+                // A whole stack can arrive. A short delivery invalidates the remembered amount.
+                var delivered = bags.GetValueOrDefault(id) - Bags.GetValueOrDefault(id);
+                if (delivered < amount || delivered >= later.GetValueOrDefault(id)) later.Remove(id);
+                else later[id] -= delivered;
+            }
+            withdrawals = later;
+        }
         Refresh(bags, afterRetainers: false);
     }
 
@@ -68,7 +79,10 @@ internal sealed class RecipeStock
         return counts;
     }
 
-    public int ToWithdraw(PlanLine line) => line.FromBagsOnly ? 0 : System.Math.Max(0, line.FromStock - OnHand(line.ItemId));
+    // An earlier plan can outlive a short delivery. Only request stock still available on retainers.
+    public int ToWithdraw(PlanLine line)
+        => line.FromBagsOnly || withdrawals == null ? 0
+            : System.Math.Min(withdrawals.GetValueOrDefault(line.ItemId), System.Math.Max(0, line.FromStock - OnHand(line.ItemId)));
 
     public bool WithdrawalMissing(PlanLine line, IReadOnlyDictionary<uint, int> bags)
         => ToWithdraw(line) > 0 && line.FromStock > OnHand(line.ItemId, bags);

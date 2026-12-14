@@ -71,6 +71,8 @@ internal sealed class PlanService : IDisposable
     /// <summary>The recipes this production plan crafts once each (one, or a batch of crafting-log entries).</summary>
     private IReadOnlyList<RecipeInfo>? exactRecipes;
     public RecipeStock? LogStock { get; private set; }
+    // Both the log recipes and the collectables that fund them spend this batch's materials.
+    private IReadOnlyDictionary<uint, int> RecipeMaterials => LogStock?.Available ?? owned;
     private int exactQuality;
     private Dictionary<uint, int> owned = new();
     /// <summary>The high-quality part of <see cref="owned"/> (bags and saddlebag).</summary>
@@ -417,10 +419,10 @@ internal sealed class PlanService : IDisposable
         ScripPools = pools;
         ScripTasks = pools.SelectMany(p => p.Kinds).ToList();
         var options = OptionsFor(catalog);
-        ScripPlan = Logic.Scrips.ScripPlanner.PlanRound(ScripTasks, catalog, owned, options);
+        ScripPlan = Logic.Scrips.ScripPlanner.PlanRound(ScripTasks, catalog, RecipeMaterials, options);
         ScripEffortPlan = pools.All(p => p.Kinds.Count == 1)
             ? ScripPlan
-            : Logic.Scrips.ScripPlanner.PlanRound(pools.Select(p => p.Kinds[0]), catalog, owned, options);
+            : Logic.Scrips.ScripPlanner.PlanRound(pools.Select(p => p.Kinds[0]), catalog, RecipeMaterials, options);
         Plan = BuildPlan(Order, catalog); // books now count the scrips the collectables bring in
     }
 
@@ -455,7 +457,7 @@ internal sealed class PlanService : IDisposable
         var candidates = Logic.Scrips.ScripPlanner.Candidates(currency, missing, catalog.Collectables, JobLevel, o => CanEarnWith(o, catalog), CollectablesHeld);
         foreach (var task in candidates.GroupBy(t => t.Option.ClassJobId == FishAccess.Fisher).SelectMany(g => g.Take(40)))
         {
-            var plan = Logic.Scrips.ScripPlanner.PlanRound(new[] { task }, catalog, owned, options);
+            var plan = Logic.Scrips.ScripPlanner.PlanRound(new[] { task }, catalog, RecipeMaterials, options);
             if (plan.Missing.Count > 0 || plan.Learn.Count > 0) continue;
             if (plan.Lines.Any(l => l.Supply == Supply.Drop && l.Remaining > 0)) continue;
             // Fish the run can't catch for this character would leave the scrip phase waiting for ever.
@@ -530,7 +532,7 @@ internal sealed class PlanService : IDisposable
         }
         if (runGains is { } gains) options = options with { TargetGained = gains.Of };
         return exactRecipes != null && order == temporaryOrder
-            ? Planner.CraftEachOnce(exactRecipes, catalog, LogStock?.Available ?? owned, options, LogStock?.Completed)
+            ? Planner.CraftEachOnce(exactRecipes, catalog, RecipeMaterials, options, LogStock?.Completed)
             : Planner.Build(order, catalog, owned, options);
     }
 

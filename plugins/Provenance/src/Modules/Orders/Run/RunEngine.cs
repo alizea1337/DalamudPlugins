@@ -307,7 +307,6 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
     /// <summary>The plan the stages work on: the collectables for scrips first, then the order.</summary>
     private Plan ActivePlan => scripPhase ? plans.ScripPlan : plans.Plan;
-    private RecipeStock? ActiveLogStock => scripPhase ? null : plans.LogStock;
 
     /// <summary>Why a run can't start now, or null when it can.</summary>
     public string? StartBlocker()

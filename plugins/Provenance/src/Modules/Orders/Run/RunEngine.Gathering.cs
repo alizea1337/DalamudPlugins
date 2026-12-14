@@ -20,7 +20,7 @@ internal sealed partial class RunEngine
         if (!LogMaterialsReady()) return;
         plans.Rebuild();
         TakeAmounts();
-        gathered = new GatherStock(BagNq, ActiveLogStock != null ? id => GameState.BagCount(id, true) : null);
+        gathered = new GatherStock(BagNq, plans.LogStock != null ? id => GameState.BagCount(id, true) : null);
         var targets = GatherTargets.Build(ActivePlan, gathered.Counted);
         timedOrderGathering = !hosted && !scripPhase && Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != 0
             ? new(plans.Order, Services.PlayerState.ContentId, plans.CountFinishedTargets ? Array.Empty<GatherTarget>() : targets)

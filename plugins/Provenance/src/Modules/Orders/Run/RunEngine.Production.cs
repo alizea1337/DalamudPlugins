@@ -158,19 +158,26 @@ internal sealed partial class RunEngine
             PlanBlame.Result settled;
             if (run.scripVisit is { } visit)
             {
-                stock.ReceiveScripDelivery(bags, visit.Requested);
                 if (PlanBlame.MissingScripMaterials(visit.Round, plans.ScripTasks, bags).Count == 0)
                 {
+                    stock.ReceiveScripDelivery(bags, visit.Requested);
                     run.StartLearning();
                     return;
                 }
-                // Nothing in this round has started. Recalculate the scrip budget for each subset.
+                // Compare each smaller round's promised supplies with the delivery before retiring the cache.
                 run.scripPhase = false;
                 settled = PlanBlame.Settle(kept, PrepareBatch(stock, bags));
+                stock.ReceiveScripDelivery(bags, visit.Requested);
             }
             else settled = PlanBlame.AfterDelivery(kept, stock, bags, PrepareBatch(stock),
                 failure == null ? null : id => L($"Still missing {plans.Catalog!.ItemName(id)}. {failure}"));
             if (ApplyBatch(settled) is { } problem) { run.Stop(problem, true, now: true); return; }
+            if (run.scripVisit != null)
+            {
+                // The smaller round was selected against the pre-delivery plan.
+                plans.Invalidate();
+                plans.Tick();
+            }
             run.scripPhase = plans.ScripTasks.Count > 0;
             if (run.scripPhase && run.ScripBuysNow() > 0) run.BeginBookStop();
             else if (!run.scripPhase && run.scripVisit != null) run.StartRetainers();
@@ -370,7 +377,7 @@ internal sealed partial class RunEngine
         private void CheckFailedItems()
         {
             if (run.FailedItems.Count == 0) return;
-            if (run.ActiveLogStock is not { } stock || Stock.InBags() is not { } bags)
+            if (run.scripPhase || plans.LogStock is not { } stock || Stock.InBags() is not { } bags)
             {
                 failedFor = PlanBlame.RecipesNeeding(plans.Plan, kept, run.FailedItems);
                 return;

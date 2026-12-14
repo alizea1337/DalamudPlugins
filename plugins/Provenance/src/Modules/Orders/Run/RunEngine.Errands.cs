@@ -15,13 +15,13 @@ internal sealed partial class RunEngine
     // Pair each dispatch with the bags on this tick. Never send the worker shopping on an unreadable inventory.
     private bool LogMaterialsReady(bool afterRetainers = true)
     {
-        if (bookStop || ActiveLogStock == null) return true;
-        if (!plans.RefreshLogMaterials(afterRetainers))
+        if (bookStop || plans.LogStock == null) return true;
+        if (!plans.RefreshLogMaterials(afterRetainers && !scripPhase))
         {
             Stop(L("Wait for your bags to finish loading."), true, now: true);
             return false;
         }
-        if (plans.Plan.Missing.Count == 0 && plans.Ready) return true;
+        if (scripPhase || plans.Plan.Missing.Count == 0 && plans.Ready) return true;
         var blocks = RecipeBlocks();
         FailedItems = blocks.Select(b => b.ItemId).Where(id => id != 0).ToArray();
         Stop(blocks[0].Reason, true, now: true);
@@ -29,7 +29,7 @@ internal sealed partial class RunEngine
     }
 
     // The retainer cache can change during the visit. Keep the quantities that sent this round there.
-    private (Plan Round, HashSet<uint> Requested)? scripVisit;
+    private (Plan Round, Dictionary<uint, int> Requested)? scripVisit;
 
     private void StartRetainers()
     {
@@ -38,7 +38,7 @@ internal sealed partial class RunEngine
         if (work.Count == 0) { StartLearning(); return; }
         Stage = RunStage.Retainers;
         scripVisit = scripPhase && plans.LogStock != null
-            ? (ActivePlan, work.SelectMany(r => r.Items).Select(i => i.Item).ToHashSet()) : null;
+            ? (ActivePlan, work.SelectMany(r => r.Items).GroupBy(i => i.Item).ToDictionary(g => g.Key, g => g.Sum(i => i.Amount))) : null;
         Headline = L("Taking items from retainers");
         Retainers.Begin(work);
         Add(work.Count == 1 ? L($"Taking items from {work.Count} retainer.") : L($"Taking items from {work.Count} retainers."), false);
@@ -87,7 +87,7 @@ internal sealed partial class RunEngine
     {
         var result = new Dictionary<ulong, (string Name, List<(uint, int)> Items)>();
         if (!Services.PlayerState.IsLoaded || RetainerCache.For(core.Config, Services.PlayerState.ContentId) is not { } retainers) return new();
-        var logStock = ActiveLogStock;
+        var logStock = plans.LogStock;
         var onHand = logStock == null ? Stock.OnHand(core.Config) : null;
         foreach (var line in ActivePlan.Lines)
         {
