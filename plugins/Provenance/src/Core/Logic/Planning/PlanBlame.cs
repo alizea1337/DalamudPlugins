@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Scrips;
 
 namespace Provenance.Core.Logic.Planning;
 
@@ -65,6 +66,29 @@ public static class PlanBlame
         if (visit?.Failure != null) return visit;
         var result = Settle(visit?.Kept ?? recipes, prepare);
         return visit == null ? result : result with { LeftOut = visit.LeftOut.Concat(result.LeftOut).ToDictionary() };
+    }
+
+    /// <summary>The round's ingredients belong to collectables, not directly to log recipes.
+    /// Trace a short delivery to the currency each affected collectable would have earned.</summary>
+    internal static IReadOnlyDictionary<uint, uint> MissingScripMaterials(Plan round, IReadOnlyList<ScripTask> tasks,
+        IReadOnlyDictionary<uint, int> bags)
+    {
+        var missing = new Dictionary<uint, uint>();
+        foreach (var line in round.Lines.Where(l => l.FromStock > bags.GetValueOrDefault(l.ItemId)))
+        {
+            var targets = TargetsNeeding(round, [line.ItemId]);
+            foreach (var task in tasks)
+                if (targets.Contains(task.Option.ItemId)) missing.TryAdd(task.Option.Currency, line.ItemId);
+        }
+        return missing;
+    }
+
+    internal static IEnumerable<(uint Item, uint Ingredient)> BlockedExchanges(IEnumerable<ScripCost> costs,
+        IReadOnlyDictionary<uint, uint> missing, Func<uint, int> buyNow)
+    {
+        foreach (var cost in costs)
+            if (missing.TryGetValue(cost.Currency, out var item) && cost.Amount > buyNow(cost.ItemId))
+                yield return (cost.ItemId, item);
     }
 
     /// <summary>A failed purchase or hunt only blocks recipes that still need more of the failed item.</summary>

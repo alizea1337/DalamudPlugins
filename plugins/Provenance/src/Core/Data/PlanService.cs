@@ -931,7 +931,7 @@ internal sealed class PlanService : IDisposable
     }
 
     /// <summary>Everything the order still buys at exchanges, at the exchange the run would use: books and materials.</summary>
-    private IEnumerable<Logic.Scrips.ScripCost> ScripCosts()
+    internal IEnumerable<Logic.Scrips.ScripCost> ScripCosts()
     {
         foreach (var l in Plan.Learn.Where(l => l.Remaining > 0))
             if (BookOffer(l.ItemId) is { } o) yield return new Logic.Scrips.ScripCost(l.ItemId, o.CurrencyItemId, o.Cost, 1);

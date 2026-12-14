@@ -122,11 +122,15 @@ internal sealed partial class RunEngine
             if (Failure == null) Start();
         }
 
-        private PlanBlame.Prepare PrepareBatch(RecipeStock stock) => recipes =>
+        private PlanBlame.Prepare PrepareBatch(RecipeStock stock, IReadOnlyDictionary<uint, uint>? shortForScrips = null) => recipes =>
         {
             var name = recipes.Count == 1 ? plans.Catalog!.ItemName(recipes[0].ItemId) : L($"{recipes.Count} log entries");
             plans.PrepareRecipes(recipes, name, stock);
-            return (plans.Plan, run.RecipeBlocks());
+            var blocks = run.RecipeBlocks();
+            if (shortForScrips != null)
+                foreach (var (item, ingredient) in PlanBlame.BlockedExchanges(plans.ScripCosts(), shortForScrips, plans.BuyNowAmount))
+                    blocks.Add((item, L($"Still missing {plans.Catalog!.ItemName(ingredient)} for the scrip exchange.")));
+            return (plans.Plan, blocks);
         };
 
         private string? ApplyBatch(PlanBlame.Result settled)
@@ -147,9 +151,19 @@ internal sealed partial class RunEngine
                 return;
             }
             if (failure != null) run.Add(failure, true);
-            var settled = PlanBlame.AfterDelivery(kept, stock, bags, PrepareBatch(stock),
+            IReadOnlyDictionary<uint, uint>? shortForScrips = null;
+            if (run.scripVisit is { } round)
+            {
+                shortForScrips = PlanBlame.MissingScripMaterials(round, plans.ScripTasks, bags);
+                if (shortForScrips.Count == 0) { run.StartLearning(); return; }
+                // Nothing in this round has started. Recalculate the scrip budget for each subset.
+                run.scripPhase = false;
+            }
+            var settled = PlanBlame.AfterDelivery(kept, stock, bags, PrepareBatch(stock, shortForScrips),
                 failure == null ? null : id => L($"Still missing {plans.Catalog!.ItemName(id)}. {failure}"));
-            if (ApplyBatch(settled) is { } problem) run.Stop(problem, true, now: true);
+            if (ApplyBatch(settled) is { } problem) { run.Stop(problem, true, now: true); return; }
+            run.scripPhase = plans.ScripTasks.Count > 0;
+            if (run.scripPhase && run.ScripBuysNow() > 0) run.BeginBookStop();
             else run.StartLearning();
         }
 

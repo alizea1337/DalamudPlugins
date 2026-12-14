@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Scrips;
 using Xunit;
 using static Provenance.Tests.FakeCatalog;
 
@@ -122,6 +123,25 @@ public sealed class PlanBlameTests
         Assert.Null(result.Failure);
         Assert.Equal(new[] { Ingot }, result.Kept.Select(r => r.ItemId));
         Assert.Equal(noRod, result.LeftOut[stew.RecipeId]);
+    }
+
+    [Fact]
+    public void Missing_scrip_ingredients_only_block_purchases_that_still_need_that_currency()
+    {
+        var catalog = new FakeCatalog();
+        const uint purple = 33913, orange = 41784;
+        var option = new CollectableOption(Ingot, 9, 1, purple, 10, 12, 14, 500, 650, 800, 0, true);
+        ScripTask[] tasks = [new(option, 1, 10)];
+        var bags = new Dictionary<uint, int> { [Ore] = 1, [FireShard] = 1 };
+        var round = ScripPlanner.PlanRound(tasks, catalog, new Dictionary<uint, int> { [Ore] = 2, [FireShard] = 1 }, new PlannerOptions());
+        var missing = PlanBlame.MissingScripMaterials(round, tasks, bags);
+        Assert.Equal(Ore, missing[purple]);
+        ScripCost[] costs = [new(Charm, purple, 100, 2), new(Ring, orange, 100, 1), new(FancyDye, purple, 50, 1)];
+        var problem = Assert.Single(PlanBlame.BlockedExchanges(costs, missing, _ => 1));
+        Assert.Equal((Charm, Ore), problem);
+
+        bags[Ore]++;
+        Assert.Empty(PlanBlame.MissingScripMaterials(round, tasks, bags));
     }
 
     [Fact]
