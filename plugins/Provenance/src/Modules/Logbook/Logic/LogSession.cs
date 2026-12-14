@@ -380,15 +380,17 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var limits = batcher.Limits();
         var choice = LogBatch.Choose(probed, limits, due, dueItems, parkedItems, batcher.Zones);
         var entries = choice.Entries.Take(batchLimit).ToList();
-        if (entries.Count > 1 && batcher.ProbeTogether(entries) is { } joint
-            && (joint.Blocked != null || joint.NewStackItems.Count > limits.FreeStacks
-                || limits.GilLeft is { } left && joint.Gil > left
-                || !entries.Any(due.Contains) && joint.Obtain.Overlaps(parkedItems)))
+        if (entries.Count > 1)
         {
-            // A stack can cover either recipe alone. Try a smaller group next tick, without losing
-            // the other entries or probing the whole queue again. At most seven reductions.
-            batchLimit = entries.Count - 1;
-            return;
+            var joint = batcher.ProbeTogether(entries);
+            if (joint.Blocked != null || !limits.Fits(joint.NewStackItems.Count, joint.Gil)
+                || !entries.Any(due.Contains) && joint.Obtain.Overlaps(parkedItems))
+            {
+                // A stack can cover either recipe alone. Try a smaller group next tick, without losing
+                // the other entries or probing the whole queue again. At most seven reductions.
+                batchLimit = entries.Count - 1;
+                return;
+            }
         }
         foreach (var (entry, why) in choice.Blocked)
         {

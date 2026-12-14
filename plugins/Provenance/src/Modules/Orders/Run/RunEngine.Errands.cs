@@ -13,10 +13,18 @@ namespace Provenance.Modules.Orders.Run;
 internal sealed partial class RunEngine
 {
     // Pair each dispatch with the bags on this tick. Never send the worker shopping on an unreadable inventory.
-    private bool LogMaterialsReady()
+    private bool LogMaterialsReady(bool afterRetainers = true)
     {
-        if (scripPhase || bookStop || plans.RefreshLogMaterials()) return true;
-        Stop(L("Wait for your bags to finish loading."), true, now: true);
+        if (scripPhase || bookStop || plans.LogStock == null) return true;
+        if (!plans.RefreshLogMaterials(afterRetainers))
+        {
+            Stop(L("Wait for your bags to finish loading."), true, now: true);
+            return false;
+        }
+        if (plans.Plan.Missing.Count == 0 && plans.Ready) return true;
+        var blocks = RecipeBlocks();
+        FailedItems = blocks.Select(b => b.ItemId).Where(id => id != 0).ToArray();
+        Stop(blocks[0].Reason, true, now: true);
         return false;
     }
 
@@ -78,8 +86,7 @@ internal sealed partial class RunEngine
         var onHand = logStock == null ? Stock.OnHand(core.Config) : null;
         foreach (var line in ActivePlan.Lines)
         {
-            var held = logStock?.OnHand(line.ItemId) ?? onHand!.GetValueOrDefault(line.ItemId);
-            var need = Math.Min(line.Needed, line.FromStock) - held;
+            var need = logStock?.ToWithdraw(line) ?? (Math.Min(line.Needed, line.FromStock) - onHand!.GetValueOrDefault(line.ItemId));
             foreach (var (id, stock) in retainers.OrderByDescending(r => r.Value.Items.GetValueOrDefault(line.ItemId)))
             {
                 if (need <= 0) break;

@@ -73,7 +73,7 @@ internal interface ILogBatchWorker : ILogWorker
     /// <summary>What the entry would take, planned alone with what's in the bags now.</summary>
     LogBatchFacts Probe(LogEntry entry);
     /// <summary>Recheck the chosen group with stock and intermediate yields shared across the recipes.</summary>
-    LogBatchFacts? ProbeTogether(IReadOnlyList<LogEntry> entries);
+    LogBatchFacts ProbeTogether(IReadOnlyList<LogEntry> entries);
     /// <param name="handBack">End the run (without a problem) when only closed timed nodes are left for long.</param>
     void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack);
     /// <summary>Entries of the last batch left out (entry id → why).</summary>

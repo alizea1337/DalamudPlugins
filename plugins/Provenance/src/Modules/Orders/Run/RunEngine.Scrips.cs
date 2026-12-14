@@ -95,6 +95,7 @@ internal sealed partial class RunEngine
     {
         bookStop = false;
         scripPhase = false;
+        if (!LogMaterialsReady(afterRetainers: false)) return;
         var progress = ScripBuysLeft() < booksBeforeStop;
         plans.Rebuild();
         if (plans.ScripTasks.Count > 0)
@@ -391,6 +392,7 @@ internal sealed partial class RunEngine
         }
         if (TurnIn.TurnedIn == 0) Add(L("The appraiser took none of the leftover collectables; going on without them."), false);
         scripPhase = false;
+        if (!LogMaterialsReady(afterRetainers: false)) return;
         plans.Rebuild();
         ResetForNextPlan();
         var stillShort = plans.ScripTasks.Count > 0;

@@ -75,6 +75,46 @@ public sealed class ExactRecipePlanTests
     }
 
     [Fact]
+    public void Eight_entries_share_one_gather_list_and_the_next_batch_sees_what_they_spent()
+    {
+        var catalog = new FakeCatalog();
+        var recipes = Enumerable.Range(0, 8).Select(i =>
+            catalog.AddRecipe((uint)(700 + i), Job.Armorer, 5, 1, (Ore, 2), (Log, 1))).ToList();
+        var bags = new Dictionary<uint, int> { [Ore] = 4, [Log] = 3 };
+        var plan = Planner.CraftEachOnce(recipes, catalog, bags, new PlannerOptions());
+        var live = new GatherStock(id => bags.GetValueOrDefault(id));
+        var targets = GatherTargets.Build(plan, live.Counted);
+        Assert.Equal(2, targets.Count);
+        var ore = targets.Single(t => t.ItemId == Ore);
+        var logs = targets.Single(t => t.ItemId == Log);
+        Assert.Equal(12, ore.Remaining);
+        Assert.Equal(5, logs.Remaining);
+
+        void Craft(RecipeInfo recipe)
+        {
+            foreach (var ingredient in recipe.Ingredients)
+            {
+                Assert.True(bags[ingredient.ItemId] >= ingredient.Amount);
+                bags[ingredient.ItemId] -= ingredient.Amount;
+            }
+            live.Crafted(recipe, targets);
+        }
+
+        foreach (var recipe in recipes.Take(2)) Craft(recipe);
+        bags[Ore] += GatherTargets.Left(ore, live.Counted);
+        Assert.False(GatherTargets.AllDone(targets, live.Counted));
+        bags[Log] += GatherTargets.Left(logs, live.Counted);
+        Assert.True(GatherTargets.AllDone(targets, live.Counted));
+        foreach (var recipe in recipes.Skip(2)) Craft(recipe);
+        Assert.All(bags.Values, count => Assert.Equal(0, count));
+
+        var next = catalog.AddRecipe(708, Job.Armorer, 5, 1, (Ore, 2), (Log, 1));
+        var nextPlan = Planner.CraftOnce(next, catalog, bags, new PlannerOptions());
+        Assert.Equal(2, nextPlan[Ore]!.Remaining);
+        Assert.Equal(1, nextPlan[Log]!.Remaining);
+    }
+
+    [Fact]
     public void Two_log_recipes_that_need_the_same_ore_gather_it_in_one_amount()
     {
         var catalog = new FakeCatalog();
@@ -136,9 +176,9 @@ public sealed class ExactRecipePlanTests
             => Planner.CraftEachOnce([rivets, gorget], catalog, held, new PlannerOptions());
 
         Assert.Equal(0, Make(stock.Available)[Ingot]!.Crafts);
-        Assert.Equal(3, Make(stock.AfterVisit(bags))[Ore]!.Remaining);
-        Assert.Equal(1, Make(stock.AfterVisit(new Dictionary<uint, int> { [Ore] = 1, [Ingot] = 1 }))[Ore]!.Remaining);
-        Assert.Equal(0, Make(stock.AfterVisit(new Dictionary<uint, int> { [Ingot] = 2 }))[Ingot]!.Crafts);
+        Assert.Equal(3, Make(stock.Refresh(bags, afterRetainers: true))[Ore]!.Remaining);
+        Assert.Equal(1, Make(stock.Refresh(new Dictionary<uint, int> { [Ore] = 1, [Ingot] = 1 }, afterRetainers: true))[Ore]!.Remaining);
+        Assert.Equal(0, Make(stock.Refresh(new Dictionary<uint, int> { [Ingot] = 2 }, afterRetainers: true))[Ingot]!.Crafts);
     }
 
     [Fact]
@@ -159,14 +199,74 @@ public sealed class ExactRecipePlanTests
     }
 
     [Fact]
+    public void A_shared_shortage_can_pass_through_a_skipped_part_even_when_the_job_made_some()
+    {
+        var catalog = new FakeCatalog();
+        var first = catalog.AddRecipe(601, Job.Armorer, 4, 1, (Ore, 3));
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var last = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ingot, 2));
+        var history = new[] { (first, 1, false), (ingot, 1, true), (last, 0, true) };
+        var bags = new Dictionary<uint, int> { [Ingot] = 1 };
+        Assert.Equal(last.RecipeId, Assert.Single(RecipeStock.ShortAfterCraft(history, bags)));
+        bags[Ingot]++;
+        Assert.Empty(RecipeStock.ShortAfterCraft(history, bags));
+    }
+
+    [Fact]
+    public void A_replan_after_a_retainer_visit_will_not_withdraw_the_same_ore_twice()
+    {
+        var stock = new RecipeStock(new Dictionary<uint, int>(), true, new Dictionary<uint, int> { [Ore] = 2 });
+        var bags = new Dictionary<uint, int> { [Ore] = 1 };
+        Assert.Equal(1, stock.Refresh(bags, afterRetainers: true)[Ore]);
+        Assert.Equal(1, stock.OnHand(Ore));
+        Assert.Equal(1, stock.Available[Ore]);
+        var catalog = new FakeCatalog();
+        var plan = Planner.CraftOnce(catalog.RecipesFor(Ingot)[0], catalog, stock.Available, new PlannerOptions());
+        Assert.Equal(0, stock.ToWithdraw(plan[Ore]!));
+        Assert.Equal(1, plan[Ore]!.Remaining);
+    }
+
+    [Fact]
+    public void Exchange_rounds_count_each_purchase_and_retainer_stock_only_until_the_first_visit()
+    {
+        var catalog = new FakeCatalog();
+        catalog.SetSources(Mystery, new ItemSources(Obtain.Exchange, 0, Places: Place.OpenWorld));
+        var recipe = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Mystery, 5), (Ore, 2));
+        var options = new PlannerOptions { BuyExchange = (_, _) => new BookPurchase(true, "bought with scrips") };
+        var stock = new RecipeStock(new Dictionary<uint, int>(), true, new Dictionary<uint, int> { [Ore] = 2 });
+        Plan Make(int bought, bool visited) => Planner.CraftOnce(recipe, catalog,
+            stock.Refresh(new Dictionary<uint, int> { [Mystery] = bought }, visited), options);
+
+        var first = Make(2, false);
+        Assert.Equal(3, first[Mystery]!.Remaining);
+        Assert.Equal(0, first[Ore]!.Remaining);
+        Assert.Equal(2, stock.ToWithdraw(first[Ore]!));
+        Assert.Equal(0, Make(5, false)[Mystery]!.Remaining);
+        Assert.Equal(2, Make(5, true)[Ore]!.Remaining);
+        Assert.Equal(2, Make(5, false)[Ore]!.Remaining);
+    }
+
+    [Fact]
+    public void Withdrawals_need_space_even_beside_an_existing_stack_but_crystals_do_not()
+    {
+        var catalog = new FakeCatalog();
+        var recipe = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ore, 3), (Log, 1), (Lumber, 1), (FireShard, 2));
+        var bags = new Dictionary<uint, int> { [Ore] = 1, [Log] = 1 };
+        var stock = new RecipeStock(bags, true, new Dictionary<uint, int> { [Ore] = 2, [Lumber] = 1, [FireShard] = 2 });
+        var plan = Planner.CraftOnce(recipe, catalog, stock.Available, new PlannerOptions());
+        Assert.Equal(new[] { Ore, Lumber, Gorget }.Order(), stock.NewStacks(plan).Order());
+        Assert.Equal(2, stock.ToWithdraw(plan[Ore]!));
+    }
+
+    [Fact]
     public void Ignoring_inventory_still_counts_materials_actually_brought_to_the_bags()
     {
         var bags = new Dictionary<uint, int> { [Ore] = 9 };
         var stock = new RecipeStock(bags, countInventory: false, new Dictionary<uint, int> { [Ore] = 3 });
         Assert.Equal(3, stock.Available[Ore]);
-        Assert.Equal(0, stock.AfterVisit(bags).GetValueOrDefault(Ore));
-        Assert.Equal(2, stock.AfterVisit(new Dictionary<uint, int> { [Ore] = 11 })[Ore]);
-        Assert.Equal(0, stock.AfterVisit(new Dictionary<uint, int> { [Ore] = 7 }).GetValueOrDefault(Ore));
+        Assert.Equal(0, stock.Refresh(bags, afterRetainers: true).GetValueOrDefault(Ore));
+        Assert.Equal(2, stock.Refresh(new Dictionary<uint, int> { [Ore] = 11 }, afterRetainers: true)[Ore]);
+        Assert.Equal(0, stock.Refresh(new Dictionary<uint, int> { [Ore] = 7 }, afterRetainers: true).GetValueOrDefault(Ore));
     }
 
     [Fact]

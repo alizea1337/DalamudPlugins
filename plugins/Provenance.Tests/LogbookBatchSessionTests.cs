@@ -45,7 +45,7 @@ public class LogbookBatchSessionTests
         public string? StockError;
         public LogBatchFacts? Combined;
         public string? RefreshStock() { Snapshots++; return StockError; }
-        public LogBatchFacts? ProbeTogether(IReadOnlyList<LogEntry> entries) => Combined;
+        public LogBatchFacts ProbeTogether(IReadOnlyList<LogEntry> entries) => Combined ?? Needs([]);
         public readonly Dictionary<uint, int> ProbeCalls = [];
         public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now)
             => new(TravelCost: Cost.GetValueOrDefault(entry.Id, entry.Id), Blocked: Blocked.GetValueOrDefault(entry.Id));
@@ -101,6 +101,21 @@ public class LogbookBatchSessionTests
         Frames(run, Now.AddMinutes(2));
         Assert.Equal(Ids(Saw), worker.Batches[1].Ids);
         Assert.Equal(2, worker.Snapshots);
+        Assert.Equal(2, worker.ProbeCalls[Saw.Id]);
+    }
+
+    [Fact]
+    public void A_joint_plan_that_needs_an_extra_stack_keeps_the_rest_queued_for_fresh_probes()
+    {
+        var worker = new Worker { Room = new(7, 5, null), Combined = Needs([]) with { NewStackItems = new HashSet<uint> { Ore, Log } } };
+        worker.Facts[File.Id] = worker.Facts[Saw.Id] = Needs([], stack: Ore);
+        var run = Make(worker, File, Saw);
+        Frames(run, Now);
+        Assert.Equal(Ids(File), Assert.Single(worker.Batches).Ids);
+        worker.Credit[File.Id] = true;
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(2));
+        Assert.Equal(Ids(Saw), worker.Batches[1].Ids);
         Assert.Equal(2, worker.ProbeCalls[Saw.Id]);
     }
 

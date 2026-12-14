@@ -123,8 +123,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
                 }
             if (line.Supply == Supply.GatherTimed || line.Supply == Supply.Fish && catalog.TimedFish(line.ItemId)) timed.Add(line.ItemId);
         }
-        var newStacks = plan.Lines.Where(l => l.Needed > 0).Select(l => l.ItemId)
-            .Where(id => !Items.IsCrystal(id) && stock.Bags.GetValueOrDefault(id) <= 0).ToHashSet();
+        var newStacks = stock.NewStacks(plan);
         if (entries.Count == 1) zonesOf[entries[0].Id] = zones;
         return new LogBatchFacts(null, obtain, timed, newStacks, plan.VendorGil) { Nodes = nodes };
     }

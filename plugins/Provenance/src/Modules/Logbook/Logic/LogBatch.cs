@@ -31,6 +31,7 @@ internal sealed record LogBatchLimits(int FreeSlots, int Reserve, long? GilLeft)
 {
     /// <summary>New stacks a batch may bring: the reserve stays free, and one more slot for a craft's output.</summary>
     public int FreeStacks => FreeSlots - Reserve - 1;
+    public bool Fits(int stacks, long gil) => stacks <= FreeStacks && (GilLeft == null || gil <= GilLeft);
 }
 
 /// <param name="Entries">The batch, in the order chosen (empty when nothing can go now).</param>
@@ -107,8 +108,7 @@ internal static class LogBatch
             if (batch.Count > 0)
             {
                 // One entry alone always goes (as before batching); a bigger batch must fit the bags and the gil.
-                if (stacks.Union(c.Facts.NewStackItems).Count() > limits.FreeStacks) return;
-                if (limits.GilLeft is { } left && gil + c.Facts.Gil > left) return;
+                if (!limits.Fits(stacks.Union(c.Facts.NewStackItems).Count(), gil + c.Facts.Gil)) return;
             }
             batch.Add(c);
             items.Add(c.Entry.ItemId);

@@ -27,6 +27,19 @@ internal sealed partial class RunEngine
         return child;
     }
 
+    // Both the initial plan and a new material tree exposed by a missing withdrawal must be runnable.
+    private List<(uint ItemId, string Reason)> RecipeBlocks()
+    {
+        var blocks = plans.Plan.Missing
+            .Select(m => (m.ItemId, $"{plans.Catalog!.ItemName(m.ItemId)}: {m.ManualReason ?? L("get this material first")}."))
+            .ToList();
+        // A missing Fisher gearset belongs to the entries that fish.
+        foreach (var issue in plans.Readiness.Where(i => i.Blocking))
+            if (issue.ItemId == 0 && issue.ClassJobId == FishAccess.Fisher) blocks.AddRange(PlanBlame.ForFishing(plans.Plan, issue.Text));
+            else blocks.Add((issue.ItemId, issue.Text));
+        return blocks;
+    }
+
     private sealed class RecipeProduction : IRecipeProduction, IDisposable
     {
         private readonly CoreContext core;
@@ -92,7 +105,7 @@ internal sealed partial class RunEngine
         {
             if (!Reset(isBatch: false, handBack: false)) return;
             plans.PrepareRecipe(recipe, minimumQuality);
-            if (Blocks() is [var first, ..]) Failure = first.Reason;
+            if (run.RecipeBlocks() is [var first, ..]) Failure = first.Reason;
             else Start();
         }
 
@@ -109,7 +122,7 @@ internal sealed partial class RunEngine
             var settled = PlanBlame.Settle(recipes, kept =>
             {
                 plans.PrepareRecipes(kept, name, stock);
-                return (plans.Plan, Blocks());
+                return (plans.Plan, run.RecipeBlocks());
             });
             foreach (var (id, why) in settled.LeftOut) leftOut[id] = why;
             kept = settled.Kept;
@@ -136,19 +149,6 @@ internal sealed partial class RunEngine
             if (core.Activities.Current == owner && owner.Working) return true;
             Failure = L("The expedition is no longer running.");
             return false;
-        }
-
-        // What stops the prepared plan: missing materials first (with their reason), then blocking readiness issues.
-        private List<(uint ItemId, string Reason)> Blocks()
-        {
-            var blocks = plans.Plan.Missing
-                .Select(m => (m.ItemId, $"{plans.Catalog!.ItemName(m.ItemId)}: {m.ManualReason ?? L("get this material first")}."))
-                .ToList();
-            // No Fisher gearset names no item: it belongs to the entries that fish, not to the whole batch.
-            foreach (var issue in plans.Readiness.Where(i => i.Blocking))
-                if (issue.ItemId == 0 && issue.ClassJobId == FishAccess.Fisher) blocks.AddRange(PlanBlame.ForFishing(plans.Plan, issue.Text));
-                else blocks.Add((issue.ItemId, issue.Text));
-            return blocks;
         }
 
         private void Start()
@@ -310,7 +310,7 @@ internal sealed partial class RunEngine
                 {
                     if (!run.scripPhase && plans.LogStock is { } stock && Stock.InBags() is { } bags)
                     {
-                        var held = stock.AfterVisit(bags);
+                        var held = stock.Refresh(bags, afterRetainers: true);
                         var catalog = plans.Catalog!;
                         var options = plans.OptionsFor(catalog);
                         failedFor = PlanBlame.StillShort(kept, run.FailedItems, run.Detail,

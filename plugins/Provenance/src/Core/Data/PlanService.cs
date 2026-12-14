@@ -71,7 +71,6 @@ internal sealed class PlanService : IDisposable
     /// <summary>The recipes this production plan crafts once each (one, or a batch of crafting-log entries).</summary>
     private IReadOnlyList<RecipeInfo>? exactRecipes;
     public RecipeStock? LogStock { get; private set; }
-    private IReadOnlyDictionary<uint, int>? logMaterials;
     private int exactQuality;
     private Dictionary<uint, int> owned = new();
     /// <summary>The high-quality part of <see cref="owned"/> (bags and saddlebag).</summary>
@@ -129,7 +128,6 @@ internal sealed class PlanService : IDisposable
         if (temporaryOrder == null) throw new InvalidOperationException("Recipe production needs its own plan.");
         exactRecipes = recipes.ToList();
         LogStock = stock;
-        logMaterials = stock?.Available;
         exactQuality = Math.Max(0, minimumQuality);
         temporaryOrder.Name = name;
         temporaryOrder.Lines.Clear();
@@ -335,17 +333,17 @@ internal sealed class PlanService : IDisposable
     }
 
     /// <summary>Once withdrawals have finished, a retainer's remembered stock cannot cover any shortfall.</summary>
-    public bool RefreshLogMaterials()
+    public bool RefreshLogMaterials(bool afterRetainers)
     {
         if (LogStock == null) return true;
         if (Stock.InBags() is not { } bags) return false;
-        var materials = LogStock.AfterVisit(bags);
-        if (logMaterials == null || !SameCounts(materials, logMaterials))
+        var previous = LogStock.Available;
+        var materials = LogStock.Refresh(bags, afterRetainers);
+        if (!SameCounts(materials, previous))
         {
-            logMaterials = materials;
             Invalidate();
+            Tick(); // includes the readiness check for any newly exposed materials
         }
-        Tick();
         return true;
     }
 
@@ -532,7 +530,7 @@ internal sealed class PlanService : IDisposable
         }
         if (runGains is { } gains) options = options with { TargetGained = gains.Of };
         return exactRecipes != null && order == temporaryOrder
-            ? Planner.CraftEachOnce(exactRecipes, catalog, logMaterials ?? owned, options, LogStock?.Completed)
+            ? Planner.CraftEachOnce(exactRecipes, catalog, LogStock?.Available ?? owned, options, LogStock?.Completed)
             : Planner.Build(order, catalog, owned, options);
     }
 
