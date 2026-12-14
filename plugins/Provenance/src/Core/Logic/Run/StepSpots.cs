@@ -65,30 +65,27 @@ public static class StepSpots
     /// <see cref="TalkTries"/>). <paramref name="refusedFrom"/>: every spot a click on this target was refused from, the latest last.
     /// <paramref name="sees"/>, after the game said "unable from this location" (something stands between): whether the target can
     /// be seen from a spot. Then the nearest spot that sees it and wasn't refused from is taken, nearer or not and on any side: a
-    /// stall open only at its corners is talked to across a corner. Ground on the floor refused from (within <see cref="SameFloor"/>
-    /// of the latest refused spot's height) goes before ground higher or lower, such as a counter's top.
+    /// stall open only at its corners is talked to across a corner. Only ground on the floor refused from (within <see cref="SameFloor"/>
+    /// of the latest refused spot's height) is taken, never a counter's top or a floor above.
     /// </summary>
     public static Vector3? Pick(Vector3 target, IEnumerable<Vector3> ground, IReadOnlyList<Vector3> refusedFrom, bool otherSide,
         Func<Vector3, bool>? sees = null)
     {
         Vector3? best = null;
         var bestDistance = float.MaxValue;
-        var bestOnFloor = false;
         var latest = refusedFrom.Count > 0 ? Vector3.Distance(refusedFrom[^1], target) : float.MaxValue;
         foreach (var spot in ground)
         {
             var distance = Vector3.Distance(spot, target);
-            if (distance > MostFrom || MathF.Abs(spot.Y - target.Y) > MostRise || Across(spot, target) < LeastAcross) continue;
-            var onFloor = sees != null && refusedFrom.Count > 0 && MathF.Abs(spot.Y - refusedFrom[^1].Y) <= SameFloor;
-            if (bestOnFloor && !onFloor || onFloor == bestOnFloor && distance >= bestDistance) continue;
+            if (distance > MostFrom || MathF.Abs(spot.Y - target.Y) > MostRise || Across(spot, target) < LeastAcross || distance >= bestDistance) continue;
             if (sees != null)
             {
-                if (Tried(spot, refusedFrom) || !sees(spot)) continue;
+                var offFloor = refusedFrom.Count > 0 && MathF.Abs(spot.Y - refusedFrom[^1].Y) > SameFloor;
+                if (offFloor || Tried(spot, refusedFrom) || !sees(spot)) continue;
             }
             else if (otherSide ? !OtherSide(spot, target, refusedFrom) : distance > latest - NearerBy) continue;
             best = spot;
             bestDistance = distance;
-            bestOnFloor = onFloor;
         }
         return best;
     }

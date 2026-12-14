@@ -136,11 +136,11 @@ public class StepSpotsTests
         => Assert.Null(StepSpots.Pick(Gerulf, new[] { GerulfRefused[0] }, GerulfRefused, otherSide: false, _ => true));
 
     [Fact]
-    public void ASpotThatSeesTheTargetOnTheFloorRefusedFromIsTakenBeforeOneOnTheCounter()
+    public void OnlyGroundOnTheFloorRefusedFromIsSteppedToForSight()
     {
         // The counter's top (0.9 up) sees him from nearer, but it isn't where the character can walk.
         var counterTop = new Vector3(-149.8f, 19.1f, 35.0f);
         Assert.Equal(GerulfCorner, StepSpots.Pick(Gerulf, new[] { counterTop, GerulfCorner }, GerulfRefused, otherSide: false, _ => true));
-        Assert.Equal(counterTop, StepSpots.Pick(Gerulf, new[] { counterTop }, GerulfRefused, otherSide: false, _ => true));
+        Assert.Null(StepSpots.Pick(Gerulf, new[] { counterTop }, GerulfRefused, otherSide: false, _ => true));
     }
 }
