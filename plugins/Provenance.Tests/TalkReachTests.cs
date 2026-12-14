@@ -261,6 +261,21 @@ public class TalkTriesTests
     }
 
     [Fact]
+    public void AShortStepThatReachedItsSpotClicksAgainFromThere()
+    {
+        // Engerrand in Limsa Lominsa Lower Decks (14:08 report): the step to another side was 0.4 yalms and ended within its 0.3
+        // of the spot, so the character moved under 0.3. It reached the spot that works and must click there, not give up.
+        var t = new TalkTries();
+        Refused(t, 0, Counter);
+        t.Next(At(1.5), Antoinaut, Counter, stepRunning: false);
+        var near = Counter + new Vector3(0, 0, 1.3f);
+        Refused(t, 3, near);
+        Assert.True(t.Next(At(4.5), Antoinaut, near, stepRunning: false).OtherSide);
+        var spot = near + new Vector3(0.2f, 0, -0.1f);
+        Assert.Equal(TalkMove.Click, t.Next(At(5), Antoinaut, spot, stepRunning: false, stepReachedSpot: true).Move);
+    }
+
+    [Fact]
     public void AStepToAnotherSideThatGetsThereClicksAgainFromThere()
     {
         var t = new TalkTries();

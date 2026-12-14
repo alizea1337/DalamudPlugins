@@ -134,6 +134,8 @@ internal static unsafe class Interact
     private static bool listening;
     /// <summary>The movement request issued for the guarded step nearer.</summary>
     private static ulong? stepRequest;
+    /// <summary>The map spot the running step was sent to, if it was sent to one.</summary>
+    private static Vector3? stepSpot;
 
     /// <summary>Whether a click may go out now; otherwise steps nearer, waits or gives up (said once in the debug log).</summary>
     private static bool Guard(IGameObject o, Vector3 me, bool mayRide)
@@ -147,8 +149,10 @@ internal static unsafe class Interact
         var failure = Navigator.Failure;
         var d = Tries.Next(now, o.GameObjectId, me, stepRunning, failure?.Text, stepLanding: stepRunning && Travel.OwnTripLanding,
             otherWalkRunning: activeRequest.HasValue && !stepRunning, waitingForMap: stepRunning && Navigator.WaitingForRouteMap,
-            pathfinding: stepRunning && Navigator.Pathfinding, stepMapExpired: failure?.MapExpiredFor(stepRequest) == true, mounted: OnMount);
-        if (d.Move != TalkMove.Wait && d.Move != TalkMove.StopStep) stepRequest = null;
+            pathfinding: stepRunning && Navigator.Pathfinding, stepMapExpired: failure?.MapExpiredFor(stepRequest) == true, mounted: OnMount,
+            // Across only: the map's ground sits a little above the floor the character stands on (0.2 at Engerrand's stall).
+            stepReachedSpot: !stepRunning && stepSpot is { } sent && Vector2.Distance(new(me.X, me.Z), new(sent.X, sent.Z)) <= SpotArrive + 0.1f);
+        if (d.Move != TalkMove.Wait && d.Move != TalkMove.StopStep) { stepRequest = null; stepSpot = null; }
         switch (d.Move)
         {
             case TalkMove.Click:
@@ -214,7 +218,11 @@ internal static unsafe class Interact
         if (spot is { } stand) walking = Navigator.MoveCloseTo(stand, mayRide, SpotArrive, mayMount: mayRide, preciseEnd: true);
         else if (!d.OtherSide) walking = Navigator.MoveCloseTo(target, mayRide, d.Within, mayMount: mayRide);
         else walking = false;
-        if (walking) stepRequest = Navigator.ActiveRequest;
+        if (walking)
+        {
+            stepRequest = Navigator.ActiveRequest;
+            stepSpot = spot;
+        }
     }
 
     /// <summary>Sight for a step is checked this far above the spot and the target (as NavLab's sight check is run).</summary>
@@ -278,6 +286,7 @@ internal static unsafe class Interact
     {
         if (stepRequest is { } ours && Navigator.ActiveRequest == ours) Navigator.Stop();
         stepRequest = null;
+        stepSpot = null;
     }
 
     private static void Listen()

@@ -98,9 +98,13 @@ public sealed class TalkTries
     /// <param name="pathfinding">The navigator is still working out the route.</param>
     /// <param name="stepMapExpired">The owned step ended because the navigator could not verify its map in time.</param>
     /// <param name="mounted">The character is on its mount now.</param>
+    /// <param name="stepReachedSpot">
+    /// The step ended on the map spot it was sent to: a click is due there even when the step was shorter than
+    /// <see cref="SameSpot"/> (a spot a few tenths round a stall's corner).
+    /// </param>
     public TalkDecision Next(DateTime now, ulong id, Vector3 me, bool stepRunning, string? stepFailure = null,
         bool stepLanding = false, bool otherWalkRunning = false, bool waitingForMap = false, bool pathfinding = false,
-        bool stepMapExpired = false, bool mounted = false)
+        bool stepMapExpired = false, bool mounted = false, bool stepReachedSpot = false)
     {
         if (id != target) Start(id);
         // The game refused a click made from the mount, and the character has got off it since (the gatherer lands when opening from
@@ -146,6 +150,7 @@ public sealed class TalkTries
                 steps--;
                 refused = false;
             }
+            else if (stepReachedSpot) refused = false;
             else if (Vector3.Distance(me, stepFrom) <= SameSpot)
             {
                 // Nowhere nearer on this side (the way ends where the character stands: a node set in a cliff face): another side
