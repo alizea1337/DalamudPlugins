@@ -202,10 +202,14 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         if (Finished) return;
         var now = DateTimeOffset.UtcNow;
         if (now >= deadline) { Fail(L("The Hunting Log trip took too long.")); return; }
-        // Keep the selected monster and let the existing trip deadline bound a stuck status.
-        if (hunter != null && Services.Objects.LocalPlayer is { } player && HuntingReader.Control(player) == HuntControl.Wait)
+        // Both a hunt and a map-pin trip can be stunned. Keep the destination and the outer time limit.
+        if (Services.Objects.LocalPlayer is { } player && HuntingReader.Control(player) == HuntControl.Wait)
         {
-            if (stunnedSince == null) hunter.SuspendMovement();
+            if (stunnedSince == null)
+            {
+                if (hunter != null) hunter.SuspendMovement();
+                else Navigator.Stop();
+            }
             stunnedSince ??= now;
             interruptedSince ??= now.UtcDateTime;
             Status = L("Waiting for the stun to wear off");

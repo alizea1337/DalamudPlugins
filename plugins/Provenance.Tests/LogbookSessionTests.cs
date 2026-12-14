@@ -82,6 +82,16 @@ public class LogbookSessionTests
         Assert.True(session.Paused);
         Assert.Equal(worker.Failure, session.Status);
         Assert.Single(worker.Starts);
+        Assert.Equal(credited ? 1 : 0, session.Added);
+        if (credited) Assert.Equal(first, Assert.Single(session.TakeRecorded()).Id);
+        else Assert.Empty(session.TakeRecorded());
+        Assert.Empty(session.TakeRecorded());
+        worker.NeedsReview = false;
+        session.Resume(Now.AddSeconds(2));
+        Frames(session, Now.AddSeconds(3));
+        Assert.Equal(credited ? 1 : 0, session.Added);
+        Assert.Empty(session.TakeRecorded());
+        if (credited) Assert.NotEqual(first, worker.Starts[^1].Id);
         Assert.False(HuntingPlan.HoldAfterFailure(true, false, false));
         Assert.False(HuntingPlan.HoldAfterFailure(false, true, true)); // Single target reports the failure and ends.
     }

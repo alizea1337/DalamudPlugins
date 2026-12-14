@@ -661,15 +661,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (!workerStopping && worker.Recorded(entry) == true && !worker.Finished) RequestWorkerStop(now);
         worker.Tick();
         Status = requestedStop ?? requestedPause ?? worker.Status;
-        if (worker.NeedsReview)
-        {
-            var why = worker.Failure ?? L("Check the last action in game before resuming.");
-            worker.Cancel();
-            if (requestedStop != null) End(why, true);
-            else Hold(why);
-            return;
-        }
-        if (!worker.Finished && worker.Failure == null)
+        var review = worker.NeedsReview;
+        if (!review && !worker.Finished && worker.Failure == null)
         {
             if (now >= deadline) Stop(L("The current action took too long to finish. Check it in game."), true, true, now);
             return;
@@ -679,7 +672,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var windowClosed = worker.WindowClosed;
         var credited = worker.Recorded(entry) == true;
         var yieldedHunt = worker.PausedAfterHunt;
-        if (requestedPause != null && requestedStop == null && yieldedHunt)
+        if (!review && requestedPause != null && requestedStop == null && yieldedHunt)
         {
             pausedHunt = entry;
             Hold(L("Paused"));
@@ -690,6 +683,14 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         {
             Added++;
             recorded.Add(entry);
+        }
+        // The game can credit the last kill before defence fails. A new survey would skip this entry.
+        if (review)
+        {
+            var why = failure ?? L("Check the last action in game before resuming.");
+            if (requestedStop != null) End(why, true);
+            else Hold(why);
+            return;
         }
         if (requestedStop is { } stop) { End(stop, stopProblem); return; }
         if (requestedPause != null) { Hold(L("Paused")); return; }
