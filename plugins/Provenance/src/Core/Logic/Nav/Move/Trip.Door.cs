@@ -6,6 +6,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 
 public sealed partial class Trip
 {
+    private bool walkingThroughDoor;
     internal uint? WaitingDoor => Phase == TripPhase.Door ? legs[leg].Crossing?.Id : null;
 
     private TripOrder ThroughDoor(TripSense s)
@@ -22,6 +23,7 @@ public sealed partial class Trip
             NextLeg(s.Time);
             return TripOrder.Still();
         }
+        walkingThroughDoor = true;
         return new TripOrder(true, Heading.Of(door.To - s.Position), 0, TripPress.None, false);
     }
 }

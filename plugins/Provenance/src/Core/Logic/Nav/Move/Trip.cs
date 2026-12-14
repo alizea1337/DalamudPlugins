@@ -746,9 +746,6 @@ public sealed partial class Trip
         return true;
     }
 
-    private static bool IsTransfer(TripPhase phase) => phase is TripPhase.Mount or TripPhase.TakeOff or TripPhase.Land
-        or TripPhase.Link or TripPhase.Door or TripPhase.Crossing;
-
     // A pad fires on contact, so wait on its approach while we can still stop.
     private bool ApproachingPad => Phase == TripPhase.Walk && leg + 1 < legs.Count
         && legs[leg + 1].Link?.Holder.Type == LinkTrigger.Pad;
@@ -762,7 +759,17 @@ public sealed partial class Trip
     // from the exit for the latest destination.
     internal bool DeferUntilTransferEnds(TripRequest latest)
     {
-        if (!HasOwnSnag || !(WaitingForTransfer || IsTransfer(Phase) || ClimbingRamp)) return false;
+        // Entering a phase does not mean the first action has happened yet.
+        // A jump already leaving a ledge is handled by DeferForLanding.
+        var started = Phase switch
+        {
+            TripPhase.Door => walkingThroughDoor,
+            TripPhase.Link => linkHandedAt >= phaseSince || OnPad(latest.From),
+            TripPhase.Mount or TripPhase.TakeOff => tries > 0,
+            TripPhase.Land => true,
+            _ => ClimbingRamp,
+        };
+        if (!WaitingForTransfer && !started) return false;
         UpdatePlanningRequest(latest);
         WaitingForTransfer = true;
         return true;
@@ -2337,8 +2344,8 @@ public sealed partial class Trip
         }
         if (phase is TripPhase.StepAside or TripPhase.Replanning) LedgeOutcome("a new way was worked out before it came down");
         Phase = phase;
-        if (HasOwnSnag && unfinishedRetarget.HasValue && IsTransfer(phase) && !CanWaitAtEntrance)
-            WaitingForTransfer = true;
+        walkingThroughDoor = false;
+        if (HasOwnSnag && FollowingPreviousRoute && phase == TripPhase.Land) WaitingForTransfer = true;
         phaseSince = now;
         surfacingSince = null;
         tries = 0;

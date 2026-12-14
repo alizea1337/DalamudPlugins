@@ -747,6 +747,69 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
+    [InlineData(TripPhase.Door, false)]
+    [InlineData(TripPhase.Crossing, false)]
+    [InlineData(TripPhase.Link, false)]
+    [InlineData(TripPhase.TakeOff, false)]
+    [InlineData(TripPhase.Mount, false)]
+    [InlineData(TripPhase.Door, true)]
+    [InlineData(TripPhase.Link, true)]
+    [InlineData(TripPhase.Crossing, true)]
+    public void TravelChangesCourseBeforeTheActionAndFinishesTransfersAlreadyStarted(TripPhase phase, bool started)
+    {
+        var (driver, request, _) = WalkIntoPost(started ? 0 : 222, mayFly: true);
+        if (!started) Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        var trip = driver.Trip!;
+        var entry = request.From + 1.5f * Vector3.UnitZ;
+        var exit = entry + 4 * Vector3.UnitZ;
+        var link = Teleporter(entry, exit);
+        var part = phase switch
+        {
+            TripPhase.Mount => new TripLeg(LegKind.Walk, [request.From, request.To]),
+            TripPhase.TakeOff => new TripLeg(LegKind.Fly, [request.From, exit + 5 * Vector3.UnitY]),
+            TripPhase.Link => TripLeg.Taking(link),
+            _ => new TripLeg(LegKind.Crossing, [entry, exit], Crossing: new GroundLink(entry, exit,
+                phase == TripPhase.Door ? LinkKind.Door : LinkKind.Jump, false, 37)),
+        };
+        driver.Planned(new TripPlan([part], phase == TripPhase.Mount, "", null), 5.1);
+        Assert.Equal(phase, trip.Phase);
+        if (started)
+        {
+            if (phase == TripPhase.Link) Assert.Same(link, Step(5.2, entry).Take);
+            else Assert.True(Step(5.2, request.From).Move);
+            if (phase == TripPhase.Crossing) Assert.Equal(TripPress.Jump, Step(5.44, entry).Press);
+        }
+        var latest = request with { To = request.To + 4 * Vector3.UnitX };
+        var change = driver.Go(latest, 133, 5.5, character: 1, continuing: driver.ActiveRequest);
+        if (!started)
+        {
+            Assert.Equal(latest.To, change.Plan!.To);
+            var wait = Step(5.6, request.From);
+            Assert.False(wait.Move);
+            Assert.Equal(TripPress.None, wait.Press);
+            Assert.Null(wait.Take);
+            Assert.True(driver.Trip!.HasOwnSnag);
+            return;
+        }
+        Assert.Null(change.Plan);
+        Assert.Same(trip, driver.Trip);
+        if (phase == TripPhase.Link) driver.LinkTaken(5.8, exit);
+        else
+        {
+            if (phase == TripPhase.Crossing) Step(5.7, entry + Vector3.UnitY, 4);
+            Step(6, exit);
+        }
+        var plan = Step(6.1, exit).Plan!;
+        Assert.Equal(exit, plan.From);
+        Assert.Equal(latest.To, plan.To);
+        Assert.False(trip.Variation.SkipShortcuts);
+
+        DriverOrder Step(double time, Vector3 at, byte state = 0)
+            => driver.Tick(new NavWorld(new TripSense(time, at, 0, false, false, false, state != 0,
+                MoveState: state, DoorOpen: true), 133));
+    }
+
+    [Theory]
     [InlineData(TripPhase.Link)]
     [InlineData(TripPhase.Door)]
     [InlineData(TripPhase.Crossing)]
@@ -775,6 +838,13 @@ public class NavWalkShortcutTests
             request = request with { From = hover, Flying = true, Mounted = true };
         }
         if (phase == TripPhase.Link) Assert.Same(link, Step(5.2, entry).Take);
+        if (phase == TripPhase.Door) Assert.True(Step(5.2, entry).Move);
+        if (phase == TripPhase.Crossing)
+        {
+            Assert.True(Step(5.2, request.From).Move);
+            Assert.Equal(TripPress.Jump, Step(5.44, entry).Press);
+            Step(5.7, entry + Vector3.UnitY, state: 4);
+        }
         var latest = FollowDuringTransfer(driver, request, phase);
         if (phase == TripPhase.Link)
         {
@@ -787,9 +857,7 @@ public class NavWalkShortcutTests
         }
         else if (phase == TripPhase.Crossing)
         {
-            Step(6.3, request.From);
-            Assert.Equal(TripPress.Jump, Step(6.54, entry).Press);
-            Step(6.8, entry + Vector3.UnitY, state: 4);
+            Assert.Equal(TripPress.None, Step(6.3, entry + Vector3.UnitY, state: 4).Press);
             Step(7.3, exit);
         }
         else Step(6.5, exit);
@@ -820,6 +888,8 @@ public class NavWalkShortcutTests
             Ramp = ramp ? new TakeOffRamp(0, 1, 0, 8.5f, null) : null,
         };
         driver.Planned(new TripPlan([flight], false, "", null), 5.1);
+        var launch = AtPost(5.2).Character with { Mounted = true };
+        Assert.Equal(TripPress.Jump, driver.Tick(new NavWorld(launch, 133)).Press);
         var latest = FollowDuringTransfer(driver, request with { Mounted = true }, TripPhase.TakeOff);
         var lifted = request.From + 2 * Vector3.UnitY;
         var next = Fly(6.3, lifted);

@@ -325,7 +325,14 @@ public sealed class TripDriver
                 running.UpdatePlanningRequest(r);
                 return Reuse(GoResult.Retargeted, running.WaitingForReplanMap ? r : null);
             }
-            if (movingTarget && running.DeferUntilTransferEnds(r)) return Reuse(GoResult.Retargeted, null);
+            if ((continuing.HasValue || movingTarget && running.HasOwnSnag) && running.DeferUntilTransferEnds(r))
+                return Reuse(GoResult.Retargeted, null);
+            if (movingTarget && running.HasOwnSnag && running.CanWaitAtEntrance && running.Phase != TripPhase.Walk)
+            {
+                running.WaitForNewStart(now);
+                running.UpdatePlanningRequest(r);
+                return Reuse(GoResult.Retargeted, r);
+            }
             if (movingTarget && running.Retarget(r.To, r.Range, r.Rise))
             {
                 var plan = running.Request with { From = r.From, Mounted = r.Mounted, Flying = r.Flying, Diving = r.Diving,
@@ -401,8 +408,7 @@ public sealed class TripDriver
             reaim = current.Request;
             current.UpdatePlanningRequest(owner);
             current.Planned(plan, now);
-            if (!current.CanWaitAtEntrance && current.DeferUntilTransferEnds(reaim)) reaim = null;
-            else current.FollowPreviousRoute(reaim);
+            current.FollowPreviousRoute(reaim);
             return true;
         }
         var id = ActiveRequest;
