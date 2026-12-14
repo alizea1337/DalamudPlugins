@@ -187,7 +187,8 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         if (!hunt)
         {
             travel = new Travel { GiveUpOnMapAnswer = true, AllowRecoveryTeleport = false };
-            travel.GoTo(mark.Name, place.Territory, place.Position, 12, null, place.Height);
+            // A nearby quest NPC's saved landing can be on a different floor from this spawn.
+            travel.GoTo(mark.Name, place.Territory, place.Position, 12, null, place.Height, useSavedLanding: false);
             Status = travel.Status;
             return;
         }

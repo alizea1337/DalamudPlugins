@@ -408,7 +408,8 @@ internal sealed unsafe class Hunter
         var spot = Current.Spots[trip.Spot];
         travel.AllowInZoneTeleport = trip.AllowShortcut;
         var height = spot.Height ?? (spots.FromAbove && Services.ClientState.TerritoryType == spot.TerritoryId ? TopGround(spot.Position)?.Y : null);
-        travel.GoTo(L($"{spot.Name} in {spot.PlaceName}"), spot.TerritoryId, spot.Position, Math.Clamp(spot.Radius * 0.5f, 10f, 40f), null, height);
+        travel.GoTo(L($"{spot.Name} in {spot.PlaceName}"), spot.TerritoryId, spot.Position,
+            Math.Clamp(spot.Radius * 0.5f, 10f, 40f), null, height, useSavedLanding: logEnemy == null);
         Go(Step.Travel);
     }
 
