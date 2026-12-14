@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Hunting Log**\n\n- More targets can be hunted: missing area levels for all nine classes and the three Grand Companies are filled in, and monsters seen only in FATEs are no longer mistaken for ordinary spawns.\n- Other monsters that attack you or your chocobo are fought off first, between entries and on the way too, then the trip carries on where it stopped.\n- If a monster is still attacking when the hunt gives up on it, the run stops for you to take over instead of moving to the next target.\n- Stuns, sleep and petrification are waited out; the fight carries on with the same target and the short time limits pause meanwhile. A knock-out ends the run.\n- Walks to a monster reach the right floor in caves, mines and on cliffs, and stay clear of water and ledges.\n- When a target is out of range or sight, the hunter closes in instead of standing still.\r\n",
+    "Changelog": "**Orders**\n\n- A large order no longer gathers until the bags are full. When space runs low, it crafts a batch from what it has gathered at a safe spot, then goes back to gathering. This works even with crafting during timed waits turned off.\n- A timed node or fish that opens soon still comes first when it fits, with a slot kept spare for high-quality results and other fish.\n- After two trips in a row that craft nothing, the order stops trying and keeps to your free-slot limit as before. Materia waits until the batch is done.\n- High-quality ingredients that count towards the order are no longer gathered again.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.48.0.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.48.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.48.0/latest.zip",
+    "AssemblyVersion": "0.49.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.49.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.49.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1797268641
+    "LastUpdate": 1797288280
   }
 ]
