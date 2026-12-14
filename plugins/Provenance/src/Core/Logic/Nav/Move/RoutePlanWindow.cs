@@ -30,7 +30,7 @@ internal record struct RoutePlanWindow
     // An active trip can replan on a partial map once the refreshed visit has compared its geometry.
     public static RoutePlanWindow ForTrip(Trip trip, double now, RoutePlanWindow? pendingReplan = null)
         => trip.Phase == TripPhase.Planning ? trip.InitialPlanWindow with { MapRetryReason = pendingReplan?.MapRetryReason }
-            : pendingReplan ?? new RoutePlanWindow(now) { VerifyOnly = true, WaitUntil = null };
+            : pendingReplan ?? trip.ArrivalWindow ?? new RoutePlanWindow(now) { VerifyOnly = true, WaitUntil = null };
 
     // Leave a changed-geometry retry three seconds and allow a frame to publish even when a query uses its full wait.
     public TimeSpan QueryTime(double now, bool retry) => Remaining(now + (retry ? 0.5 : 3.5));

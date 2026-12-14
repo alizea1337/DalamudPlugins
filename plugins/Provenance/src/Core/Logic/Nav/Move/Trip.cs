@@ -509,6 +509,7 @@ public sealed partial class Trip
 
     internal TripRequest ReleaseQuery(double now)
     {
+        ArrivalWindow = null;
         // A map wait can use up the rest of the minute before a plan starts.
         CheckShortcutTime(now);
         // A search released after the old route ended starts here, at rest.
@@ -766,14 +767,18 @@ public sealed partial class Trip
     // Check once more on the movement tick, after player input and loading
     // have had the chance to stop the trip. The target can move again meanwhile.
     private bool? checkArrivalInAir;
+    internal RoutePlanWindow? ArrivalWindow { get; private set; }
 
-    internal bool CheckArrivalNextTick(TripPlan plan, Vector3 here, bool inAir, double now)
+    internal bool CheckArrivalNextTick(TripPlan plan, Vector3 here, bool inAir, double now, RoutePlanWindow window)
     {
         if (replanOnLanding || awaitFeet || plan.Failure != null || plan.Legs.Count != 1) return false;
         var last = plan.Legs[0];
         if (last.Kind != (inAir ? LegKind.Fly : LegKind.Walk) || last.Land || last.Surface || !WithinReach(here, inAir))
             return false;
-        Enter(TripPhase.Replanning, now);
+        // A target pacing in and out of reach must not restart either clock.
+        if (Phase == TripPhase.Replanning) CancelQuery();
+        else Enter(TripPhase.Replanning, now);
+        ArrivalWindow = window;
         checkArrivalInAir = inAir;
         return true;
     }

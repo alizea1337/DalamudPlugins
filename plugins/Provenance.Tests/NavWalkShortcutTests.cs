@@ -1106,6 +1106,39 @@ public class NavWalkShortcutTests
     }
 
     [Fact]
+    public void PacingAcrossTheArrivalRangeCannotRenewTheSearchOrHideItsTimeout()
+    {
+        var (driver, trip, request) = WalkingAfterThePost();
+        var here = request.To;
+        var far = request with { To = here + 4 * Vector3.UnitX };
+        var near = request with { From = here, To = here - .9f * Vector3.UnitX };
+        var window = RoutePlanWindow.ForTrip(trip, 6);
+        Assert.NotNull(driver.Go(far, 133, 6, character: 1).Plan);
+        trip.QueueQuery();
+        Assert.Null(driver.Tick(At(7)).Plan);
+        for (var now = 8; now <= 40; now += 4)
+        {
+            var owner = trip.ReleaseQuery(now);
+            Assert.Null(driver.Go(near, 133, now + .1, character: 1).Plan);
+            Assert.False(driver.PlannedFor(owner, PlainWalk([here, far.To]), window, now + .2,
+                out var reaim, inAir: false, position: here));
+            Assert.Null(reaim);
+            Assert.Null(driver.Go(far, 133, now + .3, character: 1).Plan);
+            var tick = driver.Tick(At(now + .4));
+            Assert.Equal(far.To, tick.Plan!.To);
+            window = RoutePlanWindow.ForTrip(trip, now + .4);
+            Assert.Equal(TimeSpan.Zero, window.Remaining(41));
+        }
+        var last = trip.ReleaseQuery(40.5);
+        Assert.False(driver.PlannedFor(last, PlainWalk([here, far.To]), window, 41, out _, inAir: false));
+        Assert.False(driver.Busy);
+        Assert.True(driver.Failure?.Retryable);
+        Assert.Null(driver.Failure!.MapRequest);
+
+        NavWorld At(double now) => new(new TripSense { Time = now, Position = here }, 133);
+    }
+
+    [Fact]
     public void ANewSearchFromTheOldEndpointCanAdvanceTowardsAMovingTarget()
     {
         var (driver, trip, retry) = WalkingAfterThePost();
