@@ -302,6 +302,7 @@ internal sealed unsafe partial class CompanyOfficer
     private bool CanTick()
     {
         if (DateTime.UtcNow < deadline) return DateTime.UtcNow >= nextAction;
+        if (step == Step.Verify) DebugLog.Write("gc-supply", $"[!] hand-in confirmation timed out: {verifyWait}");
         Fail(L($"Timed out. {Status}."));
         return false;
     }

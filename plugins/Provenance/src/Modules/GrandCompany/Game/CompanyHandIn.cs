@@ -36,6 +36,8 @@ internal sealed unsafe partial class CompanyOfficer
     private CompanyHandIn? submitted;
     public CompanyReceipt? Receipt { get; private set; }
     private bool hq, answeredQuality, safeCopies;
+    /// <summary>What the confirmation check last waited for (debug log only, written when it times out).</summary>
+    private string verifyWait = "";
 
     public static int HandInQuantity(uint itemId) => Stock(itemId).LargestStack;
 
@@ -152,13 +154,27 @@ internal sealed unsafe partial class CompanyOfficer
                 ConfirmReward(request);
                 break;
             case Step.Verify:
-                if (Interact.IsOpen(RewardWindow) || Interact.IsOpen("Request") || Interact.IsOpen("ContextIconMenu")) return;
+                if (Interact.IsOpen(RewardWindow) || Interact.IsOpen("Request") || Interact.IsOpen("ContextIconMenu"))
+                {
+                    verifyWait = "a hand-in window is still open";
+                    return;
+                }
                 var day = ReadBoard();
-                if (day == null) return;
+                if (day == null)
+                {
+                    var board = Interact.Ready(BoardWindow);
+                    verifyWait = board == null ? "the delivery list isn't open" : board->Id != boardId
+                        ? $"the delivery list was reopened (window {board->Id}, was {boardId})" : "the delivery list isn't readable yet";
+                    return;
+                }
                 if (day.Company != company || day.Reset != allowance) { Fail(L("The officer's delivery list changed.")); return; }
                 if (submitted == null || InventoryManager.Instance() == null) return;
                 var waiting = submitted.WaitingForSeals;
-                Receipt = submitted.Verify(day, GameState.BagCount(request.ItemId, hq), CompanyMissions.SealBalance()?.Held, Environment.TickCount64);
+                var inBags = GameState.BagCount(request.ItemId, hq);
+                var held = CompanyMissions.SealBalance()?.Held;
+                verifyWait = $"job {request.JobId} still listed {day.Requests.Any(r => r.JobId == request.JobId)}, "
+                    + $"item {request.ItemId} in bags {inBags} (was {submitted.Before}, needs {request.Quantity} fewer), seals {held} (were {submitted.HeldBefore})";
+                Receipt = submitted.Verify(day, inBags, held, Environment.TickCount64);
                 // Even a list arriving just before the officer timeout gets its one balance wait.
                 if (!waiting && submitted.WaitingForSeals) deadline = deadline.AddSeconds(2);
                 if (Receipt == null) return;
@@ -311,6 +327,7 @@ internal sealed unsafe partial class CompanyOfficer
             return;
         }
         submitted = new(expected, hq, before, balance.Value.Held, bonus);
+        verifyWait = "nothing read yet";
         button->ClickAddonButton(reward);
         Enter(Step.Verify, L($"Waiting for the officer to confirm {itemName}"));
     }
