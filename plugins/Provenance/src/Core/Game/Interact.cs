@@ -7,6 +7,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using ECommons;
+using ECommons.Automation.UIInput;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
@@ -314,6 +315,20 @@ internal static unsafe class Interact
         if (window == null || !Present("SelectYesno", "Yes button", ((AddonSelectYesno*)window)->YesButton)) return false;
         new AddonMaster.SelectYesno((nint)window) { RespectDisabledButtons = respectDisabled }.Yes();
         return true;
+    }
+
+    /// <summary>
+    /// The tick box some Yes/No windows hold their Yes back with ("Purchase despite being unable to equip."). Clicks it when
+    /// it is shown, enabled and not ticked, and returns false: look again next frame. True when there is nothing to tick
+    /// (no box, hidden, disabled or already ticked): the Yes button then tells whether it can be pressed.
+    /// </summary>
+    public static bool TickConfirm(AtkUnitBase* window)
+    {
+        if (window == null) return true;
+        var box = ((AddonSelectYesno*)window)->ConfirmCheckBox;
+        if (box == null || box->AtkResNode == null || !box->AtkResNode->IsVisible() || !box->IsEnabled || box->IsChecked) return true;
+        box->ClickCheckBox(window);
+        return false;
     }
 
     /// <summary>Clicks No on this Yes/No window, only when its No button is where it should be.</summary>

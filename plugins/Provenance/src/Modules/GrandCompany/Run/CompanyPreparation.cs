@@ -46,6 +46,9 @@ internal sealed partial class CompanyPreparation
     private bool pauseRequested, returningToOfficer;
     // The completed hunter remains responsible for combat across a deferred PlanWork.
     private bool CheckingHunt => step == Step.Hunt || step == Step.Plan && hunter.PostDrop;
+
+    /// <summary>A craft, a catch or a fight under way: a stop lets it end first. Walking, travelling or buying stops at once.</summary>
+    public bool FinishesActionFirst => step is Step.Craft or Step.Fish or Step.ReelIn || CheckingHunt;
     private DateTime deadline, nextSafety, nextFieldCheck;
     private readonly VendorSpending spending = new();
     private long startGil;

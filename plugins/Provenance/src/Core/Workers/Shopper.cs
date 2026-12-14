@@ -5,6 +5,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -265,6 +266,15 @@ internal sealed unsafe class Shopper
 
     private static readonly Lazy<IReadOnlyList<Logic.Text.QuestionShape>> PurchaseQuestion = new(() => Questions.Addon(QuestionRows));
 
+    /// <summary>
+    /// The shop's warning for an item the current class can't wear, "You cannot currently equip this item. Proceed with the
+    /// transaction?" and "You will never be able to equip this item. …" (Addon 11502, 11503): its Yes waits for the box
+    /// "Purchase despite being unable to equip." (11504). The item is on the list for another class, so the box is ticked.
+    /// </summary>
+    public static readonly uint[] CannotEquipRows = { 11502, 11503 };
+
+    private static readonly Lazy<IReadOnlyList<Logic.Text.QuestionShape>> CannotEquipQuestion = new(() => Questions.Addon(CannotEquipRows));
+
     /// <summary>Yes to the shop's purchase question; another Yes/No is left alone and buying stops with the reason. True when a Yes/No was up.</summary>
     private bool AnswerPurchase()
     {
@@ -285,8 +295,10 @@ internal sealed unsafe class Shopper
                     : L($"The run reached its gil limit before buying {name}. Check the open question before continuing."));
                 return true;
             }
+            if (AnswerCannotEquip()) return true;
             if (!spending.TryConfirm(DateTime.UtcNow, Scene.Busy, this)) { Wait(0.3); return true; }
         }
+        else if (spending == null && AnswerCannotEquip()) return true;
         switch (Questions.Answer(PurchaseQuestion.Value))
         {
             case QuestionAnswer.Answered: Wait(0.5); return true;
@@ -294,6 +306,23 @@ internal sealed unsafe class Shopper
             case QuestionAnswer.Unclickable: Fail(L($"Stopped buying: {Questions.UnclickableReason}.")); return true;
             default: return false;
         }
+    }
+
+    /// <summary>
+    /// The warning for an item the current class can't wear, while this shopper's purchase waits: the box ticked, then Yes.
+    /// It comes before the purchase question (if that follows), so it doesn't count as the purchase's one confirmation.
+    /// True when it was up.
+    /// </summary>
+    private bool AnswerCannotEquip()
+    {
+        var window = Interact.Ready("SelectYesno");
+        if (window == null || !Logic.Text.QuestionShape.AnyFits(Questions.Prompt(), CannotEquipQuestion.Value)) return false;
+        if (Scene.Busy) { Wait(0.3); return true; }
+        if (!Interact.TickConfirm(window)) { Wait(0.3); return true; }
+        // Ticked: the Yes button is enabled by now; still disabled means the window isn't as expected, so nothing is forced.
+        if (QuestSteps.Yes()) Wait(0.5);
+        else Fail(L($"Stopped buying: {Questions.UnclickableReason}."));
+        return true;
     }
 
     private void Buy()

@@ -326,7 +326,7 @@ internal sealed class CompanyRun : IActivity
     {
         if (!Active) return;
         reason ??= L("Stopped.");
-        if (!now && !problem && !Paused && phase is Phase.Prepare or Phase.Deliver)
+        if (!now && !problem && !Paused && (phase == Phase.Deliver || phase == Phase.Prepare && preparation.FinishesActionFirst))
         {
             stopAfterPause = reason;
             Pause();
