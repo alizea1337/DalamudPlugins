@@ -10,16 +10,17 @@ public sealed class SceneCommand : ICommand
 {
     public string Name => "scene";
 
-    public string Help => "scene <territory|all> [--festivals] [--conditional] [--all-variants] [--stage KEY]\n"
+    public string Help => "scene <territory|all> [--festivals] [--conditional] [--all-variants] [--eobjs] [--stage KEY]\n"
         + "Loads the zone from the game's files and prints what it holds: placements by origin, meshes, triangles,\n"
         + "bounds, load time, memory, and how many triangles carry each kind of surface and each raw material.\n"
         + "--festivals adds seasonal layers. --conditional includes colliders the game switches on and off.\n"
         + "--all-variants loads every variant at once. --stage selects a territory variant or adds a stage\n"
-        + "to the territory's base layout. Run navlab layout to list the keys.";
+        + "to the territory's base layout. Run navlab layout to list the keys. --eobjs adds the collision of\n"
+        + "event objects' prefabs (in 98 zones only 3 colliders, all switched off: their props have none).";
 
     public int Run(string[] args, Bench bench)
     {
-        if (args.Length == 0) throw new BenchException("scene <territory|all> [--festivals] [--conditional] [--all-variants] [--stage KEY]");
+        if (args.Length == 0) throw new BenchException("scene <territory|all> [--festivals] [--conditional] [--all-variants] [--eobjs] [--stage KEY]");
         var options = Options(args);
         return args[0] == "all" ? All(bench, options) : One(bench, bench.Need(args[0]), options);
     }
@@ -40,6 +41,7 @@ public sealed class SceneCommand : ICommand
             Festivals = args.Contains("--festivals"),
             Conditional = args.Contains("--conditional"),
             AllVariants = args.Contains("--all-variants"),
+            EventObjects = args.Contains("--eobjs"),
             Stage = variant,
         };
     }
@@ -70,6 +72,7 @@ public sealed class SceneCommand : ICommand
             + $"{c.SwitchedOff:N0} invisible colliders that start switched off and {c.Switched:N0} marked as switched{(options.Conditional ? " (kept)" : "")}"
             + (c.SwitchedMaterials.Count > 0 ? " [" + string.Join(", ", c.SwitchedMaterials.OrderByDescending(kv => kv.Value).Take(8).Select(kv => $"{kv.Key:X} ×{kv.Value}")) + "]" : ""));
         Console.WriteLine($"    mirrored placements (triangles turned back to face outwards): {c.Mirrored:N0}; invisible colliders on the other collision layer: {c.OtherLayer:N0}");
+        if (options.EventObjects) Console.WriteLine($"    event objects: {c.EventObjects:N0}, {c.EventObjectPrefabs:N0} with a prefab placed");
 
         Console.WriteLine($"  meshes: {scene.Meshes.Count:N0} distinct ({scene.Meshes.Sum(m => (long)m.TriangleCount):N0} triangles, {scene.Meshes.Sum(m => (long)m.Vertices.Length):N0} corners stored once)");
         Console.WriteLine($"  triangles as placed: {scene.TriangleCount:N0} (ground {c.TerrainTriangles:N0} in {c.TerrainPieces:N0} pieces)");
@@ -110,6 +113,8 @@ public sealed class SceneCommand : ICommand
                 counts.Switched += c.Switched;
                 counts.Mirrored += c.Mirrored;
                 counts.OtherLayer += c.OtherLayer;
+                counts.EventObjects += c.EventObjects;
+                counts.EventObjectPrefabs += c.EventObjectPrefabs;
                 foreach (var (material, count) in c.SwitchedMaterials) counts.SwitchedMaterials[material] = counts.SwitchedMaterials.GetValueOrDefault(material) + count;
                 Console.WriteLine($"{info.Territory,5}  {info.Name,-34} {scene.Instances.Count,10:N0} {scene.Meshes.Count,7:N0} {scene.TriangleCount,11:N0} {zone.LoadTime.TotalMilliseconds,6:N0} {Text.Mb(held),9}  {(zone.Notes.Count > 0 ? zone.Notes.Count + ": " + zone.Notes[0] : "")}");
             }
@@ -124,6 +129,7 @@ public sealed class SceneCommand : ICommand
         Console.WriteLine($"{rows.Count} of {zones.Count} zones loaded, {failed.Count} failed; {total.Elapsed.TotalSeconds:N1} s in all, {rows.Sum(r => r.Ms) / 1000:N1} s of it loading");
         Console.WriteLine($"  placements {rows.Sum(r => (long)r.Placements):N0}; triangles {rows.Sum(r => r.Triangles):N0}; scene memory {Text.Mb(rows.Sum(r => r.Held))} in total, {Text.Mb(rows.Max(r => r.Held))} at most; process peak {Text.Mb(Process.GetCurrentProcess().PeakWorkingSet64)}");
         Console.WriteLine($"  left out: {counts.FestivalColliders:N0} colliders in seasonal layers, {counts.VariantColliders:N0} in layers of other variants, {counts.SwitchedOff:N0} switched off, {counts.Switched:N0} marked as switched; mirrored placements {counts.Mirrored:N0}; on the other layer {counts.OtherLayer:N0}");
+        if (counts.EventObjects > 0) Console.WriteLine($"  event objects: {counts.EventObjects:N0}, {counts.EventObjectPrefabs:N0} with a prefab placed (--eobjs)");
         Console.WriteLine("  materials of the colliders marked as switched: " + string.Join(", ", counts.SwitchedMaterials.OrderByDescending(kv => kv.Value).Take(16).Select(kv => $"{kv.Key:X} ×{kv.Value}")));
         Console.WriteLine("  slowest: " + string.Join(", ", rows.OrderByDescending(r => r.Ms).Take(5).Select(r => $"{r.Zone.Name} ({r.Zone.Territory}) {r.Ms:N0} ms")));
         Console.WriteLine("  most triangles: " + string.Join(", ", rows.OrderByDescending(r => r.Triangles).Take(5).Select(r => $"{r.Zone.Name} ({r.Zone.Territory}) {r.Triangles:N0}")));

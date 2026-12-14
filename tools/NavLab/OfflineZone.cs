@@ -26,6 +26,13 @@ public sealed record ZoneOptions
     public bool AllVariants { get; init; }
 
     /// <summary>
+    /// Also the collision of the zone's event objects (their prefab from the EObj sheet). The game shows most of them only
+    /// at some stage of a quest or at some time, so they are left out unless asked for; in game the live colliders hold
+    /// the ones that are there.
+    /// </summary>
+    public bool EventObjects { get; init; }
+
+    /// <summary>
     /// The active stage key from <c>navlab layout</c>. A key belonging to this territory selects its variant
     /// (as in Elysion). A stage with no territory adds layers to the territory's base (as in Cosmic Exploration).
     /// </summary>
@@ -49,6 +56,7 @@ public sealed class ZoneCounts
     public int Prefabs, PrefabsNested, PrefabFiles;
     public int FestivalLayers, FestivalColliders, VariantLayers, VariantColliders, SwitchedOff, Switched, OtherLayer;
     public int Mirrored;
+    public int EventObjects, EventObjectPrefabs;
     public long CollisionBytes, LayoutBytes;
     public readonly SortedDictionary<LayoutShape, int> InvisibleByShape = new();
     public readonly SortedDictionary<LayoutShape, int> PartsByShape = new();
@@ -260,6 +268,20 @@ public sealed class OfflineZone
             }
             else if (item.Shape != LayoutShape.None) Place(item, parent, key, depth, apart);
         }
+
+        if (options.EventObjects && depth < DeepestPrefab)
+            foreach (var marker in layer.Markers)
+            {
+                // Placed like a prefab of its own: the parts inside are keyed by the event object's instance key.
+                if (marker.Type != LayoutReader.EventObject) continue;
+                Counts.EventObjects++;
+                if (EventObjectPrefab(marker.BaseId) is not { } path || chain?.Contains(path) == true || Prefab(path) is not { } inner) continue;
+                Counts.EventObjectPrefabs++;
+                var below = chain == null ? new HashSet<string>(StringComparer.Ordinal) : new HashSet<string>(chain, StringComparer.Ordinal);
+                below.Add(path);
+                var world = marker.Transform.MatrixIn(options.TurnOrder) * parent;
+                foreach (var innerLayer in inner) Walk(innerLayer, world, depth + 1, depth == 0 ? marker.Key : root, sub, apart, below);
+            }
     }
 
     /// <summary>The layer belongs to the zone as loaded: to the territory's own variant or to the stage that was asked for.</summary>
@@ -351,6 +373,14 @@ public sealed class OfflineZone
         LayoutShape.PlaneTwoSided => PieceShape.PlaneTwoSided,
         _ => PieceShape.Mesh,
     };
+
+    /// <summary>The prefab an event object is drawn and collides with, from the EObj and ExportedSG sheets.</summary>
+    private string? EventObjectPrefab(uint id)
+    {
+        if (game.GetExcelSheet<EObj>()?.GetRowOrDefault(id) is not { } row) return null;
+        var path = row.SgbPath.ValueNullable?.SgbPath.ExtractText();
+        return string.IsNullOrEmpty(path) ? null : path;
+    }
 
     private List<LayoutLayer>? Prefab(string path)
     {
