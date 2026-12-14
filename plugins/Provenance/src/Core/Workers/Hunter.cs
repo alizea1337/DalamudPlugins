@@ -465,7 +465,7 @@ internal sealed unsafe class Hunter
         return true;
     }
 
-    private float Range(IGameObject mob) => (kit!.Melee ? 2.6f : 20f) + mob.HitboxRadius;
+    private float Range(IGameObject mob) => kit!.Reach + mob.HitboxRadius;
 
     private bool ContinueEngagement(IBattleNpc mob, IGameObject me)
     {
@@ -526,6 +526,7 @@ internal sealed unsafe class Hunter
         var mob = Target();
         if (mob == null || mob.IsDead || mob.CurrentHp == 0)
         {
+            if (logEnemy != null && closingIn) Navigator.Stop();
             if (logEnemy == null || engagement.CountLogFight(struck, deathSeen: mob != null)) kills++;
             Go(Step.Loot);
             return;
@@ -545,9 +546,11 @@ internal sealed unsafe class Hunter
             if (BasicCombo.Ready(kit.Heal, healTarget) is var heal && heal != 0 && BasicCombo.Use(heal, healTarget)) { Wait(0.3); return; }
         }
         var next = BasicCombo.Next(kit!, mob.GameObjectId);
-        // Out of sight (or range) from here, which the game's action status doesn't tell: closer, to melee distance.
-        var placement = next != 0 ? BasicCombo.Placement(next, me, mob) : 0;
-        if (BasicCombo.OutOfPlace(placement))
+        // A range refusal can leave no ready action to check, even inside the two-yalm movement tolerance.
+        var placement = next != 0 ? BasicCombo.Placement(next, me, mob)
+            : logEnemy != null ? BasicCombo.Refusal(kit, me, mob) : 0;
+        var move = HuntEngagement.Movement(next, placement, closingIn, logEnemy != null);
+        if (move == HuntMove.Closer)
         {
             if (DateTime.UtcNow >= nextMove)
             {
@@ -559,7 +562,7 @@ internal sealed unsafe class Hunter
             return;
         }
         // In sight and range again: the walk in stops first (a cast doesn't start on the move).
-        if (closingIn && next != 0 && placement == 0)
+        if (move == HuntMove.Stop)
         {
             closingIn = false;
             Navigator.Stop();

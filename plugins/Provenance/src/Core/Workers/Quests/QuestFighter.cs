@@ -4,7 +4,6 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
-using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
@@ -274,7 +273,7 @@ internal sealed unsafe class QuestFighter
         if (!asked)
         {
             asked = true;
-            if ((!itemOnly || mob.StatusFlags.HasFlag(StatusFlags.Hostile)) && !QuestSteps.Subdued(mob) && Refusal(me, mob) == InvalidTarget) { NotOurs(mob); return; }
+            if ((!itemOnly || mob.StatusFlags.HasFlag(StatusFlags.Hostile)) && !QuestSteps.Subdued(mob) && BasicCombo.Refusal(kit, me, mob) == InvalidTarget) { NotOurs(mob); return; }
         }
 
         switch (step)
@@ -415,7 +414,7 @@ internal sealed unsafe class QuestFighter
         // Not used. Between two actions that's the recast, and the next try comes at once. Refused for where the
         // character stands (no line of sight, out of range, not facing), it turns to the enemy and closes in, and tries
         // less often.
-        var why = Positional(placement) ? placement : Refusal(me, mob);
+        var why = Positional(placement) ? placement : BasicCombo.Refusal(kit, me, mob);
         if (why == InvalidTarget) { NotOurs(mob); return; }
         if (!Positional(why))
         {
@@ -480,26 +479,6 @@ internal sealed unsafe class QuestFighter
             return;
         }
         Wait(0.4);
-    }
-
-    /// <summary>
-    /// Why the game wouldn't take the kit's first action on the target now, leaving out the recast and a cast under way
-    /// (its action status, then whether it reaches the target from here, line of sight included; 0: it would). Asked at
-    /// the start of a fight and whenever an action wasn't used.
-    /// </summary>
-    private uint Refusal(IGameObject me, IGameObject mob)
-    {
-        var am = ActionManager.Instance();
-        if (am == null || kit == null) return 0;
-        var level = GameState.JobLevel(GameState.CurrentJob);
-        foreach (var action in kit.Combo)
-        {
-            if (!BasicCombo.Learned(action, level)) continue;
-            var adjusted = am->GetAdjustedActionId(action);
-            var status = am->GetActionStatus(ActionType.Action, adjusted, mob.GameObjectId, false, false, null);
-            return status != 0 ? status : BasicCombo.Placement(adjusted, me, mob);
-        }
-        return 0;
     }
 
     /// <summary>

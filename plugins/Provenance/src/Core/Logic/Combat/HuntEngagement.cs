@@ -10,6 +10,7 @@ internal readonly record struct HuntCombatant(bool Combatant, bool Alive, bool T
 
 internal enum HuntEnemy { Excluded, Other, Mark }
 internal enum HuntContact { Fight, Wait, Leave }
+internal enum HuntMove { None, Closer, Stop }
 
 internal sealed class HuntEngagement
 {
@@ -108,6 +109,15 @@ internal sealed class HuntEngagement
     }
 
     public static bool MayStrike(bool needed, bool fighting, bool defending) => defending || needed && !fighting;
+
+    public static HuntMove Movement(uint next, uint placement, bool closingIn, bool huntingLog)
+    {
+        // A log hunt also checks reach without the recast timer when no combo step is ready.
+        if (next == 0 && !huntingLog) return HuntMove.None;
+        if (placement is 562 or 565 or 566) return HuntMove.Closer; // No line of sight or out of range.
+        return closingIn && placement == 0 ? HuntMove.Stop : HuntMove.None;
+    }
+
     public static bool NoTarget(ulong target) => target is 0 or 0xE000_0000;
 
     public static bool Defends(bool live, bool fighting, ulong target, ulong player, ulong buddy, ulong castTarget = 0)

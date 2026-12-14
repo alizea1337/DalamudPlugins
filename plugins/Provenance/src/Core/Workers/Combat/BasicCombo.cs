@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using Provenance.Core.Game;
@@ -135,15 +136,28 @@ internal static unsafe class BasicCombo
     /// of sight.", 566 "Target is not in range." (the game's <c>ActionManager.GetActionInRangeOrLoS</c>, FFXIVClientStructs,
     /// MIT). <c>GetActionStatus</c> doesn't check the line of sight: an action it allows can still be refused for it.
     /// </summary>
-    public static uint Placement(uint adjustedAction, Dalamud.Game.ClientState.Objects.Types.IGameObject me, Dalamud.Game.ClientState.Objects.Types.IGameObject target)
+    public static uint Placement(uint adjustedAction, IGameObject me, IGameObject target)
     {
         if (me.Address == 0 || target.Address == 0) return 0;
         return ActionManager.GetActionInRangeOrLoS(adjustedAction,
             (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)me.Address, (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)target.Address);
     }
 
-    /// <summary>A refusal for where the character stands: 562 no line of sight, 565 and 566 out of range.</summary>
-    public static bool OutOfPlace(uint status) => status is 562 or 565 or 566;
+    /// <summary>Why the first learned action would fail, including reach and sight, ignoring a cast or recast.</summary>
+    public static uint Refusal(Kit? kit, IGameObject me, IGameObject mob)
+    {
+        var am = ActionManager.Instance();
+        if (am == null || kit == null) return 0;
+        var level = GameState.JobLevel(GameState.CurrentJob);
+        foreach (var action in kit.Combo)
+        {
+            if (!Learned(action, level)) continue;
+            var adjusted = am->GetAdjustedActionId(action);
+            var status = am->GetActionStatus(ActionType.Action, adjusted, mob.GameObjectId, false, false, null);
+            return status != 0 ? status : Placement(adjusted, me, mob);
+        }
+        return 0;
+    }
 
     /// <summary>The character's level is high enough and any unlock quest is done.</summary>
     public static bool Learned(uint action, int level)

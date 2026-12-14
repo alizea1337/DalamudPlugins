@@ -11,6 +11,21 @@ namespace Provenance.Tests;
 
 public sealed class HuntEngagementTests
 {
+    [Theory]
+    [InlineData(562u)] // no line of sight
+    [InlineData(565u)]
+    [InlineData(566u)] // outside action range but still inside the movement tolerance
+    public void When_no_combo_step_is_ready_only_a_position_refusal_sends_the_hunter_closer(uint code)
+    {
+        Assert.Equal(HuntMove.Closer, HuntEngagement.Movement(0, code, false, huntingLog: true));
+        Assert.Equal(HuntMove.Closer, HuntEngagement.Movement(42, code, false, huntingLog: false));
+        Assert.Equal(HuntMove.None, HuntEngagement.Movement(0, 0, false, huntingLog: true));
+        Assert.Equal(HuntMove.None, HuntEngagement.Movement(0, 579, false, huntingLog: true));
+        Assert.Equal(HuntMove.Stop, HuntEngagement.Movement(0, 0, true, huntingLog: true));
+        Assert.Equal(HuntMove.None, HuntEngagement.Movement(0, 0, true, huntingLog: false));
+        Assert.Equal(HuntMove.Stop, HuntEngagement.Movement(42, 0, true, huntingLog: false));
+    }
+
     [Fact]
     public void Stopping_a_retainer_visit_requires_review_until_the_menu_and_transfer_are_resolved()
     {
