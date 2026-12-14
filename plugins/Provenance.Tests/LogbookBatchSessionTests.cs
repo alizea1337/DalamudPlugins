@@ -40,6 +40,11 @@ public class LogbookBatchSessionTests
         public readonly Dictionary<uint, double> Cost = [];
         public readonly Dictionary<uint, string> Blocked = [];
         public bool SlowProbe;
+        public int Snapshots;
+        public string? StockError;
+        public LogBatchFacts? Combined;
+        public string? RefreshStock() { Snapshots++; return StockError; }
+        public LogBatchFacts? ProbeTogether(IReadOnlyList<LogEntry> entries) => Combined;
         public readonly Dictionary<uint, int> ProbeCalls = [];
         public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now)
             => new(TravelCost: Cost.GetValueOrDefault(entry.Id, entry.Id), Blocked: Blocked.GetValueOrDefault(entry.Id));
@@ -78,6 +83,42 @@ public class LogbookBatchSessionTests
     }
 
     private static uint[] Ids(params LogEntry[] entries) => entries.Select(e => e.Id).ToArray();
+
+    [Fact]
+    public void The_shared_stack_only_covers_one_recipe_and_buying_more_would_break_the_limit()
+    {
+        var worker = new Worker { Room = new(100, 5, 25), Combined = Needs([Ore]) with { Gil = 30 } };
+        worker.Facts[File.Id] = worker.Facts[Saw.Id] = Needs([]);
+        var run = Make(worker, File, Saw);
+        Frames(run, Now);
+        Assert.Equal(Ids(File), Assert.Single(worker.Batches).Ids);
+        Assert.Equal(1, worker.Snapshots);
+
+        worker.Credit[File.Id] = true;
+        worker.Finished = true;
+        worker.Facts[Saw.Id] = Needs([Ore]);
+        Frames(run, Now.AddMinutes(2));
+        Assert.Equal(Ids(Saw), worker.Batches[1].Ids);
+        Assert.Equal(2, worker.Snapshots);
+        Assert.Equal(2, worker.ProbeCalls[Saw.Id]);
+    }
+
+    [Fact]
+    public void Unreadable_bags_hold_the_session_before_a_probe_and_resume_with_fresh_stock()
+    {
+        var worker = new Worker { StockError = "Bags loading" };
+        var run = Make(worker, File, Saw);
+        Frames(run, Now);
+        Assert.True(run.Paused);
+        Assert.Empty(worker.ProbeCalls);
+        Assert.Empty(worker.Batches);
+
+        worker.StockError = null;
+        run.Resume(Now.AddSeconds(1));
+        Frames(run, Now.AddSeconds(1));
+        Assert.Equal(Ids(File, Saw), Assert.Single(worker.Batches).Ids);
+        Assert.Equal(2, worker.Snapshots);
+    }
 
     [Fact]
     public void Several_entries_that_share_materials_start_as_one_batch()

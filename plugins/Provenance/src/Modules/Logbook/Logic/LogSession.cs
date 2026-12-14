@@ -59,6 +59,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// <summary>Candidates taken from the queue for the next batch, and those probed so far (a few per tick).</summary>
     private readonly List<(LogEntry Entry, Rank Rank)> picked = [];
     private readonly List<LogBatchCandidate> probed = [];
+    private int batchLimit;
     /// <summary>A failed batch's entries, tried one at a time.</summary>
     private readonly Queue<LogEntry> retryAlone = new();
     /// <summary>The failure of the last entry tried alone and how many tried alone in a row failed with it (see <see cref="SoloFailuresBeforeStop"/>).</summary>
@@ -330,6 +331,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     {
         // A parked group fell due since the last survey: survey again so it leads the next batch.
         if (picked.Count == 0 && dueReady.Count == 0 && parked.Values.Any(p => now >= p.Due)) { NewSurvey(); return; }
+        if (picked.Count == 0)
+        {
+            batchLimit = LogBatch.MaxEntries;
+            if (batcher.RefreshStock() is { } problem) { Hold(problem); return; }
+        }
         // The due group goes before entries retried one at a time.
         if (retryAlone.Count > 0 && dueReady.Count == 0 && picked.Count == 0)
         {
@@ -370,7 +376,19 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var due = parked.Where(p => now >= p.Value.Due).Select(p => p.Key).ToHashSet();
         var dueItems = due.SelectMany(e => parked[e].Items).ToHashSet();
         var parkedItems = parked.Where(p => now < p.Value.Due).SelectMany(p => p.Value.Items).ToHashSet();
-        var choice = LogBatch.Choose(probed, batcher.Limits(), due, dueItems, parkedItems, batcher.Zones);
+        var limits = batcher.Limits();
+        var choice = LogBatch.Choose(probed, limits, due, dueItems, parkedItems, batcher.Zones);
+        var entries = choice.Entries.Take(batchLimit).ToList();
+        if (entries.Count > 1 && batcher.ProbeTogether(entries) is { } joint
+            && (joint.Blocked != null || joint.NewStackItems.Count > limits.FreeStacks
+                || limits.GilLeft is { } left && joint.Gil > left
+                || !entries.Any(due.Contains) && joint.Obtain.Overlaps(parkedItems)))
+        {
+            // A stack can cover either recipe alone. Try a smaller group next tick, without losing
+            // the other entries or probing the whole queue again. At most seven reductions.
+            batchLimit = entries.Count - 1;
+            return;
+        }
         foreach (var (entry, why) in choice.Blocked)
         {
             // Remembered until a resume, like an entry that failed: planning it again each survey would only say the same.
@@ -378,8 +396,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             RememberBlock(entry, why);
             parked.Remove(entry);
         }
-        var chosen = choice.Entries.ToHashSet();
-        var startWith = probed.Where(c => chosen.Contains(c.Entry)).OrderBy(c => choice.Entries.ToList().IndexOf(c.Entry)).ToList();
+        var chosen = entries.ToHashSet();
+        var startWith = entries.Select(e => probed.First(c => c.Entry == e)).ToList();
         var ranks = new Dictionary<LogEntry, Rank>(picked.Count);
         foreach (var (entry, rank) in picked) ranks.TryAdd(entry, rank);
         if (chosen.Count > 0)
@@ -398,7 +416,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             return;
         }
         if (beforeEntry?.Invoke() is { } gear) { Hold(gear); return; }
-        var forWindow = choice.Entries.Where(due.Contains).ToList();
+        var forWindow = entries.Where(due.Contains).ToList();
         DateTimeOffset? opensAt = forWindow.Count > 0 ? forWindow.Min(e => parked[e].Opens) : null;
         if (opensAt is { } opening)
         {

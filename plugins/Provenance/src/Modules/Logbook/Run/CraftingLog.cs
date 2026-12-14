@@ -77,30 +77,40 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
 
     /// <summary>Entries of the batch whose recipe couldn't be found (the production never saw them).</summary>
     private readonly Dictionary<uint, string> unavailable = new();
+    private RecipeStock? stock;
     private PlannerOptions? probeOptions;
-    private DateTimeOffset probeOptionsUntil;
     /// <summary>The zones of the gathering points each probed entry's materials come from (fishing holes left out).</summary>
     private readonly Dictionary<uint, IReadOnlyCollection<uint>> zonesOf = new();
 
-    public LogBatchFacts Probe(LogEntry entry)
+    public string? RefreshStock()
     {
-        if (core.Plans.Catalog is not { } catalog || RecipeOf(entry) is not { } recipe) return LogBatchFacts.BlockedBy(L("The selected recipe is unavailable."));
-        // The options read the settings and the character; one set serves a whole round of probes.
-        var now = DateTimeOffset.UtcNow;
-        if (probeOptions == null || now >= probeOptionsUntil)
+        zonesOf.Clear();
+        if (core.Plans.Catalog is not { } catalog) return L("The selected recipe is unavailable.");
+        stock = Stock.ForRecipes(core.Config);
+        if (stock == null) return L("Wait for your bags to finish loading.");
+        probeOptions = core.Plans.OptionsFor(catalog);
+        return null;
+    }
+
+    public LogBatchFacts Probe(LogEntry entry) => ProbeTogether([entry]);
+
+    public LogBatchFacts ProbeTogether(IReadOnlyList<LogEntry> entries)
+    {
+        if (stock == null || probeOptions == null || core.Plans.Catalog is not { } catalog)
+            return LogBatchFacts.BlockedBy(L("The selected recipe is unavailable."));
+        var recipes = new List<RecipeInfo>(entries.Count);
+        foreach (var entry in entries)
         {
-            probeOptions = core.Plans.OptionsFor(catalog);
-            probeOptionsUntil = now.AddSeconds(1);
+            if (RecipeOf(entry) is not { } recipe) return LogBatchFacts.BlockedBy(L("The selected recipe is unavailable."));
+            recipes.Add(recipe);
         }
-        var owned = core.Plans.Owned;
-        var plan = Planner.CraftOnce(recipe, catalog, owned, probeOptions);
+        var plan = Planner.CraftEachOnce(recipes, catalog, stock.Available, probeOptions);
         if (plan.Missing.FirstOrDefault() is { } missing)
             return LogBatchFacts.BlockedBy($"{catalog.ItemName(missing.ItemId)}: {missing.ManualReason ?? L("get this material first")}.");
         var obtain = new HashSet<uint>();
         var timed = new HashSet<uint>();
         var nodes = new List<(uint Item, uint Point)>();
         var zones = new HashSet<uint>();
-        long gil = 0;
         foreach (var line in plan.Lines.Where(l => l.Remaining > 0 && l.Supply != Supply.Craft))
         {
             obtain.Add(line.ItemId);
@@ -112,12 +122,11 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
                     zones.Add(point.TerritoryId);
                 }
             if (line.Supply == Supply.GatherTimed || line.Supply == Supply.Fish && catalog.TimedFish(line.ItemId)) timed.Add(line.ItemId);
-            if (line.Supply == Supply.Vendor) gil += (long)line.VendorUnitPrice * line.Remaining;
         }
-        var newStacks = plan.Lines.Select(l => l.ItemId).Append(recipe.ItemId)
-            .Where(id => !Items.IsCrystal(id) && owned.GetValueOrDefault(id) <= 0).ToHashSet();
-        zonesOf[entry.Id] = zones;
-        return new LogBatchFacts(null, obtain, timed, newStacks, gil) { Nodes = nodes };
+        var newStacks = plan.Lines.Where(l => l.Needed > 0).Select(l => l.ItemId)
+            .Where(id => !Items.IsCrystal(id) && stock.Bags.GetValueOrDefault(id) <= 0).ToHashSet();
+        if (entries.Count == 1) zonesOf[entries[0].Id] = zones;
+        return new LogBatchFacts(null, obtain, timed, newStacks, plan.VendorGil) { Nodes = nodes };
     }
 
     public void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack)
