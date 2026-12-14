@@ -22,8 +22,11 @@ public static class StepSpots
     /// <summary>A spot keeps at least this far from the target across: the character stops in front of an NPC, not inside it.</summary>
     public const float LeastAcross = 0.6f;
 
-    /// <summary>No spot further from the target than this, straight (starting value: the game opens nodes from further, NPCs less).</summary>
-    public const float MostFrom = 3f;
+    /// <summary>
+    /// No spot further from the target than this, straight (the game opens nodes from further; its reach check passed NPCs at
+    /// 3.5, and a stall's open corner can be 3 off, as Gerulf's in Limsa Lominsa Lower Decks).
+    /// </summary>
+    public const float MostFrom = 3.2f;
 
     /// <summary>
     /// No spot further above or below the target than this (yalms): the gatherer opens a node from under 2.7 up or down, and a step
@@ -34,9 +37,12 @@ public static class StepSpots
     /// <summary>Another side is at least this far round from every spot refused from, seen from the target (degrees).</summary>
     public const float OtherSideTurn = 45f;
 
+    /// <summary>Ground within this of the latest refused spot's height counts as the floor the character stands on (yalms).</summary>
+    public const float SameFloor = 0.5f;
+
     /// <summary>The ring the map is asked for ground at, round the target (yalms across), and how many points on each.</summary>
-    private static readonly float[] Rings = { 1f, 1.8f, 2.6f };
-    private const int Bearings = 8;
+    private static readonly float[] Rings = { 1f, 1.8f, 2.6f, 3f };
+    private const int Bearings = 16;
 
     /// <summary>
     /// The points to ask the map for its nearest ground at: the target itself first (the nearest ground overall), then rings round it on
@@ -57,21 +63,41 @@ public static class StepSpots
     /// <summary>
     /// The spot the step goes to among the map's <paramref name="ground"/>, or null when none fits (no step: see
     /// <see cref="TalkTries"/>). <paramref name="refusedFrom"/>: every spot a click on this target was refused from, the latest last.
+    /// <paramref name="sees"/>, after the game said "unable from this location" (something stands between): whether the target can
+    /// be seen from a spot. Then the nearest spot that sees it and wasn't refused from is taken, nearer or not and on any side: a
+    /// stall open only at its corners is talked to across a corner. Ground on the floor refused from (within <see cref="SameFloor"/>
+    /// of the latest refused spot's height) goes before ground higher or lower, such as a counter's top.
     /// </summary>
-    public static Vector3? Pick(Vector3 target, IEnumerable<Vector3> ground, IReadOnlyList<Vector3> refusedFrom, bool otherSide)
+    public static Vector3? Pick(Vector3 target, IEnumerable<Vector3> ground, IReadOnlyList<Vector3> refusedFrom, bool otherSide,
+        Func<Vector3, bool>? sees = null)
     {
         Vector3? best = null;
         var bestDistance = float.MaxValue;
+        var bestOnFloor = false;
         var latest = refusedFrom.Count > 0 ? Vector3.Distance(refusedFrom[^1], target) : float.MaxValue;
         foreach (var spot in ground)
         {
             var distance = Vector3.Distance(spot, target);
-            if (distance > MostFrom || MathF.Abs(spot.Y - target.Y) > MostRise || Across(spot, target) < LeastAcross || distance >= bestDistance) continue;
-            if (otherSide ? !OtherSide(spot, target, refusedFrom) : distance > latest - NearerBy) continue;
+            if (distance > MostFrom || MathF.Abs(spot.Y - target.Y) > MostRise || Across(spot, target) < LeastAcross) continue;
+            var onFloor = sees != null && refusedFrom.Count > 0 && MathF.Abs(spot.Y - refusedFrom[^1].Y) <= SameFloor;
+            if (bestOnFloor && !onFloor || onFloor == bestOnFloor && distance >= bestDistance) continue;
+            if (sees != null)
+            {
+                if (Tried(spot, refusedFrom) || !sees(spot)) continue;
+            }
+            else if (otherSide ? !OtherSide(spot, target, refusedFrom) : distance > latest - NearerBy) continue;
             best = spot;
             bestDistance = distance;
+            bestOnFloor = onFloor;
         }
         return best;
+    }
+
+    private static bool Tried(Vector3 spot, IReadOnlyList<Vector3> refusedFrom)
+    {
+        foreach (var refused in refusedFrom)
+            if (Vector3.Distance(spot, refused) < NearerBy) return true;
+        return false;
     }
 
     private static bool OtherSide(Vector3 spot, Vector3 target, IReadOnlyList<Vector3> refusedFrom)

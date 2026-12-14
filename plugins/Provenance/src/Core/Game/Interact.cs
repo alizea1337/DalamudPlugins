@@ -16,6 +16,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
+using BGCollisionModule = FFXIVClientStructs.FFXIV.Common.Component.BGCollision.BGCollisionModule;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace Provenance.Core.Game;
@@ -181,7 +182,10 @@ internal static unsafe class Interact
         // The target itself first, asked wide: the nearest ground overall. Then each point round it, asked narrow.
         for (var i = 0; i < asked.Count; i++)
             if (Navigator.NearestPoint(asked[i], i == 0 ? StepSpots.MostFrom : SpotHalfAcross, SpotHalfHeight) is { } p) ground.Add(p);
-        var spot = StepSpots.Pick(target, ground, Tries.RefusedFrom, d.OtherSide);
+        // "Unable from this location": something stands between (a stall's front, a counter's end), so the step goes where the
+        // target can be seen, whichever side that is.
+        var spot = StepSpots.Pick(target, ground, Tries.RefusedFrom, d.OtherSide,
+            Tries.LastRefusal == TalkTries.UnableFromHere ? at => ClearSight(at + SightLift, target + SightLift) : null);
         var heard = Tries.LastRefusal switch
         {
             TalkTries.UnableFromHere => "unable from this location",
@@ -201,6 +205,17 @@ internal static unsafe class Interact
         else if (!d.OtherSide) walking = Navigator.MoveCloseTo(target, mayRide, d.Within, mayMount: mayRide);
         else walking = false;
         if (walking) stepRequest = Navigator.ActiveRequest;
+    }
+
+    /// <summary>Sight for a step is checked this far above the spot and the target (as NavLab's sight check is run).</summary>
+    private static readonly Vector3 SightLift = new(0, 1.5f, 0);
+
+    /// <summary>Nothing solid on the straight line between the two points (the game's collision, framework thread).</summary>
+    private static bool ClearSight(Vector3 from, Vector3 to)
+    {
+        var ray = to - from;
+        var length = ray.Length();
+        return length < 1e-3f || !BGCollisionModule.RaycastMaterialFilter(from, ray / length, out _, length);
     }
 
     /// <summary>The map's ground for a step is looked for this far round each point asked, across and up or down (yalms).</summary>

@@ -110,4 +110,37 @@ public class StepSpotsTests
         foreach (var p in ring)
             Assert.True(Vector2.Distance(new(p.X, p.Z), new(Node.X, Node.Z)) <= StepSpots.MostFrom, $"{p} is outside the reach");
     }
+
+    // The 0.46.1 report: Gerulf in Limsa Lominsa Lower Decks stands in a stall whose front wall leaves the counter open only
+    // at its corners (NavLab sight, zone 129). Both clicks from the walkway straight in front were refused "unable from this
+    // location"; the map's ground at the stall's south-east corner sees him, though it is no nearer than the first refusal.
+    private static readonly Vector3 Gerulf = new(-149.95f, 18.2f, 36.94f);
+    private static readonly Vector3[] GerulfRefused = { new(-149.67f, 18.4f, 33.46f), new(-151.2f, 18.4f, 34.4f) };
+    private static readonly Vector3 GerulfCorner = new(-148.8f, 18.4f, 34.17f);
+    private static readonly Vector3 GerulfWalkway = new(-150.4f, 18.4f, 33.9f);
+
+    [Fact]
+    public void AfterTheGameSaysUnableFromHereTheStepGoesWhereTheTargetCanBeSeen()
+    {
+        bool Sees(Vector3 spot) => spot == GerulfCorner;
+        Assert.Equal(GerulfCorner, StepSpots.Pick(Gerulf, new[] { GerulfWalkway, GerulfCorner }, GerulfRefused, otherSide: false, Sees));
+        Assert.Equal(GerulfCorner, StepSpots.Pick(Gerulf, new[] { GerulfWalkway, GerulfCorner }, GerulfRefused, otherSide: true, Sees));
+    }
+
+    [Fact]
+    public void WithoutASpotThatSeesTheTargetThereIsNoStep()
+        => Assert.Null(StepSpots.Pick(Gerulf, new[] { GerulfWalkway, GerulfCorner }, GerulfRefused, otherSide: false, _ => false));
+
+    [Fact]
+    public void ASpotThatSeesTheTargetButWasAlreadyRefusedIsNotSteppedToAgain()
+        => Assert.Null(StepSpots.Pick(Gerulf, new[] { GerulfRefused[0] }, GerulfRefused, otherSide: false, _ => true));
+
+    [Fact]
+    public void ASpotThatSeesTheTargetOnTheFloorRefusedFromIsTakenBeforeOneOnTheCounter()
+    {
+        // The counter's top (0.9 up) sees him from nearer, but it isn't where the character can walk.
+        var counterTop = new Vector3(-149.8f, 19.1f, 35.0f);
+        Assert.Equal(GerulfCorner, StepSpots.Pick(Gerulf, new[] { counterTop, GerulfCorner }, GerulfRefused, otherSide: false, _ => true));
+        Assert.Equal(counterTop, StepSpots.Pick(Gerulf, new[] { counterTop }, GerulfRefused, otherSide: false, _ => true));
+    }
 }
