@@ -5,7 +5,7 @@ using Provenance.Core.Logic.Nav.Ground;
 namespace Provenance.Core.Logic.Nav.Move;
 
 /// <summary>
-/// How the character moves on foot, as measured with <c>/prov nav move</c> (2026-12-14, `.scratch/research/movement-model/findings.md`):
+/// How the character moves on foot, as measured with <c>/prov nav move</c> (2026-12-14, 170 tests at 112 fps, `.scratch/research/movement-model/findings.md`):
 /// <list type="bullet">
 /// <item>The velocity follows the held heading at once; letting go stops on the next frame. From standing the first motion
 /// shows a frame after the input and the speed ramps linearly to full over <see cref="StartRamp"/>.</item>
@@ -23,13 +23,13 @@ public sealed record MovementModel
     public float WalkSpeed { get; init; } = 2.4f;
     public float SprintSpeed { get; init; } = TripTimeModel.StartingSprintSpeed;
     /// <summary>From standing, the input shows this late (one frame at the measuring frame rate) before the ramp starts.</summary>
-    public float StartLag { get; init; } = 0.013f;
+    public float StartLag { get; init; } = 0.005f;
     /// <summary>From standing, the time the speed takes to ramp linearly up to full, walking or running alike.</summary>
-    public float StartRamp { get; init; } = 0.162f;
+    public float StartRamp { get; init; } = 0.178f;
     /// <summary>From pressing Jump to the feet leaving the ground.</summary>
-    public float Crouch { get; init; } = 0.087f;
+    public float Crouch { get; init; } = 0.082f;
     /// <summary>The flight keeps the ground speed of this long before lift-off (a frame at the measuring frame rate).</summary>
-    public float LiftOffSample { get; init; } = 0.014f;
+    public float LiftOffSample { get; init; } = 0.012f;
     public float UpSpeed { get; init; } = JumpSettings.UpSpeed;
     public float Gravity { get; init; } = JumpSettings.Gravity;
     /// <summary>Locked in the landing after touching down; a Jump pressed after it is taken.</summary>

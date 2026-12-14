@@ -35,25 +35,25 @@ public sealed class MovementModelTests
     }
 
     [Fact]
-    public void From_standing_the_speed_ramps_up_over_0_16_s_after_a_frame()
+    public void From_standing_the_speed_ramps_up_over_0_18_s()
     {
-        Assert.Equal(0f, M.SpeedAfter(0.01f, M.RunSpeed), 3);
+        Assert.Equal(0f, M.SpeedAfter(0.004f, M.RunSpeed), 3);
         Assert.Equal(M.RunSpeed, M.SpeedAfter(0.5f, M.RunSpeed), 3);
-        // Distance lost against an instant start: 0.094 s of travel (measured 0.093 to 0.095).
+        // Distance lost against an instant start: 0.56 y running (run 3: 0.528 to 0.573), 0.094 s of travel.
         Assert.Equal(M.RunSpeed * (1f - 0.094f), M.DistanceAfter(1f, M.RunSpeed), 1);
     }
 
     [Theory]
-    // Run 2 (2026-12-14): forward held this long before Jump, the speed carried off the ground.
-    [InlineData(0f, 2.1f)]
-    [InlineData(0.013f, 2.7f)]
-    [InlineData(0.026f, 2.95f)]
-    [InlineData(0.040f, 3.4f)]
-    [InlineData(0.060f, 4.4f)]
-    [InlineData(0.100f, 5.5f)]
+    // Run 3 (2026-12-14, 5 repeats at 112 fps): forward held this long before Jump, the speed carried off the ground.
+    [InlineData(0f, 2.19f)]
+    [InlineData(0.013f, 2.70f)]
+    [InlineData(0.026f, 2.96f)]
+    [InlineData(0.040f, 3.53f)]
+    [InlineData(0.060f, 4.13f)]
+    [InlineData(0.100f, 5.20f)]
     [InlineData(0.5f, 6f)]
     public void The_speed_carried_off_the_ground_is_the_ramp_until_just_before_lift_off(float lead, float measured)
-        => Assert.InRange(M.LiftOffSpeed(lead, M.RunSpeed), measured - 0.5f, measured + 0.5f);
+        => Assert.InRange(M.LiftOffSpeed(lead, M.RunSpeed), measured - 0.4f, measured + 0.4f);
 
     [Fact]
     public void A_jump_lands_lower_later_and_higher_sooner()
