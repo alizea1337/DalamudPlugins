@@ -461,4 +461,15 @@ public class TravelLegTests
     [InlineData(false, false, false)]
     public void ATripToASpotToLandOnLandsOnItExactly(bool ownSpot, bool openSpot, bool exact)
         => Assert.Equal(exact, TravelLeg.LandsExactly(ownSpot, openSpot));
+
+    [Theory]
+    // The NPC is in view: plan to where it stands.
+    [InlineData(true, false, RouteFloor.Exact)]
+    [InlineData(true, true, RouteFloor.Exact)]
+    // Walking out of a building to an open spot found on the map.
+    [InlineData(false, true, RouteFloor.Exact)]
+    // A table position with a guessed height, walking out with no open spot found (a vendor on a terrace): the floor near it.
+    [InlineData(false, false, RouteFloor.Nearby)]
+    public void AGuessedGoalIsPlannedToTheFloorNearIt(bool targetSeen, bool walkingOutToSpot, RouteFloor floor)
+        => Assert.Equal(floor, TravelLeg.FloorFor(targetSeen, walkingOutToSpot));
 }

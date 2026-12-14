@@ -124,6 +124,14 @@ internal sealed class TravelLeg(ulong? request = null)
         return (Owns(activeRequest) && !planning || completed) ? ground ?? followedGoal ?? guess : null;
     }
 
+    /// <summary>
+    /// A target in view, or an open spot to walk out of a building to (set only while walking out), is planned to exactly.
+    /// Otherwise the goal is a position from a table or a marker, often with a guessed height (the character's own when none is
+    /// given), so the plan goes to the floor near it, whether or not the walk starts under a roof.
+    /// </summary>
+    public static RouteFloor FloorFor(bool targetSeen, bool walkingOutToSpot)
+        => targetSeen || walkingOutToSpot ? RouteFloor.Exact : RouteFloor.Nearby;
+
     public static bool WaitForLaunchWalk(bool busy, DateTime started, DateTime now)
         => busy && now - started < TimeSpan.FromSeconds(6);
 

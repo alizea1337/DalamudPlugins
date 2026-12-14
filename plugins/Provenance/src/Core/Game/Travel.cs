@@ -1017,7 +1017,7 @@ internal sealed unsafe partial class Travel
         var outSpot = walkingOut ? walkOutTo : null;
         // A ready floor can settle arrival before a trip starts. A route still starts from the original marker.
         var follow = !walkingOut;
-        var routeFloor = follow && seen == null ? RouteFloor.Nearby : RouteFloor.Exact;
+        var routeFloor = TravelLeg.FloorFor(seen.HasValue, outSpot.HasValue);
         var dest = outSpot ?? (routeFloor == RouteFloor.Nearby && ground == null ? guess : target);
         var foundTarget = follow && seen.HasValue && walkLeg.FollowsMarker(active);
         var retarget = walkingTo is { } w && (foundTarget || walkLeg.GoalMoved(w, dest, routeFloor, 3));
