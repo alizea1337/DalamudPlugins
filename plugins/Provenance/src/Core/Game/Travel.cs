@@ -214,6 +214,9 @@ internal sealed unsafe partial class Travel
     private Teleporter.Destination? teleportTo;
     /// <summary>A teleport within the zone was weighed for this trip already (once a trip).</summary>
     private bool inZoneAsked;
+    /// <summary>Since when the teleport within the zone waits for the game to stop being busy (<see cref="InZoneBusyWait"/>).</summary>
+    private DateTime? inZoneBusySince;
+    private static readonly TimeSpan InZoneBusyWait = TimeSpan.FromSeconds(5);
     /// <summary>The aetherytes of the zone the in-zone choice was asked about (to find the one it picked).</summary>
     private List<Teleporter.Destination> inZoneOptions = new();
     /// <summary>The teleport under way is the choice's within the zone, not the rescue: refused, the trip walks on instead of failing.</summary>
@@ -401,6 +404,7 @@ internal sealed unsafe partial class Travel
         teleportAsk = null;
         teleportTo = null;
         inZoneAsked = false;
+        inZoneBusySince = null;
         inZoneChoice = false;
         noPath = false;
         lastNavFailure = null;
@@ -1566,9 +1570,17 @@ internal sealed unsafe partial class Travel
     {
         if (!inZoneAsked)
         {
+            var mayTeleport = AllowInZoneTeleport && !OnFoot && !KeepMount && !FailFast && !aethernetOnly && Services.ClientState.TerritoryType == territory;
+            // A shop or a talk still winding down blocks the teleport for a moment: wait for it (InZoneBusyWait at most) rather than walk the zone.
+            if (mayTeleport && GameState.Occupied && Teleporter.Blocked() != null
+                && DateTime.UtcNow - (inZoneBusySince ??= DateTime.UtcNow) < InZoneBusyWait)
+            {
+                Status = L($"Working out the way to {what}");
+                return true;
+            }
+            inZoneBusySince = null;
             inZoneAsked = true;
-            if (!AllowInZoneTeleport || OnFoot || KeepMount || FailFast || aethernetOnly || Services.ClientState.TerritoryType != territory
-                || Teleporter.Blocked() != null || !teleportClock.Quiet(Seconds)) return false;
+            if (!mayTeleport || Teleporter.Blocked() != null || !teleportClock.Quiet(Seconds)) return false;
             inZoneOptions = Aetherytes(territory);
             if (inZoneOptions.Count == 0) return false;
             var goal = new Vector3(approx.X, approxHeight ?? me.Y, approx.Y);
