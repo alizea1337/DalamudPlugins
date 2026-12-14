@@ -253,9 +253,13 @@ internal sealed unsafe class MoveProbe
         }
         if (Vector3.Distance(me.Position, spot) <= 2f)
         {
-            if (homeWalkSince >= 0 && Navigator.Busy) Navigator.Stop();
+            if (homeWalkSince < 0) return false;
+            // Back from a walk: the game still turns the character towards where it walked, and a test that faced its heading
+            // now would see that turn as the player's. A second's pause lets it finish, as the pause between tests does.
+            if (Navigator.Busy) Navigator.Stop();
             homeWalkSince = -1;
-            return false;
+            nextAt = Now + 1.0;
+            return true;
         }
         if (homeWalkSince < 0)
         {
