@@ -750,7 +750,7 @@ public sealed partial class Trip
 
     // A floor pad fires on contact. At other entrances we can wait for
     // the latest route without pressing a button or walking through.
-    internal bool CanWaitAtEntrance => Phase is TripPhase.Door or TripPhase.Mount
+    internal bool CanWaitAtEntrance => Phase is TripPhase.Door or TripPhase.Mount or TripPhase.TakeOff or TripPhase.Crossing
         || Phase == TripPhase.Link && legs[leg].Link?.Holder.Type != LinkTrigger.Pad;
 
     internal bool WaitingAtOldEntrance => unfinishedRetarget.HasValue && !WaitingForTransfer && CanWaitAtEntrance;
@@ -969,7 +969,10 @@ public sealed partial class Trip
             Fail(L("Took too long to get there."));
             return TripOrder.Still();
         }
-        if (WaitingAtOldEntrance && unfinishedRetarget is { } pending)
+        // Even flights already in the air enter TakeOff. They can continue
+        // straight into cruise without starting a launch on the old route.
+        var alreadyFlying = Phase == TripPhase.TakeOff && (s.Flying || s.Diving) && legs[leg].Ramp == null;
+        if (!alreadyFlying && WaitingAtOldEntrance && unfinishedRetarget is { } pending)
         {
             WaitAtOldEnd(pending, s.Time, keepPending: true);
             return TripOrder.Still();
