@@ -63,6 +63,29 @@ public class LogbookSessionTests
     private static LogSession Make(Worker worker, params LogEntry[] entries) =>
         new(worker, entries, 5000);
 
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, true)]
+    public void A_failed_defence_never_restarts_on_the_next_log_target_even_after_credit(bool credited,
+        bool unsafeToContinue, bool stillInCombat)
+    {
+        var worker = new Worker();
+        var session = Make(worker, Near, Far);
+        Frames(session, Now);
+        var first = Assert.Single(worker.Starts).Id;
+        worker.Credit[first] = credited;
+        worker.Finished = true;
+        worker.Failure = "Could not fight off the attacker.";
+        worker.NeedsReview = HuntingPlan.HoldAfterFailure(true, unsafeToContinue, stillInCombat);
+        Frames(session, Now.AddSeconds(1));
+        Assert.True(session.Paused);
+        Assert.Equal(worker.Failure, session.Status);
+        Assert.Single(worker.Starts);
+        Assert.False(HuntingPlan.HoldAfterFailure(true, false, false));
+        Assert.False(HuntingPlan.HoldAfterFailure(false, true, true)); // Single target reports the failure and ends.
+    }
+
     private sealed class SaleVisit : ILogSaleVisit
     {
         public bool Available = true;

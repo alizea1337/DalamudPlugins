@@ -29,6 +29,8 @@ internal sealed class HuntEngagement
     // someone else killed before our first strike tells us nothing about Hunting Log credit.
     public bool CountLogFight(bool struck, bool deathSeen) => LogTarget && struck && deathSeen;
 
+    public static bool MovingWhenStunned(HuntStep step) => step is HuntStep.Travel or HuntStep.Approach or HuntStep.Fight;
+
     // Keep checking for adds even after the mark fights back. Once we switch to one,
     // finish that fight before considering the others, regardless of who is closer.
     public bool LookForAttacker(HuntStep step, bool huntingLog, bool postDrop) => step switch

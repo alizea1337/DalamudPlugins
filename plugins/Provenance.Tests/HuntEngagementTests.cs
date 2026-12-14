@@ -11,6 +11,16 @@ namespace Provenance.Tests;
 
 public sealed class HuntEngagementTests
 {
+    [Fact]
+    public void A_stun_stops_navigation_on_the_way_out_as_well_as_during_a_fight()
+    {
+        Assert.True(HuntEngagement.MovingWhenStunned(HuntStep.Travel));
+        Assert.True(HuntEngagement.MovingWhenStunned(HuntStep.Approach));
+        Assert.True(HuntEngagement.MovingWhenStunned(HuntStep.Fight));
+        Assert.False(HuntEngagement.MovingWhenStunned(HuntStep.Gear));
+        Assert.False(HuntEngagement.MovingWhenStunned(HuntStep.Calm));
+    }
+
     [Theory]
     [InlineData(562u)] // no line of sight
     [InlineData(565u)]

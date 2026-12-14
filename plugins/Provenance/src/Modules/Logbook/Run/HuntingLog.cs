@@ -42,6 +42,8 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
     public IReadOnlyList<HuntingView> Views { get; private set; } = [];
     public int CurrentSlot { get; private set; }
     public bool SingleTarget => !whole;
+    public bool NeedsReview => Failure != null && hunter != null &&
+        HuntingPlan.HoldAfterFailure(whole, hunter.UnsafeToContinue, Services.Condition[ConditionFlag.InCombat] || hunter.Defending);
     public string? DoneText => whole ? L("Every target Provenance can hunt in this log is done. Dungeon and FATE targets stay with you.") : null;
     public bool Finished { get; private set; }
     public string? Failure { get; private set; }
@@ -203,7 +205,7 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         // Keep the selected monster and let the existing trip deadline bound a stuck status.
         if (hunter != null && Services.Objects.LocalPlayer is { } player && HuntingReader.Control(player) == HuntControl.Wait)
         {
-            if (stunnedSince == null) hunter.SuspendApproach();
+            if (stunnedSince == null) hunter.SuspendMovement();
             stunnedSince ??= now;
             interruptedSince ??= now.UtcDateTime;
             Status = L("Waiting for the stun to wear off");

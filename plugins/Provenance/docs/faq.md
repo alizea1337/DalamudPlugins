@@ -515,7 +515,8 @@ least two levels above the highest known level of the monster in that area. Clas
 require level 10, 20, 30 or 40 respectively. Dungeon and FATE monsters are left to you, even when
 ordinary monsters in the area have the same name.
 
-If another monster attacks you or your chocobo, the hunter deals with it first, then resumes the hunt.
+The hunter also defends you and your chocobo against other monsters, then resumes the hunt.
+If it cannot finish defending you, **Hunt every target** pauses for you to take over.
 Only kills the game credits to the entry count. If you're stunned, the hunter waits for it to wear off
 and checks the target again. A knock-out ends the run.
 

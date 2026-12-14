@@ -77,9 +77,10 @@ internal sealed unsafe class Hunter
 
     public void ResumeAfterStun(TimeSpan duration) => calm.ResumeAfterStun(duration);
 
-    public void SuspendApproach()
+    public void SuspendMovement()
     {
-        if (step is not (Step.Approach or Step.Fight)) return;
+        // The navigator ticks independently. Leave the travel destination intact for the next walk.
+        if (!HuntEngagement.MovingWhenStunned(step)) return;
         Navigator.Stop();
         nextMove = default;
         closingIn = false;

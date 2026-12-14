@@ -149,6 +149,10 @@ internal static class HuntingPlan
     public static bool CanDefendBetweenEntries(bool whole, uint job, uint equipped)
         => whole && job != 0 && job == equipped;
 
+    // A new entry must not grant an attacker another full defence deadline.
+    public static bool HoldAfterFailure(bool whole, bool unsafeToContinue, bool stillInCombat)
+        => whole && (unsafeToContinue || stillInCombat);
+
     /// <summary>The area to hunt the target in at this rank, or null when none (a dungeon, a FATE, too low, unknown).</summary>
     public static HuntingArea? Area(HuntingTarget target, int rank, int level) => target.Areas.FirstOrDefault(a => a.CanHunt(rank, level));
 
