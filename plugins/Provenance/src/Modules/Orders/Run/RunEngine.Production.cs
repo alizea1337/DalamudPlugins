@@ -64,6 +64,7 @@ internal sealed partial class RunEngine
             && run.Crafter.Current?.Recipe.ItemId == itemId;
         public IReadOnlyDictionary<uint, string> LeftOut => leftOut;
         public IReadOnlyCollection<uint> FailedFor => failedFor;
+        public IReadOnlyCollection<uint> ShortAfterCraft { get; private set; } = [];
         public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => run.WindowHandBack;
         public long? GilLeft => spending.Remaining(core.Config.Security.MaxGilPerRun);
         public uint CraftingRecipeId => !Finished && run.Active && run.Crafting ? run.Crafter.Current?.Recipe.RecipeId ?? 0 : 0;
@@ -131,6 +132,7 @@ internal sealed partial class RunEngine
             leftOut.Clear();
             kept = [];
             failedFor = [];
+            ShortAfterCraft = [];
             if (core.Activities.Current == owner && owner.Working) return true;
             Failure = L("The expedition is no longer running.");
             return false;
@@ -314,6 +316,9 @@ internal sealed partial class RunEngine
                 Failure = null;
                 foreach (var (job, _, skipped) in run.Crafter.History)
                     if (skipped != null) leftOut.TryAdd(job.Recipe.RecipeId, skipped);
+                if (kept.Count > 1 && run.Crafter.History.Any(h => h.Skipped != null) && Stock.InBags() is { } bags)
+                    ShortAfterCraft = RecipeStock.ShortAfterCraft(
+                        run.Crafter.History.Select(h => (h.Job.Recipe, h.Done, h.Skipped != null)), bags);
             }
         }
 

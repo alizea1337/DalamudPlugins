@@ -26,6 +26,7 @@ public class LogbookBatchSessionTests
         public readonly List<(uint[] Ids, bool HandBack)> Batches = [];
         public Dictionary<uint, string> Left = [];
         public IReadOnlyCollection<uint> FailedFor { get; set; } = [];
+        public IReadOnlyCollection<uint> ShortAfterCraft { get; set; } = [];
         public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? HandBack;
         public LogBatchLimits Room = new(100, 5, null);
         public uint CraftingNow;
@@ -176,6 +177,31 @@ public class LogbookBatchSessionTests
         worker.CraftingNow = Saw.Id;
         Frames(run, Now.AddMinutes(1));
         Assert.Equal(Saw, run.Current);
+    }
+
+    [Fact]
+    public void A_confirmed_craft_uses_the_last_ingredient_and_only_the_short_recipe_gets_one_fresh_attempt()
+    {
+        var worker = new Worker();
+        var run = Make(worker, File, Saw, Pick);
+        Frames(run, Now);
+        worker.Credit[File.Id] = true;
+        worker.Left[Saw.Id] = "out of shared ore";
+        worker.Left[Pick.Id] = "missing book";
+        worker.ShortAfterCraft = [File.Id, Saw.Id];
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(2));
+
+        Assert.Equal(1, run.Added);
+        Assert.Equal(2, worker.Batches.Count);
+        Assert.Equal(Ids(Saw), worker.Batches[1].Ids);
+        Assert.Equal(2, worker.ProbeCalls[Saw.Id]);
+        worker.Left[Saw.Id] = "still no ore";
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(4));
+        Assert.True(run.Paused);
+        Assert.Equal(2, worker.Batches.Count);
+        Assert.Equal(1, run.Added);
     }
 
     [Fact]

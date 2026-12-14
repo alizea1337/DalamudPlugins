@@ -30,6 +30,8 @@ internal interface IRecipeProduction
     /// it sells); empty when the failure is the whole run's.
     /// </summary>
     IReadOnlyCollection<uint> FailedFor => [];
+    /// <summary>Skipped recipes missing an ingredient a confirmed craft used earlier in this batch.</summary>
+    IReadOnlyCollection<uint> ShortAfterCraft => [];
 
     /// <summary>The last batch ended to wait elsewhere for a timed node: when it opens, and the items still to get.</summary>
     (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => null;

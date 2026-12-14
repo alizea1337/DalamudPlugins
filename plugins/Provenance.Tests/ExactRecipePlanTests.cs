@@ -142,6 +142,23 @@ public sealed class ExactRecipePlanTests
     }
 
     [Fact]
+    public void Only_unfinished_recipes_short_of_a_material_spent_earlier_in_the_batch_can_regather()
+    {
+        var catalog = new FakeCatalog();
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ore, 3));
+        var lumber = catalog.RecipesFor(Lumber)[0];
+        var history = new[] { (ingot, 1, false), (gorget, 0, true), (lumber, 0, true) };
+        var bags = new Dictionary<uint, int> { [Ore] = 2 };
+
+        Assert.Equal(gorget.RecipeId, Assert.Single(RecipeStock.ShortAfterCraft(history, bags)));
+        Assert.Empty(RecipeStock.ShortAfterCraft(history.Reverse(), bags));
+        Assert.Empty(RecipeStock.ShortAfterCraft([(ingot, 1, false), (gorget, 1, true)], bags));
+        bags[Ore]++;
+        Assert.Empty(RecipeStock.ShortAfterCraft(history, bags));
+    }
+
+    [Fact]
     public void Ignoring_inventory_still_counts_materials_actually_brought_to_the_bags()
     {
         var bags = new Dictionary<uint, int> { [Ore] = 9 };

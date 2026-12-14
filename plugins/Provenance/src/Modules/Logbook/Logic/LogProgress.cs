@@ -83,6 +83,8 @@ internal interface ILogBatchWorker : ILogWorker
     /// sells); empty when it belongs to the whole run.
     /// </summary>
     IReadOnlyCollection<uint> FailedFor => [];
+    /// <summary>Skipped entries short of a material used by an earlier craft.</summary>
+    IReadOnlyCollection<uint> ShortAfterCraft { get; }
     /// <summary>The last batch handed back to wait for a timed node: when it opens and the items still to get.</summary>
     (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack { get; }
     /// <summary>The id of the entry being crafted now, or 0.</summary>

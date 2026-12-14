@@ -62,6 +62,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private int batchLimit;
     /// <summary>A failed batch's entries, tried one at a time.</summary>
     private readonly Queue<LogEntry> retryAlone = new();
+    private readonly HashSet<uint> retriedForStock = [];
     /// <summary>The failure of the last entry tried alone and how many tried alone in a row failed with it (see <see cref="SoloFailuresBeforeStop"/>).</summary>
     private string? soloReason;
     private int soloFailures;
@@ -533,6 +534,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         leftOut = batcher.LeftOut.ToDictionary();
         var failedFor = batcher.FailedFor.ToHashSet();
+        var shortAfterCraft = batcher.ShortAfterCraft;
         var handedBack = batcher.WindowHandBack;
         worker.Cancel();
         if (requestedStop is { } stop) { End(stop, stopProblem); return; }
@@ -552,6 +554,16 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             return;
         }
 
+        // Never repeat a credited synthesis. Replan a late shared-ingredient shortage once, alone,
+        // so the worker can acquire what earlier recipes spent without replaying the whole batch.
+        if (failure == null && batch.Count > 1 && shortAfterCraft.Count > 0)
+            foreach (var entry in batch.ToArray())
+                if (!recordedInBatch.Contains(entry) && leftOut.ContainsKey(entry.Id)
+                    && shortAfterCraft.Contains(entry.Id) && retriedForStock.Add(entry.Id))
+                {
+                    batch.Remove(entry);
+                    retryAlone.Enqueue(entry);
+                }
         open = batch.Where(e => !recordedInBatch.Contains(e)).ToList();
         foreach (var entry in open)
             if (leftOut.TryGetValue(entry.Id, out var why))
@@ -744,6 +756,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (!Paused) return;
         failed.Clear();
         retryAlone.Clear();
+        retriedForStock.Clear();
         soloReason = null;
         soloFailures = 0;
         if (pausedHunt is { } entry)

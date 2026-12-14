@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Logic.Catalog;
 
 namespace Provenance.Core.Logic.Planning;
 
@@ -29,5 +31,26 @@ internal sealed class RecipeStock
         foreach (var (id, amount) in bags)
             if (amount > Bags.GetValueOrDefault(id)) acquired[id] = amount - Bags.GetValueOrDefault(id);
         return acquired;
+    }
+
+    /// <summary>Late ingredient shortages only. A skip before a craft, or a job already made once, cannot qualify.</summary>
+    public static IReadOnlyCollection<uint> ShortAfterCraft(IEnumerable<(RecipeInfo Recipe, int Done, bool Skipped)> history,
+        IReadOnlyDictionary<uint, int> bags)
+    {
+        var spent = new HashSet<uint>();
+        var made = new HashSet<uint>();
+        var shortOf = new HashSet<uint>();
+        foreach (var (recipe, done, skipped) in history)
+        {
+            if (done > 0)
+            {
+                made.Add(recipe.RecipeId);
+                foreach (var ing in recipe.Ingredients) spent.Add(ing.ItemId);
+            }
+            else if (skipped && recipe.Ingredients.Any(i => spent.Contains(i.ItemId) && bags.GetValueOrDefault(i.ItemId) < i.Amount))
+                shortOf.Add(recipe.RecipeId);
+        }
+        shortOf.ExceptWith(made);
+        return shortOf;
     }
 }
