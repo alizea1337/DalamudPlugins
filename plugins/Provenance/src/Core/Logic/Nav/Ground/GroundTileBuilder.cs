@@ -6,6 +6,8 @@ using DotRecast.Core.Numerics;
 using DotRecast.Detour;
 using DotRecast.Recast;
 
+using Provenance.Core.Logic.Nav.Climb;
+
 namespace Provenance.Core.Logic.Nav.Ground;
 
 /// <summary>
@@ -48,6 +50,7 @@ public sealed partial class GroundTileBuilder
     internal const int AreaGround = 20;
     private const int AreaGroundNoLanding = 21;
     internal static bool IsDryGround(int area) => area is AreaGround or AreaGroundNoLanding;
+    internal static bool IsWater(int area) => area is AreaWater or AreaWaterNoLanding;
     /// <summary>The triangle is not part of the ground map at all.</summary>
     private const int Skip = -1;
 
@@ -415,30 +418,17 @@ public sealed partial class GroundTileBuilder
     }
 
     /// <summary>
-    /// The solid columns cut straight from the triangles round a tile, with no map made from them: what a climb plans on.
-    /// The field covers the tile and a border wide enough for the longest jump, and it
-    /// is the same field <see cref="JumpFinder"/> proves jumps in. Null when no triangle touches the tile or a piece of
-    /// solid lay beyond the height a grid holds.
+    /// The exact triangles round a tile with their areas, for a climb: the tile and a border wide enough for the longest jump,
+    /// with the fixes' blocks. Null when no triangle touches the tile.
     /// </summary>
-    internal JumpField? Field(ZoneScene scene, TileCoord tile, ZoneFixes? fixes = null)
+    internal ExactGround? Exact(ZoneScene scene, TileCoord tile, ZoneFixes? fixes = null)
     {
-        var s = Settings;
-        fixes ??= ZoneFixes.Empty;
         var found = Gather(scene, tile);
         if (found == 0) return null;
-        var geometry = fixes.Touching(SourceBox(scene, tile, s));
-        var halo = SourceBorder(s);
-        var width = s.TileCells + 2 * halo;
-        var baseY = (int)Math.Floor((lowest - 1.0) * (1f / s.CellHeight));
-        var field = new SpanGrid();
-        field.Reset(width, width, tile.X * s.TileCells - halo, tile.Z * s.TileCells - halo, baseY, s.CellSize, s.CellHeight);
-        field.Rasterize(verts, areas, found, s.WalkableClimbCells, tops);
-        FillSolids(scene, field);
-        DropGroundUnderWater(field);
-        if (field.Clipped > 0) return null;
-        var blocks = Array.FindAll(geometry, f => f.Kind == FixKind.Block);
-        foreach (var fix in blocks) Block(fix.Volume!, field);
-        return new JumpField(field, s, Array.ConvertAll(blocks, f => f.Volume!));
+        var box = SourceBox(scene, tile, Settings);
+        var blocks = Array.FindAll((fixes ?? ZoneFixes.Empty).Touching(box), f => f.Kind == FixKind.Block);
+        return new ExactGround(verts.AsSpan(0, found * 9), areas.AsSpan(0, found), box.Min.X + 1, box.Min.Z + 1, box.Max.X - 1, box.Max.Z - 1,
+            Array.ConvertAll(blocks, f => f.Volume!), Settings.AgentHeight);
     }
 
     /// <summary>Cuts the open space into regions one way, and makes the polygons and their detail meshes from them.</summary>

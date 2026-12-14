@@ -27,14 +27,15 @@ public class ClimbPlannerTests
     }
 
     [Fact]
-    public void A_gap_is_crossed_with_one_running_jump()
+    public void A_gap_is_crossed_with_one_jump_at_full_speed()
     {
+        // A run, or forward held long enough before Jump to lift off at a run: the quicker one wins.
         var boxes = new Boxes().Box(1, 0, 8, 10, 10).Box(10, 0, 20, 10, 10);
         var plan = Plan(boxes, new Vector3(2, 10, 5), at => at.X > 12);
 
         Assert.Equal(ClimbOutcome.Reached, plan.Outcome);
         var jump = Assert.Single(plan.Legs, l => l.Move == ClimbMove.Jump);
-        Assert.Equal(JumpGait.Run, jump.Gait);
+        Assert.True(jump.Gait == JumpGait.Run || jump.Lead >= 0.12f, $"{jump.Gait} lead {jump.Lead}");
     }
 
     [Fact]
@@ -71,5 +72,31 @@ public class ClimbPlannerTests
     {
         var boxes = new Boxes().Box(1, 0, 8, 10, 10);
         Assert.Equal(ClimbOutcome.NoStart, Plan(boxes, new Vector3(2, 15, 5), at => at.X > 6).Outcome);
+    }
+
+    [Fact]
+    public void A_target_finds_the_same_climb_with_fewer_points()
+    {
+        var boxes = new Boxes().Box(1, 0, 14, 10, 10).Box(14, 0, 20, 10, 11.2f);
+        bool Goal(Vector3 at) => at.Y > 11.1f && at.X > 16;
+        var blind = Plan(boxes, new Vector3(2, 10, 5), Goal);
+        var aimed = Plan(boxes, new Vector3(2, 10, 5), Goal, new ClimbOptions { Target = new Vector3(18, 11.2f, 5), TargetRadius = 2 });
+
+        Assert.Equal(ClimbOutcome.Reached, aimed.Outcome);
+        Assert.Equal(blind.Seconds, aimed.Seconds, 2);
+        Assert.True(aimed.Nodes < blind.Nodes / 2, $"{aimed.Nodes} points against {blind.Nodes}");
+    }
+
+    [Fact]
+    public void Proving_jumps_on_several_threads_finds_the_same_climb()
+    {
+        var boxes = new Boxes().Box(1, 0, 8, 10, 10).Box(8, 0, 12, 10, 11.2f).Box(12, 0, 20, 10, 12.4f);
+        bool Goal(Vector3 at) => at.Y > 12.3f && at.X > 13;
+        var one = Plan(boxes, new Vector3(2, 10, 5), Goal);
+        var four = Plan(boxes, new Vector3(2, 10, 5), Goal, new ClimbOptions { Threads = 4 });
+
+        Assert.Equal(ClimbOutcome.Reached, four.Outcome);
+        Assert.Equal(one.Seconds, four.Seconds);
+        Assert.Equal(one.Legs.Select(l => l.To), four.Legs.Select(l => l.To));
     }
 }

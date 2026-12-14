@@ -1,31 +1,11 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
-using Provenance.Core.Logic.Nav.Climb;
 
 namespace Provenance.Core.Logic.Nav.Ground;
 
 /// <summary>Queries the solid columns cut directly from the zone's triangles, before the walk mesh rounds off a ledge.</summary>
-internal sealed class JumpField(SpanGrid grid, GroundSettings settings, FixVolume[] blocks) : IClimbGround
+internal sealed class JumpField(SpanGrid grid, GroundSettings settings, FixVolume[] blocks)
 {
-    /// <summary>Whether the column under this point lies on the field at all.</summary>
-    public bool Covers(float x, float z) => (uint)X(x) < grid.Width && (uint)Z(z) < grid.Height;
-
-    /// <summary>Every dry walkable surface with room to stand in the column under this point, lowest first.</summary>
-    public void Floors(float x, float z, List<float> heights)
-    {
-        heights.Clear();
-        int cx = X(x), cz = Z(z);
-        if ((uint)cx >= grid.Width || (uint)cz >= grid.Height) return;
-        for (var span = grid.First(cx, cz); span >= 0; span = grid.Next(span))
-        {
-            if (!GroundTileBuilder.IsDryGround(grid.Area(span))) continue;
-            var next = grid.Next(span);
-            if (next >= 0 && grid.Min(next) - grid.Max(span) < settings.WalkableHeightCells) continue;
-            heights.Add(Height(grid.Max(span)));
-        }
-    }
-
     private int X(float x) => (int)MathF.Floor(x * (1f / grid.CellSize)) - grid.OriginX;
     private int Z(float z) => (int)MathF.Floor(z * (1f / grid.CellSize)) - grid.OriginZ;
     private float Height(int cell) => (cell + grid.BaseY) * grid.CellHeight;
