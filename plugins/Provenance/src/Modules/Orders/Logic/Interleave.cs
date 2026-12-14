@@ -24,7 +24,8 @@ public enum GatherMode
 /// Real time until a fish bites or a reachable node can be gathered again. Zero means available now,
 /// <see cref="TimeSpan.MaxValue"/> means no known opening. Null uses the item's uptime mask.
 /// </param>
-public readonly record struct ScheduledTarget(uint ItemId, Supply Supply, int Left, uint Mask, TimeSpan? Wait = null)
+/// <param name="Fits">A timed target can still be gathered without using the reserved slots.</param>
+public readonly record struct ScheduledTarget(uint ItemId, Supply Supply, int Left, uint Mask, TimeSpan? Wait = null, bool Fits = false)
 {
     /// <summary>Tied to a window: a timed node, or a fish that only bites at some hours or in some weather.</summary>
     public bool Timed => Wait != null || (Supply == Supply.GatherTimed && Mask != 0);
@@ -55,7 +56,13 @@ public static class Interleave
     {
         var open = targets.Where(t => t.Left > 0).ToList();
         if (open.Count == 0) return new GatherDecision(GatherMode.Gather, null);
-        if (makeRoom) return new GatherDecision(GatherMode.CraftForSpace, null);
+        if (makeRoom)
+        {
+            foreach (var t in open)
+                if (t.Fits && t.Timed && (t.Wait ?? Eorzea.UntilOpen(t.Mask, now)) is { } wait && wait <= lead)
+                    return new GatherDecision(GatherMode.Gather, wait);
+            return new GatherDecision(GatherMode.CraftForSpace, null);
+        }
 
         // Anything that isn't tied to a window keeps the gatherer busy.
         if (open.Any(t => !t.Timed)) return new GatherDecision(GatherMode.Gather, null);

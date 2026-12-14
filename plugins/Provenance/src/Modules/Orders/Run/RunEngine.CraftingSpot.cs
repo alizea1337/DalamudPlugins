@@ -44,7 +44,7 @@ internal sealed partial class RunEngine
         var action = gatheringWait.Next(decision, work, placeBetween, now, TimeSpan.FromMinutes(Settings.TimedLeadMinutes), hosted);
         if (action == WaitAction.Gather)
         {
-            if (placeBetween) HandBackToGathering(log: false);
+            if (placeBetween) HandBackToGathering(log: false, interrupted: true);
             return false;
         }
         var craft = decision.Mode is GatherMode.CraftMeanwhile or GatherMode.CraftForSpace;

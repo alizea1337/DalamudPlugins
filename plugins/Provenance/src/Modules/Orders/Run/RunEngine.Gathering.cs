@@ -272,7 +272,7 @@ internal sealed partial class RunEngine
             if (Phase == RunPhase.Pausing) { Phase = RunPhase.Paused; Headline = L("Paused"); Detail = L("Resume to carry on."); Add(L("Paused."), false); return; }
             if (Crafter.Finished || yielding)
             {
-                if (Phase == RunPhase.Running) HandBackToGathering(announce);
+                if (Phase == RunPhase.Running) HandBackToGathering(announce, interrupted: decision.Mode == GatherMode.Gather);
                 return;
             }
         }
@@ -335,10 +335,10 @@ internal sealed partial class RunEngine
     }
 
     /// <summary>Back from crafting between windows (or a pause, a duty, a knock-out): whoever has work carries on.</summary>
-    private void HandBackToGathering(bool log)
+    private void HandBackToGathering(bool log, bool interrupted = false)
     {
         var forSpace = orderSpace.Active;
-        orderSpace.End();
+        orderSpace.End(interrupted);
         if (placeBetween) { Home.Cancel(); placeBetween = false; }
         tripGear.Reset();
         craftingBetween = false;
@@ -354,11 +354,13 @@ internal sealed partial class RunEngine
     {
         var catalog = core.Plans.Catalog!;
         var now = GameState.ScheduleNow;
+        var spareSlot = orderSpace.Active && Core.Data.Stock.FreeSlots() > MinFreeSlots + 1;
         // Targets neither worker can get don't hold the stage in gathering (their worker reports them).
         var targets = workTargets.Select(t => new ScheduledTarget(t.ItemId,
             t.Supply == Supply.Fish ? Supply.Fish : Timed(t) ? Supply.GatherTimed : Supply.Gather,
             Reachable(t) ? WorkLeft(t) : 0, Timed(t) ? catalog.TimedMask(t.ItemId) : 0,
-            t.Supply == Supply.Fish ? FishWait(t.ItemId) : Timed(t) ? LandWait(t.ItemId, now) ?? TimeSpan.MaxValue : null));
+            t.Supply == Supply.Fish ? FishWait(t.ItemId) : Timed(t) ? LandWait(t.ItemId, now) ?? TimeSpan.MaxValue : null,
+            spareSlot || orderSpace.Active && Timed(t) && FitsExistingStack(t.ItemId, WorkLeft(t))));
         var allowed = !orderSpace.Active && Settings.CraftWhileWaiting && Crafter.HasReadyWork();
         return Interleave.Decide(targets, now, TimeSpan.FromMinutes(Settings.TimedLeadMinutes), allowed, orderSpace.Active);
     }

@@ -251,20 +251,20 @@ internal sealed unsafe class Crafter
     public bool WaitingForReadyRecipe => step == Step.WaitingForReadyRecipe;
     public bool Started => step != Step.Idle;
 
-    private CraftJob? ReadyCurrent => Current != null && doneThisJob < Current.Crafts && ReadyToCraft(Current) ? Current : null;
+    private CraftJob? UnfinishedCurrent => Current != null && doneThisJob < Current.Crafts ? Current : null;
 
     /// <summary>Whether an available recipe can start with the materials in the bags.</summary>
-    public bool HasReadyWork() => ReadyCurrent != null || pending.Any(ReadyToCraft);
+    public bool HasReadyWork() => UnfinishedCurrent is { } current && ReadyToCraft(current) || pending.Any(ReadyToCraft);
 
     public int ReservedHq(uint id) => reservedHq?.GetValueOrDefault(id) ?? 0;
 
-    /// <summary>The unmade portion of each ready job, in the same order the crafter will try them.</summary>
-    public IEnumerable<(RecipeInfo Recipe, int Left)> ReadyBatches()
+    /// <summary>Include recipes waiting for materials so a partial batch cannot jump ahead of a prerequisite.</summary>
+    public IEnumerable<(RecipeInfo Recipe, int Left)> RemainingBatches()
     {
-        if (ReadyCurrent is { } current)
+        if (UnfinishedCurrent is { } current && availability.CanTry(current.Recipe))
             yield return (current.Recipe, current.Crafts - doneThisJob);
         foreach (var job in pending)
-            if (ReadyToCraft(job)) yield return (job.Recipe, job.Crafts);
+            if (availability.CanTry(job.Recipe)) yield return (job.Recipe, job.Crafts);
     }
 
     public Func<RecipeInfo, bool>? CanCraftBetweenWindows { get; init; }

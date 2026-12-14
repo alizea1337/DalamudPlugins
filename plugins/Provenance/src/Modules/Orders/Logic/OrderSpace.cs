@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
@@ -40,11 +41,15 @@ internal sealed class OrderSpace
         Func<uint, OrderStack> stack)
     {
         if (Active || !NearLimit(free, reserve) || gathered <= attemptedAt) return false;
+        // A paused recipe resumes first. Never put its remainder ahead of an ingredient still
+        // in the queue, even if an owned copy would be enough to start the first synthesis.
+        var queue = jobs.ToList();
+        var unmade = queue.Select(j => j.Recipe.ItemId).ToHashSet();
         var seen = new HashSet<uint>();
-        foreach (var (recipe, remaining) in jobs)
+        foreach (var (recipe, remaining) in queue)
         {
             // A strict HQ job can precede a second job for the same recipe. Respect that split.
-            if (!seen.Add(recipe.RecipeId)) continue;
+            if (!seen.Add(recipe.RecipeId) || recipe.Ingredients.Any(i => unmade.Contains(i.ItemId))) continue;
             var count = Batch(recipe, remaining, free, reserve, stack);
             if (count == 0) continue;
             selected = recipe.RecipeId;

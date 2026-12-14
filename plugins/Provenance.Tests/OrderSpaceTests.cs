@@ -82,7 +82,7 @@ public class OrderSpaceTests
             Assert.Equal(i == 67, space.Confirmed(water));
         }
         space.End();
-        var last = Assert.Single(targets.Where(t => Left(t) > 0));
+        var last = Assert.Single(targets, t => Left(t) > 0);
         Assert.Equal(44040u, last.ItemId);
         bags[last.ItemId] = Left(last);
         Assert.True(GatherTargets.AllDone(targets, stock.Counted));
@@ -102,6 +102,32 @@ public class OrderSpaceTests
         Assert.True(Start());
         space.End();
         Assert.False(Start());
+    }
+
+    [Fact]
+    public void One_owned_ingredient_does_not_put_the_rest_of_a_job_ahead_of_its_prerequisite()
+    {
+        var draught = Water with { RecipeId = 37820, ItemId = 49235, Ingredients = [new(44051, 1), new(44040, 1)] };
+        OrderStack Stock(uint id) => new(id is 44051 or 44040 ? 1 : 0, 0, 999);
+        var space = new OrderSpace();
+        Assert.False(space.TryStart([(Water, 1), (draught, 2)], 5, 2, 0, Stock));
+        Assert.False(space.TryStart([(draught, 2), (Water, 1)], 5, 2, 0, Stock));
+        Assert.True(space.TryStart([(draught, 2)], 5, 2, 0, Stock));
+    }
+
+    [Fact]
+    public void A_timed_target_with_room_can_interrupt_a_batch_even_with_ordinary_gathering_left()
+    {
+        var lead = TimeSpan.FromMinutes(2);
+        var waiting = new ScheduledTarget(44040, Supply.Gather, 200, 0);
+        GatherDecision Pick(TimeSpan wait, bool fits) => Interleave.Decide(
+            [waiting, new(7, Supply.GatherTimed, 1, 0, wait, Fits: fits)],
+            DateTimeOffset.UnixEpoch, lead, canCraft: false, makeRoom: true);
+        var due = Pick(lead, true);
+        Assert.Equal(GatherMode.Gather, due.Mode);
+        Assert.True(due.YieldCrafting(4, true, false, false, false));
+        Assert.Equal(GatherMode.CraftForSpace, Pick(TimeSpan.Zero, false).Mode);
+        Assert.Equal(GatherMode.CraftForSpace, Pick(lead + TimeSpan.FromMinutes(1), true).Mode);
     }
 
     [Fact]

@@ -26,14 +26,21 @@ internal sealed partial class RunEngine
 
             var hq = new Dictionary<uint, int>();
             if (Stock.InBags(hq) is not { } bags) return false;
-            var outstanding = Targets.Where(t => Left(t) > 0).ToDictionary(t => t.ItemId, Left);
+            var outstanding = Targets.Select(t => (Target: t, Left: Left(t))).Where(x => x.Left > 0).ToList();
+            var gatheringMore = outstanding.Select(x => x.Target.ItemId).ToHashSet();
             OrderStack Stack(uint id) => new(bags.GetValueOrDefault(id), hq.GetValueOrDefault(id), StackLimit(id),
-                Crafter.ReservedHq(id), outstanding.ContainsKey(id));
-            if (!Targets.Any(t => OrderSpace.NeedsSlot(t, outstanding.GetValueOrDefault(t.ItemId), Stack(t.ItemId)))) return false;
+                Crafter.ReservedHq(id), gatheringMore.Contains(id));
+            if (!outstanding.Any(x => OrderSpace.NeedsSlot(x.Target, x.Left, Stack(x.Target.ItemId)))) return false;
             var progress = GatherTargets.Progress(Targets, Left);
-            if (!orderSpace.TryStart(Crafter.ReadyBatches(), free, MinFreeSlots, progress.Got, Stack)) return false;
+            if (!orderSpace.TryStart(Crafter.RemainingBatches(), free, MinFreeSlots, progress.Got, Stack)) return false;
         }
 
+        var decision = Decide();
+        if (decision.Mode != GatherMode.CraftForSpace)
+        {
+            orderSpace.End(interrupted: true);
+            return false;
+        }
         if (!FisherIn())
         {
             Headline = L("Finishing this catch");
@@ -42,8 +49,7 @@ internal sealed partial class RunEngine
         }
         if (!busy && !LandWorkInProgress && !Fish.UpkeepBusy && !Scene.Busy && !GameState.AreaLoads.Loading && !InDuty)
         {
-            var decision = Decide();
-            if (decision.Mode == GatherMode.CraftForSpace && TickBetweenWindows(decision, work: false))
+            if (TickBetweenWindows(decision, work: false))
             {
                 NextWindow = null;
                 return true;
@@ -55,6 +61,12 @@ internal sealed partial class RunEngine
 
     private static int StackLimit(uint id)
         => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(id) is { IsCollectable: false } row ? (int)row.StackSize : 0;
+
+    private static bool FitsExistingStack(uint id, int left)
+    {
+        var stack = new OrderStack(GameState.BagCount(id, false), 0, StackLimit(id));
+        return stack.Limit > 1 && stack.Room(false) >= left;
+    }
 
     // Called again just before each synthesis. The previous output might have used a new HQ stack.
     private bool MayCraftForSpace(RecipeInfo recipe)
