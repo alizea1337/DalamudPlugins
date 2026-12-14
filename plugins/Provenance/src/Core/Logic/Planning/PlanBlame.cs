@@ -71,7 +71,8 @@ public static class PlanBlame
 
             // A shared shortage need not block every user. Try each against the stock left by earlier
             // entries, including any parts they make. At most one trial per entry in this small batch.
-            var accepted = new List<RecipeInfo>();
+            // Even an unaffected entry later in the list can supply a part by a different recipe.
+            var accepted = kept.Where(r => problems.All(p => !p.Users.Contains(r.ItemId))).ToList();
             foreach (var recipe in kept)
             {
                 var problem = problems.FirstOrDefault(p => p.Users.Contains(recipe.ItemId));

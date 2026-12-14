@@ -40,6 +40,27 @@ public sealed class PlanBlameTests
         Assert.Equal(result.Kept.Select(r => r.ItemId), result.Plan.CraftSteps.Select(s => s.ItemId));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Sharing_stock_keeps_the_exact_recipe_for_a_part_already_in_the_batch(bool partFirst)
+    {
+        var catalog = new FakeCatalog();
+        const uint part = 612, clasp = 613;
+        catalog.AddRecipe(part, Job.Goldsmith, 1, 1, (Mystery, 1));
+        var exact = catalog.AddRecipe(part, Job.Goldsmith, 2, 1, (Ore, 1));
+        var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (part, 1), (Mystery, 1));
+        var ring = catalog.AddRecipe(Ring, Job.Goldsmith, 6, 1, (Mystery, 1));
+        var last = catalog.AddRecipe(clasp, Job.Goldsmith, 7, 1, (Mystery, 1));
+
+        RecipeInfo[] batch = partFirst ? [exact, charm, ring, last] : [charm, ring, last, exact];
+        var result = PlanBlame.Settle(batch, PlanWith(catalog, new() { [Mystery] = 2 }));
+
+        Assert.Equal(batch.Where(r => r != last), result.Kept);
+        Assert.Equal(last.RecipeId, Assert.Single(result.LeftOut).Key);
+        Assert.Equal(exact.RecipeId, result.Plan![part]!.Recipe!.RecipeId);
+    }
+
     [Fact]
     public void An_entry_whose_material_cannot_be_bought_is_left_out_and_the_others_still_go()
     {
