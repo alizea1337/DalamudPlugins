@@ -13,7 +13,9 @@ internal sealed class RecipeStock
     private IReadOnlyDictionary<uint, int>? withdrawals;
     private IReadOnlyDictionary<uint, int> Bags { get; set; }
     public IReadOnlySet<uint> Completed => completed;
-    public int OnHand(uint item) => System.Math.Max(0, Bags.GetValueOrDefault(item) - (excluded?.GetValueOrDefault(item) ?? 0));
+    public int OnHand(uint item) => OnHand(item, Bags);
+    private int OnHand(uint item, IReadOnlyDictionary<uint, int> bags)
+        => System.Math.Max(0, bags.GetValueOrDefault(item) - (excluded?.GetValueOrDefault(item) ?? 0));
     public IReadOnlyDictionary<uint, int> Available { get; private set; }
 
     public RecipeStock(IReadOnlyDictionary<uint, int> bags, bool countInventory, IReadOnlyDictionary<uint, int>? retainers)
@@ -59,6 +61,9 @@ internal sealed class RecipeStock
     }
 
     public int ToWithdraw(PlanLine line) => System.Math.Max(0, line.FromStock - OnHand(line.ItemId));
+
+    public bool WithdrawalMissing(PlanLine line, IReadOnlyDictionary<uint, int> bags)
+        => ToWithdraw(line) > 0 && line.FromStock > OnHand(line.ItemId, bags);
 
     /// <summary>Retainer stacks arrive in empty slots even when some of the item is already in the bags.</summary>
     public HashSet<uint> NewStacks(Plan plan)

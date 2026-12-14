@@ -21,6 +21,7 @@ internal sealed partial class RunEngine
     /// <summary>Books and tomes from the bags come before buying and gathering: recipes and legendary nodes need them.</summary>
     private void StartLearning()
     {
+        Stage = RunStage.Learn;
         if (!LogMaterialsReady()) return;
         plans.Invalidate();
         TakeAmounts();
@@ -34,7 +35,6 @@ internal sealed partial class RunEngine
         var buy = BookBuyer.InBuyingOrder(books.Concat(materials).OfType<BookOrder>());
         if (buy.Count > 0)
         {
-            Stage = RunStage.Learn;
             Headline = L("Buying at the scrip exchange");
             buyingBooks = true;
             reading.Reset();
@@ -52,7 +52,6 @@ internal sealed partial class RunEngine
         toLearn.Clear();
         foreach (var l in LearnPlan.Learn.Where(l => GameState.BagCount(l.ItemId) > 0)) toLearn.Enqueue(l.ItemId);
         if (toLearn.Count == 0) { StartAfterLearning(); return; }
-        Stage = RunStage.Learn;
         Headline = L("Learning");
         reading.Reset();
         Add(toLearn.Count == 1 ? L($"Reading {toLearn.Count} book first.") : L($"Reading {toLearn.Count} books first."), false);

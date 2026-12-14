@@ -317,6 +317,23 @@ public class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void An_unconfirmed_withdrawal_pauses_before_any_entry_can_try_again()
+    {
+        var worker = new Worker();
+        var run = Make(worker, File, Saw, Pick);
+        Frames(run, Now);
+        worker.Failure = "Could not confirm the withdrawal from the retainer.";
+        worker.NeedsReview = true;
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+
+        Assert.True(run.Paused);
+        Assert.Single(worker.Batches);
+        Assert.Contains("Could not confirm the withdrawal", run.Status);
+        Assert.DoesNotContain(run.TakeNotes(), n => n.Contains("left out"));
+    }
+
+    [Fact]
     public void A_purchase_that_fails_leaves_out_only_the_entries_that_need_the_item_and_the_rest_go_on()
     {
         var worker = new Worker();

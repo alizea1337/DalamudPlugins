@@ -18,7 +18,7 @@ namespace Provenance.Modules.Orders.Run;
 
 internal sealed partial class RunEngine
 {
-    private string? scripReview;
+    private string? errandReview;
 
     /// <summary>A child executor owned and ticked by an expedition. The usual order stays available to edit.</summary>
     public IRecipeProduction ProductionFor(IActivity owner)
@@ -118,7 +118,7 @@ internal sealed partial class RunEngine
                 NeedsReview = true;
                 return;
             }
-            var name = recipes.Count == 1 ? plans.Catalog!.ItemName(recipes[0].ItemId) : L($"{recipes.Count} log entries");
+            var name = BatchName(recipes);
             var settled = PlanBlame.Settle(recipes, kept =>
             {
                 plans.PrepareRecipes(kept, name, stock);
@@ -130,13 +130,36 @@ internal sealed partial class RunEngine
             else Start();
         }
 
+        private string BatchName(IReadOnlyList<RecipeInfo> recipes)
+            => recipes.Count == 1 ? plans.Catalog!.ItemName(recipes[0].ItemId) : L($"{recipes.Count} log entries");
+
+        // Stay in this batch to keep its original inventory setting, confirmed deliveries
+        // and spending limits. A new batch could exclude the items that just arrived.
+        public void AfterFailedVisit(RecipeStock stock, string reason)
+        {
+            if (Stock.InBags() is not { } bags)
+            {
+                run.errandReview = L("Wait for your bags to finish loading.");
+                run.Stop(run.errandReview, true, now: true);
+                return;
+            }
+            var catalog = plans.Catalog!;
+            var blocked = PlanBlame.AfterFailedVisit(kept, catalog, plans.OptionsFor(catalog), stock, bags);
+            foreach (var (id, item) in blocked) leftOut[id] = L($"Still missing {item}. {reason}");
+            kept = kept.Where(r => !blocked.ContainsKey(r.RecipeId)).ToArray();
+            if (kept.Count == 0) { run.Stop(reason, true, now: true); return; }
+            run.Add(reason, true);
+            plans.PrepareRecipes(kept, BatchName(kept), stock);
+            run.StartLearning();
+        }
+
         private bool Reset(bool isBatch, bool handBack)
         {
             Cancel();
             Failure = null;
             NeedsReview = false;
             run.windDownNeedsReview = false;
-            run.scripReview = null;
+            run.errandReview = null;
             stoppingWithRod = false;
             guard = new RecipeProductionGuard();
             batch = isBatch;
@@ -261,7 +284,7 @@ internal sealed partial class RunEngine
                 CheckEnd();
                 return;
             }
-            run.Tick();
+            run.Tick(this);
             if (run.Stage == RunStage.Gather && run.Gather.NeedsReview)
             {
                 Failure = GatheringDeparture.ManualClose;
@@ -298,26 +321,13 @@ internal sealed partial class RunEngine
             if (run.Active || run.ReelingIn) return;
             Finished = true;
             NeedsReview = run.Phase == RunPhase.Stopped && run.Stage == RunStage.Hunt && run.Hunt.UnsafeToContinue
-                || run.Crafter.ResultNeedsReview || run.windDownNeedsReview || run.scripReview != null;
-            if (run.scripReview != null) Failure = run.scripReview;
+                || run.Crafter.ResultNeedsReview || run.windDownNeedsReview || run.errandReview != null;
+            if (run.errandReview != null) Failure = run.errandReview;
             else if (run.windDownNeedsReview) Failure = CheckFishingGear;
             else if (NeedsReview || run.Phase == RunPhase.Stopped && run.WindowHandBack == null)
             {
                 Failure = run.Detail;
-                // A vendor that turned the run away (or a monster it couldn't find): the failure belongs to the recipes
-                // that need that item, and the session plans the others again without them.
-                if (batch && !NeedsReview && run.FailedItems.Count > 0)
-                {
-                    if (run.ActiveLogStock is { } stock && Stock.InBags() is { } bags)
-                    {
-                        var held = stock.Refresh(bags, afterRetainers: true);
-                        var catalog = plans.Catalog!;
-                        var options = plans.OptionsFor(catalog);
-                        failedFor = PlanBlame.StillShort(kept, run.FailedItems, run.Detail,
-                            recipes => Planner.CraftEachOnce(recipes, catalog, held, options, stock.Completed));
-                    }
-                    else failedFor = PlanBlame.RecipesNeeding(plans.Plan, kept, run.FailedItems);
-                }
+                if (batch && !NeedsReview) CheckFailedItems();
             }
             else if (!batch) Failure = run.Crafter.History.FirstOrDefault(h => h.Skipped != null).Skipped;
             else
@@ -330,6 +340,22 @@ internal sealed partial class RunEngine
                     ShortAfterCraft = RecipeStock.ShortAfterCraft(
                         run.Crafter.History.Select(h => (h.Job.Recipe, h.Done, h.Skipped != null)), bags);
             }
+        }
+
+        // A failed purchase or hunt only affects recipes that still need the missing item.
+        private void CheckFailedItems()
+        {
+            if (run.FailedItems.Count == 0) return;
+            if (run.ActiveLogStock is not { } stock || Stock.InBags() is not { } bags)
+            {
+                failedFor = PlanBlame.RecipesNeeding(plans.Plan, kept, run.FailedItems);
+                return;
+            }
+            var held = stock.Refresh(bags, afterRetainers: true);
+            var catalog = plans.Catalog!;
+            var options = plans.OptionsFor(catalog);
+            failedFor = PlanBlame.StillShort(kept, run.FailedItems, run.Detail,
+                recipes => Planner.CraftEachOnce(recipes, catalog, held, options, stock.Completed));
         }
 
         public void RequestStop(bool resumeAfterHunt = false)
@@ -353,9 +379,9 @@ internal sealed partial class RunEngine
         {
             if (run.Active) run.Stop(now: true);
             else if (run.ReelingIn) run.StopFisher(now: true);
-            if (run.scripReview != null)
+            if (run.errandReview != null)
             {
-                Failure = run.scripReview;
+                Failure = run.errandReview;
                 NeedsReview = true;
             }
             pendingStart = false;

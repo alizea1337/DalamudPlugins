@@ -528,6 +528,9 @@ Logbook can work on other recipes.
 The Crafting Log counts shared ingredients once across the batch. If two recipes need five ore between them
 and you have two, it gathers three more. Move saddlebag items into your bags first. With *Retainers* on,
 Logbook can fetch ingredients from retainers and checks what actually arrived before gathering.
+If it cannot reach the bell, Logbook names the missing ingredient for each recipe it leaves out.
+Recipes covered by the materials already delivered can still go ahead. If a withdrawal or a retainer
+menu needs checking, Logbook pauses so you can check your bags and close the window before resuming.
 
 If a vendor is unavailable, the run tries another vendor. Recipes covered by your stock can still go ahead.
 Logbook gives a reason for each recipe it has to leave out.

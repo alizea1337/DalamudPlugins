@@ -68,6 +68,7 @@ internal sealed unsafe class RetainerRun
 
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
+    public bool NeedsReview { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
     public bool IsPaused { get; private set; }
 
@@ -79,6 +80,7 @@ internal sealed unsafe class RetainerRun
         current = null;
         pendingMove = null;
         Failure = null;
+        NeedsReview = false;
         IsPaused = false;
         pauseRequested = false;
         ResetBellSearch();
@@ -106,6 +108,8 @@ internal sealed unsafe class RetainerRun
 
     public void Cancel()
     {
+        // Even a stop for another gathering window can interrupt a transfer or leave a menu open.
+        if (step is Step.RetainerMenu or Step.Withdraw or Step.Dismiss or Step.CloseList) NeedsReview = true;
         if (step == Step.Withdraw && current is { } open) Data.RetainerCache.Capture(core.Config, open.Retainer);
         if (step == Step.Home) home.Cancel();
         travel.Cancel();

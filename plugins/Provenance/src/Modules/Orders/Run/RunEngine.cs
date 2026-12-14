@@ -429,7 +429,9 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     // ------------------------------------------------------------------ tick
 
     /// <summary>Framework thread, every frame.</summary>
-    public void Tick()
+    public void Tick() => Tick(null);
+
+    private void Tick(RecipeProduction? recipes)
     {
         if (fishWindDownUntil != default) TickFishWindDown();
         if (continueQueueFor is { } character)
@@ -493,7 +495,12 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         switch (Stage)
         {
             case RunStage.Learn: TickLearning(); break;
-            case RunStage.Retainers: TickErrand(Retainers.Finished, Retainers.Failure, Retainers.IsPaused, Retainers.Status, StartLearning); break;
+            case RunStage.Retainers:
+                if (Retainers.Failure is { } why && !Retainers.NeedsReview && Phase == RunPhase.Running
+                    && recipes != null && ActiveLogStock is { } stock)
+                    recipes.AfterFailedVisit(stock, why);
+                else TickErrand(Retainers.Finished, Retainers.Failure, Retainers.IsPaused, Retainers.Status, StartLearning);
+                break;
             case RunStage.Vendors:
                 if (Shopper.Failure != null) FailedItems = Shopper.FailedItems;
                 TickErrand(Shopper.Finished, Shopper.Failure, Shopper.IsPaused, Shopper.Status, StartHunt);

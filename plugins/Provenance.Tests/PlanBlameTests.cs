@@ -125,6 +125,74 @@ public sealed class PlanBlameTests
     }
 
     [Fact]
+    public void A_failed_retainer_visit_keeps_the_entries_covered_by_a_partial_withdrawal()
+    {
+        var catalog = new FakeCatalog();
+        var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (Ore, 2), (FancyDye, 1));
+        var ring = catalog.AddRecipe(Ring, Job.Goldsmith, 6, 1, (Ore, 2));
+        var lumber = catalog.RecipesFor(Lumber)[0];
+        var stock = new RecipeStock(new Dictionary<uint, int> { [Ore] = 1 }, true,
+            new Dictionary<uint, int> { [Ore] = 3, [FancyDye] = 1 });
+        var bags = new Dictionary<uint, int> { [Ore] = 2, [FancyDye] = 1 };
+
+        var blocked = PlanBlame.AfterFailedVisit([charm, ring, lumber], catalog, new PlannerOptions(), stock, bags);
+
+        Assert.Equal(ring.RecipeId, Assert.Single(blocked).Key);
+        Assert.Equal(catalog.ItemName(Ore), blocked[ring.RecipeId]);
+    }
+
+    [Fact]
+    public void A_trial_reports_the_missing_dye_even_if_both_recipes_compete_for_ore()
+    {
+        var catalog = new FakeCatalog();
+        var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (Ore, 1), (FancyDye, 1));
+        var ring = catalog.AddRecipe(Ring, Job.Goldsmith, 5, 1, (Ore, 1));
+        var stock = new RecipeStock(new Dictionary<uint, int> { [Ore] = 4 }, false,
+            new Dictionary<uint, int> { [Ore] = 2, [FancyDye] = 1 });
+        var bags = new Dictionary<uint, int> { [Ore] = 5 };
+        var blocked = PlanBlame.AfterFailedVisit([charm, ring], catalog, new PlannerOptions(), stock, bags);
+
+        Assert.Equal(charm.RecipeId, Assert.Single(blocked).Key);
+        Assert.Equal(catalog.ItemName(FancyDye), blocked[charm.RecipeId]);
+        Assert.Equal(1, stock.Available[Ore]);
+        Assert.DoesNotContain(FancyDye, stock.Available.Keys);
+        Assert.Equal(0, stock.ToWithdraw(Planner.CraftOnce(ring, catalog, stock.Available, new PlannerOptions())[Ore]!));
+    }
+
+    [Fact]
+    public void The_log_synthesis_itself_does_not_depend_on_an_extra_ingot_from_the_retainer()
+    {
+        var catalog = new FakeCatalog();
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (Ingot, 2));
+        var bags = new Dictionary<uint, int> { [Ingot] = 4 };
+        RecipeStock StartingStock() => new(bags, countInventory: false, new Dictionary<uint, int> { [Ingot] = 1 });
+        var blocked = PlanBlame.AfterFailedVisit([charm, ingot], catalog, new PlannerOptions(), StartingStock(), bags);
+
+        Assert.Equal(charm.RecipeId, Assert.Single(blocked).Key);
+        Assert.Equal(catalog.ItemName(Ingot), blocked[charm.RecipeId]);
+        var arrived = new Dictionary<uint, int> { [Ingot] = 5 };
+        Assert.Empty(PlanBlame.AfterFailedVisit([charm, ingot], catalog, new PlannerOptions(), StartingStock(), arrived));
+    }
+
+    [Fact]
+    public void A_failed_bell_does_not_blame_unrelated_materials_or_a_completed_entry()
+    {
+        var catalog = new FakeCatalog();
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (FancyDye, 1));
+        var lumber = catalog.RecipesFor(Lumber)[0];
+        var initial = new Dictionary<uint, int> { [Log] = 3 };
+        var stock = new RecipeStock(initial, true, new Dictionary<uint, int> { [Ore] = 2, [FancyDye] = 1 });
+        stock.Crafted(ingot);
+
+        var blocked = PlanBlame.AfterFailedVisit([ingot, charm, lumber], catalog, new PlannerOptions(),
+            stock, new Dictionary<uint, int>());
+        Assert.Equal(charm.RecipeId, Assert.Single(blocked).Key);
+        Assert.Equal(catalog.ItemName(FancyDye), blocked[charm.RecipeId]);
+    }
+
+    [Fact]
     public void Failed_shopping_leaves_the_recipe_covered_by_the_last_dye_in_the_queue()
     {
         var catalog = new FakeCatalog();

@@ -222,8 +222,10 @@ internal sealed partial class RunEngine
         TurnIn.Cancel();
         if (hosted)
         {
-            if (Stage == RunStage.Learn && buyingBooks && Books.NeedsReview) scripReview = Books.Failure;
-            if (Stage == RunStage.TurnIn && TurnIn.NeedsReview) scripReview = TurnIn.Failure;
+            if (Stage == RunStage.Learn && buyingBooks && Books.NeedsReview) errandReview = Books.Failure;
+            if (Stage == RunStage.TurnIn && TurnIn.NeedsReview) errandReview = TurnIn.Failure;
+            if (Stage == RunStage.Retainers && plans.LogStock != null && Retainers.NeedsReview)
+                errandReview = Retainers.Failure ?? L("Check the retainer window and your bags before resuming.");
         }
         Hunt.Cancel();
         Home.Cancel();

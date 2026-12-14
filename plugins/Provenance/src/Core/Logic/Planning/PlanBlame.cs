@@ -45,6 +45,22 @@ public static class PlanBlame
         return recipes.Where(r => needing.Contains(r.ItemId)).Select(r => r.RecipeId).ToList();
     }
 
+    /// <summary>After a failed visit, match each entry to a withdrawal that never arrived. Rebuild each
+    /// candidate with the promised stock so a missing part doesn't turn silently into a different craft.
+    /// Keep confirmed deliveries for the survivors and retire the cache before planning again.</summary>
+    internal static IReadOnlyDictionary<uint, string> AfterFailedVisit(IReadOnlyList<RecipeInfo> recipes,
+        IGameCatalog catalog, PlannerOptions options, RecipeStock stock, IReadOnlyDictionary<uint, int> bags)
+    {
+        var result = Settle(recipes, selected =>
+        {
+            var plan = Planner.CraftEachOnce(selected, catalog, stock.Available, options, stock.Completed);
+            return (plan, plan.Lines.Where(l => stock.WithdrawalMissing(l, bags))
+                .Select(l => (l.ItemId, catalog.ItemName(l.ItemId))).ToList());
+        });
+        stock.Refresh(bags, afterRetainers: true);
+        return result.LeftOut;
+    }
+
     /// <summary>A failed purchase or hunt only blocks recipes that still need more of the failed item.</summary>
     public static IReadOnlyCollection<uint> StillShort(IReadOnlyList<RecipeInfo> recipes, IReadOnlyCollection<uint> items,
         string reason, Func<IReadOnlyList<RecipeInfo>, Plan> make)
@@ -87,9 +103,10 @@ public static class PlanBlame
             {
                 var problem = problems.FirstOrDefault(p => p.Users.Contains(recipe.ItemId));
                 if (problem.Users == null) continue;
-                if (problem.Users.Count > 1 && prepare([.. accepted, recipe]).Blocks.Count == 0)
-                    accepted.Add(recipe);
-                else leftOut[recipe.RecipeId] = problem.Reason;
+                if (problem.Users.Count == 1) { leftOut[recipe.RecipeId] = problem.Reason; continue; }
+                var trial = prepare([.. accepted, recipe]);
+                if (trial.Blocks.Count == 0) accepted.Add(recipe);
+                else leftOut[recipe.RecipeId] = trial.Blocks[0].Reason;
             }
             if (kept.RemoveAll(r => leftOut.ContainsKey(r.RecipeId)) == 0 || kept.Count == 0)
                 return new Result([], leftOut, null, blocks[0].Reason);
