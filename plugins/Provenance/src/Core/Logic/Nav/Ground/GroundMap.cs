@@ -800,6 +800,8 @@ public sealed class GroundMap : IDisposable
         var needed = reached ? null : MissingFromSearch(s, goal);
         var reason = reached ? PathEnd.Complete : needed!.Count > 0 ? PathEnd.NeedsTiles : PathEnd.Unreachable;
         var soft = new GroundPath(reason, corners, needed, count, searched, links);
+        if (reached && links == null && rules?.Avoid == null && Repaired(s, start, end, filter, rules, soft, count) is { } repaired)
+            (soft, count) = repaired;
         if (rules?.Learned is not { } learned || learned.Crossings(soft) is not { Count: > 0 } crossings) return soft;
         var retry = RetryFilter(s, rules, count, crossings);
         var attempt = s.Query.FindPath(startRef, endRef, Rc(start), Rc(end), retry, s.Path, out var retryCount, MaxPathPolygons);
@@ -812,6 +814,153 @@ public sealed class GroundMap : IDisposable
         if (BendAround(s, soft, crossings, rules) is { } bent) return bent;
         failedAt = crossings[0];
         return soft;
+    }
+
+    /// <summary>
+    /// Detour's search measures each step between the middles of polygon edges, so where big polygons meet round a post it can
+    /// pick the corridor round the post's far side (29.4 yalms walked where 25.1 were clear, the personnel officer in Ul'dah;
+    /// Detour's any-angle option gave the same corridor there). Where the pulled walk between two corners at most
+    /// <see cref="RepairAhead"/> apart runs at least <see cref="RepairGap"/> longer than the straight line between them, a
+    /// second search between just those two corners is spliced into the corridor, and the whole corridor is pulled again; the
+    /// result is kept when it walks at least <see cref="RepairSaving"/> shorter, over walked ground with no links, to the same end.
+    /// The corners stay Detour's own (offset and curved later like any other), unlike a straight join between two corners.
+    /// </summary>
+    private (GroundPath Path, int Count)? Repaired(Searcher s, Vector3 start, Vector3 end, IDtQueryFilter filter, NavRules? rules,
+        GroundPath first, int count)
+    {
+        // A corridor that swims somewhere is left as it is: a repair is kept only over walked ground.
+        if (!PlainWalk(s.Path, count)) return null;
+        var best = first;
+        var bestPrice = Price(first, rules);
+        var bestCount = count;
+        var searches = 0;
+        var where = new List<int>();
+        var placed = false;
+        for (var i = 0; i + 2 < best.Corners.Count && searches < RepairSearches; i++)
+        {
+            for (var j = Math.Min(best.Corners.Count - 1, i + RepairAhead); j >= i + 2 && searches < RepairSearches; j--)
+            {
+                var c = best.Corners;
+                var along = 0f;
+                for (var k = i; k < j; k++) along += Vector3.Distance(c[k], c[k + 1]);
+                if (along - Vector3.Distance(c[i], c[j]) < RepairGap) continue;
+                if (!placed && !(placed = Places(s, c, bestCount, where))) return Taken();
+                var from = where[i];
+                var to = where[j];
+                if (to <= from) continue;
+                var room = MaxPathPolygons - from - (bestCount - to - 1);
+                if (room <= 1) continue;
+                searches++;
+                // The corridor up to corner i, the new search between the two corners, then the corridor after corner j.
+                Array.Copy(s.Path, s.Kept, from);
+                var found = s.Query.FindPath(s.Path[from], s.Path[to], Rc(c[i]), Rc(c[j]), filter, s.Kept.AsSpan(from, room), out var middle, room);
+                if (found.Failed() || found.Has(DtStatus.DT_PARTIAL_RESULT) || middle == 0 || s.Kept[from + middle - 1] != s.Path[to]) continue;
+                // Most second searches find the same way: only a shorter walk between the two corners is worth pulling the whole corridor again.
+                // (Walked measures on the polygons, the corners on the detail heights: half the saving is the margin between the two.)
+                if (Walked(s, c[i], c[j], s.Kept.AsSpan(from, middle)) > along - RepairSaving / 2) continue;
+                // A new way that comes back through a polygon of the corridor before or after it would make the corridor turn back on itself.
+                if (!PlainWalk(s.Kept.AsSpan(from, middle)) || Revisits(s, from, middle, to, bestCount)) continue;
+                var length = from + middle + (bestCount - to - 1);
+                Array.Copy(s.Path, to + 1, s.Kept, from + middle, bestCount - to - 1);
+                (s.Path, s.Kept) = (s.Kept, s.Path);
+                var corners = Corners(s, start, end, length, out var links);
+                if (links == null && corners.Count >= 2 && Vector3.DistanceSquared(corners[^1], first.Corners[^1]) < 0.01f
+                    && new GroundPath(first.End, corners, first.Needed, length, first.Searched, null) is var candidate
+                    && candidate.Length <= best.Length - RepairSaving
+                    // The filter's extra costs (learned stuck spots, the zone's step costs) count as in the search, and a learned
+                    // stuck spot the first way went round is never crossed.
+                    && Price(candidate, rules) is var price && price <= bestPrice - RepairSaving
+                    && rules?.Learned?.Crossings(candidate) is not { Count: > 0 })
+                {
+                    best = candidate;
+                    bestPrice = price;
+                    bestCount = length;
+                    placed = false;
+                    i = Math.Max(-1, i - RepairAhead - 1); // Look again from a little before the new corners, not from the start.
+                    break;
+                }
+                (s.Path, s.Kept) = (s.Kept, s.Path);
+            }
+        }
+        return Taken();
+
+        (GroundPath, int)? Taken() => ReferenceEquals(best, first) ? null : (best, bestCount);
+    }
+
+    /// <summary>A walk's length and the rules' extra costs on its steps (as <see cref="GroundPath.ApplyCosts"/> adds them).</summary>
+    private static float Price(GroundPath path, NavRules? rules)
+    {
+        var price = path.Length;
+        if (rules == null) return price;
+        for (var i = 1; i < path.Corners.Count; i++) price += rules.Extra(path.Corners[i - 1], path.Corners[i]);
+        return price;
+    }
+
+    /// <summary>
+    /// Whether a new middle (<see cref="Searcher.Kept"/> from <paramref name="from"/>, <paramref name="middle"/> long, its last polygon
+    /// the corridor's at <paramref name="to"/>) passes through a polygon the corridor holds before <paramref name="from"/> or after <paramref name="to"/>.
+    /// </summary>
+    private static bool Revisits(Searcher s, int from, int middle, int to, int count)
+    {
+        var inside = new HashSet<long>();
+        for (var k = 0; k < middle; k++) inside.Add(s.Kept[from + k]);
+        for (var k = 0; k < from; k++) if (inside.Contains(s.Path[k])) return true;
+        for (var k = to + 1; k < count; k++) if (inside.Contains(s.Path[k])) return true;
+        return false;
+    }
+
+    /// <summary>How far the pulled walk from <paramref name="a"/> to <paramref name="b"/> along a corridor is; infinite when it can't be pulled.</summary>
+    private static float Walked(Searcher s, Vector3 a, Vector3 b, Span<long> corridor)
+    {
+        var status = s.Query.FindStraightPath(Rc(a), Rc(b), corridor, corridor.Length, s.Straight, out var n, MaxCorners, 0);
+        if (status.Failed() || status.Has(DtStatus.DT_BUFFER_TOO_SMALL) || n == 0) return float.PositiveInfinity;
+        var length = 0f;
+        for (var k = 1; k < n; k++) length += Vector3.Distance(V(s.Straight[k - 1].pos), V(s.Straight[k].pos));
+        return length;
+    }
+
+    /// <summary>
+    /// Where in the corridor each pulled corner lies (the polygon the funnel entered there; the last corner the corridor's end),
+    /// into <paramref name="where"/>. False when the corners aren't the corridor's pulled corners.
+    /// </summary>
+    private bool Places(Searcher s, IReadOnlyList<Vector3> corners, int count, List<int> where)
+    {
+        where.Clear();
+        var status = s.Query.FindStraightPath(Rc(corners[0]), Rc(corners[^1]), s.Path.AsSpan(0, count), count, s.Straight, out var n, MaxCorners,
+            DtStraightPathOptions.DT_STRAIGHTPATH_AREA_CROSSINGS);
+        if (status.Failed() || status.Has(DtStatus.DT_BUFFER_TOO_SMALL) || n != corners.Count) return false;
+        var at = 0;
+        for (var k = 0; k < n; k++)
+        {
+            var reference = s.Straight[k].refs;
+            if (reference == 0 || k == n - 1) { where.Add(count - 1); continue; }
+            while (at < count && s.Path[at] != reference) at++;
+            if (at == count) return false;
+            where.Add(at);
+        }
+        return true;
+    }
+
+    /// <summary>A repair (<see cref="Repaired"/>) looks at two corners at most this many corners apart.</summary>
+    private const int RepairAhead = 4;
+    /// <summary>A repair looks only where the walk between the two corners runs at least this many yalms longer than the straight line.</summary>
+    private const float RepairGap = 1f;
+    /// <summary>A repaired corridor is kept when its walk is at least this many yalms shorter.</summary>
+    private const float RepairSaving = 0.5f;
+    /// <summary>At most this many second searches for one path.</summary>
+    private const int RepairSearches = 12;
+
+    /// <summary>Whether a corridor runs over walked ground only: no water and no link.</summary>
+    private bool PlainWalk(long[] path, int count) => PlainWalk(path.AsSpan(0, count));
+
+    private bool PlainWalk(ReadOnlySpan<long> path)
+    {
+        foreach (var reference in path)
+        {
+            mesh.GetTileAndPolyByRefUnsafe(reference, out _, out var poly);
+            if (poly.GetPolyType() == DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION || poly.GetArea() == GroundTileBuilder.DetourWater) return false;
+        }
+        return true;
     }
 
     /// <summary>The polygons a line to keep away from runs through (<see cref="AvoidLine.Samples"/>), each found under a point of it.</summary>
@@ -1627,7 +1776,9 @@ public sealed class GroundMap : IDisposable
     private sealed class Searcher(DtNavMesh mesh)
     {
         public readonly DtNavMeshQuery Query = new(mesh);
-        public readonly long[] Path = new long[MaxPathPolygons];
+        public long[] Path = new long[MaxPathPolygons];
+        /// <summary>A second corridor, built while <see cref="Repaired"/> tries one; swapped with <see cref="Path"/> when tried.</summary>
+        public long[] Kept = new long[MaxPathPolygons];
         public readonly DtStraightPath[] Straight = new DtStraightPath[MaxCorners];
         public readonly long[] Ray = new long[MaxRayPolygons];
         /// <summary>The polygons a box touches; grows when a box touches more.</summary>

@@ -63,6 +63,61 @@ public class NavGroundTests
     }
 
     [Fact]
+    public void BetweenScatteredBoxesThePathTakesTheClearSideNotTheCorridorRoundTheFarSide()
+    {
+        // Detour's search measures its steps between the middles of big polygons' edges; with these exact boxes and points it
+        // went round their far side, 44.6 yalms for a clear way of 38.1 (the pillar by the personnel officer in Ul'dah: 29.4 for 25.1).
+        var scene = new ZoneScene.Builder().Floor(0, 0, 48, 48, 0)
+            .Block(new(30.712679f, 0, 34.05513f), new(33.37565f, 3, 35.26993f))
+            .Block(new(38.222057f, 0, 29.286629f), new(39.43561f, 3, 31.31123f))
+            .Block(new(36.03815f, 0, 34.98088f), new(39.796097f, 3, 37.947567f))
+            .Block(new(41.374355f, 0, 32.60784f), new(44.86806f, 3, 35.73318f))
+            .Build();
+        using var map = BuildAll(scene);
+        var from = new Vector3(43.239597f, 0, 42.037136f);
+        var to = new Vector3(33.526855f, 0, 5.178754f);
+
+        var path = map.FindPath(from, to);
+
+        Assert.Equal(PathEnd.Complete, path.End);
+        Assert.InRange(path.Length, 38f, 39.5f);
+    }
+
+    [Fact]
+    public void AShorterWayBetweenTheBoxesThatCostsMoreIsNotTaken()
+    {
+        // The same boxes, with the gap between them priced: the repaired way through the gap must not beat a dearer walk on price.
+        var scene = new ZoneScene.Builder().Floor(0, 0, 48, 48, 0)
+            .Block(new(30.712679f, 0, 34.05513f), new(33.37565f, 3, 35.26993f))
+            .Block(new(38.222057f, 0, 29.286629f), new(39.43561f, 3, 31.31123f))
+            .Block(new(36.03815f, 0, 34.98088f), new(39.796097f, 3, 37.947567f))
+            .Block(new(41.374355f, 0, 32.60784f), new(44.86806f, 3, 35.73318f))
+            .Build();
+        using var map = BuildAll(scene);
+        var gap = new GapCost(new Vector3(39f, 0, 33f), 2f, 50f);
+
+        var path = map.FindPath(new Vector3(43.239597f, 0, 42.037136f), new Vector3(33.526855f, 0, 5.178754f),
+            rules: NavRules.None with { StepCosts = gap });
+
+        Assert.Equal(PathEnd.Complete, path.End);
+        Assert.True(path.RoutingCost < path.Length + 50f, $"{path.RoutingCost} for {path.Length}");
+    }
+
+    /// <summary>A step that passes within <paramref name="radius"/> of <paramref name="at"/> (across) costs <paramref name="cost"/> more.</summary>
+    private sealed class GapCost(Vector3 at, float radius, float cost) : IStepCosts
+    {
+        public float Extra(Vector3 from, Vector3 to)
+        {
+            var a = new Vector2(from.X, from.Z);
+            var b = new Vector2(to.X, to.Z);
+            var p = new Vector2(at.X, at.Z);
+            var d = b - a;
+            var t = d.LengthSquared() < 1e-6f ? 0 : Math.Clamp(Vector2.Dot(p - a, d) / d.LengthSquared(), 0, 1);
+            return Vector2.Distance(a + t * d, p) <= radius ? cost : 0;
+        }
+    }
+
+    [Fact]
     public void ATurnMustStayOnTheFloorEvenJustPastItsErodedEdge()
     {
         using var map = BuildAll(new ZoneScene.Builder().Floor(0, 0, 24, 16, 0).Build());
