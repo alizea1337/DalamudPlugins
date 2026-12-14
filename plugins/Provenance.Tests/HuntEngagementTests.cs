@@ -12,6 +12,19 @@ namespace Provenance.Tests;
 public sealed class HuntEngagementTests
 {
     [Fact]
+    public void Stopping_a_retainer_visit_requires_review_until_the_menu_and_transfer_are_resolved()
+    {
+        foreach (var step in new[] { RetainerStep.RetainerMenu, RetainerStep.Withdraw, RetainerStep.Dismiss, RetainerStep.CloseList })
+            Assert.True(RetainerWithdrawal.NeedsReviewOnStop(step, false, false));
+        Assert.True(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.PickRetainer, false, true));
+        Assert.True(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Talk, true, false));
+        Assert.True(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Talk, false, true));
+        Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Talk, false, false));
+        Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Travel, false, false));
+        Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Done, false, false));
+    }
+
+    [Fact]
     public void Dispatching_an_empty_hunt_finishes_without_a_quiet_check()
     {
         Assert.Equal(HuntStep.NoOrders, HuntGoal.FirstStep(0));

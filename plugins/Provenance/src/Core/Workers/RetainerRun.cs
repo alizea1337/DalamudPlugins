@@ -9,6 +9,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.SavedPlaces;
+using Step = Provenance.Core.Logic.Run.RetainerStep;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
@@ -20,8 +21,6 @@ namespace Provenance.Core.Workers;
 /// </summary>
 internal sealed unsafe class RetainerRun
 {
-    private enum Step { Idle, FindBell, City, Travel, Home, Talk, PickRetainer, RetainerMenu, Withdraw, Dismiss, CloseList, Done, Failed }
-
     /// <summary>"Entrust or withdraw items" in the client languages.</summary>
     private static readonly string[] ItemsEntry = { "withdraw items", "Gegenstände", "objets", "アイテム" };
 
@@ -108,8 +107,8 @@ internal sealed unsafe class RetainerRun
 
     public void Cancel()
     {
-        // Even a stop for another gathering window can interrupt a transfer or leave a menu open.
-        if (step is Step.RetainerMenu or Step.Withdraw or Step.Dismiss or Step.CloseList) NeedsReview = true;
+        NeedsReview |= Logic.Run.RetainerWithdrawal.NeedsReviewOnStop(step, tries > 0 && Failure == null,
+            step is Step.Talk or Step.PickRetainer && Interact.IsOpen("RetainerList"));
         if (step == Step.Withdraw && current is { } open) Data.RetainerCache.Capture(core.Config, open.Retainer);
         if (step == Step.Home) home.Cancel();
         travel.Cancel();

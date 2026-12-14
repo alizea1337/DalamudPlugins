@@ -14,8 +14,17 @@ internal sealed class RetainerSampling
     }
 }
 
+internal enum RetainerStep { Idle, FindBell, City, Travel, Home, Talk, PickRetainer, RetainerMenu, Withdraw, Dismiss, CloseList, Done, Failed }
+
 internal static class RetainerWithdrawal
 {
+    // A close request may have been ignored during a busy scene. A submitted bell interaction
+    // can also open a list on the frame after the gathering session requested a stop.
+    public static bool NeedsReviewOnStop(RetainerStep step, bool opening, bool listVisible)
+        => step is RetainerStep.RetainerMenu or RetainerStep.Withdraw or RetainerStep.Dismiss or RetainerStep.CloseList
+            || step == RetainerStep.Talk && opening
+            || step is RetainerStep.Talk or RetainerStep.PickRetainer && listVisible;
+
     // Crystal stacks in particular can move only in part. Credit what actually left the source.
     public static int Confirmed(int before, int remaining, int bagBefore, int bagNow)
     {
