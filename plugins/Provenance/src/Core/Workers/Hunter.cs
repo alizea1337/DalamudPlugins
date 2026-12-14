@@ -89,9 +89,11 @@ internal sealed unsafe class Hunter
     public void ResumeAfterInterruption(DateTime start, DateTime now)
     {
         if (step == Step.Travel) travel.ResumeAfterScene(start, now);
-        if (step is not (Step.Approach or Step.Fight) || now <= start) return;
-        engagement.Resume(start, now);
+        if (now <= start || step is Step.Idle or Step.Calm || Finished) return;
+        // Every short step limit (search, respawn wait, gearset, loot) pauses too, not only the fight's.
+        if (step is Step.Approach or Step.Fight) engagement.Resume(start, now);
         stepSince += now - start;
+        if (waitUntil > start) waitUntil += now - start;
     }
 
     /// <summary>The drop the failure belongs to (its monster couldn't be found); empty when it is the whole hunt's.</summary>

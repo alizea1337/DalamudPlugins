@@ -12,9 +12,13 @@ internal static unsafe class HuntingReader
     public static HuntControl Control(IBattleChara player)
     {
         foreach (var status in player.StatusList)
-            if (HuntHealth.IsStun(status.StatusId)) return HuntHealth.Check(player.CurrentHp, player.IsDead, true);
+            if (HuntHealth.IsStun(status.StatusId) || LocksActions(status.StatusId)) return HuntHealth.Check(player.CurrentHp, player.IsDead, true);
         return HuntHealth.Check(player.CurrentHp, player.IsDead, false);
     }
+
+    // Sleep, petrification, deep freeze and the like: the Status sheet marks every effect that stops actions.
+    private static bool LocksActions(uint id)
+        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Status>().GetRowOrDefault(id) is { LockActions: true };
 
     public static HuntEnemy Classify(IBattleNpc enemy, HuntingArea area, int rank, uint npc, uint job)
     {

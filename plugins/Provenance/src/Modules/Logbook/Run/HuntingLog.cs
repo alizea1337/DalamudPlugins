@@ -44,7 +44,7 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
     public bool SingleTarget => !whole;
     public bool TrackKillCredit => true;
     public bool NeedsReview => Failure != null && hunter != null &&
-        HuntingPlan.HoldAfterFailure(whole, hunter.UnsafeToContinue, Services.Condition[ConditionFlag.InCombat] || hunter.Defending);
+        HuntingPlan.HoldAfterFailure(whole, hunter.UnsafeToContinue || hunter.PausedUnderAttack, Services.Condition[ConditionFlag.InCombat] || hunter.Defending);
     public string? DoneText => whole ? L("Every target Provenance can hunt in this log is done. Dungeon and FATE targets stay with you.") : null;
     public bool Finished { get; private set; }
     public string? Failure { get; private set; }
@@ -253,6 +253,8 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         hunter!.Tick();
         Status = hunter.Status;
         if (hunter.Failure is { } why) Fail(why);
+        // A stop after the credit pauses the hunter; still under attack at its fight limit is a failed defence, not a finish.
+        else if (hunter.PausedUnderAttack) Fail(L("Could not fight off the monsters attacking you in time."));
         else if (hunter.Finished || hunter.IsPaused)
         {
             Finished = true;
