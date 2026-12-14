@@ -347,6 +347,23 @@ public class NavWalkShortcutTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void TheSameGoalStillGetsItsSecondGroundAttemptAfterASnag(bool mounted)
+    {
+        var (driver, request, _) = WalkIntoPost(222, mayFly: true);
+        Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        var leg = mounted ? new TripLeg(LegKind.Fly, [request.From, request.To + 5 * Vector3.UnitY])
+            : new TripLeg(LegKind.Walk, [request.From, request.To]);
+        driver.Planned(new TripPlan([leg], !mounted, "", null), 5.1);
+        var here = AtPost(5.2).Character with { Mounted = mounted };
+        var press = mounted ? TripPress.Jump : TripPress.Mount;
+        Assert.Equal(press, driver.Tick(new NavWorld(here, 133)).Press);
+        Assert.Equal(press, driver.Tick(new NavWorld(here with { Time = mounted ? 8.3 : 10.3 }, 133)).Press);
+        Assert.True(driver.Trip!.HasOwnSnag);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void ARefusedMountWithAMovingGoalFallsBackToWalking(bool combat)
     {
         var (driver, request, _) = WalkIntoPost(222, mayFly: true);
@@ -438,6 +455,9 @@ public class NavWalkShortcutTests
     private static NavLink Teleporter(Vector3 entry, Vector3 exit)
         => new(1, 133, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2),
             entry, exit, 1, 0, 0, 0, [], false, 0, false, 0, "");
+
+    private static NavLink AutomaticPad(Vector3 entry)
+        => Teleporter(entry, entry + new Vector3(40, 30, 0)) with { Holder = new LinkHolder(LinkTrigger.Pad, 2) };
 
     [Fact]
     public void AnOrdinaryFirstSearchDoesNotReserveAnObsoleteLink()
@@ -665,8 +685,7 @@ public class NavWalkShortcutTests
         var latest = request with { To = request.To + 4 * Vector3.UnitX };
         Assert.Null(driver.Go(latest, 133, 5.2, character: 1).Plan);
         var entry = request.From + 6 * Vector3.UnitZ;
-        var exit = entry + new Vector3(40, 30, 0);
-        var pad = Teleporter(entry, exit) with { Holder = new LinkHolder(LinkTrigger.Pad, 2) };
+        var pad = AutomaticPad(entry);
         var walk = new TripLeg(LegKind.Walk, [request.From, entry]);
         var ride = TripLeg.Taking(pad);
         var old = new TripPlan(padFirst ? [ride] : [walk, ride], false, "", null);
@@ -692,8 +711,8 @@ public class NavWalkShortcutTests
         var trip = driver.Trip!;
         if (snag) Assert.NotNull(driver.Tick(AtPost(5)).Plan);
         var entry = request.From + 6 * Vector3.UnitZ;
-        var exit = entry + new Vector3(40, 30, 0);
-        var pad = Teleporter(entry, exit) with { Holder = new LinkHolder(LinkTrigger.Pad, 2) };
+        var pad = AutomaticPad(entry);
+        var exit = pad.To;
         driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, entry]), TripLeg.Taking(pad)], false, "", null), 5.1);
         var latest = request with { To = request.To + 4 * Vector3.UnitX };
         Assert.NotNull(driver.Go(latest, 133, 5.2, character: 1).Plan);
@@ -721,8 +740,8 @@ public class NavWalkShortcutTests
         var (driver, request, _) = WalkIntoPost(0);
         var trip = driver.Trip!;
         var entry = request.From + 10 * Vector3.UnitZ;
-        var exit = entry + new Vector3(40, 30, 0);
-        var pad = Teleporter(entry, exit) with { Holder = new LinkHolder(LinkTrigger.Pad, 2) };
+        var pad = AutomaticPad(entry);
+        var exit = pad.To;
         driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [request.From, entry]), TripLeg.Taking(pad)], false, "", null), 5);
         var edge = entry - 3.5f * Vector3.UnitZ;
         if (travel) Assert.True(Step(5.1, edge).Move);

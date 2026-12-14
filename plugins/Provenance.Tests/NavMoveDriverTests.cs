@@ -307,7 +307,8 @@ public class NavMoveDriverTests
     [InlineData(false, false)]
     [InlineData(true, true)]
     [InlineData(false, true)]
-    public void WaitingAtAnOldEntranceKeepsTheActualCauseOfTheSearchTimeout(bool missingTiles, bool waitBeforeSearch)
+    [InlineData(false, true, true)]
+    public void WaitingAtAnOldEntranceKeepsTheActualCauseOfTheSearchTimeout(bool missingTiles, bool waitBeforeSearch, bool workerWaited = false)
     {
         var world = new World();
         var end = 30 * Vector3.UnitZ;
@@ -328,10 +329,11 @@ public class NavMoveDriverTests
         world.Step(driver);
         Assert.Equal(TripPhase.Replanning, trip.Phase);
         if (waitBeforeSearch) StartSearch(8);
+        if (workerWaited) driver.UpdateMapWait(ref window, "Still building the map.");
         driver.PlanningExpired(37, window);
         Assert.False(driver.Busy);
         Assert.True(driver.Failure?.Retryable);
-        Assert.Equal(missingTiles ? id : null, driver.Failure!.MapRequest);
+        Assert.Equal(missingTiles || workerWaited ? id : null, driver.Failure!.MapRequest);
 
         void StartSearch(double now)
         {
