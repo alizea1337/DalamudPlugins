@@ -125,6 +125,35 @@ public sealed class PlanBlameTests
     }
 
     [Fact]
+    public void A_short_delivery_keeps_the_first_recipe_and_can_still_gather_the_missing_ore()
+    {
+        var catalog = new FakeCatalog();
+        var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (Mystery, 1), (Ore, 2));
+        var ring = catalog.AddRecipe(Ring, Job.Goldsmith, 6, 1, (Mystery, 1));
+        var stock = new RecipeStock(new Dictionary<uint, int> { [Mystery] = 3 }, false,
+            new Dictionary<uint, int> { [Mystery] = 2, [Ore] = 2 });
+        var bags = new Dictionary<uint, int> { [Mystery] = 4, [Ore] = 1 };
+        var result = PlanBlame.AfterDelivery([charm, ring], stock, bags, PrepareDelivery(catalog, stock, new PlannerOptions()));
+
+        Assert.Equal(charm, Assert.Single(result.Kept));
+        Assert.Equal(ring.RecipeId, Assert.Single(result.LeftOut).Key);
+        Assert.Contains(catalog.ItemName(Mystery), result.LeftOut[ring.RecipeId]);
+        Assert.Equal(1, result.Plan![Ore]!.Remaining);
+        Assert.Equal(1, stock.Available[Mystery]);
+        Assert.Equal(0, stock.ToWithdraw(result.Plan[Mystery]!));
+    }
+
+    private static PlanBlame.Prepare PrepareDelivery(FakeCatalog catalog, RecipeStock stock, PlannerOptions options) => recipes =>
+    {
+        var plan = Planner.CraftEachOnce(recipes, catalog, stock.Available, options, stock.Completed);
+        return (plan, plan.Missing.Select(l => (l.ItemId, catalog.ItemName(l.ItemId))).ToList());
+    };
+
+    private static IReadOnlyDictionary<uint, string> FailedVisit(IReadOnlyList<RecipeInfo> recipes, FakeCatalog catalog,
+        PlannerOptions options, RecipeStock stock, Dictionary<uint, int> bags)
+        => PlanBlame.AfterDelivery(recipes, stock, bags, PrepareDelivery(catalog, stock, options), catalog.ItemName).LeftOut;
+
+    [Fact]
     public void A_failed_retainer_visit_keeps_the_entries_covered_by_a_partial_withdrawal()
     {
         var catalog = new FakeCatalog();
@@ -135,7 +164,7 @@ public sealed class PlanBlameTests
             new Dictionary<uint, int> { [Ore] = 3, [FancyDye] = 1 });
         var bags = new Dictionary<uint, int> { [Ore] = 2, [FancyDye] = 1 };
 
-        var blocked = PlanBlame.AfterFailedVisit([charm, ring, lumber], catalog, new PlannerOptions(), stock, bags);
+        var blocked = FailedVisit([charm, ring, lumber], catalog, new PlannerOptions(), stock, bags);
 
         Assert.Equal(ring.RecipeId, Assert.Single(blocked).Key);
         Assert.Equal(catalog.ItemName(Ore), blocked[ring.RecipeId]);
@@ -150,7 +179,7 @@ public sealed class PlanBlameTests
         var stock = new RecipeStock(new Dictionary<uint, int> { [Ore] = 4 }, false,
             new Dictionary<uint, int> { [Ore] = 2, [FancyDye] = 1 });
         var bags = new Dictionary<uint, int> { [Ore] = 5 };
-        var blocked = PlanBlame.AfterFailedVisit([charm, ring], catalog, new PlannerOptions(), stock, bags);
+        var blocked = FailedVisit([charm, ring], catalog, new PlannerOptions(), stock, bags);
 
         Assert.Equal(charm.RecipeId, Assert.Single(blocked).Key);
         Assert.Equal(catalog.ItemName(FancyDye), blocked[charm.RecipeId]);
@@ -167,12 +196,12 @@ public sealed class PlanBlameTests
         var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (Ingot, 2));
         var bags = new Dictionary<uint, int> { [Ingot] = 4 };
         RecipeStock StartingStock() => new(bags, countInventory: false, new Dictionary<uint, int> { [Ingot] = 1 });
-        var blocked = PlanBlame.AfterFailedVisit([charm, ingot], catalog, new PlannerOptions(), StartingStock(), bags);
+        var blocked = FailedVisit([charm, ingot], catalog, new PlannerOptions(), StartingStock(), bags);
 
         Assert.Equal(charm.RecipeId, Assert.Single(blocked).Key);
         Assert.Equal(catalog.ItemName(Ingot), blocked[charm.RecipeId]);
         var arrived = new Dictionary<uint, int> { [Ingot] = 5 };
-        Assert.Empty(PlanBlame.AfterFailedVisit([charm, ingot], catalog, new PlannerOptions(), StartingStock(), arrived));
+        Assert.Empty(FailedVisit([charm, ingot], catalog, new PlannerOptions(), StartingStock(), arrived));
     }
 
     [Fact]
@@ -184,7 +213,7 @@ public sealed class PlanBlameTests
         var second = catalog.RecipesFor(CrowFly)[0];
         var bags = new Dictionary<uint, int> { [Ore] = 2, [FireShard] = 1 };
         var stock = new RecipeStock(bags, true, new Dictionary<uint, int> { [Ingot] = 1 });
-        var blocked = PlanBlame.AfterFailedVisit([first, second, ingot], catalog, new PlannerOptions(), stock, bags);
+        var blocked = FailedVisit([first, second, ingot], catalog, new PlannerOptions(), stock, bags);
 
         Assert.Equal(second.RecipeId, Assert.Single(blocked).Key);
     }
@@ -204,7 +233,7 @@ public sealed class PlanBlameTests
         Assert.Equal(2, before[Lugworm]!.FromStock);
         Assert.Equal(0, stock.ToWithdraw(before[Lugworm]!));
 
-        var blocked = PlanBlame.AfterFailedVisit([charm, stew], catalog, options, stock, bags);
+        var blocked = FailedVisit([charm, stew], catalog, options, stock, bags);
         Assert.Equal(charm.RecipeId, Assert.Single(blocked).Key);
     }
 
@@ -219,7 +248,7 @@ public sealed class PlanBlameTests
         var stock = new RecipeStock(initial, true, new Dictionary<uint, int> { [Ore] = 2, [FancyDye] = 1 });
         stock.Crafted(ingot);
 
-        var blocked = PlanBlame.AfterFailedVisit([ingot, charm, lumber], catalog, new PlannerOptions(),
+        var blocked = FailedVisit([ingot, charm, lumber], catalog, new PlannerOptions(),
             stock, new Dictionary<uint, int>());
         Assert.Equal(charm.RecipeId, Assert.Single(blocked).Key);
         Assert.Equal(catalog.ItemName(FancyDye), blocked[charm.RecipeId]);

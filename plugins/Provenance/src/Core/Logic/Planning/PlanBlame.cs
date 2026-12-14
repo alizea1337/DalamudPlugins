@@ -45,20 +45,26 @@ public static class PlanBlame
         return recipes.Where(r => needing.Contains(r.ItemId)).Select(r => r.RecipeId).ToList();
     }
 
-    /// <summary>After a failed visit, match each entry to a withdrawal that never arrived. Rebuild each
-    /// candidate with the promised stock so a missing part doesn't turn silently into a different craft.
-    /// Keep confirmed deliveries for the survivors and retire the cache before planning again.</summary>
-    internal static IReadOnlyDictionary<uint, string> AfterFailedVisit(IReadOnlyList<RecipeInfo> recipes,
-        IGameCatalog catalog, PlannerOptions options, RecipeStock stock, IReadOnlyDictionary<uint, int> bags)
+    /// <summary>A failed bell visit blocks outstanding withdrawals. A completed visit with fewer items
+    /// than expected can use other sources. In either case check the remaining recipes together with
+    /// the actual delivery, keeping the batch's starting inventory and completed syntheses.</summary>
+    internal static Result AfterDelivery(IReadOnlyList<RecipeInfo> recipes, RecipeStock stock,
+        IReadOnlyDictionary<uint, int> bags, Prepare prepare, Func<uint, string>? failedWithdrawal = null)
     {
-        var result = Settle(recipes, selected =>
+        Result? visit = null;
+        if (failedWithdrawal != null)
         {
-            var plan = Planner.CraftEachOnce(selected, catalog, stock.Available, options, stock.Completed);
-            return (plan, plan.Lines.Where(l => stock.WithdrawalMissing(l, bags))
-                .Select(l => (l.ItemId, catalog.ItemName(l.ItemId))).ToList());
-        }, withdrawals: true);
+            visit = Settle(recipes, selected =>
+            {
+                var plan = prepare(selected).Plan;
+                return (plan, plan.Lines.Where(l => stock.WithdrawalMissing(l, bags))
+                    .Select(l => (l.ItemId, failedWithdrawal(l.ItemId))).ToList());
+            }, withdrawals: true);
+        }
         stock.Refresh(bags, afterRetainers: true);
-        return result.LeftOut;
+        if (visit?.Failure != null) return visit;
+        var result = Settle(visit?.Kept ?? recipes, prepare);
+        return visit == null ? result : result with { LeftOut = visit.LeftOut.Concat(result.LeftOut).ToDictionary() };
     }
 
     /// <summary>A failed purchase or hunt only blocks recipes that still need more of the failed item.</summary>

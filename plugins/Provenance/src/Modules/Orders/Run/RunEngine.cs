@@ -496,9 +496,9 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         {
             case RunStage.Learn: TickLearning(); break;
             case RunStage.Retainers:
-                if (Retainers.Failure is { } why && !Retainers.NeedsReview && Phase == RunPhase.Running
+                if (Retainers.Finished && !Retainers.NeedsReview && Phase == RunPhase.Running
                     && recipes != null && ActiveLogStock is { } stock)
-                    recipes.AfterFailedVisit(stock, why);
+                    recipes.AfterVisit(stock, Retainers.Failure);
                 else TickErrand(Retainers.Finished, Retainers.Failure, Retainers.IsPaused, Retainers.Status, StartLearning);
                 break;
             case RunStage.Vendors:

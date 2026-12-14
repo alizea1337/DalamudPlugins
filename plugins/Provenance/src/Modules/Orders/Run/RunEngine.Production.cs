@@ -118,24 +118,27 @@ internal sealed partial class RunEngine
                 NeedsReview = true;
                 return;
             }
-            var name = BatchName(recipes);
-            var settled = PlanBlame.Settle(recipes, kept =>
-            {
-                plans.PrepareRecipes(kept, name, stock);
-                return (plans.Plan, run.RecipeBlocks());
-            });
-            foreach (var (id, why) in settled.LeftOut) leftOut[id] = why;
-            kept = settled.Kept;
-            if (settled.Failure != null || settled.Kept.Count == 0) Failure = settled.Failure ?? L("None of these entries can be made.");
-            else Start();
+            Failure = ApplyBatch(PlanBlame.Settle(recipes, PrepareBatch(stock)));
+            if (Failure == null) Start();
         }
 
-        private string BatchName(IReadOnlyList<RecipeInfo> recipes)
-            => recipes.Count == 1 ? plans.Catalog!.ItemName(recipes[0].ItemId) : L($"{recipes.Count} log entries");
+        private PlanBlame.Prepare PrepareBatch(RecipeStock stock) => recipes =>
+        {
+            var name = recipes.Count == 1 ? plans.Catalog!.ItemName(recipes[0].ItemId) : L($"{recipes.Count} log entries");
+            plans.PrepareRecipes(recipes, name, stock);
+            return (plans.Plan, run.RecipeBlocks());
+        };
+
+        private string? ApplyBatch(PlanBlame.Result settled)
+        {
+            foreach (var (id, why) in settled.LeftOut) leftOut[id] = why;
+            kept = settled.Kept;
+            return settled.Failure ?? (kept.Count == 0 ? L("None of these entries can be made.") : null);
+        }
 
         // Stay in this batch to keep its original inventory setting, confirmed deliveries
         // and spending limits. A new batch could exclude the items that just arrived.
-        public void AfterFailedVisit(RecipeStock stock, string reason)
+        public void AfterVisit(RecipeStock stock, string? failure)
         {
             if (Stock.InBags() is not { } bags)
             {
@@ -143,14 +146,11 @@ internal sealed partial class RunEngine
                 run.Stop(run.errandReview, true, now: true);
                 return;
             }
-            var catalog = plans.Catalog!;
-            var blocked = PlanBlame.AfterFailedVisit(kept, catalog, plans.OptionsFor(catalog), stock, bags);
-            foreach (var (id, item) in blocked) leftOut[id] = L($"Still missing {item}. {reason}");
-            kept = kept.Where(r => !blocked.ContainsKey(r.RecipeId)).ToArray();
-            if (kept.Count == 0) { run.Stop(reason, true, now: true); return; }
-            run.Add(reason, true);
-            plans.PrepareRecipes(kept, BatchName(kept), stock);
-            run.StartLearning();
+            if (failure != null) run.Add(failure, true);
+            var settled = PlanBlame.AfterDelivery(kept, stock, bags, PrepareBatch(stock),
+                failure == null ? null : id => L($"Still missing {plans.Catalog!.ItemName(id)}. {failure}"));
+            if (ApplyBatch(settled) is { } problem) run.Stop(problem, true, now: true);
+            else run.StartLearning();
         }
 
         private bool Reset(bool isBatch, bool handBack)
