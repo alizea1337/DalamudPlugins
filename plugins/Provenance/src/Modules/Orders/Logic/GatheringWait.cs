@@ -17,6 +17,9 @@ internal sealed class GatheringWait
 
     public WaitAction Next(GatherDecision decision, bool work, bool travelling, DateTimeOffset now, TimeSpan lead, bool hosted)
     {
+        // The order has already secured the handover. Open nodes can wait until the batch finishes.
+        if (decision.Mode == GatherMode.CraftForSpace)
+            return travelling ? WaitAction.ContinueTrip : WaitAction.ChoosePlace;
         if (decision.Mode == GatherMode.Gather || work)
         {
             Reset();

@@ -12,6 +12,8 @@ public enum GatherMode
     Gather,
     /// <summary>Only timed nodes are left, none is up for a while, and there is something to craft.</summary>
     CraftMeanwhile,
+    /// <summary>A ready part of this order can free bag space before the inventory stop.</summary>
+    CraftForSpace,
     /// <summary>Only timed nodes are left, none is up yet, and nothing can be crafted: wait.</summary>
     Wait,
 }
@@ -32,6 +34,7 @@ public sealed record GatherDecision(GatherMode Mode, TimeSpan? NextWindow)
 {
     public bool YieldCrafting(int craftsLeft, bool synthesising, bool fishCalls, bool waitingForRecipe, bool craftWhileWaiting)
     {
+        if (Mode == GatherMode.CraftForSpace) return waitingForRecipe;
         if (fishCalls || waitingForRecipe || Mode == GatherMode.Gather) return true;
         // Bags can look empty before the result arrives. Let the crafter settle the result and
         // extract before it reports a material wait, even if other recipes remain in the queue.
@@ -47,10 +50,12 @@ public static class Interleave
     internal static bool MayFinishGathering(bool targetsMet, bool craftingBetween, bool running)
         => targetsMet && (!craftingBetween || running);
 
-    public static GatherDecision Decide(IEnumerable<ScheduledTarget> targets, DateTimeOffset now, TimeSpan lead, bool canCraft)
+    public static GatherDecision Decide(IEnumerable<ScheduledTarget> targets, DateTimeOffset now, TimeSpan lead, bool canCraft,
+        bool makeRoom = false)
     {
         var open = targets.Where(t => t.Left > 0).ToList();
         if (open.Count == 0) return new GatherDecision(GatherMode.Gather, null);
+        if (makeRoom) return new GatherDecision(GatherMode.CraftForSpace, null);
 
         // Anything that isn't tied to a window keeps the gatherer busy.
         if (open.Any(t => !t.Timed)) return new GatherDecision(GatherMode.Gather, null);
