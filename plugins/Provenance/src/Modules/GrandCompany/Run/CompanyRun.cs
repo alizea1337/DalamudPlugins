@@ -96,8 +96,30 @@ internal sealed class CompanyRun : IActivity
         core.Plans.CheckCharacter();
         DebugLog.BeginSession(Key);
         Note(L("Started Grand Company supply and provisioning."));
-        VisitOfficer();
+        if (!PrepareFromLastVisit()) VisitOfficer();
         return null;
+    }
+
+    /// <summary>
+    /// With today's list saved from an earlier visit, the items still missing are bought, crafted or gathered first and the officer
+    /// is visited only to hand them in; that visit checks the live list against the saved one. Without a saved list, or with
+    /// nothing to prepare, the run starts at the officer.
+    /// </summary>
+    private bool PrepareFromLastVisit()
+    {
+        var saved = CompanyDay.Recall(core.Config.GrandCompany.OfficerVisits, character, company, GameState.ServerTime());
+        if (saved == null) return false;
+        var fromMemory = new CompanyPlan(saved, selection, CompanyMissions.Progress);
+        var decision = fromMemory.Next(saved, CompanyOfficer.Stock, false, CompanyOfficer.SealBonus(), CompanyMissions.SealRoom());
+        if (decision.Step != CompanyStep.Prepare) return false;
+        plan = fromMemory;
+        toPrepare = decision.Requests;
+        DebugLog.Write(Key, $"today's list from the last visit ({saved.Requests.Count} request(s)); preparing {toPrepare.Count} before visiting the officer");
+        phase = Phase.Prepare;
+        prepared = true;
+        preparation.Begin(toPrepare, startingGil);
+        Status = preparation.Status;
+        return true;
     }
 
     private void VisitOfficer()

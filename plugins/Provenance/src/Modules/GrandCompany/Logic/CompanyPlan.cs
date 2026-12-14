@@ -14,7 +14,7 @@ public sealed record CompanyDay(byte Company, DateTimeOffset Reset, IReadOnlyLis
         => company is >= 1 and <= 3 && company == Company && serverTime > 0
             && serverTime >= Reset.ToUnixTimeSeconds() - 86400 && serverTime < Reset.ToUnixTimeSeconds();
 
-    /// <summary>A saved list is a preview only. A run always starts from the live officer.</summary>
+    /// <summary>A saved list: the preview, and what a run prepares before its first visit. Hand-ins always check the live officer list.</summary>
     internal static CompanyDay? Recall(IReadOnlyDictionary<ulong, CompanyDay>? visits, ulong character,
         byte company, long serverTime)
     {
