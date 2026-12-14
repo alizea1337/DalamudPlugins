@@ -533,13 +533,14 @@ internal sealed unsafe class OwnNavigator : IDisposable
             hooks.Steer(order.Move, order.Heading, order.Pitch, order.Creep ? Trip.CreepInput : order.Lift ? 0f : 1f);
         }
         else if (!TickDrive()) Release();
-        if (!Press(order.Press) && order.Press == TripPress.Jump && driver.Trip is { } jumping)
+        if (!Press(order.Press) && driver.Trip is { } refusedTrip)
         {
-            if (jumping.Phase == TripPhase.TakeOff) jumping.TakeOffJumpRefused();
-            if (jumping.Phase == TripPhase.Crossing)
+            if (order.Press == TripPress.Mount) refusedTrip.MountRefused();
+            if (order.Press == TripPress.Jump && refusedTrip.Phase == TripPhase.TakeOff) refusedTrip.TakeOffJumpRefused();
+            if (order.Press == TripPress.Jump && refusedTrip.Phase == TripPhase.Crossing)
             {
                 hooks.Steer(false, 0, 0);
-                if (jumping.JumpRefused(Now).Rejected is { } refused) RejectCrossing(refused);
+                if (refusedTrip.JumpRefused(Now).Rejected is { } refused) RejectCrossing(refused);
             }
         }
         if (order.ResetIdle) MovedCharacterAt = DateTime.UtcNow;

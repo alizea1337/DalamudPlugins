@@ -224,10 +224,10 @@ public sealed class TripDriver
     }
 
     /// <summary>
-    /// This request's trip is at a link, its holder talked to or not yet: the take bounds that time itself (getting off the
-    /// mount, a refused talk), so standing there is no sign of being stuck.
+    /// Once the take owns the link it bounds its own waits, including a refused talk.
+    /// Until then Travel still checks for a moving target.
     /// </summary>
-    public bool AtLinkFor(ulong? request) => request.HasValue && request == requestNumber && trip is { Over: false, Phase: TripPhase.Link };
+    public bool AtLinkFor(ulong? request) => request == ActiveRequest && trip is { LinkUnderWay: true };
 
     public bool Pathfinding => trip is { Phase: TripPhase.Planning or TripPhase.Replanning };
 

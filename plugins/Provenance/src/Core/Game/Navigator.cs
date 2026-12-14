@@ -50,7 +50,7 @@ internal static class Navigator
     public static LinkEventState LinkEventFor(ulong? request)
         => request is { } id && own != null ? own.LinkEventFor(id) : LinkEventState.None;
 
-    /// <summary>The request's trip is at a link, its holder talked to or not yet (the take bounds that time itself).</summary>
+    /// <summary>The request's trip has handed over a link or boarded a pad.</summary>
     public static bool AtLinkFor(ulong? request) => request is { } id && own != null && own.AtLinkFor(id);
 
     /// <summary>True while a path is still being worked out: the character stands still meanwhile (a long flight can take several seconds).</summary>

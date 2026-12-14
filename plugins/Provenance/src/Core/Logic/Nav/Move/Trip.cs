@@ -206,6 +206,7 @@ public sealed partial class Trip
     private double planSince = double.NaN;
     private double deadline = double.MaxValue;
     private int tries;
+    private bool mountOrJumpPending;
     private double triedAt;
     private enum Hop { None, Pressed, Crouching, Airborne, FollowUpIssued }
     private Hop hop;
@@ -764,8 +765,8 @@ public sealed partial class Trip
         var started = Phase switch
         {
             TripPhase.Door => walkingThroughDoor,
-            TripPhase.Link => linkHandedAt >= phaseSince || OnPad(latest.From),
-            TripPhase.Mount or TripPhase.TakeOff => tries > 0,
+            TripPhase.Link => LinkUnderWay || OnPad(latest.From),
+            TripPhase.Mount or TripPhase.TakeOff => mountOrJumpPending,
             TripPhase.Land => true,
             _ => ClimbingRamp,
         };
@@ -1016,6 +1017,9 @@ public sealed partial class Trip
     /// <summary>When this Link phase last handed the link over (NaN, or before <c>phaseSince</c>: not in this phase).</summary>
     private double linkHandedAt = double.NaN;
 
+    internal bool LinkUnderWay => Phase == TripPhase.Link
+        && (linkHandedAt >= phaseSince || WaitingForTransfer || hasPrevious && OnPad(previous));
+
     /// <summary>At a link: off the mount first (bounded), then the game side is asked to take it, every frame until it says how it went.</summary>
     private TripOrder Linking(TripSense s)
     {
@@ -1043,6 +1047,9 @@ public sealed partial class Trip
         LinkHandedOver(s.Time);
         return new TripOrder(false, 0, 0, TripPress.None, false, link);
     }
+
+    // Keep the attempt in the retry budget. A refused press started no cast.
+    public void MountRefused() => mountOrJumpPending = false;
 
     private TripOrder Mounting(TripSense s)
     {
@@ -1079,7 +1086,11 @@ public sealed partial class Trip
     /// </summary>
     public void TakeOffJumpRefused()
     {
-        if (hop != Hop.FollowUpIssued) takeOffPlanned = false;
+        if (hop != Hop.FollowUpIssued)
+        {
+            takeOffPlanned = false;
+            mountOrJumpPending = false;
+        }
         hop = hop == Hop.FollowUpIssued ? Hop.Airborne : Hop.None;
     }
 
@@ -1465,6 +1476,7 @@ public sealed partial class Trip
         if (tries >= Tries) return null;
         if (s.Occupied) return TripPress.None;
         tries++;
+        mountOrJumpPending = press is TripPress.Mount or TripPress.Jump;
         triedAt = s.Time;
         return press;
     }
@@ -2348,6 +2360,7 @@ public sealed partial class Trip
         phaseSince = now;
         surfacingSince = null;
         tries = 0;
+        mountOrJumpPending = false;
         descentLow = float.NaN;
         hop = Hop.None;
         rampTurning = rampFaced = false;

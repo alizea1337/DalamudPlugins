@@ -747,6 +747,27 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void ARefusedActionDoesNotCommitTheFollowerToAnObsoleteFlight(bool snag, bool mounted)
+    {
+        var (driver, request, _) = WalkIntoPost(snag ? 222 : 0, mayFly: true);
+        if (snag) Assert.NotNull(driver.Tick(AtPost(5)).Plan);
+        var leg = new TripLeg(LegKind.Fly, [request.From, request.To + 5 * Vector3.UnitY]);
+        driver.Planned(new TripPlan([leg], !mounted, "", null), 5.1);
+        var here = AtPost(5.2).Character with { Mounted = mounted };
+        Assert.Equal(mounted ? TripPress.Jump : TripPress.Mount, driver.Tick(new NavWorld(here, 133)).Press);
+        if (mounted) driver.Trip!.TakeOffJumpRefused();
+        else driver.Trip!.MountRefused();
+        var latest = request with { To = request.To + 4 * Vector3.UnitX, Mounted = mounted };
+        var change = driver.Go(latest, 133, 5.3, character: 1, continuing: driver.ActiveRequest);
+        Assert.NotNull(change.Plan);
+        Assert.Equal(TripPress.None, driver.Tick(new NavWorld(here with { Time = 10.4 }, 133)).Press);
+    }
+
+    [Theory]
     [InlineData(TripPhase.Door, false)]
     [InlineData(TripPhase.Crossing, false)]
     [InlineData(TripPhase.Link, false)]
@@ -773,11 +794,14 @@ public class NavWalkShortcutTests
         };
         driver.Planned(new TripPlan([part], phase == TripPhase.Mount, "", null), 5.1);
         Assert.Equal(phase, trip.Phase);
+        // Travel still needs to read a moving target until it hands the link to the game.
+        Assert.False(driver.AtLinkFor(driver.ActiveRequest));
         if (started)
         {
             if (phase == TripPhase.Link) Assert.Same(link, Step(5.2, entry).Take);
             else Assert.True(Step(5.2, request.From).Move);
             if (phase == TripPhase.Crossing) Assert.Equal(TripPress.Jump, Step(5.44, entry).Press);
+            Assert.Equal(phase == TripPhase.Link, driver.AtLinkFor(driver.ActiveRequest));
         }
         var latest = request with { To = request.To + 4 * Vector3.UnitX };
         var change = driver.Go(latest, 133, 5.5, character: 1, continuing: driver.ActiveRequest);
