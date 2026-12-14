@@ -829,6 +829,7 @@ internal sealed unsafe partial class Travel
     /// <param name="openSpot">The walk heads for the open spot outside a building.</param>
     /// <param name="rideFollows">Travel mounts up straight after this walk (a walk out of a building): no Sprint on it.</param>
     /// <param name="rise">How far above or below the destination the walk counts as there (<see cref="WalkRise"/>); 0: the navigator's usual.</param>
+    /// <param name="continuing">The walk's active request when following the same moving target.</param>
     private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null,
         RouteFloor floor = RouteFloor.Exact, bool followTarget = false, bool variedEnd = false, bool openSpot = false, bool rideFollows = false,
         float rise = 0f, ulong? continuing = null)
@@ -911,7 +912,8 @@ internal sealed unsafe partial class Travel
         // paths up or round).
         float? arrivalRise = KeepMount ? null : seen.HasValue ? maxRise : Math.Max(SpotRise, range);
         // Provenance's own navigation lands its flight itself: nothing below cuts in while it does (see OwnTripLanding).
-        var ownLanding = OwnTripLanding;
+        var transferring = walkLeg.Owns(active) && Navigator.TransferUnderWay;
+        var ownLanding = OwnTripLanding || transferring;
         // A trip that lands on the target itself (a plank, an awning) ended still in the air: none of the landings below (getting off
         // here, coming down on a floor nearby) would put the character on it, only on the ground beside it.
         if (landOnGoal && walkingTo != null && !Navigator.Busy && Services.Condition[ConditionFlag.InFlight])
@@ -997,7 +999,8 @@ internal sealed unsafe partial class Travel
         }
 
         // Indoors and under roofs: out of a building on foot first; walk in when close to the target.
-        if (Indoors(me, target)) return;
+        // A new roof can change the approach, but a dismount must wait for the landing.
+        if (!transferring && Indoors(me, target)) return;
 
         // Let the planner choose when to mount. If flight is unconfirmed, check again mounted before
         // asking for a long route. Story zones can allow flight without an aether current set.

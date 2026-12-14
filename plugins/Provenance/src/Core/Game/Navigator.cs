@@ -62,6 +62,7 @@ internal static class Navigator
 
     /// <summary>The trip is bringing the character down: a flight that lands lies ahead or is under way (<see cref="Trip.Landing"/>).</summary>
     public static bool Landing => own?.Landing ?? false;
+    public static bool TransferUnderWay => own?.TransferUnderWay ?? false;
 
     /// <summary>
     /// The trip is walking to the varied spot it ends at, inside its caller's range (<see cref="Trip.ToEndSpot"/>): the caller lets
@@ -97,6 +98,7 @@ internal static class Navigator
     /// <param name="rideFollows">The caller mounts up straight after this walk: Sprint isn't pressed on it (<see cref="TripRequest.RideFollows"/>).</param>
     /// <param name="rise">How far above or below the destination the trip counts as there (<see cref="TripRequest.Rise"/>); 0: the usual.</param>
     /// <param name="landOnGoal">A flight lands on the destination itself (<see cref="TripRequest.LandOnGoal"/>).</param>
+    /// <param name="continuing">The active request when Travel follows the same moving target.</param>
     public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
         float rise = 0, bool landOnGoal = false, ulong? continuing = null)

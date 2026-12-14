@@ -761,21 +761,22 @@ public sealed partial class Trip
 
     internal bool WaitingAtOldEntrance => unfinishedRetarget.HasValue && !WaitingForTransfer && CanWaitAtEntrance;
 
+    // Travel must not dismount under a roof while a crossing is in progress.
+    // Entering a phase alone does not mean the first action has happened yet.
+    internal bool TransferUnderWay => WaitingForTransfer || LeavingLedge || awaitFeet || Phase switch
+    {
+        TripPhase.Door => walkingThroughDoor,
+        TripPhase.Link => LinkUnderWay,
+        TripPhase.Mount or TripPhase.TakeOff => mountOrJumpPending,
+        TripPhase.Land => true,
+        _ => ClimbingRamp,
+    };
+
     // Finish an action already under way before planning
     // from the exit for the latest destination.
     internal bool DeferUntilTransferEnds(TripRequest latest)
     {
-        // Entering a phase does not mean the first action has happened yet.
-        // A jump already leaving a ledge is handled by DeferForLanding.
-        var started = Phase switch
-        {
-            TripPhase.Door => walkingThroughDoor,
-            TripPhase.Link => LinkUnderWay || OnPad(latest.From),
-            TripPhase.Mount or TripPhase.TakeOff => mountOrJumpPending,
-            TripPhase.Land => true,
-            _ => ClimbingRamp,
-        };
-        if (!WaitingForTransfer && !started) return false;
+        if (!TransferUnderWay && !(Phase == TripPhase.Link && OnPad(latest.From))) return false;
         UpdatePlanningRequest(latest);
         WaitingForTransfer = true;
         return true;
@@ -1070,6 +1071,11 @@ public sealed partial class Trip
             return TripOrder.Still();
         }
         if (s.InCombat && StartOnFoot(s.Time)) return TripOrder.Still();
+        if (WaitingForTransfer && s.Time - triedAt >= MountTry)
+        {
+            if (!StartOnFoot(s.Time)) ReplanAfterTransfer(s.Time);
+            return TripOrder.Still();
+        }
         var press = Try(s, MountTry, TripPress.Mount);
         if (press == null)
         {
@@ -1142,6 +1148,9 @@ public sealed partial class Trip
         if (ramp != null && tries == 0 && ramp.Spot > 0 && !AtTakeOffSpot(s.Position, ramp)) return OnTheRamp(s, ramp, TripPress.None, moving: true);
         // The Auto hint brings the next ground attempt forward. Give the last hop its full time to take off.
         var interval = s.ManualTakeOff == false && tries < Tries ? SecondJump : TakeOffTry;
+        // A second press in the same hop is fine. A new ground attempt needs the new route.
+        if (s.MoveState == 0 && s.Time - triedAt >= interval && ReplanAfterTransfer(s.Time))
+            return TripOrder.Still();
         var press = Try(s with { Busy = s.Busy || s.MoveState != 0 }, interval, TripPress.Jump);
         if (press == null)
         {

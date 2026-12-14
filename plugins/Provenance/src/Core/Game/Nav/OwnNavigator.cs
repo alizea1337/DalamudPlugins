@@ -185,6 +185,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
     public Vector3? ResolvedFloor => driver.Trip is { Over: false, Request: { FloorHint: not null } request } ? request.To : null;
 
     public bool Landing => driver.Trip is { Landing: true };
+    public bool TransferUnderWay => driver.Trip is { Over: false, TransferUnderWay: true };
 
     public bool ToEndSpot => driver.Trip is { ToEndSpot: true };
 
@@ -269,6 +270,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <param name="rideFollows">The caller mounts up straight after this walk (<see cref="TripRequest.RideFollows"/>).</param>
     /// <param name="rise">How far above or below the goal counts as there (<see cref="TripRequest.Rise"/>); 0: the usual.</param>
     /// <param name="landOnGoal">A flight lands on the goal itself (<see cref="TripRequest.LandOnGoal"/>).</param>
+    /// <param name="continuing">The active request when Travel follows the same moving target.</param>
     public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, bool preciseEnd = false,
         RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
         float rise = 0, bool landOnGoal = false, ulong? continuing = null)

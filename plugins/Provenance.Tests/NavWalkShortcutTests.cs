@@ -356,8 +356,8 @@ public class NavWalkShortcutTests
         driver.Planned(new TripPlan([walk], true, "", null), 5.1);
         Assert.Equal(TripPress.Mount, driver.Tick(AtPost(5.2)).Press);
         var latest = FollowDuringTransfer(driver, request, TripPhase.Mount);
-        if (!combat) Assert.Equal(TripPress.Mount, driver.Tick(AtPost(10.3)).Press);
-        var now = combat ? 6.5 : 15.4;
+        // A failed cast can retry for the same goal. For a changed goal plan the walk first.
+        var now = combat ? 6.5 : 10.3;
         var feet = AtPost(now).Character with { InCombat = combat };
         Assert.Equal(TripPress.None, driver.Tick(new NavWorld(feet, 133)).Press);
         var next = driver.Tick(new NavWorld(feet with { Time = now + .1 }, 133)).Plan!;
@@ -809,6 +809,33 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void ANewGoalKeepsTheSameHopButDoesNotStartAnotherOnTheGround(bool manual, bool inHop)
+    {
+        var (driver, request, _) = WalkIntoPost(0, mayFly: true);
+        var leg = new TripLeg(LegKind.Fly, [request.From, request.To + 5 * Vector3.UnitY]);
+        driver.Planned(new TripPlan([leg], false, "", null), 5.1);
+        var here = AtPost(5.2).Character with { Mounted = true, ManualTakeOff = manual };
+        Assert.Equal(TripPress.Jump, driver.Tick(new NavWorld(here, 133)).Press);
+        var latest = request with { To = request.To + 4 * Vector3.UnitX, Mounted = true };
+        Assert.Null(driver.Go(latest, 133, 5.3, character: 1, continuing: driver.ActiveRequest).Plan);
+        if (inHop)
+        {
+            var up = here with { Time = 5.45, MoveState = 3, Position = here.Position + Vector3.UnitY };
+            Assert.Equal(TripPress.Jump, driver.Tick(new NavWorld(up, 133)).Press);
+        }
+        var retry = here with { Time = manual ? 8.3 : 6.5 };
+        var change = driver.Tick(new NavWorld(retry, 133));
+        Assert.Equal(TripPress.None, change.Press);
+        var plan = change.Plan ?? driver.Tick(new NavWorld(retry with { Time = retry.Time + .1 }, 133)).Plan;
+        Assert.NotNull(plan);
+        Assert.Equal(latest.To, plan.To);
+        Assert.False(plan.Flying);
+    }
+
+    [Theory]
     [InlineData(TripPhase.Door, false)]
     [InlineData(TripPhase.Crossing, false)]
     [InlineData(TripPhase.Link, false)]
@@ -845,6 +872,8 @@ public class NavWalkShortcutTests
             Assert.Equal(phase == TripPhase.Link, driver.AtLinkFor(driver.ActiveRequest));
         }
         var latest = request with { To = request.To + 4 * Vector3.UnitX };
+        // A target entering a building must not start a dismount during a crossing.
+        Assert.Equal(started, trip.TransferUnderWay);
         var change = driver.Go(latest, 133, 5.5, character: 1, continuing: driver.ActiveRequest);
         if (!started)
         {
@@ -865,6 +894,7 @@ public class NavWalkShortcutTests
             Step(6, exit);
         }
         var plan = Step(6.1, exit).Plan!;
+        Assert.False(trip.TransferUnderWay);
         Assert.Equal(exit, plan.From);
         Assert.Equal(latest.To, plan.To);
         Assert.False(trip.Variation.SkipShortcuts);
