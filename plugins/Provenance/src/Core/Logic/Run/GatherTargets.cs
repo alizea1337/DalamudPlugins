@@ -6,12 +6,8 @@ using Provenance.Core.Logic.Planning;
 
 namespace Provenance.Core.Logic.Run;
 
-/// <summary>One entry of the gathering list handed to GatherBuddy Reborn.</summary>
-/// <param name="Target">
-/// How many GatherBuddy Reborn should keep gathering until the main bags hold: what the bags hold now
-/// plus what the order still needs. GatherBuddy Reborn counts only the main bags, so anything taken
-/// from the saddlebag is already part of <paramref name="Remaining"/>.
-/// </param>
+/// <summary>One gathering goal, measured in the same units at dispatch and throughout the run.</summary>
+/// <param name="Target">What the bags hold at dispatch plus the amount still needed.</param>
 public readonly record struct GatherTarget(uint ItemId, Supply Supply, int Remaining, uint Target)
 {
     /// <summary>Included in the displayed order quantity, but already gathered before this run.</summary>
@@ -22,6 +18,23 @@ public readonly record struct GatherTarget(uint ItemId, Supply Supply, int Remai
 public readonly record struct GatherProgress(int Got, int Total, int KindsDone, int Kinds)
 {
     public float Fraction => Total > 0 ? Got / (float)Total : 1f;
+}
+
+/// <summary>One gathering stage. A confirmed craft moves ingredients from the bags into the used count.
+/// A recipe that can use either quality must count both from the start.</summary>
+internal sealed class GatherStock(Func<uint, int> gathered, Func<uint, int>? highQuality = null)
+{
+    private readonly Dictionary<uint, int> used = new();
+
+    public int Used(uint itemId) => used.GetValueOrDefault(itemId);
+    public int Counted(uint itemId) => gathered(itemId) + (highQuality?.Invoke(itemId) ?? 0) + Used(itemId);
+
+    public void Crafted(RecipeInfo recipe, IReadOnlyList<GatherTarget> targets)
+    {
+        foreach (var ing in recipe.Ingredients)
+            if (targets.Any(t => t.ItemId == ing.ItemId))
+                used[ing.ItemId] = Used(ing.ItemId) + ing.Amount;
+    }
 }
 
 public static class GatherTargets

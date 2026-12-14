@@ -33,7 +33,7 @@ internal sealed partial class RunEngine
             ? Core.Logic.Scrips.ScripPool.Left(pool, t.ItemId, ScripBags, ScripFreeSlots, core.Config.Security.MinFreeSlots, id => Gather.Unreachable.Contains(id) || Fish.Unreachable.Contains(id))
             : timedOrderGathering?.Left(t, CountedAsGathered) ?? GatherTargets.Left(t, CountedAsGathered);
 
-    private int CountedAsGathered(uint itemId) => BagNq(itemId) + consumed.GetValueOrDefault(itemId);
+    private int CountedAsGathered(uint itemId) => gathered.Counted(itemId);
 
     private void ObserveTimedSlot(uint? item)
     {
@@ -103,7 +103,7 @@ internal sealed partial class RunEngine
         => Targets.Where(t => !Items.IsCrystal(t.ItemId) && t.Supply != Supply.Reduce && (Settings.DiscardTimedExtras || !Windowed(t)))
             .Select(t =>
             {
-                var keep = Math.Max(0, (int)t.Target - consumed.GetValueOrDefault(t.ItemId));
+                var keep = Math.Max(0, (int)t.Target - gathered.Used(t.ItemId));
                 if (timedOrderGathering?.ExtraGathered(t) is { } extra)
                     keep = Math.Max(keep, BagNq(t.ItemId) - extra);
                 return (t.ItemId, keep);

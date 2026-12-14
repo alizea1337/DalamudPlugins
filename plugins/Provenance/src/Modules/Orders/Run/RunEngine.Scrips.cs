@@ -426,7 +426,6 @@ internal sealed partial class RunEngine
     /// <summary>Clears what one plan's stages left behind before the next plan starts.</summary>
     private void ResetForNextPlan()
     {
-        consumed.Clear();
         extrasCrafted = false;
         scripYieldForRoom = false;
         craftingBetween = false;

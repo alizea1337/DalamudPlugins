@@ -191,9 +191,6 @@ internal sealed partial class RunEngine
     /// <summary>Remembers gathered materials a craft used, so they still count as gathered.</summary>
     private void OnCrafted(RecipeInfo recipe)
     {
-        if (Stage != RunStage.Gather) return;
-        foreach (var ing in recipe.Ingredients)
-            if (Targets.Any(t => t.ItemId == ing.ItemId))
-                consumed[ing.ItemId] = consumed.GetValueOrDefault(ing.ItemId) + ing.Amount;
+        if (Stage == RunStage.Gather) gathered.Crafted(recipe, Targets);
     }
 }

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
 using Xunit;
 using static Provenance.Tests.FakeCatalog;
 
@@ -46,6 +47,32 @@ public sealed class ExactRecipePlanTests
     }
 
     private const uint Gorget = 600;
+
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(1, 1)]
+    [InlineData(2, 0)]
+    public void Using_shared_ore_during_a_wait_does_not_reduce_what_is_still_to_gather(int nq, int hq)
+    {
+        var catalog = new FakeCatalog();
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ore, 3));
+        var bags = new Dictionary<uint, int> { [Ore] = nq + hq, [FireShard] = 1 };
+        var plan = Planner.CraftEachOnce([ingot, gorget], catalog, bags, new PlannerOptions());
+        var stock = new GatherStock(_ => nq, _ => hq);
+        var target = Assert.Single(GatherTargets.Build(plan, stock.Counted));
+        Assert.Equal(3, target.Remaining);
+        Assert.Equal(3, GatherTargets.Left(target, stock.Counted));
+
+        // The ingot used both pieces of ore. Only the gorget is left.
+        nq = hq = 0;
+        stock.Crafted(ingot, [target]);
+        Assert.Equal(3, GatherTargets.Left(target, stock.Counted));
+        nq = 2;
+        Assert.Equal(1, GatherTargets.Left(target, stock.Counted));
+        nq++;
+        Assert.Equal(0, GatherTargets.Left(target, stock.Counted));
+    }
 
     [Fact]
     public void Two_log_recipes_that_need_the_same_ore_gather_it_in_one_amount()

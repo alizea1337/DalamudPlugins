@@ -91,7 +91,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private readonly List<RunLogEntry> log = new();
     private readonly Queue<uint> toLearn = new();
     /// <summary>Gathered materials used up by crafting during the run; they count as gathered.</summary>
-    private readonly Dictionary<uint, int> consumed = new();
+    private GatherStock gathered = new(BagNq);
 
     private DateTime nextCheck = DateTime.MinValue;
     private bool pausedForDuty;
@@ -352,7 +352,6 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
         if (!queued) log.Clear();
         FailedItems = [];
-        consumed.Clear();
         knockedOut = false;
         pausedForDuty = false;
         pendingStop = null;

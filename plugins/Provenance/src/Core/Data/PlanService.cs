@@ -70,6 +70,7 @@ internal sealed class PlanService : IDisposable
     private readonly Logic.Orders.Order? temporaryOrder;
     /// <summary>The recipes this production plan crafts once each (one, or a batch of crafting-log entries).</summary>
     private IReadOnlyList<RecipeInfo>? exactRecipes;
+    public bool IsLogBatch { get; private set; }
     private int exactQuality;
     private Dictionary<uint, int> owned = new();
     /// <summary>The high-quality part of <see cref="owned"/> (bags and saddlebag).</summary>
@@ -120,12 +121,13 @@ internal sealed class PlanService : IDisposable
         => Prepare([recipe], Catalog!.ItemName(recipe.ItemId), minimumQuality);
 
     /// <summary>One synthesis of each recipe (crafting-log entries planned together); two recipes for one item throw.</summary>
-    public void PrepareRecipes(IReadOnlyList<RecipeInfo> recipes, string name) => Prepare(recipes, name, 0);
+    public void PrepareRecipes(IReadOnlyList<RecipeInfo> recipes, string name) => Prepare(recipes, name, 0, logBatch: true);
 
-    private void Prepare(IReadOnlyList<RecipeInfo> recipes, string name, int minimumQuality)
+    private void Prepare(IReadOnlyList<RecipeInfo> recipes, string name, int minimumQuality, bool logBatch = false)
     {
         if (temporaryOrder == null) throw new InvalidOperationException("Recipe production needs its own plan.");
         exactRecipes = recipes.ToList();
+        IsLogBatch = logBatch;
         exactQuality = Math.Max(0, minimumQuality);
         temporaryOrder.Name = name;
         temporaryOrder.Lines.Clear();
