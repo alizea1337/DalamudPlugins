@@ -68,6 +68,7 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>Debug only, idle until typed: <c>/prov nav probe</c> and <c>/prov nav jumplog</c> (stage 4's measurements).</summary>
     private readonly Core.Game.Nav.NavProbe probe = new();
     private readonly Core.Game.Nav.JumpLog jumpLog = new();
+    private readonly Core.Game.Nav.MoveProbe moveProbe = new();
     private readonly Core.Game.Nav.NavSoak soak = new();
     private bool overlayFailed;
 
@@ -425,6 +426,7 @@ public sealed class Plugin : IDalamudPlugin
         var what = words.Length > 1 ? words[1] : "";
         if (verb == "probe") { probe.Command(what); return; }
         if (verb == "jumplog") { jumpLog.Toggle(); return; }
+        if (verb == "move") { moveProbe.Command(what); return; }
         if (verb == "soak") { SoakCommand(words.Skip(1).ToArray()); return; }
         if (verb == "exact") { ExactCommand(what); return; }
         if (verb != "go" || what is not ("flag" or "target"))
@@ -534,6 +536,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             probe.Tick();
             jumpLog.Tick();
+            moveProbe.Tick();
             soak.Tick();
         }
         catch (Exception e)
@@ -541,6 +544,7 @@ public sealed class Plugin : IDalamudPlugin
             Services.Log.Error(e, "Navigation probe failed");
             probe.Command("stop");
             if (jumpLog.On) jumpLog.Toggle();
+            moveProbe.Command("stop");
             soak.Abort("a fault (the log has it)");
         }
     }
