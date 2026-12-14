@@ -183,7 +183,28 @@ public sealed class HuntingLogTests
         Assert.False(area.CanEngage(0, 100, territory, level, true));
     }
 
+    [Fact]
+    public void The_arbor_buzzard_needs_a_floor_above_the_water_only_in_Western_La_Noscea()
+    {
+        using var json = ShippedPlaces();
+        var pins = json.RootElement.GetProperty("13").EnumerateArray().ToArray();
+        Assert.Equal(3, pins.Length);
+        var western = Assert.Single(pins, p => p.GetProperty("Territory").GetUInt32() == 138);
+        Assert.Equal(3.3f, western.GetProperty("Height").GetSingle());
+        Assert.All(pins.Where(p => p.GetProperty("Territory").GetUInt32() != 138),
+            p => Assert.False(p.TryGetProperty("Height", out _)));
+    }
+
     [Theory]
+    [InlineData(404, 134, 162, -59.9f, -124.9f, 26.7f)]
+    [InlineData(117, 135, 166, 64.9f, 729.3f, 57f)]
+    [InlineData(399, 135, 166, 84.9f, 714.3f, 56f)]
+    [InlineData(409, 135, 166, -10f, 704.3f, 42.4f)]
+    [InlineData(394, 138, 170, 524.5f, 299.7f, 25f)]
+    [InlineData(400, 138, 170, 749.3f, 359.6f, 50.1f)]
+    [InlineData(410, 138, 170, 619.4f, 379.6f, 26.2f)]
+    [InlineData(420, 138, 170, 614.4f, 309.7f, 43f)]
+    [InlineData(380, 139, 174, -379.6f, 30f, 38.8f)]
     [InlineData(217, 140, 245, -279.7f, -714.3f, 15.3f)]
     [InlineData(227, 140, 245, -369.6f, -624.4f, 17.7f)]
     [InlineData(278, 140, 245, -389.6f, -584.4f, 24.4f)]
@@ -191,9 +212,13 @@ public sealed class HuntingLogTests
     [InlineData(309, 140, 245, -424.6f, -479.5f, 23.6f)]
     [InlineData(635, 140, 245, -219.8f, -304.7f, 15f)]
     [InlineData(636, 140, 245, -284.7f, -294.7f, 15f)]
+    [InlineData(292, 141, 249, 50f, -79.9f, 29.5f)]
     [InlineData(272, 145, 252, 69.9f, 20f, -4.7f)]
     [InlineData(275, 145, 253, 399.6f, 254.8f, -20.9f)]
     [InlineData(301, 145, 252, 20f, -50f, 2.2f)]
+    [InlineData(634, 145, 253, 479.5f, 264.7f, -6.7f)]
+    [InlineData(10, 148, 70, -174.8f, -124.9f, 4f)]
+    [InlineData(131, 148, 72, -524.5f, -224.8f, 23f)]
     [InlineData(45, 153, 80, 144.9f, 174.8f, 31.3f)]
     [InlineData(112, 153, 82, 364.6f, 74.9f, -3.8f)]
     [InlineData(658, 155, 381, 464.5f, -309.7f, 249.5f)]
