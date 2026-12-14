@@ -90,6 +90,7 @@ internal sealed unsafe class Shopper
         stops.Clear();
         stops.AddRange(purchases.Where(p => p.Amount > 0).GroupBy(p => p.Offer.NpcId));
         stopIndex = 0;
+        equipTickedAt = null;
         Failure = null;
         FailedItems = [];
         IsPaused = false;
@@ -318,14 +319,14 @@ internal sealed unsafe class Shopper
         var window = Interact.Ready("SelectYesno");
         if (window == null || !Logic.Text.QuestionShape.AnyFits(Questions.Prompt(), CannotEquipQuestion.Value))
         {
-            equipTicked = false;
+            equipTickedAt = null;
             return false;
         }
         if (Scene.Busy) { Wait(0.3); return true; }
-        if (!equipTicked)
+        // A tick older than a purchase may take belongs to a warning closed some other way (No, or the purchase timed out).
+        if (equipTickedAt is not { } tickedAt || DateTime.UtcNow - tickedAt > EquipTickLasts)
         {
             // Once per window: a second click would untick the box.
-            equipTicked = true;
             equipTickedAt = DateTime.UtcNow;
             DebugLog.Write("shop", Interact.TickConfirm(window) ? "can't-equip question: box ticked" : "can't-equip question: no box to tick");
             Wait(0.3);
@@ -334,19 +335,21 @@ internal sealed unsafe class Shopper
         // The game enables the Yes button once the box is ticked. If it hasn't after a moment, the button is pressed as
         // ECommons presses one (enabled, then clicked): the box only gates the button on this side, and this question is
         // the shop's own for the purchase under way. The purchase's own time limit (12 s) ends it all.
-        var forced = DateTime.UtcNow - equipTickedAt > TimeSpan.FromSeconds(1.5);
+        var forced = DateTime.UtcNow - tickedAt > TimeSpan.FromSeconds(1.5);
         if (forced ? Interact.Yes(window) : QuestSteps.Yes())
         {
             DebugLog.Write("shop", forced ? "can't-equip question: Yes pressed (its button was still greyed out)" : "can't-equip question: Yes pressed");
-            equipTicked = false;
+            equipTickedAt = null;
             Wait(0.5);
         }
         else Wait(0.3);
         return true;
     }
 
-    private bool equipTicked;
-    private DateTime equipTickedAt;
+    /// <summary>When the can't-equip warning's box was ticked (null: not yet for the warning up now).</summary>
+    private DateTime? equipTickedAt;
+    /// <summary>A purchase's own time limit: a tick older than this belongs to an earlier warning.</summary>
+    private static readonly TimeSpan EquipTickLasts = TimeSpan.FromSeconds(12);
 
     private void Buy()
     {
