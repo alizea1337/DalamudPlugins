@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Talking to NPCs**\n\n- When the game says you are \"unable to do that from this location\" although the NPC is in reach, Provenance clicks once more before stepping round (NPCs and aetherytes only, never gathering points). It steps to open floor that can see the NPC, such as a stall's open corner, never onto a counter.\n- No teleport or gearset change while a shop or a conversation is still closing; this ended in \"Unable to execute command while occupied\" after buying. A teleport within the zone waits a few seconds for it instead of walking the whole way.\n\n**Walking and flying**\n\n- Walks no longer curve round the far side of a pillar when the straight way past it is clear (the personnel officer in Ul'dah).\n- Flights glide over a tight weave (between two lamp posts at Costa del Sol) instead of stopping to turn.\n- Walking out from under a roof to a target whose height isn't known yet heads for the floor near it.\n- Following an NPC that moves is steadier: lifts, pads and walk-offs already under way are finished, a ride waits for the new route, and only a target that really moved counts as being followed.\n\n**Grand Company**\n\n- With today's supply list saved from an earlier visit, a run prepares the missing items first and visits the officer once to hand them in. If your company seals changed since (a hand-in made by hand, for example), it reads the officer's list first.\n- Stop ends the run at once unless a craft, catch or fight is under way.\n\n**Buying**\n\n- The shop's \"unable to equip\" warning has its box ticked and is confirmed.\n- Vendors that only stand during seasonal events are no longer chosen.\n\n**Logbook**\n\n- A batch that runs short of a shared material keeps the entries it can still make and leaves out only those that need the missing item, with the reason.\n- The items in your bags when a batch starts stay untouched for the whole batch. Items delivered by your retainers are counted as they arrive, and a short delivery is settled within the same batch.\n- After the retainer visit the batch waits a few seconds for your bags to load instead of stopping.\n\n**Guilds**\n\n- Missing crafting and gathering classes can be unlocked from the Character page: Provenance travels to each guild and plays the class quest, answering its questions.\r\n",
+    "Changelog": "**Hunting Log**\n\n- More targets can be hunted: missing area levels for all nine classes and the three Grand Companies are filled in, and monsters seen only in FATEs are no longer mistaken for ordinary spawns.\n- Other monsters that attack you or your chocobo are fought off first, between entries and on the way too, then the trip carries on where it stopped.\n- If a monster is still attacking when the hunt gives up on it, the run stops for you to take over instead of moving to the next target.\n- Stuns, sleep and petrification are waited out; the fight carries on with the same target and the short time limits pause meanwhile. A knock-out ends the run.\n- Walks to a monster reach the right floor in caves, mines and on cliffs, and stay clear of water and ledges.\n- When a target is out of range or sight, the hunter closes in instead of standing still.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.47.0.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.47.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.47.0/latest.zip",
+    "AssemblyVersion": "0.48.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.48.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.48.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1797265397
+    "LastUpdate": 1797268641
   }
 ]
