@@ -651,7 +651,6 @@ public sealed partial class Trip
         }
         mapChangedDuringTransfer = false;
         replanOnLanding = false;
-        if (ledgeTaken is { WalkOff: true }) LedgeOutcome("a new way was worked out before it came down");
         if (plan.Failure != null)
         {
             if (unfinishedRetarget.HasValue && plan.Retryable && Phase is not (TripPhase.Planning or TripPhase.Replanning))
@@ -758,7 +757,7 @@ public sealed partial class Trip
         && (Vector3.Distance(here, legs[leg + 1].Link!.From) <= PadApproach || OnPad(here));
 
     internal bool CanWaitAtEntrance => Phase is TripPhase.Door or TripPhase.Mount or TripPhase.TakeOff or TripPhase.Crossing or TripPhase.Link
-        || ApproachingPad;
+        || ApproachingPad || Phase == TripPhase.Walk && legs[leg].Drop >= 0 && walkOffTaken != (Ways, leg);
 
     internal bool WaitingAtOldEntrance => unfinishedRetarget.HasValue && !WaitingForTransfer && CanWaitAtEntrance;
 
@@ -1527,7 +1526,12 @@ public sealed partial class Trip
                 return PlanFromLaunch(s, false);
             if (f.Arrived) return PlanFromLaunch(s, Vector3.Distance(s.Position, f.End) <= 1);
         }
-        if (!f.Flying) WatchWalkOff(s, f);
+        if (!f.Flying)
+        {
+            var falling = LeavingLedge;
+            WatchWalkOff(s, f);
+            if (falling && !LeavingLedge && ReplanFromLedge(s.Time)) return TripOrder.Still();
+        }
         if (f.OvershotStandingPosition)
         {
             Fail(L("Moved past the standing position."));

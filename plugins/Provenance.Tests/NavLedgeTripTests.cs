@@ -365,6 +365,46 @@ public class NavLedgeTripTests
         Assert.Contains("missed: Came down away from the landing spot", line);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_target_moving_at_a_walk_off_changes_course_before_the_edge_or_after_landing(bool leftEdge)
+    {
+        var edge = new Vector3(0, 0, 10);
+        var below = new Vector3(0, -2, 11.5f);
+        var goal = new Vector3(0, -2, 20);
+        var request = new TripRequest(Vector3.Zero, goal, 1, false, true, false, false, false);
+        var driver = new TripDriver();
+        driver.Go(request, 133, 0);
+        var trip = driver.Trip!;
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, edge, below, goal], Drop: 1)], false, "", null), 0);
+        for (var i = 0; i <= 19; i++)
+            Assert.True(Step(i / 12d, i * .5f * Vector3.UnitZ).Move);
+        var latest = request with { From = edge - .5f * Vector3.UnitZ, To = goal + 4 * Vector3.UnitX };
+        if (!leftEdge)
+        {
+            Assert.NotNull(driver.Go(latest, 133, 1.6).Plan);
+            trip.ReleaseQuery(1.6);
+            Assert.False(Step(1.65, latest.From).Move);
+            Assert.Equal(TripPhase.Replanning, trip.Phase);
+            return;
+        }
+
+        var falling = edge + new Vector3(0, -.5f, .5f);
+        Step(1.66, edge);
+        Step(1.75, falling);
+        Assert.Null(driver.Go(latest with { From = falling }, 133, 1.76, continuing: driver.ActiveRequest).Plan);
+        Assert.Same(trip, driver.Trip);
+        Assert.Null(Step(1.8, falling + new Vector3(0, -.5f, .4f)).Plan);
+        var plan = Step(1.9, below).Plan ?? Step(2, below).Plan;
+        Assert.NotNull(plan);
+        Assert.Equal(below, plan.From);
+        Assert.Equal(latest.To, plan.To);
+        Assert.Null(Step(2.1, below).Plan);
+
+        DriverOrder Step(double time, Vector3 at) => driver.Tick(new NavWorld(Feet(time, at), 133));
+    }
+
     [Fact]
     public void A_walk_off_logs_when_the_walk_passes_its_edge_and_comes_down_on_its_floor()
     {

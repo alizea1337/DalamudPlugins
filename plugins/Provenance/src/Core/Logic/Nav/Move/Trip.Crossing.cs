@@ -23,7 +23,8 @@ public sealed partial class Trip
     private const double FeetLimit = 3;
     private const int MostMissedCrossings = 3;
 
-    private bool LeavingLedge => Phase == TripPhase.Crossing && crossing is CrossingStage.Leaving or CrossingStage.Airborne;
+    private bool LeavingLedge => Phase == TripPhase.Crossing && crossing is CrossingStage.Leaving or CrossingStage.Airborne
+        || ledgeTaken is { WalkOff: true };
     private bool FlyingToLanding => Phase is TripPhase.TakeOff or TripPhase.Cruise or TripPhase.Land
                                    && legs[leg] is { Kind: LegKind.Fly, Land: true };
 
@@ -34,6 +35,14 @@ public sealed partial class Trip
         request = next;
         finalArrive = Arrival(next.Range);
         replanOnLanding = true;
+        return true;
+    }
+
+    private bool ReplanFromLedge(double now)
+    {
+        if (mapChangedDuringTransfer) ReplanAfterMapChange(now);
+        else if (replanOnLanding) Enter(TripPhase.Replanning, now);
+        else return false;
         return true;
     }
 
@@ -83,12 +92,7 @@ public sealed partial class Trip
                     return MissedCrossing(link, s.Time, L($"Came down away from the landing spot at {NavText.Where(link.To)}."));
                 DownFromLedge(link, s.Time);
                 LedgeOutcome(mapChangedDuringTransfer || replanOnLanding ? "landed on the planned floor, then a new way from there" : "landed on the planned floor");
-                if (mapChangedDuringTransfer) ReplanAfterMapChange(s.Time);
-                else if (replanOnLanding)
-                {
-                    Enter(TripPhase.Replanning, s.Time);
-                }
-                else NextLeg(s.Time);
+                if (!ReplanFromLedge(s.Time)) NextLeg(s.Time);
                 return TripOrder.Still();
             }
             if (crossing == CrossingStage.Leaving && s.Time - triedAt > LeaveLimit)
