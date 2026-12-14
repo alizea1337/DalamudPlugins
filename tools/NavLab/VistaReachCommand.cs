@@ -29,6 +29,7 @@ public sealed class VistaReachCommand : ICommand
     {
         GroundBench.Pin(args);
         if (args.Length == 0) throw new BenchException(Help.Split('\n')[0]);
+        AimInside = args.Contains("--aim-inside");
         var only = Value(args, "--only")?.Split(',').Select(s => uint.Parse(s, CultureInfo.InvariantCulture)).ToHashSet();
         var levels = bench.Game.GetExcelSheet<Level>()!;
         var zones = bench.Game.GetExcelSheet<TerritoryType>()!;
@@ -124,14 +125,23 @@ public sealed class VistaReachCommand : ICommand
         var request = new TripRequest(from, level, TripRange, mayFly, mayMount, Mounted: false, Flying: false, Diving: false) { Floor = RouteFloor.Nearby };
         var floor = ResolveFloor(ground, from, level, mayFly);
         if (floor is { } f) request = request with { To = f, FloorHint = level };
+        var inside = AimInside ? InsidePoint(ground, volume, level) : null;
+        var joinNote = "";
+        if (inside is { } i)
+        {
+            request = request with { To = i, Range = volume.WalkRange(i), Floor = RouteFloor.Exact, FloorHint = null };
+            var joined = ground.NearestJoined(i, 8f, 40f, from, walkOnly: true);
+            joinNote = joined is { } j && Vector3.Distance(j, i) < 0.5f ? " [inside point joined]"
+                : $" [inside point {Text.Show(i)} not joined; nearest joined {(joined is { } jj ? $"{Text.Show(jj)}, {Vector2.Distance(new(jj.X, jj.Z), new(i.X, i.Z)):0.0} across, {jj.Y - i.Y:+0.0;-0.0} up" : "none within 8")}]";
+        }
         var plan = Plan(request);
         var tripNote = "";
         Vector3? end = null;
-        if (plan.Failure != null) tripNote = $"trip from {Text.Show(from)} failed: {plan.Failure}";
+        if (plan.Failure != null) tripNote = $"trip from {Text.Show(from)} failed: {plan.Failure}{joinNote}";
         else
         {
             end = plan.Legs.Count > 0 ? End(plan) : from;
-            tripNote = $"trip from {Text.Show(from)} ends {Vector3.Distance(end.Value, level):0.0} from the point ({Legs(plan)})";
+            tripNote = $"trip from {Text.Show(from)} ends {Vector3.Distance(end.Value, level):0.0} from the point ({Legs(plan)}){joinNote}";
         }
 
         // The visit: a precise walk on foot into the volume, unless the trip ended on other ground far above or below.
@@ -171,6 +181,15 @@ public sealed class VistaReachCommand : ICommand
         if (after.Failure == null && (after.Legs.Count > 0 ? after.Legs[^1].Points[^1] : down) is var last && volume.Contains(last))
             return ("lands in", $"{tripNote}; {walkNote}; lands {Vector3.Distance(down, level):0.00} from the point, walks in to {Margins(volume, last)}");
         return ("misses, lands outside", $"{tripNote}; {walkNote}; lands at {Text.Show(down)}, {Margins(volume, down)}; walk after: {after.Failure ?? "stops outside"}");
+    }
+
+    private static bool AimInside;
+
+    /// <summary>The ground map's walkable point nearest the stand point, if it lies inside the volume.</summary>
+    private static Vector3? InsidePoint(GroundMap ground, VistaVolume volume, Vector3 level)
+    {
+        var stand = volume.Stand(level);
+        return ground.Nearest(stand, MathF.Max(volume.Half.X, volume.Half.Z) + 0.5f, volume.Half.Y + 1f, walkOnly: true) is { } p && volume.Contains(p) ? p : null;
     }
 
     /// <summary>NavTripMaps.ResolveFloor for RouteFloor.Nearby on the whole built ground map.</summary>
