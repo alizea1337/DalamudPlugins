@@ -73,6 +73,21 @@ internal static unsafe class GameState
         return (e.Flags & RaptureGearsetModule.GearsetFlag.Exists) == 0 ? 0u : e.ClassJob;
     }
 
+    /// <summary>
+    /// The game refuses commands ("Unable to execute command while occupied"): an event, a window's talk or a shop still winding
+    /// down (the conditions stay a moment after the window closes), a cutscene, or a scene task.
+    /// </summary>
+    public static bool Occupied
+    {
+        get
+        {
+            var c = Services.Condition;
+            return Scene.Busy || c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.OccupiedInCutSceneEvent]
+                || c[ConditionFlag.Occupied] || c[ConditionFlag.Occupied30] || c[ConditionFlag.Occupied33] || c[ConditionFlag.Occupied38]
+                || c[ConditionFlag.Occupied39] || c[ConditionFlag.OccupiedSummoningBell];
+        }
+    }
+
     public static bool EquipGearset(int index)
     {
         var module = RaptureGearsetModule.Instance();

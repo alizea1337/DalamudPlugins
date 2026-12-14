@@ -632,7 +632,7 @@ internal sealed unsafe class Crafter
             lastEquip = default;
         }
         if (DateTime.UtcNow > deadline) { CannotPrepare(L($"Couldn't switch to {Current.Recipe.Job}.")); return; }
-        if (equipped != 0 && !Scene.Busy && DateTime.UtcNow - lastEquip > TimeSpan.FromSeconds(2.5) && !Services.Condition[ConditionFlag.Gathering]
+        if (equipped != 0 && !GameState.Occupied && DateTime.UtcNow - lastEquip > TimeSpan.FromSeconds(2.5) && !Services.Condition[ConditionFlag.Gathering]
             && !Services.Condition[ConditionFlag.Fishing] && !Services.Condition[ConditionFlag.Casting])
         {
             var gearset = GameState.BestGearset(job);

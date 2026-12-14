@@ -404,7 +404,7 @@ internal static unsafe class Teleporter
         if (c[ConditionFlag.Casting]) return L("you are casting");
         if (GameState.InDuty) return L("you are in a duty");
         if (c[ConditionFlag.Crafting] || c[ConditionFlag.Gathering] || c[ConditionFlag.Fishing]) return L("you are crafting or gathering");
-        if (c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.Occupied]) return L("you are busy with something else");
+        if (GameState.Occupied) return L("you are busy with something else");
         if (c[ConditionFlag.Jumping]) return L("you are jumping");
         // The game takes the teleport but never casts it while seated: the trip would wait for an arrival that never comes.
         if (Seat.Current() != null) return L("you are sitting");
