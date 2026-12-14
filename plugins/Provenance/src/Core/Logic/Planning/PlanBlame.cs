@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Catalog;
@@ -43,6 +44,15 @@ public static class PlanBlame
         var needing = TargetsNeeding(plan, items).ToHashSet();
         return recipes.Where(r => needing.Contains(r.ItemId)).Select(r => r.RecipeId).ToList();
     }
+
+    /// <summary>A failed purchase or hunt only blocks recipes that still need more of the failed item.</summary>
+    public static IReadOnlyCollection<uint> StillShort(IReadOnlyList<RecipeInfo> recipes, IReadOnlyCollection<uint> items,
+        string reason, Func<IReadOnlyList<RecipeInfo>, Plan> make)
+        => Settle(recipes, selected =>
+        {
+            var plan = make(selected);
+            return (plan, items.Where(id => plan[id] is { Remaining: > 0 }).Select(id => (id, reason)).ToList());
+        }).LeftOut.Keys.ToArray();
 
     /// <summary>
     /// A problem with fishing as a whole (no Fisher gearset): it belongs to the fish the plan still catches, so only the

@@ -532,7 +532,7 @@ internal sealed class PlanService : IDisposable
         }
         if (runGains is { } gains) options = options with { TargetGained = gains.Of };
         return exactRecipes != null && order == temporaryOrder
-            ? Planner.CraftEachOnce(exactRecipes, catalog, logMaterials ?? owned, options)
+            ? Planner.CraftEachOnce(exactRecipes, catalog, logMaterials ?? owned, options, LogStock?.Completed)
             : Planner.Build(order, catalog, owned, options);
     }
 

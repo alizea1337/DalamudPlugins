@@ -37,7 +37,8 @@ public static class Planner
     /// at least once even when its item is in the bags (the log needs the synthesis, not the item).
     /// </summary>
     /// <exception cref="ArgumentException">Two recipes make the same item.</exception>
-    public static Plan CraftEachOnce(IReadOnlyList<RecipeInfo> recipes, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options)
+    public static Plan CraftEachOnce(IReadOnlyList<RecipeInfo> recipes, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned,
+        PlannerOptions options, IReadOnlySet<uint>? completed = null)
     {
         var order = new Order();
         var exact = new Dictionary<uint, RecipeInfo>();
@@ -45,7 +46,8 @@ public static class Planner
         {
             if (!exact.TryAdd(recipe.ItemId, recipe))
                 throw new ArgumentException($"Two recipes make item {recipe.ItemId}; one plan crafts each item from one recipe.", nameof(recipes));
-            order.Add(recipe.ItemId, 1, recipe.RecipeId, hq: false);
+            // A replan may still need this part, but the log only needs one confirmed synthesis.
+            if (completed?.Contains(recipe.RecipeId) != true) order.Add(recipe.ItemId, 1, recipe.RecipeId, hq: false);
         }
         return Build(order, catalog, owned, options, exact);
     }
@@ -378,7 +380,7 @@ public static class Planner
             var line = new PlanLine { ItemId = itemId, IsTarget = isTarget };
             lines[itemId] = line;
 
-            var required = isTarget ? exact?.GetValueOrDefault(itemId) : null;
+            var required = exact?.GetValueOrDefault(itemId);
             if (required != null && options.RecipeBlocker?.Invoke(required) is { } why)
             {
                 line.Supply = Supply.Manual;

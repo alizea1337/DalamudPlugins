@@ -125,6 +125,23 @@ public sealed class PlanBlameTests
     }
 
     [Fact]
+    public void Failed_shopping_leaves_the_recipe_covered_by_the_last_dye_in_the_queue()
+    {
+        var catalog = new FakeCatalog();
+        var charm = catalog.AddRecipe(Charm, Job.Goldsmith, 5, 1, (FancyDye, 1));
+        var ring = catalog.AddRecipe(Ring, Job.Goldsmith, 6, 1, (FancyDye, 1));
+        var batch = new[] { charm, ring };
+        var stock = new Dictionary<uint, int> { [FancyDye] = 1 };
+        Plan Make(IReadOnlyList<RecipeInfo> entries) => Planner.CraftEachOnce(entries, catalog, stock, new PlannerOptions());
+        var failed = PlanBlame.StillShort(batch, [FancyDye], "No vendor", Make);
+        Assert.Equal(ring.RecipeId, Assert.Single(failed));
+        stock[FancyDye] = 0;
+        Assert.Equal(new[] { charm.RecipeId, ring.RecipeId }, PlanBlame.StillShort(batch, [FancyDye], "No vendor", Make));
+        stock[FancyDye] = 2;
+        Assert.Empty(PlanBlame.StillShort(batch, [FancyDye], "No vendor", Make));
+    }
+
+    [Fact]
     public void A_vendor_that_turns_the_run_away_blames_only_the_entries_that_need_what_it_sells()
     {
         var catalog = new FakeCatalog();

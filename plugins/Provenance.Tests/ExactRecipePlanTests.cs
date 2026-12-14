@@ -170,6 +170,26 @@ public sealed class ExactRecipePlanTests
     }
 
     [Fact]
+    public void Replanning_after_crafting_during_a_wait_does_not_repeat_the_finished_entry()
+    {
+        var catalog = new FakeCatalog();
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ore, 3));
+        var bags = new Dictionary<uint, int> { [Ingot] = 1, [Ore] = 1 };
+        var completed = new HashSet<uint> { ingot.RecipeId };
+        var plan = Planner.CraftEachOnce([ingot, gorget], catalog, bags, new PlannerOptions(), completed);
+        Assert.Equal(2, plan[Ore]!.Remaining);
+        Assert.Equal(gorget, Assert.Single(plan.CraftSteps).Recipe);
+
+        var part = catalog.AddRecipe(Ingot, Job.Armorer, 4, 1, (Ore, 3));
+        var other = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ingot, 2));
+        var more = Planner.CraftEachOnce([part, other], catalog, bags, new PlannerOptions(), new HashSet<uint> { part.RecipeId });
+        Assert.Equal(part, more[Ingot]!.Recipe);
+        Assert.Equal(1, more[Ingot]!.Crafts);
+        Assert.Equal(2, more[Ore]!.Remaining);
+    }
+
+    [Fact]
     public void The_log_only_fetches_parts_that_the_planned_syntheses_do_not_already_supply()
     {
         var catalog = new FakeCatalog();

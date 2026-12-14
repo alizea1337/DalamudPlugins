@@ -307,7 +307,17 @@ internal sealed partial class RunEngine
                 // A vendor that turned the run away (or a monster it couldn't find): the failure belongs to the recipes
                 // that need that item, and the session plans the others again without them.
                 if (batch && !NeedsReview && run.FailedItems.Count > 0)
-                    failedFor = PlanBlame.RecipesNeeding(plans.Plan, kept.Where(r => !leftOut.ContainsKey(r.RecipeId)), run.FailedItems);
+                {
+                    if (!run.scripPhase && plans.LogStock is { } stock && Stock.InBags() is { } bags)
+                    {
+                        var held = stock.AfterVisit(bags);
+                        var catalog = plans.Catalog!;
+                        var options = plans.OptionsFor(catalog);
+                        failedFor = PlanBlame.StillShort(kept, run.FailedItems, run.Detail,
+                            recipes => Planner.CraftEachOnce(recipes, catalog, held, options, stock.Completed));
+                    }
+                    else failedFor = PlanBlame.RecipesNeeding(plans.Plan, kept, run.FailedItems);
+                }
             }
             else if (!batch) Failure = run.Crafter.History.FirstOrDefault(h => h.Skipped != null).Skipped;
             else

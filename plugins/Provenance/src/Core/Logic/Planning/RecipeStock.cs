@@ -10,6 +10,7 @@ internal sealed class RecipeStock
 {
     private readonly bool countInventory;
     public IReadOnlyDictionary<uint, int> Bags { get; }
+    public HashSet<uint> Completed { get; } = [];
     public int OnHand(uint item) => countInventory ? Bags.GetValueOrDefault(item) : 0;
     public IReadOnlyDictionary<uint, int> Available { get; }
 

@@ -123,6 +123,7 @@ internal sealed partial class RunEngine
         StopFisher();
         // This is a mid-order replan, not a fresh order. Keep the original stock baseline, as on Resume.
         if (!hosted) plans.StockAtRunStart = stockAtRunStart;
+        if (!LogMaterialsReady()) return;
         plans.RebuildCountingScripsAgain();
         ResetForNextPlan();
         scripPhase = plans.ScripTasks.Count > 0;
