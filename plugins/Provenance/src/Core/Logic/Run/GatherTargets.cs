@@ -42,7 +42,7 @@ public static class GatherTargets
     /// <summary>Gathered by the run: nodes, fishing, and collectables gathered to be reduced.</summary>
     public static bool IsGatherSupply(Supply s) => s is Supply.Gather or Supply.GatherTimed or Supply.Fish or Supply.Reduce;
 
-    /// <param name="bagCount">Count of the item in the main bags as GatherBuddy Reborn counts it.</param>
+    /// <param name="bagCount">The same count the gathering worker will use to check progress.</param>
     public static List<GatherTarget> Build(Plan plan, Func<uint, int> bagCount)
         => plan.Lines
             .Where(l => IsGatherSupply(l.Supply) && (l.Remaining > 0 || l.TimedProgress > 0))
@@ -52,10 +52,10 @@ public static class GatherTargets
                 { PreviouslyGathered = l.TimedProgress })
             .ToList();
 
-    /// <summary>Still to gather for one target: GatherBuddy Reborn's own rule, the bags must hold the target.</summary>
+    /// <summary>Still to gather, including credit for ingredients used while waiting for a node.</summary>
     public static int Left(GatherTarget t, Func<uint, int> bagCount) => Math.Max(0, (int)t.Target - bagCount(t.ItemId));
 
-    /// <summary>The gathering stage is done when the bags hold every target, exactly when GatherBuddy Reborn stops.</summary>
+    /// <summary>The gathering stage is done when every target has been met.</summary>
     public static bool AllDone(IEnumerable<GatherTarget> targets, Func<uint, int> bagCount)
         => targets.All(t => Left(t, bagCount) == 0);
 

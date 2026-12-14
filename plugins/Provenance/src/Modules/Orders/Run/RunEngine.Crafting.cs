@@ -188,11 +188,10 @@ internal sealed partial class RunEngine
         }
     }
 
-    /// <summary>Remembers gathered materials a craft used, so they still count as gathered.</summary>
+    /// <summary>All confirmed log crafts count. Only crafts during gathering can spend an active gather target.</summary>
     private void OnCrafted(RecipeInfo recipe)
     {
-        if (Stage != RunStage.Gather) return;
-        gathered.Crafted(recipe, Targets);
-        if (!scripPhase) plans.LogStock?.Completed.Add(recipe.RecipeId);
+        if (Stage == RunStage.Gather) gathered.Crafted(recipe, Targets);
+        ActiveLogStock?.Crafted(recipe);
     }
 }

@@ -273,6 +273,42 @@ public sealed class ExactRecipePlanTests
     }
 
     [Fact]
+    public void Replanning_after_an_exchange_does_not_exclude_starting_ore_the_craft_already_spent()
+    {
+        var catalog = new FakeCatalog();
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ore, 3));
+        var initial = new Dictionary<uint, int> { [Ore] = 2, [Log] = 4 };
+        var stock = new RecipeStock(initial, countInventory: false, null);
+        stock.Crafted(ingot);
+
+        // Two more ore arrived and two went into the ingot. The four logs haven't been touched.
+        var bags = new Dictionary<uint, int> { [Ore] = 2, [Log] = 4, [Ingot] = 1 };
+        var held = stock.Refresh(bags, afterRetainers: true);
+        var plan = Planner.CraftEachOnce([ingot, gorget], catalog, held, new PlannerOptions(), stock.Completed);
+        Assert.Equal(1, plan[Ore]!.Remaining);
+        Assert.Equal(0, stock.OnHand(Log));
+        Assert.Equal(2, initial[Ore]);
+        Assert.Equal(gorget, Assert.Single(plan.CraftSteps).Recipe);
+    }
+
+    [Fact]
+    public void Confirmed_final_crafts_finish_the_log_even_when_one_part_is_crafted_twice()
+    {
+        var catalog = new FakeCatalog();
+        var ingot = catalog.RecipesFor(Ingot)[0];
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ingot, 2));
+        var stock = new RecipeStock(new Dictionary<uint, int> { [Ore] = 3 }, countInventory: false, null);
+        stock.Crafted(ingot);
+        stock.Crafted(ingot);
+        stock.Crafted(gorget);
+        var held = stock.Refresh(new Dictionary<uint, int> { [Ore] = 1 }, afterRetainers: true);
+
+        Assert.Equal(1, stock.OnHand(Ore));
+        Assert.Empty(Planner.CraftEachOnce([ingot, gorget], catalog, held, new PlannerOptions(), stock.Completed).CraftSteps);
+    }
+
+    [Fact]
     public void Replanning_after_crafting_during_a_wait_does_not_repeat_the_finished_entry()
     {
         var catalog = new FakeCatalog();

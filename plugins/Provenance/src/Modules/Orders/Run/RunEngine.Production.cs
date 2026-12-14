@@ -308,7 +308,7 @@ internal sealed partial class RunEngine
                 // that need that item, and the session plans the others again without them.
                 if (batch && !NeedsReview && run.FailedItems.Count > 0)
                 {
-                    if (!run.scripPhase && plans.LogStock is { } stock && Stock.InBags() is { } bags)
+                    if (run.ActiveLogStock is { } stock && Stock.InBags() is { } bags)
                     {
                         var held = stock.Refresh(bags, afterRetainers: true);
                         var catalog = plans.Catalog!;

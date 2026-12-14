@@ -8,19 +8,31 @@ namespace Provenance.Core.Logic.Planning;
 /// reach a synthesis. After the retainer visit only items actually in the bags count.</summary>
 internal sealed class RecipeStock
 {
-    private readonly IReadOnlyDictionary<uint, int>? excluded;
+    private readonly Dictionary<uint, int>? excluded;
+    private readonly HashSet<uint> completed = [];
     private IReadOnlyDictionary<uint, int>? withdrawals;
     private IReadOnlyDictionary<uint, int> Bags { get; set; }
-    public HashSet<uint> Completed { get; } = [];
+    public IReadOnlySet<uint> Completed => completed;
     public int OnHand(uint item) => System.Math.Max(0, Bags.GetValueOrDefault(item) - (excluded?.GetValueOrDefault(item) ?? 0));
     public IReadOnlyDictionary<uint, int> Available { get; private set; }
 
     public RecipeStock(IReadOnlyDictionary<uint, int> bags, bool countInventory, IReadOnlyDictionary<uint, int>? retainers)
     {
         Bags = bags;
-        excluded = countInventory ? null : bags;
+        excluded = countInventory ? null : new(bags);
         withdrawals = retainers;
         Available = Count();
+    }
+
+    /// <summary>One synthesis earns the log entry. Every synthesis spends ingredients, including any
+    /// ignored starting stock. Don't subtract those same units again on the next bag refresh.</summary>
+    public void Crafted(RecipeInfo recipe)
+    {
+        completed.Add(recipe.RecipeId);
+        if (excluded == null) return;
+        foreach (var ingredient in recipe.Ingredients)
+            if (excluded.TryGetValue(ingredient.ItemId, out var initial))
+                excluded[ingredient.ItemId] = System.Math.Max(0, initial - ingredient.Amount);
     }
 
     /// <summary>Exchange rounds can precede the retainer visit. Once that visit ends, never add the cache back.</summary>

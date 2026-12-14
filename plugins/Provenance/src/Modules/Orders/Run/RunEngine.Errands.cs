@@ -15,7 +15,7 @@ internal sealed partial class RunEngine
     // Pair each dispatch with the bags on this tick. Never send the worker shopping on an unreadable inventory.
     private bool LogMaterialsReady(bool afterRetainers = true)
     {
-        if (scripPhase || bookStop || plans.LogStock == null) return true;
+        if (bookStop || ActiveLogStock == null) return true;
         if (!plans.RefreshLogMaterials(afterRetainers))
         {
             Stop(L("Wait for your bags to finish loading."), true, now: true);
@@ -82,7 +82,7 @@ internal sealed partial class RunEngine
     {
         var result = new Dictionary<ulong, (string Name, List<(uint, int)> Items)>();
         if (!Services.PlayerState.IsLoaded || RetainerCache.For(core.Config, Services.PlayerState.ContentId) is not { } retainers) return new();
-        var logStock = scripPhase ? null : plans.LogStock;
+        var logStock = ActiveLogStock;
         var onHand = logStock == null ? Stock.OnHand(core.Config) : null;
         foreach (var line in ActivePlan.Lines)
         {
