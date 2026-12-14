@@ -26,6 +26,11 @@ internal sealed unsafe class MoveProbe
     private const double FaceSeconds = 0.8;
     private readonly System.Collections.Generic.Queue<string> queue = new();
     private double nextAt;
+    /// <summary>Where a queue started, and in which zone: every queued test walks back here first, so the tests don't drift
+    /// across the map (55 tests once carried the character 60 yalms and through a city gate).</summary>
+    private Vector3? home;
+    private uint homeZone;
+    private double homeWalkSince = -1;
 
     private MoveTestRun? run;
     private float face;
@@ -50,13 +55,17 @@ internal sealed unsafe class MoveProbe
             queue.Clear();
             for (var k = 0; k < times; k++)
                 foreach (var t in MoveTests.All) queue.Enqueue(t.Name);
-            DebugLog.Write(Area, $"all: {queue.Count} tests queued");
+            home = Services.Objects.LocalPlayer?.Position;
+            homeZone = Services.ClientState.TerritoryType;
+            homeWalkSince = -1;
+            DebugLog.Write(Area, $"all: {queue.Count} tests queued, each from {(home is { } at ? Show(at) : "here")}");
             Command(queue.Dequeue());
             return;
         }
         if (what == "stop")
         {
             queue.Clear();
+            if (homeWalkSince >= 0) { Navigator.Stop(); homeWalkSince = -1; }
             if (pending != null) { if (walkTo != null) Navigator.Stop(); Abandon("stopped"); }
             Finish("stopped");
             return;
@@ -177,6 +186,7 @@ internal sealed unsafe class MoveProbe
         walkTo = null;
         candidates.Clear();
         queue.Clear();
+        home = null;
     }
 
     private static double Now => System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
@@ -185,7 +195,12 @@ internal sealed unsafe class MoveProbe
     {
         if (run == null && pending == null && queue.Count > 0 && Now >= nextAt)
         {
-            Command(queue.Dequeue());
+            if (!BackHome()) Command(queue.Dequeue());
+            return;
+        }
+        if (run != null && home != null && Services.ClientState.TerritoryType != homeZone)
+        {
+            Finish("the zone changed");
             return;
         }
         if (Prepare()) return;
@@ -223,6 +238,48 @@ internal sealed unsafe class MoveProbe
         if (order.Jump && !Navigator.Jump()) DebugLog.Write(Area, "  jump refused by the game");
     }
 
+    /// <summary>A frame of walking back to where the queue started; false once there (within 2 yalms) and the next test may start.</summary>
+    private bool BackHome()
+    {
+        if (home is not { } spot) return false;
+        if (Services.ClientState.TerritoryType != homeZone || Services.Objects.LocalPlayer is not { } me)
+        {
+            DebugLog.Write(Area, $"queue stopped: the character left the zone the tests started in ({queue.Count} tests not run)");
+            Services.Chat.PrintError("[Provenance] Movement tests stopped: the character left the zone they started in.");
+            queue.Clear();
+            home = null;
+            homeWalkSince = -1;
+            return true;
+        }
+        if (Vector3.Distance(me.Position, spot) <= 2f)
+        {
+            if (homeWalkSince >= 0 && Navigator.Busy) Navigator.Stop();
+            homeWalkSince = -1;
+            return false;
+        }
+        if (homeWalkSince < 0)
+        {
+            if (Navigator.Busy || !Navigator.MoveTo(spot, false, mayMount: false))
+            {
+                DebugLog.Write(Area, $"queue stopped: can't walk back to {Show(spot)} from {Show(me.Position)}");
+                queue.Clear();
+                home = null;
+                return true;
+            }
+            homeWalkSince = Now;
+            return true;
+        }
+        if (Now - homeWalkSince > WalkLimit.TotalSeconds || !Navigator.Busy)
+        {
+            if (Navigator.Busy) Navigator.Stop();
+            DebugLog.Write(Area, $"queue stopped: the walk back to {Show(spot)} ended at {Show(me.Position)}");
+            queue.Clear();
+            home = null;
+            homeWalkSince = -1;
+        }
+        return true;
+    }
+
     private void Finish(string why)
     {
         if (run == null) return;
@@ -233,6 +290,7 @@ internal sealed unsafe class MoveProbe
         test = null;
         if (why == "done" && queue.Count > 0) nextAt = Now + 0.6;
         else if (why != "done") queue.Clear();
+        if (queue.Count == 0) home = null;
     }
 
     /// <summary>Why the floor round the character won't do, or null: open and level ahead, to the left (rotation +90°) and a little behind.</summary>
