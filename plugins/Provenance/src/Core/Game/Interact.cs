@@ -14,10 +14,9 @@ using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Logic.Diagnostics;
-using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
-using RaycastHit = FFXIVClientStructs.FFXIV.Common.Component.BGCollision.RaycastHit;
+using BGCollisionModule = FFXIVClientStructs.FFXIV.Common.Component.BGCollision.BGCollisionModule;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace Provenance.Core.Game;
@@ -233,21 +232,16 @@ internal static unsafe class Interact
 
     /// <summary>
     /// What stops the straight line between the two points (the game's collision, framework thread), or null when nothing does.
-    /// The filter names the collision kinds, as the flight start check does: the plain overload misses ordinary terrain marked
-    /// only 0x2000, such as the front of Engerrand's stall in Limsa Lominsa Lower Decks.
+    /// The plain filter on purpose: it passes ordinary terrain marked only 0x2000, and the game's own check passes it too. Engerrand
+    /// in Limsa Lominsa Lower Decks is talked to from (-130.7, 25.8) (the player's saved spot), across his stall front's terrain
+    /// that a filter naming every collision kind calls solid.
     /// </summary>
     private static string? SightBlock(Vector3 from, Vector3 to)
     {
         var ray = to - from;
         var length = ray.Length() - SightShortOf;
         if (length < 1e-3f) return null;
-        var framework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
-        var collision = framework == null ? null : framework->BGCollisionModule;
-        if (collision == null || collision->ShuttingDown) return "no collision module";
-        int* filter = stackalloc int[] { (int)Surfaces.CollisionKinds, 0, 0, 0 };
-        var direction = Vector3.Normalize(ray);
-        RaycastHit hit = default;
-        return collision->RaycastMaterialFilter(&hit, &from, &direction, length, 1, filter)
+        return BGCollisionModule.RaycastMaterialFilter(from, Vector3.Normalize(ray), out var hit, length)
             ? $"hit at {hit.Point.X:0.0} {hit.Point.Y:0.0} {hit.Point.Z:0.0}, material {hit.Material:X}" : null;
     }
 
