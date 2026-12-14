@@ -208,6 +208,9 @@ public sealed class ExactRecipePlanTests
         var history = new[] { (first, 1, false), (ingot, 1, true), (last, 0, true) };
         var bags = new Dictionary<uint, int> { [Ingot] = 1 };
         Assert.Equal(last.RecipeId, Assert.Single(RecipeStock.ShortAfterCraft(history, bags)));
+        // The ingot job's own first synthesis can have used the last ore.
+        Assert.Equal(last.RecipeId, Assert.Single(RecipeStock.ShortAfterCraft(history.Skip(1), bags)));
+        Assert.Contains(last.RecipeId, RecipeStock.ShortAfterCraft([(first, 1, false), (ingot, 0, true), (last, 0, true)], bags));
         bags[Ingot]++;
         Assert.Empty(RecipeStock.ShortAfterCraft(history, bags));
     }

@@ -63,16 +63,17 @@ internal sealed class RecipeStock
         var shortOf = new HashSet<uint>();
         foreach (var (recipe, done, skipped) in history)
         {
+            // A partial job records its successful crafts and the later skip in the same row.
+            if (done > 0)
+            {
+                made.Add(recipe.RecipeId);
+                foreach (var ing in recipe.Ingredients) depleted.Add(ing.ItemId);
+            }
             if (skipped && recipe.Ingredients.Any(i => depleted.Contains(i.ItemId) && bags.GetValueOrDefault(i.ItemId) < i.Amount))
             {
                 // A skipped part can leave the next recipe short even if the part itself isn't a log target.
                 depleted.Add(recipe.ItemId);
                 shortOf.Add(recipe.RecipeId);
-            }
-            if (done > 0)
-            {
-                made.Add(recipe.RecipeId);
-                foreach (var ing in recipe.Ingredients) depleted.Add(ing.ItemId);
             }
         }
         shortOf.ExceptWith(made);
