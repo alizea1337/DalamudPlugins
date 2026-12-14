@@ -8,7 +8,8 @@ namespace NavLab;
 /// <param name="Key">The instance's key in its file (for a marker inside a prefab, the key within the prefab).</param>
 /// <param name="Nested">Inside a prefab.</param>
 /// <param name="Shown">Its layer is shown for the territory's own variant (a stage or a duty's copy may show others).</param>
-public readonly record struct PlacedMarker(byte Type, uint Key, uint BaseId, Vector3 At, bool Nested, bool Shown, string Layer);
+/// <param name="Festival">The festival its layer belongs to (0: none; festival layers are read only when asked for).</param>
+public readonly record struct PlacedMarker(byte Type, uint Key, uint BaseId, Vector3 At, bool Nested, bool Shown, string Layer, ushort Festival = 0);
 
 /// <summary>
 /// The markers of a territory's layout files (NPCs, event objects, aetherytes, the spots warps land on), with prefabs
@@ -22,6 +23,7 @@ public sealed class ZoneMarkers
     private readonly GameData game;
     private readonly Dictionary<string, List<LayoutLayer>?> prefabs;
     private uint variant;
+    private bool festivals;
 
     public List<PlacedMarker> All { get; } = new();
 
@@ -32,9 +34,10 @@ public sealed class ZoneMarkers
     }
 
     /// <param name="prefabs">Prefabs already read, shared between zones (many zones place the same ones).</param>
-    public static ZoneMarkers Load(GameData game, uint territory, Dictionary<string, List<LayoutLayer>?> prefabs)
+    /// <param name="festivals">Read festival layers too, each marker naming its festival.</param>
+    public static ZoneMarkers Load(GameData game, uint territory, Dictionary<string, List<LayoutLayer>?> prefabs, bool festivals = false)
     {
-        var zone = new ZoneMarkers(game, prefabs);
+        var zone = new ZoneMarkers(game, prefabs) { festivals = festivals };
         if (game.GetExcelSheet<TerritoryType>()!.GetRowOrDefault(territory) is not { } row || row.Bg.ExtractText() is not { Length: > 0 } bg) return zone;
         var level = bg.LastIndexOf("/level/", StringComparison.Ordinal);
         if (level < 0) return zone;
@@ -67,12 +70,13 @@ public sealed class ZoneMarkers
         return files;
     }
 
-    private void Walk(LayoutLayer layer, in Matrix4x4 parent, int depth, bool shownAbove, HashSet<string>? chain)
+    private void Walk(LayoutLayer layer, in Matrix4x4 parent, int depth, bool shownAbove, HashSet<string>? chain, ushort festivalAbove = 0)
     {
-        if (layer.Festival != 0) return;
+        if (layer.Festival != 0 && !festivals) return;
+        var festival = layer.Festival != 0 ? layer.Festival : festivalAbove;
         var shown = shownAbove && layer.ShownFor(variant);
         foreach (var m in layer.Markers)
-            All.Add(new PlacedMarker(m.Type, m.Key, m.BaseId, Vector3.Transform(m.Transform.Translation, parent), depth > 0, shown, layer.Name));
+            All.Add(new PlacedMarker(m.Type, m.Key, m.BaseId, Vector3.Transform(m.Transform.Translation, parent), depth > 0, shown, layer.Name, festival));
         foreach (var item in layer.Items)
         {
             if (item.Type != LayoutReader.SharedGroup || item.Path.Length == 0 || depth >= DeepestPrefab || chain?.Contains(item.Path) == true) continue;
@@ -80,7 +84,7 @@ public sealed class ZoneMarkers
             var below = chain == null ? new HashSet<string>(StringComparer.Ordinal) : new HashSet<string>(chain, StringComparer.Ordinal);
             below.Add(item.Path);
             var world = item.Transform.Matrix * parent;
-            foreach (var innerLayer in inner) Walk(innerLayer, world, depth + 1, shown, below);
+            foreach (var innerLayer in inner) Walk(innerLayer, world, depth + 1, shown, below, festival);
         }
     }
 

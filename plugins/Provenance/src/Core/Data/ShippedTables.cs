@@ -16,7 +16,7 @@ namespace Provenance.Core.Data;
 /// </summary>
 internal static class ShippedTables
 {
-    public const string VendorsFix = "cd tools/VendorTable; dotnet run -- <sqpack> <Teamcraft npcs.json> ../../plugins/Provenance/Resources/vendors.json";
+    public const string VendorsFix = "cd tools/VendorTable; dotnet run -- <sqpack> <Teamcraft npcs.json> ../../plugins/Provenance/Resources/vendors.json; cd ../NavLab; dotnet run -c Release -- vendors ../../plugins/Provenance/Resources/vendors.json --write ../../plugins/Provenance/Resources/vendors.json";
     public const string NpcRolesFix = "cd tools/VendorTable; dotnet run -- <sqpack> <Teamcraft npcs.json> <scratch vendors.json> ../../plugins/Provenance/Resources/npcroles.json";
     public const string MobsFix = "cd tools/MobTable; dotnet run -- <sqpack> <Teamcraft drop-sources.json> <Teamcraft monsters.json> ../../plugins/Provenance/Resources/mobs.json";
     public const string GatherFix = "cd tools/GbrExport; dotnet run -p:GbrRoot=<GatherBuddyReborn clone> -- <sqpack> <GatherBuddyReborn clone> <AutoHook clone> ../../plugins/Provenance/Resources";
