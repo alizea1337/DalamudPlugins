@@ -147,6 +147,41 @@ public class NavAirMapTests
         }
     }
 
+    /// <summary>The largest turn (in degrees, across and up together) at any corner of a path, legs shorter than a third of a yalm passed over.</summary>
+    private static double LargestTurn(AirPath path)
+    {
+        var p = Corners(path);
+        var largest = 0.0;
+        for (var i = 1; i < p.Count - 1; i++)
+        {
+            Vector3 a = p[i] - p[i - 1], b = p[i + 1] - p[i];
+            if (a.Length() < 0.3f || b.Length() < 0.3f) continue;
+            largest = Math.Max(largest, Math.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(a), Vector3.Normalize(b)), -1f, 1f)) * 180 / Math.PI);
+        }
+        return largest;
+    }
+
+    [Fact]
+    public void ACornerTheMountWouldStopAtByTwoTallPostsIsEasedOutOnSmoothRamps()
+    {
+        // After the lamp posts on the beach at Costa del Sol (Eastern La Noscea): two posts eleven yalms tall, staggered, near the
+        // take-off, a low bank to the south and a wall to the north. There the search wove between the posts, two corners of some 80
+        // degrees; here it steps south over the bank, a corner of 28: both beyond the 25 degrees the trip holds the mount to turn at.
+        // The take-off twenty yalms back leaves too little room for one straight ramp over the posts without such a corner.
+        var scene = Ground(0, 120)
+            .Block(new Vector3(40, 0, 33), new Vector3(41, 11, 34))
+            .Block(new Vector3(47, 0, 36), new Vector3(48, 11, 37))
+            .Block(new Vector3(30, 0, 22), new Vector3(60, 4, 28))
+            .Block(new Vector3(42, 0, 41), new Vector3(52, 30, 60))
+            .Build();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 from = new(20, 2, 30), to = new(115, 2, 36);
+        var path = map.Find(from, to);
+
+        Sound(scene, map, path, from, to);
+        Assert.True(LargestTurn(path) <= 25, $"turns {LargestTurn(path):0} degrees: {string.Join(" > ", Corners(path))}");
+    }
+
     [Fact]
     public void ALowWallIsFlownOver()
     {

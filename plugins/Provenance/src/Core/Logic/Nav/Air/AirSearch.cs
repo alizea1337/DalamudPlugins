@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 
@@ -35,6 +36,18 @@ internal sealed class AirSearch
     /// trip slows or holds the mount to turn (<c>Trip.FlightFacing</c>), so the way over is flown at full speed. A starting value.
     /// </summary>
     private const float OverKink = 20f * MathF.PI / 180f;
+    /// <summary>
+    /// A corner that turns more than this (across and up together) is one the trip holds the mount at (<c>Trip.FlightFacing</c>): a
+    /// finished path is tried over such a corner on smooth ramps (<see cref="Ease"/>).
+    /// </summary>
+    private const float HoldTurn = 25f * MathF.PI / 180f;
+    /// <summary>
+    /// The way over a held corner climbs up to this far above the highest corner it replaces (the owner's highest cruise raise), on ramps
+    /// cut into pieces this long, none steeper than <see cref="SteepestRamp"/>, and is taken when it is no more than
+    /// <see cref="EaseLonger"/> longer than the corners it replaces (the owner, 2026-12-13: a way may get longer when it gets smoother,
+    /// moderately). A hold costs the mount a second or more of turning on the spot, some twenty yalms of flight.
+    /// </summary>
+    private const float EaseLift = 15f, RampStep = 4f, SteepestRamp = 45f * MathF.PI / 180f, EaseLonger = 0.15f;
     /// <summary>
     /// How much more the way still to go counts than the way already made. Above 1 the search goes for the goal
     /// rather than weighing every other way round first: far fewer places settled, a path a little less than the
@@ -389,6 +402,8 @@ internal sealed class AirSearch
         Over(points);
         Unique(points);
         Shorten(points);
+        Ease(points);
+        Unique(points);
         if (!Free(points)) points = found;
         var length = 0f;
         for (var i = 1; i < points.Count; i++) length += Vector3.Distance(points[i - 1].Position, points[i].Position);
@@ -529,6 +544,126 @@ internal sealed class AirSearch
                 return single ? [new AirPoint(p, AirMedium.Air)] : [new AirPoint(p, AirMedium.Air), new AirPoint(q, AirMedium.Air)];
         }
         return null;
+    }
+
+    /// <summary>
+    /// Takes a path over every corner the trip would hold the mount at (<see cref="HoldTurn"/>) that a few corners either side of it can
+    /// be flown over instead (a weave between two posts too tall for <see cref="Over"/>, a climb straight up a step): the straight way across
+    /// from a corner before to a corner after, on smooth ramps up to a level over the corners between and down again (<see cref="Ramped"/>).
+    /// The fewest corners are replaced, lowest level first. The path's first and last points stay where they are.
+    /// </summary>
+    private void Ease(List<AirPoint> points)
+    {
+        // Corners put in by an ease are never part of another (its extra length would count again): a later window starts at the
+        // corner it rejoined or after.
+        var fresh = 0;
+        for (var k = 1; k < points.Count - 1; k++)
+        {
+            if (points[k].Medium == AirMedium.Water
+                || Turn(points[k].Position - points[k - 1].Position, points[k + 1].Position - points[k].Position) <= HoldTurn) continue;
+            AirPoint[]? way = null;
+            var (from, to) = (0, 0);
+            for (var span = 2; span <= OverReach && way == null; span++)
+                for (var i = Math.Max(fresh, k - span + 1); i < k && way == null; i++)
+                {
+                    var j = i + span;
+                    if (j <= k || j >= points.Count || !SameMedium(points, Math.Max(0, i - 1), j) || points[i].Medium == AirMedium.Water) continue;
+                    if (Ramped(points, i, j) is { } found) (way, from, to) = (found, i, j);
+                }
+            if (way == null) continue;
+            points.RemoveRange(from + 1, to - from - 1);
+            points.InsertRange(from + 1, way);
+            k = from + way.Length;
+            fresh = k + 1;
+        }
+    }
+
+    /// <summary>
+    /// The corners of the straight way across from corner <paramref name="from"/> to corner <paramref name="to"/> on smooth ramps (eased
+    /// in and out, in pieces of <see cref="RampStep"/>) up to a level as high as the highest corner between them or up to
+    /// <see cref="EaseLift"/> higher, held over a stretch between two of those corners, and down again: free, no piece steeper than
+    /// <see cref="SteepestRamp"/>, no corner turning more than <see cref="OverKink"/> (at the two it rejoins, no more than they turned
+    /// before or <see cref="OverTurn"/>), and at most <see cref="EaseLonger"/> longer than those corners; null where none is.
+    /// </summary>
+    private AirPoint[]? Ramped(List<AirPoint> points, int from, int to)
+    {
+        Vector3 a = points[from].Position, b = points[to].Position;
+        var line = Across(b - a);
+        var lineSquared = line.LengthSquared();
+        if (lineSquared < 1f) return null;
+        // Where each corner between lies along the line: the climb ends and the descent starts at one of them (the latest first going up
+        // and the earliest first coming down: the gentlest ramps; what lies under a ramp is for the map to clear).
+        var along = new List<float>();
+        var top = float.MinValue;
+        for (var k = from + 1; k < to; k++)
+        {
+            along.Add(Math.Clamp(Vector2.Dot(Across(points[k].Position - a), line) / lineSquared, 0f, 1f));
+            top = MathF.Max(top, points[k].Position.Y);
+        }
+        var run = MathF.Sqrt(lineSquared);
+        var ups = along.Where(t => t * run >= RampStep).OrderByDescending(t => t).ToList();
+        var downs = along.Where(t => (1 - t) * run >= RampStep).OrderBy(t => t).ToList();
+        if (ups.Count == 0 || downs.Count == 0) return null;
+        var hook = 0f;
+        for (var k = from + 1; k <= to; k++) hook += Vector3.Distance(points[k - 1].Position, points[k].Position);
+        Vector3? before = from > 0 ? points[from - 1].Position : null;
+        Vector3? after = to + 1 < points.Count ? points[to + 1].Position : null;
+        var turnedAtA = before is { } prior ? MathF.Max(OverTurn, Turn(a - prior, points[from + 1].Position - a)) : float.MaxValue;
+        var turnedAtB = after is { } next ? MathF.Max(OverTurn, Turn(b - points[to - 1].Position, next - b)) : float.MaxValue;
+        var steepest = MathF.Tan(SteepestRamp);
+        var way = new List<Vector3>();
+        for (var lift = 0f; lift <= EaseLift; lift += OverStep)
+        foreach (var first in ups)
+        foreach (var last in downs)
+        {
+            if (last < first) continue;
+            var level = top + lift;
+            way.Clear();
+            way.Add(a);
+            Ramp(way, a, b, 0, first, a.Y, level, run);
+            // Where the climb ends right where the descent starts, the top is one corner (a sliver of level there would hide its turn).
+            if ((last - first) * run >= 0.1f) way.Add(Vector3.Lerp(a, b, last) with { Y = level });
+            Ramp(way, a, b, last, 1, level, b.Y, run);
+            var length = 0f;
+            var fits = true;
+            for (var k = 1; k < way.Count && fits; k++)
+            {
+                var piece = way[k] - way[k - 1];
+                length += piece.Length();
+                var flat = Across(piece).Length();
+                fits = MathF.Abs(piece.Y) <= steepest * flat + 1e-4f;
+            }
+            if (!fits || length > hook * (1 + EaseLonger)) continue;
+            if (before is { } previous && Turn(a - previous, way[1] - a) > turnedAtA) continue;
+            if (after is { } beyond && Turn(b - way[^2], beyond - b) > turnedAtB) continue;
+            var sharp = false;
+            for (var k = 1; k < way.Count - 1 && !sharp; k++) sharp = Turn(way[k] - way[k - 1], way[k + 1] - way[k]) > OverKink;
+            if (sharp) continue;
+            var free = true;
+            for (var k = 1; k < way.Count && free; k++) free = map.Sight(way[k - 1], way[k], false);
+            if (!free) continue;
+            var corners = new AirPoint[way.Count - 2];
+            for (var k = 1; k < way.Count - 1; k++) corners[k - 1] = new AirPoint(way[k], AirMedium.Air);
+            return corners;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Adds the points of a ramp along the line from <paramref name="a"/> to <paramref name="b"/> between the fractions
+    /// <paramref name="t0"/> and <paramref name="t1"/> of it, from height <paramref name="y0"/> to <paramref name="y1"/>, eased in and out,
+    /// in pieces of about <see cref="RampStep"/> across; its last point at <paramref name="t1"/> when that isn't the line's end.
+    /// </summary>
+    private static void Ramp(List<Vector3> way, Vector3 a, Vector3 b, float t0, float t1, float y0, float y1, float run)
+    {
+        var pieces = Math.Max(1, (int)MathF.Ceiling((t1 - t0) * run / RampStep - 1e-4f));
+        for (var s = 1; s <= pieces; s++)
+        {
+            var u = (float)s / pieces;
+            var eased = u * u * (3 - 2 * u);
+            var at = Vector3.Lerp(a, b, t0 + (t1 - t0) * u);
+            way.Add(at with { Y = y0 + (y1 - y0) * eased });
+        }
     }
 
     private static bool SameMedium(List<AirPoint> points, int from, int to)
