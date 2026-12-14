@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Combat;
 
 namespace Provenance.Modules.Logbook.Logic;
 
@@ -68,6 +69,10 @@ internal sealed record HuntingArea(string Name, HuntingPlace Place, uint Territo
         => CanVisit && Place == HuntingPlace.Field && Level > 0 && jobLevel >= Minimum(rank);
     public bool CanEngage(int rank, int currentLevel, uint territory, int actualLevel, bool inFate)
         => !inFate && Territory == territory && actualLevel > 0 && actualLevel <= Level && CanHunt(rank, currentLevel);
+
+    public HuntEnemy Enemy(bool matches, int rank, int level, uint territory, int actualLevel, bool inFate)
+        => inFate ? HuntEnemy.Excluded : matches && CanEngage(rank, level, territory, actualLevel, inFate)
+            ? HuntEnemy.Mark : HuntEnemy.Other;
 }
 
 internal sealed record HuntingTarget(uint Row, int Index, uint Npc, string Entry, string Name, int Needed,

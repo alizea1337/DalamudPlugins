@@ -42,7 +42,7 @@ internal sealed unsafe class Hunter
     private readonly HashSet<ulong> givenUp = new();
     private readonly Func<uint, int> count;
     // The Hunting Log also checks the live enemy's level, zone and FATE before pulling it.
-    private readonly Func<IBattleNpc, bool>? logTarget;
+    private readonly Func<IBattleNpc, HuntEnemy>? logEnemy;
     private HuntAttempts companion = new(), dismount = new();
     private readonly HuntEngagement engagement = new();
     private bool struck;
@@ -61,12 +61,12 @@ internal sealed unsafe class Hunter
     private int kills;
 
     public Hunter(CoreContext core, Action<string, bool> log, Func<uint, int>? count = null,
-        Func<IBattleNpc, bool>? logTarget = null)
+        Func<IBattleNpc, HuntEnemy>? logEnemy = null)
     {
         this.core = core;
         this.log = log;
         this.count = count ?? GameState.BagCount;
-        this.logTarget = logTarget;
+        this.logEnemy = logEnemy;
     }
 
     public string Status { get; private set; } = "";
@@ -226,7 +226,7 @@ internal sealed unsafe class Hunter
         Status = L("Paused");
     }
 
-    private string Name(uint item) => logTarget != null ? L("kills") : core.Plans.Catalog?.ItemName(item) ?? L($"item {item}");
+    private string Name(uint item) => logEnemy != null ? L("kills") : core.Plans.Catalog?.ItemName(item) ?? L($"item {item}");
 
     public void Tick()
     {
@@ -248,8 +248,10 @@ internal sealed unsafe class Hunter
             Go(orders.Count == 0 ? Step.Calm : Step.Gear);
         }
         var active = step is Step.Approach or Step.Fight;
-        if ((step is Step.Calm or Step.Search or Step.Travel || active && !engagement.Defending ||
-             step == Step.Gear && PostDrop) && Attacker(me) is { } attacker)
+        // Let Fight observe a dead mark before switching, so another attacker can't hide a kill.
+        if (engagement.LookForAttacker(step, logEnemy != null, PostDrop) &&
+            (logEnemy == null || !active || Target() is { IsDead: false, CurrentHp: > 0 }) &&
+            Attacker(me) is { } attacker)
         {
             if (!calm.ObserveAttacker(currentJob, classJob, kit != null, DateTime.UtcNow) ||
                 Engage(attacker, defend: true)) return;
@@ -289,7 +291,7 @@ internal sealed unsafe class Hunter
                         return;
                     case CalmState.Quiet:
                         step = Step.Done;
-                        Status = logTarget != null ? L("This target is complete.") : L("All monster drops in");
+                        Status = logEnemy != null ? L("This target is complete.") : L("All monster drops in");
                         return;
                     case CalmState.TimedOut:
                         CheckDeadline();
@@ -439,8 +441,14 @@ internal sealed unsafe class Hunter
 
     private bool Engage(IBattleNpc mob, bool defend)
     {
-        if (!engagement.Select(mob.GameObjectId, defend, DateTime.UtcNow, logTarget?.Invoke(mob) == true)) return false;
+        var enemy = logEnemy?.Invoke(mob);
+        if (enemy == HuntEnemy.Excluded || !engagement.Select(mob.GameObjectId, defend, DateTime.UtcNow, enemy == HuntEnemy.Mark)) return false;
         if (defend) travel.Cancel();
+        if (defend && logEnemy != null)
+        {
+            Navigator.Stop();
+            waitUntil = default;
+        }
         dismount = new();
         struck = closingIn = false;
         Services.Targets.Target = mob;
@@ -452,10 +460,15 @@ internal sealed unsafe class Hunter
 
     private bool ContinueEngagement(IBattleNpc mob, IGameObject me)
     {
-        if (logTarget != null && !engagement.Defending && !logTarget(mob) && !AttackingParty(mob, me.GameObjectId, CompanionId))
+        if (logEnemy != null)
         {
+            var contact = engagement.Contact(Combatant(mob).Live ? logEnemy(mob) : HuntEnemy.Excluded,
+                mob.StatusFlags.HasFlag(StatusFlags.InCombat), AttackingParty(mob, me.GameObjectId, CompanionId),
+                mob.TargetObjectId is 0 or 0xE0000000, struck, DateTime.UtcNow);
+            if (contact == HuntContact.Fight && (engagement.Defending || struck ||
+                orders.Count > 0 && !Satisfied(Current) && OffensiveTarget(mob))) return true;
             Navigator.Stop();
-            AfterFight();
+            if (contact != HuntContact.Wait) AfterFight();
             return false;
         }
         if (struck) return true;
@@ -504,7 +517,7 @@ internal sealed unsafe class Hunter
         var mob = Target();
         if (mob == null || mob.IsDead || mob.CurrentHp == 0)
         {
-            if (logTarget == null || engagement.CountLogFight(struck, deathSeen: mob != null)) kills++;
+            if (logEnemy == null || engagement.CountLogFight(struck, deathSeen: mob != null)) kills++;
             Go(Step.Loot);
             return;
         }
@@ -568,7 +581,7 @@ internal sealed unsafe class Hunter
         do
         {
             var order = orders.Dequeue();
-            if (logTarget != null) log(L("This target is complete."), false);
+            if (logEnemy != null) log(L("This target is complete."), false);
             else log(kills == 1 ? L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fight.") : L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fights."), false);
             kills = 0;
         } while (orders.Count > 0 && Satisfied(Current));
@@ -606,7 +619,7 @@ internal sealed unsafe class Hunter
     private void NoSpotLeft()
     {
         FailedItems = [Current.ItemId];
-        if (logTarget != null) { Fail(L($"Could not reach or find {Spot.Name}.")); return; }
+        if (logEnemy != null) { Fail(L($"Could not reach or find {Spot.Name}.")); return; }
         Fail(spots.NoneReached
             ? L($"Couldn't get to any place {Current.Spots[0].Name} is found for {Name(Current.ItemId)}; get the rest yourself.")
             : L($"Couldn't find {Current.Spots[0].Name} for {Name(Current.ItemId)}; get the rest yourself."));
@@ -632,20 +645,32 @@ internal sealed unsafe class Hunter
         AfterFight();
     }
 
-    private static bool AttackerAbout(IGameObject me)
+    private bool AttackerAbout(IGameObject me)
     {
         var buddy = CompanionId;
-        return Services.Objects.OfType<IBattleNpc>().Any(n => AttackingParty(n, me.GameObjectId, buddy));
+        return Services.Objects.OfType<IBattleNpc>().Any(n => AttackingParty(n, me.GameObjectId, buddy) &&
+            logEnemy?.Invoke(n) != HuntEnemy.Excluded);
     }
 
-    /// <summary>An enemy fighting us or our chocobo, nearest first.</summary>
+    /// <summary>An enemy fighting us or our chocobo. Only Hunting Log trips prioritise additional attackers.</summary>
     private IBattleNpc? Attacker(IGameObject me)
     {
         var buddy = CompanionId;
-        return Services.Objects.OfType<IBattleNpc>()
-            .Where(n => AttackingParty(n, me.GameObjectId, buddy))
-            .OrderBy(n => Vector3.Distance(n.Position, me.Position))
-            .FirstOrDefault();
+        IBattleNpc? best = null;
+        var bestRank = int.MaxValue;
+        var nearest = float.MaxValue;
+        foreach (var obj in Services.Objects)
+        {
+            if (obj is not IBattleNpc mob || !AttackingParty(mob, me.GameObjectId, buddy)) continue;
+            var priority = logEnemy == null ? 0 : engagement.DefenceRank(mob.GameObjectId, logEnemy(mob));
+            if (priority is not { } rank || rank > bestRank) continue;
+            var distance = Vector3.DistanceSquared(mob.Position, me.Position);
+            if (rank == bestRank && distance >= nearest) continue;
+            best = mob;
+            bestRank = rank;
+            nearest = distance;
+        }
+        return best;
     }
 
     private static ulong CompanionId => Services.Buddies.CompanionBuddy?.GameObject?.GameObjectId ?? 0;
@@ -656,7 +681,7 @@ internal sealed unsafe class Hunter
         => new(n.BattleNpcKind == BattleNpcSubKind.Combatant, !n.IsDead && n.CurrentHp > 0, n.IsTargetable);
 
     private bool OffensiveTarget(IBattleNpc n)
-        => Combatant(n).Farm(n.Address != 0 && kit != null && (logTarget == null || logTarget(n)) && ActionManager.CanUseActionOnTarget(kit.Combo[0],
+        => Combatant(n).Farm(n.Address != 0 && kit != null && (logEnemy == null || logEnemy(n) == HuntEnemy.Mark) && ActionManager.CanUseActionOnTarget(kit.Combo[0],
             (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)n.Address));
 
     private IBattleNpc? Target() => Services.Objects.SearchById(engagement.Target) as IBattleNpc;

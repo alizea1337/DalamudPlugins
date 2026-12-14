@@ -13,6 +13,18 @@ public sealed class HuntingLogTests
     private static readonly HuntingBook Gladiator = new(0, "Gladiator");
     private static readonly HuntingBook Company = new(9, "Twin Adder");
 
+    [Fact]
+    public void An_unrelated_enemy_is_defence_only_and_FATE_enemies_are_excluded_even_when_attacking()
+    {
+        var area = new HuntingArea("Greentear", HuntingPlace.Field, 148, Level: 5);
+        Assert.Equal(HuntEnemy.Mark, area.Enemy(true, 0, 10, 148, 5, false));
+        Assert.Equal(HuntEnemy.Other, area.Enemy(false, 0, 10, 148, 5, false));
+        Assert.Equal(HuntEnemy.Other, area.Enemy(true, 0, 10, 148, 6, false));
+        Assert.Equal(HuntEnemy.Other, area.Enemy(true, 0, 10, 152, 5, false));
+        Assert.Equal(HuntEnemy.Excluded, area.Enemy(false, 0, 10, 148, 5, true));
+        Assert.Equal(HuntEnemy.Excluded, area.Enemy(true, 0, 10, 148, 5, true));
+    }
+
     [Theory]
     [InlineData(2u)]
     [InlineData(142u)]

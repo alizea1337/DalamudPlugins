@@ -2,6 +2,7 @@ using System;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using Provenance.Core.Logic.Combat;
 using Provenance.Modules.Logbook.Logic;
 
 namespace Provenance.Modules.Logbook.Game;
@@ -15,10 +16,13 @@ internal static unsafe class HuntingReader
         return HuntHealth.Check(player.CurrentHp, player.IsDead, false);
     }
 
-    public static bool Eligible(IBattleNpc enemy, HuntingArea area, int rank, uint npc, uint job)
-        => enemy.Address != 0 && enemy.NameId == npc && Services.Objects.LocalPlayer is { } player &&
-            player.ClassJob.RowId == job && area.CanEngage(rank, player.Level, Services.ClientState.TerritoryType,
-                enemy.Level, ((Character*)enemy.Address)->FateId != 0);
+    public static HuntEnemy Classify(IBattleNpc enemy, HuntingArea area, int rank, uint npc, uint job)
+    {
+        if (enemy.Address == 0 || Services.Objects.LocalPlayer is not { } player || player.ClassJob.RowId != job)
+            return HuntEnemy.Excluded;
+        return area.Enemy(enemy.NameId == npc, rank, player.Level, Services.ClientState.TerritoryType,
+            enemy.Level, ((Character*)enemy.Address)->FateId != 0);
+    }
 
     /// <summary>Copy just one rank while the character is loaded. Never retain the manager or its spans.</summary>
     public static HuntingSlot? Read(HuntingBook book)

@@ -25,6 +25,47 @@ public sealed class HuntEngagementTests
     }
 
     [Fact]
+    public void Two_unrelated_attackers_take_priority_even_after_the_mark_hits_back()
+    {
+        var fight = new HuntEngagement();
+        var start = DateTime.UnixEpoch;
+        fight.Select(10, false, start, eligible: true);
+        Assert.False(fight.Select(10, true, start.AddSeconds(1), eligible: true));
+        Assert.True(fight.LookForAttacker(HuntStep.Fight, huntingLog: true, postDrop: false));
+        Assert.False(fight.LookForAttacker(HuntStep.Fight, huntingLog: false, postDrop: false));
+        Assert.True(fight.DefenceRank(20, HuntEnemy.Other) < fight.DefenceRank(10, HuntEnemy.Mark));
+        Assert.Null(fight.DefenceRank(21, HuntEnemy.Excluded));
+        foreach (var id in new ulong[] { 20, 30 })
+        {
+            Assert.True(fight.Select(id, true, start.AddSeconds(id)));
+            Assert.False(fight.LookForAttacker(HuntStep.Fight, huntingLog: true, postDrop: false));
+            Assert.False(fight.CountLogFight(struck: true, deathSeen: true));
+            fight.Clear();
+            Assert.True(fight.LookForAttacker(HuntStep.Search, huntingLog: true, postDrop: false));
+        }
+        Assert.True(fight.Select(10, true, start.AddMinutes(1), eligible: true));
+        Assert.True(fight.CountLogFight(struck: true, deathSeen: true));
+    }
+
+    [Fact]
+    public void Defence_rechecks_ownership_after_striking_and_waits_only_briefly_for_a_lost_target()
+    {
+        var fight = new HuntEngagement();
+        var now = DateTime.UnixEpoch;
+        fight.Select(20, true, now);
+        Assert.Equal(HuntContact.Fight, fight.Contact(HuntEnemy.Other, true, true, false, true, now));
+        Assert.Equal(HuntContact.Wait, fight.Contact(HuntEnemy.Other, true, false, true, true, now));
+        Assert.Equal(HuntContact.Leave, fight.Contact(HuntEnemy.Other, true, false, true, true, now.AddSeconds(2)));
+        Assert.Equal(HuntContact.Fight, fight.Contact(HuntEnemy.Other, true, true, false, true, now.AddSeconds(3)));
+        Assert.Equal(HuntContact.Leave, fight.Contact(HuntEnemy.Other, true, false, false, true, now.AddSeconds(4)));
+        Assert.Equal(HuntContact.Leave, fight.Contact(HuntEnemy.Excluded, true, true, false, true, now.AddSeconds(4)));
+        fight.Select(10, false, now, eligible: true);
+        Assert.Equal(HuntContact.Fight, fight.Contact(HuntEnemy.Mark, false, false, true, false, now));
+        Assert.Equal(HuntContact.Leave, fight.Contact(HuntEnemy.Mark, true, false, false, true, now));
+        Assert.Equal(HuntContact.Leave, fight.Contact(HuntEnemy.Other, false, false, true, false, now));
+    }
+
+    [Fact]
     public void Stun_freezes_the_fight_timer_without_changing_targets_or_resetting_the_limit()
     {
         var start = DateTime.UnixEpoch;

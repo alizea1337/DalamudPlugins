@@ -186,7 +186,7 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
             return;
         }
         hunter = new Hunter(core, (line, _) => DebugLog.Write(LogbookRun.Key, line), _ => credit.Count,
-            npc => HuntingReader.Eligible(npc, place, rank, mark.Npc, entry.JobId));
+            npc => HuntingReader.Classify(npc, place, rank, mark.Npc, entry.JobId));
         MobSpot spawn = new(mark.Npc, mark.Name, place.Territory, place.Position, 24, place.Level);
         hunter.Begin([new(mark.Npc, new(count, mark.Needed - count), [spawn])], entry.JobId);
         Status = L("Getting ready to fight");

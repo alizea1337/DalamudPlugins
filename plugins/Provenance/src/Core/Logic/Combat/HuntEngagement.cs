@@ -8,6 +8,9 @@ internal readonly record struct HuntCombatant(bool Combatant, bool Alive, bool T
     public bool Farm(bool offensiveTarget) => Live && offensiveTarget;
 }
 
+internal enum HuntEnemy { Excluded, Other, Mark }
+internal enum HuntContact { Fight, Wait, Leave }
+
 internal sealed class HuntEngagement
 {
     /// <summary>How long one fight may run before it is left (or, against an attacker, counted as one that can't be fought off).</summary>
@@ -15,6 +18,7 @@ internal sealed class HuntEngagement
 
     public ulong Target { get; private set; }
     private DateTime started;
+    private DateTime? lostTarget;
     public bool LogTarget { get; private set; }
 
     public bool Defending { get; set; }
@@ -23,10 +27,48 @@ internal sealed class HuntEngagement
     // someone else killed before our first strike tells us nothing about Hunting Log credit.
     public bool CountLogFight(bool struck, bool deathSeen) => LogTarget && struck && deathSeen;
 
+    // Keep checking for adds even after the mark fights back. Once we switch to one,
+    // finish that fight before considering the others, regardless of who is closer.
+    public bool LookForAttacker(HuntStep step, bool huntingLog, bool postDrop) => step switch
+    {
+        HuntStep.Search or HuntStep.Travel or HuntStep.Calm => true,
+        HuntStep.Approach or HuntStep.Fight => !Defending || huntingLog && LogTarget,
+        HuntStep.Gear => postDrop,
+        _ => false
+    };
+
+    /// <summary>Only for confirmed attackers. Break ties by distance.</summary>
+    public int? DefenceRank(ulong id, HuntEnemy enemy) => enemy switch
+    {
+        HuntEnemy.Other => 0,
+        HuntEnemy.Mark => id == Target ? 1 : 2,
+        _ => null
+    };
+
+    public HuntContact Contact(HuntEnemy enemy, bool fighting, bool attackingUs, bool noTarget, bool struck, DateTime now)
+    {
+        if (enemy == HuntEnemy.Excluded) return HuntContact.Leave;
+        if (attackingUs)
+        {
+            Defending = true;
+            lostTarget = null;
+            return HuntContact.Fight;
+        }
+        // Briefly losing a target during a cast is different from switching to another player.
+        if (fighting && noTarget && (Defending || struck))
+        {
+            lostTarget ??= now;
+            return now - lostTarget.Value < TimeSpan.FromSeconds(2) ? HuntContact.Wait : HuntContact.Leave;
+        }
+        lostTarget = null;
+        return !Defending && !fighting && enemy == HuntEnemy.Mark ? HuntContact.Fight : HuntContact.Leave;
+    }
+
     public bool Select(ulong target, bool defend, DateTime now, bool eligible = false)
     {
         Defending = defend;
         if (target == Target) return false;
+        lostTarget = null;
         Target = target;
         LogTarget = eligible;
         started = now;
@@ -42,13 +84,16 @@ internal sealed class HuntEngagement
     public void Clear()
     {
         Target = 0;
+        lostTarget = null;
         LogTarget = false;
         Defending = false;
     }
 
     public void Resume(DateTime since, DateTime now)
     {
-        if (Target != 0 && now > since) started += now - since;
+        if (Target == 0 || now <= since) return;
+        started += now - since;
+        lostTarget += now - since;
     }
 
     public HuntLimit CheckLimit(DateTime now, bool pause, bool postDrop)
