@@ -37,6 +37,7 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
     private HuntingCredit? credit;
     private DateTimeOffset deadline;
     private DateTime? interruptedSince;
+    private DateTimeOffset? stunnedSince;
 
     public IReadOnlyList<HuntingView> Views { get; private set; } = [];
     public int CurrentSlot { get; private set; }
@@ -202,10 +203,17 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         // Keep the selected monster and let the existing trip deadline bound a stuck status.
         if (hunter != null && Services.Objects.LocalPlayer is { } player && HuntingReader.Control(player) == HuntControl.Wait)
         {
-            if (interruptedSince == null) hunter.SuspendApproach();
+            if (stunnedSince == null) hunter.SuspendApproach();
+            stunnedSince ??= now;
             interruptedSince ??= now.UtcDateTime;
             Status = L("Waiting for the stun to wear off");
             return;
+        }
+        if (stunnedSince is { } stun)
+        {
+            credit!.ResumeAfterStun(now - stun);
+            hunter?.ResumeAfterStun(now - stun);
+            stunnedSince = null;
         }
         var state = credit!.Check(ReadCount(), hunter?.SettledFights, now, hunter?.EngagedLogTarget == true);
         if (state == HuntingState.Unavailable) { Fail(L("Could not read the Hunting Log. Check it in game.")); return; }
@@ -264,6 +272,7 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         hunter = null;
         credit = null;
         interruptedSince = null;
+        stunnedSince = null;
         nextRead = default;
     }
 

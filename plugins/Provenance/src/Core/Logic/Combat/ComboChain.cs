@@ -172,6 +172,13 @@ public sealed class CombatCalm(TimeSpan calm, TimeSpan limit)
 
     public bool Expired(DateTime now) => now >= deadline;
 
+    internal void ResumeAfterStun(TimeSpan duration)
+    {
+        if (!Active || duration <= TimeSpan.Zero) return;
+        deadline += duration;
+        since = null; // Require five observed quiet seconds before the next entry.
+    }
+
     public CalmState Check(bool inCombat, DateTime now, bool pauseRequested = false)
     {
         Begin(now);

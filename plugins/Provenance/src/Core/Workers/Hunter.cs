@@ -75,6 +75,8 @@ internal sealed unsafe class Hunter
     public int? SettledFights => step == Step.Loot ? null : kills;
     public bool EngagedLogTarget => engagement.LogTarget;
 
+    public void ResumeAfterStun(TimeSpan duration) => calm.ResumeAfterStun(duration);
+
     public void SuspendApproach()
     {
         if (step is not (Step.Approach or Step.Fight)) return;

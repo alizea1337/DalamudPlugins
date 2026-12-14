@@ -111,6 +111,13 @@ internal sealed class HuntingCredit(int initial, int needed)
     private DateTimeOffset? unreadSince;
     private DateTimeOffset? changed;
 
+    public void ResumeAfterStun(TimeSpan duration)
+    {
+        if (duration <= TimeSpan.Zero) return;
+        changed += duration;
+        unreadSince += duration;
+    }
+
     public HuntingState Check(int? kills, int? fights, DateTimeOffset now, bool engaged = false)
     {
         // Gear, travel and unrelated attackers use only the overall trip deadline.

@@ -14,6 +14,26 @@ public sealed class HuntingLogTests
     private static readonly HuntingBook Company = new(9, "Twin Adder");
 
     [Fact]
+    public void A_stun_near_the_deadline_preserves_the_remaining_time_for_log_credit_and_defence()
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var guard = new HuntingCredit(0, 3);
+        guard.Check(0, 0, start, engaged: true);
+        var now = start.AddSeconds(359);
+        Assert.Equal(HuntingState.Unread, guard.Check(null, 0, now, engaged: true));
+        guard.ResumeAfterStun(TimeSpan.FromSeconds(6));
+        Assert.Equal(HuntingState.Unread, guard.Check(null, 0, now.AddSeconds(6)));
+        Assert.Equal(HuntingState.Working, guard.Check(0, 0, now.AddSeconds(6)));
+        Assert.Equal(HuntingState.Stalled, guard.Check(0, 0, now.AddSeconds(7)));
+
+        var calm = new CombatCalm(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1));
+        calm.Begin(start.UtcDateTime);
+        calm.ResumeAfterStun(TimeSpan.FromSeconds(6));
+        Assert.Equal(CalmState.Waiting, calm.Check(true, start.UtcDateTime.AddSeconds(65)));
+        Assert.Equal(CalmState.TimedOut, calm.Check(true, start.UtcDateTime.AddSeconds(66)));
+    }
+
+    [Fact]
     public void Only_a_running_whole_log_on_the_equipped_job_can_handover_during_combat()
     {
         Assert.True(HuntingPlan.CanDefendBetweenEntries(true, 4, 4));
