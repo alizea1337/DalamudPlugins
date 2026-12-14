@@ -16,7 +16,8 @@ public sealed partial class Trip
     private bool replanOnLanding;
     private int missedCrossings;
     /// <summary>The framework must read the character's actual feet state on this frame.</summary>
-    public bool NeedsFooting => Phase == TripPhase.Crossing || Phase == TripPhase.Replanning && awaitFeet;
+    public bool NeedsFooting => Phase == TripPhase.Crossing || Phase == TripPhase.Replanning && awaitFeet
+        || ledgeTaken is { WalkOff: true } || ApproachingWalkOff && follower!.Next >= legs[leg].Drop;
     private const float RunwayWidth = 0.3f;
     private const float LandingRadius = 1.5f, LandingLevel = 0.6f;
     private const double CrossingLimit = 8, LeaveLimit = 0.75;
@@ -41,7 +42,7 @@ public sealed partial class Trip
     private bool ReplanFromLedge(double now)
     {
         if (mapChangedDuringTransfer) ReplanAfterMapChange(now);
-        else if (replanOnLanding) Enter(TripPhase.Replanning, now);
+        else if (replanOnLanding || awaitFeet) Enter(TripPhase.Replanning, now);
         else return false;
         return true;
     }

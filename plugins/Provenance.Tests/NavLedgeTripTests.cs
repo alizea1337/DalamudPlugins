@@ -369,7 +369,9 @@ public class NavLedgeTripTests
     [InlineData(true, true)]
     [InlineData(true, false)]
     [InlineData(false, false)]
-    public void A_target_moving_at_a_walk_off_changes_course_before_the_edge_or_after_landing(bool leftEdge, bool delayed)
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void A_target_moving_at_a_walk_off_changes_course_before_the_edge_or_after_landing(bool leftEdge, bool delayed, bool lateChange = false)
     {
         var edge = new Vector3(0, 0, 10);
         var below = new Vector3(0, -2, 11.5f);
@@ -393,20 +395,32 @@ public class NavLedgeTripTests
 
         var falling = edge + new Vector3(0, -.5f, .5f);
         Step(1.66, edge);
-        Step(1.75, falling);
-        Assert.Null(driver.Go(latest with { From = falling }, 133, 1.76, continuing: driver.ActiveRequest).Plan);
+        Assert.True(trip.NeedsFooting);
+        Step(1.75, falling, 4);
+        var observed = 1.75;
+        if (lateChange)
+        {
+            observed = delayed ? 3.9 : 1.8;
+            if (!delayed) falling = new Vector3(0, -1.5f, 11);
+            Assert.Null(Step(observed, falling, 4).Plan);
+            Assert.True(trip.TransferUnderWay);
+            Assert.True(trip.NeedsFooting);
+        }
+        Assert.Null(driver.Go(latest with { From = falling }, 133, observed + .01, continuing: driver.ActiveRequest).Plan);
         Assert.Same(trip, driver.Trip);
-        Assert.Null(Step(1.8, falling + new Vector3(0, -.5f, .4f)).Plan);
+        if (!lateChange) Assert.Null(Step(1.8, falling + new Vector3(0, -.5f, .4f), 4).Plan);
         var landing = delayed ? 4.2 : 1.9;
         if (delayed)
         {
-            Assert.Null(Step(3.9, falling, 4).Plan);
+            if (!lateChange) Assert.Null(Step(3.9, falling, 4).Plan);
             Assert.Null(Step(4.0, falling, 4).Plan);
         }
+        else Assert.Null(Step(1.85, below, 4).Plan);
         var plan = Step(landing, below).Plan ?? Step(landing + .1, below).Plan;
         Assert.NotNull(plan);
         Assert.Equal(below, plan.From);
         Assert.Equal(latest.To, plan.To);
+        Assert.False(trip.NeedsFooting);
         Assert.Null(Step(landing + .2, below).Plan);
 
         DriverOrder Step(double time, Vector3 at, byte state = 0) => driver.Tick(new NavWorld(Feet(time, at, state), 133));

@@ -69,11 +69,13 @@ public sealed partial class Trip
         ledgeTaken = null;
     }
 
-    /// <summary>A walk leg's walk-off: taken when the walk passes its edge, out when down on the floor below it (or not in time).</summary>
-    private void WatchWalkOff(TripSense s, PathFollower f)
+    private bool ApproachingWalkOff => Phase == TripPhase.Walk && legs[leg].Drop >= 0 && walkOffTaken != (Ways, leg);
+
+    /// <summary>Track the walk past its edge. True if the walker must stop for a new plan.</summary>
+    private bool WatchWalkOff(TripSense s, PathFollower f)
     {
         var here = legs[leg];
-        if (here is not { Kind: LegKind.Walk, Drop: >= 0 } || here.Drop + 1 >= here.Points.Count) return;
+        if (here is not { Kind: LegKind.Walk, Drop: >= 0 } || here.Drop + 1 >= here.Points.Count) return false;
         var edge = here.Points[here.Drop];
         var below = here.Points[here.Drop + 1];
         if (walkOffTaken != (Ways, leg) && f.Next > here.Drop && Across(s.Position, edge) >= PastTheEdge * 0.2f
@@ -82,11 +84,18 @@ public sealed partial class Trip
             walkOffTaken = (Ways, leg);
             TookLedge("walk-off", edge, below, s, walkOff: true);
         }
-        if (ledgeTaken is not { WalkOff: true } taken) return;
-        if (MathF.Abs(s.Position.Y - taken.To.Y) <= LandingLevel && Across(s.Position, taken.From) >= PastTheEdge)
+        if (ledgeTaken is not { WalkOff: true } taken) return false;
+        if (s.MoveState == 0 && MathF.Abs(s.Position.Y - taken.To.Y) <= LandingLevel && Across(s.Position, taken.From) >= PastTheEdge)
             LedgeOutcome("landed on the planned floor");
         else if (s.Time - taken.At > WalkOffLimit)
+        {
+            // End the observation on time, but keep the bounded footing check
+            // if the character is still falling, even before a target change.
+            awaitFeet = s.MoveState != 0;
             LedgeOutcome(FormattableString.Invariant($"missed: not down on the planned floor after {WalkOffLimit:0} s (at {NavText.Where(s.Position)})"));
+        }
+        else return false;
+        return ReplanFromLedge(s.Time);
     }
 
     /// <summary>The oldest ledge line not yet said, once; null when none is left.</summary>

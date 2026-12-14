@@ -757,7 +757,7 @@ public sealed partial class Trip
         && (Vector3.Distance(here, legs[leg + 1].Link!.From) <= PadApproach || OnPad(here));
 
     internal bool CanWaitAtEntrance => Phase is TripPhase.Door or TripPhase.Mount or TripPhase.TakeOff or TripPhase.Crossing or TripPhase.Link
-        || ApproachingPad || Phase == TripPhase.Walk && legs[leg].Drop >= 0 && walkOffTaken != (Ways, leg);
+        || ApproachingPad || ApproachingWalkOff;
 
     internal bool WaitingAtOldEntrance => unfinishedRetarget.HasValue && !WaitingForTransfer && CanWaitAtEntrance;
 
@@ -1533,18 +1533,7 @@ public sealed partial class Trip
                 return PlanFromLaunch(s, false);
             if (f.Arrived) return PlanFromLaunch(s, Vector3.Distance(s.Position, f.End) <= 1);
         }
-        if (!f.Flying)
-        {
-            var falling = LeavingLedge;
-            WatchWalkOff(s, f);
-            if (falling && !LeavingLedge && ReplanFromLedge(s.Time))
-            {
-                // The walk-off observation can also end on a miss. Check real footing
-                // on the next frame before releasing a ground search.
-                awaitFeet = true;
-                return TripOrder.Still();
-            }
-        }
+        if (!f.Flying && WatchWalkOff(s, f)) return TripOrder.Still();
         if (f.OvershotStandingPosition)
         {
             Fail(L("Moved past the standing position."));
