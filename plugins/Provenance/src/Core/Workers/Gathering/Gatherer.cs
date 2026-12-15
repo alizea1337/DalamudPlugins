@@ -232,6 +232,7 @@ internal sealed unsafe class Gatherer
         Func<IReadOnlySet<uint>>? reduceNow = null, IReadOnlyDictionary<uint, GatherArea>? gatherAreas = null, GatherVisit? visit = null)
     {
         instanceTrip.Cancel();
+        upkeep.RunStarted();
         this.visit = visit;
         visitClick = default;
         targets = gatherTargets.Where(t => t.Supply != Supply.Fish).ToList();

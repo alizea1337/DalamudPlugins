@@ -7,9 +7,11 @@ using Provenance.Core.Logic.Run;
 
 namespace Provenance.Modules.Orders.Logic;
 
-internal readonly record struct OrderStack(int Total, int Hq, int Limit, int KeepHq = 0, bool GatheringMore = false)
+/// <param name="Total">Copies in the bags, both qualities: what fills the slots.</param>
+/// <param name="Reserved">Copies reserved for another activity: they fill slots but the order can't use them.</param>
+internal readonly record struct OrderStack(int Total, int Hq, int Limit, int KeepHq = 0, bool GatheringMore = false, int Reserved = 0)
 {
-    public int Available => Total - Math.Min(Hq, KeepHq);
+    public int Available => Math.Max(0, Total - Math.Min(Hq, KeepHq) - Reserved);
 
     // Two partly filled stacks need not be compacted. Only bank slots for a quality used up entirely.
     private int Emptied(int count, int used) => count > 0 && used == count ? 1 + (count - 1) / Limit : 0;

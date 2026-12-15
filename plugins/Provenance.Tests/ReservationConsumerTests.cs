@@ -7,6 +7,8 @@ using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Workbench.Logic;
 using Provenance.Modules.Deliveries.Logic;
+using Provenance.Modules.Orders.Logic;
+using Provenance.Core.Logic.Run;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -235,4 +237,26 @@ public class ReservationConsumerTests
     [InlineData(1, 0, true)]
     public void A_delivery_hands_in_a_collectable_only_past_the_reserved_ones(int have, int held, bool hands)
         => Assert.Equal(hands, ItemReservations.CanSpend(have, held, 1));
+    [Fact]
+    public void Order_space_counts_reserved_copies_as_filling_slots_but_not_as_usable()
+    {
+        // 990 of a 999 stack in the bags, 500 of them reserved: the stack has room for 9, the order may use 490.
+        var stack = new OrderStack(990, 0, 999, Reserved: 500);
+        Assert.Equal(9, stack.Room(false));
+        Assert.Equal(490, stack.Available);
+        Assert.True(OrderSpace.NeedsSlot(new GatherTarget(MapleLumber, Supply.Gather, 10, 10u), 10, stack));
+        Assert.False(OrderSpace.NeedsSlot(new GatherTarget(MapleLumber, Supply.Gather, 9, 9u), 9, stack));
+        // Nothing reserved: as before.
+        Assert.Equal(990, new OrderStack(990, 0, 999).Available);
+    }
+
+    [Fact]
+    public void A_reduce_now_item_in_the_bags_is_seen_among_the_sorted_collectables()
+    {
+        var sorted = ReducibleCollectables.Sort(new[] { 1u, 2u }, new HashSet<uint>(), new HashSet<uint> { 2 });
+        Assert.True(sorted.Holds(new HashSet<uint> { 1 }));
+        Assert.True(sorted.Holds(new HashSet<uint> { 2 }));
+        Assert.False(sorted.Holds(new HashSet<uint> { 3 }));
+        Assert.False(sorted.Holds(null));
+    }
 }

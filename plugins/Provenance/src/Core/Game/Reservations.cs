@@ -14,14 +14,10 @@ namespace Provenance.Core.Game;
 /// </summary>
 internal sealed class Reservations : IFrameObserver
 {
-    private static readonly TimeSpan ReconcileEvery = TimeSpan.FromSeconds(2);
-
     private readonly Configuration config;
     private readonly IReadOnlyList<IReservationOwner> owners;
     private readonly Func<bool> anyActive;
-    private ulong seenCharacter;
-    private bool ownersChecked, wasActive;
-    private DateTime nextReconcile;
+    private readonly ReservationWatch watch = new();
 
     /// <param name="owners">The modules that reserve items (filled as the modules are added).</param>
     /// <param name="anyActive">An activity is under way: items may be on the move, so nothing shrinks meanwhile.</param>
@@ -61,9 +57,18 @@ internal sealed class Reservations : IFrameObserver
     public string HolderOf(uint itemId, bool collectable)
         => Current.Entries.FirstOrDefault(e => e.ItemId == itemId && e.Collectable == collectable) is { } entry ? NameOf(entry.Owner) : L("another activity");
 
-    /// <summary>Holds <paramref name="count"/> more of an item for <paramref name="owner"/> and saves. False while nobody is logged in.</summary>
+    /// <summary>
+    /// Holds <paramref name="count"/> more of an item for <paramref name="owner"/> and saves. Only items already in the bags:
+    /// a reservation shrinks to what the bags hold within two seconds while nothing runs. False while nobody is logged in,
+    /// and for an owner key no module registered (<see cref="IModule.ReservationOwner"/>; written to the debug log).
+    /// </summary>
     public bool Reserve(string owner, uint itemId, bool hq, int count, bool collectable = false)
     {
+        if (!ReservationKeeper.CanReserve(owner, owners.Select(o => o.Key).ToHashSet()))
+        {
+            DebugLog.Write("reservations", $"refused: owner key \"{owner}\" isn't registered as a reservation owner (item {itemId})");
+            return false;
+        }
         if (Character is not (var id and not 0)) return false;
         if (!config.Reservations.TryGetValue(id, out var list)) config.Reservations[id] = list = new();
         new ItemReservations(list).Reserve(owner, itemId, hq, count, DateTime.UtcNow, collectable);
@@ -84,23 +89,12 @@ internal sealed class Reservations : IFrameObserver
     public void Observe()
     {
         var who = Character;
-        if (who != seenCharacter)
-        {
-            seenCharacter = who;
-            ownersChecked = false;
-        }
         var active = anyActive();
-        if (active && !wasActive) CheckOwners("a run started");
-        wasActive = active;
-        if (who == 0 || active || !Data.Stock.BagsReady()) return;
-        // At login, once the bags can be read.
-        if (!ownersChecked) CheckOwners("login");
-        var now = DateTime.UtcNow;
-        if (now < nextReconcile) return;
-        nextReconcile = now + ReconcileEvery;
-        if (!config.Reservations.TryGetValue(who, out var list)) return;
+        var (checkOwners, reconcile) = watch.Tick(who, active, who != 0 && Data.Stock.BagsReady(), DateTime.UtcNow);
+        if (checkOwners) CheckOwners(active ? "a run started" : "login");
+        if (!reconcile || !config.Reservations.TryGetValue(who, out var list)) return;
         var before = list.Sum(e => e.Count);
-        if (!new ItemReservations(list).Reconcile(GameState.BagCount, id => GameState.Collectables(id).Count)) return;
+        if (!new ItemReservations(list).Reconcile(GameState.BagCount, id => GameState.Collectables(id).Count, GameState.PouchCount)) return;
         DebugLog.Write("reservations", $"shrunk to the bags: {before} held before, {list.Sum(e => e.Count)} now");
         Save(who, list);
     }
@@ -108,9 +102,9 @@ internal sealed class Reservations : IFrameObserver
     /// <summary>Releases the entries no registered owner still needs (one debug-log line when any go).</summary>
     private void CheckOwners(string when)
     {
-        ownersChecked = true;
         if (Character is not (var id and not 0) || !config.Reservations.TryGetValue(id, out var list)) return;
-        var released = new ItemReservations(list).ReleaseWhere(e => owners.FirstOrDefault(o => o.Key == e.Owner) is not { } owner || !owner.StillNeeds(e));
+        var released = ReservationKeeper.ReleaseUnneeded(new ItemReservations(list),
+            key => owners.FirstOrDefault(o => o.Key == key) is { } owner ? owner.StillNeeds : null);
         if (released == 0) return;
         DebugLog.Write("reservations", $"{when}: released {released} entries whose owner is gone or no longer needs them");
         Save(id, list);

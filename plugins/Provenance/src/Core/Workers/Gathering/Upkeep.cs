@@ -142,7 +142,7 @@ internal sealed unsafe class Upkeep
             if (r.AnyNeeded)
                 ReduceBlocked = L("the bags also hold a reducible collectable the order needs, and reduction would take it too");
             else if (r.Held.Count > 0)
-                ReduceBlocked = L($"the bags also hold {Name(r.Held[0])}, held for another activity, and reduction would take it too");
+                ReduceBlocked = L($"the bags also hold {Name(r.Held[0])}, held for {core.Reservations.HolderOf(r.Held[0], collectable: true)}, and reduction would take it too");
             else if (!automaticReduction && others.Count > 0)
                 ReduceBlocked = L($"the bags also hold other reducible collectables ({string.Join(", ", others.Take(3).Select(Name))}). Put them away before this expedition reduces its materials");
             else if (others.Count > 0 && !s.ReduceCollectables)
@@ -163,12 +163,13 @@ internal sealed unsafe class Upkeep
         {
             if (spareOnes.Held.Count > 0)
             {
-                // Said once per item; not while collectables wait to be reduced for the run (that says its own reason above).
-                if (reduceNow is not { Count: > 0 })
+                // Said once per item; not while collectables wait in the bags to be reduced for the run (that says its own reason above).
+                if (!spareOnes.Holds(reduceNow))
                 {
                     var held = spareOnes.Held[0];
                     var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(held)?.Name.ExtractText() ?? L("a collectable");
-                    ReduceBlocked = L($"{name} is held for {core.Reservations.HolderOf(held, collectable: true)}; move it to a retainer or release it");
+                    var holder = core.Reservations.HolderOf(held, collectable: true);
+                    ReduceBlocked = L($"{name} is held for {holder}; release it on the Character page or let {holder} finish");
                     if (heldNoted != held)
                     {
                         heldNoted = held;
@@ -235,6 +236,9 @@ internal sealed unsafe class Upkeep
     /// Leaves whatever is under way at once (the run paused, stopped or started again): the extraction's question is
     /// answered No and its list closed, the reduction's windows closed, as far as the game takes them now.
     /// </summary>
+    /// <summary>A run (or a new stage of one) starts: blocked reductions are told in the run log again.</summary>
+    public void RunStarted() => heldNoted = 0;
+
     public void Cancel()
     {
         if (step == Step.Idle) return;
