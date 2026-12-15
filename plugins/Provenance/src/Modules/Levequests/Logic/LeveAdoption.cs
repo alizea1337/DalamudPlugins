@@ -1,0 +1,27 @@
+using System.Collections.Generic;
+
+namespace Provenance.Modules.Levequests.Logic;
+
+/// <summary>Why a journal leve is left alone.</summary>
+internal enum LeftReason { OtherClass, NotDelivery, Unsupported }
+
+internal readonly record struct LeftLeve(JournalLeve Leve, LeftReason Reason);
+
+/// <summary>
+/// Which leves already in the journal a run takes over: only those of the class the run works on (owner, 2026-12-15).
+/// The rest stay as they are and are listed with the reason.
+/// </summary>
+internal static class LeveAdoption
+{
+    public static (List<JournalLeve> Adopted, List<LeftLeve> Left) Sort(IEnumerable<JournalLeve> journal, uint runJob)
+    {
+        var adopted = new List<JournalLeve>();
+        var left = new List<LeftLeve>();
+        foreach (var leve in journal)
+        {
+            if (leve.Job == runJob) adopted.Add(leve);
+            else left.Add(new LeftLeve(leve, LeftReason.OtherClass));
+        }
+        return (adopted, left);
+    }
+}
