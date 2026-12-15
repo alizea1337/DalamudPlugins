@@ -59,9 +59,11 @@ internal sealed unsafe class RecipeGear
     private GearReading Read(AtkUnitBase* notebook, RecipeNote.RecipeEntry* entry, bool busy, out AtkUnitBase* picker)
     {
         picker = null;
+        if (notebook == null || !notebook->IsVisible || !GenericHelpers.IsAddonReady(notebook))
+            return new(busy, GearNotice.NotebookNotReady);
         var agent = AgentRecipeNote.Instance();
         var note = (AddonRecipeNote*)notebook;
-        if (note == null || !notebook->IsVisible || notebook->Id == 0 || agent == null || agent->GetAddonId() != notebook->Id
+        if (notebook->Id == 0 || agent == null || agent->GetAddonId() != notebook->Id
             || entry == null || entry->RecipeId != recipeId || Index >= note->Ingredients.Length || Index >= entry->Ingredients.Length)
             return new(busy, GearNotice.NotebookChanged);
         ref var ingredient = ref entry->Ingredients[Index];

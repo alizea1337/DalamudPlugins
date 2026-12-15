@@ -260,6 +260,10 @@ public class GearIngredientTests
         Assert.Null(picker.ChangeFrom(picker));
         var busy = picker with { Busy = true };
         Assert.Contains("scene busy True", busy.ChangeFrom(picker));
+        var rebuilding = new GearReading(true, GearNotice.NotebookNotReady);
+        Assert.Equal("NotebookNotReady, scene busy True", rebuilding.ChangeFrom(busy));
+        Assert.Null(rebuilding.ChangeFrom(rebuilding));
+        Assert.Contains("picker 51", busy.ChangeFrom(rebuilding));
         var hidden = busy with { Visible = false, Ready = false };
         Assert.Contains("visible False", hidden.ChangeFrom(busy));
         var closed = hidden with { Picker = 0, Nq = 1, Unselected = false };

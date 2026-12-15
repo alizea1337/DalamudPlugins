@@ -33,7 +33,7 @@ internal enum GearAction { Open, Wait, Select, Manual, Ready, Stop }
 internal enum GearNotice
 {
     None, ClearFirst, NotUsable, Cancelled, SceneBusy, InputTimeout, PickerTimeout,
-    NotebookChanged, RowChanged, StockChanged, PickerChanged, SelectionChanged, UnsafePiece,
+    NotebookChanged, RowChanged, StockChanged, PickerChanged, SelectionChanged, UnsafePiece, NotebookNotReady,
 }
 
 /// <summary>Value-only picker observations. Reading a frame never authorises a selection.</summary>
