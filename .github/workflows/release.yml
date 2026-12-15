@@ -184,3 +184,32 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Could not check out the updated main' }
           }
           throw 'Could not publish repo.json after five attempts'
+
+      # Posts the changelog to Discord once the release and the feed are live. The release above is
+      # created with GITHUB_TOKEN, which never triggers an `on: release` workflow, so this has to be a
+      # step here. Skipped without the DISCORD_WEBHOOK secret; a Discord failure never fails the release.
+      - name: Post changelog to Discord
+        if: steps.tag.outputs.publish == 'true'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          PLUGIN: ${{ steps.tag.outputs.plugin }}
+          VERSION: ${{ steps.tag.outputs.version }}
+          TESTING: ${{ steps.tag.outputs.testing }}
+        run: |
+          if (-not $env:WEBHOOK) { Write-Host 'DISCORD_WEBHOOK not set, skipping'; exit 0 }
+          $changelog = (Get-Content -Raw -Encoding UTF8 changelog.txt).Trim()
+          if (-not $changelog) { $changelog = '_No changelog._' }
+          # Discord caps an embed description at 4096 characters.
+          if ($changelog.Length -gt 4000) { $changelog = $changelog.Substring(0, 4000) + "`n…" }
+          $testing = $env:TESTING -eq 'True'
+          $embed = @{
+            title       = "$env:PLUGIN $env:VERSION$(if ($testing) { ' (testing)' })"
+            url         = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/tag/$env:TAG"
+            description = $changelog
+            color       = $(if ($testing) { 0xF0B232 } else { 0x58B9FF })
+          }
+          $json = @{ embeds = @($embed) } | ConvertTo-Json -Depth 5
+          Invoke-RestMethod -Method Post -Uri $env:WEBHOOK -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json))
