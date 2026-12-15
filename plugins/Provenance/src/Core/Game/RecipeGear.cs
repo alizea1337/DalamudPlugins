@@ -26,6 +26,7 @@ internal sealed unsafe class RecipeGear
     private readonly uint recipeId;
     public readonly int Index;
     public readonly uint ItemId;
+    public GearStock Stock { get; private set; }
     public bool Manual => choice.Manual;
     public bool PrepareAgain(bool closedLog) => choice.PrepareAgain(closedLog);
 
@@ -63,14 +64,17 @@ internal sealed unsafe class RecipeGear
         var fits = CraftStartCheck.IngredientsFit(1, (ingredient.NQCount, ingredient.HQCount), available,
             CraftStartCheck.PlannedHq(1, available.Hq, requireHq));
         var slot = new GearSlot(recipeId, Index, ItemId, notebook->Id);
-        if (!ReadCopies()) return GearAction.Stop;
-        // The game can lock the displayed pieces. The same copies must still be in the bags,
-        // and the selected quantity must fit the unreserved stock again before synthesis.
-        var nqAllowed = available.Hq == 0 && (available.Nq > 0 || picker != null);
-        var pickerId = picker == null ? (ushort)0 : picker->Id;
-        var pickerReady = picker != null && picker->IsVisible && GenericHelpers.IsAddonReady(picker);
-        var frame = new GearFrame(slot, row.QuantityUnselectedText->IsVisible(), fits, nqAllowed, pickerId, Scene.Busy,
-            copies.ToArray(), ingredient.HQCount == 1, pickerReady);
+        var frame = new GearFrame(slot, copies.ToArray())
+        {
+            Unselected = row.QuantityUnselectedText->IsVisible(),
+            SelectionFits = fits,
+            NqAllowed = available.Hq == 0 && available.Nq > 0,
+            HighQuality = ingredient.HQCount == 1,
+            OtherStorageClear = GameState.EquipmentOnlyInBags(ItemId),
+            PickerId = picker == null ? (ushort)0 : picker->Id,
+            PickerReady = picker != null && picker->IsVisible && GenericHelpers.IsAddonReady(picker),
+            Busy = Scene.Busy,
+        };
         var action = choice.Next(frame, DateTime.UtcNow);
         if (action == GearAction.Open)
             Callback.Fire(notebook, false, OpenPicker, Index, (int)ItemId, 0);
@@ -96,10 +100,12 @@ internal sealed unsafe class RecipeGear
         return true;
     }
 
-    // The picker lists matching pieces from Inventory1–4. Compare all of them after each click.
-    private bool ReadCopies()
+    // Called before checking for missing materials. A readable, empty set is an ordinary shortage.
+    public bool Refresh()
     {
         copies.Clear();
+        Stock = default;
+        var high = 0;
         var inventory = InventoryManager.Instance();
         var sets = RaptureGearsetModule.Instance();
         if (inventory == null || sets == null) return false;
@@ -113,6 +119,7 @@ internal sealed unsafe class RecipeGear
                 if (piece == null) return false;
                 if (piece->ItemId != ItemId) continue;
                 if (piece->IsSymbolic || piece->Quantity != 1 || piece->Container != type || piece->Slot != i) return false;
+                if (piece->IsHighQuality()) high++;
                 var candidate = new GearPiece(ordinary, piece->Flags == InventoryItem.ItemFlags.None, piece->Condition,
                     piece->SpiritbondOrCollectability, piece->Materia.ContainsAnyExcept((ushort)0),
                     piece->Stains.ContainsAnyExcept((byte)0), piece->GlamourId != 0, sets->IsItemRegisteredToGearset(piece));
@@ -123,6 +130,7 @@ internal sealed unsafe class RecipeGear
                     (grades[0], grades[1], grades[2], grades[3], grades[4])));
             }
         }
-        return copies.Count > 0;
+        Stock = new(copies.Count - high, high);
+        return true;
     }
 }

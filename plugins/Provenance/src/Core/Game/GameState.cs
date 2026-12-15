@@ -112,6 +112,32 @@ internal static unsafe class GameState
         InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
     };
 
+    /// <summary>A duplicate outside the bags makes a recipe picker index ambiguous.
+    /// The retired belt slot and soul crystals cannot be inputs to these recipes.</summary>
+    public static bool EquipmentOnlyInBags(uint itemId)
+    {
+        var inventory = InventoryManager.Instance();
+        if (inventory == null || !Clear(InventoryType.EquippedItems)) return false;
+        foreach (var type in GearPlaces)
+        {
+            if (type == InventoryType.ArmoryWaist || type is >= InventoryType.Inventory1 and <= InventoryType.Inventory4) continue;
+            if (!Clear(type)) return false;
+        }
+        return true;
+
+        bool Clear(InventoryType type)
+        {
+            var container = inventory->GetInventoryContainer(type);
+            if (container == null || !container->IsLoaded || container->Items == null || container->Size == 0) return false;
+            for (var i = 0; i < container->Size; i++)
+            {
+                var piece = container->GetInventorySlot(i);
+                if (piece == null || piece->GetBaseItemId() == itemId) return false;
+            }
+            return true;
+        }
+    }
+
     /// <summary>
     /// Puts on a piece of gear from the armoury chest or the bags, as dragging it onto its slot does (the piece it
     /// replaces goes to the armoury chest). False when it isn't found or has no slot.

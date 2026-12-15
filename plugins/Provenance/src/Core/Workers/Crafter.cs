@@ -179,8 +179,12 @@ internal sealed unsafe class Crafter
     private IReadOnlyDictionary<uint, int>? reservedHq;
 
     private int IngredientCount(uint id, bool hq)
-        => AvailableIngredient?.Invoke(id, hq) ?? Math.Max(0, GameState.BagCount(id, hq)
-            - (hq ? reservedHq?.GetValueOrDefault(id) ?? 0 : 0));
+    {
+        var limit = AvailableIngredient?.Invoke(id, hq);
+        var reserved = hq ? reservedHq?.GetValueOrDefault(id) ?? 0 : 0;
+        if (recipeGear?.ItemId == id) return recipeGear.Stock.Available(hq, reserved, limit);
+        return limit ?? Math.Max(0, GameState.BagCount(id, hq) - reserved);
+    }
 
     /// <summary>Raised after every finished craft, so the run can account for the materials it used.</summary>
     public event Action<RecipeInfo>? Crafted;
@@ -491,6 +495,12 @@ internal sealed unsafe class Crafter
                 return;
             }
             FlushQualityNote();
+            if (step == Step.Ingredients && Current is { Cosmic: false }) recipeGear ??= RecipeGear.For(Current.Recipe);
+            if (recipeGear != null && result == null && !recipeGear.Refresh())
+            {
+                Fail(L("Couldn't check your bags before crafting. Check your inventory and try again."));
+                return;
+            }
             // The previous craft can use up the last available ingredients. Defer the rest
             // before spending food or planning a rotation for an item we cannot make yet.
             if (step is Step.Consumables or Step.Solve && availability.CheckMaterialsBeforeSetup(serving != null, solving != null)
@@ -1202,8 +1212,8 @@ internal sealed unsafe class Crafter
             else Go(Step.OpenRecipe);
             return;
         }
-        // Finish an outstanding choice before re-counting materials. The picker can temporarily lock its candidates.
-        if (recipeGear != null && !ChoosePiece(Current, recipeGear)) return;
+        // The fresh bag slots include any piece the picker has locked. A genuine shortage
+        // must take the same defer or ran-out path as a stackable ingredient.
         if (Missing(Current) is { } missing)
         {
             var catalog = core.Plans.Catalog!;
@@ -1235,11 +1245,7 @@ internal sealed unsafe class Crafter
 
         var entry = SelectedEntry();
         if (entry == null) { Wait(0.3); return; }
-        if (recipeGear == null && RecipeGear.For(Current.Recipe) is { } piece)
-        {
-            recipeGear = piece;
-            if (!ChoosePiece(Current, piece)) return;
-        }
+        if (recipeGear != null && !ChoosePiece(Current, recipeGear)) return;
         var ingredients = entry->Ingredients;
         var hqFirst = Current.Hq && Current.Quality == null;
         for (var i = 0; i < ingredients.Length; i++)
@@ -2428,8 +2434,11 @@ internal sealed unsafe class Crafter
     private Ingredient? MissingIngredient(RecipeInfo recipe)
     {
         foreach (var ing in recipe.Ingredients)
-            if ((AvailableIngredient == null && !(reservedHq?.GetValueOrDefault(ing.ItemId) > 0) ? GameState.BagCount(ing.ItemId) : IngredientCount(ing.ItemId, false) + IngredientCount(ing.ItemId, true)) < ing.Amount)
-                return ing;
+        {
+            var byQuality = recipeGear?.ItemId == ing.ItemId || AvailableIngredient != null || reservedHq?.GetValueOrDefault(ing.ItemId) > 0;
+            var available = byQuality ? IngredientCount(ing.ItemId, false) + IngredientCount(ing.ItemId, true) : GameState.BagCount(ing.ItemId);
+            if (available < ing.Amount) return ing;
+        }
         return null;
     }
 

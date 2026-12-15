@@ -9,8 +9,11 @@ public class GearIngredientTests
     private static readonly DateTime Now = DateTime.UnixEpoch;
     private static readonly GearSlot Mail = new(1238, 0, 3021, 42);
     private static readonly GearPiece MailPiece = new(true, true, 30000, 0, false, false, false, false);
-    private static readonly GearFrame Start = new(Mail, Unselected: true, SelectionFits: true, NqAllowed: true, PickerId: 0, Busy: false,
-        Copies: [new GearCopy(0, 9, MailPiece, 0, 0, 0, default, default, default)]);
+    private static readonly GearFrame Start = new(Mail, [new GearCopy(0, 9, MailPiece, 0, 0, 0, default, default, default)])
+    {
+        Unselected = true, SelectionFits = true, NqAllowed = true, HighQuality = false,
+        PickerId = 0, PickerReady = true, Busy = false, OtherStorageClear = true,
+    };
 
     [Theory]
     [InlineData(false, 42)]
@@ -74,6 +77,33 @@ public class GearIngredientTests
         Assert.Equal(GearAction.Wait, choice.Next(picker, Now));
         Assert.Equal(GearAction.Wait, choice.Next(Start, Now));
         Assert.Equal(GearAction.Ready, choice.Next(Start with { Unselected = false }, Now));
+    }
+
+    [Fact]
+    public void The_locked_piece_is_still_available_in_its_bag_but_a_missing_or_reserved_one_is_not()
+    {
+        var mail = new GearStock(1, 0);
+        Assert.Equal(1, mail.Available(false, reservedHq: 0, handInLimit: null));
+        Assert.Equal(0, mail.Available(true, 0, null));
+        Assert.Equal(0, default(GearStock).Available(false, 0, 1));
+        Assert.Equal(0, mail.Available(false, 0, 0));
+        Assert.Equal(0, new GearStock(0, 1).Available(true, 1, null));
+        Assert.Equal(1, new GearStock(0, 2).Available(true, 1, null));
+        Assert.Equal(0, new GearStock(0, 1).Available(true, 2, null));
+    }
+
+    [Fact]
+    public void A_copy_in_the_armoury_or_equipped_excludes_automatic_opening_and_selection()
+    {
+        var outside = Start with { OtherStorageClear = false };
+        Assert.Equal(GearAction.Manual, new GearIngredient().Next(outside, Now));
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(outside with { PickerId = 51 }, Now));
+        var selected = Start with { Unselected = false };
+        var second = new GearIngredient();
+        Assert.Equal(GearAction.Ready, second.Next(selected, Now));
+        Assert.Equal(GearAction.Stop, second.Next(selected with { OtherStorageClear = false }, Now));
     }
 
     [Fact]

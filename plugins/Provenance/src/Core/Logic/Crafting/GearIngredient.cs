@@ -4,12 +4,30 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Core.Logic.Crafting;
 
 internal readonly record struct GearSlot(uint Recipe, int Index, uint Item, ushort Notebook);
-internal readonly record struct GearFrame(GearSlot Slot, bool Unselected, bool SelectionFits, bool NqAllowed, ushort PickerId, bool Busy,
-    GearCopy[] Copies, bool HighQuality = false, bool PickerReady = true)
+internal readonly record struct GearStock(int Normal, int High)
 {
+    // Inventory totals may exclude a piece locked by the picker. Count its physical slot,
+    // then apply the same order and hand-in restrictions as for the other ingredients.
+    public int Available(bool hq, int reservedHq, int? handInLimit)
+    {
+        var usable = hq ? High - reservedHq : Normal;
+        return Math.Max(0, Math.Min(usable, handInLimit ?? int.MaxValue));
+    }
+}
+
+internal readonly record struct GearFrame(GearSlot Slot, GearCopy[] Copies)
+{
+    public required bool Unselected { get; init; }
+    public required bool SelectionFits { get; init; }
+    public required bool NqAllowed { get; init; }
+    public required bool HighQuality { get; init; }
+    public required bool OtherStorageClear { get; init; }
+    public required bool Busy { get; init; }
+    public required ushort PickerId { get; init; }
+    public required bool PickerReady { get; init; }
     public bool PickerOpen => PickerId != 0;
     // The first row is safe only when every possibility is interchangeable. Never infer the game's ordering.
-    public bool Plain => NqAllowed && Array.TrueForAll(Copies, static copy => copy.Piece.Safe);
+    public bool Plain => OtherStorageClear && NqAllowed && Array.TrueForAll(Copies, static copy => copy.Piece.Safe);
 }
 internal enum GearAction { Open, Wait, Select, Manual, Ready, Stop }
 
@@ -60,7 +78,8 @@ internal sealed class GearIngredient
         slot = slot with { Notebook = frame.Slot.Notebook };
         phase = Phase.Confirmed;
         until = now + InputWait;
-        if (!frame.Unselected && !frame.PickerOpen && !(reopened && sawManualPicker && frame.Copies.Length != 1)) return;
+        var ambiguous = reopened && sawManualPicker && (frame.Copies.Length != 1 || !frame.OtherStorageClear);
+        if (!frame.Unselected && !frame.PickerOpen && !ambiguous) return;
         phase = Phase.Start;
         sawManualPicker = false;
         until = now + PickerWait;
