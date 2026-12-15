@@ -16,12 +16,14 @@ internal readonly record struct SlotPick(int Slot, int StackKey, int Count);
 /// <summary>
 /// Which stacks fill one set's slots: every slot gets its own items (three identical slots need three distinct items),
 /// protected stacks and what other activities reserved are never used, a high-quality slot takes only high quality, and
-/// a normal slot uses normal quality before high.
+/// a normal slot takes normal quality (and high quality after it only when the player allows it).
 /// </summary>
 internal static class SlotPicks
 {
     /// <summary>The picks for one set, or null when the bags can't fill every slot.</summary>
-    public static List<SlotPick>? ForSet(IReadOnlyList<LeveSlot> slots, IEnumerable<BagStack> bags, IReadOnlyDictionary<(uint Item, bool Hq), int> reserved)
+    /// <param name="hqForNormal">A normal slot may take high quality when normal runs short (the player's setting; off: normal only).</param>
+    public static List<SlotPick>? ForSet(IReadOnlyList<LeveSlot> slots, IEnumerable<BagStack> bags, IReadOnlyDictionary<(uint Item, bool Hq), int> reserved,
+        bool hqForNormal = false)
     {
         var left = bags.Where(b => !b.Protected && b.Count > 0).ToDictionary(b => b.Key, b => b.Count);
         var stacks = bags.Where(b => !b.Protected && b.Count > 0).ToList();
@@ -41,7 +43,7 @@ internal static class SlotPicks
         for (var slot = 0; slot < slots.Count; slot++)
         {
             var want = slots[slot].Count;
-            foreach (var stack in Candidates(stacks, slots[slot]))
+            foreach (var stack in Candidates(stacks, slots[slot], hqForNormal))
             {
                 if (want <= 0) break;
                 var take = Math.Min(want, left[stack.Key]);
@@ -60,7 +62,8 @@ internal static class SlotPicks
     /// per slot), or null when the bags can't fill every slot that way. High-quality slots and larger counts are placed
     /// first, each in the smallest stack that holds it; reserved items come off as in <see cref="ForSet"/>.
     /// </summary>
-    public static List<SlotPick>? ForSetWhole(IReadOnlyList<LeveSlot> slots, IEnumerable<BagStack> bags, IReadOnlyDictionary<(uint Item, bool Hq), int> reserved)
+    public static List<SlotPick>? ForSetWhole(IReadOnlyList<LeveSlot> slots, IEnumerable<BagStack> bags, IReadOnlyDictionary<(uint Item, bool Hq), int> reserved,
+        bool hqForNormal = false)
     {
         var stacks = bags.Where(b => !b.Protected && b.Count > 0).ToList();
         var left = Left(stacks, reserved);
@@ -68,7 +71,7 @@ internal static class SlotPicks
         foreach (var slot in Enumerable.Range(0, slots.Count).OrderByDescending(i => slots[i].HighQuality).ThenByDescending(i => slots[i].Count))
         {
             var want = slots[slot].Count;
-            var candidates = Candidates(stacks, slots[slot]).Where(s => left[s.Key] >= want).ToList();
+            var candidates = Candidates(stacks, slots[slot], hqForNormal).Where(s => left[s.Key] >= want).ToList();
             if (candidates.Count == 0) return null;
             // Normal quality first for a normal slot (Candidates' order), then the smallest stack that holds it.
             var first = candidates[0].HighQuality;
@@ -96,10 +99,12 @@ internal static class SlotPicks
         return left;
     }
 
-    private static IEnumerable<BagStack> Candidates(List<BagStack> stacks, LeveSlot slot)
+    private static IEnumerable<BagStack> Candidates(List<BagStack> stacks, LeveSlot slot, bool hqForNormal)
     {
         var same = stacks.Where(s => s.ItemId == slot.ItemId);
-        return slot.HighQuality ? same.Where(s => s.HighQuality) : same.Where(s => !s.HighQuality).Concat(same.Where(s => s.HighQuality));
+        if (slot.HighQuality) return same.Where(s => s.HighQuality);
+        var normal = same.Where(s => !s.HighQuality);
+        return hqForNormal ? normal.Concat(same.Where(s => s.HighQuality)) : normal;
     }
 }
 
@@ -113,6 +118,20 @@ internal static class SetReceipts
     /// <see cref="SetReceipt.NotYet"/>; anything else (some gone, more gone) is <see cref="SetReceipt.Unexpected"/> and stops.
     /// </summary>
     public static SetReceipt Check(IReadOnlyDictionary<uint, int> before, IReadOnlyDictionary<uint, int> after, IReadOnlyDictionary<uint, int> set)
+        => Check(before, after, set, atDeadline: true);
+
+    /// <summary>
+    /// As <see cref="Check(IReadOnlyDictionary{uint,int},IReadOnlyDictionary{uint,int},IReadOnlyDictionary{uint,int})"/>, while
+    /// the bags may still be changing: before <paramref name="atDeadline"/> anything other than exactly the set gone is
+    /// <see cref="SetReceipt.NotYet"/> (a set's items can leave a frame apart); at the deadline it is <see cref="SetReceipt.Unexpected"/>.
+    /// </summary>
+    public static SetReceipt Check(IReadOnlyDictionary<uint, int> before, IReadOnlyDictionary<uint, int> after, IReadOnlyDictionary<uint, int> set, bool atDeadline)
+    {
+        var result = Settled(before, after, set);
+        return result == SetReceipt.Unexpected && !atDeadline ? SetReceipt.NotYet : result;
+    }
+
+    private static SetReceipt Settled(IReadOnlyDictionary<uint, int> before, IReadOnlyDictionary<uint, int> after, IReadOnlyDictionary<uint, int> set)
     {
         var gone = set.Keys.Select(item => before.GetValueOrDefault(item) - after.GetValueOrDefault(item)).ToList();
         if (gone.All(g => g == 0)) return SetReceipt.NotYet;

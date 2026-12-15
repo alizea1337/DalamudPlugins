@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Modules.Levequests.Logic;
@@ -83,10 +84,10 @@ public sealed class LeveStartTests
     }
 
     [Fact]
-    public void Normal_copies_go_first_and_high_quality_fills_the_rest()
+    public void With_high_quality_allowed_normal_copies_go_first_and_high_quality_fills_the_rest()
     {
         var leve = Leve(1477, Cul, 3, 1, new LeveSlot(4000, 1, false));
-        var start = LeveStart.Check(leve, sets: 3, [Stack(1, 4000, 2, hq: true), Stack(2, 4000, 2)], NoneReserved);
+        var start = LeveStart.Check(leve, sets: 3, [Stack(1, 4000, 2, hq: true), Stack(2, 4000, 2)], NoneReserved, hqForNormal: true);
 
         Assert.True(start.CanStart);
         Assert.Equal(2, start.Reserve[(4000, false)]);
@@ -370,5 +371,107 @@ public sealed class LeveWholeStackTests
         Assert.True(StagedItem.Matches(new StagedItem(5000, 1, false, false, 0, -1), pick, safeCopies: true));
         Assert.False(StagedItem.Matches(new StagedItem(5000, 1, true, true, 1, 3), pick, safeCopies: true));
         Assert.False(StagedItem.Matches(new StagedItem(5000, 0, false, true, 1, 3), pick, safeCopies: true));
+    }
+}
+
+public sealed class LeveReviewTests
+{
+    private static readonly DateTime T0 = new(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
+    private static BagStack Stack(int key, uint item, int count, bool hq = false) => new(key, item, hq, count, false);
+    private static readonly Dictionary<(uint, bool), int> NoneReserved = new();
+
+    [Fact]
+    public void A_phase_runs_out_at_its_hard_deadline_however_often_it_presses()
+    {
+        var guard = new PhaseGuard();
+        guard.Enter(T0, TimeSpan.FromSeconds(20));
+
+        Assert.True(guard.TryPress("open 0"));
+        Assert.False(guard.Expired(T0.AddSeconds(19)));
+        Assert.True(guard.Expired(T0.AddSeconds(20)));
+    }
+
+    [Fact]
+    public void Each_action_gets_at_most_two_presses_until_the_next_phase()
+    {
+        var guard = new PhaseGuard();
+        guard.Enter(T0, TimeSpan.FromSeconds(20));
+
+        Assert.True(guard.TryPress("open 0"));
+        Assert.True(guard.TryPress("open 0"));
+        Assert.False(guard.TryPress("open 0"));
+        Assert.True(guard.TryPress("open 1"));
+        Assert.Equal("open 0", guard.Exhausted);
+
+        guard.Enter(T0.AddSeconds(5), TimeSpan.FromSeconds(20));
+        Assert.True(guard.TryPress("open 0"));
+        Assert.Null(guard.Exhausted);
+    }
+
+    [Fact]
+    public void An_action_can_be_given_a_larger_budget()
+    {
+        var guard = new PhaseGuard();
+        guard.Enter(T0, TimeSpan.FromSeconds(20));
+        for (var i = 0; i < 8; i++) Assert.True(guard.TryPress("talk", max: 8));
+        Assert.False(guard.TryPress("talk", max: 8));
+    }
+
+    [Fact]
+    public void A_journal_not_read_yet_waits_and_never_finishes_the_leve()
+    {
+        var run = new LeveRunState { Leve = 1477, Cost = 1, ChosenSets = 3, Accepted = true, ConfirmedSets = 1 };
+        var next = LeveReconcile.Run(run, journalReady: false, inJournal: false, new Dictionary<uint, int> { [4000] = 6 }, new Dictionary<uint, int> { [4000] = 3 });
+
+        Assert.Equal(LeveStep.Wait, next.Step);
+        Assert.Equal(1, run.ConfirmedSets);
+    }
+
+    [Fact]
+    public void Bags_not_loaded_wait_and_never_count_as_gone()
+    {
+        var run = new LeveRunState { Leve = 1477, Cost = 1, ChosenSets = 3, Accepted = true };
+        run.BeginHandIn(new Dictionary<uint, int> { [4000] = 9 });
+
+        Assert.Equal(LeveStep.Wait, LeveReconcile.Run(run, journalReady: true, inJournal: true, bags: null, new Dictionary<uint, int> { [4000] = 3 }).Step);
+        Assert.Equal(LevePending.HandIn, run.Pending);
+    }
+
+    [Fact]
+    public void A_normal_slot_takes_only_normal_quality_unless_high_quality_is_allowed()
+    {
+        var bags = new[] { Stack(1, 7000, 3, hq: true), Stack(2, 7000, 1) };
+        var slots = new[] { new LeveSlot(7000, 1, false), new LeveSlot(7000, 1, false) };
+
+        Assert.Null(SlotPicks.ForSetWhole(slots, bags, NoneReserved));
+        Assert.Equal([2, 1], SlotPicks.ForSetWhole(slots, bags, NoneReserved, hqForNormal: true)!.Select(p => p.StackKey));
+    }
+
+    [Fact]
+    public void Without_high_quality_for_normal_slots_the_start_check_lists_the_normal_shortfall()
+    {
+        var leve = new LeveInfo(1477, 15, 40, [new LeveSlot(4000, 1, false)], 3, 1, 1000, 100);
+        var bags = new[] { Stack(1, 4000, 2, hq: true), Stack(2, 4000, 2) };
+
+        var off = LeveStart.Check(leve, 3, bags, NoneReserved);
+        var on = LeveStart.Check(leve, 3, bags, NoneReserved, hqForNormal: true);
+
+        Assert.Equal(1, off.Missing[4000]);
+        Assert.True(on.CanStart);
+        Assert.Equal(1, on.HighQualityUsed);
+    }
+
+    [Fact]
+    public void A_two_item_set_whose_removals_arrive_a_frame_apart_waits_until_both_went()
+    {
+        var before = new Dictionary<uint, int> { [1] = 5, [2] = 5 };
+        var set = new Dictionary<uint, int> { [1] = 2, [2] = 1 };
+        var half = new Dictionary<uint, int> { [1] = 3, [2] = 5 };
+        var both = new Dictionary<uint, int> { [1] = 3, [2] = 4 };
+
+        Assert.Equal(SetReceipt.NotYet, SetReceipts.Check(before, half, set, atDeadline: false));
+        Assert.Equal(SetReceipt.Unexpected, SetReceipts.Check(before, half, set, atDeadline: true));
+        Assert.Equal(SetReceipt.HandedIn, SetReceipts.Check(before, both, set, atDeadline: false));
+        Assert.Equal(SetReceipt.NotYet, SetReceipts.Check(before, before, set, atDeadline: true));
     }
 }

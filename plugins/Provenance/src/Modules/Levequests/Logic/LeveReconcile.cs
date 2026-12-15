@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace Provenance.Modules.Levequests.Logic;
 
 /// <summary>What a run does next after reconciling with the game.</summary>
-internal enum LeveStep { Accept, HandIn, Finished, Pause }
+internal enum LeveStep { Accept, HandIn, Finished, Pause, Wait }
 
 /// <summary>Why a run waits for the player.</summary>
 internal enum LevePause
@@ -34,7 +34,13 @@ internal static class LeveReconcile
     /// <param name="bags">The set's items in the bags now, by item.</param>
     /// <param name="set">One set's items and counts, by item.</param>
     public static Reconciled Run(LeveRunState run, bool inJournal, IReadOnlyDictionary<uint, int> bags, IReadOnlyDictionary<uint, int> set)
+        => Run(run, journalReady: true, inJournal, bags, set);
+
+    /// <param name="journalReady">The journal's leve list has loaded; until then nothing is settled (<see cref="LeveStep.Wait"/>).</param>
+    /// <param name="bags">The set's items in the bags now, by item; null while a bag isn't loaded (wait, never "gone").</param>
+    public static Reconciled Run(LeveRunState run, bool journalReady, bool inJournal, IReadOnlyDictionary<uint, int>? bags, IReadOnlyDictionary<uint, int> set)
     {
+        if (!journalReady || bags == null) return new(LeveStep.Wait);
         switch (run.Pending)
         {
             case LevePending.Accept:
