@@ -9,18 +9,25 @@ namespace Provenance.Core.Logic.Planning;
 internal sealed class RecipeStock
 {
     private readonly IReadOnlyDictionary<uint, int>? excluded;
+    /// <summary>Items reserved for another activity (a levequest's hand-in): never planned with.</summary>
+    private readonly IReadOnlyDictionary<uint, int>? held;
     private readonly HashSet<uint> completed = [];
     private IReadOnlyDictionary<uint, int>? withdrawals;
     private IReadOnlyDictionary<uint, int> Bags { get; set; }
     public IReadOnlySet<uint> Completed => completed;
     public int OnHand(uint item) => OnHand(item, Bags);
     private int OnHand(uint item, IReadOnlyDictionary<uint, int> bags)
-        => System.Math.Max(0, bags.GetValueOrDefault(item) - (excluded?.GetValueOrDefault(item) ?? 0));
+        // With inventory counting off the starting bags hold the reserved copies too: left out once.
+        => System.Math.Max(0, bags.GetValueOrDefault(item)
+            - System.Math.Max(excluded?.GetValueOrDefault(item) ?? 0, held?.GetValueOrDefault(item) ?? 0));
     public IReadOnlyDictionary<uint, int> Available { get; private set; }
 
-    public RecipeStock(IReadOnlyDictionary<uint, int> bags, bool countInventory, IReadOnlyDictionary<uint, int>? retainers)
+    /// <param name="held">Items reserved for another activity, both qualities together.</param>
+    public RecipeStock(IReadOnlyDictionary<uint, int> bags, bool countInventory, IReadOnlyDictionary<uint, int>? retainers,
+        IReadOnlyDictionary<uint, int>? held = null)
     {
         Bags = bags;
+        this.held = held is { Count: > 0 } ? held : null;
         excluded = countInventory ? null : new Dictionary<uint, int>(bags);
         withdrawals = retainers;
         Available = Count();
@@ -64,7 +71,7 @@ internal sealed class RecipeStock
 
     private IReadOnlyDictionary<uint, int> Count()
     {
-        if (excluded == null && withdrawals == null) return Bags;
+        if (excluded == null && withdrawals == null && held == null) return Bags;
         var counts = new Dictionary<uint, int>();
         foreach (var id in Bags.Keys)
         {

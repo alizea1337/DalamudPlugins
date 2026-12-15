@@ -19,6 +19,7 @@ using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Estimating;
+using Provenance.Core.Logic.Inventory;
 using EventFramework = FFXIVClientStructs.FFXIV.Client.Game.Event.EventFramework;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -178,13 +179,26 @@ internal sealed unsafe class Crafter
 
     private IReadOnlyDictionary<uint, int>? reservedHq;
 
+    /// <summary>
+    /// The activity this crafter works for (its key, as it reserves items under): it may use its own reserved items.
+    /// Null: every reserved item is left alone.
+    /// </summary>
+    public string? ReservationOwner { get; init; }
+
+    /// <summary>Items reserved for other activities (<see cref="Reservations"/>): never crafted with, eaten or drunk.</summary>
+    private ItemReservations Holds => Reservations.For(core.Config);
+
     private int IngredientCount(uint id, bool hq)
     {
         var limit = AvailableIngredient?.Invoke(id, hq);
         var reserved = hq ? reservedHq?.GetValueOrDefault(id) ?? 0 : 0;
-        if (recipeGear?.ItemId == id) return recipeGear.Stock.Available(hq, reserved, limit);
-        return limit ?? Math.Max(0, GameState.BagCount(id, hq) - reserved);
+        var held = Holds.Held(id, hq, ReservationOwner);
+        if (recipeGear?.ItemId == id) return ItemReservations.Free(recipeGear.Stock.Available(hq, reserved, limit), held);
+        return IngredientStock.Usable(GameState.BagCount(id, hq), reserved, limit, held);
     }
+
+    /// <summary>Copies of a crafting food or medicine in this quality that aren't reserved for another activity.</summary>
+    private int ConsumableCount(uint id, bool hq) => ItemReservations.Free(GameState.BagCount(id, hq), Holds.Held(id, hq, ReservationOwner));
 
     /// <summary>Raised after every finished craft, so the run can account for the materials it used.</summary>
     public event Action<RecipeInfo>? Crafted;
@@ -813,12 +827,20 @@ internal sealed unsafe class Crafter
         }
         var item = serving.Item;
         var stock = GameState.BagCount(item.ItemId, serving.Hq);
+        // The bags' count for the receipt; only the copies not reserved for another activity may be used.
+        var free = ConsumableCount(item.ItemId, serving.Hq);
         var seconds = GameState.BuffSecondsLeft(item, serving.Hq);
         var busy = GameState.ItemUseBlocker();
         var actionStatus = busy == ItemBusy.None ? GameState.ActionStatus(ActionType.Item, GameState.ItemActionId(item.ItemId, serving.Hq)) : 0;
         switch (serving.Next(now, seconds, BuffNeeded(), stock, busy == ItemBusy.None && actionStatus == 0))
         {
             case ServingAction.Use:
+                if (free <= 0)
+                {
+                    // Only reserved copies left: look again (the other quality, or crafting without it).
+                    serving = null;
+                    break;
+                }
                 var accepted = GameState.UseItem(item.ItemId, serving.Hq);
                 serving.Submitted(now, stock, accepted);
                 DebugLog.Write("crafter", $"{item.Kind} {item.ItemId}{(serving.Hq ? " HQ" : "")}: attempt {serving.Attempts} {(accepted ? "accepted" : "refused")}, {stock} in the bags before");
@@ -853,7 +875,7 @@ internal sealed unsafe class Crafter
                     log(L($"Couldn't identify the effect of {core.Plans.Catalog.ItemName(choice.ItemId)}. Crafting without it."), true);
                 continue;
             }
-            var (hq, stock) = CraftConsumable.StockFor(choice.Hq, GameState.BagCount(item.ItemId, false), GameState.BagCount(item.ItemId, true));
+            var (hq, stock) = CraftConsumable.StockFor(choice.Hq, ConsumableCount(item.ItemId, false), ConsumableCount(item.ItemId, true));
             var seconds = GameState.BuffSecondsLeft(item, hq);
             if (seconds > needed)
             {
@@ -1272,6 +1294,7 @@ internal sealed unsafe class Crafter
                     continue;
                 }
                 Fail(AvailableIngredient != null ? L("Couldn't leave the ingredients reserved for hand-in in your bags.")
+                    : Holds.HeldAnyQuality(ing.ItemId, ReservationOwner) > 0 ? L("Couldn't leave the items held for another activity in your bags. Check the selected ingredients.")
                     : reservedHq?.GetValueOrDefault(ing.ItemId) > 0 ? L("Couldn't keep the HQ items reserved for this order. Check the selected ingredients.")
                     : L("Couldn't fill in the ingredients."));
                 return;
@@ -1436,7 +1459,7 @@ internal sealed unsafe class Crafter
                 if (notebook->IsVisible && button != null && button->AtkResNode != null && button->IsEnabled && button->AtkResNode->IsVisible())
                 {
                     if (recipeGear != null && !ChoosePiece(job, recipeGear)) return;
-                    if (CraftStartCheck.CheckSelection(job.RequireHq, AvailableIngredient != null, job.Recipe.Ingredients, reservedHq)
+                    if (CraftStartCheck.CheckSelection(job.RequireHq, AvailableIngredient != null, job.Recipe.Ingredients, reservedHq, Holds.HeldItems(ReservationOwner))
                         && !SelectedIngredientsFit(job))
                     {
                         CheckIngredientPlan(recipeGear == null ? null : HqIngredients(job), selectionChanged: true);
@@ -2470,7 +2493,8 @@ internal sealed unsafe class Crafter
     {
         foreach (var ing in recipe.Ingredients)
         {
-            var byQuality = recipeGear?.ItemId == ing.ItemId || AvailableIngredient != null || reservedHq?.GetValueOrDefault(ing.ItemId) > 0;
+            var byQuality = recipeGear?.ItemId == ing.ItemId || AvailableIngredient != null || reservedHq?.GetValueOrDefault(ing.ItemId) > 0
+                || Holds.HeldAnyQuality(ing.ItemId, ReservationOwner) > 0;
             var available = byQuality ? IngredientCount(ing.ItemId, false) + IngredientCount(ing.ItemId, true) : GameState.BagCount(ing.ItemId);
             if (available < ing.Amount) return ing;
         }

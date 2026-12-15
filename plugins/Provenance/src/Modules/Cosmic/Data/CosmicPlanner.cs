@@ -811,10 +811,11 @@ internal sealed class CosmicPlanner
     public static (uint Food, bool FoodHq, uint Potion, bool PotionHq)? Held(CoreContext core)
     {
         var (food, medicine) = core.Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
-        var f = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
-        var p = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
+        // Copies reserved for another activity (a levequest) are never eaten or drunk.
+        var f = food.ItemId != 0 && Reservations.Free(core.Config, food.ItemId) > 0 ? food.ItemId : 0;
+        var p = medicine.ItemId != 0 && Reservations.Free(core.Config, medicine.ItemId) > 0 ? medicine.ItemId : 0;
         if (f == 0 && p == 0) return null;
-        return (f, food.Hq && GameState.BagCount(food.ItemId, true) > 0, p, medicine.Hq && GameState.BagCount(medicine.ItemId, true) > 0);
+        return (f, food.Hq && Reservations.Free(core.Config, food.ItemId, true) > 0, p, medicine.Hq && Reservations.Free(core.Config, medicine.ItemId, true) > 0);
     }
 
     /// <summary>
@@ -870,11 +871,11 @@ internal sealed class CosmicPlanner
     {
         if (s.UseConsumables || plan.Ranking.Best is not { } without || plan.Problem != null) return null;
         var (food, medicine) = core.Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
-        var foodId = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
-        var potionId = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
+        var foodId = food.ItemId != 0 && Reservations.Free(core.Config, food.ItemId) > 0 ? food.ItemId : 0;
+        var potionId = medicine.ItemId != 0 && Reservations.Free(core.Config, medicine.ItemId) > 0 ? medicine.ItemId : 0;
         if (foodId == 0 && potionId == 0) return null;
-        var foodHq = food.Hq && GameState.BagCount(food.ItemId, true) > 0;
-        var potionHq = medicine.Hq && GameState.BagCount(medicine.ItemId, true) > 0;
+        var foodHq = food.Hq && Reservations.Free(core.Config, food.ItemId, true) > 0;
+        var potionHq = medicine.Hq && Reservations.Free(core.Config, medicine.ItemId, true) > 0;
         var job = core.Plans.Profile?.Job(plan.ClassJob);
         if (job == null || core.Plans.Catalog is not { } catalog || TargetPlanet(s) is not { } planet) return null;
         var candidates = Candidates(catalog.Cosmic(), planet, plan.ClassJob, job.Level, Game.Cosmic.Loaded, out _)

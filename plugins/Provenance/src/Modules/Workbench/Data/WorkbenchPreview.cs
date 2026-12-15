@@ -95,7 +95,7 @@ internal sealed class WorkbenchPreview(CoreContext core)
         if (now < nextLook && key == shownFor) { UpdateSolver(); return; }
         nextLook = now.AddSeconds(1);
         var hq = new Dictionary<uint, int>();
-        var fresh = Stock.InBags(hq);
+        var fresh = Stock.InBagsLessReserved(core.Config, hq);
         if (treeOf != Settings.Recipe && core.Plans.Catalog is { } catalog)
         {
             treeOf = Settings.Recipe;
@@ -204,10 +204,11 @@ internal sealed class WorkbenchPreview(CoreContext core)
         var job = core.Plans.Profile?.Job(recipe.Job.ClassJobId());
         if (job == null || job.Source == StatSource.None || job.Stats.Length < 3 || job.Level <= 0) return null;
         var (food, medicine) = core.Config.Consumables.For(Discipline.Hand);
-        var foodId = Settings.UseConsumables && food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
-        var potionId = Settings.UseConsumables && medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
-        var foodHq = foodId != 0 && food.Hq && GameState.BagCount(foodId, true) > 0;
-        var potionHq = potionId != 0 && medicine.Hq && GameState.BagCount(potionId, true) > 0;
+        // Copies reserved for another activity (a levequest) are never eaten or drunk.
+        var foodId = Settings.UseConsumables && food.ItemId != 0 && Reservations.Free(core.Config, food.ItemId) > 0 ? food.ItemId : 0;
+        var potionId = Settings.UseConsumables && medicine.ItemId != 0 && Reservations.Free(core.Config, medicine.ItemId) > 0 ? medicine.ItemId : 0;
+        var foodHq = foodId != 0 && food.Hq && Reservations.Free(core.Config, foodId, true) > 0;
+        var potionHq = potionId != 0 && medicine.Hq && Reservations.Free(core.Config, potionId, true) > 0;
         // A Cosmic craft eats as any craft on this page does, but takes no HQ ingredients or specialist actions.
         if (Cosmic) return new RaphaelRequest(recipe.RecipeId, job.Level, job.Stats[0], job.Stats[1], job.Stats[2], job.Manipulation, false, null,
             null, SteadyHandSplit.ForCraft(cosmicSeen.SteadyHand, Crafts), foodId, foodHq, potionId, potionHq);

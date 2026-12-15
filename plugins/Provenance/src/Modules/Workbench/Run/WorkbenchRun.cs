@@ -104,7 +104,7 @@ internal sealed class WorkbenchRun : IActivity
         if (WorkbenchPreview.JobBlocker([recipe]) is { } job) return job;
         var min = core.Config.Security.MinFreeSlots;
         if (FullBags.SlotStop(Stock.FreeSlots(), min, false)) return L($"Only {min} inventory slots left: make some room first.");
-        if (Stock.InBags() is not { } bags) return L("Wait for your bags to finish loading.");
+        if (Stock.InBagsLessReserved(core.Config) is not { } bags) return L("Wait for your bags to finish loading.");
         if (catalog.Recipe(recipe.RecipeId) == null && catalog.CosmicRecipe(recipe.RecipeId) != null) return StartCosmic(recipe, crafts, catalog);
         var options = core.Plans.OptionsFor(catalog);
         var most = BagCrafts.Most(recipe, catalog, bags, options);

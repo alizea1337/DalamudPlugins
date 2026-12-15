@@ -20,7 +20,8 @@ internal static unsafe class Stock
     };
 
     /// <param name="hq">When given, filled with the high-quality ones in the bags and saddlebag (retainers aren't told apart).</param>
-    public static Dictionary<uint, int> Snapshot(Configuration config, Dictionary<uint, int>? hq = null)
+    /// <param name="lessReserved">Leave out the items reserved for an activity (the planner's view; <see cref="Game.Reservations"/>).</param>
+    public static Dictionary<uint, int> Snapshot(Configuration config, Dictionary<uint, int>? hq = null, bool lessReserved = false)
     {
         var settings = config.Stock;
         var counts = new Dictionary<uint, int>();
@@ -31,6 +32,7 @@ internal static unsafe class Stock
         if (settings.Retainers)
             foreach (var (id, n) in RetainerCache.Totals(config))
                 counts[id] = counts.GetValueOrDefault(id) + n;
+        if (lessReserved) Game.Reservations.For(config).Subtract(counts, hq);
         return counts;
     }
 
@@ -89,10 +91,10 @@ internal static unsafe class Stock
         return hq;
     }
 
-    /// <summary>A Crafting Log batch can fetch from retainers, but has no saddlebag withdrawal step.</summary>
+    /// <summary>A Crafting Log batch can fetch from retainers, but has no saddlebag withdrawal step. Reserved items are left out.</summary>
     public static RecipeStock? ForRecipes(Configuration config)
         => InBags() is { } bags ? new RecipeStock(bags, config.Stock.Inventory,
-            config.Stock.Retainers ? RetainerCache.Totals(config) : null) : null;
+            config.Stock.Retainers ? RetainerCache.Totals(config) : null, Game.Reservations.For(config).HeldCounts()) : null;
 
     /// <summary>Bags and saddlebag counted by the order's stock settings.</summary>
     public static Dictionary<uint, int> OnHand(Configuration config)
@@ -115,6 +117,17 @@ internal static unsafe class Stock
         if (Add(manager, Bags, counts, hq, ordinaryOnly: true)) return counts;
         hq?.Clear();
         return null;
+    }
+
+    /// <summary>
+    /// <see cref="InBags"/> without the items reserved for an activity (<see cref="Game.Reservations"/>): what a craft or
+    /// a hand-in may plan with. Null while the bags are loading.
+    /// </summary>
+    public static Dictionary<uint, int>? InBagsLessReserved(Configuration config, Dictionary<uint, int>? hq = null)
+    {
+        if (InBags(hq) is not { } bags) return null;
+        Game.Reservations.For(config).Subtract(bags, hq);
+        return bags;
     }
 
     /// <summary>Empty slots across the four main bags (for the 2-slot safety stop).</summary>

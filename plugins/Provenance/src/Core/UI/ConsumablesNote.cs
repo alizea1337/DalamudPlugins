@@ -15,7 +15,7 @@ internal static class ConsumablesNote
         if (food.ItemId == 0 && medicine.ItemId == 0 || core.Plans.Catalog is not { } catalog)
             return L("No crafting food or medicine is picked yet: pick them on the Character page.");
         var parts = new[] { food, medicine }.Where(c => c.ItemId != 0)
-            .Select(c => GameState.BagCount(c.ItemId) is var n and > 0 ? L($"{catalog.ItemName(c.ItemId)}, {n} in your bags") : L($"{catalog.ItemName(c.ItemId)}, none in your bags"));
+            .Select(c => Reservations.Free(core.Config, c.ItemId) is var n and > 0 ? L($"{catalog.ItemName(c.ItemId)}, {n} in your bags") : L($"{catalog.ItemName(c.ItemId)}, none in your bags"));
         return L($"Picked on the Character page: {string.Join("; ", parts)}.");
     }
 }

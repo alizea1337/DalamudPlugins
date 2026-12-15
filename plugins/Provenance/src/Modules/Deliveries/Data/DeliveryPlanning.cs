@@ -238,10 +238,11 @@ internal sealed class DeliveryPlanning
     private (uint Food, bool FoodHq, uint Potion, bool PotionHq)? Consumables()
     {
         var (food, medicine) = core.Config.Consumables.For(Core.Logic.Character.Discipline.Hand);
-        var f = food.ItemId != 0 && GameState.BagCount(food.ItemId) > 0 ? food.ItemId : 0;
-        var p = medicine.ItemId != 0 && GameState.BagCount(medicine.ItemId) > 0 ? medicine.ItemId : 0;
+        // Copies reserved for another activity (a levequest) are never eaten or drunk.
+        var f = food.ItemId != 0 && Reservations.Free(core.Config, food.ItemId) > 0 ? food.ItemId : 0;
+        var p = medicine.ItemId != 0 && Reservations.Free(core.Config, medicine.ItemId) > 0 ? medicine.ItemId : 0;
         if (f == 0 && p == 0) return null;
-        return (f, food.Hq && GameState.BagCount(food.ItemId, true) > 0, p, medicine.Hq && GameState.BagCount(medicine.ItemId, true) > 0);
+        return (f, food.Hq && Reservations.Free(core.Config, food.ItemId, true) > 0, p, medicine.Hq && Reservations.Free(core.Config, medicine.ItemId, true) > 0);
     }
 
     /// <summary>Gathered requests: a miner or botanist at the node's level (and the client's), with a gearset, at a node that can be reached.</summary>

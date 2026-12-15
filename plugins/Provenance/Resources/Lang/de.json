@@ -903,6 +903,7 @@
  "Couldn't land at {0}": "Bei {0} ließ sich nicht landen",
  "Couldn't land next to the {0} node.": "Neben dem Sammelplatz für {0} ließ sich nicht landen.",
  "Couldn't leave the area ({0}); waiting here a moment instead.": "Das Gebiet ließ sich nicht verlassen ({0}); warte stattdessen kurz hier.",
+ "Couldn't leave the items held for another activity in your bags. Check the selected ingredients.": "Die für eine andere Aktivität zurückgehaltenen Gegenstände ließen sich in deinen Taschen nicht freihalten. Prüfe die ausgewählten Zutaten.",
  "Couldn't leave the ingredients reserved for hand-in in your bags.": "Die für die Abgabe reservierten Zutaten ließen sich in deinen Taschen nicht freihalten.",
  "Couldn't leave the spearfishing node; close it, then start again.": "Der Speerfischerplatz ließ sich nicht verlassen; schließe ihn und starte dann neu.",
  "Couldn't load that list from Teamcraft: {0}": "Die Liste konnte nicht von Teamcraft geladen werden: {0}",

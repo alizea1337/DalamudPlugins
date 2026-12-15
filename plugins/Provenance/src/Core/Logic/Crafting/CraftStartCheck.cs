@@ -37,9 +37,11 @@ internal static class CraftStartCheck
         return L($"Couldn't confirm that synthesis started for {recipeName} (recipe {recipeId}): expected {expected}, equipped {actual}. Check the gearset and selected ingredients before resuming.");
     }
 
+    /// <param name="heldElsewhere">Items reserved for another activity: a recipe using one is checked too.</param>
     public static bool CheckSelection(bool requireHq, bool handIn, IReadOnlyList<Ingredient> ingredients,
-        IReadOnlyDictionary<uint, int>? reservedHq)
-        => requireHq || handIn || reservedHq != null && ingredients.Any(i => reservedHq.GetValueOrDefault(i.ItemId) > 0);
+        IReadOnlyDictionary<uint, int>? reservedHq, IReadOnlySet<uint>? heldElsewhere = null)
+        => requireHq || handIn || reservedHq != null && ingredients.Any(i => reservedHq.GetValueOrDefault(i.ItemId) > 0)
+           || heldElsewhere is { Count: > 0 } && ingredients.Any(i => heldElsewhere.Contains(i.ItemId));
 
     /// <summary>One click in the open recipe. Available counts already exclude reserved ingredients.</summary>
     public static IngredientPick Pick(int amount, (int Nq, int Hq) selected, (int Nq, int Hq) available, bool hqFirst)

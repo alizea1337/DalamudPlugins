@@ -361,7 +361,7 @@ internal sealed class PlanService : IDisposable
         nextStockCheck = DateTime.UtcNow.AddSeconds(1);
         RetainerCache.Tick(config());
         var hq = new Dictionary<uint, int>();
-        var snapshot = Stock.Snapshot(config(), hq);
+        var snapshot = Stock.Snapshot(config(), hq, lessReserved: true);
         if (SameCounts(snapshot, owned) && SameCounts(hq, ownedHq)) return;
         owned = snapshot;
         ownedHq = hq;
@@ -1074,7 +1074,7 @@ internal sealed class PlanService : IDisposable
         foreach (var choice in new[] { food, medicine })
         {
             if (choice.ItemId == 0 || catalog.Consumable(choice.ItemId) == null) continue;
-            if (GameState.BagCount(choice.ItemId, choice.Hq) > 0) continue;
+            if (Reservations.Free(cfg, choice.ItemId, choice.Hq) > 0) continue;
             missing.Add(catalog.ItemName(choice.ItemId) + (choice.Hq ? L(" (HQ)") : ""));
         }
         return string.Join(L(" and "), missing);

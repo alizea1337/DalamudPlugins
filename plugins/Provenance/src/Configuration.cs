@@ -65,6 +65,11 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Remembered retainer inventories per character (content id), then per retainer.</summary>
     public Dictionary<ulong, Dictionary<ulong, Core.Data.RetainerStock>> Retainers { get; set; } = new();
     /// <summary>
+    /// Items in the bags held for one activity per character (content id): a levequest's hand-in, a relic's components.
+    /// Every other activity leaves them alone (<see cref="Core.Game.Reservations"/>).
+    /// </summary>
+    public Dictionary<ulong, List<Core.Logic.Inventory.ItemReservation>> Reservations { get; set; } = new();
+    /// <summary>
     /// The first-time tour: showing at a step, or over (finished or skipped). Missing in files from before it existed and
     /// in a first file; <see cref="Load"/> works out whether the tour is offered then.
     /// </summary>

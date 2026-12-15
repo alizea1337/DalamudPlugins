@@ -42,6 +42,7 @@ internal sealed class CoreContext
         Raphael = raphael;
         Activities = activities;
         Angler = angler;
+        Reservations = new Reservations(config);
         PlaceTest = new PlaceTest(this);
         PlaceWatch = new PlaceWatch(this);
         Navigation = new Game.Nav.MapWatch(config);
@@ -58,6 +59,12 @@ internal sealed class CoreContext
     public static string Version { get; } = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
 
     public Configuration Config { get; }
+
+    /// <summary>
+    /// Items in the bags held for one activity (a levequest's hand-in, a relic's components): a module reserves and releases
+    /// its own here under its activity key; every other activity leaves them alone.
+    /// </summary>
+    public Reservations Reservations { get; }
     public ActionReview Recovery { get; }
     public PlanService Plans { get; }
     public IRecipeProduction RecipeProduction { get; set; } = null!;

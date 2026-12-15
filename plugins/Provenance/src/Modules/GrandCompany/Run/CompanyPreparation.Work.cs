@@ -22,7 +22,7 @@ internal sealed partial class CompanyPreparation
     /// <summary>Rebuild from live bags after each kind of work, including partial purchases and incidental catches.</summary>
     private void PlanWork()
     {
-        if (core.Plans.Catalog == null || Stock.InBags() is not { } bags)
+        if (core.Plans.Catalog == null || Stock.InBagsLessReserved(core.Config) is not { } bags)
         {
             if (DateTime.UtcNow >= deadline) End(L("Could not read the supplies for the next step."), review: true);
             return;

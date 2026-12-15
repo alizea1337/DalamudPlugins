@@ -8,6 +8,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Gathering;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers.Gathering;
@@ -80,13 +81,11 @@ internal sealed unsafe class Upkeep
     private Func<IReadOnlySet<uint>> neededCollectables = () => new HashSet<uint>();
     private IReadOnlySet<uint>? requested;
 
-    /// <summary>Reducible collectables in the bags (base item ids), and whether any reducible collectable in the bags is needed.</summary>
+    /// <summary>Reducible collectables in the bags (base item ids), and whether any reducible collectable in the bags is needed or reserved.</summary>
     private (List<uint> Spare, bool AnyNeeded) Reducible()
     {
         var items = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>();
-        var result = new List<uint>();
-        var anyNeeded = false;
-        var needed = neededCollectables();
+        var inBags = new List<uint>();
         foreach (var bag in new[] { InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4 })
         {
             var c = InventoryManager.Instance()->GetInventoryContainer(bag);
@@ -98,11 +97,11 @@ internal sealed unsafe class Upkeep
                 var id = s->GetBaseItemId();
                 // Only reducible ones show up in the reduction window, so only those are at risk.
                 if (items.GetRowOrDefault(id)?.AetherialReduce is not > 0) continue;
-                if (needed.Contains(id)) { anyNeeded = true; continue; }
-                result.Add(id);
+                inBags.Add(id);
             }
         }
-        return (result, anyNeeded);
+        // Items reserved for any activity (a relic's components) count as needed: never reduced, not even by their owner.
+        return ReducibleCollectables.Sort(inBags, neededCollectables(), Reservations.For(core.Config).HeldItems());
     }
 
     /// <summary>Starts extraction or reduction when there is something to do. True when it started.</summary>
