@@ -14,10 +14,11 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Modules.Levequests;
 
 /// <summary>
-/// Delivery levequests for the crafting classes and Fisher: for now a page that reads the allowances, the journal, the
-/// counters' unlocks and the bands, and an offer on the Character page. The run comes later.
+/// Delivery levequests for the crafting classes and Fisher: a page that reads the allowances, the journal, the counters'
+/// unlocks and the bands, an offer on the Character page, and a run that does one leve from stock. It holds the leve's
+/// hand-in items while a run is saved (<see cref="IReservationOwner"/>).
 /// </summary>
-internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperience
+internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperience, IReservationOwner
 {
     private readonly CoreContext core;
     private ulong character;
@@ -26,6 +27,7 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
     public LevequestsModule(CoreContext core)
     {
         this.core = core;
+        Run = new LeveRun(core, this);
         Page = new LevequestsPage(core, this);
     }
 
@@ -33,10 +35,53 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
     public static CatalogPart GameData => CatalogPart.FromCatalog(LeveCatalogue.Read);
 
     public string Name => "Levequests";
-    public LeveRun Run { get; } = new();
+    public LeveRun Run { get; }
     public LevequestsPage Page { get; }
     public IActivity Activity => Run;
     public IFrameObserver Observer => this;
+    public IReservationOwner ReservationOwner => this;
+
+    string IReservationOwner.Key => LeveRun.Owner;
+    string IReservationOwner.Name => L("Levequests");
+
+    /// <summary>Held items stay while a run is saved for this character and the item is one its leve asks for.</summary>
+    public bool StillNeeds(Core.Logic.Inventory.ItemReservation entry)
+    {
+        if (Run.State is not { } state) return false;
+        if (Catalogue?.Leve(state.Leve) is not { } leve) return true;
+        return leve.Info.Slots.Any(s => s.ItemId == entry.ItemId);
+    }
+
+    private HashSet<string>? leveNames;
+    private Dictionary<string, List<uint>>? levesByName;
+
+    /// <summary>Every delivery leve's name in the client's language (plain), for reading the counter window.</summary>
+    public IReadOnlySet<string> LeveNames => leveNames ??= Catalogue?.Leves.Select(l => LeveAcceptCheck.Plain(l.Name)).Where(n => n.Length > 0).ToHashSet() ?? new HashSet<string>();
+
+    /// <summary>The delivery leves with this name.</summary>
+    public IReadOnlyList<uint> LevesNamed(string name)
+    {
+        levesByName ??= Catalogue?.Leves.GroupBy(l => LeveAcceptCheck.Plain(l.Name)).ToDictionary(g => g.Key, g => g.Select(l => l.Info.Id).ToList());
+        return levesByName?.GetValueOrDefault(LeveAcceptCheck.Plain(name)) ?? (IReadOnlyList<uint>)Array.Empty<uint>();
+    }
+
+    /// <summary>The leve the page has picked to start (0: none), and the start check of it, read with the snapshot.</summary>
+    public uint Picked { get; set; }
+
+    /// <summary>The page class's leves a run can take now (level, counter, recipes), highest level first; read with the snapshot.</summary>
+    public IReadOnlyList<LeveEntry> Pickable { get; private set; } = Array.Empty<LeveEntry>();
+    public StartCheck? PickedCheck { get; private set; }
+    public uint PickedCheckFor { get; private set; }
+
+    /// <summary>What the page asked the run to do, done on the framework thread at the next frame.</summary>
+    private Func<string?>? request;
+
+    /// <summary>The reason the last request couldn't be done (shown on the page), or null.</summary>
+    public string? RequestRefused { get; private set; }
+
+    public void StartPicked(uint leve) => request = () => Run.Start(leve);
+    public void ContinueRun() => request = Run.Continue;
+    public void ForgetRun() => request = () => { Run.Forget(); return null; };
 
     /// <summary>The latest reading of the game (about once a second while the window is open), or null.</summary>
     public LeveSnapshot? Snapshot { get; private set; }
@@ -56,11 +101,30 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
         {
             character = who;
             Snapshot = null;
+            Pickable = Array.Empty<LeveEntry>();
+            Picked = 0;
             nextRead = default;
+        }
+        if (request is { } asked)
+        {
+            request = null;
+            RequestRefused = who == 0 ? L("Log in first.") : asked();
         }
         if (who == 0 || !core.Main.IsOpen || DateTime.UtcNow < nextRead || Catalogue is not { } catalogue) return;
         nextRead = DateTime.UtcNow.AddSeconds(1);
-        Snapshot = LeveReader.Read(who, catalogue, core.Config.Levequests.Job, DateTime.UtcNow - PageShown < TimeSpan.FromSeconds(2));
+        var shown = DateTime.UtcNow - PageShown < TimeSpan.FromSeconds(2);
+        Snapshot = LeveReader.Read(who, catalogue, core.Config.Levequests.Job, shown);
+        PickedCheck = shown && catalogue.Leve(Picked) is { } picked ? Run.CheckStart(picked.Info, LeveGame.InJournal(Picked) ? 1 : picked.Info.Sets) : null;
+        PickedCheckFor = Picked;
+        if (shown && Snapshot is { } read)
+        {
+            var job = read.Job;
+            var level = read.Levels.GetValueOrDefault(job);
+            var books = new Dictionary<uint, bool>();
+            Pickable = catalogue.Leves.Where(l => l.Info.Job == job && l.Info.Level <= level
+                    && read.Access(l.Listing.Counter) is CounterAccess.Open or CounterAccess.ProbablyOpen && LeveReader.Recipe(l, books) == RecipeState.Ready)
+                .OrderByDescending(l => l.Info.Level).ThenBy(l => l.Name).ToList();
+        }
     }
 
     public ExperienceActivity? ForClass(uint job, int level)

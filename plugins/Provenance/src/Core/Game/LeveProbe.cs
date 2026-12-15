@@ -104,6 +104,25 @@ internal sealed unsafe class LeveProbe
         }
     }
 
+    private static readonly LeveProbe steps = new();
+
+    /// <summary>
+    /// One full reading to the debug log under <paramref name="heading"/>, whether the probe is on or not: a levequest run
+    /// writes one at each of its steps (owner, D12), so a bug report carries the same fields as the probe, through the
+    /// same text filter. Framework thread. Never throws.
+    /// </summary>
+    public static void Step(string heading)
+    {
+        try
+        {
+            Log($"=== leve run: {heading}", ProbeSnapshot.Changes(null, steps.Read()));
+        }
+        catch (Exception e)
+        {
+            Services.Log.Warning(e, "The leve run's probe reading failed");
+        }
+    }
+
     private void Start()
     {
         On = true;

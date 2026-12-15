@@ -70,6 +70,11 @@ public sealed class Configuration : IPluginConfiguration
     /// </summary>
     public Dictionary<ulong, List<Core.Logic.Inventory.ItemReservation>> Reservations { get; set; } = new();
     /// <summary>
+    /// A levequest run per character (content id), saved before every irreversible step: the leve, the spend so far, the
+    /// sets chosen and confirmed and the pending decision. A run resumes from it after a restart.
+    /// </summary>
+    public Dictionary<ulong, Modules.Levequests.Logic.LeveRunState> LeveRuns { get; set; } = new();
+    /// <summary>
     /// The first-time tour: showing at a step, or over (finished or skipped). Missing in files from before it existed and
     /// in a first file; <see cref="Load"/> works out whether the tour is offered then.
     /// </summary>
@@ -124,6 +129,7 @@ public sealed class Configuration : IPluginConfiguration
         c.Tribes ??= new();
         c.Ocean ??= new();
         c.Levequests ??= new();
+        c.LeveRuns ??= new();
         c.Diadem ??= new();
         c.Diadem.Shopping ??= [];
         c.Diadem.Shopping.RemoveAll(w => w == null || w.ItemId == 0 || w.Count <= 0);

@@ -11,19 +11,23 @@ using Provenance.Core.UI.Theme;
 using Provenance.Modules.Levequests.Data;
 using Provenance.Modules.Levequests.Game;
 using Provenance.Modules.Levequests.Logic;
+using Provenance.Modules.Levequests.Run;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Levequests.UI;
 
 /// <summary>
-/// The Levequests page, read-only for now: the allowances, the journal's leves and which a run would take over, the
-/// band list of one class with what is missing, the counters' unlocks and the settings. Draws only the module's latest
+/// The Levequests page: the run (where it is or where it stopped, and how to go on), one leve to take from stock, the
+/// allowances, the journal's leves and which a run would take over, the band list of one class with what is missing, the
+/// counters' unlocks and the settings. Draws only the module's latest
 /// reading of the game (made on the framework thread).
 /// </summary>
 internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) : Page(core)
 {
     private const int MaxAllowances = 100;
     private List<DropdownItem>? jobItems;
+    private List<DropdownItem>? leveItems;
+    private List<LeveEntry> leveChoices = new();
 
     public override string Title => L("Levequests");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Scroll;
@@ -33,7 +37,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
     {
         var s = Ui.S;
         var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
-        Ui.Heading(L("Levequests"), L("Delivery leves for the crafting classes and Fisher: what each class can take, where, and what is still missing. Provenance doesn't take or hand in leves yet."));
+        Ui.Heading(L("Levequests"), L("Delivery leves for the crafting classes and Fisher: what each class can take, where, and what is still missing. Provenance can take one leve and hand it in from your bags."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         if (!Ui.Collecting)
         {
@@ -43,13 +47,106 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
                 Ui.Wrapped(L("Log in to read your leves."), Palette.TextMuted, width);
             else
             {
+                DrawRun(catalogue, width);
                 DrawAllowances(snapshot, width);
                 DrawClass(catalogue, snapshot, width);
+                DrawPick(catalogue, snapshot, width);
                 DrawUnlocks(catalogue, snapshot, width);
                 DrawJournal(snapshot, width);
             }
         }
         DrawSettings(width);
+    }
+
+    // ------------------------------------------------------------------ the run
+
+    private void DrawRun(LeveCatalogue catalogue, float width)
+    {
+        var s = Ui.S;
+        var run = module.Run;
+        var state = run.State;
+        if (!run.Active && state == null && module.RequestRefused == null) return;
+        Ui.BeginCard(width: width);
+        using (Ui.F.Strong.Push()) Ui.Text(L("Run"));
+        if (state != null)
+        {
+            var name = catalogue.Leve(state.Leve)?.Name ?? "";
+            Ui.Text(name);
+            Ui.Wrapped(L($"Sets handed in: {state.ConfirmedSets} of {state.ChosenSets}. Allowances spent in this run: {state.Spent}."), Palette.TextMuted);
+        }
+        if (run.Active)
+        {
+            Line(FontAwesomeIcon.Play, Palette.Good, run.Status);
+            ImGui.Dummy(new Vector2(0, 4 * s));
+            if (Ui.Button(L("Stop"), Ui.Kind.Secondary, FontAwesomeIcon.Stop)) run.Stop(L("Stopped."));
+        }
+        else if (state != null)
+        {
+            Line(FontAwesomeIcon.PauseCircle, Palette.Warn, state.StopReason.Length > 0 ? state.StopReason : L("The run is waiting for you."));
+            Ui.Wrapped(L("Continue checks your journal and bags first, then goes on from where it stopped. Forget drops the saved run and frees its items; it changes nothing in the game."), Palette.TextMuted);
+            ImGui.Dummy(new Vector2(0, 4 * s));
+            if (Ui.Button(L("Continue"), Ui.Kind.Primary, FontAwesomeIcon.Play)) module.ContinueRun();
+            ImGui.SameLine(0, 8 * s);
+            if (Ui.Button(L("Forget"), Ui.Kind.Ghost, FontAwesomeIcon.Times)) module.ForgetRun();
+        }
+        if (module.RequestRefused is { } refused)
+        {
+            ImGui.Dummy(new Vector2(0, 4 * s));
+            Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, refused);
+        }
+        Ui.EndCard();
+    }
+
+    // ------------------------------------------------------------------ one leve
+
+    private void DrawPick(LeveCatalogue catalogue, LeveSnapshot snapshot, float width)
+    {
+        var s = Ui.S;
+        Ui.BeginCard(width: width);
+        using (Ui.F.Strong.Push()) Ui.Text(L("Take a leve"));
+        Ui.Wrapped(L("One leve of this class from your bags: Provenance takes it at its counter, hands in every set and collects the reward. Making missing items comes later."), Palette.TextMuted);
+        ImGui.Dummy(new Vector2(0, 4 * s));
+        var choices = module.Pickable;
+        var picked = catalogue.Leve(module.Picked);
+        if (picked != null && picked.Info.Job != snapshot.Job) { module.Picked = 0; picked = null; }
+        if (Ui.DropdownField("##levepick", picked?.Name, L("Choose a leve"), Math.Min(Ui.CardInnerWidth, 420 * s),
+                detail: picked != null ? L($"level {picked.Info.Level}") : null))
+        {
+            leveChoices = choices.ToList();
+            leveItems = leveChoices.Select(l => new DropdownItem(l.Name, Detail: L($"level {l.Info.Level}"), Sub: CounterName(catalogue, l.Listing.Counter))).ToList();
+        }
+        var pick = Ui.DropdownList("##levepick", leveItems, picked == null ? -1 : leveChoices.FindIndex(l => l.Info.Id == picked.Info.Id), L("No leve of this class can be taken now."));
+        if (pick >= 0 && pick < leveChoices.Count) { module.Picked = leveChoices[pick].Info.Id; picked = leveChoices[pick]; }
+        if (picked == null)
+        {
+            if (choices.Count == 0) Ui.Wrapped(L("No leve of this class can be taken now (level, counter or recipes)."), Palette.TextMuted);
+            Ui.EndCard();
+            return;
+        }
+        var info = picked.Info;
+        var adopted = snapshot.Journal.Any(e => e.Leve.Id == info.Id);
+        ImGui.Dummy(new Vector2(0, 4 * s));
+        foreach (var slot in info.Slots.GroupBy(x => x.ItemId))
+            Line(FontAwesomeIcon.Box, Palette.Text, L($"{slot.Sum(x => x.Count)} × {LeveRun.ItemName(slot.Key)} per set"));
+        var sets = info.Sets == 1 ? L("One set.") : L($"Up to {info.Sets} sets, all handed in.");
+        var cost = adopted ? L("Already in your journal: taken over without spending an allowance.")
+            : info.AllowanceCost == 1 ? L("Costs 1 allowance.") : L($"Costs {info.AllowanceCost} allowances.");
+        Ui.Wrapped($"{sets} {cost}", Palette.TextMuted);
+        if (CounterName(catalogue, picked.Listing.Counter) is { Length: > 0 } counter) Ui.Wrapped(L($"Counter: {counter}"), Palette.TextMuted);
+        var check = module.PickedCheckFor == info.Id ? module.PickedCheck : null;
+        ImGui.Dummy(new Vector2(0, 4 * s));
+        if (check == null) Ui.Wrapped(L("Reading your bags…"), Palette.TextMuted);
+        else if (check.CanStart) Line(FontAwesomeIcon.CheckCircle, Palette.Good, L("Your bags hold everything it asks for."));
+        else
+        {
+            Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Your bags are short of these (protected items and items held for other activities don't count):"));
+            foreach (var (item, count) in check.Missing) Line(FontAwesomeIcon.Minus, Palette.Text, L($"{count} × {LeveRun.ItemName(item)}"));
+        }
+        ImGui.Dummy(new Vector2(0, 6 * s));
+        var can = check is { CanStart: true } && !module.Run.Active && module.Run.State == null;
+        var why = module.Run.Active || module.Run.State != null ? L("Finish or forget the run above first.") : check is { CanStart: false } ? L("Your bags are short of items.") : null;
+        if (Ui.Button(L("Start"), Ui.Kind.Primary, FontAwesomeIcon.Play, enabled: can, tooltip: why)) module.StartPicked(info.Id);
+        Ui.EndCard();
     }
 
     // ------------------------------------------------------------------ allowances

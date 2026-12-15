@@ -1,0 +1,211 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Dalamud.Memory;
+using ECommons.Automation;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Client.UI.Misc;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+using Provenance.Core.Game;
+using Provenance.Modules.Levequests.Logic;
+
+namespace Provenance.Modules.Levequests.Game;
+
+/// <summary>A bag stack the hand-in picked: where it is, what it is, and how many it gives.</summary>
+internal readonly record struct PickedStack(int Slot, InventoryType Bag, short BagSlot, uint ItemId, bool Hq, int Count);
+
+/// <summary>
+/// What the levequest run reads from and does in the game: the journal, the allowances, the bags as the hand-in sees them,
+/// the counter window (<c>GuildLeve</c>) and the hand-over window (<c>Request</c>). Framework thread only; every pointer is
+/// looked up afresh on each call.
+/// </summary>
+/// <remarks>
+/// Not yet seen in the game (owner, D12: built before the probe was played, every run logs the probe's fields at each
+/// step): the counter window's values are read only as the texts that equal a delivery leve's name (self-checking: a
+/// text that isn't one is ignored, and the expected leve must be among them exactly once); the accept is the counter
+/// window's callback with the leve id (<see cref="AcceptValue"/>, after the Lisbeth reference, which the owner may use
+/// for ideas; its resending loop is not followed: one press per decision). The hand-over window follows the Grand
+/// Company's and the quests' pattern (slot picker callback 2, picker entry 0 with 1021003).
+/// </remarks>
+internal static unsafe class LeveGame
+{
+    /// <summary>The counter window's accept callback: first value 3, then the leve id (Lisbeth reference; unconfirmed in our logs).</summary>
+    public const int AcceptValue = 3;
+    public const string CounterWindow = "GuildLeve";
+
+    private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
+
+    public static bool InJournal(uint leve)
+    {
+        var quests = QuestManager.Instance();
+        if (quests == null) return false;
+        foreach (ref var work in quests->LeveQuests)
+            if (work.LeveId == leve) return true;
+        return false;
+    }
+
+    /// <summary>The journal could be read (the quest manager is there).</summary>
+    public static bool JournalReady => QuestManager.Instance() != null;
+
+    public static int Allowances => QuestManager.Instance() is var q && q != null ? q->NumLeveAllowances : -1;
+
+    public static long Gil()
+    {
+        var inventory = InventoryManager.Instance();
+        return inventory == null ? -1 : inventory->GetInventoryItemCount(1);
+    }
+
+    /// <summary>Copies of each item in the main bags, both qualities.</summary>
+    public static Dictionary<uint, int> Counts(IEnumerable<uint> items)
+        => items.Distinct().ToDictionary(i => i, i => GameState.BagCount(i, false) + GameState.BagCount(i, true));
+
+    /// <summary>
+    /// The main bags' stacks of these items, keyed so they can be found again (bag × 1000 + slot), each marked protected
+    /// when it must never be handed in: registered to a gearset, melded, collectable, or a symbolic copy. Null while a bag
+    /// isn't loaded (unknown, not empty).
+    /// </summary>
+    public static List<BagStack>? Stacks(IReadOnlyCollection<uint> items)
+    {
+        var inventory = InventoryManager.Instance();
+        var gearsets = RaptureGearsetModule.Instance();
+        if (inventory == null || gearsets == null) return null;
+        var stacks = new List<BagStack>();
+        foreach (var type in Bags)
+        {
+            var container = inventory->GetInventoryContainer(type);
+            if (container == null || !container->IsLoaded) return null;
+            for (var i = 0; i < container->Size; i++)
+            {
+                var item = container->GetInventorySlot(i);
+                if (item == null || item->ItemId == 0 || item->Quantity <= 0 || !items.Contains(item->ItemId)) continue;
+                stacks.Add(new BagStack(Key(type, (short)i), item->ItemId, item->IsHighQuality(), item->Quantity, !Unprotected(item, gearsets)));
+            }
+        }
+        return stacks;
+    }
+
+    public static int Key(InventoryType bag, short slot) => (int)bag * 1000 + slot;
+    public static (InventoryType Bag, short Slot) FromKey(int key) => ((InventoryType)(key / 1000), (short)(key % 1000));
+
+    private static bool Unprotected(InventoryItem* item, RaptureGearsetModule* gearsets)
+        => !item->IsSymbolic && !item->IsCollectable() && !item->Materia.ContainsAnyExcept((ushort)0) && !gearsets->IsItemRegisteredToGearset(item);
+
+    /// <summary>The stack still holds at least <paramref name="count"/> unprotected copies of the item in that quality.</summary>
+    public static bool StackStill(PickedStack pick, int count)
+    {
+        var inventory = InventoryManager.Instance();
+        var gearsets = RaptureGearsetModule.Instance();
+        if (inventory == null || gearsets == null) return false;
+        var container = inventory->GetInventoryContainer(pick.Bag);
+        if (container == null || !container->IsLoaded || pick.BagSlot < 0 || pick.BagSlot >= container->Size) return false;
+        var item = container->GetInventorySlot(pick.BagSlot);
+        return item != null && item->ItemId == pick.ItemId && item->IsHighQuality() == pick.Hq && item->Quantity >= count && Unprotected(item, gearsets);
+    }
+
+    // ------------------------------------------------------------------ counter window
+
+    /// <summary>
+    /// The leve names the counter window shows now: its texts that equal one of <paramref name="names"/> (the delivery
+    /// leves' names in the client's language). Null while it isn't open and ready.
+    /// </summary>
+    public static List<string>? Offers(IReadOnlySet<string> names)
+    {
+        var addon = Interact.Ready(CounterWindow);
+        if (addon == null || addon->AtkValues == null || addon->AtkValuesCount == 0) return null;
+        var found = new List<string>();
+        for (var i = 0; i < addon->AtkValuesCount; i++)
+        {
+            var value = addon->AtkValues[i];
+            if ((value.Type & AtkValueType.TypeMask) is not (AtkValueType.String or AtkValueType.ConstString or AtkValueType.ManagedString) || value.String.Value == null) continue;
+            var text = LeveAcceptCheck.Plain(MemoryHelper.ReadSeStringNullTerminated((nint)value.String.Value).TextValue);
+            if (names.Contains(text)) found.Add(text);
+        }
+        return found;
+    }
+
+    /// <summary>Presses accept on the counter window for this leve, once. False when the window isn't ready or the game is busy.</summary>
+    public static bool Accept(uint leve)
+    {
+        if (Scene.Busy) return false;
+        var addon = Interact.Ready(CounterWindow);
+        if (addon == null) return false;
+        Callback.Fire(addon, true, AcceptValue, leve);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ hand-over window
+
+    /// <summary>What the hand-over window asks for, slot by slot (item, count, high quality only), or null when it isn't open.</summary>
+    public static List<LeveSlot>? Requested()
+    {
+        if (Interact.Ready("Request") == null) return null;
+        var ui = UIState.Instance();
+        var trade = AgentNpcTrade.Instance();
+        if (ui == null || trade == null || !trade->IsAgentActive()) return null;
+        var requests = ui->NpcTrade.Requests;
+        var slots = new List<LeveSlot>();
+        for (var i = 0; i < requests.Count; i++)
+        {
+            ref readonly var asked = ref requests.Items[i];
+            if (asked.WantCollectible) return null;
+            slots.Add(new LeveSlot(asked.ItemId, (int)asked.RequiredQuantity, asked.WantHQ));
+        }
+        return slots;
+    }
+
+    /// <summary>The item staged in a hand-over slot: id, count, quality and, for a linked copy, the bag slot it stands for.</summary>
+    public readonly record struct Staged(uint ItemId, int Count, bool Hq, bool Linked, InventoryType Bag, short BagSlot);
+
+    public static Staged? StagedAt(int slot)
+    {
+        var inventory = InventoryManager.Instance();
+        var staging = inventory != null ? inventory->GetInventoryContainer(InventoryType.HandIn) : null;
+        if (staging == null || !staging->IsLoaded || slot < 0 || slot >= staging->Size) return null;
+        var item = staging->GetInventorySlot(slot);
+        if (item == null || item->ItemId == 0) return null;
+        if (!item->IsSymbolic) return new Staged(item->ItemId, item->Quantity, item->IsHighQuality(), false, default, -1);
+        var bag = (InventoryType)item->LinkedInventoryType;
+        var source = item->GetLinkedItem();
+        if (source == null) return null;
+        return new Staged(source->ItemId, item->Quantity, source->IsHighQuality(), true, bag, (short)item->LinkedItemSlot);
+    }
+
+    /// <summary>The slot whose picker is open (-1: none).</summary>
+    public static int PickerSlot => AgentNpcTrade.Instance() is var t && t != null ? t->SelectedTurnInSlot : -1;
+
+    /// <summary>Opens a slot's item picker. Only while the game isn't busy.</summary>
+    public static bool OpenPicker(int slot)
+    {
+        if (Scene.Busy || Interact.Ready("Request") is var request && request == null) return false;
+        Callback.Fire(request, false, 2, slot, 0, 0);
+        return true;
+    }
+
+    /// <summary>
+    /// Picks the entry of the open picker that is exactly this bag stack. False (and nothing pressed) when no entry is, or
+    /// when another entry for the item is a copy that can't be told apart from it.
+    /// </summary>
+    public static bool PickStack(PickedStack pick, out string why)
+    {
+        why = "";
+        if (Scene.Busy) return false;
+        var menu = Interact.Ready("ContextIconMenu");
+        var trade = AgentNpcTrade.Instance();
+        if (menu == null || trade == null || trade->SelectedTurnInSlot != pick.Slot) return false;
+        var options = Math.Min((int)trade->SelectedTurnInSlotItemOptions, 140);
+        var at = -1;
+        for (var i = 0; i < options; i++)
+        {
+            var item = trade->SelectedTurnInSlotItemOptionValues[i].Value;
+            if (item == null) continue;
+            if (item->IsSymbolic && item->ItemId == pick.ItemId) { why = "the picker offers a copy it can't place"; return false; }
+            if (item->Container == pick.Bag && item->Slot == pick.BagSlot && item->ItemId == pick.ItemId && item->IsHighQuality() == pick.Hq) at = i;
+        }
+        if (at < 0) { why = "the picked stack isn't in the picker"; return false; }
+        Callback.Fire(menu, true, 0, at, 1021003, 0, 0);
+        return true;
+    }
+}
