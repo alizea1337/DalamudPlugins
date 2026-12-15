@@ -253,6 +253,41 @@ public class GearIngredientTests
     }
 
     [Fact]
+    public void The_plain_mail_can_be_filled_after_a_mapped_picker_stops_responding()
+    {
+        var choice = new GearIngredient();
+        var empty = Start with { SelectionFits = false };
+        var picker = empty with { PickerId = 51 };
+        Assert.Equal(GearAction.Open, choice.Next(empty, Now));
+        Assert.Equal(GearAction.Select, choice.Next(picker, Now.AddMilliseconds(129)));
+        var hidden = picker with { PickerReady = false };
+        Assert.Equal(GearAction.Manual, choice.Next(hidden, Now.AddMilliseconds(5233)));
+        var filled = Start with { Unselected = false, PickerReady = false };
+        Assert.Equal(GearAction.Manual, choice.Next(filled with { PickerId = 51 }, Now.AddSeconds(6)));
+        Assert.Equal(GearAction.Ready, choice.Next(filled, Now.AddSeconds(7)));
+    }
+
+    [Fact]
+    public void The_plain_handoff_never_accepts_an_unsafe_or_changed_piece_and_explains_a_stop()
+    {
+        var empty = Start with { SelectionFits = false };
+        var picker = empty with { PickerId = 51 };
+        var filled = Start with { Unselected = false };
+        foreach (var invalid in new[] { filled with { HighQuality = true }, filled with { OtherStorageClear = false },
+                     filled with { SelectionFits = false }, filled with { NqAllowed = false } })
+        {
+            var choice = new GearIngredient();
+            Assert.Equal(GearAction.Open, choice.Next(empty, Now));
+            Assert.Equal(GearAction.Select, choice.Next(picker, Now.AddSeconds(1)));
+            Assert.Equal(GearAction.Manual, choice.Next(picker with { PickerReady = false }, Now.AddSeconds(6)));
+            Assert.Equal(GearAction.Manual, choice.Next(invalid, Now.AddSeconds(7)));
+            var saved = Start.Copies[0] with { Piece = MailPiece with { InGearset = true } };
+            Assert.Equal(GearAction.Stop, choice.Next(filled with { Copies = [saved] }, Now.AddSeconds(8)));
+            Assert.Equal(GearNotice.StockChanged, choice.Notice);
+        }
+    }
+
+    [Fact]
     public void A_stalled_submission_hands_off_once_and_does_not_extend_the_player_deadline()
     {
         var choice = new GearIngredient();

@@ -20,6 +20,12 @@ internal sealed unsafe class RecipeGear
 {
     private const int OpenPicker = 11;
     private const ulong PickerResult = 3;
+    private const uint UnselectedLabel = 1440;
+    private readonly string unselectedText;
+    private readonly record struct Reading(ushort Picker, bool Visible, bool Ready, bool Unselected, bool LabelMatches,
+        int Nq, int Hq, bool Fits, (int Nq, int Hq) Available, bool BagsOnly, bool Plain, bool Busy);
+    private Reading? lastReading;
+    private GearAction? lastAction;
     private readonly GearIngredient choice = new();
     private readonly List<GearCopy> copies = new();
     private readonly bool ordinary;
@@ -38,6 +44,7 @@ internal sealed unsafe class RecipeGear
         recipeId = recipe;
         Index = index;
         ItemId = item.RowId;
+        unselectedText = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRowOrDefault(UnselectedLabel)?.Text.ExtractText().Trim() ?? "";
         ordinary = item is { Rarity: 1, IsUnique: false, IsUntradable: false, IsIndisposable: false };
     }
 
@@ -56,14 +63,15 @@ internal sealed unsafe class RecipeGear
         var note = (AddonRecipeNote*)notebook;
         if (note == null || !notebook->IsVisible || notebook->Id == 0 || agent == null || agent->GetAddonId() != notebook->Id
             || entry == null || entry->RecipeId != recipeId || Index >= note->Ingredients.Length || Index >= entry->Ingredients.Length)
-            return GearAction.Stop;
+            return Invalid(GearNotice.NotebookChanged);
         ref var ingredient = ref entry->Ingredients[Index];
         ref var row = ref note->Ingredients[Index];
         if (ingredient.ItemId != ItemId || ingredient.Amount != 1 || row.ComponentNode == null ||
             !row.ComponentNode->IsVisible() || row.QuantityUnselectedText == null)
-            return GearAction.Stop;
+            return Invalid(GearNotice.RowChanged);
 
-        if (!FindPicker(agent, notebook->Id, out var picker)) return GearAction.Stop;
+        if (!FindPicker(agent, notebook->Id, out var picker)) return Invalid(GearNotice.PickerChanged);
+        var visible = picker != null && picker->IsVisible;
         var fits = CraftStartCheck.IngredientsFit(1, (ingredient.NQCount, ingredient.HQCount), available,
             CraftStartCheck.PlannedHq(1, available.Hq, requireHq));
         var slot = new GearSlot(recipeId, Index, ItemId, notebook->Id);
@@ -75,20 +83,40 @@ internal sealed unsafe class RecipeGear
             HighQuality = ingredient.HQCount == 1,
             OtherStorageClear = GameState.EquipmentOnlyInBags(ItemId),
             PickerId = picker == null ? (ushort)0 : picker->Id,
-            PickerReady = picker != null && picker->IsVisible && GenericHelpers.IsAddonReady(picker),
+            PickerReady = visible && GenericHelpers.IsAddonReady(picker),
             Busy = Scene.Busy,
         };
-        var wasManual = choice.Manual;
         var action = choice.Next(frame, DateTime.UtcNow);
-        if (action == GearAction.Manual && !wasManual || action == GearAction.Stop)
-            DebugLog.Write("crafter", $"equipment row {Index} recipe {recipeId}: picker open {frame.PickerOpen}, ready {frame.PickerReady}, "
-                + $"unselected {frame.Unselected}, selected NQ/HQ {ingredient.NQCount}/{ingredient.HQCount}, "
-                + $"available {available.Nq}/{available.Hq}, other storage clear {frame.OtherStorageClear}");
+        // Compare with the localised Addon label for diagnosis only. Never log the node's text.
+        var matches = unselectedText.Length > 0 && row.QuantityUnselectedText->NodeText.ToString().Trim() == unselectedText;
+        var reading = new Reading(frame.PickerId, visible, frame.PickerReady, frame.Unselected, matches,
+            ingredient.NQCount, ingredient.HQCount, fits, available, frame.OtherStorageClear, frame.Plain, frame.Busy);
+        if (reading != lastReading || action != lastAction && action != GearAction.Wait)
+            DebugLog.Write("crafter", $"equipment ingredient {ItemId}, recipe {recipeId}, slot {Index}: {action} ({Notice}), "
+                + $"picker {reading.Picker}, visible {visible}, ready {reading.Ready}, unselected {reading.Unselected}, "
+                + $"label matches {matches}, selected NQ/HQ {reading.Nq}/{reading.Hq}, fits {fits}, available {available.Nq}/{available.Hq}, "
+                + $"other storage clear {reading.BagsOnly}, plain {reading.Plain}, scene busy {reading.Busy}");
+        lastReading = reading;
+        lastAction = action;
         if (action == GearAction.Open)
             Callback.Fire(notebook, false, OpenPicker, Index, (int)ItemId, 0);
         else if (action == GearAction.Select)
             Callback.Fire(picker, true, 0, 0, 0, ItemId);
         return action;
+    }
+
+    private GearAction Invalid(GearNotice notice)
+    {
+        DebugLog.Write("crafter", $"equipment ingredient {ItemId}, recipe {recipeId}, slot {Index}: stopped ({notice})");
+        lastAction = GearAction.Stop;
+        return choice.Stop(notice);
+    }
+
+    public void Interrupted(string reason)
+    {
+        if (lastAction is not (GearAction.Open or GearAction.Select or GearAction.Wait or GearAction.Manual)) return;
+        DebugLog.Write("crafter", $"equipment ingredient {ItemId}, recipe {recipeId}, slot {Index}: interrupted during {lastAction} ({reason})");
+        lastAction = null;
     }
 
     // Match the exact agent and result event. An unrelated dialogue must never receive this callback.

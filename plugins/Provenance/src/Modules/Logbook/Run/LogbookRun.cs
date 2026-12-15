@@ -182,6 +182,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     public void Stop(string? reason = null, bool problem = false, bool now = false)
     {
         if (!Active) return;
+        DebugLog.Write(Key, $"stop requested ({reason ?? "stop command"}, problem {problem}, immediate {now})");
         session!.Stop(reason ?? L("Stopped."), problem, now, DateTimeOffset.UtcNow);
         if (!Active) { ClearOutputs(); Note(Status); }
     }

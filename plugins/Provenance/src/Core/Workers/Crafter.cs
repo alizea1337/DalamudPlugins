@@ -1341,7 +1341,6 @@ internal sealed unsafe class Crafter
         var name = core.Plans.Catalog!.ItemName(id);
         if (action == GearAction.Stop)
         {
-            DebugLog.Write("crafter", $"equipment ingredient {id}, recipe {job.Recipe.RecipeId}, slot {gear.Index}: stopped ({gear.Notice})");
             Fail(gear.Notice switch
             {
                 GearNotice.Cancelled => L($"Selection of {name} was cancelled. No craft started."),
@@ -1363,8 +1362,6 @@ internal sealed unsafe class Crafter
             if (!wasManual || previousNotice != gear.Notice) log(Status, true);
         }
         else Status = L($"Selecting {name} in the crafting log");
-        if (action is GearAction.Open or GearAction.Select || action == GearAction.Manual && !wasManual)
-            DebugLog.Write("crafter", $"equipment ingredient {id}, recipe {job.Recipe.RecipeId}, slot {gear.Index}: {action}");
         Wait(0.1);
         return false;
     }
@@ -1968,6 +1965,7 @@ internal sealed unsafe class Crafter
     /// <summary>The run stopped or ended: the serve process goes now, not a few minutes later.</summary>
     public void Release(string why)
     {
+        recipeGear?.Interrupted(why);
         EndLanding();
         extraction.Cancel();
         EndResultWatch();
@@ -2458,7 +2456,11 @@ internal sealed unsafe class Crafter
         {
             var forServing = next == Step.LeaveStance && afterLeave == Step.Consumables;
             var preparing = forServing || next is Step.Consumables or Step.Solve or Step.OpenRecipe;
-            if (!preparing || !recipeGear.PrepareAgain(forServing)) recipeGear = null;
+            if (!preparing || !recipeGear.PrepareAgain(forServing))
+            {
+                recipeGear.Interrupted(next == Step.Failed ? Failure ?? "craft failed" : next.ToString());
+                recipeGear = null;
+            }
         }
         if (!keepWait) waitUntil = DateTime.UtcNow;
     }
