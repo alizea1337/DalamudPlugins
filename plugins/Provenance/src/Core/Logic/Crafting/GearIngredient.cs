@@ -36,6 +36,19 @@ internal enum GearNotice
     NotebookChanged, RowChanged, StockChanged, PickerChanged, SelectionChanged, UnsafePiece,
 }
 
+/// <summary>Value-only picker observations. Reading a frame never authorises a selection.</summary>
+internal readonly record struct GearReading(bool Busy, GearNotice Problem = GearNotice.None, ushort Picker = 0,
+    bool Visible = false, bool Ready = false, bool Unselected = false, bool LabelMatches = false, int Nq = 0, int Hq = 0)
+{
+    public string? ChangeFrom(GearReading? previous)
+    {
+        if (previous == this) return null;
+        if (Problem != GearNotice.None) return $"{Problem}, scene busy {Busy}";
+        return $"picker {Picker}, visible {Visible}, ready {Ready}, unselected {Unselected}, label matches {LabelMatches}, "
+            + $"selected NQ/HQ {Nq}/{Hq}, scene busy {Busy}";
+    }
+}
+
 internal readonly record struct GearPiece(bool Ordinary, bool NormalQuality, int Condition, int Spiritbond,
     bool Melded, bool Dyed, bool Glamoured, bool InGearset)
 {

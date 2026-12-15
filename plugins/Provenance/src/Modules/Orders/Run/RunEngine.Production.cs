@@ -272,6 +272,7 @@ internal sealed partial class RunEngine
             var fishing = run.ReelingIn || (run.fishBegun && run.Fish.HandlingCatch && run.Fish.GearOut);
             var postDrop = run.Active && run.Stage == RunStage.Hunt && run.Hunt.ObserveDrops();
             var scene = Scene.Busy;
+            if (batch && run.Active && run.Crafting) run.Crafter.ObserveEquipment(scene);
             if (postDrop && run.Hunt.CheckDeadline(scene ? CalmInterruption.Unobserved : null)) { HoldHuntFailure(); return; }
             // Only asked once a stop is pending: it scans the object table.
             var defending = guard.Stopping && run.Active && run.Stage == RunStage.Hunt && run.Hunt.Defending;
@@ -310,6 +311,7 @@ internal sealed partial class RunEngine
                         : fishing ? L("Could not confirm that the fishing gear was put away. Check the rod before continuing.")
                         : L("The game stayed busy while preparing this recipe.");
                     NeedsReview = synthesis || fishing;
+                    DebugLog.Write("crafter", $"recipe production stopped ({decision}, synthesis {synthesis}, fishing {fishing})");
                     Cancel();
                     return;
                 case ProductionAction.Stop:

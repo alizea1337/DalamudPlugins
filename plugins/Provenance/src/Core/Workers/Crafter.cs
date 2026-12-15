@@ -1330,6 +1330,13 @@ internal sealed unsafe class Crafter
         return false;
     }
 
+    // The expedition guard can suspend ticking during a scene. Observe the row without advancing or answering it.
+    public void ObserveEquipment(bool busy)
+    {
+        if (recipeGear is { Choosing: true } gear && Services.Framework.IsInFrameworkUpdateThread)
+            gear.Observe(Addon("RecipeNote"), SelectedEntry(), busy);
+    }
+
     private bool ChoosePiece(CraftJob job, RecipeGear gear)
     {
         var id = gear.ItemId;

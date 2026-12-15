@@ -22,9 +22,7 @@ internal sealed unsafe class RecipeGear
     private const ulong PickerResult = 3;
     private const uint UnselectedLabel = 1440;
     private readonly string unselectedText;
-    private readonly record struct Reading(ushort Picker, bool Visible, bool Ready, bool Unselected, bool LabelMatches,
-        int Nq, int Hq, bool Fits, (int Nq, int Hq) Available, bool BagsOnly, bool Plain, bool Busy);
-    private Reading? lastReading;
+    private GearReading? lastReading;
     private GearAction? lastAction;
     private readonly GearIngredient choice = new();
     private readonly List<GearCopy> copies = new();
@@ -34,6 +32,7 @@ internal sealed unsafe class RecipeGear
     public readonly uint ItemId;
     public GearStock Stock { get; private set; }
     public bool Manual => choice.Manual;
+    public bool Choosing => lastAction is GearAction.Open or GearAction.Select or GearAction.Wait or GearAction.Manual;
     public bool TryReopen() => choice.TryReopen();
     public GearNotice Notice => choice.Notice;
     public void IngredientClicked() => choice.ExtendInputDeadline(DateTime.UtcNow);
@@ -57,46 +56,62 @@ internal sealed unsafe class RecipeGear
         return null;
     }
 
-    public GearAction Tick(AtkUnitBase* notebook, RecipeNote.RecipeEntry* entry, (int Nq, int Hq) available, bool requireHq)
+    private GearReading Read(AtkUnitBase* notebook, RecipeNote.RecipeEntry* entry, bool busy, out AtkUnitBase* picker)
     {
+        picker = null;
         var agent = AgentRecipeNote.Instance();
         var note = (AddonRecipeNote*)notebook;
         if (note == null || !notebook->IsVisible || notebook->Id == 0 || agent == null || agent->GetAddonId() != notebook->Id
             || entry == null || entry->RecipeId != recipeId || Index >= note->Ingredients.Length || Index >= entry->Ingredients.Length)
-            return Invalid(GearNotice.NotebookChanged);
+            return new(busy, GearNotice.NotebookChanged);
         ref var ingredient = ref entry->Ingredients[Index];
         ref var row = ref note->Ingredients[Index];
         if (ingredient.ItemId != ItemId || ingredient.Amount != 1 || row.ComponentNode == null ||
             !row.ComponentNode->IsVisible() || row.QuantityUnselectedText == null)
-            return Invalid(GearNotice.RowChanged);
+            return new(busy, GearNotice.RowChanged);
 
-        if (!FindPicker(agent, notebook->Id, out var picker)) return Invalid(GearNotice.PickerChanged);
+        if (!FindPicker(agent, notebook->Id, out picker)) return new(busy, GearNotice.PickerChanged);
         var visible = picker != null && picker->IsVisible;
-        var fits = CraftStartCheck.IngredientsFit(1, (ingredient.NQCount, ingredient.HQCount), available,
+        // Compare with the localised Addon label for diagnosis only. Never log the node's text.
+        var matches = unselectedText.Length > 0 && row.QuantityUnselectedText->NodeText.ToString().Trim() == unselectedText;
+        return new(busy, GearNotice.None, picker == null ? (ushort)0 : picker->Id, visible,
+            visible && GenericHelpers.IsAddonReady(picker), row.QuantityUnselectedText->IsVisible(), matches,
+            ingredient.NQCount, ingredient.HQCount);
+    }
+
+    public void Observe(AtkUnitBase* notebook, RecipeNote.RecipeEntry* entry, bool busy)
+        => Trace(Read(notebook, entry, busy, out _));
+
+    private void Trace(GearReading reading)
+    {
+        if (reading.ChangeFrom(lastReading) is { } change)
+            DebugLog.Write("crafter", $"equipment row {Index} recipe {recipeId}: {change}");
+        lastReading = reading;
+    }
+
+    public GearAction Tick(AtkUnitBase* notebook, RecipeNote.RecipeEntry* entry, (int Nq, int Hq) available, bool requireHq)
+    {
+        var reading = Read(notebook, entry, Scene.Busy, out var picker);
+        Trace(reading);
+        if (reading.Problem != GearNotice.None) return Invalid(reading.Problem);
+        var fits = CraftStartCheck.IngredientsFit(1, (reading.Nq, reading.Hq), available,
             CraftStartCheck.PlannedHq(1, available.Hq, requireHq));
         var slot = new GearSlot(recipeId, Index, ItemId, notebook->Id);
         var frame = new GearFrame(slot, copies.ToArray())
         {
-            Unselected = row.QuantityUnselectedText->IsVisible(),
+            Unselected = reading.Unselected,
             SelectionFits = fits,
             NqAllowed = available.Hq == 0 && available.Nq > 0,
-            HighQuality = ingredient.HQCount == 1,
+            HighQuality = reading.Hq == 1,
             OtherStorageClear = GameState.EquipmentOnlyInBags(ItemId),
-            PickerId = picker == null ? (ushort)0 : picker->Id,
-            PickerReady = visible && GenericHelpers.IsAddonReady(picker),
-            Busy = Scene.Busy,
+            PickerId = reading.Picker,
+            PickerReady = reading.Ready,
+            Busy = reading.Busy,
         };
         var action = choice.Next(frame, DateTime.UtcNow);
-        // Compare with the localised Addon label for diagnosis only. Never log the node's text.
-        var matches = unselectedText.Length > 0 && row.QuantityUnselectedText->NodeText.ToString().Trim() == unselectedText;
-        var reading = new Reading(frame.PickerId, visible, frame.PickerReady, frame.Unselected, matches,
-            ingredient.NQCount, ingredient.HQCount, fits, available, frame.OtherStorageClear, frame.Plain, frame.Busy);
-        if (reading != lastReading || action != lastAction && action != GearAction.Wait)
+        if (action != lastAction && action != GearAction.Wait)
             DebugLog.Write("crafter", $"equipment ingredient {ItemId}, recipe {recipeId}, slot {Index}: {action} ({Notice}), "
-                + $"picker {reading.Picker}, visible {visible}, ready {reading.Ready}, unselected {reading.Unselected}, "
-                + $"label matches {matches}, selected NQ/HQ {reading.Nq}/{reading.Hq}, fits {fits}, available {available.Nq}/{available.Hq}, "
-                + $"other storage clear {reading.BagsOnly}, plain {reading.Plain}, scene busy {reading.Busy}");
-        lastReading = reading;
+                + $"fits {fits}, available {available.Nq}/{available.Hq}, other storage clear {frame.OtherStorageClear}, plain {frame.Plain}");
         lastAction = action;
         if (action == GearAction.Open)
             Callback.Fire(notebook, false, OpenPicker, Index, (int)ItemId, 0);
@@ -114,7 +129,7 @@ internal sealed unsafe class RecipeGear
 
     public void Interrupted(string reason)
     {
-        if (lastAction is not (GearAction.Open or GearAction.Select or GearAction.Wait or GearAction.Manual)) return;
+        if (!Choosing) return;
         DebugLog.Write("crafter", $"equipment ingredient {ItemId}, recipe {recipeId}, slot {Index}: interrupted during {lastAction} ({reason})");
         lastAction = null;
     }

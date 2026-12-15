@@ -253,6 +253,22 @@ public class GearIngredientTests
     }
 
     [Fact]
+    public void The_trace_reports_a_busy_scene_and_a_disappearing_picker_without_repeating_frames()
+    {
+        var picker = new GearReading(false, Picker: 51, Visible: true, Ready: true, Unselected: true, LabelMatches: true);
+        Assert.NotNull(picker.ChangeFrom(null));
+        Assert.Null(picker.ChangeFrom(picker));
+        var busy = picker with { Busy = true };
+        Assert.Contains("scene busy True", busy.ChangeFrom(picker));
+        var hidden = busy with { Visible = false, Ready = false };
+        Assert.Contains("visible False", hidden.ChangeFrom(busy));
+        var closed = hidden with { Picker = 0, Nq = 1, Unselected = false };
+        Assert.Contains("NQ/HQ 1/0", closed.ChangeFrom(hidden));
+        Assert.Contains("scene busy False", (closed with { Busy = false }).ChangeFrom(closed));
+        Assert.NotNull((closed with { LabelMatches = false }).ChangeFrom(closed));
+    }
+
+    [Fact]
     public void The_plain_mail_can_be_filled_after_a_mapped_picker_stops_responding()
     {
         var choice = new GearIngredient();
