@@ -59,7 +59,7 @@ internal sealed partial class RunEngine
     }
 
     /// <summary>Everything gathered: craft whatever is left (or all of it when nothing was gathered).</summary>
-    private void StartCrafting(bool arrived = false)
+    private void StartCrafting()
     {
         orderSpace.End();
         // To a crafting place first, when there's something to craft (the Places page's rules pick it). Without one,
@@ -87,7 +87,7 @@ internal sealed partial class RunEngine
                 return;
             }
         }
-        if (hosted && CraftingLeft() && !SafeHere(continuing: arrived))
+        if (hosted && CraftingLeft() && !SafeHere(continuing: placeTried))
         {
             if (logCraftPlace != null) { HoldForCraftPlace(); return; }
             Stop(L("Could not reach a safe crafting place."), problem: true, now: true);
@@ -129,7 +129,7 @@ internal sealed partial class RunEngine
         if (!Home.Finished) return;
         if (logCraftPlace != null && (Home.Dropped || Home.Failure != null || !SafeHere(continuing: true)))
         {
-            HoldForCraftPlace(Home.Failure);
+            HoldForCraftPlace(Home.Failure, afterTrip: true);
             return;
         }
         if (Home.Dropped)
@@ -152,7 +152,7 @@ internal sealed partial class RunEngine
             else if (hosted && !SafeHere()) { Stop(L($"Could not reach {toPlaceWhat}: {why}"), true, now: true); return; }
             else Add(L($"Couldn't get to {toPlaceWhat}: {why} Crafting here instead."), true);
         }
-        StartCrafting(arrived: true);
+        StartCrafting();
     }
 
     private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];

@@ -18,10 +18,14 @@ internal sealed class YardPlaces(NavMaps maps) : IDisposable
     private CancellationTokenSource lifetime = new();
     private long revision = -1, groundRevision = -1;
 
-    private sealed record Search(Vector3 Saved, float Radius, Vector3 From, DateTime Started, Task<NavAnswer<Vector3?>> Task);
+    private sealed record Search(Vector3 Saved, float Radius, Vector3 From, DateTime Started, CancellationToken Token, Task<NavAnswer<Vector3?>> Task);
 
     internal NavAnswer<Vector3?> Resolve(SavedPlace place, Vector3 from)
+        => Resolve(place, from, out _);
+
+    internal NavAnswer<Vector3?> Resolve(SavedPlace place, Vector3 from, out DateTime? searchDeadline)
     {
+        searchDeadline = null;
         var current = maps.YardRevision;
         var ground = maps.Ground?.Revision ?? -1;
         if (revision != current || groundRevision != ground)
@@ -40,15 +44,28 @@ internal sealed class YardPlaces(NavMaps maps) : IDisposable
         if (PlaceReach.WardHere() != maps.CurrentYard) return Waiting;
         if (searches.TryGetValue(place.Id, out var last) && last.Saved == saved && last.Radius == radius)
         {
-            if (!last.Task.IsCompleted) return Waiting;
+            if (!last.Task.IsCompleted)
+            {
+                searchDeadline = last.Token.IsCancellationRequested ? DateTime.MinValue : last.Started + YardSpot.SearchLimit;
+                return Waiting;
+            }
             var found = last.Task.GetAwaiter().GetResult();
+            if (found.Status == NavStatus.NotReady && last.Token.IsCancellationRequested)
+            {
+                searches.Remove(place.Id);
+                searchDeadline = DateTime.MinValue;
+                return Waiting;
+            }
             if (found.Value is { } floor && YardSpot.At(floor, from)) return found;
             if (Vector3.DistanceSquared(last.From, from) <= 1f
                 && (found.Status != NavStatus.NotReady || DateTime.UtcNow - last.Started < TimeSpan.FromMilliseconds(350)))
                 return found;
         }
         var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        stop.CancelAfter(TimeSpan.FromSeconds(10));
+        var started = DateTime.UtcNow;
+        searchDeadline = started + YardSpot.SearchLimit;
+        stop.CancelAfter(YardSpot.SearchLimit);
+        var token = stop.Token;
         var query = Task.Run(async () =>
         {
             using (stop)
@@ -56,8 +73,8 @@ internal sealed class YardPlaces(NavMaps maps) : IDisposable
                 try
                 {
                     return await YardSpot.Find(saved, radius, p => maps.NearestJoined(p, YardSpot.Step, GroundSettings.Game.PlacedClimb, from),
-                        async floor => YardSpot.Reaches(await maps.FindTripPath(from, floor, TimeSpan.Zero, stop.Token).ConfigureAwait(false), from, floor),
-                        stop.Token, p => maps.Nearest(p, YardSpot.Step, GroundSettings.Game.PlacedClimb)).ConfigureAwait(false);
+                        async floor => YardSpot.Reaches(await maps.FindTripPath(from, floor, TimeSpan.Zero, token).ConfigureAwait(false), from, floor),
+                        token, p => maps.Nearest(p, YardSpot.Step, GroundSettings.Game.PlacedClimb)).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) { return Waiting; }
                 catch (Exception e)
@@ -67,7 +84,7 @@ internal sealed class YardPlaces(NavMaps maps) : IDisposable
                 }
             }
         });
-        searches[place.Id] = new Search(saved, radius, from, DateTime.UtcNow, query);
+        searches[place.Id] = new Search(saved, radius, from, started, token, query);
         return Waiting;
     }
 

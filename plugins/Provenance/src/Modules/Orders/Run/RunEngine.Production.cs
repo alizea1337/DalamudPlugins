@@ -219,6 +219,7 @@ internal sealed partial class RunEngine
         private bool Reset(bool isBatch, bool handBack, bool strictPlace)
         {
             Cancel();
+            batch = false;
             bagsWaitSince = null;
             Failure = null;
             NeedsReview = false;
@@ -299,6 +300,7 @@ internal sealed partial class RunEngine
                 if (run.Hunt.UnsafeToContinue) { HoldHuntFailure(); return; }
                 decision = guard.AfterFightTick(run.Hunt.Defending, run.Hunt.PostDrop);
             }
+            if (decision != ProductionAction.Run) run.logCraftPlace?.SkipReading();
             switch (decision)
             {
                 case ProductionAction.Wait: return;

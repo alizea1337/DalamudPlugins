@@ -97,9 +97,8 @@ internal sealed unsafe class RecipeGear
         Trace(reading);
         if (reading.Problem == GearNotice.NotebookNotReady)
         {
-            if (choice.NotebookNotReady(DateTime.UtcNow) == GearAction.Stop) return Invalid(choice.Notice);
-            lastAction = GearAction.Wait;
-            return GearAction.Wait;
+            lastAction = choice.NotebookNotReady(DateTime.UtcNow);
+            return lastAction.Value;
         }
         if (reading.Problem != GearNotice.None) return Invalid(reading.Problem);
         var fits = CraftStartCheck.IngredientsFit(1, (reading.Nq, reading.Hq), available,
@@ -119,7 +118,7 @@ internal sealed unsafe class RecipeGear
         var action = choice.Next(frame, DateTime.UtcNow);
         if (action != lastAction && action != GearAction.Wait)
         {
-            var source = action != GearAction.Ready ? "" : choice.AutomaticSelection ? " automatic selection" : " confirmed row";
+            var source = action != GearAction.Ready ? "" : choice.AutomaticSelection ? " (automatic selection)" : " (player chose the piece)";
             DebugLog.Write("crafter", $"equipment ingredient {ItemId}, recipe {recipeId}, slot {Index}: {action}{source} ({Notice}), "
                 + $"fits {fits}, available {available.Nq}/{available.Hq}, other storage clear {frame.OtherStorageClear}, plain {frame.Plain}");
         }
@@ -127,7 +126,10 @@ internal sealed unsafe class RecipeGear
         if (action == GearAction.Open)
             Callback.Fire(notebook, false, OpenPicker, Index, (int)ItemId, 0);
         else if (action == GearAction.Select)
+        {
             Callback.Fire(picker, true, 0, 0, 0, ItemId);
+            choice.SelectionSent(ItemId);
+        }
         return action;
     }
 

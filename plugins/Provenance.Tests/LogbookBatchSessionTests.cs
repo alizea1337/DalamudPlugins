@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Modules.Logbook.Logic;
+using Provenance.Modules.Orders.Logic;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -84,6 +86,26 @@ public class LogbookBatchSessionTests
     }
 
     private static uint[] Ids(params LogEntry[] entries) => entries.Select(e => e.Id).ToArray();
+
+    [Fact]
+    public void A_single_entry_with_a_place_pauses_on_left_out_without_retrying()
+    {
+        var pin = new SavedPlace { Id = 1, CraftHere = true };
+        var required = LogCraftPlace.ForBatch(true, [pin], () => pin);
+        Assert.False(LogCraftPlace.UseSingle(batchRequested: false, required));
+        var worker = new Worker();
+        var run = Make(worker, File);
+        Frames(run, Now);
+        Assert.Equal(Ids(File), Assert.Single(worker.Batches).Ids);
+        worker.Left[File.Id] = "missing ore";
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+        Assert.Null(worker.Failure);
+        Assert.True(run.Paused);
+        Assert.Equal(0, run.Added);
+        Assert.Contains("missing ore", run.Status);
+        Assert.Single(worker.Batches);
+    }
 
     [Fact]
     public void Twelve_runnable_recipes_gather_for_ten_then_recheck_stock_for_the_last_two()

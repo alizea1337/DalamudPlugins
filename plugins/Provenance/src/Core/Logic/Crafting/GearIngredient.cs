@@ -79,6 +79,8 @@ internal sealed class GearIngredient
     private bool otherStorageUncertain;
     private DateTime until;
     private DateTime responseDue;
+    private DateTime? notebookLost;
+    private uint? submittedItem;
     private DateTime? cancelledAt;
     private bool plainHandoff;
     public ushort StalePicker { get; private set; }
@@ -88,7 +90,8 @@ internal sealed class GearIngredient
     // A late Select must never count as a manual choice after cancellation.
     private bool selectSent;
     private bool? previousHq;
-    public bool AutomaticSelection => selectSent && !SawManualPicker;
+    public void SelectionSent(uint item) => submittedItem = item;
+    public bool AutomaticSelection => submittedItem == slot.Item && !confirmedHq && !SawManualPicker;
     public bool Manual => phase == Phase.Manual;
     public GearNotice Notice { get; private set; }
     public GearAction Stop(GearNotice reason)
@@ -108,6 +111,7 @@ internal sealed class GearIngredient
     public bool TryReopen()
     {
         if (copies != null && phase != Phase.Rechecking || reopenedWhileSettling) return false;
+        notebookLost = null;
         reopenedWhileSettling = true;
         return true;
     }
@@ -118,9 +122,9 @@ internal sealed class GearIngredient
         if (copies == null) return true;
         if (phase is not (Phase.Confirmed or Phase.Rechecking)) return false;
         closedForPreparation |= closedLog;
+        // Opening the recipe itself can call PrepareAgain several times for the same recheck.
+        if (phase == Phase.Confirmed) reopenedWhileSettling = false;
         phase = Phase.Rechecking;
-        // Food or medicine reopens the log, which may settle just as it does the first time.
-        reopenedWhileSettling = false;
         return true;
     }
 
@@ -136,6 +140,7 @@ internal sealed class GearIngredient
         var ambiguous = reopened && SawManualPicker && (frame.Copies.Length != 1 || otherStorageUncertain);
         if (!frame.Unselected && !frame.PickerOpen && !ambiguous) return;
         // Even a plain remaining copy may differ from the one chosen by hand.
+        submittedItem = null;
         phase = ambiguous ? Phase.Manual : Phase.Start;
         manualPicker = 0;
         plainHandoff = false;
@@ -160,9 +165,9 @@ internal sealed class GearIngredient
 
     public GearAction NotebookNotReady(DateTime now)
     {
-        StartDeadline(now);
-        if (now < until) return GearAction.Wait;
-        return Stop(phase == Phase.Confirmed ? GearNotice.InputTimeout : GearNotice.PickerTimeout);
+        notebookLost ??= now;
+        return now - notebookLost.Value < TimeSpan.FromSeconds(3)
+            ? GearAction.Wait : Stop(GearNotice.NotebookNotReady);
     }
 
     // A binding can survive either picker. Only ignore it for interchangeable plain
@@ -180,6 +185,7 @@ internal sealed class GearIngredient
 
     public GearAction Next(GearFrame frame, DateTime now)
     {
+        notebookLost = null;
         Notice = GearNotice.None;
         if (copies == null)
         {

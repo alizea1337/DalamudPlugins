@@ -13,6 +13,7 @@ namespace Provenance.Core.Logic.Nav;
 /// <summary>Finds a place to stand on the furnished ground, keeping the saved point untouched.</summary>
 internal static class YardSpot
 {
+    internal static readonly TimeSpan SearchLimit = TimeSpan.FromSeconds(10);
     internal const float Step = 0.5f;
     private const float RingTolerance = 0.3f;
     internal static string Blocked => L("Couldn't reach the spot: a placed object is in the way.");

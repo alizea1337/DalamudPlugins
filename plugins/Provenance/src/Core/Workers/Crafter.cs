@@ -1244,8 +1244,7 @@ internal sealed unsafe class Crafter
         }
         if (!ready || SelectedRecipe() != Current.Recipe.RecipeId)
         {
-            if (recipeGear != null && !recipeGear.TryReopen()) Fail(L("The selected recipe changed before synthesis."));
-            else Go(Step.OpenRecipe);
+            ReopenRecipe(recipeGear);
             return;
         }
         // The fresh bag slots include any piece the picker has locked. A genuine shortage
@@ -1343,6 +1342,12 @@ internal sealed unsafe class Crafter
             gear.Observe(Addon("RecipeNote"), SelectedEntry(), busy);
     }
 
+    private void ReopenRecipe(RecipeGear? gear)
+    {
+        if (gear != null && !gear.TryReopen()) Fail(L("The selected recipe changed before synthesis."));
+        else Go(Step.OpenRecipe);
+    }
+
     private bool ChoosePiece(CraftJob job, RecipeGear gear, bool notebookReady = true)
     {
         var id = gear.ItemId;
@@ -1356,6 +1361,11 @@ internal sealed unsafe class Crafter
         var name = core.Plans.Catalog!.ItemName(id);
         if (action == GearAction.Stop)
         {
+            if (gear.Notice == GearNotice.NotebookNotReady)
+            {
+                ReopenRecipe(gear);
+                return false;
+            }
             Fail(gear.Notice switch
             {
                 GearNotice.Cancelled => L($"Selection of {name} was cancelled. No craft started."),

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.SavedPlaces;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Logic;
 
@@ -10,18 +11,44 @@ internal sealed class LogCraftPlace
 {
     private readonly SavedPlace? chosen;
     private readonly (bool HasPoint, float X, float Y, float Z, float Radius) point;
+    private static readonly TimeSpan Grace = TimeSpan.FromSeconds(3);
     private DateTime? unknownSince;
+    private DateTime lastReading;
+
+    private DateTime? firstSearchDeadline;
+
+    public void SkipReading() => unknownSince = firstSearchDeadline = null;
 
     // Only after arrival. A yard rebuild invalidates the floor search for a few frames.
-    public bool CanContinue(bool? atPlace, DateTime now)
+    public bool CanContinue(bool? atPlace, DateTime now, DateTime? searchDeadline = null)
     {
         if (atPlace is { } known)
         {
-            unknownSince = null;
+            SkipReading();
             return known;
         }
+        if (now - lastReading > Grace) SkipReading();
+        lastReading = now;
+        // Map loading before the first search costs none of its budget. Revisions cannot renew it.
+        firstSearchDeadline ??= searchDeadline;
+        if (now >= firstSearchDeadline) return false;
+        if (searchDeadline != null)
+        {
+            unknownSince = null;
+            return now < searchDeadline;
+        }
         unknownSince ??= now;
-        return now - unknownSince.Value < TimeSpan.FromSeconds(3);
+        return now - unknownSince.Value < Grace;
+    }
+
+    public string HoldReason(bool removed, bool missedPin, string? failure)
+    {
+        if (removed) return L("The crafting place is no longer available. Check Craft here on the Places page, then resume.");
+        if (failure == null && (unknownSince != null || firstSearchDeadline != null))
+            return L("Couldn't check the spot at the house. Check the spot before resuming.");
+        if (missedPin) return L("Couldn't stand on the Craft here spot. Move the pin to open floor, then resume.");
+        if (failure != null) return failure;
+        return L("You left the crafting spot. Return to it, then resume.");
     }
 
     private LogCraftPlace(SavedPlace? place)
@@ -40,6 +67,7 @@ internal sealed class LogCraftPlace
     public static LogCraftPlace? ForBatch(bool strictPlace, IReadOnlyCollection<SavedPlace> places, Func<SavedPlace?> choose,
         LogCraftPlace? previous = null)
     {
+        previous?.SkipReading();
         if (!strictPlace) return null;
         // A paused run must still have a destination after its last ticked place is removed.
         if (previous?.Current(places) != null || !places.Any(p => p.CraftHere)) return previous;

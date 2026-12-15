@@ -22,6 +22,7 @@ internal sealed partial class RunEngine
     public void Pause()
     {
         if (Phase != RunPhase.Running) return;
+        logCraftPlace?.SkipReading();
         Phase = RunPhase.Pausing;
         if (placeBetween) CancelNodeTrip();
         if (Crafting)
@@ -61,6 +62,7 @@ internal sealed partial class RunEngine
     public void Resume()
     {
         if (Phase is not (RunPhase.Paused or RunPhase.Pausing)) return;
+        logCraftPlace?.SkipReading();
         var wasPaused = Phase == RunPhase.Paused;
         if (wasPaused && SettingsChangedSincePlanned && Stage is not (RunStage.Return or RunStage.TurnIn))
         {

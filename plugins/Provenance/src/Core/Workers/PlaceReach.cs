@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -76,10 +77,11 @@ internal static unsafe class PlaceReach
 
     /// <summary>Inside the right place and within reach of its floor. A furnished ward spot uses its checked floor.</summary>
     public static bool IsAt(CoreContext core, SavedPlace s, bool requireFloor = false)
-        => AtPlace(core, s, requireFloor) == true;
+        => AtPlace(core, s, requireFloor, out _) == true;
 
-    internal static bool? AtPlace(CoreContext core, SavedPlace s, bool requireFloor)
+    internal static bool? AtPlace(CoreContext core, SavedPlace s, bool requireFloor, out DateTime? searchDeadline)
     {
+        searchDeadline = null;
         if (!InPlace(s)) return false;
         if (!s.HasPoint) return true;
         if (Services.Objects.LocalPlayer is not { } me) return false;
@@ -87,9 +89,14 @@ internal static unsafe class PlaceReach
         var reach = furnished ? YardSpot.Radius(s.Radius, SavedPlace.DefaultRadius) + 0.6f : s.Radius + 0.5f;
         if (YardSpot.FlatSquared(me.Position, new(s.X, s.Y, s.Z)) > reach * reach || reach < 0) return false;
         if (!furnished) return !requireFloor || s.OnSavedFloor(me.Position.Y);
-        var answer = core.PlaceWatch.Yards.Resolve(s, me.Position);
-        if (answer.Status == NavStatus.NotReady) return null;
-        return answer.IsReady && answer.Value is { } floor && YardSpot.At(floor, me.Position);
+        var answer = core.PlaceWatch.Yards.Resolve(s, me.Position, out searchDeadline);
+        if (!answer.IsReady)
+        {
+            // An unavailable map cannot establish that the character left or that the pin is blocked.
+            if (answer.Status != NavStatus.NotReady) searchDeadline = DateTime.MinValue;
+            return null;
+        }
+        return answer.Value is { } floor && YardSpot.At(floor, me.Position);
     }
 
     /// <summary>Outside in the place's housing district, in its ward.</summary>

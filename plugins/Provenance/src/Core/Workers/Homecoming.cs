@@ -83,6 +83,7 @@ internal sealed unsafe class Homecoming
 
     /// <summary>The trip ended because its place was removed or unticked on the way: choose again.</summary>
     public bool Dropped { get; private set; }
+    public bool MissedFloor { get; private set; }
     /// <summary>The destination itself is inaccessible. General failures and player interruptions leave this false.</summary>
     public bool PlaceUnavailable { get; private set; }
 
@@ -107,7 +108,7 @@ internal sealed unsafe class Homecoming
         clickedAt = default;
         foreignSince = default;
         stillWanted = null;
-        Dropped = PlaceUnavailable = false;
+        MissedFloor = Dropped = PlaceUnavailable = false;
         CancelNote = "";
         waitUntil = default;
     }
@@ -634,7 +635,7 @@ internal sealed unsafe class Homecoming
                 return;
             }
             if (!answer.IsReady) { Fail(L("The map of that spot is unavailable.")); return; }
-            if (answer.Value is not { } floor) { Fail(YardSpot.Blocked); return; }
+            if (answer.Value is not { } floor) { MissedFloor = true; Fail(YardSpot.Blocked); return; }
             if (me != null && YardSpot.At(floor, me.Position)) { Done(L($"At {PlaceWords.Describe(place)}.")); return; }
             yardFloor = floor;
             yardRevision = core.Maps.YardRevision;
@@ -649,6 +650,10 @@ internal sealed unsafe class Homecoming
         }
         if (core.Mover.Busy) return;
         if (me != null && YardSpot.At(yardFloor, me.Position)) Done(L($"At {PlaceWords.Describe(place)}."));
-        else Fail(core.Mover.Failure?.Text ?? L("The walk ended before the saved spot was reached."));
+        else
+        {
+            MissedFloor = me != null && core.Mover.Failure == null;
+            Fail(core.Mover.Failure?.Text ?? L("The walk ended before the saved spot was reached."));
+        }
     }
 }

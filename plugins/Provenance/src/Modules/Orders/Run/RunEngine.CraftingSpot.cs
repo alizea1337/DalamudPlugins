@@ -20,12 +20,14 @@ internal sealed partial class RunEngine
     private SavedPlace? LogDestination => logCraftPlace?.Current(core.Config.Places.List);
     private static string CheckCraftPlace => L("Couldn't reach the saved crafting place. Check it on the Places page, then resume.");
 
-    private void HoldForCraftPlace(string? why = null)
+    private void HoldForCraftPlace(string? why = null, bool afterTrip = false)
     {
-        var advice = LogDestination is { HasPoint: true } pin && PlaceReach.InPlace(pin)
-            ? L("Couldn't stand on the Craft here spot. Move the pin to open floor, then resume.")
-            : CheckCraftPlace;
-        errandReview = why == null ? advice : $"{advice} {why}";
+        var place = LogDestination;
+        var removed = place == null || afterTrip && Home.Dropped;
+        var missed = afterTrip && Home.MissedFloor;
+        if (place is { HasPoint: true } && PlaceReach.InPlace(place) && Services.Objects.LocalPlayer is { } me)
+            missed |= afterTrip ? why == null : PlaceReach.Furnished(place) && core.PlaceWatch.Yards.KnownBlocked(place, me.Position);
+        errandReview = logCraftPlace!.HoldReason(removed, missed, why);
         Stop(errandReview, problem: true, now: true);
     }
 
@@ -61,8 +63,8 @@ internal sealed partial class RunEngine
         if (logCraftPlace == null)
             return PlaceReach.SafeHere() || core.Config.Places.List.Any(p => p.CraftHere && PlaceReach.IsAt(core, p));
         if (LogDestination is not { } saved) return false;
-        var atPlace = PlaceReach.AtPlace(core, saved, requireFloor: true);
-        return (continuing || atPlace == true) && logCraftPlace.CanContinue(atPlace, DateTime.UtcNow);
+        var atPlace = PlaceReach.AtPlace(core, saved, requireFloor: true, out var deadline);
+        return (continuing || atPlace == true) && logCraftPlace.CanContinue(atPlace, DateTime.UtcNow, deadline);
     }
 
     private LogWindowTrip WindowTrip(SavedPlace target, TimeSpan outbound)
@@ -93,7 +95,7 @@ internal sealed partial class RunEngine
             {
                 if (!PlaceReach.States(core).TryGetValue(target.Id, out var state) || !state.Reachable)
                 {
-                    HoldForCraftPlace(state?.Why);
+                    HoldForCraftPlace(state?.Why ?? CheckCraftPlace);
                     return true;
                 }
                 logTrip = WindowTrip(target, TimeSpan.FromSeconds(state.Seconds));
@@ -115,7 +117,7 @@ internal sealed partial class RunEngine
             if (!Home.Finished) return true;
             if (Home.Failure != null || Home.Dropped || !SafeHere(continuing: true))
             {
-                if (logCraftPlace != null) { HoldForCraftPlace(Home.Failure); return true; }
+                if (logCraftPlace != null) { HoldForCraftPlace(Home.Failure, afterTrip: true); return true; }
                 var why = Home.Failure ?? (Home.Dropped ? L("The place is no longer available.") : L("This spot is outside the safe area."));
                 NoteFailed(placeBetweenId, placeBetweenWhat);
                 WaitTripFailed(L($"Couldn't get to {placeBetweenWhat}. {why}"));
@@ -158,7 +160,7 @@ internal sealed partial class RunEngine
         }
         if (place == null || !BeginCraftingTrip(place, allowLocalTeleport: action != WaitAction.LocalCrystal))
         {
-            if (logCraftPlace != null) { HoldForCraftPlace(); return true; }
+            if (logCraftPlace != null) { HoldForCraftPlace(CheckCraftPlace); return true; }
             WaitTripFailed(L("Couldn't find a reachable safe place."));
             return true;
         }

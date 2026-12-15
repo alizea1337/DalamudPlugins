@@ -449,11 +449,13 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
         // The crafter, the gatherer and the fisher need every frame; the checks below only twice a second.
         var working = !pausedForDuty && !knockedOut && Phase is RunPhase.Running or RunPhase.Pausing or RunPhase.Stopping;
+        var checkPlace = working && Crafting && logCraftPlace != null && !Crafter.Finished
+            && !Crafter.SynthesisUnderWay && !Crafter.FinalRepairPending && !Crafter.ExtractingMateria;
+        if (!checkPlace) logCraftPlace?.SkipReading();
         if (working && Crafting)
         {
             // A moved character must not start another synthesis. Let any accepted craft settle first.
-            if (logCraftPlace != null && !Crafter.Finished && !Crafter.SynthesisUnderWay && !Crafter.FinalRepairPending
-                && !Crafter.ExtractingMateria && !SafeHere(continuing: true))
+            if (checkPlace && !SafeHere(continuing: true))
             {
                 HoldForCraftPlace();
                 return;

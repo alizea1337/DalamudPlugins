@@ -24,6 +24,7 @@ internal sealed class GatheringWait
 {
     private static readonly TimeSpan RoundTrip = TimeSpan.FromMinutes(4);
     private static readonly TimeSpan SavedPlaceTrip = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan MinimumAtPlace = TimeSpan.FromMinutes(2);
     private int failures;
     private DateTimeOffset retryAt;
     public string Status { get; private set; } = "";
@@ -65,7 +66,9 @@ internal sealed class GatheringWait
                 Status = L("Waiting here. Couldn't confirm a route back from the saved crafting place.");
                 return WaitAction.Stand;
             }
-            if (beforeDeparture is not { } gap || (!atPlace && gap < SavedPlaceTrip) || gap <= journey + (atPlace ? TimeSpan.Zero : trip.Outbound))
+            if (beforeDeparture is not { } gap || (atPlace
+                ? gap - journey < MinimumAtPlace
+                : gap < SavedPlaceTrip || gap <= journey + trip.Outbound))
             {
                 Status = L("Waiting for the next gathering window. There isn't time to get to the saved crafting place and back.");
                 return WaitAction.Stand;

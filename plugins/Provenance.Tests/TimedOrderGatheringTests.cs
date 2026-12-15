@@ -433,6 +433,50 @@ public class TimedOrderGatheringTests
     }
 
     [Fact]
+    public void A_running_yard_search_has_its_own_deadline_but_restarts_cannot_extend_it()
+    {
+        var yard = new SavedPlace { Id = 1, CraftHere = true };
+        var place = LogCraftPlace.ForBatch(true, [yard], () => yard)!;
+        var now = DateTime.UnixEpoch;
+        Assert.True(place.CanContinue(null, now.AddSeconds(-2)));
+        for (var i = 0; i < 10; i++)
+            Assert.True(place.CanContinue(null, now.AddSeconds(i), now.AddSeconds(10)));
+        Assert.False(place.CanContinue(null, now.AddSeconds(10), now.AddSeconds(18)));
+        Assert.Contains("house", place.HoldReason(false, true, null));
+        place.SkipReading();
+        Assert.False(place.CanContinue(null, now.AddSeconds(10), now.AddSeconds(10)));
+        Assert.True(place.CanContinue(true, now.AddSeconds(11)));
+    }
+
+    [Fact]
+    public void Only_a_blocked_pin_or_a_missed_arrival_recommends_moving_the_pin()
+    {
+        var yard = new SavedPlace { Id = 1, CraftHere = true };
+        var place = LogCraftPlace.ForBatch(true, [yard], () => yard)!;
+        Assert.False(place.CanContinue(false, DateTime.UnixEpoch));
+        Assert.Contains("left", place.HoldReason(false, false, null));
+        Assert.Contains("open floor", place.HoldReason(false, true, null));
+        Assert.Contains("no longer", place.HoldReason(true, false, null));
+        Assert.Contains("Route failed", place.HoldReason(false, false, "Route failed"));
+    }
+
+    [Fact]
+    public void Isolated_unknown_frames_and_resume_start_a_fresh_floor_check()
+    {
+        var yard = new SavedPlace { Id = 1, CraftHere = true };
+        var place = LogCraftPlace.ForBatch(true, [yard], () => yard)!;
+        var now = DateTime.UnixEpoch;
+        Assert.True(place.CanContinue(null, now));
+        Assert.True(place.CanContinue(null, now.AddSeconds(20)));
+        place.SkipReading();
+        Assert.True(place.CanContinue(null, now.AddSeconds(20)));
+        Assert.True(place.CanContinue(null, now.AddSeconds(22)));
+        var resumed = LogCraftPlace.ForBatch(true, [yard], () => yard, place)!;
+        Assert.True(resumed.CanContinue(null, now.AddSeconds(23)));
+        Assert.False(resumed.CanContinue(null, now.AddSeconds(26)));
+    }
+
+    [Fact]
     public void A_yard_refresh_has_three_seconds_to_confirm_the_crafting_floor()
     {
         var yard = new SavedPlace { Id = 1, CraftHere = true };
@@ -520,7 +564,7 @@ public class TimedOrderGatheringTests
     }
 
     [Fact]
-    public void Already_at_the_pin_only_the_return_journey_needs_to_fit()
+    public void Already_at_the_pin_requires_two_minutes_to_craft_before_returning()
     {
         var wait = new GatheringWait();
         var now = DateTimeOffset.UnixEpoch;
@@ -531,6 +575,8 @@ public class TimedOrderGatheringTests
         Assert.Equal(WaitAction.Stand, wait.Next(decision, false, false, now, lead, true,
             trip with { Return = TimeSpan.FromMinutes(3) }, atPlace: true));
         Assert.Equal(WaitAction.ChoosePlace, wait.Next(decision, false, false, now, lead, true, trip, atPlace: true));
+        Assert.Equal(WaitAction.Stand, new GatheringWait().Next(decision, false, false, now, lead, true,
+            trip with { Return = TimeSpan.FromSeconds(179) }, atPlace: true));
         Assert.True(wait.ReturnDue(now.AddMinutes(2), lead));
     }
 
