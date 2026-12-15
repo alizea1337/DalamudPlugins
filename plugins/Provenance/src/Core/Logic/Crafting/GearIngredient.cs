@@ -104,10 +104,12 @@ internal sealed class GearIngredient
         until = now + InputWait;
         var ambiguous = reopened && sawManualPicker && (frame.Copies.Length != 1 || otherStorageUncertain);
         if (!frame.Unselected && !frame.PickerOpen && !ambiguous) return;
-        phase = Phase.Start;
+        // Even a plain remaining copy may differ from the one chosen by hand.
+        phase = ambiguous ? Phase.Manual : Phase.Start;
         sawManualPicker = false;
+        plainHandoff = false;
         cancelledAt = null;
-        until = now + PickerWait;
+        until = now + (ambiguous ? PlayerWait : PickerWait);
     }
 
     public static string Prompt(string name, (int Nq, int Hq) available, bool requireHq)

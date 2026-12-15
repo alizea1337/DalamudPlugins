@@ -79,21 +79,28 @@ public class GearIngredientTests
         Assert.Equal(GearNotice.ClearFirst, choice.Notice);
     }
 
-    [Fact]
-    public void Losing_an_armoury_duplicate_during_preparation_cannot_approve_a_saved_bag_piece()
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Losing_an_armoury_duplicate_during_preparation_requires_a_new_manual_choice(bool saved, bool countsReady)
     {
         var choice = new GearIngredient();
         var manual = Start with
         {
-            Copies = [Start.Copies[0] with { Piece = MailPiece with { InGearset = true } }],
+            Copies = [Start.Copies[0] with { Piece = MailPiece with { InGearset = saved } }],
             OtherStorageClear = false,
         };
         var selected = manual with { Unselected = false };
         Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
         Assert.Equal(GearAction.Ready, choice.Next(selected, Now));
         Assert.True(choice.PrepareAgain(true));
-        Assert.Equal(GearAction.Manual, choice.Next(selected with { OtherStorageClear = true }, Now.AddSeconds(1)));
+        var restored = selected with { OtherStorageClear = true };
+        Assert.Equal(GearAction.Manual, choice.Next(restored with { SelectionFits = countsReady }, Now.AddSeconds(1)));
+        Assert.Equal(GearAction.Manual, choice.Next(restored, Now.AddSeconds(2)));
         Assert.Equal(GearNotice.ClearFirst, choice.Notice);
+        Assert.Equal(GearAction.Manual, choice.Next(restored with { PickerId = 52, Unselected = true }, Now.AddSeconds(3)));
+        Assert.Equal(GearAction.Ready, choice.Next(restored, Now.AddSeconds(4)));
     }
 
     [Fact]
