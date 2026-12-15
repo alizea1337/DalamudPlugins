@@ -30,7 +30,7 @@ internal readonly record struct GearFrame(GearSlot Slot, GearCopy[] Copies)
     public bool Plain => OtherStorageClear && NqAllowed && Array.TrueForAll(Copies, static copy => copy.Piece.Safe);
 }
 internal enum GearAction { Open, Wait, Select, Manual, Ready, Stop }
-internal enum GearNotice { None, ClearFirst, Cancelled, SceneBusy, InputTimeout, PickerTimeout }
+internal enum GearNotice { None, ClearFirst, NotUsable, Cancelled, SceneBusy, InputTimeout, PickerTimeout }
 
 internal readonly record struct GearPiece(bool Ordinary, bool NormalQuality, int Condition, int Spiritbond,
     bool Melded, bool Dyed, bool Glamoured, bool InGearset)
@@ -65,6 +65,8 @@ internal sealed class GearIngredient
     private DateTime? cancelledAt;
     private bool plainHandoff;
     private bool sawManualPicker;
+    // Our own Select may still land late. After it, only a fill seen with the picker counts.
+    private bool selectSent;
     private bool? previousHq;
     public bool Manual => phase == Phase.Manual;
     public GearNotice Notice { get; private set; }
@@ -78,7 +80,7 @@ internal sealed class GearIngredient
     // a change of recipe must stop the craft immediately.
     public bool TryReopen()
     {
-        if (copies != null || reopenedWhileSettling) return false;
+        if (copies != null && phase != Phase.Rechecking || reopenedWhileSettling) return false;
         reopenedWhileSettling = true;
         return true;
     }
@@ -90,6 +92,8 @@ internal sealed class GearIngredient
         if (phase is not (Phase.Confirmed or Phase.Rechecking)) return false;
         closedForPreparation |= closedLog;
         phase = Phase.Rechecking;
+        // Food or medicine reopens the log, which may settle just as it does the first time.
+        reopenedWhileSettling = false;
         return true;
     }
 
@@ -190,6 +194,7 @@ internal sealed class GearIngredient
             if (!frame.PickerOpen || !frame.PickerReady || !frame.Unselected) return GearAction.Wait;
             phase = Phase.Submitted;
             responseDue = now + ResponseWait;
+            selectSent = true;
             return GearAction.Select;
         }
         return GearAction.Wait;
@@ -197,7 +202,7 @@ internal sealed class GearIngredient
 
     private GearAction? ManualChoice(GearFrame frame, bool selected, DateTime now)
     {
-        if (!frame.Unselected) cancelledAt = null;
+        if (!frame.Unselected || frame.PickerOpen) cancelledAt = null;
         // A client update may leave us unable to recognise the picker. In that case the
         // player can still fill an empty row by hand if every candidate remains safe.
         if (frame.PickerOpen || !frame.Plain) plainHandoff = false;
@@ -212,8 +217,14 @@ internal sealed class GearIngredient
         {
             // An unchanged preselection is indistinguishable from cancelling.
             if (selected && previousHq != frame.HighQuality) return null;
-            sawManualPicker = false;
-            if (frame.Unselected && previousHq == null) cancelledAt = now;
+            // The row can fill a frame after the picker closes. An empty row keeps the observed
+            // picker for the grace period: a fill within it is this choice, none is a cancellation.
+            if (frame.Unselected && previousHq == null && !selectSent) cancelledAt ??= now;
+            else
+            {
+                sawManualPicker = false;
+                if (frame.Unselected && previousHq == null) cancelledAt ??= now;
+            }
         }
         if (cancelledAt is { } closed && now - closed >= CancellationGrace)
         {
@@ -221,6 +232,7 @@ internal sealed class GearIngredient
             return GearAction.Stop;
         }
         if (selected) Notice = GearNotice.ClearFirst;
+        else if (!frame.PickerOpen && !frame.Unselected) Notice = GearNotice.NotUsable;
         return GearAction.Manual;
     }
 }

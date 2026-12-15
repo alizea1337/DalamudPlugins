@@ -1331,9 +1331,12 @@ internal sealed unsafe class Crafter
         }
         if (action == GearAction.Manual)
         {
-            Status = gear.Notice == GearNotice.ClearFirst
-                ? L($"Clear the selection for {name} in the crafting log, then choose the piece to use.")
-                : GearIngredient.Prompt(name, available, job.RequireHq);
+            Status = gear.Notice switch
+            {
+                GearNotice.ClearFirst => L($"Clear the selection for {name} in the crafting log, then choose the piece to use."),
+                GearNotice.NotUsable => L($"The chosen {name} can't be used for this craft. Clear it in the crafting log and choose another."),
+                _ => GearIngredient.Prompt(name, available, job.RequireHq),
+            };
             if (!wasManual || previousNotice != gear.Notice) log(Status, true);
         }
         else Status = L($"Selecting {name} in the crafting log");

@@ -104,16 +104,48 @@ public class GearIngredientTests
     }
 
     [Fact]
-    public void A_late_row_update_asks_for_a_fresh_choice_instead_of_reporting_cancellation()
+    public void A_row_filled_just_after_the_picker_closes_counts_as_the_choice()
     {
         var choice = new GearIngredient();
         var manual = Start with { NqAllowed = false };
         Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
         Assert.Equal(GearAction.Manual, choice.Next(manual, Now.AddSeconds(1)));
-        var selected = manual with { Unselected = false };
-        Assert.Equal(GearAction.Manual, choice.Next(selected, Now.AddSeconds(1.2)));
-        Assert.Equal(GearAction.Manual, choice.Next(selected, Now.AddSeconds(4)));
-        Assert.Equal(GearNotice.ClearFirst, choice.Notice);
+        Assert.Equal(GearAction.Ready, choice.Next(manual with { Unselected = false }, Now.AddSeconds(1.2)));
+    }
+
+    [Fact]
+    public void A_row_still_empty_after_the_grace_is_a_cancellation_and_a_late_fill_never_counts()
+    {
+        var choice = new GearIngredient();
+        var manual = Start with { NqAllowed = false };
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(manual, Now.AddSeconds(1)));
+        Assert.Equal(GearAction.Stop, choice.Next(manual, Now.AddSeconds(3.1)));
+        Assert.Equal(GearNotice.Cancelled, choice.Notice);
+    }
+
+    [Fact]
+    public void A_chosen_piece_the_craft_cannot_use_says_so_instead_of_waiting_silently()
+    {
+        var choice = new GearIngredient();
+        var manual = Start with { NqAllowed = false };
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
+        var reserved = manual with { Unselected = false, HighQuality = true, SelectionFits = false };
+        Assert.Equal(GearAction.Manual, choice.Next(reserved, Now.AddSeconds(1)));
+        Assert.Equal(GearNotice.NotUsable, choice.Notice);
+    }
+
+    [Fact]
+    public void The_log_may_lose_the_recipe_once_more_after_food_or_medicine()
+    {
+        var choice = new GearIngredient();
+        var manual = Start with { NqAllowed = false };
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
+        Assert.Equal(GearAction.Ready, choice.Next(manual with { Unselected = false }, Now));
+        Assert.False(choice.TryReopen());
+        Assert.True(choice.PrepareAgain(true));
+        Assert.True(choice.TryReopen());
+        Assert.False(choice.TryReopen());
     }
 
     [Fact]
@@ -251,23 +283,27 @@ public class GearIngredientTests
     }
 
     [Fact]
-    public void Cancelling_a_manual_choice_cannot_approve_a_later_automatic_selection()
+    public void Cancelling_a_manual_choice_cannot_approve_a_late_automatic_selection()
     {
         var choice = new GearIngredient();
-        var manual = Start with { NqAllowed = false };
-        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
-        Assert.Equal(GearAction.Manual, choice.Next(manual, Now));
-        Assert.Equal(GearAction.Manual, choice.Next(manual with { Unselected = false }, Now));
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.Equal(GearAction.Select, choice.Next(Start with { PickerId = 60 }, Now));
+        var guarded = Start with { OtherStorageClear = false };
+        Assert.Equal(GearAction.Manual, choice.Next(guarded, Now.AddSeconds(6)));
+        Assert.Equal(GearAction.Manual, choice.Next(guarded with { PickerId = 61 }, Now.AddSeconds(7)));
+        Assert.Equal(GearAction.Manual, choice.Next(guarded, Now.AddSeconds(8)));
+        Assert.Equal(GearAction.Manual, choice.Next(guarded with { Unselected = false }, Now.AddSeconds(8.5)));
     }
 
     [Fact]
-    public void Cancelling_during_a_scene_also_clears_the_manual_choice()
+    public void Cancelling_during_a_scene_ends_the_choice_after_the_grace()
     {
         var choice = new GearIngredient();
         var manual = Start with { NqAllowed = false };
         Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
         Assert.Equal(GearAction.Manual, choice.Next(manual with { Busy = true }, Now));
-        Assert.Equal(GearAction.Manual, choice.Next(manual with { Unselected = false }, Now));
+        Assert.Equal(GearAction.Stop, choice.Next(manual with { Busy = true }, Now.AddSeconds(2.5)));
+        Assert.Equal(GearNotice.Cancelled, choice.Notice);
     }
 
     [Fact]
