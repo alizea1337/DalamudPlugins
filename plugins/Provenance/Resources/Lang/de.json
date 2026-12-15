@@ -5332,8 +5332,6 @@
  "Couldn't verify that the offered items are the unprotected stacks chosen from your bags. Nothing was handed in.": "Konnte nicht prüfen, ob die angebotenen Gegenstände die ungeschützten Stapel aus deinem Inventar sind. Es wurde nichts abgegeben.",
  "A chosen stack changed or is held for another activity. Nothing was handed in.": "Ein gewählter Stapel hat sich geändert oder ist für eine andere Aktivität zurückgehalten. Es wurde nichts abgegeben.",
  "Waiting for the bags to show the set handed in": "Warte, bis das Inventar die Lieferung als abgegeben zeigt",
- "Your bags don't hold the set's items (unprotected and not held for another activity).": "Dein Inventar enthält die Gegenstände der Lieferung nicht (ungeschützt und nicht für eine andere Aktivität zurückgehalten).",
- "A slot would need items from two stacks. Put the items into one stack, then press Continue.": "Ein Feld bräuchte Gegenstände aus zwei Stapeln. Lege die Gegenstände zu einem Stapel zusammen und drücke dann Fortsetzen.",
  "Waiting for the next question or the reward": "Warte auf die nächste Frage oder die Belohnung",
  "Waiting for the reward": "Warte auf die Belohnung",
  "Handing in the next set": "Gebe die nächste Lieferung ab",
@@ -5363,5 +5361,9 @@
  "Your bags are short of these (protected items and items held for other activities don't count):": "In deinem Inventar fehlt (geschützte und für andere Aktivitäten zurückgehaltene Gegenstände zählen nicht):",
  "{0} × {1}": "{0} × {1}",
  "Finish or forget the run above first.": "Schließe den Lauf oben zuerst ab oder verwirf ihn.",
- "Your bags are short of items.": "In deinem Inventar fehlen Gegenstände."
+ "Your bags don't hold the set's items, one stack per slot (unprotected and not held for another activity).": "Dein Inventar enthält die Gegenstände der Lieferung nicht, ein Stapel pro Feld (ungeschützt und nicht für eine andere Aktivität zurückgehalten).",
+ "A reward window opened. Collect the reward yourself, then press Continue.": "Ein Belohnungsfenster hat sich geöffnet. Nimm die Belohnung selbst an und drücke dann Fortsetzen.",
+ "Each slot takes one stack: put these into fewer, larger stacks: {0}.": "Jedes Feld nimmt einen Stapel: Lege diese zu weniger, größeren Stapeln zusammen: {0}.",
+ "Each slot takes one stack. Put these into fewer, larger stacks:": "Jedes Feld nimmt einen Stapel. Lege diese zu weniger, größeren Stapeln zusammen:",
+ "Your bags don't hold the leve's items yet.": "Dein Inventar enthält die Gegenstände des Freibriefs noch nicht."
 }

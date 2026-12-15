@@ -50,6 +50,8 @@ internal sealed unsafe class LeveRun : IActivity
     private ulong character;
     private LeveEntry? entry;
     private List<PickedStack> picks = new();
+    /// <summary>Per slot: every picker entry of its item was eligible when it was picked.</summary>
+    private readonly Dictionary<int, bool> safeCopies = new();
     private bool answered;
     private int talks;
     private long gilBefore;
@@ -97,7 +99,7 @@ internal sealed unsafe class LeveRun : IActivity
         // A new leve needs every set in the bags; one already in the journal (its sets before unknown) needs the next set.
         var sets = inJournal ? 1 : leve.Info.Sets;
         if (CheckStart(leve.Info, sets) is not { } check) return L("Your bags can't be read yet.");
-        if (!check.CanStart) return L($"Your bags are short of what this leve asks for: {Missing(check.Missing)}.");
+        if (!check.CanStart) return Short(check);
         var id = Character;
         core.Config.LeveRuns[id] = new LeveRunState
         {
@@ -372,7 +374,12 @@ internal sealed unsafe class LeveRun : IActivity
             Stop(L("The acceptance asks about a different leve or cost than expected, so it was left for you. Nothing was confirmed."), true);
             return;
         }
-        if (!Interact.Yes(yesno)) { Stop(Questions.UnclickableReason, true); return; }
+        switch (Questions.Answer(AcceptQuestion.Value))
+        {
+            case QuestionAnswer.None: return;
+            case QuestionAnswer.NotOurs: Unknown("accept confirmation", "SelectYesno"); return;
+            case QuestionAnswer.Unclickable: Stop(Questions.UnclickableReason, true); return;
+        }
         answered = true;
         Note("accept confirmation answered Yes");
         deadline = now + ReceiptLimit;
@@ -407,7 +414,7 @@ internal sealed unsafe class LeveRun : IActivity
         // An adopted leve's sets before the run are unknown: the next set is enough to go on (the prompt decides the rest).
         var sets = state.Adopted ? 1 : left;
         if (CheckStart(entry!.Info, sets) is not { } check) { Stop(L("Your bags can't be read."), true); return false; }
-        if (!check.CanStart) { Stop(L($"Your bags are short of what this leve asks for: {Missing(check.Missing)}."), true); return false; }
+        if (!check.CanStart) { Stop(Short(check), true); return false; }
         core.Reservations.Release(Owner);
         foreach (var ((item, hq), count) in check.Reserve)
             if (!core.Reservations.Reserve(Owner, item, hq, count)) { Stop(L("The items for the leve couldn't be held for it."), true); return false; }
@@ -488,13 +495,14 @@ internal sealed unsafe class LeveRun : IActivity
             if (Interact.IsOpen("ContextIconMenu"))
             {
                 if (LeveGame.PickerSlot != i) return;
-                if (!LeveGame.PickStack(pick, out var why))
+                if (!LeveGame.PickStack(pick, out var safe, out var why))
                 {
                     if (why.Length == 0) return;
                     Note($"[!] slot {i}: {why}");
                     Stop(L("The hand-over window's item list didn't offer the chosen stack safely. Nothing was handed in."), true);
                     return;
                 }
+                safeCopies[i] = safe;
                 deadline = now + WindowLimit;
                 Wait(0.4);
                 return;
@@ -509,7 +517,8 @@ internal sealed unsafe class LeveRun : IActivity
         {
             var staged = LeveGame.StagedAt(i);
             var pick = picks[i];
-            if (staged is not { } s || s.ItemId != pick.ItemId || s.Count != pick.Count || s.Hq != pick.Hq || s.Linked && (s.Bag != pick.Bag || s.BagSlot != pick.BagSlot))
+            if (staged is not { } s || !StagedItem.Matches(new StagedItem(s.ItemId, s.Count, s.Hq, s.Linked, (int)s.Bag, s.BagSlot),
+                    new StagedPick(pick.ItemId, pick.Count, pick.Hq, (int)pick.Bag, pick.BagSlot), safeCopies.GetValueOrDefault(i)))
             {
                 Note($"[!] slot {i}: staged {staged?.ItemId}x{staged?.Count} linked {staged?.Linked} {staged?.Bag}/{staged?.BagSlot}, picked {pick.ItemId}x{pick.Count} {pick.Bag}/{pick.BagSlot}");
                 Stop(L("Couldn't verify that the offered items are the unprotected stacks chosen from your bags. Nothing was handed in."), true);
@@ -547,13 +556,9 @@ internal sealed unsafe class LeveRun : IActivity
     {
         var items = slots.Select(s => s.ItemId).Distinct().ToList();
         if (LeveGame.Stacks(items) is not { } bags) return false;
-        var chosen = SlotPicks.ForSet(slots, bags, ReservedByOthers(items));
-        if (chosen == null) { Stop(L("Your bags don't hold the set's items (unprotected and not held for another activity)."), true); return false; }
-        if (chosen.GroupBy(p => p.Slot).Any(g => g.Count() > 1))
-        {
-            Stop(L("A slot would need items from two stacks. Put the items into one stack, then press Continue."), true);
-            return false;
-        }
+        var chosen = SlotPicks.ForSetWhole(slots, bags, ReservedByOthers(items));
+        if (chosen == null) { Stop(L("Your bags don't hold the set's items, one stack per slot (unprotected and not held for another activity)."), true); return false; }
+        safeCopies.Clear();
         var byKey = bags.ToDictionary(b => b.Key);
         picks = chosen.OrderBy(p => p.Slot).Select(p =>
         {
@@ -614,6 +619,13 @@ internal sealed unsafe class LeveRun : IActivity
         }
         if (Scene.Busy) return;
         if (UnknownQuestion("after the set")) return;
+        if (Interact.IsOpen("JournalResult"))
+        {
+            // Not seen yet for delivery leves; left for the player rather than pressed blind.
+            Note("[!] after the set: JournalResult: no match");
+            Stop(L("A reward window opened. Collect the reward yourself, then press Continue."), true);
+            return;
+        }
         if (Interact.Menu() is { Count: > 0 } menu)
         {
             var texts = menu.Select(m => m.Text).ToList();
@@ -648,7 +660,7 @@ internal sealed unsafe class LeveRun : IActivity
     {
         var leve = entry!.Info;
         var items = leve.Slots.Select(s => s.ItemId).Distinct().ToList();
-        return LeveGame.Stacks(items) is { } bags && SlotPicks.ForSet(leve.Slots, bags, ReservedByOthers(items)) != null;
+        return LeveGame.Stacks(items) is { } bags && SlotPicks.ForSetWhole(leve.Slots, bags, ReservedByOthers(items)) != null;
     }
 
     // ------------------------------------------------------------------ helpers
@@ -671,6 +683,10 @@ internal sealed unsafe class LeveRun : IActivity
     }
 
     private static Dictionary<uint, int> SetCounts(LeveInfo leve) => leve.Slots.GroupBy(s => s.ItemId).ToDictionary(g => g.Key, g => g.Sum(s => s.Count));
+
+    private static string Short(StartCheck check) => check.Missing.Count > 0
+        ? L($"Your bags are short of what this leve asks for: {Missing(check.Missing)}.")
+        : L($"Each slot takes one stack: put these into fewer, larger stacks: {string.Join(", ", check.Merge.Select(ItemName))}.");
 
     private static string Missing(IReadOnlyDictionary<uint, int> missing)
         => string.Join(", ", missing.Select(m => $"{m.Value} × {ItemName(m.Key)}"));
@@ -738,6 +754,7 @@ internal sealed unsafe class LeveRun : IActivity
         travel.Cancel();
         phase = Phase.Idle;
         picks.Clear();
+        safeCopies.Clear();
         Status = text;
         Note((problem ? "[!] " : "") + "end: " + (problem ? "problem" : "done"));
         if (problem) Services.Chat.PrintError("[Provenance] " + text);

@@ -82,6 +82,10 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
     public void StartPicked(uint leve) => request = () => Run.Start(leve);
     public void ContinueRun() => request = Run.Continue;
     public void ForgetRun() => request = () => { Run.Forget(); return null; };
+    public void StopRun() => request = () => { Run.Stop(L("Stopped.")); return null; };
+
+    /// <summary>When the last refusal was given: the page shows it for a while.</summary>
+    public DateTime RequestRefusedAt { get; private set; }
 
     /// <summary>The latest reading of the game (about once a second while the window is open), or null.</summary>
     public LeveSnapshot? Snapshot { get; private set; }
@@ -109,6 +113,7 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
         {
             request = null;
             RequestRefused = who == 0 ? L("Log in first.") : asked();
+            RequestRefusedAt = DateTime.UtcNow;
         }
         if (who == 0 || !core.Main.IsOpen || DateTime.UtcNow < nextRead || Catalogue is not { } catalogue) return;
         nextRead = DateTime.UtcNow.AddSeconds(1);

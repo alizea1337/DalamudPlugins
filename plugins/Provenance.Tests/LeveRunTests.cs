@@ -28,11 +28,23 @@ public sealed class LeveStartTests
     public void Coffee_biscuits_for_all_three_sets_start_and_reserve_nine()
     {
         var leve = Leve(1477, Cul, 3, 1, new LeveSlot(4000, 3, false));
-        var start = LeveStart.Check(leve, sets: 3, [Stack(1, 4000, 5), Stack(2, 4000, 4)], NoneReserved);
+        var start = LeveStart.Check(leve, sets: 3, [Stack(1, 4000, 6), Stack(2, 4000, 3)], NoneReserved);
 
         Assert.True(start.CanStart);
         Assert.Empty(start.Missing);
         Assert.Equal(9, start.Reserve[(4000, false)]);
+    }
+
+    [Fact]
+    public void Nine_biscuits_split_five_and_four_refuse_since_a_slot_takes_one_stack()
+    {
+        // Each set's slot of three takes one stack: 5 + 4 gives two sets (3 from each), the third would need 2 + 1.
+        var leve = Leve(1477, Cul, 3, 1, new LeveSlot(4000, 3, false));
+        var start = LeveStart.Check(leve, sets: 3, [Stack(1, 4000, 5), Stack(2, 4000, 4)], NoneReserved);
+
+        Assert.False(start.CanStart);
+        Assert.Empty(start.Missing);
+        Assert.Equal([4000u], start.Merge);
     }
 
     [Fact]
@@ -73,8 +85,8 @@ public sealed class LeveStartTests
     [Fact]
     public void Normal_copies_go_first_and_high_quality_fills_the_rest()
     {
-        var leve = Leve(1477, Cul, 1, 1, new LeveSlot(4000, 3, false));
-        var start = LeveStart.Check(leve, sets: 1, [Stack(1, 4000, 2, hq: true), Stack(2, 4000, 2)], NoneReserved);
+        var leve = Leve(1477, Cul, 3, 1, new LeveSlot(4000, 1, false));
+        var start = LeveStart.Check(leve, sets: 3, [Stack(1, 4000, 2, hq: true), Stack(2, 4000, 2)], NoneReserved);
 
         Assert.True(start.CanStart);
         Assert.Equal(2, start.Reserve[(4000, false)]);
@@ -318,4 +330,45 @@ public sealed class LeveContinueTests
     [Fact]
     public void Two_entries_with_the_same_text_choose_none()
         => Assert.Equal(-1, LeveMenu.Find(["Yes.", "Yes."], "Yes."));
+}
+
+public sealed class LeveWholeStackTests
+{
+    private static BagStack Stack(int key, uint item, int count, bool hq = false, bool locked = false) => new(key, item, hq, count, locked);
+    private static readonly Dictionary<(uint, bool), int> NoneReserved = new();
+
+    [Fact]
+    public void Each_slot_takes_one_stack_that_holds_its_whole_count()
+    {
+        var picks = SlotPicks.ForSetWhole([new LeveSlot(4000, 3, false)], [Stack(1, 4000, 2), Stack(2, 4000, 4)], NoneReserved);
+
+        Assert.Equal([(0, 2, 3)], picks!.Select(p => (p.Slot, p.StackKey, p.Count)));
+    }
+
+    [Fact]
+    public void No_single_stack_large_enough_gives_no_picks()
+        => Assert.Null(SlotPicks.ForSetWhole([new LeveSlot(4000, 3, false)], [Stack(1, 4000, 2), Stack(2, 4000, 2)], NoneReserved));
+
+    [Fact]
+    public void Three_identical_rods_take_three_distinct_unprotected_copies()
+    {
+        var slots = new[] { new LeveSlot(5000, 1, false), new LeveSlot(5000, 1, false), new LeveSlot(5000, 1, false) };
+        var bags = new[] { Stack(1, 5000, 1, locked: true), Stack(2, 5000, 1), Stack(3, 5000, 1), Stack(4, 5000, 1) };
+
+        Assert.Equal([2, 3, 4], SlotPicks.ForSetWhole(slots, bags, NoneReserved)!.OrderBy(p => p.Slot).Select(p => p.StackKey));
+    }
+
+    [Fact]
+    public void A_staged_copy_counts_only_from_its_picked_stack_or_when_every_copy_was_eligible()
+    {
+        var pick = new StagedPick(5000, 1, false, Bag: 1, BagSlot: 3);
+
+        Assert.True(StagedItem.Matches(new StagedItem(5000, 4, false, true, 1, 3), pick, safeCopies: false));
+        Assert.False(StagedItem.Matches(new StagedItem(5000, 4, false, true, 1, 4), pick, safeCopies: true));
+        // CRP 918: a protected rod among the picker's entries makes an unlinked copy ambiguous.
+        Assert.False(StagedItem.Matches(new StagedItem(5000, 1, false, false, 0, -1), pick, safeCopies: false));
+        Assert.True(StagedItem.Matches(new StagedItem(5000, 1, false, false, 0, -1), pick, safeCopies: true));
+        Assert.False(StagedItem.Matches(new StagedItem(5000, 1, true, true, 1, 3), pick, safeCopies: true));
+        Assert.False(StagedItem.Matches(new StagedItem(5000, 0, false, true, 1, 3), pick, safeCopies: true));
+    }
 }

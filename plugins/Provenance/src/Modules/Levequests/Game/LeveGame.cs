@@ -156,7 +156,7 @@ internal static unsafe class LeveGame
         return slots;
     }
 
-    /// <summary>The item staged in a hand-over slot: id, count, quality and, for a linked copy, the bag slot it stands for.</summary>
+    /// <summary>The item staged in a hand-over slot: id, quantity (a linked copy's source stack's), quality and, for a linked copy, the bag slot it stands for.</summary>
     public readonly record struct Staged(uint ItemId, int Count, bool Hq, bool Linked, InventoryType Bag, short BagSlot);
 
     public static Staged? StagedAt(int slot)
@@ -170,7 +170,8 @@ internal static unsafe class LeveGame
         var bag = (InventoryType)item->LinkedInventoryType;
         var source = item->GetLinkedItem();
         if (source == null) return null;
-        return new Staged(source->ItemId, item->Quantity, source->IsHighQuality(), true, bag, (short)item->LinkedItemSlot);
+        // A linked copy stands for its source stack: the source's quantity is what counts (as the Grand Company hand-in reads it).
+        return new Staged(source->ItemId, source->Quantity, source->IsHighQuality(), true, bag, (short)item->LinkedItemSlot);
     }
 
     /// <summary>The slot whose picker is open (-1: none).</summary>
@@ -185,24 +186,28 @@ internal static unsafe class LeveGame
     }
 
     /// <summary>
-    /// Picks the entry of the open picker that is exactly this bag stack. False (and nothing pressed) when no entry is, or
-    /// when another entry for the item is a copy that can't be told apart from it.
+    /// Picks the entry of the open picker that is exactly this bag stack. False (and nothing pressed) when no entry is.
+    /// <paramref name="safeCopies"/>: every entry of the item was an unprotected stack in the main bags, so an unlinked copy
+    /// staged for it can only stand for an eligible one.
     /// </summary>
-    public static bool PickStack(PickedStack pick, out string why)
+    public static bool PickStack(PickedStack pick, out bool safeCopies, out string why)
     {
         why = "";
+        safeCopies = true;
         if (Scene.Busy) return false;
         var menu = Interact.Ready("ContextIconMenu");
         var trade = AgentNpcTrade.Instance();
-        if (menu == null || trade == null || trade->SelectedTurnInSlot != pick.Slot) return false;
+        var gearsets = RaptureGearsetModule.Instance();
+        if (menu == null || trade == null || gearsets == null || trade->SelectedTurnInSlot != pick.Slot) return false;
         var options = Math.Min((int)trade->SelectedTurnInSlotItemOptions, 140);
         var at = -1;
         for (var i = 0; i < options; i++)
         {
             var item = trade->SelectedTurnInSlotItemOptionValues[i].Value;
-            if (item == null) continue;
-            if (item->IsSymbolic && item->ItemId == pick.ItemId) { why = "the picker offers a copy it can't place"; return false; }
-            if (item->Container == pick.Bag && item->Slot == pick.BagSlot && item->ItemId == pick.ItemId && item->IsHighQuality() == pick.Hq) at = i;
+            if (item == null) { safeCopies = false; continue; }
+            if (item->ItemId != pick.ItemId) continue;
+            if (item->IsSymbolic || item->Container is < InventoryType.Inventory1 or > InventoryType.Inventory4 || !Unprotected(item, gearsets)) safeCopies = false;
+            if (item->Container == pick.Bag && item->Slot == pick.BagSlot && item->IsHighQuality() == pick.Hq && !item->IsSymbolic) at = i;
         }
         if (at < 0) { why = "the picked stack isn't in the picker"; return false; }
         Callback.Fire(menu, true, 0, at, 1021003, 0, 0);

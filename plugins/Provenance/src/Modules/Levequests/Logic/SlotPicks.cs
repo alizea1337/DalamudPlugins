@@ -55,6 +55,47 @@ internal static class SlotPicks
         return picks;
     }
 
+    /// <summary>
+    /// The picks for one set where each slot takes its whole count from one stack (the hand-over window places one stack
+    /// per slot), or null when the bags can't fill every slot that way. High-quality slots and larger counts are placed
+    /// first, each in the smallest stack that holds it; reserved items come off as in <see cref="ForSet"/>.
+    /// </summary>
+    public static List<SlotPick>? ForSetWhole(IReadOnlyList<LeveSlot> slots, IEnumerable<BagStack> bags, IReadOnlyDictionary<(uint Item, bool Hq), int> reserved)
+    {
+        var stacks = bags.Where(b => !b.Protected && b.Count > 0).ToList();
+        var left = Left(stacks, reserved);
+        var picks = new List<SlotPick>();
+        foreach (var slot in Enumerable.Range(0, slots.Count).OrderByDescending(i => slots[i].HighQuality).ThenByDescending(i => slots[i].Count))
+        {
+            var want = slots[slot].Count;
+            var candidates = Candidates(stacks, slots[slot]).Where(s => left[s.Key] >= want).ToList();
+            if (candidates.Count == 0) return null;
+            // Normal quality first for a normal slot (Candidates' order), then the smallest stack that holds it.
+            var first = candidates[0].HighQuality;
+            var stack = candidates.Where(s => s.HighQuality == first).OrderBy(s => left[s.Key]).First();
+            left[stack.Key] -= want;
+            picks.Add(new SlotPick(slot, stack.Key, want));
+        }
+        return picks.OrderBy(p => p.Slot).ToList();
+    }
+
+    private static Dictionary<int, int> Left(List<BagStack> stacks, IReadOnlyDictionary<(uint Item, bool Hq), int> reserved)
+    {
+        var left = stacks.ToDictionary(b => b.Key, b => b.Count);
+        foreach (var ((item, hq), count) in reserved)
+        {
+            var take = count;
+            foreach (var stack in stacks.Where(s => s.ItemId == item && s.HighQuality == hq).Reverse())
+            {
+                if (take <= 0) break;
+                var off = Math.Min(take, left[stack.Key]);
+                left[stack.Key] -= off;
+                take -= off;
+            }
+        }
+        return left;
+    }
+
     private static IEnumerable<BagStack> Candidates(List<BagStack> stacks, LeveSlot slot)
     {
         var same = stacks.Where(s => s.ItemId == slot.ItemId);
@@ -77,4 +118,23 @@ internal static class SetReceipts
         if (gone.All(g => g == 0)) return SetReceipt.NotYet;
         return set.Values.Zip(gone).All(p => p.First == p.Second) ? SetReceipt.HandedIn : SetReceipt.Unexpected;
     }
+}
+
+/// <summary>The stack picked for a hand-over slot, as the staged check needs it.</summary>
+internal readonly record struct StagedPick(uint ItemId, int Count, bool Hq, int Bag, int BagSlot);
+
+/// <summary>
+/// What a hand-over slot holds: the item, the quantity of the stack it stands for (a linked copy's source), its quality,
+/// and for a linked copy the bag slot it links to.
+/// </summary>
+internal readonly record struct StagedItem(uint ItemId, int Quantity, bool Hq, bool Linked, int Bag, int BagSlot)
+{
+    /// <summary>
+    /// The staged item is the picked stack: same item and quality, enough in it, and either linked to that bag slot or,
+    /// unlinked, only when every picker entry of the item was eligible (<paramref name="safeCopies"/>), as the Grand
+    /// Company hand-in does: an unlinked copy can't be told apart from a protected one otherwise.
+    /// </summary>
+    public static bool Matches(StagedItem staged, StagedPick pick, bool safeCopies)
+        => staged.ItemId == pick.ItemId && staged.Hq == pick.Hq && staged.Quantity >= pick.Count && pick.Count > 0
+           && (staged.Linked ? staged.Bag == pick.Bag && staged.BagSlot == pick.BagSlot : safeCopies);
 }

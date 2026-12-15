@@ -65,7 +65,8 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         var s = Ui.S;
         var run = module.Run;
         var state = run.State;
-        if (!run.Active && state == null && module.RequestRefused == null) return;
+        var refused = DateTime.UtcNow - module.RequestRefusedAt < TimeSpan.FromSeconds(20) ? module.RequestRefused : null;
+        if (!run.Active && state == null && refused == null) return;
         Ui.BeginCard(width: width);
         using (Ui.F.Strong.Push()) Ui.Text(L("Run"));
         if (state != null)
@@ -78,7 +79,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         {
             Line(FontAwesomeIcon.Play, Palette.Good, run.Status);
             ImGui.Dummy(new Vector2(0, 4 * s));
-            if (Ui.Button(L("Stop"), Ui.Kind.Secondary, FontAwesomeIcon.Stop)) run.Stop(L("Stopped."));
+            if (Ui.Button(L("Stop"), Ui.Kind.Secondary, FontAwesomeIcon.Stop)) module.StopRun();
         }
         else if (state != null)
         {
@@ -89,7 +90,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
             ImGui.SameLine(0, 8 * s);
             if (Ui.Button(L("Forget"), Ui.Kind.Ghost, FontAwesomeIcon.Times)) module.ForgetRun();
         }
-        if (module.RequestRefused is { } refused)
+        if (refused != null)
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
             Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, refused);
@@ -137,14 +138,19 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         ImGui.Dummy(new Vector2(0, 4 * s));
         if (check == null) Ui.Wrapped(L("Reading your bags…"), Palette.TextMuted);
         else if (check.CanStart) Line(FontAwesomeIcon.CheckCircle, Palette.Good, L("Your bags hold everything it asks for."));
-        else
+        else if (check.Missing.Count > 0)
         {
             Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Your bags are short of these (protected items and items held for other activities don't count):"));
             foreach (var (item, count) in check.Missing) Line(FontAwesomeIcon.Minus, Palette.Text, L($"{count} × {LeveRun.ItemName(item)}"));
         }
+        else
+        {
+            Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Each slot takes one stack. Put these into fewer, larger stacks:"));
+            foreach (var item in check.Merge) Line(FontAwesomeIcon.Minus, Palette.Text, LeveRun.ItemName(item));
+        }
         ImGui.Dummy(new Vector2(0, 6 * s));
         var can = check is { CanStart: true } && !module.Run.Active && module.Run.State == null;
-        var why = module.Run.Active || module.Run.State != null ? L("Finish or forget the run above first.") : check is { CanStart: false } ? L("Your bags are short of items.") : null;
+        var why = module.Run.Active || module.Run.State != null ? L("Finish or forget the run above first.") : check is { CanStart: false } ? L("Your bags don't hold the leve's items yet.") : null;
         if (Ui.Button(L("Start"), Ui.Kind.Primary, FontAwesomeIcon.Play, enabled: can, tooltip: why)) module.StartPicked(info.Id);
         Ui.EndCard();
     }
