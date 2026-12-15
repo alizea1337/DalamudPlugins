@@ -252,6 +252,16 @@ internal static unsafe class PlaceReach
         }
     }
 
+    /// <summary>Price a trip from another zone, even while the player is still at the gathering point.</summary>
+    internal static Trip? ReturnTrip(uint territory, Vector2 point)
+    {
+        if (AetherytePos(Teleporter.Unlocked(), territory, point) is { } direct)
+            return new Trip(Teleport: true, WalkYalms: Vector2.Distance(direct, point));
+        if (Teleporter.AethernetRoute(territory) is { } route && Teleporter.Position(route.Shard) is { } shard)
+            return new Trip(Teleport: true, Aethernet: true, WalkYalms: Vector2.Distance(new(shard.X, shard.Z), point));
+        return null;
+    }
+
     /// <summary>Where a teleport into the zone lands: its unlocked aetheryte nearest to a point.</summary>
     private static Vector2? AetherytePos(List<Teleporter.Destination> unlocked, uint territory, Vector2 near)
         => unlocked.Where(d => d.TerritoryId == territory && d.Estate == null)

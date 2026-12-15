@@ -27,7 +27,7 @@ internal sealed partial class RunEngine
     {
         var catalog = core.Plans.Catalog!;
         var now = GameState.ScheduleNow;
-        var lead = TimeSpan.FromMinutes(Settings.TimedLeadMinutes);
+        var lead = GatheringLead;
         if (tripSpot is { } spot)
         {
             var name = catalog.ItemName(tripItem);

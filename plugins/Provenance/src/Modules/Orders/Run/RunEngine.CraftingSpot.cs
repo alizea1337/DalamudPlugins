@@ -14,7 +14,9 @@ internal sealed partial class RunEngine
 {
     private int? randomCraftPlace;
     private LogCraftPlace? logCraftPlace;
-    private double? logTripSeconds;
+    private LogWindowTrip? logTrip;
+    private TimeSpan WindowLead => TimeSpan.FromMinutes(Settings.TimedLeadMinutes);
+    private TimeSpan GatheringLead => gatheringWait.Lead(DateTimeOffset.UtcNow, WindowLead);
     private SavedPlace? LogDestination => logCraftPlace?.Current(core.Config.Places.List);
     private static string CheckCraftPlace => L("Couldn't reach the saved crafting place. Check it on the Places page, then resume.");
 
@@ -55,6 +57,22 @@ internal sealed partial class RunEngine
         ? LogDestination is { } saved && PlaceReach.IsAt(core, saved, requireFloor: true)
         : PlaceReach.SafeHere() || core.Config.Places.List.Any(p => p.CraftHere && PlaceReach.IsAt(core, p));
 
+    private TimeSpan? TimeBackToWindow(SavedPlace target)
+    {
+        var land = NextTimedSpot();
+        if (SoonestFishWindow() is { } fish && (land == null || fish.Wait < land.Value.Wait))
+        {
+            if (Fish.WindowDestination(fish.ItemId) is not { } pool) return null;
+            // The fisher may need to catch other fish before the window opens.
+            var extra = FishLead(fish.ItemId) - WindowLead;
+            return BackTo(pool.Territory, pool.Position) + (extra > TimeSpan.Zero ? extra : TimeSpan.Zero);
+        }
+        return land is { } node ? BackTo(node.Spot.TerritoryId, node.Spot.Position) : null;
+
+        TimeSpan? BackTo(uint territory, Vector2 at)
+            => LogWindowTrip.BackFrom(target, territory, at, () => PlaceReach.ReturnTrip(territory, at));
+    }
+
     private bool TickBetweenWindows(GatherDecision decision, bool work)
     {
         var now = DateTimeOffset.UtcNow;
@@ -63,20 +81,20 @@ internal sealed partial class RunEngine
         {
             if (LogDestination is not { } target) { HoldForCraftPlace(); return true; }
             // Price the return trip once per gap, from the gathering area, before leaving it.
-            if (logTripSeconds == null)
+            if (logTrip == null && decision.Mode == GatherMode.CraftMeanwhile)
             {
                 if (!PlaceReach.States(core).TryGetValue(target.Id, out var state) || !state.Reachable)
                 {
                     HoldForCraftPlace(state?.Why);
                     return true;
                 }
-                logTripSeconds = state.Seconds;
+                logTrip = new(TimeSpan.FromSeconds(state.Seconds), TimeBackToWindow(target));
             }
         }
-        var action = gatheringWait.Next(decision, work, placeBetween, now, TimeSpan.FromMinutes(Settings.TimedLeadMinutes), hosted, logTripSeconds);
+        var action = gatheringWait.Next(decision, work, placeBetween, now, WindowLead, hosted, logTrip);
         if (action == WaitAction.Gather)
         {
-            logTripSeconds = null;
+            logTrip = null;
             if (placeBetween) HandBackToGathering(log: false, interrupted: true);
             return false;
         }

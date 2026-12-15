@@ -192,8 +192,19 @@ internal sealed partial class Fisher
     private string AfterRest(bool broken) => broken ? L("giving up on it for this run") : L($"trying it again in {RestFor.TotalMinutes:0} minutes");
 
     /// <summary>The run's wait for a fish (see <see cref="WaitFor"/>), with resting spots counted from the end of their rest.</summary>
-    private TimeSpan? WindowWait(uint itemId)
+    private TimeSpan? WindowWait(uint itemId) => WindowWait(itemId, out _);
+
+    internal (uint Territory, Vector2 Position)? WindowDestination(uint itemId)
     {
+        WindowWait(itemId, out var spot);
+        if (spot == null) return null;
+        foreach (var p in PositionsFor(spot)) return (spot.TerritoryId, new(p.X, p.Z));
+        return null;
+    }
+
+    private TimeSpan? WindowWait(uint itemId, out FishingSpotInfo? bestSpot)
+    {
+        bestSpot = null;
         if (core.Plans.Catalog == null || Data.Fish(itemId) is not { } f) return null;
         var p = Places(itemId);
         if (!p.Windowed) return null;
@@ -212,7 +223,11 @@ internal sealed partial class Fisher
                 if (now + rest >= place.Closes) continue; // this window is over before the rest
                 if (rest > wait) wait = rest;
             }
-            if (wait < best) best = wait;
+            if (wait < best)
+            {
+                best = wait;
+                bestSpot = place.Spot;
+            }
         }
         return best;
     }
@@ -242,13 +257,15 @@ internal sealed partial class Fisher
         return SingleCatch ? SpotChoice.ForOneCatch(c, f, isHere ? DistanceTo(p.Spot) : null) : c;
     }
 
+    private IEnumerable<Vector3> PositionsFor(FishingSpotInfo spot)
+        => spot.Spear ? Data.PointsOfBase(spot.PointBase).SelectMany(Data.Positions)
+            : Data.StandsFor(spot.Id).Select(s => new Vector3(s.X, s.Y, s.Z)).Where(p => !failedStands.Contains(Key(spot.Id, p)));
+
     private double? DistanceTo(FishingSpotInfo spot)
     {
         if (Services.Objects.LocalPlayer is not { } me) return null;
         var from = me.Position;
-        var positions = spot.Spear ? Data.PointsOfBase(spot.PointBase).SelectMany(Data.Positions)
-            : Data.StandsFor(spot.Id).Select(s => new Vector3(s.X, s.Y, s.Z)).Where(p => !failedStands.Contains(Key(spot.Id, p)));
-        return positions.Select(p => (double?)Vector3.Distance(from, p)).Min();
+        return PositionsFor(spot).Select(p => (double?)Vector3.Distance(from, p)).Min();
     }
 
     /// <summary>Why a target can't be fished at all (level, reach, actions, bait, no window within the forecast), or null.</summary>

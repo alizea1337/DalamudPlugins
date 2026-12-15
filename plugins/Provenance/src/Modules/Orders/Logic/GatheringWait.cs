@@ -1,10 +1,23 @@
 using System;
+using System.Numerics;
 using Provenance.Core.Logic.SavedPlaces;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Logic;
 
 internal enum WaitAction { Gather, LocalCrystal, ChoosePlace, ContinueTrip, Stand }
+
+internal readonly record struct LogWindowTrip(TimeSpan Outbound, TimeSpan? Return)
+{
+    // Standing in the gathering zone now doesn't mean we can teleport back to it after leaving.
+    public static TimeSpan? BackFrom(SavedPlace place, uint territory, Vector2 node, Func<Trip?> teleport)
+    {
+        var route = place.Kind == PlaceKind.Spot && place.HasPoint && !place.InHousingWard && place.Territory == territory
+            ? new Trip(WalkYalms: Vector2.Distance(new(place.X, place.Z), node))
+            : teleport();
+        return route is { } trip ? TimeSpan.FromSeconds(TripTime.Seconds(trip)) : null;
+    }
+}
 
 /// <summary>Both kinds of long wait share the same trip and retry budget until gathering resumes.</summary>
 internal sealed class GatheringWait
@@ -15,8 +28,14 @@ internal sealed class GatheringWait
     private DateTimeOffset retryAt;
     public string Status { get; private set; } = "";
 
+    // Keep the reservation through arrival, crafting and the handover to the gathering worker.
+    private DateTimeOffset opens;
+    private TimeSpan back;
+    public TimeSpan Lead(DateTimeOffset now, TimeSpan configured) => now < opens ? configured + back : configured;
+    public bool ReturnDue(DateTimeOffset now, TimeSpan configured) => now < opens && opens - now <= configured + back;
+
     public WaitAction Next(GatherDecision decision, bool work, bool travelling, DateTimeOffset now, TimeSpan lead, bool hosted,
-        double? requiredTripSeconds = null)
+        LogWindowTrip? requiredTrip = null)
     {
         // The order has already secured the handover. Open nodes can wait until the batch finishes.
         if (decision.Mode == GatherMode.CraftForSpace)
@@ -34,10 +53,21 @@ internal sealed class GatheringWait
         }
         if (travelling) return WaitAction.ContinueTrip;
         var beforeDeparture = decision.NextWindow - lead;
-        if (requiredTripSeconds is { } trip && (beforeDeparture is not { } gap || gap < SavedPlaceTrip || gap.TotalSeconds <= 2 * trip))
+        if (requiredTrip is { } trip)
         {
-            Status = L("Waiting for the next gathering window. There isn't time to get to the saved crafting place and back.");
-            return WaitAction.Stand;
+            if (trip.Return is not { } journey)
+            {
+                Status = L("Waiting here. Couldn't confirm a route back from the saved crafting place.");
+                return WaitAction.Stand;
+            }
+            if (beforeDeparture is not { } gap || gap < SavedPlaceTrip || gap <= trip.Outbound + journey)
+            {
+                Status = L("Waiting for the next gathering window. There isn't time to get to the saved crafting place and back.");
+                return WaitAction.Stand;
+            }
+            opens = now + gap + lead;
+            back = journey;
+            return WaitAction.ChoosePlace;
         }
         if (beforeDeparture < RoundTrip)
         {

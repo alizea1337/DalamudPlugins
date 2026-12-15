@@ -479,7 +479,7 @@ public class TimedOrderGatheringTests
         var wait = new GatheringWait();
         WaitAction Plan(int minutes, bool hosted = true, double? requiredTripSeconds = null, bool busy = false)
             => wait.Next(new(GatherMode.CraftMeanwhile, TimeSpan.FromMinutes(minutes)), busy, false,
-                DateTimeOffset.UnixEpoch, lead, hosted, requiredTripSeconds);
+                DateTimeOffset.UnixEpoch, lead, hosted, requiredTripSeconds is { } s ? new(TimeSpan.FromSeconds(s), TimeSpan.FromSeconds(s)) : null);
 
         foreach (var hosted in new[] { false, true })
         {
@@ -492,6 +492,42 @@ public class TimedOrderGatheringTests
         Assert.Equal(WaitAction.ChoosePlace, Plan(12, requiredTripSeconds: 30));
         Assert.Equal(WaitAction.Stand, Plan(12, requiredTripSeconds: 310));
         Assert.Equal(WaitAction.Gather, Plan(12, requiredTripSeconds: 30, busy: true));
+    }
+
+    [Fact]
+    public void The_logbook_keeps_time_for_the_return_after_arrival_and_while_handing_back_to_gathering()
+    {
+        var wait = new GatheringWait();
+        var now = DateTimeOffset.UnixEpoch;
+        var lead = TimeSpan.FromMinutes(2);
+        var opens = TimeSpan.FromMinutes(12);
+        var window = new GatherDecision(GatherMode.CraftMeanwhile, opens);
+        Assert.Equal(WaitAction.Stand, wait.Next(window, false, false, now, lead, true, new(TimeSpan.FromMinutes(1), null)));
+        Assert.Equal(lead, wait.Lead(now, lead));
+        Assert.Equal(WaitAction.Stand, wait.Next(window, false, false, now, lead, true, new(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(9))));
+        Assert.Equal(WaitAction.ChoosePlace, wait.Next(window, false, false, now, lead, true, new(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(3))));
+        wait.Reset(); // Reached the house and started crafting.
+        var departure = now.AddMinutes(7);
+        Assert.False(wait.ReturnDue(departure.AddSeconds(-1), lead));
+        Assert.True(wait.ReturnDue(departure, lead));
+        var left = TimeSpan.FromMinutes(5);
+        var decision = Interleave.Decide([new(123, Supply.GatherTimed, 1, 0, left)], departure, wait.Lead(departure, lead), true);
+        Assert.True(decision.YieldCrafting(3, true, false, false, true));
+        Assert.Equal(WaitAction.Gather, wait.Next(decision, false, false, departure, lead, true));
+        Assert.True(TimedNodePreparation.ShouldSetOut(left, wait.Lead(departure, lead), true, false));
+        Assert.Equal(lead, wait.Lead(now + opens, lead));
+    }
+
+    [Fact]
+    public void A_house_trip_needs_a_route_back_even_when_we_are_in_the_gathering_zone_now()
+    {
+        var house = new SavedPlace { Kind = PlaceKind.House, Territory = 2 };
+        var node = new Vector2(0, 800);
+        Assert.Null(LogWindowTrip.BackFrom(house, 2, node, () => null));
+        Assert.Equal(TimeSpan.FromSeconds(114), LogWindowTrip.BackFrom(house, 2, node, () => new Trip(Teleport: true, WalkYalms: 800)));
+        var field = new SavedPlace { Kind = PlaceKind.Spot, Territory = 2, HasPoint = true };
+        Assert.Equal(TimeSpan.FromSeconds(100), LogWindowTrip.BackFrom(field, 2, node, () => throw new InvalidOperationException()));
+        Assert.Null(LogWindowTrip.BackFrom(field, 3, node, () => null));
     }
 
     [Fact]

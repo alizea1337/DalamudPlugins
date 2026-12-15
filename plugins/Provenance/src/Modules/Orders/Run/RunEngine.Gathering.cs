@@ -338,6 +338,7 @@ internal sealed partial class RunEngine
     /// <summary>Back from crafting between windows (or a pause, a duty, a knock-out): whoever has work carries on.</summary>
     private void HandBackToGathering(bool log, bool interrupted = false)
     {
+        logTrip = null;
         var forSpace = orderSpace.Active;
         orderSpace.End(interrupted);
         if (placeBetween) { Home.Cancel(); placeBetween = false; }
@@ -357,7 +358,7 @@ internal sealed partial class RunEngine
         var now = GameState.ScheduleNow;
         var free = orderSpace.Active ? Core.Data.Stock.FreeSlots() : 0;
         var allowed = !orderSpace.Active && Settings.CraftWhileWaiting && Crafter.HasReadyWork();
-        return Interleave.Decide(workTargets.Select(Schedule), now, TimeSpan.FromMinutes(Settings.TimedLeadMinutes), allowed, orderSpace.Active);
+        return Interleave.Decide(workTargets.Select(Schedule), now, GatheringLead, allowed, orderSpace.Active);
 
         // Targets neither worker can get don't hold the stage in gathering (their worker reports them).
         ScheduledTarget Schedule(GatherTarget t)

@@ -75,7 +75,7 @@ internal sealed partial class RunEngine
             // A timed node that isn't up yet but opens within the lead: the gatherer only takes nodes that are up,
             // so it waits for this one and sets out the moment it opens. That's its own wait, not "nothing to
             // gather" (handing over would bring it back late, after the catch under way).
-            if (!Gather.WaitingToRetry && LandNextWindow(closed: true) is { } opens && opens <= TimeSpan.FromMinutes(Settings.TimedLeadMinutes))
+            if (!Gather.WaitingToRetry && LandNextWindow(closed: true) is { } opens && opens <= GatheringLead)
             {
                 landWaitingSince = null;
                 landIdleUntil = default;
@@ -100,7 +100,7 @@ internal sealed partial class RunEngine
     private bool LandWorkByTargets()
     {
         var now = GameState.ScheduleNow;
-        var lead = TimeSpan.FromMinutes(Settings.TimedLeadMinutes);
+        var lead = GatheringLead;
         foreach (var t in workTargets)
         {
             if (t.Supply == Supply.Fish || WorkLeft(t) <= 0 || Gather.Unreachable.Contains(t.ItemId)) continue;

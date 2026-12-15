@@ -120,7 +120,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// <summary>On the way to a safe place between gathering windows.</summary>
     private bool placeBetween;
     private int placeBetweenId;
-    private readonly GatheringWait gatheringWait = new();
+    private GatheringWait gatheringWait = new();
     /// <summary>Where the trip before crafting goes ("Inn room in Limsa Lominsa", "the Leynode Mnemo aetheryte").</summary>
     private string toPlaceWhat = "the crafting place";
     /// <summary>The place the trip before crafting goes to (a crafting place, or a spot by an aetheryte), to start over after a knock-out.</summary>
@@ -381,11 +381,11 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         pendingEnd = null;
         if (!queued) startedAt = Services.Objects.LocalPlayer is { } me ? (Services.ClientState.TerritoryType, me.Position) : null;
         randomCraftPlace = null;
-        logTripSeconds = null;
+        logTrip = null;
         core.PlaceWatch.CraftCache = null;
         placeTried = false;
         placeBetween = false;
-        gatheringWait.Reset();
+        gatheringWait = new();
         tripGear.Reset();
         Core.Game.Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Core.Game.Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
@@ -457,6 +457,12 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             {
                 HoldForCraftPlace();
                 return;
+            }
+            if (craftingBetween && !yielding && Phase == RunPhase.Running && !orderSpace.Active
+                && gatheringWait.ReturnDue(DateTimeOffset.UtcNow, WindowLead))
+            {
+                yielding = true;
+                Crafter.RequestYield();
             }
             Crafter.Tick();
         }
