@@ -191,6 +191,7 @@ jobs:
       - name: Post changelog to Discord
         if: steps.tag.outputs.publish == 'true'
         continue-on-error: true
+        timeout-minutes: 2
         shell: pwsh
         env:
           WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
@@ -212,4 +213,4 @@ jobs:
             color       = $(if ($testing) { 0xF0B232 } else { 0x58B9FF })
           }
           $json = @{ embeds = @($embed) } | ConvertTo-Json -Depth 5
-          Invoke-RestMethod -Method Post -Uri $env:WEBHOOK -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json))
+          Invoke-RestMethod -Method Post -Uri $env:WEBHOOK -TimeoutSec 30 -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json))
