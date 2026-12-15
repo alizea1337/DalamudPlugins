@@ -50,8 +50,8 @@ internal static unsafe class LeveReader
 
         var classJobs = Services.Data.GetExcelSheet<ClassJob>();
         var battle = classJobs.Where(j => j.ClassJobCategory.RowId is 30 or 31).Select(j => GameState.JobLevel(j.RowId)).DefaultIfEmpty(0).Max();
-        var any = classJobs.Select(j => GameState.JobLevel(j.RowId)).DefaultIfEmpty(0).Max();
         var handOrLand = ClassJobs.Crafters.Concat(ClassJobs.Gatherers).Select(GameState.JobLevel).DefaultIfEmpty(0).Max();
+        var any = Math.Max(battle, handOrLand);
         var counters = new Dictionary<uint, CounterStatus>();
         foreach (var counter in catalogue.Counters.Values)
             counters[counter.Place] = LeveUnlocks.Status(counter.Unlock, Complete, Accepted, classes => classes switch

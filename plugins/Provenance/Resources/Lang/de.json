@@ -5251,16 +5251,18 @@
  "{0}: left alone, it belongs to {1}.": "{0}: bleibt unberührt, gehört zu {1}.",
  "{0}: left alone, it isn't a delivery leve.": "{0}: bleibt unberührt, ist kein Liefer-Freibrief.",
  "{0}: left alone, not supported yet.": "{0}: bleibt unberührt, wird noch nicht unterstützt.",
- "Allowances to keep": "Freibriefe behalten",
+ "Allowances to keep": "Freibrief-Kontingent behalten",
  "A run never spends these.": "Ein Lauf verbraucht diese nie.",
- "Allowances per run": "Freibriefe pro Lauf",
+ "Allowances per run": "Freibrief-Kontingent pro Lauf",
  "The most one run spends.": "Das Höchste, was ein Lauf verbraucht.",
  "Take large-scale leves": "Große Freibriefe annehmen",
- "They cost ten allowances each.": "Sie kosten jeweils zehn Freibriefe.",
+ "They cost ten allowances each.": "Sie kosten jeweils zehn vom Freibrief-Kontingent.",
  "Not tried in the game yet": "Noch nicht im Spiel erprobt",
  "Leave these off unless you are testing them and can send a bug report.": "Lass diese aus, außer du testest sie und kannst einen Fehlerbericht schicken.",
  "Put leves off at the counter": "Freibriefe am Schalter zurückstellen",
  "Lets a run put a leve off instead of finishing it.": "Erlaubt einem Lauf, einen Freibrief zurückzustellen, statt ihn abzuschließen.",
  "Decline further sets": "Weitere Lieferungen ablehnen",
- "Lets a run stop a leve after its first set.": "Erlaubt einem Lauf, einen Freibrief nach der ersten Lieferung zu beenden."
+ "Lets a run stop a leve after its first set.": "Erlaubt einem Lauf, einen Freibrief nach der ersten Lieferung zu beenden.",
+ "One of these opens this counter: {0}. Each needs its city's main scenario quest first.": "Einer dieser Aufträge öffnet diesen Schalter: {0}. Jeder braucht zuerst die Hauptszenario-Quest seiner Stadt.",
+ "{0} needs one of these completed first: {1}.": "Für {0} muss zuerst eine dieser Quests abgeschlossen sein: {1}."
 }

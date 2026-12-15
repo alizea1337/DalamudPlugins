@@ -56,6 +56,17 @@ public sealed class LevequestPageLogicTests
         Assert.Equal(1, tuliyollal.Sets);
     }
 
+    [Fact]
+    public void Nine_units_in_one_set_for_a_culinarian_in_Tuliyollal()
+    {
+        // Leve 1758: category 16, level 90, 9 × item 43972, no further sets.
+        var leve = LeveRows.Info(1758, category: 16, level: 90, [(43972, 9), (0, 0), (0, 0), (0, 0)], repeats: 0, cost: 1, exp: 1440660, gil: 2530)!;
+
+        Assert.Equal(Cul, leve.Job);
+        Assert.Equal([new LeveSlot(43972, 9, false)], leve.Slots);
+        Assert.Equal(1, leve.Sets);
+    }
+
     [Theory]
     [InlineData(2u)]    // Miner field leve
     [InlineData(3u)]    // Botanist field leve

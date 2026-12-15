@@ -38,7 +38,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         if (!Ui.Collecting)
         {
             if (module.Catalogue is not { } catalogue) Ui.Wrapped(L("Reading the leves…"), Palette.TextMuted, width);
-            else if (module.Snapshot is not { } snapshot || snapshot.Character != Services.PlayerState.ContentId)
+            else if (module.Snapshot is not { } snapshot)
                 Ui.Wrapped(L("Log in to read your leves."), Palette.TextMuted, width);
             else
             {
@@ -170,6 +170,10 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
             UnlockState.Accepted when status.Counter.BattleTrial => L($"{quest} is under way. Its battle trial is yours to do on a battle class."),
             UnlockState.Accepted => L($"{quest} is under way. Follow it in your Journal."),
             UnlockState.Available => L($"Speak to {npc} for {quest}."),
+            UnlockState.NeedsQuest when status.Counter.Quests.Count > 1
+                => L($"One of these opens this counter: {Names(catalogue, status.Counter.Quests.Select(q => q.Quest))}. Each needs its city's main scenario quest first."),
+            UnlockState.NeedsQuest when gate is { PreviousAny: true }
+                => L($"{quest} needs one of these completed first: {Names(catalogue, gate.Previous)}."),
             UnlockState.NeedsQuest => L($"{quest} needs {catalogue.QuestName(status.Missing)} completed first."),
             UnlockState.NeedsLevel when gate?.Classes == UnlockClasses.WarOrMagic => L($"{quest} needs a battle class at level {status.Level}."),
             UnlockState.NeedsLevel when gate?.Classes == UnlockClasses.HandOrLand => L($"{quest} needs a crafting or gathering class at level {status.Level}."),
@@ -178,6 +182,9 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
             _ => "",
         };
     }
+
+    private static string Names(LeveCatalogue catalogue, IEnumerable<uint> quests)
+        => string.Join(", ", quests.Select(catalogue.QuestName).Where(n => n.Length > 0));
 
     // ------------------------------------------------------------------ journal
 
