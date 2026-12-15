@@ -97,6 +97,7 @@ internal sealed partial class RunEngine
         public void StartSession()
         {
             Cancel();
+            run.logCraftPlace = null;
             spending.Reset(core.Config.Security.MaxGilPerRun);
             run.Shopper.ForgetTurnedAway();
         }
@@ -233,7 +234,7 @@ internal sealed partial class RunEngine
             }
             // Only the crafting log uses batch production. Keep that group together during closed windows.
             run.logCraftPlace = LogCraftPlace.ForBatch(isBatch, core.Config.Places.List,
-                () => PlaceChooser.SavedWaitPlace(core, run.placesFailed));
+                () => PlaceChooser.SavedWaitPlace(core, run.placesFailed), run.logCraftPlace);
             run.HandBackForWindows = handBack && run.logCraftPlace == null;
             if (run.logCraftPlace != null && run.LogDestination == null)
             {

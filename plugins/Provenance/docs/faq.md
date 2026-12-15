@@ -555,7 +555,8 @@ visit. The log explains when bag space or the gil limit in Security calls for a 
 
 Tick *Craft here* on the Places page. Logbook picks one reachable place for the batch, including all its
 parts and finished items. If the trip fails or the place changes, Logbook pauses. Check the place and
-resume to have it check your progress and bags again. *Go here when a run ends* is a separate setting.
+resume to have it check your progress and bags again. If you untick the last place, choose another
+before resuming or start a new run to use the usual travel rules. *Go here when a run ends* is a separate setting.
 
 While a timed node is closed, Logbook can craft ready recipes from the group at that place if crafting
 while waiting is on and there is time for the return trip. Otherwise it gathers what it can or waits.

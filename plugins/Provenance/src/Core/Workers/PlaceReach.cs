@@ -75,7 +75,7 @@ internal static unsafe class PlaceReach
     }
 
     /// <summary>Inside the right place and within reach of its floor. A furnished ward spot uses its checked floor.</summary>
-    public static bool IsAt(CoreContext core, SavedPlace s)
+    public static bool IsAt(CoreContext core, SavedPlace s, bool requireFloor = false)
     {
         if (!InPlace(s)) return false;
         if (!s.HasPoint) return true;
@@ -83,7 +83,7 @@ internal static unsafe class PlaceReach
         var furnished = Furnished(s);
         var reach = furnished ? YardSpot.Radius(s.Radius, SavedPlace.DefaultRadius) + 0.6f : s.Radius + 0.5f;
         if (YardSpot.FlatSquared(me.Position, new(s.X, s.Y, s.Z)) > reach * reach || reach < 0) return false;
-        if (!furnished) return true;
+        if (!furnished) return !requireFloor || s.OnSavedFloor(me.Position.Y);
         var answer = core.PlaceWatch.Yards.Resolve(s, me.Position);
         return answer.IsReady && answer.Value is { } floor && YardSpot.At(floor, me.Position);
     }

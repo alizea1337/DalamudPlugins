@@ -14,14 +14,22 @@ internal sealed class LogCraftPlace
     private LogCraftPlace(SavedPlace? place)
     {
         chosen = place;
-        if (place != null) point = (place.HasPoint, place.X, place.Y, place.Z, place.Radius);
+        if (place != null) point = PointOf(place);
     }
 
+    private static (bool, float, float, float, float) PointOf(SavedPlace p) => (p.HasPoint, p.X, p.Y, p.Z, p.Radius);
+
     // No rule means the normal order behaviour. A rule with no reachable place pauses the batch.
-    public static LogCraftPlace? ForBatch(bool logBatch, IReadOnlyCollection<SavedPlace> places, Func<SavedPlace?> choose)
-        => logBatch && places.Any(p => p.CraftHere) ? new(choose()) : null;
+    public static LogCraftPlace? ForBatch(bool logBatch, IReadOnlyCollection<SavedPlace> places, Func<SavedPlace?> choose,
+        LogCraftPlace? previous = null)
+    {
+        if (!logBatch) return null;
+        // A paused run must still have a destination after its last ticked place is removed.
+        if (previous?.Current(places) != null || !places.Any(p => p.CraftHere)) return previous;
+        return new(choose());
+    }
 
     public SavedPlace? Current(IReadOnlyCollection<SavedPlace> places)
         => chosen is { CraftHere: true, Id: > 0 } p && places.Contains(p)
-            && point == (p.HasPoint, p.X, p.Y, p.Z, p.Radius) ? p : null;
+            && point == PointOf(p) ? p : null;
 }

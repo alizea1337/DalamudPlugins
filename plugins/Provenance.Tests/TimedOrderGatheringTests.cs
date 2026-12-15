@@ -456,6 +456,23 @@ public class TimedOrderGatheringTests
     }
 
     [Fact]
+    public void Resuming_a_log_batch_never_drops_its_place_requirement_or_accepts_the_floor_below()
+    {
+        var house = new SavedPlace { Id = 2, Kind = PlaceKind.House, CraftHere = true, HasPoint = true, Y = 6, Radius = 1 };
+        var batch = LogCraftPlace.ForBatch(true, [house], () => house);
+        Assert.False(house.OnSavedFloor(0));
+        Assert.True(house.OnSavedFloor(6));
+        house.CraftHere = false;
+        var resumed = LogCraftPlace.ForBatch(true, [house], () => null, batch);
+        Assert.NotNull(resumed);
+        Assert.Null(resumed.Current([house]));
+        var newPlace = new SavedPlace { Id = 3, CraftHere = true };
+        var corrected = LogCraftPlace.ForBatch(true, [newPlace], () => newPlace, resumed);
+        Assert.Same(newPlace, corrected!.Current([newPlace]));
+        Assert.Null(LogCraftPlace.ForBatch(true, [house], () => null));
+    }
+
+    [Fact]
     public void The_logbook_only_leaves_for_the_saved_place_when_the_round_trip_fits()
     {
         var lead = TimeSpan.FromMinutes(2);

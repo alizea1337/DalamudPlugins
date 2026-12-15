@@ -47,6 +47,7 @@ internal sealed unsafe class Homecoming
     private int legs;
     /// <summary>Where the last walk ends: somewhere within the place's radius of its point, and how close to get to that.</summary>
     private Vector2 spotTarget;
+    private Vector3? exactSpot;
     private float spotWithin = 1.5f;
     private Vector3 yardFloor;
     private long yardRevision;
@@ -169,7 +170,9 @@ internal sealed unsafe class Homecoming
     /// Inside the right house, apartment or inn room, a failed walk to the saved point ends the trip there (<see cref="SavedPlace.InsideIsEnough"/>);
     /// false for a trip that checks the spot itself (the Places page's "Go").
     /// </param>
-    public bool BeginSpot(SavedPlace s, Func<SavedPlace, bool>? ticked = null, bool allowLocalTeleport = true, bool insideIsEnough = true)
+    /// <param name="requireFloor">For a pinned crafting place, walk to its recorded floor, even if another floor overlaps.</param>
+    public bool BeginSpot(SavedPlace s, Func<SavedPlace, bool>? ticked = null, bool allowLocalTeleport = true,
+        bool insideIsEnough = true, bool requireFloor = false)
     {
         Reset();
         noted = Step.Idle;
@@ -180,16 +183,17 @@ internal sealed unsafe class Homecoming
             Unavailable(L("That ward's world isn't your current world."));
             return true;
         }
-        if (PlaceReach.IsAt(core, s)) return false;
+        if (PlaceReach.IsAt(core, s, requireFloor)) return false;
         spot = s;
         this.allowLocalTeleport = allowLocalTeleport;
         this.insideIsEnough = insideIsEnough;
         stillWanted = p => PlaceChooser.StillWanted(core, p, ticked ?? (_ => true));
-        if (s.Id == 0)
+        exactSpot = requireFloor && s.HasPoint ? new Vector3(s.X, s.Y, s.Z) : null;
+        if (s.Id == 0 || exactSpot != null)
         {
-            // A spot by an aetheryte (not a saved place): near enough to the crystal, never aimed into it.
+            // Come close to the crystal, or aim directly at a pinned point on the correct floor.
             spotTarget = new Vector2(s.X, s.Z);
-            spotWithin = s.Radius;
+            spotWithin = exactSpot == null ? s.Radius : Math.Min(1f, s.Radius);
         }
         else
         {
@@ -227,7 +231,7 @@ internal sealed unsafe class Homecoming
         {
             if (!inPlace && !Teleporter.CanReach(s.Territory)) { Fail(L("No unlocked aetheryte leads there any more.")); return; }
             Walk(PlaceWords.Describe(s), outInWard ? s.District : inPlace && s.IsHome ? Services.ClientState.TerritoryType : s.Territory,
-                spotTarget, spotWithin, Then.Done);
+                spotTarget, spotWithin, Then.Done, exactSpot != null ? () => exactSpot : null);
             return;
         }
         switch (s.Kind)

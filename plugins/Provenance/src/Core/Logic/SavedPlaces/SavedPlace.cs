@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Nav.Ground;
 
 namespace Provenance.Core.Logic.SavedPlaces;
 
@@ -60,6 +61,8 @@ public sealed class SavedPlace
     public bool AfterRun { get; set; }
 
     public const float DefaultRadius = 3f;
+
+    internal bool OnSavedFloor(float height) => !HasPoint || MathF.Abs(Y - height) <= GroundSettings.Game.PlacedClimb;
 
     /// <summary>A house or an apartment.</summary>
     public bool IsHome => Kind is PlaceKind.House or PlaceKind.Apartment;

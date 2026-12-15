@@ -68,7 +68,7 @@ internal sealed partial class RunEngine
         {
             placeTried = true;
             var (at, place) = CraftingPlace();
-            if (at == CraftAt.Place && place != null && Home.BeginSpot(place, p => p.CraftHere, insideIsEnough: logCraftPlace == null))
+            if (at == CraftAt.Place && place != null && BeginCraftingTrip(place))
             {
                 Stage = RunStage.ToPlace;
                 toPlace = place;
@@ -170,7 +170,7 @@ internal sealed partial class RunEngine
             StartCrafting();
             return;
         }
-        if (!Home.BeginSpot(toPlace, p => p.CraftHere, insideIsEnough: logCraftPlace == null)) StartCrafting();
+        if (!BeginCraftingTrip(toPlace)) StartCrafting();
     }
 
     private void TickCrafting()

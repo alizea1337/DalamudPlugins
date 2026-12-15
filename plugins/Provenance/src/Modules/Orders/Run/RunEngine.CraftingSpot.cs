@@ -40,15 +40,19 @@ internal sealed partial class RunEngine
     private SavedPlace? MeanwhilePlace()
     {
         var (at, place) = CraftingPlace();
-        return at == CraftAt.Place && place != null && !PlaceReach.IsAt(core, place) ? place : null;
+        return at == CraftAt.Place && place != null && !PlaceReach.IsAt(core, place, requireFloor: logCraftPlace != null) ? place : null;
     }
+
+    private bool BeginCraftingTrip(SavedPlace place, bool allowLocalTeleport = true)
+        => Home.BeginSpot(place, p => p.CraftHere, allowLocalTeleport, insideIsEnough: logCraftPlace == null,
+            requireFloor: logCraftPlace != null);
 
     /// <summary>
     /// Crafting here can't be interrupted by monsters: at a crafting place, in a city, a housing district, an inn room
     /// or a house, or next to an aetheryte (out in the field, monsters attack while the character crafts).
     /// </summary>
     private bool SafeHere() => logCraftPlace != null
-        ? LogDestination is { } saved && PlaceReach.IsAt(core, saved)
+        ? LogDestination is { } saved && PlaceReach.IsAt(core, saved, requireFloor: true)
         : PlaceReach.SafeHere() || core.Config.Places.List.Any(p => p.CraftHere && PlaceReach.IsAt(core, p));
 
     private bool TickBetweenWindows(GatherDecision decision, bool work)
@@ -125,8 +129,7 @@ internal sealed partial class RunEngine
             if (craft) StartCraftingBetween(next);
             return craft;
         }
-        if (place == null || !Home.BeginSpot(place, p => p.CraftHere, allowLocalTeleport: action != WaitAction.LocalCrystal,
-                insideIsEnough: logCraftPlace == null))
+        if (place == null || !BeginCraftingTrip(place, allowLocalTeleport: action != WaitAction.LocalCrystal))
         {
             if (logCraftPlace != null) { HoldForCraftPlace(); return true; }
             WaitTripFailed(L("Couldn't find a reachable safe place."));
