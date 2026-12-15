@@ -118,7 +118,7 @@ internal sealed unsafe class RecipeGear
         var action = choice.Next(frame, DateTime.UtcNow);
         if (action != lastAction && action != GearAction.Wait)
         {
-            var source = action != GearAction.Ready ? "" : choice.AutomaticSelection(reading) ? " (automatic selection)" : " (player chose the piece)";
+            var source = action != GearAction.Ready ? "" : choice.AutomaticSelection(reading) ? " (row matches Provenance's selection)" : " (row differs from Provenance's selection or none was sent)";
             DebugLog.Write("crafter", $"equipment ingredient {ItemId}, recipe {recipeId}, slot {Index}: {action}{source} ({Notice}), "
                 + $"fits {fits}, available {available.Nq}/{available.Hq}, other storage clear {frame.OtherStorageClear}, plain {frame.Plain}");
         }
