@@ -9,7 +9,7 @@ public class GearIngredientTests
     private static readonly DateTime Now = DateTime.UnixEpoch;
     private static readonly GearSlot Mail = new(1238, 0, 3021, 42);
     private static readonly GearPiece MailPiece = new(true, true, 30000, 0, false, false, false, false);
-    private static readonly GearFrame Start = new(Mail, Unselected: true, SelectionFits: true, NqAllowed: true, PickerOpen: false, Busy: false,
+    private static readonly GearFrame Start = new(Mail, Unselected: true, SelectionFits: true, NqAllowed: true, PickerId: 0, Busy: false,
         Copies: [new GearCopy(0, 9, MailPiece, 0, 0, 0, default, default, default)]);
 
     [Fact]
@@ -19,7 +19,7 @@ public class GearIngredientTests
         var choice = new GearIngredient();
         Assert.Equal(GearAction.Open, choice.Next(Start, Now));
         Assert.Equal(GearAction.Wait, choice.Next(Start, Now));
-        var picker = Start with { PickerOpen = true };
+        var picker = Start with { PickerId = 51 };
         Assert.Equal(GearAction.Select, choice.Next(picker, Now));
         Assert.Equal(GearAction.Wait, choice.Next(picker, Now));
         Assert.Equal(GearAction.Wait, choice.Next(Start, Now));
@@ -32,7 +32,7 @@ public class GearIngredientTests
         var choice = new GearIngredient();
         Assert.Equal(GearAction.Wait, choice.Next(Start with { Busy = true }, Now));
         Assert.Equal(GearAction.Open, choice.Next(Start, Now.AddSeconds(1)));
-        var busy = Start with { PickerOpen = true, Busy = true };
+        var busy = Start with { PickerId = 51, Busy = true };
         Assert.Equal(GearAction.Wait, choice.Next(busy, Now.AddSeconds(2)));
         Assert.Equal(GearAction.Stop, choice.Next(busy, Now.AddSeconds(30)));
     }
@@ -43,7 +43,7 @@ public class GearIngredientTests
         var choice = new GearIngredient();
         Assert.Equal(GearAction.Open, choice.Next(Start, Now));
         Assert.Equal(GearAction.Manual, choice.Next(Start with { Unselected = false }, Now));
-        Assert.Equal(GearAction.Manual, choice.Next(Start with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(Start with { PickerId = 51 }, Now));
         Assert.Equal(GearAction.Stop, choice.Next(Start, Now.AddSeconds(60)));
     }
 
@@ -52,7 +52,7 @@ public class GearIngredientTests
     {
         var choice = new GearIngredient();
         Assert.Equal(GearAction.Open, choice.Next(Start, Now));
-        Assert.Equal(GearAction.Select, choice.Next(Start with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Select, choice.Next(Start with { PickerId = 51 }, Now));
         Assert.Equal(GearAction.Stop, choice.Next(Start, Now.AddSeconds(15)));
     }
 
@@ -67,7 +67,7 @@ public class GearIngredientTests
                      selected with { Copies = [copy with { Glamour = 123 }] }, selected with { Copies = [] } })
         {
             var choice = new GearIngredient();
-            Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerOpen = true }, Now));
+            Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
             Assert.Equal(GearAction.Ready, choice.Next(selected, Now));
             Assert.Equal(GearAction.Stop, choice.Next(changed, Now));
         }
@@ -78,7 +78,7 @@ public class GearIngredientTests
     {
         var choice = new GearIngredient();
         var manual = Start with { NqAllowed = false };
-        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
         Assert.Equal(GearAction.Manual, choice.Next(manual, Now));
         Assert.Equal(GearAction.Manual, choice.Next(manual with { Unselected = false }, Now));
     }
@@ -88,7 +88,7 @@ public class GearIngredientTests
     {
         var choice = new GearIngredient();
         var manual = Start with { NqAllowed = false };
-        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
         Assert.Equal(GearAction.Manual, choice.Next(manual with { Busy = true }, Now));
         Assert.Equal(GearAction.Manual, choice.Next(manual with { Unselected = false }, Now));
     }
@@ -98,7 +98,7 @@ public class GearIngredientTests
     {
         var choice = new GearIngredient();
         var manual = Start with { NqAllowed = false };
-        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
         var chosen = manual with { Unselected = false };
         Assert.Equal(GearAction.Ready, choice.Next(chosen, Now.AddSeconds(59.9)));
         Assert.Equal(GearAction.Ready, choice.Next(chosen, Now.AddSeconds(60.1)));
@@ -106,10 +106,35 @@ public class GearIngredientTests
         Assert.Equal(GearAction.Stop, choice.Next(chosen with { Busy = true }, Now.AddSeconds(100)));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_manual_quality_is_fixed_when_the_picker_closes_even_during_a_scene(bool changed)
+    {
+        var choice = new GearIngredient();
+        var manual = Start with { NqAllowed = false };
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
+        var chosen = manual with { Unselected = false };
+        Assert.Equal(GearAction.Wait, choice.Next(chosen with { Busy = true }, Now.AddSeconds(59.5)));
+        Assert.Equal(changed ? GearAction.Stop : GearAction.Ready,
+            choice.Next(chosen with { HighQuality = changed }, Now.AddSeconds(changed ? 59.9 : 60.1)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(52)]
+    public void A_picker_seen_during_a_scene_may_not_disappear_or_be_replaced_before_submission(int replacement)
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.Equal(GearAction.Wait, choice.Next(Start with { PickerId = 51, Busy = true }, Now));
+        Assert.Equal(GearAction.Stop, choice.Next(Start with { PickerId = (ushort)replacement }, Now));
+    }
+
     [Fact]
     public void Never_answer_a_pre_existing_picker_or_one_after_the_recipe_or_window_changed()
     {
-        var picker = Start with { PickerOpen = true };
+        var picker = Start with { PickerId = 51 };
         Assert.Equal(GearAction.Manual, new GearIngredient().Next(picker, Now));
         foreach (var other in new[] { Mail with { Recipe = 1239 }, Mail with { Index = 1 },
                      Mail with { Item = 5072 }, Mail with { Notebook = 43 } })
@@ -126,9 +151,9 @@ public class GearIngredientTests
         var choice = new GearIngredient();
         var manual = Start with { NqAllowed = false };
         Assert.Equal(GearAction.Manual, choice.Next(manual, Now));
-        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
         Assert.Equal(GearAction.Manual, choice.Next(manual, Now)); // cancelled
-        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
         Assert.Equal(GearAction.Ready, choice.Next(manual with { Unselected = false }, Now));
         Assert.Equal(GearAction.Stop, choice.Next(manual with { Unselected = false, SelectionFits = false }, Now));
     }
@@ -139,7 +164,7 @@ public class GearIngredientTests
         var choice = new GearIngredient();
         var wrong = Start with { NqAllowed = false, Unselected = false, SelectionFits = false };
         Assert.Equal(GearAction.Manual, choice.Next(wrong, Now));
-        Assert.Equal(GearAction.Manual, choice.Next(wrong with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(wrong with { PickerId = 51 }, Now));
         Assert.Equal(GearAction.Ready, choice.Next(wrong with { HighQuality = true, SelectionFits = true }, Now));
     }
 
@@ -166,7 +191,7 @@ public class GearIngredientTests
     {
         var choice = new GearIngredient();
         Assert.Equal(GearAction.Open, choice.Next(Start, Now));
-        var picker = Start with { PickerOpen = true };
+        var picker = Start with { PickerId = 51 };
         Assert.Equal(GearAction.Manual, choice.Next(picker with { NqAllowed = false }, Now));
         Assert.Equal(GearAction.Manual, choice.Next(picker, Now));
         Assert.Equal(GearAction.Stop, choice.Next(picker, Now.AddSeconds(61)));
@@ -177,7 +202,7 @@ public class GearIngredientTests
     {
         var choice = new GearIngredient();
         Assert.Equal(GearAction.Open, choice.Next(Start, Now));
-        Assert.Equal(GearAction.Select, choice.Next(Start with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Select, choice.Next(Start with { PickerId = 51 }, Now));
         var selected = Start with { Unselected = false };
         Assert.Equal(GearAction.Wait, choice.Next(selected with { SelectionFits = false }, Now));
         Assert.Equal(GearAction.Ready, choice.Next(selected, Now));
@@ -210,7 +235,7 @@ public class GearIngredientTests
                 var choice = new GearIngredient();
                 var mixed = Start with { Copies = copies };
                 Assert.Equal(GearAction.Manual, choice.Next(mixed, Now));
-                Assert.Equal(GearAction.Manual, choice.Next(mixed with { PickerOpen = true }, Now));
+                Assert.Equal(GearAction.Manual, choice.Next(mixed with { PickerId = 51 }, Now));
             }
         }
     }
@@ -220,7 +245,7 @@ public class GearIngredientTests
     {
         var choice = new GearIngredient();
         Assert.Equal(GearAction.Open, choice.Next(Start, Now));
-        Assert.Equal(GearAction.Select, choice.Next(Start with { PickerOpen = true, SelectionFits = false }, Now));
+        Assert.Equal(GearAction.Select, choice.Next(Start with { PickerId = 51, SelectionFits = false }, Now));
         var selected = Start with { Unselected = false };
         Assert.Equal(GearAction.Wait, choice.Next(selected with { SelectionFits = false }, Now));
         Assert.Equal(GearAction.Ready, choice.Next(selected, Now));
@@ -232,7 +257,7 @@ public class GearIngredientTests
         var choice = new GearIngredient();
         var selected = Start with { Unselected = false, NqAllowed = false };
         Assert.Equal(GearAction.Manual, choice.Next(selected, Now));
-        Assert.Equal(GearAction.Manual, choice.Next(selected with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(selected with { PickerId = 51 }, Now));
         Assert.Equal(GearAction.Manual, choice.Next(selected, Now));
         Assert.Equal(GearAction.Stop, choice.Next(selected, Now.AddSeconds(60)));
     }

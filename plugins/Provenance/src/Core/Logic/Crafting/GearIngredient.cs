@@ -4,9 +4,10 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Core.Logic.Crafting;
 
 internal readonly record struct GearSlot(uint Recipe, int Index, uint Item, ushort Notebook);
-internal readonly record struct GearFrame(GearSlot Slot, bool Unselected, bool SelectionFits, bool NqAllowed, bool PickerOpen, bool Busy,
+internal readonly record struct GearFrame(GearSlot Slot, bool Unselected, bool SelectionFits, bool NqAllowed, ushort PickerId, bool Busy,
     GearCopy[] Copies, bool HighQuality = false)
 {
+    public bool PickerOpen => PickerId != 0;
     // The first row is safe only when every possibility is interchangeable. Never infer the game's ordering.
     public bool Plain => NqAllowed && Array.TrueForAll(Copies, static copy => copy.Piece.Safe);
 }
@@ -30,6 +31,7 @@ internal sealed class GearIngredient
     private Phase phase;
     private GearSlot? slot;
     private GearCopy[]? copies;
+    private ushort pickerId;
     private bool confirmedHq;
     private DateTime until;
     private bool sawManualPicker;
@@ -55,6 +57,10 @@ internal sealed class GearIngredient
         }
         if (slot != frame.Slot || now >= until || frame.Copies.Length == 0 || !frame.Copies.AsSpan().SequenceEqual(copies))
             return GearAction.Stop;
+        // Once the window appears, a delayed callback may only go to that same instance.
+        if (pickerId != 0 && pickerId != frame.PickerId && (frame.PickerOpen || phase == Phase.Opening))
+            return GearAction.Stop;
+        pickerId = frame.PickerId;
         var selected = !frame.PickerOpen && !frame.Unselected && frame.SelectionFits;
         if (phase == Phase.Confirmed)
         {
@@ -82,6 +88,14 @@ internal sealed class GearIngredient
             if (!selected || !sawManualPicker) return GearAction.Manual;
         }
         else if (!frame.Plain) return GearAction.Stop;
+        // Record the choice as soon as the picker closes, even if a scene delays the next click.
+        if (selected)
+        {
+            phase = Phase.Confirmed;
+            confirmedHq = frame.HighQuality;
+            until = now.AddSeconds(30);
+            return frame.Busy ? GearAction.Wait : GearAction.Ready;
+        }
         if (frame.Busy) return GearAction.Wait;
         if (phase == Phase.Start && frame.Unselected)
         {
@@ -94,10 +108,6 @@ internal sealed class GearIngredient
             phase = Phase.Submitted;
             return GearAction.Select;
         }
-        if (!selected) return GearAction.Wait;
-        phase = Phase.Confirmed;
-        confirmedHq = frame.HighQuality;
-        until = now.AddSeconds(30);
-        return GearAction.Ready;
+        return GearAction.Wait;
     }
 }

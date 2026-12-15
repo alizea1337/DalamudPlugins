@@ -67,7 +67,7 @@ internal sealed unsafe class RecipeGear
         // and the selected quantity must fit the unreserved stock again before synthesis.
         var nqAllowed = available.Hq == 0 && (available.Nq > 0 || picker != null);
         var busy = Scene.Busy || picker != null && (!picker->IsVisible || !GenericHelpers.IsAddonReady(picker));
-        var frame = new GearFrame(slot, row.QuantityUnselectedText->IsVisible(), fits, nqAllowed, picker != null, busy,
+        var frame = new GearFrame(slot, row.QuantityUnselectedText->IsVisible(), fits, nqAllowed, picker == null ? (ushort)0 : picker->Id, busy,
             copies.ToArray(), ingredient.HQCount == 1);
         var action = choice.Next(frame, DateTime.UtcNow);
         if (action == GearAction.Open)
