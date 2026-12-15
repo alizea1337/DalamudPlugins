@@ -36,6 +36,26 @@ public class GearIngredientTests
     }
 
     [Fact]
+    public void A_late_picker_cannot_land_over_synthesis_even_if_the_row_temporarily_looks_ready()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.Equal(GearAction.Wait, choice.Next(Start with { Unselected = false }, Now));
+        Assert.Equal(GearAction.Select, choice.Next(Start with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Stop, choice.Next(Start, Now.AddSeconds(15)));
+    }
+
+    [Fact]
+    public void Cancelling_a_manual_choice_cannot_approve_a_later_automatic_selection()
+    {
+        var choice = new GearIngredient();
+        var manual = Start with { Plain = false };
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(manual, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { Unselected = false }, Now));
+    }
+
+    [Fact]
     public void Never_answer_a_pre_existing_picker_or_one_after_the_recipe_or_window_changed()
     {
         var picker = Start with { PickerOpen = true };

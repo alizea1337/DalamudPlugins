@@ -152,6 +152,11 @@ Artisan does (`GameInterop/Crafting.cs`, `RawInformation/Character/Buffs.cs`), a
 model in `src/Core/Logic/Crafting/ConditionReaction.cs` (`CraftConditions`) follows Artisan's
 `Simulator.GetNextCondition` and `NormalCraftConditionProbabilities`.
 
+The recipe log's equipment picker callbacks and the main bag candidate list were identified
+from Artisan's `GameInterop/RecipeNoteIngredientSelector.cs` and `CraftingList/CraftingList.cs`
+(revision `516afcbaa5dd7434f029cf68791183c49da6e1aa`). Provenance's `src/Core/Game/RecipeGear.cs`
+uses the visible picker via ClientStructs, with independent checks for protected gear.
+
 BSD 3-Clause License, Copyright (c) 2023, Puni.sh. Redistribution and use in source and binary
 forms, with or without modification, are permitted provided that the copyright notice, this list of
 conditions and the disclaimer are retained (full text: <https://github.com/PunishXIV/Artisan/blob/main/LICENCE.md>).

@@ -76,6 +76,7 @@ internal sealed unsafe class Crafter
     private int preClickReplans;
     private CraftResult? result;
     private IngredientSwaps swaps;
+    private RecipeGear? recipeGear;
     private Task<RaphaelSolution>? solving;
     private RaphaelRequest? solvingFor;
     private List<uint> macro = new();
@@ -1195,7 +1196,14 @@ internal sealed unsafe class Crafter
     private void Ingredients()
     {
         if (Current!.Cosmic) { CosmicIngredients(); return; }
-        if (!Ready("RecipeNote") || SelectedRecipe() != Current!.Recipe.RecipeId) { Go(Step.OpenRecipe); return; }
+        if (!Ready("RecipeNote") || SelectedRecipe() != Current.Recipe.RecipeId)
+        {
+            if (recipeGear != null) Fail(L("The selected recipe changed before synthesis."));
+            else Go(Step.OpenRecipe);
+            return;
+        }
+        // Finish an outstanding choice before re-counting materials. The picker can temporarily lock its candidates.
+        if (recipeGear != null && !ChoosePiece(Current, recipeGear)) return;
         if (Missing(Current) is { } missing)
         {
             var catalog = core.Plans.Catalog!;
@@ -1227,12 +1235,17 @@ internal sealed unsafe class Crafter
 
         var entry = SelectedEntry();
         if (entry == null) { Wait(0.3); return; }
+        if (recipeGear == null && RecipeGear.For(Current.Recipe) is { } piece)
+        {
+            recipeGear = piece;
+            if (!ChoosePiece(Current, piece)) return;
+        }
         var ingredients = entry->Ingredients;
         var hqFirst = Current.Hq && Current.Quality == null;
         for (var i = 0; i < ingredients.Length; i++)
         {
             ref var ing = ref ingredients[i];
-            if (ing.ItemId == 0 || ing.Amount == 0) continue;
+            if (ing.ItemId == 0 || ing.Amount == 0 || i == recipeGear?.Index) continue;
             var pick = CraftStartCheck.Pick(ing.Amount, (ing.NQCount, ing.HQCount),
                 (IngredientCount(ing.ItemId, false), IngredientCount(ing.ItemId, true)), hqFirst);
             if (pick == IngredientPick.Ready || pick == IngredientPick.UpgradeHq && warnedOnce.Contains("hq swap")) continue;
@@ -1264,6 +1277,30 @@ internal sealed unsafe class Crafter
             return;
         }
         Go(Step.Synthesize);
+    }
+
+    private bool ChoosePiece(CraftJob job, RecipeGear gear)
+    {
+        var id = gear.ItemId;
+        var wasManual = gear.Manual;
+        var action = gear.Tick(Addon("RecipeNote"), SelectedEntry(), (IngredientCount(id, false), IngredientCount(id, true)), job.RequireHq);
+        if (action == GearAction.Ready) return true;
+        var name = core.Plans.Catalog!.ItemName(id);
+        if (action == GearAction.Stop)
+        {
+            Fail(L($"Couldn't confirm which {name} to use. Check the piece in the crafting log before resuming."));
+            return false;
+        }
+        if (action == GearAction.Manual)
+        {
+            Status = L($"Choose the {name} to use in the crafting log within one minute. Crafting will continue once you choose.");
+            if (!wasManual) log(Status, true);
+        }
+        else Status = L($"Selecting {name} in the crafting log");
+        if (action is GearAction.Open or GearAction.Select || action == GearAction.Manual && !wasManual)
+            DebugLog.Write("crafter", $"equipment ingredient {id}, recipe {job.Recipe.RecipeId}, slot {gear.Index}: {action}");
+        Wait(0.1);
+        return false;
     }
 
     private void Synthesize()
@@ -1355,6 +1392,7 @@ internal sealed unsafe class Crafter
                     : new AddonMaster.RecipeNote(notebook).Addon->SynthesizeButton;
                 if (notebook->IsVisible && button != null && button->AtkResNode != null && button->IsEnabled && button->AtkResNode->IsVisible())
                 {
+                    if (recipeGear != null && !ChoosePiece(job, recipeGear)) return;
                     if (CraftStartCheck.CheckSelection(job.RequireHq, AvailableIngredient != null, job.Recipe.Ingredients, reservedHq)
                         && !SelectedIngredientsFit(job))
                     {
@@ -2351,6 +2389,7 @@ internal sealed unsafe class Crafter
         if (next is not (Step.OpenRecipe or Step.Ingredients)) missionSetup = null;
         deadline = default;
         if (next is not Step.Ingredients) { attempts = 0; swaps = default; }
+        if (next is not (Step.Ingredients or Step.Synthesize)) recipeGear = null;
         if (!keepWait) waitUntil = DateTime.UtcNow;
     }
 

@@ -33,37 +33,37 @@ internal sealed class GearIngredient
         if (slot != frame.Slot || now >= until) return GearAction.Stop;
         var selected = !frame.PickerOpen && !frame.Unselected && frame.SelectionFits;
         if (phase == Phase.Confirmed)
-            return !selected || !frame.Plain && !sawManualPicker ? GearAction.Stop :
-                frame.Busy ? GearAction.Wait : GearAction.Ready;
+        {
+            if (!selected || !frame.Plain && !sawManualPicker) return GearAction.Stop;
+            return frame.Busy ? GearAction.Wait : GearAction.Ready;
+        }
 
         // Never answer a picker we found open, or switch back to automatic selection
         // after a protected piece appeared among the candidates.
-        if (phase == Phase.Start && frame.PickerOpen || phase is Phase.Start or Phase.Opening && !frame.Plain)
+        if (phase == Phase.Start && frame.PickerOpen || (phase is Phase.Start or Phase.Opening && !frame.Plain))
         {
             phase = Phase.Manual;
             until = now.AddSeconds(60);
         }
         if (Manual)
         {
-            if (frame.PickerOpen && frame.Unselected) sawManualPicker = true;
+            if (frame.Unselected && !frame.Busy) sawManualPicker = frame.PickerOpen;
             if (!selected || !sawManualPicker) return GearAction.Manual;
         }
         else if (!frame.Plain) return GearAction.Stop;
         if (frame.Busy) return GearAction.Wait;
-        if (!selected)
+        if (phase == Phase.Start && frame.Unselected)
         {
-            if (phase == Phase.Start && frame.Unselected)
-            {
-                phase = Phase.Opening;
-                return GearAction.Open;
-            }
-            if (phase == Phase.Opening && frame.PickerOpen && frame.Unselected)
-            {
-                phase = Phase.Submitted;
-                return GearAction.Select;
-            }
-            return GearAction.Wait;
+            phase = Phase.Opening;
+            return GearAction.Open;
         }
+        if (phase == Phase.Opening)
+        {
+            if (!frame.PickerOpen || !frame.Unselected) return GearAction.Wait;
+            phase = Phase.Submitted;
+            return GearAction.Select;
+        }
+        if (!selected) return GearAction.Wait;
         phase = Phase.Confirmed;
         return GearAction.Ready;
     }
