@@ -58,17 +58,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
 
     public void StartSession(int startingGil) => core.RecipeProduction.StartSession();
 
-    public void Begin(LogEntry entry, int startingGil)
-    {
-        failure = null;
-        unavailable.Clear();
-        if (RecipeOf(entry) is not { } recipe)
-        {
-            failure = L("The selected recipe is unavailable.");
-            return;
-        }
-        core.RecipeProduction.Begin(recipe);
-    }
+    public void Begin(LogEntry entry, int startingGil) => Begin([entry], startingGil, handBack: false);
 
     private RecipeInfo? RecipeOf(LogEntry entry)
         => core.Plans.Catalog?.Recipe(entry.Id) is { } recipe && recipe.ItemId == entry.ItemId && recipe.Job.ClassJobId() == entry.JobId ? recipe : null;

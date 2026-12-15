@@ -381,6 +381,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         pendingEnd = null;
         if (!queued) startedAt = Services.Objects.LocalPlayer is { } me ? (Services.ClientState.TerritoryType, me.Position) : null;
         randomCraftPlace = null;
+        logTripSeconds = null;
         core.PlaceWatch.CraftCache = null;
         placeTried = false;
         placeBetween = false;
@@ -448,7 +449,17 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
         // The crafter, the gatherer and the fisher need every frame; the checks below only twice a second.
         var working = !pausedForDuty && !knockedOut && Phase is RunPhase.Running or RunPhase.Pausing or RunPhase.Stopping;
-        if (working && Crafting) Crafter.Tick();
+        if (working && Crafting)
+        {
+            // A moved character must not start another synthesis. Let any accepted craft settle first.
+            if (logCraftPlace != null && !Crafter.Finished && !Crafter.SynthesisUnderWay && !Crafter.FinalRepairPending
+                && !Crafter.ExtractingMateria && !SafeHere())
+            {
+                HoldForCraftPlace();
+                return;
+            }
+            Crafter.Tick();
+        }
         if (working && Stage == RunStage.Vendors) Shopper.Tick();
         if (working && Stage == RunStage.Retainers) Retainers.Tick();
         if (working && Stage == RunStage.TurnIn) TurnIn.Tick();

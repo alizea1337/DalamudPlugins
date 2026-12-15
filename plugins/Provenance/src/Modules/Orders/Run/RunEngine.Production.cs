@@ -221,15 +221,27 @@ internal sealed partial class RunEngine
             stoppingWithRod = false;
             guard = new RecipeProductionGuard();
             batch = isBatch;
-            run.HandBackForWindows = handBack;
             run.WindowHandBack = null;
             leftOut.Clear();
             kept = [];
             failedFor = [];
             ShortAfterCraft = [];
-            if (core.Activities.Current == owner && owner.Working) return true;
-            Failure = L("The expedition is no longer running.");
-            return false;
+            if (core.Activities.Current != owner || !owner.Working)
+            {
+                Failure = L("The expedition is no longer running.");
+                return false;
+            }
+            // Only the crafting log uses batch production. Keep that group together during closed windows.
+            run.logCraftPlace = LogCraftPlace.ForBatch(isBatch, core.Config.Places.List,
+                () => PlaceChooser.SavedWaitPlace(core, run.placesFailed));
+            run.HandBackForWindows = handBack && run.logCraftPlace == null;
+            if (run.logCraftPlace != null && run.LogDestination == null)
+            {
+                NeedsReview = true;
+                Failure = CheckCraftPlace;
+                return false;
+            }
+            return true;
         }
 
         private void Start()

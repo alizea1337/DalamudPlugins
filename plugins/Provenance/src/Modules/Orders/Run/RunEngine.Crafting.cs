@@ -68,7 +68,7 @@ internal sealed partial class RunEngine
         {
             placeTried = true;
             var (at, place) = CraftingPlace();
-            if (at == CraftAt.Place && place != null && Home.BeginSpot(place, p => p.CraftHere))
+            if (at == CraftAt.Place && place != null && Home.BeginSpot(place, p => p.CraftHere, insideIsEnough: logCraftPlace == null))
             {
                 Stage = RunStage.ToPlace;
                 toPlace = place;
@@ -89,6 +89,7 @@ internal sealed partial class RunEngine
         }
         if (hosted && CraftingLeft() && !SafeHere())
         {
+            if (logCraftPlace != null) { HoldForCraftPlace(); return; }
             Stop(L("Could not reach a safe crafting place."), problem: true, now: true);
             return;
         }
@@ -126,6 +127,11 @@ internal sealed partial class RunEngine
         Detail = Home.Status;
         if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? L("Stopped."), pendingStopProblem, now: true); return; }
         if (!Home.Finished) return;
+        if (logCraftPlace != null && (Home.Dropped || Home.Failure != null || !SafeHere()))
+        {
+            HoldForCraftPlace(Home.Failure);
+            return;
+        }
         if (Home.Dropped)
         {
             // Removed or unticked on the Places page on the way: the rules choose again.
@@ -157,13 +163,14 @@ internal sealed partial class RunEngine
     /// </summary>
     private void ResumeTripToPlace()
     {
+        if (logCraftPlace != null && LogDestination == null) { HoldForCraftPlace(); return; }
         if (toPlace == null || !PlaceChooser.StillWanted(core, toPlace, p => p.CraftHere))
         {
             placeTried = false;
             StartCrafting();
             return;
         }
-        if (!Home.BeginSpot(toPlace, p => p.CraftHere)) StartCrafting();
+        if (!Home.BeginSpot(toPlace, p => p.CraftHere, insideIsEnough: logCraftPlace == null)) StartCrafting();
     }
 
     private void TickCrafting()

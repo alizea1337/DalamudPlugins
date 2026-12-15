@@ -549,8 +549,22 @@ timers pause during a stun, and so do the short waits while searching.
 The Crafting Log plans up to ten missing recipes together and counts each as soon as the game records it.
 It groups recipes that need the same materials or different items from the same gathering point. Among equally
 convenient points, it prefers the one with more items still needed. Limited gathering attempts can mean a return
-visit. The batch takes account of free bag slots and the gil limit in Security. While a timed node is closed,
-Logbook can work on other recipes.
+visit. The log explains when bag space or the gil limit in Security calls for a smaller batch.
+
+### Where does the Crafting Log craft?
+
+Tick *Craft here* on the Places page. Logbook picks one reachable place for the batch, including all its
+parts and finished items. If the trip fails or the place changes, Logbook pauses. Check the place and
+resume to have it check your progress and bags again. *Go here when a run ends* is a separate setting.
+
+While a timed node is closed, Logbook can craft ready recipes from the group at that place if crafting
+while waiting is on and there is time for the return trip. Otherwise it gathers what it can or waits.
+With no *Craft here* place selected, the usual travel rules apply and Logbook can work on other groups
+while it waits.
+
+If a recipe needs a particular piece of equipment, check the ingredient marked *Unselected*. When
+Provenance asks, choose the piece you want to use in the game's crafting log within one minute.
+Check the quality before confirming. The craft waits for the game to register the choice.
 
 The Crafting Log counts shared ingredients once across the batch. If two recipes need five ore between them
 and you have two, it gathers three more. Move saddlebag items into your bags first. With *Retainers* on,

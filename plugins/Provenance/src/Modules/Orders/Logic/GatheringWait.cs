@@ -15,7 +15,8 @@ internal sealed class GatheringWait
     private DateTimeOffset retryAt;
     public string Status { get; private set; } = "";
 
-    public WaitAction Next(GatherDecision decision, bool work, bool travelling, DateTimeOffset now, TimeSpan lead, bool hosted)
+    public WaitAction Next(GatherDecision decision, bool work, bool travelling, DateTimeOffset now, TimeSpan lead, bool hosted,
+        double? requiredTripSeconds = null)
     {
         // The order has already secured the handover. Open nodes can wait until the batch finishes.
         if (decision.Mode == GatherMode.CraftForSpace)
@@ -33,6 +34,11 @@ internal sealed class GatheringWait
         }
         if (travelling) return WaitAction.ContinueTrip;
         var beforeDeparture = decision.NextWindow - lead;
+        if (requiredTripSeconds is { } trip && (beforeDeparture is not { } gap || gap < SavedPlaceTrip || gap.TotalSeconds <= 2 * trip))
+        {
+            Status = L("Waiting for the next gathering window. There isn't time to get to the saved crafting place and back.");
+            return WaitAction.Stand;
+        }
         if (beforeDeparture < RoundTrip)
         {
             Status = L("The wait is too short to go somewhere safe and return before departure.");

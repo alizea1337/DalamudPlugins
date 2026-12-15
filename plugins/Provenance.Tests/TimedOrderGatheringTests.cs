@@ -433,6 +433,51 @@ public class TimedOrderGatheringTests
     }
 
     [Fact]
+    public void Only_the_crafting_log_with_a_crafting_place_pins_a_destination()
+    {
+        var house = new SavedPlace { Id = 2, Kind = PlaceKind.House, CraftHere = true, HasPoint = true, X = 30 };
+        var inn = new SavedPlace { Id = 3, Kind = PlaceKind.InnRoom, AfterRun = true };
+        Assert.Null(LogCraftPlace.ForBatch(false, [house], () => throw new InvalidOperationException()));
+        Assert.Null(LogCraftPlace.ForBatch(true, [inn], () => throw new InvalidOperationException()));
+        var unavailable = LogCraftPlace.ForBatch(true, [house], () => null);
+        Assert.NotNull(unavailable);
+        Assert.Null(unavailable.Current([house]));
+
+        var required = LogCraftPlace.ForBatch(true, [house, inn], () => house);
+        Assert.NotNull(required);
+        Assert.Same(house, required.Current([house, inn]));
+        inn.CraftHere = true;
+        Assert.Null(required.Current([inn]));
+        house.CraftHere = false;
+        Assert.Null(required.Current([house, inn]));
+        house.CraftHere = true;
+        house.X += 20;
+        Assert.Null(required.Current([house, inn]));
+    }
+
+    [Fact]
+    public void The_logbook_only_leaves_for_the_saved_place_when_the_round_trip_fits()
+    {
+        var lead = TimeSpan.FromMinutes(2);
+        var wait = new GatheringWait();
+        WaitAction Plan(int minutes, bool hosted = true, double? requiredTripSeconds = null, bool busy = false)
+            => wait.Next(new(GatherMode.CraftMeanwhile, TimeSpan.FromMinutes(minutes)), busy, false,
+                DateTimeOffset.UnixEpoch, lead, hosted, requiredTripSeconds);
+
+        foreach (var hosted in new[] { false, true })
+        {
+            Assert.Equal(WaitAction.Stand, Plan(5, hosted));
+            Assert.Equal(WaitAction.LocalCrystal, Plan(9, hosted));
+            Assert.Equal(WaitAction.ChoosePlace, Plan(12, hosted));
+        }
+        Assert.Equal(WaitAction.Stand, Plan(5, requiredTripSeconds: 30));
+        Assert.Equal(WaitAction.Stand, Plan(9, requiredTripSeconds: 30));
+        Assert.Equal(WaitAction.ChoosePlace, Plan(12, requiredTripSeconds: 30));
+        Assert.Equal(WaitAction.Stand, Plan(12, requiredTripSeconds: 310));
+        Assert.Equal(WaitAction.Gather, Plan(12, requiredTripSeconds: 30, busy: true));
+    }
+
+    [Fact]
     public void Hosted_run_can_travel_to_craft_until_the_recipe_or_the_wait_ends()
     {
         var wait = new GatheringWait();
