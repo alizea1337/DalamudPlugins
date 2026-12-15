@@ -47,8 +47,38 @@ internal static unsafe class LeveGame
         return false;
     }
 
-    /// <summary>The journal could be read (the quest manager is there).</summary>
-    public static bool JournalReady => QuestManager.Instance() != null;
+    /// <summary>
+    /// The journal's leve list has loaded: the quest manager is there, the character is logged in, and its count of
+    /// accepted leves is a sane number that agrees with the entries it lists (a list not filled yet reads as empty).
+    /// </summary>
+    public static bool JournalReady
+    {
+        get
+        {
+            var quests = QuestManager.Instance();
+            if (quests == null || !Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded) return false;
+            var listed = 0;
+            foreach (ref var work in quests->LeveQuests)
+                if (work.LeveId != 0) listed++;
+            return quests->NumAcceptedLeveQuests is >= 0 and <= 16 && quests->NumAcceptedLeveQuests == listed;
+        }
+    }
+
+    /// <summary>The four main bags are loaded (otherwise their counts are unknown, never "gone").</summary>
+    public static bool BagsLoaded
+    {
+        get
+        {
+            var inventory = InventoryManager.Instance();
+            if (inventory == null) return false;
+            foreach (var type in Bags)
+            {
+                var container = inventory->GetInventoryContainer(type);
+                if (container == null || !container->IsLoaded) return false;
+            }
+            return true;
+        }
+    }
 
     public static int Allowances => QuestManager.Instance() is var q && q != null ? q->NumLeveAllowances : -1;
 
@@ -58,9 +88,9 @@ internal static unsafe class LeveGame
         return inventory == null ? -1 : inventory->GetInventoryItemCount(1);
     }
 
-    /// <summary>Copies of each item in the main bags, both qualities.</summary>
-    public static Dictionary<uint, int> Counts(IEnumerable<uint> items)
-        => items.Distinct().ToDictionary(i => i, i => GameState.BagCount(i, false) + GameState.BagCount(i, true));
+    /// <summary>Copies of each item in the main bags, both qualities; null while a bag isn't loaded.</summary>
+    public static Dictionary<uint, int>? Counts(IEnumerable<uint> items)
+        => BagsLoaded ? items.Distinct().ToDictionary(i => i, i => GameState.BagCount(i, false) + GameState.BagCount(i, true)) : null;
 
     /// <summary>
     /// The main bags' stacks of these items, keyed so they can be found again (bag × 1000 + slot), each marked protected

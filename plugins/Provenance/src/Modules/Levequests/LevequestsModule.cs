@@ -65,6 +65,9 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
         return levesByName?.GetValueOrDefault(LeveAcceptCheck.Plain(name)) ?? (IReadOnlyList<uint>)Array.Empty<uint>();
     }
 
+    /// <summary>When the current character came in (or the plugin started watching): the journal settles after it.</summary>
+    public DateTime CharacterSince { get; private set; } = DateTime.UtcNow;
+
     /// <summary>The leve the page has picked to start (0: none), and the start check of it, read with the snapshot.</summary>
     public uint Picked { get; set; }
 
@@ -104,6 +107,7 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
         if (character != who)
         {
             character = who;
+            CharacterSince = DateTime.UtcNow;
             Snapshot = null;
             Pickable = Array.Empty<LeveEntry>();
             Picked = 0;

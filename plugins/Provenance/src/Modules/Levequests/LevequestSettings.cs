@@ -21,6 +21,9 @@ public sealed class LevequestSettings
     /// <summary>Experimental: a leve may be put off at the counter. Off until a report shows it working.</summary>
     public bool Defer { get; set; }
 
+    /// <summary>A normal-quality slot may take high-quality items when normal ones run short. Off: normal quality only.</summary>
+    public bool HqForNormalSlots { get; set; }
+
     /// <summary>Experimental: further sets of a leve may be declined. Off until a report shows it working.</summary>
     public bool DeclineFurtherSets { get; set; }
 }

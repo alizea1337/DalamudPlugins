@@ -137,7 +137,14 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         var check = module.PickedCheckFor == info.Id ? module.PickedCheck : null;
         ImGui.Dummy(new Vector2(0, 4 * s));
         if (check == null) Ui.Wrapped(L("Reading your bags…"), Palette.TextMuted);
-        else if (check.CanStart) Line(FontAwesomeIcon.CheckCircle, Palette.Good, L("Your bags hold everything it asks for."));
+        else if (check.CanStart)
+        {
+            Line(FontAwesomeIcon.CheckCircle, Palette.Good, L("Your bags hold everything it asks for."));
+            if (check.HighQualityUsed > 0)
+                Line(FontAwesomeIcon.InfoCircle, Palette.Warn, check.HighQualityUsed == 1
+                    ? L("1 high-quality item will be handed in where normal quality would do.")
+                    : L($"{check.HighQualityUsed} high-quality items will be handed in where normal quality would do."));
+        }
         else if (check.Missing.Count > 0)
         {
             Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Your bags are short of these (protected items and items held for other activities don't count):"));
@@ -356,6 +363,10 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
             var limit = Settings.RunLimit;
             if (Ui.Stepper("##leverunlimit", ref limit, 1, MaxAllowances)) { Settings.RunLimit = limit; Config.Save(); }
         }
+        ImGui.Dummy(new Vector2(0, 2 * s));
+        var hq = Settings.HqForNormalSlots;
+        if (Ui.Checkbox(L("Hand in high quality when normal runs short"), ref hq, L("Off: only normal-quality items go where a leve doesn't ask for high quality.")))
+        { Settings.HqForNormalSlots = hq; Config.Save(); }
         ImGui.Dummy(new Vector2(0, 6 * s));
         using (Ui.F.Strong.Push()) Ui.Text(L("Not tried in the game yet"));
         Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Leave these off unless you are testing them and can send a bug report."));
