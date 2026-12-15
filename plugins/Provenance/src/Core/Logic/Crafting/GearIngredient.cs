@@ -61,13 +61,15 @@ internal sealed class GearIngredient
     private DateTime until;
     private DateTime responseDue;
     private DateTime? cancelledAt;
+    private bool plainHandoff;
     private bool sawManualPicker;
     private bool? previousHq;
     public bool Manual => phase == Phase.Manual;
+    public bool Started => copies != null;
     public GearNotice Notice { get; private set; }
-    public void IngredientClicked(DateTime now)
+    public void ExtendInputDeadline(DateTime now)
     {
-        // Only a bounded ingredient click grants more time. Polling a busy scene does not.
+        // Confirmation and bounded ingredient clicks grant time. Polling a busy scene does not.
         if (phase == Phase.Confirmed && now + InputWait > until) until = now + InputWait;
     }
 
@@ -143,6 +145,7 @@ internal sealed class GearIngredient
         if (noResponse || phase == Phase.Start && (frame.PickerOpen || !frame.Plain) ||
             phase == Phase.Opening && (!frame.Unselected || !frame.Plain))
         {
+            plainHandoff = noResponse && !frame.PickerOpen && frame.Unselected && frame.Plain;
             phase = Phase.Manual;
             until = now + PlayerWait;
         }
@@ -156,7 +159,7 @@ internal sealed class GearIngredient
         {
             phase = Phase.Confirmed;
             confirmedHq = frame.HighQuality;
-            IngredientClicked(now);
+            ExtendInputDeadline(now);
             return frame.Busy ? GearAction.Wait : GearAction.Ready;
         }
         if (frame.Busy) return GearAction.Wait;
@@ -178,6 +181,11 @@ internal sealed class GearIngredient
 
     private GearAction? ManualChoice(GearFrame frame, bool selected, DateTime now)
     {
+        if (!frame.Unselected) cancelledAt = null;
+        // A client update may leave us unable to recognise the picker. In that case the
+        // player can still fill an empty row by hand if every candidate remains safe.
+        if (frame.PickerOpen || !frame.Plain) plainHandoff = false;
+        if (plainHandoff && selected && !frame.HighQuality) return null;
         if (frame.PickerOpen && frame.PickerReady && !sawManualPicker)
         {
             sawManualPicker = true;

@@ -247,9 +247,10 @@ internal sealed partial class CompanyPreparation
 
     private int SpareIngredient(uint id, bool hq)
     {
-        var actual = GameState.BagCount(id, hq);
         if (!reserved.TryGetValue(id, out var amount))
-            return CompanyOfficer.IsEquipment(id) ? Math.Min(actual, CompanyOfficer.Stock(id).Ingredients(hq)) : actual;
+            // Stock scans the actual slots, including a piece temporarily locked by the recipe picker.
+            return CompanyOfficer.IsEquipment(id) ? CompanyOfficer.Stock(id).Ingredients(hq) : GameState.BagCount(id, hq);
+        var actual = GameState.BagCount(id, hq);
         var stock = CompanyOfficer.Stock(id);
         // The recipe window chooses by quality, so it cannot distinguish a protected copy of the same quality.
         if (actual > (hq ? stock.HighQuality : stock.NormalQuality)) return 0;

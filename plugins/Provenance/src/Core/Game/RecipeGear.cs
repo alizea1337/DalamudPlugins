@@ -28,8 +28,9 @@ internal sealed unsafe class RecipeGear
     public readonly uint ItemId;
     public GearStock Stock { get; private set; }
     public bool Manual => choice.Manual;
+    public bool Started => choice.Started;
     public GearNotice Notice => choice.Notice;
-    public void IngredientClicked() => choice.IngredientClicked(DateTime.UtcNow);
+    public void IngredientClicked() => choice.ExtendInputDeadline(DateTime.UtcNow);
     public bool PrepareAgain(bool closedLog) => choice.PrepareAgain(closedLog);
 
     private RecipeGear(uint recipe, int index, Item item)
@@ -77,7 +78,12 @@ internal sealed unsafe class RecipeGear
             PickerReady = picker != null && picker->IsVisible && GenericHelpers.IsAddonReady(picker),
             Busy = Scene.Busy,
         };
+        var wasManual = choice.Manual;
         var action = choice.Next(frame, DateTime.UtcNow);
+        if (action == GearAction.Manual && !wasManual || action == GearAction.Stop)
+            DebugLog.Write("crafter", $"equipment row {Index} recipe {recipeId}: picker open {frame.PickerOpen}, ready {frame.PickerReady}, "
+                + $"unselected {frame.Unselected}, selected NQ/HQ {ingredient.NQCount}/{ingredient.HQCount}, "
+                + $"available {available.Nq}/{available.Hq}, other storage clear {frame.OtherStorageClear}");
         if (action == GearAction.Open)
             Callback.Fire(notebook, false, OpenPicker, Index, (int)ItemId, 0);
         else if (action == GearAction.Select)

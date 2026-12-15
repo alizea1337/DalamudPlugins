@@ -66,6 +66,43 @@ public class GearIngredientTests
     }
 
     [Fact]
+    public void Reopening_a_recipe_inside_the_same_window_cannot_transfer_consent_to_a_duplicate()
+    {
+        var choice = new GearIngredient();
+        var manual = Start with { NqAllowed = false, Copies = [Start.Copies[0], Start.Copies[0] with { Slot = 10 }] };
+        var selected = manual with { Unselected = false };
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
+        Assert.Equal(GearAction.Ready, choice.Next(selected, Now));
+        Assert.True(choice.PrepareAgain(false));
+        Assert.True(choice.PrepareAgain(true)); // Explicitly opening the original recipe can reuse the same notebook id.
+        Assert.Equal(GearAction.Manual, choice.Next(selected, Now.AddSeconds(1)));
+        Assert.Equal(GearNotice.ClearFirst, choice.Notice);
+    }
+
+    [Fact]
+    public void A_late_row_update_asks_for_a_fresh_choice_instead_of_reporting_cancellation()
+    {
+        var choice = new GearIngredient();
+        var manual = Start with { NqAllowed = false };
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(manual, Now.AddSeconds(1)));
+        var selected = manual with { Unselected = false };
+        Assert.Equal(GearAction.Manual, choice.Next(selected, Now.AddSeconds(1.2)));
+        Assert.Equal(GearAction.Manual, choice.Next(selected, Now.AddSeconds(4)));
+        Assert.Equal(GearNotice.ClearFirst, choice.Notice);
+    }
+
+    [Fact]
+    public void A_changing_ingredient_plan_cannot_restart_the_solver_indefinitely()
+    {
+        Assert.Equal(CraftStart.Solve, CraftStartCheck.IngredientPlan([0], [1], 0));
+        Assert.Equal(CraftStart.Solve, CraftStartCheck.IngredientPlan([1], [0], 1));
+        Assert.Equal(CraftStart.Stop, CraftStartCheck.IngredientPlan([0], [1], 2));
+        Assert.Equal(CraftStart.Click, CraftStartCheck.IngredientPlan([1], [1], 2));
+        Assert.Equal(CraftStart.Click, CraftStartCheck.IngredientPlan(null, null, 2));
+    }
+
+    [Fact]
     public void Vintage_scale_mail_needs_a_specific_piece_even_when_the_quantity_is_full()
     {
         Assert.Equal(IngredientPick.Ready, CraftStartCheck.Pick(1, (1, 0), (1, 0), false));
@@ -128,12 +165,25 @@ public class GearIngredientTests
     }
 
     [Fact]
-    public void A_submitted_choice_must_be_confirmed_within_the_original_deadline()
+    public void A_first_poll_after_submission_at_the_original_deadline_stops()
     {
         var choice = new GearIngredient();
         Assert.Equal(GearAction.Open, choice.Next(Start, Now));
         Assert.Equal(GearAction.Select, choice.Next(Start with { PickerId = 51 }, Now));
         Assert.Equal(GearAction.Stop, choice.Next(Start, Now.AddSeconds(15)));
+    }
+
+    [Fact]
+    public void A_stalled_submission_hands_off_once_and_does_not_extend_the_player_deadline()
+    {
+        var choice = new GearIngredient();
+        var picker = Start with { PickerId = 51 };
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.Equal(GearAction.Select, choice.Next(picker, Now.AddSeconds(1)));
+        Assert.Equal(GearAction.Wait, choice.Next(picker, Now.AddSeconds(5)));
+        Assert.Equal(GearAction.Manual, choice.Next(picker, Now.AddSeconds(6)));
+        Assert.Equal(GearAction.Manual, choice.Next(picker, Now.AddSeconds(20)));
+        Assert.Equal(GearAction.Stop, choice.Next(picker, Now.AddSeconds(66)));
     }
 
     [Fact]
@@ -201,7 +251,7 @@ public class GearIngredientTests
         var choice = new GearIngredient();
         var selected = Start with { Unselected = false };
         Assert.Equal(GearAction.Ready, choice.Next(selected, Now));
-        choice.IngredientClicked(Now.AddSeconds(25));
+        choice.ExtendInputDeadline(Now.AddSeconds(25));
         Assert.Equal(GearAction.Ready, choice.Next(selected, Now.AddSeconds(35)));
         Assert.Equal(GearAction.Wait, choice.Next(selected with { Busy = true }, Now.AddSeconds(40)));
         Assert.Equal(GearAction.Stop, choice.Next(selected with { Busy = true }, Now.AddSeconds(56)));
@@ -216,6 +266,18 @@ public class GearIngredientTests
         Assert.Equal(GearAction.Manual, choice.Next(Start, Now.AddSeconds(6)));
         Assert.Equal(GearAction.Manual, choice.Next(Start with { PickerId = 51 }, Now.AddSeconds(7)));
         Assert.Equal(GearAction.Ready, choice.Next(Start with { Unselected = false }, Now.AddSeconds(8)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void When_the_picker_is_unrecognised_only_an_unchanged_plain_row_can_be_completed_by_hand(bool clear)
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(Start, Now.AddSeconds(6)));
+        var selected = Start with { Unselected = false, OtherStorageClear = clear };
+        Assert.Equal(clear ? GearAction.Ready : GearAction.Manual, choice.Next(selected, Now.AddSeconds(7)));
     }
 
     [Fact]

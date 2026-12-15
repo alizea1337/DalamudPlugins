@@ -495,11 +495,17 @@ internal sealed unsafe class Crafter
                 return;
             }
             FlushQualityNote();
-            if (step == Step.Ingredients && Current is { Cosmic: false }) recipeGear ??= RecipeGear.For(Current.Recipe);
-            if (recipeGear != null && result == null && !recipeGear.Refresh())
+            // Both the solver and the recipe window need the physical stock, even while the log locks an item.
+            var needsStock = step == Step.Ingredients || step == Step.Solve && solving == null ||
+                             step == Step.Consumables && serving == null || step == Step.Synthesize && result == null && deadline == default;
+            if (needsStock && Current is { Cosmic: false })
             {
-                Fail(L("Couldn't check your bags before crafting. Check your inventory and try again."));
-                return;
+                recipeGear ??= RecipeGear.For(Current.Recipe);
+                if (recipeGear != null && !recipeGear.Refresh())
+                {
+                    Fail(L("Couldn't check your bags before crafting. Check your inventory and try again."));
+                    return;
+                }
             }
             // The previous craft can use up the last available ingredients. Defer the rest
             // before spending food or planning a rotation for an item we cannot make yet.
@@ -1060,6 +1066,8 @@ internal sealed unsafe class Crafter
         Status = L("Opening the recipe");
         var agent = AgentRecipeNote.Instance();
         if (Scene.Busy || agent == null) return;
+        // Opening a different recipe can reuse the same notebook id.
+        recipeGear?.PrepareAgain(closedLog: true);
         agent->OpenRecipeByRecipeId(id);
         TrackSetup(id);
         Wait(1);
@@ -1208,7 +1216,7 @@ internal sealed unsafe class Crafter
         if (Current!.Cosmic) { CosmicIngredients(); return; }
         if (!Ready("RecipeNote") || SelectedRecipe() != Current.Recipe.RecipeId)
         {
-            if (recipeGear != null) Fail(L("The selected recipe changed before synthesis."));
+            if (recipeGear is { Started: true }) Fail(L("The selected recipe changed before synthesis."));
             else Go(Step.OpenRecipe);
             return;
         }
@@ -1236,8 +1244,11 @@ internal sealed unsafe class Crafter
 
         // Fewer HQ ingredients at hand than the rotation was worked out for (the last ones went into the previous
         // craft): work it out again for what goes in now.
-        if (HqIngredients(Current) is { } hqNow && (macroHq == null || !hqNow.SequenceEqual(macroHq)))
+        var plan = CraftStartCheck.IngredientPlan(macroHq, HqIngredients(Current), recipeGear == null ? 0 : preClickReplans);
+        if (plan == CraftStart.Stop) { Fail(L("The selected ingredients keep changing. Check the recipe before starting again.")); return; }
+        if (plan == CraftStart.Solve)
         {
+            if (recipeGear != null) preClickReplans++;
             macro.Clear();
             Go(Step.Solve);
             return;
