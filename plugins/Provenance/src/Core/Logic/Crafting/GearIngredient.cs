@@ -5,7 +5,7 @@ namespace Provenance.Core.Logic.Crafting;
 
 internal readonly record struct GearSlot(uint Recipe, int Index, uint Item, ushort Notebook);
 internal readonly record struct GearFrame(GearSlot Slot, bool Unselected, bool SelectionFits, bool NqAllowed, ushort PickerId, bool Busy,
-    GearCopy[] Copies, bool HighQuality = false)
+    GearCopy[] Copies, bool HighQuality = false, bool PickerReady = true)
 {
     public bool PickerOpen => PickerId != 0;
     // The first row is safe only when every possibility is interchangeable. Never infer the game's ordering.
@@ -78,7 +78,7 @@ internal sealed class GearIngredient
         }
         if (Manual)
         {
-            if (frame.PickerOpen && !frame.Busy && !sawManualPicker)
+            if (frame.PickerOpen && frame.PickerReady && !sawManualPicker)
             {
                 sawManualPicker = true;
                 previousHq = frame.Unselected ? null : frame.HighQuality;
@@ -93,7 +93,8 @@ internal sealed class GearIngredient
         {
             phase = Phase.Confirmed;
             confirmedHq = frame.HighQuality;
-            until = now.AddSeconds(30);
+            var finishBy = now.AddSeconds(30);
+            if (finishBy > until) until = finishBy;
             return frame.Busy ? GearAction.Wait : GearAction.Ready;
         }
         if (frame.Busy) return GearAction.Wait;
@@ -104,7 +105,7 @@ internal sealed class GearIngredient
         }
         if (phase == Phase.Opening)
         {
-            if (!frame.PickerOpen || !frame.Unselected) return GearAction.Wait;
+            if (!frame.PickerOpen || !frame.PickerReady || !frame.Unselected) return GearAction.Wait;
             phase = Phase.Submitted;
             return GearAction.Select;
         }

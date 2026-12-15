@@ -66,9 +66,10 @@ internal sealed unsafe class RecipeGear
         // The game can lock the displayed pieces. The same copies must still be in the bags,
         // and the selected quantity must fit the unreserved stock again before synthesis.
         var nqAllowed = available.Hq == 0 && (available.Nq > 0 || picker != null);
-        var busy = Scene.Busy || picker != null && (!picker->IsVisible || !GenericHelpers.IsAddonReady(picker));
-        var frame = new GearFrame(slot, row.QuantityUnselectedText->IsVisible(), fits, nqAllowed, picker == null ? (ushort)0 : picker->Id, busy,
-            copies.ToArray(), ingredient.HQCount == 1);
+        var pickerId = picker == null ? (ushort)0 : picker->Id;
+        var pickerReady = picker != null && picker->IsVisible && GenericHelpers.IsAddonReady(picker);
+        var frame = new GearFrame(slot, row.QuantityUnselectedText->IsVisible(), fits, nqAllowed, pickerId, Scene.Busy,
+            copies.ToArray(), ingredient.HQCount == 1, pickerReady);
         var action = choice.Next(frame, DateTime.UtcNow);
         if (action == GearAction.Open)
             Callback.Fire(notebook, false, OpenPicker, Index, (int)ItemId, 0);

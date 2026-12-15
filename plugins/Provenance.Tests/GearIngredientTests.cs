@@ -131,6 +131,33 @@ public class GearIngredientTests
         Assert.Equal(GearAction.Stop, choice.Next(Start with { PickerId = (ushort)replacement }, Now));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_manual_choice_can_be_observed_during_a_scene_but_the_worker_does_not_click(bool busyWhenOpened)
+    {
+        var choice = new GearIngredient();
+        var manual = Start with { NqAllowed = false };
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { Busy = busyWhenOpened, PickerId = 51 }, Now));
+        var chosen = manual with { Unselected = false };
+        Assert.Equal(GearAction.Wait, choice.Next(chosen with { Busy = true }, Now.AddSeconds(1)));
+        Assert.Equal(GearAction.Ready, choice.Next(chosen, Now.AddSeconds(32)));
+        Assert.Equal(GearAction.Stop, choice.Next(chosen, Now.AddSeconds(60)));
+    }
+
+    [Fact]
+    public void A_hidden_or_loading_picker_is_neither_clicked_nor_proof_of_a_manual_choice()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        var loading = Start with { PickerId = 51, PickerReady = false };
+        Assert.Equal(GearAction.Wait, choice.Next(loading, Now));
+        Assert.Equal(GearAction.Select, choice.Next(loading with { PickerReady = true }, Now));
+        var manual = new GearIngredient();
+        Assert.Equal(GearAction.Manual, manual.Next(loading with { NqAllowed = false }, Now));
+        Assert.Equal(GearAction.Manual, manual.Next(Start with { NqAllowed = false, Unselected = false }, Now));
+    }
+
     [Fact]
     public void Never_answer_a_pre_existing_picker_or_one_after_the_recipe_or_window_changed()
     {
