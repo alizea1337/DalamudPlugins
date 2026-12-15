@@ -16,13 +16,14 @@ internal sealed record JournalEntry(JournalLeve Leve, string Name);
 
 /// <summary>
 /// What the game showed about leves at one reading: the allowances and their next refresh, the journal's leves, where
-/// each counter's unlock stands, the levels of the crafting classes and Fisher, and the band list of the page's class.
-/// Immutable: the page draws it on its own thread.
+/// each counter's unlock stands, the levels of the crafting classes and Fisher, and the band list of the page's class
+/// (only while the page is shown; empty otherwise). Immutable: the page draws it on its own thread.
 /// </summary>
 internal sealed record LeveSnapshot(ulong Character, int Allowances, DateTimeOffset NextRefresh, IReadOnlyList<JournalEntry> Journal,
     IReadOnlyDictionary<uint, CounterStatus> Counters, IReadOnlyDictionary<uint, int> Levels, uint Job, IReadOnlyList<BandRow> Bands)
 {
-    public bool CounterOpen(uint counter) => Counters.TryGetValue(counter, out var status) && status.State == UnlockState.Open;
+    /// <summary>A counter not in the list (its place isn't a known levemete's) can't be told.</summary>
+    public CounterAccess Access(uint counter) => Counters.TryGetValue(counter, out var status) ? LeveUnlocks.Access(status.State) : CounterAccess.Unknown;
 }
 
 /// <summary>Reads the leve state from the game. Framework thread only; read-only.</summary>
@@ -31,7 +32,8 @@ internal static unsafe class LeveReader
     /// <summary>The classes that take delivery leves: the eight crafting classes and Fisher.</summary>
     public static readonly uint[] Jobs = [.. ClassJobs.Crafters, 18];
 
-    public static LeveSnapshot? Read(ulong character, LeveCatalogue catalogue, uint job)
+    /// <param name="bands">Build the band list of <paramref name="job"/> (the page is shown).</param>
+    public static LeveSnapshot? Read(ulong character, LeveCatalogue catalogue, uint job, bool bands)
     {
         var quests = QuestManager.Instance();
         var player = PlayerState.Instance();
@@ -63,22 +65,38 @@ internal static unsafe class LeveReader
 
         var levels = Jobs.ToDictionary(j => j, GameState.JobLevel);
         var level = levels.GetValueOrDefault(job);
-        var books = new Dictionary<uint, bool>();
-        var bands = LeveBandSummary.For(job, level, catalogue.Listings,
-            c => counters.TryGetValue(c, out var s) && s.State == UnlockState.Open,
-            leve => Recipe(catalogue.Leve(leve.Id), books, player),
-            leve => leve.Slots.GroupBy(s => s.ItemId).All(g => GameState.BagCount(g.Key) >= g.Sum(s => s.Count)));
+        var rows = new List<BandRow>();
+        if (bands)
+        {
+            var books = new Dictionary<uint, bool>();
+            var held = new Dictionary<uint, int>();
+            rows = LeveBandSummary.For(job, level, catalogue.Listings,
+                c => counters.TryGetValue(c, out var s) ? LeveUnlocks.Access(s.State) : CounterAccess.Unknown,
+                leve => Recipe(catalogue.Leve(leve.Id), books),
+                leve => leve.Slots.GroupBy(s => s.ItemId).All(g => Held(held, g.Key) >= g.Sum(s => s.Count)));
+        }
 
         var refresh = DateTimeOffset.FromUnixTimeSeconds(QuestManager.GetNextLeveAllowancesUnixTimestamp());
-        return new LeveSnapshot(character, quests->NumLeveAllowances, refresh, journal, counters, levels, job, bands);
+        return new LeveSnapshot(character, quests->NumLeveAllowances, refresh, journal, counters, levels, job, rows);
     }
 
-    private static RecipeState Recipe(LeveEntry? entry, Dictionary<uint, bool> books, PlayerState* player)
+    /// <summary>Whether the class has the leve's recipes and their book; <paramref name="books"/> keeps what one reading learned.</summary>
+    public static RecipeState Recipe(LeveEntry? entry, Dictionary<uint, bool> books)
     {
         if (entry is not { Craftable: true }) return RecipeState.NoRecipe;
         if (entry.Book == 0) return RecipeState.Ready;
-        if (!books.TryGetValue(entry.Book, out var known)) books[entry.Book] = known = player->IsSecretRecipeBookUnlocked(entry.Book);
+        if (!books.TryGetValue(entry.Book, out var known))
+        {
+            var player = PlayerState.Instance();
+            books[entry.Book] = known = player != null && player->IsSecretRecipeBookUnlocked(entry.Book);
+        }
         return known ? RecipeState.Ready : RecipeState.NeedsBook;
+    }
+
+    private static int Held(Dictionary<uint, int> held, uint item)
+    {
+        if (!held.TryGetValue(item, out var count)) held[item] = count = GameState.BagCount(item);
+        return count;
     }
 
     private static bool Complete(uint quest) => quest > 65536 && QuestManager.IsQuestComplete((ushort)(quest - 65536));

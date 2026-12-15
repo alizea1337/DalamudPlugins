@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Character;
@@ -105,11 +106,27 @@ public sealed class LevequestPageLogicTests
         });
 
     [Fact]
-    public void Any_one_starter_route_opens_the_starter_counters()
+    public void A_counters_own_starter_route_opens_it()
+        => Assert.Equal(UnlockState.Open, Status(Gridania, [Bentbranch]).State);
+
+    [Fact]
+    public void Another_citys_starter_route_probably_opens_a_starter_counter_unconfirmed()
     {
+        // Unconfirmed: the sheets tie Gridania's counters to Leves of Bentbranch alone; the research says any one starter
+        // route does. Shown as "probably open" until a report confirms it.
         var status = Status(Gridania, [Swiftperch]);
 
-        Assert.Equal(UnlockState.Open, status.State);
+        Assert.Equal(UnlockState.ProbablyOpen, status.State);
+        Assert.Equal(CounterAccess.ProbablyOpen, LeveUnlocks.Access(status.State));
+    }
+
+    [Fact]
+    public void A_counter_without_a_known_unlock_quest_is_unknown_not_open()
+    {
+        var status = Status(new CounterUnlock(39, [], BattleTrial: false), [Bentbranch]);
+
+        Assert.Equal(UnlockState.Unknown, status.State);
+        Assert.Equal(CounterAccess.Unknown, LeveUnlocks.Access(status.State));
     }
 
     [Fact]
@@ -199,7 +216,7 @@ public sealed class LevequestPageLogicTests
             new LeveListing(Leve(7, Crp, 54, item: 9000), Counter: 2300),
             new LeveListing(Leve(8, Cul, 50), Counter: 2300),
         };
-        var rows = LeveBandSummary.For(Crp, level: 55, leves, counterOpen: c => c != 94,
+        var rows = LeveBandSummary.For(Crp, level: 55, leves, counter: c => c == 94 ? CounterAccess.Locked : CounterAccess.Open,
             recipe: l => l.Slots[0].ItemId switch { 8000 => RecipeState.NeedsBook, 9000 => RecipeState.NoRecipe, _ => RecipeState.Ready },
             stocked: l => l.Id == 1);
 
@@ -213,6 +230,22 @@ public sealed class LevequestPageLogicTests
         Assert.Equal((4, 1, 1, 1, 1), (fifty.Total, fifty.Doable, fifty.TooHigh, fifty.NeedBook, fifty.NoRecipe));
     }
 
+    [Fact]
+    public void Leves_at_a_counter_that_cant_be_told_are_never_doable_and_probable_ones_are_counted_apart()
+    {
+        var leves = new[]
+        {
+            new LeveListing(Leve(1, Crp, 1), Counter: 39),
+            new LeveListing(Leve(2, Crp, 5), Counter: 90),
+            new LeveListing(Leve(3, Crp, 5), Counter: 777),
+        };
+        var rows = LeveBandSummary.For(Crp, 10, leves, c => c switch { 39 => CounterAccess.Open, 90 => CounterAccess.ProbablyOpen, _ => CounterAccess.Unknown },
+            _ => RecipeState.Ready, _ => false);
+
+        var band = Assert.Single(rows);
+        Assert.Equal((3, 2, 1, 1, 0), (band.Total, band.Doable, band.Probable, band.Unknown, band.Locked));
+    }
+
     [Theory]
     [InlineData(1, 1)]
     [InlineData(10, 10)]
@@ -222,7 +255,7 @@ public sealed class LevequestPageLogicTests
     [InlineData(98, 90)]
     public void A_leve_on_a_boundary_lands_in_one_band_only(int level, int band)
     {
-        var rows = LeveBandSummary.For(Crp, 100, [new LeveListing(Leve(1, Crp, level), 1)], _ => true, _ => RecipeState.Ready, _ => false);
+        var rows = LeveBandSummary.For(Crp, 100, [new LeveListing(Leve(1, Crp, level), 1)], _ => CounterAccess.Open, _ => RecipeState.Ready, _ => false);
 
         Assert.Equal([band], rows.Select(r => r.Band));
         Assert.Equal(1, rows.Sum(r => r.Total));
@@ -237,20 +270,36 @@ public sealed class LevequestPageLogicTests
         new(Leve(3, Cul, 90), Counter: 4504),
     ];
 
+    private static bool Offer(uint job, int level, Func<uint, CounterAccess>? counter = null, Func<LeveInfo, RecipeState>? recipe = null,
+        int allowances = 10, int reserve = 0, JournalLeve[]? journal = null)
+        => LeveOffer.Available(job, level, Offerable, counter ?? (_ => CounterAccess.Open), recipe ?? (_ => RecipeState.Ready), allowances, reserve, journal ?? []);
+
     [Fact]
     public void Leves_are_offered_when_the_bands_counter_is_open_and_a_leve_is_at_or_below_the_level()
     {
-        Assert.True(LeveOffer.Available(Cul, 82, Offerable, _ => true, allowances: 10, journal: []));
-        Assert.False(LeveOffer.Available(Cul, 82, Offerable, c => c != 3706, allowances: 10, journal: []));
-        Assert.False(LeveOffer.Available(Crp, 82, Offerable, _ => true, allowances: 10, journal: []));
-        Assert.False(LeveOffer.Available(16, 82, Offerable, _ => true, allowances: 10, journal: []));
+        Assert.True(Offer(Cul, 82));
+        Assert.True(Offer(Cul, 82, counter: _ => CounterAccess.ProbablyOpen));
+        Assert.False(Offer(Cul, 82, counter: c => c == 3706 ? CounterAccess.Locked : CounterAccess.Open));
+        Assert.False(Offer(Cul, 82, counter: _ => CounterAccess.Unknown));
+        Assert.False(Offer(Crp, 82));
+        Assert.False(Offer(16, 82));
     }
 
     [Fact]
-    public void Without_allowances_only_a_leve_of_the_class_already_in_the_journal_is_offered()
+    public void No_offer_when_no_leve_of_the_band_can_be_crafted()
     {
-        Assert.False(LeveOffer.Available(Cul, 82, Offerable, _ => true, allowances: 0, journal: [new JournalLeve(918, Crp)]));
-        Assert.True(LeveOffer.Available(Cul, 82, Offerable, _ => true, allowances: 0, journal: [new JournalLeve(2, Cul)]));
+        Assert.False(Offer(Cul, 82, recipe: _ => RecipeState.NeedsBook));
+        Assert.False(Offer(Cul, 82, recipe: _ => RecipeState.NoRecipe));
+        Assert.True(Offer(Cul, 82, recipe: l => l.Id == 1 ? RecipeState.Ready : RecipeState.NeedsBook));
+    }
+
+    [Fact]
+    public void Without_allowances_above_the_reserve_only_a_leve_of_the_class_already_in_the_journal_is_offered()
+    {
+        Assert.False(Offer(Cul, 82, allowances: 0, journal: [new JournalLeve(918, Crp)]));
+        Assert.False(Offer(Cul, 82, allowances: 5, reserve: 5));
+        Assert.True(Offer(Cul, 82, allowances: 6, reserve: 5));
+        Assert.True(Offer(Cul, 82, allowances: 0, journal: [new JournalLeve(2, Cul)]));
     }
 
     [Fact]

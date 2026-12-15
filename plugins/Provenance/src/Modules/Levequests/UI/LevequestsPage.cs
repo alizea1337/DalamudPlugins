@@ -37,6 +37,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         ImGui.Dummy(new Vector2(0, 2 * s));
         if (!Ui.Collecting)
         {
+            module.PageShown = DateTime.UtcNow;
             if (module.Catalogue is not { } catalogue) Ui.Wrapped(L("Reading the leves…"), Palette.TextMuted, width);
             else if (module.Snapshot is not { } snapshot)
                 Ui.Wrapped(L("Log in to read your leves."), Palette.TextMuted, width);
@@ -87,7 +88,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
             Config.Save();
             module.ReadSoon();
         }
-        if (snapshot.Job != job)
+        if (snapshot.Job != job || snapshot.Bands.Count == 0 && catalogue.Listings.Any(l => l.Leve.Job == job))
         {
             Ui.Wrapped(L("Reading…"), Palette.TextMuted);
             Ui.EndCard();
@@ -112,7 +113,9 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         Ui.Muted(string.Join(" · ", band.Counters.Select(c => CounterName(catalogue, c)).Where(n => n.Length > 0)));
         var color = band.Doable > 0 ? Palette.Text : Palette.TextMuted;
         Ui.Wrapped(band.Doable == 1 ? L($"You can take 1 of its {band.Total} leves.") : L($"You can take {band.Doable} of its {band.Total} leves."), color);
-        if (band.Ready > 0) Line(FontAwesomeIcon.BoxOpen, Palette.Good, L($"{band.Ready} can be handed in from what is in your bags."));
+        if (band.Ready > 0) Line(FontAwesomeIcon.BoxOpen, Palette.Good, L($"For {band.Ready}, your bags hold enough for a set."));
+        if (band.Probable > 0) Line(FontAwesomeIcon.QuestionCircle, Palette.Warn, L($"{band.Probable} of them are at a counter that is probably open (not confirmed yet)."));
+        if (band.Unknown > 0) Line(FontAwesomeIcon.QuestionCircle, Palette.TextMuted, L($"For {band.Unknown}, Provenance can't tell yet whether their counter is open."));
         if (band.Locked > 0) Line(FontAwesomeIcon.Lock, Palette.Warn, L($"{band.Locked} wait for the counter to be unlocked."));
         if (band.TooHigh > 0) Line(FontAwesomeIcon.LevelUpAlt, Palette.TextMuted, L($"{band.TooHigh} are above your level."));
         if (band.NeedBook > 0) Line(FontAwesomeIcon.Book, Palette.Warn, L($"{band.NeedBook} need a master recipe book you haven't read."));
@@ -141,12 +144,20 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         var next = LeveUnlocks.Next(statuses);
         Ui.BeginCard(width: width);
         using (Ui.F.Strong.Push()) Ui.Text(L("Counters"));
-        Ui.Wrapped(next == null ? L("Every counter for this class is open.") : L("Each counter opens with a quest. The next one to unlock is marked."), Palette.TextMuted);
+        Ui.Wrapped(next == null ? L("No counter for this class waits on a quest.") : L("Each counter opens with a quest. The next one to unlock is marked."), Palette.TextMuted);
         foreach (var status in statuses)
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
-            var open = status.State == UnlockState.Open;
-            Ui.Icon(open ? FontAwesomeIcon.CheckCircle : FontAwesomeIcon.Lock, open ? Palette.Good : Palette.TextMuted, small: true);
+            var access = LeveUnlocks.Access(status.State);
+            var open = access == CounterAccess.Open;
+            var (icon, tint) = access switch
+            {
+                CounterAccess.Open => (FontAwesomeIcon.CheckCircle, Palette.Good),
+                CounterAccess.ProbablyOpen => (FontAwesomeIcon.QuestionCircle, Palette.Warn),
+                CounterAccess.Unknown => (FontAwesomeIcon.QuestionCircle, Palette.TextMuted),
+                _ => (FontAwesomeIcon.Lock, Palette.TextMuted),
+            };
+            Ui.Icon(icon, tint, small: true);
             ImGui.SameLine(0, 8 * s);
             using (Ui.F.Strong.Push()) Ui.Text(CounterName(catalogue, status.Counter.Counter));
             if (next is { } n && n.Counter.Counter == status.Counter.Counter)
@@ -167,7 +178,9 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         return status.State switch
         {
             UnlockState.Open => L("Open."),
-            UnlockState.Accepted when status.Counter.BattleTrial => L($"{quest} is under way. Its battle trial is yours to do on a battle class."),
+            UnlockState.ProbablyOpen => L($"Probably open: you completed {quest}, which should open it too (not confirmed yet)."),
+            UnlockState.Unknown => L("Can't tell yet: Provenance doesn't know which quest opens it."),
+            UnlockState.Accepted when status.Counter.BattleTrial => L($"{quest} is under way. It needs a battle class; you do the battle part."),
             UnlockState.Accepted => L($"{quest} is under way. Follow it in your Journal."),
             UnlockState.Available => L($"Speak to {npc} for {quest}."),
             UnlockState.NeedsQuest when status.Counter.Quests.Count > 1
@@ -175,10 +188,10 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
             UnlockState.NeedsQuest when gate is { PreviousAny: true }
                 => L($"{quest} needs one of these completed first: {Names(catalogue, gate.Previous)}."),
             UnlockState.NeedsQuest => L($"{quest} needs {catalogue.QuestName(status.Missing)} completed first."),
-            UnlockState.NeedsLevel when gate?.Classes == UnlockClasses.WarOrMagic => L($"{quest} needs a battle class at level {status.Level}."),
+            UnlockState.NeedsLevel when gate?.Classes == UnlockClasses.WarOrMagic => L($"{quest} needs a battle class at level {status.Level}; you do the battle part."),
             UnlockState.NeedsLevel when gate?.Classes == UnlockClasses.HandOrLand => L($"{quest} needs a crafting or gathering class at level {status.Level}."),
             UnlockState.NeedsLevel => L($"{quest} needs a class at level {status.Level}."),
-            UnlockState.NeedsBattleTrial => L($"{quest} holds a battle trial, which is yours to do on a battle class. Then the counter opens."),
+            UnlockState.NeedsBattleTrial => L($"{quest} needs a battle class at level {status.Level}; you do the battle part."),
             _ => "",
         };
     }
@@ -240,13 +253,12 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
             var limit = Settings.RunLimit;
             if (Ui.Stepper("##leverunlimit", ref limit, 1, MaxAllowances)) { Settings.RunLimit = limit; Config.Save(); }
         }
-        ImGui.Dummy(new Vector2(0, 2 * s));
-        var large = Settings.LargeScale;
-        if (Ui.Checkbox(L("Take large-scale leves"), ref large, L("They cost ten allowances each.")))
-        { Settings.LargeScale = large; Config.Save(); }
         ImGui.Dummy(new Vector2(0, 6 * s));
         using (Ui.F.Strong.Push()) Ui.Text(L("Not tried in the game yet"));
         Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Leave these off unless you are testing them and can send a bug report."));
+        var large = Settings.LargeScale;
+        if (Ui.Checkbox(L("Take large-scale leves"), ref large, L("They cost ten allowances each.")))
+        { Settings.LargeScale = large; Config.Save(); }
         var defer = Settings.Defer;
         if (Ui.Checkbox(L("Put leves off at the counter"), ref defer, L("Lets a run put a leve off instead of finishing it.")))
         { Settings.Defer = defer; Config.Save(); }

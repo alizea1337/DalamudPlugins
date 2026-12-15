@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core;
 using Provenance.Core.Data;
@@ -42,6 +43,9 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
 
     public LeveCatalogue? Catalogue => core.Plans.Catalog?.Part<LeveCatalogue>();
 
+    /// <summary>When the page was last drawn: the band list is only built while it is shown.</summary>
+    public DateTime PageShown { get; set; }
+
     /// <summary>The page's class changed: read again on the next frame.</summary>
     public void ReadSoon() => nextRead = default;
 
@@ -56,13 +60,15 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
         }
         if (who == 0 || !core.Main.IsOpen || DateTime.UtcNow < nextRead || Catalogue is not { } catalogue) return;
         nextRead = DateTime.UtcNow.AddSeconds(1);
-        Snapshot = LeveReader.Read(who, catalogue, core.Config.Levequests.Job);
+        Snapshot = LeveReader.Read(who, catalogue, core.Config.Levequests.Job, DateTime.UtcNow - PageShown < TimeSpan.FromSeconds(2));
     }
 
     public ExperienceActivity? ForClass(uint job, int level)
     {
         if (Snapshot is not { } snapshot || snapshot.Character != Services.PlayerState.ContentId || Catalogue is not { } catalogue) return null;
-        return LeveOffer.Available(job, level, catalogue.Listings, snapshot.CounterOpen, snapshot.Allowances, snapshot.Journal.Select(e => e.Leve))
+        var books = new Dictionary<uint, bool>();
+        return LeveOffer.Available(job, level, catalogue.Listings, snapshot.Access, leve => LeveReader.Recipe(catalogue.Leve(leve.Id), books),
+                snapshot.Allowances, core.Config.Levequests.Reserve, snapshot.Journal.Select(e => e.Leve))
             ? new(L("Do levequests with this class."), Page, false) : null;
     }
 }

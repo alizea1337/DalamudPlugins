@@ -1,9 +1,8 @@
 using System;
-using System.Collections.Generic;
 
 namespace Provenance.Modules.Levequests;
 
-/// <summary>The player's choices for levequests, and each character's run state.</summary>
+/// <summary>The player's choices for levequests.</summary>
 [Serializable]
 public sealed class LevequestSettings
 {
@@ -24,14 +23,4 @@ public sealed class LevequestSettings
 
     /// <summary>Experimental: further sets of a leve may be declined. Off until a report shows it working.</summary>
     public bool DeclineFurtherSets { get; set; }
-
-    /// <summary>Each character's run state, by content id (filled once leve runs exist).</summary>
-    public Dictionary<ulong, LeveRunState> Runs { get; set; } = new();
-}
-
-/// <summary>A character's leve run, kept across restarts: the allowances it has spent so far.</summary>
-[Serializable]
-public sealed class LeveRunState
-{
-    public int Spent { get; set; }
 }

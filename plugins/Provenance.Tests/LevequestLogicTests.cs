@@ -15,6 +15,8 @@ public sealed class LevequestLogicTests
     [Theory]
     [InlineData(1, 1)]
     [InlineData(9, 1)]
+    [InlineData(49, 40)]
+    [InlineData(59, 50)]
     [InlineData(10, 10)]
     [InlineData(45, 40)]
     [InlineData(50, 50)]

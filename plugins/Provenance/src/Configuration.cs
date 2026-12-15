@@ -119,7 +119,6 @@ public sealed class Configuration : IPluginConfiguration
         c.Tribes ??= new();
         c.Ocean ??= new();
         c.Levequests ??= new();
-        c.Levequests.Runs ??= new();
         c.Diadem ??= new();
         c.Diadem.Shopping ??= [];
         c.Diadem.Shopping.RemoveAll(w => w == null || w.ItemId == 0 || w.Count <= 0);
