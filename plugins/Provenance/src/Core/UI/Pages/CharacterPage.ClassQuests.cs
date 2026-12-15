@@ -16,7 +16,7 @@ namespace Provenance.Core.UI.Pages;
 
 internal sealed partial class CharacterPage
 {
-    private sealed record JournalReading(ulong Character, uint Job, GuildQuestProgress Progress, string Missing, bool HasItem, int Level, int Cap, ExperienceActivity? Experience);
+    private sealed record JournalReading(ulong Character, uint Job, GuildQuestProgress Progress, string Missing, bool HasItem, int Level, int Cap, IReadOnlyList<ExperienceActivity> Experience);
 
     private static readonly uint[] GuildJobs = [.. ClassJobs.Crafters, .. ClassJobs.Gatherers];
     private List<DropdownItem>? guildJobItems;
@@ -121,22 +121,32 @@ internal sealed partial class CharacterPage
     private void DrawLevelStep(ClassLevelPlan goal, JournalReading entry)
     {
         Ui.Wrapped(L($"Level {entry.Level} of {goal.Target}"), Palette.Text);
-        var step = goal.Next(entry.Level, entry.Progress.State, entry.Experience != null, entry.Cap);
+        var step = goal.Next(entry.Level, entry.Progress.State, entry.Experience.Count > 0, entry.Cap);
         var next = step switch
         {
             LevelPlanStep.Done => L("Target level reached."),
             LevelPlanStep.Expansion => L($"Your expansions allow this class to reach level {entry.Cap}. A later expansion is needed for the target."),
             LevelPlanStep.UnlockClass => L("Unlock this class at its guild to start earning experience."),
             LevelPlanStep.GuildQuest => L("Complete the class quest below on this class for experience."),
-            LevelPlanStep.Activity => entry.Experience!.Description,
+            LevelPlanStep.Activity => "",
             _ when ClassJobs.IsCrafter(entry.Job) => L("Craft a recipe near your level in the Crafting Log for experience."),
             _ when entry.Job == 18 => L("Fish at a hole near your level in the Fishing Log for experience."),
             _ => L("Gather an item near your level in the Gathering Log for experience."),
         };
-        Ui.Wrapped(next, step == LevelPlanStep.Done ? Palette.Accent : Palette.Text);
-        if (step == LevelPlanStep.Activity && entry.Experience is { } activity
-            && Ui.LinkButton(activity.Page.Title, Palette.Accent, activity.Page.Icon))
-            Context.Main.Select(activity.Page);
+        if (step != LevelPlanStep.Activity)
+        {
+            Ui.Wrapped(next, step == LevelPlanStep.Done ? Palette.Accent : Palette.Text);
+            return;
+        }
+        // Every source of experience for the class, one line each, the daily ones first.
+        for (var i = 0; i < entry.Experience.Count; i++)
+        {
+            var activity = entry.Experience[i];
+            ImGui.PushID(i);
+            Ui.Wrapped(activity.Description, Palette.Text);
+            if (Ui.LinkButton(activity.Page.Title, Palette.Accent, activity.Page.Icon)) Context.Main.Select(activity.Page);
+            ImGui.PopID();
+        }
     }
 
     private JournalReading? ReadJournal(ulong owner, uint job, GameCatalog catalog, int target)
@@ -149,7 +159,8 @@ internal sealed partial class CharacterPage
         var hasItem = progress.Quest?.StarterItem is > 0 and var item && GameState.BagCount(item) > 0;
         var cap = GameState.CraftingAndGatheringLevelCap;
         var experience = level < target && level < cap && level > 0 && progress.State is not (GuildQuestState.Available or GuildQuestState.Accepted)
-            ? Context.ExperienceSources.Select(source => source.ForClass(job, level)).OfType<ExperienceActivity>().OrderByDescending(a => a.Daily).FirstOrDefault() : null;
+            ? ExperienceOrder.DailyFirst(Context.ExperienceSources.Select(source => source.ForClass(job, level)).OfType<ExperienceActivity>(), a => a.Daily)
+            : (IReadOnlyList<ExperienceActivity>)[];
         return new(owner, job, progress, missing, hasItem, level, cap, experience);
     }
 }
