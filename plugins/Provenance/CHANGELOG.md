@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.50.1
+
+- Updated the ECommons library Provenance uses to 3.2.1.28. Nothing changes in how Provenance works.
+
 ## 0.50.0
 
 **Crafting**
