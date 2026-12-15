@@ -18,6 +18,15 @@ internal sealed class Reservations : IFrameObserver
     private readonly IReadOnlyList<IReservationOwner> owners;
     private readonly Func<bool> anyActive;
     private readonly ReservationWatch watch = new();
+    private readonly HashSet<string> refusedKeys = new();
+
+    /// <summary>Activity runs started since the plugin loaded (a worker can tell a new run by it).</summary>
+    public int RunStarts { get; private set; }
+
+    private IEnumerable<string> Keys()
+    {
+        foreach (var owner in owners) yield return owner.Key;
+    }
 
     /// <param name="owners">The modules that reserve items (filled as the modules are added).</param>
     /// <param name="anyActive">An activity is under way: items may be on the move, so nothing shrinks meanwhile.</param>
@@ -40,7 +49,11 @@ internal sealed class Reservations : IFrameObserver
     /// <summary>The logged-in character's reservations, to read.</summary>
     public ItemReservations Current => For(config);
 
-    /// <summary>Copies of an item in this quality in the bags that <paramref name="owner"/> may use (null: any caller without reservations of its own).</summary>
+    /// <summary>
+    /// Copies of an item in this quality in the bags that <paramref name="owner"/> may use (null: any caller without
+    /// reservations of its own). Exact quality: only reservations of that quality count. The Cosmopouch isn't counted here
+    /// (as <see cref="GameState.BagCount(uint, bool)"/>), so a normal-quality reservation it backs only errs on the safe side.
+    /// </summary>
     public static int Free(Configuration config, uint itemId, bool hq, string? owner = null)
         => ItemReservations.Free(GameState.BagCount(itemId, hq), For(config).Held(itemId, hq, owner));
 
@@ -48,7 +61,14 @@ internal sealed class Reservations : IFrameObserver
     /// Copies of an item in either quality, the Cosmopouch's included, that aren't reserved for any activity (crafting food
     /// and medicine): <see cref="GameState.BagCount(uint)"/> when nothing is.
     /// </summary>
-    public static int Free(Configuration config, uint itemId) => Free(config, itemId, false) + Free(config, itemId, true) + GameState.PouchCount(itemId);
+    public static int Free(Configuration config, uint itemId)
+    {
+        // Exact quality, as the reservations shrink: normal-quality ones against the normal-quality copies with the
+        // Cosmopouch's, HQ ones against the HQ copies.
+        var book = For(config);
+        return ItemReservations.Free(GameState.BagCount(itemId, false) + GameState.PouchCount(itemId), book.Held(itemId, false))
+            + ItemReservations.Free(GameState.BagCount(itemId, true), book.Held(itemId, true));
+    }
 
     /// <summary>The activity's name for the player ("Levequests"); "another activity" for a key no module has.</summary>
     public string NameOf(string key) => owners.FirstOrDefault(o => o.Key == key)?.Name ?? L("another activity");
@@ -64,9 +84,11 @@ internal sealed class Reservations : IFrameObserver
     /// </summary>
     public bool Reserve(string owner, uint itemId, bool hq, int count, bool collectable = false)
     {
-        if (!ReservationKeeper.CanReserve(owner, owners.Select(o => o.Key).ToHashSet()))
+        if (!ReservationKeeper.CanReserve(owner, Keys()))
         {
-            DebugLog.Write("reservations", $"refused: owner key \"{owner}\" isn't registered as a reservation owner (item {itemId})");
+            // Once per key a session: a forgotten registration shows in the log without flooding it.
+            if (refusedKeys.Add(owner))
+                DebugLog.Write("reservations", $"refused: owner key \"{owner}\" isn't registered as a reservation owner (item {itemId})");
             return false;
         }
         if (Character is not (var id and not 0)) return false;
@@ -90,9 +112,10 @@ internal sealed class Reservations : IFrameObserver
     {
         var who = Character;
         var active = anyActive();
-        var (checkOwners, reconcile) = watch.Tick(who, active, who != 0 && Data.Stock.BagsReady(), DateTime.UtcNow);
-        if (checkOwners) CheckOwners(active ? "a run started" : "login");
-        if (!reconcile || !config.Reservations.TryGetValue(who, out var list)) return;
+        var tick = watch.Tick(who, active, who != 0 && Data.Stock.BagsReady(), DateTime.UtcNow);
+        if (tick.RunStarted) RunStarts++;
+        if (tick.Check != ReservationCheck.None) CheckOwners(tick.Check == ReservationCheck.Login ? "login" : "run start");
+        if (!tick.Reconcile || !config.Reservations.TryGetValue(who, out var list)) return;
         var before = list.Sum(e => e.Count);
         if (!new ItemReservations(list).Reconcile(GameState.BagCount, id => GameState.Collectables(id).Count, GameState.PouchCount)) return;
         DebugLog.Write("reservations", $"shrunk to the bags: {before} held before, {list.Sum(e => e.Count)} now");

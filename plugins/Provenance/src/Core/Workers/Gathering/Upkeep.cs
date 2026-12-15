@@ -45,8 +45,10 @@ internal sealed unsafe class Upkeep
     private readonly MateriaRoom room = new();
     /// <summary>Times "Automatic" was pressed in this reduction (it reduces the rest in one go).</summary>
     private int automatics;
-    /// <summary>The reserved collectable the run log was last told blocks reduction (said once each).</summary>
-    private uint heldNoted;
+    /// <summary>The reserved collectables the run log was told block reduction, each once an activity run.</summary>
+    private readonly HashSet<uint> heldNoted = new();
+    /// <summary>The activity run <see cref="heldNoted"/> is for (<see cref="Reservations.RunStarts"/>).</summary>
+    private int heldNotedRun = -1;
 
     public Upkeep(CoreContext core, Action<string, bool> log, bool automaticReduction)
     {
@@ -157,25 +159,21 @@ internal sealed unsafe class Upkeep
                 return true;
             }
         }
+        // Collectables to reduce for the run are in the bags, but only reserved ones: say which and for whom.
+        if (reduceNow is { Count: > 0 } && QuestDone(ReductionQuest) && Reducible() is var waiting && !waiting.Holds(reduceNow)
+            && waiting.Held.FirstOrDefault(reduceNow.Contains) is var reservedTarget and not 0)
+        {
+            NoteHeld(reservedTarget);
+            return false;
+        }
         // The game's reduction window reduces whatever it lists, so it only runs while no needed reducible collectable is in the bags.
         if (automaticReduction && s.ReduceCollectables && Data.Stock.FreeSlots() < ReduceBelowFreeSlots && QuestDone(ReductionQuest)
             && Reducible() is { Spare.Count: > 0, AnyNeeded: false } spareOnes)
         {
             if (spareOnes.Held.Count > 0)
             {
-                // Said once per item; not while collectables wait in the bags to be reduced for the run (that says its own reason above).
-                if (!spareOnes.Holds(reduceNow))
-                {
-                    var held = spareOnes.Held[0];
-                    var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(held)?.Name.ExtractText() ?? L("a collectable");
-                    var holder = core.Reservations.HolderOf(held, collectable: true);
-                    ReduceBlocked = L($"{name} is held for {holder}; release it on the Character page or let {holder} finish");
-                    if (heldNoted != held)
-                    {
-                        heldNoted = held;
-                        log(L($"Bags are filling up, but spare collectables can't be reduced: {ReduceBlocked}."), true);
-                    }
-                }
+                // Not while spare collectables wait in the bags to be reduced for the run (that says its own reason above).
+                if (!spareOnes.Holds(reduceNow)) NoteHeld(spareOnes.Held[0]);
                 return false;
             }
             step = Step.Reduce;
@@ -233,12 +231,26 @@ internal sealed unsafe class Upkeep
     }
 
     /// <summary>
+    /// A reserved collectable keeps reduction from running: the reason names it and its holder, and the run log hears it
+    /// once per item an activity run.
+    /// </summary>
+    private void NoteHeld(uint held)
+    {
+        var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(held)?.Name.ExtractText() ?? L("a collectable");
+        var holder = core.Reservations.HolderOf(held, collectable: true);
+        ReduceBlocked = L($"{name} is held for {holder}; release it on the Character page or let {holder} finish");
+        if (heldNotedRun != core.Reservations.RunStarts)
+        {
+            heldNotedRun = core.Reservations.RunStarts;
+            heldNoted.Clear();
+        }
+        if (heldNoted.Add(held)) log(L($"Spare collectables can't be reduced: {ReduceBlocked}."), true);
+    }
+
+    /// <summary>
     /// Leaves whatever is under way at once (the run paused, stopped or started again): the extraction's question is
     /// answered No and its list closed, the reduction's windows closed, as far as the game takes them now.
     /// </summary>
-    /// <summary>A run (or a new stage of one) starts: blocked reductions are told in the run log again.</summary>
-    public void RunStarted() => heldNoted = 0;
-
     public void Cancel()
     {
         if (step == Step.Idle) return;

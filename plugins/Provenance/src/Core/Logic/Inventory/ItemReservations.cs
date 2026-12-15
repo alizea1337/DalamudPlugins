@@ -36,8 +36,9 @@ internal sealed class ItemReservations
 
     /// <summary>Holds <paramref name="count"/> more of an item for <paramref name="owner"/> (added to its entry for that item and kind).</summary>
     /// <remarks>
-    /// Only items already in the bags: a reservation never holds more than the bags do, so anything else shrinks away at the
-    /// next <see cref="Reconcile"/> (within two seconds while nothing runs).
+    /// Only items already in the bags, in the exact quality the owner will use (a normal-quality reservation is never met
+    /// by HQ copies, nor the other way round): a reservation never holds more than the bags hold of that quality, so
+    /// anything else shrinks away at the next <see cref="Reconcile"/> (within two seconds while nothing runs).
     /// </remarks>
     public void Reserve(string owner, uint itemId, bool hq, int count, DateTime now, bool collectable = false)
     {
@@ -69,10 +70,10 @@ internal sealed class ItemReservations
     /// </summary>
     /// <param name="bagCount">Copies of an item in a quality in the bags.</param>
     /// <param name="collectables">Collectable copies of an item in the bags.</param>
-    /// <param name="pouch">Copies of an item in the Cosmopouch (counted with the normal-quality ones, as <c>Free</c> does).</param>
+    /// <param name="pouch">Copies of an item in the Cosmopouch (counted with the normal-quality ones).</param>
     /// <remarks>
-    /// A normal-quality reservation is met by copies of either quality, a high-quality one only by HQ copies; collectables
-    /// are counted per item, whatever their quality flag.
+    /// Exact quality: a normal-quality reservation is met only by normal-quality copies (bags and Cosmopouch), a
+    /// high-quality one only by HQ copies; collectables are counted per item, whatever their quality flag.
     /// </remarks>
     public bool Reconcile(Func<uint, bool, int> bagCount, Func<uint, int> collectables, Func<uint, int>? pouch = null)
     {
@@ -82,7 +83,7 @@ internal sealed class ItemReservations
             var (id, hq, collectable) = group.Key;
             var have = collectable ? collectables(id)
                 : hq ? bagCount(id, true)
-                : bagCount(id, false) + bagCount(id, true) + (pouch?.Invoke(id) ?? 0);
+                : bagCount(id, false) + (pouch?.Invoke(id) ?? 0);
             var over = group.Sum(e => e.Count) - Math.Max(0, have);
             foreach (var entry in group.OrderByDescending(e => e.Created).ThenByDescending(entries.IndexOf))
             {

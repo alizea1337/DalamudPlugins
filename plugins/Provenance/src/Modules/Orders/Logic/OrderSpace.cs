@@ -8,20 +8,28 @@ using Provenance.Core.Logic.Run;
 namespace Provenance.Modules.Orders.Logic;
 
 /// <param name="Total">Copies in the bags, both qualities: what fills the slots.</param>
-/// <param name="Reserved">Copies reserved for another activity: they fill slots but the order can't use them.</param>
-internal readonly record struct OrderStack(int Total, int Hq, int Limit, int KeepHq = 0, bool GatheringMore = false, int Reserved = 0)
+/// <param name="ReservedNq">Normal-quality copies reserved for another activity: they stay in their stacks, the order can't use them.</param>
+/// <param name="ReservedHq">High-quality copies reserved for another activity, likewise.</param>
+internal readonly record struct OrderStack(int Total, int Hq, int Limit, int KeepHq = 0, bool GatheringMore = false, int ReservedNq = 0, int ReservedHq = 0)
 {
-    public int Available => Math.Max(0, Total - Math.Min(Hq, KeepHq) - Reserved);
+    private int Nq => Total - Hq;
+    private int UsableNq => Math.Max(0, Nq - ReservedNq);
+    private int UsableHq => Math.Max(0, Hq - Math.Min(Hq, KeepHq) - ReservedHq);
+
+    public int Available => UsableNq + UsableHq;
 
     // Two partly filled stacks need not be compacted. Only bank slots for a quality used up entirely.
     private int Emptied(int count, int used) => count > 0 && used == count ? 1 + (count - 1) / Limit : 0;
-    private int Freed(int used, int takeHq) => Emptied(Hq, takeHq) + Emptied(Total - Hq, used - takeHq);
+    private int Freed(int takeNq, int takeHq) => Emptied(Hq, takeHq) + Emptied(Nq, takeNq);
 
     public int Released(int used)
     {
         if (GatheringMore) return 0; // The next node would reopen this stack.
-        var nqFirst = Freed(used, Math.Max(0, used - (Total - Hq)));
-        var hqFirst = Freed(used, Math.Min(used, Available - (Total - Hq)));
+        // Only usable copies are taken: reserved ones stay, so their stack never empties.
+        var nq = Math.Min(used, UsableNq);
+        var nqFirst = Freed(nq, Math.Min(Math.Max(0, used - nq), UsableHq));
+        var hq = Math.Min(used, UsableHq);
+        var hqFirst = Freed(Math.Min(Math.Max(0, used - hq), UsableNq), hq);
         return Math.Min(nqFirst, hqFirst);
     }
 

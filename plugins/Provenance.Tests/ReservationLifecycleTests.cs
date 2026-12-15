@@ -22,14 +22,14 @@ public class ReservationLifecycleTests
         book.Reserve("levequests", Lumber, hq: false, 3, Now.AddMinutes(1));
         book.Reserve("levequests", Lumber, hq: true, 1, Now);
 
-        // The player sold some: 2 NQ and the 1 HQ are left. An NQ reservation is met by copies of either quality.
-        var changed = book.Reconcile((id, hq) => hq ? 1 : 2, _ => 0);
+        // The player sold some: 3 NQ and the 1 HQ are left.
+        var changed = book.Reconcile((id, hq) => hq ? 1 : 3, _ => 0);
 
         Assert.True(changed);
         Assert.Equal(2, book.Held(Lumber, false, except: "levequests"));
         Assert.Equal(1, book.Held(Lumber, false, except: "relics"));
         Assert.Equal(1, book.Held(Lumber, true));
-        Assert.False(book.Reconcile((id, hq) => hq ? 1 : 2, _ => 0));
+        Assert.False(book.Reconcile((id, hq) => hq ? 1 : 3, _ => 0));
     }
 
     [Fact]
@@ -46,8 +46,52 @@ public class ReservationLifecycleTests
     {
         var book = new ItemReservations(new List<ItemReservation>());
         book.Reserve("levequests", Lumber, hq: false, 3, Now);
-        Assert.False(book.Reconcile((_, _) => 1, _ => 0, pouch: _ => 1));
+        // 2 NQ in the bags and 1 in the Cosmopouch; HQ copies don't count for it.
+        Assert.False(book.Reconcile((_, hq) => hq ? 0 : 2, _ => 0, pouch: _ => 1));
         Assert.Equal(3, book.Held(Lumber, false));
+    }
+
+    [Fact]
+    public void Two_owners_holding_nq_and_hq_of_one_item_never_hold_more_than_there_is()
+    {
+        var book = new ItemReservations(new List<ItemReservation>());
+        book.Reserve("relics", Lumber, hq: false, 3, Now);
+        book.Reserve("levequests", Lumber, hq: true, 3, Now);
+        book.Reserve("levequests", Lumber, hq: false, 2, Now.AddMinutes(1));
+        // 2 NQ and 1 HQ in the bags.
+        book.Reconcile((_, hq) => hq ? 1 : 2, _ => 0);
+        Assert.Equal(2, book.Held(Lumber, false));
+        Assert.Equal(1, book.Held(Lumber, true));
+        Assert.Equal(3, book.HeldCounts(new Dictionary<uint, int> { [Lumber] = 3 }, new Dictionary<uint, int> { [Lumber] = 1 })[Lumber]);
+    }
+
+    [Fact]
+    public void An_nq_reservation_with_only_hq_copies_in_the_bags_protects_nothing()
+    {
+        var book = new ItemReservations(new List<ItemReservation>());
+        book.Reserve("levequests", Lumber, hq: false, 5, Now);
+        var bags = new Dictionary<uint, int> { [Lumber] = 5 };
+        var hq = new Dictionary<uint, int> { [Lumber] = 5 };
+
+        // On paper already: nothing of it is held from planning.
+        Assert.Empty(book.HeldCounts(bags, hq));
+        book.Subtract(bags, hq);
+        Assert.Equal((5, 5), (bags[Lumber], hq[Lumber]));
+
+        // And it shrinks to nothing.
+        Assert.True(book.Reconcile((_, high) => high ? 5 : 0, _ => 0));
+        Assert.Empty(book.Entries);
+    }
+
+    [Fact]
+    public void Two_collectable_entries_for_one_item_never_hold_more_collectables_than_there_are()
+    {
+        var book = new ItemReservations(new List<ItemReservation>());
+        book.Reserve("relics", Relic, hq: false, 3, Now, collectable: true);
+        book.Reserve("levequests", Relic, hq: false, 3, Now.AddMinutes(1), collectable: true);
+        book.Reconcile((_, _) => 9, _ => 4);
+        Assert.Equal(4, book.HeldCollectables(Relic));
+        Assert.Equal(3, book.HeldCollectables(Relic, except: "levequests"));
     }
 
     [Fact]
@@ -64,6 +108,7 @@ public class ReservationLifecycleTests
     public void A_registered_owner_keeps_what_it_still_needs_through_login_and_run_start_checks()
     {
         var registered = new HashSet<string> { "levequests" };
+        static ReservationTick T(ReservationCheck check = ReservationCheck.None, bool reconcile = false, bool started = false) => new(check, reconcile, started);
         Assert.True(ReservationKeeper.CanReserve("levequests", registered));
         Assert.False(ReservationKeeper.CanReserve("forgotten", registered));
         Assert.False(ReservationKeeper.CanReserve("", registered));
@@ -79,7 +124,7 @@ public class ReservationLifecycleTests
         Assert.Equal(default, watch.Tick(0, active: false, bagsReady: true, Now));
         Assert.Equal(default, watch.Tick(1, active: false, bagsReady: false, Now));
         // The bags are there: the login check and a shrink to the bags.
-        Assert.Equal((true, true), watch.Tick(1, active: false, bagsReady: true, Now));
+        Assert.Equal(T(ReservationCheck.Login, true), watch.Tick(1, active: false, bagsReady: true, Now));
         Assert.Equal(2, ReservationKeeper.ReleaseUnneeded(book, StillNeeds));
         Assert.Equal(new[] { "levequests" }, book.Owners());
         book.Reconcile((_, hq) => hq ? 0 : 2, _ => 0);
@@ -88,15 +133,15 @@ public class ReservationLifecycleTests
         Assert.Equal(default, watch.Tick(1, active: false, bagsReady: true, Now.AddSeconds(1)));
 
         // A run starts: checked one frame later, and nothing shrinks while it runs.
-        Assert.Equal(default, watch.Tick(1, active: true, bagsReady: true, Now.AddSeconds(5)));
-        Assert.Equal((true, false), watch.Tick(1, active: true, bagsReady: true, Now.AddSeconds(5)));
+        Assert.Equal(T(started: true), watch.Tick(1, active: true, bagsReady: true, Now.AddSeconds(5)));
+        Assert.Equal(T(ReservationCheck.RunStart), watch.Tick(1, active: true, bagsReady: true, Now.AddSeconds(5)));
         Assert.Equal(default, watch.Tick(1, active: true, bagsReady: true, Now.AddSeconds(9)));
         Assert.Equal(0, ReservationKeeper.ReleaseUnneeded(book, StillNeeds));
         Assert.Equal(2, book.Held(Lumber, false));
 
         // Another character logs in: checked again once its bags are there.
         Assert.Equal(default, watch.Tick(2, active: false, bagsReady: false, Now.AddSeconds(10)));
-        Assert.Equal((true, true), watch.Tick(2, active: false, bagsReady: true, Now.AddSeconds(10)));
+        Assert.Equal(T(ReservationCheck.Login, true), watch.Tick(2, active: false, bagsReady: true, Now.AddSeconds(10)));
     }
 
     [Fact]
@@ -104,9 +149,31 @@ public class ReservationLifecycleTests
     {
         var watch = new ReservationWatch();
         watch.Tick(1, active: false, bagsReady: true, Now);
-        Assert.Equal(default, watch.Tick(1, active: true, bagsReady: true, Now.AddSeconds(5)));
+        Assert.Equal(new ReservationTick(ReservationCheck.None, false, true), watch.Tick(1, active: true, bagsReady: true, Now.AddSeconds(5)));
         Assert.Equal(default, watch.Tick(1, active: true, bagsReady: false, Now.AddSeconds(5)));
-        Assert.Equal((true, false), watch.Tick(1, active: true, bagsReady: true, Now.AddSeconds(5)));
+        Assert.Equal(new ReservationTick(ReservationCheck.RunStart, false, false), watch.Tick(1, active: true, bagsReady: true, Now.AddSeconds(5)));
+    }
+
+    [Fact]
+    public void A_run_that_ends_before_the_bags_load_leaves_no_check_behind()
+    {
+        var watch = new ReservationWatch();
+        watch.Tick(1, active: false, bagsReady: true, Now);
+        watch.Tick(1, active: true, bagsReady: false, Now.AddSeconds(5));
+        watch.Tick(1, active: true, bagsReady: false, Now.AddSeconds(5));
+        // Over before the bags were read: no run-start check afterwards, only the shrink.
+        Assert.Equal(new ReservationTick(ReservationCheck.None, true, false), watch.Tick(1, active: false, bagsReady: true, Now.AddSeconds(9)));
+    }
+
+    [Fact]
+    public void A_character_switch_mid_run_is_a_login_not_a_run_start()
+    {
+        var watch = new ReservationWatch();
+        watch.Tick(1, active: false, bagsReady: true, Now);
+        watch.Tick(1, active: true, bagsReady: true, Now.AddSeconds(5));
+        // The next frame is another character, its run still going.
+        Assert.Equal(new ReservationTick(ReservationCheck.Login, false, false), watch.Tick(2, active: true, bagsReady: true, Now.AddSeconds(6)));
+        Assert.Equal(default, watch.Tick(2, active: true, bagsReady: true, Now.AddSeconds(7)));
     }
 
     [Fact]

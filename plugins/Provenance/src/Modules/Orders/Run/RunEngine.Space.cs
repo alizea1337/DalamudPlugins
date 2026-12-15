@@ -35,11 +35,14 @@ internal sealed partial class RunEngine
             var hq = new Dictionary<uint, int>();
             // The bags as they are (reserved copies still fill slots); the reserved ones aren't the order's to use.
             if (Stock.InBags(hq) is not { } bags) return false;
-            var held = core.Reservations.Current.HeldCounts(bags, hq);
+            var holds = core.Reservations.Current;
+            // Each quality's reserved copies, as many as the bags hold of that quality.
+            int HeldNq(uint id) => Math.Min(holds.Held(id, false), Math.Max(0, bags.GetValueOrDefault(id) - hq.GetValueOrDefault(id)));
+            int HeldHq(uint id) => Math.Min(holds.Held(id, true), hq.GetValueOrDefault(id));
             var outstanding = Targets.Select(t => (Target: t, Left: Left(t))).Where(x => x.Left > 0).ToList();
             var gatheringMore = outstanding.Select(x => x.Target.ItemId).ToHashSet();
             OrderStack Stack(uint id) => new(bags.GetValueOrDefault(id), hq.GetValueOrDefault(id), StackLimit(id),
-                Crafter.ReservedHq(id), gatheringMore.Contains(id), held.GetValueOrDefault(id));
+                Crafter.ReservedHq(id), gatheringMore.Contains(id), HeldNq(id), HeldHq(id));
             if (!outstanding.Any(x => OrderSpace.NeedsSlot(x.Target, x.Left, Stack(x.Target.ItemId)))) return false;
             var progress = GatherTargets.Progress(Targets, Left);
             if (!orderSpace.TryStart(Crafter.RemainingBatches(), free, MinFreeSlots, progress.Got, Stack)) return false;

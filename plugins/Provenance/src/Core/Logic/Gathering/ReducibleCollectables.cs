@@ -11,12 +11,11 @@ internal readonly record struct ReducibleSort(List<uint> Spare, bool AnyNeeded, 
     /// <summary>Reduction would take a needed or reserved collectable too.</summary>
     public bool Blocked => AnyNeeded || Held.Count > 0;
 
-    /// <summary>One of <paramref name="items"/> is in the bags, spare or reserved (collectables waiting to be reduced for the run).</summary>
+    /// <summary>One of <paramref name="items"/> is in the bags and spare (collectables waiting to be reduced for the run); a reserved one isn't.</summary>
     public bool Holds(IReadOnlySet<uint>? items)
     {
         if (items is not { Count: > 0 }) return false;
         foreach (var id in Spare) if (items.Contains(id)) return true;
-        foreach (var id in Held) if (items.Contains(id)) return true;
         return false;
     }
 }

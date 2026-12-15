@@ -305,7 +305,6 @@ internal sealed unsafe partial class Fisher : IDisposable
     {
         if (ManualGear) { Fail(L("Finish your current fishing session before resuming.")); return; }
         this.restockable = restockable ?? (_ => false);
-        upkeep.RunStarted();
         this.allowUpkeep = allowUpkeep;
         this.targets = targets.Where(t => t.Supply == Supply.Fish).ToList();
         this.left = left;
