@@ -71,6 +71,8 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Core.Game.Nav.JumpLog jumpLog = new();
     private readonly Core.Game.Nav.MoveProbe moveProbe = new();
     private readonly Core.Game.Nav.NavSoak soak = new();
+    /// <summary>Debug only, idle until typed: <c>/prov leveprobe</c> (levequest step L0's observations).</summary>
+    private readonly Core.Game.LeveProbe leveProbe = new();
     private bool overlayFailed;
 
     private readonly WindowSystem windows = new("Provenance");
@@ -365,6 +367,8 @@ public sealed class Plugin : IDalamudPlugin
                 else Services.Chat.Print("[Provenance] " + L("No instance change is being offered."));
                 return;
             case "selfcheck": Core.Game.SelfCheck.Command(Context); return;
+            // Not in the command help: a debug probe for building levequests.
+            case "leveprobe": leveProbe.Command(rest.ToLowerInvariant()); return;
         }
         switch (trimmed.ToLowerInvariant())
         {
@@ -551,6 +555,8 @@ public sealed class Plugin : IDalamudPlugin
             moveProbe.Command("stop");
             soak.Abort("a fault (the log has it)");
         }
+        // The leve probe catches its own faults, so one there never stops the navigation probes.
+        leveProbe.Tick();
     }
 
     /// <summary>What keeps the activities' errors from counting this frame: a loading screen, a cutscene, being logged out.</summary>
