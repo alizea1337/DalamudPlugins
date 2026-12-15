@@ -81,3 +81,147 @@ public sealed class LeveStartTests
         Assert.Equal(1, start.Reserve[(4000, true)]);
     }
 }
+
+public sealed class LeveReconcileTests
+{
+    private static readonly Dictionary<uint, int> Set = new() { [4000] = 3 };
+    private static Dictionary<uint, int> Bags(int n) => new() { [4000] = n };
+
+    private static LeveRunState Run(int sets = 3, int cost = 1) => new() { Leve = 1477, Job = 15, Cost = cost, Limit = 20, ChosenSets = sets };
+
+    [Fact]
+    public void A_fresh_run_whose_leve_is_not_in_the_journal_accepts_it()
+        => Assert.Equal(LeveStep.Accept, LeveReconcile.Run(Run(), inJournal: false, Bags(9), Set).Step);
+
+    [Fact]
+    public void A_leve_of_the_runs_class_already_in_the_journal_is_adopted_without_a_spend()
+    {
+        var run = Run();
+        var next = LeveReconcile.Run(run, inJournal: true, Bags(9), Set);
+
+        Assert.Equal(LeveStep.HandIn, next.Step);
+        Assert.True(run.Accepted);
+        Assert.True(run.Adopted);
+        Assert.Equal(0, run.Spent);
+    }
+
+    [Fact]
+    public void A_refresh_at_acceptance_still_counts_the_spend_from_the_cost()
+    {
+        // 98 allowances, the accept pressed, the 12-hour refresh adds 3 in the same moment: the balance reads 100.
+        var run = Run();
+        run.BeginAccept(allowancesBefore: 98);
+
+        LeveReconcile.Run(run, inJournal: true, Bags(9), Set);
+
+        Assert.Equal(1, run.Spent);
+        Assert.Equal(LevePending.None, run.Pending);
+    }
+
+    [Fact]
+    public void A_restart_after_the_acceptance_never_spends_twice()
+    {
+        var run = Run();
+        run.BeginAccept(allowancesBefore: 50);
+        LeveReconcile.Run(run, inJournal: true, Bags(9), Set);
+
+        var again = LeveReconcile.Run(run, inJournal: true, Bags(9), Set);
+
+        Assert.Equal(1, run.Spent);
+        Assert.Equal(LeveStep.HandIn, again.Step);
+        Assert.False(run.Adopted);
+    }
+
+    [Fact]
+    public void An_acceptance_the_journal_does_not_show_pauses_for_the_player_and_stays_pending()
+    {
+        var run = Run();
+        run.BeginAccept(allowancesBefore: 50);
+
+        var next = LeveReconcile.Run(run, inJournal: false, Bags(9), Set);
+
+        Assert.Equal(LeveStep.Pause, next.Step);
+        Assert.Equal(LevePause.UnresolvedAccept, next.Why);
+        Assert.Equal(LevePending.Accept, run.Pending);
+        Assert.Equal(0, run.Spent);
+    }
+
+    [Fact]
+    public void A_restart_after_a_set_went_counts_it_once()
+    {
+        var run = Run();
+        run.Accepted = true;
+        run.BeginHandIn(Bags(9));
+
+        Assert.Equal(LeveStep.HandIn, LeveReconcile.Run(run, inJournal: true, Bags(6), Set).Step);
+        Assert.Equal(LeveStep.HandIn, LeveReconcile.Run(run, inJournal: true, Bags(6), Set).Step);
+        Assert.Equal(1, run.ConfirmedSets);
+    }
+
+    [Fact]
+    public void A_hand_in_that_took_nothing_is_resolved_as_not_handed_in()
+    {
+        var run = Run();
+        run.Accepted = true;
+        run.BeginHandIn(Bags(9));
+
+        Assert.Equal(LeveStep.HandIn, LeveReconcile.Run(run, inJournal: true, Bags(9), Set).Step);
+        Assert.Equal(0, run.ConfirmedSets);
+        Assert.Equal(LevePending.None, run.Pending);
+    }
+
+    [Fact]
+    public void A_hand_in_that_took_the_wrong_count_pauses()
+    {
+        var run = Run();
+        run.Accepted = true;
+        run.BeginHandIn(Bags(9));
+
+        var next = LeveReconcile.Run(run, inJournal: true, Bags(7), Set);
+
+        Assert.Equal(LevePause.UnexpectedHandIn, next.Why);
+        Assert.Equal(LevePending.HandIn, run.Pending);
+    }
+
+    [Fact]
+    public void The_last_set_gone_with_the_journal_entry_finishes_the_leve()
+    {
+        var run = Run(sets: 1);
+        run.Accepted = true;
+        run.BeginHandIn(Bags(3));
+
+        Assert.Equal(LeveStep.Finished, LeveReconcile.Run(run, inJournal: false, Bags(0), Set).Step);
+        Assert.Equal(1, run.ConfirmedSets);
+    }
+
+    [Fact]
+    public void A_leve_that_left_the_journal_before_any_set_pauses()
+    {
+        var run = Run();
+        run.Accepted = true;
+
+        Assert.Equal(LevePause.LeftJournal, LeveReconcile.Run(run, inJournal: false, Bags(9), Set).Why);
+    }
+
+    [Fact]
+    public void A_leve_still_in_the_journal_after_every_chosen_set_pauses()
+    {
+        var run = Run(sets: 1);
+        run.Accepted = true;
+        run.ConfirmedSets = 1;
+
+        Assert.Equal(LevePause.SetsDone, LeveReconcile.Run(run, inJournal: true, Bags(9), Set).Why);
+    }
+
+    [Fact]
+    public void An_answered_continuation_with_the_leve_still_there_goes_on_to_the_next_set()
+    {
+        var run = Run();
+        run.Accepted = true;
+        run.ConfirmedSets = 1;
+        run.BeginContinue();
+
+        Assert.Equal(LeveStep.HandIn, LeveReconcile.Run(run, inJournal: true, Bags(6), Set).Step);
+        Assert.Equal(LevePending.None, run.Pending);
+    }
+}

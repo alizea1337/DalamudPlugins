@@ -1,0 +1,91 @@
+using System;
+using System.Collections.Generic;
+
+namespace Provenance.Modules.Levequests.Logic;
+
+/// <summary>The irreversible step a run was about to take when it last saved (none: nothing pending).</summary>
+public enum LevePending { None, Accept, HandIn, Continue }
+
+/// <summary>
+/// A levequest run's state, saved per character before every irreversible step so a restart or a crash never spends or
+/// counts twice: the leve, what the run may spend and has spent (the sum of confirmed acceptance costs, never the balance
+/// going down), the sets chosen and confirmed, and the pending decision with what the game showed before it. Field names
+/// are saved in the settings file: never rename them.
+/// </summary>
+[Serializable]
+public sealed class LeveRunState
+{
+    public uint Leve { get; set; }
+    public uint Job { get; set; }
+
+    /// <summary>What accepting the leve costs in allowances (from the sheet).</summary>
+    public int Cost { get; set; }
+
+    /// <summary>The run's allowance limit when it started.</summary>
+    public int Limit { get; set; }
+
+    /// <summary>Allowances this run spent: the sum of the acceptances the journal confirmed.</summary>
+    public int Spent { get; set; }
+
+    /// <summary>The leve is in the journal for this run (accepted by it, or adopted).</summary>
+    public bool Accepted { get; set; }
+
+    /// <summary>The leve was in the journal already: taken over without a spend, its sets before the run unknown.</summary>
+    public bool Adopted { get; set; }
+
+    public int ChosenSets { get; set; }
+    public int ConfirmedSets { get; set; }
+
+    public LevePending Pending { get; set; }
+
+    /// <summary>The allowances before the pending acceptance (for the debug log; the spend counts from <see cref="Cost"/>).</summary>
+    public int AllowancesBefore { get; set; }
+
+    /// <summary>The set's items in the bags before the pending hand-in, by item.</summary>
+    public Dictionary<uint, int> BagsBefore { get; set; } = new();
+
+    public DateTime Started { get; set; }
+
+    /// <summary>The run stopped and waits for the player (the page shows where); a press of Continue reconciles again.</summary>
+    public bool Stopped { get; set; }
+
+    /// <summary>Why it stopped, in the player's words at the time (shown on the page).</summary>
+    public string StopReason { get; set; } = "";
+
+    public void BeginAccept(int allowancesBefore)
+    {
+        Pending = LevePending.Accept;
+        AllowancesBefore = allowancesBefore;
+    }
+
+    public void BeginHandIn(IReadOnlyDictionary<uint, int> bagsBefore)
+    {
+        Pending = LevePending.HandIn;
+        BagsBefore = new Dictionary<uint, int>(bagsBefore);
+    }
+
+    public void BeginContinue() => Pending = LevePending.Continue;
+
+    /// <summary>The journal showed the leve after the acceptance: its cost is spent, once.</summary>
+    public void ConfirmAccept()
+    {
+        if (Pending != LevePending.Accept) return;
+        Spent += Cost;
+        Accepted = true;
+        Clear();
+    }
+
+    /// <summary>The bags showed the set gone: it counts, once.</summary>
+    public void ConfirmSet()
+    {
+        if (Pending != LevePending.HandIn) return;
+        ConfirmedSets++;
+        Clear();
+    }
+
+    public void Clear()
+    {
+        Pending = LevePending.None;
+        BagsBefore = new();
+    }
+}
