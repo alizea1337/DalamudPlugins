@@ -13,6 +13,9 @@ internal sealed record StartCheck(IReadOnlyDictionary<uint, int> Missing, IReadO
 {
     public bool CanStart => Missing.Count == 0 && Merge.Count == 0;
 
+    /// <summary>The bags are short by counts the production plan can fill (<see cref="DeliveryPlan.Missing"/>): not a merge, not a disagreement.</summary>
+    public bool Producible { get; init; }
+
     /// <summary>High-quality items handed in for normal slots (only with the player's setting on).</summary>
     public int HighQualityUsed { get; init; }
 }
@@ -43,19 +46,10 @@ internal static class LeveStart
         // Enough copies, only spread over too many stacks: the player merges them.
         if (SlotPicks.ForSet(slots, bags, reserved, hqForNormal) != null)
             return new StartCheck(new Dictionary<uint, int>(), new Dictionary<(uint, bool), int>(), slots.Select(s => s.ItemId).Distinct().ToList());
-        var missing = new Dictionary<uint, int>();
-        foreach (var item in slots.GroupBy(s => s.ItemId))
-        {
-            int Free(bool hq) => Math.Max(0, bags.Where(b => !b.Protected && b.ItemId == item.Key && b.HighQuality == hq).Sum(b => b.Count)
-                                             - reserved.GetValueOrDefault((item.Key, hq)));
-            var needHq = item.Where(s => s.HighQuality).Sum(s => s.Count);
-            var needAny = item.Where(s => !s.HighQuality).Sum(s => s.Count);
-            var freeHq = Free(true);
-            var shortBy = Math.Max(0, needHq - freeHq) + Math.Max(0, needAny - Free(false) - (hqForNormal ? Math.Max(0, freeHq - needHq) : 0));
-            if (shortBy > 0) missing[item.Key] = shortBy;
-        }
-        // Never "can start" without picks, should the counts above disagree with them.
-        if (missing.Count == 0) missing[slots[0].ItemId] = 1;
-        return new StartCheck(missing, new Dictionary<(uint, bool), int>(), []);
+        // The plan's own reading (DeliveryPlan.Missing), so the gate and the production plan never disagree.
+        var missing = DeliveryPlan.Missing(slots, bags, reserved, hqForNormal).GroupBy(m => m.ItemId).ToDictionary(g => g.Key, g => g.Sum(m => m.Count));
+        // Never "can start" without picks, should the counts above disagree with them; nothing to produce then.
+        if (missing.Count == 0) return new StartCheck(new Dictionary<uint, int> { [slots[0].ItemId] = 1 }, new Dictionary<(uint, bool), int>(), []);
+        return new StartCheck(missing, new Dictionary<(uint, bool), int>(), []) { Producible = true };
     }
 }
