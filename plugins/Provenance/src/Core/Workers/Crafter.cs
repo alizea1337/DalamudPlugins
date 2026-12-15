@@ -2390,7 +2390,12 @@ internal sealed unsafe class Crafter
         if (next is not (Step.OpenRecipe or Step.Ingredients)) missionSetup = null;
         deadline = default;
         if (next is not Step.Ingredients) { attempts = 0; swaps = default; }
-        if (next is not (Step.Ingredients or Step.Synthesize)) recipeGear = null;
+        if (recipeGear != null && next is not (Step.Ingredients or Step.Synthesize))
+        {
+            var forServing = next == Step.LeaveStance && afterLeave == Step.Consumables;
+            var preparing = forServing || next is Step.Consumables or Step.Solve or Step.OpenRecipe;
+            if (!preparing || !recipeGear.PrepareAgain(forServing)) recipeGear = null;
+        }
         if (!keepWait) waitUntil = DateTime.UtcNow;
     }
 

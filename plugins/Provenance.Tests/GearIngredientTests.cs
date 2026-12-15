@@ -12,6 +12,56 @@ public class GearIngredientTests
     private static readonly GearFrame Start = new(Mail, Unselected: true, SelectionFits: true, NqAllowed: true, PickerId: 0, Busy: false,
         Copies: [new GearCopy(0, 9, MailPiece, 0, 0, 0, default, default, default)]);
 
+    [Theory]
+    [InlineData(false, 42)]
+    [InlineData(true, 43)]
+    public void A_confirmed_manual_piece_survives_preparation_of_the_same_craft(bool closedLog, int notebook)
+    {
+        var choice = new GearIngredient();
+        var manual = Start with { NqAllowed = false };
+        var selected = manual with { Unselected = false };
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
+        Assert.Equal(GearAction.Ready, choice.Next(selected, Now));
+        Assert.True(choice.PrepareAgain(closedLog));
+        Assert.True(choice.PrepareAgain(false)); // food, then solve, then return to the recipe
+        var reopened = selected with { Slot = Mail with { Notebook = (ushort)notebook } };
+        Assert.Equal(GearAction.Ready, choice.Next(reopened, Now.AddMinutes(2)));
+        Assert.Equal(GearAction.Stop, choice.Next(reopened with { HighQuality = true }, Now.AddMinutes(2)));
+    }
+
+    [Fact]
+    public void Preparation_does_not_transfer_a_choice_to_a_new_recipe_or_different_stock()
+    {
+        var manual = Start with { NqAllowed = false };
+        var chosen = manual with { Unselected = false };
+        foreach (var other in new[] { chosen with { Slot = Mail with { Recipe = 1239 } },
+                     chosen with { Copies = [chosen.Copies[0] with { Slot = 10 }] }, chosen with { HighQuality = true } })
+        {
+            var choice = new GearIngredient();
+            Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
+            Assert.False(choice.PrepareAgain(false));
+            Assert.Equal(GearAction.Ready, choice.Next(chosen, Now));
+            Assert.True(choice.PrepareAgain(true));
+            Assert.Equal(GearAction.Stop, choice.Next(other, Now.AddMinutes(2)));
+        }
+    }
+
+    [Fact]
+    public void Reopening_a_cleared_row_or_indistinguishable_copies_requires_a_fresh_choice()
+    {
+        var single = Start with { NqAllowed = false };
+        var multiple = single with { Copies = [single.Copies[0], single.Copies[0] with { Slot = 10 }] };
+        foreach (var manual in new[] { single, multiple })
+        {
+            var choice = new GearIngredient();
+            Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
+            Assert.Equal(GearAction.Ready, choice.Next(manual with { Unselected = false }, Now));
+            Assert.True(choice.PrepareAgain(true));
+            var reopened = manual with { Unselected = manual.Copies.Length == 1, Slot = Mail with { Notebook = 43 } };
+            Assert.Equal(GearAction.Manual, choice.Next(reopened, Now.AddSeconds(5)));
+        }
+    }
+
     [Fact]
     public void Vintage_scale_mail_needs_a_specific_piece_even_when_the_quantity_is_full()
     {

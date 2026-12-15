@@ -27,6 +27,7 @@ internal sealed unsafe class RecipeGear
     public readonly int Index;
     public readonly uint ItemId;
     public bool Manual => choice.Manual;
+    public bool PrepareAgain(bool closedLog) => choice.PrepareAgain(closedLog);
 
     private RecipeGear(uint recipe, int index, Item item)
     {

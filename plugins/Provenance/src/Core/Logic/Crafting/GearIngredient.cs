@@ -27,16 +27,44 @@ internal readonly record struct GearCopy(int Bag, int Slot, GearPiece Piece, byt
 /// <summary>One equipment ingredient, from the first look at its row to the synthesis click.</summary>
 internal sealed class GearIngredient
 {
-    private enum Phase { Start, Opening, Submitted, Manual, Confirmed }
+    private static readonly TimeSpan PickerWait = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan PlayerWait = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan InputWait = TimeSpan.FromSeconds(30);
+    private enum Phase { Start, Opening, Submitted, Manual, Confirmed, Rechecking }
     private Phase phase;
-    private GearSlot? slot;
+    private GearSlot slot;
     private GearCopy[]? copies;
     private ushort pickerId;
     private bool confirmedHq;
+    private bool closedForPreparation;
     private DateTime until;
     private bool sawManualPicker;
     private bool? previousHq;
     public bool Manual => phase == Phase.Manual;
+
+    /// <summary>Only a completed choice survives food, medicine or a new rotation for this craft.</summary>
+    public bool PrepareAgain(bool closedLog)
+    {
+        if (phase is not (Phase.Confirmed or Phase.Rechecking)) return false;
+        closedForPreparation |= closedLog;
+        phase = Phase.Rechecking;
+        return true;
+    }
+
+    private void Recheck(GearFrame frame, DateTime now)
+    {
+        // A reopened log may have a different id. With several possible pieces the row
+        // cannot prove which one was restored. Ask again, even if the quality matches.
+        var reopened = closedForPreparation || slot.Notebook != frame.Slot.Notebook;
+        closedForPreparation = false;
+        slot = slot with { Notebook = frame.Slot.Notebook };
+        phase = Phase.Confirmed;
+        until = now + InputWait;
+        if (!frame.Unselected && !frame.PickerOpen && !(reopened && sawManualPicker && frame.Copies.Length != 1)) return;
+        phase = Phase.Start;
+        sawManualPicker = false;
+        until = now + PickerWait;
+    }
 
     public static string Prompt(string name, (int Nq, int Hq) available, bool requireHq)
     {
@@ -49,12 +77,13 @@ internal sealed class GearIngredient
 
     public GearAction Next(GearFrame frame, DateTime now)
     {
-        if (slot == null)
+        if (copies == null)
         {
             slot = frame.Slot;
             copies = [.. frame.Copies];
-            until = now.AddSeconds(15);
+            until = now + PickerWait;
         }
+        if (phase == Phase.Rechecking) Recheck(frame, now);
         if (slot != frame.Slot || now >= until || frame.Copies.Length == 0 || !frame.Copies.AsSpan().SequenceEqual(copies))
             return GearAction.Stop;
         // Once the window appears, a delayed callback may only go to that same instance.
@@ -74,7 +103,7 @@ internal sealed class GearIngredient
             phase == Phase.Opening && (!frame.Unselected || !frame.Plain))
         {
             phase = Phase.Manual;
-            until = now.AddSeconds(60);
+            until = now + PlayerWait;
         }
         if (Manual)
         {
@@ -93,7 +122,7 @@ internal sealed class GearIngredient
         {
             phase = Phase.Confirmed;
             confirmedHq = frame.HighQuality;
-            var finishBy = now.AddSeconds(30);
+            var finishBy = now + InputWait;
             if (finishBy > until) until = finishBy;
             return frame.Busy ? GearAction.Wait : GearAction.Ready;
         }
