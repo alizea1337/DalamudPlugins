@@ -55,6 +55,9 @@ internal static class CraftStartCheck
         return hq ? IngredientPick.Hq : IngredientPick.Nq;
     }
 
+    public static int? PlannedHq(int amount, int availableHq, bool requireHq) =>
+        requireHq ? System.Math.Min(amount, availableHq) : null;
+
     public static bool IngredientsFit(int amount, (int Nq, int Hq) selected, (int Nq, int Hq) available, int? plannedHq = null) =>
         selected.Nq + selected.Hq == amount && selected.Nq <= available.Nq && selected.Hq <= available.Hq
         && (plannedHq == null || selected.Hq == plannedHq);

@@ -1,9 +1,15 @@
 using System;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Crafting;
 
 internal readonly record struct GearSlot(uint Recipe, int Index, uint Item, ushort Notebook);
-internal readonly record struct GearFrame(GearSlot Slot, bool Unselected, bool SelectionFits, bool Plain, bool PickerOpen, bool Busy);
+internal readonly record struct GearFrame(GearSlot Slot, bool Unselected, bool SelectionFits, bool NqAllowed, bool PickerOpen, bool Busy,
+    GearCopy[] Copies, bool HighQuality = false)
+{
+    // The first row is safe only when every possibility is interchangeable. Never infer the game's ordering.
+    public bool Plain => NqAllowed && Array.TrueForAll(Copies, static copy => copy.Piece.Safe);
+}
 internal enum GearAction { Open, Wait, Select, Manual, Ready, Stop }
 
 internal readonly record struct GearPiece(bool Ordinary, bool NormalQuality, int Condition, int Spiritbond,
@@ -13,41 +19,66 @@ internal readonly record struct GearPiece(bool Ordinary, bool NormalQuality, int
                         && !Melded && !Dyed && !Glamoured && !InGearset;
 }
 
+// Keep an exact, short-lived snapshot of the possible choices, never an inventory pointer.
+internal readonly record struct GearCopy(int Bag, int Slot, GearPiece Piece, byte Flags, ulong Maker, uint Glamour,
+    (byte, byte) Dyes, (ushort, ushort, ushort, ushort, ushort) Materia, (byte, byte, byte, byte, byte) Grades);
+
 /// <summary>One equipment ingredient, from the first look at its row to the synthesis click.</summary>
 internal sealed class GearIngredient
 {
     private enum Phase { Start, Opening, Submitted, Manual, Confirmed }
     private Phase phase;
     private GearSlot? slot;
+    private GearCopy[]? copies;
+    private bool confirmedHq;
     private DateTime until;
     private bool sawManualPicker;
+    private bool? previousHq;
     public bool Manual => phase == Phase.Manual;
+
+    public static string Prompt(string name, (int Nq, int Hq) available, bool requireHq)
+    {
+        if (available.Hq > 0 && (available.Nq == 0 || CraftStartCheck.PlannedHq(1, available.Hq, requireHq) == 1))
+            return L($"Choose an HQ {name} in the crafting log within one minute to continue.");
+        if (available.Nq > 0 && available.Hq == 0)
+            return L($"Choose an NQ {name} in the crafting log within one minute to continue.");
+        return L($"Choose the {name} to use in the crafting log within one minute to continue.");
+    }
 
     public GearAction Next(GearFrame frame, DateTime now)
     {
         if (slot == null)
         {
             slot = frame.Slot;
+            copies = [.. frame.Copies];
             until = now.AddSeconds(15);
         }
-        if (slot != frame.Slot || now >= until) return GearAction.Stop;
+        if (slot != frame.Slot || now >= until || frame.Copies.Length == 0 || !frame.Copies.AsSpan().SequenceEqual(copies))
+            return GearAction.Stop;
         var selected = !frame.PickerOpen && !frame.Unselected && frame.SelectionFits;
         if (phase == Phase.Confirmed)
         {
-            if (!selected || !frame.Plain && !sawManualPicker) return GearAction.Stop;
+            if (!selected || frame.HighQuality != confirmedHq || !frame.Plain && !sawManualPicker) return GearAction.Stop;
             return frame.Busy ? GearAction.Wait : GearAction.Ready;
         }
 
-        // Never answer a picker we found open, or switch back to automatic selection
-        // after a protected piece appeared among the candidates.
-        if (phase == Phase.Start && frame.PickerOpen || (phase is Phase.Start or Phase.Opening && !frame.Plain))
+        // A pre-existing picker, or a change to the row before our picker arrived,
+        // means we can no longer identify our own request.
+        if (phase == Phase.Start && (frame.PickerOpen || !frame.Plain) ||
+            phase == Phase.Opening && (!frame.Unselected || !frame.Plain))
         {
             phase = Phase.Manual;
             until = now.AddSeconds(60);
         }
         if (Manual)
         {
-            if (frame.Unselected && !frame.Busy) sawManualPicker = frame.PickerOpen;
+            if (frame.PickerOpen && !frame.Busy && !sawManualPicker)
+            {
+                sawManualPicker = true;
+                previousHq = frame.Unselected ? null : frame.HighQuality;
+            }
+            // Closing the picker on the same preselection is indistinguishable from cancelling.
+            if (!frame.PickerOpen && (!selected || previousHq == frame.HighQuality)) sawManualPicker = false;
             if (!selected || !sawManualPicker) return GearAction.Manual;
         }
         else if (!frame.Plain) return GearAction.Stop;
@@ -65,6 +96,8 @@ internal sealed class GearIngredient
         }
         if (!selected) return GearAction.Wait;
         phase = Phase.Confirmed;
+        confirmedHq = frame.HighQuality;
+        until = now.AddSeconds(30);
         return GearAction.Ready;
     }
 }

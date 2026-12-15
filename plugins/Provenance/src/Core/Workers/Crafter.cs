@@ -1283,7 +1283,8 @@ internal sealed unsafe class Crafter
     {
         var id = gear.ItemId;
         var wasManual = gear.Manual;
-        var action = gear.Tick(Addon("RecipeNote"), SelectedEntry(), (IngredientCount(id, false), IngredientCount(id, true)), job.RequireHq);
+        var available = (IngredientCount(id, false), IngredientCount(id, true));
+        var action = gear.Tick(Addon("RecipeNote"), SelectedEntry(), available, job.RequireHq);
         if (action == GearAction.Ready) return true;
         var name = core.Plans.Catalog!.ItemName(id);
         if (action == GearAction.Stop)
@@ -1293,7 +1294,7 @@ internal sealed unsafe class Crafter
         }
         if (action == GearAction.Manual)
         {
-            Status = L($"Choose the {name} to use in the crafting log within one minute. Crafting will continue once you choose.");
+            Status = GearIngredient.Prompt(name, available, job.RequireHq);
             if (!wasManual) log(Status, true);
         }
         else Status = L($"Selecting {name} in the crafting log");
@@ -1488,7 +1489,7 @@ internal sealed unsafe class Crafter
         {
             if (item.ItemId == 0 || item.Amount == 0) continue;
             var hq = IngredientCount(item.ItemId, true);
-            int? planned = job.RequireHq ? Math.Min(item.Amount, hq) : null;
+            var planned = CraftStartCheck.PlannedHq(item.Amount, hq, job.RequireHq);
             if (!CraftStartCheck.IngredientsFit(item.Amount, (item.NQCount, item.HQCount),
                     (IngredientCount(item.ItemId, false), hq), planned)) return false;
         }

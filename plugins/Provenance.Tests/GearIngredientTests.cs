@@ -8,7 +8,9 @@ public class GearIngredientTests
 {
     private static readonly DateTime Now = DateTime.UnixEpoch;
     private static readonly GearSlot Mail = new(1238, 0, 3021, 42);
-    private static readonly GearFrame Start = new(Mail, Unselected: true, SelectionFits: true, Plain: true, PickerOpen: false, Busy: false);
+    private static readonly GearPiece MailPiece = new(true, true, 30000, 0, false, false, false, false);
+    private static readonly GearFrame Start = new(Mail, Unselected: true, SelectionFits: true, NqAllowed: true, PickerOpen: false, Busy: false,
+        Copies: [new GearCopy(0, 9, MailPiece, 0, 0, 0, default, default, default)]);
 
     [Fact]
     public void Vintage_scale_mail_needs_a_specific_piece_even_when_the_quantity_is_full()
@@ -36,23 +38,72 @@ public class GearIngredientTests
     }
 
     [Fact]
-    public void A_late_picker_cannot_land_over_synthesis_even_if_the_row_temporarily_looks_ready()
+    public void A_late_picker_cannot_land_over_synthesis_or_be_answered_after_the_row_changed()
     {
         var choice = new GearIngredient();
         Assert.Equal(GearAction.Open, choice.Next(Start, Now));
-        Assert.Equal(GearAction.Wait, choice.Next(Start with { Unselected = false }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(Start with { Unselected = false }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(Start with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Stop, choice.Next(Start, Now.AddSeconds(60)));
+    }
+
+    [Fact]
+    public void A_submitted_choice_must_be_confirmed_within_the_original_deadline()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
         Assert.Equal(GearAction.Select, choice.Next(Start with { PickerOpen = true }, Now));
         Assert.Equal(GearAction.Stop, choice.Next(Start, Now.AddSeconds(15)));
+    }
+
+    [Fact]
+    public void A_manual_choice_cannot_be_transferred_to_another_piece_or_quality()
+    {
+        var copy = Start.Copies[0] with { Piece = MailPiece with { InGearset = true } };
+        var manual = Start with { NqAllowed = false, Copies = [copy] };
+        var selected = manual with { Unselected = false };
+        foreach (var changed in new[] { selected with { HighQuality = true },
+                     selected with { Copies = [copy with { Slot = 10 }] }, selected with { Copies = [copy with { Bag = 2 }] },
+                     selected with { Copies = [copy with { Glamour = 123 }] }, selected with { Copies = [] } })
+        {
+            var choice = new GearIngredient();
+            Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerOpen = true }, Now));
+            Assert.Equal(GearAction.Ready, choice.Next(selected, Now));
+            Assert.Equal(GearAction.Stop, choice.Next(changed, Now));
+        }
     }
 
     [Fact]
     public void Cancelling_a_manual_choice_cannot_approve_a_later_automatic_selection()
     {
         var choice = new GearIngredient();
-        var manual = Start with { Plain = false };
+        var manual = Start with { NqAllowed = false };
         Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerOpen = true }, Now));
         Assert.Equal(GearAction.Manual, choice.Next(manual, Now));
         Assert.Equal(GearAction.Manual, choice.Next(manual with { Unselected = false }, Now));
+    }
+
+    [Fact]
+    public void Cancelling_during_a_scene_also_clears_the_manual_choice()
+    {
+        var choice = new GearIngredient();
+        var manual = Start with { NqAllowed = false };
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { Busy = true }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { Unselected = false }, Now));
+    }
+
+    [Fact]
+    public void Confirmation_just_before_the_deadline_leaves_time_for_the_other_ingredients()
+    {
+        var choice = new GearIngredient();
+        var manual = Start with { NqAllowed = false };
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerOpen = true }, Now));
+        var chosen = manual with { Unselected = false };
+        Assert.Equal(GearAction.Ready, choice.Next(chosen, Now.AddSeconds(59.9)));
+        Assert.Equal(GearAction.Ready, choice.Next(chosen, Now.AddSeconds(60.1)));
+        Assert.Equal(GearAction.Wait, choice.Next(chosen with { Busy = true }, Now.AddSeconds(61)));
+        Assert.Equal(GearAction.Stop, choice.Next(chosen with { Busy = true }, Now.AddSeconds(100)));
     }
 
     [Fact]
@@ -73,7 +124,7 @@ public class GearIngredientTests
     public void A_protected_copy_needs_a_visible_manual_choice_then_a_valid_selection()
     {
         var choice = new GearIngredient();
-        var manual = Start with { Plain = false };
+        var manual = Start with { NqAllowed = false };
         Assert.Equal(GearAction.Manual, choice.Next(manual, Now));
         Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerOpen = true }, Now));
         Assert.Equal(GearAction.Manual, choice.Next(manual, Now)); // cancelled
@@ -83,12 +134,40 @@ public class GearIngredientTests
     }
 
     [Fact]
+    public void The_player_can_correct_a_rejected_normal_quality_selection_in_the_picker()
+    {
+        var choice = new GearIngredient();
+        var wrong = Start with { NqAllowed = false, Unselected = false, SelectionFits = false };
+        Assert.Equal(GearAction.Manual, choice.Next(wrong, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(wrong with { PickerOpen = true }, Now));
+        Assert.Equal(GearAction.Ready, choice.Next(wrong with { HighQuality = true, SelectionFits = true }, Now));
+    }
+
+    [Theory]
+    [InlineData(true, 1, 1, "HQ")]
+    [InlineData(false, 0, 1, "HQ")]
+    [InlineData(false, 1, 0, "NQ")]
+    [InlineData(true, 1, 0, "NQ")]
+    [InlineData(false, 1, 1, null)]
+    public void The_prompt_respects_the_plan_and_the_unreserved_copies(bool requireHq, int nq, int hq, string? quality)
+    {
+        var prompt = GearIngredient.Prompt("Mail", (nq, hq), requireHq);
+        Assert.Contains("Mail", prompt);
+        if (quality == null)
+        {
+            Assert.DoesNotContain("HQ", prompt);
+            Assert.DoesNotContain("NQ", prompt);
+        }
+        else Assert.Contains(quality, prompt);
+    }
+
+    [Fact]
     public void An_unsafe_copy_appearing_after_open_cannot_be_chosen_even_if_it_disappears_again()
     {
         var choice = new GearIngredient();
         Assert.Equal(GearAction.Open, choice.Next(Start, Now));
         var picker = Start with { PickerOpen = true };
-        Assert.Equal(GearAction.Manual, choice.Next(picker with { Plain = false }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(picker with { NqAllowed = false }, Now));
         Assert.Equal(GearAction.Manual, choice.Next(picker, Now));
         Assert.Equal(GearAction.Stop, choice.Next(picker, Now.AddSeconds(61)));
     }
@@ -102,7 +181,7 @@ public class GearIngredientTests
         var selected = Start with { Unselected = false };
         Assert.Equal(GearAction.Wait, choice.Next(selected with { SelectionFits = false }, Now));
         Assert.Equal(GearAction.Ready, choice.Next(selected, Now));
-        Assert.Equal(GearAction.Stop, choice.Next(selected with { Plain = false }, Now));
+        Assert.Equal(GearAction.Stop, choice.Next(selected with { NqAllowed = false }, Now));
         Assert.Equal(GearAction.Open, new GearIngredient().Next(Start, Now));
     }
 
@@ -120,10 +199,38 @@ public class GearIngredientTests
     }
 
     [Fact]
+    public void One_saved_piece_or_HQ_copy_makes_the_whole_picker_manual_regardless_of_order()
+    {
+        var plain = Start.Copies[0];
+        foreach (var piece in new[] { MailPiece with { InGearset = true }, MailPiece with { NormalQuality = false } })
+        {
+            var other = plain with { Slot = 10, Piece = piece };
+            foreach (var copies in new[] { new[] { plain, other }, new[] { other, plain } })
+            {
+                var choice = new GearIngredient();
+                var mixed = Start with { Copies = copies };
+                Assert.Equal(GearAction.Manual, choice.Next(mixed, Now));
+                Assert.Equal(GearAction.Manual, choice.Next(mixed with { PickerOpen = true }, Now));
+            }
+        }
+    }
+
+    [Fact]
+    public void Selecting_an_unreserved_piece_while_the_picker_locks_it_still_needs_live_counts_before_synthesis()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.Equal(GearAction.Select, choice.Next(Start with { PickerOpen = true, SelectionFits = false }, Now));
+        var selected = Start with { Unselected = false };
+        Assert.Equal(GearAction.Wait, choice.Next(selected with { SelectionFits = false }, Now));
+        Assert.Equal(GearAction.Ready, choice.Next(selected, Now));
+    }
+
+    [Fact]
     public void A_protected_preselection_or_an_unobserved_change_does_not_consent_to_consuming_it()
     {
         var choice = new GearIngredient();
-        var selected = Start with { Unselected = false, Plain = false };
+        var selected = Start with { Unselected = false, NqAllowed = false };
         Assert.Equal(GearAction.Manual, choice.Next(selected, Now));
         Assert.Equal(GearAction.Manual, choice.Next(selected with { PickerOpen = true }, Now));
         Assert.Equal(GearAction.Manual, choice.Next(selected, Now));

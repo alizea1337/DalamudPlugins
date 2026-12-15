@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ECommons;
 using ECommons.Automation;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -14,12 +15,13 @@ using Item = Lumina.Excel.Sheets.Item;
 namespace Provenance.Core.Game;
 
 /// <summary>RecipeNote can ask for one particular piece of equipment instead of a quantity.
-/// Only ids and the choice survive a frame. The game owns the picker and its list of pieces.</summary>
+/// We retain values only. The game owns the picker and its list of pieces.</summary>
 internal sealed unsafe class RecipeGear
 {
     private const int OpenPicker = 11;
     private const ulong PickerResult = 3;
     private readonly GearIngredient choice = new();
+    private readonly List<GearCopy> copies = new();
     private readonly bool ordinary;
     private readonly uint recipeId;
     public readonly int Index;
@@ -58,11 +60,16 @@ internal sealed unsafe class RecipeGear
 
         if (!FindPicker(agent, notebook->Id, out var picker)) return GearAction.Stop;
         var fits = CraftStartCheck.IngredientsFit(1, (ingredient.NQCount, ingredient.HQCount), available,
-            requireHq ? Math.Min(1, available.Hq) : null);
+            CraftStartCheck.PlannedHq(1, available.Hq, requireHq));
         var slot = new GearSlot(recipeId, Index, ItemId, notebook->Id);
-        var plain = available.Nq > 0 && available.Hq == 0 && AllPiecesPlain();
+        if (!ReadCopies()) return GearAction.Stop;
+        // The game can lock the displayed pieces. The same copies must still be in the bags,
+        // and the selected quantity must fit the unreserved stock again before synthesis.
+        var nqAllowed = available.Hq == 0 && (available.Nq > 0 || picker != null);
         var busy = Scene.Busy || picker != null && (!picker->IsVisible || !GenericHelpers.IsAddonReady(picker));
-        var action = choice.Next(new GearFrame(slot, row.QuantityUnselectedText->IsVisible(), fits, plain, picker != null, busy), DateTime.UtcNow);
+        var frame = new GearFrame(slot, row.QuantityUnselectedText->IsVisible(), fits, nqAllowed, picker != null, busy,
+            copies.ToArray(), ingredient.HQCount == 1);
+        var action = choice.Next(frame, DateTime.UtcNow);
         if (action == GearAction.Open)
             Callback.Fire(notebook, false, OpenPicker, Index, (int)ItemId, 0);
         else if (action == GearAction.Select)
@@ -87,14 +94,13 @@ internal sealed unsafe class RecipeGear
         return true;
     }
 
-    // The picker lists matching pieces from Inventory1–4. Index zero is safe only when
-    // every possible match is interchangeable. Never infer the game's ordering.
-    private bool AllPiecesPlain()
+    // The picker lists matching pieces from Inventory1–4. Compare all of them after each click.
+    private bool ReadCopies()
     {
+        copies.Clear();
         var inventory = InventoryManager.Instance();
         var sets = RaptureGearsetModule.Instance();
-        if (!ordinary || inventory == null || sets == null) return false;
-        var found = false;
+        if (inventory == null || sets == null) return false;
         for (var type = InventoryType.Inventory1; type <= InventoryType.Inventory4; type++)
         {
             var bag = inventory->GetInventoryContainer(type);
@@ -104,14 +110,17 @@ internal sealed unsafe class RecipeGear
                 var piece = bag->GetInventorySlot(i);
                 if (piece == null) return false;
                 if (piece->ItemId != ItemId) continue;
-                if (piece->IsSymbolic || piece->Quantity != 1 || piece->Container != type) return false;
+                if (piece->IsSymbolic || piece->Quantity != 1 || piece->Container != type || piece->Slot != i) return false;
                 var candidate = new GearPiece(ordinary, piece->Flags == InventoryItem.ItemFlags.None, piece->Condition,
                     piece->SpiritbondOrCollectability, piece->Materia.ContainsAnyExcept((ushort)0),
                     piece->Stains.ContainsAnyExcept((byte)0), piece->GlamourId != 0, sets->IsItemRegisteredToGearset(piece));
-                if (!candidate.Safe) return false;
-                found = true;
+                var materia = piece->Materia;
+                var grades = piece->MateriaGrades;
+                copies.Add(new GearCopy((int)type, i, candidate, (byte)piece->Flags, piece->CrafterContentId, piece->GlamourId,
+                    (piece->Stains[0], piece->Stains[1]), (materia[0], materia[1], materia[2], materia[3], materia[4]),
+                    (grades[0], grades[1], grades[2], grades[3], grades[4])));
             }
         }
-        return found;
+        return copies.Count > 0;
     }
 }
