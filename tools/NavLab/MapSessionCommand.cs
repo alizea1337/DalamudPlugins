@@ -149,7 +149,7 @@ public sealed class MapSessionCommand : ICommand
     }
 
     /// <summary>The zone as the game reader hands it over: the ground's folder, and every other placement by its file or shape.</summary>
-    private static ZoneLayout Layout(Bench bench, OfflineZone zone)
+    internal static ZoneLayout Layout(Bench bench, OfflineZone zone)
     {
         var pieces = new List<LayoutPiece>();
         for (var i = 0; i < zone.Scene.Instances.Count; i++)

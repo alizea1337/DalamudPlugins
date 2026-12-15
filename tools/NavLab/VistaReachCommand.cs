@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Lumina.Excel.Sheets;
+using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
@@ -18,10 +19,11 @@ namespace NavLab;
 public sealed class VistaReachCommand : ICommand
 {
     public string Name => "vistareach";
-    public string Help => "vistareach all|<territory>[,<territory>...] [--threads N] [--only id,id,...]\n"
+    public string Help => "vistareach all|<territory>[,<territory>...] [--threads N] [--only id,id,...] [--aim-inside]\n"
         + "Plans each vista's trip as the plugin does (nearest aetheryte to the Level point within 5, flying where the zone has a flight map),\n"
         + "then the precise walk into the shipped volume, then the landing on the Level point where the walk misses. Prints one line per vista\n"
-        + "and the misses at the end.";
+        + "and the misses at the end. Maps come from the plugin's own map session; each trip starts on joined ground next to an aetheryte.\n"
+        + "--aim-inside aims the trip at walkable ground inside the volume on its exact floor (as .scratch/research/vista-reach/zenith.patch).";
 
     private const float TripRange = 5f, OffMapAfter = 30f, OffMapRise = 10f;
 
@@ -52,39 +54,44 @@ public sealed class VistaReachCommand : ICommand
 
         var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var misses = new List<string>();
-        var settings = GroundBench.Settings(args);
+        var fixTable = NavFixTable.Read(File.ReadAllText(Path.Combine(GroundBench.Resources(), "nav-fixes.json")));
+        // The plugin's own map session builds each zone's maps (ground and flight), so the floor is resolved by the plugin's
+        // NavTripMaps.ResolveFloor on the same NavMaps the game uses, not by a copy of it.
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = path => bench.Game.FileExists(path) ? bench.Game.GetFile(path)?.Data : null,
+            Fixes = fixTable,
+            Plan = new WorkerPlan(GroundBench.Threads(args), ThreadPriority.Normal, false),
+            HoldBuildersForFlight = false,
+        }) { Enabled = true };
         foreach (var (territory, vistas) in byZone)
         {
             var zone = bench.Zone(territory) ?? throw new BenchException($"Territory {territory} is gone.");
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            var layout = GroundBench.LoadZone(bench, zone, args);
-            var scene = layout.Scene;
-            var fixes = NavFixTable.Read(File.ReadAllText(Path.Combine(GroundBench.Resources(), "nav-fixes.json"))).For(territory);
-            var build = GroundBench.BuildZone(scene, settings, GroundBench.Threads(args), null, fixes);
-            using var ground = build.Map;
-            var row = zones.GetRow(territory);
-            AirMap? air = null;
-            if (FlightRule.HasFlightMap(zone.Use, row.AetherCurrentCompFlgSet.RowId))
+            var offline = GroundBench.LoadZone(bench, zone, args);
+            var layout = MapSessionCommand.Layout(bench, offline);
+            var fixes = fixTable.For(territory);
+            maps.Enter(layout, offline.Aetherytes.Count > 0 ? offline.Aetherytes[0] : Vector3.Zero);
+            if (!maps.WaitSettled(TimeSpan.FromMinutes(20)) || maps.Ground is not { } ground)
             {
-                try
-                {
-                    var map = AirMapBuilder.Build(scene, AirLab.Settings(args), layout.Aetherytes, out _, aetheryteSeeds: true);
-                    map.Prepare();
-                    air = map;
-                }
-                catch (InvalidOperationException e) { Console.WriteLine($"  flight map unavailable: {e.Message}"); }
+                Console.WriteLine($"{territory} {zone.Name}: the map session did not finish ({maps.Progress.Words})");
+                foreach (var v in vistas) misses.Add($"{territory}\t{v.Id}\t{v.Name}\tno map\t{maps.Progress.Words}");
+                continue;
             }
-            var maps = new LoadedTripMaps(ground, air, fixes);
+            var row = zones.GetRow(territory);
+            var air = maps.Air;
+            var tripMaps = new LoadedTripMaps(ground, air, fixes);
             var links = ZoneLinks.Of(linkTable, territory);
-            // A map marker has no height: it stands on the highest floor under it.
             var places = GroundBench.Aetherytes(bench, territory);
-            var starts = places.SelectMany(a => a.HasHeight ? [ground.Nearest(a.At, 6, 6, walkOnly: true)]
-                    : new[] { ground.Nearest(a.At with { Y = 1000 }, 6, 1400, walkOnly: true), ground.Nearest(a.At, 6, 400, walkOnly: true) })
-                .OfType<Vector3>().Distinct().ToList();
-            Console.WriteLine($"{territory} {zone.Name}: {vistas.Count} vistas, {starts.Count} aetheryte starts {string.Join(" ", places.Select(a => $"{a.Kind}{a.Id}@{Text.Show(a.At)}"))}, flight map {(air != null ? "yes" : "no")}, mount {(row.Mount ? "yes" : "no")} ({clock.Elapsed.TotalSeconds:0} s to build)");
+            var starts = places.Select(a => (Place: a, Start: Start(ground, a, offline.Aetherytes))).Where(s => s.Start != null).ToList();
+            var startList = starts.Select(s => s.Start!.Value.At).Distinct().ToList();
+            Console.WriteLine($"{territory} {zone.Name}: {vistas.Count} vistas, {startList.Count} aetheryte starts "
+                + string.Join(" ", places.Select(a => $"{a.Kind}{a.Id}@{Text.Show(a.At)}"
+                    + (starts.FirstOrDefault(s => s.Place == a).Start is { } st ? $"->{Text.Show(st.At)}[{st.Island}{(st.Island >= MainIsland ? "+" : "")}]" : "->none")))
+                + $", flight map {(air != null ? "yes" : "no")}, mount {(row.Mount ? "yes" : "no")} ({clock.Elapsed.TotalSeconds:0} s to build, {maps.Progress.Words})");
             foreach (var vista in vistas)
             {
-                var (kind, detail) = Visit(vista.Id, vista.Level, vista.Volume, starts, maps, ground, links, air != null, row.Mount);
+                var (kind, detail) = Visit(vista.Id, vista.Level, vista.Volume, startList, tripMaps, maps, ground, links, air != null, row.Mount);
                 counts[kind] = counts.GetValueOrDefault(kind) + 1;
                 var puzzle = JumpRoutes.NeedsPuzzle(vista.Id) ? " [jump puzzle]" : "";
                 var line = $"{territory}\t{vista.Id}\t{vista.Name}\t{kind}{puzzle}\t{detail}";
@@ -100,22 +107,22 @@ public sealed class VistaReachCommand : ICommand
     }
 
     /// <summary>From the nearest starts (a teleport may put the player at any of them): the first that reaches, else the nearest one's miss.</summary>
-    private static (string Kind, string Detail) Visit(uint id, Vector3 level, VistaVolume volume, List<Vector3> starts, LoadedTripMaps maps, GroundMap ground,
-        IReadOnlyList<NavLink> links, bool mayFly, bool mayMount)
+    private static (string Kind, string Detail) Visit(uint id, Vector3 level, VistaVolume volume, List<Vector3> starts, LoadedTripMaps maps, NavMaps session,
+        GroundMap ground, IReadOnlyList<NavLink> links, bool mayFly, bool mayMount)
     {
         if (starts.Count == 0) return ("no start", "no aetheryte or shard on the ground map");
         (string Kind, string Detail)? first = null;
         foreach (var from in starts.OrderBy(s => Vector3.DistanceSquared(s, level)).Take(4))
         {
-            var result = VisitFrom(from, id, level, volume, maps, ground, links, mayFly, mayMount);
+            var result = VisitFrom(from, id, level, volume, maps, session, ground, links, mayFly, mayMount);
             if (result.Kind is "walks in" or "lands in") return result;
             first ??= result;
         }
         return first!.Value;
     }
 
-    private static (string Kind, string Detail) VisitFrom(Vector3 from, uint id, Vector3 level, VistaVolume volume, LoadedTripMaps maps, GroundMap ground,
-        IReadOnlyList<NavLink> links, bool mayFly, bool mayMount)
+    private static (string Kind, string Detail) VisitFrom(Vector3 from, uint id, Vector3 level, VistaVolume volume, LoadedTripMaps maps, NavMaps session,
+        GroundMap ground, IReadOnlyList<NavLink> links, bool mayFly, bool mayMount)
     {
         var variation = new TripVariation(1);
         var times = new TripTimeModel();
@@ -123,13 +130,14 @@ public sealed class VistaReachCommand : ICommand
 
         // The trip to the Level point: the floor resolved as the game's navigator does before planning.
         var request = new TripRequest(from, level, TripRange, mayFly, mayMount, Mounted: false, Flying: false, Diving: false) { Floor = RouteFloor.Nearby };
-        var floor = ResolveFloor(ground, from, level, mayFly);
+        var floor = NavTripMaps.ResolveFloor(session, RouteFloor.Nearby, from, level, mayFly).Value;
         if (floor is { } f) request = request with { To = f, FloorHint = level };
         var inside = AimInside ? InsidePoint(ground, volume, level) : null;
         var joinNote = "";
         if (inside is { } i)
         {
-            request = request with { To = i, Range = volume.WalkRange(i), Floor = RouteFloor.Exact, FloorHint = null };
+            // As zenith.patch has VistaTrip do it: the inside point as the exact goal, still within the trip's 5.
+            request = request with { To = i, Floor = RouteFloor.Exact, FloorHint = null };
             var joined = ground.NearestJoined(i, 8f, 40f, from, walkOnly: true);
             joinNote = joined is { } j && Vector3.Distance(j, i) < 0.5f ? " [inside point joined]"
                 : $" [inside point {Text.Show(i)} not joined; nearest joined {(joined is { } jj ? $"{Text.Show(jj)}, {Vector2.Distance(new(jj.X, jj.Z), new(i.X, i.Z)):0.0} across, {jj.Y - i.Y:+0.0;-0.0} up" : "none within 8")}]";
@@ -192,12 +200,48 @@ public sealed class VistaReachCommand : ICommand
         return ground.Nearest(stand, MathF.Max(volume.Half.X, volume.Half.Z) + 0.5f, volume.Half.Y + 1f, walkOnly: true) is { } p && volume.Contains(p) ? p : null;
     }
 
-    /// <summary>NavTripMaps.ResolveFloor for RouteFloor.Nearby on the whole built ground map.</summary>
-    private static Vector3? ResolveFloor(GroundMap ground, Vector3 from, Vector3 goal, bool mayFly)
+    /// <summary>A start whose island joins at least this many polygons stands on the zone's ground, not on a disc, a ring or a crate top.</summary>
+    private const int MainIsland = 1000;
+
+    /// <summary>How far across from the aetheryte (or its map marker) a start may lie: the plaza round a crystal reaches about 12.</summary>
+    private const float StartReach = 16f;
+
+    /// <summary>
+    /// Where a teleport puts the character: real walkable ground next to the aetheryte, on the zone's joined ground. A map marker has no
+    /// height, so the aetheryte placed in the zone's layout within <see cref="StartReach"/> gives it one where there is such an aetheryte.
+    /// Candidates lie on rings round the aetheryte; those on an island of at least <see cref="MainIsland"/> polygons win, else the largest
+    /// island; among them the nearest. Never the floating disc under the crystal or the inside of its ring.
+    /// </summary>
+    private static (Vector3 At, int Island)? Start(GroundMap ground, Target place, IReadOnlyList<Vector3> placed)
     {
-        var near = ground.NearestJoined(goal, 5f, 200f, from);
-        if (mayFly && near is { } joined && MathF.Abs(joined.Y - goal.Y) > 10f && ground.Nearest(goal, 1f, 2f, walkOnly: true) is { } own) return own;
-        return near ?? ground.NearestJoined(goal, 40f, 300f, from);
+        var centre = place.At;
+        float? height = place.HasHeight ? centre.Y : null;
+        if (height == null)
+        {
+            var match = placed.Where(p => Vector2.Distance(new(p.X, p.Z), new(centre.X, centre.Z)) <= StartReach)
+                .OrderBy(p => Vector2.Distance(new(p.X, p.Z), new(centre.X, centre.Z))).Cast<Vector3?>().FirstOrDefault();
+            if (match is { } m) { centre = m; height = m.Y; }
+        }
+        // The heights to look at: the aetheryte's own, else the floors of the marker's column (the highest and the one nearest 0).
+        var heights = height is { } h ? new[] { h }
+            : new[] { ground.Nearest(centre with { Y = 1000 }, 6, 1400, walkOnly: true), ground.Nearest(centre, 6, 400, walkOnly: true) }
+                .OfType<Vector3>().Select(p => p.Y).Distinct().ToArray();
+        var candidates = new List<Vector3>();
+        foreach (var y in heights)
+            for (var r = 0f; r <= StartReach; r += 2f)
+                for (var k = 0; k < (r == 0 ? 1 : 16); k++)
+                {
+                    var probe = new Vector3(centre.X + r * MathF.Cos(k * MathF.PI / 8), y, centre.Z + r * MathF.Sin(k * MathF.PI / 8));
+                    if (ground.Nearest(probe, 1.5f, 6f, walkOnly: true) is not { } q) continue;
+                    if (Vector2.Distance(new(q.X, q.Z), new(centre.X, centre.Z)) > StartReach) continue;
+                    if (!candidates.Any(c => Vector3.Distance(c, q) < 0.5f)) candidates.Add(q);
+                }
+        if (candidates.Count == 0) return null;
+        var sized = candidates.Select(c => (At: c, Island: ground.Reachable(c, MainIsland))).ToList();
+        var best = sized.Max(c => c.Island);
+        var floor = best >= MainIsland ? MainIsland : best;
+        float Off(Vector3 c) => height is { } hh ? Vector3.Distance(c, centre with { Y = hh }) : Vector2.Distance(new(c.X, c.Z), new(centre.X, centre.Z));
+        return sized.Where(c => c.Island >= floor).OrderBy(c => Off(c.At)).First();
     }
 
     /// <summary>Where the plan leaves the character: a landing leg ends hovering over the ground, and the mount settles onto it.</summary>
