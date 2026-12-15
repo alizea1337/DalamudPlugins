@@ -7,7 +7,7 @@ namespace Provenance.Modules.Orders.Logic;
 
 internal enum WaitAction { Gather, LocalCrystal, ChoosePlace, ContinueTrip, Stand }
 
-internal readonly record struct LogWindowTrip(TimeSpan Outbound, TimeSpan? Return)
+internal readonly record struct LogWindowTrip(TimeSpan Outbound, TimeSpan? Return, bool TravelAhead = true)
 {
     // Standing in the gathering zone now doesn't mean we can teleport back to it after leaving.
     public static TimeSpan? BackFrom(SavedPlace place, uint territory, Vector2 node, Func<Trip?> teleport)
@@ -55,6 +55,11 @@ internal sealed class GatheringWait
         var beforeDeparture = decision.NextWindow - lead;
         if (requiredTrip is { } trip)
         {
+            if (!trip.TravelAhead)
+            {
+                Status = L("Waiting here. Travelling to timed nodes before they open is turned off.");
+                return WaitAction.Stand;
+            }
             if (trip.Return is not { } journey)
             {
                 Status = L("Waiting here. Couldn't confirm a route back from the saved crafting place.");

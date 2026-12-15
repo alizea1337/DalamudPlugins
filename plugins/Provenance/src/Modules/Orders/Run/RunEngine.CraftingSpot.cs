@@ -57,17 +57,17 @@ internal sealed partial class RunEngine
         ? LogDestination is { } saved && PlaceReach.IsAt(core, saved, requireFloor: true)
         : PlaceReach.SafeHere() || core.Config.Places.List.Any(p => p.CraftHere && PlaceReach.IsAt(core, p));
 
-    private TimeSpan? TimeBackToWindow(SavedPlace target)
+    private LogWindowTrip WindowTrip(SavedPlace target, TimeSpan outbound)
     {
         var land = NextTimedSpot();
         if (SoonestFishWindow() is { } fish && (land == null || fish.Wait < land.Value.Wait))
         {
-            if (Fish.WindowDestination(fish.ItemId) is not { } pool) return null;
+            if (Fish.WindowDestination(fish.ItemId) is not { } pool) return new(outbound, null);
             // The fisher may need to catch other fish before the window opens.
             var extra = FishLead(fish.ItemId) - WindowLead;
-            return BackTo(pool.Territory, pool.Position) + (extra > TimeSpan.Zero ? extra : TimeSpan.Zero);
+            return new(outbound, BackTo(pool.Territory, pool.Position) + (extra > TimeSpan.Zero ? extra : TimeSpan.Zero));
         }
-        return land is { } node ? BackTo(node.Spot.TerritoryId, node.Spot.Position) : null;
+        return new(outbound, land is { } node ? BackTo(node.Spot.TerritoryId, node.Spot.Position) : null, Settings.TravelAhead);
 
         TimeSpan? BackTo(uint territory, Vector2 at)
             => LogWindowTrip.BackFrom(target, territory, at, () => PlaceReach.ReturnTrip(territory, at));
@@ -88,7 +88,7 @@ internal sealed partial class RunEngine
                     HoldForCraftPlace(state?.Why);
                     return true;
                 }
-                logTrip = new(TimeSpan.FromSeconds(state.Seconds), TimeBackToWindow(target));
+                logTrip = WindowTrip(target, TimeSpan.FromSeconds(state.Seconds));
             }
         }
         var action = gatheringWait.Next(decision, work, placeBetween, now, WindowLead, hosted, logTrip);

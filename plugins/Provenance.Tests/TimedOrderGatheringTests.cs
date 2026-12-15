@@ -519,6 +519,18 @@ public class TimedOrderGatheringTests
     }
 
     [Fact]
+    public void The_logbook_does_not_leave_a_timed_node_if_early_travel_is_off()
+    {
+        var lead = TimeSpan.FromMinutes(2);
+        var wait = new GatheringWait();
+        var decision = new GatherDecision(GatherMode.CraftMeanwhile, TimeSpan.FromMinutes(12));
+        var trip = new LogWindowTrip(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TravelAhead: false);
+        Assert.Equal(WaitAction.Stand, wait.Next(decision, false, false, DateTimeOffset.UnixEpoch, lead, true, trip));
+        Assert.Equal(lead, wait.Lead(DateTimeOffset.UnixEpoch, lead));
+        Assert.Equal(WaitAction.ChoosePlace, wait.Next(decision, false, false, DateTimeOffset.UnixEpoch, lead, true));
+    }
+
+    [Fact]
     public void A_house_trip_needs_a_route_back_even_when_we_are_in_the_gathering_zone_now()
     {
         var house = new SavedPlace { Kind = PlaceKind.House, Territory = 2 };

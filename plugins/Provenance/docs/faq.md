@@ -559,7 +559,8 @@ resume to have it check your progress and bags again. If you untick the last pla
 before resuming or start a new run to use the usual travel rules. *Go here when a run ends* is a separate setting.
 
 While a timed node is closed, Logbook can craft ready recipes from the group at that place if crafting
-while waiting is on and there is time for the return trip. Otherwise it gathers what it can or waits.
+while waiting is on and there is time for the return trip. It stays put if *Go to the next timed node
+while waiting* is off or it can't confirm a way back. It can still gather other materials for the group.
 With no *Craft here* place selected, the usual travel rules apply and Logbook can work on other groups
 while it waits.
 

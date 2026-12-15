@@ -1022,6 +1022,7 @@
  "Crafting to free up bag space": "Herstellen, um Platz im Inventar zu schaffen",
  "Planning fewer recipes together to keep enough bag space free.": "Ich plane weniger Rezepte auf einmal, damit genug Platz im Inventar frei bleibt.",
  "Planning fewer recipes together to stay within the gil limit.": "Ich plane weniger Rezepte auf einmal, um das Gil-Limit einzuhalten.",
+ "Waiting here. Travelling to timed nodes before they open is turned off.": "Warte hier. Die frühzeitige Anreise zu zeitgebundenen Sammelstellen ist ausgeschaltet.",
  "Waiting here. Couldn't confirm a route back from the saved crafting place.": "Warte hier. Der Rückweg vom gespeicherten Herstellungsort ist unklar.",
  "Waiting for the next gathering window. There isn't time to get to the saved crafting place and back.": "Warte auf das nächste Sammelfenster. Die Zeit reicht nicht für den Hin- und Rückweg zum gespeicherten Herstellungsort.",
  "Couldn't reach the saved crafting place. Check it on the Places page, then resume.": "Der gespeicherte Herstellungsort ist nicht erreichbar. Prüfe ihn unter „Orte“ und setze den Lauf dann fort.",
