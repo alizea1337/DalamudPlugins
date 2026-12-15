@@ -453,7 +453,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         {
             // A moved character must not start another synthesis. Let any accepted craft settle first.
             if (logCraftPlace != null && !Crafter.Finished && !Crafter.SynthesisUnderWay && !Crafter.FinalRepairPending
-                && !Crafter.ExtractingMateria && !SafeHere())
+                && !Crafter.ExtractingMateria && !SafeHere(continuing: true))
             {
                 HoldForCraftPlace();
                 return;

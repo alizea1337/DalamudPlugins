@@ -35,7 +35,7 @@ internal sealed class GatheringWait
     public bool ReturnDue(DateTimeOffset now, TimeSpan configured) => now < opens && opens - now <= configured + back;
 
     public WaitAction Next(GatherDecision decision, bool work, bool travelling, DateTimeOffset now, TimeSpan lead, bool hosted,
-        LogWindowTrip? requiredTrip = null)
+        LogWindowTrip? requiredTrip = null, bool atPlace = false)
     {
         // The order has already secured the handover. Open nodes can wait until the batch finishes.
         if (decision.Mode == GatherMode.CraftForSpace)
@@ -65,7 +65,7 @@ internal sealed class GatheringWait
                 Status = L("Waiting here. Couldn't confirm a route back from the saved crafting place.");
                 return WaitAction.Stand;
             }
-            if (beforeDeparture is not { } gap || gap < SavedPlaceTrip || gap <= trip.Outbound + journey)
+            if (beforeDeparture is not { } gap || (!atPlace && gap < SavedPlaceTrip) || gap <= journey + (atPlace ? TimeSpan.Zero : trip.Outbound))
             {
                 Status = L("Waiting for the next gathering window. There isn't time to get to the saved crafting place and back.");
                 return WaitAction.Stand;

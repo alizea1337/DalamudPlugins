@@ -102,17 +102,23 @@ internal sealed partial class RunEngine
             run.Shopper.ForgetTurnedAway();
         }
 
-        public void Begin(RecipeInfo recipe, int minimumQuality = 0)
+        public void Begin(RecipeInfo recipe, int minimumQuality = 0, bool strictPlace = false)
         {
-            if (!Reset(isBatch: false, handBack: false)) return;
+            if (!Reset(isBatch: false, handBack: false, strictPlace)) return;
+            if (batch) { StartBatch([recipe]); return; }
             plans.PrepareRecipe(recipe, minimumQuality);
             if (run.RecipeBlocks() is [var first, ..]) Failure = first.Reason;
             else Start();
         }
 
-        public void Begin(IReadOnlyList<RecipeInfo> recipes, bool handBackForWindows)
+        public void Begin(IReadOnlyList<RecipeInfo> recipes, bool handBackForWindows, bool strictPlace)
         {
-            if (!Reset(isBatch: true, handBackForWindows)) return;
+            if (!Reset(isBatch: true, handBackForWindows, strictPlace)) return;
+            StartBatch(recipes);
+        }
+
+        private void StartBatch(IReadOnlyList<RecipeInfo> recipes)
+        {
             if (Stock.ForRecipes(core.Config) is not { } stock)
             {
                 Failure = L("Wait for your bags to finish loading.");
@@ -210,7 +216,7 @@ internal sealed partial class RunEngine
         private DateTime? bagsWaitSince;
         private DateTime bagsWaitLast;
 
-        private bool Reset(bool isBatch, bool handBack)
+        private bool Reset(bool isBatch, bool handBack, bool strictPlace)
         {
             Cancel();
             bagsWaitSince = null;
@@ -221,7 +227,6 @@ internal sealed partial class RunEngine
             run.scripVisit = null;
             stoppingWithRod = false;
             guard = new RecipeProductionGuard();
-            batch = isBatch;
             run.WindowHandBack = null;
             leftOut.Clear();
             kept = [];
@@ -232,9 +237,10 @@ internal sealed partial class RunEngine
                 Failure = L("The expedition is no longer running.");
                 return false;
             }
-            // Only the crafting log uses batch production. Keep that group together during closed windows.
-            run.logCraftPlace = LogCraftPlace.ForBatch(isBatch, core.Config.Places.List,
+            // Keep a pinned log group together during closed windows, including on resume.
+            run.logCraftPlace = LogCraftPlace.ForBatch(strictPlace, core.Config.Places.List,
                 () => PlaceChooser.SavedWaitPlace(core, run.placesFailed), run.logCraftPlace);
+            batch = !LogCraftPlace.UseSingle(isBatch, run.logCraftPlace);
             run.HandBackForWindows = handBack && run.logCraftPlace == null;
             if (run.logCraftPlace != null && run.LogDestination == null)
             {
@@ -326,6 +332,7 @@ internal sealed partial class RunEngine
                         Failure = run.Crafter.Failure;
                         NeedsReview = true;
                     }
+                    DebugLog.Write("crafter", $"recipe production stopped ({decision}, pending start {pendingStart}, needs review {NeedsReview})");
                     Cancel();
                     return;
                 case ProductionAction.FinishCraft:

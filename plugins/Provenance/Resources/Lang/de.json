@@ -993,6 +993,7 @@
  "Counted once you've opened the saddlebag this session.": "Wird gezählt, sobald du in dieser Sitzung die Satteltasche geöffnet hast.",
  "Counts what your {0} known retainers held when last opened; a run takes it out at a summoning bell.": "Zählt, was deine {0} bekannten Gehilfen beim letzten Öffnen hielten; ein Lauf holt es an einer Rufglocke heraus.",
  "Craft": "Herstellen",
+ "Couldn't stand on the Craft here spot. Move the pin to open floor, then resume.": "Der Punkt für „Hier herstellen“ ist nicht begehbar. Setze ihn auf eine freie Fläche und setze den Lauf dann fort.",
  "Craft here": "Hier herstellen",
  "Craft where it's safe": "Dort herstellen, wo es sicher ist",
  "Craft where it's safe for now": "Vorerst dort herstellen, wo es sicher ist",

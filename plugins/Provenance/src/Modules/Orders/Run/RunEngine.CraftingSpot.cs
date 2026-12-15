@@ -22,7 +22,10 @@ internal sealed partial class RunEngine
 
     private void HoldForCraftPlace(string? why = null)
     {
-        errandReview = why == null ? CheckCraftPlace : $"{CheckCraftPlace} {why}";
+        var advice = LogDestination is { HasPoint: true } pin && PlaceReach.InPlace(pin)
+            ? L("Couldn't stand on the Craft here spot. Move the pin to open floor, then resume.")
+            : CheckCraftPlace;
+        errandReview = why == null ? advice : $"{advice} {why}";
         Stop(errandReview, problem: true, now: true);
     }
 
@@ -53,19 +56,24 @@ internal sealed partial class RunEngine
     /// Crafting here can't be interrupted by monsters: at a crafting place, in a city, a housing district, an inn room
     /// or a house, or next to an aetheryte (out in the field, monsters attack while the character crafts).
     /// </summary>
-    private bool SafeHere() => logCraftPlace != null
-        ? LogDestination is { } saved && PlaceReach.IsAt(core, saved, requireFloor: true)
-        : PlaceReach.SafeHere() || core.Config.Places.List.Any(p => p.CraftHere && PlaceReach.IsAt(core, p));
+    private bool SafeHere(bool continuing = false)
+    {
+        if (logCraftPlace == null)
+            return PlaceReach.SafeHere() || core.Config.Places.List.Any(p => p.CraftHere && PlaceReach.IsAt(core, p));
+        if (LogDestination is not { } saved) return false;
+        var atPlace = PlaceReach.AtPlace(core, saved, requireFloor: true);
+        return (continuing || atPlace == true) && logCraftPlace.CanContinue(atPlace, DateTime.UtcNow);
+    }
 
     private LogWindowTrip WindowTrip(SavedPlace target, TimeSpan outbound)
     {
         var land = NextTimedSpot();
         if (SoonestFishWindow() is { } fish && (land == null || fish.Wait < land.Value.Wait))
         {
-            if (Fish.WindowDestination(fish.ItemId) is not { } pool) return new(outbound, null);
+            if (Fish.WindowDestination(fish.ItemId) is not { } pool) return new(outbound, null, Settings.TravelAhead);
             // The fisher may need to catch other fish before the window opens.
             var extra = FishLead(fish.ItemId) - WindowLead;
-            return new(outbound, BackTo(pool.Territory, pool.Position) + (extra > TimeSpan.Zero ? extra : TimeSpan.Zero));
+            return new(outbound, BackTo(pool.Territory, pool.Position) + (extra > TimeSpan.Zero ? extra : TimeSpan.Zero), Settings.TravelAhead);
         }
         return new(outbound, land is { } node ? BackTo(node.Spot.TerritoryId, node.Spot.Position) : null, Settings.TravelAhead);
 
@@ -91,7 +99,8 @@ internal sealed partial class RunEngine
                 logTrip = WindowTrip(target, TimeSpan.FromSeconds(state.Seconds));
             }
         }
-        var action = gatheringWait.Next(decision, work, placeBetween, now, WindowLead, hosted, logTrip);
+        var atPlace = logTrip != null && !placeBetween && craft && !work && SafeHere();
+        var action = gatheringWait.Next(decision, work, placeBetween, now, WindowLead, hosted, logTrip, atPlace);
         if (action == WaitAction.Gather)
         {
             logTrip = null;
@@ -104,7 +113,7 @@ internal sealed partial class RunEngine
             Headline = craft ? L($"Going to craft at {placeBetweenWhat}") : L($"Going to wait at {placeBetweenWhat}");
             Detail = Home.Status;
             if (!Home.Finished) return true;
-            if (Home.Failure != null || Home.Dropped || !SafeHere())
+            if (Home.Failure != null || Home.Dropped || !SafeHere(continuing: true))
             {
                 if (logCraftPlace != null) { HoldForCraftPlace(Home.Failure); return true; }
                 var why = Home.Failure ?? (Home.Dropped ? L("The place is no longer available.") : L("This spot is outside the safe area."));
@@ -121,7 +130,7 @@ internal sealed partial class RunEngine
         }
 
         // A ready recipe can use a preferred crafting place. Every other unsafe wait uses the same trip budget.
-        var safeHere = SafeHere();
+        var safeHere = atPlace || SafeHere();
         if (action == WaitAction.Stand)
         {
             if (placeBetween) HandBackToGathering(log: false);
@@ -191,7 +200,7 @@ internal sealed partial class RunEngine
     /// </summary>
     private void StartCraftingBetween(TimeSpan? next)
     {
-        if ((hosted || orderSpace.Active) && !SafeHere()) { HandBackToGathering(log: false); return; }
+        if ((hosted || orderSpace.Active) && !SafeHere(continuing: true)) { HandBackToGathering(log: false); return; }
         Gather.Pause();
         Fish.Pause();
         craftingBetween = true;

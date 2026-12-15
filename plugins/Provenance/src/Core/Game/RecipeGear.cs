@@ -95,6 +95,12 @@ internal sealed unsafe class RecipeGear
     {
         var reading = Read(notebook, entry, Scene.Busy, out var picker);
         Trace(reading);
+        if (reading.Problem == GearNotice.NotebookNotReady)
+        {
+            if (choice.NotebookNotReady(DateTime.UtcNow) == GearAction.Stop) return Invalid(choice.Notice);
+            lastAction = GearAction.Wait;
+            return GearAction.Wait;
+        }
         if (reading.Problem != GearNotice.None) return Invalid(reading.Problem);
         var fits = CraftStartCheck.IngredientsFit(1, (reading.Nq, reading.Hq), available,
             CraftStartCheck.PlannedHq(1, available.Hq, requireHq));
@@ -112,8 +118,11 @@ internal sealed unsafe class RecipeGear
         };
         var action = choice.Next(frame, DateTime.UtcNow);
         if (action != lastAction && action != GearAction.Wait)
-            DebugLog.Write("crafter", $"equipment ingredient {ItemId}, recipe {recipeId}, slot {Index}: {action} ({Notice}), "
+        {
+            var source = action != GearAction.Ready ? "" : choice.AutomaticSelection ? " automatic selection" : " confirmed row";
+            DebugLog.Write("crafter", $"equipment ingredient {ItemId}, recipe {recipeId}, slot {Index}: {action}{source} ({Notice}), "
                 + $"fits {fits}, available {available.Nq}/{available.Hq}, other storage clear {frame.OtherStorageClear}, plain {frame.Plain}");
+        }
         lastAction = action;
         if (action == GearAction.Open)
             Callback.Fire(notebook, false, OpenPicker, Index, (int)ItemId, 0);
@@ -137,7 +146,7 @@ internal sealed unsafe class RecipeGear
     }
 
     // Match the exact agent and result event. An unrelated dialogue must never receive this callback.
-    private static bool FindPicker(AgentRecipeNote* agent, ushort notebook, out AtkUnitBase* picker)
+    private bool FindPicker(AgentRecipeNote* agent, ushort notebook, out AtkUnitBase* picker)
     {
         picker = null;
         var module = RaptureAtkModule.Instance();
@@ -146,12 +155,22 @@ internal sealed unsafe class RecipeGear
         foreach (var binding in module->AddonCallbackMapping)
         {
             if (binding.Item2.AgentInterface != (AgentInterface*)agent || binding.Item2.EventKind != PickerResult) continue;
-            if (binding.Item1 is 0 or > ushort.MaxValue || binding.Item1 == notebook || picker != null) return false;
-            picker = manager->GetAddonById((ushort)binding.Item1);
-            if (picker == null || picker->Id != binding.Item1) return false;
+            if (binding.Item1 is 0 or > ushort.MaxValue || binding.Item1 == notebook) return false;
+            var candidate = manager->GetAddonById((ushort)binding.Item1);
+            if (candidate == null && binding.Item1 == choice.StalePicker) continue;
+            if (candidate == null || candidate->Id != binding.Item1) return false;
+            if (picker != null)
+            {
+                if (HiddenStale(candidate)) continue;
+                if (!HiddenStale(picker)) return false;
+            }
+            picker = candidate;
         }
         return true;
     }
+
+    private bool HiddenStale(AtkUnitBase* picker)
+        => picker->Id == choice.StalePicker && (!picker->IsVisible || !GenericHelpers.IsAddonReady(picker));
 
     // Called before checking for missing materials. A readable, empty set is an ordinary shortage.
     public bool Refresh()

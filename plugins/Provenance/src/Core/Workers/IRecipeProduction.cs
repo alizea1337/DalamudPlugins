@@ -8,7 +8,7 @@ namespace Provenance.Core.Workers;
 internal interface IRecipeProduction
 {
     void StartSession();
-    void Begin(RecipeInfo recipe, int minimumQuality = 0);
+    void Begin(RecipeInfo recipe, int minimumQuality = 0, bool strictPlace = false);
 
     /// <summary>
     /// One synthesis of each recipe in one run (a batch of crafting-log entries): shared materials are gathered once.
@@ -16,9 +16,9 @@ internal interface IRecipeProduction
     /// when none can go. With <paramref name="handBackForWindows"/> the run ends without a problem once only closed timed
     /// nodes are left and the next one opens well beyond the lead (<see cref="WindowHandBack"/>).
     /// </summary>
-    void Begin(IReadOnlyList<RecipeInfo> recipes, bool handBackForWindows)
+    void Begin(IReadOnlyList<RecipeInfo> recipes, bool handBackForWindows, bool strictPlace)
     {
-        if (recipes.Count != 1 || handBackForWindows) throw new NotSupportedException("This production crafts one recipe at a time.");
+        if (recipes.Count != 1 || handBackForWindows || strictPlace) throw new NotSupportedException("This production crafts one recipe at a time.");
         Begin(recipes[0]);
     }
 

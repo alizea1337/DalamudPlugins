@@ -433,6 +433,22 @@ public class TimedOrderGatheringTests
     }
 
     [Fact]
+    public void A_yard_refresh_has_three_seconds_to_confirm_the_crafting_floor()
+    {
+        var yard = new SavedPlace { Id = 1, CraftHere = true };
+        var place = LogCraftPlace.ForBatch(true, [yard], () => yard)!;
+        var now = DateTime.UtcNow;
+        Assert.True(place.CanContinue(true, now));
+        Assert.True(place.CanContinue(null, now));
+        Assert.True(place.CanContinue(true, now.AddSeconds(1)));
+        Assert.True(place.CanContinue(null, now.AddSeconds(4)));
+        Assert.False(place.CanContinue(null, now.AddSeconds(7)));
+        Assert.True(place.CanContinue(true, now.AddSeconds(8)));
+        Assert.True(place.CanContinue(null, now.AddSeconds(9)));
+        Assert.False(place.CanContinue(false, now.AddSeconds(9)));
+    }
+
+    [Fact]
     public void Only_the_crafting_log_with_a_crafting_place_pins_a_destination()
     {
         var house = new SavedPlace { Id = 2, Kind = PlaceKind.House, CraftHere = true, HasPoint = true, X = 30 };
@@ -473,6 +489,15 @@ public class TimedOrderGatheringTests
     }
 
     [Fact]
+    public void Only_a_direct_single_recipe_without_a_pin_uses_single_production()
+    {
+        Assert.True(LogCraftPlace.UseSingle(batchRequested: false, null));
+        Assert.False(LogCraftPlace.UseSingle(batchRequested: true, null));
+        var place = new SavedPlace { Id = 1, CraftHere = true };
+        Assert.False(LogCraftPlace.UseSingle(batchRequested: false, LogCraftPlace.ForBatch(true, [place], () => place)));
+    }
+
+    [Fact]
     public void The_logbook_only_leaves_for_the_saved_place_when_the_round_trip_fits()
     {
         var lead = TimeSpan.FromMinutes(2);
@@ -492,6 +517,21 @@ public class TimedOrderGatheringTests
         Assert.Equal(WaitAction.ChoosePlace, Plan(12, requiredTripSeconds: 30));
         Assert.Equal(WaitAction.Stand, Plan(12, requiredTripSeconds: 310));
         Assert.Equal(WaitAction.Gather, Plan(12, requiredTripSeconds: 30, busy: true));
+    }
+
+    [Fact]
+    public void Already_at_the_pin_only_the_return_journey_needs_to_fit()
+    {
+        var wait = new GatheringWait();
+        var now = DateTimeOffset.UnixEpoch;
+        var lead = TimeSpan.FromMinutes(2);
+        var decision = new GatherDecision(GatherMode.CraftMeanwhile, TimeSpan.FromMinutes(5));
+        var trip = new LogWindowTrip(TimeSpan.Zero, TimeSpan.FromMinutes(1));
+        Assert.Equal(WaitAction.Stand, wait.Next(decision, false, false, now, lead, true, trip));
+        Assert.Equal(WaitAction.Stand, wait.Next(decision, false, false, now, lead, true,
+            trip with { Return = TimeSpan.FromMinutes(3) }, atPlace: true));
+        Assert.Equal(WaitAction.ChoosePlace, wait.Next(decision, false, false, now, lead, true, trip, atPlace: true));
+        Assert.True(wait.ReturnDue(now.AddMinutes(2), lead));
     }
 
     [Fact]

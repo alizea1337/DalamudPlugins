@@ -273,6 +273,64 @@ public class GearIngredientTests
     }
 
     [Fact]
+    public void Notebook_loading_waits_without_renewing_the_picker_deadline()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Wait, choice.NotebookNotReady(Now));
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now.AddSeconds(3)));
+        Assert.Equal(GearAction.Wait, choice.NotebookNotReady(Now.AddSeconds(14)));
+        Assert.Equal(GearAction.Stop, choice.NotebookNotReady(Now.AddSeconds(15)));
+        Assert.Equal(GearNotice.PickerTimeout, choice.Notice);
+    }
+
+    [Fact]
+    public void An_unready_notebook_after_open_keeps_the_same_picker_request()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.False(choice.TryReopen());
+        Assert.Equal(GearAction.Wait, choice.NotebookNotReady(Now.AddSeconds(1)));
+        Assert.Equal(GearAction.Select, choice.Next(Start with { PickerId = 51 }, Now.AddSeconds(2)));
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(7)]
+    public void The_submitted_picker_cannot_prove_a_manual_choice_if_storage_becomes_uncertain(int seconds)
+    {
+        var choice = new GearIngredient();
+        var picker = Start with { PickerId = 51 };
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.Equal(GearAction.Select, choice.Next(picker, Now));
+        if (seconds > 6) Assert.Equal(GearAction.Manual, choice.Next(picker, Now.AddSeconds(6)));
+        Assert.Equal(GearAction.Stop, choice.Next(picker with { OtherStorageClear = false }, Now.AddSeconds(seconds)));
+        Assert.Equal(GearNotice.UnsafePiece, choice.Notice);
+    }
+
+    [Fact]
+    public void A_hidden_submitted_picker_cannot_reappear_as_proof_when_storage_changes()
+    {
+        var choice = new GearIngredient();
+        var picker = Start with { PickerId = 51 };
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.Equal(GearAction.Select, choice.Next(picker, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(picker with { PickerReady = false }, Now.AddSeconds(6)));
+        Assert.Equal(GearAction.Stop, choice.Next(picker with { OtherStorageClear = false }, Now.AddSeconds(7)));
+    }
+
+    [Fact]
+    public void A_plain_row_already_filled_at_timeout_can_confirm_the_submitted_selection()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.Equal(GearAction.Select, choice.Next(Start with { PickerId = 51 }, Now));
+        var filled = Start with { PickerId = 51, PickerReady = false, Unselected = false };
+        Assert.Equal(GearAction.Wait, choice.Next(filled, Now.AddSeconds(3)));
+        Assert.Equal(GearAction.Ready, choice.Next(filled, Now.AddSeconds(6)));
+        Assert.True(choice.AutomaticSelection);
+    }
+
+    [Fact]
     public void The_plain_mail_can_be_filled_after_a_mapped_picker_stops_responding()
     {
         var choice = new GearIngredient();
@@ -283,8 +341,29 @@ public class GearIngredientTests
         var hidden = picker with { PickerReady = false };
         Assert.Equal(GearAction.Manual, choice.Next(hidden, Now.AddMilliseconds(5233)));
         var filled = Start with { Unselected = false, PickerReady = false };
-        Assert.Equal(GearAction.Manual, choice.Next(filled with { PickerId = 51 }, Now.AddSeconds(6)));
+        Assert.Equal(GearAction.Ready, choice.Next(filled with { PickerId = 51 }, Now.AddSeconds(6)));
+        Assert.Equal(GearAction.Ready, choice.Next(filled with { PickerId = 51 }, Now.AddSeconds(6.5)));
         Assert.Equal(GearAction.Ready, choice.Next(filled, Now.AddSeconds(7)));
+        Assert.True(choice.AutomaticSelection);
+        Assert.True(choice.PrepareAgain(closedLog: false));
+        Assert.Equal(GearAction.Ready, choice.Next(filled with { PickerId = 51 }, Now.AddSeconds(8)));
+    }
+
+    [Theory]
+    [InlineData(true, 51)]
+    [InlineData(false, 51)]
+    [InlineData(false, 52)]
+    public void A_fresh_player_picker_can_replace_the_stale_plain_binding(bool readyAtHandoff, ushort remaining)
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.Equal(GearAction.Select, choice.Next(Start with { PickerId = 51 }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(Start with { PickerId = 51, PickerReady = readyAtHandoff }, Now.AddSeconds(6)));
+        Assert.Equal(GearAction.Manual, choice.Next(Start with { PickerId = 52 }, Now.AddSeconds(7)));
+        var filled = Start with { PickerId = remaining, PickerReady = false, Unselected = false };
+        Assert.Equal(GearAction.Ready, choice.Next(filled, Now.AddSeconds(8)));
+        Assert.Equal(GearAction.Ready, choice.Next(filled, Now.AddSeconds(9)));
+        Assert.False(choice.AutomaticSelection);
     }
 
     [Fact]
@@ -305,6 +384,18 @@ public class GearIngredientTests
             Assert.Equal(GearAction.Stop, choice.Next(filled with { Copies = [saved] }, Now.AddSeconds(8)));
             Assert.Equal(GearNotice.StockChanged, choice.Notice);
         }
+    }
+
+    [Fact]
+    public void The_original_picker_still_visible_at_handoff_does_not_make_a_late_select_manual()
+    {
+        var choice = new GearIngredient();
+        var picker = Start with { PickerId = 51 };
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.Equal(GearAction.Select, choice.Next(picker, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(picker, Now.AddSeconds(6)));
+        Assert.Equal(GearAction.Ready, choice.Next(Start with { Unselected = false }, Now.AddSeconds(7)));
+        Assert.True(choice.AutomaticSelection);
     }
 
     [Fact]

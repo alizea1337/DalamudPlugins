@@ -81,10 +81,14 @@ internal sealed class GearIngredient
     private DateTime responseDue;
     private DateTime? cancelledAt;
     private bool plainHandoff;
-    private bool sawManualPicker;
+    public ushort StalePicker { get; private set; }
+    private bool originalStillReady;
+    private ushort manualPicker;
+    private bool SawManualPicker => manualPicker != 0;
     // A late Select must never count as a manual choice after cancellation.
     private bool selectSent;
     private bool? previousHq;
+    public bool AutomaticSelection => selectSent && !SawManualPicker;
     public bool Manual => phase == Phase.Manual;
     public GearNotice Notice { get; private set; }
     public GearAction Stop(GearNotice reason)
@@ -129,12 +133,13 @@ internal sealed class GearIngredient
         slot = slot with { Notebook = frame.Slot.Notebook };
         phase = Phase.Confirmed;
         until = now + InputWait;
-        var ambiguous = reopened && sawManualPicker && (frame.Copies.Length != 1 || otherStorageUncertain);
+        var ambiguous = reopened && SawManualPicker && (frame.Copies.Length != 1 || otherStorageUncertain);
         if (!frame.Unselected && !frame.PickerOpen && !ambiguous) return;
         // Even a plain remaining copy may differ from the one chosen by hand.
         phase = ambiguous ? Phase.Manual : Phase.Start;
-        sawManualPicker = false;
+        manualPicker = 0;
         plainHandoff = false;
+        StalePicker = 0;
         cancelledAt = null;
         until = now + (ambiguous ? PlayerWait : PickerWait);
     }
@@ -148,6 +153,31 @@ internal sealed class GearIngredient
         return L($"Choose the {name} to use in the crafting log within one minute to continue.");
     }
 
+    private void StartDeadline(DateTime now)
+    {
+        if (until == default) until = now + PickerWait;
+    }
+
+    public GearAction NotebookNotReady(DateTime now)
+    {
+        StartDeadline(now);
+        if (now < until) return GearAction.Wait;
+        return Stop(phase == Phase.Confirmed ? GearNotice.InputTimeout : GearNotice.PickerTimeout);
+    }
+
+    // A binding can survive either picker. Only ignore it for interchangeable plain
+    // pieces, never when reopening an empty row could lead to another callback.
+    private bool IsStale(GearFrame frame, DateTime now)
+    {
+        if (!frame.PickerOpen || frame.PickerReady || !frame.Plain || frame.HighQuality) return false;
+        if (phase == Phase.Rechecking && frame.Unselected) return false;
+        if (phase == Phase.Submitted && now >= responseDue && !frame.Busy && !frame.Unselected
+            && frame.SelectionFits && frame.PickerId == pickerId)
+            StalePicker = pickerId;
+        return plainHandoff || frame.PickerId == StalePicker
+            || StalePicker != 0 && frame.PickerId == manualPicker && !frame.Unselected;
+    }
+
     public GearAction Next(GearFrame frame, DateTime now)
     {
         Notice = GearNotice.None;
@@ -155,24 +185,29 @@ internal sealed class GearIngredient
         {
             slot = frame.Slot;
             copies = [.. frame.Copies];
-            until = now + PickerWait;
+            StartDeadline(now);
         }
         // A duplicate may disappear while the log is closed. That cannot prove
         // the player chose the piece that remains in the bags.
         otherStorageUncertain |= !frame.OtherStorageClear;
+        // Stock uncertainty cannot turn our own submission into a player's choice.
+        if (frame.PickerOpen && !frame.Plain && (phase == Phase.Submitted || selectSent && frame.PickerId == StalePicker))
+            return Stop(GearNotice.UnsafePiece);
+        if (IsStale(frame, now)) frame = frame with { PickerId = 0 };
         if (phase == Phase.Rechecking) Recheck(frame, now);
         if (slot != frame.Slot) return Stop(GearNotice.RowChanged);
         if (frame.Copies.Length == 0 || !frame.Copies.AsSpan().SequenceEqual(copies)) return Stop(GearNotice.StockChanged);
         if (now >= until)
             return Stop(frame.Busy ? GearNotice.SceneBusy : phase == Phase.Confirmed ? GearNotice.InputTimeout : GearNotice.PickerTimeout);
         // Once the window appears, a delayed callback may only go to that same instance.
-        if (pickerId != 0 && pickerId != frame.PickerId && (frame.PickerOpen || phase == Phase.Opening))
+        if (pickerId != 0 && pickerId != frame.PickerId && (frame.PickerOpen || phase == Phase.Opening)
+            && !(Manual && plainHandoff && frame.Plain))
             return Stop(frame.PickerOpen ? GearNotice.PickerChanged : GearNotice.Cancelled);
         pickerId = frame.PickerId;
         var selected = !frame.PickerOpen && !frame.Unselected && frame.SelectionFits;
         if (phase == Phase.Confirmed)
         {
-            if (!selected || frame.HighQuality != confirmedHq || !frame.Plain && !sawManualPicker)
+            if (!selected || frame.HighQuality != confirmedHq || !frame.Plain && !SawManualPicker)
                 return Stop(GearNotice.SelectionChanged);
             return frame.Busy ? GearAction.Wait : GearAction.Ready;
         }
@@ -184,6 +219,11 @@ internal sealed class GearIngredient
             phase == Phase.Opening && (!frame.Unselected || !frame.Plain))
         {
             plainHandoff = noResponse && frame.Unselected && frame.Plain;
+            if (plainHandoff)
+            {
+                StalePicker = frame.PickerId;
+                originalStillReady = selectSent && frame.PickerOpen && frame.PickerReady;
+            }
             phase = Phase.Manual;
             until = now + PlayerWait;
         }
@@ -223,15 +263,18 @@ internal sealed class GearIngredient
         if (!frame.Unselected || frame.PickerOpen) cancelledAt = null;
         // The binding can outlive the visible picker. A fresh ready picker owns the
         // choice and its cancellation. Otherwise only an unchanged plain NQ row qualifies.
+        originalStillReady &= frame.PickerId == StalePicker && frame.PickerReady && frame.Plain;
+        if (originalStillReady) return GearAction.Manual;
         if (frame.PickerOpen && frame.PickerReady || !frame.Plain) plainHandoff = false;
+        if (!frame.Plain) StalePicker = 0;
         if (plainHandoff && selected && !frame.HighQuality) return null;
-        if (frame.PickerOpen && frame.PickerReady && !sawManualPicker)
+        if (frame.PickerOpen && frame.PickerReady && !SawManualPicker)
         {
-            sawManualPicker = true;
+            manualPicker = frame.PickerId;
             previousHq = frame.Unselected ? null : frame.HighQuality;
             cancelledAt = null;
         }
-        if (!frame.PickerOpen && sawManualPicker)
+        if (!frame.PickerOpen && SawManualPicker)
         {
             // An unchanged preselection is indistinguishable from cancelling.
             if (selected && previousHq != frame.HighQuality) return null;
@@ -240,7 +283,7 @@ internal sealed class GearIngredient
             if (frame.Unselected && previousHq == null && !selectSent) cancelledAt ??= now;
             else
             {
-                sawManualPicker = false;
+                manualPicker = 0;
                 if (frame.Unselected && previousHq == null) cancelledAt ??= now;
             }
         }

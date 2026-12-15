@@ -557,9 +557,12 @@ Tick *Craft here* on the Places page. Logbook picks one reachable place for the 
 parts and finished items. If the trip fails or the place changes, Logbook pauses. Check the place and
 resume to have it check your progress and bags again. If you untick the last place, choose another
 before resuming or start a new run to use the usual travel rules. *Go here when a run ends* is a separate setting.
+If furniture blocks the spot or the pin sits on a slope, stand on open, level floor and use *Save where I'm standing*
+on the Places page. Tick *Craft here* for the new spot and untick the old one before resuming.
 
 While a timed node is closed, Logbook can craft ready recipes from the group at that place if crafting
-while waiting is on and there is time for the return trip. It stays put if *Go to the next timed node
+while waiting is on and there is time for the return trip. If you're already there, even a short gap can
+be enough. It stays put if *Go to the next timed node
 while waiting* is off or it can't confirm a way back. It can still gather other materials for the group.
 With no *Craft here* place selected, the usual travel rules apply and Logbook can work on other groups
 while it waits.

@@ -151,6 +151,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   retainer withdrawals. Move saddlebag ingredients into your bags first. If you tick *Craft here* on the
   Places page, the Crafting Log uses one of those places for the whole batch, including intermediate items.
   It waits when there isn't time to get there and back before a timed node opens.
+  With no *Craft here* place selected, it can work on other recipes while a timed node is closed.
   With fewer than 10 bag slots free, it can sell spare items from the current run to an NPC vendor.
   *Sell spare Logbook items* is on by default for crafting, gathering and fishing. *Start a Fish Guide voyage* chooses a
   sailing where you can catch a missing fish. The fourth tab, *Hunting Log*, groups remaining targets by area

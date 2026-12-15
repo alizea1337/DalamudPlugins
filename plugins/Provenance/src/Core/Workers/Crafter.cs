@@ -1236,7 +1236,13 @@ internal sealed unsafe class Crafter
     private void Ingredients()
     {
         if (Current!.Cosmic) { CosmicIngredients(); return; }
-        if (!Ready("RecipeNote") || SelectedRecipe() != Current.Recipe.RecipeId)
+        var ready = Ready("RecipeNote");
+        if (!ready && recipeGear != null)
+        {
+            ChoosePiece(Current, recipeGear, notebookReady: false);
+            return;
+        }
+        if (!ready || SelectedRecipe() != Current.Recipe.RecipeId)
         {
             if (recipeGear != null && !recipeGear.TryReopen()) Fail(L("The selected recipe changed before synthesis."));
             else Go(Step.OpenRecipe);
@@ -1337,13 +1343,15 @@ internal sealed unsafe class Crafter
             gear.Observe(Addon("RecipeNote"), SelectedEntry(), busy);
     }
 
-    private bool ChoosePiece(CraftJob job, RecipeGear gear)
+    private bool ChoosePiece(CraftJob job, RecipeGear gear, bool notebookReady = true)
     {
         var id = gear.ItemId;
         var wasManual = gear.Manual;
         var previousNotice = gear.Notice;
         var available = (IngredientCount(id, false), IngredientCount(id, true));
-        var action = gear.Tick(Addon("RecipeNote"), SelectedEntry(), available, job.RequireHq);
+        var action = notebookReady
+            ? gear.Tick(Addon("RecipeNote"), SelectedEntry(), available, job.RequireHq)
+            : gear.Tick(null, null, available, job.RequireHq);
         if (action == GearAction.Ready) return true;
         var name = core.Plans.Catalog!.ItemName(id);
         if (action == GearAction.Stop)
