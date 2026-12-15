@@ -86,6 +86,41 @@ public class LogbookBatchSessionTests
     private static uint[] Ids(params LogEntry[] entries) => entries.Select(e => e.Id).ToArray();
 
     [Fact]
+    public void Twelve_runnable_recipes_gather_for_ten_then_recheck_stock_for_the_last_two()
+    {
+        var worker = new Worker();
+        var entries = Enumerable.Range(1, 12).Select(i => new LogEntry((uint)i, (uint)(100 + i), 9, 20, $"Tool {i}")).ToArray();
+        var run = Make(worker, entries);
+        Frames(run, Now);
+        Assert.Equal(Ids(entries[..10]), Assert.Single(worker.Batches).Ids);
+        foreach (var entry in entries[..10]) worker.Credit[entry.Id] = true;
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(2));
+        Assert.Equal(2, worker.Batches.Count);
+        Assert.Equal(Ids(entries[10..]), worker.Batches[1].Ids);
+        Assert.Equal(2, worker.Snapshots);
+        foreach (var entry in entries[10..]) worker.Credit[entry.Id] = true;
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(3));
+        Assert.False(run.Active);
+        Assert.Equal(entries, run.TakeRecorded());
+    }
+
+    [Theory]
+    [InlineData(8, null, "bag space")]
+    [InlineData(100, 20L, "gil limit")]
+    public void The_log_explains_which_limit_kept_a_batch_small(int slots, long? gil, string reason)
+    {
+        var worker = new Worker { Room = new(slots, 5, gil) };
+        foreach (var e in new[] { File, Saw, Pick })
+            worker.Facts[e.Id] = Needs([Ore], stack: e.ItemId) with { Gil = 10 };
+        var run = Make(worker, File, Saw, Pick);
+        Frames(run, Now);
+        Assert.Equal(Ids(File, Saw), Assert.Single(worker.Batches).Ids);
+        Assert.Contains(run.TakeNotes(), n => n.Contains(reason, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void The_shared_stack_only_covers_one_recipe_and_buying_more_would_break_the_limit()
     {
         var worker = new Worker { Room = new(100, 5, 25), Combined = Needs([Ore]) with { Gil = 30 } };
@@ -94,6 +129,7 @@ public class LogbookBatchSessionTests
         Frames(run, Now);
         Assert.Equal(Ids(File), Assert.Single(worker.Batches).Ids);
         Assert.Equal(1, worker.Snapshots);
+        Assert.Contains(run.TakeNotes(), n => n.Contains("gil limit", StringComparison.OrdinalIgnoreCase));
 
         worker.Credit[File.Id] = true;
         worker.Finished = true;

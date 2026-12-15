@@ -61,6 +61,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private readonly List<(LogEntry Entry, Rank Rank)> picked = [];
     private readonly List<LogBatchCandidate> probed = [];
     private int batchLimit;
+    private string? smallerBatch;
     /// <summary>A failed batch's entries, tried one at a time.</summary>
     private readonly Queue<LogEntry> retryAlone = new();
     private readonly HashSet<uint> retriedForStock = [];
@@ -337,6 +338,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (picked.Count == 0)
         {
             batchLimit = LogBatch.MaxEntries;
+            smallerBatch = null;
             if (batcher.RefreshStock() is { } problem) { Hold(problem); return; }
         }
         // The due group goes before entries retried one at a time.
@@ -385,12 +387,14 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (entries.Count > 1)
         {
             var joint = batcher.ProbeTogether(entries);
-            if (joint.Blocked != null || !limits.Fits(joint.NewStackItems.Count, joint.Gil)
+            var limit = limits.LimitReason(joint.NewStackItems.Count, joint.Gil);
+            if (joint.Blocked != null || limit != null
                 || !entries.Any(due.Contains) && joint.Obtain.Overlaps(parkedItems))
             {
                 // A stack can cover either recipe alone. Try a smaller group next tick, without losing
-                // the other entries or probing the whole queue again. At most seven reductions.
+                // the other entries or probing the whole queue again.
                 batchLimit = entries.Count - 1;
+                smallerBatch ??= limit;
                 return;
             }
         }
@@ -421,6 +425,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             return;
         }
         if (beforeEntry?.Invoke() is { } gear) { Hold(gear); return; }
+        if ((smallerBatch ?? choice.LimitReason) is { } reason) notes.Add(reason);
         var forWindow = entries.Where(due.Contains).ToList();
         DateTimeOffset? opensAt = forWindow.Count > 0 ? forWindow.Min(e => parked[e].Opens) : null;
         if (opensAt is { } opening)
@@ -428,7 +433,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             var when = opening.LocalDateTime.ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
             notes.Add(L($"Heading back for {Names(forWindow)}: the node opens at {when} local time."));
         }
-        // Every due entry has had its turn now: the ones the batch couldn't take (bags, gil, eight at most) are ordinary
+        // Every due entry has had its turn now: the ones the batch couldn't take (bags, gil, batch limit) are ordinary
         // candidates again, so they never stop this batch for a window that is already being worked on.
         foreach (var entry in due) parked.Remove(entry);
         // Handing back only pays when there is other work to turn to meanwhile. A group going back before its node opens

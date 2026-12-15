@@ -546,7 +546,7 @@ timers pause during a stun, and so do the short waits while searching.
 
 ### Does Logbook craft one recipe at a time?
 
-The Crafting Log plans up to eight missing recipes together and counts each as soon as the game records it.
+The Crafting Log plans up to ten missing recipes together and counts each as soon as the game records it.
 It groups recipes that need the same materials or different items from the same gathering point. Among equally
 convenient points, it prefers the one with more items still needed. Limited gathering attempts can mean a return
 visit. The batch takes account of free bag slots and the gil limit in Security. While a timed node is closed,

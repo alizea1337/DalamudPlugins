@@ -75,13 +75,13 @@ public sealed class LogBatchTests
     }
 
     [Fact]
-    public void A_batch_never_holds_more_than_eight_entries()
+    public void A_batch_never_holds_more_than_ten_entries()
     {
         var ranked = Enumerable.Range(1, 12).Select(i => Entry((uint)i, [Ore])).ToList();
 
         var choice = LogBatch.Choose(ranked, Roomy);
 
-        Assert.Equal(8, choice.Entries.Count);
+        Assert.Equal(10, choice.Entries.Count);
         Assert.Equal(LogBatch.MaxEntries, choice.Entries.Count);
     }
 

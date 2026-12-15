@@ -1020,6 +1020,8 @@
  "Crafting the requested items": "Die gewünschten Items werden hergestellt",
  "Crafting what's left.": "Stelle her, was noch übrig ist.",
  "Crafting to free up bag space": "Herstellen, um Platz im Inventar zu schaffen",
+ "Planning fewer recipes together to keep enough bag space free.": "Ich plane weniger Rezepte auf einmal, damit genug Platz im Inventar frei bleibt.",
+ "Planning fewer recipes together to stay within the gil limit.": "Ich plane weniger Rezepte auf einmal, um das Gil-Limit einzuhalten.",
  "Crafting while timed nodes are closed": "Herstellen, solange zeitliche Sammelpunkte geschlossen sind",
  "Crafting while timed nodes are closed (next opens in {0})": "Herstellen, solange zeitliche Sammelpunkte geschlossen sind (nächster öffnet in {0})",
  "Crafting while waiting for {0} (bites in {1})": "Herstellen, während ich auf {0} warte (beißt in {1} an)",

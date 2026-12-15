@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Logic;
 
@@ -31,12 +32,18 @@ internal sealed record LogBatchLimits(int FreeSlots, int Reserve, long? GilLeft)
 {
     /// <summary>New stacks a batch may bring: the reserve stays free, and one more slot for a craft's output.</summary>
     public int FreeStacks => FreeSlots - Reserve - 1;
-    public bool Fits(int stacks, long gil) => stacks <= FreeStacks && (GilLeft == null || gil <= GilLeft);
+    public string? LimitReason(int stacks, long gil)
+    {
+        if (stacks > FreeStacks) return L("Planning fewer recipes together to keep enough bag space free.");
+        if (gil > GilLeft) return L("Planning fewer recipes together to stay within the gil limit.");
+        return null;
+    }
 }
 
 /// <param name="Entries">The batch, in the order chosen (empty when nothing can go now).</param>
 /// <param name="Blocked">Candidates that can't be made, with why.</param>
-internal sealed record LogBatchChoice(IReadOnlyList<LogEntry> Entries, IReadOnlyList<(LogEntry Entry, string Reason)> Blocked);
+internal sealed record LogBatchChoice(IReadOnlyList<LogEntry> Entries, IReadOnlyList<(LogEntry Entry, string Reason)> Blocked,
+    string? LimitReason = null);
 
 /// <summary>
 /// Chooses which missing crafting-log entries one run works on together, so one visit to a node gathers for all of them.
@@ -45,7 +52,7 @@ internal sealed record LogBatchChoice(IReadOnlyList<LogEntry> Entries, IReadOnly
 internal static class LogBatch
 {
     /// <summary>The most entries one run plans together (a bigger plan only grows the risk of one failure costing them all).</summary>
-    public const int MaxEntries = 8;
+    public const int MaxEntries = 10;
 
     /// <param name="ranked">Candidates, best first.</param>
     /// <param name="due">Entries waiting for a timed node that is about to open: when any is a candidate, the batch is that
@@ -64,6 +71,7 @@ internal static class LogBatch
             && (due?.Contains(c.Entry) == true || !(parkedItems != null && c.Facts.Obtain.Overlaps(parkedItems)))).ToList();
 
         var batch = new List<LogBatchCandidate>();
+        string? limitReason = null;
         var items = new HashSet<uint>();
         var stacks = new HashSet<uint>();
         long gil = 0;
@@ -82,7 +90,7 @@ internal static class LogBatch
             foreach (var c in open.Where(c => !due.Contains(c.Entry) && c.Facts.Obtain.Overlaps(waitedFor))) TryAdd(c);
             foreach (var c in open.Where(c => !due.Contains(c.Entry) && c.Facts.Nodes.Any(n => dueNodes.Contains(n.Point)))) TryAdd(c);
             foreach (var c in open.Where(c => c.Facts.ReadyNow)) TryAdd(c);
-            return new LogBatchChoice(batch.Select(c => c.Entry).ToList(), blocked);
+            return Result();
         }
 
         if (open.Count == 0) return new LogBatchChoice([], blocked);
@@ -100,7 +108,9 @@ internal static class LogBatch
             rest.Remove(best);
             TryAdd(best.Candidate);
         }
-        return new LogBatchChoice(batch.Select(c => c.Entry).ToList(), blocked);
+        return Result();
+
+        LogBatchChoice Result() => new(batch.Select(c => c.Entry).ToList(), blocked, batch.Count < MaxEntries ? limitReason : null);
 
         void TryAdd(LogBatchCandidate c)
         {
@@ -108,7 +118,11 @@ internal static class LogBatch
             if (batch.Count > 0)
             {
                 // One entry alone always goes (as before batching); a bigger batch must fit the bags and the gil.
-                if (!limits.Fits(stacks.Union(c.Facts.NewStackItems).Count(), gil + c.Facts.Gil)) return;
+                if (limits.LimitReason(stacks.Union(c.Facts.NewStackItems).Count(), gil + c.Facts.Gil) is { } why)
+                {
+                    limitReason ??= why;
+                    return;
+                }
             }
             batch.Add(c);
             items.Add(c.Entry.ItemId);

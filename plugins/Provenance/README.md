@@ -146,7 +146,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   the Fish Guide and the Hunting Log. On the first three tabs choose *Start missing entries*.
   Provenance uses your character's in-game records. It makes each missing recipe on its own class,
   gathers nearby discoveries, and uses the target fish's bait, time and weather.
-  The Crafting Log groups up to eight missing recipes at a time, favouring
+  The Crafting Log groups up to ten missing recipes at a time, favouring
   shared materials and gathering points. It checks the combined ingredient list against your bags and any
   retainer withdrawals. Move saddlebag ingredients into your bags first. It works on other recipes while a
   timed node is closed and can wait for the next known window within your Security run time limit.
