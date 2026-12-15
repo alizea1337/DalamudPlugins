@@ -22,7 +22,7 @@ internal sealed partial class RunEngine
     public void Pause()
     {
         if (Phase != RunPhase.Running) return;
-        logCraftPlace?.SkipReading();
+        logCraftPlace?.Reset();
         Phase = RunPhase.Pausing;
         if (placeBetween) CancelNodeTrip();
         if (Crafting)
@@ -34,6 +34,7 @@ internal sealed partial class RunEngine
         else if (Stage == RunStage.Retainers) { Retainers.RequestPause(); Headline = L("Pausing after this retainer"); }
         else if (Stage == RunStage.Hunt) { Hunt.RequestPause(); Headline = L("Pausing after this fight"); }
         else if (Stage == RunStage.ToPlace) Headline = L($"Pausing at {toPlaceWhat}");
+        else if (Stage == RunStage.CheckPlace) Headline = L("Pausing");
         else if (Stage == RunStage.Return)
         {
             // The trip after the order stops where it is; Resume sets off again.
@@ -62,7 +63,7 @@ internal sealed partial class RunEngine
     public void Resume()
     {
         if (Phase is not (RunPhase.Paused or RunPhase.Pausing)) return;
-        logCraftPlace?.SkipReading();
+        logCraftPlace?.Reset();
         var wasPaused = Phase == RunPhase.Paused;
         if (wasPaused && SettingsChangedSincePlanned && Stage is not (RunStage.Return or RunStage.TurnIn))
         {
@@ -108,6 +109,7 @@ internal sealed partial class RunEngine
             RunStage.Hunt => L("Farming monster drops"),
             RunStage.Return => L("Heading back"),
             RunStage.ToPlace => L($"Going to {toPlaceWhat}"),
+            RunStage.CheckPlace => L("Checking the ground around the saved spot"),
             RunStage.TurnIn => L("Turning in collectables"),
             RunStage.Gather when worker == Worker.Fish => L("Fishing"),
             _ => L("Gathering"),

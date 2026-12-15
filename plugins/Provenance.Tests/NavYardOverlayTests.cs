@@ -4,6 +4,7 @@ using System.Threading;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Maps;
+using Provenance.Core.Logic.SavedPlaces;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -23,6 +24,49 @@ public class NavYardOverlayTests
         table.Rows.Add(218, 204);
         table.Models.Add(204, [YardPart.Create(PieceShape.Box, "", Matrix4x4.CreateScale(4, 4, 4), 0, ulong.MaxValue)]);
         return new(visit, YardSnapshot.Fingerprint(visit, records), records, table);
+    }
+
+    [Fact]
+    public void YardPlaces_reports_the_search_deadline_only_while_checking_the_floor()
+    {
+        var street = NavTestFiles.FloorPcb(0, 0, 32, 32, 0);
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = _ => street, Ground = Settings, Store = new MemoryStore(),
+            Plan = new WorkerPlan(2, ThreadPriority.Normal, false),
+        }) { Enabled = true };
+        var visit = Visit;
+        using var yards = new YardPlaces(maps, () => visit, error => throw error);
+        var pin = new SavedPlace { Id = 1, X = Spot.X, Y = Spot.Y, Z = Spot.Z };
+        maps.Enter(new ZoneLayout
+        {
+            Territory = 340, OutdoorWard = true, Yard = Yard(Visit),
+            Pieces = [new(PieceShape.Mesh, "street.pcb", Matrix4x4.Identity, 0, 0, ColliderOrigin.Terrain, 1)],
+        }, Spot);
+        Assert.True(maps.WaitSettled(Wait));
+        visit = Visit with { Ward = 1 };
+        Assert.False(yards.Resolve(pin, Spot, out var deadline).IsReady);
+        Assert.Null(deadline);
+
+        visit = Visit;
+        var before = DateTime.UtcNow;
+        Assert.Equal(NavStatus.NotReady, yards.Resolve(pin, Spot, out deadline).Status);
+        Assert.NotNull(deadline);
+        Assert.InRange(deadline.Value, before.AddSeconds(10), DateTime.UtcNow.AddSeconds(10));
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            var answer = yards.Resolve(pin, Spot, out var next);
+            if (!answer.IsReady) Assert.Equal(deadline, next);
+            else Assert.Null(next);
+            return answer.IsReady && answer.Value != null;
+        }, Wait));
+
+        // A completed miss must never override an unknown reading from a different ward.
+        pin.Y += 5;
+        Assert.True(SpinWait.SpinUntil(() => yards.Resolve(pin, Spot, out _).IsReady, Wait));
+        Assert.True(yards.KnownBlocked(pin, Spot));
+        visit = Visit with { Ward = 1 };
+        Assert.False(yards.KnownBlocked(pin, Spot));
     }
 
     [Fact]

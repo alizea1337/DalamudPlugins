@@ -78,7 +78,7 @@ internal sealed unsafe class RecipeGear
         var matches = unselectedText.Length > 0 && row.QuantityUnselectedText->NodeText.ToString().Trim() == unselectedText;
         return new(busy, GearNotice.None, picker == null ? (ushort)0 : picker->Id, visible,
             visible && GenericHelpers.IsAddonReady(picker), row.QuantityUnselectedText->IsVisible(), matches,
-            ingredient.NQCount, ingredient.HQCount);
+            ingredient.NQCount, ingredient.HQCount, ingredient.ItemId);
     }
 
     public void Observe(AtkUnitBase* notebook, RecipeNote.RecipeEntry* entry, bool busy)
@@ -103,7 +103,7 @@ internal sealed unsafe class RecipeGear
         if (reading.Problem != GearNotice.None) return Invalid(reading.Problem);
         var fits = CraftStartCheck.IngredientsFit(1, (reading.Nq, reading.Hq), available,
             CraftStartCheck.PlannedHq(1, available.Hq, requireHq));
-        var slot = new GearSlot(recipeId, Index, ItemId, notebook->Id);
+        var slot = new GearSlot(recipeId, Index, reading.Item, notebook->Id);
         var frame = new GearFrame(slot, copies.ToArray())
         {
             Unselected = reading.Unselected,
@@ -118,7 +118,7 @@ internal sealed unsafe class RecipeGear
         var action = choice.Next(frame, DateTime.UtcNow);
         if (action != lastAction && action != GearAction.Wait)
         {
-            var source = action != GearAction.Ready ? "" : choice.AutomaticSelection ? " (automatic selection)" : " (player chose the piece)";
+            var source = action != GearAction.Ready ? "" : choice.AutomaticSelection(reading) ? " (automatic selection)" : " (player chose the piece)";
             DebugLog.Write("crafter", $"equipment ingredient {ItemId}, recipe {recipeId}, slot {Index}: {action}{source} ({Notice}), "
                 + $"fits {fits}, available {available.Nq}/{available.Hq}, other storage clear {frame.OtherStorageClear}, plain {frame.Plain}");
         }
@@ -128,7 +128,8 @@ internal sealed unsafe class RecipeGear
         else if (action == GearAction.Select)
         {
             Callback.Fire(picker, true, 0, 0, 0, ItemId);
-            choice.SelectionSent(ItemId);
+            // Select is only offered when every candidate has the same safe quality.
+            choice.SelectionSent(ItemId, highQuality: !frame.Copies[0].Piece.NormalQuality);
         }
         return action;
     }

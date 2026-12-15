@@ -14,6 +14,30 @@ public class NavYardSpotTests
     private static Task<NavAnswer<bool>> Reachable(Vector3 _) => Task.FromResult(new NavAnswer<bool>(NavStatus.Ready, true));
 
     [Fact]
+    public void An_arrival_check_uses_the_earliest_deadline_across_map_loads_and_search_retries()
+    {
+        var now = DateTime.UnixEpoch;
+        var limit = YardSpot.CheckDeadline(now, null, null);
+        Assert.Equal(now.AddSeconds(10), limit);
+        Assert.Equal(limit, YardSpot.CheckDeadline(now.AddSeconds(6), limit, now.AddSeconds(16)));
+        var sooner = YardSpot.CheckDeadline(now, limit, now.AddSeconds(8));
+        Assert.Equal(now.AddSeconds(8), sooner);
+        Assert.Equal(sooner, YardSpot.CheckDeadline(now.AddSeconds(2), sooner, null));
+    }
+
+    [Fact]
+    public void A_walk_failure_keeps_its_reason_unless_only_the_floor_was_missed()
+    {
+        var failed = YardSpot.WalkFailure(true, "Route interrupted");
+        Assert.False(failed.MissedFloor);
+        Assert.Equal("Route interrupted", failed.Reason);
+        Assert.False(YardSpot.WalkFailure(false, null).MissedFloor);
+        var missed = YardSpot.WalkFailure(true, null);
+        Assert.True(missed.MissedFloor);
+        Assert.Contains("saved spot", missed.Reason);
+    }
+
+    [Fact]
     public async Task AFreeSavedSpotUsesTheJoinedFloorAtItsOwnHeight()
     {
         var saved = new Vector3(8, 2, 4);

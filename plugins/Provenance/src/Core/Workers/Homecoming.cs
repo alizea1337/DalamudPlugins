@@ -52,6 +52,7 @@ internal sealed unsafe class Homecoming
     private Vector3 yardFloor;
     private long yardRevision;
     private int yardChanges;
+    private DateTime? yardCheckBy;
     private DateTime loadingSince;
     private static readonly Random Chance = new();
     private uint arriveIn;
@@ -84,6 +85,7 @@ internal sealed unsafe class Homecoming
     /// <summary>The trip ended because its place was removed or unticked on the way: choose again.</summary>
     public bool Dropped { get; private set; }
     public bool MissedFloor { get; private set; }
+    public bool FloorCheckTimedOut { get; private set; }
     /// <summary>The destination itself is inaccessible. General failures and player interruptions leave this false.</summary>
     public bool PlaceUnavailable { get; private set; }
 
@@ -104,11 +106,12 @@ internal sealed unsafe class Homecoming
         tries = 0;
         teleportTries = 0;
         yardChanges = 0;
+        yardCheckBy = null;
         loadingSince = default;
         clickedAt = default;
         foreignSince = default;
         stillWanted = null;
-        MissedFloor = Dropped = PlaceUnavailable = false;
+        FloorCheckTimedOut = MissedFloor = Dropped = PlaceUnavailable = false;
         CancelNote = "";
         waitUntil = default;
     }
@@ -184,7 +187,10 @@ internal sealed unsafe class Homecoming
             Unavailable(L("That ward's world isn't your current world."));
             return true;
         }
-        if (PlaceReach.IsAt(core, s, requireFloor)) return false;
+        var atPlace = PlaceReach.AtPlace(core, s, requireFloor, out var searchDeadline);
+        if (atPlace == true) return false;
+        if (requireFloor && atPlace == null)
+            yardCheckBy = YardSpot.CheckDeadline(DateTime.UtcNow, null, searchDeadline);
         spot = s;
         this.allowLocalTeleport = allowLocalTeleport;
         this.insideIsEnough = insideIsEnough;
@@ -217,9 +223,17 @@ internal sealed unsafe class Homecoming
     private void NextLeg()
     {
         var s = spot!;
-        if (++legs > MaxLegs) { Fail(L("Couldn't get there: every way in led somewhere else.")); return; }
         var outInWard = s.InHousingWard;
-        var inPlace = PlaceReach.InPlace(s);
+        var inside = exactSpot != null && outInWard ? PlaceReach.CheckWard(s) : PlaceReach.InPlace(s);
+        if (inside is not { } inPlace)
+        {
+            step = Step.Next;
+            Status = L("Checking the ground around the saved spot");
+            WaitForFloor(null);
+            return;
+        }
+        if (++legs > MaxLegs) { Fail(L("Couldn't get there: every way in led somewhere else.")); return; }
+        if (!inPlace) yardCheckBy = null;
         if (inPlace && !s.HasPoint) { Done(L($"At {PlaceWords.Describe(s)}.")); return; }
         if (inPlace && PlaceReach.Furnished(s))
         {
@@ -604,6 +618,15 @@ internal sealed unsafe class Homecoming
         deadline = DateTime.UtcNow.AddSeconds(30);
     }
 
+    private void WaitForFloor(DateTime? searchDeadline)
+    {
+        var now = DateTime.UtcNow;
+        yardCheckBy = YardSpot.CheckDeadline(now, yardCheckBy, searchDeadline);
+        if (now < yardCheckBy) { Wait(0.25); return; }
+        FloorCheckTimedOut = true;
+        Fail(YardSpot.CouldNotCheck);
+    }
+
     private void StopYardWalk()
     {
         if (step == Step.YardWalk) core.Mover.Stop();
@@ -613,21 +636,26 @@ internal sealed unsafe class Homecoming
     {
         var place = spot!;
         if (step == Step.YardWalk && core.Mover.FinishingCrossing) return;
-        if (!PlaceReach.InPlace(place))
+        var inWard = exactSpot != null ? PlaceReach.CheckWard(place) : PlaceReach.InPlace(place);
+        if (inWard == false)
         {
             Fail(L("The character left the saved spot's ward."));
             return;
         }
-        if (step == Step.YardWalk && yardRevision != core.Maps.YardRevision)
+        if (step == Step.YardWalk && (inWard == null || yardRevision != core.Maps.YardRevision))
         {
             StopYardWalk();
             if (++yardChanges > 3) { Fail(L("The yard kept changing before the spot could be reached.")); return; }
             WaitForYard();
         }
+        if (inWard == null) { WaitForFloor(null); return; }
         var me = Services.Objects.LocalPlayer;
         if (step == Step.YardFloor)
         {
-            var answer = me == null ? new NavAnswer<Vector3?>(NavStatus.NotReady, null) : core.PlaceWatch.Yards.Resolve(place, me.Position);
+            DateTime? searchDeadline = null;
+            var answer = me == null ? new NavAnswer<Vector3?>(NavStatus.NotReady, null)
+                : core.PlaceWatch.Yards.Resolve(place, me.Position, out searchDeadline);
+            if (!answer.IsReady && exactSpot != null) { WaitForFloor(searchDeadline); return; }
             if (answer.Status == NavStatus.NotReady)
             {
                 if (DateTime.UtcNow >= deadline) Fail(YardSpot.NotBuilt);
@@ -635,6 +663,7 @@ internal sealed unsafe class Homecoming
                 return;
             }
             if (!answer.IsReady) { Fail(L("The map of that spot is unavailable.")); return; }
+            yardCheckBy = null;
             if (answer.Value is not { } floor) { MissedFloor = true; Fail(YardSpot.Blocked); return; }
             if (me != null && YardSpot.At(floor, me.Position)) { Done(L($"At {PlaceWords.Describe(place)}.")); return; }
             yardFloor = floor;
@@ -652,8 +681,9 @@ internal sealed unsafe class Homecoming
         if (me != null && YardSpot.At(yardFloor, me.Position)) Done(L($"At {PlaceWords.Describe(place)}."));
         else
         {
-            MissedFloor = me != null && core.Mover.Failure == null;
-            Fail(core.Mover.Failure?.Text ?? L("The walk ended before the saved spot was reached."));
+            var failure = YardSpot.WalkFailure(me != null, core.Mover.Failure?.Text);
+            MissedFloor = failure.MissedFloor;
+            Fail(failure.Reason);
         }
     }
 }

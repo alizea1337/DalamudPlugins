@@ -82,31 +82,28 @@ internal static unsafe class PlaceReach
     internal static bool? AtPlace(CoreContext core, SavedPlace s, bool requireFloor, out DateTime? searchDeadline)
     {
         searchDeadline = null;
-        if (!InPlace(s)) return false;
-        if (!s.HasPoint) return true;
+        var inside = requireFloor && s.InHousingWard ? CheckWard(s) : InPlace(s);
+        if (inside == false || !s.HasPoint) return inside;
         if (Services.Objects.LocalPlayer is not { } me) return false;
         var furnished = Furnished(s);
         var reach = furnished ? YardSpot.Radius(s.Radius, SavedPlace.DefaultRadius) + 0.6f : s.Radius + 0.5f;
         if (YardSpot.FlatSquared(me.Position, new(s.X, s.Y, s.Z)) > reach * reach || reach < 0) return false;
+        if (inside == null) return null;
         if (!furnished) return !requireFloor || s.OnSavedFloor(me.Position.Y);
         var answer = core.PlaceWatch.Yards.Resolve(s, me.Position, out searchDeadline);
-        if (!answer.IsReady)
-        {
-            // An unavailable map cannot establish that the character left or that the pin is blocked.
-            if (answer.Status != NavStatus.NotReady) searchDeadline = DateTime.MinValue;
-            return null;
-        }
-        return answer.Value is { } floor && YardSpot.At(floor, me.Position);
+        return YardSpot.At(answer, me.Position);
     }
 
     /// <summary>Outside in the place's housing district, in its ward.</summary>
     public static bool OutsideInWard(SavedPlace s, Teleporter.Destination? estate = null)
+        => CheckWard(s, estate) == true;
+
+    internal static bool? CheckWard(SavedPlace s, Teleporter.Destination? estate = null)
     {
         if (s.District == 0 || Services.ClientState.TerritoryType != s.District) return false;
         var world = EstateWorld(s, estate);
         if (world == 0 || Services.Objects.LocalPlayer?.CurrentWorld.RowId != world) return false;
-        var hm = HousingManager.Instance();
-        return hm != null && hm->IsOutside() && hm->GetCurrentWard() == s.Ward;
+        return YardSpot.InWard(s.Ward, WardHere());
     }
 
     // Older places sometimes have no world. Their current, matching estate ticket can supply it.

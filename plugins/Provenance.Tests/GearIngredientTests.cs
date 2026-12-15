@@ -8,6 +8,7 @@ public class GearIngredientTests
 {
     private static readonly DateTime Now = DateTime.UnixEpoch;
     private static readonly GearSlot Mail = new(1238, 0, 3021, 42);
+    private static readonly GearReading FilledMail = new(false, Nq: 1, Item: Mail.Item);
     private static readonly GearPiece MailPiece = new(true, true, 30000, 0, false, false, false, false);
     private static readonly GearFrame Start = new(Mail, [new GearCopy(0, 9, MailPiece, 0, 0, 0, default, default, default)])
     {
@@ -297,6 +298,20 @@ public class GearIngredientTests
     }
 
     [Fact]
+    public void Preparation_starts_a_fresh_notebook_wait_without_spending_the_reopen()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Ready, choice.Next(Start with { Unselected = false }, Now));
+        Assert.Equal(GearAction.Wait, choice.NotebookNotReady(Now.AddSeconds(1)));
+        Assert.True(choice.PrepareAgain(closedLog: false));
+        var afterSolve = Now.AddSeconds(45);
+        Assert.Equal(GearAction.Wait, choice.NotebookNotReady(afterSolve));
+        Assert.Equal(GearAction.Stop, choice.NotebookNotReady(afterSolve.AddSeconds(3)));
+        Assert.True(choice.TryReopen());
+        Assert.False(choice.TryReopen());
+    }
+
+    [Fact]
     public void An_earlier_select_does_not_claim_a_new_choice_after_preparation()
     {
         var choice = new GearIngredient();
@@ -309,7 +324,7 @@ public class GearIngredientTests
         Assert.Equal(GearAction.Open, choice.Next(Start, Now.AddMinutes(1)));
         Assert.Equal(GearAction.Manual, choice.Next(Start, Now.AddMinutes(1).AddSeconds(6)));
         Assert.Equal(GearAction.Ready, choice.Next(filled, Now.AddMinutes(1).AddSeconds(7)));
-        Assert.False(choice.AutomaticSelection);
+        Assert.False(choice.AutomaticSelection(FilledMail));
     }
 
     [Fact]
@@ -369,7 +384,37 @@ public class GearIngredientTests
         var filled = Start with { PickerId = 51, PickerReady = false, Unselected = false };
         Assert.Equal(GearAction.Wait, choice.Next(filled, Now.AddSeconds(3)));
         Assert.Equal(GearAction.Ready, choice.Next(filled, Now.AddSeconds(6)));
-        Assert.True(choice.AutomaticSelection);
+        Assert.True(choice.AutomaticSelection(FilledMail));
+    }
+
+    [Fact]
+    public void Attribution_matches_the_sent_item_and_quality_against_the_filled_row()
+    {
+        // Replay a sent HQ selection for the diagnostic only. The live picker still protects HQ gear.
+        var choice = new GearIngredient();
+        var hq = FilledMail with { Nq = 0, Hq = 1 };
+        Assert.False(choice.AutomaticSelection(hq));
+        choice.SelectionSent(Mail.Item, highQuality: true);
+        Assert.True(choice.AutomaticSelection(hq));
+        Assert.False(choice.AutomaticSelection(FilledMail));
+        Assert.False(choice.AutomaticSelection(hq with { Item = 5072 }));
+        Assert.False(choice.AutomaticSelection(hq with { Unselected = true }));
+        choice.SelectionSent(Mail.Item);
+        Assert.False(choice.AutomaticSelection(hq));
+        Assert.False(choice.AutomaticSelection(FilledMail with { Nq = 0 }));
+        Assert.True(choice.AutomaticSelection(FilledMail));
+    }
+
+    [Fact]
+    public void A_player_NQ_fill_after_an_empty_handoff_is_not_the_unanswered_select()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.Equal(GearAction.Select, choice.Next(Start with { PickerId = 51 }, Now));
+        choice.SelectionSent(Mail.Item);
+        Assert.Equal(GearAction.Manual, choice.Next(Start, Now.AddSeconds(6)));
+        Assert.Equal(GearAction.Ready, choice.Next(Start with { Unselected = false }, Now.AddSeconds(7)));
+        Assert.False(choice.AutomaticSelection(FilledMail));
     }
 
     [Fact]
@@ -387,7 +432,7 @@ public class GearIngredientTests
         Assert.Equal(GearAction.Ready, choice.Next(filled with { PickerId = 51 }, Now.AddSeconds(6)));
         Assert.Equal(GearAction.Ready, choice.Next(filled with { PickerId = 51 }, Now.AddSeconds(6.5)));
         Assert.Equal(GearAction.Ready, choice.Next(filled, Now.AddSeconds(7)));
-        Assert.True(choice.AutomaticSelection);
+        Assert.False(choice.AutomaticSelection(FilledMail)); // The picker was already hidden and still empty at handoff.
         Assert.True(choice.PrepareAgain(closedLog: false));
         Assert.Equal(GearAction.Ready, choice.Next(filled with { PickerId = 51 }, Now.AddSeconds(8)));
     }
@@ -407,7 +452,7 @@ public class GearIngredientTests
         var filled = Start with { PickerId = remaining, PickerReady = false, Unselected = false };
         Assert.Equal(GearAction.Ready, choice.Next(filled, Now.AddSeconds(8)));
         Assert.Equal(GearAction.Ready, choice.Next(filled, Now.AddSeconds(9)));
-        Assert.False(choice.AutomaticSelection);
+        Assert.False(choice.AutomaticSelection(FilledMail));
     }
 
     [Fact]
@@ -440,7 +485,7 @@ public class GearIngredientTests
         choice.SelectionSent(Mail.Item);
         Assert.Equal(GearAction.Manual, choice.Next(picker, Now.AddSeconds(6)));
         Assert.Equal(GearAction.Ready, choice.Next(Start with { Unselected = false }, Now.AddSeconds(7)));
-        Assert.True(choice.AutomaticSelection);
+        Assert.True(choice.AutomaticSelection(FilledMail));
     }
 
     [Fact]

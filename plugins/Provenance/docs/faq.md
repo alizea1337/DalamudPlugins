@@ -557,8 +557,11 @@ Tick *Craft here* on the Places page. Logbook picks one reachable place for the 
 parts and finished items. If the trip fails or the place changes, Logbook pauses. Check the place and
 resume to have it check your progress and bags again. If you untick the last place, choose another
 before resuming or start a new run to use the usual travel rules. *Go here when a run ends* is a separate setting.
-If Logbook says it couldn't check the house spot, let the yard load before resuming. If you left the spot,
-return to it. If Logbook says it couldn't stand on the spot, furniture or a slope may be in the way.
+
+Logbook checks the spot before it starts crafting and when it resumes. A yard check has up to ten seconds,
+or less if a search is already under way. If the check times out, Logbook lets any craft under way finish
+before pausing. If it says it couldn't check the house spot, let the yard load before resuming.
+If you left the spot, return to it. If Logbook says it couldn't stand on the spot, furniture or a slope may be in the way.
 Stand on open, level floor and use *Save where I'm standing* on the Places page. Tick *Craft here* for
 the new spot and untick the old one before resuming.
 

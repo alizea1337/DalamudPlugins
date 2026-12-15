@@ -6,6 +6,7 @@ using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.SavedPlaces;
 
 namespace Provenance.Core.Workers;
@@ -34,7 +35,8 @@ internal sealed class PlaceWatch
 
     public PlaceWatch(CoreContext core) => this.core = core;
 
-    internal YardPlaces Yards => yards ??= new YardPlaces(core.Maps);
+    internal YardPlaces Yards => yards ??= new YardPlaces(core.Maps, PlaceReach.WardHere,
+        e => Services.Log.Warning(e, "Could not check the furnished ground at a saved place"));
     private YardPlaces? yards;
     internal void StopYardSearches() => yards?.Dispose();
 

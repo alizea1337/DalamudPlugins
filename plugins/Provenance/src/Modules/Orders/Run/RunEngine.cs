@@ -32,7 +32,7 @@ internal enum RunPhase
 /// Learn books, take items out of retainers, buy from vendors, gather and fish (crafting while timed
 /// nodes and fish windows are closed), then craft the rest.
 /// </summary>
-internal enum RunStage { Retainers, Learn, Vendors, Hunt, Gather, Craft, TurnIn, Return, ToPlace }
+internal enum RunStage { Retainers, Learn, Vendors, Hunt, Gather, Craft, TurnIn, Return, ToPlace, CheckPlace }
 
 internal sealed record RunLogEntry(DateTime Time, string Text, bool Problem);
 
@@ -449,24 +449,26 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
         // The crafter, the gatherer and the fisher need every frame; the checks below only twice a second.
         var working = !pausedForDuty && !knockedOut && Phase is RunPhase.Running or RunPhase.Pausing or RunPhase.Stopping;
-        var checkPlace = working && Crafting && logCraftPlace != null && !Crafter.Finished
-            && !Crafter.SynthesisUnderWay && !Crafter.FinalRepairPending && !Crafter.ExtractingMateria;
-        if (!checkPlace) logCraftPlace?.SkipReading();
+        if (!working) logCraftPlace?.Reset();
         if (working && Crafting)
         {
-            // A moved character must not start another synthesis. Let any accepted craft settle first.
-            if (checkPlace && !SafeHere(continuing: true))
-            {
-                HoldForCraftPlace();
-                return;
-            }
             if (craftingBetween && !yielding && Phase == RunPhase.Running && !orderSpace.Active
                 && gatheringWait.ReturnDue(DateTimeOffset.UtcNow, WindowLead))
             {
                 yielding = true;
                 Crafter.RequestYield();
             }
-            Crafter.Tick();
+            // Let accepted crafts and handovers settle. Skipping a reading cannot renew the search.
+            var check = CraftPlaceAction.Craft;
+            if (logCraftPlace != null)
+            {
+                if (Phase != RunPhase.Running || yielding || Crafter.Finished || Crafter.SynthesisUnderWay
+                    || Crafter.FinalRepairPending || Crafter.ExtractingMateria)
+                    logCraftPlace.SkipReading();
+                else check = CheckHere(starting: Crafter.CraftsDone == 0);
+            }
+            if (check == CraftPlaceAction.Hold) { HoldForCraftPlace(); return; }
+            if (check == CraftPlaceAction.Craft) Crafter.Tick();
         }
         if (working && Stage == RunStage.Vendors) Shopper.Tick();
         if (working && Stage == RunStage.Retainers) Retainers.Tick();
@@ -534,6 +536,10 @@ internal sealed partial class RunEngine : IDisposable, IActivity
                 break;
             case RunStage.Return: TickReturn(); break;
             case RunStage.ToPlace: TickToPlace(); break;
+            case RunStage.CheckPlace:
+                if (Phase == RunPhase.Pausing) PauseErrand();
+                else if (Phase == RunPhase.Running) StartCrafting();
+                break;
             case RunStage.Gather: TickGathering(free); break;
             case RunStage.TurnIn: TickErrand(TurnIn.Finished, TurnIn.Failure, false, TurnIn.Status, AfterTurnIn); break;
             default: TickCrafting(); break;

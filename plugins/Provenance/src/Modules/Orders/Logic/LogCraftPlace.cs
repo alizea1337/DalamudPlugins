@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.SavedPlaces;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Logic;
+
+internal enum CraftPlaceAction { Wait, Craft, Hold }
 
 /// <summary>One crafting place for the whole log batch. Losing it must never enable a fallback.</summary>
 internal sealed class LogCraftPlace
@@ -14,40 +17,41 @@ internal sealed class LogCraftPlace
     private static readonly TimeSpan Grace = TimeSpan.FromSeconds(3);
     private DateTime? unknownSince;
     private DateTime lastReading;
+    private DateTime? unresolvedBy;
+    private bool confirmed;
 
-    private DateTime? firstSearchDeadline;
+    public void SkipReading() => unknownSince = null;
+    public void Reset()
+    {
+        confirmed = false;
+        unknownSince = unresolvedBy = null;
+    }
 
-    public void SkipReading() => unknownSince = firstSearchDeadline = null;
-
-    // Only after arrival. A yard rebuild invalidates the floor search for a few frames.
-    public bool CanContinue(bool? atPlace, DateTime now, DateTime? searchDeadline = null)
+    // Only a batch already crafting at a confirmed spot may ride out a brief map refresh.
+    public CraftPlaceAction Check(bool? atPlace, DateTime now, DateTime? searchDeadline = null, bool starting = false)
     {
         if (atPlace is { } known)
         {
-            SkipReading();
-            return known;
+            Reset();
+            confirmed = known;
+            return known ? CraftPlaceAction.Craft : CraftPlaceAction.Hold;
         }
         if (now - lastReading > Grace) SkipReading();
         lastReading = now;
-        // Map loading before the first search costs none of its budget. Revisions cannot renew it.
-        firstSearchDeadline ??= searchDeadline;
-        if (now >= firstSearchDeadline) return false;
-        if (searchDeadline != null)
-        {
-            unknownSince = null;
-            return now < searchDeadline;
-        }
+        // Loading, search restarts and skipped readings share one deadline.
+        unresolvedBy = YardSpot.CheckDeadline(now, unresolvedBy, searchDeadline);
         unknownSince ??= now;
-        return now - unknownSince.Value < Grace;
+        if (now >= unresolvedBy) return CraftPlaceAction.Hold;
+        return starting || !confirmed || now - unknownSince >= Grace ? CraftPlaceAction.Wait : CraftPlaceAction.Craft;
     }
 
-    public string HoldReason(bool removed, bool missedPin, string? failure)
+    public string HoldReason(bool removed, bool missedPin, string? failure, bool arrived = false)
     {
         if (removed) return L("The crafting place is no longer available. Check Craft here on the Places page, then resume.");
-        if (failure == null && (unknownSince != null || firstSearchDeadline != null))
-            return L("Couldn't check the spot at the house. Check the spot before resuming.");
-        if (missedPin) return L("Couldn't stand on the Craft here spot. Move the pin to open floor, then resume.");
+        if (missedPin || arrived && failure == null && unresolvedBy == null)
+            return L("Couldn't stand on the Craft here spot. Move the pin to open floor, then resume.");
         if (failure != null) return failure;
+        if (unresolvedBy != null) return YardSpot.CouldNotCheck;
         return L("You left the crafting spot. Return to it, then resume.");
     }
 
@@ -67,7 +71,7 @@ internal sealed class LogCraftPlace
     public static LogCraftPlace? ForBatch(bool strictPlace, IReadOnlyCollection<SavedPlace> places, Func<SavedPlace?> choose,
         LogCraftPlace? previous = null)
     {
-        previous?.SkipReading();
+        previous?.Reset();
         if (!strictPlace) return null;
         // A paused run must still have a destination after its last ticked place is removed.
         if (previous?.Current(places) != null || !places.Any(p => p.CraftHere)) return previous;

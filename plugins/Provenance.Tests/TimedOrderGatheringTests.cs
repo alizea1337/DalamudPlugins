@@ -5,6 +5,8 @@ using System.Numerics;
 using System.Text.Json;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
@@ -433,19 +435,102 @@ public class TimedOrderGatheringTests
     }
 
     [Fact]
+    public void The_first_synthesis_waits_for_a_known_safe_place_even_if_an_earlier_check_passed()
+    {
+        var yard = new SavedPlace { Id = 1, CraftHere = true };
+        var place = LogCraftPlace.ForBatch(true, [yard], () => yard)!;
+        var now = DateTime.UnixEpoch;
+        Assert.Equal(CraftPlaceAction.Wait, place.Check(null, now, starting: true));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(true, now.AddSeconds(1), starting: true));
+        Assert.Equal(CraftPlaceAction.Wait, place.Check(null, now.AddSeconds(2), starting: true));
+        Assert.Equal(CraftPlaceAction.Hold, place.Check(null, now.AddSeconds(12), starting: true));
+        place.Reset();
+        Assert.Equal(CraftPlaceAction.Wait, place.Check(null, now.AddSeconds(13)));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(true, now.AddSeconds(14)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Back_to_back_syntheses_cannot_renew_an_unresolved_floor_check(bool searching)
+    {
+        var yard = new SavedPlace { Id = 1, CraftHere = true };
+        var place = LogCraftPlace.ForBatch(true, [yard], () => yard)!;
+        var now = DateTime.UnixEpoch;
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(true, now));
+        for (var i = 0; i < 10; i += 2)
+        {
+            Assert.Equal(CraftPlaceAction.Craft, place.Check(null, now.AddSeconds(i), searching ? now.AddSeconds(i + 10) : null));
+            place.SkipReading(); // synthesis in progress
+        }
+        Assert.Equal(CraftPlaceAction.Hold, place.Check(null, now.AddSeconds(10), searching ? now.AddSeconds(20) : null));
+        Assert.Contains("Couldn't check", place.HoldReason(false, false, null));
+    }
+
+    [Fact]
+    public void Missing_ward_identity_is_unknown_but_a_different_ward_is_a_miss()
+    {
+        var yard = new SavedPlace { Id = 1, CraftHere = true, Ward = 3 };
+        var place = LogCraftPlace.ForBatch(true, [yard], () => yard)!;
+        var now = DateTime.UnixEpoch;
+        Assert.Equal(CraftPlaceAction.Wait, place.Check(YardSpot.InWard(yard.Ward, null), now));
+        Assert.Equal(CraftPlaceAction.Wait, place.Check(YardSpot.InWard(yard.Ward, new(340, -1, 1)), now.AddSeconds(1)));
+        Assert.True(YardSpot.InWard(yard.Ward, new(340, 3, 1)));
+        Assert.Equal(CraftPlaceAction.Hold, place.Check(YardSpot.InWard(yard.Ward, null), now.AddSeconds(10)));
+        Assert.Equal(CraftPlaceAction.Hold, place.Check(YardSpot.InWard(yard.Ward, new(340, 4, 1)), now.AddSeconds(11)));
+        Assert.Contains("left", place.HoldReason(false, false, null));
+    }
+
+    [Fact]
+    public void An_unavailable_yard_can_recover_but_cannot_extend_a_pending_search()
+    {
+        var yard = new SavedPlace { Id = 1, CraftHere = true };
+        var place = LogCraftPlace.ForBatch(true, [yard], () => yard)!;
+        var now = DateTime.UnixEpoch;
+        var unavailable = new NavAnswer<Vector3?>(NavStatus.WardUnavailable, null);
+        var here = new NavAnswer<Vector3?>(NavStatus.Ready, Vector3.Zero);
+        bool? At(NavAnswer<Vector3?> answer) => YardSpot.At(answer, Vector3.Zero);
+        Assert.Equal(CraftPlaceAction.Wait, place.Check(At(unavailable), now));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(At(here), now.AddSeconds(1)));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(At(unavailable), now.AddSeconds(2)));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(At(here), now.AddSeconds(3)));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(null, now.AddSeconds(4), now.AddSeconds(8)));
+        Assert.Equal(CraftPlaceAction.Wait, place.Check(At(unavailable), now.AddSeconds(7)));
+        Assert.Equal(CraftPlaceAction.Hold, place.Check(At(unavailable), now.AddSeconds(8)));
+        Assert.Contains("Couldn't check", place.HoldReason(false, false, null));
+        Assert.False(At(new(NavStatus.Ready, null)));
+    }
+
+    [Fact]
+    public void A_loading_map_has_ten_seconds_even_without_a_search_deadline()
+    {
+        var yard = new SavedPlace { Id = 1, CraftHere = true };
+        var place = LogCraftPlace.ForBatch(true, [yard], () => yard)!;
+        var now = DateTime.UnixEpoch;
+        for (var i = 0; i < 10; i++)
+            Assert.Equal(CraftPlaceAction.Wait, place.Check(null, now.AddSeconds(i)));
+        Assert.Equal(CraftPlaceAction.Hold, place.Check(null, now.AddSeconds(10)));
+        Assert.Contains("Couldn't check", place.HoldReason(false, false, null));
+    }
+
+    [Fact]
     public void A_running_yard_search_has_its_own_deadline_but_restarts_cannot_extend_it()
     {
         var yard = new SavedPlace { Id = 1, CraftHere = true };
         var place = LogCraftPlace.ForBatch(true, [yard], () => yard)!;
         var now = DateTime.UnixEpoch;
-        Assert.True(place.CanContinue(null, now.AddSeconds(-2)));
+        Assert.Equal(CraftPlaceAction.Wait, place.Check(null, now));
         for (var i = 0; i < 10; i++)
-            Assert.True(place.CanContinue(null, now.AddSeconds(i), now.AddSeconds(10)));
-        Assert.False(place.CanContinue(null, now.AddSeconds(10), now.AddSeconds(18)));
-        Assert.Contains("house", place.HoldReason(false, true, null));
+            Assert.Equal(CraftPlaceAction.Wait, place.Check(null, now.AddSeconds(i), now.AddSeconds(10)));
+        Assert.Equal(CraftPlaceAction.Hold, place.Check(null, now.AddSeconds(10), now.AddSeconds(18)));
+        Assert.Contains("house", place.HoldReason(false, false, null));
+        Assert.Contains("house", place.HoldReason(false, false, null, arrived: true));
+        Assert.Contains("open floor", place.HoldReason(false, true, null));
+        Assert.Contains("open floor", place.HoldReason(false, true, YardSpot.CouldNotCheck, arrived: true));
+        Assert.Equal("Route failed", place.HoldReason(false, false, "Route failed"));
         place.SkipReading();
-        Assert.False(place.CanContinue(null, now.AddSeconds(10), now.AddSeconds(10)));
-        Assert.True(place.CanContinue(true, now.AddSeconds(11)));
+        Assert.Equal(CraftPlaceAction.Hold, place.Check(null, now.AddSeconds(10), now.AddSeconds(10)));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(true, now.AddSeconds(11)));
     }
 
     [Fact]
@@ -453,8 +538,10 @@ public class TimedOrderGatheringTests
     {
         var yard = new SavedPlace { Id = 1, CraftHere = true };
         var place = LogCraftPlace.ForBatch(true, [yard], () => yard)!;
-        Assert.False(place.CanContinue(false, DateTime.UnixEpoch));
+        Assert.Equal(CraftPlaceAction.Hold, place.Check(false, DateTime.UnixEpoch));
         Assert.Contains("left", place.HoldReason(false, false, null));
+        Assert.Contains("open floor", place.HoldReason(false, false, null, arrived: true));
+        Assert.Equal("Route failed", place.HoldReason(false, false, "Route failed", arrived: true));
         Assert.Contains("open floor", place.HoldReason(false, true, null));
         Assert.Contains("no longer", place.HoldReason(true, false, null));
         Assert.Contains("Route failed", place.HoldReason(false, false, "Route failed"));
@@ -466,30 +553,32 @@ public class TimedOrderGatheringTests
         var yard = new SavedPlace { Id = 1, CraftHere = true };
         var place = LogCraftPlace.ForBatch(true, [yard], () => yard)!;
         var now = DateTime.UnixEpoch;
-        Assert.True(place.CanContinue(null, now));
-        Assert.True(place.CanContinue(null, now.AddSeconds(20)));
+        Assert.Equal(CraftPlaceAction.Wait, place.Check(null, now));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(true, now.AddSeconds(1)));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(null, now.AddSeconds(20)));
         place.SkipReading();
-        Assert.True(place.CanContinue(null, now.AddSeconds(20)));
-        Assert.True(place.CanContinue(null, now.AddSeconds(22)));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(null, now.AddSeconds(20)));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(null, now.AddSeconds(22)));
         var resumed = LogCraftPlace.ForBatch(true, [yard], () => yard, place)!;
-        Assert.True(resumed.CanContinue(null, now.AddSeconds(23)));
-        Assert.False(resumed.CanContinue(null, now.AddSeconds(26)));
+        Assert.Equal(CraftPlaceAction.Wait, resumed.Check(null, now.AddSeconds(23)));
+        Assert.Equal(CraftPlaceAction.Wait, resumed.Check(null, now.AddSeconds(32)));
+        Assert.Equal(CraftPlaceAction.Hold, resumed.Check(null, now.AddSeconds(33)));
     }
 
     [Fact]
-    public void A_yard_refresh_has_three_seconds_to_confirm_the_crafting_floor()
+    public void Transient_frames_between_known_readings_never_hold_but_a_definite_miss_does()
     {
         var yard = new SavedPlace { Id = 1, CraftHere = true };
         var place = LogCraftPlace.ForBatch(true, [yard], () => yard)!;
         var now = DateTime.UtcNow;
-        Assert.True(place.CanContinue(true, now));
-        Assert.True(place.CanContinue(null, now));
-        Assert.True(place.CanContinue(true, now.AddSeconds(1)));
-        Assert.True(place.CanContinue(null, now.AddSeconds(4)));
-        Assert.False(place.CanContinue(null, now.AddSeconds(7)));
-        Assert.True(place.CanContinue(true, now.AddSeconds(8)));
-        Assert.True(place.CanContinue(null, now.AddSeconds(9)));
-        Assert.False(place.CanContinue(false, now.AddSeconds(9)));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(true, now));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(null, now));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(true, now.AddSeconds(1)));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(null, now.AddSeconds(4)));
+        Assert.Equal(CraftPlaceAction.Wait, place.Check(null, now.AddSeconds(7)));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(true, now.AddSeconds(8)));
+        Assert.Equal(CraftPlaceAction.Craft, place.Check(null, now.AddSeconds(9)));
+        Assert.Equal(CraftPlaceAction.Hold, place.Check(false, now.AddSeconds(9)));
     }
 
     [Fact]
@@ -564,6 +653,17 @@ public class TimedOrderGatheringTests
     }
 
     [Fact]
+    public void A_pending_yard_check_never_substitutes_a_crystal_for_the_required_place()
+    {
+        var yard = new SavedPlace { Id = 1, CraftHere = true };
+        var crystal = new SavedPlace { Id = 2 };
+        SavedPlace? Destination(bool alreadyThere) => GatheringWait.Destination(WaitAction.ChoosePlace, alreadyThere,
+            () => null, () => crystal, () => crystal, requiredPlace: yard).Place;
+        Assert.Same(yard, Destination(false));
+        Assert.Null(Destination(true));
+    }
+
+    [Fact]
     public void Already_at_the_pin_requires_two_minutes_to_craft_before_returning()
     {
         var wait = new GatheringWait();
@@ -572,8 +672,11 @@ public class TimedOrderGatheringTests
         var decision = new GatherDecision(GatherMode.CraftMeanwhile, TimeSpan.FromMinutes(5));
         var trip = new LogWindowTrip(TimeSpan.Zero, TimeSpan.FromMinutes(1));
         Assert.Equal(WaitAction.Stand, wait.Next(decision, false, false, now, lead, true, trip));
+        Assert.Contains("get to the saved crafting place and back", wait.Status);
         Assert.Equal(WaitAction.Stand, wait.Next(decision, false, false, now, lead, true,
             trip with { Return = TimeSpan.FromMinutes(3) }, atPlace: true));
+        Assert.Contains("craft before heading back", wait.Status);
+        Assert.DoesNotContain("get to the saved crafting place", wait.Status);
         Assert.Equal(WaitAction.ChoosePlace, wait.Next(decision, false, false, now, lead, true, trip, atPlace: true));
         Assert.Equal(WaitAction.Stand, new GatheringWait().Next(decision, false, false, now, lead, true,
             trip with { Return = TimeSpan.FromSeconds(179) }, atPlace: true));

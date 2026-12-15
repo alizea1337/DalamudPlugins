@@ -150,7 +150,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   shared materials and gathering points. It checks the combined ingredient list against your bags and any
   retainer withdrawals. Move saddlebag ingredients into your bags first. If you tick *Craft here* on the
   Places page, the Crafting Log uses one of those places for the whole batch, including intermediate items.
-  It waits when there isn't time to get there and back before a timed node opens.
+  It checks the spot before it starts crafting and when it resumes. Between timed nodes, it allows for
+  the return trip and, if you're elsewhere, the trip to the crafting place.
   With no *Craft here* place selected, it can work on other recipes while a timed node is closed.
   With fewer than 10 bag slots free, it can sell spare items from the current run to an NPC vendor.
   *Sell spare Logbook items* is on by default for crafting, gathering and fishing. *Start a Fish Guide voyage* chooses a

@@ -18,6 +18,20 @@ internal static class YardSpot
     private const float RingTolerance = 0.3f;
     internal static string Blocked => L("Couldn't reach the spot: a placed object is in the way.");
     internal static string NotBuilt => L("The map of that spot is not built yet.");
+    internal static string CouldNotCheck => L("Couldn't check the spot at the house. Check the spot before resuming.");
+
+    // A restart may shorten the wait but cannot buy another ten seconds.
+    internal static DateTime CheckDeadline(DateTime now, DateTime? pending, DateTime? searchDeadline)
+    {
+        var limit = pending ?? now + SearchLimit;
+        return searchDeadline is { } earlier && earlier < limit ? earlier : limit;
+    }
+
+    internal static (bool MissedFloor, string Reason) WalkFailure(bool positionKnown, string? failure)
+        => (positionKnown && failure == null, failure ?? L("The walk ended before the saved spot was reached."));
+
+    internal static bool? InWard(int? expected, YardVisit? here)
+        => here is { Ward: >= 0 } visit ? visit.Ward == expected : null;
 
     internal static float Radius(float saved, float fallback)
         => float.IsFinite(saved) && saved > 0 ? MathF.Min(saved, 10f) : fallback;
@@ -68,6 +82,10 @@ internal static class YardSpot
         => Vector2.DistanceSquared(new(a.X, a.Z), new(b.X, b.Z));
 
     internal static bool At(Vector3 floor, Vector3 position) => Fits(position, floor, Step + 0.1f);
+
+    // Only a completed search can establish that the point is blocked.
+    internal static bool? At(NavAnswer<Vector3?> answer, Vector3 position)
+        => answer.IsReady ? answer.Value is { } floor && At(floor, position) : null;
 
     /// <summary>A complete Detour path may have snapped to a different surface on the near side of a fence.</summary>
     internal static NavAnswer<bool> Reaches(NavAnswer<GroundPath?> walk, Vector3 from, Vector3 floor)

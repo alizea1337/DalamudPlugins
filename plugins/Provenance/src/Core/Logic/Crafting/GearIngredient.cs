@@ -38,7 +38,8 @@ internal enum GearNotice
 
 /// <summary>Value-only picker observations. Reading a frame never authorises a selection.</summary>
 internal readonly record struct GearReading(bool Busy, GearNotice Problem = GearNotice.None, ushort Picker = 0,
-    bool Visible = false, bool Ready = false, bool Unselected = false, bool LabelMatches = false, int Nq = 0, int Hq = 0)
+    bool Visible = false, bool Ready = false, bool Unselected = false, bool LabelMatches = false, int Nq = 0, int Hq = 0,
+    uint Item = 0)
 {
     public string? ChangeFrom(GearReading? previous)
     {
@@ -74,13 +75,13 @@ internal sealed class GearIngredient
     private GearCopy[]? copies;
     private ushort pickerId;
     private bool confirmedHq;
+    private (uint Item, bool Hq)? submitted;
     private bool closedForPreparation;
     private bool reopenedWhileSettling;
     private bool otherStorageUncertain;
     private DateTime until;
     private DateTime responseDue;
     private DateTime? notebookLost;
-    private uint? submittedItem;
     private DateTime? cancelledAt;
     private bool plainHandoff;
     public ushort StalePicker { get; private set; }
@@ -90,8 +91,10 @@ internal sealed class GearIngredient
     // A late Select must never count as a manual choice after cancellation.
     private bool selectSent;
     private bool? previousHq;
-    public void SelectionSent(uint item) => submittedItem = item;
-    public bool AutomaticSelection => submittedItem == slot.Item && !confirmedHq && !SawManualPicker;
+    public void SelectionSent(uint item, bool highQuality = false) => submitted = (item, highQuality);
+    public bool AutomaticSelection(GearReading row)
+        => submitted is { } sent && !SawManualPicker && !row.Unselected && row.Item == sent.Item
+            && (row.Nq, row.Hq) == (sent.Hq ? (0, 1) : (1, 0));
     public bool Manual => phase == Phase.Manual;
     public GearNotice Notice { get; private set; }
     public GearAction Stop(GearNotice reason)
@@ -119,6 +122,7 @@ internal sealed class GearIngredient
     /// <summary>Keep the reopen limit and any completed choice across preparation of this craft.</summary>
     public bool PrepareAgain(bool closedLog)
     {
+        notebookLost = null;
         if (copies == null) return true;
         if (phase is not (Phase.Confirmed or Phase.Rechecking)) return false;
         closedForPreparation |= closedLog;
@@ -140,7 +144,7 @@ internal sealed class GearIngredient
         var ambiguous = reopened && SawManualPicker && (frame.Copies.Length != 1 || otherStorageUncertain);
         if (!frame.Unselected && !frame.PickerOpen && !ambiguous) return;
         // Even a plain remaining copy may differ from the one chosen by hand.
-        submittedItem = null;
+        submitted = null;
         phase = ambiguous ? Phase.Manual : Phase.Start;
         manualPicker = 0;
         plainHandoff = false;
@@ -271,6 +275,8 @@ internal sealed class GearIngredient
         // choice and its cancellation. Otherwise only an unchanged plain NQ row qualifies.
         originalStillReady &= frame.PickerId == StalePicker && frame.PickerReady && frame.Plain;
         if (originalStillReady) return GearAction.Manual;
+        // An empty row after our picker disappeared belongs to the player. Keep selectSent for cancellation safety.
+        if (plainHandoff && frame.Unselected) submitted = null;
         if (frame.PickerOpen && frame.PickerReady || !frame.Plain) plainHandoff = false;
         if (!frame.Plain) StalePicker = 0;
         if (plainHandoff && selected && !frame.HighQuality) return null;

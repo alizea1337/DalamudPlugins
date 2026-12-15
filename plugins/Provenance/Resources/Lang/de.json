@@ -1029,6 +1029,7 @@
  "Waiting here. Travelling to timed nodes before they open is turned off.": "Warte hier. Die frühzeitige Anreise zu zeitgebundenen Sammelstellen ist ausgeschaltet.",
  "Waiting here. Couldn't confirm a route back from the saved crafting place.": "Warte hier. Der Rückweg vom gespeicherten Herstellungsort ist unklar.",
  "Waiting for the next gathering window. There isn't time to get to the saved crafting place and back.": "Warte auf das nächste Sammelfenster. Die Zeit reicht nicht für den Hin- und Rückweg zum gespeicherten Herstellungsort.",
+ "Waiting for the next gathering window. There isn't time to craft before heading back.": "Warte auf das nächste Sammelfenster. Vor dem Rückweg bleibt dir zu wenig Zeit zum Herstellen.",
  "Couldn't reach the saved crafting place. Check it on the Places page, then resume.": "Der gespeicherte Herstellungsort ist nicht erreichbar. Prüfe ihn unter „Orte“ und setze den Lauf dann fort.",
  "Crafting while timed nodes are closed": "Herstellen, solange zeitliche Sammelpunkte geschlossen sind",
  "Crafting while timed nodes are closed (next opens in {0})": "Herstellen, solange zeitliche Sammelpunkte geschlossen sind (nächster öffnet in {0})",

@@ -6,6 +6,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.Workers;
+using Provenance.Modules.Orders.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
@@ -87,11 +88,22 @@ internal sealed partial class RunEngine
                 return;
             }
         }
-        if (hosted && CraftingLeft() && !SafeHere(continuing: placeTried))
+        if (hosted && CraftingLeft())
         {
-            if (logCraftPlace != null) { HoldForCraftPlace(); return; }
-            Stop(L("Could not reach a safe crafting place."), problem: true, now: true);
-            return;
+            var check = CheckHere(starting: true);
+            if (check == CraftPlaceAction.Wait)
+            {
+                Stage = RunStage.CheckPlace;
+                Headline = L("Checking the ground around the saved spot");
+                Detail = "";
+                return;
+            }
+            if (check == CraftPlaceAction.Hold)
+            {
+                if (logCraftPlace != null) HoldForCraftPlace();
+                else Stop(L("Could not reach a safe crafting place."), problem: true, now: true);
+                return;
+            }
         }
         Stage = RunStage.Craft;
         craftingBetween = false;
@@ -127,10 +139,11 @@ internal sealed partial class RunEngine
         Detail = Home.Status;
         if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? L("Stopped."), pendingStopProblem, now: true); return; }
         if (!Home.Finished) return;
-        if (logCraftPlace != null && (Home.Dropped || Home.Failure != null || !SafeHere(continuing: true)))
+        if (logCraftPlace != null)
         {
-            HoldForCraftPlace(Home.Failure, afterTrip: true);
-            return;
+            var check = CheckArrival();
+            if (check == CraftPlaceAction.Wait) return;
+            if (check == CraftPlaceAction.Hold) { HoldForCraftPlace(Home.Failure, afterTrip: true); return; }
         }
         if (Home.Dropped)
         {

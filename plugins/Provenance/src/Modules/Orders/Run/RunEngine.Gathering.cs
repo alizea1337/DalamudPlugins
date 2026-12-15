@@ -338,6 +338,7 @@ internal sealed partial class RunEngine
     /// <summary>Back from crafting between windows (or a pause, a duty, a knock-out): whoever has work carries on.</summary>
     private void HandBackToGathering(bool log, bool interrupted = false)
     {
+        logCraftPlace?.Reset();
         logTrip = null;
         var forSpace = orderSpace.Active;
         orderSpace.End(interrupted);

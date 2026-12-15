@@ -70,7 +70,9 @@ internal sealed class GatheringWait
                 ? gap - journey < MinimumAtPlace
                 : gap < SavedPlaceTrip || gap <= journey + trip.Outbound))
             {
-                Status = L("Waiting for the next gathering window. There isn't time to get to the saved crafting place and back.");
+                Status = atPlace
+                    ? L("Waiting for the next gathering window. There isn't time to craft before heading back.")
+                    : L("Waiting for the next gathering window. There isn't time to get to the saved crafting place and back.");
                 return WaitAction.Stand;
             }
             opens = now + gap + lead;
@@ -86,8 +88,10 @@ internal sealed class GatheringWait
     }
 
     public static (SavedPlace? Place, string? StandReason) Destination(WaitAction action, bool safeHere,
-        Func<SavedPlace?> craftingPlace, Func<SavedPlace?> localCrystal, Func<SavedPlace?> fallback)
+        Func<SavedPlace?> craftingPlace, Func<SavedPlace?> localCrystal, Func<SavedPlace?> fallback,
+        SavedPlace? requiredPlace = null)
     {
+        if (requiredPlace != null) return (safeHere ? null : requiredPlace, null);
         if (action == WaitAction.ChoosePlace && craftingPlace() is { } preferred) return (preferred, null);
         if (safeHere) return (null, null);
         if (localCrystal() is { } nearby) return (nearby, null);
