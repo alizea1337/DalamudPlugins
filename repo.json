@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Orders**\n\n- A large order no longer gathers until the bags are full. When space runs low, it crafts a batch from what it has gathered at a safe spot, then goes back to gathering. This works even with crafting during timed waits turned off.\n- A timed node or fish that opens soon still comes first when it fits, with a slot kept spare for high-quality results and other fish.\n- After two trips in a row that craft nothing, the order stops trying and keeps to your free-slot limit as before. Materia waits until the batch is done.\n- High-quality ingredients that count towards the order are no longer gathered again.\r\n",
+    "Changelog": "**Crafting**\n\n- Recipes that take a piece of equipment as an ingredient, such as Vintage Scale Mail, no longer stop at the start of the craft. When every matching piece in your bags is a plain, unused NQ piece, Provenance picks one in the crafting log by itself.\n- If a matching piece is HQ, melded, dyed, glamoured, worn, in a gearset, in the Armoury Chest or otherwise special, you choose the piece yourself in the crafting log within a minute. Cancelling stops the craft without starting it, and a piece the craft can't use is pointed out.\n- Your choice is kept when food, medicine or a new rotation comes up before the craft, as long as the bags haven't changed.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.49.0.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.49.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.49.0/latest.zip",
+    "AssemblyVersion": "0.50.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.50.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.50.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1797288280
+    "LastUpdate": 1797335648
   }
 ]
