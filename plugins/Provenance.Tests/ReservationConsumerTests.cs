@@ -5,6 +5,7 @@ using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Planning;
+using Provenance.Modules.Workbench.Logic;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -164,5 +165,21 @@ public class ReservationConsumerTests
         // Two more arrive (bought for the batch): both count.
         stock.Refresh(new Dictionary<uint, int> { [MapleLumber] = 7 }, afterRetainers: false);
         Assert.Equal(2, stock.OnHand(MapleLumber));
+    }
+    [Fact]
+    public void The_crafter_page_counts_crafts_without_the_reserved_lumber()
+    {
+        var catalog = new FakeCatalog();
+        var bow = catalog.RecipesFor(FakeCatalog.Bow)[0];
+        var book = new ItemReservations(new List<ItemReservation>());
+        book.Reserve("levequests", FakeCatalog.Lumber, hq: false, 3, Now);
+        // 5 lumber (1 HQ), rivets and shards for 4 bows: 2 lumber a bow, 3 NQ reserved.
+        var bags = new Dictionary<uint, int> { [FakeCatalog.Lumber] = 5, [FakeCatalog.Rivets] = 4, [FakeCatalog.WindShard] = 4, [FakeCatalog.Log] = 0 };
+        var hq = new Dictionary<uint, int> { [FakeCatalog.Lumber] = 1 };
+        Assert.Equal(2, BagCrafts.Most(bow, catalog, bags, new PlannerOptions()));
+
+        book.Subtract(bags, hq);
+
+        Assert.Equal(1, BagCrafts.Most(bow, catalog, bags, new PlannerOptions()));
     }
 }

@@ -835,7 +835,7 @@ internal sealed unsafe class Crafter
         switch (serving.Next(now, seconds, BuffNeeded(), stock, busy == ItemBusy.None && actionStatus == 0))
         {
             case ServingAction.Use:
-                if (free <= 0)
+                if (stock > 0 && free <= 0)
                 {
                     // Only reserved copies left: look again (the other quality, or crafting without it).
                     serving = null;

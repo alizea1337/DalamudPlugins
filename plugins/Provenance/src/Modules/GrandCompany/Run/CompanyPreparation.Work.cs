@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
@@ -233,7 +234,10 @@ internal sealed partial class CompanyPreparation
         reductions.TryGetValue(t.ItemId, out var result) && !NeededCollectables().Contains(t.ItemId) &&
         GatherTargets.Left(result, InBags) > 0 && GameState.Collectables(t.ItemId).Count > 0;
 
-    private int Usable(uint id)
+    /// <summary>Copies in the bags this run may plan with: never the ones reserved for another activity.</summary>
+    private int Usable(uint id) => ItemReservations.Free(Counted(id), core.Reservations.Current.HeldAnyQuality(id));
+
+    private int Counted(uint id)
     {
         if (!reserved.ContainsKey(id))
         {

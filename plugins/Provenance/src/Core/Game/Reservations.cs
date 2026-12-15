@@ -19,7 +19,10 @@ internal sealed class Reservations
 
     /// <summary>The logged-in character's reservations (none while nobody is logged in). Read them, don't change them through this.</summary>
     public static ItemReservations For(Configuration config)
-        => new(Character is var id and not 0 && config.Reservations.TryGetValue(id, out var list) ? list : new List<ItemReservation>());
+        => Character is var id and not 0 && config.Reservations.TryGetValue(id, out var list) ? new(list) : None;
+
+    /// <summary>No reservations (asked every frame by crafters and pages: nothing is made for it). Never changed.</summary>
+    private static readonly ItemReservations None = new(new List<ItemReservation>());
 
     /// <summary>The logged-in character's reservations, to read.</summary>
     public ItemReservations Current => For(config);

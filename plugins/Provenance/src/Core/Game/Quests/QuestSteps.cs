@@ -1171,7 +1171,11 @@ internal static unsafe class QuestSteps
     /// An item to hand over high quality when there's a choice (the quest counts only high-quality copies of what it had
     /// made, though the window takes either); 0 for none: normal quality first then.
     /// </param>
-    public static TradeStep Trade(ref int slot, bool settled, bool forceOpen, uint hqItem, out string detail)
+    /// <param name="held">
+    /// Copies of an item in a quality reserved for another activity (a levequest's hand-in): a quality whose hand-over
+    /// would cut into them isn't picked. Null: nothing is reserved.
+    /// </param>
+    public static TradeStep Trade(ref int slot, bool settled, bool forceOpen, uint hqItem, out string detail, Func<uint, bool, int>? held = null)
     {
         detail = "";
         if (!settled) return TradeStep.Wait;
@@ -1202,6 +1206,8 @@ internal static unsafe class QuestSteps
                 if (item->GetBaseItemId() != wanted && StepRules.BaseItem(item->ItemId) != wanted) continue;
                 var hq = item->IsHighQuality();
                 if (want.WantHQ && !hq) continue;
+                if (held?.Invoke(wanted, hq) is > 0 and var reserved
+                    && !Logic.Inventory.ItemReservations.CanSpend(GameState.BagCount(wanted, hq), reserved, (int)want.RequiredQuantity)) continue;
                 var preferHq = hqItem != 0 && wanted == hqItem;
                 if (pick < 0 || (preferHq ? !pickHq && hq : pickHq && !hq)) { pick = i; pickHq = hq; }
             }

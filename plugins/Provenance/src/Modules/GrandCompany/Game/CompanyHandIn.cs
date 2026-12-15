@@ -299,7 +299,7 @@ internal sealed unsafe partial class CompanyOfficer
     private bool LeavesReserved(CompanyRequest expected)
     {
         var held = Reservations.For(config).Held(expected.ItemId, hq);
-        if (ItemReservations.CanSpend(GameState.BagCount(expected.ItemId, hq), held, expected.Quantity)) return true;
+        if (held == 0 || ItemReservations.CanSpend(GameState.BagCount(expected.ItemId, hq), held, expected.Quantity)) return true;
         Fail(L($"{itemName} in your bags is held for another activity. Nothing was handed in."));
         return false;
     }

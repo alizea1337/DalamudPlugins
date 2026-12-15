@@ -1921,7 +1921,8 @@ internal sealed unsafe class QuestStepper
             // by one closed without a pick) is asked for again.
             var settled = now - tradeSince >= TradeSettle;
             var reopen = tradeOpened == 0 || now - tradeOpenedAt >= TradeReopen;
-            var step = QuestSteps.Trade(ref tradeSlot, settled, reopen, hqProduct, out var detail);
+            var step = QuestSteps.Trade(ref tradeSlot, settled, reopen, hqProduct, out var detail,
+                (id, hq) => Reservations.For(core.Config).Held(id, hq));
             switch (step)
             {
                 case QuestSteps.TradeStep.HandedOver:

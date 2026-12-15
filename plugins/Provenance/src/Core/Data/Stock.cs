@@ -27,12 +27,16 @@ internal static unsafe class Stock
         var counts = new Dictionary<uint, int>();
         var manager = InventoryManager.Instance();
         if (manager == null) return counts;
-        if (settings.Inventory) Add(manager, Bags, counts, hq);
+        if (settings.Inventory)
+        {
+            Add(manager, Bags, counts, hq);
+            // Reserved items are in the bags: taken off the bags' part only.
+            if (lessReserved) Game.Reservations.For(config).Subtract(counts, hq);
+        }
         if (settings.Saddlebag) Add(manager, Saddlebags, counts, hq);
         if (settings.Retainers)
             foreach (var (id, n) in RetainerCache.Totals(config))
                 counts[id] = counts.GetValueOrDefault(id) + n;
-        if (lessReserved) Game.Reservations.For(config).Subtract(counts, hq);
         return counts;
     }
 
@@ -96,13 +100,15 @@ internal static unsafe class Stock
         => InBags() is { } bags ? new RecipeStock(bags, config.Stock.Inventory,
             config.Stock.Retainers ? RetainerCache.Totals(config) : null, Game.Reservations.For(config).HeldCounts()) : null;
 
-    /// <summary>Bags and saddlebag counted by the order's stock settings.</summary>
+    /// <summary>Bags and saddlebag counted by the order's stock settings, without the bags' reserved items (as the planner counts them).</summary>
     public static Dictionary<uint, int> OnHand(Configuration config)
     {
         var counts = new Dictionary<uint, int>();
         var manager = InventoryManager.Instance();
         if (manager == null) return counts;
-        Add(manager, Bags, counts);
+        var hq = new Dictionary<uint, int>();
+        Add(manager, Bags, counts, hq);
+        Game.Reservations.For(config).Subtract(counts, hq);
         if (config.Stock.Saddlebag) Add(manager, Saddlebags, counts);
         return counts;
     }
