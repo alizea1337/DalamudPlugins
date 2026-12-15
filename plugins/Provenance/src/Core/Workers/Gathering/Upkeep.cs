@@ -45,6 +45,8 @@ internal sealed unsafe class Upkeep
     private readonly MateriaRoom room = new();
     /// <summary>Times "Automatic" was pressed in this reduction (it reduces the rest in one go).</summary>
     private int automatics;
+    /// <summary>The reserved collectable the run log was last told blocks reduction (said once each).</summary>
+    private uint heldNoted;
 
     public Upkeep(CoreContext core, Action<string, bool> log, bool automaticReduction)
     {
@@ -82,7 +84,7 @@ internal sealed unsafe class Upkeep
     private IReadOnlySet<uint>? requested;
 
     /// <summary>Reducible collectables in the bags (base item ids), and whether any reducible collectable in the bags is needed or reserved.</summary>
-    private (List<uint> Spare, bool AnyNeeded) Reducible()
+    private ReducibleSort Reducible()
     {
         var items = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>();
         var inBags = new List<uint>();
@@ -101,7 +103,7 @@ internal sealed unsafe class Upkeep
             }
         }
         // Items reserved for any activity (a relic's components) count as needed: never reduced, not even by their owner.
-        return ReducibleCollectables.Sort(inBags, neededCollectables(), Reservations.For(core.Config).HeldItems());
+        return ReducibleCollectables.Sort(inBags, neededCollectables(), Reservations.For(core.Config).HeldCollectableItems());
     }
 
     /// <summary>Starts extraction or reduction when there is something to do. True when it started.</summary>
@@ -139,6 +141,8 @@ internal sealed unsafe class Upkeep
             string Name(uint id) => items.GetRowOrDefault(id)?.Name.ExtractText() ?? L("a collectable");
             if (r.AnyNeeded)
                 ReduceBlocked = L("the bags also hold a reducible collectable the order needs, and reduction would take it too");
+            else if (r.Held.Count > 0)
+                ReduceBlocked = L($"the bags also hold {Name(r.Held[0])}, held for another activity, and reduction would take it too");
             else if (!automaticReduction && others.Count > 0)
                 ReduceBlocked = L($"the bags also hold other reducible collectables ({string.Join(", ", others.Take(3).Select(Name))}). Put them away before this expedition reduces its materials");
             else if (others.Count > 0 && !s.ReduceCollectables)
@@ -155,8 +159,24 @@ internal sealed unsafe class Upkeep
         }
         // The game's reduction window reduces whatever it lists, so it only runs while no needed reducible collectable is in the bags.
         if (automaticReduction && s.ReduceCollectables && Data.Stock.FreeSlots() < ReduceBelowFreeSlots && QuestDone(ReductionQuest)
-            && Reducible() is { Spare.Count: > 0, AnyNeeded: false })
+            && Reducible() is { Spare.Count: > 0, AnyNeeded: false } spareOnes)
         {
+            if (spareOnes.Held.Count > 0)
+            {
+                // Said once per item; not while collectables wait to be reduced for the run (that says its own reason above).
+                if (reduceNow is not { Count: > 0 })
+                {
+                    var held = spareOnes.Held[0];
+                    var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(held)?.Name.ExtractText() ?? L("a collectable");
+                    ReduceBlocked = L($"{name} is held for {core.Reservations.HolderOf(held, collectable: true)}; move it to a retainer or release it");
+                    if (heldNoted != held)
+                    {
+                        heldNoted = held;
+                        log(L($"Bags are filling up, but spare collectables can't be reduced: {ReduceBlocked}."), true);
+                    }
+                }
+                return false;
+            }
             step = Step.Reduce;
             automatics = 0;
             deadline = DateTime.UtcNow.AddSeconds(120);
@@ -316,8 +336,9 @@ internal sealed unsafe class Upkeep
                     Wait(1);
                     return;
                 }
-                var (spare, anyNeeded) = Reducible();
-                var more = spare.Count > 0 && !anyNeeded && (automaticReduction || (requested != null && spare.All(requested.Contains)));
+                var sorted = Reducible();
+                var spare = sorted.Spare;
+                var more = spare.Count > 0 && !sorted.Blocked && (automaticReduction || (requested != null && spare.All(requested.Contains)));
                 // The result of one reduction: the rest in one go while there is more, else close it.
                 if (Interact.Ready("PurifyResult") is var result && result != null)
                 {

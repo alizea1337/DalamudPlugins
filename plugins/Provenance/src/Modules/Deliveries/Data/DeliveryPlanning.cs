@@ -213,7 +213,7 @@ internal sealed class DeliveryPlanning
         }
         // Crystals come from the bags (the vendor next to the client sells the other component).
         foreach (var ing in recipe.Ingredients.Where(i => Items.IsCrystal(i.ItemId)))
-            if (GameState.BagCount(ing.ItemId) < ing.Amount)
+            if (Reservations.Free(core.Config, ing.ItemId) < ing.Amount)
                 return DeliveryAbility.No(L($"needs {ing.Amount}x {catalog.ItemName(ing.ItemId)} a craft"));
 
         var classJob = recipe.Job.ClassJobId();

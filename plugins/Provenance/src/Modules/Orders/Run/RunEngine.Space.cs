@@ -33,7 +33,7 @@ internal sealed partial class RunEngine
             checkedFree = free;
 
             var hq = new Dictionary<uint, int>();
-            if (Stock.InBags(hq) is not { } bags) return false;
+            if (Stock.InBagsLessReserved(core.Config, hq) is not { } bags) return false;
             var outstanding = Targets.Select(t => (Target: t, Left: Left(t))).Where(x => x.Left > 0).ToList();
             var gatheringMore = outstanding.Select(x => x.Target.ItemId).ToHashSet();
             OrderStack Stack(uint id) => new(bags.GetValueOrDefault(id), hq.GetValueOrDefault(id), StackLimit(id),

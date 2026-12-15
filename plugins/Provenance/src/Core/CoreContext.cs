@@ -31,6 +31,7 @@ internal sealed class CoreContext
     private readonly List<ICompactView> compactViews = new();
     private readonly List<IPlanSection> planSections = new();
     private readonly List<ISelfCheckPart> selfChecks = new();
+    private readonly List<IReservationOwner> reservationOwners = new();
 
     internal Logic.Gathering.CrowdChoice InstanceOffers { get; } = new();
     internal Workers.Gathering.InstanceTrip? OfferedInstanceTrip { get; set; }
@@ -42,7 +43,8 @@ internal sealed class CoreContext
         Raphael = raphael;
         Activities = activities;
         Angler = angler;
-        Reservations = new Reservations(config);
+        Reservations = new Reservations(config, reservationOwners, () => activities.AnyActive);
+        observers.Add(Reservations);
         PlaceTest = new PlaceTest(this);
         PlaceWatch = new PlaceWatch(this);
         Navigation = new Game.Nav.MapWatch(config);
@@ -132,6 +134,7 @@ internal sealed class CoreContext
         if (module.CompactView is { } compact) compactViews.Add(compact);
         if (module.PlanSection is { } plan) planSections.Add(plan);
         if (module.SelfCheck is { } check) selfChecks.Add(check);
+        if (module.ReservationOwner is { } holder) reservationOwners.Add(holder);
     }
 
     /// <summary>The modules' fragile points for <c>/prov selfcheck</c>, in the order the modules were added.</summary>

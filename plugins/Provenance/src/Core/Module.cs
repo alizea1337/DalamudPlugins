@@ -62,6 +62,25 @@ internal interface IModule
 
     /// <summary>Its fragile points for <c>/prov selfcheck</c>. Null: it has none of its own.</summary>
     ISelfCheckPart? SelfCheck => null;
+
+    /// <summary>It holds items in the bags for its activity (<see cref="CoreContext.Reservations"/>). Null: it holds none.</summary>
+    IReservationOwner? ReservationOwner => null;
+}
+
+/// <summary>
+/// An activity that reserves bag items under its key (a levequest's hand-in, a relic's components). At login and at every
+/// run start the core releases entries whose owner isn't registered or no longer needs them. Framework thread.
+/// </summary>
+internal interface IReservationOwner
+{
+    /// <summary>The key it reserves under ("levequests").</summary>
+    string Key { get; }
+
+    /// <summary>Its name for the player, in the language in use ("Levequests").</summary>
+    string Name { get; }
+
+    /// <summary>The entry is still needed (its leve is still in the journal, its relic stage still open).</summary>
+    bool StillNeeds(Logic.Inventory.ItemReservation entry);
 }
 
 /// <summary>

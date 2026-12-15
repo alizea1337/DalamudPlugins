@@ -139,6 +139,7 @@ internal sealed partial class CharacterPage : Page
             unlocker.Draw();
         }
         if (catalog == null) return;
+        DrawHeldItems(catalog);
         DrawGuildQuests(p, catalog);
         var missingBooks = ClassJobs.Crafters.ToDictionary(job => job, job =>
             catalog.MasterBooks.Where(b => b.Job.HasValue && (uint)b.Job.Value + 8 == job && !p.MasterBooks.Contains(b.Id)).Select(b => (b.ItemId, b.Name)).ToList());
@@ -249,6 +250,37 @@ internal sealed partial class CharacterPage : Page
 
     /// <summary>Narrowest a job tile gets before the grid drops to fewer columns (8 crafters: 4, then 2).</summary>
     private const float MinTileWidth = 190f;
+
+    /// <summary>
+    /// Items in the bags reserved for an activity (a levequest's hand-in, a relic's components), one row per activity with
+    /// what it holds and a button that lets the others use them again. Shows only while something is held.
+    /// </summary>
+    private void DrawHeldItems(Data.GameCatalog catalog)
+    {
+        var book = Context.Reservations.Current;
+        if (book.Empty) return;
+        var s = Ui.S;
+        SectionTitle(L("Held items"));
+        Ui.Wrapped(L("Items in your bags kept for one activity: other activities don't craft with them, use, reduce, sell or hand them in."), Palette.TextMuted);
+        string? release = null;
+        foreach (var owner in book.Owners())
+        {
+            var name = Context.Reservations.NameOf(owner);
+            var held = book.Entries.Where(e => e.Owner == owner).Select(e =>
+                e.Collectable ? L($"{e.Count}× {catalog.ItemName(e.ItemId)} (collectable)")
+                : e.Hq ? L($"{e.Count}× {catalog.ItemName(e.ItemId)} (HQ)")
+                : L($"{e.Count}× {catalog.ItemName(e.ItemId)}"));
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            using (Ui.F.Strong.Push()) Ui.Text(name);
+            ImGui.SameLine(0, 12 * s);
+            if (Ui.Button(L("Release"), Ui.Kind.Secondary, FontAwesomeIcon.Unlock,
+                    tooltip: L($"Lets other activities use these items again. {name} may then be short of them."), id: "##release" + owner))
+                release = owner;
+            Ui.Wrapped(string.Join(", ", held));
+        }
+        if (release != null) Context.Reservations.Release(release);
+        ImGui.Dummy(new Vector2(0, 4 * s));
+    }
 
     private static void SectionTitle(string text)
     {

@@ -1,28 +1,45 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Provenance.Core.Logic.Inventory;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game;
 
 /// <summary>
 /// The logged-in character's reserved items (<see cref="ItemReservations"/>), saved in the settings. Activities reserve
 /// and release through <see cref="CoreContext.Reservations"/>; every caller that uses up bag items asks how many are
-/// free. Framework thread.
+/// free. Watched every frame: while nothing runs, a reservation shrinks to what the bags still hold, and at login and
+/// at every run start entries whose owner is gone or done with them are released. Framework thread.
 /// </summary>
-internal sealed class Reservations
+internal sealed class Reservations : IFrameObserver
 {
-    private readonly Configuration config;
+    private static readonly TimeSpan ReconcileEvery = TimeSpan.FromSeconds(2);
 
-    public Reservations(Configuration config) => this.config = config;
+    private readonly Configuration config;
+    private readonly IReadOnlyList<IReservationOwner> owners;
+    private readonly Func<bool> anyActive;
+    private ulong seenCharacter;
+    private bool ownersChecked, wasActive;
+    private DateTime nextReconcile;
+
+    /// <param name="owners">The modules that reserve items (filled as the modules are added).</param>
+    /// <param name="anyActive">An activity is under way: items may be on the move, so nothing shrinks meanwhile.</param>
+    public Reservations(Configuration config, IReadOnlyList<IReservationOwner> owners, Func<bool> anyActive)
+    {
+        this.config = config;
+        this.owners = owners;
+        this.anyActive = anyActive;
+    }
 
     private static ulong Character => Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
+
+    /// <summary>No reservations (asked every frame by crafters and pages: nothing is made for it). Never changed.</summary>
+    private static readonly ItemReservations None = new(new List<ItemReservation>());
 
     /// <summary>The logged-in character's reservations (none while nobody is logged in). Read them, don't change them through this.</summary>
     public static ItemReservations For(Configuration config)
         => Character is var id and not 0 && config.Reservations.TryGetValue(id, out var list) ? new(list) : None;
-
-    /// <summary>No reservations (asked every frame by crafters and pages: nothing is made for it). Never changed.</summary>
-    private static readonly ItemReservations None = new(new List<ItemReservation>());
 
     /// <summary>The logged-in character's reservations, to read.</summary>
     public ItemReservations Current => For(config);
@@ -31,15 +48,25 @@ internal sealed class Reservations
     public static int Free(Configuration config, uint itemId, bool hq, string? owner = null)
         => ItemReservations.Free(GameState.BagCount(itemId, hq), For(config).Held(itemId, hq, owner));
 
-    /// <summary>Copies of an item in either quality in the bags that aren't reserved for any activity (crafting food and medicine).</summary>
-    public static int Free(Configuration config, uint itemId) => Free(config, itemId, false) + Free(config, itemId, true);
+    /// <summary>
+    /// Copies of an item in either quality, the Cosmopouch's included, that aren't reserved for any activity (crafting food
+    /// and medicine): <see cref="GameState.BagCount(uint)"/> when nothing is.
+    /// </summary>
+    public static int Free(Configuration config, uint itemId) => Free(config, itemId, false) + Free(config, itemId, true) + GameState.PouchCount(itemId);
+
+    /// <summary>The activity's name for the player ("Levequests"); "another activity" for a key no module has.</summary>
+    public string NameOf(string key) => owners.FirstOrDefault(o => o.Key == key)?.Name ?? L("another activity");
+
+    /// <summary>The name of the activity holding an item (the first one, should several), or "another activity".</summary>
+    public string HolderOf(uint itemId, bool collectable)
+        => Current.Entries.FirstOrDefault(e => e.ItemId == itemId && e.Collectable == collectable) is { } entry ? NameOf(entry.Owner) : L("another activity");
 
     /// <summary>Holds <paramref name="count"/> more of an item for <paramref name="owner"/> and saves. False while nobody is logged in.</summary>
-    public bool Reserve(string owner, uint itemId, bool hq, int count)
+    public bool Reserve(string owner, uint itemId, bool hq, int count, bool collectable = false)
     {
         if (Character is not (var id and not 0)) return false;
         if (!config.Reservations.TryGetValue(id, out var list)) config.Reservations[id] = list = new();
-        new ItemReservations(list).Reserve(owner, itemId, hq, count, DateTime.UtcNow);
+        new ItemReservations(list).Reserve(owner, itemId, hq, count, DateTime.UtcNow, collectable);
         Save(id, list);
         return true;
     }
@@ -47,11 +74,47 @@ internal sealed class Reservations
     /// <summary>Everything <paramref name="owner"/> holds.</summary>
     public void Release(string owner) => Change(book => book.Release(owner));
 
-    /// <summary>Both qualities of one item <paramref name="owner"/> holds.</summary>
+    /// <summary>Every kind of one item <paramref name="owner"/> holds.</summary>
     public void Release(string owner, uint itemId) => Change(book => book.Release(owner, itemId));
 
-    /// <summary>Up to <paramref name="count"/> of one item and quality <paramref name="owner"/> holds (handed in or used by it).</summary>
-    public void Release(string owner, uint itemId, bool hq, int count) => Change(book => book.Release(owner, itemId, hq, count));
+    /// <summary>Up to <paramref name="count"/> of one item and kind <paramref name="owner"/> holds (handed in or used by it).</summary>
+    public void Release(string owner, uint itemId, bool hq, int count, bool collectable = false)
+        => Change(book => book.Release(owner, itemId, hq, count, collectable));
+
+    public void Observe()
+    {
+        var who = Character;
+        if (who != seenCharacter)
+        {
+            seenCharacter = who;
+            ownersChecked = false;
+        }
+        var active = anyActive();
+        if (active && !wasActive) CheckOwners("a run started");
+        wasActive = active;
+        if (who == 0 || active || !Data.Stock.BagsReady()) return;
+        // At login, once the bags can be read.
+        if (!ownersChecked) CheckOwners("login");
+        var now = DateTime.UtcNow;
+        if (now < nextReconcile) return;
+        nextReconcile = now + ReconcileEvery;
+        if (!config.Reservations.TryGetValue(who, out var list)) return;
+        var before = list.Sum(e => e.Count);
+        if (!new ItemReservations(list).Reconcile(GameState.BagCount, id => GameState.Collectables(id).Count)) return;
+        DebugLog.Write("reservations", $"shrunk to the bags: {before} held before, {list.Sum(e => e.Count)} now");
+        Save(who, list);
+    }
+
+    /// <summary>Releases the entries no registered owner still needs (one debug-log line when any go).</summary>
+    private void CheckOwners(string when)
+    {
+        ownersChecked = true;
+        if (Character is not (var id and not 0) || !config.Reservations.TryGetValue(id, out var list)) return;
+        var released = new ItemReservations(list).ReleaseWhere(e => owners.FirstOrDefault(o => o.Key == e.Owner) is not { } owner || !owner.StillNeeds(e));
+        if (released == 0) return;
+        DebugLog.Write("reservations", $"{when}: released {released} entries whose owner is gone or no longer needs them");
+        Save(id, list);
+    }
 
     private void Change(Action<ItemReservations> change)
     {

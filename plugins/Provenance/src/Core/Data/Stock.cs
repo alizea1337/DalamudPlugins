@@ -97,8 +97,12 @@ internal static unsafe class Stock
 
     /// <summary>A Crafting Log batch can fetch from retainers, but has no saddlebag withdrawal step. Reserved items are left out.</summary>
     public static RecipeStock? ForRecipes(Configuration config)
-        => InBags() is { } bags ? new RecipeStock(bags, config.Stock.Inventory,
-            config.Stock.Retainers ? RetainerCache.Totals(config) : null, Game.Reservations.For(config).HeldCounts()) : null;
+    {
+        var hq = new Dictionary<uint, int>();
+        // Each quality is held only from the copies of that quality in the bags.
+        return InBags(hq) is { } bags ? new RecipeStock(bags, config.Stock.Inventory,
+            config.Stock.Retainers ? RetainerCache.Totals(config) : null, Game.Reservations.For(config).HeldCounts(bags, hq)) : null;
+    }
 
     /// <summary>Bags and saddlebag counted by the order's stock settings, without the bags' reserved items (as the planner counts them).</summary>
     public static Dictionary<uint, int> OnHand(Configuration config)

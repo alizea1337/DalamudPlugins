@@ -7,6 +7,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Planning;
@@ -423,16 +424,16 @@ internal sealed unsafe class DeliveryRun : IActivity
             {
                 if (DeliveryPlanning.Recipe(catalog, d.Client, item.ItemId) is not { } recipe) { Log(L($"No crafter can make {catalog.ItemName(item.ItemId)} now."), true); continue; }
                 // Crystals from the bags limit how many can be made.
-                var possible = need;
-                foreach (var ing in recipe.Ingredients.Where(i => Items.IsCrystal(i.ItemId)))
-                    possible = Math.Min(possible, Math.Max(0, GameState.BagCount(ing.ItemId) - crystalsTaken.GetValueOrDefault(ing.ItemId)) / Math.Max(1, ing.Amount));
+                // Copies reserved for another activity (a levequest) are left out.
+                var possible = DeliveryPlanner.CraftsFromCrystals(need, recipe.Ingredients.Where(i => Items.IsCrystal(i.ItemId))
+                    .Select(i => (Reservations.Free(core.Config, i.ItemId) - crystalsTaken.GetValueOrDefault(i.ItemId), i.Amount)));
                 if (possible < need) Log(L($"Crystals for only {possible} of {need} {catalog.ItemName(item.ItemId)}."), true);
                 if (possible <= 0) continue;
                 foreach (var ing in recipe.Ingredients.Where(i => Items.IsCrystal(i.ItemId)))
                     crystalsTaken[ing.ItemId] = crystalsTaken.GetValueOrDefault(ing.ItemId) + ing.Amount * possible;
                 foreach (var ing in recipe.Ingredients.Where(i => !Items.IsCrystal(i.ItemId)))
                 {
-                    var missing = ing.Amount * possible - GameState.BagCount(ing.ItemId);
+                    var missing = DeliveryPlanner.ToBuy(ing.Amount, possible, Reservations.Free(core.Config, ing.ItemId));
                     if (missing > 0 && Offer(catalog, d.Client, ing.ItemId) is { } offer) purchases.Add(new Purchase(ing.ItemId, missing, offer));
                     else if (missing > 0) Log(L($"No vendor known for {catalog.ItemName(ing.ItemId)}."), true);
                 }
@@ -804,8 +805,9 @@ internal sealed unsafe class DeliveryRun : IActivity
             case Visit.Fill:
                 Status = L($"Handing {Catalog!.ItemName(d.Request.Item.ItemId)} to {client.Name}");
                 if (RunNow > deadline) { FailVisit(L("the hand-over window didn't take the item.")); return; }
-                // The window takes whichever copy was picked: an item reserved for another activity is never delivered.
-                if (awaitingButton == null && core.Reservations.Current.HeldAnyQuality(d.Request.Item.ItemId) > 0)
+                // Never a collectable reserved for another activity: the delivery must leave every reserved one in the bags.
+                if (awaitingButton == null && !ItemReservations.CanSpend(GameState.Collectables(d.Request.Item.ItemId).Count,
+                        core.Reservations.Current.HeldCollectables(d.Request.Item.ItemId), 1))
                 {
                     FailVisit(L("the item is held for another activity."));
                     return;

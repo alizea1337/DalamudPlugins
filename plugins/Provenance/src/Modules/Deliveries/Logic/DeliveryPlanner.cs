@@ -79,6 +79,13 @@ public sealed record DeliveryOptions(DeliveryGoal Goal, IReadOnlySet<uint> Clien
 /// </summary>
 public static class DeliveryPlanner
 {
+    /// <summary>How many of <paramref name="need"/> crafts the crystals cover (each: the copies free to use, how many a craft takes).</summary>
+    public static int CraftsFromCrystals(int need, IEnumerable<(int Free, int PerCraft)> crystals)
+        => crystals.Aggregate(need, (possible, c) => Math.Min(possible, Math.Max(0, c.Free) / Math.Max(1, c.PerCraft)));
+
+    /// <summary>How many of an ingredient to buy for <paramref name="crafts"/> crafts, with <paramref name="free"/> free to use in the bags.</summary>
+    public static int ToBuy(int perCraft, int crafts, int free) => Math.Max(0, perCraft * crafts - free);
+
     public static bool AllowsScripLoss(DeliveryGoal goal, int rank, bool handInLosingScrips, bool whileRanking)
         => handInLosingScrips || whileRanking && goal == DeliveryGoal.RankUp && rank is > 0 and < DeliveryClient.TopLevel;
 

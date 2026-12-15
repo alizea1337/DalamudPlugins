@@ -9,6 +9,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Scrips;
 using static Provenance.Core.Logic.Text.Loc;
@@ -80,22 +81,23 @@ internal sealed unsafe class Appraiser
         receipt = null;
         var catalog = core.Plans.Catalog!;
         var low = new List<string>();
+        var held = new List<string>();
         foreach (var item in collectables.Distinct())
         {
             var have = GameState.Collectables(item);
             if (have.Count == 0) continue;
-            if (Held(item))
-            {
-                log(L($"{catalog.ItemName(item)} is held for another activity, so none is turned in."), false);
-                continue;
-            }
             var min = catalog.Collectable(item)?.LowCollectability ?? 0;
             if (Eligible(item) > 0) items.Add(item);
+            else if (have.Count(c => c >= min) > 0)
+                held.Add(L($"{catalog.ItemName(item)} is held for {core.Reservations.HolderOf(item, collectable: true)}"));
             else low.Add(L($"{catalog.ItemName(item)} reached collectability {have.Max()}, the appraiser wants {min}"));
         }
-        if (low.Count > 0)
+        var problems = new List<string>();
+        if (low.Count > 0) problems.Add(L($"Collectability too low to turn in: {string.Join("; ", low)}."));
+        if (held.Count > 0) problems.Add(L($"Not turned in, as these are reserved: {string.Join("; ", held)}."));
+        if (problems.Count > 0)
         {
-            Problem = L($"Collectability too low to turn in: {string.Join("; ", low)}.");
+            Problem = string.Join(" ", problems);
             log(Problem, true);
         }
         if (items.Count == 0) { step = Step.Done; return; }
@@ -328,17 +330,14 @@ internal sealed unsafe class Appraiser
     }
 
     /// <summary>
-    /// The item is reserved for an activity (a relic's components). The appraiser takes whichever copy it lists, so none of
-    /// it is turned in.
+    /// Collectables of an item in the bags at or above the appraiser's minimum, as many as may go while the ones reserved
+    /// for an activity (a relic's components) stay.
     /// </summary>
-    private bool Held(uint item) => Reservations.For(core.Config).HeldAnyQuality(item) > 0;
-
-    /// <summary>Collectables of an item in the bags at or above the appraiser's minimum (none of a reserved item).</summary>
     private int Eligible(uint item)
     {
-        if (Held(item)) return 0;
         var min = core.Plans.Catalog?.Collectable(item)?.LowCollectability ?? 0;
-        return GameState.Collectables(item).Count(c => c >= min);
+        var have = GameState.Collectables(item);
+        return ItemReservations.Spendable(have.Count(c => c >= min), have.Count, Reservations.For(core.Config).HeldCollectables(item));
     }
 
     private static AtkComponentTreeList* ItemTree(AtkUnitBase* window)

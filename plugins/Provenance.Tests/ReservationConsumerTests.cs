@@ -6,6 +6,7 @@ using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Workbench.Logic;
+using Provenance.Modules.Deliveries.Logic;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -79,10 +80,26 @@ public class ReservationConsumerTests
     [Fact]
     public void With_nothing_reserved_the_counts_are_as_before()
     {
-        Assert.Equal(5, IngredientStock.Usable(bag: 5, orderKeptHq: 0, limit: null, held: 0));
-        Assert.Equal(1, IngredientStock.Usable(bag: 2, orderKeptHq: 1, limit: null, held: 0));
-        Assert.Equal(4, IngredientStock.Usable(bag: 9, orderKeptHq: 0, limit: 4, held: 0));
-        Assert.Equal(0, IngredientStock.Usable(bag: 0, orderKeptHq: 2, limit: null, held: 0));
+        // A character with no reservations, through the same calls the crafter, the planner and a batch make.
+        var none = new ItemReservations(new List<ItemReservation>());
+        Assert.Equal(5, IngredientStock.Usable(bag: 5, orderKeptHq: 0, limit: null, held: none.Held(MapleLumber, false, "orders")));
+        Assert.Equal(1, IngredientStock.Usable(bag: 2, orderKeptHq: 1, limit: null, held: none.Held(MapleLumber, true)));
+        Assert.Equal(4, IngredientStock.Usable(bag: 9, orderKeptHq: 0, limit: 4, held: none.Held(MapleLumber, false)));
+        Assert.Equal(0, IngredientStock.Usable(bag: 0, orderKeptHq: 2, limit: null, held: none.Held(MapleLumber, true)));
+        Assert.False(CraftStartCheck.CheckSelection(false, false, new[] { new Ingredient(MapleLumber, 1) }, null, none.HeldItems()));
+
+        var all = new Dictionary<uint, int> { [MapleLumber] = 5 };
+        var hq = new Dictionary<uint, int> { [MapleLumber] = 2 };
+        none.Subtract(all, hq);
+        Assert.Equal((5, 2), (all[MapleLumber], hq[MapleLumber]));
+
+        var bags = new Dictionary<uint, int> { [MapleLumber] = 5 };
+        var stock = new RecipeStock(bags, countInventory: true, retainers: null, none.HeldCounts(bags, hq));
+        Assert.Same(bags, stock.Available);
+
+        var sorted = ReducibleCollectables.Sort(new[] { 1u, 2u }, new HashSet<uint>(), none.HeldCollectableItems());
+        Assert.False(sorted.Blocked);
+        Assert.Equal(new[] { 1u, 2u }, sorted.Spare);
     }
 
     [Fact]
@@ -120,30 +137,42 @@ public class ReservationConsumerTests
     }
 
     [Fact]
-    public void A_paused_relic_runs_collectables_block_an_orders_reduction()
+    public void A_paused_relic_runs_collectables_block_an_orders_reduction_and_say_which()
     {
         const uint relicCollectable = 44000, spare = 44001;
         var book = new ItemReservations(new List<ItemReservation>());
-        book.Reserve("relics", relicCollectable, hq: false, 2, Now);
+        book.Reserve("relics", relicCollectable, hq: false, 2, Now, collectable: true);
 
         // The game's reduction takes every collectable it lists, so a reserved one in the bags stops it.
-        var (sparePile, blocked) = ReducibleCollectables.Sort(new[] { relicCollectable, spare, relicCollectable }, new HashSet<uint>(), book.HeldItems());
-        Assert.True(blocked);
-        Assert.Equal(new[] { spare }, sparePile);
+        var sorted = ReducibleCollectables.Sort(new[] { relicCollectable, spare, relicCollectable }, new HashSet<uint>(), book.HeldCollectableItems());
+        Assert.True(sorted.Blocked);
+        Assert.False(sorted.AnyNeeded);
+        Assert.Equal(new[] { relicCollectable }, sorted.Held);
+        Assert.Equal(new[] { spare }, sorted.Spare);
 
         // Once the relic run releases them, they're spare like the rest.
         book.Release("relics");
-        (sparePile, blocked) = ReducibleCollectables.Sort(new[] { relicCollectable, spare }, new HashSet<uint>(), book.HeldItems());
-        Assert.False(blocked);
-        Assert.Equal(new[] { relicCollectable, spare }, sparePile);
+        sorted = ReducibleCollectables.Sort(new[] { relicCollectable, spare }, new HashSet<uint>(), book.HeldCollectableItems());
+        Assert.False(sorted.Blocked);
+        Assert.Equal(new[] { relicCollectable, spare }, sorted.Spare);
+    }
+
+    [Fact]
+    public void An_ordinary_reservation_of_the_same_item_doesnt_block_reduction()
+    {
+        var book = new ItemReservations(new List<ItemReservation>());
+        book.Reserve("levequests", 44000, hq: false, 2, Now);
+        Assert.False(ReducibleCollectables.Sort(new[] { 44000u }, new HashSet<uint>(), book.HeldCollectableItems()).Blocked);
     }
 
     [Fact]
     public void Collectables_the_order_needs_still_block_reduction_as_before()
     {
-        var (sparePile, blocked) = ReducibleCollectables.Sort(new[] { 1u, 2u }, new HashSet<uint> { 2 }, new HashSet<uint>());
-        Assert.True(blocked);
-        Assert.Equal(new[] { 1u }, sparePile);
+        var sorted = ReducibleCollectables.Sort(new[] { 1u, 2u }, new HashSet<uint> { 2 }, new HashSet<uint>());
+        Assert.True(sorted.Blocked);
+        Assert.True(sorted.AnyNeeded);
+        Assert.Empty(sorted.Held);
+        Assert.Equal(new[] { 1u }, sorted.Spare);
     }
     [Fact]
     public void A_crafting_batch_plans_without_the_reserved_lumber()
@@ -182,4 +211,28 @@ public class ReservationConsumerTests
 
         Assert.Equal(1, BagCrafts.Most(bow, catalog, bags, new PlannerOptions()));
     }
+    [Fact]
+    public void Custom_deliveries_plan_crafts_and_purchases_without_the_reserved_items()
+    {
+        const uint windCrystal = 10, lumber = MapleLumber;
+        var book = new ItemReservations(new List<ItemReservation>());
+        book.Reserve("levequests", windCrystal, hq: false, 6, Now);
+        book.Reserve("levequests", lumber, hq: false, 2, Now);
+
+        // 10 crystals in the bags, 6 reserved: 4 free, 2 a craft, so 2 of the 3 wanted.
+        var freeCrystals = ItemReservations.Free(10, book.Held(windCrystal, false));
+        Assert.Equal(2, DeliveryPlanner.CraftsFromCrystals(3, new[] { (freeCrystals, 2) }));
+        Assert.Equal(3, DeliveryPlanner.CraftsFromCrystals(3, new[] { (10, 2) }));
+
+        // 3 lumber in the bags, 2 reserved: 2 crafts need 4, so 3 are bought.
+        Assert.Equal(3, DeliveryPlanner.ToBuy(perCraft: 2, crafts: 2, free: ItemReservations.Free(3, book.Held(lumber, false))));
+        Assert.Equal(0, DeliveryPlanner.ToBuy(perCraft: 2, crafts: 2, free: 5));
+    }
+
+    [Theory]
+    [InlineData(3, 2, true)]
+    [InlineData(2, 2, false)]
+    [InlineData(1, 0, true)]
+    public void A_delivery_hands_in_a_collectable_only_past_the_reserved_ones(int have, int held, bool hands)
+        => Assert.Equal(hands, ItemReservations.CanSpend(have, held, 1));
 }
