@@ -286,3 +286,36 @@ public sealed class LeveAcceptCheckTests
         Assert.Equal(AcceptRefusal.Unreadable, Prompt(Ordinary, Urchins, null));
     }
 }
+
+public sealed class LeveContinueTests
+{
+    [Fact]
+    public void Another_set_is_submitted_while_chosen_sets_remain_and_the_bags_hold_it()
+        => Assert.Equal(ContinueAnswer.Another, LeveContinue.Decide(chosen: 3, confirmed: 1, nextSetInBags: true));
+
+    [Fact]
+    public void Short_of_the_next_set_the_run_pauses_and_never_declines()
+        => Assert.Equal(ContinueAnswer.PauseNoStock, LeveContinue.Decide(chosen: 3, confirmed: 1, nextSetInBags: false));
+
+    [Fact]
+    public void Asked_again_after_every_chosen_set_the_run_pauses_since_declining_is_off()
+        => Assert.Equal(ContinueAnswer.PauseChosenDone, LeveContinue.Decide(chosen: 3, confirmed: 3, nextSetInBags: true));
+
+    [Theory]
+    [InlineData("Tradecraft Leves.", 1)]
+    [InlineData("Fer­ti­gungs­er­lasse", 1)]
+    [InlineData("Leves", -1)]
+    [InlineData("Nothing.", -1)]
+    public void A_menu_entry_is_chosen_only_by_its_exact_game_text_once(string label, int expected)
+    {
+        var entries = new[] { "Fieldcraft Leves.", "Tradecraft Leves.", "Large-scale Tradecraft Leves. (Allowances required: 10)", "Fertigungserlasse" };
+        var german = new[] { "Sammelerlasse", "Fertigungserlasse" };
+        var menu = label.StartsWith("Fer") ? german : entries;
+
+        Assert.Equal(expected, LeveMenu.Find(menu, label));
+    }
+
+    [Fact]
+    public void Two_entries_with_the_same_text_choose_none()
+        => Assert.Equal(-1, LeveMenu.Find(["Yes.", "Yes."], "Yes."));
+}
