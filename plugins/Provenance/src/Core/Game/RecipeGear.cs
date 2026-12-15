@@ -28,7 +28,7 @@ internal sealed unsafe class RecipeGear
     public readonly uint ItemId;
     public GearStock Stock { get; private set; }
     public bool Manual => choice.Manual;
-    public bool Started => choice.Started;
+    public bool TryReopen() => choice.TryReopen();
     public GearNotice Notice => choice.Notice;
     public void IngredientClicked() => choice.ExtendInputDeadline(DateTime.UtcNow);
     public bool PrepareAgain(bool closedLog) => choice.PrepareAgain(closedLog);

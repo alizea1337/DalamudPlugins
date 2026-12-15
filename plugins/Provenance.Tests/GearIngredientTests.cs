@@ -80,6 +80,23 @@ public class GearIngredientTests
     }
 
     [Fact]
+    public void Losing_an_armoury_duplicate_during_preparation_cannot_approve_a_saved_bag_piece()
+    {
+        var choice = new GearIngredient();
+        var manual = Start with
+        {
+            Copies = [Start.Copies[0] with { Piece = MailPiece with { InGearset = true } }],
+            OtherStorageClear = false,
+        };
+        var selected = manual with { Unselected = false };
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
+        Assert.Equal(GearAction.Ready, choice.Next(selected, Now));
+        Assert.True(choice.PrepareAgain(true));
+        Assert.Equal(GearAction.Manual, choice.Next(selected with { OtherStorageClear = true }, Now.AddSeconds(1)));
+        Assert.Equal(GearNotice.ClearFirst, choice.Notice);
+    }
+
+    [Fact]
     public void A_late_row_update_asks_for_a_fresh_choice_instead_of_reporting_cancellation()
     {
         var choice = new GearIngredient();
@@ -90,6 +107,29 @@ public class GearIngredientTests
         Assert.Equal(GearAction.Manual, choice.Next(selected, Now.AddSeconds(1.2)));
         Assert.Equal(GearAction.Manual, choice.Next(selected, Now.AddSeconds(4)));
         Assert.Equal(GearNotice.ClearFirst, choice.Notice);
+    }
+
+    [Fact]
+    public void Losing_the_recipe_while_the_log_settles_allows_one_reopen_before_selection_only()
+    {
+        var choice = new GearIngredient();
+        Assert.True(choice.TryReopen());
+        Assert.True(choice.PrepareAgain(false));
+        Assert.True(choice.PrepareAgain(true));
+        Assert.False(choice.TryReopen());
+
+        var started = new GearIngredient();
+        Assert.Equal(GearAction.Open, started.Next(Start, Now));
+        Assert.False(started.TryReopen());
+    }
+
+    [Fact]
+    public void A_late_HQ_change_uses_one_retry_for_the_solve_instead_of_reselecting_first()
+    {
+        Assert.Equal(CraftStart.Solve, CraftStartCheck.IngredientPlan([0], [1], 1, selectionChanged: true));
+        Assert.Equal(CraftStart.Click, CraftStartCheck.IngredientPlan([1], [1], 2));
+        Assert.Equal(CraftStart.Reselect, CraftStartCheck.IngredientPlan([1], [1], 1, selectionChanged: true));
+        Assert.Equal(CraftStart.Stop, CraftStartCheck.IngredientPlan([1], [1], 2, selectionChanged: true));
     }
 
     [Fact]

@@ -6,7 +6,7 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Crafting;
 
-public enum CraftStart { Click, CheckConsumables, Solve, Stop }
+public enum CraftStart { Click, CheckConsumables, Solve, Stop, Reselect }
 
 internal enum IngredientPick { Ready, Nq, Hq, UpgradeHq, SwapToNq, SwapToHq }
 
@@ -58,10 +58,12 @@ internal static class CraftStartCheck
     public static int? PlannedHq(int amount, int availableHq, bool requireHq) =>
         requireHq ? System.Math.Min(amount, availableHq) : null;
 
-    public static CraftStart IngredientPlan(IReadOnlyList<int>? planned, int[]? available, int replans)
+    public static CraftStart IngredientPlan(IReadOnlyList<int>? planned, int[]? available, int replans, bool selectionChanged = false)
     {
-        if (available == null || planned != null && available.SequenceEqual(planned)) return CraftStart.Click;
-        return replans >= 2 ? CraftStart.Stop : CraftStart.Solve;
+        var stale = available != null && (planned == null || !available.SequenceEqual(planned));
+        if (!stale && !selectionChanged) return CraftStart.Click;
+        if (replans >= 2) return CraftStart.Stop;
+        return stale ? CraftStart.Solve : CraftStart.Reselect;
     }
 
     public static bool IngredientsFit(int amount, (int Nq, int Hq) selected, (int Nq, int Hq) available, int? plannedHq = null) =>

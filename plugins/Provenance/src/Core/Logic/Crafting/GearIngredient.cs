@@ -58,6 +58,8 @@ internal sealed class GearIngredient
     private ushort pickerId;
     private bool confirmedHq;
     private bool closedForPreparation;
+    private bool reopenedWhileSettling;
+    private bool otherStorageUncertain;
     private DateTime until;
     private DateTime responseDue;
     private DateTime? cancelledAt;
@@ -65,7 +67,6 @@ internal sealed class GearIngredient
     private bool sawManualPicker;
     private bool? previousHq;
     public bool Manual => phase == Phase.Manual;
-    public bool Started => copies != null;
     public GearNotice Notice { get; private set; }
     public void ExtendInputDeadline(DateTime now)
     {
@@ -73,9 +74,19 @@ internal sealed class GearIngredient
         if (phase == Phase.Confirmed && now + InputWait > until) until = now + InputWait;
     }
 
-    /// <summary>Only a completed choice survives food, medicine or a new rotation for this craft.</summary>
+    // The notebook can briefly lose its recipe while settling. Once selection begins,
+    // a change of recipe must stop the craft immediately.
+    public bool TryReopen()
+    {
+        if (copies != null || reopenedWhileSettling) return false;
+        reopenedWhileSettling = true;
+        return true;
+    }
+
+    /// <summary>Keep the reopen limit and any completed choice across preparation of this craft.</summary>
     public bool PrepareAgain(bool closedLog)
     {
+        if (copies == null) return true;
         if (phase is not (Phase.Confirmed or Phase.Rechecking)) return false;
         closedForPreparation |= closedLog;
         phase = Phase.Rechecking;
@@ -91,7 +102,7 @@ internal sealed class GearIngredient
         slot = slot with { Notebook = frame.Slot.Notebook };
         phase = Phase.Confirmed;
         until = now + InputWait;
-        var ambiguous = reopened && sawManualPicker && (frame.Copies.Length != 1 || !frame.OtherStorageClear);
+        var ambiguous = reopened && sawManualPicker && (frame.Copies.Length != 1 || otherStorageUncertain);
         if (!frame.Unselected && !frame.PickerOpen && !ambiguous) return;
         phase = Phase.Start;
         sawManualPicker = false;
@@ -117,6 +128,9 @@ internal sealed class GearIngredient
             copies = [.. frame.Copies];
             until = now + PickerWait;
         }
+        // A duplicate may disappear while the log is closed. That cannot prove
+        // the player chose the piece that remains in the bags.
+        otherStorageUncertain |= !frame.OtherStorageClear;
         if (phase == Phase.Rechecking) Recheck(frame, now);
         if (slot != frame.Slot || frame.Copies.Length == 0 || !frame.Copies.AsSpan().SequenceEqual(copies))
             return GearAction.Stop;

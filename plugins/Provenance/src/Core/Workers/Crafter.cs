@@ -1216,7 +1216,7 @@ internal sealed unsafe class Crafter
         if (Current!.Cosmic) { CosmicIngredients(); return; }
         if (!Ready("RecipeNote") || SelectedRecipe() != Current.Recipe.RecipeId)
         {
-            if (recipeGear is { Started: true }) Fail(L("The selected recipe changed before synthesis."));
+            if (recipeGear != null && !recipeGear.TryReopen()) Fail(L("The selected recipe changed before synthesis."));
             else Go(Step.OpenRecipe);
             return;
         }
@@ -1242,17 +1242,7 @@ internal sealed unsafe class Crafter
             return;
         }
 
-        // Fewer HQ ingredients at hand than the rotation was worked out for (the last ones went into the previous
-        // craft): work it out again for what goes in now.
-        var plan = CraftStartCheck.IngredientPlan(macroHq, HqIngredients(Current), recipeGear == null ? 0 : preClickReplans);
-        if (plan == CraftStart.Stop) { Fail(L("The selected ingredients keep changing. Check the recipe before starting again.")); return; }
-        if (plan == CraftStart.Solve)
-        {
-            if (recipeGear != null) preClickReplans++;
-            macro.Clear();
-            Go(Step.Solve);
-            return;
-        }
+        if (!CheckIngredientPlan(HqIngredients(Current))) return;
 
         var entry = SelectedEntry();
         if (entry == null) { Wait(0.3); return; }
@@ -1297,6 +1287,24 @@ internal sealed unsafe class Crafter
             return;
         }
         Go(Step.Synthesize);
+    }
+
+    // If a last-minute change also invalidates the rotation, solve directly. Going
+    // through ingredient selection first would charge the same change twice.
+    private bool CheckIngredientPlan(int[]? available, bool selectionChanged = false)
+    {
+        var bounded = recipeGear != null || selectionChanged;
+        var plan = CraftStartCheck.IngredientPlan(macroHq, available, bounded ? preClickReplans : 0, selectionChanged);
+        if (plan == CraftStart.Click) return true;
+        if (plan == CraftStart.Stop)
+        {
+            Fail(L("The selected ingredients keep changing. Check the recipe before starting again."));
+            return false;
+        }
+        if (bounded) preClickReplans++;
+        if (plan == CraftStart.Solve) macro.Clear();
+        Go(plan == CraftStart.Solve ? Step.Solve : Step.Ingredients);
+        return false;
     }
 
     private bool ChoosePiece(CraftJob job, RecipeGear gear)
@@ -1428,8 +1436,7 @@ internal sealed unsafe class Crafter
                     if (CraftStartCheck.CheckSelection(job.RequireHq, AvailableIngredient != null, job.Recipe.Ingredients, reservedHq)
                         && !SelectedIngredientsFit(job))
                     {
-                        if (++preClickReplans > 2) { Fail(L("The selected ingredients keep changing. Check the recipe before starting again.")); return; }
-                        Go(Step.Ingredients);
+                        CheckIngredientPlan(recipeGear == null ? null : HqIngredients(job), selectionChanged: true);
                         return;
                     }
                     var before = QualifiedCount(job);
