@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Crafting**\n\n- Recipes that take a piece of equipment as an ingredient, such as Vintage Scale Mail, no longer stop at the start of the craft. When every matching piece in your bags is a plain, unused NQ piece, Provenance picks one in the crafting log by itself.\n- If a matching piece is HQ, melded, dyed, glamoured, worn, in a gearset, in the Armoury Chest or otherwise special, you choose the piece yourself in the crafting log within a minute. Cancelling stops the craft without starting it, and a piece the craft can't use is pointed out.\n- Your choice is kept when food, medicine or a new rotation comes up before the craft, as long as the bags haven't changed.\r\n",
+    "Changelog": "- Updated the ECommons library Provenance uses to 3.2.1.28. Nothing changes in how Provenance works.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.50.0.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.50.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.50.0/latest.zip",
+    "AssemblyVersion": "0.50.1.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.50.1/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.50.1/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1797335648
+    "LastUpdate": 1797345178
   }
 ]
