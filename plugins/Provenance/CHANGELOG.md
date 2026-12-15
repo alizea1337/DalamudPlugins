@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.50.0
+
+**Crafting**
+
+- Recipes that take a piece of equipment as an ingredient, such as Vintage Scale Mail, no longer stop at the start of the craft. When every matching piece in your bags is a plain, unused NQ piece, Provenance picks one in the crafting log by itself.
+- If a matching piece is HQ, melded, dyed, glamoured, worn, in a gearset, in the Armoury Chest or otherwise special, you choose the piece yourself in the crafting log within a minute. Cancelling stops the craft without starting it, and a piece the craft can't use is pointed out.
+- Your choice is kept when food, medicine or a new rotation comes up before the craft, as long as the bags haven't changed.
+
 ## 0.49.0
 
 **Orders**
