@@ -475,3 +475,65 @@ public sealed class LeveReviewTests
         Assert.Equal(SetReceipt.NotYet, SetReceipts.Check(before, before, set, atDeadline: true));
     }
 }
+
+public sealed class LeveSecondReviewTests
+{
+    private static readonly DateTime T0 = new(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void A_press_counts_only_once_it_was_fired()
+    {
+        var guard = new PhaseGuard();
+        guard.Enter(T0, TimeSpan.FromSeconds(20));
+
+        // The window wasn't ready on these frames: asked, nothing fired, nothing counted.
+        for (var i = 0; i < 5; i++) Assert.True(guard.CanPress("pick 0", T0.AddSeconds(i * 0.1)));
+        guard.Pressed("pick 0", T0.AddSeconds(1));
+        guard.Pressed("pick 0", T0.AddSeconds(5));
+
+        Assert.False(guard.CanPress("pick 0", T0.AddSeconds(10)));
+        Assert.Equal("pick 0", guard.Exhausted);
+    }
+
+    [Fact]
+    public void After_a_fired_press_the_next_waits_for_its_gap()
+    {
+        var guard = new PhaseGuard();
+        guard.Enter(T0, TimeSpan.FromSeconds(20));
+        guard.Pressed("open 0", T0);
+
+        Assert.False(guard.CanPress("open 0", T0.AddSeconds(2.9), gap: TimeSpan.FromSeconds(3)));
+        Assert.Null(guard.Exhausted);
+        Assert.True(guard.CanPress("open 0", T0.AddSeconds(3), gap: TimeSpan.FromSeconds(3)));
+    }
+
+    [Fact]
+    public void The_last_press_gets_its_time_before_the_budget_counts_as_spent()
+    {
+        var guard = new PhaseGuard();
+        guard.Enter(T0, TimeSpan.FromSeconds(20));
+        guard.Pressed("menu", T0);
+
+        Assert.False(guard.CanPress("menu", T0.AddSeconds(1), max: 1, gap: TimeSpan.FromSeconds(3)));
+        Assert.Null(guard.Exhausted);
+        Assert.False(guard.CanPress("menu", T0.AddSeconds(3), max: 1, gap: TimeSpan.FromSeconds(3)));
+        Assert.Equal("menu", guard.Exhausted);
+    }
+
+    [Theory]
+    [InlineData(true, true, 2.9, false)]
+    [InlineData(true, true, 3.0, true)]
+    [InlineData(false, true, 10, false)]
+    [InlineData(true, false, 10, false)]
+    public void The_journal_counts_as_read_once_logged_in_with_the_quest_manager_after_a_settle(bool loggedIn, bool manager, double seconds, bool ready)
+        => Assert.Equal(ready, LeveRules.JournalReady(loggedIn, manager, TimeSpan.FromSeconds(seconds)));
+
+    [Theory]
+    [InlineData(new[] { false }, new[] { false }, false, true)]  // nothing high quality: nothing to answer, any answer is fine
+    [InlineData(new[] { true }, new[] { true }, false, true)]    // the window asked for HQ in that slot
+    [InlineData(new[] { true }, new[] { false }, false, false)]  // HQ in a normal slot needs the setting
+    [InlineData(new[] { true }, new[] { false }, true, true)]
+    [InlineData(new[] { true, true }, new[] { true, false }, false, false)]
+    public void The_high_quality_question_is_answered_yes_only_for_high_quality_the_set_may_hand_in(bool[] pickedHq, bool[] askedHq, bool hqForNormal, bool yes)
+        => Assert.Equal(yes, LeveRules.QualityYes(pickedHq, askedHq, hqForNormal));
+}

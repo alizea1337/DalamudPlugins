@@ -1,0 +1,26 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Provenance.Modules.Levequests.Logic;
+
+/// <summary>Small decisions of the levequest run that need no game.</summary>
+internal static class LeveRules
+{
+    /// <summary>How long after the character is in its journal counts as read.</summary>
+    public static readonly TimeSpan Settle = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// The journal counts as read: logged in, the quest manager there, and the character in for <see cref="Settle"/>. The
+    /// count of accepted leves against the listed entries isn't proven to agree, so it is only logged when it differs.
+    /// </summary>
+    public static bool JournalReady(bool loggedIn, bool questManager, TimeSpan sinceLogin)
+        => loggedIn && questManager && sinceLogin >= Settle;
+
+    /// <summary>
+    /// The game's "hand over high quality?" question is answered Yes only when every high-quality item picked goes into a
+    /// slot the window asked high quality for, or the player allows high quality for normal slots.
+    /// </summary>
+    public static bool QualityYes(IReadOnlyList<bool> pickedHq, IReadOnlyList<bool> askedHq, bool hqForNormal)
+        => hqForNormal || pickedHq.Select((hq, i) => !hq || i < askedHq.Count && askedHq[i]).All(ok => ok);
+}

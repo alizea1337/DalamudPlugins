@@ -47,20 +47,20 @@ internal static unsafe class LeveGame
         return false;
     }
 
-    /// <summary>
-    /// The journal's leve list has loaded: the quest manager is there, the character is logged in, and its count of
-    /// accepted leves is a sane number that agrees with the entries it lists (a list not filled yet reads as empty).
-    /// </summary>
-    public static bool JournalReady
+    /// <summary>The quest manager is there (the journal can be read at all).</summary>
+    public static bool QuestManagerPresent => QuestManager.Instance() != null;
+
+    /// <summary>The journal's count of accepted leves and the entries it lists (-1, -1 when it can't be read), for the debug log.</summary>
+    public static (int Count, int Listed) JournalCounts
     {
         get
         {
             var quests = QuestManager.Instance();
-            if (quests == null || !Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded) return false;
+            if (quests == null) return (-1, -1);
             var listed = 0;
             foreach (ref var work in quests->LeveQuests)
                 if (work.LeveId != 0) listed++;
-            return quests->NumAcceptedLeveQuests is >= 0 and <= 16 && quests->NumAcceptedLeveQuests == listed;
+            return (quests->NumAcceptedLeveQuests, listed);
         }
     }
 

@@ -37,9 +37,10 @@ internal sealed unsafe class LeveRun : IActivity
     private static readonly TimeSpan ReceiptLimit = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan TalkLimit = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan TravelLimit = TimeSpan.FromMinutes(6);
-    /// <summary>The journal and bags count as read only this long after the character is in (a login's first frames can be empty).</summary>
-    private static readonly TimeSpan Settle = TimeSpan.FromSeconds(3);
-    private const int TalkPages = 8;
+    /// <summary>Talk pages a phase may click through: clicking Talk costs nothing, the phase deadline bounds it.</summary>
+    private const int TalkPages = 40;
+    /// <summary>A press of the same action waits this long for the window to answer before another is fired.</summary>
+    private static readonly TimeSpan InFlight = TimeSpan.FromSeconds(3);
     private const int Interactions = 3;
 
     /// <summary>"Use … allowances to accept …?" (Addon 1092).</summary>
@@ -62,6 +63,9 @@ internal sealed unsafe class LeveRun : IActivity
     /// <summary>This run talked to the leve's recipient in this visit: only then is a hand-over window its own.</summary>
     private bool talkedToRecipient;
     private bool answered;
+    /// <summary>Per slot of the set being filled: the window asked for high quality.</summary>
+    private List<bool> askedHq = new();
+    private (int, int) loggedCounts = (-2, -2);
     private long gilBefore;
 
     public LeveRun(CoreContext core, LevequestsModule module)
@@ -167,7 +171,21 @@ internal sealed unsafe class LeveRun : IActivity
     }
 
     /// <summary>The journal's leve list has loaded and the character has been in for a moment.</summary>
-    private bool JournalReady => LeveGame.JournalReady && DateTime.UtcNow - module.CharacterSince >= Settle;
+    private bool JournalReady
+    {
+        get
+        {
+            var ready = LeveRules.JournalReady(Character != 0, LeveGame.QuestManagerPresent, DateTime.UtcNow - module.CharacterSince);
+            // A count that disagrees with the listed entries is only logged, once per change (never a reason to wait).
+            var counts = LeveGame.JournalCounts;
+            if (ready && counts.Count != counts.Listed && counts != loggedCounts)
+            {
+                loggedCounts = counts;
+                Note($"journal: {counts.Count} accepted leves counted, {counts.Listed} listed");
+            }
+            return ready;
+        }
+    }
 
     private void Begin(ulong id)
     {
@@ -263,13 +281,28 @@ internal sealed unsafe class LeveRun : IActivity
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);
 
-    /// <summary>Counts a press; when its budget is spent the run stops (a press that didn't take effect is never repeated on and on).</summary>
-    private bool Press(string action, int max = 2)
+    /// <summary>
+    /// Whether <paramref name="action"/> may be fired now (then check the window is ready, fire, and call
+    /// <see cref="Fired"/> only when it was fired). False while its last press is still in flight; when its budget is
+    /// spent the run stops (a press that didn't take effect is never repeated on and on).
+    /// </summary>
+    private bool May(string action, int max = 2, bool inFlight = true)
     {
-        if (guard.TryPress(action, max)) return true;
-        Note($"[!] {phase}: \"{action}\" pressed {max} times without effect");
+        if (guard.CanPress(action, DateTime.UtcNow, max, inFlight ? InFlight : TimeSpan.Zero)) return true;
+        if (guard.Exhausted != action) return false;
+        Note($"[!] {phase}: \"{action}\" fired {max} times without effect");
         Stop(L("A window didn't respond to Provenance's presses, so the run stopped. Check the game, then press Continue."), true);
         return false;
+    }
+
+    /// <summary>The press was fired: it counts.</summary>
+    private void Fired(string action) => guard.Pressed(action, DateTime.UtcNow);
+
+    /// <summary>Clicks through a Talk page; counted only when a page was clicked, the phase deadline bounds it.</summary>
+    private void SkipTalk()
+    {
+        if (May("talk", TalkPages, inFlight: false) && Interact.SkipTalk()) Fired("talk");
+        Wait(0.3);
     }
 
     private void TimedOut()
@@ -312,9 +345,10 @@ internal sealed unsafe class LeveRun : IActivity
         if (GameState.Occupied || GameState.InCraftingStance) return;
         var set = GameState.BestGearset(job);
         if (set < 0) { Stop(MakeGearset(job), true); return; }
-        if (!Press("gearset")) return;
-        GameState.EquipGearset(set);
-        Wait(1);
+        // Once, then the job is waited for (the phase's 5 s); one more press only after the first had 3 s.
+        if (!May("gearset")) return;
+        if (GameState.EquipGearset(set)) Fired("gearset");
+        Wait(0.5);
     }
 
     private void ToCounter()
@@ -349,18 +383,14 @@ internal sealed unsafe class LeveRun : IActivity
             var label = SheetText("leve/GuildleveAssignment", entry!.Info.Job == 18 ? 2u : 3u);
             var at = LeveMenu.Find(menu.Select(m => m.Text).ToList(), label);
             if (at < 0) { Unknown("counter menu", "SelectString"); return; }
-            if (!Press("counter menu")) return;
+            if (!May("counter menu")) return;
             menu[at].Select();
+            Fired("counter menu");
             Note($"counter menu: entry {at} of {menu.Count}");
             Wait(0.5);
             return;
         }
-        if (Interact.Ready("Talk") != null)
-        {
-            if (Press("talk", TalkPages)) Interact.SkipTalk();
-            Wait(0.3);
-            return;
-        }
+        if (Interact.Ready("Talk") != null) { SkipTalk(); return; }
         Talk(module.Catalogue!.Counters[entry!.Listing.Counter].Npc);
     }
 
@@ -370,9 +400,10 @@ internal sealed unsafe class LeveRun : IActivity
         if (GameState.Occupied) return false;
         if (Interact.Nearest(ObjectKind.EventNpc, id => id == npcId) is not { } npc) { Stop(L("Couldn't find them here."), true); return false; }
         if (Interact.Refusal(npc) is { } why) { Stop(L($"Couldn't talk to them: {why}."), true); return false; }
-        if (!Press("interact", Interactions)) return false;
-        Interact.With(npc);
+        if (!May("interact", Interactions)) return false;
         Wait(1);
+        if (!Interact.With(npc)) return false;
+        Fired("interact");
         return true;
     }
 
@@ -402,9 +433,8 @@ internal sealed unsafe class LeveRun : IActivity
         Step($"accepting leve {state.Leve}: cost {state.Cost}, allowances {state.AllowancesBefore}, spendable {spendable}");
         if (!LeveGame.Accept(state.Leve))
         {
-            // Nothing was pressed: the decision is undone, saved once, and the run stops.
+            // Nothing was pressed: the decision is undone and the run stops (saved once, with the stop).
             state.Clear();
-            core.Config.Save();
             Stop(L("The counter window couldn't be pressed. Nothing was accepted."), true);
             return;
         }
@@ -439,13 +469,14 @@ internal sealed unsafe class LeveRun : IActivity
             Stop(L("The acceptance asks about a different leve, class or cost than expected, or the budget no longer covers it, so it was left for you. Nothing was confirmed."), true);
             return;
         }
-        if (!Press("accept confirmation", 1)) return;
+        if (!May("accept confirmation", 1)) return;
         switch (Questions.Answer(AcceptQuestion.Value))
         {
             case QuestionAnswer.None: return;
             case QuestionAnswer.NotOurs: Unknown("accept confirmation", "SelectYesno"); return;
             case QuestionAnswer.Unclickable: Stop(Questions.UnclickableReason, true); return;
         }
+        Fired("accept confirmation");
         answered = true;
         Note("accept confirmation answered Yes");
     }
@@ -455,7 +486,11 @@ internal sealed unsafe class LeveRun : IActivity
         if (Scene.Busy) return;
         if (Interact.IsOpen(LeveGame.CounterWindow))
         {
-            if (Press("close counter")) Interact.Close(LeveGame.CounterWindow);
+            if (May("close counter"))
+            {
+                Interact.Close(LeveGame.CounterWindow);
+                Fired("close counter");
+            }
             Wait(0.5);
             return;
         }
@@ -465,17 +500,13 @@ internal sealed unsafe class LeveRun : IActivity
             // "Nothing." (GuildleveAssignment 8).
             var at = LeveMenu.Find(menu.Select(m => m.Text).ToList(), SheetText("leve/GuildleveAssignment", 8));
             if (at < 0) { Unknown("counter menu on leaving", "SelectString"); return; }
-            if (!Press("leave menu")) return;
+            if (!May("leave menu")) return;
             menu[at].Select();
+            Fired("leave menu");
             Wait(0.5);
             return;
         }
-        if (Interact.Ready("Talk") != null)
-        {
-            if (Press("talk", TalkPages)) Interact.SkipTalk();
-            Wait(0.3);
-            return;
-        }
+        if (Interact.Ready("Talk") != null) { SkipTalk(); return; }
         if (GameState.Occupied) return;
         if (!ReserveRemaining(Mine!)) return;
         ToRecipient();
@@ -505,6 +536,14 @@ internal sealed unsafe class LeveRun : IActivity
         talkedToRecipient = false;
         answered = false;
         if (Interact.IsOpen("Request")) { Stop(L("A hand-over window Provenance didn't open is up. Close it, then press Continue."), true); return; }
+        // Continued after a stop at "Submit additional items?" with the leve still in the journal: the question is this run's own.
+        if (Interact.Menu() is { Count: > 0 } open && IsContinuation(open.Select(m => m.Text).ToList()))
+        {
+            Note("continuation question already open");
+            talkedToRecipient = true;
+            Enter(Phase.AfterSet, TalkLimit, L("Waiting for the next question or the reward"));
+            return;
+        }
         var name = NpcName(e.RecipientNpc);
         travel.GoTo(name, e.RecipientTerritory, new Vector2(e.RecipientPosition.X, e.RecipientPosition.Z), 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == e.RecipientNpc)?.Position, height: e.RecipientPosition.Y, variedEnd: true);
@@ -524,20 +563,19 @@ internal sealed unsafe class LeveRun : IActivity
         if (UnknownQuestion("recipient talk")) return;
         if (Interact.Menu() is { Count: > 0 } menu)
         {
+            var texts = menu.Select(m => m.Text).ToList();
+            // Talking to the recipient again during this leve brings "Submit additional items?": this run's own question.
+            if (talkedToRecipient && IsContinuation(texts)) { Enter(Phase.AfterSet, TalkLimit, L("Waiting for the next question or the reward")); return; }
             // Several leves for this recipient: the one with this leve's name, exactly.
-            var at = LeveMenu.Find(menu.Select(m => m.Text).ToList(), entry!.Name);
+            var at = LeveMenu.Find(texts, entry!.Name);
             if (at < 0 || !talkedToRecipient) { Unknown("recipient menu", "SelectString"); return; }
-            if (!Press("recipient menu")) return;
+            if (!May("recipient menu")) return;
             menu[at].Select();
+            Fired("recipient menu");
             Wait(0.5);
             return;
         }
-        if (Interact.Ready("Talk") != null)
-        {
-            if (Press("talk", TalkPages)) Interact.SkipTalk();
-            Wait(0.3);
-            return;
-        }
+        if (Interact.Ready("Talk") != null) { SkipTalk(); return; }
         if (Talk(entry!.RecipientNpc)) talkedToRecipient = true;
     }
 
@@ -578,20 +616,23 @@ internal sealed unsafe class LeveRun : IActivity
             if (Interact.IsOpen("ContextIconMenu"))
             {
                 if (LeveGame.PickerSlot != i) return;
-                if (!Press($"pick {i}")) return;
+                if (!May($"pick {i}")) return;
                 if (!LeveGame.PickStack(pick, out var safe, out var why))
                 {
+                    // Not ready yet: nothing was fired, nothing counts.
                     if (why.Length == 0) return;
                     Note($"[!] slot {i}: {why}");
                     Stop(L("The hand-over window's item list didn't offer the chosen stack safely. Nothing was handed in."), true);
                     return;
                 }
+                Fired($"pick {i}");
                 safeCopies[i] = safe;
                 Wait(0.4);
                 return;
             }
-            if (!Press($"open {i}")) return;
-            LeveGame.OpenPicker(i);
+            // One open in flight at a time: the next is fired only after the picker had its 3 s to appear.
+            if (!May($"open {i}")) return;
+            if (LeveGame.OpenPicker(i)) Fired($"open {i}");
             Wait(0.4);
             return;
         }
@@ -623,18 +664,19 @@ internal sealed unsafe class LeveRun : IActivity
         }
         var set = SetCounts(leve);
         if (LeveGame.Counts(set.Keys) is not { } before) return;
-        if (!Press("hand over", 1)) return;
+        if (!May("hand over", 1)) return;
         state.BeginHandIn(before);
         core.Config.Save();
         gilBefore = LeveGame.Gil();
         Step($"handing in set {state.ConfirmedSets + 1} of leve {state.Leve}: {string.Join(", ", picks.Select(p => $"slot {p.Slot} {p.ItemId}{(p.Hq ? " HQ" : "")} x{p.Count} from {p.Bag}/{p.BagSlot}"))}");
         if (!ItemRequest.HandOver())
         {
+            // Nothing was pressed: undone, and saved once with the stop.
             state.Clear();
-            core.Config.Save();
             Stop(L("The hand-over button couldn't be pressed. Nothing was handed in."), true);
             return;
         }
+        Fired("hand over");
         answered = false;
         receiptBy = DateTime.UtcNow + ReceiptLimit - TimeSpan.FromSeconds(1);
         Enter(Phase.Handed, ReceiptLimit, L("Waiting for the bags to show the set handed in"));
@@ -648,6 +690,7 @@ internal sealed unsafe class LeveRun : IActivity
         var chosen = SlotPicks.ForSetWhole(slots, bags, ReservedByOthers(items), HqForNormal);
         if (chosen == null) { Stop(L("Your bags don't hold the set's items, one stack per slot (unprotected and not held for another activity)."), true); return false; }
         safeCopies.Clear();
+        askedHq = slots.Select(x => x.HighQuality).ToList();
         var byKey = bags.ToDictionary(b => b.Key);
         picks = chosen.OrderBy(p => p.Slot).Select(p =>
         {
@@ -663,11 +706,17 @@ internal sealed unsafe class LeveRun : IActivity
         if (Interact.Ready("SelectYesno") != null)
         {
             if (Scene.Busy || answered) return;
-            // High quality goes only where a slot asks for it, or for a normal slot with the player's setting on.
-            if (picks.Any(p => p.Hq) && HqForNormal && QuestionShape.AnyFits(Questions.Prompt(), QualityQuestion.Value))
+            // Yes when a high-quality stack went where the window asked for high quality, or with the player's setting on.
+            if (LeveRules.QualityYes(picks.Select(p => p.Hq).ToList(), askedHq, HqForNormal)
+                && QuestionShape.AnyFits(Questions.Prompt(), QualityQuestion.Value))
             {
-                if (!Press("quality question", 1)) return;
-                if (Questions.Answer(QualityQuestion.Value) == QuestionAnswer.Answered) { answered = true; Note("high-quality hand-over answered Yes"); }
+                if (!May("quality question", 1)) return;
+                if (Questions.Answer(QualityQuestion.Value) == QuestionAnswer.Answered)
+                {
+                    Fired("quality question");
+                    answered = true;
+                    Note("high-quality hand-over answered Yes");
+                }
                 return;
             }
             Unknown("set hand-over", "SelectYesno");
@@ -695,7 +744,7 @@ internal sealed unsafe class LeveRun : IActivity
     private void TickAfterSet()
     {
         var state = Mine!;
-        if (LeveGame.JournalReady && !LeveGame.InJournal(state.Leve))
+        if (JournalReady && !LeveGame.InJournal(state.Leve))
         {
             var gil = LeveGame.Gil();
             if (entry!.Info.Gil > 0 && gilBefore >= 0 && gil <= gilBefore) { Status = L("Waiting for the reward"); return; }
@@ -723,18 +772,18 @@ internal sealed unsafe class LeveRun : IActivity
         {
             var texts = menu.Select(m => m.Text).ToList();
             // "Submit additional items?": "Yes." / "No, complete the current order." / "Decide later." (CraftLeveClient 1–3).
+            if (!IsContinuation(texts)) { Unknown("after the set", "SelectString"); return; }
             var yes = LeveMenu.Find(texts, SheetText("leve/CraftLeveClient", 1));
-            var no = LeveMenu.Find(texts, SheetText("leve/CraftLeveClient", 2));
-            if (yes < 0 || no < 0) { Unknown("after the set", "SelectString"); return; }
             var answer = LeveContinue.Decide(state.ChosenSets, state.ConfirmedSets, NextSetInBags());
             Step($"continuation asked: answer {answer}");
             switch (answer)
             {
                 case ContinueAnswer.Another:
-                    if (!Press("continue menu", 1)) return;
+                    if (!May("continue menu", 1)) return;
                     state.BeginContinue();
                     core.Config.Save();
                     menu[yes].Select();
+                    Fired("continue menu");
                     Enter(Phase.TalkRecipient, TalkLimit, L("Handing in the next set"));
                     return;
                 case ContinueAnswer.PauseNoStock:
@@ -745,12 +794,12 @@ internal sealed unsafe class LeveRun : IActivity
                     return;
             }
         }
-        if (Interact.Ready("Talk") != null)
-        {
-            if (Press("talk", TalkPages)) Interact.SkipTalk();
-            Wait(0.3);
-        }
+        if (Interact.Ready("Talk") != null) SkipTalk();
     }
+
+    /// <summary>"Submit additional items?": the menu has the game's "Yes." and "No, complete the current order." (CraftLeveClient 1, 2).</summary>
+    private static bool IsContinuation(IReadOnlyList<string> texts)
+        => LeveMenu.Find(texts, SheetText("leve/CraftLeveClient", 1)) >= 0 && LeveMenu.Find(texts, SheetText("leve/CraftLeveClient", 2)) >= 0;
 
     private bool NextSetInBags()
     {
