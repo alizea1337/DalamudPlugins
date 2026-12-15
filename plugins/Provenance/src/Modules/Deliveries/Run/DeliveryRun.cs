@@ -804,6 +804,12 @@ internal sealed unsafe class DeliveryRun : IActivity
             case Visit.Fill:
                 Status = L($"Handing {Catalog!.ItemName(d.Request.Item.ItemId)} to {client.Name}");
                 if (RunNow > deadline) { FailVisit(L("the hand-over window didn't take the item.")); return; }
+                // The window takes whichever copy was picked: an item reserved for another activity is never delivered.
+                if (awaitingButton == null && core.Reservations.Current.HeldAnyQuality(d.Request.Item.ItemId) > 0)
+                {
+                    FailVisit(L("the item is held for another activity."));
+                    return;
+                }
                 if (ItemRequest.CanHandOver)
                 {
                     var item = d.Request.Item.ItemId;

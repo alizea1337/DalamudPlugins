@@ -69,7 +69,10 @@ internal sealed class LogbookSales : ILogSaleVisit
     {
         if (!core.Config.LogbookSellWhenLow) return new(true, null);
         if (!LogbookCharacter.Ready || !materials.Refresh()) return default;
-        return outputs.Next(materials.Needed, materials.NeededHq);
+        // Items reserved for another activity (a levequest's hand-in) stay in the bags like the batch's own materials.
+        var holds = core.Reservations.Current;
+        static int Plus(int a, int b) => (int)Math.Min(int.MaxValue, (long)a + b);
+        return outputs.Next(id => Plus(materials.Needed(id), holds.HeldAnyQuality(id)), id => Plus(materials.NeededHq(id), holds.Held(id, true)));
     }
 
     public void Tick()

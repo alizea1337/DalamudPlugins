@@ -229,7 +229,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         Gather = new Core.Workers.Gathering.Gatherer(core, Add, automaticReduction: !hosted) { ProtectManualNodes = hosted };
         Fish = new Core.Workers.Fishing.Fisher(core, Add, () => GilLeft, angler, automaticReduction: !hosted, spending: vendorSpending ?? limits.Vendors)
             { ProtectManualGear = hosted };
-        cleanup = new ExtrasCleanup(Add, id => core.Plans.Catalog?.ItemName(id) ?? L($"item {id}"));
+        cleanup = new ExtrasCleanup(Add, id => core.Plans.Catalog?.ItemName(id) ?? L($"item {id}"), id => core.Reservations.Current.Held(id, false));
         startChecks = new StartChecks(core, plans, owner ?? this, () => ActivePlan, () => RetainerWork().Count, () => { HuntOrders(out var noSpot); return noSpot; });
     }
 

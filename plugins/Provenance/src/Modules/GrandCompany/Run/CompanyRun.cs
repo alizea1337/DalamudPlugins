@@ -34,7 +34,7 @@ internal sealed class CompanyRun : IActivity
     public CompanyRun(CoreContext core, Action<CompanyDay> remember)
     {
         this.core = core;
-        officer = new CompanyOfficer(core.Recovery);
+        officer = new CompanyOfficer(core.Recovery, core.Config);
         this.remember = remember;
         preparation = new CompanyPreparation(core);
     }

@@ -13,6 +13,7 @@ using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Text;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.GrandCompany.Data;
@@ -259,6 +260,7 @@ internal sealed unsafe partial class CompanyOfficer
             Fail(L("The selected stack changed before it could be handed over."));
             return;
         }
+        if (!LeavesReserved(expected)) return;
         var staging = inventory->GetInventoryContainer(InventoryType.HandIn);
         var offered = staging != null && staging->IsLoaded && staging->Size > 0 ? staging->GetInventorySlot(0) : null;
         if (offered == null) return;
@@ -287,9 +289,19 @@ internal sealed unsafe partial class CompanyOfficer
             slot = item->Slot;
         }
         if (pick < 0) { Fail(L($"There is no eligible stack of {expected.Quantity} {itemName} in your main bags.")); return; }
+        if (!LeavesReserved(expected)) return;
         before = GameState.BagCount(expected.ItemId, hq);
         Callback.Fire(menu, true, 0, pick, 1021003, 0, 0);
         Enter(Step.Filled, L($"Offering {itemName}"));
+    }
+
+    /// <summary>Handing the request in leaves every copy reserved for another activity in the bags; otherwise the visit stops.</summary>
+    private bool LeavesReserved(CompanyRequest expected)
+    {
+        var held = Reservations.For(config).Held(expected.ItemId, hq);
+        if (ItemReservations.CanSpend(GameState.BagCount(expected.ItemId, hq), held, expected.Quantity)) return true;
+        Fail(L($"{itemName} in your bags is held for another activity. Nothing was handed in."));
+        return false;
     }
 
     private CompanyOffer StagedOffer(InventoryItem* offered)

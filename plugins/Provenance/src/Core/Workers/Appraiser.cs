@@ -84,6 +84,11 @@ internal sealed unsafe class Appraiser
         {
             var have = GameState.Collectables(item);
             if (have.Count == 0) continue;
+            if (Held(item))
+            {
+                log(L($"{catalog.ItemName(item)} is held for another activity, so none is turned in."), false);
+                continue;
+            }
             var min = catalog.Collectable(item)?.LowCollectability ?? 0;
             if (Eligible(item) > 0) items.Add(item);
             else low.Add(L($"{catalog.ItemName(item)} reached collectability {have.Max()}, the appraiser wants {min}"));
@@ -322,9 +327,16 @@ internal sealed unsafe class Appraiser
         }
     }
 
-    /// <summary>Collectables of an item in the bags at or above the appraiser's minimum.</summary>
+    /// <summary>
+    /// The item is reserved for an activity (a relic's components). The appraiser takes whichever copy it lists, so none of
+    /// it is turned in.
+    /// </summary>
+    private bool Held(uint item) => Reservations.For(core.Config).HeldAnyQuality(item) > 0;
+
+    /// <summary>Collectables of an item in the bags at or above the appraiser's minimum (none of a reserved item).</summary>
     private int Eligible(uint item)
     {
+        if (Held(item)) return 0;
         var min = core.Plans.Catalog?.Collectable(item)?.LowCollectability ?? 0;
         return GameState.Collectables(item).Count(c => c >= min);
     }

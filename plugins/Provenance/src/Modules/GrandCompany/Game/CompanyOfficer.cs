@@ -20,8 +20,14 @@ namespace Provenance.Modules.GrandCompany.Game;
 internal sealed unsafe partial class CompanyOfficer
 {
     private readonly ActionReview review;
+    /// <summary>For the items reserved for another activity (<see cref="Reservations"/>): never handed in.</summary>
+    private readonly Configuration config;
 
-    public CompanyOfficer(ActionReview review) => this.review = review;
+    public CompanyOfficer(ActionReview review, Configuration config)
+    {
+        this.review = review;
+        this.config = config;
+    }
 
     private enum Step
     {

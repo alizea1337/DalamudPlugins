@@ -23,13 +23,16 @@ internal sealed unsafe class ExtrasCleanup
     private readonly Queue<(uint ItemId, SurplusDiscard Budget, bool ByCatch)> work = new();
     private readonly Action<string, bool> log;
     private readonly Func<uint, string> name;
+    /// <summary>Normal-quality copies of an item reserved for an activity: always kept on top of the keep.</summary>
+    private readonly Func<uint, int> reserved;
     private DateTime nextStep;
     private int steps;
 
-    public ExtrasCleanup(Action<string, bool> log, Func<uint, string> name)
+    public ExtrasCleanup(Action<string, bool> log, Func<uint, string> name, Func<uint, int> reserved)
     {
         this.log = log;
         this.name = name;
+        this.reserved = reserved;
     }
 
     public bool Done => work.Count == 0;
@@ -50,6 +53,7 @@ internal sealed unsafe class ExtrasCleanup
     private void Enqueue(uint id, int keep, bool byCatch)
     {
         var have = GameState.BagCount(id, false);
+        keep += reserved(id);
         if (have > keep) work.Enqueue((id, new(have, keep), byCatch));
     }
 
