@@ -225,3 +225,64 @@ public sealed class LeveReconcileTests
         Assert.Equal(LevePending.None, run.Pending);
     }
 }
+
+public sealed class LeveAcceptCheckTests
+{
+    private const string Urchins = "Lurchin' from Urchins", UrchinsLarge = "Lurchin' from Urchins (L)";
+    private static readonly LeveInfo Ordinary = new(1212, 18, 55, [new LeveSlot(5000, 6, false)], 1, 1, 1000, 100);
+    private static readonly LeveInfo Large = new(1213, 18, 55, [new LeveSlot(5000, 6, false)], 6, 10, 1000, 100);
+    private static readonly Dictionary<string, List<uint>> Names = new() { [Urchins] = [1212], [UrchinsLarge] = [1213], ["Twin Name"] = [1, 2] };
+
+    private static AcceptRefusal Window(LeveInfo leve, string name, IReadOnlyList<string>? offered, int spendable = 20, bool large = false)
+        => LeveAcceptCheck.Window(leve, name, offered, n => Names.GetValueOrDefault(n, []), spendable, large);
+
+    private static AcceptRefusal Prompt(LeveInfo leve, string name, string? prompt, bool fits = true)
+        => LeveAcceptCheck.Prompt(leve, name, prompt, fits, Names.Keys);
+
+    [Fact]
+    public void The_expected_leve_offered_once_within_the_budget_may_be_accepted()
+        => Assert.Equal(AcceptRefusal.None, Window(Ordinary, Urchins, ["Other Leve", Urchins]));
+
+    [Fact]
+    public void An_ordinary_offer_replaced_by_a_large_scale_one_is_refused()
+        => Assert.Equal(AcceptRefusal.NotOffered, Window(Ordinary, Urchins, [UrchinsLarge]));
+
+    [Fact]
+    public void A_window_that_cannot_be_read_refuses()
+        => Assert.Equal(AcceptRefusal.Unreadable, Window(Ordinary, Urchins, null));
+
+    [Fact]
+    public void A_name_two_leves_share_refuses()
+        => Assert.Equal(AcceptRefusal.Ambiguous, Window(Ordinary with { Id = 1 }, "Twin Name", ["Twin Name"]));
+
+    [Fact]
+    public void Budget_and_large_scale_settings_refuse_before_the_press()
+    {
+        Assert.Equal(AcceptRefusal.LargeScaleOff, Window(Large, UrchinsLarge, [UrchinsLarge]));
+        Assert.Equal(AcceptRefusal.OverBudget, Window(Large, UrchinsLarge, [UrchinsLarge], spendable: 9, large: true));
+        Assert.Equal(AcceptRefusal.OverBudget, Window(Ordinary, Urchins, [Urchins], spendable: 0));
+    }
+
+    [Fact]
+    public void The_confirmation_naming_the_expected_leve_and_cost_may_be_answered()
+        => Assert.Equal(AcceptRefusal.None, Prompt(Ordinary, Urchins, $"Use 1 guildleve allowance to accept “{Urchins}”?"));
+
+    [Fact]
+    public void A_confirmation_for_the_large_scale_leve_instead_is_refused()
+        => Assert.Equal(AcceptRefusal.OtherLeve, Prompt(Ordinary, Urchins, $"Use 10 guildleve allowances to accept “{UrchinsLarge}”?"));
+
+    [Fact]
+    public void A_confirmation_with_another_cost_is_refused()
+        => Assert.Equal(AcceptRefusal.CostChanged, Prompt(Ordinary, Urchins, $"Use 10 guildleve allowances to accept “{Urchins}”?"));
+
+    [Fact]
+    public void A_confirmation_without_a_cost_cannot_be_read()
+        => Assert.Equal(AcceptRefusal.Unreadable, Prompt(Ordinary, Urchins, $"Accept “{Urchins}”?"));
+
+    [Fact]
+    public void A_question_that_is_not_the_games_acceptance_text_is_not_ours()
+    {
+        Assert.Equal(AcceptRefusal.NotOurs, Prompt(Ordinary, Urchins, $"Use 1 allowance for “{Urchins}”?", fits: false));
+        Assert.Equal(AcceptRefusal.Unreadable, Prompt(Ordinary, Urchins, null));
+    }
+}
