@@ -174,6 +174,51 @@ public class GearIngredientTests
     }
 
     [Fact]
+    public void A_closed_empty_picker_reports_cancellation_without_waiting_out_the_minute()
+    {
+        var choice = new GearIngredient();
+        var manual = Start with { NqAllowed = false };
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { PickerId = 51 }, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(manual, Now.AddSeconds(1)));
+        Assert.Equal(GearAction.Stop, choice.Next(manual, Now.AddSeconds(4)));
+        Assert.Equal(GearNotice.Cancelled, choice.Notice);
+    }
+
+    [Fact]
+    public void Tell_the_player_to_clear_an_unverified_preselection_before_choosing()
+    {
+        var choice = new GearIngredient();
+        var manual = Start with { NqAllowed = false };
+        Assert.Equal(GearAction.Manual, choice.Next(manual with { Unselected = false }, Now));
+        Assert.Equal(GearNotice.ClearFirst, choice.Notice);
+        Assert.Equal(GearAction.Manual, choice.Next(manual, Now));
+        Assert.Equal(GearNotice.None, choice.Notice);
+    }
+
+    [Fact]
+    public void Confirmed_gear_allows_time_for_each_other_ingredient_and_identifies_a_busy_scene()
+    {
+        var choice = new GearIngredient();
+        var selected = Start with { Unselected = false };
+        Assert.Equal(GearAction.Ready, choice.Next(selected, Now));
+        choice.IngredientClicked(Now.AddSeconds(25));
+        Assert.Equal(GearAction.Ready, choice.Next(selected, Now.AddSeconds(35)));
+        Assert.Equal(GearAction.Wait, choice.Next(selected with { Busy = true }, Now.AddSeconds(40)));
+        Assert.Equal(GearAction.Stop, choice.Next(selected with { Busy = true }, Now.AddSeconds(56)));
+        Assert.Equal(GearNotice.SceneBusy, choice.Notice);
+    }
+
+    [Fact]
+    public void A_picker_that_did_not_respond_hands_control_to_the_player_once_without_another_click()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(Start, Now));
+        Assert.Equal(GearAction.Manual, choice.Next(Start, Now.AddSeconds(6)));
+        Assert.Equal(GearAction.Manual, choice.Next(Start with { PickerId = 51 }, Now.AddSeconds(7)));
+        Assert.Equal(GearAction.Ready, choice.Next(Start with { Unselected = false }, Now.AddSeconds(8)));
+    }
+
+    [Fact]
     public void Confirmation_just_before_the_deadline_leaves_time_for_the_other_ingredients()
     {
         var choice = new GearIngredient();

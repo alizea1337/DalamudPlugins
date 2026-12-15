@@ -1278,7 +1278,10 @@ internal sealed unsafe class Crafter
             if (++attempts > 60) { Fail(L("Couldn't fill in the ingredients.")); return; }
             var hq = pick is IngredientPick.Hq or IngredientPick.UpgradeHq or IngredientPick.SwapToHq;
             if (Addon("RecipeNote") is var note && note != null)
+            {
                 new AddonMaster.RecipeNote((nint)note).Material((uint)i, hq);
+                recipeGear?.IngredientClicked();
+            }
             Wait(0.15);
             return;
         }
@@ -1289,19 +1292,30 @@ internal sealed unsafe class Crafter
     {
         var id = gear.ItemId;
         var wasManual = gear.Manual;
+        var previousNotice = gear.Notice;
         var available = (IngredientCount(id, false), IngredientCount(id, true));
         var action = gear.Tick(Addon("RecipeNote"), SelectedEntry(), available, job.RequireHq);
         if (action == GearAction.Ready) return true;
         var name = core.Plans.Catalog!.ItemName(id);
         if (action == GearAction.Stop)
         {
-            Fail(L($"Couldn't confirm which {name} to use. Check the piece in the crafting log before resuming."));
+            DebugLog.Write("crafter", $"equipment ingredient {id}, recipe {job.Recipe.RecipeId}, slot {gear.Index}: stopped ({gear.Notice})");
+            Fail(gear.Notice switch
+            {
+                GearNotice.Cancelled => L($"Selection of {name} was cancelled. No craft started."),
+                GearNotice.SceneBusy => L("The scene stayed busy while filling in the ingredients."),
+                GearNotice.InputTimeout => L("The remaining ingredients took too long to prepare. Check the crafting log before resuming."),
+                GearNotice.PickerTimeout => L($"Time ran out while choosing {name}. Check the crafting log before resuming."),
+                _ => L($"Couldn't confirm which {name} to use. Check the piece in the crafting log before resuming."),
+            });
             return false;
         }
         if (action == GearAction.Manual)
         {
-            Status = GearIngredient.Prompt(name, available, job.RequireHq);
-            if (!wasManual) log(Status, true);
+            Status = gear.Notice == GearNotice.ClearFirst
+                ? L($"Clear the selection for {name} in the crafting log, then choose the piece to use.")
+                : GearIngredient.Prompt(name, available, job.RequireHq);
+            if (!wasManual || previousNotice != gear.Notice) log(Status, true);
         }
         else Status = L($"Selecting {name} in the crafting log");
         if (action is GearAction.Open or GearAction.Select || action == GearAction.Manual && !wasManual)
