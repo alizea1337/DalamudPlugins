@@ -47,6 +47,8 @@ internal sealed class RelicCatalogue
 
         var intro = quests.GetRow(Introduction);
         Coffer = intro.Reward[0].RowId;
+        if (!RelicProgress.IsCofferReward(intro.IsRepeatable, intro.ItemRewardType, Coffer))
+            throw new InvalidDataException("The Splendorous Coffer reward changed.");
         var gates = intro.PreviousQuest.Select(q => q.RowId).Where(id => id != 0).Append(Introduction).ToList();
         var stages = new Dictionary<uint, List<RelicStage>>();
         var previousQuest = Introduction;

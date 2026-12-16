@@ -67,6 +67,7 @@ internal sealed class RelicPlan
     public static bool CanProduce(bool exchange, bool make) => exchange && make;
 
     public uint Spare { get; private init; }
+    public uint Coffer { get; private set; }
     public string? Problem { get; private set; }
     public bool Ready => Problem == null;
     public bool UpdatesGearset { get; private set; }
@@ -76,7 +77,8 @@ internal sealed class RelicPlan
     public RelicQuality? Low { get; private set; }
     public RelicQuality? Unpaid { get; private set; }
 
-    public static RelicPlan From(uint job, RelicStage stage, RelicStock stock, RelicRunState? run = null, bool produce = false)
+    public static RelicPlan From(uint job, RelicStage stage, RelicStock stock, RelicRunState? run = null, bool produce = false,
+        uint coffer = 0)
     {
         var plan = new RelicPlan { Spare = stock.Spare(job, stage) };
         var ownClass = stock.Gearsets.Any(set => set.Job == job && set.Tool == stage.Previous);
@@ -91,8 +93,12 @@ internal sealed class RelicPlan
             plan.Problem = L("The gearset changed. Check it before continuing.");
         if (!plan.Ready) return plan;
 
-        if (stock.Unique(stage.Previous) is not { Count: 1, Hq: false, Rating: null } tool
-            || tool.Job != job || stock.Protected(tool) || stock.Count(stage.Tool) != 0 || stock.Reservations.Held(stage.Previous, false, RelicExchange.Owner) > 0)
+        if (coffer != 0 && stage.Number == 1 && stock.Count(stage.Previous) == 0
+            && stock.Source(coffer, 1) is { Place: RelicPlace.Bag, Count: 1 })
+            plan.Coffer = coffer;
+        if (stock.Count(stage.Tool) != 0 || stock.Reservations.Held(stage.Previous, false, RelicExchange.Owner) > 0
+            || plan.Coffer == 0 && (stock.Unique(stage.Previous) is not { Count: 1, Hq: false, Rating: null } tool
+                || tool.Job != job || stock.Protected(tool)))
             plan.Problem = L("Check the previous tool. Keep one genuine, unprotected copy without glamour, dye or materia.");
         else if (plan.Spare == 0) plan.Problem = L("Bring a spare main hand you can equip on this class.");
 
@@ -103,7 +109,7 @@ internal sealed class RelicPlan
         if (run is { RetryTargets.Count: > 0 } && plan.Production.Any(i => run.RetryTargets.Contains(i.ItemId)))
             plan.Production.RemoveAll(i => !run.RetryTargets.Contains(i.ItemId));
 
-        if (plan.Ready && plan.Production.Count > 0 && stock.Unique(stage.Previous) is not { Usable: true })
+        if (plan.Ready && plan.Coffer == 0 && plan.Production.Count > 0 && stock.Unique(stage.Previous) is not { Usable: true })
             plan.Problem = L("Check that you can equip the previous tool and that it’s repaired.");
         // Quinnana may take any paying copy. A retry never grants consent to trade the original.
         if (plan.Production.Count == 0) plan.Low ??= plan.reviewBeforeTrade;

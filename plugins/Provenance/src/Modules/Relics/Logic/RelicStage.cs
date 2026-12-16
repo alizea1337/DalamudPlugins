@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Catalog;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Relics.Logic;
 
@@ -16,7 +17,11 @@ internal readonly record struct RelicRating(int Low, int Mid, int High, int Rewa
         Low > 0 && rating >= Low ? RewardLow : 0;
 }
 
-internal sealed record RelicPurchase(uint Item, uint Shop, uint Currency, int Cost, uint RequiredQuest);
+internal sealed record RelicPurchase(uint Item, uint Shop, uint Currency, int Cost, uint RequiredQuest)
+{
+    public string Instruction(string item, string vendor, string currency) =>
+        L($"Buy {item} from {vendor} yourself. The listed price is {Cost:N0} {currency}.");
+}
 
 internal sealed record RelicRecipe(uint Id, bool Expert, IReadOnlyList<Ingredient> Ingredients, RelicPurchase SelectMaterial);
 

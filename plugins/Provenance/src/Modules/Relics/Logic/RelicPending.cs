@@ -3,7 +3,7 @@ using System.Linq;
 
 namespace Provenance.Modules.Relics.Logic;
 
-public enum RelicDecision { Accept, Convert, Deliver, UpdateGearset }
+public enum RelicDecision { Accept, Convert, Deliver, UpdateGearset, OpenCoffer }
 internal enum Receipt { Wait, Pause, Confirmed }
 
 /// <summary>Saved *before* a click. Even an unchanged inventory on restart does not prove a click was lost.</summary>
@@ -46,11 +46,14 @@ public sealed class RelicPending
         => stock.Slots.Where(s => s.Place == RelicPlace.Bag && s.Item == item && s.Rating.HasValue)
             .GroupBy(s => s.Rating!.Value).ToDictionary(g => g.Key, g => g.Sum(s => s.Count));
 
-    internal Receipt Check(RelicStage stage, RelicStock stock, uint job, uint? acceptedAs, bool resume = false)
+    internal Receipt Check(RelicStage stage, RelicStock stock, uint job, uint? acceptedAs, bool resume = false, uint coffer = 0)
     {
         if (acceptedAs != null && acceptedAs != job) return Receipt.Pause;
         var confirmed = stock.Loaded && Decision switch
         {
+            RelicDecision.OpenCoffer => stage.Number == 1 && coffer != 0 && Outgoing == coffer && Incoming == stage.Previous
+                && Before == 1 && BeforeIncoming == 0 && stock.Count(Outgoing) == 0
+                && stock.Unique(Incoming) is { Count: 1, Hq: false, Rating: null } tool && tool.Job == job,
             RelicDecision.Accept => Incoming == stage.Quest && acceptedAs == job,
             RelicDecision.Convert => acceptedAs == job && Converted(stage, stock),
             RelicDecision.Deliver => Outgoing == stage.Previous && Incoming == stage.Tool && Before == 1 && BeforeIncoming == 0

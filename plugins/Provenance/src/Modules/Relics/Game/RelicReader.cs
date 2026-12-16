@@ -72,7 +72,7 @@ internal static unsafe class RelicReader
             if (status.Next == null) { classes.Add(job, status); continue; }
             var problem = GameState.JobLevel(job) < 90 ? L("Reach level 90 on this class first.")
                 : GameState.CurrentJob != job && GameState.BestGearset(job) < 0 ? L("Save a gearset for this class or switch to it first.") : null;
-            classes.Add(job, status with { Plan = RelicPlan.From(job, status.Next.Stage, stock, run, produce), ClassProblem = problem });
+            classes.Add(job, status.WithPlan(job, stock, catalogue.Coffer, run, produce) with { ClassProblem = problem });
         }
         return snapshot with { Classes = classes };
     }

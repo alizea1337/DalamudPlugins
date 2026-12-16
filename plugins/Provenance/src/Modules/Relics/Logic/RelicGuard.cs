@@ -5,7 +5,7 @@ namespace Provenance.Modules.Relics.Logic;
 
 internal enum RelicPhase
 {
-    Check, ChangeClass, Produce, Travel, Accept, LeaveQuest, Shop, Row, Trade, Payment, CloseShop,
+    Check, ChangeClass, Coffer, Produce, Travel, Accept, LeaveQuest, Shop, Row, Trade, Payment, CloseShop,
     WearSpare, Deliver, Verify, EquipSet, EquipTool, UpdateSet, Quality,
 }
 

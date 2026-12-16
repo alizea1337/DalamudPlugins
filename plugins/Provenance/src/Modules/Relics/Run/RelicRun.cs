@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
@@ -53,7 +54,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         foreach (var (job, status) in snapshot.Classes)
         {
             if (State is { } saved && saved.Job == job && status.Next?.Stage is { } next && next.Quest == saved.Quest)
-                classes[job] = CheckProduction(status with { Plan = RelicPlan.From(job, next, stock, saved, CanProduce) }, saved.GilSpent);
+                classes[job] = CheckProduction(status.WithPlan(job, stock, data.Coffer, saved, CanProduce), saved.GilSpent);
             else classes[job] = CheckProduction(status, 0);
         }
         return snapshot with { Classes = classes, LastFinished = core.Config.Relics.LastFinished.GetValueOrDefault(Character) };
@@ -68,21 +69,23 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         Status = State?.Stopped;
     }
 
-    public void Start(uint job, uint previous, uint tool, bool updateGearset)
+    public void Start(uint job, RelicStatus consent)
     {
         if (Active || State != null || !core.Config.Relics.AllowExchange || !core.Config.Relics.Classes.Contains(job)) return;
         if (Character == 0 || Who != Character || core.Plans.Catalog?.FindPart<RelicCatalogue>() is not { } data) return;
         var snapshot = Progress(data, out var stock);
         if (Blocker(snapshot?.Classes.GetValueOrDefault(job)) is { } why) { Status = why; return; }
-        if (snapshot?.FirstReady != job || snapshot.Classes[job].Next?.Stage is not { } chosen
-            || chosen.Previous != previous || chosen.Tool != tool || snapshot.Classes[job].Plan?.UpdatesGearset != updateGearset)
+        if (snapshot?.FirstReady != job || !snapshot.Classes[job].MatchesConsent(consent))
         {
             Status = L("Your class, tools or stock changed. Check the next upgrade again.");
             return;
         }
+        var chosen = consent.Next!.Stage;
         var state = new RelicRunState
         {
-            Job = job, Previous = previous, Tool = tool, Quest = chosen.Quest, GearsetConsent = updateGearset,
+            Job = job, Previous = chosen.Previous, Tool = chosen.Tool, Quest = chosen.Quest,
+            GearsetConsent = consent.Plan!.UpdatesGearset, Coffer = consent.Plan.Coffer,
+            ApprovedVendorItems = consent.VendorItems.ToHashSet(),
         };
         state.CaptureGearsets(stock);
         core.Config.RelicRuns.Add(Character, state);
@@ -295,6 +298,11 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             Stop(L("Switch back to the chosen class before continuing."));
             return;
         }
+        if (phase == Phase.Coffer)
+        {
+            if (Confirm(stock, accepted)) Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
+            return;
+        }
         if (AwaitingDelivery || phase == Phase.Verify) { Verify(stock, accepted); return; }
         if (phase == Phase.Payment)
         {
@@ -315,12 +323,24 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         }
 
         var status = snapshot.Classes[run.Job];
+        if (status.QuestBlocker is RelicReason.StoryQuest story)
+        {
+            var (name, giver) = catalogue.Quests[story.Quest];
+            Stop(story.Instruction(name, giver));
+            return;
+        }
+        if (status.QuestBlocker is RelicReason.StageQuest conflict)
+        {
+            var (name, giver) = catalogue.Quests[conflict.Quest];
+            Stop(conflict.Instruction(name, giver, JobNames.Of));
+            return;
+        }
         var review = phase == Phase.Check && status.Next?.Stage == stage && run.SeenLow != null
             ? run.ObserveCopies(stock, stage, resuming: resuming && CanProduce) : null;
         if (review != null)
         {
             core.Config.Save();
-            status = status with { Plan = RelicPlan.From(run.Job, stage, stock, run, CanProduce) };
+            status = status.WithPlan(run.Job, stock, catalogue.Coffer, run, CanProduce);
         }
         if (status.ClassProblem == null && status.Next?.Stage == stage && status.Plan?.Unpaid is { } unpaid)
         {
@@ -334,6 +354,11 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         {
             Stop(status.ClassProblem ?? status.Plan?.Problem ?? status.ProductionProblems.FirstOrDefault()
                 ?? L("Your class, tools or stock changed. Check the next upgrade again."));
+            return;
+        }
+        if (!run.Approves(status))
+        {
+            Stop(L("The stage now needs a different vendor purchase. Bring the missing items or choose Forget, then Start to review the purchases."));
             return;
         }
         if (!Reserve(plan)) { Stop(L("The components couldn’t be reserved. Check your bags.")); return; }
@@ -404,6 +429,22 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             core.Config.Save();
         }
         if (run.Gearset >= 0 && GameState.CurrentGearset != run.Gearset) { Stop(); return; }
+        if (plan.Coffer != 0)
+        {
+            if (GameState.ItemUseBlocker() != ItemBusy.None || !GameState.CanUse(ActionType.Item, plan.Coffer)) return;
+            if (!Allow("coffer")) return;
+            if (!run.OpenCoffer(status, GameState.CurrentJob, core.Config.Relics.AllowExchange, core.Config.Save,
+                item => GameState.UseItem(item, hq: false)))
+            {
+                Stop(L("Check your class and bags. To approve another attempt to open the coffer, choose Forget, then Start."));
+                return;
+            }
+            Fired("coffer");
+            Enter(Phase.Coffer, L("Checking the coffer and starting tool…"), 10000);
+            return;
+        }
+        // A player may have obtained the tool while the run was stopped.
+        if (run.Coffer != 0) { run.Coffer = 0; core.Config.Save(); }
         if (accepted == null) Go(Phase.Accept);
         else if (status.ProductionPlan is { } preview)
         {
@@ -463,7 +504,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     private bool Confirm(RelicStock stock, uint? accepted, bool restarting = false)
     {
         var pending = run.Pending!;
-        var result = pending.Check(stage, stock, run.Job, accepted, restarting);
+        var result = pending.Check(stage, stock, run.Job, accepted, restarting, catalogue.Coffer);
         if (result == Receipt.Pause) Stop(L("The last action is unconfirmed. Check your journal and bags. Provenance won’t repeat it."));
         if (result != Receipt.Confirmed) return false;
         if (pending.Decision == RelicDecision.Convert) run.Converted++;

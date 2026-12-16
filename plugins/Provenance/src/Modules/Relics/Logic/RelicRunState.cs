@@ -16,6 +16,7 @@ public sealed class RelicRunState
     public uint Quest { get; set; }
     public uint Previous { get; set; }
     public uint Tool { get; set; }
+    public uint Coffer { get; set; }
     public int Gearset { get; set; } = -1;
     public uint GearsetTool { get; set; }
     public Dictionary<int, uint>? GearsetHands { get; set; }
@@ -34,7 +35,11 @@ public sealed class RelicRunState
     // A worker never resumes in place. A fresh pass rebuilds these from its own plan.
     internal Dictionary<uint, int> Materials { get; } = new();
     public long GilSpent { get; set; }
+    public HashSet<uint> ApprovedVendorItems { get; set; } = [];
     public Dictionary<uint, Dictionary<int, int>>? SeenLow { get; set; }
+
+    // Amounts can change between passes within the live gil allowance. A new item needs fresh consent.
+    internal bool Approves(RelicStatus status) => ApprovedVendorItems.IsSupersetOf(status.VendorItems);
 
     // The shopper's ledger starts afresh each pass and refunds a declined confirmation.
     private long gilBeforePass;
@@ -163,6 +168,21 @@ public sealed class RelicRunState
     internal bool Updated(RelicStock stock) => GearsetHands != null
         && !stock.Gearsets.Any(set => set.Tool == Previous)
         && GearsetHands.Keys.All(index => stock.Gearsets.Contains(new RelicGearset(index, Job, Tool)));
+
+    internal bool OpenCoffer(RelicStatus status, uint currentJob, bool enabled, Action save, Func<uint, bool> use)
+    {
+        if (!enabled || Job != currentJob || Delivered || Pending != null || Coffer == 0 || !status.CanStart
+            || status.Plan?.Coffer != Coffer || status.Next?.Stage is not { Number: 1 } stage
+            || stage.Quest != Quest || stage.Previous != Previous || stage.Tool != Tool) return false;
+
+        // The plan proved one free bag coffer and no predecessor. Spend consent before the one item use.
+        var pending = new RelicPending
+        {
+            Decision = RelicDecision.OpenCoffer, Outgoing = Coffer, Incoming = Previous, Before = 1, BeforeIncoming = 0,
+        };
+        Coffer = 0;
+        return Press(pending, "coffer", save, () => use(pending.Outgoing));
+    }
 
     // False means no input was sent. A throw leaves the decision pending, as does an earlier fired button.
     internal bool Press(RelicPending decision, string button, Action save, Func<bool> press)

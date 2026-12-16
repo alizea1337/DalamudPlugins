@@ -21,7 +21,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
 {
     private static readonly uint[] Jobs = [.. ClassJobs.Crafters, .. ClassJobs.Gatherers];
     private RelicSettings Settings => Config.Relics;
-    private (ulong Character, uint Job, RelicStage Stage, string Text, bool UpdateGearset)? consent;
+    private (ulong Character, uint Job, RelicStatus Status, string Text)? consent;
     private int retries = 2;
     private long forgetUntil;
     private GameCatalog? drawn;
@@ -161,7 +161,8 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             foreach (var (id, takenBy) in snapshot.AcceptedUpgrades)
             {
                 // A matching stage already reports the journal entry under its class below.
-                if (snapshot.Classes.Values.Any(status => status.Next?.Stage.Quest == id)) continue;
+                if (snapshot.Classes.Values.Any(status => status.Next?.Stage.Quest == id
+                    || status.Missing.Any(reason => reason is RelicReason.StageQuest stage && stage.Quest == id))) continue;
                 var name = relics.Quests[id].Name;
                 Line(FontAwesomeIcon.Scroll, Palette.TextMuted, takenBy is >= 8 and <= 18
                     ? L($"You took \"{name}\" as {SettingRows.JobName(takenBy)}.")
@@ -187,7 +188,8 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                     if (status.ReadyToHandIn)
                         Line(FontAwesomeIcon.CheckCircle, Palette.Good, L($"You have the tool and components to give to {giver}."));
                 }
-                foreach (var reason in status.Missing) DrawReason(reason, catalog, relics);
+                var automatic = Settings.AllowExchange && status.CanStart;
+                foreach (var reason in status.Steps(job, module.Run.State)) DrawReason(reason, catalog, relics, job, automatic);
                 if (!Settings.AllowExchange || status.Next == null) continue;
                 var problem = status.ClassProblem ?? status.Plan?.Problem;
                 if (problem != null) Line(FontAwesomeIcon.Lock, Palette.Warn, problem);
@@ -202,9 +204,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                     Line(FontAwesomeIcon.QuestionCircle, Palette.Warn, L($"{catalog.ItemName(low.Item)} has a collectability of {low.Rating}. The best reward needs {low.Wanted}."));
                 if (Ui.Button(L("Start"), Ui.Kind.Primary, FontAwesomeIcon.Play, enabled: why == null, tooltip: why, id: $"##relic{job}"))
                 {
-                    var pair = status.Next.Stage;
-                    var text = RelicExchange.Consent(catalog.ItemName(pair.Previous), catalog.ItemName(pair.Tool));
-                    consent = (module.Run.Character, job, pair, text, update);
+                    consent = (module.Run.Character, job, status, status.Consent(SettingRows.JobName(job), catalog.ItemName));
                 }
             }
             Ui.EndCard();
@@ -225,6 +225,8 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             Ui.Wrapped(L($"Collectables exchanged so far: {state.Converted}"));
             if (state.ProductionPasses.Count > 0 || state.GilSpent > 0) Ui.Wrapped(L($"Gil spent on this stage so far: {state.GilSpent:N0}"));
             if (state.Delivered) Ui.Wrapped(L("The tool exchange is confirmed."), Palette.Text);
+            else if (!run.Active && state.Pending?.Decision == RelicDecision.OpenCoffer)
+                Ui.Wrapped(L("Check that the coffer is gone and you have the starting tool. Continue checks both without opening another coffer."), Palette.Text);
             else if (state.Pending != null && !run.Active)
                 Ui.Wrapped(L("The last action is unconfirmed. Check your journal and bags. Provenance won’t repeat it."), Palette.Text);
         }
@@ -295,13 +297,13 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 var limit = RelicRunState.Allowance(Settings.MaxGilPerRun, Config.Security.MaxGilPerRun);
                 Ui.Wrapped(L($"Provenance can make missing items and spend up to {limit:N0} gil at vendors."), Palette.Text);
             }
-            if (ask.UpdateGearset) Ui.Wrapped(RelicExchange.GearsetNotice(SettingRows.JobName(ask.Job)), Palette.Text);
+            if (ask.Status.Plan!.UpdatesGearset) Ui.Wrapped(RelicExchange.GearsetNotice(SettingRows.JobName(ask.Job)), Palette.Text);
             if (Ui.Button(L("Cancel"), Ui.Kind.Ghost) || ImGui.IsKeyPressed(ImGuiKey.Escape)) consent = null;
             else if (Ui.Button(L("Exchange tools"), Ui.Kind.Primary))
             {
                 consent = null;
                 retries = 2;
-                module.Request(() => run.Start(ask.Job, ask.Stage.Previous, ask.Stage.Tool, ask.UpdateGearset));
+                module.Request(() => run.Start(ask.Job, ask.Status));
             }
         }
         else if (shown && low != null) DrawQuality(low);
@@ -357,7 +359,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         if (Ui.Button(L("Stop"), Ui.Kind.Ghost) || ImGui.IsKeyPressed(ImGuiKey.Escape)) module.Request(() => run.Stop());
     }
 
-    private static void DrawReason(RelicReason reason, GameCatalog catalog, RelicCatalogue relics)
+    private static void DrawReason(RelicReason reason, GameCatalog catalog, RelicCatalogue relics, uint job, bool automatic)
     {
         switch (reason)
         {
@@ -366,13 +368,16 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 break;
             case RelicReason.StoryQuest story:
                 var (name, giver) = relics.Quests[story.Quest];
-                Line(FontAwesomeIcon.Lock, Palette.Warn, story.Accepted ? L($"Finish \"{name}\" in your journal.") : L($"Complete \"{name}\" from {giver}."));
+                Line(FontAwesomeIcon.Lock, Palette.Warn, story.Instruction(name, giver));
                 break;
             case RelicReason.BaseTool tool:
                 var item = catalog.ItemName(tool.Item);
-                Line(FontAwesomeIcon.BoxOpen, Palette.Warn, tool.FromCoffer
-                    ? L($"Open {catalog.ItemName(relics.Coffer)} on this class for a free {item}.")
-                    : L($"You need {item}. {relics.QuinnanaName} sells extra starting tools for scrips (price unknown)."));
+                var offer = relics.Lines[job].Base;
+                Line(FontAwesomeIcon.BoxOpen, Palette.Warn, !tool.FromCoffer
+                    ? offer.Instruction(item, relics.QuinnanaName, catalog.ItemNamePlural(offer.Currency))
+                    : automatic
+                        ? RelicStatus.CofferNotice(catalog.ItemName(relics.Coffer), SettingRows.JobName(job), item)
+                        : L($"Open {catalog.ItemName(relics.Coffer)} on this class for a free {item}."));
                 break;
             case RelicReason.PreviousTool previous:
                 Line(FontAwesomeIcon.BoxOpen, Palette.Warn, L($"You need {catalog.ItemName(previous.Item)} for this upgrade."));
@@ -382,12 +387,9 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 break;
             case RelicReason.StageQuest stage:
                 var quest = relics.Quests[stage.Quest];
-                Line(FontAwesomeIcon.Scroll, Palette.Warn, stage.AcceptedAs switch
-                {
-                    null => L($"Take \"{quest.Name}\" from {quest.Giver} on this class."),
-                    < 8 or > 18 => L($"\"{quest.Name}\" is in your journal. Check which class took it."),
-                    { } job => L($"You took \"{quest.Name}\" as {SettingRows.JobName(job)}. Finish it on that class first."),
-                });
+                Line(FontAwesomeIcon.Scroll, Palette.Warn, automatic
+                    ? L($"Provenance will accept \"{quest.Name}\" on this class.")
+                    : stage.Instruction(quest.Name, quest.Giver, SettingRows.JobName));
                 break;
             case RelicReason.Component component:
                 var need = component.Need;
@@ -407,10 +409,9 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 break;
             case RelicReason.Scrips scrips:
                 var currency = catalog.ItemNamePlural(scrips.Currency);
-                if (scrips.SuppliesShort > 0)
-                    Line(FontAwesomeIcon.Coins, Palette.Warn, L($"You need about {scrips.SuppliesShort:N0} more {currency} for supplies."));
-                else if (scrips.BaseCost > 0)
-                    Line(FontAwesomeIcon.Coins, Palette.Warn, L("You have enough scrips for supplies. Check the price of the extra starting tool before buying."));
+                Line(FontAwesomeIcon.Coins, Palette.Warn, scrips.BaseCost > 0
+                    ? L($"Including the starting tool, you need about {scrips.Short:N0} more {currency}.")
+                    : L($"You need about {scrips.SuppliesShort:N0} more {currency} for supplies."));
                 break;
         }
     }
