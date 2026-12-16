@@ -37,7 +37,7 @@ internal static class LeveDoable
 }
 
 /// <summary>Why a band run ends: the class target reached, the allowances it may spend gone, or nothing left it can do.</summary>
-public enum BandStop { None, TargetReached, Budget, NothingDoable }
+public enum BandStop { None, TargetReached, Budget, NothingDoable, AllDone }
 
 /// <summary>The band run's next leve (null when it ends, <see cref="Stop"/> says why), and whether it is one already in the journal.</summary>
 internal readonly record struct LeveBandPick(LeveInfo? Leve, bool Adopted, BandStop Stop)
@@ -70,13 +70,14 @@ internal static class LeveBandRun
         foreach (var entry in journal.Where(j => j.Job == job && !Done(j.Id)))
         {
             if (!byId.TryGetValue(entry.Id, out var held)) continue;
-            if (!LeveDoable.InBand(held.Leve, band)) left.Add(new LeftLeve(entry, LeftReason.OtherBand));
-            else if (held.Leve.LargeScale && !largeScale) left.Add(new LeftLeve(entry, LeftReason.LargeScaleOff));
-            else if (held.Leve.Level > level) left.Add(new LeftLeve(entry, LeftReason.TooHigh));
-            else if (adopt == null && recipe(held.Leve) == RecipeState.Ready && ready(held.Leve)) adopt = held.Leve;
+            if (LeftFor(held.Leve, band, level, largeScale) is { } why) left.Add(new LeftLeve(entry, why));
+            else if (adopt == null && Adoptable(held.Leve, band, level, largeScale, recipe) && ready(held.Leve)) adopt = held.Leve;
         }
         if (adopt != null) return new(adopt, true, BandStop.None) { Left = left };
-        var doable = leves.Where(l => l.Leve.Job == job && !Done(l.Leve.Id) && InBandAndDoable(l)).Select(l => l.Leve).ToList();
+        var inBand = leves.Where(l => l.Leve.Job == job && InBandAndDoable(l)).ToList();
+        var doable = inBand.Where(l => !Done(l.Leve.Id)).Select(l => l.Leve).ToList();
+        // Every leve of the band this class can do was done in this run.
+        if (inBand.Count > 0 && doable.Count == 0) return new(null, false, BandStop.AllDone) { Left = left };
         var affordable = doable.Where(l => l.AllowanceCost <= spendable).ToList();
         foreach (var leve in LeveChoice.ByExperience(affordable))
             if (ready(leve)) return new(leve, false, BandStop.None) { Left = left };
@@ -84,4 +85,18 @@ internal static class LeveBandRun
 
         bool InBandAndDoable(LeveListing l) => LeveDoable.InBand(l.Leve, band) && LeveDoable.Of(l, level, counter, recipe, largeScale) == LeveDoability.Doable;
     }
+
+    /// <summary>
+    /// Why a journal leve of the class isn't taken over by the band run (null: it may be): another band, large-scale while
+    /// those are switched off, above the class's level.
+    /// </summary>
+    public static LeftReason? LeftFor(LeveInfo leve, int band, int level, bool largeScale)
+        => !LeveDoable.InBand(leve, band) ? LeftReason.OtherBand
+            : leve.LargeScale && !largeScale ? LeftReason.LargeScaleOff
+            : leve.Level > level ? LeftReason.TooHigh
+            : null;
+
+    /// <summary>A journal leve the band run takes over (the counter doesn't matter once it's accepted; the recipe does).</summary>
+    public static bool Adoptable(LeveInfo leve, int band, int level, bool largeScale, Func<LeveInfo, RecipeState> recipe)
+        => LeftFor(leve, band, level, largeScale) == null && recipe(leve) == RecipeState.Ready;
 }

@@ -161,4 +161,50 @@ public sealed class LeveBandRunTests
         Assert.Null(state.GilLeft(0));              // no limit set
         Assert.Equal(0, new LeveRunState { GilSpent = 6_000 }.GilLeft(5_000));
     }
+
+    [Fact]
+    public void A_pass_cut_short_by_a_logout_still_counts_its_gil_once_on_Continue()
+    {
+        var state = new LeveRunState();
+        state.BeginGilPass(10_000);
+        Assert.True(state.GilPassOpen);
+        // The plugin unloads mid-pass; the saved state still has the pass open. Continue (or Stop) settles it once.
+        state.EndGilPass(8_500);
+        state.EndGilPass(1_000);
+        Assert.Equal(1_500, state.GilSpent);
+        Assert.False(state.GilPassOpen);
+    }
+
+    [Fact]
+    public void A_purchase_mid_pass_is_counted_at_once_and_not_again_at_the_end()
+    {
+        var state = new LeveRunState();
+        state.BeginGilPass(10_000);
+        state.GilCheckpoint(9_000);   // a purchase went through
+        Assert.Equal(1_000, state.GilSpent);
+        state.EndGilPass(8_000);
+        Assert.Equal(2_000, state.GilSpent);
+    }
+
+    [Theory]
+    [InlineData(5_000, 1_000, 4_000)]
+    [InlineData(5_000, 6_000, 0)]
+    public void The_production_cap_is_what_the_run_may_still_spend(int limit, long spent, long left)
+        => Assert.Equal(left, new LeveRunState { GilSpent = spent }.GilLeft(limit));
+
+    [Fact]
+    public void Every_doable_leve_of_the_band_done_in_this_run_ends_it_with_that_reason()
+    {
+        var pick = Pick([At(Leve(2, 52)), At(Leve(3, 50))], finished: new HashSet<uint> { 2, 3 });
+        Assert.Equal(BandStop.AllDone, pick.Stop);
+    }
+
+    [Theory]
+    [InlineData(50, 1, true, true)]
+    [InlineData(45, 1, true, false)]   // other band
+    [InlineData(50, 10, false, false)] // large-scale, switched off
+    [InlineData(50, 10, true, true)]
+    [InlineData(58, 1, true, false)]   // above the level (55)
+    public void A_journal_leve_is_taken_over_by_the_band_run_only_under_the_same_rule(int level, int cost, bool largeScale, bool adoptable)
+        => Assert.Equal(adoptable, LeveBandRun.Adoptable(Leve(4, level, cost: cost), band: 50, level: 55, largeScale, _ => RecipeState.Ready));
 }

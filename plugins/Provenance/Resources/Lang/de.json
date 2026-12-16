@@ -5413,7 +5413,6 @@
  "A window didn't respond to Provenance's presses, so the run stopped. Check the game, then press Continue.": "Ein Fenster hat nicht auf Provenance reagiert, daher wurde der Lauf angehalten. Prüfe das Spiel und drücke dann Fortsetzen.",
  "Your journal or bags didn't load in time. Press Continue to try again.": "Dein Freibriefbuch oder Inventar wurde nicht rechtzeitig geladen. Drücke Fortsetzen, um es erneut zu versuchen.",
  "The class change didn't happen in time.": "Der Klassenwechsel hat nicht rechtzeitig geklappt.",
- "Make a gearset for {0} first: the run changes to it before taking the leve.": "Lege zuerst ein Ausrüstungsset für {0} an: Der Lauf wechselt dorthin, bevor er den Freibrief annimmt.",
  "The class changed before the leve was accepted. Nothing was accepted.": "Die Klasse hat gewechselt, bevor der Freibrief angenommen wurde. Es wurde nichts angenommen.",
  "The counter window couldn't be pressed. Nothing was accepted.": "Das Fenster der Ausgabestelle ließ sich nicht bedienen. Es wurde nichts angenommen.",
  "The acceptance asks about a different leve, class or cost than expected, or the budget no longer covers it, so it was left for you. Nothing was confirmed.": "Die Annahme fragt nach einem anderen Freibrief, einer anderen Klasse oder anderen Kosten als erwartet, oder die Vollmachten reichen nicht mehr, daher bleibt sie dir überlassen. Es wurde nichts bestätigt.",
@@ -5496,5 +5495,8 @@
  "{0}: left in your journal, it isn't in this band.": "{0}: bleibt im Freibriefbuch, es gehört nicht zu diesem Stufenbereich.",
  "{0}: left in your journal, large-scale leves are switched off in the settings.": "{0}: bleibt im Freibriefbuch, Groß-Freibriefe sind in den Einstellungen ausgeschaltet.",
  "{0}: left in your journal, it is above your level.": "{0}: bleibt im Freibriefbuch, es liegt über deiner Stufe.",
- "{0}: left in your journal.": "{0}: bleibt im Freibriefbuch."
+ "{0}: left in your journal.": "{0}: bleibt im Freibriefbuch.",
+ "Every leve of this band is done for this run.": "Jeder Freibrief dieses Stufenbereichs ist für diesen Lauf erledigt.",
+ "Make a gearset for {0} first: the run changes to it for the leve.": "Lege zuerst ein Ausrüstungsset für {0} an: Der Lauf wechselt für den Freibrief dorthin.",
+ "Close the crafting log or gathering window, then press Unlock again.": "Schließe das Herstellungslogbuch oder das Sammelfenster und drücke dann erneut „Freischalten“."
 }

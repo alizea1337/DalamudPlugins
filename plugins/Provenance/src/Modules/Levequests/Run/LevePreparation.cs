@@ -54,7 +54,8 @@ internal sealed class LevePreparation
     private HashSet<uint> keep = [];
     private readonly HashSet<uint> protectedCollectables = [];
     private readonly Dictionary<Step, int> rounds = new();
-    private long startGil;
+    /// <summary>Gil the run may still spend (<see cref="LeveRunState.GilLeft"/>, counted up to now); null: no limit.</summary>
+    private Func<long?> runGilLeft = () => null;
     private bool stopping, hqForNormal;
 
     public LevePreparation(CoreContext core)
@@ -88,7 +89,8 @@ internal sealed class LevePreparation
         if (wanted.All(o => o.Hq)) return GameState.BagCount(id, true);
         return hqForNormal ? InBags(id) : GameState.BagCount(id, false) + (wanted.Any(o => o.Hq) ? GameState.BagCount(id, true) : 0);
     }
-    private long? GilLeft() => spending.Remaining(core.Config.Security.MaxGilPerRun, startGil - GameState.BagCount(1));
+    /// <summary>The cap for the shopper and the fisher: what the whole run may still spend (the run counts every purchase as it lands).</summary>
+    private long? GilLeft() => runGilLeft();
 
     // ------------------------------------------------------------------ plan (also the page's preview)
 
@@ -144,13 +146,13 @@ internal sealed class LevePreparation
 
     /// <param name="shortItems">What the leve is still short of (<see cref="DeliveryPlan.Missing"/>).</param>
     /// <param name="handInCopies">The copies of each leve item, by quality, the hand-in takes: production never uses them.</param>
-    /// <param name="gilSpentBefore">Gil the run spent in earlier passes, leves and sessions (<see cref="LeveRunState.GilSpent"/>): the limit counts it.</param>
+    /// <param name="gilLeft">What the run may still spend, read afresh each time (<see cref="LeveRunState.GilLeft"/>): null for no limit.</param>
     public void Begin(IReadOnlyList<ShortItem> shortItems, IReadOnlyDictionary<(uint Item, bool Hq), int> handInCopies, bool highQualityForNormal,
-        long gilSpentBefore)
+        Func<long?> gilLeft)
     {
-        // The limit is for the whole run: what it spent before counts as spent from this pass's start.
-        startGil = GameState.BagCount(1) + Math.Max(0, gilSpentBefore);
-        spending.Reset(core.Config.Security.MaxGilPerRun);
+        // The limit is for the whole run, through the run's own count (earlier passes, leves and sessions included).
+        runGilLeft = gilLeft;
+        spending.Reset();
         Cancel();
         order = shortItems;
         hqForNormal = highQualityForNormal;

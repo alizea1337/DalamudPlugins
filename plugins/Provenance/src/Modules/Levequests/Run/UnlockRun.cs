@@ -136,7 +136,13 @@ internal sealed unsafe class UnlockRun
                 : L($"{QuestName(quest)} is complete, which should open the counter too (not confirmed yet)."), false);
             return;
         }
-        if (now >= deadline) { End(L("The unlock took too long. Press Unlock to try again."), true); return; }
+        if (now >= deadline)
+        {
+            End(phase == Phase.SwitchJob && (GameState.Occupied || GameState.InCraftingStance)
+                ? L("Close the crafting log or gathering window, then press Unlock again.")
+                : L("The unlock took too long. Press Unlock to try again."), true);
+            return;
+        }
         if (GameState.InDuty) { End(L("You entered a duty, so the unlock stopped. Press Unlock again afterwards."), true); return; }
         if (Services.Objects.LocalPlayer is { IsDead: true }) { End(L("You were knocked out, so the unlock stopped."), true); return; }
         // The unlock never fights, in any phase: the player finishes the fight and starts it again.

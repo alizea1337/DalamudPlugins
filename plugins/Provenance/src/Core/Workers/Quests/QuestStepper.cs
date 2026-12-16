@@ -2097,12 +2097,6 @@ internal sealed unsafe class QuestStepper
     private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
     /// <summary>
-    /// The step is the player's: the stepper waits for Resume. Not in the middle of a fight, though: a run that waits
-    /// doesn't defend the character. In combat on a class that fights, the ask is held back until the fight is over
-    /// (<see cref="TickPending"/>, which also says how long at most), and only the defence goes on meanwhile.
-    /// </summary>
-    /// <param name="now">Ask at once, in combat or not (a cutscene to pause for; the ask that was held back).</param>
-    /// <summary>
     /// A step of a kind the run doesn't play (<see cref="StepOptions.Plays"/>): handed to the player at once, before
     /// anything moves or acts, even in combat (no defence either). Every path that starts a step comes through here.
     /// </summary>
@@ -2117,6 +2111,12 @@ internal sealed unsafe class QuestStepper
         return true;
     }
 
+    /// <summary>
+    /// The step is the player's: the stepper waits for Resume. Not in the middle of a fight, though: a run that waits
+    /// doesn't defend the character. In combat on a class that fights, the ask is held back until the fight is over
+    /// (<see cref="TickPending"/>, which also says how long at most), and only the defence goes on meanwhile.
+    /// </summary>
+    /// <param name="now">Ask at once, in combat or not (a cutscene to pause for; the ask that was held back).</param>
     private void AskUser(string why, bool now = false)
     {
         // Under a gate (StepOptions.Plays) the run never fights, not even in defence: the ask lands at once.

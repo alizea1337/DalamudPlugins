@@ -242,6 +242,7 @@ internal sealed unsafe class LeveRun : IActivity
     private static string BandEnd(BandStop why) => why switch
     {
         BandStop.TargetReached => L("The class has reached its target level from the Character page."),
+        BandStop.AllDone => L("Every leve of this band is done for this run."),
         BandStop.Budget => L("No allowances left above the ones you keep, or above this run's limit."),
         _ => L("No leve of this band can be done now (counter, level, recipes, or items Provenance can't make)."),
     };
@@ -253,6 +254,8 @@ internal sealed unsafe class LeveRun : IActivity
         if (State is not { } state) return L("No levequest run is waiting.");
         state.Stopped = false;
         state.StopReason = "";
+        // A pass a crash left open: what it spent counts now, once.
+        if (state.GilPassOpen) state.EndGilPass(GameState.BagCount(1));
         core.Config.Save();
         Note($"continue: leve {state.Leve}, pending {state.Pending}, sets {state.ConfirmedSets} of {state.ChosenSets}, spent {state.Spent}");
         Begin(Character);
@@ -510,18 +513,43 @@ internal sealed unsafe class LeveRun : IActivity
             // High quality may fill a normal slot: those copies are kept back from crafting too.
             if (!slot.HighQuality && HqForNormal) handIn[(slot.ItemId, true)] = handIn.GetValueOrDefault((slot.ItemId, true)) + slot.Count * sets;
         }
-        passGil = GameState.BagCount(1);
-        passRecorded = false;
+        bagsBy = default;
+        state.BeginGilPass(GameState.BagCount(1));
+        core.Config.Save();
         hqBefore = NormalSlotItems().ToDictionary(id => id, id => GameState.BagCount(id, true));
         Step($"production pass {pass}: {string.Join(", ", items.Select(i => $"{i.ItemId}{(i.Hq ? " HQ" : "")} x{i.Count}"))}");
         settleBy = default;
-        preparation.Begin(items, handIn, HqForNormal, state.GilSpent);
+        preparation.Begin(items, handIn, HqForNormal, GilLeft);
         Enter(Phase.Produce, ProduceLimit, L("Making the leve's items"));
     }
 
-    private long passGil;
-    private bool passRecorded;
     private Dictionary<uint, int> hqBefore = new();
+
+    /// <summary>What the run may still spend on materials, with every purchase so far counted and saved.</summary>
+    private long? GilLeft()
+    {
+        if (Mine is not { } state) return 0;
+        GilCheckpoint(state);
+        return state.GilLeft(core.Config.Security.MaxGilPerRun);
+    }
+
+    /// <summary>Counts and saves what the open pass spent so far (a logout or an unload can't lose it).</summary>
+    private void GilCheckpoint(LeveRunState state)
+    {
+        if (!state.GilPassOpen) return;
+        var before = state.GilSpent;
+        state.GilCheckpoint(GameState.BagCount(1));
+        if (state.GilSpent != before) core.Config.Save();
+    }
+
+    /// <summary>Ends the open pass's count (pass over, run stopped, or found open on Continue).</summary>
+    private void EndGilPass(LeveRunState state)
+    {
+        if (!state.GilPassOpen) return;
+        state.EndGilPass(GameState.BagCount(1));
+        core.Config.Save();
+        Note($"production: gil spent in this run {state.GilSpent}");
+    }
     private DateTime bagsBy;
 
     /// <summary>Items a normal slot of the leve asks for.</summary>
@@ -533,16 +561,12 @@ internal sealed unsafe class LeveRun : IActivity
         {
             preparation.Tick();
             Status = preparation.Status;
+            // Every purchase counts as it lands, saved.
+            if (Mine is { } buying) GilCheckpoint(buying);
             return;
         }
-        if (!passRecorded && Mine is { } spender)
-        {
-            // What the pass spent counts for the whole run, saved (Continue and a band run's next leve go on from it).
-            passRecorded = true;
-            spender.SpendGil(passGil, GameState.BagCount(1));
-            core.Config.Save();
-            Note($"production pass {pass}: gil spent in this run {spender.GilSpent}");
-        }
+        // What the pass spent counts for the whole run, saved (Continue and a band run's next leve go on from it).
+        if (Mine is { } spender) EndGilPass(spender);
         if (stopAfterAction is { } stop)
         {
             stopAfterAction = null;
@@ -594,7 +618,7 @@ internal sealed unsafe class LeveRun : IActivity
 
     // ------------------------------------------------------------------ class and counter
 
-    private static string MakeGearset(uint job) => L($"Make a gearset for {JobNames.Of(job)} first: the run changes to it before taking the leve.");
+    private static string MakeGearset(uint job) => L($"Make a gearset for {JobNames.Of(job)} first: the run changes to it for the leve.");
 
     private void ToSwitchJob()
     {
@@ -1195,6 +1219,7 @@ internal sealed unsafe class LeveRun : IActivity
         }
         if (Mine is { } state)
         {
+            EndGilPass(state);
             state.Stopped = true;
             state.StopReason = reason ?? L("Stopped.");
             core.Config.Save();
@@ -1207,6 +1232,7 @@ internal sealed unsafe class LeveRun : IActivity
     {
         travel.Cancel();
         stopAfterAction = null;
+        bagsBy = default;
         phase = Phase.Idle;
         picks.Clear();
         safeCopies.Clear();

@@ -67,6 +67,29 @@ public sealed class LeveRunState
     /// <summary>A production pass went from <paramref name="before"/> to <paramref name="after"/> gil: a drop counts, a gain never does.</summary>
     public void SpendGil(long before, long after) => GilSpent += Math.Max(0, before - after);
 
+    /// <summary>The gil when the open production pass last counted (-1: no pass open). Saved, so a logout mid-pass still counts.</summary>
+    public long GilPassFrom { get; set; } = -1;
+
+    public bool GilPassOpen => GilPassFrom >= 0;
+
+    /// <summary>A production pass starts with this much gil.</summary>
+    public void BeginGilPass(long gil) => GilPassFrom = gil;
+
+    /// <summary>Counts what the open pass spent so far (after a purchase): later counts start from here.</summary>
+    public void GilCheckpoint(long gil)
+    {
+        if (!GilPassOpen) return;
+        SpendGil(GilPassFrom, gil);
+        GilPassFrom = Math.Min(GilPassFrom, gil);
+    }
+
+    /// <summary>The open pass ended (or the run stopped, or Continue found it open): its spend counts once.</summary>
+    public void EndGilPass(long gil)
+    {
+        GilCheckpoint(gil);
+        GilPassFrom = -1;
+    }
+
     /// <summary>Gil the run may still spend under the limit (null: no limit set).</summary>
     public long? GilLeft(int limit) => limit <= 0 ? null : Math.Max(0, limit - GilSpent);
 
