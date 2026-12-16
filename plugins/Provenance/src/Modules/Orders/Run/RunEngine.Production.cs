@@ -286,10 +286,12 @@ internal sealed partial class RunEngine
             if (postDrop && run.Hunt.CheckDeadline(scene ? CalmInterruption.Unobserved : null)) { HoldHuntFailure(); return; }
             // Only asked once a stop is pending: it scans the object table.
             var defending = guard.Stopping && run.Active && run.Stage == RunStage.Hunt && run.Hunt.Defending;
+            var craftingBatch = batch && run.Active && run.Crafting;
+            var finalRepair = run.Active && run.Crafting && run.Crafter.FinalRepairPending;
             var decision = guard.Next(DateTime.UtcNow, scene, synthesis, fishing, postDrop, defending,
-                finalRepair: run.Active && run.Crafting && run.Crafter.FinalRepairPending,
+                finalRepair: finalRepair,
                 craftReleased: run.Crafter.IsPaused || run.Crafter.Finished,
-                closingBatchLog: batch && run.Active && run.Crafting && run.Crafter.LogClosePending);
+                closingBatchLog: craftingBatch && run.Crafter.LogClosePending);
             if (decision == ProductionAction.FinishHunt)
             {
                 run.Hunt.RequestPause();
@@ -328,7 +330,7 @@ internal sealed partial class RunEngine
                     Failure = synthesis ? L("Could not confirm the end of synthesis. Check your materials.")
                         : fishing ? L("Could not confirm that the fishing gear was put away. Check the rod before continuing.")
                         : L("The game stayed busy while preparing this recipe.");
-                    NeedsReview = RecipeProductionGuard.ReviewTimeout(synthesis, fishing, batch && run.Active && run.Crafting, run.Crafter.CraftsDone);
+                    NeedsReview = RecipeProductionGuard.ReviewTimeout(synthesis, fishing, craftingBatch, finalRepair);
                     DebugLog.Write("crafter", $"recipe production stopped ({decision}, synthesis {synthesis}, fishing {fishing})");
                     Cancel();
                     return;

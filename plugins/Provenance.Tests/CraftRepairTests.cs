@@ -8,6 +8,28 @@ public sealed class CraftRepairTests
 {
     private static readonly DateTime Start = new(2026, 12, 12, 16, 0, 0, DateTimeKind.Utc);
 
+    [Fact]
+    public void Skipping_an_unavailable_recipe_keeps_an_outstanding_close_but_never_creates_one()
+    {
+        static bool Skip(bool pending) => CraftRepair.AwaitingLogClose(CraftLogTransition.Skip, pending);
+        Assert.True(Skip(Skip(true)));
+        Assert.False(Skip(false));
+    }
+
+    [Fact]
+    public void The_materia_check_after_archiving_keeps_the_log_pending_only_until_stance_is_released()
+    {
+        var archive = CraftRepair.AwaitingLogClose(CraftLogTransition.Archive, false);
+        var beforeClose = CraftRepair.AwaitingLogClose(CraftLogTransition.CheckMateria, archive);
+        Assert.True(beforeClose);
+        var leaving = CraftRepair.AwaitingLogClose(CraftLogTransition.LeaveStance, beforeClose);
+        Assert.True(leaving);
+        Assert.True(CraftRepair.AwaitingLogClose(CraftLogTransition.Fail, leaving));
+        var afterClose = CraftRepair.AwaitingLogClose(CraftLogTransition.Other, leaving);
+        Assert.False(afterClose);
+        Assert.False(CraftRepair.AwaitingLogClose(CraftLogTransition.CheckMateria, afterClose));
+    }
+
     [Theory]
     [InlineData(true, false, false, false)] // The button was clicked but the window has not opened yet.
     [InlineData(false, true, false, false)] // Between synthesis actions.

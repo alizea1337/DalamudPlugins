@@ -156,9 +156,19 @@ public sealed class RecipeProductionGuardTests
         var guard = new RecipeProductionGuard();
         Assert.Equal(ProductionAction.Wait, guard.Next(Start, true, false, false, finalRepair: true));
         Assert.Equal(ProductionAction.SceneTimedOut, guard.Next(Start.AddSeconds(30), true, false, false, finalRepair: true));
-        Assert.True(RecipeProductionGuard.ReviewTimeout(synthesis: false, fishing: false, craftingBatch: true, craftsDone: 1));
-        Assert.False(RecipeProductionGuard.ReviewTimeout(synthesis: false, fishing: false, craftingBatch: false, craftsDone: 1));
-        Assert.False(RecipeProductionGuard.ReviewTimeout(synthesis: false, fishing: false, craftingBatch: true, craftsDone: 0));
+        Assert.True(RecipeProductionGuard.ReviewTimeout(synthesis: false, fishing: false, craftingBatch: true, finalRepair: true));
+        Assert.False(RecipeProductionGuard.ReviewTimeout(synthesis: false, fishing: false, craftingBatch: false, finalRepair: true));
+        Assert.False(RecipeProductionGuard.ReviewTimeout(synthesis: false, fishing: false, craftingBatch: true, finalRepair: false));
+    }
+
+    [Fact]
+    public void A_busy_scene_after_successful_close_does_not_hold_setup_for_the_next_job()
+    {
+        var guard = new RecipeProductionGuard();
+        Assert.Equal(ProductionAction.Run, guard.Next(Start, false, false, false, closingBatchLog: true));
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start.AddSeconds(1), true, false, false));
+        Assert.Equal(ProductionAction.SceneTimedOut, guard.Next(Start.AddSeconds(31), true, false, false));
+        Assert.False(RecipeProductionGuard.ReviewTimeout(synthesis: false, fishing: false, craftingBatch: true, finalRepair: false));
     }
 
     [Fact]

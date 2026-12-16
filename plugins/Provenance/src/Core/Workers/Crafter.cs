@@ -327,6 +327,7 @@ internal sealed unsafe class Crafter
         Current = null;
         Failure = null;
         ResultNeedsReview = false;
+        LogClosePending = false;
         pauseRequested = false;
         leaveStanceOnPause = false;
         // Nothing of an earlier list carries over: a rotation still being worked out, the one in use, its quality.
@@ -2472,7 +2473,15 @@ internal sealed unsafe class Crafter
             SummariseReplans();
             DropReplanner(next == Step.Finished ? "all crafts done" : "crafting stopped");
         }
-        if (next != Step.Failed) LogClosePending = next == Step.LeaveStance;
+        LogClosePending = CraftRepair.AwaitingLogClose((step, next) switch
+        {
+            (_, Step.Failed) => CraftLogTransition.Fail,
+            (_, Step.LeaveStance) => CraftLogTransition.LeaveStance,
+            (_, Step.NextRecipe) when FinalRepairPending => CraftLogTransition.Archive,
+            (Step.NextRecipe, Step.NextRecipe) => CraftLogTransition.Skip,
+            (Step.NextRecipe, Step.Materia) => CraftLogTransition.CheckMateria,
+            _ => CraftLogTransition.Other
+        }, LogClosePending);
         step = next;
         repairGuard = null;
         preparation = null;

@@ -23,9 +23,9 @@ internal sealed class RecipeProductionGuard
     public bool CraftNeedsReview(bool resultNeedsReview, bool failed, bool closingBatchLog = false)
         => resultNeedsReview || failed && (CraftHandoffRequested || closingBatchLog);
 
-    public static bool ReviewTimeout(bool synthesis, bool fishing, bool craftingBatch, int craftsDone)
-        // A busy scene can interrupt cleanup between the confirmed result and the first attempt to close the log.
-        => synthesis || fishing || craftingBatch && craftsDone > 0;
+    // The final result still belongs to this recipe until it is archived. Earlier recipes do not block retries.
+    public static bool ReviewTimeout(bool synthesis, bool fishing, bool craftingBatch, bool finalRepair)
+        => synthesis || fishing || craftingBatch && finalRepair;
 
     public void RequestStop(DateTime now, bool resumeAfterHunt = false, bool closeCraftingLog = false, bool gathering = false)
     {

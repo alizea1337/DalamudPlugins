@@ -4,6 +4,7 @@ namespace Provenance.Core.Logic.Crafting;
 
 internal enum RepairStep { Ready, Repair, NextRecipe, Warn, Fail, Wait, ArchiveAndPause }
 internal enum CraftHandoff { Continue, FinishRecipe, Pause }
+internal enum CraftLogTransition { Other, Archive, Skip, CheckMateria, LeaveStance, Fail }
 internal enum RepairReadiness { Ready, Wait, TimedOut }
 
 internal sealed class CraftRepair
@@ -29,6 +30,14 @@ internal sealed class CraftRepair
     // is archived. With no current job (null total), a pending pause can take effect.
     public static CraftHandoff Handoff(int done, int? total, bool pauseRequested)
         => done >= total ? CraftHandoff.FinishRecipe : pauseRequested ? CraftHandoff.Pause : CraftHandoff.Continue;
+
+    // Archiving, skipping unavailable recipes and checking materia may span several frames before the log closes.
+    public static bool AwaitingLogClose(CraftLogTransition change, bool pending) => change switch
+    {
+        CraftLogTransition.Archive or CraftLogTransition.LeaveStance => true,
+        CraftLogTransition.Skip or CraftLogTransition.CheckMateria or CraftLogTransition.Fail => pending,
+        _ => false
+    };
 
     public static bool KeepHandover(bool requested, bool stopping, bool finishing)
         => requested && !(stopping && finishing);
