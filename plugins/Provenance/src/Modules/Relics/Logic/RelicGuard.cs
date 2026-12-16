@@ -88,6 +88,10 @@ internal sealed class RelicGuard
     public static RelicPhase AfterChoice(bool shopOpen) => shopOpen ? RelicPhase.Shop : RelicPhase.Check;
     public static int SectionAttempts(RelicSeries series) => series == RelicSeries.Splendorous ? 2 : 1;
 
+    // Let the exit handler decide whether to close a vendor menu or leave it to the player.
+    public static IReadOnlyList<string> ExitMenus { get; } = ["SelectString", "SelectIconString"];
+    public static string[] ExitWindows(string shop) => [shop, "Talk", .. ExitMenus];
+
     public bool Expired(long now) => now >= deadline;
     public void FinishAction(long now) => deadline = System.Math.Min(deadline, now + 120000);
     public bool Waiting(long now) => now < next;

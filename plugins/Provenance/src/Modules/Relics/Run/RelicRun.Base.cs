@@ -200,15 +200,17 @@ internal sealed partial class RelicRun
         };
         if (Interact.IsOpen(name))
         {
+            if (phase == Phase.CloseShop) return; // The collectables shop was already asked to close.
             if (!RelicWindows.WithActor(actor) || Interact.VisibleWindow(name) != parent) { Refuse(name); return; }
             if (guard.CanPress("closeBase", Environment.TickCount64)) { Interact.Close(name); Fired("closeBase"); }
             return;
         }
         if (Interact.IsOpen("Talk")) { Talk(); return; }
-        foreach (var menu in new[] { "SelectString", "SelectIconString" })
+        var exit = run.CounterExit(phase);
+        foreach (var menu in RelicGuard.ExitMenus)
         {
             if (!Interact.IsOpen(menu)) continue;
-            if (!run.CanCloseMenu || !RelicWindows.WithActor(actor)) { Refuse(menu); return; }
+            if (!exit.CloseMenu || !RelicWindows.WithActor(actor)) { Refuse(menu); return; }
             if (guard.CanPress("closeMenu", Environment.TickCount64)) { Interact.Close(menu); Fired("closeMenu"); }
             return;
         }
@@ -216,7 +218,7 @@ internal sealed partial class RelicRun
         gilShop = 0;
         baseTicket = null;
         if (run.Delivered) { BeginGearset(); return; }
-        if (run.AwaitReceiptOnExit) { Stop(CheckingPurchase); return; }
+        if (exit.AwaitReceipt) { Stop(CheckingPurchase); return; }
         Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
     }
 }

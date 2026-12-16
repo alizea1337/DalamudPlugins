@@ -77,7 +77,7 @@ internal sealed partial class RelicCatalogue
             if (!counters.Any(c => c.Shop == shop && c.Npc == track.Vendor))
                 throw new InvalidDataException(L($"Couldn’t verify the vendor for shop {shop}."));
         RelicQuestRow? QuestRow(uint id) => quests.GetRowOrDefault(id) is { } q
-            ? new(id, q.PreviousQuest.Select(p => p.RowId).Where(p => p != 0).ToArray(), q.IsRepeatable,
+            ? new(id, q.PreviousQuest.Select(p => p.RowId).ToArray(), q.IsRepeatable,
                 q.ItemRewardType, q.Reward[0].RowId, q.TargetEnd.RowId) : null;
         var story = Story(track, QuestRow);
         Coffer = story.Coffer;
@@ -140,12 +140,11 @@ internal sealed partial class RelicCatalogue
             // Reward[0] is a QuestClassJobReward group for reward type 6, not an Item row.
             foreach (var row in rewards.GetRow(quest.Reward))
             {
-                var costs = new List<RelicCostRow>();
+                var costs = new RelicCostRow[row.RequiredItem.Count - 1];
                 for (var i = 1; i < row.RequiredItem.Count; ++i)
-                    if (row.RequiredItem[i].RowId != 0 || row.RequiredAmount[i] != 0)
-                        costs.Add(new(row.RequiredItem[i].RowId, row.RequiredAmount[i]));
+                    costs[i - 1] = new(row.RequiredItem[i].RowId, row.RequiredAmount[i]);
                 var reward = new RelicRewardRow(row.ClassJobCategory.RowId, Tool(items.GetRow(row.RequiredItem[0].RowId)),
-                    Tool(items.GetRow(row.RewardItem[0].RowId)), costs.ToArray(), row.RequiredAmount[0], row.RewardAmount[0]);
+                    Tool(items.GetRow(row.RewardItem[0].RowId)), costs, row.RequiredAmount[0], row.RewardAmount[0]);
                 var line = Line(reward.Category);
                 line.Add(parser.Upgrade(quest, story.Gates[id], reward, line.LastOrDefault()).AtCounters(counters));
             }
@@ -191,7 +190,8 @@ internal sealed partial class RelicCatalogue
                 var price = new RelicScripRow(id, index, shop.UseCurrencyType, gift.Item.RowId,
                     gift.Item.Value.ClassJobCategory.RowId, gift.ReceiveCount, second.Item.RowId, second.ReceiveCount,
                     new(cost.ItemCost.RowId, cost.CurrencyCost, cost.CostType), row.Quest.RowId,
-                    row.ItemCosts.Skip(1).Any(c => c.CurrencyCost != 0));
+                    ExtraCost: row.ItemCosts.Skip(1).Any(c => c.CurrencyCost != 0),
+                    ExtraReward: row.ReceiveItems.Skip(2).Any(g => g.Item.RowId != 0 || g.ReceiveCount != 0));
                 if (!price.Valid(startingTools))
                 {
                     DebugLog.Write("relics", $"Skipping shop {id} row {index}, item {gift.Item.RowId}, unexpected currency or price ({cost.ItemCost.RowId}, {cost.CurrencyCost})");

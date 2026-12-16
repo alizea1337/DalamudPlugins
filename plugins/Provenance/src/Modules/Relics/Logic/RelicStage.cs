@@ -105,17 +105,17 @@ internal sealed record RelicStage(int Number, uint Quest, uint Npc, uint Previou
     internal RelicStage AtCounters(IReadOnlyList<RelicCounter> counters)
     {
         var shops = Components.SelectMany(c => c.Sources).Select(s => s.Shop)
-            .Concat(Components.Select(c => c.Barter?.Shop ?? 0)).Append(Shop).Where(id => id != 0).Distinct();
-        uint host = 0;
-        foreach (var id in shops)
+            .Concat(Components.Select(c => c.Barter).OfType<RelicBarter>().Select(b => b.Shop));
+        if (Shop != 0) shops = shops.Append(Shop);
+        foreach (var id in shops.Distinct())
         {
+            if (id == 0)
+                return this with { Trader = 0, ExchangeProblem = L($"Couldn’t find the exchange for stage {Number}.") };
             var matches = counters.Where(c => c.Shop == id).Select(c => c.Npc).Distinct().ToArray();
             if (matches.Length != 1 || matches[0] != Trader)
                 return this with { Trader = 0, ExchangeProblem = L($"Couldn’t verify the vendor for shop {id} at stage {Number}.") };
-            host = matches[0];
         }
-        return host != 0 ? this with { Trader = host }
-            : this with { Trader = 0, ExchangeProblem = L($"Couldn’t find the exchange for stage {Number}.") };
+        return this;
     }
 }
 

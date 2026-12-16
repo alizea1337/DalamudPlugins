@@ -513,7 +513,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             run.GearsetTool = switchingTool;
             core.Config.Save();
             // Once the set is verified, a required tool may replace its main hand.
-            phase = Phase.Check;
+            Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
         }
         if (run.Gearset >= 0 && GameState.CurrentGearset != run.Gearset) { Stop(); return; }
         if (plan.Coffer != 0)

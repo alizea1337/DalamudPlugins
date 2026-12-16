@@ -40,16 +40,19 @@ internal sealed class RelicStageRows(RelicTrack track, IReadOnlyDictionary<uint,
         if (job == 0 || row.Previous.Category != row.Category || row.Tool.Category != row.Category
             || row.Previous.Item == 0 || row.Tool.Item == 0 || row.Required != 1 || row.Received != 1
             || number > track.Steps.Count || track.Steps[number - 1].Quest != quest.Id
-            || prior != null && prior.Tool != row.Previous.Item || row.Costs.Length == 0)
+            || prior != null && prior.Tool != row.Previous.Item || row.Costs.All(c => c.Item == 0))
             throw new InvalidDataException(L($"Couldn’t verify the tool pair for quest {quest.Id}, class {job}."));
+        var sky = track.Series == RelicSeries.Skysteel;
         var components = new List<RelicComponent>();
         for (var i = 0; i < row.Costs.Length; ++i)
         {
             var cost = row.Costs[i];
+            if (cost.Item == 0 && (!sky || cost.Count == 0)) continue;
             var options = sources[cost.Item].ToArray();
             var barter = barters.GetValueOrDefault(cost.Item);
-            // Only the second MIN/BTN cost is gathered directly. A missing conversion is not a direct cost.
-            var direct = job is 16 or 17 && i == 1 && (track.Series != RelicSeries.Skysteel || quest.Id != track.Upgrades[^1]);
+            // Skysteel counts populated costs. Splendorous uses the original slot even after an empty one.
+            var slot = sky ? components.Count : i;
+            var direct = job is 16 or 17 && slot == 1 && (!sky || quest.Id != track.Upgrades[^1]);
             if (cost.Item == 0 || cost.Count is 0 or > int.MaxValue || job < 16 && options.Length != 1
                 || (direct ? 1 : 0) + (barter != null ? 1 : 0) + (options.Length > 0 ? 1 : 0) != 1)
                 throw new InvalidDataException(L($"Couldn’t verify how to obtain component {cost.Item} for quest {quest.Id}."));

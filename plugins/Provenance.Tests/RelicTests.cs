@@ -821,6 +821,24 @@ public class RelicTests
     }
 
     [Fact]
+    public void SplendorousEstimatesEachComponentAgainstTheSameStockAndShowsOnlyTheScripShortfall()
+    {
+        var stage = Carpenter.Stages[0];
+        var first = stage.Components[0];
+        // Two independent estimates of four and five crafts. Each sees the same three pieces of lumber.
+        var second = new RelicCollectable(38764, new(660, 1100, 0, 1, 3, 0),
+            Recipe: new(35409, false, [new(38748, 1)], first.CraftingRecipe!.SelectMaterial));
+        stage = stage with { Components = [first with { Quantity = 12 }, new(38780, 15, [second])] };
+        var reading = new RelicReading(Opening.ToHashSet(), new Dictionary<uint, uint>(),
+            new Dictionary<uint, int> { [38715] = 1, [38748] = 3 }, [], true, new Dictionary<uint, int> { [33913] = 20 });
+        var status = RelicProgress.Reconcile(Carpenter with { Stages = [stage] }, 38809, reading);
+        Assert.Equal(9, status.Next!.CraftsAtBestRating);
+        Assert.Equal(75, status.Next.MaterialScrips);
+        Assert.Equal(new RelicReason.Scrips(33913, 55), Assert.Single(status.Missing.OfType<RelicReason.Scrips>()));
+        Assert.Empty(status.Next.Materials);
+    }
+
+    [Fact]
     public void MissingBaseAndSelectMaterialAreSeparateAndOnlyNewCraftsCostScrips()
     {
         var lumber = new RelicPurchase(38748, 1770637, 33913, 25, 70266);

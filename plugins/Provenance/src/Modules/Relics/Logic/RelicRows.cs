@@ -12,14 +12,14 @@ internal readonly record struct RelicGilRow(uint Shop, int Index, uint Quest, Re
 internal readonly record struct RelicInspectionRow(uint Group, uint Received, int Amount);
 internal readonly record struct RelicCostRow(uint Item, uint Count, int Type = 0, int Collectability = 0);
 internal readonly record struct RelicScripRow(uint Shop, int Index, int Mode, uint Item, uint Category,
-    uint Count, uint SecondItem, uint SecondCount, RelicCostRow Cost, uint Quest, bool ExtraCost = false)
+    uint Count, uint SecondItem, uint SecondCount, RelicCostRow Cost, uint Quest, bool ExtraCost = false, bool ExtraReward = false)
 {
     public bool Valid(IReadOnlyDictionary<uint, uint>? startingTools)
     {
         if (Item == 0 || Count != 1 || ExtraCost || Cost.Count is 0 or > int.MaxValue) return false;
         if (Shop == RelicRows.Materials)
             return Mode == 16 && Cost is { Item: 2, Type: 3 } && RelicPurchase.EmptyReward(SecondItem, SecondCount);
-        if (Shop is not (RelicRows.CrafterShop or RelicRows.GathererShop)
+        if (ExtraReward || Shop is not (RelicRows.CrafterShop or RelicRows.GathererShop)
             || !RelicPurchase.PurpleScrips(Mode, Cost.Item, Shop == RelicRows.CrafterShop)) return false;
         // Only a predecessor from the first class reward can justify Quinnana's default count of one.
         var job = RelicRows.Job(Category);
@@ -105,15 +105,18 @@ internal static class RelicRows
     {
         static InvalidDataException Broken(uint id) => new(L($"Couldn’t verify the requirements for tool quest {id}."));
         RelicQuestRow Quest(uint id) => read(id) ?? throw Broken(id);
-        static uint Previous(RelicQuestRow quest) =>
-            quest.Previous is [> 0 and var id] ? id : throw Broken(quest.Id);
-
         var sky = track.Series == RelicSeries.Skysteel;
+        uint Previous(RelicQuestRow quest)
+        {
+            if (!sky) return quest.Previous is [> 0 and var first, ..] ? first : throw Broken(quest.Id);
+            return quest.Previous.Where(id => id != 0).ToArray() is [var only] ? only : throw Broken(quest.Id);
+        }
+
         var intro = Quest(track.Introduction);
         if (sky ? intro.Repeatable || intro.RewardType != 1 || intro.Reward != 29679
             : !RelicProgress.IsCofferReward(intro.Repeatable, intro.RewardType, intro.Reward))
             throw new InvalidDataException(L($"Couldn’t verify the tool coffer from quest {intro.Id}."));
-        var gates = new List<uint>(intro.Previous) { intro.Id };
+        var gates = intro.Previous.Where(id => id != 0).Append(intro.Id).ToList();
         if (sky)
         {
             var opening = Quest(Previous(intro));

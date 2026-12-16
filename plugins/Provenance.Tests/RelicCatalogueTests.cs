@@ -18,6 +18,29 @@ public class RelicCatalogueTests
     ];
 
     [Fact]
+    public void DirectGatheringNeedsNoCounterButAnyActualExchangeStillNeedsItsHost()
+    {
+        var direct = RelicTrack.Splendorous.Stage(16, 1, 38723, 38734, 590, [new(38791, 180, [])], 1045068, []);
+        var stock = new RelicStock(true, [new(2500, 1, RelicPlace.Equipped, 0, 0, Job: 16),
+            new(38723, 1, RelicPlace.Chest, 1, 0, Job: 16)], new ItemReservations([]));
+        var checkedStage = direct.AtCounters([]);
+        Assert.Equal(RelicTrack.Quinnana, checkedStage.Trader);
+        var plan = RelicPlan.From(16, checkedStage, stock, produce: true);
+        Assert.True(plan.Ready, plan.Problem);
+        Assert.Equal(38791u, Assert.Single(plan.Production).ItemId);
+
+        var unknown = direct with { Components = [new(38801, 180, [new(38790, new(570, 1000, 0, 1, 3, 0))])] };
+        Assert.NotNull(unknown.AtCounters([]).ExchangeProblem);
+        var barter = RelicTrack.Skysteel.Stage(16, 3, 29643, 30291, 485,
+            [new(30335, 50, [], Barter: new(1770303, 2, 31127, 10)), new(31128, 180, [])]);
+        Assert.NotNull(barter.AtCounters([]).ExchangeProblem);
+        Assert.Null(barter.AtCounters(Counters).ExchangeProblem);
+        var augmentation = RelicTrack.Skysteel.Stage(16, 1, 29621, 29632, 455, [new(29671, 340, []), new(29672, 120, [])]);
+        Assert.NotNull(augmentation.AtCounters([]).ExchangeProblem);
+        Assert.Null(augmentation.AtCounters(Counters).ExchangeProblem);
+    }
+
+    [Fact]
     public void AStageCannotPlanATripIfAnySourceShopIsMissingAmbiguousOrAtAnotherVendor()
     {
         var stage = RelicTrack.Skysteel.Stage(16, 5, 30302, 31723, 510,
@@ -114,6 +137,124 @@ public class RelicCatalogueTests
         Broken(69385, quests[69385] with { Repeatable = true });
         Broken(69518, quests[69518] with { Previous = [69518] });
         Broken(69430, quests[69430] with { RewardType = 1 });
+    }
+
+    // quests.csv and the QuestClassJobReward groups in tool-upgrades.csv.
+    private static Dictionary<uint, RelicQuestRow> SplendorousQuests() => new()
+    {
+        [70266] = new(70266, [70000, 69139, 69191], false, 1, 38809),
+        [70267] = new(70267, [70266], true, 6, 25, 1045068),
+        [70268] = new(70268, [70267], true, 6, 26, 1045068),
+        [70303] = new(70303, [70268]),
+        [70304] = new(70304, [70303], true, 6, 29, 1045068),
+        [70305] = new(70305, [70304], true, 6, 30, 1045068),
+        [70306] = new(70306, [70305]),
+        [70338] = new(70338, [70306]),
+        [70339] = new(70339, [70338], true, 6, 32, 1045068),
+        [70340] = new(70340, [70339], true, 6, 33, 1045068),
+    };
+
+    [Fact]
+    public void SplendorousKeepsAllIntroRequirementsThenFollowsOnlyTheFirstPreviousQuest()
+    {
+        var quests = SplendorousQuests();
+        quests[70339] = quests[70339] with { Previous = [70338, 70305] };
+        quests[70338] = quests[70338] with { Previous = [70306, 70266] };
+        var story = RelicRows.Story(RelicTrack.Splendorous, quests.GetValueOrDefault);
+        Assert.Equal(38809u, story.Coffer);
+        uint[] opening = [70000, 69139, 69191, 70266];
+        Assert.Equal(opening, story.Gates[70267]);
+        Assert.Equal(opening, story.Gates[70268]);
+        Assert.Equal([.. opening, 70303u], story.Gates[70304]);
+        Assert.Equal(story.Gates[70304], story.Gates[70305]);
+        Assert.Equal([.. opening, 70303u, 70306u, 70338u], story.Gates[70339]);
+        Assert.Equal(story.Gates[70339], story.Gates[70340]);
+        quests[70339] = quests[70339] with { Previous = [0, 70338] };
+        Assert.Throws<InvalidDataException>(() => RelicRows.Story(RelicTrack.Splendorous, quests.GetValueOrDefault));
+    }
+
+    [Fact]
+    public void SplendorousSawUpgradesKeepTheirComponentAndScripCostsDespiteUnusedSlots()
+    {
+        // CRP rows from tool-upgrades.csv, tool-materials.csv, recipes.csv and tool-shops.csv.
+        // Include an unused cost with a non-zero amount to exercise the sheet's empty item rule.
+        var rewards = new Dictionary<uint, RelicRewardRow>
+        {
+            [25] = new(9, new(38715, 9, 570), new(38726, 9, 590), [new(38772, 60), new(0, 1)]),
+            [26] = new(9, new(38726, 9, 590), new(38737, 9, 620), [new(38780, 90)]),
+            [29] = new(9, new(38737, 9, 620), new(39732, 9, 625), [new(39789, 90)]),
+            [30] = new(9, new(39732, 9, 625), new(39743, 9, 630), [new(39797, 90)]),
+            [32] = new(9, new(39743, 9, 630), new(41180, 9, 635), [new(41270, 60)]),
+            [33] = new(9, new(41180, 9, 635), new(41191, 9, 640), [new(41278, 60)]),
+        };
+        (uint Part, RelicCollectable Source)[] sources =
+        [
+            (38772, new(38756, new(540, 900, 0, 1, 3, 0), Shop: 3866631)),
+            (38780, new(38764, new(660, 1100, 0, 1, 3, 0), Shop: 3866631)),
+            (39789, new(39773, new(720, 1200, 0, 1, 3, 0), 70303, Shop: 3866631)),
+            (39797, new(39781, new(780, 1300, 0, 1, 3, 0), 70303, Shop: 3866631)),
+            (41270, new(41254, new(750, 1125, 1500, 1, 2, 3), 70338, Shop: 3866631)),
+            (41278, new(41262, new(800, 1200, 1600, 1, 2, 3), 70338, Shop: 3866631)),
+        ];
+        var recipes = new Dictionary<uint, RelicRecipeRow>
+        {
+            [38756] = new(35401, 38715, 0, 1, false, [new(38748, 1)]),
+            [38764] = new(35409, 38726, 0, 1, false, [new(38748, 1)]),
+            [39773] = new(35600, 38737, 0, 1, false, [new(39765, 1)]),
+            [39781] = new(35608, 39732, 0, 1, false, [new(39765, 1)]),
+            [41254] = new(35683, 39743, 0, 1, true, [new(41246, 1)]),
+            [41262] = new(35691, 41180, 0, 1, true, [new(41246, 1)]),
+        };
+        var prices = new Dictionary<uint, RelicPurchase>();
+        foreach (var (index, item, cost, gate) in new[] { (8, 38748u, 25u, 70266u), (16, 39765u, 30u, 70303u), (24, 41246u, 35u, 70338u) })
+        {
+            var price = new RelicScripRow(1770637, index, 4, item, 0, 1, 0, 0, new(2, cost, 3), gate);
+            Assert.True(price.Valid(null));
+            prices.Add(item, price.Purchase(33913));
+        }
+        var rows = new RelicStageRows(RelicTrack.Splendorous, prices, recipes,
+            sources.ToLookup(s => s.Part, s => s.Source), new Dictionary<uint, RelicBarter>());
+        var story = RelicRows.Story(RelicTrack.Splendorous, SplendorousQuests().GetValueOrDefault);
+        var stages = new List<RelicStage>();
+        foreach (var id in RelicTrack.Splendorous.Upgrades)
+        {
+            var quest = story.Upgrades[id];
+            stages.Add(rows.Upgrade(quest, story.Gates[id], rewards[quest.Reward], stages.LastOrDefault()));
+        }
+        Assert.Equal(new uint[] { 38726, 38737, 39732, 39743, 41180, 41191 }, stages.Select(s => s.Tool));
+        Assert.Equal(new[] { 60, 90, 90, 90, 60, 60 }, stages.Select(s => Assert.Single(s.Components).Quantity));
+        Assert.Equal(new[] { 500, 750, 900, 900, 700, 700 },
+            stages.Select(s => RelicProgress.Next([s], new Dictionary<uint, int>(), [])!.MaterialScrips));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void SkippingAnEmptySplendorousCostPreservesTheDirectGatheringSlotButRequiresAComponent(uint amount)
+    {
+        var rows = new RelicStageRows(RelicTrack.Splendorous, new Dictionary<uint, RelicPurchase>(),
+            new Dictionary<uint, RelicRecipeRow>(), Array.Empty<RelicCollectable>().ToLookup(s => s.Item),
+            new Dictionary<uint, RelicBarter>());
+        var quest = SplendorousQuests()[70267];
+        var reward = new RelicRewardRow(17, new(38723, 17, 570), new(38734, 17, 590), [new(0, amount), new(38791, 180)]);
+        var component = Assert.Single(rows.Upgrade(quest, [], reward, null).Components);
+        Assert.Equal(38791u, component.Item);
+        Assert.Empty(component.Sources);
+        Assert.Throws<InvalidDataException>(() => rows.Upgrade(quest, [], reward with { Costs = [new(0, amount)] }, null));
+    }
+
+    [Fact]
+    public void SkysteelCountsOnlyPopulatedCostsAndRejectsAnAmountWithoutAnItem()
+    {
+        var rows = StageRows();
+        var quest = Quests()[69429];
+        var prior = new RelicStage(2, 0, 1032900, 29632, 29643, 475, [], []);
+        var reward = new RelicRewardRow(17, new(29643, 17, 475), new(30291, 17, 485),
+            [new(30335, 50), new(0, 0), new(31128, 180)]);
+        var components = rows.Upgrade(quest, [], reward, prior).Components;
+        Assert.Equal(new uint[] { 30335, 31128 }, components.Select(c => c.Item));
+        Assert.Throws<InvalidDataException>(() => rows.Upgrade(quest, [], reward with
+            { Costs = [new(30335, 50), new(0, 1), new(31128, 180)] }, prior));
     }
 
     [Fact]
@@ -266,20 +407,37 @@ public class RelicCatalogueTests
         Assert.False(state.CanResumeShop(8, RelicTrack.Quinnana));
     }
 
-    [Fact]
-    public void OnlySkysteelMayCloseMenusOrWaitForAVendorReceiptWhenLeaving()
+    [Theory]
+    [InlineData(RelicSeries.Splendorous)]
+    [InlineData(RelicSeries.Skysteel)]
+    public void LeavingTheBaseShopClosesMenusAndStopsForEitherConfirmedOrder(RelicSeries series)
     {
-        var state = new RelicRunState { PendingVendor = new(500, 2, 45, 7, 123, 42, 110) { ConfirmationAttempted = true } };
-        Assert.False(state.CanCloseMenu);
-        Assert.False(state.AwaitReceiptOnExit);
-        state.Series = RelicSeries.Skysteel;
-        Assert.True(state.CanCloseMenu);
-        Assert.True(state.AwaitReceiptOnExit);
+        var state = new RelicRunState { Series = series };
+        var shop = series == RelicSeries.Splendorous ? "ShopExchangeCurrency" : "Shop";
+        Assert.Equal([shop, "Talk", "SelectString", "SelectIconString"], RelicGuard.ExitWindows(shop));
+        Assert.Equal((true, false), state.CounterExit(RelicPhase.LeaveBaseShop));
+        state.PendingVendor = new(500, 2, 45, 7, 123, 42, 110) { ConfirmationAttempted = true };
+        Assert.Equal((true, true), state.CounterExit(RelicPhase.LeaveBaseShop));
         state.PendingVendor = null;
-        Assert.False(state.AwaitReceiptOnExit);
-        state.Series = RelicSeries.Splendorous;
         state.Pending = new() { Decision = RelicDecision.BuyBase, Button = "confirm" };
-        Assert.True(state.AwaitReceiptOnExit);
+        Assert.Equal((true, true), state.CounterExit(RelicPhase.LeaveBaseShop));
+    }
+
+    [Theory]
+    [InlineData(RelicSeries.Splendorous)]
+    [InlineData(RelicSeries.Skysteel)]
+    public void LeavingCollectablesRefusesMenusAndReturnsToCheckEvenWithAVendorOrder(RelicSeries series)
+    {
+        var state = new RelicRunState { Series = series,
+            PendingVendor = new(500, 2, 45, 7, 123, 42, 110) { ConfirmationAttempted = true } };
+        Assert.Equal((false, false), state.CounterExit(RelicPhase.CloseShop));
+    }
+
+    [Fact]
+    public void LeavingASkysteelBarterClosesTheVendorsMenu()
+    {
+        var state = new RelicRunState { Series = RelicSeries.Skysteel };
+        Assert.Equal((true, false), state.CounterExit(RelicPhase.LeaveSwap));
     }
 
     [Fact]
@@ -331,6 +489,7 @@ public class RelicCatalogueTests
         if (accepted)
         {
             Assert.True((row with { SecondCount = 0 }).Valid(tools));
+            Assert.False((row with { ExtraReward = true }).Valid(tools));
             Assert.False((row with { ExtraCost = true }).Valid(tools));
             Assert.Equal(750, row.Purchase(33913).Cost);
         }

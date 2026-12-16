@@ -43,6 +43,7 @@ internal interface IDiademTrip
     RunWork Work => RunWork.None;
     int Received { get; }
     void Tick();
+    void OwnerWaiting(DateTime now) { }
     void Stop(bool now);
     void Stop(bool now, bool problem) => Stop(now);
 }
@@ -85,8 +86,12 @@ internal sealed class DiademOrder
     public bool SafetyStop => trip?.SafetyStop == true;
     public RunWork Work => Result == DiademResult.Working ? trip?.Work ?? RunWork.None : RunWork.None;
 
-    // The owner still ticks through area changes, when advancing the trip itself is unsafe.
-    public void OwnerWaiting(DateTime now) => lastTick = now;
+    // Busy scenes and area changes can prevent a trip tick altogether.
+    public void OwnerWaiting(DateTime now)
+    {
+        lastTick = now;
+        if (request.MainHand != 0 && Result == DiademResult.Working && start == null) trip?.OwnerWaiting(now);
+    }
 
     public void Observe(DateTime now)
     {

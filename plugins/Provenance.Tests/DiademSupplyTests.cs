@@ -1,3 +1,4 @@
+using System;
 using Provenance.Core.Logic.Run;
 using Xunit;
 
@@ -11,6 +12,8 @@ public class DiademSupplyTests
         public string Status => "trip";
         public string? Failure { get; set; }
         public int Received { get; set; }
+        public DateTime? PausedAt { get; private set; }
+        public void OwnerWaiting(DateTime now) => PausedAt = now;
         public void Tick() => Active = false;
         public void Stop(bool now) => Active = !now;
     }
@@ -22,6 +25,22 @@ public class DiademSupplyTests
     [InlineData(true, 0, 0)]
     public void OnlyAnInspectedShortfallRoundsUpToAFullSet(bool inspected, int count, int expected)
         => Assert.Equal(expected, new DiademRequest(42, count, inspected).RawNeeded(5));
+
+    [Fact]
+    public void ABlockedOwnerPausesTheRequestedToolWithoutAdvancingTheTrip()
+    {
+        var trip = new Trip();
+        var order = new DiademOrder(new(31769, 30, MainHand: 30302), trip);
+        order.OwnerWaiting(DateTime.UnixEpoch);
+        Assert.Equal(DateTime.UnixEpoch, trip.PausedAt);
+        Assert.True(trip.Active);
+        Assert.Equal(DiademResult.Working, order.Result);
+
+        var ordinary = new Trip();
+        new DiademOrder(new(42, 1), ordinary).OwnerWaiting(DateTime.UnixEpoch);
+        Assert.Null(ordinary.PausedAt);
+        Assert.True(ordinary.Active);
+    }
 
     [Fact]
     public void SuccessRequiresTheRequestedGainAndACompletedTrip()

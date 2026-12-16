@@ -382,15 +382,24 @@ internal static class RelicProgress
         var missing = next.Components.Select(c => c.Missing(held.GetValueOrDefault(c.Item), collectables,
             c.Barter == null ? 0 : held.GetValueOrDefault(c.Barter.Item))).ToArray();
         int crafts = 0, scrips = 0;
+        var sky = next.Series == RelicSeries.Skysteel;
         var supplies = new List<(RelicPurchase, int)>();
         var remaining = new Dictionary<uint, int>();
         foreach (var need in missing)
         {
-            var recipe = need.Component.CraftingRecipe;
+            var recipe = sky ? need.Component.CraftingRecipe
+                : need.Component.Sources is [var source] ? source.Recipe : null;
             if (recipe == null) continue;
             var count = AtBestRating(need);
             crafts += count;
             if (recipe.SelectMaterial is not { } material) continue;
+            // Splendorous estimates each collectable independently, without a list of materials to bring.
+            if (!sky)
+            {
+                var perCraft = recipe.Ingredients.Single(i => i.ItemId == material.Item).Amount;
+                scrips += Math.Max(0, count * perCraft - held.GetValueOrDefault(material.Item)) * material.Cost;
+                continue;
+            }
             var required = count * recipe.Ingredients.Where(i => i.ItemId == material.Item).Sum(i => i.Amount);
             var available = remaining.GetValueOrDefault(material.Item, held.GetValueOrDefault(material.Item));
             var shortfall = Math.Max(0, required - available);

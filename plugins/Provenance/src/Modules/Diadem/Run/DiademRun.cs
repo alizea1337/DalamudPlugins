@@ -102,6 +102,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     bool IDiademTrip.NeedsReview => needsReview;
     bool IDiademTrip.SafetyStop => safetyStop;
     int IDiademTrip.Received => approved?.Received ?? GameState.BagCount(selectedItem, false) - rawAtStart;
+    void IDiademTrip.OwnerWaiting(DateTime now) => tool?.Pause(now);
     void IDiademTrip.Stop(bool now) => Stop(now: now);
     void IDiademTrip.Stop(bool now, bool problem) => Stop(problem: problem, now: now);
 
@@ -195,6 +196,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
             (owner != null || goal == DiademGoal.Skyward && step is not (Step.Choose or Step.Enter)) && !Stock.BagsReady())
         {
             ingredient?.OwnerWaiting(now);
+            tool?.Pause(now);
             if (loadingBy == default) loadingBy = now.AddMinutes(2);
             if (now >= loadingBy) Stop(L("The area did not finish loading."), true, true);
             return;
@@ -402,6 +404,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
             return;
         }
         var now = DateTime.UtcNow;
+        tool?.Pause(now);
         if (now >= equipBy) { ClassFailure(L("Could not change to the gathering job.")); return; }
         if (now < nextEquip || Scene.Busy) return;
         var set = GameState.BestGearset(target.Job);
@@ -420,9 +423,19 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     private bool ToolReady()
     {
         if (tool == null) return true;
+        // A class change during gathering must leave the worker and its starting count intact.
+        void RestoreJob()
+        {
+            if (target == null) return;
+            var set = GameState.BestGearset(target.Job);
+            if (set >= 0) GameState.EquipGearset(set);
+        }
         var correctJob = GameState.CurrentJob == target?.Job;
+        var c = Services.Condition;
+        var mounting = c[ConditionFlag.Mounting] || c[ConditionFlag.Mounting71] || c[ConditionFlag.MountOrOrnamentTransition];
         if (tool.Ready(DateTime.UtcNow, correctJob && GameState.Wearing(tool.Item),
-            correctJob && !Scene.Busy && !GameState.Occupied && !Gearsets.WindowOpen(), GameState.Equip)) return true;
+            !mounting && !Scene.Busy && !GameState.Occupied && !Gearsets.WindowOpen(),
+            GameState.Equip, correctJob ? null : RestoreJob)) return true;
         if (tool.Failure is { } why) Stop(why, problem: true, now: true);
         else Status = L("Equipping the previous tool…");
         return false;

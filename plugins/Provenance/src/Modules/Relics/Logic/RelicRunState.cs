@@ -39,9 +39,8 @@ public sealed class RelicRunState
     public bool PurchaseDisputed { get; set; }
     internal object? ConfirmedOrder => PendingVendor is { ConfirmationAttempted: true } vendor ? vendor
         : Pending is { Decision: RelicDecision.BuyBase, Button: "confirm" } tool ? tool : null;
-    internal bool AwaitReceiptOnExit => ConfirmedOrder is RelicPending
-        || Series == RelicSeries.Skysteel && PendingVendor is { ConfirmationAttempted: true };
-    internal bool CanCloseMenu => Series == RelicSeries.Skysteel;
+    internal (bool CloseMenu, bool AwaitReceipt) CounterExit(RelicPhase exit) =>
+        exit is RelicPhase.LeaveBaseShop or RelicPhase.LeaveSwap ? (true, ConfirmedOrder != null) : (false, false);
     internal static string PendingPurchase => L("A purchase is still pending. Check it before you forget this run.");
     internal string? ForgetBlocker => Pending?.Decision == RelicDecision.BuyBase || PendingVendor != null ? PendingPurchase : null;
     public bool Delivered { get; set; }

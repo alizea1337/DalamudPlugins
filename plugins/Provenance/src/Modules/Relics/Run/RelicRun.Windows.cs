@@ -43,18 +43,17 @@ internal sealed partial class RelicRun
         Phase.LeaveQuest => RelicWindows.Unexpected("Talk", "JournalAccept"),
         Phase.Swap => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", RelicShop.Window),
         Phase.SwapReceipt => RelicWindows.Unexpected(RelicShop.Window, RelicShop.Dialog, "SelectYesno"),
-        Phase.LeaveSwap => RelicWindows.Unexpected(RelicShop.Window, "Talk", "SelectIconString", "SelectString"),
+        Phase.LeaveSwap => RelicWindows.Unexpected(RelicGuard.ExitWindows(RelicShop.Window)),
         Phase.BaseShop when run.BaseConsent?.Gil == true => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "Shop"),
         Phase.BaseReceipt when gilShop != 0 => RelicWindows.Unexpected("Shop", "SelectYesno"),
-        Phase.LeaveBaseShop when gilShop != 0 => RelicWindows.Unexpected("Shop", "Talk", "SelectIconString", "SelectString"),
+        Phase.LeaveBaseShop when gilShop != 0 => RelicWindows.Unexpected(RelicGuard.ExitWindows("Shop")),
         Phase.BaseShop => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "ShopExchangeItem", "ShopExchangeCurrency"),
         Phase.BaseReceipt when baseTicket != null => RelicWindows.Unexpected(ExchangeWindow.Name(baseTicket.Row.Shop),
             baseTicket.Row.Shop == Core.Logic.Run.ExchangeShop.Item ? "ShopExchangeItemDialog" : "ShopExchangeCurrencyDialog"),
-        Phase.LeaveBaseShop when baseTicket != null => RelicWindows.Unexpected(ExchangeWindow.Name(baseTicket.Row.Shop), "Talk"),
+        Phase.LeaveBaseShop when baseTicket != null => RelicWindows.Unexpected(RelicGuard.ExitWindows(ExchangeWindow.Name(baseTicket.Row.Shop))),
         Phase.Shop => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", Shop),
         Phase.Row or Phase.Trade or Phase.Payment => RelicWindows.Unexpected(Shop),
-        Phase.CloseShop when run.CanCloseMenu => RelicWindows.Unexpected(Shop, "Talk", "SelectString", "SelectIconString"),
-        Phase.CloseShop => RelicWindows.Unexpected(Shop, "Talk"),
+        Phase.CloseShop => RelicWindows.Unexpected(RelicGuard.ExitWindows(Shop)),
         Phase.Deliver when AwaitingDelivery => RelicWindows.Unexpected("Talk", "Request", "JournalResult", "SelectYesno"),
         Phase.Deliver => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "Request", "ContextIconMenu"),
         Phase.Verify => RelicWindows.Unexpected("Talk", "Request", "JournalResult"),
@@ -229,6 +228,9 @@ internal sealed partial class RelicRun
         if (shop == 0 || shop != Interact.VisibleWindow(Shop)) { Refuse(Shop); return; }
         if (trade == null)
         {
+            if (!Allow("close")) return;
+            Interact.Close(Shop);
+            Fired("close");
             Enter(Phase.CloseShop, L("Leaving the exchange…"));
             return;
         }
