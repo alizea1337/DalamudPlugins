@@ -147,7 +147,7 @@ internal sealed partial class RelicRun
         if (interrupted && RelicReader.Read(catalogue, [run.Job], core.Reservations.Current, out var stock, run, produce: true)
             is { } snapshot && snapshot.Classes[run.Job] is { Next.Stage: var current, Plan: { Ready: true } plan } && current == stage)
         {
-            run.ObserveCopies(stock, stage);
+            run.RecordPassCopies(stock, stage);
             Reserve(plan);
         }
         core.Config.Save();

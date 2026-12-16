@@ -35,7 +35,7 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
     public void Begin(RelicPlan plan, RelicStock stock)
     {
         run.BeginGilPass();
-        run.ObserveCopies(stock, stage);
+        run.RecordPassCopies(stock, stage);
         core.Config.Save();
         var handIn = stage.Components.ToDictionary(c => (c.Item, false), c => c.Quantity);
         work.Begin(plan.Production, handIn, highQualityForNormal: false, GilLeft);
@@ -48,8 +48,14 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
         return run.GilLeft(core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun);
     }
 
-    private string? PurchaseBlocker(long cost) => RelicRunState.VendorProblem(run.GilSpent + cost,
-        core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun);
+    private string? PurchaseBlocker(long cost)
+    {
+        var problem = run.BlockPurchase(cost, core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun);
+        if (problem == null) return null;
+        StopReason = problem;
+        core.Config.Save();
+        return problem;
+    }
 
     public void Checkpoint()
     {

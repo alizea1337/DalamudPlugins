@@ -52,14 +52,36 @@ public class RelicProductionTests
     }
 
     [Fact]
-    public void SavedPassesFromBeforeTheFixStillCountTowardsTheSameTargets()
+    public void FinishingOneTargetAndGainingOneOfFiveOnTheOtherDoesNotGrantAThirdPass()
     {
-        var saved = new RelicRunState
-        {
-            ProductionPasses = { ["201/False/5/1000,302/False/3/0"] = 1, ["201/False/4/1000,302/False/2/0"] = 1 }
-        };
+        var run = new RelicRunState { Job = 16, Quest = Stage.Quest };
+        var b = new RelicSlot(302, 2, RelicPlace.Bag, 1, 1);
+        var first = RelicPlan.From(16, Stage, Stock(b), run, produce: true).Production;
+        Assert.Equal([new ProductionItem(201, false, 5, 1000), new ProductionItem(302, false, 3)], first);
+        Assert.True(run.TryPass(first));
+
+        var full = b with { Count = 5 };
+        var second = RelicPlan.From(16, Stage, Stock(Chip, full), run, produce: true).Production;
+        Assert.Equal(new ProductionItem(201, false, 4, 1000), Assert.Single(second));
+        Assert.True(run.TryPass(second));
+        var remaining = RelicPlan.From(16, Stage, Stock(Chip with { Count = 2 }, full), run, produce: true);
+        Assert.False(run.TryPass(remaining.Production));
+    }
+
+    [Fact]
+    public void SavedPassesWithAndWithoutCountsMergeIntoTheStageTotal()
+    {
+        var saved = new RelicRunState { Job = 16, Quest = Stage.Quest };
+        Assert.True(saved.TryPass([new(201, false, 5, 1000)]));
+        saved.ProductionPasses["201/False/5/1000,302/False/3/0"] = 1;
+        saved.ProductionPasses["202/False/900"] = 1;
         Assert.False(saved.TryPass([new(302, false, 1), new(201, false, 3, 1000)]));
-        Assert.True(saved.TryPass([new(302, false, 1)]));
+        Assert.False(saved.TryPass([new(302, false, 1)]));
+        Assert.Equal(3, Assert.Single(saved.ProductionPasses).Value);
+        Assert.True(new RelicRunState { Job = 17, Quest = Stage.Quest, ProductionPasses = saved.ProductionPasses }
+            .TryPass([new(302, false, 1)]));
+        Assert.True(new RelicRunState { Job = 16, Quest = Stage.Quest + 1, ProductionPasses = saved.ProductionPasses }
+            .TryPass([new(302, false, 1)]));
     }
 
     [Fact]
@@ -82,6 +104,22 @@ public class RelicProductionTests
     }
 
     [Fact]
+    public void RetryingOneTargetAfterTwoPassesProducesOnlyThatTarget()
+    {
+        var run = new RelicRunState { Job = 16, Quest = Stage.Quest };
+        var both = RelicPlan.From(16, Stage, Stock(), run, produce: true).Production;
+        Assert.True(run.TryPass(both));
+        Assert.True(run.TryPass(both));
+
+        var stock = Stock(Chip with { Rating = 580 });
+        Assert.True(run.Decide(stock.LowCopies(Stage), accept: false, budget: 1, replace: Stage));
+        var retry = RelicPlan.From(16, Stage, stock, run, produce: true);
+        Assert.Equal(new ProductionItem(201, false, 5, 1000), Assert.Single(retry.Production));
+        Assert.True(run.TryPass(retry.Production));
+        Assert.False(run.TryPass(RelicPlan.From(16, Stage, stock, run, produce: true).Production));
+    }
+
+    [Fact]
     public void RetryingASurplusLowCopyDoesNotGrantAnotherPassForAnUnrelatedTarget()
     {
         var run = new RelicRunState();
@@ -95,14 +133,14 @@ public class RelicProductionTests
     }
 
     [Fact]
-    public void TwoPassesPerShortfallEvenAfterResumeOrAnInterveningChange()
+    public void TwoPassesPerStageEvenAfterResumeOrAnInterveningChange()
     {
         var run = new RelicRunState();
         ProductionItem[] first = [new(201, false, 3, 1000), new(302, false, 2)];
         Assert.True(run.TryPass(first));
         Assert.True(run.TryPass([new(201, false, 2, 1000)]));
         var resumed = new RelicRunState { ProductionPasses = run.ProductionPasses };
-        Assert.True(resumed.TryPass(first.Reverse().ToArray()));
+        Assert.False(resumed.TryPass(first.Reverse().ToArray()));
         Assert.False(resumed.TryPass(first));
         Assert.False(resumed.TryPass([]));
         var guard = new RelicGuard();
@@ -200,6 +238,56 @@ public class RelicProductionTests
         Assert.True(status.WithProduction(plan, [], 500, 250, spent: 10).CanStart);
         Assert.Equal(250, RelicRunState.Allowance(500, 250));
         Assert.Equal(0, RelicRunState.Allowance(0, 250));
+    }
+
+    [Fact]
+    public void AllowanceStopInPassTwoLetsContinueRunThatPassAfterARaise()
+    {
+        var run = new RelicRunState { Job = 16, Quest = Stage.Quest, GilSpent = 70 };
+        var status = new RelicStatus(new(Stage, false, [], 0, 0), [])
+            { Plan = RelicPlan.From(16, Stage, Stock(), run, produce: true) };
+        var estimate = new Plan(new()
+            { [400] = new() { ItemId = 400, Supply = Supply.Vendor, Needed = 1, VendorUnitPrice = 30 } }, [], []);
+        var targets = status.Plan.Production;
+        Assert.True(run.TryPass(targets));
+        Assert.True(status.WithProduction(estimate, [], 100, 0, run.GilSpent).CanStart);
+        Assert.True(run.TryPass(targets));
+        var reason = run.BlockPurchase(55, 100, 0);
+        Assert.Contains("Gil for relic materials per run", reason);
+        Assert.Contains("by 25 gil", reason);
+        Assert.Contains("125 gil", reason);
+        Assert.DoesNotContain("two attempts", reason);
+        Assert.Equal(reason, run.BlockPurchase(55, 100, 0));
+
+        var resumed = Newtonsoft.Json.JsonConvert.DeserializeObject<RelicRunState>(
+            Newtonsoft.Json.JsonConvert.SerializeObject(run))!;
+        Assert.Equal(70, resumed.GilSpent);
+        Assert.True(status.WithProduction(estimate, [], 125, 0, resumed.GilSpent).CanStart);
+        Assert.True(resumed.TryPass(targets));
+        Assert.Null(resumed.BlockPurchase(55, 125, 0));
+        Assert.False(resumed.TryPass(targets));
+    }
+
+    [Fact]
+    public void AllowanceStopRestoresOnlyTheApprovedRetryAfterTwoPasses()
+    {
+        var run = new RelicRunState { Job = 16, Quest = Stage.Quest };
+        var stock = Stock(Chip with { Rating = 580 });
+        var both = RelicPlan.From(16, Stage, Stock(), run, produce: true).Production;
+        Assert.True(run.TryPass(both));
+        Assert.True(run.TryPass(both));
+        Assert.True(run.Decide(stock.LowCopies(Stage), accept: false, budget: 1, replace: Stage));
+        Assert.True(run.TryPass(RelicPlan.From(16, Stage, stock, run, produce: true).Production));
+        Assert.NotNull(run.BlockPurchase(55, 50, 0));
+
+        var resumed = Newtonsoft.Json.JsonConvert.DeserializeObject<RelicRunState>(
+            Newtonsoft.Json.JsonConvert.SerializeObject(run))!;
+        var retry = RelicPlan.From(16, Stage, stock, resumed, produce: true).Production;
+        Assert.Equal(201u, Assert.Single(retry).ItemId);
+        Assert.Equal(0, resumed.RetriesLeft);
+        Assert.True(resumed.TryPass(retry));
+        Assert.Null(resumed.BlockPurchase(55, 55, 0));
+        Assert.False(resumed.TryPass(both));
     }
 
     [Fact]
@@ -340,6 +428,40 @@ public class RelicProductionTests
         var next = RelicPlan.From(16, stage, Stock(fish), run, produce: true);
         Assert.Null(next.Low);
         Assert.Equal(2, Assert.Single(next.Production).Count);
+    }
+
+    [Fact]
+    public void InterruptedPassKeepsEarlierAndLastCopiesForOneDecisionInTheSameSession()
+    {
+        var run = new RelicRunState();
+        run.RecordPassCopies(Stock(), Stage);
+        var first = Chip with { Rating = 610 };
+        Assert.Null(run.ObserveCopies(Stock(first), Stage, producing: true));
+
+        var last = Stock(first, Chip with { Slot = 1, Rating = 720 }, Chip with { Slot = 2, Rating = 720 });
+        run.RecordPassCopies(last, Stage);
+        var review = run.ObserveCopies(last, Stage);
+        Assert.NotNull(review);
+        Assert.Equal(1, review.Single(p => p.Key.Rating == 610).Value);
+        Assert.Equal(2, review.Single(p => p.Key.Rating == 720).Value);
+        Assert.True(run.Decide(review, accept: true, budget: 0, replace: Stage));
+        Assert.Null(run.ObserveCopies(last, Stage));
+    }
+
+    [Fact]
+    public void InterruptedUnpaidCopiesStayTogetherWhenProductionIsSwitchedOff()
+    {
+        var run = new RelicRunState();
+        run.RecordPassCopies(Stock(), Stage);
+        var last = Stock(Chip with { Rating = 200 }, Chip with { Slot = 1, Rating = 300 });
+        run.RecordPassCopies(last, Stage);
+
+        var review = run.ObserveCopies(last, Stage);
+        var plan = RelicPlan.From(16, Stage, last, run, produce: false);
+        Assert.NotNull(plan.Unpaid);
+        var decision = plan.Unpaid.Batch(review);
+        Assert.Equal([200, 300], decision.Keys.Select(low => low.Rating).Order());
+        Assert.False(run.Decide(decision, accept: true, budget: 0, replace: null));
     }
 
     [Fact]

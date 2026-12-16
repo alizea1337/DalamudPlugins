@@ -47,33 +47,47 @@ public sealed class RelicRunState
     {
         if (needed <= Allowance(current, security)) return null;
         return needed > current
-            ? L($"Vendor purchases for this stage need {needed:N0} gil in total. Raise \"Gil for relic materials per run\" on the Relics page.")
+            ? L($"Vendor purchases for this stage need at least {needed:N0} gil in total. Raise \"Gil for relic materials per run\" on the Relics page by {needed - current:N0} gil.")
             : L($"Vendor purchases for this stage need {needed:N0} gil in total. The Security limit is lower than \"Gil for relic materials per run\".");
     }
 
     internal long GilLeft(int current, int security) => Math.Max(0, Allowance(current, security) - GilSpent);
 
-    // One saved run owns one stage. Gaining copies doesn't change its set of targets.
+    // Charge at the start so an interrupted run stays bounded. Only a live purchase refusal undoes the charge.
+    private (string Key, HashSet<uint>? Retry)? activePass;
+
+    internal string? BlockPurchase(long cost, int current, int security)
+    {
+        var problem = VendorProblem(GilSpent + cost, current, security);
+        if (problem != null && activePass is { } pass)
+        {
+            if (pass.Retry != null) RetryTargets = pass.Retry;
+            else ProductionPasses[pass.Key]--;
+            activePass = null;
+        }
+        return problem;
+    }
+
     internal bool TryPass(IReadOnlyList<ProductionItem> items)
     {
         if (items.Count == 0 || Delivered || Pending != null) return false;
-        var replacing = items.Any(i => RetryTargets.Contains(i.ItemId));
-        RetryTargets.Clear();
-        if (replacing) return true;
-        // Earlier saves keyed each target by item/quality/count/rating. Combine partial gains on resume.
+        var key = FormattableString.Invariant($"{Quest}:{Job}");
+        // A saved run owns one stage. Both older target keys (with and without counts) used slashes.
         foreach (var (old, used) in ProductionPasses.ToArray())
         {
-            var targets = old.Split(',').Select(t => t.Split('/')).ToArray();
-            if (targets.Any(t => t.Length != 4)) continue;
-            var merged = string.Join(",", targets.Select(t => $"{t[0]}/{t[1]}/{t[3]}"));
+            if (!old.Contains('/')) continue;
             ProductionPasses.Remove(old);
-            ProductionPasses[merged] = ProductionPasses.GetValueOrDefault(merged) + used;
+            ProductionPasses[key] = ProductionPasses.GetValueOrDefault(key) + used;
         }
-        var key = string.Join(",", items.OrderBy(i => i.ItemId).Select(i =>
-            FormattableString.Invariant($"{i.ItemId}/{i.Hq}/{i.Collectability}")));
-        var passes = ProductionPasses.GetValueOrDefault(key);
-        if (passes >= 2) return false;
-        ProductionPasses[key] = passes + 1;
+        var retry = items.All(i => RetryTargets.Contains(i.ItemId)) ? RetryTargets : null;
+        RetryTargets = [];
+        if (retry == null)
+        {
+            var passes = ProductionPasses.GetValueOrDefault(key);
+            if (passes >= 2) return false;
+            ProductionPasses[key] = passes + 1;
+        }
+        activePass = (key, retry);
         return true;
     }
 
@@ -226,6 +240,9 @@ public sealed class RelicRunState
         return source == null ? null : FormattableString.Invariant(
             $"gather item={item} aim={CollectableRotation.Scores(state).Target} relic={source.Rating.Wanted}");
     }
+
+    // At pass start or interruption there is no decision to take the batch yet.
+    internal void RecordPassCopies(RelicStock stock, RelicStage stage) => ObserveCopies(stock, stage, producing: true);
 
     // Invalidate an old decision immediately, but offer one choice for the whole pass once it settles.
     internal IReadOnlyDictionary<RelicQuality, int>? ObserveCopies(RelicStock stock, RelicStage stage,

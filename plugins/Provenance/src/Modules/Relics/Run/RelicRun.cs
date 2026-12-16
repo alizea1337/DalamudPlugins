@@ -324,7 +324,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         }
         if (status.ClassProblem == null && status.Next?.Stage == stage && status.Plan?.Unpaid is { } unpaid)
         {
-            AskQuality(unpaid);
+            AskQuality(unpaid, review);
             return;
         }
         // Stock and both spending limits may change on the way to the quest giver or during a pause.
@@ -340,8 +340,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         if (plan.Production.Count == 0) run.RetryTargets.Clear();
         if (plan.Low != null)
         {
-            if (review != null && review.ContainsKey(plan.Low)) AskQuality(review);
-            else AskQuality(plan.Low);
+            AskQuality(plan.Low, review);
             return;
         }
         if (plan.Production.Count > 0 && phase is not (Phase.Check or Phase.ChangeClass or Phase.Accept))
@@ -441,8 +440,8 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         return true;
     }
 
-    private void AskQuality(RelicQuality low)
-        => AskQuality(new Dictionary<RelicQuality, int> { [low] = 1 });
+    private void AskQuality(RelicQuality low, IReadOnlyDictionary<RelicQuality, int>? review = null)
+        => AskQuality(low.Batch(review));
 
     private void AskQuality(IReadOnlyDictionary<RelicQuality, int> review)
     {

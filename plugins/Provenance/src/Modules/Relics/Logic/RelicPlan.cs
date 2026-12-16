@@ -15,6 +15,9 @@ public sealed record RelicHold(uint Item, int Count, bool Collectable, bool Hq =
 internal sealed record RelicQuality(uint Item, int Rating, int Wanted, int Payout, int Best)
 {
     public bool CanAccept => Payout > 0;
+    public IReadOnlyDictionary<RelicQuality, int> Batch(IReadOnlyDictionary<RelicQuality, int>? review)
+        => review != null && review.ContainsKey(this) ? review : new Dictionary<RelicQuality, int> { [this] = 1 };
+
     public static RelicQuality? Review(uint item, int rating, RelicRating bands)
     {
         var wanted = bands.Wanted;
@@ -95,6 +98,10 @@ internal sealed class RelicPlan
 
         foreach (var component in stage.Components)
             plan.AddComponent(component, stock, run, produce);
+
+        // Keep the whole stage reserved, but only preview and make the replacements on a retry.
+        if (run is { RetryTargets.Count: > 0 } && plan.Production.Any(i => run.RetryTargets.Contains(i.ItemId)))
+            plan.Production.RemoveAll(i => !run.RetryTargets.Contains(i.ItemId));
 
         if (plan.Ready && plan.Production.Count > 0 && stock.Unique(stage.Previous) is not { Usable: true })
             plan.Problem = L("Check that you can equip the previous tool and that it’s repaired.");
