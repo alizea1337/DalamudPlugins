@@ -224,6 +224,8 @@ internal sealed unsafe class Crafter
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
     public bool ResultNeedsReview { get; private set; }
+    /// <summary>Leaving crafting stance, or a failure during final cleanup before it was safe to leave.</summary>
+    public bool LogClosePending { get; private set; }
     public string CurrentAction { get; private set; } = "";
     public int ActionNumber => Math.Min(actionIndex, Steps.Count);
     public int ActionCount => Steps.Count;
@@ -2448,6 +2450,7 @@ internal sealed unsafe class Crafter
     private void Fail(string message, bool reviewResult = false)
     {
         // A final repair or handover can fail after the last result was confirmed.
+        LogClosePending |= FinalRepairPending;
         ArchiveFinishedRecipe(failing: true);
         EndLanding();
         extraction.Cancel();
@@ -2469,6 +2472,7 @@ internal sealed unsafe class Crafter
             SummariseReplans();
             DropReplanner(next == Step.Finished ? "all crafts done" : "crafting stopped");
         }
+        if (next != Step.Failed) LogClosePending = next == Step.LeaveStance;
         step = next;
         repairGuard = null;
         preparation = null;

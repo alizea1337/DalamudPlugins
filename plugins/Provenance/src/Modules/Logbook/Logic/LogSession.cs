@@ -754,7 +754,10 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (workerStopping) return;
         workerStopping = true;
         deadline = now.AddMinutes(3);
-        worker.RequestStop();
+        // The game can credit the last entry several seconds before synthesis finishes.
+        // Another batch, a timed node or a sale needs the character free to travel.
+        if (batcher != null && !Pausing) batcher.RequestHandoff();
+        else worker.RequestStop();
     }
 
     public void Pause(DateTimeOffset now)

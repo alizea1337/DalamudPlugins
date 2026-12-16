@@ -165,5 +165,6 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
     public bool PausedAfterHunt => core.RecipeProduction.PausedAfterHunt;
     public void ResumeHuntCheck() => core.RecipeProduction.ResumeHuntCheck();
     public void RequestStop() => core.RecipeProduction.RequestStop(resumeAfterHunt: true);
+    public void RequestHandoff() => core.RecipeProduction.RequestStop(resumeAfterHunt: true, closeCraftingLog: true);
     public void Cancel() => core.RecipeProduction.Cancel();
 }

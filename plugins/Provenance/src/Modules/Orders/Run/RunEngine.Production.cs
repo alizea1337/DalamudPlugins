@@ -89,6 +89,7 @@ internal sealed partial class RunEngine
                 if (Failure != null) return Failure;
                 if (departure != null) return L("Leaving the gathering point");
                 if (guard.Stopping && run.Active && run.Stage == RunStage.Hunt) return run.Hunt.Status;
+                if (guard.CraftHandoffRequested && !Finished) return run.Crafter.Status;
                 if (guard.Stopping && !Finished) return stoppingWithRod ? L("Reeling in") : L("Finishing the current craft");
                 if (pendingStart) return L("Waiting to start the recipe");
                 return run.Detail.Length > 0 ? run.Detail : run.Headline;
@@ -286,7 +287,9 @@ internal sealed partial class RunEngine
             // Only asked once a stop is pending: it scans the object table.
             var defending = guard.Stopping && run.Active && run.Stage == RunStage.Hunt && run.Hunt.Defending;
             var decision = guard.Next(DateTime.UtcNow, scene, synthesis, fishing, postDrop, defending,
-                finalRepair: run.Active && run.Crafting && run.Crafter.FinalRepairPending);
+                finalRepair: run.Active && run.Crafting && run.Crafter.FinalRepairPending,
+                craftReleased: run.Crafter.IsPaused || run.Crafter.Finished,
+                closingBatchLog: batch && run.Active && run.Crafting && run.Crafter.LogClosePending);
             if (decision == ProductionAction.FinishHunt)
             {
                 run.Hunt.RequestPause();
@@ -315,12 +318,17 @@ internal sealed partial class RunEngine
                     run.Hunt.GiveUpDefence();
                     HoldHuntFailure();
                     return;
+                case ProductionAction.CloseTimedOut:
+                    Failure = L("Couldn't close the crafting log.");
+                    NeedsReview = true;
+                    Cancel();
+                    return;
                 case ProductionAction.StopTimedOut:
                 case ProductionAction.SceneTimedOut:
                     Failure = synthesis ? L("Could not confirm the end of synthesis. Check your materials.")
                         : fishing ? L("Could not confirm that the fishing gear was put away. Check the rod before continuing.")
                         : L("The game stayed busy while preparing this recipe.");
-                    NeedsReview = synthesis || fishing;
+                    NeedsReview = RecipeProductionGuard.ReviewTimeout(synthesis, fishing, batch && run.Active && run.Crafting, run.Crafter.CraftsDone);
                     DebugLog.Write("crafter", $"recipe production stopped ({decision}, synthesis {synthesis}, fishing {fishing})");
                     Cancel();
                     return;
@@ -330,7 +338,7 @@ internal sealed partial class RunEngine
                         Failure = CheckFishingGear;
                         NeedsReview = true;
                     }
-                    else if (!pendingStart && run.Crafter.ResultNeedsReview)
+                    else if (!pendingStart && guard.CraftNeedsReview(run.Crafter.ResultNeedsReview, run.Crafter.Failure != null))
                     {
                         Failure = run.Crafter.Failure;
                         NeedsReview = true;
@@ -404,7 +412,8 @@ internal sealed partial class RunEngine
             if (run.Active || run.ReelingIn) return;
             Finished = true;
             NeedsReview = run.Phase == RunPhase.Stopped && run.Stage == RunStage.Hunt && run.Hunt.UnsafeToContinue
-                || run.Crafter.ResultNeedsReview || run.windDownNeedsReview || run.errandReview != null;
+                || guard.CraftNeedsReview(run.Crafter.ResultNeedsReview, run.Crafter.Failure != null, batch && run.Crafter.LogClosePending)
+                || run.windDownNeedsReview || run.errandReview != null;
             if (run.errandReview != null) Failure = run.errandReview;
             else if (run.windDownNeedsReview) Failure = CheckFishingGear;
             else if (NeedsReview || run.Phase == RunPhase.Stopped && run.WindowHandBack == null)
@@ -441,17 +450,22 @@ internal sealed partial class RunEngine
                 recipes => Planner.CraftEachOnce(recipes, catalog, held, options, stock.Completed));
         }
 
-        public void RequestStop(bool resumeAfterHunt = false)
+        public void RequestStop(bool resumeAfterHunt = false, bool closeCraftingLog = false)
         {
             if (Finished || guard.Stopping) return;
-            guard.RequestStop(DateTime.UtcNow, resumeAfterHunt);
+            // A failed close can reach us before the next stage check. Keep its failure even if the crafter has finished.
+            guard.RequestStop(DateTime.UtcNow, resumeAfterHunt,
+                closeCraftingLog: closeCraftingLog && run.Active && run.Crafting && run.Crafter.Started,
+                gathering: run.Active && run.Stage == RunStage.Gather);
             if (run.Active)
             {
                 run.CancelNodeTrip();
-                if (run.Stage == RunStage.Gather) departure = run.Gather.StopAtNode(DateTimeOffset.UtcNow, run.worker == Worker.Land);
+                if (guard.LeavingNode) departure = run.Gather.StopAtNode(DateTimeOffset.UtcNow, run.worker == Worker.Land);
                 if (run.Stage == RunStage.ToPlace || run.placeBetween) run.Home.Cancel();
             }
-            if (run.Active && run.Crafting && (run.Crafter.SynthesisUnderWay || run.Crafter.FinalRepairPending))
+            if (guard.CraftHandoffRequested && !run.Crafter.Finished)
+                run.Crafter.RequestYield();
+            else if (run.Active && run.Crafting && (run.Crafter.SynthesisUnderWay || run.Crafter.FinalRepairPending))
                 run.Crafter.RequestPause(stopping: true);
             stoppingWithRod = run.ReelingIn || (run.fishBegun && run.Fish.HandlingCatch && run.Fish.GearOut);
             if (stoppingWithRod && !run.ReelingIn) run.Fish.RequestPause();

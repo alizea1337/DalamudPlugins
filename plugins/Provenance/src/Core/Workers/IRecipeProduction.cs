@@ -48,7 +48,7 @@ internal interface IRecipeProduction
     bool PausedAfterHunt { get; }
     void ResumeHuntCheck();
     void InterruptHuntCheck();
-    void RequestStop(bool resumeAfterHunt = false);
+    void RequestStop(bool resumeAfterHunt = false, bool closeCraftingLog = false);
     void Cancel();
     bool OwnsSynthesis(uint itemId);
     bool Finished { get; }

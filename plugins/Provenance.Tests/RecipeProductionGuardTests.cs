@@ -116,6 +116,85 @@ public sealed class RecipeProductionGuardTests
     }
 
     [Fact]
+    public void Logbook_keeps_the_crafter_running_until_it_has_closed_the_log_even_after_archiving_the_result()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start, closeCraftingLog: true);
+        Assert.Equal(ProductionAction.FinishCraft, guard.Next(Start, false, synthesis: true, fishing: false));
+        Assert.Equal(ProductionAction.FinishCraft, guard.Next(Start.AddSeconds(4), false, false, false, finalRepair: true));
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start.AddSeconds(5), true, false, false));
+        Assert.Equal(ProductionAction.FinishCraft, guard.Next(Start.AddSeconds(6), false, false, false));
+        Assert.Equal(ProductionAction.Stop, guard.Next(Start.AddSeconds(7), false, false, false, craftReleased: true));
+    }
+
+    [Fact]
+    public void A_handoff_that_catches_an_already_failed_crafter_preserves_the_failure()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start, closeCraftingLog: true);
+        Assert.Equal(ProductionAction.Stop, guard.Next(Start, false, false, false, craftReleased: true));
+        Assert.True(guard.CraftNeedsReview(resultNeedsReview: false, failed: true));
+        Assert.False(guard.CraftNeedsReview(resultNeedsReview: false, failed: false));
+    }
+
+    [Fact]
+    public void A_normal_batch_close_failure_holds_even_if_a_skipped_recipe_prevented_early_handoff()
+    {
+        var guard = new RecipeProductionGuard();
+        Assert.False(guard.Stopping);
+        Assert.False(guard.CraftNeedsReview(resultNeedsReview: false, failed: true, closingBatchLog: false));
+        Assert.True(guard.CraftNeedsReview(resultNeedsReview: false, failed: true, closingBatchLog: true));
+        Assert.False(guard.CraftNeedsReview(resultNeedsReview: false, failed: false, closingBatchLog: true));
+
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start, true, false, false, closingBatchLog: true));
+        Assert.Equal(ProductionAction.CloseTimedOut, guard.Next(Start.AddSeconds(30), true, false, false, closingBatchLog: true));
+    }
+
+    [Fact]
+    public void A_busy_scene_after_credit_can_block_the_batch_before_the_log_close_step_starts()
+    {
+        var guard = new RecipeProductionGuard();
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start, true, false, false, finalRepair: true));
+        Assert.Equal(ProductionAction.SceneTimedOut, guard.Next(Start.AddSeconds(30), true, false, false, finalRepair: true));
+        Assert.True(RecipeProductionGuard.ReviewTimeout(synthesis: false, fishing: false, craftingBatch: true, craftsDone: 1));
+        Assert.False(RecipeProductionGuard.ReviewTimeout(synthesis: false, fishing: false, craftingBatch: false, craftsDone: 1));
+        Assert.False(RecipeProductionGuard.ReviewTimeout(synthesis: false, fishing: false, craftingBatch: true, craftsDone: 0));
+    }
+
+    [Fact]
+    public void Crafting_between_windows_does_not_start_the_shorter_gathering_departure_timer()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start, closeCraftingLog: true, gathering: true);
+        Assert.False(guard.LeavingNode);
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start.AddSeconds(13), true, synthesis: true, fishing: false));
+        Assert.Equal(ProductionAction.FinishCraft, guard.Next(Start.AddSeconds(14), false, synthesis: true, fishing: false));
+
+        var atNode = new RecipeProductionGuard();
+        atNode.RequestStop(Start, gathering: true);
+        Assert.True(atNode.LeavingNode);
+        Assert.False(atNode.CraftHandoffRequested);
+    }
+
+    [Fact]
+    public void A_blocked_logbook_handoff_expires_without_marking_the_craft_as_unconfirmed()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start, closeCraftingLog: true);
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start.AddSeconds(119), true, false, false));
+        Assert.Equal(ProductionAction.CloseTimedOut, guard.Next(Start.AddMinutes(2), true, false, false));
+    }
+
+    [Fact]
+    public void A_handoff_during_an_unconfirmed_synthesis_keeps_the_result_safeguard_and_original_deadline()
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start, closeCraftingLog: true);
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start.AddSeconds(119), true, synthesis: true, fishing: false));
+        Assert.Equal(ProductionAction.StopTimedOut, guard.Next(Start.AddMinutes(2), true, synthesis: true, fishing: false));
+    }
+
+    [Fact]
     public void Stopping_after_the_last_result_keeps_ticking_the_repair_without_reopening_synthesis()
     {
         var guard = new RecipeProductionGuard();

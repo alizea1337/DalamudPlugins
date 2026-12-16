@@ -33,6 +33,7 @@ public class LogbookBatchSessionTests
         public LogBatchLimits Room = new(100, 5, null);
         public uint CraftingNow;
         public bool Stopping, Cancelled;
+        public int Handoffs;
         public bool PausedAfterHunt { get; set; }
         public void ResumeHuntCheck() { PausedAfterHunt = Finished = false; }
         public bool Finished { get; set; }
@@ -74,6 +75,7 @@ public class LogbookBatchSessionTests
         public TimeSpan TimedLead => TimeSpan.FromMinutes(2);
         public void Tick() { }
         public void RequestStop() => Stopping = true;
+        public void RequestHandoff() { Handoffs++; Stopping = true; }
         public void Cancel() => Cancelled = true;
     }
 
@@ -86,6 +88,8 @@ public class LogbookBatchSessionTests
     }
 
     private static uint[] Ids(params LogEntry[] entries) => entries.Select(e => e.Id).ToArray();
+    private static LogEntry[] Tools(int count)
+        => Enumerable.Range(1, count).Select(i => new LogEntry((uint)i, (uint)(100 + i), 9, 20, $"Tool {i}")).ToArray();
 
     [Fact]
     public void A_single_entry_with_a_place_pauses_on_left_out_without_retrying()
@@ -108,10 +112,76 @@ public class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void Early_credit_for_the_last_craft_waits_for_the_log_to_close_before_the_next_batch()
+    {
+        var worker = new Worker();
+        var entries = Tools(11);
+        var run = Make(worker, entries);
+        Frames(run, Now);
+        worker.CraftingNow = entries[9].Id;
+        foreach (var entry in entries[..10]) worker.Credit[entry.Id] = true;
+        Frames(run, Now.AddSeconds(1));
+        Assert.Equal(10, run.Added);
+        Assert.Equal(1, worker.Handoffs);
+
+        worker.CraftingNow = 0; // The result is counted but the recipe window is still closing.
+        Frames(run, Now.AddSeconds(5));
+        Assert.Single(worker.Batches);
+        Assert.Equal(1, worker.Handoffs);
+        Assert.False(worker.Cancelled);
+
+        worker.Finished = true;
+        Frames(run, Now.AddSeconds(6));
+        Assert.Equal(2, worker.Batches.Count);
+        Assert.Equal([entries[10].Id], worker.Batches[1].Ids);
+        Assert.Equal(entries[..10], run.TakeRecorded());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Manual_pause_and_stop_do_not_ask_for_a_batch_handoff(bool pause)
+    {
+        var worker = new Worker();
+        var run = Make(worker, File);
+        Frames(run, Now);
+        worker.CraftingNow = File.Id;
+        if (pause) run.Pause(Now);
+        else run.Stop("Stop", false, false, Now);
+        worker.Credit[File.Id] = true;
+        Frames(run, Now.AddSeconds(1));
+        Assert.True(worker.Stopping);
+        Assert.Equal(0, worker.Handoffs);
+    }
+
+    [Fact]
+    public void A_blocked_close_holds_the_session_without_losing_or_retrying_the_recorded_entry()
+    {
+        var worker = new Worker();
+        var run = Make(worker, File);
+        Frames(run, Now);
+        worker.Credit[File.Id] = true;
+        Frames(run, Now.AddSeconds(1));
+        Assert.Equal(1, worker.Handoffs);
+        worker.Failure = "Couldn't close the crafting log.";
+        worker.Finished = worker.NeedsReview = true;
+        Frames(run, Now.AddSeconds(12));
+
+        Assert.True(run.Paused);
+        Assert.Equal(worker.Failure, run.Status);
+        Assert.Equal([File], run.TakeRecorded());
+        run.Resume(Now.AddSeconds(13));
+        Frames(run, Now.AddSeconds(14));
+        Assert.False(run.Active);
+        Assert.Single(worker.Batches);
+        Assert.Equal(1, run.Added);
+    }
+
+    [Fact]
     public void Twelve_runnable_recipes_gather_for_ten_then_recheck_stock_for_the_last_two()
     {
         var worker = new Worker();
-        var entries = Enumerable.Range(1, 12).Select(i => new LogEntry((uint)i, (uint)(100 + i), 9, 20, $"Tool {i}")).ToArray();
+        var entries = Tools(12);
         var run = Make(worker, entries);
         Frames(run, Now);
         Assert.Equal(Ids(entries[..10]), Assert.Single(worker.Batches).Ids);
@@ -582,6 +652,7 @@ public class LogbookBatchSessionTests
         worker.Credit[File.Id] = true;
         run.Tick(Now.AddMinutes(1), 134, securityStop: "Bag reserve", sellOutputs: true, freeSlots: 2);
         Assert.True(worker.Stopping);
+        Assert.Equal(1, worker.Handoffs);
         Assert.Equal(0, seller.Visits);
         worker.Finished = true;
         Frames(run, Now.AddMinutes(2), securityStop: "Bag reserve", sell: true, free: 2);
@@ -662,6 +733,7 @@ public class LogbookBatchSessionTests
         Assert.False(worker.Stopping);
         Frames(run, Now.AddMinutes(56));
         Assert.True(worker.Stopping);
+        Assert.Equal(1, worker.Handoffs);
         worker.Finished = true;
         Frames(run, Now.AddMinutes(57));
 

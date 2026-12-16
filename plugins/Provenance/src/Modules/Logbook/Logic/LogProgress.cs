@@ -70,6 +70,8 @@ internal interface ILogWorker
 /// </summary>
 internal interface ILogBatchWorker : ILogWorker
 {
+    /// <summary>Finish the current action and leave the crafting log before Logbook takes over again.</summary>
+    void RequestHandoff();
     /// <summary>Take one fresh inventory snapshot for this round of probes, or give the reason to pause.</summary>
     string? RefreshStock();
     /// <summary>What the entry would take, planned alone with what's in the bags now.</summary>
