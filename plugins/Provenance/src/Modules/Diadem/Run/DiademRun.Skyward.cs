@@ -21,6 +21,8 @@ internal sealed partial class DiademRun
     private readonly Dictionary<uint, int> confirmed = new();
     private readonly Dictionary<uint, string> skipped = new();
     private readonly HashSet<uint> refusedRecipes = [];
+    private readonly SkywardWeather scoreWeather;
+    private readonly SkywardStockWait stockWait = new();
     private string? lastRefusal;
     private uint scoreRecipe;
     public IReadOnlyDictionary<uint, string> Skipped => skipped;
@@ -44,6 +46,8 @@ internal sealed partial class DiademRun
         if (scoreJobs.Any(job => tiers.TryGetValue(job, out var row) && row.Clamp(scoreTarget) != scoreTarget))
             return L("Check the score target and the class achievement thresholds.");
         confirmed.Clear();
+        scoreWeather.Clear();
+        stockWait.Clear();
         solveBy = planAfter = default;
         scoreJob = 0;
         playingCard = false;
@@ -53,8 +57,6 @@ internal sealed partial class DiademRun
 
     private void ChooseSkyward()
     {
-        if (core.Plans.Catalog is not { } catalog || !Stock.BagsReady())
-        { Stop(L("Wait for your bags to finish loading."), true); return; }
         if (SkywardPlan.Next(scoreJobs, confirmed, scoreTarget, skipped) is not { } next)
         {
             if (DiademAccess.Inside) { Leave(); return; }
@@ -72,6 +74,9 @@ internal sealed partial class DiademRun
             target = null;
             goalCount = 0;
         }
+        if (!Stock.BagsReady()) { WaitForStock(DateTime.UtcNow); return; }
+        if (ClassJobs.IsGatherer(scoreJob)) stockWait.Clear();
+        if (core.Plans.Catalog is not { } catalog) { SkipClass(L("The game catalogue is unavailable.")); return; }
         var level = GameState.JobLevel(scoreJob);
         if (SkywardPlan.LockedReason(level) is { } why) { SkipClass(why); return; }
         if (!catalog.Part<RestorationSupplies>().Tiers.ContainsKey(scoreJob)) { SkipClass(SkywardTiers.Unreadable); return; }
@@ -85,11 +90,21 @@ internal sealed partial class DiademRun
 
     private void SkipClass(string reason)
     {
+        Scores.Cancel();
+        if (Fortune.AwaitingScore) Fortune.Stop();
+        playingCard = false;
         skipped[scoreJob] = reason;
         target = null;
         gathered = false;
         goalCount = 0;
         Move(Step.Choose, L($"Skipped {JobNames.Of(scoreJob)}. {reason}"));
+    }
+
+    private void WaitForStock(DateTime now)
+    {
+        if (stockWait.Expired(scoreJob, now)) { SkipClass(L("Your bags did not finish loading.")); return; }
+        Status = L("Wait for your bags to finish loading.");
+        planAfter = now.AddMilliseconds(500);
     }
 
     private void RefuseRecipe(string reason)
@@ -105,9 +120,10 @@ internal sealed partial class DiademRun
     // after gathering or crafting, before opening the window that can spend the items.
     private void RequestScore(ScoreStep phase = ScoreStep.Initial)
     {
-        scoreStep = phase;
         var ceiling = scoreIngredient ? core.Plans.Catalog?.Part<RestorationSupplies>().Tiers.GetValueOrDefault(scoreJob)?.Third : null;
-        scoreCheck = new(DateTime.UtcNow, phase == ScoreStep.AfterTrade ? confirmed[scoreJob] : null, ceiling);
+        scoreCheck = phase == ScoreStep.AfterTrade
+            ? SkywardCheck.AfterTrade(DateTime.UtcNow, confirmed, scoreJob, ceiling) : new(DateTime.UtcNow);
+        scoreStep = phase == ScoreStep.AfterTrade && scoreCheck.Before == null ? ScoreStep.Initial : phase;
         Scores.Request(scoreJob);
         Move(Step.ReadScore, L($"Checking the skyward score for {JobNames.Of(scoreJob)}"));
     }
@@ -117,15 +133,20 @@ internal sealed partial class DiademRun
         var result = scoreCheck.Poll(now, Scores.For(scoreJob)?.Score);
         if (result == ScoreResult.Wait) return;
         if (result == ScoreResult.Retry) { Scores.Request(scoreJob, retry: true); return; }
-        if (scoreCheck.Last is not { } score) { Stop(Scores.Problem, true); return; }
-        if (result == ScoreResult.NoIncrease)
+        if (scoreCheck.Last is not { } score)
         {
-            Stop(SkywardPlan.TurnInProblem(confirmed[scoreJob], score), true);
+            ClassFailure(Scores.Problem, safety: scoreStep == ScoreStep.AfterTrade, review: true);
+            return;
+        }
+        if (result == ScoreResult.NoIncrease && scoreCheck.Before is { } baseline &&
+            SkywardPlan.TurnInProblem(baseline, score) is { } noIncrease)
+        {
+            ClassFailure(noIncrease, safety: true);
             return;
         }
         if (scoreStep is ScoreStep.BeforeInspection or ScoreStep.BeforeDelivery &&
             confirmed.TryGetValue(scoreJob, out var before) && SkywardPlan.BeforeTradeProblem(before, score) is { } problem)
-        { Stop(problem, true); return; }
+        { ClassFailure(problem, safety: true); return; }
         confirmed[scoreJob] = score;
         if (scoreStep == ScoreStep.BeforeInspection) { StartInspection(); return; }
         if (scoreStep == ScoreStep.BeforeDelivery)
@@ -149,7 +170,6 @@ internal sealed partial class DiademRun
     private void ScoreGathering(GameCatalog catalog, int score)
     {
         var room = 10_000 - Scrips;
-        uint skip = 0;
         if (gathered && target != null)
         {
             var id = target.ItemId;
@@ -158,21 +178,21 @@ internal sealed partial class DiademRun
                 DiademInspection.ScripsFor(id), room);
             if (inspectLimit > 0) { Inspect(); return; }
             // An umbral node is good for one harvest. Don't wait at a depleted point for another weather cycle.
-            if (DiademAccess.Inside && target.Weather != 0) skip = id;
+            if (DiademAccess.Inside && target.Weather != 0) scoreWeather.Empty(target);
             else if (DiademAccess.Inside) { SkipClass(L("Gathering did not produce an inspectable batch.")); return; }
             gathered = false;
         }
-        var weather = DiademAccess.Inside ? DiademGatherer.CurrentWeather() : 0;
+        var weather = scoreWeather.Current;
         if (scoreJob == FishAccess.Fisher && FishingBlocker() is { } blocker) { SkipClass(blocker); return; }
         var resources = catalog.Part<DiademResources>();
-        var candidates = resources.Targets.Where(t => t.Job == scoreJob && t.ItemId != skip && CanEquip(t) && HasBait(t))
+        var candidates = resources.Targets.Where(t => t.Job == scoreJob && CanEquip(t) && HasBait(t))
             .Select(t => new SkywardOption(t.ItemId, DiademInspection.PointsFor(t.ItemId), DiademInspection.BatchFor(t.ItemId),
                 SecondsPerItem(t, resources, catalog.Gather), t.Weather))
             .Where(c => DiademInspection.ScripsFor(c.Id) > 0).ToArray();
-        var pick = SkywardPlan.Best(candidates.Where(c => DiademInspection.ScripsFor(c.Id) <= room), weather);
+        var pick = SkywardPlan.Best(candidates.Where(c => DiademInspection.ScripsFor(c.Id) <= room), weather, scoreWeather.Depleted);
         if (pick == null)
         {
-            SkipClass(SkywardPlan.Best(candidates, weather) != null ? L("Spend some skybuilders’ scrips before inspecting this batch.")
+            SkipClass(SkywardPlan.Best(candidates, weather, scoreWeather.Depleted) != null ? L("Spend some skybuilders’ scrips before inspecting this batch.")
                 : L($"No scoring material is available for {JobNames.Of(scoreJob)}. Check your gear and bait."));
             return;
         }
@@ -198,9 +218,10 @@ internal sealed partial class DiademRun
         if (Fortune.Production == null) { SkipClass(L("The crafting service isn't loaded.")); return; }
         var now = DateTime.UtcNow;
         if (now < planAfter) return;
-        if (Stock.ForRecipes(core.Config) is not { } stock) { Stop(L("Wait for your bags to finish loading."), true); return; }
+        if (Stock.ForRecipes(core.Config) is not { } stock) { WaitForStock(now); return; }
+        stockWait.Clear();
         var rows = catalog.Part<RestorationSupplies>().Rows.Where(r => r.JobId == scoreJob && r.Eligible(level) && r.HighPoints > 0);
-        var weather = DiademAccess.Inside ? DiademGatherer.CurrentWeather() : 0;
+        var weather = scoreWeather.Current;
         var waiting = false;
         string? reason = null;
         var trips = new Dictionary<uint, (DiademTarget Item, DiademRequest Need)>();
@@ -279,6 +300,7 @@ internal sealed partial class DiademRun
             if (missing <= 0) continue;
             var item = resources.Targets.FirstOrDefault(t => t.ItemId == raw);
             if (item == null) return L($"Can't obtain {catalog.ItemName(part.ItemId)}.");
+            if (scoreWeather.Depleted.Contains(raw)) return L($"Could not find an available node for {item.Name}.");
             if (item.Weather != 0 && item.Weather != weather) return L($"{item.Name} needs different weather.");
             if (!CanEquip(item) || SkywardPlan.LockedReason(GameState.JobLevel(item.Job)) != null)
                 return L($"Check your level and gearset for {JobNames.Of(item.Job)} to gather {item.Name}.");
@@ -313,11 +335,18 @@ internal sealed partial class DiademRun
         ingredient.Tick();
         Status = ingredient.Status;
         if (ingredient.Result == DiademResult.Working) return;
-        var result = ingredient.Result;
-        var review = ingredient.NeedsReview;
+        var completed = ingredient;
         ingredient = null;
-        if (result == DiademResult.Unavailable && !review) { RefuseRecipe(Status); return; }
-        if (result != DiademResult.Done) { Stop(Status, true); return; }
-        Move(Step.Choose, L("Inspection complete"));
+        if (completed.Result == DiademResult.Done) { Move(Step.Choose, L("Inspection complete")); return; }
+        switch (SkywardPlan.SupplyFailure(completed))
+        {
+            case SkywardFailure.Stop: Stop(Status, true); break;
+            case SkywardFailure.SkipClass: SkipClass(Status); break;
+            case SkywardFailure.RefuseRecipe:
+                // A depleted ingredient rules out its recipes only while this weather lasts.
+                if (target != null && scoreWeather.Depleted.Contains(target.ItemId)) Move(Step.Choose, Status);
+                else RefuseRecipe(Status);
+                break;
+        }
     }
 }

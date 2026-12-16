@@ -33,7 +33,7 @@ internal enum AchievementHint
 internal sealed unsafe class AchievementWatch : IFrameObserver
 {
     private static readonly AchievementLoad Load = new();
-    public static AchievementProgressSlot Progress { get; } = new();
+    private static readonly AchievementProgressSlot Progress = new();
     private static long openUntil, busyUntil;
     private static GameAchievement.AchievementState lastState = (GameAchievement.AchievementState)255;
 
@@ -47,6 +47,20 @@ internal sealed unsafe class AchievementWatch : IFrameObserver
     public static bool Readable => GameAchievement.MemberFunctionPointers.IsComplete != null;
 
     private static bool CanRequest => GameAchievement.MemberFunctionPointers.RequestCompletedAchievements != null;
+
+    // The client has a single ProgressRequestState and result, including when the window requests one.
+    // https://github.com/aers/FFXIVClientStructs/blob/main/FFXIVClientStructs/FFXIV/Client/Game/UI/Achievement.cs
+    public static bool RequestProgress(object caller, uint id, long now)
+    {
+        var game = GameAchievement.StaticAddressPointers.pInstance;
+        if (game == null || !game->IsLoaded() || GameAchievement.MemberFunctionPointers.RequestAchievementProgress == null ||
+            Scene.Busy || Interact.IsOpen("Achievement") ||
+            !Progress.Sent(caller, now, game->ProgressRequestState == GameAchievement.AchievementState.Requested)) return false;
+        game->RequestAchievementProgress(id);
+        return true;
+    }
+
+    public static void ReleaseProgress(object caller) => Progress.Release(caller);
 
     /// <summary>An achievement is complete, or null until the game has the character's achievements.</summary>
     public static bool? Done(uint id)

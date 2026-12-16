@@ -15,20 +15,30 @@ internal sealed record SkywardTiers(uint AchievementId, int First, int Second, i
 {
     public static string Unreadable => L("The Skyward achievement data couldn't be read.");
 
-    // Achievement categories 24–34 and keys 827–837 identify the eleven class series.
-    // Only tier III targets a single ClassJobCategory (9 = CRP through 19 = FSH).
+    // Each class has its own category and key. Only tier III targets the individual ClassJobCategory.
     public static Dictionary<uint, SkywardTiers> Find(IEnumerable<SkywardAchievement> rows)
     {
-        var tiers = new Dictionary<uint, SkywardTiers>();
-        foreach (var group in rows.Where(r => r.Category is >= 24 and <= 34 && r.Key == 827 + (r.Category - 24))
-                     .GroupBy(r => r.Category - 16))
+        var candidates = new List<(uint Job, SkywardTiers Tiers)>();
+        foreach (var category in rows.GroupBy(r => r.Category))
         {
-            if (group.OrderBy(r => r.Threshold).ToArray() is not [var a, var b, var c] ||
-                a.Threshold == 0 || a.Threshold >= b.Threshold || b.Threshold >= c.Threshold ||
-                c.Threshold > int.MaxValue || c.Id == 0 || c.ClassCategory != group.Key + 1) continue;
-            tiers[group.Key] = new(c.Id, (int)a.Threshold, (int)b.Threshold, (int)c.Threshold);
+            if (category.Select(r => r.ClassCategory).Where(id => id != 0).Distinct().ToArray() is not [var target]) continue;
+            var job = target - 1;
+            if (!ClassJobs.IsCrafter(job) && !ClassJobs.IsGatherer(job)) continue;
+            foreach (var group in category.GroupBy(r => r.Key))
+            {
+                if (group.OrderBy(r => r.Threshold).ToArray() is not [var a, var b, var c] ||
+                    a.ClassCategory != 0 || b.ClassCategory != 0 || c.ClassCategory != target ||
+                    a.Threshold == 0 || a.Threshold >= b.Threshold || b.Threshold >= c.Threshold ||
+                    c.Threshold > int.MaxValue || a.Id == 0 || b.Id == 0 || c.Id == 0) continue;
+                candidates.Add((job, new(c.Id, (int)a.Threshold, (int)b.Threshold, (int)c.Threshold)));
+            }
         }
-        return tiers;
+        // Fishing also has unrelated three-tier counters. Skyward shares all three thresholds across classes.
+        // Leave missing and ambiguous series out so the self-check can name the affected class.
+        return candidates.GroupBy(c => (c.Tiers.First, c.Tiers.Second, c.Tiers.Third))
+            .Where(series => series.Select(c => c.Job).Distinct().Count() > 1)
+            .SelectMany(series => series).GroupBy(c => c.Job).Where(g => g.Count() == 1)
+            .ToDictionary(g => g.Key, g => g.Single().Tiers);
     }
 
     public int Tier(int target) => target >= Third ? 3 : target >= Second ? 2 : target >= First ? 1 : 0;
@@ -36,20 +46,6 @@ internal sealed record SkywardTiers(uint AchievementId, int First, int Second, i
 }
 
 internal readonly record struct SkywardReply(uint Id, uint Current, uint Maximum);
-
-/// <summary>Give Deliveries its next poll (at most 500 ms) before replacing a loaded reply.</summary>
-internal sealed class SkywardSlot
-{
-    private SkywardReply? seen;
-    private long until;
-
-    public bool YieldToTitles(bool reading, SkywardReply? reply, long now)
-    {
-        if (!reading || reply == null) { seen = null; return false; }
-        if (seen != reply) { seen = reply; until = now + 550; }
-        return now < until;
-    }
-}
 
 /// <summary>Achievement progress occupies a single shared slot. A previous reply can survive a failed request.</summary>
 internal sealed class SkywardRead(ulong character, SkywardTiers tiers, SkywardReply? previous)
@@ -75,7 +71,11 @@ internal enum ScoreResult { Wait, Retry, Confirmed, NoIncrease, Blocked }
 internal sealed class SkywardCheck(DateTime start, int? before = null, int? ceiling = null)
 {
     private readonly DateTime until = start.AddSeconds(15);
+    public int? Before => before;
     public int? Last { get; private set; }
+
+    public static SkywardCheck AfterTrade(DateTime now, IReadOnlyDictionary<uint, int> confirmed, uint job, int? ceiling = null)
+        => new(now, confirmed.TryGetValue(job, out var score) ? score : null, ceiling);
 
     public ScoreResult Poll(DateTime now, int? score)
     {
@@ -103,9 +103,61 @@ internal sealed record SkywardOption(uint Id, int Points, int Batch, double Seco
 }
 
 internal enum SkywardWork { Read, Inspect, Deliver, Done }
+internal enum SkywardFailure { RefuseRecipe, SkipClass, Stop }
+
+internal sealed class SkywardStockWait
+{
+    private uint job;
+    private DateTime until;
+
+    public bool Expired(uint current, DateTime now)
+    {
+        if (job != current) { job = current; until = now.AddMinutes(2); }
+        return now >= until;
+    }
+
+    public void Clear() => job = 0;
+}
+
+internal sealed class SkywardWeather
+{
+    private readonly HashSet<uint> depleted = [];
+    private uint lastKnown;
+    public uint Current { get; private set; }
+    public IReadOnlySet<uint> Depleted => depleted;
+
+    public void Clear()
+    {
+        Current = lastKnown = 0;
+        depleted.Clear();
+    }
+
+    public void Observe(uint weather)
+    {
+        Current = weather;
+        if (weather == 0 || weather == lastKnown) return;
+        lastKnown = weather;
+        depleted.Clear();
+    }
+
+    public void Empty(DiademTarget target)
+    {
+        if (target.Weather != 0 && target.Weather == Current) depleted.Add(target.ItemId);
+    }
+}
 
 internal static class SkywardPlan
 {
+    public static SkywardFailure CounterFailure(bool windowOpen, bool recipeRefused, bool beforeTrade)
+        => windowOpen ? SkywardFailure.Stop
+            : recipeRefused ? SkywardFailure.RefuseRecipe
+            : beforeTrade ? SkywardFailure.SkipClass : SkywardFailure.Stop;
+
+    public static SkywardFailure SupplyFailure(DiademOrder order)
+        => order.SafetyStop ? SkywardFailure.Stop
+            : order.NeedsReview || order.Result != DiademResult.Unavailable ? SkywardFailure.SkipClass
+            : SkywardFailure.RefuseRecipe;
+
     public static SkywardWork Work(uint job, int? score, int target)
         => score == null ? SkywardWork.Read : score >= target ? SkywardWork.Done :
             ClassJobs.IsGatherer(job) ? SkywardWork.Inspect : SkywardWork.Deliver;

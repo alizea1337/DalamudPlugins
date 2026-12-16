@@ -10,16 +10,23 @@ internal sealed class ApprovedProgress(int wanted, int freeAtStart)
     private int receipts, stalled, best;
     public int Received { get; private set; }
     public int Missing => Math.Max(0, wanted - Received);
+    public string? Refusal { get; private set; }
+
+    public bool AnotherBatch(int held, int allowance, int batch)
+        => Refusal == null && Missing > 0 && InspectionReceipt.Quantity(held, allowance, batch) > 0;
+
+    public void Recheck(int free) => Received = Math.Min(receipts, Math.Max(0, free - freeAtStart));
 
     public string? Record(int output, int free)
     {
         receipts += output;
-        var usable = Math.Min(receipts, Math.Max(0, free - freeAtStart));
-        stalled = usable > best ? 0 : stalled + 1;
-        best = Math.Max(best, usable);
-        Received = usable;
-        return stalled < 2 ? null : output == 0 ? L("Two inspections yielded no approved items.")
-            : L("The approved items are reserved or no longer in your bags.");
+        Recheck(free);
+        stalled = Received > best ? 0 : stalled + 1;
+        best = Math.Max(best, Received);
+        if (stalled >= 2)
+            Refusal = output == 0 ? L("Two inspections yielded no approved items.")
+                : L("The approved items are reserved or no longer in your bags.");
+        return Refusal;
     }
 }
 

@@ -15,12 +15,10 @@ internal sealed class DiademModule : IModule, IFrameObserver, ISelfCheckPart, ID
 {
     private DateTime checkAfter;
     private readonly CoreContext core;
-    private readonly Func<bool> readingTitles;
     private DiademOrder? order;
-    public DiademModule(CoreContext core, Func<bool> readingTitles)
+    public DiademModule(CoreContext core)
     {
         this.core = core;
-        this.readingTitles = readingTitles;
         Run = new(core);
         Page = new(core, this);
     }
@@ -67,7 +65,7 @@ internal sealed class DiademModule : IModule, IFrameObserver, ISelfCheckPart, ID
         if (order is { Result: not DiademResult.Working }) order = null;
         var character = Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
         Run.Scores.Observe(character, core.Plans.Catalog?.Part<RestorationSupplies>().Tiers,
-            !core.Activities.AnyActive, core.Config.Diadem.SkywardClasses, readingTitles());
+            !core.Activities.AnyActive, core.Config.Diadem.SkywardClasses);
         if (CurrentCharacter != character) { Scrips = null; checkAfter = default; CurrentCharacter = character; }
         if (character == 0) return;
         var now = DateTime.UtcNow;

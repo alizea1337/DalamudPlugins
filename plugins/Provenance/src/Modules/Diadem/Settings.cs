@@ -4,7 +4,6 @@ using Provenance.Modules.Diadem.Logic;
 
 namespace Provenance.Modules.Diadem;
 
-public enum DiademGoal { Gather, Shopping, Fortune, Skyward }
 public enum FortuneStamp { ChooseInGame, Left, Right }
 
 [Serializable]

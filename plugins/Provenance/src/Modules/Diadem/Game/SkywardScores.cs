@@ -17,11 +17,10 @@ internal sealed unsafe class SkywardScores
     private sealed record Pending(uint Job, SkywardRead Read, long Until);
     private readonly Reading?[] rows = new Reading?[19];
     private readonly long[] refresh = new long[19];
-    private readonly SkywardSlot slot = new();
     private Pending? pending;
     private uint wanted;
     private ulong character;
-    private long shownUntil, nextRequest, levelsAt;
+    private long shownUntil, nextRequest, levelsAt, previewBy;
     private enum Block { Waiting, Scene, Window, Achievements, Data }
     private Block block;
 
@@ -48,12 +47,12 @@ internal sealed unsafe class SkywardScores
         if (!retry) AchievementWatch.Retry();
     }
 
-    private void Release() { pending = null; AchievementWatch.Progress.Release(this); }
+    private void Release() { pending = null; previewBy = 0; AchievementWatch.ReleaseProgress(this); }
 
     public void Cancel() { wanted = 0; Release(); }
 
     public void Observe(ulong owner, IReadOnlyDictionary<uint, SkywardTiers>? tiers, bool preview,
-        IReadOnlyCollection<uint> ticked, bool readingTitles)
+        IReadOnlyCollection<uint> ticked)
     {
         if (owner != character)
         {
@@ -73,8 +72,8 @@ internal sealed unsafe class SkywardScores
             for (uint job = 8; job <= 18; job++) rows[job] = new(GameState.JobLevel(job), rows[job]?.Score);
             levelsAt = now + 2000;
         }
-        if (wanted == 0 && (!visible || !preview || readingTitles || ticked.Count == 0 ||
-            pending != null && now >= pending.Until)) { Release(); return; }
+        if (wanted == 0 && (!visible || !preview || ticked.Count == 0)) { Release(); return; }
+        if (pending != null && now >= pending.Until) { Release(); return; }
         if (Interact.IsOpen("Achievement")) { block = Block.Achievements; Release(); return; }
         if (Scene.Busy) { block = Block.Scene; return; }
         if (pending == null && now < nextRequest) return;
@@ -83,7 +82,9 @@ internal sealed unsafe class SkywardScores
         {
             nextRequest = now + 2500;
             next = SkywardPlan.Preview(ticked, job => tiers.ContainsKey(job) ? rows[job]?.Level ?? 0 : 0, refresh, now);
-            if (next == 0) return;
+            if (next == 0) { Release(); return; }
+            if (previewBy == 0) previewBy = now + 5000;
+            if (now >= previewBy) { refresh[next] = now + 60000; Release(); return; }
         }
         if (!tiers.TryGetValue(next, out var tier)) { block = Block.Data; Release(); return; }
         var game = Achievement.StaticAddressPointers.pInstance;
@@ -92,30 +93,23 @@ internal sealed unsafe class SkywardScores
         var state = game->ProgressRequestState;
         SkywardReply? reply = state == Achievement.AchievementState.Loaded
             ? new(game->ProgressAchievementId, game->ProgressCurrent, game->ProgressMax) : null;
-        var yieldSlot = slot.YieldToTitles(readingTitles, reply, now);
         if (pending is { } sent)
         {
             if (state == Achievement.AchievementState.Requested) sent.Read.RequestStarted();
             else if (reply is { } result && sent.Read.Accept(owner, result, now) is { } score) Record(sent.Job, score, now);
-            else if (now >= sent.Until) Release();
             return;
         }
-        if (state == Achievement.AchievementState.Requested || yieldSlot) return;
         if (Achievement.MemberFunctionPointers.IsComplete != null && game->IsComplete((int)tier.AchievementId))
         {
             Record(next, tier.Third, now);
             return;
         }
         if (Achievement.MemberFunctionPointers.RequestAchievementProgress == null) { block = Block.Data; return; }
-        if (!AchievementWatch.Progress.Available(this, now)) return;
-        // The game has one progress slot, also used by the Achievements window and the delivery title tracker.
-        // https://github.com/aers/FFXIVClientStructs/blob/main/FFXIVClientStructs/FFXIV/Client/Game/UI/Achievement.cs
+        if (!AchievementWatch.RequestProgress(this, tier.AchievementId, now)) { nextRequest = now + 100; return; }
         var check = new SkywardRead(owner, tier, reply);
         pending = new(next, check, now + (wanted == 0 ? 1500 : 4000));
         refresh[next] = now + 60000;
         if (wanted != 0) nextRequest = now + 500;
-        AchievementWatch.Progress.Sent(this, now);
-        game->RequestAchievementProgress(tier.AchievementId);
         check.RequestStarted(game->ProgressRequestState == Achievement.AchievementState.Loaded ? now : null);
     }
 

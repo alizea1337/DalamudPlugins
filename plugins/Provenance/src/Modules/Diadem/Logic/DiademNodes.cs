@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Diadem.Logic;
 
@@ -12,7 +13,7 @@ internal sealed record DiademNode(uint Point, uint Base, uint Job, uint Weather,
 internal sealed record DiademPick(DiademNode Node, uint Item, Vector3 Position);
 
 /// <summary>Each of the four ordinary paths has six chains sharing one active step. Harvesting advances that path only.</summary>
-internal sealed class DiademNodes
+internal sealed class DiademNodes(IReadOnlySet<uint> unconfirmed)
 {
     public const uint CurrentTerritory = 939;
     private readonly Dictionary<int, int> active = new(), previous = new();
@@ -24,6 +25,9 @@ internal sealed class DiademNodes
     private static int Phase(uint point) => (int)(point - 33644) % 8;
     public static bool Skysteel(uint point) => point is >= 33843 and <= 33845 or >= 33852 and <= 33854;
     public static uint CloudedWeather(uint pointBase) => pointBase switch { 798 => 133, 799 => 135, 800 => 136, 801 => 134, _ => 0 };
+
+    public static string? Refusal(IReadOnlySet<uint> unconfirmed, uint item)
+        => unconfirmed.Contains(item) ? L("This item's gathering points are not confirmed in the current Diadem.") : null;
 
     public void Missed(uint point) => missed.Add(point);
 
@@ -48,7 +52,8 @@ internal sealed class DiademNodes
     public DiademPick? Choose(IReadOnlyList<DiademNode> nodes, DiademTarget target, int level, uint weather,
         Vector3 from, Dictionary<uint, Vector3> live)
     {
-        if (target.Level > level || target.Weather != 0 && target.Weather != weather) return null;
+        if (Refusal(unconfirmed, target.ItemId) != null || target.Level > level ||
+            target.Weather != 0 && target.Weather != weather) return null;
         foreach (var point in live.Keys)
         {
             var path = Path(point);
@@ -67,7 +72,7 @@ internal sealed class DiademNodes
             uint item = 0;
             foreach (var slot in node.Slots)
             {
-                if (slot.Level > level) continue;
+                if (slot.Level > level || unconfirmed.Contains(slot.Item)) continue;
                 if (slot.Item == target.ItemId) { item = slot.Item; break; }
                 if (item == 0) item = slot.Item;
             }

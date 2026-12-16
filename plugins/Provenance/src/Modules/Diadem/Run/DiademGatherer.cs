@@ -33,7 +33,7 @@ internal sealed class DiademGatherer(CoreContext core)
     private Fisher? rod;
     private GatheringDeparture? departure;
     private DiademPick? pick;
-    private DiademNodes route = new();
+    private DiademNodes? route;
     private DateTime started, nodeBy, noProgressBy, augerSettled;
     private int startingCount, amount, nodeStart, lastCount, searches;
     private bool sawNode, stopping, releasing, cloudedDepleted, augerUsed, forScore;
@@ -44,30 +44,32 @@ internal sealed class DiademGatherer(CoreContext core)
     public bool Finished => target == null;
     public bool ReelingIn => releasing;
     public bool Fishing => target?.Job == FishAccess.Fisher;
+    public bool CloudedDepleted => cloudedDepleted;
     public bool Unavailable { get; private set; }
+    public bool SafetyStop { get; private set; }
 
     public void Start(DiademTarget selected, int quantity, bool forScore = false)
     {
         if (!Finished) return;
         Failure = null;
-        Unavailable = false;
+        Unavailable = cloudedDepleted = SafetyStop = false;
         if (!Safe() || core.Plans.Catalog is not { } catalog) { FailStart(L("Enter the Diadem before gathering.")); return; }
         var known = Targets(catalog).FirstOrDefault(t => t.ItemId == selected.ItemId);
         if (known == null || quantity < 1) { FailStart(L("Choose a Diadem material and an amount to gather.")); return; }
         if (GameState.JobLevel(known.Job) < Math.Max(10, known.Level)) { FailStart(L($"This material needs gatherer level {Math.Max(10, known.Level)}.")); return; }
         if (GameState.CurrentJob != known.Job && GameState.BestGearset(known.Job) < 0) { FailStart(L("Save a gearset for this gathering job.")); return; }
         if (core.Angler.Active || Fisher.GearInUse || Interact.IsOpen("Gathering") || Interact.IsOpen("GatheringMasterpiece"))
-        { FailStart(L("Finish your current gathering or fishing interaction first.")); return; }
+        { SafetyStop = true; FailStart(L("Finish your current gathering or fishing interaction first.")); return; }
         target = known;
         this.forScore = forScore;
         amount = quantity;
         startingCount = lastCount = GameState.BagCount(known.ItemId);
         started = DateTime.UtcNow;
         noProgressBy = started.AddMinutes(30);
-        stopping = releasing = cloudedDepleted = augerUsed = false;
+        stopping = releasing = augerUsed = false;
         augerSettled = default;
         searches = 0;
-        route = new DiademNodes();
+        route = null;
         weatherName = known.Weather == 0 ? "" : Services.Data.GetExcelSheet<Weather>().GetRowOrDefault(known.Weather)?.Name.ExtractText() ?? L("umbral weather");
         Status = L($"Looking for {known.Name}");
     }
@@ -75,7 +77,7 @@ internal sealed class DiademGatherer(CoreContext core)
     public void Tick()
     {
         if (target is not { } goal) return;
-        if (!Safe()) { Failure ??= L("Diadem gathering stopped when the duty or character changed."); Stop(now: true); return; }
+        if (!Safe()) { SafetyStop = true; Failure ??= L("Diadem gathering stopped when the duty or character changed."); Stop(now: true); return; }
         if (releasing) { TickRelease(); return; }
         var now = DateTime.UtcNow;
         if (now - started >= TimeSpan.FromMinutes(180)) { Fail(L("The time for this Diadem visit is up.")); return; }
@@ -108,7 +110,7 @@ internal sealed class DiademGatherer(CoreContext core)
         }
         if (goal.Weather != 0 && weather != goal.Weather)
         {
-            if (cloudedDepleted) { cloudedDepleted = false; route = new DiademNodes(); }
+            if (cloudedDepleted) { cloudedDepleted = false; route = null; }
             noProgressBy = now.AddMinutes(30);
             Status = L($"Waiting for {weatherName}");
             BeginRelease();
@@ -124,6 +126,7 @@ internal sealed class DiademGatherer(CoreContext core)
     private void Gather(DiademTarget goal, DiademResources data, DateTime now)
     {
         if (Scene.Busy || now < augerSettled) return;
+        route ??= new DiademNodes(data.Unconfirmed);
         if (land != null && pick != null)
         {
             if (land.OwnsNode && land.NodeWindowOpen) sawNode = true;
@@ -144,7 +147,7 @@ internal sealed class DiademGatherer(CoreContext core)
             }
             land.Tick();
             Status = pick.Item == goal.ItemId ? land.Status : L($"Advancing to the next node · {land.Status}");
-            if (land.NeedsReview) { Fail(land.Failure ?? GatheringDeparture.ManualClose); return; }
+            if (land.NeedsReview) { SafetyStop = true; Fail(land.Failure ?? GatheringDeparture.ManualClose); return; }
             if (land.Failure != null || now >= nodeBy || land.WaitingToRetry)
             {
                 route.Missed(pick.Node.Point);
@@ -165,8 +168,9 @@ internal sealed class DiademGatherer(CoreContext core)
         pick = route.Choose(data.Nodes, goal, GameState.JobLevel(goal.Job), goal.Weather, me.Position, visible);
         if (pick == null)
         {
+            if (forScore && goal.Weather != 0) { cloudedDepleted = true; Stop(); return; }
             if (++searches > 1) { Unavailable = true; Fail(L($"Could not find an available node for {goal.Name}.")); return; }
-            route = new DiademNodes();
+            route = null;
             return;
         }
         sawNode = false;
@@ -203,6 +207,7 @@ internal sealed class DiademGatherer(CoreContext core)
         if (Scene.Busy && !rod.HandlingCatch) return;
         rod.Tick();
         Status = rod.Status;
+        if (rod.Failure != null && (rod.ManualGear || DiademWindows.AnyDialogue)) SafetyStop = true;
         if (forScore && rod.Unreachable.Contains(goal.ItemId))
         {
             Unavailable = true;
@@ -236,7 +241,7 @@ internal sealed class DiademGatherer(CoreContext core)
         if (departure != null)
         {
             var action = Gatherer.LeaveNode(departure, DateTimeOffset.UtcNow);
-            if (action == LeaveGathering.NeedsReview) { Failure ??= GatheringDeparture.ManualClose; stopping = true; }
+            if (action == LeaveGathering.NeedsReview) { SafetyStop = true; Failure = GatheringDeparture.ManualClose; stopping = true; }
             if (action is not (LeaveGathering.Done or LeaveGathering.NeedsReview)) return;
             departure = null;
         }

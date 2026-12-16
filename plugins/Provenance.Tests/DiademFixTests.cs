@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Diadem.Logic;
@@ -36,14 +37,17 @@ public class DiademFixTests
     [Fact]
     public void ALoadedTitleReplyHasTimeToBeReadBeforeTheNextScoreRequest()
     {
-        var slot = new SkywardSlot();
-        var reply = new SkywardReply(70, 5, 12);
-        Assert.True(slot.YieldToTitles(true, reply, 10));
-        Assert.True(slot.YieldToTitles(true, reply, 500));
-        Assert.False(slot.YieldToTitles(true, reply, 610));
-        Assert.True(slot.YieldToTitles(true, reply with { Id = 71 }, 620));
-        Assert.False(slot.YieldToTitles(false, reply, 630));
-        Assert.True(slot.YieldToTitles(true, reply, 640));
+        var slot = new AchievementProgressSlot();
+        object titles = new(), score = new();
+        Assert.True(slot.Sent(titles, 0));
+        Assert.False(slot.Sent(score, 10));
+        Assert.False(slot.Sent(score, 500));
+        Assert.False(slot.Sent(score, 610)); // Even a late title poll still owns its reply.
+        slot.Release(titles);
+        Assert.True(slot.Sent(score, 620));
+        slot.Release(score);
+        Assert.True(slot.Sent(titles, 630));
+        Assert.False(slot.Sent(score, 640));
     }
 
     [Fact]
@@ -255,14 +259,16 @@ public class DiademFixTests
     {
         SkywardAchievement[] rows = [
             new(11, 831, 49, 0, 0), // the Duty category uses the same key
+            new(12, 432, 28, 13, 1), // another achievement identifies this category's class
+            new(13, 832, 29, 0, 10), new(14, 832, 29, 0, 60), new(15, 832, 29, 14, 900),
             new(70, 831, 28, 13, 900),
             new(21, 831, 28, 0, 10),
             new(55, 831, 28, 0, 60)];
         var tiers = SkywardTiers.Find(rows);
         Assert.Equal(new SkywardTiers(70, 10, 60, 900), tiers[12]);
-        Assert.Empty(SkywardTiers.Find(rows[..3]));
-        Assert.Empty(SkywardTiers.Find([.. rows, rows[3] with { Id = 200 }]));
-        rows[1] = rows[1] with { ClassCategory = 9 };
+        Assert.Empty(SkywardTiers.Find(rows[..^1]));
+        Assert.Empty(SkywardTiers.Find([.. rows, rows[^1] with { Id = 200 }]));
+        rows[^3] = rows[^3] with { ClassCategory = 9 };
         Assert.Empty(SkywardTiers.Find(rows));
     }
 
@@ -272,7 +278,7 @@ public class DiademFixTests
         var old = new DiademNode(33843, 803, 16, 0, [new(11, 80)], [new(1, 0, 0)], Territory: 901);
         var current = new DiademNode(33644, 786, 16, 0, [new(11, 80)], [new(20, 0, 0)]);
         var target = new DiademTarget(11, "Jade", 16, 80, 0, 0);
-        var route = new DiademNodes();
+        var route = new DiademNodes(new HashSet<uint>());
         Assert.Null(route.Choose([old], target, 80, 0, default, new() { [33843] = default }));
         Assert.Equal(33644u, route.Choose([old, current], target, 80, 0, default, [])?.Node.Point);
     }

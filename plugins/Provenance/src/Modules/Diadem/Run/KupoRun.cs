@@ -36,7 +36,7 @@ internal sealed class KupoRun(CoreContext core)
     public bool Done => step == Step.Idle;
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
-    public bool RecipeRefused { get; private set; }
+    public SkywardFailure FailureAction { get; private set; } = SkywardFailure.Stop;
     private bool skyward, declinedReplay;
     public int? EarnedBalance => earned && handIns > 0 ? startingCards + 1 : null;
     private int Scrips => GameState.CurrencyCount(RestorationShop.Scrip);
@@ -45,7 +45,8 @@ internal sealed class KupoRun(CoreContext core)
     {
         if (!Done) return;
         Failure = null;
-        RecipeRefused = false;
+        FailureAction = SkywardFailure.Stop;
+        skyward = forScore;
         supply = recipeId == 0 ? null : core.Plans.Catalog?.Part<RestorationSupplies>().Rows.FirstOrDefault(r => r.RecipeId == recipeId);
         if (recipeId != 0 && supply == null)
         { Refuse(L("Potkin's supply list does not include the chosen recipe.")); return; }
@@ -58,7 +59,6 @@ internal sealed class KupoRun(CoreContext core)
         if (DiademWindows.AnyDialogue || KupoWindow.Supply || KupoWindow.Request || KupoWindow.Picker || KupoWindow.Card)
         { Fail(L("Close the current dialogue, supply or prize window before starting.")); return; }
         originals = []; made = null; expectedCards = earnedBalance; reveal = null;
-        skyward = forScore;
         drawLimit = KupoFortune.SkywardDraws(earnedBalance ?? 0, earned: true, play: true);
         declinedReplay = false;
         handIns = prizes = 0; startingCards = -1;
@@ -209,9 +209,13 @@ internal sealed class KupoRun(CoreContext core)
         Set(Step.CloseSupply, L("Closing Potkin's supply list"));
     }
 
+    private bool SupplyOpen => skyward
+        ? Interact.IsOpen("HWDSupply") || Interact.IsOpen("Request") || Interact.IsOpen("ContextIconMenu")
+        : KupoWindow.Supply || KupoWindow.Request || KupoWindow.Picker;
+
     private void AfterClosingSupply()
     {
-        if (Interact.IsOpen("HWDSupply") || Interact.IsOpen("Request") || Interact.IsOpen("ContextIconMenu") || Scene.Busy) return;
+        if (SupplyOpen || Scene.Busy) return;
         if (Interact.SkipTalk()) return;
         if (DiademWindows.AnyDialogue) return;
         if (voucherMessage) { earned = true; expectedCards = startingCards + 1; }
@@ -226,7 +230,8 @@ internal sealed class KupoRun(CoreContext core)
         if (supply == null || core.Plans.Catalog?.Recipe(supply.RecipeId) is not { } recipe)
         { Refuse(L("The recipe could not be read from the game data.")); return; }
         if (Production == null) { Refuse(L("The crafting service isn't loaded.")); return; }
-        if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots) { Fail(L("Make room in your bags for the next collectable.")); return; }
+        if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots)
+        { Fail(L("Make room in your bags for the next collectable."), beforeCraft: true); return; }
         if (KupoWindow.Copies(supply.ItemId) is not { } copies) return;
         originals = copies;
         Production.Begin(recipe, (skyward ? supply.HighCollectability : supply.MinCollectability) * 10);
@@ -363,14 +368,16 @@ internal sealed class KupoRun(CoreContext core)
         Status = status; step = Step.Idle;
     }
 
-    private void Refuse(string reason)
-    {
-        RecipeRefused = true;
-        Fail(reason);
-    }
+    private void Refuse(string reason) => Fail(reason, recipeRefused: true);
 
-    private void Fail(string reason)
+    private void Fail(string reason, bool beforeCraft = false, bool recipeRefused = false)
     {
+        if (skyward)
+        {
+            var beforeCounter = step is Step.Equip or Step.Travel || step == Step.Talk && !spoke;
+            var windowOpen = DiademWindows.AnyDialogue || SupplyOpen || Interact.IsOpen("HWDLottery");
+            FailureAction = SkywardPlan.CounterFailure(windowOpen, recipeRefused, beforeCounter || beforeCraft);
+        }
         if (step == Step.Craft && Production is { Finished: false } production) production.Cancel();
         Failure = reason; Finish(reason);
     }

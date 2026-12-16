@@ -116,7 +116,7 @@ public sealed class Plugin : IDalamudPlugin
         Orders = new Modules.Orders.OrdersModule(Context);
         Ocean = new Modules.Ocean.OceanModule(Context);
         Deliveries = new Modules.Deliveries.DeliveriesModule(Context);
-        Diadem = new Modules.Diadem.DiademModule(Context, () => Deliveries.Titles.Reading);
+        Diadem = new Modules.Diadem.DiademModule(Context);
         Context.DiademSupply = Diadem;
         Diadem.Run.Fortune.Production = Orders.Runs.ProductionFor(Diadem.Activity);
         Logbook = new Modules.Logbook.LogbookModule(Context, voyage =>

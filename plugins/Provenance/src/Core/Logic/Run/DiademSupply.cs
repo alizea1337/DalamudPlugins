@@ -36,6 +36,7 @@ internal interface IDiademTrip
     string Status { get; }
     string? Failure { get; }
     bool NeedsReview => false;
+    bool SafetyStop => false;
     RunWork Work => RunWork.None;
     int Received { get; }
     void Tick();
@@ -77,6 +78,7 @@ internal sealed class DiademOrder
     public DiademResult Result { get; private set; }
     public string Status { get; private set; }
     public bool NeedsReview => trip?.NeedsReview == true;
+    public bool SafetyStop => trip?.SafetyStop == true;
     public RunWork Work => Result == DiademResult.Working ? trip?.Work ?? RunWork.None : RunWork.None;
 
     // The owner still ticks through area changes, when advancing the trip itself is unsafe.
@@ -119,8 +121,9 @@ internal sealed class DiademOrder
     public void Stop(bool now = false)
     {
         if (Result != DiademResult.Working || trip == null) return;
-        stopping = true;
         if (start != null) { Status = L("Expedition stopped."); Result = DiademResult.Interrupted; return; }
+        if (!trip.Active) { Check(trip); return; }
+        stopping = true;
         trip.Stop(now);
         Check(trip);
         if (now) Result = DiademResult.Interrupted;

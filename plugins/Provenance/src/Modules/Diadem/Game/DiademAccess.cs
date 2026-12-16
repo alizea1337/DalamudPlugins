@@ -39,6 +39,7 @@ internal sealed unsafe class DiademAccess
     public bool Done => step is Step.Done or Step.Failed;
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
+    public bool SafetyStop { get; private set; }
     public bool Entering => step is Step.Offer or Step.Entering;
 
     private static bool Solo => GroupManager.Instance() is var group && group != null && group->MainGroup.MemberCount <= 1;
@@ -196,6 +197,7 @@ internal sealed unsafe class DiademAccess
         registeredJob = 0;
         next = default;
         Failure = null;
+        SafetyStop = false;
     }
 
     private static bool Queued() => Services.Condition[ConditionFlag.InDutyQueue] || Interact.IsOpen("ContentsFinderConfirm") ||
@@ -237,7 +239,9 @@ internal sealed unsafe class DiademAccess
     private void Finish(string message) { step = Step.Done; Status = message; }
     private void Fail(string message)
     {
+        SafetyStop = !DiademWindows.Ready || step is Step.Exit or Step.Leaving || DiademWindows.AnyDialogue || Queued() || DiademWindows.InDuty;
         var queue = Stop();
+        SafetyStop |= queue != null;
         step = Step.Failed;
         Status = Failure = queue == null ? message : $"{message} {queue}";
     }

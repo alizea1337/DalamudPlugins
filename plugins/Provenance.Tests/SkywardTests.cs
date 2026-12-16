@@ -106,7 +106,7 @@ public class SkywardTests
     [Fact]
     public void TheSkysteelPointsAreSeparateFromTheOrdinaryRotation()
     {
-        var route = new DiademNodes();
+        var route = new DiademNodes(new HashSet<uint>());
         DiademNode[] nodes = [
             new(33644, 786, 16, 0, [new(10, 80)], [new(1, 0, 0)]),
             new(33843, 803, 16, 0, [new(11, 80)], [new(100, 0, 0)]),

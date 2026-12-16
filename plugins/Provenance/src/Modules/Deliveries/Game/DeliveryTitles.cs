@@ -62,6 +62,7 @@ internal sealed unsafe class DeliveryTitles(Configuration config)
         {
             if (observations.ObserveAvailability(current, !unavailable))
             {
+                AchievementWatch.ReleaseProgress(this);
                 character = owner;
                 nextPoll = 0;
                 live.Clear();
@@ -99,12 +100,23 @@ internal sealed unsafe class DeliveryTitles(Configuration config)
         var occupied = achievement != null && achievement->ProgressRequestState == Achievement.AchievementState.Requested;
         var blocked = !activity.MayRequest || busy || achievement == null || !achievement->IsLoaded() || Achievement.MemberFunctionPointers.IsComplete == null ||
                       Achievement.MemberFunctionPointers.RequestAchievementProgress == null;
-        uint? request;
         bool changed = false;
         lock (progress)
         {
             var viewed = observations.Viewed(result, viewing);
-            request = progress.Poll(owner, week, now, selected, result, occupied, viewing, blocked);
+            var hadPending = progress.PendingId != null;
+            var waiting = false;
+            bool TryRequest(uint id)
+            {
+                // Poll can consume one reply and ask for the next title in the same frame.
+                if (hadPending) AchievementWatch.ReleaseProgress(this);
+                waiting = !AchievementWatch.RequestProgress(this, id, now);
+                return !waiting;
+            }
+            var request = progress.Poll(owner, week, now, selected, result, occupied, viewing, blocked, TryRequest);
+            if (!waiting && progress.PendingId == null) AchievementWatch.ReleaseProgress(this);
+            if (request != null && achievement != null && achievement->ProgressRequestState != Achievement.AchievementState.Loaded)
+                progress.SawRequestStart();
             live.Clear();
             foreach (var (clientId, sample) in readable)
             {
@@ -124,10 +136,6 @@ internal sealed unsafe class DeliveryTitles(Configuration config)
             }
         }
         if (changed) config.Save();
-        if (request is not { } id || achievement == null) return;
-        achievement->RequestAchievementProgress(id);
-        if (achievement->ProgressRequestState != Achievement.AchievementState.Loaded)
-            lock (progress) progress.SawRequestStart();
     }
 
     /// <summary>Verify the same character and week's usage immediately before spending an allowance.</summary>

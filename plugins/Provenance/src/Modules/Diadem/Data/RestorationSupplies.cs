@@ -45,7 +45,7 @@ internal sealed class RestorationSupplies
         try
         {
             return SkywardTiers.Find(Services.Data.GetExcelSheet<Achievement>()
-                .Where(a => a.Type == 1 && a.Key.RowId is >= 827 and <= 837)
+                .Where(a => a.Type == 1 && a.Key.RowId != 0 && a.AchievementCategory.RowId != 0)
                 .Select(a => new SkywardAchievement(a.RowId, a.Key.RowId, a.AchievementCategory.RowId,
                     a.AchievementTarget.ValueNullable is { Type: 2 } target ? target.Value : 0, a.Data[0].RowId)));
         }

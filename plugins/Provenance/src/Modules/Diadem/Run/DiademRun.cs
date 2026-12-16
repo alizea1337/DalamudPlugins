@@ -24,13 +24,13 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     private readonly CoreContext core;
     private readonly IActivity? owner;
     private readonly DiademAccess access = new();
-    private readonly DiademInspection inspection = new();
+    private readonly DiademInspection inspection;
     private readonly DiademGatherer gatherer;
     private readonly RestorationBuyer buyer;
     public KupoRun Fortune { get; }
     public SkywardScores Scores { get; }
     private bool scoreIngredient;
-    private bool needsReview;
+    private bool needsReview, safetyStop;
     private ApprovedProgress? approved;
     private Step step;
     private DiademGoal goal;
@@ -48,9 +48,12 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     {
         this.core = core;
         this.owner = owner;
+        inspection = new(FreeApproved);
         buyer = new RestorationBuyer(core);
         gatherer = new DiademGatherer(core);
-        Scores = owner is DiademRun parent ? parent.Scores : new();
+        var parent = owner as DiademRun;
+        Scores = parent?.Scores ?? new();
+        scoreWeather = parent?.scoreWeather ?? new();
         Fortune = new KupoRun(core);
     }
 
@@ -60,9 +63,10 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     public bool Active => step != Step.Idle;
     public bool Paused => false;
     public bool Working => Active;
-    // The guard sees this before the first cast, including when a child is gathering an ingredient.
-    public RunWork Work => !Active ? RunWork.None : ingredient?.Work ??
-        (gatherer.Fishing || Fortune.Production is { FishingNow: true } ? RunWork.Fishing : RunWork.None);
+    private bool ForSkyward => goal == DiademGoal.Skyward || owner is DiademRun { goal: DiademGoal.Skyward };
+    public RunWork Work => !Active ? RunWork.None : DiademWork.Of(ForSkyward ? DiademGoal.Skyward : goal,
+        target?.Job == FishAccess.Fisher, gatherer.Fishing || goal == DiademGoal.Skyward && Fortune.Production is { FishingNow: true },
+        ingredient?.Work);
     public bool ReelingIn => gatherer.ReelingIn;
     public string? StatusLine => Active ? Status : null;
     public string Status { get; private set; } = "";
@@ -95,6 +99,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
 
     string? IDiademTrip.Failure => Problem ? Status : null;
     bool IDiademTrip.NeedsReview => needsReview;
+    bool IDiademTrip.SafetyStop => safetyStop;
     int IDiademTrip.Received => approved?.Received ?? GameState.BagCount(selectedItem, false) - rawAtStart;
     void IDiademTrip.Stop(bool now) => Stop(now: now);
 
@@ -123,8 +128,8 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         target = goal is DiademGoal.Gather or DiademGoal.Shopping
             ? DiademGatherer.Targets(catalog).FirstOrDefault(t => t.ItemId == selectedItem) : null;
         if (goal == DiademGoal.Skyward && PrepareSkyward(catalog) is { } problem) return problem;
-        if (request != null && target == null && catalog.Part<DiademResources>().Unconfirmed.Contains(selectedItem))
-            return L("This item's gathering points are not confirmed in the current Diadem.");
+        if (request != null && DiademNodes.Refusal(catalog.Part<DiademResources>().Unconfirmed, selectedItem) is { } refusal)
+            return refusal;
         if (goal == DiademGoal.Gather && target == null) return L("Choose an item to gather first.");
         if (goal == DiademGoal.Gather && target != null && !CanEquip(target)) return L("The selected item needs a higher level or a saved gathering gearset.");
         if (goal == DiademGoal.Gather && target != null && !HasBait(target))
@@ -153,7 +158,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         if (scoreIngredient) scoreJob = target!.Job;
         gathered = false;
         Problem = false;
-        needsReview = false;
+        needsReview = safetyStop = false;
         loadingBy = default;
         started = DateTime.UtcNow;
         lines.Clear();
@@ -184,7 +189,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
             Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != 0 && Services.PlayerState.ContentId != character)
         { Stop(L("The character changed or logged out."), true, true); return; }
         if (Loading || !Services.PlayerState.IsLoaded || goal == DiademGoal.Skyward && Services.PlayerState.ContentId == 0 || Services.Objects.LocalPlayer == null ||
-            (owner != null || goal == DiademGoal.Skyward) && !Stock.BagsReady())
+            (owner != null || goal == DiademGoal.Skyward && step is not (Step.Choose or Step.Enter)) && !Stock.BagsReady())
         {
             ingredient?.OwnerWaiting(now);
             if (loadingBy == default) loadingBy = now.AddMinutes(2);
@@ -197,6 +202,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         if (minutes > 0 && now - started >= TimeSpan.FromMinutes(minutes)) { Stop(L("The expedition reached your run time limit."), owner != null); return; }
         if ((InOtherDuty && !access.Entering && step != Step.Ingredient) || Services.Objects.LocalPlayer.IsDead)
         { Stop(L("Your character can no longer continue this expedition."), true, true); return; }
+        if (goal == DiademGoal.Skyward) scoreWeather.Observe(DiademAccess.Inside ? DiademGatherer.CurrentWeather() : 0);
         switch (step)
         {
             case Step.Choose: Choose(); break;
@@ -207,9 +213,9 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
             case Step.Leave:
                 access.Tick();
                 Status = access.Status;
-                if (access.Failure is { } why) { Stop(why, true); break; }
+                if (access.Failure is { } why) { ClassFailure(why, access.SafetyStop, review: true); break; }
                 if (!access.Done) break;
-                if (step == Step.Enter && goal == DiademGoal.Skyward) ChooseSkyward();
+                if (step == Step.Enter && goal == DiademGoal.Skyward) Move(Step.Choose, access.Status);
                 else if (step == Step.Enter) Gather();
                 else Move(Step.Choose, L("Back in the Firmament"));
                 break;
@@ -217,10 +223,16 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
                 gatherer.Tick();
                 Status = gatherer.Status;
                 if (!gatherer.Finished) break;
+                if (ForSkyward && gatherer.CloudedDepleted && target != null) scoreWeather.Empty(target);
                 if (gatherer.Failure is { } failure)
                 {
-                    if (goal == DiademGoal.Skyward && gatherer.Unavailable) SkipClass(failure);
-                    else { needsReview = !gatherer.Unavailable; Stop(failure, true); }
+                    ClassFailure(failure, gatherer.SafetyStop, review: !gatherer.Unavailable);
+                    break;
+                }
+                if (owner != null && ForSkyward && gatherer.CloudedDepleted && target != null &&
+                    GameState.BagCount(selectedItem, false) - rawAtStart < DiademInspection.BatchFor(selectedItem))
+                {
+                    ClassFailure(L($"Could not find an available node for {target.Name}."));
                     break;
                 }
                 gathered = true;
@@ -229,7 +241,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
             case Step.Inspect:
                 inspection.Tick();
                 Status = inspection.Status;
-                if (inspection.Failure is { } error) { needsReview = true; Stop(error, true); break; }
+                if (inspection.Failure is { } error) { ClassFailure(error, inspection.SafetyStop, review: true); break; }
                 if (!inspection.Done) break;
                 if (approved != null && inspection.Submitted == 0)
                 { Stop(L("Gathering did not produce an inspectable batch."), true); break; }
@@ -259,12 +271,25 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
                 Status = Fortune.Status;
                 if (Fortune.AwaitingScore) { RequestScore(ScoreStep.BeforeDelivery); break; }
                 if (!Fortune.Done) break;
-                if (goal == DiademGoal.Skyward && Fortune.RecipeRefused && Fortune.Failure is { } whyNot) RefuseRecipe(whyNot);
-                else if (goal != DiademGoal.Skyward || Fortune.Failure != null) Stop(Fortune.Failure ?? Fortune.Status, Fortune.Failure != null);
+                if (goal != DiademGoal.Skyward) Stop(Fortune.Failure ?? Fortune.Status, Fortune.Failure != null);
+                else if (Fortune.Failure is { } reason)
+                {
+                    if (Fortune.FailureAction == SkywardFailure.RefuseRecipe) RefuseRecipe(reason);
+                    else if (Fortune.FailureAction == SkywardFailure.SkipClass) SkipClass(reason);
+                    else Stop(reason, true);
+                }
                 else if (playingCard) { playingCard = false; Move(Step.Choose, Fortune.Status); }
                 else RequestScore(ScoreStep.AfterTrade);
                 break;
         }
+    }
+
+    private void ClassFailure(string reason, bool safety = false, bool review = false)
+    {
+        safetyStop = safety || ForSkyward && DiademWindows.AnyDialogue;
+        needsReview = review || safetyStop;
+        if (goal == DiademGoal.Skyward && !safetyStop) SkipClass(reason);
+        else Stop(reason, true);
     }
 
     private void Choose()
@@ -338,7 +363,8 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     {
         // Check reservations when the order can hand back the items, after any score check.
         Move(Step.Choose, L("Inspection complete"));
-        if (approved?.Record(inspection.Approved, FreeApproved()) is { } refusal) { Stop(refusal, true); return; }
+        approved?.Recheck(FreeApproved());
+        if (approved?.Refusal is { } refusal) { Stop(refusal, true); return; }
         if (approved is not { Missing: > 0 } progress) { Stop(L("Gathering and inspection complete.")); return; }
         var batch = DiademInspection.BatchFor(selectedItem);
         // RawNeeded sizes the next trip only. The order finishes on the measured approved gain.
@@ -349,7 +375,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
 
     private void PrepareGear()
     {
-        if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots) { Stop(L("Your bags have reached the free-slot limit in Settings."), true); return; }
+        if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots) { ClassFailure(L("Your bags have reached the free-slot limit in Settings.")); return; }
         equipBy = DateTime.UtcNow.AddSeconds(25);
         nextEquip = default;
         Move(Step.Equip, L("Preparing gathering gear"));
@@ -362,7 +388,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
 
     private void Equip()
     {
-        if (target == null) { Stop(L("The gathering target is unavailable."), true); return; }
+        if (target == null) { ClassFailure(L("The gathering target is unavailable.")); return; }
         if (GameState.CurrentJob == target.Job)
         {
             if (DiademAccess.Inside) Gather();
@@ -370,7 +396,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
             return;
         }
         var now = DateTime.UtcNow;
-        if (now >= equipBy) { Stop(L("Could not change to the gathering job."), true); return; }
+        if (now >= equipBy) { ClassFailure(L("Could not change to the gathering job.")); return; }
         if (now < nextEquip || Scene.Busy) return;
         var set = GameState.BestGearset(target.Job);
         if (set < 0)
@@ -387,9 +413,9 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
 
     private void Gather()
     {
-        if (target == null || !DiademAccess.Inside) { Stop(L("Could not enter the Diadem."), true); return; }
+        if (target == null || !DiademAccess.Inside) { ClassFailure(L("Could not enter the Diadem.")); return; }
         Move(Step.Gather, L($"Gathering {target.Name}"));
-        gatherer.Start(target, quantity, forScore: goal == DiademGoal.Skyward || scoreIngredient);
+        gatherer.Start(target, quantity, forScore: ForSkyward);
     }
 
     private void Inspect()
@@ -401,10 +427,10 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
 
     private void StartInspection()
     {
-        if (target == null) { Stop(L("The gathering target is unavailable."), true); return; }
+        if (target == null) { ClassFailure(L("The gathering target is unavailable.")); return; }
         beforeInspection = Scrips;
         Move(Step.Inspect, L("Going to Flotpassant for inspection"));
-        inspection.Start(target.ItemId, inspectLimit, goal == DiademGoal.Skyward || scoreIngredient ? scoreJob : 0, approved != null);
+        inspection.Start(target.ItemId, inspectLimit, goal == DiademGoal.Skyward || scoreIngredient ? scoreJob : 0, approved);
     }
 
     private void Leave()

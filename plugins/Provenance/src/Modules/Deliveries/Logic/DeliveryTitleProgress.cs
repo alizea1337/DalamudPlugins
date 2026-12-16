@@ -64,7 +64,8 @@ internal sealed class DeliveryTitleProgress
 
     /// <summary>Returns the next id to request, if any. Time is monotonic milliseconds.</summary>
     public uint? Poll(ulong owner, long week, long now, IReadOnlyList<DeliveryTitleSample> selected,
-        DeliveryTitleResult? result = null, bool requestInFlight = false, bool playerViewing = false, bool requestsBlocked = false)
+        DeliveryTitleResult? result = null, bool requestInFlight = false, bool playerViewing = false, bool requestsBlocked = false,
+        Func<uint, bool>? tryRequest = null)
     {
         if (owner != character || week != resetWeek || owner == 0)
         {
@@ -112,7 +113,9 @@ internal sealed class DeliveryTitleProgress
                 }
             }
         }
-        if (pending != null || next == null || candidate == null || playerViewing || requestInFlight || requestsBlocked || now < nextRequest) return null;
+        if (pending != null || next == null || candidate == null || playerViewing || requestsBlocked || now < nextRequest) return null;
+        // Join the queue while another reader is in flight. Only the actual send costs an attempt.
+        if (tryRequest != null ? !tryRequest(next.Value) : requestInFlight) return null;
         ++candidate.Attempts;
         if (candidate.Revision != 0 && candidate.Attempts <= CreditRetryGapsMs.Length)
             candidate.RetryAt = now + CreditRetryGapsMs[candidate.Attempts - 1];

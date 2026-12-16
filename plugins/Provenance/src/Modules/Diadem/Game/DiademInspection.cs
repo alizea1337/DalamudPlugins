@@ -17,7 +17,7 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Modules.Diadem.Game;
 
 /// <summary>Selected resources presented to Flotpassant in the Firmament. ULD: HWDGathererInspection.</summary>
-internal sealed unsafe class DiademInspection
+internal sealed unsafe class DiademInspection(Func<int> freeApproved)
 {
     private const uint Flotpassant = 1031693, Scrip = 28063;
     private const string Window = "HWDGathereInspect";
@@ -30,7 +30,8 @@ internal sealed unsafe class DiademInspection
     private int allowance;
     private Step step;
     private DateTime deadline, next;
-    private bool spoke, viaContext, measureOutput;
+    private bool spoke, viaContext;
+    private ApprovedProgress? supply;
     private uint scoringJob;
     private uint windowId;
     private Material? item;
@@ -42,6 +43,7 @@ internal sealed unsafe class DiademInspection
     public bool Done => step is Step.Done or Step.Failed;
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
+    public bool SafetyStop { get; private set; }
     public int Approved { get; private set; }
     public int Submitted { get; private set; }
     public static uint ApprovedFor(uint raw) => Materials.Value.GetValueOrDefault(raw)?.Approved ?? 0;
@@ -71,12 +73,13 @@ internal sealed unsafe class DiademInspection
         return result;
     }
 
-    public void Start(uint rawItem, int maximum, uint scoringJob = 0, bool measureOutput = false)
+    public void Start(uint rawItem, int maximum, uint scoringJob = 0, ApprovedProgress? supply = null)
     {
         Stop();
         Failure = null;
+        SafetyStop = false;
         Approved = Submitted = 0;
-        this.measureOutput = measureOutput;
+        this.supply = supply;
         spoke = false;
         windowId = 0;
         selected = rawItem;
@@ -123,6 +126,7 @@ internal sealed unsafe class DiademInspection
         {
             var raw = GameState.BagCount(item.Raw, false);
             var output = GameState.BagCount(item.Approved, false);
+            var measureOutput = supply != null;
             var result = measureOutput ? receipt.Measured(raw, output, now) : receipt.Received(raw, output, now);
             if (result is not { } received || !measureOutput && received == 0) return;
             if (received < 0)
@@ -134,7 +138,9 @@ internal sealed unsafe class DiademInspection
             Approved += received;
             Submitted += receipt.Submitted;
             receipt = null;
-            if (scoringJob != 0 || measureOutput) { Move(Step.Closing, L("Closing the inspection window"), 15); return; }
+            supply?.Record(received, freeApproved());
+            if (supply != null ? !supply.AnotherBatch(raw, allowance - Submitted, item.Batch) : scoringJob != 0)
+            { Move(Step.Closing, L("Closing the inspection window"), 15); return; }
             if (Submitted >= allowance || !HasBatch(selected)) { Finish(); return; }
             Move(Step.Prepare, L("Selecting the next resource"), 25);
         }
@@ -330,5 +336,12 @@ internal sealed unsafe class DiademInspection
     }
 
     private void Finish() { Stop(); step = Step.Done; Status = L($"Inspection complete · {Approved} approved"); }
-    private void Fail(string reason) { Stop(); step = Step.Failed; Status = Failure = reason; }
+    private void Fail(string reason)
+    {
+        // After opening or staging, the contents of the window or the receipt may be uncertain.
+        SafetyStop = step is not (Step.Travel or Step.Talk) || Interact.IsOpen(Window) || DiademWindows.AnyDialogue;
+        Stop();
+        step = Step.Failed;
+        Status = Failure = reason;
+    }
 }
