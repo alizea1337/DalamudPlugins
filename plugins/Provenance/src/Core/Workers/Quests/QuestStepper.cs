@@ -354,6 +354,8 @@ internal sealed unsafe class QuestStepper
         cutscenePaused = false;
         if (State == StepperState.WaitingForUser)
         {
+            if (memory.ResumeSite?.Territory == Services.ClientState.TerritoryType)
+                script?.Sahagin?.RefreshResumeFloor(memory, Navigator.NearestPoint);
             State = StepperState.Working;
             Problem = null;
             // The player took over for a moment: the counts that asked for it start over, and the enemies given up on
@@ -626,7 +628,7 @@ internal sealed unsafe class QuestStepper
             Note($"seq {snap.Sequence} -> {text}");
         }
         plan = next;
-        if (!next.ExactSite) memory.ResetSiteRetries();
+        if (!next.ExactSite && !next.Ashore) memory.ResetSiteRetries();
         tries = 0;
         faced = false;
         pendingFire = false;
@@ -697,17 +699,20 @@ internal sealed unsafe class QuestStepper
     private void Approach(StepPlan p, StepSnapshot snap)
     {
         if (HandsOver(p)) return;
+        if (p.Ashore)
+            p = p with { Spot = SahaginSearch.ShoreGoal(snap.Player, p.Spot!.Value,
+                (point, across, rise) => core.Maps.Nearest(point, across, rise, walkOnly: true).Value) };
         plan = p;
-        siteFloor = null;
+        siteFloor = p.ExactSite && p.Level == memory.ResumeSite?.Level ? p.Spot?.Y : null;
         approachSequence = snap.Sequence;
         var zone = p.Territory != 0 ? p.Territory : snap.Territory;
         var ridingOwn = StepRules.RidingQuestMount(script!, snap);
         var giver = ridingOwn ? 0u : GiverApproach.ForStep(script!, p, zone);
-        if (zone == snap.Territory && InReach(p, snap.Player, ridingOwn) && !WouldDropBeside(p, snap)
+        if (!p.Ashore && zone == snap.Territory && InReach(p, snap.Player, ridingOwn) && !WouldDropBeside(p, snap)
             && (giver == 0 || QuestTravel.ActionAtGiver(QuestTravel.GiverNpc(zone, giver)) == GiverAction.Talk))
         { Act(p, snap); return; }
         var to = p.Target?.Position ?? p.Spot ?? snap.Player;
-        travel.OnFoot = p.OnFoot;
+        travel.OnFoot = p.OnFoot || p.Ashore;
         travel.NoFly = p.NoFly || StepRules.RidingGroundQuestMount(script!, snap);
         travel.KeepMount = ridingOwn;
         var target = p.Target;
@@ -721,7 +726,7 @@ internal sealed unsafe class QuestStepper
         Func<Vector3?>? seen = target != null ? () => Live(target)?.Position
             : enemy != null ? () => QuestSteps.FindEnemy(enemy.Id)?.Position
             : p.ExactSite ? () => SiteGoal(p)
-            : script!.Workshop?.IsGolemRange(p) == true ? () => p.Spot
+            : p.Ashore || script!.Workshop?.IsGolemRange(p) == true ? () => p.Spot
             : null;
         tripInCombat = snap.InCombat;
         rodeOnSince = default;
@@ -744,9 +749,10 @@ internal sealed unsafe class QuestStepper
             return;
         }
         if (!travel.AtPortal && !(travel.Current == QuestTravel.State.Failed && Navigator.Failure?.ByPlayer == true)
-            && snap.AdvancedFrom(approachSequence))
+            && (snap.AdvancedFrom(approachSequence) || p.ReachedShore(snap)))
         {
             travel.Cancel();
+            if (p.Ashore) memory.ResetSiteRetries();
             phase = Phase.Decide;
             lastPlan = "";
             return;
@@ -845,7 +851,7 @@ internal sealed unsafe class QuestStepper
             }
             // The workshop has six possible golem sites. A ledge at one should not end the search.
             if (Navigator.Failure?.ByPlayer != true && NextGolemRange(p, snap, travel.Failure)) return;
-            if (script?.Sahagin?.TryAnotherSite(script, p, snap, memory, travel.RouteRefusal) == true)
+            if (script?.Sahagin?.TryAnotherSite(script, p, snap, memory, travel.RouteRefusal, siteFloor) == true)
             {
                 Note($"couldn't reach Sahagin search target {p.Target?.BaseId ?? p.Level} ({travel.Failure}), trying another");
                 phase = Phase.Decide;
@@ -912,6 +918,14 @@ internal sealed unsafe class QuestStepper
         spawnWaited = false;
         if (p.Kind == StepKind.Go)
         {
+            if (p.Ashore)
+            {
+                phase = Phase.Decide;
+                if (memory.CheckSite(p, snap) == SiteArrival.Ask)
+                    AskUser(L("Couldn't get ashore after three attempts. Swim to the island, then resume."));
+                else Wait(0.5);
+                return;
+            }
             if (p.ExactSite)
             {
                 switch (memory.CheckSite(p, snap, SiteGoal(p).Y))
@@ -2035,13 +2049,15 @@ internal sealed unsafe class QuestStepper
         => Services.Condition[ConditionFlag.OccupiedInEvent] || Services.Condition[ConditionFlag.OccupiedInQuestEvent]
            || Services.Condition[ConditionFlag.Casting] || Services.Condition[ConditionFlag.Casting87];
 
-    // Keep the trigger's X/Z. Pin the floor for this approach once the destination map is ready.
+    // Keep the trigger's X/Z and pin even the fallback height for this approach.
     private Vector3 SiteGoal(StepPlan site)
     {
         var row = site.Spot!.Value;
-        if (site.Territory == Services.ClientState.TerritoryType)
-            siteFloor ??= SahaginSearch.FloorHeight(row, Navigator.NearestPoint);
-        return row with { Y = siteFloor ?? row.Y };
+        if (siteFloor is { } pinned) return row with { Y = pinned };
+        if (site.Territory != Services.ClientState.TerritoryType || Services.Objects.LocalPlayer is not { } me) return row;
+        var from = me.Position;
+        var y = SahaginSearch.TripFloor(row, ref siteFloor, (p, across, rise) => core.Maps.NearestJoined(p, across, rise, from));
+        return row with { Y = y };
     }
 
     /// <summary>The target is close enough to act on.</summary>

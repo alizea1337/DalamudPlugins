@@ -1007,6 +1007,25 @@ public class NavMoveTripPlannerTests
         Assert.NotNull(Refusal(request with { MayFly = false }));
     }
 
+    [Theory]
+    [InlineData(PathEnd.NeedsTiles)]
+    [InlineData(PathEnd.StartOffMesh)]
+    public void AFlightRefusalAloneCannotRuleOutAWalkFromThePlayer(PathEnd start)
+    {
+        var goal = new Vector3(100, 0, 0);
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (from, _) => Ready(from == Vector3.Zero
+                ? new GroundPath(start)
+                : new GroundPath(PathEnd.GoalOffMesh)),
+            AirNearAnswer = _ => new Vector3(98, 2, 0),
+        };
+        var plan = Plan(maps, Request(goal, mayFly: true, mounted: true));
+        Assert.NotNull(plan.Failure);
+        Assert.True(plan.MapAnswer);
+        Assert.True(plan.FlightOnlyRefusal);
+    }
+
     [Fact]
     public void AGoalSnappedToFloorAcrossAClosedGateIsNotReached()
     {

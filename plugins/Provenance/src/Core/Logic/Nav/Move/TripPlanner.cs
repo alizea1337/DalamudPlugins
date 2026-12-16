@@ -981,7 +981,7 @@ public static class TripPlanner
                     {
                         // Keep the flight's reason for recovery, but remember whether the direct walk also refused the goal.
                         var groundRefused = !onFoot && !passing && goalSide;
-                        return groundRefused ? flown with { FlightOnlyRefusal = false } : flown;
+                        return flown with { FlightOnlyRefusal = !groundRefused };
                     }
                     note = L("Taking the walking route because no flight to the goal was found.");
                 }

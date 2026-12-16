@@ -77,6 +77,9 @@ public sealed record StepPlan(StepKind Kind, string What)
     public float Within { get; init; } = 3f;
     /// <summary>A search at the site's own horizontal position, on its walkable floor.</summary>
     internal bool ExactSite { get; init; }
+    /// <summary>A local swim to land, finished as soon as the character is out of the water.</summary>
+    internal bool Ashore { get; init; }
+    internal bool ReachedShore(StepSnapshot s) => Ashore && !s.Swimming && s.Territory == Territory;
     /// <summary>A talk resumed at an unreachable site must stay where the player put the character.</summary>
     internal bool MayStepCloser { get; init; } = true;
     internal bool AtSite(Vector3 player, float? floorY = null, bool travelReach = false)
@@ -168,7 +171,8 @@ public sealed class StepMemory
     public HashSet<uint> Looked { get; } = new();
     /// <summary>Sites skipped in sequence 1 of this quest. Keep them through progress and temporary gaps in the journal.</summary>
     internal HashSet<uint> RefusedSites { get; } = [];
-    internal uint ResumeSentry { get; set; }
+    /// <summary>The last site, left for the player to approach when there's nowhere else to go.</summary>
+    internal ScriptSpot? ResumeSite { get; set; }
     /// <summary>
     /// Objects (<see cref="StepObject.Key"/>) among <see cref="Tried"/> the game wouldn't let the character talk to or
     /// use from anywhere it got to (stranded on a roof beside an NPC), with why in plain words; cleared by progress.
@@ -264,10 +268,10 @@ public sealed class StepMemory
 
     // The character may move between travel's arrival and the quest snapshot. Only the third miss
     // allows travel's extra half yalm, and only on the same floor.
-    internal SiteArrival CheckSite(StepPlan site, StepSnapshot s, float floorY)
+    internal SiteArrival CheckSite(StepPlan site, StepSnapshot s, float? floorY = null)
     {
-        var here = s.Territory == site.Territory;
-        if (here && site.AtSite(s.Player, floorY))
+        var here = !site.Ashore && s.Territory == site.Territory && !(s.Swimming && site.OnFoot);
+        if (site.ReachedShore(s) || here && site.AtSite(s.Player, floorY))
         {
             ResetSiteRetries();
             return SiteArrival.Arrived;
@@ -585,11 +589,9 @@ public static class StepRules
                 return new StepPlan(StepKind.Wait, L("in combat"));
             // A class that doesn't fight carries on: by the last calm look when the quest hasn't moved since (below),
             // else on to the next marked place, away from whatever attacks.
-            var search = SahaginSearch.Read(q, s);
-            var missing = search == null && s.Sequence == 1 && SahaginSearch.ForQuest(q.Quest);
-            if (!s.ScriptRead || missing)
+            if (!s.ScriptRead)
             {
-                var away = search?.Next(q, s, m) ?? Where(q, s, m, missing ? SahaginSearch.SubmergedAreas(q, s) : null);
+                var away = SahaginStep(q, s, m) ?? Where(q, s, m);
                 return away is { Kind: StepKind.Go } on
                     ? on with { What = L($"carry on while attacked: {on.What}"), NoFly = riding && !q.Mount!.CanFly }
                     : new StepPlan(StepKind.Wait, L("in combat"));
@@ -827,6 +829,14 @@ public static class StepRules
         return now - m.RestSince > RestFor ? null : new StepPlan(StepKind.Wait, L($"getting your health back before the next fight ({s.Hp}%)"));
     }
 
+    // In combat even a missing search table mustn't send a non-fighter to a submerged marker.
+    private static StepPlan? SahaginStep(QuestScript q, StepSnapshot s, StepMemory m)
+    {
+        if (s.Sequence != 1 || !SahaginSearch.ForQuest(q.Quest)) return null;
+        if (SahaginSearch.Read(q, s) is { } search) return search.Next(q, s, m);
+        return s.InCombat ? Where(q, s, m, SahaginSearch.SubmergedAreas(q, s)) ?? new StepPlan(StepKind.Wait, L("in combat")) : null;
+    }
+
     /// <summary>
     /// The quest's step once nothing is to be fought and the script could be read: crafting, gathering, the quest
     /// mount, a phrase or emote, a key item, the hand-over, the marked target, the marked place, where the quest's
@@ -836,8 +846,7 @@ public static class StepRules
     {
         if (q.Workshop is { } workshop && workshop.Active(s.Sequence))
             return workshop.Next(q, s, m, now);
-        if (SahaginSearch.Read(q, s) is { } search)
-            return search.Next(q, s, m);
+        if (SahaginStep(q, s, m) is { } search) return search;
 
         // Crafting: the to-do line is about the product, or (older quests) the materials are in the bags and products
         // are still short. Short of both: talk to whoever the step marks (a crate, the materials NPC hands more out).

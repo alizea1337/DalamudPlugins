@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -12,6 +13,9 @@ internal sealed class SahaginSearch
 {
     private const uint Salvation = 65536 + 1383, Shadow = 65536 + 1398;
     private const uint WesternLaNoscea = 138, Sentry = 767, EventRange = 5_000_000;
+    // Both searches are above the sea. The zone's map includes a submerged floor at Y -42.20, even on walking queries.
+    private const float DryFloor = -42.1f;
+    private const float IslandRadius = 100f, ShoreReach = 1f;
     private readonly uint ferry;
     private sealed record Site(int Slot, ScriptSpot Spot, uint Npc);
     private readonly List<Site> sites = [];
@@ -53,20 +57,62 @@ internal sealed class SahaginSearch
     // The script is cached. A missing ferry only rules out this search while the character is off the island.
     internal static SahaginSearch? Read(QuestScript q, StepSnapshot s)
         => s.Sequence == 1 && q.Sahagin is { } search
-            && (q.Quest != Shadow || search.ferry != 0 || search.InArea(s)) ? search : null;
+            && (q.Quest != Shadow || search.ferry != 0 || search.NearSites(s)) ? search : null;
 
     internal static HashSet<uint> SubmergedAreas(QuestScript q, StepSnapshot s)
         => s.Markers.Where(k => k.IsArea).Select(StepRules.MarkerKey)
             .Concat(q.TodosAt(1).SelectMany(t => t.Spots).Where(p => p.Area).Select(p => p.Level)).ToHashSet();
 
+    internal static float TripFloor(Vector3 row, ref float? cached, Func<Vector3, float, float, NavAnswer<Vector3?>> nearest)
+    {
+        if (cached is { } height) return height;
+        var pending = false;
+        var floor = FloorHeight(row, (p, across, rise) =>
+        {
+            var answer = nearest(p, across, rise);
+            pending |= answer.Status == NavStatus.NotReady;
+            return answer.Value;
+        }) ?? row.Y;
+        if (!pending) cached = floor;
+        return floor;
+    }
+
     internal static float? FloorHeight(Vector3 row, Func<Vector3, float, float, Vector3?> nearest)
     {
-        // These open-air sites have a submerged layer. Look down from above the row, allowing
-        // five yalms of height error plus map rounding, and keep the original trigger's X/Z.
         const float reach = 6f;
-        var floor = nearest(row + reach * Vector3.UnitY, 1f, 2 * reach);
-        return floor is { } p && Math.Abs(p.Y - row.Y) <= reach ? p.Y : null;
+        var floor = nearest(row, 1f, reach);
+        if (floor is { Y: < DryFloor })
+        {
+            // The nearest point was under water. Narrow the dry column down to the first floor above it.
+            var top = row.Y + reach;
+            while (top > DryFloor)
+            {
+                var half = (top - DryFloor) / 2;
+                if (nearest(row with { Y = DryFloor + half }, 1f, half) is not { Y: >= DryFloor } dry) break;
+                floor = dry;
+                if (dry.Y <= row.Y || dry.Y >= top - 0.01f) break;
+                top = dry.Y;
+            }
+        }
+        return floor is { Y: >= DryFloor } p && Math.Abs(p.Y - row.Y) <= reach ? p.Y : null;
     }
+
+    internal static Vector3 ShoreGoal(Vector3 player, Vector3 land, Func<Vector3, float, float, Vector3?> nearestDry)
+    {
+        // Stay near sea level so a cliff above the swimmer doesn't hide the beach.
+        const float rise = 1.5f;
+        var across = Math.Min(IslandRadius, Vector3.Distance(player, land));
+        var from = player with { Y = DryFloor + rise };
+        var shore = nearestDry(from, across, rise);
+        // At the water's edge travel may stop immediately. Aim a few yalms farther onto the island.
+        if (shore is { } edge && AtShoreGoal(player, edge) && across > 3f)
+            shore = nearestDry(Vector3.Lerp(from, land with { Y = from.Y }, 3f / across), across, rise);
+        return shore is { Y: >= DryFloor } at && !AtShoreGoal(player, at)
+            && StepPlan.InHorizontalRange(player, at, across) && StepPlan.InHorizontalRange(land, at, IslandRadius) ? at : land;
+    }
+
+    private static bool AtShoreGoal(Vector3 player, Vector3 point)
+        => StepPlan.WithinTravelRange(player, point, ShoreReach, StepKind.Go, exactTarget: true);
 
     private Site? SiteFor(StepPlan? plan) => plan switch
     {
@@ -76,28 +122,36 @@ internal sealed class SahaginSearch
     };
 
     // The ferry and the island share a zone.
-    private bool InArea(StepSnapshot s)
-        => !s.Swimming && s.Territory == WesternLaNoscea
-            && sites.Any(site => StepPlan.InHorizontalRange(s.Player, site.Spot.Position, 100));
+    private bool NearSites(StepSnapshot s)
+        => s.Territory == WesternLaNoscea
+            && sites.Any(site => StepPlan.InHorizontalRange(s.Player, site.Spot.Position, IslandRadius));
 
     internal bool LocalSearch(StepPlan plan, StepSnapshot s)
-        => s.Sequence == 1 && SiteFor(plan) != null && InArea(s);
+        => s.Sequence == 1 && !s.Swimming && SiteFor(plan) != null && NearSites(s);
 
-    internal bool TryAnotherSite(QuestScript q, StepPlan failed, StepSnapshot s, StepMemory memory, NavFailure? failure)
+    internal bool TryAnotherSite(QuestScript q, StepPlan failed, StepSnapshot s, StepMemory memory, NavFailure? failure, float? floorY = null)
     {
         // Recovery can have taken the character back to Aleport before the final refusal.
         if (failure is not { GroundRefusal: true } || s.Sequence != 1
-            || s.Territory != WesternLaNoscea || SiteFor(failed) is not { } blocked)
+            || s.Territory != WesternLaNoscea || SiteFor(failed) is not { } blocked
+            || memory.RefusedSites.Contains(blocked.Spot.Level))
             return false;
-        memory.RefusedSites.Add(blocked.Spot.Level);
-        if (FindSite(q, s, memory) == null)
-        {
-            memory.ResumeSentry = blocked.Npc;
-            return false;
-        }
-        memory.ResumeSentry = 0;
-        var skipped = memory.Looked.Add(blocked.Spot.Level);
-        return failed.Target is { } npc ? memory.Tried.Add(npc.Key) : skipped;
+        memory.ResumeSite = floorY is { } y ? OnFloor(blocked.Spot, y) : blocked.Spot;
+        if (ChooseSiteAndRecordSkip(q, s, memory) == null) return false;
+        memory.Looked.Add(blocked.Spot.Level);
+        if (failed.Target is { } npc) memory.Tried.Add(npc.Key);
+        return true;
+    }
+
+    private static ScriptSpot OnFloor(ScriptSpot spot, float y) => spot with { Position = spot.Position with { Y = y } };
+
+    // A miss belonged to the failed trip. After a manual walk the floor may be visible from here.
+    internal void RefreshResumeFloor(StepMemory memory, Func<Vector3, float, float, Vector3?> nearest)
+    {
+        if (memory.ResumeSite is { Object: EventRange } last
+            && sites.Find(site => site.Spot.Level == last.Level) is { } trigger
+            && FloorHeight(trigger.Spot.Position, nearest) is { } height)
+            memory.ResumeSite = OnFloor(trigger.Spot, height);
     }
 
     internal bool SummonsEnemy(StepPlan? plan)
@@ -106,7 +160,7 @@ internal sealed class SahaginSearch
     internal StepPlan Next(QuestScript q, StepSnapshot s, StepMemory memory)
     {
         // The ferry stays marked even after the crossing.
-        if (q.Quest == Shadow && !InArea(s))
+        if (q.Quest == Shadow && !NearSites(s))
         {
             var shore = q.TodosAt(1).SelectMany(t => t.Spots)
                 .FirstOrDefault(p => p.Object == ferry && ferry != 0 && p.Territory == WesternLaNoscea);
@@ -117,12 +171,28 @@ internal sealed class SahaginSearch
             return new(StepKind.Go, L("the marked spot")) { Territory = shore.Territory, Spot = shore.Position, Level = shore.Level, Within = 6 };
         }
 
-        if (FindSite(q, s, memory) is { } next) return next;
+        if (q.Quest == Shadow && s.Swimming)
+        {
+            // Even a completed trigger identifies land. Getting out of the water visits no search site.
+            var land = sites.Where(site => !AtShoreGoal(s.Player, site.Spot.Position))
+                .MinBy(site => Vector3.DistanceSquared(s.Player, site.Spot.Position)) ?? sites[0];
+            return new(StepKind.Go, L("the island shore"))
+                { Territory = land.Spot.Territory, Spot = land.Spot.Position, Ashore = true, Within = ShoreReach };
+        }
 
-        // The player was asked to walk to the last sentry. Allow the talk on resuming, never another trip.
-        if (memory.ResumeSentry != 0 && !s.Flying
-            && sites.Any(site => site.Npc == memory.ResumeSentry && !s.SlotComplete(site.Slot))
-            && StepRules.Pick(q, s, memory, o => o.Kind == StepObjectKind.Npc && o.BaseId == memory.ResumeSentry
+        // Walking in can set the bit and reopen other sites before the enemy appears. Wait here first.
+        if (memory.ResumeSite is { Object: EventRange } spot && !s.Flying && !memory.Looked.Contains(spot.Level))
+        {
+            var trigger = Visit(spot, island: true);
+            if (trigger.AtSite(s.Player)) return trigger;
+        }
+
+        if (ChooseSiteAndRecordSkip(q, s, memory) is { } next) return next;
+
+        // The last sentry is for the player to reach. Only talk from where the player stopped.
+        if (memory.ResumeSite is { Object: Sentry } saved && !s.Flying && !s.Swimming
+            && sites.Find(site => site.Spot.Level == saved.Level && !s.SlotComplete(site.Slot)) is { } last
+            && StepRules.Pick(q, s, memory, o => o.Kind == StepObjectKind.Npc && o.BaseId == last.Npc
                 && StepPlan.InHorizontalRange(s.Player, o.Position, StepRules.TalkWithin)
                 && Math.Abs(s.Player.Y - o.Position.Y) <= 3f) is { } sentry)
         {
@@ -133,21 +203,35 @@ internal sealed class SahaginSearch
     }
 
     // A marked sentry can appear after a visit. A checked spot can still offer a talk.
-    private StepPlan? FindSite(QuestScript q, StepSnapshot s, StepMemory memory)
+    private StepPlan? ChooseSiteAndRecordSkip(QuestScript q, StepSnapshot s, StepMemory memory)
     {
         var island = q.Quest == Shadow;
-        var remaining = sites.Where(site => !memory.RefusedSites.Contains(site.Spot.Level)
+        var remaining = sites.Where(site => site.Spot.Level != memory.ResumeSite?.Level && !memory.RefusedSites.Contains(site.Spot.Level)
             && !s.SlotComplete(site.Slot)).ToList();
+        StepPlan next;
         if (!island && StepRules.Pick(q, s, memory, o => o.Kind == StepObjectKind.Npc && remaining.Any(site => site.Npc == o.BaseId)) is { } npc)
-            return StepRules.Talk(npc, L("the step's marked target")) with { Marked = true };
-
-        var next = remaining.Where(site => !memory.Looked.Contains(site.Spot.Level))
-            .MinBy(site => Vector3.DistanceSquared(s.Player, site.Spot.Position));
-        if (next == null) return null;
-        return new(StepKind.Go, L("where the quest's enemies appear"))
+            next = StepRules.Talk(npc, L("the step's marked target")) with { Marked = true };
+        else
         {
-            Territory = next.Spot.Territory, Spot = next.Spot.Position, Level = next.Spot.Level,
+            var site = remaining.Where(site => !memory.Looked.Contains(site.Spot.Level))
+                .MinBy(site => Vector3.DistanceSquared(s.Player, site.Spot.Position));
+            if (site == null) return null;
+            next = Visit(site.Spot, island);
+        }
+
+        // An alternative can first appear when the player resumes. Only now is the previous site skipped.
+        if (memory.ResumeSite is { } skipped)
+        {
+            memory.RefusedSites.Add(skipped.Level);
+            memory.ResumeSite = null;
+        }
+        return next;
+    }
+
+    private static StepPlan Visit(ScriptSpot spot, bool island)
+        => new(StepKind.Go, L("where the quest's enemies appear"))
+        {
+            Territory = spot.Territory, Spot = spot.Position, Level = spot.Level,
             Within = island ? 2f : EnemyRules.SpawnWithin, OnFoot = island, ExactSite = true,
         };
-    }
 }
