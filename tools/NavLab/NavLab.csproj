@@ -27,6 +27,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\plugins\Provenance\src\Core\Logic\Nav\**\*.cs" Link="Nav\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- YardPlaces checks the floor of a saved spot. -->
+    <Compile Include="..\..\plugins\Provenance\src\Core\Logic\SavedPlaces\SavedPlace.cs" Link="SavedPlaces\SavedPlace.cs" />
+    <Compile Include="..\..\plugins\Provenance\src\Core\Logic\SavedPlaces\EstateAddress.cs" Link="SavedPlaces\EstateAddress.cs" />
     <Compile Include="..\..\plugins\Provenance\src\Core\Logic\Run\Landing.cs" Link="Run\Landing.cs" />
     <!-- The navigation texts go through Loc (English and German); the lab shows the English. -->
     <Compile Include="..\..\plugins\Provenance\src\Core\Logic\Text\Loc.cs" Link="Text\Loc.cs" />
