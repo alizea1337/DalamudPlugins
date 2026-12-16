@@ -46,6 +46,7 @@ public class ArchitectureTests
         ("Diadem", "Diadem"),
         ("Workbench", "Workbench"),
         ("Levequests", "Levequests"),
+        ("Relics", "Relics"),
     };
 
     /// <summary>The folders a module may have, each a namespace of its own.</summary>
@@ -152,6 +153,7 @@ public class ArchitectureTests
     // Reaching another module through the plugin object.
     [InlineData("Modules/Tribes/Run/A.cs", "class A { bool b = plugin.CosmicLoop.Active || Plugin.Runs.Active || plugin.TribeLoop.Active; }", "Plugin|plugin.CosmicLoop|plugin.Runs")]
     [InlineData("Modules/Tribes/Run/A.cs", "class A { bool b = plugin.Cosmic.Loop.Active || plugin.Tribes.Loop.Active; }", "plugin.Cosmic")]
+    [InlineData("Modules/Levequests/UI/A.cs", "class A { object page = plugin.Relics.Page; }", "plugin.Relics")]
     [InlineData("Core/Workers/A.cs", "class A { bool b = this.plugin.TribeLoop.Active; object p = plugin.Plans; }", "plugin.TribeLoop")]
     // Neither the core nor a module holds the plugin: they get the core object.
     [InlineData("Modules/Tribes/Run/A.cs", "class A { A(Plugin plugin) { } }", "Plugin")]

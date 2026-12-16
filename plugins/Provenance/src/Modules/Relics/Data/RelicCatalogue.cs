@@ -16,12 +16,14 @@ namespace Provenance.Modules.Relics.Data;
 /// </summary>
 internal sealed class RelicCatalogue
 {
-    public const uint Introduction = 70266;
+    public const uint Introduction = RelicProgress.Introduction;
     public const uint Quinnana = 1045069;
     public const uint TradeGoods = 3866631;
     private const uint CrafterShop = 1770637, GathererShop = 1770638, SelectBaitBall = 38808;
 
     public uint Coffer { get; }
+    public string QuinnanaName { get; }
+    public IReadOnlyDictionary<uint, (string Name, string Giver)> Quests { get; }
     public IReadOnlyDictionary<uint, RelicLine> Lines { get; }
 
     public static RelicCatalogue Read() => new(Services.Data.Excel);
@@ -101,6 +103,15 @@ internal sealed class RelicCatalogue
 
         if (stages.Count != 11 || stages.Values.Any(line => line.Count != RelicProgress.SplendorousQuests.Count))
             throw new InvalidDataException("Incomplete Splendorous tool catalogue.");
+        var residents = excel.GetSheet<ENpcResident>();
+        QuinnanaName = residents.GetRow(Quinnana).Singular.ExtractText();
+        Quests = gates.Concat(RelicProgress.SplendorousQuests).ToDictionary(id => id, id =>
+        {
+            var quest = quests.GetRow(id);
+            // Repeatable quest names start with the journal's private-use icon.
+            var name = quest.Name.ExtractText().TrimStart('\uE0BF', ' ');
+            return (name, residents.GetRowOrDefault(quest.IssuerStart.RowId)?.Singular.ExtractText() ?? "");
+        });
         Lines = stages.ToDictionary(pair => pair.Key, pair => new RelicLine(pair.Key,
             prices[pair.Value[0].Previous], pair.Value, pair.Key == 18 ? prices[SelectBaitBall] : null));
     }

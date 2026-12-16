@@ -45,6 +45,7 @@ public sealed class Plugin : IDalamudPlugin
     internal Modules.Workbench.WorkbenchModule Workbench { get; }
     internal Modules.Guilds.GuildsModule Guilds { get; }
     internal Modules.Levequests.LevequestsModule Levequests { get; }
+    internal Modules.Relics.RelicsModule Relics { get; }
     /// <summary>The order run (the commands start, pause and stop it).</summary>
     private RunEngine Runs => Orders.Runs;
     /// <summary>
@@ -108,6 +109,7 @@ public sealed class Plugin : IDalamudPlugin
             Modules.Deliveries.DeliveriesModule.GameData,
             Modules.Tribes.TribesModule.GameData,
             Modules.Levequests.LevequestsModule.GameData,
+            Modules.Relics.RelicsModule.GameData,
         });
         angler = new Core.Game.Fishing.Angler();
         Context = new Core.CoreContext(Config, Plans, Raphael, Activities, angler);
@@ -133,6 +135,7 @@ public sealed class Plugin : IDalamudPlugin
         Workbench = new Modules.Workbench.WorkbenchModule(Context);
         Guilds = new Modules.Guilds.GuildsModule(Context);
         Levequests = new Modules.Levequests.LevequestsModule(Context);
+        Relics = new Modules.Relics.RelicsModule(Context);
         // In the order they tick.
         Context.Add(Orders);
         Context.Add(Logbook);
@@ -146,6 +149,7 @@ public sealed class Plugin : IDalamudPlugin
         Context.Add(Workbench);
         Context.Add(Guilds);
         Context.Add(Levequests);
+        Context.Add(Relics);
         // The Run page shows the order run's log between runs too: a note with nothing under way goes there.
         Activities.NotesWhenIdle = Runs;
         // Cutscenes: the game's own skip, triggered only while the delivery run waits out a hand-over or the allied
@@ -181,6 +185,7 @@ public sealed class Plugin : IDalamudPlugin
                 Diadem.Page,
                 Ocean.Page,
                 Levequests.Page,
+                Relics.Page,
             }, FontAwesomeIcon.Compass),
             new(null, new Page[] { new CharacterPage(Context), new PlacesPage(Context) }),
             new("Settings", new Page[]

@@ -8,31 +8,126 @@ namespace Provenance.Modules.Relics.Logic;
 internal sealed record RelicNeeds(RelicStage Stage, bool MissingTool, IReadOnlyList<RelicShortfall> Components,
     int CraftsAtBestRating, int MaterialScrips);
 
+/// <summary>One reading for all classes. Accepted maps a quest to the class that took it.</summary>
+internal sealed record RelicReading(IReadOnlySet<uint> Completed, IReadOnlyDictionary<uint, uint> Accepted,
+    IReadOnlyDictionary<uint, int> Held, IReadOnlyList<RatedItem> Collectables, bool InventoryLoaded,
+    IReadOnlyDictionary<uint, int> Currencies);
+
+internal abstract record RelicReason
+{
+    public sealed record InventoryUnknown : RelicReason;
+    public sealed record CurrencyUnknown(uint Currency) : RelicReason;
+    public sealed record StoryQuest(uint Quest, bool Accepted) : RelicReason;
+    public sealed record BaseTool(uint Item, bool FromCoffer) : RelicReason;
+    public sealed record PreviousTool(uint Item) : RelicReason;
+    public sealed record StageQuest(uint Quest, uint? AcceptedAs) : RelicReason;
+    public sealed record Component(RelicShortfall Need) : RelicReason;
+    public sealed record Bait(uint Item, int Short) : RelicReason;
+    public sealed record Scrips(uint Currency, int Short, int BaseCost = 0) : RelicReason
+    {
+        // The extra base price needs checking in the live shop. Supplies can be estimated separately.
+        public int SuppliesShort => Math.Max(0, Short - BaseCost);
+    }
+}
+
+internal sealed record RelicSnapshot(IReadOnlyDictionary<uint, RelicStatus> Classes,
+    IReadOnlyDictionary<uint, uint> AcceptedUpgrades);
+
+internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> Missing)
+{
+    public bool Complete => Next == null && Missing.Count == 0;
+}
+
 internal static class RelicProgress
 {
+    public const uint Introduction = 70266;
+
     // The repeatable quests in order. Story quests gate the chain but never advance a class's tool.
     public static IReadOnlyList<uint> SplendorousQuests { get; } = [70267, 70268, 70304, 70305, 70339, 70340];
 
+    // Keep the journal visible even when the class or stage it belongs to isn't on the page.
+    public static RelicSnapshot Snapshot(IEnumerable<RelicLine> lines, uint coffer, RelicReading reading)
+        => new(lines.ToDictionary(line => line.ClassJob, line => Reconcile(line, coffer, reading)),
+            reading.Accepted.Where(pair => SplendorousQuests.Contains(pair.Key)).ToDictionary());
+
+    public static RelicStatus Reconcile(RelicLine line, uint coffer, RelicReading reading)
+    {
+        // Even a visible base is inconclusive while a later tool might be in an unreadable container.
+        if (!reading.InventoryLoaded) return new(null, [new RelicReason.InventoryUnknown()]);
+        // A tool put in storage after accepting an upgrade is still needed for that quest.
+        var active = line.Stages.Where(s => reading.Accepted.GetValueOrDefault(s.Quest) == line.ClassJob).MaxBy(s => s.Number);
+        var next = Next(line.Stages, reading.Held, reading.Collectables, active?.Number ?? 1);
+        if (next == null) return new(null, []);
+
+        var missing = new List<RelicReason>();
+        foreach (var quest in next.Stage.StoryGates)
+            if (!reading.Completed.Contains(quest))
+                missing.Add(new RelicReason.StoryQuest(quest, reading.Accepted.ContainsKey(quest)));
+
+        // The extra base and this class's select materials draw on the same scrip balance.
+        var baseCost = 0;
+        if (next.MissingTool && next.Stage.Previous != line.Base.Item)
+            missing.Add(new RelicReason.PreviousTool(next.Stage.Previous));
+        else if (next.MissingTool)
+        {
+            var free = !reading.Completed.Contains(Introduction) || reading.Held.GetValueOrDefault(coffer) > 0;
+            missing.Add(new RelicReason.BaseTool(line.Base.Item, free));
+            if (!free) baseCost = line.Base.Cost;
+        }
+
+        var stage = next.Stage.Quest;
+        if (!reading.Accepted.TryGetValue(stage, out var job)) missing.Add(new RelicReason.StageQuest(stage, null));
+        else if (job != line.ClassJob) missing.Add(new RelicReason.StageQuest(stage, job));
+
+        foreach (var need in next.Components)
+            if (need.ToHandIn > 0) missing.Add(new RelicReason.Component(need));
+
+        var cost = baseCost + next.MaterialScrips;
+        if (line.Bait is { } bait)
+        {
+            // One bait per top-rated catch, with both fish sharing a single quota in the last two stages.
+            var extra = next.Components.Sum(AtBestRating) - reading.Held.GetValueOrDefault(bait.Item);
+            if (extra > 0)
+            {
+                missing.Add(new RelicReason.Bait(bait.Item, extra));
+                cost += extra * bait.Cost;
+            }
+        }
+
+        var currency = line.Base.Currency;
+        if (cost > 0)
+        {
+            if (!reading.Currencies.TryGetValue(currency, out var balance)) missing.Add(new RelicReason.CurrencyUnknown(currency));
+            else if (balance < cost) missing.Add(new RelicReason.Scrips(currency, cost - balance, baseCost));
+        }
+        return new(next, missing);
+    }
+
     /// <summary>Use the exact tools held for one class. A replica or another class's quest completion cannot count.</summary>
     public static RelicNeeds? Next(IReadOnlyList<RelicStage> stages, IReadOnlyDictionary<uint, int> held,
-        IReadOnlyList<RatedItem> collectables)
+        IReadOnlyList<RatedItem> collectables, int firstStage = 1)
     {
         var completed = stages.Where(s => held.GetValueOrDefault(s.Tool) > 0).Select(s => s.Number).DefaultIfEmpty().Max();
-        var next = stages.Where(s => s.Number > completed).MinBy(s => s.Number);
+        var next = stages.Where(s => s.Number > completed && s.Number >= firstStage).MinBy(s => s.Number);
         if (next == null) return null;
 
         var missing = next.Components.Select(c => c.Missing(held.GetValueOrDefault(c.Item), collectables)).ToArray();
         int crafts = 0, scrips = 0;
         foreach (var need in missing)
         {
-            if (need.Component.Sources is not [{ Recipe: { } recipe } source]) continue;
-            var best = source.Rating.Payout(int.MaxValue);
-            var count = (need.ToProduce + best - 1) / best;
+            if (need.Component.Sources is not [{ Recipe: { } recipe }]) continue;
+            var count = AtBestRating(need);
             crafts += count;
             var material = recipe.SelectMaterial;
             var perCraft = recipe.Ingredients.Single(i => i.ItemId == material.Item).Amount;
             scrips += Math.Max(0, count * perCraft - held.GetValueOrDefault(material.Item)) * material.Cost;
         }
         return new(next, held.GetValueOrDefault(next.Previous) <= 0, missing, crafts, scrips);
+    }
+
+    private static int AtBestRating(RelicShortfall need)
+    {
+        var best = need.Component.Sources.Max(s => s.Rating.Payout(int.MaxValue));
+        return (need.ToProduce + best - 1) / best;
     }
 }

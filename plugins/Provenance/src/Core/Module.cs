@@ -45,8 +45,8 @@ internal interface IModule
     /// <summary>"Orders", "Cosmic", "Deliveries", "Tribes": the name of its folder.</summary>
     string Name { get; }
 
-    /// <summary>What it does with the character on its own.</summary>
-    IActivity Activity { get; }
+    /// <summary>What it does with the character on its own. Null for a read-only module.</summary>
+    IActivity? Activity { get; }
 
     /// <summary>Its look at the game every frame, whether or not its activity is under way. Null: it has none.</summary>
     IFrameObserver? Observer => null;

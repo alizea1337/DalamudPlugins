@@ -126,7 +126,7 @@ internal sealed class CoreContext
     /// <summary>Takes a module in: its activity joins the others (they tick in the order the modules were added).</summary>
     public void Add(IModule module)
     {
-        Activities.Add(module.Activity);
+        if (module.Activity is { } activity) Activities.Add(activity);
         if (module is IClassExperience experience) experienceSources.Add(experience);
         if (module is IClassUnlocker unlocker) ClassUnlocker = unlocker;
         if (module.Observer is { } observer) observers.Add(observer);

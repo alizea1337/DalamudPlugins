@@ -39,6 +39,7 @@ public sealed class Configuration : IPluginConfiguration
     public List<uint> LogbookCraftJobs { get; set; } = new();
     public Modules.Ocean.OceanSettings Ocean { get; set; } = new();
     public Modules.Levequests.LevequestSettings Levequests { get; set; } = new();
+    public Modules.Relics.RelicSettings Relics { get; set; } = new();
     public Modules.Diadem.DiademSettings Diadem { get; set; } = new();
     public Modules.Sightseeing.SightseeingSettings Sightseeing { get; set; } = new();
     /// <summary>The Crafter page: the recipe open in the crafting log, how many, and whether to aim for HQ.</summary>
@@ -129,6 +130,8 @@ public sealed class Configuration : IPluginConfiguration
         c.Tribes ??= new();
         c.Ocean ??= new();
         c.Levequests ??= new();
+        c.Relics ??= new();
+        c.Relics.Classes ??= new();
         c.LeveRuns ??= new();
         c.Diadem ??= new();
         c.Diadem.Shopping ??= [];
