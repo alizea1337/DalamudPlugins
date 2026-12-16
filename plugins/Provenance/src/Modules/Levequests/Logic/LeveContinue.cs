@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Text;
 
 namespace Provenance.Modules.Levequests.Logic;
 
@@ -26,9 +27,9 @@ internal static class LeveMenu
     /// <summary>The index of the one entry whose text is exactly <paramref name="label"/> (soft hyphens and glyphs aside), or -1.</summary>
     public static int Find(IReadOnlyList<string> entries, string label)
     {
-        var want = LeveAcceptCheck.Plain(label);
+        var want = GameText.Plain(label);
         if (want.Length == 0) return -1;
-        var hits = entries.Select((e, i) => (Text: LeveAcceptCheck.Plain(e), i)).Where(e => e.Text == want).ToList();
+        var hits = entries.Select((e, i) => (Text: GameText.Plain(e), i)).Where(e => e.Text == want).ToList();
         return hits.Count == 1 ? hits[0].i : -1;
     }
 }

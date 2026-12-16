@@ -10,6 +10,7 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.Diagnostics;
+using Provenance.Core.Logic.Text;
 
 namespace Provenance.Core.Game;
 
@@ -190,7 +191,7 @@ internal sealed unsafe class LeveProbe
                 var item = asked.Items[i];
                 values[$"leve {id} slot {i} item {item}"] = $"wants {asked.Counts[i]}, sets {asked.Repeats + 1}, "
                     + $"bags NQ {GameState.BagCount(item, false)} HQ {GameState.BagCount(item, true)}";
-                if (Services.Data.GetExcelSheet<Item>().GetRowOrDefault(item) is { } row) askedItemNames.Add(Plain(row.Name.ExtractText()));
+                if (Services.Data.GetExcelSheet<Item>().GetRowOrDefault(item) is { } row) askedItemNames.Add(GameText.Plain(row.Name.ExtractText()));
             }
         }
     }
@@ -258,7 +259,7 @@ internal sealed unsafe class LeveProbe
     private string Text(AtkValue value)
     {
         if (value.String.Value == null) return "text (none)";
-        var text = Plain(MemoryHelper.ReadSeStringNullTerminated((nint)value.String.Value).TextValue);
+        var text = GameText.Plain(MemoryHelper.ReadSeStringNullTerminated((nint)value.String.Value).TextValue);
         if (text.Length == 0) return "text (empty)";
         leveNames ??= LeveNames();
         var known = text.Contains(' ') && (leveNames.Contains(text) || askedItemNames.Contains(text));
@@ -269,17 +270,8 @@ internal sealed unsafe class LeveProbe
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var leve in Services.Data.GetExcelSheet<Leve>())
-            if (Plain(leve.Name.ExtractText()) is { Length: > 0 } name) names.Add(name);
+            if (GameText.Plain(leve.Name.ExtractText()) is { Length: > 0 } name) names.Add(name);
         return names;
-    }
-
-    /// <summary>A text without the game's private-use glyphs (the HQ mark and the like) and soft hyphens, trimmed.</summary>
-    private static string Plain(string text)
-    {
-        var plain = new StringBuilder(text.Length);
-        foreach (var c in text)
-            if (c != '­' && c is not (>= '' and <= '')) plain.Append(c);
-        return plain.ToString().Trim();
     }
 
     /// <summary>One write per reading: a heading line (or none) and the changes, indented under it.</summary>

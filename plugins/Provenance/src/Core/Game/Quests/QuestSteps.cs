@@ -1021,20 +1021,8 @@ internal static unsafe class QuestSteps
     public static ResultOwner ResultFor(QuestScript q, out string shown)
     {
         shown = "";
-        if (Interact.Ready("JournalResult") is var a && a == null) return ResultOwner.Unknown;
-        var texts = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
-        for (var i = 0; i < a->AtkValuesCount; i++)
-        {
-            var v = a->AtkValues[i];
-            if (v.Type is AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString && StepRules.Normal(v.GetValueAsString()) is { Length: > 0 } t)
-                texts.Add(t);
-        }
-        for (var i = 0; i < a->UldManager.NodeListCount; i++)
-        {
-            var node = a->UldManager.NodeList[i];
-            if (node == null || node->Type != NodeType.Text) continue;
-            if (StepRules.Normal(Dalamud.Utility.Utf8StringExtensions.ExtractText(((AtkTextNode*)node)->NodeText)) is { Length: > 0 } t) texts.Add(t);
-        }
+        if (Interact.Ready("JournalResult") == null) return ResultOwner.Unknown;
+        var texts = ResultTexts();
         var mine = StepRules.Normal(q.Name);
         if (mine.Length > 0 && texts.Contains(mine)) return ResultOwner.This;
         var qm = QuestManager.Instance();
@@ -1049,6 +1037,26 @@ internal static unsafe class QuestSteps
             return ResultOwner.Other;
         }
         return ResultOwner.Unknown;
+    }
+
+    /// <summary>The open reward window's texts (its values and its text nodes), each as the quest rules compare them; empty when none is ready.</summary>
+    public static HashSet<string> ResultTexts()
+    {
+        var texts = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+        if (Interact.Ready("JournalResult") is var a && a == null) return texts;
+        for (var i = 0; i < a->AtkValuesCount; i++)
+        {
+            var v = a->AtkValues[i];
+            if (v.Type is AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString && StepRules.Normal(v.GetValueAsString()) is { Length: > 0 } t)
+                texts.Add(t);
+        }
+        for (var i = 0; i < a->UldManager.NodeListCount; i++)
+        {
+            var node = a->UldManager.NodeList[i];
+            if (node == null || node->Type != NodeType.Text) continue;
+            if (StepRules.Normal(Dalamud.Utility.Utf8StringExtensions.ExtractText(((AtkTextNode*)node)->NodeText)) is { Length: > 0 } t) texts.Add(t);
+        }
+        return texts;
     }
 
     private static AddonJournalResult* CompletableResult()

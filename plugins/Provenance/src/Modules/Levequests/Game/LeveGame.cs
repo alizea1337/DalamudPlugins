@@ -11,6 +11,7 @@ using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Game;
 using Provenance.Modules.Levequests.Logic;
+using Provenance.Core.Logic.Text;
 
 namespace Provenance.Modules.Levequests.Game;
 
@@ -35,6 +36,21 @@ internal static unsafe class LeveGame
     /// <summary>The counter window's accept callback: first value 3, then the leve id (Lisbeth reference; unconfirmed in our logs).</summary>
     public const int AcceptValue = 3;
     public const string CounterWindow = "GuildLeve";
+
+    /// <summary>
+    /// The hand-over window's (<c>Request</c>) callback that opens a slot's item picker: this value, then the slot and two
+    /// zeros. As the Grand Company and quest hand-ins send it, after PandorasBox's AutoSelectTurnin (BSD-3).
+    /// </summary>
+    private const int OpenPickerValue = 2;
+
+    /// <summary>The item picker's (<c>ContextIconMenu</c>) callback: this value, then the entry and <see cref="PickerMenuId"/>.</summary>
+    private const int PickEntryValue = 0;
+
+    /// <summary>
+    /// The id the item picker's callback needs after the entry (the custom-delivery research and PandorasBox's
+    /// AutoSelectTurnin; the quest hand-in sends the same).
+    /// </summary>
+    private const int PickerMenuId = 1021003;
 
     private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
 
@@ -150,7 +166,7 @@ internal static unsafe class LeveGame
         {
             var value = addon->AtkValues[i];
             if ((value.Type & AtkValueType.TypeMask) is not (AtkValueType.String or AtkValueType.ConstString or AtkValueType.ManagedString) || value.String.Value == null) continue;
-            var text = LeveAcceptCheck.Plain(MemoryHelper.ReadSeStringNullTerminated((nint)value.String.Value).TextValue);
+            var text = GameText.Plain(MemoryHelper.ReadSeStringNullTerminated((nint)value.String.Value).TextValue);
             if (names.Contains(text)) found.Add(text);
         }
         return found;
@@ -211,7 +227,7 @@ internal static unsafe class LeveGame
     public static bool OpenPicker(int slot)
     {
         if (Scene.Busy || Interact.Ready("Request") is var request && request == null) return false;
-        Callback.Fire(request, false, 2, slot, 0, 0);
+        Callback.Fire(request, false, OpenPickerValue, slot, 0, 0);
         return true;
     }
 
@@ -240,7 +256,7 @@ internal static unsafe class LeveGame
             if (item->Container == pick.Bag && item->Slot == pick.BagSlot && item->IsHighQuality() == pick.Hq && !item->IsSymbolic) at = i;
         }
         if (at < 0) { why = "the picked stack isn't in the picker"; return false; }
-        Callback.Fire(menu, true, 0, at, 1021003, 0, 0);
+        Callback.Fire(menu, true, PickEntryValue, at, PickerMenuId, 0, 0);
         return true;
     }
 }

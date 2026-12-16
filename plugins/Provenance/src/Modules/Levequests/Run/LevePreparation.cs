@@ -178,9 +178,11 @@ internal sealed class LevePreparation
     public void Tick()
     {
         if (!Active) return;
-        if (DateTime.UtcNow >= deadline && !Scene.Busy)
+        // The bound holds while the game stays busy too: the pass ends with its reason (no press is sent here; the
+        // workers' own presses wait for a calm scene), and a busy end asks for a look at the bags.
+        if (DateTime.UtcNow >= deadline)
         {
-            End(L($"Timed out while making the leve's items ({Status})."), step == Step.Craft && crafter.MidCraft);
+            End(L($"Timed out while making the leve's items ({Status})."), Scene.Busy || step == Step.Craft && crafter.MidCraft);
             return;
         }
         if (Scene.Busy) return;

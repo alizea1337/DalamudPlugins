@@ -434,16 +434,10 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         { Settings.HqForNormalSlots = hq; Config.Save(); }
         ImGui.Dummy(new Vector2(0, 6 * s));
         using (Ui.F.Strong.Push()) Ui.Text(L("Not tried in the game yet"));
-        Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Leave these off unless you are testing them and can send a bug report."));
+        Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Leave this off unless you are testing it and can send a bug report."));
         var large = Settings.LargeScale;
         if (Ui.Checkbox(L("Take large-scale leves"), ref large, L("They cost ten allowances each.")))
         { Settings.LargeScale = large; Config.Save(); }
-        var defer = Settings.Defer;
-        if (Ui.Checkbox(L("Put leves off at the counter"), ref defer, L("Lets a run put a leve off instead of finishing it.")))
-        { Settings.Defer = defer; Config.Save(); }
-        var decline = Settings.DeclineFurtherSets;
-        if (Ui.Checkbox(L("Decline further sets"), ref decline, L("Lets a run stop a leve after its first set.")))
-        { Settings.DeclineFurtherSets = decline; Config.Save(); }
         Ui.EndCard();
     }
 }

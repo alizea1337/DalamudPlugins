@@ -10,6 +10,7 @@ using Provenance.Modules.Levequests.Logic;
 using Provenance.Modules.Levequests.Run;
 using Provenance.Modules.Levequests.UI;
 using static Provenance.Core.Logic.Text.Loc;
+using Provenance.Core.Logic.Text;
 
 namespace Provenance.Modules.Levequests;
 
@@ -56,13 +57,13 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
     private Dictionary<string, List<uint>>? levesByName;
 
     /// <summary>Every delivery leve's name in the client's language (plain), for reading the counter window.</summary>
-    public IReadOnlySet<string> LeveNames => leveNames ??= Catalogue?.Leves.Select(l => LeveAcceptCheck.Plain(l.Name)).Where(n => n.Length > 0).ToHashSet() ?? new HashSet<string>();
+    public IReadOnlySet<string> LeveNames => leveNames ??= Catalogue?.Leves.Select(l => GameText.Plain(l.Name)).Where(n => n.Length > 0).ToHashSet() ?? new HashSet<string>();
 
     /// <summary>The delivery leves with this name.</summary>
     public IReadOnlyList<uint> LevesNamed(string name)
     {
-        levesByName ??= Catalogue?.Leves.GroupBy(l => LeveAcceptCheck.Plain(l.Name)).ToDictionary(g => g.Key, g => g.Select(l => l.Info.Id).ToList());
-        return levesByName?.GetValueOrDefault(LeveAcceptCheck.Plain(name)) ?? (IReadOnlyList<uint>)Array.Empty<uint>();
+        levesByName ??= Catalogue?.Leves.GroupBy(l => GameText.Plain(l.Name)).ToDictionary(g => g.Key, g => g.Select(l => l.Info.Id).ToList());
+        return levesByName?.GetValueOrDefault(GameText.Plain(name)) ?? (IReadOnlyList<uint>)Array.Empty<uint>();
     }
 
     /// <summary>When the current character came in (or the plugin started watching): the journal settles after it.</summary>

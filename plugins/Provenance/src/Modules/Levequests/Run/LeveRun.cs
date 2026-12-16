@@ -7,6 +7,7 @@ using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using Provenance.Core;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Text;
 using Provenance.Modules.Levequests.Data;
@@ -66,6 +67,8 @@ internal sealed unsafe class LeveRun : IActivity
     private readonly Dictionary<int, bool> safeCopies = new();
     /// <summary>This run talked to the leve's recipient in this visit: only then is a hand-over window its own.</summary>
     private bool talkedToRecipient;
+    /// <summary>When the reward window's Complete was pressed in this phase (null: not yet).</summary>
+    private DateTime? rewardPressed;
     private bool answered;
     /// <summary>Per slot of the set being filled: the window asked for high quality.</summary>
     private List<bool> askedHq = new();
@@ -142,7 +145,7 @@ internal sealed unsafe class LeveRun : IActivity
             switch (LeveBudget.Refusal(leve.Info, spendable, settings.LargeScale))
             {
                 case LeveRefusal.LargeScaleOff: return L("Large-scale leves are switched off in the settings.");
-                case LeveRefusal.Budget: return L("Not enough allowances above the ones you keep, or above this run's limit.");
+                case LeveRefusal.Budget: return NoAllowances();
             }
             if (GameState.BestGearset(leve.Info.Job) < 0) return MakeGearset(leve.Info.Job);
         }
@@ -193,7 +196,7 @@ internal sealed unsafe class LeveRun : IActivity
         var plan = core.Plans.Profile?.LevelPlan;
         var target = plan != null && plan.Job == state.Job ? plan.Target : 0;
         var settings = core.Config.Levequests;
-        var spendable = LeveBudget.Spendable(state.Limit, state.Spent, read.Allowances, settings.Reserve);
+        var spendable = Spendable(state, read.Allowances);
         var books = new Dictionary<uint, bool>();
         var inJournal = read.Journal.Select(e => e.Leve).ToList();
         var pick = LeveBandRun.Next(state.Job, state.Band, level, target, catalogue.Listings, read.Access,
@@ -332,8 +335,8 @@ internal sealed unsafe class LeveRun : IActivity
         switch (next.Step)
         {
             case LeveStep.Accept:
-                if (LeveBudget.Spendable(state.Limit, state.Spent, LeveGame.Allowances, core.Config.Levequests.Reserve) < state.Cost)
-                { Stop(L("Not enough allowances above the ones you keep, or above this run's limit."), true); return; }
+                if (Spendable(state) < state.Cost)
+                { Stop(NoAllowances(), true); return; }
                 // Every set in the bags before an allowance is spent: what's short is made first.
                 StockThen(forAccept: true);
                 return;
@@ -403,6 +406,7 @@ internal sealed unsafe class LeveRun : IActivity
     {
         phase = next;
         guard.Enter(DateTime.UtcNow, limit);
+        rewardPressed = null;
         Status = status;
         Note($"phase {next}: {limit.TotalSeconds:0} s");
     }
@@ -448,6 +452,7 @@ internal sealed unsafe class LeveRun : IActivity
             Phase.TalkRecipient => L("The recipient's hand-over window didn't open."),
             Phase.Fill => L("The hand-over window couldn't be filled in time."),
             Phase.Handed => L("The bags didn't show the set handed in. Check your bags, then press Continue."),
+            Phase.AfterSet when Interact.IsOpen("JournalResult") => RewardForPlayer(),
             Phase.AfterSet => L("Nothing Provenance knows came after the set. Check the conversation, then press Continue."),
             _ => L("A step took too long."),
         };
@@ -618,6 +623,12 @@ internal sealed unsafe class LeveRun : IActivity
 
     // ------------------------------------------------------------------ class and counter
 
+    /// <summary>The allowances this run may still spend: above the ones kept and within its limit (the balance read now unless given).</summary>
+    private int Spendable(LeveRunState state, int? allowances = null) =>
+        LeveBudget.Spendable(state.Limit, state.Spent, allowances ?? LeveGame.Allowances, core.Config.Levequests.Reserve);
+
+    private static string NoAllowances() => L("Not enough allowances above the ones you keep, or above this run's limit.");
+
     private static string MakeGearset(uint job) => L($"Make a gearset for {JobNames.Of(job)} first: the run changes to it for the leve.");
 
     private void ToSwitchJob()
@@ -710,7 +721,7 @@ internal sealed unsafe class LeveRun : IActivity
     {
         var state = Mine!;
         var offers = LeveGame.Offers(module.LeveNames);
-        var spendable = LeveBudget.Spendable(state.Limit, state.Spent, LeveGame.Allowances, core.Config.Levequests.Reserve);
+        var spendable = Spendable(state);
         var check = LeveAcceptCheck.Window(entry!.Info, entry.Name, offers, module.LevesNamed, spendable, core.Config.Levequests.LargeScale);
         if (check == AcceptRefusal.NotOffered) { Status = L("Waiting for the counter window to list the leve"); return; }
         if (check != AcceptRefusal.None)
@@ -720,7 +731,7 @@ internal sealed unsafe class LeveRun : IActivity
             {
                 AcceptRefusal.Ambiguous => L("Two leves share this name, so Provenance can't tell them apart. Accept it by hand."),
                 AcceptRefusal.LargeScaleOff => L("Large-scale leves are switched off in the settings."),
-                AcceptRefusal.OverBudget => L("Not enough allowances above the ones you keep, or above this run's limit."),
+                AcceptRefusal.OverBudget => NoAllowances(),
                 _ => L("The counter window couldn't be read. Nothing was accepted."),
             }, true);
             return;
@@ -759,7 +770,7 @@ internal sealed unsafe class LeveRun : IActivity
         var check = LeveAcceptCheck.Prompt(entry!.Info, entry.Name, prompt, fits, module.LeveNames);
         if (check == AcceptRefusal.NotOurs || check == AcceptRefusal.Unreadable && !fits) { Unknown("accept confirmation", "SelectYesno"); return; }
         // Right before the answer: the class and the budget once more (the spend isn't taken yet while the question is up).
-        var spendable = LeveBudget.Spendable(state.Limit, state.Spent, LeveGame.Allowances, core.Config.Levequests.Reserve);
+        var spendable = Spendable(state);
         if (check == AcceptRefusal.None && GameState.CurrentJob != entry.Info.Job) check = AcceptRefusal.OtherLeve;
         if (check == AcceptRefusal.None && spendable < state.Cost) check = AcceptRefusal.OverBudget;
         if (check != AcceptRefusal.None)
@@ -1040,10 +1051,47 @@ internal sealed unsafe class LeveRun : IActivity
         Enter(Phase.AfterSet, TalkLimit, L("Waiting for the next question or the reward"));
     }
 
+    /// <summary>
+    /// The reward window after the last set (D2): the run's own (its leve's name among the texts) with nothing to choose
+    /// gets one press of Complete, only while the game isn't busy; the receipt is the journal entry closed and the window
+    /// gone. Another window, a choice of rewards, or no receipt within <see cref="ReceiptLimit"/> is left to the player.
+    /// Each decision is logged with the probe's full reading (D12: not seen in the game for delivery leves yet).
+    /// </summary>
+    private void TickReward(LeveRunState state)
+    {
+        // Still opening: its texts aren't there to match yet (the phase deadline bounds the wait).
+        if (Interact.Ready("JournalResult") == null) { Status = L("Waiting for the reward"); return; }
+        var choices = QuestSteps.RewardOptions().Count;
+        var texts = QuestSteps.ResultTexts();
+        var late = rewardPressed is { } at && DateTime.UtcNow - at >= ReceiptLimit;
+        var move = LeveReward.Decide(texts, entry!.Name, choices, QuestSteps.CanComplete(), rewardPressed != null, late);
+        switch (move)
+        {
+            case RewardMove.Wait:
+                Status = L("Waiting for the reward");
+                return;
+            case RewardMove.Press:
+                if (Scene.Busy || !May("reward", 1)) return;
+                Step($"reward window for leve {state.Leve}: ours, no choice, pressing Complete");
+                if (!QuestSteps.PressComplete()) return;
+                Fired("reward");
+                rewardPressed = DateTime.UtcNow;
+                Status = L("Waiting for the reward");
+                return;
+            default:
+                Step($"[!] reward window for leve {state.Leve} left to the player: ours {LeveReward.Ours(texts, entry.Name)}, {choices} rewards to choose, pressed {rewardPressed != null}");
+                Stop(RewardForPlayer(), true);
+                return;
+        }
+    }
+
+    private static string RewardForPlayer() => L("A reward window opened. Collect the reward yourself, then press Continue.");
+
     private void TickAfterSet()
     {
         var state = Mine!;
-        if (JournalReady && !LeveGame.InJournal(state.Leve))
+        // The receipt: the journal entry closed and no reward window left open.
+        if (JournalReady && !LeveGame.InJournal(state.Leve) && !Interact.IsOpen("JournalResult"))
         {
             var gil = LeveGame.Gil();
             if (entry!.Info.Gil > 0 && gilBefore >= 0 && gil <= gilBefore) { Status = L("Waiting for the reward"); return; }
@@ -1060,13 +1108,7 @@ internal sealed unsafe class LeveRun : IActivity
         }
         if (Scene.Busy) return;
         if (UnknownQuestion("after the set")) return;
-        if (Interact.IsOpen("JournalResult"))
-        {
-            // Not seen yet for delivery leves; left for the player rather than pressed blind.
-            Note("[!] after the set: JournalResult: no match");
-            Stop(L("A reward window opened. Collect the reward yourself, then press Continue."), true);
-            return;
-        }
+        if (Interact.IsOpen("JournalResult")) { TickReward(state); return; }
         if (Interact.Menu() is { Count: > 0 } menu)
         {
             var texts = menu.Select(m => m.Text).ToList();

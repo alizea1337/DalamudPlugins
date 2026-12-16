@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
+using Provenance.Core.Logic.Text;
 
 namespace Provenance.Modules.Levequests.Logic;
 
@@ -23,9 +23,9 @@ internal static class LeveAcceptCheck
     public static AcceptRefusal Window(LeveInfo expected, string name, IReadOnlyList<string>? offered, Func<string, IReadOnlyList<uint>> levesNamed,
         int spendable, bool largeScale)
     {
-        if (offered == null || Plain(name).Length == 0) return AcceptRefusal.Unreadable;
-        var want = Plain(name);
-        if (offered.Count(o => Plain(o) == want) != 1) return AcceptRefusal.NotOffered;
+        if (offered == null || GameText.Plain(name).Length == 0) return AcceptRefusal.Unreadable;
+        var want = GameText.Plain(name);
+        if (offered.Count(o => GameText.Plain(o) == want) != 1) return AcceptRefusal.NotOffered;
         var named = levesNamed(name);
         if (named.Count != 1 || named[0] != expected.Id) return AcceptRefusal.Ambiguous;
         return LeveBudget.Refusal(expected, spendable, largeScale) switch
@@ -51,17 +51,9 @@ internal static class LeveAcceptCheck
         return numbers[0] == expected.AllowanceCost ? AcceptRefusal.None : AcceptRefusal.CostChanged;
     }
 
-    /// <summary>A text without the game's private-use glyphs and soft hyphens, trimmed.</summary>
-    public static string Plain(string text)
-    {
-        var plain = new StringBuilder(text.Length);
-        foreach (var c in text)
-            if (c != '­' && c is not (>= '' and <= '')) plain.Append(c);
-        return plain.ToString().Trim();
-    }
 
     /// <summary>Plain, and without any white space (a prompt can wrap inside a name).</summary>
-    private static string Squeezed(string text) => new(Plain(text).Where(c => !char.IsWhiteSpace(c)).ToArray());
+    private static string Squeezed(string text) => new(GameText.Plain(text).Where(c => !char.IsWhiteSpace(c)).ToArray());
 
     private static List<int> Numbers(string text)
     {
