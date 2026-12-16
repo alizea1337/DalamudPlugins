@@ -19,6 +19,9 @@ internal sealed class RelicChecks : ISelfCheckPart
             sheet.GetRowOrDefault(11195)?.Text.ToMacroString());
     }
 
+    /// <summary>The prompt fits the exchange question with its gaps unbound (gaps are item names and counts).</summary>
+    public static bool LooksLikeExchange(string? prompt) => prompt != null && DeliveryQuestion()?.Fits(prompt) == true;
+
     public static QuestionShape? Match(RelicStage stage, string? prompt)
     {
         if (prompt == null || DeliveryQuestion() is not { } shape) return null;

@@ -291,8 +291,10 @@ internal sealed partial class RelicRun
             var question = gearset ? exchange : RelicChecks.Match(stage, prompt);
             if (question == null || !AwaitingDelivery)
             {
-                // The prompt holds only item names and counts; logged so a report shows why the texts differed.
-                DebugLog.Write(Name, $"exchange question not recognised: quest {stage.Quest}, tool {stage.Tool}, prompt \"{prompt?.Replace("\n", "\\n")}\"");
+                // Only a prompt shaped like the exchange question (its gaps hold item names) is logged as text;
+                // any other Yes/No (a party invite) can name a player, so only its length is logged.
+                var shown = RelicChecks.LooksLikeExchange(prompt) ? $"\"{prompt!.Replace("\n", "\\n")}\"" : $"other ({prompt?.Length ?? 0} chars)";
+                DebugLog.Write(Name, $"Yes/No left alone: quest {stage.Quest}, tool {stage.Tool}, awaiting {AwaitingDelivery}, prompt {shown}");
                 Refuse("SelectYesno");
                 return;
             }
