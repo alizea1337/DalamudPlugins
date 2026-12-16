@@ -26,6 +26,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     private uint spare;
     private int switchingTo;
     private uint switchingTool;
+    private int gearsetToUpdate;
     private bool resume;
 
     public string Name => RelicExchange.Owner;
@@ -40,8 +41,10 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     public RelicRunState? State => core.Config.RelicRuns.GetValueOrDefault(Character);
     public static ulong Who => Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
 
-    public RelicSnapshot? Progress(RelicCatalogue data)
-        => RelicReader.Read(data, core.Config.Relics.Classes, core.Reservations.Current, out _) is { } snapshot
+    public RelicSnapshot? Progress(RelicCatalogue data) => Progress(data, out _);
+
+    private RelicSnapshot? Progress(RelicCatalogue data, out RelicStock stock)
+        => RelicReader.Read(data, core.Config.Relics.Classes, core.Reservations.Current, out stock) is { } snapshot
             ? snapshot with { LastFinished = core.Config.Relics.LastFinished.GetValueOrDefault(Character) } : null;
 
     public void ObserveCharacter()
@@ -53,19 +56,20 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         Status = State?.Stopped;
     }
 
-    public void Start(uint job, uint previous, uint tool)
+    public void Start(uint job, uint previous, uint tool, bool updateGearset)
     {
         if (Active || State != null || !core.Config.Relics.AllowExchange || !core.Config.Relics.Classes.Contains(job)) return;
         if (Blocker() is { } why) { Status = why; return; }
         if (Character == 0 || Who != Character || core.Plans.Catalog?.FindPart<RelicCatalogue>() is not { } data) return;
-        var snapshot = Progress(data);
+        var snapshot = Progress(data, out var stock);
         if (snapshot?.FirstReady != job || snapshot.Classes[job].Next?.Stage is not { } chosen
-            || chosen.Previous != previous || chosen.Tool != tool)
+            || chosen.Previous != previous || chosen.Tool != tool || snapshot.Classes[job].Plan?.UpdatesGearset != updateGearset)
         {
             Status = L("Your class, tools or stock changed. Check the next upgrade again.");
             return;
         }
         var state = new RelicRunState { Job = job, Previous = previous, Tool = tool, Quest = chosen.Quest };
+        state.CaptureGearsets(stock);
         core.Config.RelicRuns.Add(Character, state);
         Begin(data, chosen, state, false);
     }
@@ -94,6 +98,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         catalogue = data;
         stage = chosen;
         run.Stopped = null;
+        if (continuing) run.RestoreGearsets();
         resume = continuing;
         Active = true;
         OtherPlugins.HoldForHandIn(true);
@@ -124,12 +129,14 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     public void Unload() => Stop();
     public void Note(string text) { }
 
-    private void Done()
+    private void Done(bool manualUpdate = false)
     {
         Active = false;
         OtherPlugins.HoldForHandIn(false);
         Forget();
-        Status = L($"Stage {stage.Number} complete. Your new tool is equipped.");
+        Status = manualUpdate
+            ? L($"Stage {stage.Number} complete.") + " " + RelicExchange.ManualUpdate(JobNames.Of(run.Job))
+            : L($"Stage {stage.Number} complete. Your new tool is equipped.");
     }
 
     private void Enter(Phase step, string status, int milliseconds = 5000, bool visit = false)
@@ -189,19 +196,31 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         }
         if (guard.Timeout(now, choosing: false) is { } timeout)
         {
+            if (phase == Phase.EquipSet) { SkipGearsetUpdates(); return; }
             // A final passive read handles a late receipt even if no frame landed just before the deadline.
             if (run.Pending != null && !QuestSteps.Loading && Services.Objects.LocalPlayer != null
                 && RelicReader.Read(catalogue, [run.Job], core.Reservations.Current, out var final, run) is { } last
                 && final.Loaded && Confirm(final, last.AcceptedUpgrades.TryGetValue(stage.Quest, out var jobAtEnd) ? jobAtEnd : null))
             {
-                Enter(run.Delivered ? Phase.Equip : Phase.Check, L("Checking your journal, tools and bags…"), 10000);
+                if (run.Delivered) BeginGearset();
+                else Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
                 return;
             }
-            Stop(timeout);
+            if (run.Delivered && run.Pending?.Decision == RelicDecision.UpdateGearset) Done(manualUpdate: true);
+            else Stop(timeout);
             return;
         }
         if (guard.Waiting(now) || QuestSteps.Loading || Services.Objects.LocalPlayer == null) return;
         if (GameState.InDuty || QuestSteps.InCombat) { Stop(L("Leave the duty or finish combat before continuing.")); return; }
+        // Hand-in, generic registration and exchange warnings are stop reasons only, never answers.
+        if ((phase == Phase.Deliver || run.Pending?.Decision == RelicDecision.Deliver)
+            && Questions.Prompt() is { } prompt
+            && RelicExchange.GearsetWarning(prompt, Questions.Addon(4649, 8895, 17862)) is { } warning)
+        {
+            DebugLog.Write(Name, $"{phase} SelectYesno no match");
+            Stop(warning);
+            return;
+        }
         if (Unexpected() is { } other) { Refuse(other); return; }
         if (Scene.Busy || now < nextRead) return;
         if (phase == Phase.Travel) { TickTravel(); return; }
@@ -217,14 +236,11 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         if (resume)
         {
             resume = false;
-            // Runs saved before gearset lists were introduced only tracked the set used to switch class.
-            if (run.GearsetHands == null && (run.Delivered || run.Pending?.Decision == RelicDecision.Deliver))
-                run.CaptureGearsets(stock);
             if (run.Pending != null && !Confirm(stock, accepted, restarting: true)) return;
-            if (run.Delivered) Enter(Phase.Equip, L("Equipping your new tool…"), 10000);
+            if (run.Delivered) BeginGearset();
         }
 
-        if (phase is Phase.Equip or Phase.UpdateSet) { Finish(stock, accepted); return; }
+        if (phase is Phase.EquipSet or Phase.EquipTool or Phase.UpdateSet) { Finish(stock, accepted); return; }
         if (phase != Phase.Check && phase != Phase.ChangeClass && GameState.CurrentJob != run.Job)
         {
             Stop(L("Switch back to the chosen class before continuing."));
@@ -282,7 +298,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
                 Exchange(plan.Trade, stock);
                 break;
             case Phase.WearSpare:
-                if (GameState.Occupied) return;
+                if (GameState.Occupied || RelicWindows.GearsetUiOpen()) return;
                 if (plan.Trade != null) { Stop(); return; }
                 if (stock.CanDeliver(run.Job, stage, spare)) { Go(Phase.Deliver); return; }
                 if (stock.Unique(spare) is { Place: not RelicPlace.Equipped, Usable: true } hand
@@ -297,7 +313,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         if (GameState.Occupied) return;
         if (GameState.CurrentJob != run.Job)
         {
-            if (phase == Phase.ChangeClass) return;
+            if (phase == Phase.ChangeClass || RelicWindows.GearsetUiOpen()) return;
             var set = GameState.BestGearset(run.Job);
             if (set < 0 || !Allow("class")) { Stop(); return; }
             switchingTo = set;
@@ -367,12 +383,17 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     private bool Confirm(RelicStock stock, uint? accepted, bool restarting = false)
     {
         var pending = run.Pending!;
-        var saved = pending.Decision == RelicDecision.UpdateGearset && run.GearsetHands is { Count: > 0 }
-            && RelicWindows.GearsetsSettled(Character) && run.Updated(stock);
+        var saved = run.CanVerifyGearset(stock) && RelicWindows.GearsetsSettled(Character);
         var result = pending.Check(stage, stock, run.Job, accepted, restarting, saved);
+        if (result == Receipt.Pause && pending.Decision == RelicDecision.UpdateGearset && run.Delivered)
+        {
+            Done(manualUpdate: true);
+            return false;
+        }
         if (result == Receipt.Pause) Stop(L("The last action is unconfirmed. Check your journal and bags. Provenance won’t repeat it."));
         if (result != Receipt.Confirmed) return false;
         if (pending.Decision == RelicDecision.Convert) run.Converted++;
+        if (pending.Decision == RelicDecision.UpdateGearset) run.ConfirmGearset();
         if (pending.Decision == RelicDecision.Deliver)
         {
             run.Delivered = true;
@@ -384,6 +405,37 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         return true;
     }
 
+    private void BeginGearset() => Enter(Phase.EquipSet, L("Equipping your new tool…"), RelicGuard.GearsetWait);
+
+    private void SkipGearsetUpdates()
+    {
+        gearsetToUpdate = -1;
+        run.ManualGearsetUpdate = true;
+        core.Config.Save();
+        Enter(Phase.EquipTool, L("Equipping your new tool…"), 10000);
+    }
+
+    private void EquipSet(RelicStock stock)
+    {
+        var current = GameState.CurrentGearset;
+        if (guard.SetRequested)
+        {
+            if (current != gearsetToUpdate) return;
+        }
+        else
+        {
+            gearsetToUpdate = run.NextGearset(stock, current);
+            if (gearsetToUpdate >= 0 && current != gearsetToUpdate)
+            {
+                if (!RelicWindows.GearsetsSettled(Character) || !Allow("set")) return;
+                if (GameState.EquipGearset(gearsetToUpdate)) Fired("set");
+                else SkipGearsetUpdates();
+                return;
+            }
+        }
+        Enter(Phase.EquipTool, L("Equipping your new tool…"), 10000);
+    }
+
     private void Finish(RelicStock stock, uint? accepted)
     {
         if (GameState.Occupied) return;
@@ -393,35 +445,39 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             Stop(L("Switch back to the chosen class and check your new tool."));
             return;
         }
-        var savedTool = RelicWindows.GearsetTool(run.Gearset, run.Job);
-        if (run.Gearset >= 0 && (GameState.CurrentGearset != run.Gearset
-            || savedTool != run.GearsetTool && savedTool != stage.Tool))
-        {
-            Stop(L("The gearset changed. Check it before continuing."));
-            return;
-        }
         if (phase == Phase.UpdateSet)
         {
-            if (incoming.Place == RelicPlace.Equipped && Confirm(stock, accepted)) Done();
+            if (Confirm(stock, accepted)) BeginGearset();
+            return;
+        }
+        if (RelicWindows.GearsetUiOpen()) return;
+        if (phase == Phase.EquipSet) { EquipSet(stock); return; }
+        if (gearsetToUpdate >= 0 && GameState.CurrentGearset != gearsetToUpdate)
+        {
+            Stop(L("The gearset changed. Check it before continuing."));
             return;
         }
         if (incoming.Place != RelicPlace.Equipped)
         {
-            if (Allow("equip") && GameState.Equip(stage.Tool)) Fired("equip");
+            if (guard.CanPress("equip", Environment.TickCount64) && GameState.Equip(stage.Tool)) Fired("equip");
             return;
         }
-        if (!RelicWindows.GearsetsSettled(Character)) return;
-        if (run.Updated(stock)) { Done(); return; }
-        if (incoming.Protected || incoming.Hq || incoming.Rating != null || !run.Unchanged(stock)
-            || run.Gearset >= 0 && run.GearsetTool != stage.Previous && !RelicWindows.CanUpdateSet(run))
+        if (gearsetToUpdate < 0 || run.NextGearset(stock, gearsetToUpdate) != gearsetToUpdate)
         {
-            Stop(L("The gearset changed. Check it before continuing."));
+            Done(manualUpdate: !run.Updated(stock));
             return;
         }
         if (!Allow("update")) return;
-        var pending = new RelicPending { Decision = RelicDecision.UpdateGearset, Outgoing = stage.Previous, Incoming = stage.Tool };
-        if (!run.Press(pending, "update", core.Config.Save, () => RelicWindows.UpdateSets(run, Character))) { Stop(); return; }
+        var pending = new RelicPending
+        {
+            Decision = RelicDecision.UpdateGearset, Gearset = gearsetToUpdate, Outgoing = stage.Previous, Incoming = stage.Tool,
+        };
+        if (!run.Press(pending, "update", core.Config.Save, () => RelicWindows.UpdateSet(run, Character, gearsetToUpdate)))
+        {
+            Done(manualUpdate: true);
+            return;
+        }
         Fired("update");
-        Enter(Phase.UpdateSet, L("Checking the updated gearset…"), 10000);
+        Enter(Phase.UpdateSet, L("Checking the updated gearset…"), RelicGuard.GearsetWait);
     }
 }

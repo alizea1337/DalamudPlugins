@@ -20,7 +20,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
 {
     private static readonly uint[] Jobs = [.. ClassJobs.Crafters, .. ClassJobs.Gatherers];
     private RelicSettings Settings => Config.Relics;
-    private (ulong Character, uint Job, RelicStage Stage, string Text)? consent;
+    private (ulong Character, uint Job, RelicStage Stage, string Text, bool UpdateGearset)? consent;
     private int retries = 2;
     private long forgetUntil;
     private GameCatalog? drawn;
@@ -152,17 +152,19 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 if (!Settings.AllowExchange || status.Next == null) continue;
                 var problem = status.ClassProblem ?? status.Plan?.Problem;
                 if (problem != null) Line(FontAwesomeIcon.Lock, Palette.Warn, problem);
-                else Ui.Wrapped(RelicExchange.GearsetNotice(SettingRows.JobName(job)), Palette.Text);
-                if (status.Plan?.Low is { } low)
-                    Line(FontAwesomeIcon.QuestionCircle, Palette.Warn, L($"{catalog.ItemName(low.Item)} has a collectability of {low.Rating}. The best reward needs {low.Wanted}."));
                 var why = module.Run.State != null ? L("Finish or forget the saved run first.")
                     : Context.Activities.AnyActive ? L("Stop what's running first.")
                     : !status.CanStart ? problem ?? L("Check the missing items and quests above.")
                     : first != job ? L("Another class is next in your tick order.") : null;
+                var update = why == null && status.Plan?.UpdatesGearset == true;
+                if (update) Ui.Wrapped(RelicExchange.GearsetNotice(SettingRows.JobName(job)), Palette.Text);
+                if (status.Plan?.Low is { } low)
+                    Line(FontAwesomeIcon.QuestionCircle, Palette.Warn, L($"{catalog.ItemName(low.Item)} has a collectability of {low.Rating}. The best reward needs {low.Wanted}."));
                 if (Ui.Button(L("Start"), Ui.Kind.Primary, FontAwesomeIcon.Play, enabled: why == null, tooltip: why, id: $"##relic{job}"))
                 {
                     var pair = status.Next.Stage;
-                    consent = (module.Run.Character, job, pair, RelicExchange.Consent(catalog.ItemName(pair.Previous), catalog.ItemName(pair.Tool)));
+                    var text = RelicExchange.Consent(catalog.ItemName(pair.Previous), catalog.ItemName(pair.Tool));
+                    consent = (module.Run.Character, job, pair, text, update);
                 }
             }
             Ui.EndCard();
@@ -247,13 +249,13 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         {
             using (Ui.F.Strong.Push()) Ui.Text(SettingRows.JobName(ask.Job));
             Ui.Wrapped(ask.Text, Palette.Text);
-            Ui.Wrapped(RelicExchange.GearsetNotice(SettingRows.JobName(ask.Job)), Palette.Text);
+            if (ask.UpdateGearset) Ui.Wrapped(RelicExchange.GearsetNotice(SettingRows.JobName(ask.Job)), Palette.Text);
             if (Ui.Button(L("Cancel"), Ui.Kind.Ghost) || ImGui.IsKeyPressed(ImGuiKey.Escape)) consent = null;
             else if (Ui.Button(L("Exchange tools"), Ui.Kind.Primary))
             {
                 consent = null;
                 retries = 2;
-                module.Request(() => run.Start(ask.Job, ask.Stage.Previous, ask.Stage.Tool));
+                module.Request(() => run.Start(ask.Job, ask.Stage.Previous, ask.Stage.Tool, ask.UpdateGearset));
             }
         }
         else if (shown && low != null) DrawQuality(low);

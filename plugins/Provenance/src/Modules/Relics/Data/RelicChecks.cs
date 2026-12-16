@@ -12,7 +12,7 @@ internal sealed class RelicChecks : ISelfCheckPart
 {
     public string Feature => "Relics";
 
-    private static QuestionShape? DeliveryQuestion()
+    private static RelicDeliveryPrompt? DeliveryQuestion()
     {
         var sheet = Services.Data.Excel.GetSheet<Addon>();
         return RelicExchange.DeliveryQuestion(sheet.GetRowOrDefault(11194)?.Text.ToMacroString(),
@@ -26,7 +26,7 @@ internal sealed class RelicChecks : ISelfCheckPart
         var bound = RelicExchange.BindDelivery(shape, catalog.ItemName(stage.Previous), incoming);
         if (bound?.Fits(prompt) == true) return bound;
         // The English row explicitly requests the plural form of the outgoing noun.
-        if (shape.Parts.Count != 4) return null;
+        if (!shape.PluralOutgoing) return null;
         bound = RelicExchange.BindDelivery(shape, catalog.ItemNamePlural(stage.Previous), incoming);
         return bound?.Fits(prompt) == true ? bound : null;
     }

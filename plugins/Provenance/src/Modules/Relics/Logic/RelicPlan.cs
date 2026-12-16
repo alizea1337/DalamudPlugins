@@ -21,24 +21,39 @@ internal sealed record RelicQuality(uint Item, int Rating, int Wanted, int Payou
     }
 }
 
-internal readonly record struct RelicOffer(int Index, bool CanTrade, RelicQuality? Low = null);
+internal readonly record struct RelicOffer(int Index, bool CanTrade, RelicQuality? Low = null)
+{
+    public string? StopReason => Index < 0 && Low == null ? L("The shop won't take the paying copy right now.") : null;
+}
 
 internal sealed record RelicTrade(RelicCollectable Source, uint Component)
 {
-    // Keep the shop's indices. Selection is a separate action from trading, checked on a fresh frame.
-    public RelicOffer Choose(IReadOnlyList<int> ratings, int selected, ReadOnlySpan<bool> disabled = default)
+    public bool Pays(int rating) => Source.Rating.Payout(rating) > 0;
+
+    // The slot array and list can be sorted differently. Only index ratings read from the rows themselves.
+    public RelicOffer Choose(IReadOnlyList<int> ratings, int selected, ReadOnlySpan<bool> disabled = default,
+        IReadOnlyList<int>? rendered = null)
     {
+        var paying = ratings.Count(Pays);
+        if (paying > 0 && !disabled.IsEmpty && !disabled.Contains(false)) return new(-1, false);
+        if (paying < ratings.Count)
+        {
+            if (paying == 0 || rendered == null || !ratings.Order().SequenceEqual(rendered.Order()))
+            {
+                var unpaid = ratings.Where(r => !Pays(r)).Max();
+                return new(-1, false, RelicQuality.Review(Source.Item, unpaid, Source.Rating));
+            }
+            ratings = rendered;
+        }
         var first = -1;
-        var paying = false;
         for (var i = 0; i < ratings.Count; ++i)
         {
-            if (Source.Rating.Payout(ratings[i]) == 0) continue;
-            paying = true;
+            if (paying < ratings.Count && !Pays(ratings[i])) continue;
             if (!disabled.IsEmpty && disabled[i]) continue;
             if (i == selected) return new(i, true);
             if (first < 0) first = i;
         }
-        return new(first, false, paying || ratings.Count == 0 ? null : RelicQuality.Review(Source.Item, ratings.Max(), Source.Rating));
+        return new(first, false);
     }
 }
 
@@ -48,6 +63,7 @@ internal sealed class RelicPlan
     public uint Spare { get; private init; }
     public string? Problem { get; private set; }
     public bool Ready => Problem == null;
+    public bool UpdatesGearset { get; private set; }
     public List<RelicHold> Items { get; } = [];
     public RelicTrade? Trade { get; private set; }
     public RelicQuality? Low { get; private set; }
@@ -104,6 +120,7 @@ internal sealed class RelicPlan
                 plan.Problem = L("Bring the missing components or enough unreserved collectables to your bags.");
             }
         }
+        plan.UpdatesGearset = plan.Ready && stock.GearsetUpdatesAvailable && stock.GearsetsToUpdate(job, stage.Previous).Count > 0;
         return plan;
     }
 }

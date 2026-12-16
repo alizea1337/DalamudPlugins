@@ -55,7 +55,7 @@ internal static unsafe class RelicReader
             }
         var loaded = inventory != null && sets != null && sets->CharacterContentId == Services.PlayerState.ContentId
             && ReadStock(inventory, sets, slots, held, collectables);
-        stock = new(loaded, slots, reservations) { Gearsets = gearsets };
+        stock = new(loaded, slots, reservations) { Gearsets = gearsets, GearsetUpdatesAvailable = RelicWindows.CanUpdateGearsets };
         if (loaded && Loaded(inventory->GetInventoryContainer(InventoryType.Currency)))
             foreach (var currency in catalogue.Lines.Values.Select(l => l.Base.Currency).Distinct())
                 balances[currency] = GameState.CurrencyCount(currency);

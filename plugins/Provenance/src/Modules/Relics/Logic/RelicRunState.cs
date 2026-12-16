@@ -15,6 +15,7 @@ public sealed class RelicRunState
     public int Gearset { get; set; } = -1;
     public uint GearsetTool { get; set; }
     public Dictionary<int, uint>? GearsetHands { get; set; }
+    public bool ManualGearsetUpdate { get; set; }
     public RelicPending? Pending { get; set; }
     public bool Delivered { get; set; }
     public int Converted { get; set; }
@@ -28,16 +29,51 @@ public sealed class RelicRunState
     internal void CaptureGearsets(RelicStock stock)
     {
         GearsetHands = stock.GearsetsToUpdate(Job, Previous).ToDictionary(index => index, _ => Previous);
-        if (Gearset >= 0) GearsetHands[Gearset] = GearsetTool;
+        ManualGearsetUpdate = !stock.GearsetUpdatesAvailable;
     }
 
-    internal bool Unchanged(RelicStock stock) => GearsetHands != null && (Gearset < 0 || GearsetHands.ContainsKey(Gearset))
+    // Earlier runs also stored the set used to switch class, even when it held a different tool.
+    internal void RestoreGearsets()
+    {
+        if (Gearset >= 0 && GearsetTool != Previous && GearsetHands?.GetValueOrDefault(Gearset) == GearsetTool)
+            GearsetHands.Remove(Gearset);
+    }
+
+    internal bool Unchanged(RelicStock stock) => GearsetHands != null
+        && (Gearset < 0 || GearsetTool != 0 && stock.Gearsets.Any(s => s.Index == Gearset && s.Job == Job && s.Tool == GearsetTool))
         && !stock.OtherClass(Job, Previous)
         && stock.GearsetsToUpdate(Job, Previous).All(GearsetHands.ContainsKey)
-        && GearsetHands.All(pair => (pair.Value == Previous || pair.Key == Gearset && pair.Value == GearsetTool && pair.Value != 0)
-            && stock.Gearsets.Any(set => set.Index == pair.Key && set.Job == Job && set.Tool == pair.Value));
+        && GearsetHands.All(pair => pair.Value == Previous
+            && stock.Gearsets.Any(set => set.Index == pair.Key && set.Job == Job && set.Tool == Previous));
 
-    internal bool Updated(RelicStock stock) => GearsetHands != null && (Gearset < 0 || GearsetHands.ContainsKey(Gearset))
+    internal int NextGearset(RelicStock stock, int current = -1)
+    {
+        if (!Delivered || Pending != null || ManualGearsetUpdate || !stock.GearsetUpdatesAvailable
+            || !stock.Loaded || GearsetHands == null) return -1;
+        var first = -1;
+        foreach (var set in stock.Gearsets)
+        {
+            if (set.Job != Job || set.Tool != Previous || GearsetHands.GetValueOrDefault(set.Index) != Previous) continue;
+            if (set.Index == current) return current;
+            if (first < 0) first = set.Index;
+        }
+        return first;
+    }
+
+    internal bool CanVerifyGearset(RelicStock stock) => Delivered && GearsetHands is { Count: > 0 }
+        && Pending is { Decision: RelicDecision.UpdateGearset } update
+        && (update.Gearset == -1 ? Updated(stock) : GearsetHands.GetValueOrDefault(update.Gearset) == Previous);
+
+    // Advance the saved before-state only after a readback. A later manual change must not requeue this set.
+    internal void ConfirmGearset()
+    {
+        if (Pending is not { Decision: RelicDecision.UpdateGearset } update || GearsetHands == null) return;
+        if (update.Gearset >= 0) GearsetHands[update.Gearset] = Tool;
+        else // A saved batch from before per-set receipts was verified in full.
+            foreach (var index in GearsetHands.Keys) GearsetHands[index] = Tool;
+    }
+
+    internal bool Updated(RelicStock stock) => GearsetHands != null
         && !stock.Gearsets.Any(set => set.Tool == Previous)
         && GearsetHands.Keys.All(index => stock.Gearsets.Contains(new RelicGearset(index, Job, Tool)));
 

@@ -5,6 +5,7 @@ using ECommons.Automation;
 using ECommons.Automation.UIInput;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
@@ -83,22 +84,48 @@ internal static unsafe class RelicWindows
         return sets == null || GameState.GearsetJob(index) != job ? 0 : sets->Entries[index].Items[0].ItemId;
     }
 
+    public static bool CanUpdateGearsets => RaptureGearsetModule.MemberFunctionPointers.UpdateGearset != null;
+
+    public static bool GearsetUiOpen()
+    {
+        var manager = RaptureAtkUnitManager.Instance();
+        if (manager == null) return true;
+        ref var units = ref manager->AtkUnitManager.AllLoadedUnitsList;
+        if (units.Count > units.Entries.Length) return true;
+        for (var i = 0; i < units.Count; ++i)
+        {
+            var addon = units.Entries[i].Value;
+            if (addon != null && addon->IsVisible && RelicExchange.GearsetWindow(addon->NameString)) return true;
+        }
+        return false;
+    }
+
     // UpdateGearset writes all 14 slots. Never save changes to the rest of the player's gear.
     // https://github.com/aers/FFXIVClientStructs/blob/main/FFXIVClientStructs/FFXIV/Client/UI/Misc/RaptureGearsetModule.cs#L261-L302
-    public static bool CanUpdateSet(RelicRunState state)
+    private static bool CanUpdateSet(RelicRunState state, int index)
     {
         var sets = RaptureGearsetModule.Instance();
         var inventory = InventoryManager.Instance();
         var gear = inventory == null ? null : inventory->GetInventoryContainer(InventoryType.EquippedItems);
-        if (sets == null || GameState.GearsetJob(state.Gearset) != state.Job || gear == null || !gear->IsLoaded
+        if (sets == null || GameState.GearsetJob(index) != state.Job || gear == null || !gear->IsLoaded
             || gear->Items == null || gear->Size < 14) return false;
-        var items = sets->Entries[state.Gearset].Items;
+        var player = Control.GetLocalPlayer();
+        if (player == null) return false;
+        ref var entry = ref sets->Entries[index];
+        ref var draw = ref player->DrawData;
+        if (!entry.GlassesIds.SequenceEqual(draw.GlassesIds)
+            || entry.Flags.HasFlag(RaptureGearsetModule.GearsetFlag.HeadgearVisible) != !draw.IsHatHidden
+            || entry.Flags.HasFlag(RaptureGearsetModule.GearsetFlag.WeaponsVisible) != !draw.IsWeaponHidden
+            || entry.Flags.HasFlag(RaptureGearsetModule.GearsetFlag.VisorEnabled) != draw.IsVisorToggled) return false;
+        var items = entry.Items;
         Span<uint> worn = stackalloc uint[14];
         Span<uint> saved = stackalloc uint[14];
         for (var i = 0; i < worn.Length; i++)
         {
             var slot = gear->GetInventorySlot(i);
             if (slot == null || slot->IsSymbolic) return false;
+            if (i == 0 && (slot->ItemId != state.Tool || slot->IsHighQuality() || slot->IsCollectable()
+                || RelicReader.Protected(slot))) return false;
             saved[i] = items[i].ItemId;
             worn[i] = slot->GetBaseItemId() + (slot->IsHighQuality() ? 1_000_000u : 0);
             if (i != 0 && worn[i] != 0 && (items[i].GlamourId != slot->GlamourId
@@ -106,7 +133,7 @@ internal static unsafe class RelicWindows
                 || !items[i].Materia.SequenceEqual(slot->Materia) || !items[i].MateriaGrades.SequenceEqual(slot->MateriaGrades)))
                 return false;
         }
-        return RelicExchange.CanUpdate(state.Gearset, GameState.CurrentGearset, state.GearsetTool, state.Tool, saved, worn);
+        return RelicExchange.CanUpdate(index, GameState.CurrentGearset, state.Previous, state.Tool, saved, worn);
     }
 
     public static bool GearsetsSettled(ulong character)
@@ -116,29 +143,15 @@ internal static unsafe class RelicWindows
             && !sets->GetHasChanges() && !sets->GetIsSavePending();
     }
 
-    // UpdateGearset copies the whole outfit. Only replace the main hand, even in inactive sets.
-    // https://github.com/aers/FFXIVClientStructs/blob/main/FFXIVClientStructs/FFXIV/Client/UI/Misc/UserFileManager.cs#L48-L58
-    public static bool UpdateSets(RelicRunState run, ulong character)
+    // https://ffxiv.wildwolf.dev/api/FFXIVClientStructs.FFXIV.Client.UI.Misc.RaptureGearsetModule.html#FFXIVClientStructs_FFXIV_Client_UI_Misc_RaptureGearsetModule_UpdateGearset_System_Int32_
+    public static bool UpdateSet(RelicRunState run, ulong character, int index)
     {
         var sets = RaptureGearsetModule.Instance();
-        if (Scene.Busy || sets == null || !GearsetsSettled(character) || !run.Delivered || run.GearsetHands is not { Count: > 0 }
-            || GameState.CurrentJob != run.Job) return false;
-        var inventory = InventoryManager.Instance();
-        var gear = inventory == null ? null : inventory->GetInventoryContainer(InventoryType.EquippedItems);
-        var hand = gear != null && gear->IsLoaded && gear->Items != null && gear->Size > 0 ? gear->GetInventorySlot(0) : null;
-        if (hand == null || hand->IsSymbolic || hand->ItemId != run.Tool || hand->IsHighQuality()
-            || hand->IsCollectable() || RelicReader.Protected(hand)) return false;
-        foreach (var (index, expected) in run.GearsetHands)
-            if (expected == 0 || GearsetTool(index, run.Job) != expected) return false;
-        // A newly delivered, unmodified tool has no glamour, stains or materia to carry over.
-        foreach (var index in run.GearsetHands.Keys)
-        {
-            ref var set = ref sets->Entries[index];
-            set.Items[0] = new() { ItemId = run.Tool };
-            set.Flags &= ~RaptureGearsetModule.GearsetFlag.MainHandMissing;
-        }
-        sets->HasChanges = true;
-        sets->SaveFile(true);
+        if (!CanUpdateGearsets || sets == null || !GearsetsSettled(character) || !run.Delivered || run.ManualGearsetUpdate
+            || run.GearsetHands?.GetValueOrDefault(index) != run.Previous || GameState.CurrentJob != run.Job
+            || !CanUpdateSet(run, index) || GearsetUiOpen() || Scene.Busy) return false;
+        // The next frames verify the entry, even if the native return value suggests failure.
+        sets->UpdateGearset(index);
         return true;
     }
 
@@ -176,11 +189,12 @@ internal static unsafe class RelicWindows
         if (list == null || list->ListLength != offered.Count || list->IsUpdatePending || Scene.Busy) return null;
         Span<bool> disabled = stackalloc bool[ratings.Length];
         for (var i = 0; i < ratings.Length; ++i) disabled[i] = list->GetItemDisabledState(i);
-        var offer = trade.Choose(ratings, list->SelectedItemIndex, disabled);
-        if (offer.Low != null) return offer;
+        var rendered = ratings.All(trade.Pays) ? null : RowRatings(list);
+        var offer = trade.Choose(ratings, list->SelectedItemIndex, disabled, rendered);
+        if (offer.Index < 0) return offer;
         if (!offer.CanTrade)
         {
-            if (!canSelect || offer.Index < 0) return null;
+            if (!canSelect || Scene.Busy) return null;
             list->DispatchItemEvent(offer.Index, AtkEventType.ListItemClick);
             return offer;
         }
@@ -189,5 +203,22 @@ internal static unsafe class RelicWindows
         record();
         button->ClickAddonButton(window);
         return offer;
+    }
+
+    // CollectablesShop. List 31 uses renderer 1016, with the narrow numeric column at text node 3.
+    // Off-screen rows can be recycled. An incomplete reading cannot prove which copy will be selected.
+    private static int[]? RowRatings(AtkComponentList* list)
+    {
+        if (list->VirtualTable == null || list->VirtualTable->GetItemRenderer == null) return null;
+        var rows = new int[list->ListLength];
+        for (var i = 0; i < rows.Length; ++i)
+        {
+            if (!list->IsItemVisible(i)) return null;
+            var renderer = list->GetItemRenderer(i);
+            if (renderer == null || renderer->ListItemIndex != i) return null;
+            var rating = renderer->GetTextNodeById(3);
+            if (rating == null || !int.TryParse(rating->NodeText.ToString(), out rows[i])) return null;
+        }
+        return rows;
     }
 }

@@ -6,7 +6,7 @@ namespace Provenance.Modules.Relics.Logic;
 internal enum RelicPhase
 {
     Check, ChangeClass, Travel, Accept, LeaveQuest, Shop, Row, Trade, Payment, CloseShop,
-    WearSpare, Deliver, Verify, Equip, UpdateSet, Quality,
+    WearSpare, Deliver, Verify, EquipSet, EquipTool, UpdateSet, Quality,
 }
 
 internal enum RelicStep { Contact, Talk, Menu, ClassChoice, Request, Confirm, Result, ItemArrival }
@@ -14,6 +14,7 @@ internal enum RelicStep { Contact, Talk, Menu, ClassChoice, Request, Confirm, Re
 /// <summary>One deadline per phase in monotonic milliseconds. Count only fired presses.</summary>
 internal sealed class RelicGuard
 {
+    public const int GearsetWait = 10000;
     private readonly Dictionary<string, int> presses = new();
     private long deadline;
     private long next;
@@ -44,6 +45,7 @@ internal sealed class RelicGuard
     }
 
     public bool ResultComplete => presses.ContainsKey("complete");
+    public bool SetRequested => presses.ContainsKey("set");
 
     public void Completed(long now)
     {

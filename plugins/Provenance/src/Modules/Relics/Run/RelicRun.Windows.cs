@@ -232,6 +232,7 @@ internal sealed partial class RelicRun
         if (!Allow("trade") || Trade(shop, trade, guard.CanPress("copy", Environment.TickCount64),
             () => Record(RelicPending.Conversion(stock, trade.Source.Item, trade.Component), "trade")) is not { } offer) return;
         if (offer.Low is { } unpaid) { AskQuality(unpaid); return; }
+        if (offer.StopReason is { } reason) { Stop(reason); return; }
         if (!offer.CanTrade) { Fired("copy"); return; }
         Fired("trade");
         Enter(Phase.Payment, L("Checking the collectable and the components received…"), 10000);
@@ -258,7 +259,7 @@ internal sealed partial class RelicRun
             case OfferStep.Picked: Fired(action); break;
             case OfferStep.Ready:
                 if (!GearsetsSettled(Character)) return;
-                run.CaptureGearsets(stock);
+                if (run.GearsetHands == null) run.CaptureGearsets(stock);
                 if (!run.Unchanged(stock)) { Stop(L("The gearset changed. Check it before continuing.")); return; }
                 if (!run.Press(RelicPending.Delivery(stage, stock), "handOver", core.Config.Save, ItemRequest.HandOver))
                 { Stop(); return; }
@@ -302,6 +303,6 @@ internal sealed partial class RelicRun
         }
         if (Interact.IsOpen("Talk")) { Talk(); return; }
         guard.Step(RelicStep.ItemArrival, Environment.TickCount64);
-        if (Confirm(stock, accepted)) Enter(Phase.Equip, L("Equipping your new tool…"), 10000);
+        if (Confirm(stock, accepted)) BeginGearset();
     }
 }

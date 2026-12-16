@@ -12,6 +12,7 @@ public sealed class RelicPending
     public RelicDecision Decision { get; set; }
     public uint Outgoing { get; set; }
     public uint Incoming { get; set; }
+    public int Gearset { get; set; } = -1;
     public int Before { get; set; }
     public int BeforeIncoming { get; set; }
     public Dictionary<int, int> Ratings { get; set; } = new();
@@ -50,7 +51,8 @@ public sealed class RelicPending
                 && stock.Count(Outgoing) == 0 && stock.Count(Incoming) == 1
                 && stage.Components.All(c => Components.TryGetValue(c.Item, out var before)
                     && before >= c.Quantity && stock.BagCount(c.Item) == before - c.Quantity),
-            RelicDecision.UpdateGearset => gearsetsSaved && Incoming == stage.Tool,
+            RelicDecision.UpdateGearset => gearsetsSaved && Incoming == stage.Tool
+                && (Gearset == -1 || Outgoing == stage.Previous && stock.Gearsets.Contains(new RelicGearset(Gearset, job, Incoming))),
             _ => false,
         };
         return confirmed ? Receipt.Confirmed : resume ? Receipt.Pause : Receipt.Wait;

@@ -98,7 +98,32 @@ public class RelicExchangeTests
     }
 
     [Fact]
-    public void GearsetTargetsSurviveDeliveryAndRequireEverySavedHand()
+    public void TheGearsetNoticeNeedsAnAvailableUpdateAndAMatchingOldTool()
+    {
+        var stock = Stock(Old, Spare, Parts) with { GearsetUpdatesAvailable = true, Gearsets = [new(4, 8, Spare.Item)] };
+        Assert.False(RelicPlan.From(8, Stage, stock).UpdatesGearset);
+        var matching = stock with { Gearsets = [new(4, 8, Stage.Previous)] };
+        Assert.True(RelicPlan.From(8, Stage, matching).UpdatesGearset);
+        Assert.False(RelicPlan.From(8, Stage, matching with { GearsetUpdatesAvailable = false }).UpdatesGearset);
+        Assert.False(RelicPlan.From(8, Stage, matching with { Loaded = false }).UpdatesGearset);
+        Assert.Equal("Update your Carpenter gearset to the new tool.", RelicExchange.ManualUpdate("Carpenter"));
+    }
+
+    [Theory]
+    [InlineData("Character")]
+    [InlineData("GearSetList")]
+    [InlineData("GearSetView")]
+    [InlineData("_GearsetPreview")]
+    [InlineData("BannerEditor")]
+    [InlineData("BannerPreview")]
+    public void VisibleGearsetWindowsBlockUpdatesEvenWithoutFocus(string name)
+    {
+        Assert.True(RelicExchange.GearsetWindow(name));
+        Assert.False(RelicExchange.GearsetWindow("ChatLog"));
+    }
+
+    [Fact]
+    public void GearsetTargetsSurviveDeliveryWithoutIncludingTheSetUsedForTheSpare()
     {
         var state = new RelicRunState { Job = 8, Previous = Stage.Previous, Tool = Stage.Tool, Gearset = 3, GearsetTool = Spare.Item };
         var before = Stock(Old, Spare, Parts) with
@@ -107,24 +132,102 @@ public class RelicExchangeTests
         };
         state.CaptureGearsets(before);
         var run = Newtonsoft.Json.JsonConvert.DeserializeObject<RelicRunState>(Newtonsoft.Json.JsonConvert.SerializeObject(state))!;
-        Assert.Equal([0, 3, 99], run.GearsetHands!.Keys.Order());
+        Assert.Equal([0, 99], run.GearsetHands!.Keys.Order());
         Assert.True(run.Unchanged(before));
+        Assert.False(run.Unchanged(before with { Gearsets = [new(0, 8, Stage.Previous), new(3, 8, 999), new(99, 8, Stage.Previous)] }));
         Assert.False(run.Unchanged(before with { Gearsets = [.. before.Gearsets, new(44, 8, Stage.Previous)] }));
         Assert.False(run.Unchanged(before with { Gearsets = [new(0, 8, Stage.Previous), new(3, 8, Spare.Item), new(99, 9, Stage.Previous)] }));
         var after = Stock(Old with { Item = Stage.Tool }) with
         {
-            Gearsets = [new(0, 8, Stage.Tool), new(3, 8, Stage.Tool), new(7, 8, 123), new(99, 8, Stage.Tool)],
+            Gearsets = [new(0, 8, Stage.Tool), new(3, 8, Spare.Item), new(7, 8, 123), new(99, 8, Stage.Tool)],
         };
         Assert.True(run.Updated(after));
         Assert.False(run.Updated(after with { Gearsets = [.. after.Gearsets, new(5, 8, Stage.Previous)] }));
-        run.GearsetHands.Remove(3);
-        Assert.False(run.Updated(after));
-        run.GearsetHands.Add(3, Spare.Item);
+        Assert.False(run.Updated(after with { Gearsets = [.. after.Gearsets.Take(3), new(99, 8, Stage.Previous)] }));
         Assert.False(run.Updated(after with { Gearsets = after.Gearsets.Take(3).ToArray() }));
         Assert.False(run.Updated(after with { Gearsets = [.. after.Gearsets.Take(3), new(99, 8, Stage.Tool, Missing: true)] }));
         var pending = new RelicPending { Decision = RelicDecision.UpdateGearset, Incoming = Stage.Tool };
         Assert.Equal(Receipt.Pause, pending.Check(Stage, after, 8, null, resume: true, gearsetsSaved: false));
         Assert.Equal(Receipt.Confirmed, pending.Check(Stage, after, 8, null, resume: true, gearsetsSaved: run.Updated(after)));
+    }
+
+    [Fact]
+    public void ResumingCannotAddAnUpdateThatWasUnavailableAtConsent()
+    {
+        var before = Stock(Old, Spare, Parts) with { Gearsets = [new(0, 8, Stage.Previous)] };
+        var run = new RelicRunState { Job = 8, Previous = Stage.Previous, Tool = Stage.Tool };
+        run.CaptureGearsets(before);
+        run.Delivered = true;
+        var saved = Newtonsoft.Json.JsonConvert.DeserializeObject<RelicRunState>(Newtonsoft.Json.JsonConvert.SerializeObject(run))!;
+        Assert.False(saved.Updated(before));
+        Assert.Equal(-1, saved.NextGearset(before with { GearsetUpdatesAvailable = true }));
+    }
+
+    [Fact]
+    public void EarlierSavedTargetsDropTheSpareAndNeverRepeatAConfirmedBatch()
+    {
+        var before = Stock(Old, Spare, Parts) with
+        {
+            GearsetUpdatesAvailable = true, Gearsets = [new(0, 8, Stage.Previous), new(3, 8, Spare.Item)],
+        };
+        var run = new RelicRunState
+        {
+            Job = 8, Previous = Stage.Previous, Tool = Stage.Tool, Gearset = 3, GearsetTool = Spare.Item,
+            GearsetHands = new() { [0] = Stage.Previous, [3] = Spare.Item },
+        };
+        run.RestoreGearsets();
+        Assert.True(run.Unchanged(before));
+        run.Delivered = true;
+        var after = before with { Gearsets = [new(0, 8, Stage.Tool), new(3, 8, Spare.Item)] };
+        Assert.True(run.Updated(after));
+        run.Pending = new RelicPending { Decision = RelicDecision.UpdateGearset, Incoming = Stage.Tool };
+        run.ConfirmGearset();
+        run.Pending = null;
+        Assert.Equal(-1, run.NextGearset(before));
+        Assert.False(run.Updated(before));
+    }
+
+    [Fact]
+    public void OnlyTheCapturedOldHandCanBeUpdatedAndItsOwnReceiptUnlocksTheNextSet()
+    {
+        var run = new RelicRunState { Job = 8, Previous = Stage.Previous, Tool = Stage.Tool };
+        var stock = Stock(Old, Spare, Parts) with
+        {
+            GearsetUpdatesAvailable = true, Gearsets = [new(0, 8, Stage.Previous), new(6, 8, Stage.Previous)],
+        };
+        run.CaptureGearsets(stock);
+        Assert.Equal(-1, run.NextGearset(stock));
+        run.Delivered = true;
+        // A run saved by the previous version could also include the set used to switch class.
+        run.GearsetHands![3] = Spare.Item;
+        Assert.Equal(-1, run.NextGearset(stock with
+        {
+            Gearsets = [new(0, 8, Spare.Item), new(3, 8, Stage.Previous), new(6, 9, Stage.Previous), new(7, 8, Stage.Previous)],
+        }));
+        run.GearsetHands.Remove(3);
+        var first = stock with { Gearsets = [new(0, 8, Stage.Previous, Missing: true), new(6, 8, Stage.Previous)] };
+        Assert.Equal(0, run.NextGearset(first));
+        Assert.Equal(6, run.NextGearset(first, current: 6));
+        Assert.Equal(0, run.NextGearset(first, current: 3));
+        Assert.Equal(-1, run.NextGearset(first with { GearsetUpdatesAvailable = false }));
+        var pending = run.Pending = new RelicPending
+        {
+            Decision = RelicDecision.UpdateGearset, Gearset = 0, Outgoing = Stage.Previous, Incoming = Stage.Tool,
+        };
+        var second = first with { Gearsets = [new(0, 8, Stage.Tool), new(6, 8, Stage.Previous)] };
+        Assert.Equal(-1, run.NextGearset(second));
+        Assert.Equal(Receipt.Wait, pending.Check(Stage, first, 8, null, gearsetsSaved: true));
+        Assert.Equal(Receipt.Pause, pending.Check(Stage, first, 8, null, resume: true, gearsetsSaved: true));
+        Assert.Equal(Receipt.Wait, pending.Check(Stage, second with { Gearsets = [new(0, 8, Stage.Tool, Missing: true)] },
+            8, null, gearsetsSaved: true));
+        Assert.Equal(Receipt.Wait, pending.Check(Stage, second with { Gearsets = [new(0, 9, Stage.Tool)] },
+            8, null, gearsetsSaved: true));
+        Assert.Equal(Receipt.Confirmed, pending.Check(Stage, second, 8, null, gearsetsSaved: true));
+        run.ConfirmGearset();
+        run.Pending = null;
+        Assert.Equal(6, run.NextGearset(second));
+        Assert.Equal(6, run.NextGearset(first)); // Never repeat an update if its result is later undone.
+        Assert.False(run.Updated(second));
     }
 
     [Theory]
@@ -188,6 +291,47 @@ public class RelicExchangeTests
         Assert.Equal(Receipt.Pause, pending.Check(Stage, Stock(low, parts with { Count = 57 }), 8, 8, resume: true));
         Assert.Equal(Receipt.Confirmed, pending.Check(Stage, Stock(low, parts with { Count = 59 }), 8, 8, resume: true));
         Assert.Equal(Receipt.Confirmed, pending.Check(Stage, Stock(chair, parts with { Count = 57 }), 8, 8));
+    }
+
+    [Fact]
+    public void TheFinalReadCanConfirmOnlyThePendingSetFromTheCapture()
+    {
+        var run = new RelicRunState { Job = 8, Previous = Stage.Previous, Tool = Stage.Tool, Delivered = true,
+            GearsetHands = new() { [1] = Stage.Previous, [2] = Stage.Tool } };
+        var pending = run.Pending = new RelicPending
+        {
+            Decision = RelicDecision.UpdateGearset, Gearset = 1, Outgoing = Stage.Previous, Incoming = Stage.Tool,
+        };
+        var last = Stock(Old with { Item = Stage.Tool }) with
+        {
+            Gearsets = [new(1, 8, Stage.Tool), new(2, 8, Stage.Tool), new(3, 8, Stage.Tool)],
+        };
+        Receipt Read(RelicStock frame) => pending.Check(Stage, frame, 8, null, gearsetsSaved: run.CanVerifyGearset(frame));
+        Assert.Equal(Receipt.Wait, Read(last with { Gearsets = [new(1, 8, Stage.Previous)] }));
+        Assert.Equal(Receipt.Confirmed, Read(last));
+        pending.Gearset = 2; // Already confirmed.
+        Assert.Equal(Receipt.Wait, Read(last));
+        pending.Gearset = 3; // Never in the capture.
+        Assert.Equal(Receipt.Wait, Read(last));
+    }
+
+    [Fact]
+    public void ASetSwitchAndItsUpdateEachGetOnePressAndTenSeconds()
+    {
+        var guard = new RelicGuard();
+        guard.Enter(50, RelicGuard.GearsetWait);
+        Assert.False(guard.SetRequested);
+        guard.Pressed("set", 200);
+        Assert.True(guard.SetRequested);
+        Assert.False(guard.CanPress("set", 2000));
+        Assert.False(guard.Expired(10049));
+        Assert.True(guard.Expired(10050));
+        guard.Enter(11000, RelicGuard.GearsetWait);
+        Assert.False(guard.SetRequested);
+        guard.Pressed("update", 11200);
+        Assert.False(guard.CanPress("update", 12900));
+        Assert.False(guard.Expired(20999));
+        Assert.True(guard.Expired(21000));
     }
 
     [Fact]
@@ -372,10 +516,52 @@ public class RelicExchangeTests
     }
 
     [Fact]
+    public void RegisteredGearsetWarningsStopHandInAndNeverBecomeDeliveryQuestions()
+    {
+        const string handIn = "Der Gegenstand gehört zu mindestens einem Ausrüstungsset.<br>Wirklich abliefern?";
+        const string proceed = "Dieser Gegenstand ist als Teil eines Ausrüstungssets registriert. Trotzdem fortfahren?";
+        const string exchange = "Dieser Gegenstand ist Teil eines Ausrüstungssets. Trotzdem eintauschen?";
+        QuestionShape[] warnings = [QuestionShape.FromMacro(handIn), QuestionShape.FromMacro(proceed), QuestionShape.FromMacro(exchange)];
+        foreach (var prompt in new[] { handIn.Replace("<br>", "\n"), proceed, exchange })
+        {
+            Assert.Equal("Take the tool out of your gearsets first.", RelicExchange.GearsetWarning(prompt, warnings));
+            Assert.Null(RelicExchange.DeliveryQuestion(null, prompt));
+        }
+        Assert.Null(RelicExchange.GearsetWarning(null, warnings));
+        Assert.Null(RelicExchange.GearsetWarning("Wirklich abliefern?", warnings));
+        Assert.Null(RelicExchange.GearsetWarning(exchange, []));
+    }
+
+    private const string Brief = @"Exchange <kilo(lnum2,\,)> <ennoun(Item,3,lnum1,lnum2,1)> for the following item?";
+    private const string Detailed = @"Exchange <kilo(lnum4,\,)> <ennoun(Item,3,lnum3,2,1)> for the following item?<br><br><headall(<sheet(Item,lnum1,0)>)> x <kilo(lnum2,\,)>";
+
+    [Theory]
+    [InlineData(Brief, Detailed, "Exchange 1 {0} for the following item?\n\n{1} x 1", "Splendorous Saw", "Augmented Splendorous Saw", true)]
+    [InlineData("Den folgenden Gegenstand gegen <kilo(lnum2,.)> <denoun(Item,5,lnum1,lnum2,4,1)> tauschen?",
+        @"Den folgenden Gegenstand gegen <kilo(lnum4,\,)> <denoun(Item,5,lnum3,lnum4,4,1)> tauschen?<br><br><head(<kilo(lnum2,\,)> <denoun(Item,5,lnum1,lnum2,4,1)>)>",
+        "Den folgenden Gegenstand gegen 1 {0} tauschen?\n\n1 {1}", "Mowen-Säge", "Modifizierte Mowen-Säge", false)]
+    [InlineData("Échanger l'objet ci-dessous<br>contre <kilo(lnum2,<nbsp>)> <frnoun(Item,12,lnum1,lnum2,1)><nbsp>?",
+        "Échanger<br><br><kilo(lnum4,<nbsp>)> <frnoun(Item,12,lnum3,lnum4,1)><br><br>contre<br><br><kilo(lnum2,<nbsp>)> <frnoun(Item,12,lnum1,lnum2,1)><nbsp>?",
+        "Échanger\n\n1 {0}\n\ncontre\n\n1 {1}\u00a0?", "Scie des merveilles", "Scie des merveilles améliorée", false)]
+    [InlineData(@"以下のアイテムを<br><sheet(Item,lnum1,0)>×<kilo(lnum2,\,)>と交換します。",
+        @"以下のアイテムを<br><sheet(Item,lnum3,0)>×<kilo(lnum4,\,)>と交換します。<br><br><sheet(Item,lnum1,0)>×<kilo(lnum2,\,)>",
+        "以下のアイテムを\n{0}×1と交換します。\n\n{1}×1", "モーエン・ソー", "モーエン・ソーRE", false)]
+    public void Addon11195BindsTheRequiredToolToParameterThreeAndTheRewardToOne(
+        string brief, string full, string prompt, string required, string reward, bool plural)
+    {
+        var question = RelicExchange.DeliveryQuestion(brief, full)!;
+        Assert.Equal(plural, question.PluralOutgoing);
+        var bound = RelicExchange.BindDelivery(question, required, reward)!;
+        Assert.True(bound.Fits(string.Format(prompt, required, reward)));
+        Assert.False(bound.Fits(string.Format(prompt, reward, required)));
+        Assert.False(bound.Fits(string.Format(prompt, required, reward).Replace("1", "2")));
+        Assert.Null(RelicExchange.DeliveryQuestion(brief, full.Replace("lnum3", "lnumX").Replace("lnum1", "lnum3").Replace("lnumX", "lnum1")));
+    }
+
+    [Fact]
     public void AddonRowsMustDescribeTheVerifiedExchangeAndOnlyTheDetailedQuestionCanPass()
     {
-        const string brief = @"Exchange <kilo(lnum2,\,)> <ennoun(Item,3,lnum1,lnum2,1)> for the following item?";
-        const string full = @"Exchange <kilo(lnum4,\,)> <ennoun(Item,3,lnum3,2,1)> for the following item?<br><br><headall(<sheet(Item,lnum1,0)>)> x <kilo(lnum2,\,)>";
+        const string brief = Brief, full = Detailed;
         var shape = RelicExchange.DeliveryQuestion(brief, full);
         Assert.NotNull(shape);
         Assert.Null(RelicExchange.DeliveryQuestion(null, full));
@@ -401,7 +587,7 @@ public class RelicExchangeTests
     public void WholeToolNamesMustOccupySeparateGapsOfTheExchangeQuestionInOrder()
     {
         const string previous = "Splendorous Saw", incoming = "Augmented Splendorous Saw";
-        var question = QuestionShape.Of("Exchange ", null, " for the following item? ", null, " x", null);
+        var question = RelicExchange.DeliveryQuestion(Brief, Detailed)!;
         var bound = RelicExchange.BindDelivery(question, previous, incoming)!;
         Assert.True(bound.Fits($"Exchange 1 {previous} for the following item? {incoming} x1"));
         Assert.False(bound.Fits($"Exchange 1 another tool for the following item? {incoming} x1"));
@@ -424,21 +610,58 @@ public class RelicExchangeTests
     }
 
     [Fact]
+    public void MixedRatingsWithoutRowEvidenceNeverTradeEvenWhenTheBagIndexPays()
+    {
+        var trade = new RelicTrade(Stage.Components[0].Sources[0], Parts.Item);
+        foreach (var ratings in new[] { new[] { 539, 900 }, new[] { 900, 539 } })
+        {
+            var unknown = trade.Choose(ratings, Array.IndexOf(ratings, 900));
+            Assert.False(unknown.CanTrade);
+            Assert.Equal(-1, unknown.Index);
+            Assert.Equal(539, unknown.Low!.Rating);
+            Assert.False(unknown.Low.CanAccept);
+        }
+        Assert.True(trade.Choose([540, 900], selected: 1).CanTrade);
+    }
+
+    [Fact]
     public void OfferedCopySelectionPreservesIndicesAndRequiresAFreshPayingSelection()
     {
         var trade = new RelicTrade(Stage.Components[0].Sources[0], Parts.Item);
-        var choice = trade.Choose([539, 540, 100], selected: 0);
+        var choice = trade.Choose([540, 539, 100], selected: 0, rendered: [539, 540, 100]);
         Assert.Equal(1, choice.Index);
         Assert.False(choice.CanTrade);
-        Assert.True(trade.Choose([539, 540, 100], selected: 1).CanTrade);
-        Assert.False(trade.Choose([540, 539, 100], selected: 1).CanTrade);
-        Assert.True(trade.Choose([900, 539], selected: 0).CanTrade);
-        Assert.Equal(2, trade.Choose([539, 540, 900], 0, [false, true, false]).Index);
-        Assert.False(trade.Choose([539, 540, 900], 1, [false, true, false]).CanTrade);
+        Assert.True(trade.Choose([540, 539, 100], selected: 1, rendered: [539, 540, 100]).CanTrade);
+        Assert.False(trade.Choose([539, 540, 100], selected: 1, rendered: [540, 539, 100]).CanTrade);
+        Assert.True(trade.Choose([539, 900], selected: 0, rendered: [900, 539]).CanTrade);
+        Assert.Equal(2, trade.Choose([540, 900, 539], 0, [false, true, false], [539, 540, 900]).Index);
+        Assert.False(trade.Choose([540, 900, 539], 1, [false, true, false], [539, 540, 900]).CanTrade);
+        Assert.NotNull(trade.Choose([900, 539], 0, rendered: [900]).Low);
+        Assert.NotNull(trade.Choose([900, 539], 0, rendered: [900, 900]).Low);
+        Assert.NotNull(trade.Choose([900, 539, 539], 0, rendered: [900, 900, 539]).Low);
         var unpaid = trade.Choose([539, 100], selected: 1);
         Assert.False(unpaid.CanTrade);
         Assert.Equal(-1, unpaid.Index);
         Assert.False(unpaid.Low!.CanAccept);
+    }
+
+    [Fact]
+    public void DisabledPayingCopiesStopImmediatelyWithoutASelectionOrAQualityChoice()
+    {
+        var trade = new RelicTrade(Stage.Components[0].Sources[0], Parts.Item);
+        var all = trade.Choose([540, 900], 0, [true, true]);
+        var mixed = trade.Choose([900, 539], 1, [false, true], [539, 900]);
+        var noRowsEnabled = trade.Choose([900, 539], 1, [true, true]);
+        foreach (var offer in new[] { all, mixed, noRowsEnabled })
+        {
+            Assert.False(offer.CanTrade);
+            Assert.Equal(-1, offer.Index);
+            Assert.Null(offer.Low);
+            Assert.Equal("The shop won't take the paying copy right now.", offer.StopReason);
+        }
+        Assert.Null(trade.Choose([539], 0, [true]).StopReason);
+        Assert.NotNull(trade.Choose([900, 539], 0, [true, false]).Low);
+        Assert.Null(trade.Choose([540, 900], 0, [true, false]).StopReason);
     }
 
     [Fact]
