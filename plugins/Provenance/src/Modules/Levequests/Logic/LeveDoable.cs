@@ -1,0 +1,72 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Provenance.Modules.Levequests.Logic;
+
+/// <summary>Whether a class can do a leve now, or the first reason it can't.</summary>
+public enum LeveDoability { Doable, Unknown, Locked, TooHigh, NeedsBook, NoRecipe }
+
+/// <summary>
+/// The one rule the band list, the leve picker, the Character page's offer and the band run share: a leve can be done
+/// when its counter is open (or probably open), it is at or below the class's level and its recipe and book are there.
+/// Reasons in that order, each leve counted once by its first.
+/// </summary>
+internal static class LeveDoable
+{
+    public static LeveDoability Of(LeveListing leve, int level, Func<uint, CounterAccess> counter, Func<LeveInfo, RecipeState> recipe)
+    {
+        switch (counter(leve.Counter))
+        {
+            case CounterAccess.Unknown: return LeveDoability.Unknown;
+            case CounterAccess.Locked: return LeveDoability.Locked;
+        }
+        if (leve.Leve.Level > level) return LeveDoability.TooHigh;
+        return recipe(leve.Leve) switch
+        {
+            RecipeState.NeedsBook => LeveDoability.NeedsBook,
+            RecipeState.NoRecipe => LeveDoability.NoRecipe,
+            _ => LeveDoability.Doable,
+        };
+    }
+
+    /// <summary>The leve belongs to this band (<see cref="LeveBands.BandOf"/>).</summary>
+    public static bool InBand(LeveInfo leve, int band) => LeveBands.BandOf(leve.Level) == band;
+}
+
+/// <summary>Why a band run ends: the class target reached, the allowances it may spend gone, or nothing left it can do.</summary>
+public enum BandStop { None, TargetReached, Budget, NothingDoable }
+
+/// <summary>The band run's next leve (null when it ends, <see cref="Stop"/> says why), and whether it is one already in the journal.</summary>
+internal readonly record struct LeveBandPick(LeveInfo? Leve, bool Adopted, BandStop Stop);
+
+/// <summary>
+/// The band mode and levelling: every leve of a band the class can do (<see cref="LeveDoable"/>), leves of the class
+/// already in the journal first (taken over without a spend, D4; other classes' are left alone), then the most experience
+/// per allowance (<see cref="LeveChoice"/>), until the run's limit or the class's target from the Character page.
+/// </summary>
+internal static class LeveBandRun
+{
+    /// <param name="target">The class's target level from the Character page; 0 when none is set.</param>
+    /// <param name="spendable">Allowances the run may still spend (<see cref="LeveBudget.Spendable"/>).</param>
+    /// <param name="ready">Whether the bags hold the leve's sets or the run can make what's short.</param>
+    public static LeveBandPick Next(uint job, int band, int level, int target, IReadOnlyList<LeveListing> leves,
+        Func<uint, CounterAccess> counter, Func<LeveInfo, RecipeState> recipe, IEnumerable<JournalLeve> journal, int spendable,
+        Func<LeveInfo, bool> ready, bool largeScale)
+    {
+        if (target > 0 && level >= target) return new(null, false, BandStop.TargetReached);
+        var byId = leves.GroupBy(l => l.Leve.Id).ToDictionary(g => g.Key, g => g.First());
+        // Already accepted: the counter doesn't matter, the level, the recipe and the bags do.
+        foreach (var entry in journal.Where(j => j.Job == job))
+            if (byId.TryGetValue(entry.Id, out var held) && held.Leve.Level <= level && recipe(held.Leve) == RecipeState.Ready && ready(held.Leve))
+                return new(held.Leve, true, BandStop.None);
+        var doable = leves.Where(l => l.Leve.Job == job && InBandAndDoable(l)).Select(l => l.Leve)
+            .Where(l => largeScale || !l.LargeScale).ToList();
+        var affordable = doable.Where(l => l.AllowanceCost <= spendable).ToList();
+        foreach (var leve in LeveChoice.ByExperience(affordable))
+            if (ready(leve)) return new(leve, false, BandStop.None);
+        return new(null, false, doable.Count > 0 && affordable.Count == 0 ? BandStop.Budget : BandStop.NothingDoable);
+
+        bool InBandAndDoable(LeveListing l) => LeveDoable.InBand(l.Leve, band) && LeveDoable.Of(l, level, counter, recipe) == LeveDoability.Doable;
+    }
+}

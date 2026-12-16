@@ -1,0 +1,111 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Modules.Levequests.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public sealed class LeveBandRunTests
+{
+    private const uint Crp = 8, Cul = 15;
+
+    private static LeveInfo Leve(uint id, int level, uint exp = 1000, int cost = 1, uint job = Crp)
+        => new(id, job, level, [new LeveSlot(5000 + id, 1, false)], 1, cost, exp, 100);
+
+    private static LeveListing At(LeveInfo leve, uint counter = 1) => new(leve, counter);
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(10)]
+    [InlineData(50)]
+    [InlineData(60)]
+    [InlineData(90)]
+    [InlineData(98)]
+    public void A_leve_at_each_boundary_level_falls_in_exactly_one_band(int level)
+    {
+        var bands = new[] { 1, 10, 20, 30, 40, 50, 60, 70, 80, 90 };
+        var leve = At(Leve(1, level));
+        var matching = bands.Count(b => LeveDoable.InBand(leve.Leve, b));
+        Assert.Equal(1, matching);
+    }
+
+    [Theory]
+    [InlineData(CounterAccess.Unknown, 50, RecipeState.Ready, LeveDoability.Unknown)]
+    [InlineData(CounterAccess.Locked, 50, RecipeState.Ready, LeveDoability.Locked)]
+    [InlineData(CounterAccess.Open, 40, RecipeState.Ready, LeveDoability.TooHigh)]
+    [InlineData(CounterAccess.Open, 50, RecipeState.NeedsBook, LeveDoability.NeedsBook)]
+    [InlineData(CounterAccess.Open, 50, RecipeState.NoRecipe, LeveDoability.NoRecipe)]
+    [InlineData(CounterAccess.Open, 50, RecipeState.Ready, LeveDoability.Doable)]
+    [InlineData(CounterAccess.ProbablyOpen, 50, RecipeState.Ready, LeveDoability.Doable)]
+    public void One_rule_says_whether_a_leve_can_be_done_and_why_not(CounterAccess access, int level, RecipeState recipe, LeveDoability expected)
+        => Assert.Equal(expected, LeveDoable.Of(At(Leve(1, 45)), level, _ => access, _ => recipe));
+
+    private static LeveBandPick Pick(IEnumerable<LeveListing> leves, int level = 55, int band = 50, int target = 0, int spendable = 10,
+        IEnumerable<JournalLeve>? journal = null, Func<LeveInfo, bool>? ready = null, bool largeScale = false)
+        => LeveBandRun.Next(Crp, band, level, target, leves.ToList(), _ => CounterAccess.Open, _ => RecipeState.Ready,
+            journal ?? [], spendable, ready ?? (_ => true), largeScale);
+
+    [Fact]
+    public void Best_experience_per_allowance_goes_first()
+    {
+        var pick = Pick([At(Leve(1, 50, exp: 1000)), At(Leve(2, 52, exp: 3000)), At(Leve(3, 54, exp: 2000))]);
+        Assert.Equal(2u, pick.Leve!.Id);
+        Assert.Equal(BandStop.None, pick.Stop);
+    }
+
+    [Fact]
+    public void A_journal_leve_of_the_class_is_finished_first_without_a_spend_others_are_left()
+    {
+        var mine = Leve(4, 50, exp: 10);
+        var other = Leve(5, 50, exp: 99999, job: Cul);
+        var pick = Pick([At(Leve(2, 52, exp: 3000)), At(mine), At(other)],
+            journal: [new JournalLeve(5, Cul), new JournalLeve(4, Crp)], spendable: 0);
+        Assert.Equal(4u, pick.Leve!.Id);
+        Assert.True(pick.Adopted);
+    }
+
+    [Fact]
+    public void Leves_outside_the_band_or_above_the_level_or_not_ready_are_passed_over()
+    {
+        var pick = Pick([At(Leve(1, 45, exp: 9000)), At(Leve(2, 58, exp: 9000)), At(Leve(3, 52, exp: 8000)), At(Leve(4, 50, exp: 100))],
+            level: 55, ready: l => l.Id != 3);
+        Assert.Equal(4u, pick.Leve!.Id);
+    }
+
+    [Fact]
+    public void Large_scale_only_when_switched_on()
+    {
+        var large = Leve(1, 50, exp: 90000, cost: 10);
+        Assert.Equal(2u, Pick([At(large), At(Leve(2, 50))], spendable: 20).Leve!.Id);
+        Assert.Equal(1u, Pick([At(large), At(Leve(2, 50))], spendable: 20, largeScale: true).Leve!.Id);
+    }
+
+    [Fact]
+    public void The_run_ends_at_the_class_target()
+        => Assert.Equal(BandStop.TargetReached, Pick([At(Leve(1, 50))], level: 56, target: 56).Stop);
+
+    [Fact]
+    public void The_run_ends_when_the_limit_is_spent()
+        => Assert.Equal(BandStop.Budget, Pick([At(Leve(1, 50))], spendable: 0).Stop);
+
+    [Fact]
+    public void The_run_ends_when_nothing_in_the_band_can_be_done()
+        => Assert.Equal(BandStop.NothingDoable, Pick([At(Leve(1, 50))], ready: _ => false).Stop);
+
+    [Fact]
+    public void The_next_leve_of_a_band_run_keeps_what_the_run_spent()
+    {
+        var state = new LeveRunState { Leve = 1, Cost = 1, Limit = 5, Spent = 3, ChosenSets = 3, ConfirmedSets = 3, Accepted = true, Adopted = true, Band = 50 };
+        state.NextLeve(Leve(2, 52, cost: 1));
+        Assert.Equal(2u, state.Leve);
+        Assert.Equal(3, state.Spent);
+        Assert.Equal(5, state.Limit);
+        Assert.Equal(0, state.ConfirmedSets);
+        Assert.Equal(1, state.ChosenSets);
+        Assert.False(state.Accepted);
+        Assert.False(state.Adopted);
+        Assert.Equal(LevePending.None, state.Pending);
+        Assert.Equal(50, state.Band);
+    }
+}

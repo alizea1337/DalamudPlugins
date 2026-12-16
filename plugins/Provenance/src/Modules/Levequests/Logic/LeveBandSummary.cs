@@ -8,7 +8,7 @@ namespace Provenance.Modules.Levequests.Logic;
 internal readonly record struct LeveListing(LeveInfo Leve, uint Counter);
 
 /// <summary>Whether the class can craft what a leve asks for: yes, only with a master recipe book it lacks, or not at all.</summary>
-internal enum RecipeState { Ready, NeedsBook, NoRecipe }
+public enum RecipeState { Ready, NeedsBook, NoRecipe }
 
 /// <summary>
 /// One band of the band list for a class: its counters, how many of its leves the class can do now (and of those, how
@@ -28,23 +28,22 @@ internal static class LeveBandSummary
         foreach (var band in leves.Where(l => l.Leve.Job == job).GroupBy(l => LeveBands.BandOf(l.Leve.Level)).OrderBy(g => g.Key))
         {
             int doable = 0, ready = 0, probable = 0, unknown = 0, locked = 0, high = 0, book = 0, none = 0;
-            foreach (var (leve, at) in band)
+            foreach (var listing in band)
             {
-                var access = counter(at);
-                if (access == CounterAccess.Unknown) unknown++;
-                else if (access == CounterAccess.Locked) locked++;
-                else if (leve.Level > level) high++;
-                else
-                    switch (recipe(leve))
-                    {
-                        case RecipeState.NeedsBook: book++; break;
-                        case RecipeState.NoRecipe: none++; break;
-                        default:
-                            doable++;
-                            if (access == CounterAccess.ProbablyOpen) probable++;
-                            if (stocked(leve)) ready++;
-                            break;
-                    }
+                // The shared rule (LeveDoable), as the picker, the offer and the band run use it.
+                switch (LeveDoable.Of(listing, level, counter, recipe))
+                {
+                    case LeveDoability.Unknown: unknown++; break;
+                    case LeveDoability.Locked: locked++; break;
+                    case LeveDoability.TooHigh: high++; break;
+                    case LeveDoability.NeedsBook: book++; break;
+                    case LeveDoability.NoRecipe: none++; break;
+                    default:
+                        doable++;
+                        if (counter(listing.Counter) == CounterAccess.ProbablyOpen) probable++;
+                        if (stocked(listing.Leve)) ready++;
+                        break;
+                }
             }
             var counters = band.Select(l => l.Counter).Distinct().ToList();
             rows.Add(new BandRow(band.Key, counters, band.Count(), doable, ready, probable, unknown, locked, high, book, none));

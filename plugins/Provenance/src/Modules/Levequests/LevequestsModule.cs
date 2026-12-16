@@ -143,8 +143,8 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
             var job = read.Job;
             var level = read.Levels.GetValueOrDefault(job);
             var books = new Dictionary<uint, bool>();
-            Pickable = catalogue.Leves.Where(l => l.Info.Job == job && l.Info.Level <= level
-                    && read.Access(l.Listing.Counter) is CounterAccess.Open or CounterAccess.ProbablyOpen && LeveReader.Recipe(l, books) == RecipeState.Ready)
+            Pickable = catalogue.Leves.Where(l => l.Info.Job == job
+                    && LeveDoable.Of(new LeveListing(l.Info, l.Listing.Counter), level, read.Access, _ => LeveReader.Recipe(l, books)) == LeveDoability.Doable)
                 .OrderByDescending(l => l.Info.Level).ThenBy(l => l.Name).ToList();
         }
     }

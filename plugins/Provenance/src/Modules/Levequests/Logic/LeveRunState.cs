@@ -52,6 +52,27 @@ public sealed class LeveRunState
     /// <summary>Why it stopped, in the player's words at the time (shown on the page).</summary>
     public string StopReason { get; set; } = "";
 
+    /// <summary>A band run's band (its lowest level, <see cref="LeveBands.BandOf"/>); 0 for a single leve.</summary>
+    public int Band { get; set; }
+
+    /// <summary>Leves this run finished (a band run goes on to the next one).</summary>
+    public int Finished { get; set; }
+
+    /// <summary>A band run goes on to its next leve: the leve's own fields start afresh, what the run spent and may spend stay.</summary>
+    internal void NextLeve(LeveInfo leve)
+    {
+        Leve = leve.Id;
+        Job = leve.Job;
+        Cost = leve.AllowanceCost;
+        ChosenSets = leve.Sets;
+        ConfirmedSets = 0;
+        Accepted = false;
+        Adopted = false;
+        Stopped = false;
+        StopReason = "";
+        Clear();
+    }
+
     public void BeginAccept(int allowancesBefore)
     {
         Pending = LevePending.Accept;

@@ -16,8 +16,7 @@ internal static class LeveOffer
     {
         if (job is not (>= 8 and <= 15 or 18) || level <= 0) return false;
         var band = LeveBands.BandOf(level);
-        return leves.Any(l => l.Leve.Job == job && l.Leve.Level <= level && LeveBands.BandOf(l.Leve.Level) == band
-                && counter(l.Counter) is CounterAccess.Open or CounterAccess.ProbablyOpen && recipe(l.Leve) == RecipeState.Ready)
+        return leves.Any(l => l.Leve.Job == job && LeveDoable.InBand(l.Leve, band) && LeveDoable.Of(l, level, counter, recipe) == LeveDoability.Doable)
             && (allowances - reserve > 0 || journal.Any(j => j.Job == job));
     }
 }

@@ -29,7 +29,7 @@ internal sealed record CounterUnlock(uint Counter, IReadOnlyList<QuestGate> Ques
 public enum UnlockState { Open, ProbablyOpen, Unknown, Accepted, Available, NeedsQuest, NeedsLevel, NeedsBattleTrial }
 
 /// <summary>What the band list and the offer make of a counter: open, probably open, locked, or can't tell.</summary>
-internal enum CounterAccess { Open, ProbablyOpen, Locked, Unknown }
+public enum CounterAccess { Open, ProbablyOpen, Locked, Unknown }
 
 /// <summary>Where a counter stands: open, or the quest to do next and what blocks it (a quest missing before it, a level).</summary>
 internal readonly record struct CounterStatus(CounterUnlock Counter, UnlockState State, uint Quest, uint Missing, int Level);
