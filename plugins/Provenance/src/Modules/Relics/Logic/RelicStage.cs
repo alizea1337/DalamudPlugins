@@ -18,7 +18,7 @@ internal sealed record RelicPurchase(uint Item, uint Shop, uint Currency, int Co
 
 internal sealed record RelicRecipe(uint Id, bool Expert, IReadOnlyList<Ingredient> Ingredients, RelicPurchase SelectMaterial);
 
-internal sealed record RelicCollectable(uint Item, RelicRating Rating, uint RequiredQuest = 0, RelicRecipe? Recipe = null);
+internal sealed record RelicCollectable(uint Item, RelicRating Rating, uint RequiredQuest = 0, RelicRecipe? Recipe = null, int Tab = 0);
 
 internal sealed record RelicStage(int Number, uint Quest, uint Npc, uint Previous, uint Tool, uint ItemLevel,
     IReadOnlyList<uint> StoryGates, IReadOnlyList<RelicComponent> Components);

@@ -1,0 +1,410 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core;
+using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
+using Provenance.Core.Logic.Run;
+using Provenance.Modules.Relics.Data;
+using Provenance.Modules.Relics.Game;
+using Provenance.Modules.Relics.Logic;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Modules.Relics.Run;
+
+/// <summary>One consent, one character, one stage. Only a verified receipt clears a pending decision.</summary>
+internal sealed partial class RelicRun(CoreContext core) : IActivity
+{
+    private enum Phase
+    {
+        Check, ChangeClass, Travel, Accept, LeaveQuest, Shop, Row, Trade, Payment, CloseShop,
+        WearSpare, Deliver, Verify, Equip, UpdateSet, Quality,
+    }
+
+    private readonly Travel travel = new() { RoofAware = true };
+    private readonly RelicGuard guard = new();
+    private Phase phase;
+    private long nextRead;
+    private RelicStage stage = null!;
+    private RelicCatalogue catalogue = null!;
+    private RelicRunState run = null!;
+    private uint spare;
+    private int switchingTo;
+    private uint switchingTool;
+    private bool resume;
+
+    public string Name => RelicExchange.Owner;
+    public string BusyMessage => L("A relic exchange is under way. Stop it first.");
+    public bool Active { get; private set; }
+    public bool Paused => Active && Quality != null;
+    public bool Working => Active && !Paused;
+    public string? StatusLine => Active ? Status : null;
+    public string? Status { get; private set; }
+    public RelicQuality? Quality { get; private set; }
+    public ulong Character { get; private set; }
+    public RelicRunState? State => core.Config.RelicRuns.GetValueOrDefault(Character);
+    public static ulong Who => Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
+
+    public RelicSnapshot? Progress(RelicCatalogue data)
+        => RelicReader.Read(data, core.Config.Relics.Classes, core.Reservations.Current, out _) is { } snapshot
+            ? snapshot with { LastFinished = core.Config.Relics.LastFinished.GetValueOrDefault(Character) } : null;
+
+    public void ObserveCharacter()
+    {
+        var who = Who;
+        if (who == Character) return;
+        Stop();
+        Character = who;
+        Status = State?.Stopped;
+    }
+
+    public void Start(uint job, uint previous, uint tool)
+    {
+        if (Active || State != null || !core.Config.Relics.AllowExchange || !core.Config.Relics.Classes.Contains(job)) return;
+        if (Blocker() is { } why) { Status = why; return; }
+        if (Character == 0 || Who != Character || core.Plans.Catalog?.FindPart<RelicCatalogue>() is not { } data) return;
+        var snapshot = Progress(data);
+        if (snapshot?.FirstReady != job || snapshot.Classes[job].Next?.Stage is not { } chosen
+            || chosen.Previous != previous || chosen.Tool != tool)
+        {
+            Status = L("Your class, tools or stock changed. Check the next upgrade again.");
+            return;
+        }
+        var state = new RelicRunState { Job = job, Previous = previous, Tool = tool, Quest = chosen.Quest };
+        core.Config.RelicRuns.Add(Character, state);
+        Begin(data, chosen, state, false);
+    }
+
+    public void Continue()
+    {
+        if (Active || State is not { } state || Character == 0 || Who != Character || !core.Config.Relics.AllowExchange) return;
+        if (Blocker() is { } why) { Status = why; return; }
+        if (core.Plans.Catalog?.FindPart<RelicCatalogue>() is not { } data
+            || data.Lines.GetValueOrDefault(state.Job)?.Stages.SingleOrDefault(s =>
+                s.Quest == state.Quest && s.Previous == state.Previous && s.Tool == state.Tool) is not { } chosen)
+        {
+            Status = L("The saved tool pair no longer matches the game. Check your tools and journal.");
+            return;
+        }
+        Begin(data, chosen, state, true);
+    }
+
+    private string? Blocker() => core.Activities.Blocker(this, usesJournal: true)
+        ?? OtherPlugins.StartBlocker(lookFirst: true)
+        ?? (GameState.InDuty || Navigator.Busy ? L("Wait until you can travel freely.") : null);
+
+    private void Begin(RelicCatalogue data, RelicStage chosen, RelicRunState state, bool continuing)
+    {
+        run = state;
+        catalogue = data;
+        stage = chosen;
+        run.Stopped = null;
+        resume = continuing;
+        Active = true;
+        OtherPlugins.HoldForHandIn(true);
+        Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
+        core.Config.Save();
+    }
+
+    public void Forget()
+    {
+        if (Active || Character == 0 || Who != Character || !core.Config.RelicRuns.Remove(Character)) return;
+        core.Reservations.Release(Name);
+        core.Config.Save();
+        Status = null;
+    }
+
+    public void Stop(string? reason = null, bool problem = false, bool now = false)
+    {
+        if (!Active) return;
+        Active = false;
+        Quality = null;
+        OtherPlugins.HoldForHandIn(false);
+        travel.Cancel();
+        if (approaching != 0) Interact.StopApproach(approaching);
+        Status = run.Stopped = L($"Stopped while working on stage {stage.Number}. {Status} {reason ?? L("Check your tools and journal before continuing.")}");
+        core.Config.Save();
+    }
+
+    public void Unload() => Stop();
+    public void Note(string text) { }
+
+    private void Done()
+    {
+        Active = false;
+        OtherPlugins.HoldForHandIn(false);
+        Forget();
+        Status = L($"Stage {stage.Number} complete. Your new tool is equipped.");
+    }
+
+    private void Enter(Phase step, string status, int milliseconds = 5000)
+    {
+        phase = step;
+        Status = status;
+        nextRead = 0;
+        guard.Enter(Environment.TickCount64, milliseconds);
+    }
+
+    private void Refuse(string addon)
+    {
+        DebugLog.Write(Name, $"{phase} {addon} no match");
+        Stop(L("Check the open window yourself. Provenance left it alone."));
+    }
+
+    private bool Allow(string action, int limit = 1)
+    {
+        if (guard.CanPress(action, Environment.TickCount64, limit)) return true;
+        Stop(L("The game didn’t confirm the last step. Check your journal and bags."));
+        return false;
+    }
+
+    private void Fired(string action) => guard.Pressed(action, Environment.TickCount64);
+
+    private void Record(RelicPending pending, string button)
+    {
+        pending.Button = button;
+        run.Pending = pending;
+        core.Config.Save();
+    }
+
+    public void Tick()
+    {
+        if (!Active) return;
+        try { Advance(); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // A failed save or a thrown click must never fall back into the same phase on the next tick.
+            DebugLog.Write(Name, $"{phase} {error.GetType().Name}");
+            Stop(L("The exchange couldn’t be verified. Check your journal and bags before continuing."));
+        }
+    }
+
+    private void Advance()
+    {
+        if (!core.Config.Relics.AllowExchange || Who != Character || State != run) { Stop(); return; }
+        var now = Environment.TickCount64;
+        if (guard.Expired(now))
+        {
+            // A final passive read handles a late receipt even if no frame landed just before the deadline.
+            if (run.Pending != null && !QuestSteps.Loading && Services.Objects.LocalPlayer != null
+                && RelicReader.Read(catalogue, [run.Job], core.Reservations.Current, out var final, run) is { } last
+                && final.Loaded && Confirm(final, last.AcceptedUpgrades.TryGetValue(stage.Quest, out var jobAtEnd) ? jobAtEnd : null))
+            {
+                Enter(run.Delivered ? Phase.Equip : Phase.Check, L("Checking your journal, tools and bags…"), 10000);
+                return;
+            }
+            Stop(L("The game didn’t confirm the last step. Check your journal and bags."));
+            return;
+        }
+        if (Paused || guard.Waiting(now) || QuestSteps.Loading || Services.Objects.LocalPlayer == null) return;
+        if (GameState.InDuty || QuestSteps.InCombat) { Stop(L("Leave the duty or finish combat before continuing.")); return; }
+        if (Unexpected() is { } other) { Refuse(other); return; }
+        if (Scene.Busy || now < nextRead) return;
+        if (phase == Phase.Travel) { TickTravel(); return; }
+        nextRead = now + 200;
+        var snapshot = RelicReader.Read(catalogue, [run.Job], core.Reservations.Current, out var stock, run);
+        if (snapshot == null || !stock.Loaded) return;
+        var accepted = snapshot.AcceptedUpgrades.TryGetValue(stage.Quest, out var job) ? job : (uint?)null;
+        if (accepted != null && accepted != run.Job)
+        {
+            Stop(L("This quest belongs to another class or its class is unknown. Check your journal."));
+            return;
+        }
+        if (resume)
+        {
+            resume = false;
+            if (run.Pending != null && !Confirm(stock, accepted, restarting: true)) return;
+            if (run.Delivered) Enter(Phase.Equip, L("Equipping your new tool…"), 10000);
+        }
+
+        if (phase is Phase.Equip or Phase.UpdateSet) { Finish(stock, accepted); return; }
+        if (phase != Phase.Check && phase != Phase.ChangeClass && GameState.CurrentJob != run.Job)
+        {
+            Stop(L("Switch back to the chosen class before continuing."));
+            return;
+        }
+        if (phase == Phase.Verify) { Verify(stock, accepted); return; }
+        if (phase == Phase.Payment)
+        {
+            if (!Confirm(stock, accepted)) return;
+            Enter(Phase.Shop, L("Checking the remaining components…"));
+        }
+        if (phase == Phase.Accept && accepted != null)
+        {
+            if (run.Pending != null && !Confirm(stock, accepted)) return;
+            Enter(Phase.LeaveQuest, L("Finishing the quest conversation…"));
+        }
+        if (phase == Phase.LeaveQuest)
+        {
+            if (Interact.IsOpen("Talk")) { Talk(); return; }
+            if (GameState.Occupied) return;
+            Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
+            return;
+        }
+
+        var status = snapshot.Classes[run.Job];
+        if (!status.CanStart || status.Next?.Stage != stage || status.Plan is not { } plan)
+        {
+            Stop(status.ClassProblem ?? status.Plan?.Problem ?? L("Your class, tools or stock changed. Check the next upgrade again."));
+            return;
+        }
+        if (!Reserve(plan)) { Stop(L("The components couldn’t be reserved. Check your bags.")); return; }
+        if (plan.Low != null)
+        {
+            if (run.Pending != null) { Stop(); return; }
+            Quality = plan.Low;
+            Enter(Phase.Quality, L("Choose what to do with the lower collectability on the Relics page."), 300000);
+            return;
+        }
+        if (phase is not (Phase.Check or Phase.ChangeClass or Phase.Accept) && accepted == null)
+        {
+            Stop(L("The stage quest is missing. Check your journal before continuing."));
+            return;
+        }
+
+        switch (phase)
+        {
+            case Phase.Check:
+            case Phase.ChangeClass:
+                Prepare(plan, accepted);
+                break;
+            case Phase.Accept: Accept(); break;
+            case Phase.Shop:
+            case Phase.Row:
+            case Phase.Trade:
+            case Phase.CloseShop:
+                Exchange(plan.Trade, stock);
+                break;
+            case Phase.WearSpare:
+                if (GameState.Occupied) return;
+                if (plan.Trade != null) { Stop(); return; }
+                if (stock.CanDeliver(run.Job, stage, spare)) { Go(Phase.Deliver); return; }
+                if (stock.Unique(spare) is { Place: not RelicPlace.Equipped, Usable: true } hand
+                    && hand.Job == run.Job && Allow("spare") && GameState.Equip(spare)) Fired("spare");
+                break;
+            case Phase.Deliver: Deliver(stock); break;
+        }
+    }
+
+    private void Prepare(RelicPlan plan, uint? accepted)
+    {
+        if (GameState.Occupied) return;
+        if (GameState.CurrentJob != run.Job)
+        {
+            if (phase == Phase.ChangeClass) return;
+            var set = GameState.BestGearset(run.Job);
+            if (set < 0 || !Allow("class")) { Stop(); return; }
+            switchingTo = set;
+            switchingTool = RelicWindows.GearsetTool(set, run.Job);
+            if (switchingTool == 0) { Stop(); return; }
+            if (!GameState.EquipGearset(set)) { Stop(L("The gearset changed. Check it before continuing.")); return; }
+            Fired("class");
+            Enter(Phase.ChangeClass, L("Switching to the chosen class…"), 10000);
+            return;
+        }
+        if (phase == Phase.ChangeClass)
+        {
+            if (GameState.CurrentGearset != switchingTo || RelicWindows.GearsetTool(switchingTo, run.Job) != switchingTool
+                || !GameState.Wearing(switchingTool % 1_000_000)) return;
+            run.Gearset = switchingTo;
+            run.GearsetTool = switchingTool;
+            core.Config.Save();
+        }
+        if (run.Gearset >= 0 && GameState.CurrentGearset != run.Gearset) { Stop(); return; }
+        if (accepted == null) Go(Phase.Accept);
+        else if (plan.Trade != null) Go(Phase.Shop);
+        else
+        {
+            spare = plan.Spare;
+            Enter(Phase.WearSpare, L("Equipping the spare main hand…"), 10000);
+        }
+    }
+
+    private bool Reserve(RelicPlan plan)
+    {
+        var current = core.Reservations.Current.Entries.Where(e => e.Owner == Name).ToArray();
+        if (!run.Items.SequenceEqual(plan.Items))
+        {
+            run.Items = plan.Items;
+            core.Config.Save();
+        }
+        foreach (var item in plan.Items)
+        {
+            var held = current.FirstOrDefault(item.Matches)?.Count ?? 0;
+            if (held < item.Count && !core.Reservations.Reserve(Name, item.Item, false, item.Count - held, item.Collectable))
+                return false;
+        }
+        foreach (var entry in current)
+        {
+            var excess = entry.Count - (plan.Items.FirstOrDefault(i => i.Matches(entry))?.Count ?? 0);
+            if (excess > 0) core.Reservations.Release(Name, entry.ItemId, entry.Hq, excess, entry.Collectable);
+        }
+        return true;
+    }
+
+    public void Decide(RelicQuality low, bool accept, int budget)
+    {
+        if (!Paused || Quality != low || Who != Character) return;
+        if (accept ? !run.Accept(low) : !run.Retry(budget, low)) return;
+        Quality = null;
+        core.Config.Save();
+        Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
+    }
+
+    private bool Confirm(RelicStock stock, uint? accepted, bool restarting = false)
+    {
+        var pending = run.Pending!;
+        var result = pending.Check(stage, stock, run.Job, accepted, restarting, RelicWindows.GearsetTool(run.Gearset, run.Job));
+        if (result == Receipt.Pause) Stop(L("The last action is unconfirmed. Check your journal and bags. Provenance won’t repeat it."));
+        if (result != Receipt.Confirmed) return false;
+        if (pending.Decision == RelicDecision.Convert) run.Converted++;
+        if (pending.Decision == RelicDecision.Deliver)
+        {
+            run.Delivered = true;
+            core.Config.Relics.LastFinished[Character] = run.Job;
+        }
+        run.Pending = null;
+        core.Config.Save();
+        if (run.Delivered) core.Reservations.Release(Name);
+        return true;
+    }
+
+    private void Finish(RelicStock stock, uint? accepted)
+    {
+        if (GameState.Occupied) return;
+        if (GameState.CurrentJob != run.Job || stock.Count(stage.Previous) != 0
+            || stock.Unique(stage.Tool) is not { Count: 1, Usable: true } incoming || incoming.Job != run.Job)
+        {
+            Stop(L("Switch back to the chosen class and check your new tool."));
+            return;
+        }
+        var savedTool = RelicWindows.GearsetTool(run.Gearset, run.Job);
+        if (run.Gearset >= 0 && (GameState.CurrentGearset != run.Gearset
+            || savedTool != run.GearsetTool && savedTool != stage.Tool))
+        {
+            Stop(L("The gearset changed. Check it before continuing."));
+            return;
+        }
+        if (phase == Phase.UpdateSet)
+        {
+            if (incoming.Place == RelicPlace.Equipped && Confirm(stock, accepted)) Done();
+            return;
+        }
+        if (incoming.Place != RelicPlace.Equipped)
+        {
+            if (Allow("equip") && GameState.Equip(stage.Tool)) Fired("equip");
+            return;
+        }
+        if (run.Gearset < 0 || savedTool == stage.Tool) { Done(); return; }
+        if (!RelicWindows.CanUpdateSet(run))
+        {
+            Stop(L("The gearset changed. Check it before continuing."));
+            return;
+        }
+        if (!Allow("update")) return;
+        Record(new() { Decision = RelicDecision.UpdateGearset, Outgoing = run.GearsetTool, Incoming = stage.Tool }, "update");
+        if (!RelicWindows.UpdateSet(run.Gearset, run.Job)) { Stop(); return; }
+        Fired("update");
+        Enter(Phase.UpdateSet, L("Checking the updated gearset…"), 10000);
+    }
+}

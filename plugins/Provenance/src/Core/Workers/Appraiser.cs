@@ -340,13 +340,13 @@ internal sealed unsafe class Appraiser
         return ItemReservations.Spendable(have.Count(c => c >= min), have.Count, Reservations.For(core.Config).HeldCollectables(item));
     }
 
-    private static AtkComponentTreeList* ItemTree(AtkUnitBase* window)
+    internal static AtkComponentTreeList* ItemTree(AtkUnitBase* window)
     {
         var node = window->GetNodeById(28);
         return node == null ? null : node->GetAsAtkComponentTreeList();
     }
 
-    private static AppraisalRow? RowOf(AtkComponentTreeList* tree, uint wanted)
+    internal static AppraisalRow? RowOf(AtkComponentTreeList* tree, uint wanted)
     {
         if (tree == null || tree->LayoutRefreshPending || tree->Items.LongCount is <= 0 or > 300) return null;
         var rows = new List<AppraisalRow>();
@@ -363,7 +363,7 @@ internal sealed unsafe class Appraiser
     }
 
     /// <summary>The selected item's turn-in list. Read every offered bag slot afresh because the player can choose any copy.</summary>
-    private static IReadOnlyList<uint> OfferedItems(AtkUnitBase* window)
+    internal static IReadOnlyList<uint> OfferedItems(AtkUnitBase* window, int minimum = 0)
     {
         // CollectablesShop publishes 5,146 values. Its detail refresh supplies the count, then up to 100 ratings, bags and slots.
         const int valueCount = 5146, countAt = 4843, bagsAt = 4946, slotsAt = 5046;
@@ -384,6 +384,7 @@ internal sealed unsafe class Appraiser
             if (bag == null || !bag->IsLoaded || slotId >= bag->Size) return [];
             var slot = bag->GetInventorySlot((int)slotId);
             if (slot == null || !slot->IsCollectable() || slot->GetQuantity() == 0) return [];
+            if (minimum > 0 && slot->GetCollectability() < minimum) return [];
             offered[i] = slot->GetBaseItemId();
         }
         return offered;

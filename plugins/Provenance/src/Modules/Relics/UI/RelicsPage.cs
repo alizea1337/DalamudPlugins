@@ -16,24 +16,32 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Relics.UI;
 
-internal sealed class RelicsPage(CoreContext core, RelicObserver observer) : Page(core)
+internal sealed class RelicsPage(CoreContext core, RelicObserver observer, RelicsModule module) : Page(core)
 {
     private static readonly uint[] Jobs = [.. ClassJobs.Crafters, .. ClassJobs.Gatherers];
     private RelicSettings Settings => Config.Relics;
+    private (ulong Character, uint Job, RelicStage Stage, string Text)? consent;
+    private int retries = 2;
+    private long forgetUntil;
+    private GameCatalog? drawn;
+    private double? opened;
 
     public override string Title => L("Relics");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Tools;
 
     public override void Draw()
     {
-        if (Plans.Catalog is { } catalog && catalog.FindPart<RelicCatalogue>() == null)
+        var catalog = Plans.Catalog;
+        if (!Ui.Collecting) drawn = catalog;
+        if (catalog != null && catalog.FindPart<RelicCatalogue>() == null)
         {
             if (!Ui.Collecting)
                 Ui.Heading(Title, L("The relic data couldn’t be read after a game update. Only the Relics page is unavailable."));
             return;
         }
         var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S);
-        Ui.Heading(Title, L("Tick a class to see its next tool and what you still need. This page only shows your progress."));
+        Ui.Heading(Title, L("Tick classes in the order you want to work on them. Each run exchanges one tool using items you already have."));
+        if (!Ui.Collecting) DrawRun(width, catalog);
         Ui.BeginCard(width: width);
         using (Ui.Section(L("Splendorous tools (level 90)")))
         {
@@ -43,13 +51,20 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer) : Pag
 
         if (!Ui.Collecting)
         {
-            if (Jobs.Any(Settings.Classes.Contains)) DrawProgress(width);
+            if (Jobs.Any(Settings.Classes.Contains)) DrawProgress(width, catalog);
             Ui.Wrapped(L("Skysteel tools (level 80) and older tools are not supported yet."), Palette.TextMuted, width);
             ImGui.Dummy(new Vector2(0, 4 * Ui.S));
         }
 
         Ui.BeginCard(width: width);
         using (Ui.F.Strong.Push()) Ui.Text(L("Settings"));
+        var exchange = Settings.AllowExchange;
+        if (Ui.Checkbox(L("Let Provenance exchange relic tools"), ref exchange,
+            L("The exchange is permanent. You’ll confirm both tools before Provenance sets off.")))
+        {
+            Settings.AllowExchange = exchange;
+            Config.Save();
+        }
         var allow = Settings.AllowBuyBack;
         if (Ui.Checkbox(L("Allow buy-back"), ref allow,
             L("Buy-back isn’t supported for Splendorous tools yet. This only saves your preference. Provenance won’t buy anything.")))
@@ -91,12 +106,12 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer) : Pag
         }
     }
 
-    private void DrawProgress(float width)
+    private void DrawProgress(float width, GameCatalog? catalog)
     {
         if (Plans.LoadError != null) Ui.Wrapped(L("The tool data couldn’t be read."), Palette.Text, width);
         else if (observer.Failed) Ui.Wrapped(L("Your tool progress couldn’t be read. Reopen the Relics page to try again."), Palette.Text, width);
         else if (!observer.LoggedIn) Ui.Wrapped(L("Log in to see your tools."), Palette.TextMuted, width);
-        else if (Plans.Catalog is not { } catalog || observer.Latest(Environment.TickCount64) is not { } snapshot)
+        else if (catalog == null || observer.Latest(Environment.TickCount64) is not { } snapshot)
             Ui.Wrapped(L("Reading your journal and tools…"), Palette.TextMuted, width);
         else
         {
@@ -113,6 +128,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer) : Pag
                     ? L($"You took \"{name}\" as {SettingRows.JobName(takenBy)}.")
                     : L($"\"{name}\" is in your journal. Check which class took it."));
             }
+            var first = snapshot.FirstReady;
             foreach (var (job, status) in snapshot.Classes)
             {
                 ImGui.Dummy(new Vector2(0, 6 * Ui.S));
@@ -133,9 +149,148 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer) : Pag
                         Line(FontAwesomeIcon.CheckCircle, Palette.Good, L($"You have the tool and components to give to {giver}."));
                 }
                 foreach (var reason in status.Missing) DrawReason(reason, catalog, relics);
+                if (!Settings.AllowExchange || status.Next == null) continue;
+                var problem = status.ClassProblem ?? status.Plan?.Problem;
+                if (problem != null) Line(FontAwesomeIcon.Lock, Palette.Warn, problem);
+                if (status.Plan?.Low is { } low)
+                    Line(FontAwesomeIcon.QuestionCircle, Palette.Warn, L($"{catalog.ItemName(low.Item)} has a collectability of {low.Rating}. The best reward needs {low.Wanted}."));
+                var why = module.Run.State != null ? L("Finish or forget the saved run first.")
+                    : Context.Activities.AnyActive ? L("Stop what's running first.")
+                    : !status.CanStart ? problem ?? L("Check the missing items and quests above.")
+                    : first != job ? L("Another class is next in your tick order.") : null;
+                if (Ui.Button(L("Start"), Ui.Kind.Primary, FontAwesomeIcon.Play, enabled: why == null, tooltip: why, id: $"##relic{job}"))
+                {
+                    var pair = status.Next.Stage;
+                    consent = (module.Run.Character, job, pair, RelicExchange.Consent(catalog.ItemName(pair.Previous), catalog.ItemName(pair.Tool)));
+                }
             }
             Ui.EndCard();
         }
+    }
+
+    private void DrawRun(float width, GameCatalog? catalog)
+    {
+        var run = module.Run;
+        var state = run.State;
+        if (state == null && run.Status == null) return;
+        Ui.BeginCard(width: width);
+        if (state != null)
+        {
+            using (Ui.F.Strong.Push()) Ui.Text(SettingRows.JobName(state.Job));
+            if (catalog != null)
+                Ui.Wrapped(L($"Exchange {catalog.ItemName(state.Previous)} for {catalog.ItemName(state.Tool)}"), Palette.Text);
+            Ui.Wrapped(L($"Collectables exchanged so far: {state.Converted}"));
+            if (state.Delivered) Ui.Wrapped(L("The tool exchange is confirmed."), Palette.Text);
+            else if (state.Pending != null && !run.Active)
+                Ui.Wrapped(L("The last action is unconfirmed. Check your journal and bags. Provenance won’t repeat it."), Palette.Text);
+        }
+        if (run.Status != null) Ui.Wrapped(run.Status, Palette.Text);
+        if (run.Active)
+        {
+            if (Ui.Button(L("Stop"), Ui.Kind.Secondary, FontAwesomeIcon.Stop)) module.Request(() => run.Stop());
+        }
+        else if (state != null)
+        {
+            Ui.Wrapped(L("Continue checks your journal and bags first. Forget releases the reserved items and clears the saved run."));
+            if (Settings.AllowExchange)
+            {
+                if (Ui.Button(L("Continue"), Ui.Kind.Primary, FontAwesomeIcon.Play, enabled: !Context.Activities.AnyActive,
+                    tooltip: Context.Activities.AnyActive ? L("Stop what's running first.") : null))
+                    module.Request(run.Continue);
+            }
+            else Ui.Wrapped(L("Turn on relic exchanges in Settings below to continue."));
+            var armed = Environment.TickCount64 < forgetUntil;
+            if (Ui.Button(armed ? L("Click again to forget") : L("Forget"), armed ? Ui.Kind.Danger : Ui.Kind.Ghost))
+            {
+                if (armed) { module.Request(run.Forget); forgetUntil = 0; }
+                else forgetUntil = Environment.TickCount64 + 4000;
+            }
+        }
+        Ui.EndCard();
+    }
+
+    public override bool DrawOverlay(Vector2 windowPos, Vector2 windowSize, Vector2 pageMin, Vector2 pageSize)
+    {
+        var run = module.Run;
+        if (consent?.Character != run.Character || run.State != null || !Settings.AllowExchange) consent = null;
+        var low = run.Quality;
+        if (consent == null && low == null) { opened = null; return false; }
+        var s = Ui.S;
+        opened ??= ImGui.GetTime();
+        var t = (float)Math.Clamp((ImGui.GetTime() - opened.Value) / 0.16, 0, 1);
+        var eased = 1 - MathF.Pow(1 - t, 3);
+        ImGui.PushStyleVar(ImGuiStyleVar.Alpha, MathF.Max(0.01f, eased));
+        var size = new Vector2(MathF.Min(pageSize.X - 28 * s, 560 * s),
+            MathF.Min(pageSize.Y - 24 * s, (low == null ? 240 : 460) * s));
+        var origin = pageMin + (pageSize - size) / 2;
+        if (!Ui.ReduceMotion) origin.Y += (1 - eased) * 8 * s;
+        ImGui.SetCursorScreenPos(windowPos);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+        if (ImGui.BeginChild("##relicscrim", windowSize, false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        {
+            var draw = ImGui.GetWindowDrawList();
+            draw.AddRectFilled(windowPos, windowPos + windowSize, Palette.U32(Palette.WithAlpha(Palette.Scrim, 0.62f)), 16 * s);
+            ImGui.InvisibleButton("##hit", windowSize);
+            Ui.PanelShadow(draw, origin, origin + size, 14 * s);
+        }
+        ImGui.EndChild();
+        ImGui.PopStyleVar();
+        ImGui.SetCursorScreenPos(origin);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(22) * s);
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 14 * s);
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, Palette.Raised);
+        var shown = ImGui.BeginChild("##relicdialog", size, true, ImGuiWindowFlags.AlwaysUseWindowPadding);
+        ImGui.PopStyleColor();
+        ImGui.PopStyleVar(2);
+        if (shown && consent is { } ask)
+        {
+            using (Ui.F.Strong.Push()) Ui.Text(SettingRows.JobName(ask.Job));
+            Ui.Wrapped(ask.Text, Palette.Text);
+            if (Ui.Button(L("Cancel"), Ui.Kind.Ghost) || ImGui.IsKeyPressed(ImGuiKey.Escape)) consent = null;
+            else if (Ui.Button(L("Exchange tools"), Ui.Kind.Primary))
+            {
+                consent = null;
+                retries = 2;
+                module.Request(() => run.Start(ask.Job, ask.Stage.Previous, ask.Stage.Tool));
+            }
+        }
+        else if (shown && low != null) DrawQuality(low);
+        ImGui.EndChild();
+        ImGui.PopStyleVar();
+        return true;
+    }
+
+    private void DrawQuality(RelicQuality low)
+    {
+        var run = module.Run;
+        var left = run.State?.RetriesLeft;
+        var item = drawn?.ItemName(low.Item) ?? L("Collectable");
+        Ui.Wrapped(L($"{item} has a collectability of {low.Rating}. The best reward needs {low.Wanted}."), Palette.Text);
+        if (low.CanAccept)
+        {
+            Ui.Wrapped(L($"Recommended — accept {low.Payout} instead of {low.Best}. Your stock covers the difference, so you don’t need another attempt."), Palette.Text);
+            if (Ui.Button(L("Accept lower reward"), Ui.Kind.Primary)) module.Request(() => run.Decide(low, true, 0));
+        }
+        else
+        {
+            Ui.Wrapped(L("This item pays nothing. It stays in your bags."), Palette.Text);
+            Ui.Wrapped(left == 0 ? L("Recommended — stop. You’ve used your retries.")
+                : L("Recommended — retry. Your other items can cover this stage."), Palette.Text);
+        }
+        Ui.Wrapped(L("Retry checks your bags again. Provenance won’t make or discard anything."));
+        if (left == null)
+        {
+            Ui.Text(L("Retry limit"));
+            Ui.Stepper("##relicretries", ref retries, 1, 100);
+        }
+        else Ui.Wrapped(L($"Retries left: {left.Value}"));
+        if (Ui.Button(L("Retry"), low.CanAccept ? Ui.Kind.Secondary : Ui.Kind.Primary, enabled: left != 0,
+            tooltip: left == 0 ? L("Recommended — stop. You’ve used your retries.") : null))
+        {
+            var budget = retries;
+            module.Request(() => run.Decide(low, false, budget));
+        }
+        if (Ui.Button(L("Stop"), Ui.Kind.Ghost) || ImGui.IsKeyPressed(ImGuiKey.Escape)) module.Request(() => run.Stop());
     }
 
     private static void DrawReason(RelicReason reason, GameCatalog catalog, RelicCatalogue relics)
@@ -190,6 +345,8 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer) : Pag
                 var currency = catalog.ItemNamePlural(scrips.Currency);
                 if (scrips.SuppliesShort > 0)
                     Line(FontAwesomeIcon.Coins, Palette.Warn, L($"You need about {scrips.SuppliesShort:N0} more {currency} for supplies."));
+                else if (scrips.BaseCost > 0)
+                    Line(FontAwesomeIcon.Coins, Palette.Warn, L("You have enough scrips for supplies. Check the price of the extra starting tool before buying."));
                 break;
         }
     }

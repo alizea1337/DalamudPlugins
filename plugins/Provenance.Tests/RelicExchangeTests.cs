@@ -1,0 +1,307 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Logic.Inventory;
+using Provenance.Core.Logic.Text;
+using Provenance.Modules.Relics.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class RelicExchangeTests
+{
+    private static readonly RelicStage Stage = new(1, 70267, 1045068, 38715, 38726, 590, [],
+        [new(38772, 60, [new(38756, new(540, 900, 0, 1, 3, 0))])]);
+    private static readonly RelicSlot Old = new(38715, 1, RelicPlace.Equipped, 0, 0, Job: 8);
+    private static readonly RelicSlot Spare = new(2500, 1, RelicPlace.Chest, 3, 0, Job: 8);
+    private static readonly RelicSlot Parts = new(38772, 60, RelicPlace.Bag, 1, 3);
+    private static RelicStock Stock(params RelicSlot[] slots) => new(true, slots, new ItemReservations([]));
+
+    [Fact]
+    public void SpareMovesTheOldToolToTheChestAndTheRequestMustUseItsNewSlot()
+    {
+        var before = Stock(Old, Spare, Parts);
+        Assert.Equal(2500u, before.Spare(8, Stage));
+        Assert.False(before.CanDeliver(8, Stage, 2500));
+        var chest = Old with { Place = RelicPlace.Chest, Slot = 3 };
+        var after = Stock(Spare with { Place = RelicPlace.Equipped }, chest, Parts);
+        Assert.True(after.CanDeliver(8, Stage, 2500));
+        Assert.Equal(chest, after.Source(Stage.Previous, 1));
+        Assert.True(Stock(Spare with { Place = RelicPlace.Equipped }, chest with { Place = RelicPlace.Bag }, Parts)
+            .CanDeliver(8, Stage, 2500));
+        var loading = after with { Loaded = false };
+        Assert.Null(loading.Count(Stage.Previous));
+        Assert.False(loading.CanDeliver(8, Stage, 2500));
+    }
+
+    [Fact]
+    public void AmbiguousProtectedOrWrongToolsAndOtherClassesCannotPay()
+    {
+        var worn = Spare with { Place = RelicPlace.Equipped };
+        var tool = Old with { Place = RelicPlace.Bag };
+        Assert.False(Stock(worn, tool, tool with { Slot = 1 }, Parts).CanDeliver(8, Stage, 2500));
+        Assert.False(Stock(worn, tool with { Protected = true }, Parts).CanDeliver(8, Stage, 2500));
+        Assert.False(Stock(worn, tool with { Item = 99999 }, Parts).CanDeliver(8, Stage, 2500));
+        Assert.False(Stock(worn with { Job = 9 }, tool, Parts).CanDeliver(8, Stage, 2500));
+        Assert.Equal(0u, Stock(Old, Spare with { Job = 9 }).Spare(8, Stage));
+        Assert.Equal(0u, Stock(Old, Spare with { Usable = false }).Spare(8, Stage));
+        Assert.Null(Stock(Parts, Parts with { Slot = 4 }).Source(38772, 60));
+    }
+
+    [Fact]
+    public void TheClassMustMatchWhereTheClientRendersItAndTheOtherChoiceMustBeLeave()
+    {
+        var en = new RelicClassChoice(QuestionShape.Of("What will you do?"),
+            QuestionShape.Of("Undertake this quest as another class."), QuestionShape.Of("Undertake this quest as ", null, "."));
+        string[] entries = ["Undertake this quest as another class.", "Undertake this quest as a carpenter."];
+        Assert.Equal(1, en.Find("What will you do?", entries, "Carpenter"));
+        Assert.Equal(-1, en.Find("What will you do?", entries, "Miner"));
+        Assert.Equal(-1, en.Find("What will you do?", [entries[0], "Undertake this quest as a carpenter or miner."], "Carpenter"));
+        var de = new RelicClassChoice(QuestionShape.Of("Den Auftrag als ", null, " annehmen?"),
+            QuestionShape.Of("Ich überleg's mir noch einmal."), QuestionShape.Of("Ja, los geht's!"));
+        string[] answers = ["Ja, los geht's!", "Ich überleg's mir noch einmal."];
+        Assert.Equal(0, de.Find("Den Auftrag als Zimmerer annehmen?", answers, "Zimmerer"));
+        Assert.Equal(-1, de.Find("Den Auftrag als Gärtner annehmen?", answers, "Zimmerer"));
+        Assert.Equal(-1, de.Find("Den Auftrag als Zimmerer annehmen?", [answers[0], answers[0]], "Zimmerer"));
+    }
+
+    [Fact]
+    public void ConsentNamesBothTools()
+    {
+        var text = RelicExchange.Consent("Splendorous Saw", "Augmented Splendorous Saw");
+        Assert.Contains("Splendorous Saw", text.Split("Augmented")[0]);
+        Assert.Contains("Augmented Splendorous Saw", text);
+    }
+
+    [Fact]
+    public void RestartOnlyReconcilesAndNeverIssuesAnotherHandIn()
+    {
+        var before = Stock(Old with { Place = RelicPlace.Chest }, Parts);
+        var decision = RelicPending.Delivery(Stage, before);
+        var saved = Newtonsoft.Json.JsonConvert.SerializeObject(decision);
+        var pending = Newtonsoft.Json.JsonConvert.DeserializeObject<RelicPending>(saved)!;
+        var incoming = Old with { Item = Stage.Tool };
+        Assert.Equal(Receipt.Wait, pending.Check(Stage, before, 8, 8));
+        Assert.Equal(Receipt.Wait, pending.Check(Stage, Stock(), 8, null));
+        Assert.Equal(Receipt.Wait, pending.Check(Stage, Stock(Old, incoming), 8, null));
+        Assert.Equal(Receipt.Wait, pending.Check(Stage, Stock(incoming) with { Loaded = false }, 8, null));
+        Assert.Equal(Receipt.Pause, pending.Check(Stage, before, 8, 8, resume: true));
+        Assert.Equal(Receipt.Pause, pending.Check(Stage, Stock(), 8, null, resume: true));
+        foreach (var place in Enum.GetValues<RelicPlace>())
+            Assert.Equal(Receipt.Confirmed, pending.Check(Stage, Stock(incoming with { Place = place }), 8, null, resume: true));
+    }
+
+    [Fact]
+    public void AcceptNeedsTheChosenJobAndConversionNeedsBothBagChangesAtTheActualRating()
+    {
+        var chair = new RelicSlot(38756, 1, RelicPlace.Bag, 2, 4, Rating: 900);
+        var low = chair with { Rating = 540, Slot = 5 };
+        var parts = Parts with { Count = 56 };
+        var before = Stock(chair, low, parts);
+        var quest = RelicPending.Accept(Stage);
+        Assert.Equal(Receipt.Pause, quest.Check(Stage, before, 8, 9));
+        Assert.Equal(Receipt.Pause, quest.Check(Stage, before, 8, null, resume: true));
+        Assert.Equal(Receipt.Confirmed, quest.Check(Stage, before, 8, 8, resume: true));
+        var pending = RelicPending.Conversion(before, 38756, 38772);
+        Assert.Equal(Receipt.Wait, pending.Check(Stage, Stock(chair, parts), 8, 8));
+        Assert.Equal(Receipt.Wait, pending.Check(Stage, Stock(chair, low, Parts), 8, 8));
+        Assert.Equal(Receipt.Pause, pending.Check(Stage, Stock(low, parts with { Count = 57 }), 8, 8, resume: true));
+        Assert.Equal(Receipt.Confirmed, pending.Check(Stage, Stock(low, parts with { Count = 59 }), 8, 8, resume: true));
+        Assert.Equal(Receipt.Confirmed, pending.Check(Stage, Stock(chair, parts with { Count = 57 }), 8, 8));
+    }
+
+    [Fact]
+    public void PressesOnlyCountWhenSentAndNeverExtendAReceiptDeadline()
+    {
+        var guard = new RelicGuard();
+        guard.Enter(0, 10000);
+        for (var i = 0; i < 10; i++) Assert.True(guard.CanPress("submit", i));
+        guard.Pressed("submit", 50);
+        Assert.False(guard.CanPress("submit", 9000));
+        Assert.False(guard.Expired(9999));
+        Assert.True(guard.Expired(10000));
+    }
+
+    // Every distinct active threshold/reward combination at Quinnana (CollectablesShop 3866631).
+    [Theory]
+    [InlineData(540, 900, 0, 1, 3)]
+    [InlineData(660, 1100, 0, 1, 3)]
+    [InlineData(720, 1200, 0, 1, 3)]
+    [InlineData(780, 1300, 0, 1, 3)]
+    [InlineData(750, 1125, 1500, 1, 2)]
+    [InlineData(800, 1200, 1600, 1, 2)]
+    [InlineData(570, 1000, 0, 1, 3)]
+    [InlineData(580, 1000, 0, 1, 3)]
+    [InlineData(570, 1000, 0, 1, 2)]
+    [InlineData(580, 1000, 0, 1, 2)]
+    [InlineData(47, 110, 0, 1, 2)]
+    [InlineData(283, 665, 0, 1, 2)]
+    [InlineData(9, 21, 0, 1, 2)]
+    [InlineData(425, 998, 0, 1, 2)]
+    [InlineData(82, 193, 0, 1, 2)]
+    [InlineData(322, 758, 0, 1, 2)]
+    [InlineData(94, 220, 0, 1, 2)]
+    [InlineData(501, 1177, 0, 1, 2)]
+    [InlineData(501, 1177, 0, 3, 4)]
+    [InlineData(384, 902, 0, 3, 4)]
+    public void LowerPayoutIsOnlyAChoiceAtPayingRatings(int low, int mid, int high, int first, int second)
+    {
+        var bands = new RelicRating(low, mid, high, first, second, 3);
+        Check(low - 1, 0, true);
+        Check(low, first, true);
+        Check(low + 1, first, true);
+        Check(mid - 1, first, true);
+        Check(mid, second, high > 0);
+        Check(mid + 1, second, high > 0);
+        if (high == 0) return;
+        Check(high - 1, second, true);
+        Check(high, 3, false);
+        Check(high + 1, 3, false);
+
+        void Check(int rating, int payout, bool ask)
+        {
+            var choice = RelicQuality.Review(38756, rating, bands);
+            Assert.Equal(payout, bands.Payout(rating));
+            Assert.Equal(ask, choice != null);
+            if (choice != null) Assert.Equal(payout > 0, choice.CanAccept);
+        }
+    }
+
+    [Fact]
+    public void ExactStockIncludesPayableCollectablesAndExcludesOtherReservations()
+    {
+        var chair = new RelicSlot(38756, 1, RelicPlace.Bag, 2, 4, Rating: 540);
+        var stock = Stock(Old, Spare, Parts with { Count = 59 }, chair);
+        var plan = RelicPlan.From(8, Stage, stock);
+        Assert.True(plan.Ready);
+        Assert.Equal(1, plan.Low!.Payout);
+        var saved = new RelicRunState { Items = plan.Items };
+        Assert.True(saved.StillNeeds(new ItemReservation { ItemId = 38756, Collectable = true }));
+        Assert.False(saved.StillNeeds(new ItemReservation { ItemId = 38756 }));
+        Assert.False(saved.StillNeeds(new ItemReservation { ItemId = 38780 }));
+        Assert.False(saved.StillNeeds(new ItemReservation { ItemId = 38772, Hq = true }));
+        saved.Delivered = true;
+        Assert.False(saved.StillNeeds(new ItemReservation { ItemId = 38756, Collectable = true }));
+        stock.Reservations.Reserve("other", 38756, false, 1, DateTime.UnixEpoch, true);
+        Assert.False(RelicPlan.From(8, Stage, stock).Ready);
+        Assert.False(RelicPlan.From(8, Stage, Stock(Old, Spare, Parts with { Hq = true })).Ready);
+        Assert.False(RelicPlan.From(8, Stage, Stock(Old, Spare, Parts with { Place = RelicPlace.Chest })).Ready);
+        var unpaid = RelicPlan.From(8, Stage, Stock(Old, Spare, chair with { Rating = 539 }));
+        Assert.False(unpaid.Ready);
+        Assert.False(unpaid.Low!.CanAccept);
+    }
+
+    [Fact]
+    public void RetryBudgetCannotBeRefilledAndAcceptOnlyCoversTheLowerRatingReviewed()
+    {
+        var run = new RelicRunState();
+        var low = RelicQuality.Review(38756, 540, Stage.Components[0].Sources[0].Rating)!;
+        Assert.True(run.Retry(2));
+        Assert.True(run.Retry(99));
+        Assert.False(run.Retry(99));
+        Assert.True(run.Accept(low));
+        Assert.False(run.Accept(low with { Payout = 0 }));
+        Assert.True(run.Approved(low));
+        Assert.False(run.Approved(low with { Rating = 541 }));
+    }
+
+    [Fact]
+    public void WholeToolNamesMustOccupySeparateGapsOfTheExchangeQuestionInOrder()
+    {
+        const string previous = "Splendorous Saw", incoming = "Augmented Splendorous Saw";
+        QuestionShape[] questions = [QuestionShape.Of("Exchange ", null, " for the following item? ", null, " x", null)];
+        bool Valid(string prompt) => RelicExchange.Matches(questions, prompt, previous, incoming);
+        Assert.True(Valid($"Exchange {previous} for the following item? {incoming} x1"));
+        Assert.False(Valid($"Exchange another tool for the following item? {incoming} x1"));
+        Assert.False(Valid($"Exchange {incoming} for the following item? {previous} x1"));
+        Assert.False(Valid($"Exchange Replica {previous} for the following item? {incoming} x1"));
+        Assert.False(Valid($"Exchange {previous} for the following item? {incoming} x2"));
+        Assert.Equal(-1, RelicExchange.MenuEntry(["Other", "Other"], "Other"));
+        Assert.Equal(1, RelicExchange.MenuEntry(["Other", "Trade Goods Exchange"], "Trade Goods Exchange"));
+    }
+
+    [Fact]
+    public void AReservationMayShareAStackButCannotBeSpentOrHideAShortfall()
+    {
+        var stock = Stock(Old, Spare, Parts with { Count = 61 });
+        stock.Reservations.Reserve("another", 38772, false, 1, DateTime.UnixEpoch);
+        Assert.True(RelicPlan.From(8, Stage, stock).Ready);
+        stock.Reservations.Reserve("another", 38772, false, 1, DateTime.UnixEpoch);
+        Assert.False(RelicPlan.From(8, Stage, stock).Ready);
+        Assert.Equal(59, stock.FreeInBags(38772));
+    }
+
+    [Fact]
+    public void ARecheckCanKeepAnUnpaidChairAndUseAPayingOneWithoutFurtherPrompts()
+    {
+        var chair = new RelicSlot(38756, 1, RelicPlace.Bag, 2, 4, Rating: 539);
+        var stock = Stock(Old, Spare, Parts with { Count = 57 }, chair, chair with { Rating = 900, Slot = 5 });
+        var run = new RelicRunState();
+        var first = RelicPlan.From(8, Stage, stock, run);
+        Assert.True(first.Ready);
+        Assert.False(first.Low!.CanAccept);
+        Assert.True(run.Retry(1, first.Low));
+        var after = RelicPlan.From(8, Stage, stock, run);
+        Assert.Null(after.Low);
+        Assert.Equal(38756u, after.Trade!.Source.Item);
+        Assert.False(run.Approved(first.Low));
+        Assert.False(run.Retry(1, first.Low));
+    }
+
+    [Fact]
+    public void GearsetUpdateRequiresTheSameSetAndAllOtherSlotsIncludingQuality()
+    {
+        uint[] saved = [2500, 1003000, 0, 450, 0, 0, 0, 0, 1000, 0, 0, 0, 0, 0];
+        uint[] worn = [38726, .. saved.Skip(1)];
+        Assert.True(RelicExchange.CanUpdate(4, 4, 2500, 38726, saved, worn));
+        Assert.False(RelicExchange.CanUpdate(4, 2, 2500, 38726, saved, worn));
+        Assert.False(RelicExchange.CanUpdate(4, 4, 2500, 38726, saved, worn[..13]));
+        Assert.False(RelicExchange.CanUpdate(4, 4, 2400, 38726, saved, worn));
+        worn[1] = 3000;
+        Assert.False(RelicExchange.CanUpdate(4, 4, 2500, 38726, saved, worn));
+    }
+
+    [Fact]
+    public void OnlyTheFirstReadyJobIsOfferedAndAnUnacceptedStageCanBeTaken()
+    {
+        var stock = Stock(Old, Spare, Parts);
+        var plan = RelicPlan.From(8, Stage, stock);
+        var needs = new RelicNeeds(Stage, false, [], 0, 0);
+        var ready = new RelicStatus(needs, [new RelicReason.StageQuest(Stage.Quest, null)]) { Plan = plan };
+        var wrong = ready with { Missing = [new RelicReason.StageQuest(Stage.Quest, 9)] };
+        var shortByOne = ready with { Plan = RelicPlan.From(8, Stage, Stock(Old, Spare, Parts with { Count = 59 })) };
+        var snapshot = new RelicSnapshot(new Dictionary<uint, RelicStatus>
+        {
+            [9] = wrong, [11] = shortByOne, [10] = ready, [8] = ready,
+        }, new Dictionary<uint, uint>());
+        Assert.False(wrong.CanStart);
+        Assert.False(shortByOne.CanStart);
+        Assert.True(ready.CanStart);
+        Assert.Equal(10u, snapshot.FirstReady);
+        Assert.Equal(8u, (snapshot with { LastFinished = 10 }).FirstReady);
+        Assert.Equal(10u, (snapshot with { LastFinished = 8 }).FirstReady);
+        Assert.Equal(10u, (snapshot with { LastFinished = 16 }).FirstReady);
+    }
+
+    [Fact]
+    public void NoQualityDecisionCanReopenAnUnresolvedAcceptance()
+    {
+        var saved = new RelicRunState { Pending = RelicPending.Accept(Stage) };
+        var low = RelicQuality.Review(38756, 540, Stage.Components[0].Sources[0].Rating)!;
+        Assert.False(saved.Accept(low));
+        Assert.False(saved.Retry(2, low));
+        Assert.Null(saved.RetriesLeft);
+        Assert.NotNull(saved.Pending);
+    }
+
+    [Fact]
+    public void AReceiptNeedsTheComponentsTooAndCannotBeClaimedWithASecondIncomingCopy()
+    {
+        var before = Stock(Old with { Place = RelicPlace.Chest }, Parts with { Count = 61 });
+        var pending = RelicPending.Delivery(Stage, before);
+        var incoming = Old with { Item = Stage.Tool };
+        Assert.Equal(Receipt.Wait, pending.Check(Stage, Stock(incoming, Parts with { Count = 61 }), 8, 8));
+        Assert.Equal(Receipt.Pause, pending.Check(Stage, Stock(incoming, incoming, Parts with { Count = 1 }), 8, null, true));
+        Assert.Equal(Receipt.Confirmed, pending.Check(Stage, Stock(incoming, Parts with { Count = 1 }), 8, null, true));
+    }
+}

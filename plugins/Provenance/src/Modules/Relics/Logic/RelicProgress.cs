@@ -32,12 +32,40 @@ internal abstract record RelicReason
 }
 
 internal sealed record RelicSnapshot(IReadOnlyDictionary<uint, RelicStatus> Classes,
-    IReadOnlyDictionary<uint, uint> AcceptedUpgrades);
+    IReadOnlyDictionary<uint, uint> AcceptedUpgrades)
+{
+    public uint LastFinished { get; init; }
+
+    // Keep tick order (including the coffer preference) intact. After an exchange give the next class its turn.
+    public uint FirstReady
+    {
+        get
+        {
+            var first = 0u;
+            var pastLast = LastFinished == 0;
+            foreach (var (job, status) in Classes)
+            {
+                if (status.CanStart)
+                {
+                    if (pastLast) return job;
+                    if (first == 0) first = job;
+                }
+                if (job == LastFinished) pastLast = true;
+            }
+            return first;
+        }
+    }
+}
 
 internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> Missing)
 {
+    public RelicPlan? Plan { get; init; }
+    public string? ClassProblem { get; init; }
+    public bool CanStart => Plan is { Ready: true } && ClassProblem == null && Next != null
+        && Missing.All(m => m is RelicReason.StageQuest { AcceptedAs: null } or RelicReason.Component { Need.ToProduce: 0 }
+            or RelicReason.CheckStorage);
     public bool Complete => Next == null && Missing.Count == 0;
-    public bool ReadyToHandIn => Next != null && Missing.All(reason => reason is RelicReason.CheckStorage);
+    public bool ReadyToHandIn => Next != null && Missing.Count == 0;
 }
 
 internal static class RelicProgress
@@ -51,8 +79,13 @@ internal static class RelicProgress
     public static RelicSnapshot Snapshot(IEnumerable<RelicLine> ticked, uint coffer, RelicReading reading)
     {
         var classes = new Dictionary<uint, RelicStatus>();
+        var cofferAvailable = true;
         foreach (var line in ticked.DistinctBy(line => line.ClassJob))
-            classes.Add(line.ClassJob, Reconcile(line, coffer, reading, first: classes.Count == 0));
+        {
+            var status = Reconcile(line, coffer, reading, first: cofferAvailable);
+            classes.Add(line.ClassJob, status);
+            if (status.Missing.Any(reason => reason is RelicReason.BaseTool { FromCoffer: true })) cofferAvailable = false;
+        }
         return new(classes,
             reading.Accepted.Where(pair => SplendorousQuests.Contains(pair.Key)).ToDictionary());
     }
@@ -86,7 +119,6 @@ internal static class RelicProgress
             missing.Add(new RelicReason.BaseTool(line.Base.Item, free));
             if (!free) baseCost = line.Base.Cost;
         }
-        if (missingAfterUnlock || laterGate) missing.Add(new RelicReason.CheckStorage());
 
         var stage = next.Stage.Quest;
         if (!reading.Accepted.TryGetValue(stage, out var job)) missing.Add(new RelicReason.StageQuest(stage, null));
@@ -113,6 +145,7 @@ internal static class RelicProgress
             if (!reading.Currencies.TryGetValue(currency, out var balance)) missing.Add(new RelicReason.CurrencyUnknown(currency));
             else if (balance < cost) missing.Add(new RelicReason.Scrips(currency, cost - balance, baseCost));
         }
+        if (missingAfterUnlock || laterGate && missing.Count > 0) missing.Add(new RelicReason.CheckStorage());
         return new(next, missing);
     }
 

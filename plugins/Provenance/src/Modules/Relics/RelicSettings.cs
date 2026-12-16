@@ -9,4 +9,6 @@ public sealed class RelicSettings
     // Tick order decides which class gets the one-time coffer.
     public List<uint> Classes { get; set; } = new();
     public bool AllowBuyBack { get; set; }
+    public bool AllowExchange { get; set; }
+    public Dictionary<ulong, uint> LastFinished { get; set; } = new();
 }

@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Logic.Inventory;
+using Provenance.Core.Logic.Quests;
+using Provenance.Core.Logic.Text;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Modules.Relics.Logic;
+
+internal enum RelicPlace { Bag, Chest, Equipped }
+
+internal sealed record RelicSlot(uint Item, int Count, RelicPlace Place, int Container, int Slot,
+    uint Job = 0, bool Usable = true, bool Protected = false, bool Hq = false, int? Rating = null);
+
+/// <summary>One frame. Only main hands can come from outside the four bags.</summary>
+internal sealed record RelicStock(bool Loaded, IReadOnlyList<RelicSlot> Slots, ItemReservations Reservations)
+{
+    public int? Count(uint item) => Loaded ? Slots.Where(s => s.Item == item).Sum(s => s.Count) : null;
+
+    public int BagCount(uint item) => Slots.Where(s => s.Place == RelicPlace.Bag && s.Item == item && !s.Hq && s.Rating == null)
+        .Sum(s => s.Count);
+
+    public int FreeInBags(uint item) => ItemReservations.Free(BagCount(item), Reservations.Held(item, false, RelicExchange.Owner));
+
+    public RelicSlot? Unique(uint item)
+    {
+        if (!Loaded) return null;
+        RelicSlot? found = null;
+        foreach (var slot in Slots)
+        {
+            if (slot.Item != item) continue;
+            if (found != null) return null;
+            found = slot;
+        }
+        return found;
+    }
+
+    public uint Spare(uint job, RelicStage stage) => !Loaded ? 0 :
+        Slots.Where(s => s.Job == job && s.Usable && s.Item != stage.Previous && s.Item != stage.Tool
+            && s.Count == 1 && s.Rating == null && Unique(s.Item) != null
+            && Reservations.Held(s.Item, s.Hq, RelicExchange.Owner) == 0)
+            .OrderByDescending(s => s.Place == RelicPlace.Equipped).Select(s => s.Item).FirstOrDefault();
+
+    // A copied hand-in entry need not identify the source. Refuse even a second matching stack.
+    public RelicSlot? Source(uint item, int quantity)
+    {
+        var slot = Unique(item);
+        if (slot is not { Protected: false, Hq: false, Rating: null } || slot.Place == RelicPlace.Equipped
+            || slot.Place == RelicPlace.Chest && slot.Job == 0
+            || !ItemReservations.CanSpend(slot.Count, Reservations.Held(item, false, RelicExchange.Owner), quantity))
+            return null;
+        return slot;
+    }
+
+    public bool CanDeliver(uint job, RelicStage stage, uint spare)
+        => spare != 0 && spare != stage.Previous && spare != stage.Tool
+            && Unique(spare) is { Place: RelicPlace.Equipped, Usable: true } worn && worn.Job == job
+            && Source(stage.Previous, 1) is { Count: 1 } tool && tool.Job == job && Count(stage.Tool) == 0
+            && stage.Components.All(c => Source(c.Item, c.Quantity) is { Place: RelicPlace.Bag });
+}
+
+internal static class RelicExchange
+{
+    public const string Owner = "relics";
+
+    public static bool CanUpdate(int set, int current, uint original, uint incoming, ReadOnlySpan<uint> saved, ReadOnlySpan<uint> worn)
+        => set >= 0 && current == set && saved.Length == 14 && worn.Length == 14 && saved[0] == original
+            && worn[0] == incoming && saved[1..].SequenceEqual(worn[1..]);
+
+    public static string Consent(string outgoing, string incoming)
+        => L($"Give up {outgoing} and your components for {incoming}? You can’t undo this exchange.");
+
+    public static bool Named(string? text, string expected) => expected.Length > 0
+        && StepRules.Normal(text ?? "").Equals(StepRules.Normal(expected), StringComparison.CurrentCultureIgnoreCase);
+
+    public static int MenuEntry(IReadOnlyList<string> entries, string label)
+    {
+        var matches = Enumerable.Range(0, entries.Count).Where(i => Named(entries[i], label)).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : -1;
+    }
+
+    // A name can be a suffix of the other name. Bind whole substitutions, not substring matches.
+    public static bool Matches(IEnumerable<QuestionShape> shapes, string? prompt, string outgoing, string incoming)
+    {
+        if (string.IsNullOrWhiteSpace(prompt) || string.IsNullOrWhiteSpace(outgoing)
+            || string.IsNullOrWhiteSpace(incoming) || outgoing == incoming) return false;
+        foreach (var shape in shapes)
+        {
+            if (!shape.Fits(prompt)) continue;
+            var p = shape.Parts;
+            if (p.Count == 3 && QuestionShape.Of(p[0], outgoing, p[1], incoming, p[2]).Fits(prompt)) return true;
+            if (p.Count == 4 && QuestionShape.Of(p[0], outgoing, p[1], incoming, p[2], "1", p[3]).Fits(prompt)) return true;
+        }
+        return false;
+    }
+}

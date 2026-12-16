@@ -23,6 +23,7 @@ internal sealed class RelicCatalogue
 
     public uint Coffer { get; }
     public string QuinnanaName { get; }
+    public string TradeName { get; }
     public IReadOnlyDictionary<uint, (string Name, string Giver)> Quests { get; }
     public IReadOnlyDictionary<uint, RelicLine> Lines { get; }
 
@@ -39,6 +40,7 @@ internal sealed class RelicCatalogue
             throw new InvalidDataException("Quinnana's tool exchanges changed.");
         var prices = Prices(excel);
         var sources = Sources(excel);
+        TradeName = excel.GetSheet<CollectablesShop>().GetRow(TradeGoods).Name.ExtractText();
         var results = sources.SelectMany(group => group).Select(source => source.Item).ToHashSet();
         var recipes = excel.GetSheet<Recipe>().Where(r => results.Contains(r.ItemResult.RowId))
             .ToDictionary(r => r.ItemResult.RowId);
@@ -145,8 +147,9 @@ internal sealed class RelicCatalogue
         var rows = excel.GetSubrowSheet<CollectablesShopItem>();
         var rewards = excel.GetSheet<CollectablesShopRewardItem>();
         var result = new List<(uint Component, RelicCollectable Source)>();
-        foreach (var tab in shop.ShopItems)
+        for (var index = 0; index < shop.ShopItems.Count; index++)
         {
+            var tab = shop.ShopItems[index];
             if (tab.RowId == 0) continue;
             foreach (var row in rows.GetRow(tab.RowId))
             {
@@ -158,7 +161,7 @@ internal sealed class RelicCatalogue
                     reward.RewardLow, reward.RewardMid, reward.RewardHigh);
                 if (rating.Low == 0 || rating.Payout(int.MaxValue) == 0 || reward.Item.RowId == 0)
                     throw new InvalidDataException($"Invalid payout for collectable {row.Item.RowId}.");
-                result.Add((reward.Item.RowId, new(row.Item.RowId, rating, row.RequiredQuest.RowId)));
+                result.Add((reward.Item.RowId, new(row.Item.RowId, rating, row.RequiredQuest.RowId, Tab: index)));
             }
         }
         return result.ToLookup(r => r.Component, r => r.Source);

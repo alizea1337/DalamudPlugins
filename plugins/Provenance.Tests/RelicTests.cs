@@ -43,6 +43,8 @@ public class RelicTests
         Assert.Equal("Logbook", parts.Find<string>());
         Assert.Equal(42, Assert.Single(parts.Find<int[]>()!));
         Assert.Throws<InvalidDataException>(() => parts.Read(typeof(object), () => throw failure));
+        Assert.Throws<OutOfMemoryException>(() => parts.Read(typeof(RelicLine), () => throw new OutOfMemoryException(), errors.Add));
+        Assert.Single(errors);
     }
 
     [Fact]
@@ -300,16 +302,33 @@ public class RelicTests
     }
 
     [Fact]
-    public void ASharedStoryGateCanSuggestStorageWithoutBlockingAReadyHandIn()
+    public void ASharedStoryGateDoesNotSuggestStorageForAReadyHandIn()
     {
         var held = new Dictionary<uint, int> { [38715] = 1, [38772] = 60 };
         var reading = new RelicReading(Opening.Append(70303u).ToHashSet(), new Dictionary<uint, uint> { [70267] = 8 },
             held, [], true, new Dictionary<uint, int>());
         var ready = RelicProgress.Reconcile(CarpenterThroughStageThree, 38809, reading);
-        Assert.IsType<RelicReason.CheckStorage>(Assert.Single(ready.Missing));
+        Assert.Empty(ready.Missing);
         Assert.True(ready.ReadyToHandIn);
         held.Remove(38715);
         Assert.False(RelicProgress.Reconcile(CarpenterThroughStageThree, 38809, reading).ReadyToHandIn);
+    }
+
+    [Fact]
+    public void TheFirstClassNeedingABaseGetsTheCofferEvenAfterACompletedOrEquippedClass()
+    {
+        var next = Carpenter with { ClassJob = 9, Base = Carpenter.Base with { Item = 38716 },
+            Stages = [Carpenter.Stages[0] with { Previous = 38716, Tool = 38727 }] };
+        var held = new Dictionary<uint, int> { [38715] = 1, [38809] = 1 };
+        var reading = new RelicReading(Opening.ToHashSet(), new Dictionary<uint, uint>(), held, [], true,
+            new Dictionary<uint, int> { [33913] = 500 });
+        RelicStatus Second() => RelicProgress.Snapshot([Carpenter, next], 38809, reading).Classes[9];
+        Assert.Contains(new RelicReason.BaseTool(38716, true), Second().Missing);
+        held[38726] = 1;
+        Assert.Contains(new RelicReason.BaseTool(38716, true), Second().Missing);
+        held.Remove(38809);
+        Assert.Equal(0, Assert.Single(Second().Missing.OfType<RelicReason.Scrips>()).SuppliesShort);
+        Assert.Contains(new RelicReason.BaseTool(38716, false), Second().Missing);
     }
 
     [Fact]

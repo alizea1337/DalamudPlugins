@@ -1,0 +1,296 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
+using Provenance.Core.Logic.Quests;
+using Provenance.Core.Logic.Text;
+using Provenance.Core.Workers.Quests;
+using Provenance.Modules.Relics.Data;
+using Provenance.Modules.Relics.Game;
+using Provenance.Modules.Relics.Logic;
+using static Provenance.Core.Logic.Text.Loc;
+using static Provenance.Modules.Relics.Game.RelicWindows;
+using static Provenance.Modules.Relics.Logic.RelicExchange;
+
+namespace Provenance.Modules.Relics.Run;
+
+internal sealed partial class RelicRun
+{
+    private Phase destination;
+    private uint territory;
+    private uint npc;
+    private ulong actor;
+    private ulong approaching;
+    private ushort shop;
+    private RelicTrade? selected;
+    private RelicHandIn handIn = new();
+    private RelicClassChoice? classChoice;
+    private string QuestName => catalogue.Quests[stage.Quest].Name;
+
+    private string? Unexpected() => phase switch
+    {
+        Phase.Travel when travel.Current == Travel.State.Arriving && QuestionShape.AnyFits(Questions.Prompt(), TicketQuestions.Value)
+            => RelicWindows.Unexpected("SelectYesno"),
+        Phase.Accept => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "JournalAccept"),
+        Phase.LeaveQuest => RelicWindows.Unexpected("Talk", "JournalAccept"),
+        Phase.Shop => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", Shop),
+        Phase.Row or Phase.Trade or Phase.Payment => RelicWindows.Unexpected(Shop),
+        Phase.CloseShop => RelicWindows.Unexpected(Shop, "Talk", "SelectString", "SelectIconString"),
+        Phase.Deliver => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "Request", "ContextIconMenu"),
+        Phase.Verify => RelicWindows.Unexpected("Talk", "Request", "JournalResult", "SelectYesno"),
+        _ => RelicWindows.Unexpected(),
+    };
+
+    private void Go(Phase target)
+    {
+        destination = target;
+        actor = 0;
+        approaching = 0;
+        shop = 0;
+        selected = null;
+        handIn = new();
+        classChoice = null;
+        Vector3 position;
+        string name;
+        if (target == Phase.Shop)
+        {
+            npc = RelicCatalogue.Quinnana;
+            if (!VendorIndex.LoadPositions().TryGetValue(npc, out var where)) { Stop(); return; }
+            territory = where.Territory;
+            position = new(where.Position.X, 0, where.Position.Y);
+            name = catalogue.QuinnanaName;
+        }
+        else
+        {
+            var quest = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRow(stage.Quest);
+            if (quest.IssuerLocation.ValueNullable is not { } at || quest.IssuerStart.RowId != stage.Npc || at.Territory.RowId == 0)
+            { Stop(); return; }
+            territory = at.Territory.RowId;
+            npc = stage.Npc;
+            position = new(at.X, at.Y, at.Z);
+            name = catalogue.Quests[stage.Quest].Giver;
+            if (target == Phase.Accept) classChoice = ClassChoice(stage.Quest);
+        }
+        Enter(Phase.Travel, L($"Travelling to {name}"), 360000);
+        // Both vendors are in the Crystarium. Walk from the aetheryte without opening any shard menus.
+        travel.GoTo(name, territory, new Vector2(position.X, position.Z), StepRules.TalkWithin,
+            () => QuestTravel.GiverNpc(territory, npc)?.Position, height: target == Phase.Shop ? null : position.Y, useAethernet: false);
+    }
+
+    private void TickTravel()
+    {
+        if (GameState.CurrentJob != run.Job) { Stop(); return; }
+        travel.Tick();
+        Status = travel.Status;
+        if (!travel.Done) return;
+        if (travel.Current != Travel.State.Arrived) { Stop(travel.Failure); return; }
+        Enter(destination, destination switch
+        {
+            Phase.Accept => L($"Accepting \"{QuestName}\"…"),
+            Phase.Shop => L($"Exchanging collectables with {catalogue.QuinnanaName}…"),
+            _ => L($"Delivering the tool and components to {catalogue.Quests[stage.Quest].Giver}…"),
+        }, 10000);
+    }
+
+    private bool Contact()
+    {
+        if (actor != 0)
+        {
+            if (WithActor(actor)) return true;
+            Refuse("Talk");
+            return false;
+        }
+        if (RelicWindows.Unexpected() is { } open) { Refuse(open); return false; }
+        var target = QuestTravel.GiverNpc(territory, npc);
+        if (target == null || GameState.Occupied) return false;
+        if (QuestTravel.ActionAtGiver(target) == GiverAction.Dismount)
+        {
+            if (Allow("dismount") && QuestSteps.GetOff()) Fired("dismount");
+            return false;
+        }
+        if (!Allow("contact", 2)) return false;
+        // A guarded interaction can start a corrective walk before a click is sent.
+        approaching = target.GameObjectId;
+        if (Interact.TryStart(target) is not { } taken) return false;
+        Fired("contact");
+        if (taken)
+        {
+            actor = approaching;
+            Interact.StopApproach(approaching);
+            approaching = 0;
+        }
+        return false;
+    }
+
+    private void Talk()
+    {
+        if (!WithActor(actor)) { Refuse("Talk"); return; }
+        if (Allow("talk", 16) && Interact.SkipTalk()) Fired("talk");
+    }
+
+    private void Menu(string label, bool accepting = false)
+    {
+        if (QuestSteps.Menu() is not { } menu) return;
+        var index = MenuEntry(menu.Entries, label);
+        if (index >= 0 && run.Pending == null)
+        {
+            if (!Allow("menu")) return;
+            menu.Select(index);
+            Fired("menu");
+            return;
+        }
+        var pick = accepting ? classChoice?.Find(menu.Prompt, menu.Entries, JobNames.Of(run.Job)) ?? -1 : -1;
+        if (pick < 0 || GameState.CurrentJob != run.Job || QuestSteps.Accepted(stage.Quest))
+        {
+            Refuse(Interact.IsOpen("SelectString") ? "SelectString" : "SelectIconString");
+            return;
+        }
+        if (!Allow("classChoice")) return;
+        Record(run.Pending ?? RelicPending.Accept(stage), "classChoice");
+        menu.Select(pick);
+        Fired("classChoice");
+    }
+
+    private void Accept()
+    {
+        if (!Contact()) return;
+        if (Interact.IsOpen("SelectString") || Interact.IsOpen("SelectIconString")) { Menu(QuestName, accepting: true); return; }
+        if (Interact.IsOpen("JournalAccept"))
+        {
+            if (!QuestSteps.AcceptEnabled()) return;
+            if (!Named(QuestSteps.OfferTitle(), QuestName) || QuestSteps.Accepted(stage.Quest))
+            { Refuse("JournalAccept"); return; }
+            if (!Allow("accept")) return;
+            Record(run.Pending ?? RelicPending.Accept(stage), "accept");
+            if (QuestSteps.Accept()) Fired("accept");
+            else Stop();
+            return;
+        }
+        if (Interact.IsOpen("Talk")) Talk();
+    }
+
+    private void Exchange(RelicTrade? trade, RelicStock stock)
+    {
+        if (phase == Phase.CloseShop)
+        {
+            if (Interact.IsOpen(Shop)) return;
+            if (Interact.IsOpen("Talk")) { Talk(); return; }
+            if (Interact.IsOpen("SelectString") || Interact.IsOpen("SelectIconString"))
+            {
+                Refuse(Interact.IsOpen("SelectString") ? "SelectString" : "SelectIconString");
+                return;
+            }
+            if (!GameState.Occupied) Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
+            return;
+        }
+        if (!Contact()) return;
+        if (!Interact.IsOpen(Shop))
+        {
+            if (shop != 0) { Refuse(Shop); return; }
+            if (Interact.IsOpen("Talk")) Talk();
+            else Menu(catalogue.TradeName);
+            return;
+        }
+        if (shop == 0) shop = Interact.VisibleWindow(Shop);
+        if (shop == 0 || shop != Interact.VisibleWindow(Shop)) { Refuse(Shop); return; }
+        if (trade == null)
+        {
+            if (!Allow("close")) return;
+            Interact.Close(Shop);
+            Fired("close");
+            Enter(Phase.CloseShop, L("Leaving the exchange…"));
+            return;
+        }
+        if (phase == Phase.Shop)
+        {
+            if (Allow("tab") && SelectTab(shop, trade.Source.Tab))
+            {
+                selected = trade;
+                Fired("tab");
+                Enter(Phase.Row, L("Checking the collectable in the exchange…"));
+            }
+            return;
+        }
+        if (trade != selected) { Refuse(Shop); return; }
+        if (phase == Phase.Row)
+        {
+            if (Allow("row") && SelectRow(shop, trade.Source.Item))
+            {
+                Fired("row");
+                Enter(Phase.Trade, L("Checking the collectable in the exchange…"));
+            }
+            return;
+        }
+        if (Allow("trade") && Trade(shop, trade.Source,
+            () => Record(RelicPending.Conversion(stock, trade.Source.Item, trade.Component), "trade")))
+        {
+            Fired("trade");
+            Enter(Phase.Payment, L("Checking the collectable and the components received…"), 10000);
+        }
+    }
+
+    private void Deliver(RelicStock stock)
+    {
+        if (!stock.CanDeliver(run.Job, stage, spare)) { Stop(); return; }
+        if (!Contact()) return;
+        if (!Interact.IsOpen("Request"))
+        {
+            if (Interact.IsOpen("ContextIconMenu")) { Refuse("ContextIconMenu"); return; }
+            if (Interact.IsOpen("Talk")) Talk();
+            else Menu(QuestName);
+            return;
+        }
+        var action = handIn.Action;
+        if (!Allow(action)) return;
+        switch (handIn.Fill(stage, stock))
+        {
+            case OfferStep.Refuse: Refuse("Request"); break;
+            case OfferStep.Opened:
+            case OfferStep.Picked: Fired(action); break;
+            case OfferStep.Ready:
+                Record(RelicPending.Delivery(stage, stock), "handOver");
+                if (!ItemRequest.HandOver()) { Stop(); return; }
+                Fired("handOver");
+                Enter(Phase.Verify, L("Checking the old and new tools…"), 10000);
+                break;
+        }
+    }
+
+    private static readonly Lazy<IReadOnlyList<QuestionShape>> ExchangeQuestions = new(() => Questions.Addon(11194, 11195));
+    private static readonly Lazy<IReadOnlyList<QuestionShape>> TicketQuestions = new(() => Questions.Addon(Teleporter.TicketRow));
+
+    private unsafe void Verify(RelicStock stock, uint? accepted)
+    {
+        if (Interact.IsOpen("SelectYesno"))
+        {
+            var prompt = Questions.Prompt();
+            var catalog = core.Plans.Catalog;
+            // A generic exchange shape alone is insufficient. Require both named items and this live request.
+            if (catalog == null || !WithActor(actor) || accepted != run.Job || !stock.CanDeliver(run.Job, stage, spare)
+                || !handIn.StillStaged(stage, stock)
+                || !Matches(ExchangeQuestions.Value, prompt, catalog.ItemName(stage.Previous), catalog.ItemName(stage.Tool)))
+            { Refuse("SelectYesno"); return; }
+            var window = (AddonSelectYesno*)Interact.Ready("SelectYesno");
+            if (window == null || !Interact.ButtonReady(window->YesButton) || !Allow("yes")) return;
+            Record(run.Pending!, "yes");
+            if (Questions.Answer(ExchangeQuestions.Value) != QuestionAnswer.Answered) { Refuse("SelectYesno"); return; }
+            Fired("yes");
+            return;
+        }
+        if (Interact.IsOpen("Request")) return;
+        if (Interact.IsOpen("JournalResult"))
+        {
+            if (!WithActor(actor) || accepted != run.Job || !OwnReward(stage.Quest)) { Refuse("JournalResult"); return; }
+            if (!QuestSteps.CanComplete() || !Allow("complete")) return;
+            Record(run.Pending!, "complete");
+            if (!QuestSteps.PressComplete()) { Stop(); return; }
+            Fired("complete");
+            return;
+        }
+        if (Interact.IsOpen("Talk")) { Talk(); return; }
+        if (Confirm(stock, accepted)) Enter(Phase.Equip, L("Equipping your new tool…"), 10000);
+    }
+}

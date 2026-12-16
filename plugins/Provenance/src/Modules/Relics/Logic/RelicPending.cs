@@ -1,0 +1,77 @@
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Provenance.Modules.Relics.Logic;
+
+public enum RelicDecision { Accept, Convert, Deliver, UpdateGearset }
+internal enum Receipt { Wait, Pause, Confirmed }
+
+/// <summary>Saved *before* a click. Even an unchanged inventory on restart does not prove a click was lost.</summary>
+public sealed class RelicPending
+{
+    public RelicDecision Decision { get; set; }
+    public uint Outgoing { get; set; }
+    public uint Incoming { get; set; }
+    public int Before { get; set; }
+    public int BeforeIncoming { get; set; }
+    public Dictionary<int, int> Ratings { get; set; } = new();
+    public Dictionary<uint, int> Components { get; set; } = new();
+    public string Button { get; set; } = "";
+
+    // The absence of this quest was checked immediately before accepting.
+    internal static RelicPending Accept(RelicStage stage) => new() { Decision = RelicDecision.Accept, Incoming = stage.Quest };
+
+    internal static RelicPending Delivery(RelicStage stage, RelicStock stock) => new()
+    {
+        Decision = RelicDecision.Deliver, Outgoing = stage.Previous, Incoming = stage.Tool,
+        Before = stock.Count(stage.Previous) ?? -1, BeforeIncoming = stock.Count(stage.Tool) ?? -1,
+        Components = stage.Components.ToDictionary(c => c.Item, c => stock.BagCount(c.Item)),
+    };
+
+    internal static RelicPending Conversion(RelicStock stock, uint item, uint component) => new()
+    {
+        Decision = RelicDecision.Convert, Outgoing = item, Incoming = component,
+        Ratings = Counts(stock, item), BeforeIncoming = stock.BagCount(component),
+    };
+
+    private static Dictionary<int, int> Counts(RelicStock stock, uint item)
+        => stock.Slots.Where(s => s.Place == RelicPlace.Bag && s.Item == item && s.Rating.HasValue)
+            .GroupBy(s => s.Rating!.Value).ToDictionary(g => g.Key, g => g.Sum(s => s.Count));
+
+    internal Receipt Check(RelicStage stage, RelicStock stock, uint job, uint? acceptedAs,
+        bool resume = false, uint gearsetTool = 0)
+    {
+        if (acceptedAs != null && acceptedAs != job) return Receipt.Pause;
+        var confirmed = stock.Loaded && Decision switch
+        {
+            RelicDecision.Accept => Incoming == stage.Quest && acceptedAs == job,
+            RelicDecision.Convert => acceptedAs == job && Converted(stage, stock),
+            RelicDecision.Deliver => Outgoing == stage.Previous && Incoming == stage.Tool && Before == 1 && BeforeIncoming == 0
+                && stock.Count(Outgoing) == 0 && stock.Count(Incoming) == 1
+                && stage.Components.All(c => Components.TryGetValue(c.Item, out var before)
+                    && before >= c.Quantity && stock.BagCount(c.Item) == before - c.Quantity),
+            RelicDecision.UpdateGearset => gearsetTool == stage.Tool && Incoming == gearsetTool,
+            _ => false,
+        };
+        return confirmed ? Receipt.Confirmed : resume ? Receipt.Pause : Receipt.Wait;
+    }
+
+    private bool Converted(RelicStage stage, RelicStock stock)
+    {
+        var source = stage.Components.FirstOrDefault(c => c.Item == Incoming)?.Sources.FirstOrDefault(s => s.Item == Outgoing);
+        if (source == null) return false;
+        // The player can change the selected copy. Verify exactly one missing rating and its actual payment.
+        var after = Counts(stock, Outgoing);
+        if (after.Keys.Except(Ratings.Keys).Any()) return false;
+        var payment = 0;
+        foreach (var (rating, count) in Ratings)
+        {
+            var difference = count - after.GetValueOrDefault(rating);
+            if (difference == 0) continue;
+            if (difference != 1 || payment != 0) return false;
+            payment = source.Rating.Payout(rating);
+            if (payment <= 0) return false;
+        }
+        return payment > 0 && stock.BagCount(Incoming) == BeforeIncoming + payment;
+    }
+}

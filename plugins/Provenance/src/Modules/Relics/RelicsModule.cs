@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.Threading;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
@@ -6,39 +8,65 @@ using Provenance.Core.Logic.Run;
 using Provenance.Modules.Relics.Data;
 using Provenance.Modules.Relics.Game;
 using Provenance.Modules.Relics.Logic;
+using Provenance.Modules.Relics.Run;
 using Provenance.Modules.Relics.UI;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Relics;
 
-/// <summary>Read-only tool progress. The page never reads the journal or inventory itself.</summary>
-internal sealed class RelicsModule : IModule, IFrameObserver
+/// <summary>Journal reads, inventory reads and page requests all run on the framework thread.</summary>
+internal sealed class RelicsModule : IModule, IFrameObserver, IReservationOwner
 {
     private readonly CoreContext core;
     private readonly RelicObserver observer;
+    private Action? request;
 
     public RelicsModule(CoreContext core)
     {
         this.core = core;
+        Run = new RelicRun(core);
         observer = new RelicObserver(
-            () => Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0,
-            Read, error => DebugLog.Write("relics", $"Progress read stopped: {error.GetType().Name}: {error.Message}"));
-        Page = new RelicsPage(core, observer);
+            () => Run.Character, Read, error => DebugLog.Write("relics", $"Progress read stopped: {error.GetType().Name}"));
+        Page = new RelicsPage(core, observer, this);
     }
 
     public static CatalogPart GameData => CatalogPart.Optional(RelicCatalogue.Read,
         error => DebugLog.Write("relics", $"Catalogue unavailable: {error.GetType().Name}: {error.Message}"));
     public string Name => "Relics";
     public RelicsPage Page { get; }
-    public IActivity? Activity => null;
+    public RelicRun Run { get; }
+    public IActivity Activity => Run;
+    public IReservationOwner ReservationOwner => this;
+    string IReservationOwner.Key => RelicExchange.Owner;
+    string IReservationOwner.Name => L("Relics");
+    public bool StillNeeds(Core.Logic.Inventory.ItemReservation entry)
+    {
+        if (!core.Config.RelicRuns.TryGetValue(RelicRun.Who, out var saved) || !saved.StillNeeds(entry)) return false;
+        if (core.Plans.Catalog?.FindPart<RelicCatalogue>() is not { } data) return true;
+        return data.Lines.TryGetValue(saved.Job, out var line) && line.Stages.Any(s => s.Quest == saved.Quest
+            && s.Previous == saved.Previous && s.Tool == saved.Tool && s.Components.Any(c =>
+                entry.Collectable ? c.Sources.Any(source => source.Item == entry.ItemId) : c.Item == entry.ItemId));
+    }
     public IFrameObserver Observer => this;
 
-    public void Observe() => observer.Observe(core.Main.PageVisit(Page), Environment.TickCount64);
+    public void Request(Action action)
+    {
+        var who = Run.Character;
+        request = () => { if (who != 0 && who == Run.Character) action(); };
+    }
+
+    public void Observe()
+    {
+        Run.ObserveCharacter();
+        Interlocked.Exchange(ref request, null)?.Invoke();
+        observer.Observe(core.Main.PageVisit(Page), Environment.TickCount64);
+    }
 
     private RelicSnapshot? Read()
     {
         var ticked = core.Config.Relics.Classes;
         if (ticked.Count == 0 || core.Plans.Catalog?.FindPart<RelicCatalogue>() is not { } relics || Services.Objects.LocalPlayer == null)
             return null;
-        return RelicReader.Read(relics, ticked);
+        return Run.Progress(relics);
     }
 }

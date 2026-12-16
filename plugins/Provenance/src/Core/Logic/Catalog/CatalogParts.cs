@@ -11,10 +11,10 @@ internal sealed class CatalogParts
     public void Read(Type type, Func<object> read, Action<Exception>? onFailure = null)
     {
         try { parts[type] = read(); }
-        catch (Exception error) when (onFailure != null)
+        catch (Exception error) when (onFailure != null && error is not OutOfMemoryException)
         {
             try { onFailure(error); }
-            catch { /* Even a failed diagnostic must leave the required parts available. */ }
+            catch (Exception diagnostic) when (diagnostic is not OutOfMemoryException) { /* Keep the required parts available. */ }
         }
     }
 
