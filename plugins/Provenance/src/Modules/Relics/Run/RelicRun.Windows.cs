@@ -11,6 +11,7 @@ using Provenance.Core.Workers.Quests;
 using Provenance.Modules.Relics.Data;
 using Provenance.Modules.Relics.Game;
 using Provenance.Modules.Relics.Logic;
+using Phase = Provenance.Modules.Relics.Logic.RelicPhase;
 using static Provenance.Core.Logic.Text.Loc;
 using static Provenance.Modules.Relics.Game.RelicWindows;
 using static Provenance.Modules.Relics.Logic.RelicExchange;
@@ -40,6 +41,7 @@ internal sealed partial class RelicRun
         Phase.Row or Phase.Trade or Phase.Payment => RelicWindows.Unexpected(Shop),
         Phase.CloseShop => RelicWindows.Unexpected(Shop, "Talk", "SelectString", "SelectIconString"),
         Phase.Deliver => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "Request", "ContextIconMenu"),
+        Phase.Verify when guard.ResultComplete => RelicWindows.Unexpected("Talk", "Request", "JournalResult"),
         Phase.Verify => RelicWindows.Unexpected("Talk", "Request", "JournalResult", "SelectYesno"),
         _ => RelicWindows.Unexpected(),
     };
@@ -92,7 +94,7 @@ internal sealed partial class RelicRun
             Phase.Accept => L($"Accepting \"{QuestName}\"…"),
             Phase.Shop => L($"Exchanging collectables with {catalogue.QuinnanaName}…"),
             _ => L($"Delivering the tool and components to {catalogue.Quests[stage.Quest].Giver}…"),
-        }, 10000);
+        }, visit: true);
     }
 
     private bool Contact()
@@ -128,7 +130,8 @@ internal sealed partial class RelicRun
     private void Talk()
     {
         if (!WithActor(actor)) { Refuse("Talk"); return; }
-        if (Allow("talk", 16) && Interact.SkipTalk()) Fired("talk");
+        guard.Step(RelicStep.Talk, Environment.TickCount64);
+        if (Allow("talk") && Interact.SkipTalk()) Fired("talk");
     }
 
     private void Menu(string label, bool accepting = false)
@@ -137,6 +140,7 @@ internal sealed partial class RelicRun
         var index = MenuEntry(menu.Entries, label);
         if (index >= 0 && run.Pending == null)
         {
+            guard.Step(RelicStep.Menu, Environment.TickCount64);
             if (!Allow("menu")) return;
             menu.Select(index);
             Fired("menu");
@@ -148,6 +152,7 @@ internal sealed partial class RelicRun
             Refuse(Interact.IsOpen("SelectString") ? "SelectString" : "SelectIconString");
             return;
         }
+        guard.Step(RelicStep.ClassChoice, Environment.TickCount64);
         if (!Allow("classChoice")) return;
         Record(run.Pending ?? RelicPending.Accept(stage), "classChoice");
         menu.Select(pick);
@@ -160,12 +165,12 @@ internal sealed partial class RelicRun
         if (Interact.IsOpen("SelectString") || Interact.IsOpen("SelectIconString")) { Menu(QuestName, accepting: true); return; }
         if (Interact.IsOpen("JournalAccept"))
         {
+            guard.Step(RelicStep.Confirm, Environment.TickCount64);
             if (!QuestSteps.AcceptEnabled()) return;
             if (!Named(QuestSteps.OfferTitle(), QuestName) || QuestSteps.Accepted(stage.Quest))
             { Refuse("JournalAccept"); return; }
             if (!Allow("accept")) return;
-            Record(run.Pending ?? RelicPending.Accept(stage), "accept");
-            if (QuestSteps.Accept()) Fired("accept");
+            if (run.Press(run.Pending ?? RelicPending.Accept(stage), "accept", core.Config.Save, QuestSteps.Accept)) Fired("accept");
             else Stop();
             return;
         }
@@ -224,12 +229,12 @@ internal sealed partial class RelicRun
             }
             return;
         }
-        if (Allow("trade") && Trade(shop, trade.Source,
-            () => Record(RelicPending.Conversion(stock, trade.Source.Item, trade.Component), "trade")))
-        {
-            Fired("trade");
-            Enter(Phase.Payment, L("Checking the collectable and the components received…"), 10000);
-        }
+        if (!Allow("trade") || Trade(shop, trade, guard.CanPress("copy", Environment.TickCount64),
+            () => Record(RelicPending.Conversion(stock, trade.Source.Item, trade.Component), "trade")) is not { } offer) return;
+        if (offer.Low is { } unpaid) { AskQuality(unpaid); return; }
+        if (!offer.CanTrade) { Fired("copy"); return; }
+        Fired("trade");
+        Enter(Phase.Payment, L("Checking the collectable and the components received…"), 10000);
     }
 
     private void Deliver(RelicStock stock)
@@ -243,6 +248,7 @@ internal sealed partial class RelicRun
             else Menu(QuestName);
             return;
         }
+        guard.Step(RelicStep.Request, Environment.TickCount64);
         var action = handIn.Action;
         if (!Allow(action)) return;
         switch (handIn.Fill(stage, stock))
@@ -251,46 +257,51 @@ internal sealed partial class RelicRun
             case OfferStep.Opened:
             case OfferStep.Picked: Fired(action); break;
             case OfferStep.Ready:
-                Record(RelicPending.Delivery(stage, stock), "handOver");
-                if (!ItemRequest.HandOver()) { Stop(); return; }
+                if (!GearsetsSettled(Character)) return;
+                run.CaptureGearsets(stock);
+                if (!run.Unchanged(stock)) { Stop(L("The gearset changed. Check it before continuing.")); return; }
+                if (!run.Press(RelicPending.Delivery(stage, stock), "handOver", core.Config.Save, ItemRequest.HandOver))
+                { Stop(); return; }
                 Fired("handOver");
-                Enter(Phase.Verify, L("Checking the old and new tools…"), 10000);
+                Enter(Phase.Verify, L("Checking the old and new tools…"));
                 break;
         }
     }
 
-    private static readonly Lazy<IReadOnlyList<QuestionShape>> ExchangeQuestions = new(() => Questions.Addon(11194, 11195));
     private static readonly Lazy<IReadOnlyList<QuestionShape>> TicketQuestions = new(() => Questions.Addon(Teleporter.TicketRow));
 
     private unsafe void Verify(RelicStock stock, uint? accepted)
     {
         if (Interact.IsOpen("SelectYesno"))
         {
-            var prompt = Questions.Prompt();
-            var catalog = core.Plans.Catalog;
+            guard.Step(RelicStep.Confirm, Environment.TickCount64);
             // A generic exchange shape alone is insufficient. Require both named items and this live request.
-            if (catalog == null || !WithActor(actor) || accepted != run.Job || !stock.CanDeliver(run.Job, stage, spare)
-                || !handIn.StillStaged(stage, stock)
-                || !Matches(ExchangeQuestions.Value, prompt, catalog.ItemName(stage.Previous), catalog.ItemName(stage.Tool)))
+            if (!WithActor(actor) || accepted != run.Job || !stock.CanDeliver(run.Job, stage, spare)
+                || !run.Unchanged(stock) || !handIn.StillStaged(stage, stock)
+                || RelicChecks.Match(core.Plans.Catalog, stage, Questions.Prompt()) is not { } question)
             { Refuse("SelectYesno"); return; }
             var window = (AddonSelectYesno*)Interact.Ready("SelectYesno");
             if (window == null || !Interact.ButtonReady(window->YesButton) || !Allow("yes")) return;
-            Record(run.Pending!, "yes");
-            if (Questions.Answer(ExchangeQuestions.Value) != QuestionAnswer.Answered) { Refuse("SelectYesno"); return; }
+            // Repeat the exact, fully bound check inside Answer in case the prompt changed during the save.
+            if (!run.Press(run.Pending!, "yes", core.Config.Save,
+                () => Questions.Answer([question]) == QuestionAnswer.Answered)) { Refuse("SelectYesno"); return; }
             Fired("yes");
             return;
         }
         if (Interact.IsOpen("Request")) return;
         if (Interact.IsOpen("JournalResult"))
         {
-            if (!WithActor(actor) || accepted != run.Job || !OwnReward(stage.Quest)) { Refuse("JournalResult"); return; }
+            if (guard.ResultComplete) return;
+            guard.Step(RelicStep.Result, Environment.TickCount64);
+            if (!WithActor(actor) || accepted != run.Job || !OwnReward(stage.Quest) || !run.Unchanged(stock))
+            { Refuse("JournalResult"); return; }
             if (!QuestSteps.CanComplete() || !Allow("complete")) return;
-            Record(run.Pending!, "complete");
-            if (!QuestSteps.PressComplete()) { Stop(); return; }
-            Fired("complete");
+            if (!run.Press(run.Pending!, "complete", core.Config.Save, QuestSteps.PressComplete)) { Stop(); return; }
+            guard.Completed(Environment.TickCount64);
             return;
         }
         if (Interact.IsOpen("Talk")) { Talk(); return; }
+        guard.Step(RelicStep.ItemArrival, Environment.TickCount64);
         if (Confirm(stock, accepted)) Enter(Phase.Equip, L("Equipping your new tool…"), 10000);
     }
 }

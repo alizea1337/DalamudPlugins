@@ -36,12 +36,13 @@ internal sealed class RelicsModule : IModule, IFrameObserver, IReservationOwner
     public RelicsPage Page { get; }
     public RelicRun Run { get; }
     public IActivity Activity => Run;
+    public ISelfCheckPart SelfCheck { get; } = new RelicChecks();
     public IReservationOwner ReservationOwner => this;
     string IReservationOwner.Key => RelicExchange.Owner;
     string IReservationOwner.Name => L("Relics");
     public bool StillNeeds(Core.Logic.Inventory.ItemReservation entry)
     {
-        if (!core.Config.RelicRuns.TryGetValue(RelicRun.Who, out var saved) || !saved.StillNeeds(entry)) return false;
+        if (RelicRunState.ForReservation(core.Config.Reservations, core.Config.RelicRuns, entry) is not { } saved) return false;
         if (core.Plans.Catalog?.FindPart<RelicCatalogue>() is not { } data) return true;
         return data.Lines.TryGetValue(saved.Job, out var line) && line.Stages.Any(s => s.Quest == saved.Quest
             && s.Previous == saved.Previous && s.Tool == saved.Tool && s.Components.Any(c =>

@@ -39,7 +39,7 @@ public sealed class RelicPending
             .GroupBy(s => s.Rating!.Value).ToDictionary(g => g.Key, g => g.Sum(s => s.Count));
 
     internal Receipt Check(RelicStage stage, RelicStock stock, uint job, uint? acceptedAs,
-        bool resume = false, uint gearsetTool = 0)
+        bool resume = false, bool gearsetsSaved = false)
     {
         if (acceptedAs != null && acceptedAs != job) return Receipt.Pause;
         var confirmed = stock.Loaded && Decision switch
@@ -50,7 +50,7 @@ public sealed class RelicPending
                 && stock.Count(Outgoing) == 0 && stock.Count(Incoming) == 1
                 && stage.Components.All(c => Components.TryGetValue(c.Item, out var before)
                     && before >= c.Quantity && stock.BagCount(c.Item) == before - c.Quantity),
-            RelicDecision.UpdateGearset => gearsetTool == stage.Tool && Incoming == gearsetTool,
+            RelicDecision.UpdateGearset => gearsetsSaved && Incoming == stage.Tool,
             _ => false,
         };
         return confirmed ? Receipt.Confirmed : resume ? Receipt.Pause : Receipt.Wait;

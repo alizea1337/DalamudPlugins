@@ -8,6 +8,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
+using FFXIVClientStructs.FFXIV.Component.GUI;
 using Quest = Lumina.Excel.Sheets.Quest;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
@@ -108,11 +109,36 @@ internal static unsafe class RelicWindows
         return RelicExchange.CanUpdate(state.Gearset, GameState.CurrentGearset, state.GearsetTool, state.Tool, saved, worn);
     }
 
-    public static bool UpdateSet(int index, uint job)
+    public static bool GearsetsSettled(ulong character)
     {
         var sets = RaptureGearsetModule.Instance();
-        if (Scene.Busy || sets == null || GameState.CurrentGearset != index || GameState.GearsetJob(index) != job) return false;
-        sets->UpdateGearset(index);
+        return sets != null && character != 0 && sets->CharacterContentId == character
+            && !sets->GetHasChanges() && !sets->GetIsSavePending();
+    }
+
+    // UpdateGearset copies the whole outfit. Only replace the main hand, even in inactive sets.
+    // https://github.com/aers/FFXIVClientStructs/blob/main/FFXIVClientStructs/FFXIV/Client/UI/Misc/UserFileManager.cs#L48-L58
+    public static bool UpdateSets(RelicRunState run, ulong character)
+    {
+        var sets = RaptureGearsetModule.Instance();
+        if (Scene.Busy || sets == null || !GearsetsSettled(character) || !run.Delivered || run.GearsetHands is not { Count: > 0 }
+            || GameState.CurrentJob != run.Job) return false;
+        var inventory = InventoryManager.Instance();
+        var gear = inventory == null ? null : inventory->GetInventoryContainer(InventoryType.EquippedItems);
+        var hand = gear != null && gear->IsLoaded && gear->Items != null && gear->Size > 0 ? gear->GetInventorySlot(0) : null;
+        if (hand == null || hand->IsSymbolic || hand->ItemId != run.Tool || hand->IsHighQuality()
+            || hand->IsCollectable() || RelicReader.Protected(hand)) return false;
+        foreach (var (index, expected) in run.GearsetHands)
+            if (expected == 0 || GearsetTool(index, run.Job) != expected) return false;
+        // A newly delivered, unmodified tool has no glamour, stains or materia to carry over.
+        foreach (var index in run.GearsetHands.Keys)
+        {
+            ref var set = ref sets->Entries[index];
+            set.Items[0] = new() { ItemId = run.Tool };
+            set.Flags &= ~RaptureGearsetModule.GearsetFlag.MainHandMissing;
+        }
+        sets->HasChanges = true;
+        sets->SaveFile(true);
         return true;
     }
 
@@ -136,17 +162,32 @@ internal static unsafe class RelicWindows
         return true;
     }
 
-    public static bool Trade(ushort shop, RelicCollectable source, Action record)
+    public static RelicOffer? Trade(ushort shop, RelicTrade trade, bool canSelect, Action record)
     {
         var window = Interact.Ready(Shop);
-        if (window == null || window->Id != shop || Scene.Busy) return false;
+        if (window == null || window->Id != shop || Scene.Busy) return null;
         var tree = Appraiser.ItemTree(window);
-        if (tree == null || !AppraisalSelection.CanTrade(source.Item, Appraiser.RowOf(tree, source.Item),
-            tree->SelectedItemIndex, Appraiser.OfferedItems(window, source.Rating.Low))) return false;
+        var item = trade.Source.Item;
+        var offered = Appraiser.OfferedItems(window, out var ratings);
+        if (tree == null || !AppraisalSelection.CanTrade(item, Appraiser.RowOf(tree, item),
+            tree->SelectedItemIndex, offered)) return null;
+        // CollectablesShop layout: 28 is the item tree, 31 the list of offered copies, 51 the trade button.
+        var list = window->GetComponentListById(31);
+        if (list == null || list->ListLength != offered.Count || list->IsUpdatePending || Scene.Busy) return null;
+        Span<bool> disabled = stackalloc bool[ratings.Length];
+        for (var i = 0; i < ratings.Length; ++i) disabled[i] = list->GetItemDisabledState(i);
+        var offer = trade.Choose(ratings, list->SelectedItemIndex, disabled);
+        if (offer.Low != null) return offer;
+        if (!offer.CanTrade)
+        {
+            if (!canSelect || offer.Index < 0) return null;
+            list->DispatchItemEvent(offer.Index, AtkEventType.ListItemClick);
+            return offer;
+        }
         var button = new AddonMaster.CollectablesShop(window).TradeButton;
-        if (!Interact.ButtonReady(button)) return false;
+        if (!Interact.ButtonReady(button)) return null;
         record();
         button->ClickAddonButton(window);
-        return true;
+        return offer;
     }
 }

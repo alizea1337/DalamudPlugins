@@ -152,6 +152,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 if (!Settings.AllowExchange || status.Next == null) continue;
                 var problem = status.ClassProblem ?? status.Plan?.Problem;
                 if (problem != null) Line(FontAwesomeIcon.Lock, Palette.Warn, problem);
+                else Ui.Wrapped(RelicExchange.GearsetNotice(SettingRows.JobName(job)), Palette.Text);
                 if (status.Plan?.Low is { } low)
                     Line(FontAwesomeIcon.QuestionCircle, Palette.Warn, L($"{catalog.ItemName(low.Item)} has a collectability of {low.Rating}. The best reward needs {low.Wanted}."));
                 var why = module.Run.State != null ? L("Finish or forget the saved run first.")
@@ -221,7 +222,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         var eased = 1 - MathF.Pow(1 - t, 3);
         ImGui.PushStyleVar(ImGuiStyleVar.Alpha, MathF.Max(0.01f, eased));
         var size = new Vector2(MathF.Min(pageSize.X - 28 * s, 560 * s),
-            MathF.Min(pageSize.Y - 24 * s, (low == null ? 240 : 460) * s));
+            MathF.Min(pageSize.Y - 24 * s, (low == null ? 300 : 460) * s));
         var origin = pageMin + (pageSize - size) / 2;
         if (!Ui.ReduceMotion) origin.Y += (1 - eased) * 8 * s;
         ImGui.SetCursorScreenPos(windowPos);
@@ -246,6 +247,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         {
             using (Ui.F.Strong.Push()) Ui.Text(SettingRows.JobName(ask.Job));
             Ui.Wrapped(ask.Text, Palette.Text);
+            Ui.Wrapped(RelicExchange.GearsetNotice(SettingRows.JobName(ask.Job)), Palette.Text);
             if (Ui.Button(L("Cancel"), Ui.Kind.Ghost) || ImGui.IsKeyPressed(ImGuiKey.Escape)) consent = null;
             else if (Ui.Button(L("Exchange tools"), Ui.Kind.Primary))
             {
@@ -275,7 +277,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         {
             Ui.Wrapped(L("This item pays nothing. It stays in your bags."), Palette.Text);
             Ui.Wrapped(left == 0 ? L("Recommended — stop. You’ve used your retries.")
-                : L("Recommended — retry. Your other items can cover this stage."), Palette.Text);
+                : L("Recommended — retry to check for another copy that pays."), Palette.Text);
         }
         Ui.Wrapped(L("Retry checks your bags again. Provenance won’t make or discard anything."));
         if (left == null)

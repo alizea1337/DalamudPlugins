@@ -14,6 +14,7 @@ public sealed class RelicRunState
     public uint Tool { get; set; }
     public int Gearset { get; set; } = -1;
     public uint GearsetTool { get; set; }
+    public Dictionary<int, uint>? GearsetHands { get; set; }
     public RelicPending? Pending { get; set; }
     public bool Delivered { get; set; }
     public int Converted { get; set; }
@@ -22,6 +23,47 @@ public sealed class RelicRunState
     public Dictionary<uint, List<int>> AcceptedRatings { get; set; } = new();
     public Dictionary<uint, List<int>> KeptRatings { get; set; } = new();
     public int? RetriesLeft { get; set; }
+
+    // Keep the before-state across the delivery receipt, which clears Pending.
+    internal void CaptureGearsets(RelicStock stock)
+    {
+        GearsetHands = stock.GearsetsToUpdate(Job, Previous).ToDictionary(index => index, _ => Previous);
+        if (Gearset >= 0) GearsetHands[Gearset] = GearsetTool;
+    }
+
+    internal bool Unchanged(RelicStock stock) => GearsetHands != null && (Gearset < 0 || GearsetHands.ContainsKey(Gearset))
+        && !stock.OtherClass(Job, Previous)
+        && stock.GearsetsToUpdate(Job, Previous).All(GearsetHands.ContainsKey)
+        && GearsetHands.All(pair => (pair.Value == Previous || pair.Key == Gearset && pair.Value == GearsetTool && pair.Value != 0)
+            && stock.Gearsets.Any(set => set.Index == pair.Key && set.Job == Job && set.Tool == pair.Value));
+
+    internal bool Updated(RelicStock stock) => GearsetHands != null && (Gearset < 0 || GearsetHands.ContainsKey(Gearset))
+        && !stock.Gearsets.Any(set => set.Tool == Previous)
+        && GearsetHands.Keys.All(index => stock.Gearsets.Contains(new RelicGearset(index, Job, Tool)));
+
+    // False means no input was sent. A throw leaves the decision pending, as does an earlier fired button.
+    internal bool Press(RelicPending decision, string button, Action save, Func<bool> press)
+    {
+        var prior = Pending;
+        var priorButton = decision.Button;
+        Pending = decision;
+        decision.Button = button;
+        save();
+        if (press()) return true;
+        decision.Button = priorButton;
+        Pending = prior;
+        return false;
+    }
+
+    // The character key belongs to the reservation list. Identical item ids can occur on different characters.
+    internal static RelicRunState? ForReservation(IReadOnlyDictionary<ulong, List<ItemReservation>> books,
+        IReadOnlyDictionary<ulong, RelicRunState> runs, ItemReservation entry)
+    {
+        foreach (var (character, list) in books)
+            if (list.Contains(entry))
+                return runs.TryGetValue(character, out var saved) && saved.StillNeeds(entry) ? saved : null;
+        return null;
+    }
 
     internal bool StillNeeds(ItemReservation entry) => !Delivered && Items.Any(item => item.Matches(entry));
     internal bool Approved(RelicQuality low) => low.CanAccept && AcceptedRatings.TryGetValue(low.Item, out var ratings)

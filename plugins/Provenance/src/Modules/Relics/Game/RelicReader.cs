@@ -42,8 +42,20 @@ internal static unsafe class RelicReader
         var balances = new Dictionary<uint, int>();
         var inventory = InventoryManager.Instance();
         var slots = new List<RelicSlot>();
-        var loaded = inventory != null && ReadStock(inventory, slots, held, collectables);
-        stock = new(loaded, slots, reservations);
+        var sets = RaptureGearsetModule.Instance();
+        var gearsets = new List<RelicGearset>();
+        if (sets != null)
+            for (var i = 0; i < sets->Entries.Length; ++i)
+            {
+                ref var set = ref sets->Entries[i];
+                if ((set.Flags & RaptureGearsetModule.GearsetFlag.Exists) != 0)
+                    gearsets.Add(new(i, set.ClassJob, set.Items[0].ItemId,
+                        (set.Flags & RaptureGearsetModule.GearsetFlag.MainHandMissing) != 0
+                        || (set.Items[0].Flags & RaptureGearsetModule.GearsetItemFlag.ItemMissing) != 0));
+            }
+        var loaded = inventory != null && sets != null && sets->CharacterContentId == Services.PlayerState.ContentId
+            && ReadStock(inventory, sets, slots, held, collectables);
+        stock = new(loaded, slots, reservations) { Gearsets = gearsets };
         if (loaded && Loaded(inventory->GetInventoryContainer(InventoryType.Currency)))
             foreach (var currency in catalogue.Lines.Values.Select(l => l.Base.Currency).Distinct())
                 balances[currency] = GameState.CurrencyCount(currency);
@@ -69,14 +81,10 @@ internal static unsafe class RelicReader
     private static bool Loaded(InventoryContainer* container)
         => container != null && container->IsLoaded && container->Items != null && container->Size > 0;
 
-    internal static bool Protected(InventoryItem* slot)
-    {
-        var sets = RaptureGearsetModule.Instance();
-        return sets == null || slot->GlamourId != 0 || slot->Materia.ContainsAnyExcept((ushort)0)
-            || slot->Stains.ContainsAnyExcept((byte)0) || sets->IsItemRegisteredToGearset(slot);
-    }
+    internal static bool Protected(InventoryItem* slot) => slot->GlamourId != 0 || slot->Materia.ContainsAnyExcept((ushort)0)
+        || slot->Stains.ContainsAnyExcept((byte)0);
 
-    private static bool ReadStock(InventoryManager* inventory, List<RelicSlot> slots,
+    private static bool ReadStock(InventoryManager* inventory, RaptureGearsetModule* sets, List<RelicSlot> slots,
         Dictionary<uint, int> held, List<RatedItem> collectables)
     {
         var items = Services.Data.GetExcelSheet<Item>();
@@ -105,7 +113,8 @@ internal static unsafe class RelicReader
                 var usable = job != 0 && slot->Condition > 0 && row!.Value.LevelEquip <= GameState.JobLevel(job);
                 int? rating = slot->IsCollectable() ? slot->GetCollectability() : null;
                 var hq = slot->IsHighQuality();
-                slots.Add(new(item, count, place, (int)type, i, job, usable, Protected(slot), hq, rating));
+                slots.Add(new(item, count, place, (int)type, i, job, usable, Protected(slot), hq, rating,
+                    sets->IsItemRegisteredToGearset(slot)));
                 if (rating != null && place == RelicPlace.Bag) collectables.Add(new(item, rating.Value, count));
                 else if (rating == null && !hq) held[item] = held.GetValueOrDefault(item) + count;
             }

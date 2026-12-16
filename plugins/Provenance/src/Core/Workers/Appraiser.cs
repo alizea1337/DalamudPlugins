@@ -307,7 +307,7 @@ internal sealed unsafe class Appraiser
             default:
                 var selectedTree = ItemTree(window);
                 var currentRow = RowOf(selectedTree, item);
-                if (selectedTree == null || !AppraisalSelection.CanTrade(item, currentRow, selectedTree->SelectedItemIndex, OfferedItems(window)))
+                if (selectedTree == null || !AppraisalSelection.CanTrade(item, currentRow, selectedTree->SelectedItemIndex, OfferedItems(window, out _)))
                 {
                     Status = L($"Waiting for the appraiser to show {name}.");
                     if (DateTime.UtcNow >= selectionBy)
@@ -363,8 +363,9 @@ internal sealed unsafe class Appraiser
     }
 
     /// <summary>The selected item's turn-in list. Read every offered bag slot afresh because the player can choose any copy.</summary>
-    internal static IReadOnlyList<uint> OfferedItems(AtkUnitBase* window, int minimum = 0)
+    internal static IReadOnlyList<uint> OfferedItems(AtkUnitBase* window, out int[] ratings)
     {
+        ratings = [];
         // CollectablesShop publishes 5,146 values. Its detail refresh supplies the count, then up to 100 ratings, bags and slots.
         const int valueCount = 5146, countAt = 4843, bagsAt = 4946, slotsAt = 5046;
         var values = window->AtkValues;
@@ -374,6 +375,7 @@ internal sealed unsafe class Appraiser
         var inventory = InventoryManager.Instance();
         if (inventory == null) return [];
         var offered = new uint[count];
+        var valuesBySlot = new int[count];
         for (var i = 0; i < count; i++)
         {
             if (values[bagsAt + i].Type != AtkValueType.UInt || values[slotsAt + i].Type != AtkValueType.UInt) return [];
@@ -383,10 +385,12 @@ internal sealed unsafe class Appraiser
             var bag = inventory->GetInventoryContainer((InventoryType)bagId);
             if (bag == null || !bag->IsLoaded || slotId >= bag->Size) return [];
             var slot = bag->GetInventorySlot((int)slotId);
-            if (slot == null || !slot->IsCollectable() || slot->GetQuantity() == 0) return [];
-            if (minimum > 0 && slot->GetCollectability() < minimum) return [];
+            if (slot == null || slot->IsSymbolic || (uint)slot->Container != bagId || slot->Slot != slotId
+                || !slot->IsCollectable() || slot->GetQuantity() == 0) return [];
+            valuesBySlot[i] = slot->GetCollectability();
             offered[i] = slot->GetBaseItemId();
         }
+        ratings = valuesBySlot;
         return offered;
     }
 

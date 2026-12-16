@@ -8,19 +8,14 @@ using Provenance.Core.Logic.Run;
 using Provenance.Modules.Relics.Data;
 using Provenance.Modules.Relics.Game;
 using Provenance.Modules.Relics.Logic;
+using Phase = Provenance.Modules.Relics.Logic.RelicPhase;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Relics.Run;
 
-/// <summary>One consent, one character, one stage. Only a verified receipt clears a pending decision.</summary>
+/// <summary>One consent, one character, one stage. A fired decision stays pending until verified.</summary>
 internal sealed partial class RelicRun(CoreContext core) : IActivity
 {
-    private enum Phase
-    {
-        Check, ChangeClass, Travel, Accept, LeaveQuest, Shop, Row, Trade, Payment, CloseShop,
-        WearSpare, Deliver, Verify, Equip, UpdateSet, Quality,
-    }
-
     private readonly Travel travel = new() { RoofAware = true };
     private readonly RelicGuard guard = new();
     private Phase phase;
@@ -137,12 +132,16 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         Status = L($"Stage {stage.Number} complete. Your new tool is equipped.");
     }
 
-    private void Enter(Phase step, string status, int milliseconds = 5000)
+    private void Enter(Phase step, string status, int milliseconds = 5000, bool visit = false)
     {
         phase = step;
         Status = status;
         nextRead = 0;
-        guard.Enter(Environment.TickCount64, milliseconds);
+        var now = Environment.TickCount64;
+        if (visit) guard.BeginVisit(now);
+        else if (step == Phase.Verify) guard.Step(RelicStep.Confirm, now);
+        else if (step == Phase.LeaveQuest) guard.Step(RelicStep.Result, now);
+        else guard.Enter(now, milliseconds);
     }
 
     private void Refuse(string addon)
@@ -183,7 +182,12 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     {
         if (!core.Config.Relics.AllowExchange || Who != Character || State != run) { Stop(); return; }
         var now = Environment.TickCount64;
-        if (guard.Expired(now))
+        if (Paused)
+        {
+            if (guard.Timeout(now, choosing: true) is { } choiceTimeout) Stop(choiceTimeout);
+            return;
+        }
+        if (guard.Timeout(now, choosing: false) is { } timeout)
         {
             // A final passive read handles a late receipt even if no frame landed just before the deadline.
             if (run.Pending != null && !QuestSteps.Loading && Services.Objects.LocalPlayer != null
@@ -193,10 +197,10 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
                 Enter(run.Delivered ? Phase.Equip : Phase.Check, L("Checking your journal, tools and bags…"), 10000);
                 return;
             }
-            Stop(L("The game didn’t confirm the last step. Check your journal and bags."));
+            Stop(timeout);
             return;
         }
-        if (Paused || guard.Waiting(now) || QuestSteps.Loading || Services.Objects.LocalPlayer == null) return;
+        if (guard.Waiting(now) || QuestSteps.Loading || Services.Objects.LocalPlayer == null) return;
         if (GameState.InDuty || QuestSteps.InCombat) { Stop(L("Leave the duty or finish combat before continuing.")); return; }
         if (Unexpected() is { } other) { Refuse(other); return; }
         if (Scene.Busy || now < nextRead) return;
@@ -213,6 +217,9 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         if (resume)
         {
             resume = false;
+            // Runs saved before gearset lists were introduced only tracked the set used to switch class.
+            if (run.GearsetHands == null && (run.Delivered || run.Pending?.Decision == RelicDecision.Deliver))
+                run.CaptureGearsets(stock);
             if (run.Pending != null && !Confirm(stock, accepted, restarting: true)) return;
             if (run.Delivered) Enter(Phase.Equip, L("Equipping your new tool…"), 10000);
         }
@@ -243,19 +250,18 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         }
 
         var status = snapshot.Classes[run.Job];
+        if (status.ClassProblem == null && status.Next?.Stage == stage && status.Plan?.Unpaid is { } unpaid)
+        {
+            AskQuality(unpaid);
+            return;
+        }
         if (!status.CanStart || status.Next?.Stage != stage || status.Plan is not { } plan)
         {
             Stop(status.ClassProblem ?? status.Plan?.Problem ?? L("Your class, tools or stock changed. Check the next upgrade again."));
             return;
         }
         if (!Reserve(plan)) { Stop(L("The components couldn’t be reserved. Check your bags.")); return; }
-        if (plan.Low != null)
-        {
-            if (run.Pending != null) { Stop(); return; }
-            Quality = plan.Low;
-            Enter(Phase.Quality, L("Choose what to do with the lower collectability on the Relics page."), 300000);
-            return;
-        }
+        if (plan.Low != null) { AskQuality(plan.Low); return; }
         if (phase is not (Phase.Check or Phase.ChangeClass or Phase.Accept) && accepted == null)
         {
             Stop(L("The stage quest is missing. Check your journal before continuing."));
@@ -342,19 +348,28 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         return true;
     }
 
+    private void AskQuality(RelicQuality low)
+    {
+        if (run.Pending != null) { Stop(); return; }
+        Quality = low;
+        Enter(Phase.Quality, L("Choose what to do with the lower collectability on the Relics page."), 300000);
+    }
+
     public void Decide(RelicQuality low, bool accept, int budget)
     {
-        if (!Paused || Quality != low || Who != Character) return;
+        if (!Paused || Quality != low || Who != Character || guard.Expired(Environment.TickCount64)) return;
         if (accept ? !run.Accept(low) : !run.Retry(budget, low)) return;
         Quality = null;
         core.Config.Save();
-        Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
+        Enter(RelicGuard.AfterChoice(Interact.IsOpen(RelicWindows.Shop)), L("Checking your journal, tools and bags…"), 10000);
     }
 
     private bool Confirm(RelicStock stock, uint? accepted, bool restarting = false)
     {
         var pending = run.Pending!;
-        var result = pending.Check(stage, stock, run.Job, accepted, restarting, RelicWindows.GearsetTool(run.Gearset, run.Job));
+        var saved = pending.Decision == RelicDecision.UpdateGearset && run.GearsetHands is { Count: > 0 }
+            && RelicWindows.GearsetsSettled(Character) && run.Updated(stock);
+        var result = pending.Check(stage, stock, run.Job, accepted, restarting, saved);
         if (result == Receipt.Pause) Stop(L("The last action is unconfirmed. Check your journal and bags. Provenance won’t repeat it."));
         if (result != Receipt.Confirmed) return false;
         if (pending.Decision == RelicDecision.Convert) run.Converted++;
@@ -395,15 +410,17 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             if (Allow("equip") && GameState.Equip(stage.Tool)) Fired("equip");
             return;
         }
-        if (run.Gearset < 0 || savedTool == stage.Tool) { Done(); return; }
-        if (!RelicWindows.CanUpdateSet(run))
+        if (!RelicWindows.GearsetsSettled(Character)) return;
+        if (run.Updated(stock)) { Done(); return; }
+        if (incoming.Protected || incoming.Hq || incoming.Rating != null || !run.Unchanged(stock)
+            || run.Gearset >= 0 && run.GearsetTool != stage.Previous && !RelicWindows.CanUpdateSet(run))
         {
             Stop(L("The gearset changed. Check it before continuing."));
             return;
         }
         if (!Allow("update")) return;
-        Record(new() { Decision = RelicDecision.UpdateGearset, Outgoing = run.GearsetTool, Incoming = stage.Tool }, "update");
-        if (!RelicWindows.UpdateSet(run.Gearset, run.Job)) { Stop(); return; }
+        var pending = new RelicPending { Decision = RelicDecision.UpdateGearset, Outgoing = stage.Previous, Incoming = stage.Tool };
+        if (!run.Press(pending, "update", core.Config.Save, () => RelicWindows.UpdateSets(run, Character))) { Stop(); return; }
         Fired("update");
         Enter(Phase.UpdateSet, L("Checking the updated gearset…"), 10000);
     }
