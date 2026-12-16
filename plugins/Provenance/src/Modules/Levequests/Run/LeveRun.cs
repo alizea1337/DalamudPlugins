@@ -456,8 +456,9 @@ internal sealed unsafe class LeveRun : IActivity
         if (check.CanStart)
         {
             if (!ReserveRemaining(state)) return;
-            if (forAccept) ToSwitchJob();
-            else ToRecipient();
+            // Production may have changed class (an ingredient of another class): back to the leve's class either way.
+            switchThenCounter = forAccept;
+            ToSwitchJob();
             return;
         }
         if (ProductionProblem(entry.Info, sets, check) is { } why) { Stop(why, true); return; }
@@ -536,7 +537,7 @@ internal sealed unsafe class LeveRun : IActivity
     private void ToSwitchJob()
     {
         var job = entry!.Info.Job;
-        if (GameState.CurrentJob == job) { ToCounter(); return; }
+        if (GameState.CurrentJob == job) { AfterSwitch(); return; }
         if (GameState.BestGearset(job) < 0) { Stop(MakeGearset(job), true); return; }
         Enter(Phase.SwitchJob, WindowLimit, L($"Changing to {JobNames.Of(job)}"));
     }
@@ -544,7 +545,7 @@ internal sealed unsafe class LeveRun : IActivity
     private void TickSwitchJob()
     {
         var job = entry!.Info.Job;
-        if (GameState.CurrentJob == job) { Note($"class {job} on"); ToCounter(); return; }
+        if (GameState.CurrentJob == job) { Note($"class {job} on"); AfterSwitch(); return; }
         if (GameState.Occupied || GameState.InCraftingStance) return;
         var set = GameState.BestGearset(job);
         if (set < 0) { Stop(MakeGearset(job), true); return; }
@@ -552,6 +553,15 @@ internal sealed unsafe class LeveRun : IActivity
         if (!May("gearset")) return;
         if (GameState.EquipGearset(set)) Fired("gearset");
         Wait(0.5);
+    }
+
+    /// <summary>After the class change: to the counter to accept, or to the recipient to hand in.</summary>
+    private bool switchThenCounter = true;
+
+    private void AfterSwitch()
+    {
+        if (switchThenCounter) ToCounter();
+        else ToRecipient();
     }
 
     private void ToCounter()
