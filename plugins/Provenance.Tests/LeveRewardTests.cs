@@ -1,3 +1,4 @@
+using System;
 using Provenance.Modules.Levequests.Logic;
 using Xunit;
 
@@ -46,4 +47,66 @@ public sealed class LeveRewardTests
     [Fact]
     public void A_receipt_that_doesnt_come_is_left_to_the_player()
         => Assert.Equal(RewardMove.Player, LeveReward.Decide(OurWindow, Leve, 0, canComplete: true, pressed: true, receiptLate: true));
+}
+
+public sealed class RewardSettleTests
+{
+    private static readonly DateTime T0 = new(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void The_first_frame_is_not_settled_yet()
+        => Assert.Equal(SettleState.Waiting, new RewardSettle().Observe(["Leve", "Gil"], T0));
+
+    [Fact]
+    public void The_same_texts_on_the_next_frame_are_settled()
+    {
+        var settle = new RewardSettle();
+        settle.Observe(["Leve", "Gil"], T0);
+        Assert.Equal(SettleState.Settled, settle.Observe(["Gil", "Leve"], T0.AddMilliseconds(16)));
+    }
+
+    [Fact]
+    public void Empty_texts_never_settle()
+    {
+        var settle = new RewardSettle();
+        settle.Observe([], T0);
+        Assert.Equal(SettleState.Waiting, settle.Observe([], T0.AddMilliseconds(16)));
+    }
+
+    [Fact]
+    public void Texts_that_change_start_the_count_again()
+    {
+        var settle = new RewardSettle();
+        settle.Observe(["Leve"], T0);
+        Assert.Equal(SettleState.Waiting, settle.Observe(["Leve", "Gil"], T0.AddMilliseconds(16)));
+        Assert.Equal(SettleState.Settled, settle.Observe(["Leve", "Gil"], T0.AddMilliseconds(32)));
+    }
+
+    [Fact]
+    public void Texts_that_never_settle_time_out_after_two_seconds()
+    {
+        var settle = new RewardSettle();
+        settle.Observe(["A"], T0);
+        settle.Observe(["B"], T0.AddSeconds(1));
+        Assert.Equal(SettleState.TimedOut, settle.Observe(["C"], T0.AddSeconds(2)));
+    }
+
+    [Fact]
+    public void Once_settled_it_stays_settled()
+    {
+        var settle = new RewardSettle();
+        settle.Observe(["Leve"], T0);
+        settle.Observe(["Leve"], T0.AddMilliseconds(16));
+        Assert.Equal(SettleState.Settled, settle.Observe(["Other"], T0.AddSeconds(5)));
+    }
+
+    [Fact]
+    public void A_reset_starts_over()
+    {
+        var settle = new RewardSettle();
+        settle.Observe(["Leve"], T0);
+        settle.Observe(["Leve"], T0.AddMilliseconds(16));
+        settle.Reset();
+        Assert.Equal(SettleState.Waiting, settle.Observe(["Leve"], T0.AddSeconds(5)));
+    }
 }

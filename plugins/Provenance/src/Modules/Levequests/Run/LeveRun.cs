@@ -32,10 +32,12 @@ internal sealed unsafe class LeveRun : IActivity
 {
     public const string Owner = "levequests";
 
-    private enum Phase { Idle, Reconcile, NextLeve, Produce, SwitchJob, ToCounter, TalkCounter, Window, Confirm, Leave, ToRecipient, TalkRecipient, Fill, Handed, AfterSet }
+    private enum Phase { Idle, Reconcile, NextLeve, Produce, SwitchJob, ToCounter, TalkCounter, Window, Confirm, Leave, ToRecipient, TalkRecipient, Fill, Handed, AfterSet, Reward }
 
     private static readonly TimeSpan WindowLimit = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ReceiptLimit = TimeSpan.FromSeconds(10);
+    /// <summary>The reward step as a whole: the window settling (<see cref="RewardSettle.Limit"/>), one press, its receipt.</summary>
+    private static readonly TimeSpan RewardLimit = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan TalkLimit = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan TravelLimit = TimeSpan.FromMinutes(6);
     /// <summary>Production as a whole: each of its steps keeps its own, shorter bound (<see cref="LevePreparation"/>).</summary>
@@ -69,6 +71,7 @@ internal sealed unsafe class LeveRun : IActivity
     private bool talkedToRecipient;
     /// <summary>When the reward window's Complete was pressed in this phase (null: not yet).</summary>
     private DateTime? rewardPressed;
+    private readonly RewardSettle rewardSettle = new();
     private bool answered;
     /// <summary>Per slot of the set being filled: the window asked for high quality.</summary>
     private List<bool> askedHq = new();
@@ -398,6 +401,7 @@ internal sealed unsafe class LeveRun : IActivity
             case Phase.Fill: TickFill(); break;
             case Phase.Handed: TickHanded(now); break;
             case Phase.AfterSet: TickAfterSet(); break;
+            case Phase.Reward: TickReward(); break;
         }
     }
 
@@ -407,6 +411,7 @@ internal sealed unsafe class LeveRun : IActivity
         phase = next;
         guard.Enter(DateTime.UtcNow, limit);
         rewardPressed = null;
+        rewardSettle.Reset();
         Status = status;
         Note($"phase {next}: {limit.TotalSeconds:0} s");
     }
@@ -452,7 +457,7 @@ internal sealed unsafe class LeveRun : IActivity
             Phase.TalkRecipient => L("The recipient's hand-over window didn't open."),
             Phase.Fill => L("The hand-over window couldn't be filled in time."),
             Phase.Handed => L("The bags didn't show the set handed in. Check your bags, then press Continue."),
-            Phase.AfterSet when Interact.IsOpen("JournalResult") => RewardForPlayer(),
+            Phase.Reward => RewardForPlayer(),
             Phase.AfterSet => L("Nothing Provenance knows came after the set. Check the conversation, then press Continue."),
             _ => L("A step took too long."),
         };
@@ -1052,37 +1057,66 @@ internal sealed unsafe class LeveRun : IActivity
     }
 
     /// <summary>
-    /// The reward window after the last set (D2): the run's own (its leve's name among the texts) with nothing to choose
-    /// gets one press of Complete, only while the game isn't busy; the receipt is the journal entry closed and the window
-    /// gone. Another window, a choice of rewards, or no receipt within <see cref="ReceiptLimit"/> is left to the player.
-    /// Each decision is logged with the probe's full reading (D12: not seen in the game for delivery leves yet).
+    /// The reward window after the last set (D2), a step of its own with a hard deadline (<see cref="RewardLimit"/>): the
+    /// window is read only once its texts have settled (<see cref="RewardSettle"/>); the run's own (its leve's name among
+    /// the texts) with nothing to choose gets one press of Complete, only while the game isn't busy. The receipt is the
+    /// journal entry closed and the window gone; while the window has closed but the journal still lists the leve, the
+    /// step waits. Another window, a choice of rewards, texts that don't settle, or no receipt within
+    /// <see cref="ReceiptLimit"/> of the press is left to the player. Each decision is logged with the probe's full reading
+    /// (D12: not seen in the game for delivery leves yet).
     /// </summary>
-    private void TickReward(LeveRunState state)
+    private void TickReward()
     {
-        // Still opening: its texts aren't there to match yet (the phase deadline bounds the wait).
-        if (Interact.Ready("JournalResult") == null) { Status = L("Waiting for the reward"); return; }
-        var choices = QuestSteps.RewardOptions().Count;
-        var texts = QuestSteps.ResultTexts();
-        var late = rewardPressed is { } at && DateTime.UtcNow - at >= ReceiptLimit;
-        var move = LeveReward.Decide(texts, entry!.Name, choices, QuestSteps.CanComplete(), rewardPressed != null, late);
-        switch (move)
+        var state = Mine!;
+        if (LeveDone(state)) return;
+        var now = DateTime.UtcNow;
+        if (rewardPressed is { } at && now - at >= ReceiptLimit)
         {
-            case RewardMove.Wait:
-                Status = L("Waiting for the reward");
+            Step($"[!] reward for leve {state.Leve}: no receipt {ReceiptLimit.TotalSeconds:0} s after the press, window open {Interact.IsOpen("JournalResult")}");
+            Stop(RewardForPlayer(), true);
+            return;
+        }
+        Status = L("Waiting for the reward");
+        // Closed but the journal still lists the leve (after the press, or by the player): the deadline bounds the wait.
+        if (!Interact.IsOpen("JournalResult") || rewardPressed != null) return;
+        if (Scene.Busy || Interact.Ready("JournalResult") == null) return;
+        var texts = QuestSteps.ResultTexts();
+        switch (rewardSettle.Observe(texts, now))
+        {
+            case SettleState.Waiting: return;
+            case SettleState.TimedOut:
+                Step($"[!] reward window for leve {state.Leve} left to the player: its texts didn't settle in {RewardSettle.Limit.TotalSeconds:0} s");
+                Stop(RewardForPlayer(), true);
                 return;
+        }
+        // The reward slots are read only now, with the texts settled.
+        var choices = QuestSteps.RewardOptions().Count;
+        switch (LeveReward.Decide(texts, entry!.Name, choices, QuestSteps.CanComplete(), pressed: false, receiptLate: false))
+        {
+            case RewardMove.Wait: return;
             case RewardMove.Press:
-                if (Scene.Busy || !May("reward", 1)) return;
+                if (!May("reward", 1)) return;
                 Step($"reward window for leve {state.Leve}: ours, no choice, pressing Complete");
                 if (!QuestSteps.PressComplete()) return;
                 Fired("reward");
                 rewardPressed = DateTime.UtcNow;
-                Status = L("Waiting for the reward");
                 return;
             default:
-                Step($"[!] reward window for leve {state.Leve} left to the player: ours {LeveReward.Ours(texts, entry.Name)}, {choices} rewards to choose, pressed {rewardPressed != null}");
+                Step($"[!] reward window for leve {state.Leve} left to the player: ours {LeveReward.Ours(texts, entry.Name)}, {choices} rewards to choose");
                 Stop(RewardForPlayer(), true);
                 return;
         }
+    }
+
+    /// <summary>The leve's receipt: the journal entry closed, no reward window left open, and its gil in; then the run moves on.</summary>
+    private bool LeveDone(LeveRunState state)
+    {
+        if (!JournalReady || LeveGame.InJournal(state.Leve) || Interact.IsOpen("JournalResult")) return false;
+        var gil = LeveGame.Gil();
+        if (entry!.Info.Gil > 0 && gilBefore >= 0 && gil <= gilBefore) { Status = L("Waiting for the reward"); return true; }
+        Step($"leve {state.Leve} left the journal; gil {gilBefore} -> {gil}");
+        Finish();
+        return true;
     }
 
     private static string RewardForPlayer() => L("A reward window opened. Collect the reward yourself, then press Continue.");
@@ -1090,15 +1124,7 @@ internal sealed unsafe class LeveRun : IActivity
     private void TickAfterSet()
     {
         var state = Mine!;
-        // The receipt: the journal entry closed and no reward window left open.
-        if (JournalReady && !LeveGame.InJournal(state.Leve) && !Interact.IsOpen("JournalResult"))
-        {
-            var gil = LeveGame.Gil();
-            if (entry!.Info.Gil > 0 && gilBefore >= 0 && gil <= gilBefore) { Status = L("Waiting for the reward"); return; }
-            Step($"leve {state.Leve} left the journal; gil {gilBefore} -> {gil}");
-            Finish();
-            return;
-        }
+        if (LeveDone(state)) return;
         if (Interact.Ready("Request") != null)
         {
             if (!talkedToRecipient) { Stop(L("A hand-over window Provenance didn't open is up. Close it, then press Continue."), true); return; }
@@ -1108,7 +1134,7 @@ internal sealed unsafe class LeveRun : IActivity
         }
         if (Scene.Busy) return;
         if (UnknownQuestion("after the set")) return;
-        if (Interact.IsOpen("JournalResult")) { TickReward(state); return; }
+        if (Interact.IsOpen("JournalResult")) { Enter(Phase.Reward, RewardLimit, L("Waiting for the reward")); return; }
         if (Interact.Menu() is { Count: > 0 } menu)
         {
             var texts = menu.Select(m => m.Text).ToList();

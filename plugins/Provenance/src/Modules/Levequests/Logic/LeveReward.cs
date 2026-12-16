@@ -35,3 +35,37 @@ public static class LeveReward
         return canComplete ? RewardMove.Press : RewardMove.Wait;
     }
 }
+
+/// <summary>Where a fresh reward window's texts stand: still filling in, settled, or not settled in time.</summary>
+public enum SettleState { Waiting, Settled, TimedOut }
+
+/// <summary>
+/// A fresh reward window fills in its texts (and its reward slots) over a few frames: it is read only once its texts are
+/// there and the same on two frames in a row, within <see cref="Limit"/> of the first look. Once settled it stays settled
+/// until <see cref="Reset"/>.
+/// </summary>
+public sealed class RewardSettle
+{
+    public static readonly TimeSpan Limit = TimeSpan.FromSeconds(2);
+
+    private HashSet<string>? last;
+    private DateTime? since;
+    private bool settled;
+
+    public void Reset()
+    {
+        last = null;
+        since = null;
+        settled = false;
+    }
+
+    public SettleState Observe(IReadOnlyCollection<string> texts, DateTime now)
+    {
+        if (settled) return SettleState.Settled;
+        since ??= now;
+        var same = texts.Count > 0 && last != null && last.SetEquals(texts);
+        last = new HashSet<string>(texts, StringComparer.CurrentCultureIgnoreCase);
+        if (same) settled = true;
+        return settled ? SettleState.Settled : now - since >= Limit ? SettleState.TimedOut : SettleState.Waiting;
+    }
+}
