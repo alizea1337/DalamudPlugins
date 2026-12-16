@@ -26,8 +26,7 @@ public sealed class LeveBandRunTests
     {
         var bands = new[] { 1, 10, 20, 30, 40, 50, 60, 70, 80, 90 };
         var leve = At(Leve(1, level));
-        var matching = bands.Count(b => LeveDoable.InBand(leve.Leve, b));
-        Assert.Equal(1, matching);
+        Assert.Single(bands, b => LeveDoable.InBand(leve.Leve, b));
     }
 
     [Theory]

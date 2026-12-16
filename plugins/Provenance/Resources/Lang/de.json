@@ -5440,5 +5440,13 @@
  "the quest stopped": "der Auftrag wurde angehalten",
  "Unlock": "Freischalten",
  "Wait until the run under way ends.": "Warte, bis der laufende Lauf endet.",
- "Provenance travels, takes the quest on and plays its talking and travelling; fights and scenes stay yours.": "Provenance reist, nimmt den Auftrag an und übernimmt Gespräche und Wege; Kämpfe und Zwischensequenzen bleiben deine."
+ "Provenance travels, takes the quest on and plays its talking and travelling; fights and scenes stay yours.": "Provenance reist, nimmt den Auftrag an und übernimmt Gespräche und Wege; Kämpfe und Zwischensequenzen bleiben deine.",
+ "Levequests: next {0}, about {1:N0} EXP (an estimate).": "Freibriefe: als Nächstes {0}, etwa {1:N0} EP (geschätzt).",
+ "The class has reached its target level from the Character page.": "Die Klasse hat ihre Zielstufe von der Charakterseite erreicht.",
+ "No allowances left above the ones you keep, or above this run's limit.": "Keine Vollmachten mehr über denen, die du behältst, oder über der Grenze dieses Laufs.",
+ "No leve of this band can be done now (counter, level, recipes, or items Provenance can't make).": "Kein Freibrief dieses Stufenbereichs ist jetzt machbar (Ausgabestelle, Stufe, Rezepte oder Gegenstände, die Provenance nicht herstellen kann).",
+ "Band run finished after {0} leves: {1}": "Lauf durch den Stufenbereich nach {0} Freibriefen beendet: {1}",
+ "Band {0}: {1} leves finished in this run.": "Stufenbereich {0}: {1} Freibriefe in diesem Lauf erledigt.",
+ "Run band {0}": "Stufenbereich {0} abarbeiten",
+ "Every leve of this band you can do: journal leves of this class first, then the most experience per allowance, until the run's limit or the class's target on the Character page.": "Jeder Freibrief dieses Stufenbereichs, den du machen kannst: zuerst Freibriefe dieser Klasse aus dem Freibriefbuch, dann die meisten EP pro Vollmacht, bis zur Grenze des Laufs oder zur Zielstufe der Klasse auf der Charakterseite."
 }

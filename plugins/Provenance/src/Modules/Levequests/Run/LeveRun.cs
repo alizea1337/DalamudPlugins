@@ -161,6 +161,59 @@ internal sealed unsafe class LeveRun : IActivity
         return null;
     }
 
+    /// <summary>
+    /// Starts a band run for this class (the page's band button): every leve of the band it can do, the class's journal leves
+    /// first, then the most experience per allowance, until the run's limit or the class's target. Why it can't, or null.
+    /// </summary>
+    public string? StartBand(uint job, int band)
+    {
+        if (Blocked() is { } why) return why;
+        if (State != null) return L("A levequest run is waiting; continue or forget it first.");
+        var settings = core.Config.Levequests;
+        var state = new LeveRunState { Job = job, Band = band, Limit = settings.RunLimit, Started = DateTime.UtcNow };
+        var pick = NextOfBand(state);
+        if (pick.Leve is not { } leve) return BandEnd(pick.Stop);
+        state.NextLeve(leve);
+        var id = Character;
+        core.Config.LeveRuns[id] = state;
+        core.Config.Save();
+        Note($"band start: class {job}, band {band}, first leve {leve.Id} (adopted {pick.Adopted}), limit {settings.RunLimit}, reserve {settings.Reserve}");
+        Begin(id);
+        return null;
+    }
+
+    /// <summary>The band run's next leve from a fresh reading of the journal, the counters, the level and the bags.</summary>
+    private LeveBandPick NextOfBand(LeveRunState state)
+    {
+        if (module.Catalogue is not { } catalogue || LeveReader.Read(Character, catalogue, state.Job, bands: false) is not { } read)
+            return new(null, false, BandStop.NothingDoable);
+        var level = read.Levels.GetValueOrDefault(state.Job);
+        var plan = core.Plans.Profile?.LevelPlan;
+        var target = plan != null && plan.Job == state.Job ? plan.Target : 0;
+        var settings = core.Config.Levequests;
+        var spendable = LeveBudget.Spendable(state.Limit, state.Spent, read.Allowances, settings.Reserve);
+        var books = new Dictionary<uint, bool>();
+        var inJournal = read.Journal.Select(e => e.Leve).ToList();
+        return LeveBandRun.Next(state.Job, state.Band, level, target, catalogue.Listings, read.Access,
+            leve => LeveReader.Recipe(catalogue.Leve(leve.Id), books), inJournal, spendable,
+            leve => Ready(leve, inJournal.Any(j => j.Id == leve.Id) ? 1 : leve.Sets), settings.LargeScale);
+    }
+
+    /// <summary>The bags hold the sets, or the run can make what's short.</summary>
+    private bool Ready(LeveInfo leve, int sets)
+    {
+        if (CheckStart(leve, sets) is not { } check) return false;
+        if (check.CanStart) return true;
+        return check.Producible && Shortfall(leve, sets) is { } items && LevePreparation.Preview(core, items) is { CanProduce: true };
+    }
+
+    private static string BandEnd(BandStop why) => why switch
+    {
+        BandStop.TargetReached => L("The class has reached its target level from the Character page."),
+        BandStop.Budget => L("No allowances left above the ones you keep, or above this run's limit."),
+        _ => L("No leve of this band can be done now (counter, level, recipes, or items Provenance can't make)."),
+    };
+
     /// <summary>Continues a stopped run: reconciles with the game first (the page's Continue). Why it can't, or null.</summary>
     public string? Continue()
     {
@@ -1018,6 +1071,26 @@ internal sealed unsafe class LeveRun : IActivity
     {
         var state = Mine;
         core.Reservations.Release(Owner);
+        if (state is { Band: > 0 })
+        {
+            // A band run goes on with its next leve; what it spent stays with it.
+            state.Finished++;
+            Step($"finished leve {state.Leve} of band {state.Band}: sets {state.ConfirmedSets} of {state.ChosenSets}, spent {state.Spent}, leves {state.Finished}");
+            var pick = NextOfBand(state);
+            if (pick.Leve is { } next)
+            {
+                state.NextLeve(next);
+                core.Config.Save();
+                Note($"band next: leve {next.Id} (adopted {pick.Adopted})");
+                Begin(character);
+                return;
+            }
+            core.Config.LeveRuns.Remove(character);
+            core.Config.Save();
+            Step($"band run ended: {pick.Stop}, leves {state.Finished}, spent {state.Spent}");
+            End(L($"Band run finished after {state.Finished} leves: {BandEnd(pick.Stop)}"), false);
+            return;
+        }
         if (state != null) core.Config.LeveRuns.Remove(character);
         core.Config.Save();
         Step($"finished leve {state?.Leve}: sets {state?.ConfirmedSets} of {state?.ChosenSets}, spent {state?.Spent}");

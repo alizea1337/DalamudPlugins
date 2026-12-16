@@ -74,6 +74,8 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         {
             var name = catalogue.Leve(state.Leve)?.Name ?? "";
             Ui.Text(name);
+            if (state.Band > 0)
+                Ui.Wrapped(L($"Band {LeveBands.Label(state.Band)}: {state.Finished} leves finished in this run."), Palette.TextMuted);
             Ui.Wrapped(L($"Sets handed in: {state.ConfirmedSets} of {state.ChosenSets}. Allowances spent in this run: {state.Spent}."), Palette.TextMuted);
         }
         if (run.Active)
@@ -242,6 +244,16 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         {
             ImGui.Dummy(new Vector2(0, 6 * s));
             DrawBand(catalogue, band);
+            if (band.Doable > 0 && level > 0)
+            {
+                ImGui.Dummy(new Vector2(0, 2 * s));
+                var busy = module.Run.Active || module.Run.State != null;
+                if (Ui.Button(L($"Run band {LeveBands.Label(band.Band)}"), Ui.Kind.Secondary, FontAwesomeIcon.Play, enabled: !busy,
+                        tooltip: busy ? L("Finish or forget the run above first.")
+                            : L("Every leve of this band you can do: journal leves of this class first, then the most experience per allowance, until the run's limit or the class's target on the Character page."),
+                        id: $"##leveband{band.Band}"))
+                    module.StartBand(job, band.Band);
+            }
         }
         Ui.EndCard();
     }

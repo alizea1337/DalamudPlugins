@@ -87,6 +87,8 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
 
     public void StartPicked(uint leve) => request = () => Run.Start(leve);
     public void ContinueRun() => request = Run.Continue;
+    /// <summary>Runs every leve of the band the class can do.</summary>
+    public void StartBand(uint job, int band) => request = () => Run.StartBand(job, band);
     /// <summary>Opens the next locked counter of the page's class.</summary>
     public void UnlockNext(CounterStatus? next) => request = () => Run.StartUnlock(next, id => Catalogue?.QuestName(id) ?? "");
     public void ForgetRun() => request = () => { Run.Forget(); return null; };
@@ -155,6 +157,19 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
         var books = new Dictionary<uint, bool>();
         return LeveOffer.Available(job, level, catalogue.Listings, snapshot.Access, leve => LeveReader.Recipe(catalogue.Leve(leve.Id), books),
                 snapshot.Allowances, core.Config.Levequests.Reserve, snapshot.Journal.Select(e => e.Leve))
-            ? new(L("Do levequests with this class."), Page, false) : null;
+            ? new(NextLeveText(catalogue, snapshot, job, level, books), Page, false) : null;
+    }
+
+    /// <summary>The offer's line: the leve with the most experience per allowance in the class's band, with its experience as an estimate.</summary>
+    private string NextLeveText(LeveCatalogue catalogue, LeveSnapshot snapshot, uint job, int level, Dictionary<uint, bool> books)
+    {
+        var band = LeveBands.BandOf(level);
+        var best = LeveChoice.ByExperience(catalogue.Listings.Where(l => l.Leve.Job == job && LeveDoable.InBand(l.Leve, band)
+                && LeveDoable.Of(l, level, snapshot.Access, leve => LeveReader.Recipe(catalogue.Leve(leve.Id), books)) == LeveDoability.Doable
+                && (core.Config.Levequests.LargeScale || !l.Leve.LargeScale))
+            .Select(l => l.Leve)).FirstOrDefault();
+        if (best == null || catalogue.Leve(best.Id) is not { } entry) return L("Do levequests with this class.");
+        // The sheet's experience for every set; the game may give less to a character above the leve's level (not checked yet).
+        return L($"Levequests: next {entry.Name}, about {best.Exp * (uint)best.Sets:N0} EXP (an estimate).");
     }
 }
