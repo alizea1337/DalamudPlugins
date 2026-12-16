@@ -9,7 +9,6 @@ using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Inventory;
 using Provenance.Modules.Relics.Data;
 using Provenance.Modules.Relics.Logic;
-using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Relics.Game;
 
@@ -23,8 +22,16 @@ internal static unsafe class RelicReader
         InventoryType.Crystals,
     ];
 
+    private static readonly InventoryType[] Storage =
+    [
+        InventoryType.SaddleBag1, InventoryType.SaddleBag2, InventoryType.PremiumSaddleBag1, InventoryType.PremiumSaddleBag2,
+        InventoryType.RetainerPage1, InventoryType.RetainerPage2, InventoryType.RetainerPage3, InventoryType.RetainerPage4,
+        InventoryType.RetainerPage5, InventoryType.RetainerPage6, InventoryType.RetainerPage7, InventoryType.RetainerEquippedItems,
+    ];
+
     public static RelicSnapshot? Read(RelicCatalogue catalogue, IReadOnlyList<uint> ticked, ItemReservations reservations,
-        out RelicStock stock, RelicRunState? run = null, bool produce = false)
+        out RelicStock stock, RelicRunState? run = null, bool produce = false,
+        Func<RelicStatus, long, RelicStatus>? checkProduction = null)
     {
         stock = new(false, [], reservations);
         var journal = QuestManager.Instance();
@@ -59,26 +66,42 @@ internal static unsafe class RelicReader
             foreach (var currency in catalogue.Lines.Values.Select(l => l.Base.Currency).Distinct())
                 balances[currency] = GameState.CurrencyCount(currency);
 
-        // The progress line and start check use the same free stock. Receipts still see the unadjusted slots.
+        // A stored base rules out the coffer but cannot be used for a hand-in or a receipt.
+        var lines = ticked.Where(catalogue.Lines.ContainsKey).Select(job => catalogue.Lines[job]).ToArray();
+        var bases = RelicProgress.BasesToCheck(lines, run);
+        var storedBases = new HashSet<uint>();
+        if (loaded && held.GetValueOrDefault(catalogue.Coffer) > 0)
+            foreach (var item in bases)
+                if (!held.ContainsKey(item) && InStorage(inventory, item)) storedBases.Add(item);
+
+        // Reservations limit what can be spent, but mustn't make an existing coffer or base look absent.
         foreach (var item in reservations.HeldItems(RelicExchange.Owner))
-            if (held.ContainsKey(item)) held[item] = stock.FreeInBags(item);
+            if (item != catalogue.Coffer && held.ContainsKey(item) && !bases.Contains(item))
+                held[item] = stock.FreeInBags(item);
         collectables.RemoveAll(s => reservations.HeldCollectables(s.Item, RelicExchange.Owner) > 0);
-        var reading = new RelicReading(completed, accepted, held, collectables, loaded, balances);
-        var lines = ticked.Where(catalogue.Lines.ContainsKey).Select(job => catalogue.Lines[job]);
-        var snapshot = RelicProgress.Snapshot(lines, catalogue.Coffer, reading);
-        var classes = new Dictionary<uint, RelicStatus>();
-        foreach (var (job, status) in snapshot.Classes)
+        var reading = new RelicReading(completed, accepted, held, collectables, loaded, balances, storedBases);
+        var onHand = stock;
+        return RelicProgress.Snapshot(lines, catalogue.Coffer, reading, Prepare, run);
+
+        RelicStatus Prepare(uint job, RelicStatus status)
         {
-            if (status.Next == null) { classes.Add(job, status); continue; }
-            var problem = GameState.JobLevel(job) < 90 ? L("Reach level 90 on this class first.")
-                : GameState.CurrentJob != job && GameState.BestGearset(job) < 0 ? L("Save a gearset for this class or switch to it first.") : null;
-            classes.Add(job, status.WithPlan(job, stock, catalogue.Coffer, run, produce) with { ClassProblem = problem });
+            var saved = run?.Job == job && status.Next?.Stage.Quest == run.Quest ? run : null;
+            var planned = status.WithClass(GameState.JobLevel(job), GameState.CurrentJob == job || GameState.BestGearset(job) >= 0)
+                .WithPlan(job, onHand, catalogue.Coffer, saved, produce);
+            return checkProduction?.Invoke(planned, saved?.GilSpent ?? 0) ?? planned;
         }
-        return snapshot with { Classes = classes };
     }
 
     private static bool Loaded(InventoryContainer* container)
         => container != null && container->IsLoaded && container->Items != null && container->Size > 0;
+
+    private static bool InStorage(InventoryManager* inventory, uint item)
+    {
+        foreach (var type in Storage)
+            if (Loaded(inventory->GetInventoryContainer(type)) && inventory->GetItemCountInContainer(item, type) > 0)
+                return true;
+        return false;
+    }
 
     internal static bool Protected(InventoryItem* slot) => slot->GlamourId != 0 || slot->Materia.ContainsAnyExcept((ushort)0)
         || slot->Stains.ContainsAnyExcept((byte)0);

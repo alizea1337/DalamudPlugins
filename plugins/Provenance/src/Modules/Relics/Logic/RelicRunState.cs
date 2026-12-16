@@ -41,6 +41,17 @@ public sealed class RelicRunState
     // Amounts can change between passes within the live gil allowance. A new item needs fresh consent.
     internal bool Approves(RelicStatus status) => ApprovedVendorItems.IsSupersetOf(status.VendorItems);
 
+    // Older runs have no item list. Keep the saved exchange and its spending history intact.
+    internal bool NeedsPurchaseApproval(RelicStatus status) => !Delivered && Pending == null
+        && ApprovedVendorItems.Count == 0 && status.VendorItems.Any();
+
+    internal bool ApprovePurchases(RelicStatus current, RelicStatus shown)
+    {
+        if (!NeedsPurchaseApproval(current) || !current.MatchesConsent(shown)) return false;
+        ApprovedVendorItems = shown.VendorItems.ToHashSet();
+        return true;
+    }
+
     // The shopper's ledger starts afresh each pass and refunds a declined confirmation.
     private long gilBeforePass;
     internal void BeginGilPass() => gilBeforePass = GilSpent;
@@ -168,6 +179,16 @@ public sealed class RelicRunState
     internal bool Updated(RelicStock stock) => GearsetHands != null
         && !stock.Gearsets.Any(set => set.Tool == Previous)
         && GearsetHands.Keys.All(index => stock.Gearsets.Contains(new RelicGearset(index, Job, Tool)));
+
+    internal string DeadlineStop(RelicPhase phase, string timeout, Func<uint, string> jobName) =>
+        phase is RelicPhase.Check or RelicPhase.ChangeClass && Coffer != 0 && Pending == null
+            ? CofferFailed(jobName(Job)) : timeout;
+
+    internal string CofferFailed(string job)
+    {
+        Coffer = 0;
+        return L($"The coffer couldn't be opened. Open it yourself on {job}, then press Continue.");
+    }
 
     internal bool OpenCoffer(RelicStatus status, uint currentJob, bool enabled, Action save, Func<uint, bool> use)
     {

@@ -189,7 +189,8 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                         Line(FontAwesomeIcon.CheckCircle, Palette.Good, L($"You have the tool and components to give to {giver}."));
                 }
                 var automatic = Settings.AllowExchange && status.CanStart;
-                foreach (var reason in status.Steps(job, module.Run.State)) DrawReason(reason, catalog, relics, job, automatic);
+                var fromCoffer = status.FromCoffer;
+                foreach (var reason in status.Steps(job, module.Run.State)) DrawReason(reason, catalog, relics, job, automatic, fromCoffer);
                 if (!Settings.AllowExchange || status.Next == null) continue;
                 var problem = status.ClassProblem ?? status.Plan?.Problem;
                 if (problem != null) Line(FontAwesomeIcon.Lock, Palette.Warn, problem);
@@ -258,7 +259,11 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
     public override bool DrawOverlay(Vector2 windowPos, Vector2 windowSize, Vector2 pageMin, Vector2 pageSize)
     {
         var run = module.Run;
-        if (consent?.Character != run.Character || run.State != null || !Settings.AllowExchange) consent = null;
+        var review = run.PurchaseReview;
+        if (consent?.Character != run.Character || !Settings.AllowExchange
+            || run.State != null && !ReferenceEquals(consent?.Status, review)) consent = null;
+        if (review != null && consent == null && Settings.AllowExchange && run.State is { } saved && drawn != null)
+            consent = (run.Character, saved.Job, review, review.Consent(SettingRows.JobName(saved.Job), drawn.ItemName, continuing: true));
         var low = run.Quality;
         if (consent == null && low == null) { opened = null; return false; }
         var s = Ui.S;
@@ -294,16 +299,25 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             Ui.Wrapped(ask.Text, Palette.Text);
             if (run.CanProduce)
             {
-                var limit = RelicRunState.Allowance(Settings.MaxGilPerRun, Config.Security.MaxGilPerRun);
+                var limit = run.State?.GilLeft(Settings.MaxGilPerRun, Config.Security.MaxGilPerRun)
+                    ?? RelicRunState.Allowance(Settings.MaxGilPerRun, Config.Security.MaxGilPerRun);
                 Ui.Wrapped(L($"Provenance can make missing items and spend up to {limit:N0} gil at vendors."), Palette.Text);
             }
             if (ask.Status.Plan!.UpdatesGearset) Ui.Wrapped(RelicExchange.GearsetNotice(SettingRows.JobName(ask.Job)), Palette.Text);
-            if (Ui.Button(L("Cancel"), Ui.Kind.Ghost) || ImGui.IsKeyPressed(ImGuiKey.Escape)) consent = null;
-            else if (Ui.Button(L("Exchange tools"), Ui.Kind.Primary))
+            if (Ui.Button(L("Cancel"), Ui.Kind.Ghost) || ImGui.IsKeyPressed(ImGuiKey.Escape))
             {
                 consent = null;
-                retries = 2;
-                module.Request(() => run.Start(ask.Job, ask.Status));
+                if (review != null) module.Request(() => run.Stop());
+            }
+            else if (Ui.Button(review != null ? L("Approve purchases") : L("Exchange tools"), Ui.Kind.Primary))
+            {
+                consent = null;
+                if (review != null) module.Request(() => run.ApprovePurchases(review));
+                else
+                {
+                    retries = 2;
+                    module.Request(() => run.Start(ask.Job, ask.Status));
+                }
             }
         }
         else if (shown && low != null) DrawQuality(low);
@@ -359,7 +373,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         if (Ui.Button(L("Stop"), Ui.Kind.Ghost) || ImGui.IsKeyPressed(ImGuiKey.Escape)) module.Request(() => run.Stop());
     }
 
-    private static void DrawReason(RelicReason reason, GameCatalog catalog, RelicCatalogue relics, uint job, bool automatic)
+    private static void DrawReason(RelicReason reason, GameCatalog catalog, RelicCatalogue relics, uint job, bool automatic, bool fromCoffer)
     {
         switch (reason)
         {
@@ -379,11 +393,15 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                         ? RelicStatus.CofferNotice(catalog.ItemName(relics.Coffer), SettingRows.JobName(job), item)
                         : L($"Open {catalog.ItemName(relics.Coffer)} on this class for a free {item}."));
                 break;
+            case RelicReason.CofferForOtherClass other:
+                Line(FontAwesomeIcon.BoxOpen, Palette.Warn, other.Instruction(catalog.ItemName(relics.Coffer),
+                    SettingRows.JobName(other.Job), catalog.ItemName(other.Item)));
+                break;
             case RelicReason.PreviousTool previous:
                 Line(FontAwesomeIcon.BoxOpen, Palette.Warn, L($"You need {catalog.ItemName(previous.Item)} for this upgrade."));
                 break;
-            case RelicReason.CheckStorage:
-                Line(FontAwesomeIcon.QuestionCircle, Palette.Warn, L("Check your retainers and saddlebags for this class’s tool."));
+            case RelicReason.CheckStorage storage:
+                Line(FontAwesomeIcon.QuestionCircle, Palette.Warn, storage.Instruction(fromCoffer ? catalog.ItemName(relics.Coffer) : null));
                 break;
             case RelicReason.StageQuest stage:
                 var quest = relics.Quests[stage.Quest];

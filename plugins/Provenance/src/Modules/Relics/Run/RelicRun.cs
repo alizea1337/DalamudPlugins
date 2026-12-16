@@ -29,17 +29,19 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     private uint switchingTool;
     private int gearsetToUpdate;
     private bool resume;
+    private RelicStatus? purchaseReview;
 
     public string Name => RelicExchange.Owner;
     public RunWork Work => Active && phase == Phase.Produce ? RunWork.Fishing : RunWork.None;
     public bool CanProduce => RelicPlan.CanProduce(core.Config.Relics.AllowExchange, core.Config.Relics.MakeMissingItems);
     public string BusyMessage => L("A relic exchange is under way. Stop it first.");
     public bool Active { get; private set; }
-    public bool Paused => Active && Quality != null;
+    public bool Paused => Active && (Quality != null || PurchaseReview != null);
     public bool Working => Active && !Paused;
     public string? StatusLine => Active ? Status : null;
     public string? Status { get; private set; }
     public IReadOnlyDictionary<RelicQuality, int>? Quality { get; private set; }
+    public RelicStatus? PurchaseReview => phase == Phase.ConfirmPurchases ? purchaseReview : null;
     public ulong Character { get; private set; }
     public RelicRunState? State => core.Config.RelicRuns.GetValueOrDefault(Character);
     public static ulong Who => Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
@@ -48,16 +50,9 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
 
     private RelicSnapshot? Progress(RelicCatalogue data, out RelicStock stock)
     {
-        var snapshot = RelicReader.Read(data, core.Config.Relics.Classes, core.Reservations.Current, out stock, produce: CanProduce);
+        var snapshot = RelicReader.Read(data, core.Config.Relics.Classes, core.Reservations.Current, out stock, State, CanProduce, CheckProduction);
         if (snapshot == null) return null;
-        var classes = snapshot.Classes.ToDictionary();
-        foreach (var (job, status) in snapshot.Classes)
-        {
-            if (State is { } saved && saved.Job == job && status.Next?.Stage is { } next && next.Quest == saved.Quest)
-                classes[job] = CheckProduction(status.WithPlan(job, stock, data.Coffer, saved, CanProduce), saved.GilSpent);
-            else classes[job] = CheckProduction(status, 0);
-        }
-        return snapshot with { Classes = classes, LastFinished = core.Config.Relics.LastFinished.GetValueOrDefault(Character) };
+        return snapshot with { LastFinished = core.Config.Relics.LastFinished.GetValueOrDefault(Character) };
     }
 
     public void ObserveCharacter()
@@ -154,6 +149,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         }
         Active = false;
         Quality = null;
+        purchaseReview = null;
         OtherPlugins.HoldForHandIn(false);
         EndProduction();
         travel.Cancel();
@@ -258,7 +254,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
                 else Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
                 return;
             }
-            Stop(timeout);
+            Stop(run.DeadlineStop(phase, timeout, JobNames.Of));
             return;
         }
         if (guard.Waiting(now) || QuestSteps.Loading || Services.Objects.LocalPlayer == null) return;
@@ -356,6 +352,22 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
                 ?? L("Your class, tools or stock changed. Check the next upgrade again."));
             return;
         }
+        if (purchaseReview != null)
+        {
+            if (!run.ApprovePurchases(status, purchaseReview))
+            {
+                Stop(L("Your class, tools or stock changed. Check the next upgrade again."));
+                return;
+            }
+            purchaseReview = null;
+            core.Config.Save();
+        }
+        if (resuming && run.NeedsPurchaseApproval(status))
+        {
+            purchaseReview = status;
+            Enter(Phase.ConfirmPurchases, RelicStatus.PurchaseReminder, 300000);
+            return;
+        }
         if (!run.Approves(status))
         {
             Stop(L("The stage now needs a different vendor purchase. Bring the missing items or choose Forget, then Start to review the purchases."));
@@ -432,11 +444,11 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         if (plan.Coffer != 0)
         {
             if (GameState.ItemUseBlocker() != ItemBusy.None || !GameState.CanUse(ActionType.Item, plan.Coffer)) return;
-            if (!Allow("coffer")) return;
-            if (!run.OpenCoffer(status, GameState.CurrentJob, core.Config.Relics.AllowExchange, core.Config.Save,
-                item => GameState.UseItem(item, hq: false)))
+            if (!guard.CanPress("coffer", Environment.TickCount64)
+                || !run.OpenCoffer(status, GameState.CurrentJob, core.Config.Relics.AllowExchange, core.Config.Save,
+                    item => GameState.UseItem(item, hq: false)))
             {
-                Stop(L("Check your class and bags. To approve another attempt to open the coffer, choose Forget, then Start."));
+                Stop(run.CofferFailed(JobNames.Of(run.Job)));
                 return;
             }
             Fired("coffer");
@@ -479,6 +491,13 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             if (excess > 0) core.Reservations.Release(Name, entry.ItemId, entry.Hq, excess, entry.Collectable);
         }
         return true;
+    }
+
+    public void ApprovePurchases(RelicStatus shown)
+    {
+        if (!Paused || !ReferenceEquals(PurchaseReview, shown) || Who != Character || guard.Expired(Environment.TickCount64)) return;
+        // Check the list against a fresh plan before recording the player's approval.
+        Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
     }
 
     private void AskQuality(RelicQuality low, IReadOnlyDictionary<RelicQuality, int>? review = null)

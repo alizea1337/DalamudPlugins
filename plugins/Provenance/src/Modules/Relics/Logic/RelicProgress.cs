@@ -14,7 +14,7 @@ internal sealed record RelicNeeds(RelicStage Stage, bool MissingTool, IReadOnlyL
 /// <summary>One reading for all classes. Accepted maps a quest to the class that took it.</summary>
 internal sealed record RelicReading(IReadOnlySet<uint> Completed, IReadOnlyDictionary<uint, uint> Accepted,
     IReadOnlyDictionary<uint, int> Held, IReadOnlyList<RatedItem> Collectables, bool InventoryLoaded,
-    IReadOnlyDictionary<uint, int> Currencies);
+    IReadOnlyDictionary<uint, int> Currencies, IReadOnlySet<uint>? StoredBases = null);
 
 internal abstract record RelicReason
 {
@@ -26,8 +26,20 @@ internal abstract record RelicReason
             Accepted ? L($"Finish \"{name}\" in your journal.") : L($"Complete \"{name}\" from {giver}.");
     }
     public sealed record BaseTool(uint Item, bool FromCoffer) : RelicReason;
+    public sealed record CofferForOtherClass(uint Item, uint Job) : RelicReason
+    {
+        public string Instruction(string coffer, string job, string item) =>
+            L($"Open {coffer} as {job} first, or buy {item} yourself.");
+    }
     public sealed record PreviousTool(uint Item) : RelicReason;
-    public sealed record CheckStorage : RelicReason;
+    public sealed record CheckStorage(bool Stored = false) : RelicReason
+    {
+        public string Instruction(string? coffer) => Stored
+            ? L("Move your starting tool from your retainer or saddlebag to your bags.")
+            : coffer != null
+                ? L($"Your starting tool may be with your retainers or in saddlebags that haven’t loaded. You can use {coffer} instead.")
+                : L("Check your retainers and saddlebags for this class’s tool.");
+    }
     public sealed record StageQuest(uint Quest, uint? AcceptedAs) : RelicReason
     {
         public string Instruction(string name, string giver, Func<uint, string> jobName) => AcceptedAs switch
@@ -81,22 +93,32 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
     public IReadOnlyList<string> ProductionProblems { get; init; } = [];
     public RelicReason? QuestBlocker => Missing.FirstOrDefault(m =>
         m is RelicReason.StoryQuest or RelicReason.StageQuest { AcceptedAs: not null });
+    public bool FromCoffer => Missing.Any(m => m is RelicReason.BaseTool { FromCoffer: true });
 
     public IEnumerable<RelicReason> Steps(uint job, RelicRunState? run)
     {
-        // A delayed tool must never look like an invitation to open another coffer or buy a replacement.
-        if (QuestBlocker == null && !(run?.Job == job && run.Pending?.Decision == RelicDecision.OpenCoffer)) return Missing;
+        // The coffer is shared. While its receipt is pending even a reordered class mustn't suggest another use.
+        var waiting = run?.Pending?.Decision == RelicDecision.OpenCoffer
+            && (run.Job == job || FromCoffer || Missing.Any(m => m is RelicReason.CofferForOtherClass));
+        if (QuestBlocker == null && !waiting) return Missing;
         return Missing.Where(m => m is not (RelicReason.BaseTool or RelicReason.StageQuest { AcceptedAs: null }
-            or RelicReason.CheckStorage or RelicReason.Scrips { BaseCost: > 0 }));
+            or RelicReason.CheckStorage or RelicReason.Scrips { BaseCost: > 0 })
+            && !(waiting && m is RelicReason.CofferForOtherClass));
     }
+
+    public RelicStatus WithClass(int level, bool canSwitch) => this with
+    {
+        ClassProblem = level < 90 ? L("Reach level 90 on this class first.")
+            : !canSwitch ? L("Save a gearset for this class or switch to it first.") : null,
+    };
 
     public RelicStatus WithPlan(uint job, RelicStock stock, uint coffer, RelicRunState? run = null, bool produce = false)
     {
         if (Next == null || QuestBlocker != null) return this;
-        var first = Missing.Any(m => m is RelicReason.BaseTool { FromCoffer: true });
+        var useCoffer = FromCoffer;
         // A scrip purchase belongs to the player. A saved exchange cannot gain new coffer consent.
-        if (Next.MissingTool && (!first || run != null && run.Coffer != coffer)) return this with { Plan = null };
-        return this with { Plan = RelicPlan.From(job, Next.Stage, stock, run, produce, first ? coffer : 0) };
+        if (Next.MissingTool && (!useCoffer || run != null && run.Coffer != coffer)) return this with { Plan = null };
+        return this with { Plan = RelicPlan.From(job, Next.Stage, stock, run, produce, useCoffer ? coffer : 0) };
     }
 
     public RelicStatus WithProduction(Plan production, IReadOnlyList<string> problems, int current, int security, long spent = 0)
@@ -123,7 +145,9 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
         && Plan!.Coffer == consent.Plan!.Coffer && Plan.UpdatesGearset == consent.Plan.UpdatesGearset
         && Purchases.SequenceEqual(consent.Purchases);
 
-    public string Consent(string job, Func<uint, string> itemName)
+    public static string PurchaseReminder => L("Approve the purchase list again to continue.");
+
+    public string Consent(string job, Func<uint, string> itemName, bool continuing = false)
     {
         var stage = Next!.Stage;
         var previous = itemName(stage.Previous);
@@ -132,7 +156,7 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
             text = CofferNotice(itemName(Plan.Coffer), job, previous) + "\n" + text;
         foreach (var (item, count, price) in Purchases)
             text += "\n" + L($"Planned purchase of {count:N0} × {itemName(item)} for {(long)count * price:N0} gil.");
-        return text;
+        return continuing ? PurchaseReminder + "\n" + text : text;
     }
 
     public static string CofferNotice(string coffer, string job, string tool) =>
@@ -150,16 +174,44 @@ internal static class RelicProgress
     // The repeatable quests in order. Story quests gate the chain but never advance a class's tool.
     public static IReadOnlyList<uint> SplendorousQuests { get; } = [70267, 70268, 70304, 70305, 70339, 70340];
 
+    public static HashSet<uint> BasesToCheck(IEnumerable<RelicLine> lines, RelicRunState? run)
+    {
+        var items = lines.Select(line => line.Base.Item).ToHashSet();
+        if (run is { Delivered: false } && run.Quest == SplendorousQuests[0]) items.Add(run.Previous);
+        return items;
+    }
+
     // Keep the journal visible even when the class or stage it belongs to isn't on the page.
-    public static RelicSnapshot Snapshot(IEnumerable<RelicLine> ticked, uint coffer, RelicReading reading)
+    public static RelicSnapshot Snapshot(IEnumerable<RelicLine> ticked, uint coffer, RelicReading reading,
+        Func<uint, RelicStatus, RelicStatus>? prepare = null, RelicRunState? run = null)
     {
         var classes = new Dictionary<uint, RelicStatus>();
-        var cofferAvailable = true;
+        var inBags = reading.Held.GetValueOrDefault(coffer) > 0;
+        var candidates = new List<uint>();
         foreach (var line in ticked.DistinctBy(line => line.ClassJob))
         {
-            var status = Reconcile(line, coffer, reading, first: cofferAvailable);
+            var status = Reconcile(line, coffer, reading, first: inBags || candidates.Count == 0);
+            if (status.Next != null && prepare != null) status = prepare(line.ClassJob, status);
             classes.Add(line.ClassJob, status);
-            if (status.Missing.Any(reason => reason is RelicReason.BaseTool { FromCoffer: true })) cofferAvailable = false;
+            if (status.FromCoffer) candidates.Add(line.ClassJob);
+        }
+        if (inBags && candidates.Count > 0)
+        {
+            var fallback = candidates.FirstOrDefault(job => classes[job] is { ClassProblem: null, QuestBlocker: null }, candidates[0]);
+            var owner = candidates.FirstOrDefault(job => classes[job].CanStart, fallback);
+            // Continue still uses the saved class, even if it was unticked or opening was handed back to the player.
+            if (run is { Delivered: false } && run.Quest == SplendorousQuests[0]
+                && reading.Held.GetValueOrDefault(run.Previous) == 0 && reading.Held.GetValueOrDefault(run.Tool) == 0
+                && reading.StoredBases?.Contains(run.Previous) != true)
+                owner = run.Job;
+            foreach (var job in candidates)
+            {
+                if (job == owner) continue;
+                var status = classes[job];
+                var steps = status.Missing.Select(reason => reason is RelicReason.BaseTool tool
+                    ? new RelicReason.CofferForOtherClass(tool.Item, owner) : reason).ToArray();
+                classes[job] = new(status.Next, steps) { ClassProblem = status.ClassProblem };
+            }
         }
         return new(classes,
             reading.Accepted.Where(pair => SplendorousQuests.Contains(pair.Key)).ToDictionary());
@@ -169,7 +221,7 @@ internal static class RelicProgress
     {
         // Even a visible base is inconclusive while a later tool might be in an unreadable container.
         if (!reading.InventoryLoaded) return new(null, [new RelicReason.InventoryUnknown()]);
-        // A tool put in storage after accepting an upgrade is still needed for that quest.
+        // The journal identifies the stage, but doesn't prove the class has ever held its starting tool.
         var active = line.Stages.Where(s => reading.Accepted.GetValueOrDefault(s.Quest) == line.ClassJob).MaxBy(s => s.Number);
         var next = Next(line.Stages, reading.Held, reading.Collectables, active?.Number ?? 1);
         if (next == null) return new(null, []);
@@ -186,14 +238,15 @@ internal static class RelicProgress
 
         // The extra base and this class's select materials draw on the same scrip balance.
         var baseCost = 0;
-        // An accepted upgrade is evidence the predecessor already existed, even if it is now in storage.
-        if (next.MissingTool && (active != null || next.Stage.Previous != line.Base.Item))
+        var storedBase = next.MissingTool && next.Stage.Previous == line.Base.Item && reading.StoredBases?.Contains(line.Base.Item) == true;
+        if (next.MissingTool && (next.Stage.Previous != line.Base.Item || storedBase))
             missing.Add(new RelicReason.PreviousTool(next.Stage.Previous));
         else if (next.MissingTool)
         {
-            var free = first && (!reading.Completed.Contains(Introduction) || reading.Held.GetValueOrDefault(coffer) > 0);
+            var inBags = reading.Held.GetValueOrDefault(coffer) > 0;
+            var free = first && (!reading.Completed.Contains(Introduction) || inBags);
             missing.Add(new RelicReason.BaseTool(line.Base.Item, free));
-            if (!free) baseCost = line.Base.Cost;
+            if (!free && !inBags) baseCost = line.Base.Cost;
         }
 
         var stage = next.Stage.Quest;
@@ -221,7 +274,7 @@ internal static class RelicProgress
             if (!reading.Currencies.TryGetValue(currency, out var balance)) missing.Add(new RelicReason.CurrencyUnknown(currency));
             else if (balance < cost) missing.Add(new RelicReason.Scrips(currency, cost - balance, baseCost));
         }
-        if (missingAfterUnlock || laterGate && missing.Count > 0) missing.Add(new RelicReason.CheckStorage());
+        if (storedBase || missingAfterUnlock || laterGate && missing.Count > 0) missing.Add(new RelicReason.CheckStorage(storedBase));
         foreach (var (quest, owner) in reading.Accepted)
             if (quest != stage && owner != line.ClassJob && SplendorousQuests.Contains(quest))
                 missing.Add(new RelicReason.StageQuest(quest, owner));

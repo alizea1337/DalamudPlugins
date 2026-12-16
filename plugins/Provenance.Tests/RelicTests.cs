@@ -20,6 +20,8 @@ public class RelicTests
         new(1, 70267, 1045068, 38715, 38726, 590, Opening,
             [new(38772, 60, [Chair with { Recipe = new(35401, false, [new(38748, 1)], new(38748, 1770637, 33913, 25, 70266)) }])]),
     ], null);
+    private static readonly RelicLine Miner = new(16, new(38723, 1770638, 33914, 750, 0),
+        [new(1, 70267, 1045068, 38723, 38734, 590, Opening, [])], null);
     private static readonly RelicLine CarpenterThroughStageThree = Carpenter with
     {
         Stages =
@@ -156,15 +158,47 @@ public class RelicTests
     }
 
     [Fact]
-    public void AcceptedFirstUpgradeWithAStoredBaseNeverUsesTheCoffer()
+    public void AcceptedFirstUpgradeWithoutAReadableBaseUsesTheBagCoffer()
     {
         var reading = new RelicReading(Opening.ToHashSet(), new Dictionary<uint, uint> { [70267] = 8 },
             new Dictionary<uint, int> { [38809] = 1, [38772] = 60 }, [], true, new Dictionary<uint, int>());
         var stock = Stock(Coffer, Spare, Parts);
         var status = RelicProgress.Reconcile(Carpenter, 38809, reading).WithPlan(8, stock, 38809);
-        Assert.Contains(new RelicReason.PreviousTool(38715), status.Missing);
+        Assert.True(status.CanStart);
+        Assert.Equal(38809u, status.Plan!.Coffer);
+        Assert.Contains(new RelicReason.BaseTool(38715, true), status.Missing);
+        var hint = Assert.Single(status.Steps(8, null).OfType<RelicReason.CheckStorage>());
+        var text = hint.Instruction("Splendorous Coffer");
+        Assert.Contains("retainers", text);
+        Assert.Contains("saddlebags", text);
+        Assert.Contains("Splendorous Coffer", text);
+        Assert.DoesNotContain(status.Missing, reason => reason is RelicReason.PreviousTool or RelicReason.StageQuest);
+    }
+
+    [Fact]
+    public void AcceptedFirstUpgradeWithAReadableBaseNeverUsesTheCoffer()
+    {
+        var reading = new RelicReading(Opening.ToHashSet(), new Dictionary<uint, uint> { [70267] = 8 },
+            new Dictionary<uint, int> { [38809] = 1, [38772] = 60, [38715] = 1 }, [], true, new Dictionary<uint, int>());
+        var stock = Stock(Coffer, Spare, Parts, Saw);
+        var status = RelicProgress.Reconcile(Carpenter, 38809, reading).WithPlan(8, stock, 38809);
+        Assert.True(status.CanStart);
+        Assert.Equal(0u, status.Plan!.Coffer);
         Assert.DoesNotContain(status.Missing, reason => reason is RelicReason.BaseTool);
+    }
+
+    [Fact]
+    public void AStartingToolInLoadedStoragePreventsCofferUseUntilRetrieved()
+    {
+        var reading = new RelicReading(Opening.ToHashSet(), new Dictionary<uint, uint> { [70267] = 8 },
+            new Dictionary<uint, int> { [38809] = 1, [38772] = 60 }, [], true, new Dictionary<uint, int>(),
+            StoredBases: new HashSet<uint> { 38715 });
+        var status = RelicProgress.Reconcile(Carpenter, 38809, reading).WithPlan(8, Stock(Coffer, Spare, Parts), 38809);
         Assert.False(status.CanStart);
+        Assert.Null(status.Plan);
+        Assert.Contains(new RelicReason.PreviousTool(38715), status.Missing);
+        Assert.Contains(new RelicReason.CheckStorage(Stored: true), status.Missing);
+        Assert.DoesNotContain(status.Missing, reason => reason is RelicReason.BaseTool);
     }
 
     [Fact]
@@ -239,6 +273,38 @@ public class RelicTests
     }
 
     [Fact]
+    public void ContinueOnAnOlderRunRequiresApprovalOfTheDisplayedPurchasesOnce()
+    {
+        var saved = Newtonsoft.Json.JsonConvert.DeserializeObject<RelicRunState>(
+            """{"Job":8,"Previous":38715,"Tool":38726,"Quest":70267,"GilSpent":25}""")!;
+        var reading = new RelicReading(Opening.ToHashSet(), new Dictionary<uint, uint> { [70267] = 8 },
+            new Dictionary<uint, int> { [38715] = 1, [38748] = 20 }, [], true, new Dictionary<uint, int>());
+        var stock = Stock(Saw, Spare, new RelicSlot(38748, 20, RelicPlace.Bag, 1, 1));
+        var status = RelicProgress.Reconcile(Carpenter, 38809, reading).WithPlan(8, stock, 38809, saved, produce: true);
+        RelicStatus Preview(int count, uint price = 80) => status.WithProduction(new Plan(new()
+            { [400] = new() { ItemId = 400, Supply = Supply.Vendor, Needed = count, VendorUnitPrice = price } }, [], []),
+            [], 500, 0, saved.GilSpent);
+        var shown = Preview(2);
+        Assert.False(saved.Approves(shown));
+        Assert.False(saved.NeedsPurchaseApproval(status));
+        Assert.True(saved.NeedsPurchaseApproval(shown));
+        Assert.Equal(475, saved.GilLeft(500, 0));
+        var text = shown.Consent("Carpenter", id => id == 400 ? "Lumber" : $"Tool {id}", continuing: true);
+        Assert.StartsWith("Approve the purchase list again to continue.", text);
+        Assert.Contains("2 × Lumber for 160 gil", text);
+        Assert.False(saved.ApprovePurchases(Preview(3), shown));
+        Assert.False(saved.ApprovePurchases(Preview(2, 85), shown));
+        Assert.False(saved.ApprovePurchases(Preview(2) with { ProductionProblems = ["Over limit"] }, shown));
+        Assert.Empty(saved.ApprovedVendorItems);
+        Assert.True(saved.ApprovePurchases(Preview(2), shown));
+
+        var resumed = Newtonsoft.Json.JsonConvert.DeserializeObject<RelicRunState>(Newtonsoft.Json.JsonConvert.SerializeObject(saved))!;
+        Assert.True(resumed.Approves(shown));
+        Assert.False(resumed.NeedsPurchaseApproval(shown));
+        Assert.Equal(25, resumed.GilSpent);
+    }
+
+    [Fact]
     public void CofferNeedsTheConsentedClassAndBothInventoryChangesEvenOnResume()
     {
         var stock = Stock(Coffer, Spare, Parts);
@@ -268,6 +334,14 @@ public class RelicTests
         var pending = Assert.IsType<RelicPending>(run.Pending);
         Assert.False(Open());
         Assert.DoesNotContain(ready.Steps(8, run), reason => reason is RelicReason.BaseTool);
+        foreach (var lines in new[] { new[] { Carpenter, Miner }, new[] { Miner, Carpenter } })
+        {
+            var snapshot = RelicProgress.Snapshot(lines, 38809, reading);
+            Assert.All(snapshot.Classes, pair => Assert.DoesNotContain(pair.Value.Steps(pair.Key, run),
+                reason => reason is RelicReason.BaseTool or RelicReason.CofferForOtherClass or RelicReason.CheckStorage));
+        }
+        var equipped = reading with { Held = new Dictionary<uint, int> { [38723] = 1, [38809] = 1 } };
+        Assert.Contains(new RelicReason.StageQuest(70267, null), RelicProgress.Reconcile(Miner, 38809, equipped).Steps(16, run));
         var delayed = reading with { Held = new Dictionary<uint, int> { [38772] = 60 } };
         var waiting = RelicProgress.Reconcile(Carpenter, 38809, delayed);
         Assert.DoesNotContain(waiting.Steps(8, run), reason => reason is RelicReason.BaseTool or RelicReason.CheckStorage);
@@ -284,6 +358,37 @@ public class RelicTests
         run.Pending = null;
         Assert.False(Open());
         Assert.Equal(1, presses);
+    }
+
+    [Fact]
+    public void RefusedOrTimedOutCofferUseHandsOpeningBackToTheChosenClass()
+    {
+        var reading = new RelicReading(Opening.ToHashSet(), new Dictionary<uint, uint>(),
+            new Dictionary<uint, int> { [38809] = 1, [38772] = 60 }, [], true, new Dictionary<uint, int>());
+        var ready = RelicProgress.Reconcile(Carpenter, 38809, reading).WithPlan(8, Stock(Coffer, Spare, Parts), 38809);
+        var run = new RelicRunState { Job = 8, Previous = 38715, Tool = 38726, Quest = 70267, Coffer = 38809 };
+        const string expected = "The coffer couldn't be opened. Open it yourself on Carpenter, then press Continue.";
+        static string ClassName(uint job) => job == 8 ? "Carpenter" : throw new ArgumentOutOfRangeException(nameof(job));
+        var guard = new RelicGuard();
+        guard.Enter(0, 10000);
+        var timeout = Assert.IsType<string>(guard.Timeout(10000, choosing: false));
+        Assert.Equal(timeout, run.DeadlineStop(RelicPhase.Accept, timeout, ClassName));
+        Assert.Equal(expected, run.DeadlineStop(RelicPhase.Check, timeout, ClassName));
+        run.Coffer = 38809;
+        Assert.Equal(expected, run.DeadlineStop(RelicPhase.ChangeClass, timeout, ClassName));
+        Assert.Equal(0u, run.Coffer);
+
+        run.Coffer = 38809;
+        var attempts = 0;
+        Assert.False(run.OpenCoffer(ready, 8, true, () => { }, _ => { attempts++; return false; }));
+        Assert.Equal(1, attempts);
+        Assert.Null(run.Pending);
+        Assert.Equal(expected, run.CofferFailed(ClassName(run.Job)));
+        Assert.Equal(0u, run.Coffer);
+        Assert.False(ready.WithPlan(8, Stock(Coffer, Spare, Parts), 38809, run).CanStart);
+
+        var after = reading with { Held = new Dictionary<uint, int> { [38715] = 1, [38772] = 60 } };
+        Assert.True(RelicProgress.Reconcile(Carpenter, 38809, after).WithPlan(8, Stock(Saw, Spare, Parts), 38809, run).CanStart);
     }
 
     [Fact]
@@ -325,6 +430,79 @@ public class RelicTests
     }
 
     [Fact]
+    public void TheCofferSkipsAnUnderlevelClassAndNamesTheReadyClassBeforeBuying()
+    {
+        var reading = new RelicReading(Opening.ToHashSet(), new Dictionary<uint, uint>(),
+            new Dictionary<uint, int> { [38809] = 1, [38772] = 60 }, [], true, new Dictionary<uint, int>());
+        var stock = Stock(Coffer, Spare, Spare with { Item = 2501, Job = 16, Place = RelicPlace.Chest }, Parts);
+        var classes = RelicProgress.Snapshot([Miner, Carpenter], 38809, reading,
+            (job, status) => status.WithClass(job == 16 ? 89 : 90, true).WithPlan(job, stock, 38809)).Classes;
+        var ready = classes[8];
+        Assert.True(ready.CanStart);
+        Assert.Equal(38809u, ready.Plan!.Coffer);
+        Assert.Contains("90", classes[16].ClassProblem);
+        Assert.DoesNotContain(classes[16].Missing, reason => reason is RelicReason.Scrips or RelicReason.CurrencyUnknown);
+        var step = Assert.Single(classes[16].Steps(16, null).OfType<RelicReason.CofferForOtherClass>());
+        Assert.Equal(8u, step.Job);
+        var text = step.Instruction("Splendorous Coffer", "Carpenter", "Splendorous Pickaxe");
+        Assert.StartsWith("Open Splendorous Coffer as Carpenter", text);
+        Assert.Contains("or buy Splendorous Pickaxe", text);
+        Assert.DoesNotContain("Quinnana", text);
+    }
+
+    [Fact]
+    public void TheCofferGoesToAReadyClassWhenTheFirstLacksASpare()
+    {
+        var reading = new RelicReading(Opening.ToHashSet(), new Dictionary<uint, uint>(),
+            new Dictionary<uint, int> { [38809] = 1, [38772] = 60 }, [], true, new Dictionary<uint, int>());
+        var stock = Stock(Coffer, Spare, Parts);
+        var snapshot = RelicProgress.Snapshot([Miner, Carpenter], 38809, reading,
+            prepare: (job, status) => status.WithPlan(job, stock, 38809));
+        Assert.Equal(8u, snapshot.FirstReady);
+        Assert.True(snapshot.Classes[8].FromCoffer);
+        Assert.False(snapshot.Classes[16].FromCoffer);
+        Assert.Null(snapshot.Classes[16].Plan);
+    }
+
+    [Fact]
+    public void ReorderingClassesKeepsTheSavedCofferChoiceEvenAfterAManualHandoff()
+    {
+        var reading = new RelicReading(Opening.ToHashSet(), new Dictionary<uint, uint>(),
+            new Dictionary<uint, int> { [38809] = 1, [38772] = 60 }, [], true, new Dictionary<uint, int>());
+        var run = new RelicRunState { Job = 8, Previous = 38715, Tool = 38726, Quest = 70267, Coffer = 38809 };
+        RelicSnapshot Read() => RelicProgress.Snapshot([Miner, Carpenter], 38809, reading, run: run);
+        Assert.True(Read().Classes[8].FromCoffer);
+        run.CofferFailed("Carpenter");
+        var manual = Read();
+        Assert.Contains(new RelicReason.CofferForOtherClass(38723, 8), manual.Classes[16].Steps(16, run));
+        Assert.True(manual.Classes[8].FromCoffer);
+        Assert.False(manual.Classes[8].WithPlan(8, Stock(Coffer, Spare, Parts), 38809, run).CanStart);
+        Assert.False(RelicProgress.Snapshot([Miner], 38809, reading, run: run).Classes[16].FromCoffer);
+        var bases = RelicProgress.BasesToCheck([Miner], run);
+        Assert.Contains(38715u, bases);
+        var stored = reading with { StoredBases = new HashSet<uint> { 38715 } };
+        Assert.True(RelicProgress.Snapshot([Miner], 38809, stored, run: run).Classes[16].FromCoffer);
+        Assert.True(RelicProgress.Snapshot([Miner, Carpenter], 38809, reading).Classes[16].FromCoffer);
+    }
+
+    [Fact]
+    public void TheCofferRespectsStoryAndJournalBlockersAndFallsBackInTickOrder()
+    {
+        var reading = new RelicReading(Opening.ToHashSet(), new Dictionary<uint, uint>(),
+            new Dictionary<uint, int> { [38809] = 1 }, [], true, new Dictionary<uint, int>());
+        var gated = Miner with { Stages = [Miner.Stages[0] with { StoryGates = [.. Opening, 70303] }] };
+        var story = RelicProgress.Snapshot([gated, Carpenter], 38809, reading);
+        Assert.True(story.Classes[8].FromCoffer);
+        var journal = reading with { Accepted = new Dictionary<uint, uint> { [70267] = 8 } };
+        var taken = RelicProgress.Snapshot([Miner, Carpenter], 38809, journal);
+        Assert.True(taken.Classes[8].FromCoffer);
+        Assert.False(taken.Classes[16].FromCoffer);
+        var blocked = RelicProgress.Snapshot([Miner, Carpenter], 38809, journal, (_, status) => status.WithClass(89, true));
+        Assert.True(blocked.Classes[16].FromCoffer);
+        Assert.False(blocked.Classes[8].FromCoffer);
+    }
+
+    [Fact]
     public void TheFirstClassNeedsTheOpeningStoryAndGetsOneFreeBase()
     {
         var reading = new RelicReading(new HashSet<uint>(), new Dictionary<uint, uint>(),
@@ -341,26 +519,34 @@ public class RelicTests
     [InlineData(true, 1)]  // The same coffer, still unopened.
     public void OnlyTheFirstTickedClassGetsTheCoffer(bool introduced, int coffers)
     {
-        var miner = new RelicLine(16, new(38723, 1770638, 33914, 750, 0),
-            [new(1, 70267, 1045068, 38723, 38734, 590, Opening, [])], null);
         var reading = new RelicReading(introduced ? Opening.ToHashSet() : new HashSet<uint>(),
             new Dictionary<uint, uint>(), new Dictionary<uint, int> { [38809] = coffers }, [], true,
             new Dictionary<uint, int> { [33913] = 200, [33914] = 0 });
 
-        var classes = RelicProgress.Snapshot([miner, Carpenter], 38809, reading).Classes;
+        var classes = RelicProgress.Snapshot([Miner, Carpenter], 38809, reading).Classes;
         Assert.Contains(new RelicReason.BaseTool(38723, true), classes[16].Missing);
         Assert.Empty(classes[16].Missing.OfType<RelicReason.Scrips>());
-        Assert.Contains(new RelicReason.BaseTool(38715, false), classes[8].Missing);
+        if (introduced) Assert.Contains(new RelicReason.CofferForOtherClass(38715, 16), classes[8].Missing);
+        else Assert.Contains(new RelicReason.BaseTool(38715, false), classes[8].Missing);
         var estimate = Assert.Single(classes[8].Missing.OfType<RelicReason.Scrips>());
-        Assert.Equal(1050, estimate.Short); // 500 supplies + 750 provisional base price - 200 held.
+        Assert.Equal(introduced ? 300 : 1050, estimate.Short); // Only supplies count while the coffer is in the bags.
+        Assert.Equal(introduced ? 0 : 750, estimate.BaseCost);
         Assert.Equal(300, estimate.SuppliesShort);
 
         // A duplicate in the saved list mustn't change the order or prevent later classes from loading.
-        var reversed = RelicProgress.Snapshot([Carpenter, Carpenter, miner], 38809, reading).Classes;
+        var reversed = RelicProgress.Snapshot([Carpenter, Carpenter, Miner], 38809, reading).Classes;
         Assert.Equal([8u, 16u], reversed.Keys);
         Assert.Contains(new RelicReason.BaseTool(38715, true), reversed[8].Missing);
-        Assert.Contains(new RelicReason.BaseTool(38723, false), reversed[16].Missing);
-        Assert.Equal(750, Assert.Single(reversed[16].Missing.OfType<RelicReason.Scrips>()).BaseCost);
+        if (introduced)
+        {
+            Assert.Contains(new RelicReason.CofferForOtherClass(38723, 8), reversed[16].Missing);
+            Assert.Empty(reversed[16].Missing.OfType<RelicReason.Scrips>());
+        }
+        else
+        {
+            Assert.Contains(new RelicReason.BaseTool(38723, false), reversed[16].Missing);
+            Assert.Equal(750, Assert.Single(reversed[16].Missing.OfType<RelicReason.Scrips>()).BaseCost);
+        }
     }
 
     [Theory]
