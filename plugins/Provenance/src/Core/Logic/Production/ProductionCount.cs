@@ -7,7 +7,7 @@ namespace Provenance.Core.Logic.Production;
 /// <summary>One item of a shortfall list to produce: how many copies, and whether they must be high quality.</summary>
 public sealed record ProductionItem(uint ItemId, bool Hq, int Count);
 
-/// <summary>How the production of a shortfall list counts the bags (moved from the Levequests preparation).</summary>
+/// <summary>How the production of a shortfall list counts the bags.</summary>
 public static class ProductionCount
 {
     /// <summary>

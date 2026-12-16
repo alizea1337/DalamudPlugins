@@ -39,7 +39,7 @@ internal sealed record PreparationTexts(string Checking, Func<string, string> Ti
     string FieldWorkLeft, string Crafting, string Released, string Done, Func<string, string> GetYourself);
 
 /// <summary>
-/// One production pass for a shortfall list (moved from the Levequests preparation, after the Grand Company
+/// One production pass for a shortfall list (after the Grand Company
 /// preparation's pattern): buy materials from vendors (the shopper), gather them (the gatherer), catch fish (the core
 /// fisher, stock first), go to the crafting place and craft (the core crafter, which never uses what another activity
 /// holds, nor the copies the caller keeps back). A plan that needs a hunt, an exchange, a book or aetherial reduction
@@ -61,7 +61,7 @@ internal sealed class Preparation
     private Step step;
     private DateTime deadline, nextSafety;
     private IReadOnlyList<ProductionItem> order = [];
-    /// <summary>Copies of each item (by quality) the caller keeps back (a leve's hand-in): never crafted with.</summary>
+    /// <summary>Copies of each item (by quality) the caller keeps back (e.g. items an activity will hand in): never crafted with.</summary>
     private Dictionary<(uint Item, bool Hq), int> keepBack = new();
     /// <summary>Bag counts of the order's items when the pass began: only what the pass gains counts against it.</summary>
     private Dictionary<(uint Item, bool Hq), int> before = new();
