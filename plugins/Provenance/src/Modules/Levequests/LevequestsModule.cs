@@ -129,7 +129,7 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
         if (who == 0 || !core.Main.IsOpen || DateTime.UtcNow < nextRead || Catalogue is not { } catalogue) return;
         nextRead = DateTime.UtcNow.AddSeconds(1);
         var shown = DateTime.UtcNow - PageShown < TimeSpan.FromSeconds(2);
-        Snapshot = LeveReader.Read(who, catalogue, core.Config.Levequests.Job, shown);
+        Snapshot = LeveReader.Read(who, catalogue, core.Config.Levequests.Job, shown, core.Config.Levequests.LargeScale);
         PickedCheck = shown && catalogue.Leve(Picked) is { } picked ? Run.CheckStart(picked.Info, LeveGame.InJournal(Picked) ? 1 : picked.Info.Sets) : null;
         if (PickedCheckFor != Picked || PickedCheck is not { Producible: true }) { PickedProduction = null; nextProduction = default; }
         PickedCheckFor = Picked;
@@ -146,7 +146,7 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
             var level = read.Levels.GetValueOrDefault(job);
             var books = new Dictionary<uint, bool>();
             Pickable = catalogue.Leves.Where(l => l.Info.Job == job
-                    && LeveDoable.Of(new LeveListing(l.Info, l.Listing.Counter), level, read.Access, _ => LeveReader.Recipe(l, books)) == LeveDoability.Doable)
+                    && LeveDoable.Of(new LeveListing(l.Info, l.Listing.Counter), level, read.Access, _ => LeveReader.Recipe(l, books), core.Config.Levequests.LargeScale) == LeveDoability.Doable)
                 .OrderByDescending(l => l.Info.Level).ThenBy(l => l.Name).ToList();
         }
     }
@@ -156,7 +156,7 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
         if (Snapshot is not { } snapshot || snapshot.Character != Services.PlayerState.ContentId || Catalogue is not { } catalogue) return null;
         var books = new Dictionary<uint, bool>();
         return LeveOffer.Available(job, level, catalogue.Listings, snapshot.Access, leve => LeveReader.Recipe(catalogue.Leve(leve.Id), books),
-                snapshot.Allowances, core.Config.Levequests.Reserve, snapshot.Journal.Select(e => e.Leve))
+                snapshot.Allowances, core.Config.Levequests.Reserve, snapshot.Journal.Select(e => e.Leve), core.Config.Levequests.LargeScale)
             ? new(NextLeveText(catalogue, snapshot, job, level, books), Page, false) : null;
     }
 
@@ -165,8 +165,7 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
     {
         var band = LeveBands.BandOf(level);
         var best = LeveChoice.ByExperience(catalogue.Listings.Where(l => l.Leve.Job == job && LeveDoable.InBand(l.Leve, band)
-                && LeveDoable.Of(l, level, snapshot.Access, leve => LeveReader.Recipe(catalogue.Leve(leve.Id), books)) == LeveDoability.Doable
-                && (core.Config.Levequests.LargeScale || !l.Leve.LargeScale))
+                && LeveDoable.Of(l, level, snapshot.Access, leve => LeveReader.Recipe(catalogue.Leve(leve.Id), books), core.Config.Levequests.LargeScale) == LeveDoability.Doable)
             .Select(l => l.Leve)).FirstOrDefault();
         if (best == null || catalogue.Leve(best.Id) is not { } entry) return L("Do levequests with this class.");
         // The sheet's experience for every set; the game may give less to a character above the leve's level (not checked yet).

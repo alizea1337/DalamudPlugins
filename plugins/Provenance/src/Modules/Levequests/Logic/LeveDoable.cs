@@ -5,16 +5,17 @@ using System.Linq;
 namespace Provenance.Modules.Levequests.Logic;
 
 /// <summary>Whether a class can do a leve now, or the first reason it can't.</summary>
-public enum LeveDoability { Doable, Unknown, Locked, TooHigh, NeedsBook, NoRecipe }
+public enum LeveDoability { Doable, Unknown, Locked, TooHigh, NeedsBook, NoRecipe, LargeScaleOff }
 
 /// <summary>
 /// The one rule the band list, the leve picker, the Character page's offer and the band run share: a leve can be done
-/// when its counter is open (or probably open), it is at or below the class's level and its recipe and book are there.
-/// Reasons in that order, each leve counted once by its first.
+/// when its counter is open (or probably open), it is at or below the class's level, its recipe and book are there, and
+/// it isn't a large-scale leve while those are switched off. Reasons in that order, each leve counted once by its first.
 /// </summary>
 internal static class LeveDoable
 {
-    public static LeveDoability Of(LeveListing leve, int level, Func<uint, CounterAccess> counter, Func<LeveInfo, RecipeState> recipe)
+    public static LeveDoability Of(LeveListing leve, int level, Func<uint, CounterAccess> counter, Func<LeveInfo, RecipeState> recipe,
+        bool largeScale = true)
     {
         switch (counter(leve.Counter))
         {
@@ -26,6 +27,7 @@ internal static class LeveDoable
         {
             RecipeState.NeedsBook => LeveDoability.NeedsBook,
             RecipeState.NoRecipe => LeveDoability.NoRecipe,
+            _ when leve.Leve.LargeScale && !largeScale => LeveDoability.LargeScaleOff,
             _ => LeveDoability.Doable,
         };
     }
@@ -60,13 +62,12 @@ internal static class LeveBandRun
         foreach (var entry in journal.Where(j => j.Job == job))
             if (byId.TryGetValue(entry.Id, out var held) && held.Leve.Level <= level && recipe(held.Leve) == RecipeState.Ready && ready(held.Leve))
                 return new(held.Leve, true, BandStop.None);
-        var doable = leves.Where(l => l.Leve.Job == job && InBandAndDoable(l)).Select(l => l.Leve)
-            .Where(l => largeScale || !l.LargeScale).ToList();
+        var doable = leves.Where(l => l.Leve.Job == job && InBandAndDoable(l)).Select(l => l.Leve).ToList();
         var affordable = doable.Where(l => l.AllowanceCost <= spendable).ToList();
         foreach (var leve in LeveChoice.ByExperience(affordable))
             if (ready(leve)) return new(leve, false, BandStop.None);
         return new(null, false, doable.Count > 0 && affordable.Count == 0 ? BandStop.Budget : BandStop.NothingDoable);
 
-        bool InBandAndDoable(LeveListing l) => LeveDoable.InBand(l.Leve, band) && LeveDoable.Of(l, level, counter, recipe) == LeveDoability.Doable;
+        bool InBandAndDoable(LeveListing l) => LeveDoable.InBand(l.Leve, band) && LeveDoable.Of(l, level, counter, recipe, largeScale) == LeveDoability.Doable;
     }
 }

@@ -273,6 +273,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         if (band.TooHigh > 0) Line(FontAwesomeIcon.LevelUpAlt, Palette.TextMuted, L($"{band.TooHigh} are above your level."));
         if (band.NeedBook > 0) Line(FontAwesomeIcon.Book, Palette.Warn, L($"{band.NeedBook} need a master recipe book you haven't read."));
         if (band.NoRecipe > 0) Line(FontAwesomeIcon.Ban, Palette.TextMuted, L($"{band.NoRecipe} ask for items this class can't craft."));
+        if (band.LargeOff > 0) Line(FontAwesomeIcon.ToggleOff, Palette.TextMuted, L($"{band.LargeOff} are large-scale leves, switched off in the settings."));
     }
 
     private static void Line(FontAwesomeIcon icon, Vector4 color, string text)

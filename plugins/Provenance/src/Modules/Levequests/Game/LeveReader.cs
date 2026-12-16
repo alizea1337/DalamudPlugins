@@ -33,7 +33,7 @@ internal static unsafe class LeveReader
     public static readonly uint[] Jobs = [.. ClassJobs.Crafters, 18];
 
     /// <param name="bands">Build the band list of <paramref name="job"/> (the page is shown).</param>
-    public static LeveSnapshot? Read(ulong character, LeveCatalogue catalogue, uint job, bool bands)
+    public static LeveSnapshot? Read(ulong character, LeveCatalogue catalogue, uint job, bool bands, bool largeScale = true)
     {
         var quests = QuestManager.Instance();
         var player = PlayerState.Instance();
@@ -73,7 +73,7 @@ internal static unsafe class LeveReader
             rows = LeveBandSummary.For(job, level, catalogue.Listings,
                 c => counters.TryGetValue(c, out var s) ? LeveUnlocks.Access(s.State) : CounterAccess.Unknown,
                 leve => Recipe(catalogue.Leve(leve.Id), books),
-                leve => leve.Slots.GroupBy(s => s.ItemId).All(g => Held(held, g.Key) >= g.Sum(s => s.Count)));
+                leve => leve.Slots.GroupBy(s => s.ItemId).All(g => Held(held, g.Key) >= g.Sum(s => s.Count)), largeScale);
         }
 
         var refresh = DateTimeOffset.FromUnixTimeSeconds(QuestManager.GetNextLeveAllowancesUnixTimestamp());

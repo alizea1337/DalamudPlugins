@@ -5448,5 +5448,7 @@
  "Band run finished after {0} leves: {1}": "Lauf durch den Stufenbereich nach {0} Freibriefen beendet: {1}",
  "Band {0}: {1} leves finished in this run.": "Stufenbereich {0}: {1} Freibriefe in diesem Lauf erledigt.",
  "Run band {0}": "Stufenbereich {0} abarbeiten",
- "Every leve of this band you can do: journal leves of this class first, then the most experience per allowance, until the run's limit or the class's target on the Character page.": "Jeder Freibrief dieses Stufenbereichs, den du machen kannst: zuerst Freibriefe dieser Klasse aus dem Freibriefbuch, dann die meisten EP pro Vollmacht, bis zur Grenze des Laufs oder zur Zielstufe der Klasse auf der Charakterseite."
+ "Every leve of this band you can do: journal leves of this class first, then the most experience per allowance, until the run's limit or the class's target on the Character page.": "Jeder Freibrief dieses Stufenbereichs, den du machen kannst: zuerst Freibriefe dieser Klasse aus dem Freibriefbuch, dann die meisten EP pro Vollmacht, bis zur Grenze des Laufs oder zur Zielstufe der Klasse auf der Charakterseite.",
+ "{0} is complete, which should open the counter too (not confirmed yet).": "{0} ist abgeschlossen, was die Ausgabestelle ebenfalls öffnen sollte (noch nicht bestätigt).",
+ "{0} are large-scale leves, switched off in the settings.": "{0} sind Groß-Freibriefe, in den Einstellungen ausgeschaltet."
 }

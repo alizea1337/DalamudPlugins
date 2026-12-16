@@ -12,11 +12,11 @@ namespace Provenance.Modules.Levequests.Logic;
 internal static class LeveOffer
 {
     public static bool Available(uint job, int level, IEnumerable<LeveListing> leves, Func<uint, CounterAccess> counter,
-        Func<LeveInfo, RecipeState> recipe, int allowances, int reserve, IEnumerable<JournalLeve> journal)
+        Func<LeveInfo, RecipeState> recipe, int allowances, int reserve, IEnumerable<JournalLeve> journal, bool largeScale = true)
     {
         if (job is not (>= 8 and <= 15 or 18) || level <= 0) return false;
         var band = LeveBands.BandOf(level);
-        return leves.Any(l => l.Leve.Job == job && LeveDoable.InBand(l.Leve, band) && LeveDoable.Of(l, level, counter, recipe) == LeveDoability.Doable)
+        return leves.Any(l => l.Leve.Job == job && LeveDoable.InBand(l.Leve, band) && LeveDoable.Of(l, level, counter, recipe, largeScale) == LeveDoability.Doable)
             && (allowances - reserve > 0 || journal.Any(j => j.Job == job));
     }
 }

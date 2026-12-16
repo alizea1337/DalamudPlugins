@@ -55,7 +55,7 @@ internal sealed class LevePreparation
     private readonly HashSet<uint> protectedCollectables = [];
     private readonly Dictionary<Step, int> rounds = new();
     private long startGil;
-    private bool stopping;
+    private bool stopping, hqForNormal;
 
     public LevePreparation(CoreContext core)
     {
@@ -67,6 +67,13 @@ internal sealed class LevePreparation
     }
 
     public bool Active => step is not (Step.Idle or Step.Finished);
+
+    /// <summary>The gil limit counts from here: once per run (a band run's leves and every pass share it).</summary>
+    public void StartBudget()
+    {
+        startGil = GameState.BagCount(1);
+        spending.Reset(core.Config.Security.MaxGilPerRun);
+    }
     public bool Finished => step == Step.Finished;
     public string? Failure { get; private set; }
     public bool NeedsReview { get; private set; }
@@ -74,6 +81,18 @@ internal sealed class LevePreparation
 
     private static void Log(string text, bool problem) => DebugLog.Write("levequests", (problem ? "[!] " : "") + "production: " + text);
     private static int InBags(uint id) => GameState.BagCount(id, false) + GameState.BagCount(id, true);
+
+    /// <summary>
+    /// Copies that count towards the work: for the leve's own items only the quality its slots take (high quality for a
+    /// high-quality slot, normal unless the player lets high quality fill normal slots); any quality for everything else.
+    /// </summary>
+    private int Counted(uint id)
+    {
+        var wanted = order.Where(o => o.ItemId == id).ToList();
+        if (wanted.Count == 0) return InBags(id);
+        if (wanted.All(o => o.Hq)) return GameState.BagCount(id, true);
+        return hqForNormal ? InBags(id) : GameState.BagCount(id, false) + (wanted.Any(o => o.Hq) ? GameState.BagCount(id, true) : 0);
+    }
     private long? GilLeft() => spending.Remaining(core.Config.Security.MaxGilPerRun, startGil - GameState.BagCount(1));
 
     // ------------------------------------------------------------------ plan (also the page's preview)
@@ -130,10 +149,11 @@ internal sealed class LevePreparation
 
     /// <param name="shortItems">What the leve is still short of (<see cref="DeliveryPlan.Missing"/>).</param>
     /// <param name="handInCopies">The copies of each leve item, by quality, the hand-in takes: production never uses them.</param>
-    public void Begin(IReadOnlyList<ShortItem> shortItems, IReadOnlyDictionary<(uint Item, bool Hq), int> handInCopies)
+    public void Begin(IReadOnlyList<ShortItem> shortItems, IReadOnlyDictionary<(uint Item, bool Hq), int> handInCopies, bool highQualityForNormal)
     {
         Cancel();
         order = shortItems;
+        hqForNormal = highQualityForNormal;
         handIn = new(handInCopies);
         before = shortItems.Select(s => s.ItemId).Distinct()
             .SelectMany(id => new[] { ((id, false), GameState.BagCount(id, false)), ((id, true), GameState.BagCount(id, true)) })
@@ -142,8 +162,6 @@ internal sealed class LevePreparation
         Failure = null;
         NeedsReview = false;
         stopping = false;
-        startGil = GameState.BagCount(1);
-        spending.Reset(core.Config.Security.MaxGilPerRun);
         Set(Step.Plan, L("Checking what the leve still needs"), TimeSpan.FromMinutes(1));
     }
 
@@ -151,7 +169,8 @@ internal sealed class LevePreparation
     private int Gained(uint id, bool hqOnly)
     {
         int Now(bool hq) => GameState.BagCount(id, hq) - before.GetValueOrDefault((id, hq));
-        return Math.Max(0, hqOnly ? Now(true) : Now(true) + Now(false));
+        // A normal slot's copies: high quality gained counts only with the player's setting on.
+        return Math.Max(0, hqOnly ? Now(true) : hqForNormal ? Now(true) + Now(false) : Now(false));
     }
 
     public void Tick()
@@ -181,14 +200,14 @@ internal sealed class LevePreparation
                 gatherer.Tick();
                 Status = gatherer.Status;
                 if (gatherer.OnNode || gatherer.UpkeepBusy) break;
-                if (gatherer.Failure != null || !fieldWork.Any(t => GatherTargets.Left(t, InBags) > 0 && !gatherer.Unreachable.Contains(t.ItemId)))
+                if (gatherer.Failure != null || !fieldWork.Any(t => GatherTargets.Left(t, Counted) > 0 && !gatherer.Unreachable.Contains(t.ItemId)))
                     AfterStep(gatherer.Failure);
                 break;
             case Step.Fish:
                 fisher!.Tick();
                 Status = fisher.Status;
                 if (fisher.UpkeepBusy) break;
-                if (fisher.Failure != null || fisher.RestockBait != 0 || !fieldWork.Any(t => GatherTargets.Left(t, InBags) > 0 && !fisher.Unreachable.Contains(t.ItemId)))
+                if (fisher.Failure != null || fisher.RestockBait != 0 || !fieldWork.Any(t => GatherTargets.Left(t, Counted) > 0 && !fisher.Unreachable.Contains(t.ItemId)))
                 {
                     pending = fisher.Failure ?? (fisher.RestockBait != 0 ? L("the bait ran out.") : null);
                     fisher.Stop();
@@ -285,12 +304,12 @@ internal sealed class LevePreparation
             End(L($"{core.Plans.Catalog!.ItemName(noVendor.ItemId)}: no reachable vendor sells it within your price limit."));
             return;
         }
-        var targets = GatherTargets.Build(plan, InBags);
+        var targets = GatherTargets.Build(plan, Counted);
         fieldWork = targets.Where(t => t.Supply != Supply.Fish).ToList();
         if (fieldWork.Count > 0 && Round(Step.Gather))
         {
             Set(Step.Gather, L("Gathering materials"), TimeSpan.FromHours(2));
-            gatherer.Begin(fieldWork, t => GatherTargets.Left(t, InBags), NeededCollectables);
+            gatherer.Begin(fieldWork, t => GatherTargets.Left(t, Counted), NeededCollectables);
             return;
         }
         fieldWork = targets.Where(t => t.Supply == Supply.Fish).ToList();
@@ -298,7 +317,7 @@ internal sealed class LevePreparation
         {
             Set(Step.Fish, L("Fishing for the leve"), TimeSpan.FromHours(2));
             fisher = new Fisher(core, Log, GilLeft, core.Angler, automaticReduction: false, spending: spending);
-            fisher.Begin(fieldWork, t => GatherTargets.Left(t, InBags), NeededCollectables, (_, _) => { });
+            fisher.Begin(fieldWork, t => GatherTargets.Left(t, Counted), NeededCollectables, (_, _) => { });
             return;
         }
         if (targets.Count > 0) { End(L("Couldn't gather or catch everything the leve needs.")); return; }

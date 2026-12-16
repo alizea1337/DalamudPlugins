@@ -40,6 +40,18 @@ public sealed class LeveBandRunTests
     public void One_rule_says_whether_a_leve_can_be_done_and_why_not(CounterAccess access, int level, RecipeState recipe, LeveDoability expected)
         => Assert.Equal(expected, LeveDoable.Of(At(Leve(1, 45)), level, _ => access, _ => recipe));
 
+    [Fact]
+    public void Large_scale_leves_count_as_doable_only_with_the_setting_on_in_every_view()
+    {
+        var large = new LeveListing(Leve(1, 50, cost: 10), 1);
+        Assert.Equal(LeveDoability.LargeScaleOff, LeveDoable.Of(large, 55, _ => CounterAccess.Open, _ => RecipeState.Ready, largeScale: false));
+        Assert.Equal(LeveDoability.Doable, LeveDoable.Of(large, 55, _ => CounterAccess.Open, _ => RecipeState.Ready, largeScale: true));
+        var row = LeveBandSummary.For(Crp, 55, [large], _ => CounterAccess.Open, _ => RecipeState.Ready, _ => true, largeScale: false).Single();
+        Assert.Equal(0, row.Doable);
+        Assert.Equal(1, row.LargeOff);
+        Assert.False(LeveOffer.Available(Crp, 55, [large], _ => CounterAccess.Open, _ => RecipeState.Ready, 10, 0, [], largeScale: false));
+    }
+
     private static LeveBandPick Pick(IEnumerable<LeveListing> leves, int level = 55, int band = 50, int target = 0, int spendable = 10,
         IEnumerable<JournalLeve>? journal = null, Func<LeveInfo, bool>? ready = null, bool largeScale = false)
         => LeveBandRun.Next(Crp, band, level, target, leves.ToList(), _ => CounterAccess.Open, _ => RecipeState.Ready,

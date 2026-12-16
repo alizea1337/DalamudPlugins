@@ -38,6 +38,8 @@ internal sealed unsafe class UnlockRun
     private QuestAccept? accept;
     private Phase phase;
     private uint quest;
+    /// <summary>The counter's own quest: only its completion opens the counter for certain.</summary>
+    private uint ownQuest;
     private DateTime deadline, waitUntil, settleUntil;
     private int giverTrips;
 
@@ -72,6 +74,7 @@ internal sealed unsafe class UnlockRun
         }
         var status = next!.Value;
         quest = status.Quest;
+        ownQuest = status.Counter.Quests.Count > 0 ? status.Counter.Quests[0].Quest : quest;
         giverTrips = 0;
         accept = null;
         Note($"start: counter {status.Counter.Counter}, quest {quest}, state {status.State}");
@@ -84,7 +87,13 @@ internal sealed unsafe class UnlockRun
     {
         if (!Active) return;
         var now = DateTime.UtcNow;
-        if (Completed(quest)) { End(L($"Counter opened: {QuestName(quest)} is complete."), false); return; }
+        if (Completed(quest))
+        {
+            // Another starter route's quest only probably opens it (not confirmed yet): said so, as on the page.
+            End(quest == ownQuest ? L($"Counter opened: {QuestName(quest)} is complete.")
+                : L($"{QuestName(quest)} is complete, which should open the counter too (not confirmed yet)."), false);
+            return;
+        }
         if (now >= deadline) { End(L("The unlock took too long. Press Unlock to try again."), true); return; }
         if (GameState.InDuty) { End(L("You entered a duty, so the unlock stopped. Press Unlock again afterwards."), true); return; }
         if (Services.Objects.LocalPlayer is { IsDead: true }) { End(L("You were knocked out, so the unlock stopped."), true); return; }
@@ -148,7 +157,7 @@ internal sealed unsafe class UnlockRun
         var offerOpen = Interact.Ready("JournalAccept") is not null;
         var other = InTheWayOfAccept.FirstOrDefault(Interact.IsOpen) ?? (Interact.IsOpen("JournalResult") ? "JournalResult" : null);
         var view = new AcceptView(QuestSteps.Accepted(quest), Scene.Busy, QuestSteps.Busy,
-            offerOpen ? QuestSteps.OfferTitle() ?? "" : null, QuestSteps.Question() != null, QuestSteps.Menu()?.Entries,
+            offerOpen ? Clean(QuestSteps.OfferTitle() ?? "") : null, QuestSteps.Question() != null, QuestSteps.Menu()?.Entries,
             Interact.IsOpen("Talk"), AcceptEnabled: !offerOpen || QuestSteps.AcceptEnabled(), OtherWindow: other,
             Completed: Completed(quest), OwnResult: false, CanComplete: false, Rewards: null, ExpectsChoice: false);
         var d = accept!.Next(view, now);
@@ -207,22 +216,17 @@ internal sealed unsafe class UnlockRun
         phase = Phase.Play;
         deadline = DateTime.UtcNow + PlayLimit;
         settleUntil = default;
-        // Scenes stay the player's: the stepper pauses at a cutscene and the run hands it over.
-        stepper.Begin(quest, new StepOptions(PauseForCutscenes: true, LeaveOutSay: true, core.Config.Combat.ClassJob));
+        // Scenes stay the player's: the stepper pauses at a cutscene and the run hands it over. Any step other than talking
+        // and travelling goes to the player before the stepper moves or acts on it; no combat job, so nothing is fought.
+        stepper.Begin(quest, new StepOptions(PauseForCutscenes: true, LeaveOutSay: true, CombatJob: 0, Plays: UnlockSteps.Plays));
     }
 
     private void TickPlay(DateTime now)
     {
         if (now < waitUntil) return;
-        // A step the run doesn't play: stopped before the stepper acts on it.
-        if (stepper.Plan is { } next && !UnlockSteps.Plays(next.Kind))
-        {
-            Note($"quest {quest}: step {next.Kind} is the player's");
-            End(L($"This part of {QuestName(quest)} is yours: {next.What}. Do it, then press Unlock to carry on."), true);
-            return;
-        }
         stepper.Tick();
-        if (stepper.Plan is { } planned && !UnlockSteps.Plays(planned.Kind))
+        // A step the run doesn't play: the stepper handed it over before acting (WaitingForUser below says what).
+        if (stepper.State == StepperState.WaitingForUser && stepper.Plan is { } planned && !UnlockSteps.Plays(planned.Kind))
         {
             Note($"quest {quest}: step {planned.Kind} is the player's");
             End(L($"This part of {QuestName(quest)} is yours: {planned.What}. Do it, then press Unlock to carry on."), true);
@@ -248,6 +252,9 @@ internal sealed unsafe class UnlockRun
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /// <summary>The offer's title without the game's private-use glyphs, normalised as the quest names are (as the guild unlocks do).</summary>
+    private static string Clean(string text) => StepRules.Normal(new string(text.Where(c => c is < '\uE000' or > '\uF8FF').ToArray()).Trim());
 
     private static (uint Npc, uint Territory, Vector3 At)? Giver(uint questId)
     {

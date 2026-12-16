@@ -107,6 +107,8 @@ internal sealed unsafe class LeveRun : IActivity
     public string Name => "levequests";
     public string BusyMessage => L("Levequests are under way; stop them first.");
     public bool Active => phase != Phase.Idle || unlock.Active;
+    /// <summary>Production may fish: AutoHook is paused meanwhile.</summary>
+    public RunWork Work => Active && phase == Phase.Produce ? RunWork.Fishing : RunWork.None;
     public bool Working => Active;
     public bool Paused => false;
     public string Status { get; private set; } = "";
@@ -155,6 +157,7 @@ internal sealed unsafe class LeveRun : IActivity
             Started = DateTime.UtcNow,
         };
         core.Config.Save();
+        preparation.StartBudget();
         Note($"start: leve {leveId} ({leve.Name}), class {leve.Info.Job}, cost {leve.Info.AllowanceCost}, sets {leve.Info.Sets}, "
              + $"in journal {inJournal}, allowances {allowances}, reserve {settings.Reserve}, limit {settings.RunLimit}, hq for normal {settings.HqForNormalSlots}");
         Begin(id);
@@ -177,6 +180,7 @@ internal sealed unsafe class LeveRun : IActivity
         var id = Character;
         core.Config.LeveRuns[id] = state;
         core.Config.Save();
+        preparation.StartBudget();
         Note($"band start: class {job}, band {band}, first leve {leve.Id} (adopted {pick.Adopted}), limit {settings.RunLimit}, reserve {settings.Reserve}");
         Begin(id);
         return null;
@@ -222,6 +226,7 @@ internal sealed unsafe class LeveRun : IActivity
         state.Stopped = false;
         state.StopReason = "";
         core.Config.Save();
+        preparation.StartBudget();
         Note($"continue: leve {state.Leve}, pending {state.Pending}, sets {state.ConfirmedSets} of {state.ChosenSets}, spent {state.Spent}");
         Begin(Character);
         return null;
@@ -474,7 +479,7 @@ internal sealed unsafe class LeveRun : IActivity
             handIn[(slot.ItemId, slot.HighQuality)] = handIn.GetValueOrDefault((slot.ItemId, slot.HighQuality)) + slot.Count * sets;
         Step($"production pass {pass}: {string.Join(", ", items.Select(i => $"{i.ItemId}{(i.Hq ? " HQ" : "")} x{i.Count}"))}");
         settleBy = default;
-        preparation.Begin(items, handIn);
+        preparation.Begin(items, handIn, HqForNormal);
         Enter(Phase.Produce, ProduceLimit, L("Making the leve's items"));
     }
 
@@ -492,6 +497,7 @@ internal sealed unsafe class LeveRun : IActivity
             Stop(stop.Reason, stop.Problem || preparation.NeedsReview, now: true);
             return;
         }
+        if (preparation.NeedsReview) { Stop(preparation.Failure ?? L("Check the result of the last craft before starting again."), true); return; }
         if (preparation.Failure is { } failure) { Stop(failure, true); return; }
         // The crafting stance and the crafting log close before the class change or the trip.
         if (settleBy == default) settleBy = now + SettleLimit;
