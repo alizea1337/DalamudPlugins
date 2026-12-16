@@ -11,49 +11,100 @@ using Provenance.Modules.Relics.Logic;
 
 namespace Provenance.Modules.Relics.Data;
 
+internal sealed class RelicCatalogues
+{
+    private readonly Dictionary<RelicSeries, RelicCatalogue> lines = new();
+
+    public static RelicCatalogues Read()
+    {
+        var result = new RelicCatalogues();
+        foreach (var track in RelicTrack.All)
+        {
+            try { result.lines.Add(track.Series, new RelicCatalogue(Services.Data.Excel, track)); }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                DebugLog.Write("relics", $"{track.Series} unavailable: {error.GetType().Name}: {error.Message}");
+            }
+        }
+        return result;
+    }
+
+    public RelicCatalogue? For(RelicSeries series) => lines.GetValueOrDefault(series);
+}
+
 /// <summary>
-/// Splendorous through Lodestar. The repeatable quests point at class-specific rewards, whose costs include
+/// The repeatable quests point at class-specific rewards, whose costs include
 /// the actual predecessor. Join on item ids throughout, never localised names or the order of shop tabs.
 /// </summary>
-internal sealed class RelicCatalogue
+internal sealed partial class RelicCatalogue
 {
-    public const uint Introduction = RelicProgress.Introduction;
-    public const uint Quinnana = 1045069;
+    public RelicTrack Track { get; }
+    private const uint Quinnana = RelicTrack.Quinnana;
     public const uint TradeGoods = 3866631;
     private const uint CrafterShop = 1770637, GathererShop = 1770638, SelectBaitBall = 38808;
 
     public uint Coffer { get; }
-    public string QuinnanaName { get; }
-    public string TradeName { get; }
+    public string VendorName => Vendors[Track.Vendor];
+    public IReadOnlyDictionary<uint, string> Vendors { get; }
+    public IReadOnlyDictionary<uint, string> Menus { get; }
+    public IReadOnlySet<uint> HighQuality { get; }
+    public IReadOnlySet<uint> Inspected { get; }
     public IReadOnlyDictionary<uint, (string Name, string Giver)> Quests { get; }
     public IReadOnlyDictionary<uint, RelicLine> Lines { get; }
 
-    public static RelicCatalogue Read() => new(Services.Data.Excel);
-
-    internal RelicCatalogue(ExcelModule excel)
+    internal RelicCatalogue(ExcelModule excel, RelicTrack track)
     {
+        Track = track;
+        var sky = track.Series == RelicSeries.Skysteel;
         var quests = excel.GetSheet<Quest>();
         var rewards = excel.GetSubrowSheet<QuestClassJobReward>();
         var items = excel.GetSheet<Item>();
-        var counter = excel.GetSheet<ENpcBase>().GetRow(Quinnana);
-        var shops = counter.ENpcData.Select(entry => entry.RowId).ToHashSet();
-        if (!shops.IsSupersetOf([TradeGoods, CrafterShop, GathererShop]))
-            throw new InvalidDataException("Quinnana's tool exchanges changed.");
-        var prices = Prices(excel);
-        var sources = Sources(excel);
-        TradeName = excel.GetSheet<CollectablesShop>().GetRow(TradeGoods).Name.ExtractText();
+        var residents = excel.GetSheet<ENpcResident>();
+        var shops = sky ? new[] { Crafting, Delicate } : new[] { TradeGoods };
+        var menus = shops.ToDictionary(id => id, id => excel.GetSheet<CollectablesShop>().GetRow(id).Name.ExtractText());
+        var vendors = sky ? new[] { track.Vendor, RelicTrack.Spanner } : new[] { track.Vendor };
+        Vendors = vendors.ToDictionary(id => id, id => residents.GetRow(id).Singular.ExtractText());
+        var bait = SelectBaitBall;
+        var prices = sky ? GilPrices(excel, out bait) : Prices(excel, CrafterShop, GathererShop);
+        var barters = sky ? Barters(excel) : new Dictionary<uint, RelicBarter>();
+        var sources = shops.SelectMany(shop => Sources(excel, shop)).ToLookup(r => r.Component, r => r.Source);
         var results = sources.SelectMany(group => group).Select(source => source.Item).ToHashSet();
+        if (sky)
+        {
+            CheckCounter(excel, track.Vendor, [.. track.Augmentations, Gathering, Crafting, Prototypes, Supplies]);
+            CheckCounter(excel, RelicTrack.Spanner, Delicate, Inconceivable);
+            menus[Prototypes] = excel.GetSheet<GilShop>().GetRow(Prototypes).Name.ExtractText();
+            foreach (var id in track.Augmentations.Append(Gathering).Append(Inconceivable))
+            {
+                var shop = excel.GetSheet<SpecialShop>().GetRow(id);
+                menus[id] = shop.Name.ExtractText();
+                foreach (var row in shop.Item)
+                    foreach (var cost in row.ItemCosts)
+                        if (cost.CostType == 1) results.Add(cost.ItemCost.RowId);
+            }
+        }
+        else CheckCounter(excel, Quinnana, TradeGoods, CrafterShop, GathererShop);
+        Menus = menus;
+        Inspected = sky ? excel.GetSheet<HWDGathererInspection>().Where(c => c.RowId is 1 or 2)
+            .SelectMany(c => c.HWDGathererInspectionData).Where(e => e.AmountRequired > 0 && e.ItemReceived.RowId != 0)
+            .Select(e => e.ItemReceived.RowId).ToHashSet() : new HashSet<uint>();
         var recipes = excel.GetSheet<Recipe>().Where(r => results.Contains(r.ItemResult.RowId))
             .ToDictionary(r => r.ItemResult.RowId);
 
-        var intro = quests.GetRow(Introduction);
+        var intro = quests.GetRow(track.Introduction);
         Coffer = intro.Reward[0].RowId;
-        if (!RelicProgress.IsCofferReward(intro.IsRepeatable, intro.ItemRewardType, Coffer))
-            throw new InvalidDataException("The Splendorous Coffer reward changed.");
-        var gates = intro.PreviousQuest.Select(q => q.RowId).Where(id => id != 0).Append(Introduction).ToList();
+        if (sky ? intro.IsRepeatable || intro.ItemRewardType != 1 || Coffer != 29679
+            : !RelicProgress.IsCofferReward(intro.IsRepeatable, intro.ItemRewardType, Coffer))
+            throw new InvalidDataException("The coffer reward changed.");
+        var gates = intro.PreviousQuest.Select(q => q.RowId).Where(id => id != 0).Append(track.Introduction).ToList();
         var stages = new Dictionary<uint, List<RelicStage>>();
-        var previousQuest = Introduction;
-        foreach (var id in RelicProgress.SplendorousQuests)
+        if (sky)
+        {
+            gates.Insert(0, quests.GetRow(gates.Single(id => id != track.Introduction)).PreviousQuest[0].RowId);
+            ReadAugmentations(excel, stages, prices, recipes);
+        }
+        var previousQuest = track.Introduction;
+        foreach (var id in track.Upgrades)
         {
             var quest = quests.GetRow(id);
             if (!quest.IsRepeatable || quest.ItemRewardType != 6 || quest.TargetEnd.RowId == 0)
@@ -87,8 +138,9 @@ internal sealed class RelicCatalogue
                     if (item == 0) continue;
                     var options = sources[item].ToArray();
                     // Only the second MIN/BTN cost is gathered directly. A missing conversion is not a direct cost.
-                    var direct = job is 16 or 17 && i == 2;
-                    if (row.RequiredAmount[i] == 0 || direct != (options.Length == 0))
+                    var barter = barters.GetValueOrDefault(item);
+                    var direct = job is 16 or 17 && i == 2 && (!sky || id != track.Upgrades[^1]);
+                    if (row.RequiredAmount[i] == 0 || (direct ? 1 : 0) + (barter != null ? 1 : 0) + (options.Length > 0 ? 1 : 0) != 1)
                         throw new InvalidDataException($"Missing or unexpected conversion for item {item}.");
                     if (job < 16)
                     {
@@ -96,40 +148,44 @@ internal sealed class RelicCatalogue
                         var recipe = Craft(recipes[source.Item], previous.RowId, job, prices);
                         options[0] = source with { Recipe = recipe };
                     }
-                    components.Add(new(item, row.RequiredAmount[i], options));
+                    components.Add(new(item, row.RequiredAmount[i], options, Barter: barter));
                 }
                 if (!stages.TryGetValue(job, out var line)) stages.Add(job, line = []);
                 if (components.Count == 0 || line.Count > 0 && line[^1].Tool != previous.RowId)
                     throw new InvalidDataException($"Broken tool chain for quest {id}, class {job}.");
-                line.Add(new(line.Count + 1, id, quest.TargetEnd.RowId, previous.RowId, tool.RowId,
-                    tool.LevelItem.RowId, gates.ToArray(), components));
+                var stage = track.Stage(job, line.Count + 1, previous.RowId, tool.RowId, tool.LevelItem.RowId, components,
+                    quest.TargetEnd.RowId, gates.ToArray());
+                if (stage.Npc != quest.TargetEnd.RowId || stage.Quest != id || !stage.StoryGates.SequenceEqual(gates))
+                    throw new InvalidDataException($"Unexpected quest chain for {id}.");
+                line.Add(stage);
             }
         }
 
-        if (stages.Count != 11 || stages.Values.Any(line => line.Count != RelicProgress.SplendorousQuests.Count))
-            throw new InvalidDataException("Incomplete Splendorous tool catalogue.");
-        var residents = excel.GetSheet<ENpcResident>();
-        QuinnanaName = residents.GetRow(Quinnana).Singular.ExtractText();
+        if (stages.Count != 11 || stages.Values.Any(line => line.Count != track.Steps.Count))
+            throw new InvalidDataException("Incomplete tool catalogue.");
+        HighQuality = stages.Values.SelectMany(line => line).SelectMany(s => s.Components).Where(c => c.Hq).Select(c => c.Item).ToHashSet();
         // A missing price disables just that purchase. Keep the tool and bait ids for progress and hand-ins.
         RelicPurchase Price(uint item, uint job) => prices.GetValueOrDefault(item)
             ?? new(item, 0, ExchangeIndex.ScripItem(job < 16 ? 2u : 4u), 0, 0);
         Lines = stages.ToDictionary(pair => pair.Key, pair => new RelicLine(pair.Key,
-            Price(pair.Value[0].Previous, pair.Key), pair.Value, pair.Key == 18 ? Price(SelectBaitBall, pair.Key) : null));
+            Price(pair.Value[0].Previous, pair.Key), pair.Value, pair.Key == 18 ? Price(bait, pair.Key) : null));
         var shopQuests = Lines.Values.Select(line => line.Base.RequiredQuest).Where(id => id != 0);
-        Quests = gates.Concat(RelicProgress.SplendorousQuests).Concat(shopQuests).Distinct().ToDictionary(id => id, id =>
+        if (track.Epilogue != 0) gates.Add(track.Epilogue);
+        Quests = gates.Concat(track.Upgrades).Concat(shopQuests).Distinct().ToDictionary(id => id, id =>
         {
             var quest = quests.GetRow(id);
             // Repeatable quest names start with the journal's private-use icon.
             var name = quest.Name.ExtractText().TrimStart('\uE0BF', ' ');
-            return (name, residents.GetRowOrDefault(quest.IssuerStart.RowId)?.Singular.ExtractText() ?? "");
+            return (name, residents.GetRowOrDefault(quest.IssuerStart.RowId)?.Singular.ExtractText()
+                ?? excel.GetSheet<EObjName>().GetRowOrDefault(quest.IssuerStart.RowId)?.Singular.ExtractText() ?? "");
         });
     }
 
-    private static Dictionary<uint, RelicPurchase> Prices(ExcelModule excel)
+    private static Dictionary<uint, RelicPurchase> Prices(ExcelModule excel, params uint[] counters)
     {
         var shops = excel.GetSheet<SpecialShop>();
         var result = new Dictionary<uint, RelicPurchase>();
-        foreach (var id in new[] { CrafterShop, GathererShop })
+        foreach (var id in counters)
         {
             var shop = shops.GetRow(id);
             for (var index = 0; index < shop.Item.Count; ++index)
@@ -138,9 +194,12 @@ internal sealed class RelicCatalogue
                 var gift = row.ReceiveItems[0];
                 if (gift.Item.RowId == 0) continue;
                 var cost = row.ItemCosts[0];
-                if (!RelicPurchase.PurpleScrips(shop.UseCurrencyType, cost.ItemCost.RowId, id == CrafterShop)
+                var purple = id == Materials
+                    ? shop.UseCurrencyType == 16 && cost.ItemCost.RowId == 2 && cost.CostType == 3
+                    : RelicPurchase.PurpleScrips(shop.UseCurrencyType, cost.ItemCost.RowId, id == CrafterShop);
+                if (!purple
                     || gift.ReceiveCount != 1 || cost.CurrencyCost is 0 or > int.MaxValue
-                    || row.ReceiveItems.Skip(1).Any(g => g.Item.RowId != 0 || g.ReceiveCount != 0)
+                    || row.ReceiveItems.Skip(1).Any(g => !RelicPurchase.EmptyReward(g.Item.RowId, g.ReceiveCount))
                     || row.ItemCosts.Skip(1).Any(c => c.CurrencyCost != 0))
                 {
                     DebugLog.Write("relics", $"Skipping shop {id} row {index}, item {gift.Item.RowId}, unexpected currency or price ({cost.ItemCost.RowId}, {cost.CurrencyCost})");
@@ -167,14 +226,14 @@ internal sealed class RelicCatalogue
             || price == null || price.Shop != (job < 16 ? CrafterShop : GathererShop)
             || line.Base != price) return null;
         var label = Services.Data.GetExcelSheet<SpecialShop>().GetRow(price.Shop).Name.ExtractText().Trim();
-        return label.Length == 0 ? null : new ExchangeOffer(price.Item, Quinnana, QuinnanaName, where.Territory, where.Position,
+        return label.Length == 0 ? null : new ExchangeOffer(price.Item, Quinnana, VendorName, where.Territory, where.Position,
             price.Currency, catalog.ItemNamePlural(price.Currency), price.Cost, price.Shop, 0, -1, 0, [label]) { ExactMenu = true };
     }
 
-    private static ILookup<uint, RelicCollectable> Sources(ExcelModule excel)
+    private static IEnumerable<(uint Component, RelicCollectable Source)> Sources(ExcelModule excel, uint id)
     {
-        var shop = excel.GetSheet<CollectablesShop>().GetRow(TradeGoods);
-        if (shop.RewardType != 2) throw new InvalidDataException("Quinnana no longer pays items.");
+        var shop = excel.GetSheet<CollectablesShop>().GetRow(id);
+        if (shop.RewardType != 2) throw new InvalidDataException("The exchange no longer pays items.");
         var rows = excel.GetSubrowSheet<CollectablesShopItem>();
         var rewards = excel.GetSheet<CollectablesShopRewardItem>();
         var result = new List<(uint Component, RelicCollectable Source)>();
@@ -192,10 +251,10 @@ internal sealed class RelicCatalogue
                     reward.RewardLow, reward.RewardMid, reward.RewardHigh);
                 if (rating.Low == 0 || rating.Payout(int.MaxValue) == 0 || reward.Item.RowId == 0)
                     throw new InvalidDataException($"Invalid payout for collectable {row.Item.RowId}.");
-                result.Add((reward.Item.RowId, new(row.Item.RowId, rating, row.RequiredQuest.RowId, Tab: index)));
+                result.Add((reward.Item.RowId, new(row.Item.RowId, rating, row.RequiredQuest.RowId, Tab: index, Shop: id)));
             }
         }
-        return result.ToLookup(r => r.Component, r => r.Source);
+        return result;
     }
 
     private static RelicRecipe Craft(Recipe recipe, uint previous, uint job, IReadOnlyDictionary<uint, RelicPurchase> prices)

@@ -17,6 +17,8 @@ public sealed class RelicRunState
 {
     public RelicJourney? Journey { get; set; }
     public bool BetweenStages { get; set; }
+    public RelicSeries Series { get; set; }
+    internal bool StartingStage => Quest == RelicTrack.For(Series).Steps[0].Quest && (Quest != 0 || Coffer != 0 || !BaseAcquired);
     public uint Job { get; set; }
     public uint Quest { get; set; }
     public uint Previous { get; set; }
@@ -155,7 +157,7 @@ public sealed class RelicRunState
         var updated = RelicApproval.From(Job, shown) with { StorageConfirmed = shown.CheckStorage && storageConfirmed };
         if (prior?.Number == updated.Number)
             updated.Purchases.AddRange(prior.Purchases.Where(p => !shown.VendorItems.Contains(p.Item)));
-        Journey.Approved.RemoveAll(a => a.Job == Job && a.Quest == Quest);
+        Journey.Approved.RemoveAll(a => a.Job == Job && a.Quest == Quest && a.Tool == Tool);
         Journey.Approved.Add(updated);
         BaseConsent = shown.Plan?.Purchase;
         GearsetConsent = shown.Plan?.UpdatesGearset == true;
@@ -202,10 +204,17 @@ public sealed class RelicRunState
         activePass = null;
     }
 
-    internal bool TryPass(IReadOnlyList<ProductionItem> items)
+    private readonly HashSet<uint> supplied = new();
+    internal void ResetSupply() => supplied.Clear();
+    internal bool BeginSupply(DiademRequest request) =>
+        Pending == null && !Delivered && supplied.Add(request.ItemId);
+
+    internal bool TryPass(IReadOnlyList<ProductionItem> items, bool splitQuotas = false)
     {
         if (items.Count == 0 || Delivered || Pending != null || PendingVendor != null) return false;
         var key = FormattableString.Invariant($"{Quest}:{Job}");
+        // Only a verified payment can advance the two-attempt limit for a new bagful.
+        if (splitQuotas && Converted > 0) key += FormattableString.Invariant($":{Converted}");
         // A saved run owns one stage. Both older target keys (with and without counts) used slashes.
         foreach (var (old, used) in ProductionPasses.ToArray())
         {
@@ -221,6 +230,7 @@ public sealed class RelicRunState
             if (passes >= 2) return false;
             ProductionPasses[key] = passes + 1;
         }
+        ResetSupply();
         activePass = (key, retry);
         return true;
     }
@@ -248,7 +258,8 @@ public sealed class RelicRunState
 
     internal bool CanAnswerDelivery(RelicPhase phase, RelicStage stage, RelicStock stock, uint spare, bool busy, bool gearset)
     {
-        if (phase != RelicPhase.Deliver || busy || Delivered
+        if (phase != RelicPhase.Deliver && !(phase == RelicPhase.SwapReceipt && stage.Shop != 0 && gearset)
+            || busy || Delivered
             || Pending is not { Decision: RelicDecision.Deliver, Before: 1, BeforeIncoming: 0 } delivery
             || delivery.Outgoing != Previous || Previous != stage.Previous || delivery.Incoming != Tool || Tool != stage.Tool
             || !Unchanged(stock) || !stock.CanDeliver(Job, stage, spare)) return false;
@@ -352,7 +363,7 @@ public sealed class RelicRunState
             return false;
         }
         if (status.Balance is not int balance) return false;
-        if (offer.Problem(balance, limit, ScripSpent) is { } problem)
+        if (offer.Problem(balance, limit, offer.Gil ? GilSpent : ScripSpent) is { } problem)
         {
             refused?.Invoke(problem);
             return false;
@@ -372,7 +383,8 @@ public sealed class RelicRunState
     {
         if (BaseOrder is not { } order || balance != order.Before - order.Price
             || stock.Unique(Previous) is not { Count: 1, Hq: false, Rating: null } tool || tool.Job != Job) return false;
-        ScripSpent += order.Price;
+        if (BaseConsent!.Gil) GilSpent += order.Price;
+        else ScripSpent += order.Price;
         BaseAcquired = true;
         BaseConsent = null;
         PurchaseDisputed = false;
@@ -396,11 +408,11 @@ public sealed class RelicRunState
         && status.Next?.Stage is { Number: 1 } stage && stage.Quest == Quest && stage.Tool == Tool
         && stage.Previous == Previous && status.Plan?.Purchase is { } offer && offer == BaseConsent
         && offer.Item == order.Incoming && offer.Currency == order.Outgoing && offer.Cost == order.Price
-        && offer.Problem(status.Balance, limit, ScripSpent) == null;
+        && offer.Problem(status.Balance, limit, offer.Gil ? GilSpent : ScripSpent) == null;
 
     internal void WithdrawApproval()
     {
-        Journey?.Approved.RemoveAll(a => a.Job == Job && a.Quest == Quest);
+        Journey?.Approved.RemoveAll(a => a.Job == Job && a.Quest == Quest && a.Tool == Tool);
         BaseConsent = null;
     }
 
@@ -420,6 +432,8 @@ public sealed class RelicRunState
         var order = Pending!;
         var items = count?.ToString() ?? L("Unknown");
         var after = balance?.ToString() ?? L("Unknown");
+        if (order.Outgoing == 1)
+            return L($"Expected one starting tool and a charge of {order.Price:N0} gil. Tools seen: {items}. Balance before: {order.Before:N0}. Balance now: {after}. Check the exchange. Provenance won’t repeat it.");
         return L($"Expected one starting tool and a charge of {order.Price:N0} Purple Scrips. Tools seen: {items}. Balance before: {order.Before:N0}. Balance now: {after}. Check the exchange. Provenance won’t repeat it.");
     }
 
@@ -458,7 +472,7 @@ public sealed class RelicRunState
 
     internal bool StillNeeds(ItemReservation entry, RelicStage stage) => StillNeeds(entry)
         && (entry.Collectable ? stage.Components.Any(c => c.Sources.Any(source => source.Item == entry.ItemId))
-            : Materials.ContainsKey(entry.ItemId) || stage.Components.Any(c => c.Item == entry.ItemId));
+            : Materials.ContainsKey(entry.ItemId) || stage.Components.Any(c => c.Item == entry.ItemId || c.Barter?.Item == entry.ItemId));
 
     internal void HoldMaterials(Plan plan)
     {

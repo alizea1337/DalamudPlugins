@@ -37,7 +37,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         var catalog = Plans.Catalog;
         if (!Ui.Collecting) drawn = catalog;
         var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S);
-        if (catalog != null && catalog.FindPart<RelicCatalogue>() == null)
+        if (catalog != null && catalog.FindPart<RelicCatalogues>() == null)
         {
             if (!Ui.Collecting)
             {
@@ -49,16 +49,19 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         Ui.Heading(Title, L("Tick classes in the order you want to work on them. Set how many stages to complete across all classes in one run."));
         if (!Ui.Collecting) DrawRun(width, catalog);
         Ui.BeginCard(width: width);
-        using (Ui.Section(L("Splendorous tools (level 90)")))
+        if (!Ui.Collecting)
         {
-            if (!Ui.Collecting) DrawClasses();
+            DrawLine();
+            ImGui.Dummy(new Vector2(0, 4 * Ui.S));
+            DrawClasses();
         }
         Ui.EndCard();
 
         if (!Ui.Collecting)
         {
-            if (Jobs.Any(Settings.Classes.Contains)) DrawProgress(width, catalog);
-            Ui.Wrapped(L("Skysteel tools (level 80) and older tools are not supported yet."), Palette.TextMuted, width);
+            if (catalog != null && catalog.Part<RelicCatalogues>().For(module.Run.Series) == null)
+                Ui.Wrapped(L("The tool data couldn’t be read."), Palette.Warn, width);
+            else if (Jobs.Any(Settings.Classes.Contains)) DrawProgress(width, catalog);
             ImGui.Dummy(new Vector2(0, 4 * Ui.S));
         }
 
@@ -76,12 +79,38 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             if (enabled) DrawProductionSettings();
         var allow = Settings.AllowBuyBack;
         if (Ui.Checkbox(L("Allow buy-back"), ref allow,
-            L("Buy-back isn’t supported for Splendorous tools yet. This only saves your preference.")))
+            L("Buy-back isn’t available for these tools. This only saves your preference.")))
         {
             Settings.AllowBuyBack = allow;
             Config.Save();
         }
         Ui.EndCard();
+    }
+
+    private void DrawLine()
+    {
+        string[] labels = [L("Splendorous tools (level 90)"), L("Skysteel tools (level 80)")];
+        var selected = (int)module.Run.Series;
+        var locked = module.Run.State != null || consent != null;
+        var why = locked ? L("Finish or forget the saved run first.") : null;
+        float width;
+        using (Ui.F.Strong.Push()) width = labels.Sum(label => ImGui.CalcTextSize(label).X) + 64 * Ui.S;
+        if (width <= Ui.CardInnerWidth)
+        {
+            if (!Ui.Segmented("##relicline", labels, ref selected, off: locked ? [why, why] : null)) return;
+        }
+        else
+        {
+            ImGui.SetNextItemWidth(Ui.CardInnerWidth);
+            ImGui.BeginDisabled(locked);
+            var changed = ImGui.Combo("##relicline", ref selected, labels, labels.Length);
+            ImGui.EndDisabled();
+            if (why != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) Ui.Tooltip(why);
+            if (!changed) return;
+        }
+        Settings.Series = (RelicSeries)selected;
+        observer.SelectionChanged();
+        Config.Save();
     }
 
     private void DrawProductionSettings()
@@ -93,7 +122,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         using (Ui.Setting(stageLabel, stageHint))
         {
             Ui.Wrapped(stageLabel, Palette.Text);
-            if (Ui.Stepper("##relicstages", ref stages, 1, Jobs.Length * RelicProgress.SplendorousQuests.Count))
+            if (Ui.Stepper("##relicstages", ref stages, 1, Jobs.Length * RelicTrack.All.Max(t => t.Steps.Count)))
             {
                 Settings.StagesPerRun = stages;
                 observer.SelectionChanged();
@@ -101,6 +130,25 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             }
             Ui.Wrapped(stageHint);
         }
+        var sky = module.Run.Series == RelicSeries.Skysteel;
+        if (!sky) DrawScripLimit();
+        if (sky) DrawGilLimit();
+        var make = Settings.MakeMissingItems;
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * Ui.S);
+        if (Ui.Checkbox(L("Make missing items for the stage"), ref make,
+            L("With relic exchanges on, Provenance can craft, gather and fish for this stage. Bring items that need a hunt or an exchange.")))
+        {
+            Settings.MakeMissingItems = make;
+            observer.SelectionChanged();
+            Config.Save();
+        }
+        if (sky) return;
+        using var making = Ui.Reveal(make, Ui.Last);
+        if (making) DrawGilLimit();
+    }
+
+    private void DrawScripLimit()
+    {
         var scrips = Settings.MaxScripsPerRun;
         var scripLabel = L("Purple Scrips for relic bases per run");
         var scripHint = L("Set this to 0 to buy no starting tools. Both kinds of Purple Scrips share this limit. Check your retainers and saddlebags first.");
@@ -116,20 +164,15 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             }
             Ui.Wrapped(scripHint);
         }
-        var make = Settings.MakeMissingItems;
-        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * Ui.S);
-        if (Ui.Checkbox(L("Make missing items for the stage"), ref make,
-            L("With relic exchanges on, Provenance can craft, gather and fish for this stage. Bring items that need a hunt or an exchange.")))
-        {
-            Settings.MakeMissingItems = make;
-            observer.SelectionChanged();
-            Config.Save();
-        }
-        using var making = Ui.Reveal(make, Ui.Last);
-        if (!making) return;
-        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 60 * Ui.S);
+    }
+
+    private void DrawGilLimit()
+    {
+        var sky = module.Run.Series == RelicSeries.Skysteel;
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + (sky ? 30 : 60) * Ui.S);
         var limit = L("Gil for relic materials per run");
-        var hint = L("Set this to 0 to prevent vendor purchases. The lower limit in Security also applies.");
+        var hint = sky ? L("This includes starting tools and materials. Set it to 0 to prevent purchases. The lower limit in Security also applies.")
+            : L("Set this to 0 to prevent vendor purchases. The lower limit in Security also applies.");
         using (Ui.Setting(limit, hint))
         {
             Ui.Wrapped(limit, Palette.Text);
@@ -185,11 +228,12 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         if (Plans.LoadError != null) Ui.Wrapped(L("The tool data couldn’t be read."), Palette.Text, width);
         else if (observer.Failed) Ui.Wrapped(L("Your tool progress couldn’t be read. Reopen the Relics page to try again."), Palette.Text, width);
         else if (!observer.LoggedIn) Ui.Wrapped(L("Log in to see your tools."), Palette.TextMuted, width);
-        else if (catalog == null || observer.Latest(Environment.TickCount64) is not { } snapshot)
+        else if (catalog == null || observer.Latest(Environment.TickCount64) is not { } snapshot
+            || snapshot.Series != module.Run.Series)
             Ui.Wrapped(L("Reading your journal and tools…"), Palette.TextMuted, width);
         else
         {
-            var relics = catalog.Part<RelicCatalogue>();
+            var relics = catalog.Part<RelicCatalogues>().For(module.Run.Series)!;
             Ui.BeginCard(width: width);
             using (Ui.F.Strong.Push()) Ui.Text(L("Next upgrades"));
             Ui.Wrapped(L("Each class is checked separately against the same stock and scrips. Estimates assume the highest collectability rewards."));
@@ -202,6 +246,12 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 Line(FontAwesomeIcon.Scroll, Palette.TextMuted, takenBy is >= 8 and <= 18
                     ? L($"You took \"{name}\" as {SettingRows.JobName(takenBy)}.")
                     : L($"\"{name}\" is in your journal. Check which class took it."));
+            }
+            if (relics.Track.Epilogue is > 0 and var epilogue && snapshot.Reading?.Completed.Contains(epilogue) == false
+                && snapshot.Classes.Values.Any(status => status.Complete))
+            {
+                var ending = relics.Quests[epilogue];
+                Ui.Wrapped(L($"After your final tool, you can take \"{ending.Name}\" from {ending.Giver}."), Palette.Text);
             }
             var first = snapshot.FirstReady;
             foreach (var (job, status) in snapshot.Classes)
@@ -217,12 +267,22 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 {
                     var stage = next.Stage;
                     Ui.Wrapped(L($"Stage {stage.Number} of {relics.Lines[job].Stages.Count} · {catalog.ItemName(stage.Tool)}"), Palette.Text);
-                    var (quest, giver) = relics.Quests[stage.Quest];
+                    var (quest, giver) = stage.Shop != 0 ? ("", relics.VendorName) : relics.Quests[stage.Quest];
+                    if (stage.Shop != 0)
+                        Line(FontAwesomeIcon.Box, Palette.Text, L($"At {giver}, choose \"{relics.Menus[stage.Shop]}\"."));
+                    if (stage.Series == RelicSeries.Skysteel && stage.RequiredTool != 0 && next.Components.Any(c => c.ToProduce > 0))
+                        Line(FontAwesomeIcon.Box, Palette.TextMuted,
+                            L($"Keep {catalog.ItemName(stage.RequiredTool)} equipped while you craft, gather or fish for the missing items."));
                     if (snapshot.AcceptedUpgrades.TryGetValue(stage.Quest, out var takenBy) && takenBy == job)
                         Line(FontAwesomeIcon.Scroll, Palette.Good, L($"You’ve accepted \"{quest}\" on this class."));
                     if (status.ReadyToHandIn)
                         Line(FontAwesomeIcon.CheckCircle, Palette.Good, L($"You have the tool and components to give to {giver}."));
                 }
+                if (relics.Track.Series == RelicSeries.Skysteel && status.Next?.Material is { } material)
+                    Line(FontAwesomeIcon.Box, Palette.TextMuted,
+                        L($"For crafting, bring {material.Short:N0} × {catalog.ItemName(material.Offer.Item)}. At the exchange this costs {status.Next.MaterialScrips:N0} {catalog.ItemNamePlural(material.Offer.Currency)}."));
+                if (status.GilBait is { } bait && (!Settings.AllowExchange || !Settings.MakeMissingItems || Config.Fishing.BuyBait))
+                    DrawReason(bait, catalog, relics, job, false, status);
                 var automatic = Settings.AllowExchange && status.CanStart;
                 var saved = module.Run.State;
                 foreach (var reason in status.Steps(job, saved))
@@ -234,6 +294,8 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 if (!Settings.AllowExchange || status.Next == null) continue;
                 var problem = status.ClassProblem ?? status.BaseProblem ?? status.Plan?.Problem;
                 if (problem != null) Line(FontAwesomeIcon.Lock, Palette.Warn, problem);
+                if (status.Trip is { } trip)
+                    Line(FontAwesomeIcon.Box, Palette.Text, L($"The Diadem · {trip.Count:N0} more × {catalog.ItemName(trip.ItemId)}."));
                 foreach (var reason in status.ProductionProblems) Line(FontAwesomeIcon.Lock, Palette.Warn, reason);
                 var why = module.Run.State != null ? L("Finish or forget the saved run first.")
                     : Context.Activities.AnyActive ? L("Stop what's running first.")
@@ -257,8 +319,8 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
 
     private void ShowConsent(RelicRoute route, GameCatalog catalog, RelicStatus? review)
     {
-        var relics = catalog.Part<RelicCatalogue>();
-        var text = route.Consent(SettingRows.JobName, catalog.ItemName, relics.QuinnanaName, catalog.ItemNamePlural);
+        var relics = catalog.Part<RelicCatalogues>().For(module.Run.Series)!;
+        var text = route.Consent(SettingRows.JobName, catalog.ItemName, relics.VendorName, catalog.ItemNamePlural);
         consent = (module.Run.Character, route, review, text);
         storageConfirmed = false;
         opened = null;
@@ -511,8 +573,8 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 var offer = status.BaseOffer ?? relics.Lines[job].Base;
                 Line(FontAwesomeIcon.BoxOpen, Palette.Warn, !tool.FromCoffer
                     ? automatic
-                        ? L($"Buy 1 × {item} from {relics.QuinnanaName} for {offer.Cost:N0} {catalog.ItemNamePlural(offer.Currency)}.")
-                        : offer.Instruction(item, relics.QuinnanaName, catalog.ItemNamePlural(offer.Currency))
+                        ? L($"Buy 1 × {item} from {relics.VendorName} for {offer.Cost:N0} {catalog.ItemNamePlural(offer.Currency)}.")
+                        : offer.Instruction(item, relics.VendorName, catalog.ItemNamePlural(offer.Currency))
                     : automatic
                         ? RelicStatus.CofferNotice(catalog.ItemName(relics.Coffer), SettingRows.JobName(job), item)
                         : L($"Open {catalog.ItemName(relics.Coffer)} on this class for a free {item}."));
@@ -538,8 +600,13 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 var held = need.Component.Quantity - need.ToHandIn;
                 var convert = need.ToHandIn - need.ToProduce;
                 var stock = L($"{catalog.ItemName(need.Component.Item)} · {held} of {need.Component.Quantity} on you.");
-                var more = convert == 0 ? L($"You need {need.ToProduce} more.")
-                    : need.ToProduce == 0 ? L($"Exchange your collectables with {relics.QuinnanaName} for the remaining {convert}.")
+                var trader = relics.Vendors[status.Next!.Stage.Trader];
+                var more = need.Component.Barter is { } barter
+                    ? need.ToProduce == 0 ? L($"Exchange your materials with {trader} for the remaining {need.ToHandIn}.")
+                        : L($"You need {need.ToProduce:N0} more × {catalog.ItemName(barter.Item)} to exchange with {trader}.")
+                    : need.Component.Hq ? L($"You need {need.ToProduce} more in high quality.")
+                    : convert == 0 ? L($"You need {need.ToProduce} more.")
+                    : need.ToProduce == 0 ? L($"Exchange your collectables with {trader} for the remaining {convert}.")
                     : L($"Your collectables are worth {convert}. You still need {need.ToProduce} more.");
                 Line(FontAwesomeIcon.Box, Palette.TextMuted, $"{stock} {more}");
                 break;

@@ -9,7 +9,10 @@ namespace Provenance.Modules.Relics.Logic;
 
 /// <summary>Craft estimates assume top payouts. The base and fishing bait have separate prices.</summary>
 internal sealed record RelicNeeds(RelicStage Stage, bool MissingTool, IReadOnlyList<RelicShortfall> Components,
-    int CraftsAtBestRating, int MaterialScrips);
+    int CraftsAtBestRating, int MaterialScrips)
+{
+    internal (RelicPurchase Offer, int Short)? Material { get; init; }
+}
 
 /// <summary>One reading for all classes. Accepted maps a quest to the class that took it.</summary>
 internal sealed record RelicReading(IReadOnlySet<uint> Completed, IReadOnlyDictionary<uint, uint> Accepted,
@@ -22,10 +25,15 @@ internal abstract record RelicReason
 {
     public sealed record InventoryUnknown : RelicReason;
     public sealed record CurrencyUnknown(uint Currency) : RelicReason;
-    public sealed record StoryQuest(uint Quest, bool Accepted) : RelicReason
+    public sealed record StoryQuest(uint Quest, bool Accepted, bool Take = false) : RelicReason
     {
-        public string Instruction(string name, string giver) =>
-            Accepted ? L($"Finish \"{name}\" in your journal.") : L($"Complete \"{name}\" from {giver}.");
+        public string Instruction(string name, string giver)
+        {
+            if (Accepted) return L($"Finish \"{name}\" in your journal.");
+            if (Take) return L($"Take \"{name}\" from {giver}.");
+            // Event objects can contain unresolved noun inflections, e.g. the German recruitment notice.
+            return giver.Length == 0 || giver.Contains('[') ? L($"Complete {name} first.") : L($"Complete \"{name}\" from {giver}.");
+        }
     }
     public sealed record BaseTool(uint Item, bool FromCoffer) : RelicReason;
     public sealed record CofferForOtherClass(uint Item, uint Job) : RelicReason
@@ -63,6 +71,7 @@ internal abstract record RelicReason
 internal sealed record RelicSnapshot(IReadOnlyDictionary<uint, RelicStatus> Classes,
     IReadOnlyDictionary<uint, uint> AcceptedUpgrades)
 {
+    internal RelicSeries Series { get; init; }
     public uint LastFinished { get; init; }
     internal RelicReading? Reading { get; init; }
 
@@ -90,11 +99,13 @@ internal sealed record RelicSnapshot(IReadOnlyDictionary<uint, RelicStatus> Clas
 internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> Missing)
 {
     public RelicPlan? Plan { get; init; }
+    internal RelicReason.Bait? GilBait { get; init; }
     public RelicPurchase? BaseOffer { get; init; }
     public bool CheckStorage { get; init; }
     public int? Balance { get; init; }
     public string? BaseProblem { get; init; }
     public string? ClassProblem { get; init; }
+    public DiademRequest? Trip { get; init; }
     public Plan? ProductionPlan { get; init; }
     public RunWork ProductionWork => ProductionPlan?.Count(Supply.Fish) > 0 ? RunWork.Fishing : RunWork.None;
     public IReadOnlyList<string> ProductionProblems { get; init; } = [];
@@ -117,14 +128,16 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
             && !(waiting && m is RelicReason.CofferForOtherClass));
     }
 
+    private int Level => RelicTrack.For(Next?.Stage.Series ?? RelicSeries.Splendorous).Level;
+
     public RelicStatus WithClass(int level, bool canSwitch) => this with
     {
-        ClassProblem = level < 90 ? L("Reach level 90 on this class first.")
+        ClassProblem = level < Level ? L($"Reach level {Level} on this class first.")
             : !canSwitch ? L("Save a gearset for this class or switch to it first.") : null,
     };
 
     public RelicStatus WithPlan(uint job, RelicStock stock, uint coffer, RelicRunState? run = null, bool produce = false,
-        int scripLimit = 0, long scripSpent = 0)
+        int scripLimit = 0, long scripSpent = 0, RelicGilLimits gilLimit = default, long gilSpent = 0)
     {
         if (Next == null || QuestBlocker != null) return this;
         var useCoffer = FromCoffer;
@@ -133,7 +146,8 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
         {
             if (BaseOffer == null || run is { BaseAcquired: true } or { Coffer: > 0 } || stock.Count(coffer) != 0)
                 return this with { Plan = null };
-            if (BaseOffer.Problem(Balance, scripLimit, scripSpent) is { } why)
+            if (BaseOffer.Problem(Balance, BaseOffer.Gil ? gilLimit.Current : scripLimit,
+                BaseOffer.Gil ? gilSpent : scripSpent, gilLimit.Security, gilLimit.UnitCap) is { } why)
                 return this with { Plan = null, BaseProblem = why };
         }
         return this with { Plan = RelicPlan.From(job, Next.Stage, stock, run, produce, useCoffer ? coffer : 0, BaseOffer) };
@@ -152,7 +166,7 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
         if (quotes != null)
             foreach (var (id, quote) in quotes)
                 purchases[id] = purchases.TryGetValue(id, out var need) ? need with { Price = quote.Price } : quote;
-        var total = purchases.Values.Sum(p => p.Cost);
+        var total = purchases.Values.Sum(p => p.Cost) + (Plan?.Purchase is { Gil: true } tool ? tool.Cost : 0);
         if (total > 0 && RelicRunState.VendorProblem(spent + total, current, security) is { } why)
             problems = [why, .. problems];
         return this with { ProductionPlan = production, ProductionProblems = problems, Purchases = purchases.Values.OrderBy(p => p.Item).ToArray() };
@@ -206,14 +220,15 @@ internal static class RelicProgress
         !repeatable && rewardType == 1 && item == 38809;
 
     // The repeatable quests in order. Story quests gate the chain but never advance a class's tool.
-    public static IReadOnlyList<uint> SplendorousQuests { get; } = [70267, 70268, 70304, 70305, 70339, 70340];
+    public static IReadOnlyList<uint> SplendorousQuests => RelicTrack.Splendorous.Upgrades;
+    private static bool IsUpgrade(uint id) => RelicTrack.All.Any(track => track.Upgrades.Contains(id));
 
     internal static (HashSet<uint> Story, HashSet<uint> Upgrades) CompletedQuests(IEnumerable<uint> completed)
     {
         var story = new HashSet<uint>();
         var upgrades = new HashSet<uint>();
         foreach (var id in completed)
-            (SplendorousQuests.Contains(id) ? upgrades : story).Add(id);
+            (IsUpgrade(id) ? upgrades : story).Add(id);
         return (story, upgrades);
     }
 
@@ -225,7 +240,7 @@ internal static class RelicProgress
     public static HashSet<uint> BasesToCheck(IEnumerable<RelicLine> lines, RelicRunState? run)
     {
         var items = lines.Select(line => line.Base.Item).ToHashSet();
-        if (run is { Delivered: false } && run.Quest == SplendorousQuests[0]) items.Add(run.Previous);
+        if (run is { Delivered: false } && run.StartingStage) items.Add(run.Previous);
         return items;
     }
 
@@ -248,7 +263,7 @@ internal static class RelicProgress
             var fallback = candidates.FirstOrDefault(job => classes[job] is { ClassProblem: null, QuestBlocker: null }, candidates[0]);
             var owner = candidates.FirstOrDefault(job => classes[job].CanStart, fallback);
             // Continue still uses the saved class, even if it was unticked or opening was handed back to the player.
-            if (run is { Delivered: false, BetweenStages: false } && run.Quest == SplendorousQuests[0]
+            if (run is { Delivered: false, BetweenStages: false } && run.StartingStage
                 && reading.Held.GetValueOrDefault(run.Previous) == 0 && reading.Held.GetValueOrDefault(run.Tool) == 0
                 && reading.StoredBases?.Contains(run.Previous) != true)
                 owner = run.Job;
@@ -262,7 +277,7 @@ internal static class RelicProgress
             }
         }
         return new(classes,
-            reading.Accepted.Where(pair => SplendorousQuests.Contains(pair.Key)).ToDictionary()) { Reading = reading };
+            reading.Accepted.Where(pair => IsUpgrade(pair.Key)).ToDictionary()) { Reading = reading };
     }
 
     public static RelicStatus Reconcile(RelicLine line, uint coffer, RelicReading reading, bool first = true)
@@ -270,20 +285,23 @@ internal static class RelicProgress
         // Even a visible base is inconclusive while a later tool might be in an unreadable container.
         if (!reading.InventoryLoaded) return new(null, [new RelicReason.InventoryUnknown()]);
         // The journal identifies the stage, but doesn't prove the class has ever held its starting tool.
+        bool MissingGate(RelicStage stage, uint quest) => !reading.Completed.Contains(quest)
+            && (quest != stage.StartGate || !reading.Accepted.ContainsKey(quest));
+
         var active = line.Stages.Where(s => reading.Accepted.GetValueOrDefault(s.Quest) == line.ClassJob).MaxBy(s => s.Number);
         // A spare base is purchasable again. Only use saved progress when neither an upgrade nor a job quest is visible.
         var firstStage = active?.Number ?? 1;
         if (active == null && !line.Stages.Any(s => reading.Held.GetValueOrDefault(s.Tool) > 0)
             && reading.CompletedStages?.GetValueOrDefault(line.ClassJob) is > 0 and var earned && earned <= line.Stages.Count)
-            firstStage = line.Stages.FirstOrDefault(s => s.Number <= earned && s.StoryGates.Any(q => !reading.Completed.Contains(q)))
+            firstStage = line.Stages.FirstOrDefault(s => s.Number <= earned && s.StoryGates.Any(q => MissingGate(s, q)))
                 ?.Number ?? earned + 1;
         var next = Next(line.Stages, reading.Held, reading.Collectables, firstStage);
         if (next == null) return new(null, []);
 
         var missing = new List<RelicReason>();
         foreach (var quest in next.Stage.StoryGates)
-            if (!reading.Completed.Contains(quest))
-                missing.Add(new RelicReason.StoryQuest(quest, reading.Accepted.ContainsKey(quest)));
+            if (MissingGate(next.Stage, quest))
+                missing.Add(new RelicReason.StoryQuest(quest, reading.Accepted.ContainsKey(quest), quest == next.Stage.StartGate));
 
         // Later story gates are shared. They suggest a tool could be in storage, never that this class earned it.
         var missingAfterUnlock = next.MissingTool && (active != null || missing.Count == 0);
@@ -298,7 +316,7 @@ internal static class RelicProgress
         else if (next.MissingTool)
         {
             var inBags = reading.Held.GetValueOrDefault(coffer) > 0;
-            var free = first && (!reading.Completed.Contains(Introduction) || inBags);
+            var free = first && (!reading.Completed.Contains(line.Track.Introduction) || inBags);
             missing.Add(new RelicReason.BaseTool(line.Base.Item, free));
             if (!free && !inBags)
             {
@@ -311,18 +329,23 @@ internal static class RelicProgress
         }
 
         var stage = next.Stage.Quest;
-        if (!reading.Accepted.TryGetValue(stage, out var job)) missing.Add(new RelicReason.StageQuest(stage, null));
-        else if (job != line.ClassJob) missing.Add(new RelicReason.StageQuest(stage, job));
+        if (stage != 0)
+        {
+            if (!reading.Accepted.TryGetValue(stage, out var job)) missing.Add(new RelicReason.StageQuest(stage, null));
+            else if (job != line.ClassJob) missing.Add(new RelicReason.StageQuest(stage, job));
+        }
 
         foreach (var need in next.Components)
             if (need.ToHandIn > 0) missing.Add(new RelicReason.Component(need));
 
-        var cost = baseCost + next.MaterialScrips;
+        var cost = line.Base.Gil ? 0 : baseCost + next.MaterialScrips;
+        RelicReason.Bait? gilBait = null;
         if (line.Bait is { } bait)
         {
             // One bait per top-rated catch, with both fish sharing a single quota in the last two stages.
             var extra = next.Components.Sum(AtBestRating) - reading.Held.GetValueOrDefault(bait.Item);
-            if (extra > 0)
+            if (bait.Gil && extra > 0) gilBait = new(bait.Item, extra);
+            else if (extra > 0)
             {
                 missing.Add(new RelicReason.Bait(bait.Item, extra));
                 cost += extra * bait.Cost;
@@ -337,10 +360,11 @@ internal static class RelicProgress
         }
         if (storedBase || missingAfterUnlock || laterGate && missing.Count > 0) missing.Add(new RelicReason.CheckStorage(storedBase));
         foreach (var (quest, owner) in reading.Accepted)
-            if (quest != stage && owner != line.ClassJob && SplendorousQuests.Contains(quest))
+            if (quest != stage && owner != line.ClassJob && line.Track.Upgrades.Contains(quest))
                 missing.Add(new RelicReason.StageQuest(quest, owner));
         return new(next, missing)
         {
+            GilBait = gilBait,
             BaseOffer = baseCost > 0 ? line.Base : null,
             CheckStorage = baseCost > 0 && reading.StorageUnknown,
             Balance = reading.Currencies.TryGetValue(currency, out var amount) ? amount : null,
@@ -355,22 +379,28 @@ internal static class RelicProgress
         var next = stages.Where(s => s.Number > completed && s.Number >= firstStage).MinBy(s => s.Number);
         if (next == null) return null;
 
-        var missing = next.Components.Select(c => c.Missing(held.GetValueOrDefault(c.Item), collectables)).ToArray();
+        var missing = next.Components.Select(c => c.Missing(held.GetValueOrDefault(c.Item), collectables,
+            c.Barter == null ? 0 : held.GetValueOrDefault(c.Barter.Item))).ToArray();
         int crafts = 0, scrips = 0;
+        (RelicPurchase, int)? supply = null;
         foreach (var need in missing)
         {
-            if (need.Component.Sources is not [{ Recipe: { } recipe }]) continue;
+            var recipe = need.Component.Recipe ?? need.Component.Sources.FirstOrDefault()?.Recipe;
+            if (recipe == null) continue;
             var count = AtBestRating(need);
             crafts += count;
             if (recipe.SelectMaterial is not { } material) continue;
             var perCraft = recipe.Ingredients.Single(i => i.ItemId == material.Item).Amount;
-            scrips += Math.Max(0, count * perCraft - held.GetValueOrDefault(material.Item)) * material.Cost;
+            var shortfall = Math.Max(0, count * perCraft - held.GetValueOrDefault(material.Item));
+            if (shortfall > 0) supply = (material, shortfall);
+            scrips += shortfall * material.Cost;
         }
-        return new(next, held.GetValueOrDefault(next.Previous) <= 0, missing, crafts, scrips);
+        return new(next, held.GetValueOrDefault(next.Previous) <= 0, missing, crafts, scrips) { Material = supply };
     }
 
     private static int AtBestRating(RelicShortfall need)
     {
+        if (need.Component.Sources.Count == 0) return need.ToProduce;
         var best = need.Component.Sources.Max(s => s.Rating.Payout(int.MaxValue));
         return (need.ToProduce + best - 1) / best;
     }

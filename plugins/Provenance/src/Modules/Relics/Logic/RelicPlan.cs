@@ -74,6 +74,22 @@ internal sealed class RelicPlan
     public bool UpdatesGearset { get; private set; }
     public List<RelicHold> Items { get; } = [];
     public List<ProductionItem> Production { get; } = [];
+    public bool TradeFirst { get; private set; }
+
+    internal IReadOnlyList<ProductionItem> Batch(int capacity)
+    {
+        var batch = new List<ProductionItem>();
+        foreach (var target in Production)
+        {
+            if (capacity <= 0) break;
+            var count = Math.Min(capacity, target.Count);
+            batch.Add(target with { Count = count });
+            capacity -= count;
+        }
+        return batch;
+    }
+
+    public RelicBatch? Barter { get; private set; }
     public RelicTrade? Trade { get; private set; }
     public RelicQuality? Low { get; private set; }
     public RelicQuality? Unpaid { get; private set; }
@@ -115,10 +131,12 @@ internal sealed class RelicPlan
         if (run is { RetryTargets.Count: > 0 } && plan.Production.Any(i => run.RetryTargets.Contains(i.ItemId)))
             plan.Production.RemoveAll(i => !run.RetryTargets.Contains(i.ItemId));
 
-        if (plan.Ready && plan.Coffer == 0 && plan.Purchase == null && plan.Production.Count > 0 && stock.Unique(stage.Previous) is not { Usable: true })
+        if (plan.Ready && plan.Coffer == 0 && plan.Purchase == null && plan.Production.Count > 0 && stage.RequiredTool != 0 && stock.Unique(stage.Previous) is not { Usable: true })
             plan.Problem = L("Check that you can equip the previous tool and that it’s repaired.");
         // Quinnana may take any paying copy. A retry never grants consent to trade the original.
         if (plan.Production.Count == 0) plan.Low ??= plan.reviewBeforeTrade;
+        plan.TradeFirst = stage.SplitQuotas && plan.Trade != null && plan.Low == null && plan.reviewBeforeTrade == null
+            && run?.RetryTargets.Count is not > 0;
         if (run != null) plan.HoldMaterials(stock, run.Materials);
         plan.UpdatesGearset = plan.Ready && stock.GearsetUpdatesAvailable && ownClass;
         return plan;
@@ -128,14 +146,29 @@ internal sealed class RelicPlan
 
     private void AddComponent(RelicComponent component, RelicStock stock, RelicRunState? run, bool produce)
     {
-        var held = stock.BagCount(component.Item);
-        var free = stock.FreeInBags(component.Item);
+        var held = stock.BagCount(component.Item, component.Hq);
+        var free = stock.FreeInBags(component.Item, component.Hq);
         var usable = Math.Min(component.Quantity, free);
-        if (held > 0 && stock.Source(component.Item, usable) == null)
+        if (held > 0 && stock.Source(component.Item, usable, component.Hq) == null)
             Problem ??= L("Check for protected, reserved or split stacks of components in your bags.");
-        if (usable > 0) Items.Add(new(component.Item, usable, false));
+        if (usable > 0) Items.Add(new(component.Item, usable, false, component.Hq));
 
         var need = component.Quantity - usable;
+        if (need > 0 && component.Barter is { } cost)
+        {
+            var batch = new RelicBatch(cost, component.Item, need);
+            var kept = Math.Min(batch.Units, stock.FreeInBags(cost.Item));
+            if (kept > 0)
+            {
+                if (stock.Source(cost.Item, kept) is not { Place: RelicPlace.Bag })
+                    Problem ??= L("Check for protected, reserved or split stacks of components in your bags.");
+                Items.Add(new(cost.Item, kept, false));
+            }
+            if (kept == batch.Units) Barter ??= batch;
+            else if (produce) Production.Add(new(cost.Item, false, batch.Units - kept));
+            else Problem ??= L("Bring the missing materials for the exchange to your bags.");
+            return;
+        }
         RelicQuality? unpaid = null;
         RelicCollectable? best = null;
         var bestAvailable = 0;
@@ -167,7 +200,7 @@ internal sealed class RelicPlan
         }
         if (need <= 0 || !Ready) return;
         if (produce && component.Sources.Count == 0)
-            Production.Add(new(component.Item, false, need));
+            Production.Add(new(component.Item, component.Hq, need));
         else if (produce && best != null && best.Rating.Payout(int.MaxValue) is > 0 and var payout)
         {
             // A shared fishing quota needs just one source for the outstanding units.

@@ -72,13 +72,13 @@ internal sealed partial class RelicRun
         var state = State;
         var review = RelicPurchaseReview.For(state, core.Recovery.Pending);
         if (review == null || QuestSteps.Loading || Services.Objects.LocalPlayer == null) return review;
-        if (review.Currency == 1)
+        if (review.Order is not RelicPending)
             return review with
             {
                 Held = Stock.BagsReady() ? GameState.BagCount(review.Item) : null,
                 Balance = Stock.CurrencyReady() ? GameState.BagCount(1) : null,
             };
-        if (state == null || core.Plans.Catalog?.FindPart<RelicCatalogue>() is not { } data) return review;
+        if (state == null || Selected is not { } data) return review;
         var snapshot = Read(data, [state.Job], out var current, state);
         stock = current;
         return review with

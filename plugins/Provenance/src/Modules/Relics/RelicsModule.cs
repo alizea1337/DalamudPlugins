@@ -30,7 +30,7 @@ internal sealed class RelicsModule : IModule, IFrameObserver, IReservationOwner
         Page = new RelicsPage(core, observer, this);
     }
 
-    public static CatalogPart GameData => CatalogPart.Optional(RelicCatalogue.Read,
+    public static CatalogPart GameData => CatalogPart.Optional(RelicCatalogues.Read,
         error => DebugLog.Write("relics", $"Catalogue unavailable: {error.GetType().Name}: {error.Message}"));
     public string Name => "Relics";
     public RelicsPage Page { get; }
@@ -43,7 +43,7 @@ internal sealed class RelicsModule : IModule, IFrameObserver, IReservationOwner
     public bool StillNeeds(Core.Logic.Inventory.ItemReservation entry)
     {
         if (RelicRunState.ForReservation(core.Config.Reservations, core.Config.RelicRuns, entry) is not { } saved) return false;
-        if (core.Plans.Catalog?.FindPart<RelicCatalogue>() is not { } data) return true;
+        if (core.Plans.Catalog?.FindPart<RelicCatalogues>()?.For(saved.Series) is not { } data) return true;
         return data.Lines.TryGetValue(saved.Job, out var line) && line.Stages.Any(s => s.Quest == saved.Quest
             && s.Previous == saved.Previous && s.Tool == saved.Tool && saved.StillNeeds(entry, s));
     }
@@ -66,7 +66,7 @@ internal sealed class RelicsModule : IModule, IFrameObserver, IReservationOwner
     private RelicSnapshot? Read()
     {
         var ticked = core.Config.Relics.Classes;
-        if (ticked.Count == 0 || core.Plans.Catalog?.FindPart<RelicCatalogue>() is not { } relics || Services.Objects.LocalPlayer == null)
+        if (ticked.Count == 0 || core.Plans.Catalog?.FindPart<RelicCatalogues>()?.For(Run.Series) is not { } relics || Services.Objects.LocalPlayer == null)
             return null;
         return Run.Progress(relics);
     }

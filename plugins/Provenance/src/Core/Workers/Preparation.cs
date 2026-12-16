@@ -105,6 +105,7 @@ internal sealed class Preparation
 
     public bool Active => step is not (Step.Idle or Step.Finished);
     public bool ReviewAfterPass { get; init; }
+    public bool ExactBait { get; init; }
     public Action<uint, CollectableState>? ObserveCollectability { init => gatherer.ObserveCollectability = value; }
     public long CommittedGil => spending.Committed;
     public bool PurchasePending => spending.PendingItem != 0;
@@ -128,7 +129,7 @@ internal sealed class Preparation
     /// <summary>The production plan for these short items from the bags now, with every reason it can't be produced; null while the game data loads.</summary>
     public static ProductionPreview? Preview(CoreContext core, IReadOnlyList<ProductionItem> shortItems, PreparationTexts texts,
         Func<uint, bool, int>? gained = null, string? reservationOwner = null, bool reviewAfterPass = false,
-        IReadOnlyDictionary<uint, int>? alreadyUsed = null)
+        IReadOnlyDictionary<uint, int>? alreadyUsed = null, Func<PlanLine, bool>? suppliedSeparately = null, bool exactBait = false)
     {
         if (core.Plans.Catalog is not { } catalog
             || Stock.InBagsLessReserved(core.Config, reservationOwner == null ? null : new(), reservationOwner) is not { } bags) return null;
@@ -138,15 +139,15 @@ internal sealed class Preparation
         // Planner caps gains at the stock it sees. Ordinary bag stock excludes all collectables.
         foreach (var item in shortItems)
             if (item.Collectability > 0) bags[item.ItemId] = item.CountRated(GameState.Collectables(item.ItemId), reviewAfterPass);
-        var plan = Build(core, catalog, shortItems, bags, gained);
+        var plan = Build(core, catalog, shortItems, bags, gained, exactBait);
         var problems = new List<string>();
         foreach (var line in plan.Lines)
-            if (Unavailable(core, catalog, line, texts) is { } why) problems.Add(why);
+            if (suppliedSeparately?.Invoke(line) != true && Unavailable(core, catalog, line, texts) is { } why) problems.Add(why);
         return new ProductionPreview(plan, problems.Distinct().ToList());
     }
 
     private static Plan Build(CoreContext core, GameCatalog catalog, IReadOnlyList<ProductionItem> shortItems, IReadOnlyDictionary<uint, int> bags,
-        Func<uint, bool, int>? gained)
+        Func<uint, bool, int>? gained, bool exactBait)
     {
         var o = new Order();
         foreach (var item in shortItems.GroupBy(s => s.ItemId))
@@ -155,6 +156,7 @@ internal sealed class Preparation
         // The list's own items are made on top of what's owned (the shortfall already counts the free stock); a replan
         // counts only what this pass gained.
         var options = core.Plans.OptionsFor(catalog) with { CountOwnedTargets = false, TargetGained = gained, HqOwned = null };
+        if (exactBait) options = options with { FallbackBait = 0 };
         return Planner.Build(o, catalog, bags, options);
     }
 
@@ -343,7 +345,7 @@ internal sealed class Preparation
     private void PlanWork()
     {
         var words = texts();
-        if (Preview(core, order, words, Gained, reservationOwner, ReviewAfterPass) is not { } production)
+        if (Preview(core, order, words, Gained, reservationOwner, ReviewAfterPass, exactBait: ExactBait) is not { } production)
         {
             if (DateTime.UtcNow >= deadline - TimeSpan.FromSeconds(1)) End(words.BagsUnreadable, true);
             return;
@@ -376,7 +378,8 @@ internal sealed class Preparation
         if (fieldWork.Count > 0 && Round(Step.Fish))
         {
             Set(Step.Fish, words.Fishing, TimeSpan.FromHours(2));
-            fisher = new Fisher(core, Log, GilLeft, core.Angler, automaticReduction: false, spending: spending)
+            fisher = new Fisher(core, Log, GilLeft, core.Angler, allowBaitSubstitution: !ExactBait,
+                automaticReduction: false, spending: spending)
             {
                 ProtectManualGear = protectManualWork,
             };

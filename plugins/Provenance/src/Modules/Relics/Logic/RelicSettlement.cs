@@ -38,7 +38,7 @@ internal sealed record RelicPurchaseReview(object Order, PendingAction? Recovery
         static string Number(int? value) => value?.ToString("N0", Culture) ?? L("Unknown");
         var price = Currency == 1 ? L($"{Quantity:N0} × {item} for {Cost:N0} gil.")
             : L($"{Quantity:N0} × {item} for {Cost:N0} Purple Scrips.");
-        var items = Currency == 1 ? L($"In your bags · {Before:N0} before, {Number(Held)} now.")
+        var items = Order is not RelicPending ? L($"In your bags · {Before:N0} before, {Number(Held)} now.")
             : L($"Tools equipped or in your bags and Armoury Chest · {Before:N0} before, {Number(Held)} now.");
         return price + " " + items + " " + L($"Balance · {Number(BalanceBefore)} before, {Number(Balance)} now.");
     }

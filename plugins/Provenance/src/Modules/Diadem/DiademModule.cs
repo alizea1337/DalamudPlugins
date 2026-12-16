@@ -5,6 +5,8 @@ using Provenance.Core.Data;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Diadem.Data;
+using Provenance.Modules.Diadem.Game;
+using Provenance.Modules.Diadem.Logic;
 using Provenance.Modules.Diadem.Run;
 using Provenance.Modules.Diadem.UI;
 using static Provenance.Core.Logic.Text.Loc;
@@ -47,6 +49,13 @@ internal sealed class DiademModule : IModule, IFrameObserver, ISelfCheckPart, ID
     }
     public int? Scrips { get; private set; }
     public ulong CurrentCharacter { get; private set; }
+
+    public string? Refusal(DiademRequest request)
+    {
+        if (core.Plans.Catalog is not { } catalog) return L("The game data is still loading.");
+        var item = request.Inspected ? DiademInspection.RawFor(request.ItemId) : request.ItemId;
+        return DiademNodes.Refusal(catalog.Part<DiademResources>().Unconfirmed, item);
+    }
 
     public DiademOrder GatherFor(IActivity activity, DiademRequest request)
     {

@@ -7,7 +7,7 @@ internal enum RelicPhase
 {
     Check, ChangeClass, Coffer, Produce, Travel, Accept, LeaveQuest, Shop, Row, Trade, Payment, CloseShop,
     WearSpare, Deliver, Verify, EquipSet, EquipTool, UpdateSet, Quality, ConfirmPurchases, NextStage,
-    BaseShop, BaseReceipt, LeaveBaseShop, RestoreSet,
+    BaseShop, BaseReceipt, LeaveBaseShop, RestoreSet, Diadem, Swap, SwapReceipt, LeaveSwap,
 }
 
 internal enum RelicStep { Contact, Talk, Menu, ClassChoice, Request, Confirm, Result, ItemArrival, BaseList }

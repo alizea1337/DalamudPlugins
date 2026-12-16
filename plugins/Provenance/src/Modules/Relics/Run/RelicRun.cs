@@ -33,7 +33,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     private bool reviewStorageConfirmed;
 
     public string Name => RelicExchange.Owner;
-    public RunWork Work => Active && phase == Phase.Produce ? RunWork.Fishing : RunWork.None;
+    public RunWork Work => supply?.Order.Work ?? (Active && phase == Phase.Produce ? RunWork.Fishing : RunWork.None);
     public bool CanProduce => RelicPlan.CanProduce(core.Config.Relics.AllowExchange, core.Config.Relics.MakeMissingItems);
     public string BusyMessage => L("A relic exchange is under way. Stop it first.");
     public bool Active { get; private set; }
@@ -56,7 +56,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         var snapshot = Read(data, Settings.Classes, out stock, State, preview: true);
         if (snapshot == null) return null;
         return Settings.StagesPerRun == 1
-            ? snapshot with { LastFinished = Settings.LastFinished.GetValueOrDefault(Character) } : snapshot;
+            ? snapshot with { LastFinished = Settings.Last(data.Track.Series).GetValueOrDefault(Character) } : snapshot;
     }
 
     public void ObserveCharacter()
@@ -66,7 +66,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         Stop(now: true);
         settlement = null;
         ForgetReview = null;
-        storage = new();
+        storage.Clear();
         Character = who;
         Status = State?.Stopped;
     }
@@ -77,7 +77,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         if (State != null) Status = L("Finish or forget the saved run first.");
         else if (!Settings.AllowExchange) Status = L("Turn on relic exchanges in Settings below to continue.");
         else if (Character == 0 || Who != Character) Status = L("Log in to see your tools.");
-        else if (core.Plans.Catalog?.FindPart<RelicCatalogue>() is not { } data) Status = L("The tool data couldn’t be read.");
+        else if (Selected is not { } data) Status = L("The tool data couldn’t be read.");
         else
         {
             if (Forecast(job, data, out var snapshot, out _) is { } route) return route;
@@ -90,7 +90,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     public void Start(RelicRoute consent, bool storageConfirmed)
     {
         if (Active || State != null || !Settings.AllowExchange || Character == 0 || Who != Character
-            || core.Plans.Catalog?.FindPart<RelicCatalogue>() is not { } data || consent.Stages.Count == 0) return;
+            || Selected is not { } data || consent.Stages.Count == 0) return;
         var job = consent.Stages[0].Job;
         var route = Forecast(job, data, out var snapshot, out var stock);
         if (route == null || snapshot == null || !route.Matches(consent) || route.CheckStorage && !storageConfirmed)
@@ -123,7 +123,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             CheckVendor();
             if (state.PendingVendor != null) return;
         }
-        if (core.Plans.Catalog?.FindPart<RelicCatalogue>() is not { } data
+        if (Selected is not { } data
             || data.Lines.GetValueOrDefault(state.Job)?.Stages.SingleOrDefault(s =>
                 s.Quest == state.Quest && s.Previous == state.Previous && s.Tool == state.Tool) is not { } chosen)
         {
@@ -153,6 +153,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     private void Begin(RelicCatalogue data, RelicStage chosen, RelicRunState state, bool continuing)
     {
         run = state;
+        run.ResetSupply();
         purchaseReview = null;
         catalogue = data;
         stage = chosen;
@@ -168,6 +169,14 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     public void Stop(string? reason = null, bool problem = false, bool now = false)
     {
         if (!Active) return;
+        if (supply != null)
+        {
+            supplyStop ??= reason ?? L("Stopped.");
+            supply.Stop(Environment.TickCount64, now);
+            if (supply.Order.Result == DiademResult.Working) return;
+            supply = null;
+            reason = supplyStop;
+        }
         if (!now && production is { Active: true })
         {
             production.RequestStop(reason);
@@ -246,6 +255,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     {
         if (Who != Character || State != run) { Stop(now: true); return; }
         var now = Environment.TickCount64;
+        if (phase == Phase.Diadem) { TickTrip(now); return; }
         if (phase == Phase.Produce) { TickProduction(now); return; }
         if (!core.Config.Relics.AllowExchange) { Stop(); return; }
         if (Paused)
@@ -269,7 +279,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         }
         if (guard.Timeout(now, choosing: false) is { } timeout)
         {
-            if (phase == Phase.BaseReceipt && run.ConfirmedOrder != null && baseTicket != null)
+            if (phase == Phase.BaseReceipt && run.ConfirmedOrder != null && (baseTicket != null || gilShop != 0))
             {
                 Enter(Phase.LeaveBaseShop, L("Leaving the exchange…"));
                 return;
@@ -288,7 +298,8 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
                 && Read(catalogue, [run.Job], out var final, run) is { } last
                 && final.Loaded && Confirm(final, last.AcceptedUpgrades.TryGetValue(stage.Quest, out var jobAtEnd) ? jobAtEnd : null))
             {
-                if (run.Delivered) BeginGearset();
+                if (phase == Phase.SwapReceipt) Enter(Phase.LeaveSwap, L("Leaving the exchange…"));
+                else if (run.Delivered) BeginGearset();
                 else Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
                 return;
             }
@@ -311,7 +322,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         if (phase == Phase.Travel) { TickTravel(); return; }
         nextRead = now + 200;
         if (phase == Phase.NextStage) { NextStage(); return; }
-        if (phase == Phase.LeaveBaseShop) { LeaveBaseShop(); return; }
+        if (phase is Phase.LeaveBaseShop or Phase.LeaveSwap) { LeaveCounter(); return; }
         var snapshot = Read(catalogue, [run.Job], out var stock, run);
         if (snapshot == null || !stock.Loaded) return;
         if (run.Pending?.Decision == RelicDecision.BuyBase)
@@ -339,6 +350,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             Stop(L("Switch back to the chosen class before continuing."));
             return;
         }
+        if (phase == Phase.SwapReceipt) { SwapReceipt(snapshot.Classes[run.Job], stock, accepted); return; }
         if (phase == Phase.Coffer)
         {
             if (Confirm(stock, accepted)) Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
@@ -374,7 +386,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         if (review != null)
         {
             core.Config.Save();
-            status = status.WithPlan(run.Job, stock, catalogue.Coffer, run, CanProduce, Settings.MaxScripsPerRun, run.ScripSpent);
+            status = status.WithPlan(run.Job, stock, catalogue.Coffer, run, CanProduce, Settings.MaxScripsPerRun, run.ScripSpent, GilLimit, run.GilSpent);
         }
         if (status.ClassProblem == null && status.Next?.Stage == stage && status.Plan?.Unpaid is { } unpaid)
         {
@@ -428,12 +440,13 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             AskQuality(plan.Low, review);
             return;
         }
-        if (plan.Production.Count > 0 && phase is not (Phase.Check or Phase.ChangeClass or Phase.Accept or Phase.BaseShop))
+        var exchangingBatch = stage.SplitQuotas && phase is Phase.Shop or Phase.Row or Phase.Trade or Phase.CloseShop;
+        if (plan.Production.Count > 0 && !exchangingBatch && phase is not (Phase.Check or Phase.ChangeClass or Phase.Accept or Phase.BaseShop))
         {
             Stop(L("Your class, tools or stock changed. Check the next upgrade again."));
             return;
         }
-        if (phase is not (Phase.Check or Phase.ChangeClass or Phase.Accept or Phase.BaseShop) && accepted == null)
+        if (phase is not (Phase.Check or Phase.ChangeClass or Phase.Accept or Phase.BaseShop) && stage.Quest != 0 && accepted == null)
         {
             Stop(L("The stage quest is missing. Check your journal before continuing."));
             return;
@@ -447,6 +460,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
                 break;
             case Phase.Accept: Accept(); break;
             case Phase.BaseShop: BuyBase(status); break;
+            case Phase.Swap: Swap(plan, stock); break;
             case Phase.Shop:
             case Phase.Row:
             case Phase.Trade:
@@ -455,8 +469,8 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
                 break;
             case Phase.WearSpare:
                 if (GameState.Occupied || RelicWindows.GearsetUiOpen()) return;
-                if (plan.Trade != null) { Stop(); return; }
-                if (stock.CanDeliver(run.Job, stage, spare)) { Go(Phase.Deliver); return; }
+                if (plan.Trade != null || plan.Barter != null) { Stop(); return; }
+                if (stock.CanDeliver(run.Job, stage, spare)) { Go(stage.Shop != 0 ? Phase.Swap : Phase.Deliver); return; }
                 if (stock.Unique(spare) is { Place: not RelicPlace.Equipped, Usable: true } hand
                     && hand.Job == run.Job && Allow("spare") && GameState.Equip(spare)) Fired("spare");
                 break;
@@ -513,13 +527,25 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             run.BaseConsent = null;
             core.Config.Save();
         }
-        if (accepted == null) Go(Phase.Accept);
+        if (stage.Quest != 0 && accepted == null) Go(Phase.Accept);
+        else if (plan.TradeFirst) Go(Phase.Shop);
         else if (status.ProductionPlan is { } preview)
         {
             if (OtherPlugins.StartBlocker(status.ProductionWork, lookFirst: true) is { } why) { EndClass(why); return; }
-            BeginProduction(plan, stock, preview);
+            if (status.Trip is { } request)
+            {
+                if (!request.Inspected && !GameState.Wearing(stage.RequiredTool))
+                {
+                    if (!RelicWindows.GearsetUiOpen() && guard.CanPress("rawTool", Environment.TickCount64)
+                        && GameState.Equip(stage.RequiredTool)) Fired("rawTool");
+                    return;
+                }
+                BeginTrip(request, stock, preview);
+            }
+            else BeginProduction(plan, stock, preview);
         }
         else if (plan.Trade != null) Go(Phase.Shop);
+        else if (plan.Barter != null) Go(Phase.Swap);
         else
         {
             spare = plan.Spare;
@@ -583,6 +609,12 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         var result = pending.Check(stage, stock, run.Job, accepted, restarting, catalogue.Coffer);
         if (result == Receipt.Pause) Stop(L("The last action is unconfirmed. Check your journal and bags. Provenance won’t repeat it."));
         if (result != Receipt.Confirmed) return false;
+        if (pending.Decision is RelicDecision.Barter or RelicDecision.Convert
+            && !Reserve(RelicPlan.From(run.Job, stage, stock, run, CanProduce)))
+        {
+            Stop(L("The components couldn’t be reserved. Check your bags."));
+            return false;
+        }
         if (pending.Decision == RelicDecision.Convert) run.Converted++;
         if (pending.Decision == RelicDecision.OpenCoffer) run.BaseAcquired = true;
         if (pending.Decision == RelicDecision.Deliver) run.Delivered = true;

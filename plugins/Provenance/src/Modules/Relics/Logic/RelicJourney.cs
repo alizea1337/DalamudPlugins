@@ -53,7 +53,7 @@ public sealed class RelicJourney
         var stage = status.Next!.Stage;
         var state = new RelicRunState
         {
-            Job = NextJob, Previous = stage.Previous, Tool = stage.Tool, Quest = stage.Quest,
+            Series = stage.Series, Job = NextJob, Previous = stage.Previous, Tool = stage.Tool, Quest = stage.Quest,
             GearsetConsent = status.Plan!.UpdatesGearset, Coffer = status.Plan.Coffer,
             BaseConsent = status.Plan.Purchase, BaseAcquired = !status.Next.MissingTool,
             ApprovedVendorItems = status.VendorItems.ToHashSet(), Journey = this,
@@ -154,8 +154,8 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
             }
             if (group.Any(s => s.Gearset)) lines.Add(RelicExchange.GearsetNotice(job));
         }
-        var gil = Stages.Sum(s => s.Purchases.Sum(p => p.Cost));
-        var scrips = Stages.Sum(s => (long)(s.Purchase?.Cost ?? 0));
+        var gil = Stages.Sum(s => s.Purchases.Sum(p => p.Cost) + (s.Purchase is { Gil: true } tool ? tool.Cost : 0));
+        var scrips = Stages.Sum(s => s.Purchase is { Gil: false } tool ? (long)tool.Cost : 0);
         lines.Add("");
         lines.Add(L($"Planned purchases total {gil:N0} gil and {scrips:N0} Purple Scrips."));
         return string.Join("\n", lines);
@@ -163,7 +163,7 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
 
     internal static RelicRoute Plan(IReadOnlyList<RelicLine> lines, uint coffer, RelicReading reading,
         RelicStock stock, int limit, bool produce,
-        Func<uint, RelicStatus, long, IReadOnlyDictionary<uint, int>, RelicStatus> prepare, long gil, int scripLimit = 0)
+        Func<uint, RelicStatus, long, IReadOnlyDictionary<uint, int>, RelicStatus> prepare, long gil, int scripLimit = 0, RelicGilLimits gilLimit = default)
     {
         var route = new RelicRoute(lines.Select(l => l.ClassJob).Distinct().ToList(), []);
         var used = new Dictionary<uint, int>();
@@ -180,13 +180,14 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
                 var status = RelicProgress.Reconcile(line, coffer, reading);
                 if (status.Next == null || status.QuestBlocker != null) break;
                 status = prepare(job, status.WithPlan(job, stock, coffer, produce: produce,
-                    scripLimit: scripLimit, scripSpent: scrips), gil, used);
+                    scripLimit: scripLimit, scripSpent: scrips, gilLimit: gilLimit, gilSpent: gil), gil, used);
                 if (!status.CanStart) break;
                 var step = RelicApproval.From(job, status);
                 route.Stages.Add(step);
                 if (step.Purchase is { } purchase)
                 {
-                    scrips += purchase.Cost;
+                    if (purchase.Gil) gil += purchase.Cost;
+                    else scrips += purchase.Cost;
                     balances[purchase.Currency] -= purchase.Cost;
                 }
                 if (status.ProductionPlan is { } plan)

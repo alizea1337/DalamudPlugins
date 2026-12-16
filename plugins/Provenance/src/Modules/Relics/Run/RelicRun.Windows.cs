@@ -34,10 +34,19 @@ internal sealed partial class RelicRun
 
     private string? Unexpected() => phase switch
     {
-        Phase.Travel when travel.Current == Travel.State.Arriving && QuestionShape.AnyFits(Questions.Prompt(), TicketQuestions.Value)
+        Phase.Travel when territory == Travel.Firmament && travel.Current is Travel.State.FirmamentMenu or Travel.State.Aethernet
+            => RelicWindows.Unexpected("SelectString", "SelectIconString", "TelepotTown"),
+        Phase.Travel when travel.Current is Travel.State.Arriving or Travel.State.ToFirmament
+            && QuestionShape.AnyFits(Questions.Prompt(), TicketQuestions.Value)
             => RelicWindows.Unexpected("SelectYesno"),
         Phase.Accept => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "JournalAccept"),
         Phase.LeaveQuest => RelicWindows.Unexpected("Talk", "JournalAccept"),
+        Phase.Swap => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", RelicShop.Window),
+        Phase.SwapReceipt => RelicWindows.Unexpected(RelicShop.Window, RelicShop.Dialog, "SelectYesno"),
+        Phase.LeaveSwap => RelicWindows.Unexpected(RelicShop.Window, "Talk", "SelectIconString", "SelectString"),
+        Phase.BaseShop when run.BaseConsent?.Gil == true => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "Shop"),
+        Phase.BaseReceipt when gilShop != 0 => RelicWindows.Unexpected("Shop", "SelectYesno"),
+        Phase.LeaveBaseShop when gilShop != 0 => RelicWindows.Unexpected("Shop", "Talk", "SelectIconString", "SelectString"),
         Phase.BaseShop => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "ShopExchangeItem", "ShopExchangeCurrency"),
         Phase.BaseReceipt when baseTicket != null => RelicWindows.Unexpected(ExchangeWindow.Name(baseTicket.Row.Shop),
             baseTicket.Row.Shop == Core.Logic.Run.ExchangeShop.Item ? "ShopExchangeItemDialog" : "ShopExchangeCurrencyDialog"),
@@ -63,15 +72,16 @@ internal sealed partial class RelicRun
         classChoice = null;
         Vector3 position;
         string name;
-        if (target is Phase.Shop or Phase.BaseShop)
+        if (target is Phase.Shop or Phase.BaseShop or Phase.Swap)
         {
             baseTicket = null;
-            baseMenuSelected = false;
-            npc = RelicCatalogue.Quinnana;
+            section = 0;
+            gilShop = 0;
+            npc = target == Phase.BaseShop ? catalogue.Track.Vendor : stage.Trader;
             if (!VendorIndex.LoadPositions().TryGetValue(npc, out var where)) { Stop(); return; }
             territory = where.Territory;
             position = new(where.Position.X, 0, where.Position.Y);
-            name = catalogue.QuinnanaName;
+            name = catalogue.Vendors[npc];
         }
         else
         {
@@ -85,9 +95,11 @@ internal sealed partial class RelicRun
             if (target == Phase.Accept) classChoice = ClassChoice(stage.Quest);
         }
         Enter(Phase.Travel, L($"Travelling to {name}"), 360000);
-        // Both vendors are in the Crystarium. Walk from the aetheryte without opening any shard menus.
+        // Only the Firmament needs a menu at Foundation's aetheryte.
         travel.GoTo(name, territory, new Vector2(position.X, position.Z), StepRules.TalkWithin,
-            () => QuestTravel.GiverNpc(territory, npc)?.Position, height: npc == RelicCatalogue.Quinnana ? null : position.Y, useAethernet: false);
+            () => QuestTravel.GiverNpc(territory, npc)?.Position,
+            height: target is Phase.Shop or Phase.BaseShop or Phase.Swap ? null : position.Y,
+            useAethernet: territory == Travel.Firmament);
     }
 
     private void TickTravel()
@@ -100,8 +112,9 @@ internal sealed partial class RelicRun
         Enter(destination, destination switch
         {
             Phase.Accept => L($"Accepting \"{QuestName}\"…"),
-            Phase.BaseShop => L($"Buying the starting tool from {catalogue.QuinnanaName}…"),
-            Phase.Shop => L($"Exchanging collectables with {catalogue.QuinnanaName}…"),
+            Phase.BaseShop => L($"Buying the starting tool from {catalogue.Vendors[npc]}…"),
+            Phase.Swap => L($"Exchanging items with {catalogue.Vendors[npc]}…"),
+            Phase.Shop => L($"Exchanging collectables with {catalogue.Vendors[npc]}…"),
             _ => L($"Delivering the tool and components to {catalogue.Quests[stage.Quest].Giver}…"),
         }, visit: true);
     }
@@ -188,33 +201,20 @@ internal sealed partial class RelicRun
 
     private void Exchange(RelicTrade? trade, RelicStock stock)
     {
-        if (phase == Phase.CloseShop)
-        {
-            if (Interact.IsOpen(Shop)) return;
-            if (Interact.IsOpen("Talk")) { Talk(); return; }
-            if (Interact.IsOpen("SelectString") || Interact.IsOpen("SelectIconString"))
-            {
-                Refuse(Interact.IsOpen("SelectString") ? "SelectString" : "SelectIconString");
-                return;
-            }
-            if (!GameState.Occupied) Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
-            return;
-        }
+        if (phase == Phase.CloseShop) { LeaveCounter(); return; }
         if (!Contact()) return;
         if (!Interact.IsOpen(Shop))
         {
             if (shop != 0) { Refuse(Shop); return; }
             if (Interact.IsOpen("Talk")) Talk();
-            else Menu(catalogue.TradeName);
+            else if (trade != null) InSection(trade.Source.Shop, catalogue.Menus[trade.Source.Shop]);
             return;
         }
+        if (trade != null && section != trade.Source.Shop) { Refuse(Shop); return; }
         if (shop == 0) shop = Interact.VisibleWindow(Shop);
         if (shop == 0 || shop != Interact.VisibleWindow(Shop)) { Refuse(Shop); return; }
         if (trade == null)
         {
-            if (!Allow("close")) return;
-            Interact.Close(Shop);
-            Fired("close");
             Enter(Phase.CloseShop, L("Leaving the exchange…"));
             return;
         }

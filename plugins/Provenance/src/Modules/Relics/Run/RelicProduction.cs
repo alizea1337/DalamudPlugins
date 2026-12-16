@@ -1,8 +1,11 @@
+using System;
 using System.Collections.Generic;
+using Provenance.Core.Logic.Planning;
 using ECommons;
 using System.Linq;
 using Provenance.Core;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Production;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Text;
 using Provenance.Core.Workers;
@@ -18,6 +21,7 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
     private readonly Preparation work = new(core, RelicExchange.Owner, Texts, RelicExchange.Owner, protectManualWork: true)
     {
         ReviewAfterPass = true,
+        ExactBait = stage.Series == RelicSeries.Skysteel,
         ObserveCollectability = (id, state) =>
         {
             if (run.GatherBand(stage, id, state) is { } line) DebugLog.Write(RelicExchange.Owner, line);
@@ -32,16 +36,18 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
     public string? Failure => work.Failure;
     public bool NeedsReview => work.NeedsReview;
 
-    public static ProductionPreview? Preview(CoreContext core, RelicPlan plan, IReadOnlyDictionary<uint, int>? used = null) =>
-        Preparation.Preview(core, plan.Production, Texts(), reservationOwner: RelicExchange.Owner, alreadyUsed: used);
+    public static ProductionPreview? Preview(CoreContext core, RelicPlan plan, IReadOnlyDictionary<uint, int>? used,
+        Func<PlanLine, bool> suppliedSeparately, bool exactBait) =>
+        Preparation.Preview(core, plan.Production, Texts(), reservationOwner: RelicExchange.Owner, alreadyUsed: used,
+            suppliedSeparately: suppliedSeparately, exactBait: exactBait);
 
-    public void Begin(RelicPlan plan, RelicStock stock)
+    public void Begin(IReadOnlyList<ProductionItem> targets, RelicStock stock)
     {
         run.BeginGilPass();
         run.RecordPassCopies(stock, stage);
         core.Config.Save();
-        var handIn = stage.Components.ToDictionary(c => (c.Item, false), c => c.Quantity);
-        work.Begin(plan.Production, handIn, highQualityForNormal: false, GilLeft);
+        var handIn = stage.Components.ToDictionary(c => (c.Item, c.Hq), c => c.Quantity);
+        work.Begin(targets, handIn, highQualityForNormal: false, GilLeft);
     }
 
     private long? GilLeft()
@@ -84,7 +90,7 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
     }
 
     // Bind all three Addon 3406 arguments including noun forms in the game language.
-    private static QuestionShape? Bind(uint item, int count, uint price) => new RelicOrder(item, count, price).Confirmation(
+    internal static QuestionShape? Bind(uint item, int count, uint price) => new RelicOrder(item, count, price).Confirmation(
         Questions.Addon(Shopper.QuestionRows), (id, amount, cost) =>
             GenericHelpers.GetText(Services.SeStrings.EvaluateFromAddon(3406, [id, amount, cost], Services.Data.Language)));
 

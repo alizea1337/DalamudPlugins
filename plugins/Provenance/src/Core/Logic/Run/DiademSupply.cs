@@ -5,12 +5,15 @@ namespace Provenance.Core.Logic.Run;
 
 internal interface IDiademSupply
 {
+    // A catalogue check only. No trip, reservation or activity ownership is needed for a preview.
+    string? Refusal(DiademRequest request);
     DiademOrder GatherFor(IActivity owner, DiademRequest request);
     static IDiademSupply Unloaded { get; } = new MissingModule();
 
     private sealed class MissingModule : IDiademSupply
     {
-        public DiademOrder GatherFor(IActivity owner, DiademRequest request) => new(L("The Diadem module isn't loaded."));
+        public string Refusal(DiademRequest request) => L("The Diadem module isn't loaded.");
+        public DiademOrder GatherFor(IActivity owner, DiademRequest request) => new(Refusal(request));
     }
 }
 

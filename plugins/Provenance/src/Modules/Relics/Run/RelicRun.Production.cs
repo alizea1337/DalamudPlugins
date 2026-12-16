@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Provenance.Core.Logic.Run;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
@@ -45,18 +46,90 @@ internal sealed partial class RelicRun
     private RelicStatus CheckProduction(RelicStatus status, long spent, IReadOnlyDictionary<uint, int>? used)
     {
         if (status.Plan is not { Production.Count: > 0 } plan) return status;
-        if (RelicProduction.Preview(core, plan, used) is not { } preview || preview.Plan.Lines.Count == 0)
+        var stage = status.Next!.Stage;
+        var problems = new List<string>();
+        if (status.GilBait is { } bait && !core.Config.Fishing.BuyBait)
+            problems.Add(L($"You need at least {bait.Short} more × {ItemName(bait.Item)}. Allow extra bait for missed catches."));
+        DiademRequest? trip = null;
+        bool SuppliedSeparately(PlanLine line)
+        {
+            if (Selected is not { } data || RelicSupply.Need(stage, line, data.Inspected) is not { } request)
+                return false;
+            if (RelicSupply.Preflight(core.DiademSupply, request, ItemName(request.ItemId)) is { } reason)
+                problems.Add(reason);
+            else trip ??= request;
+            return true;
+        }
+        if (RelicProduction.Preview(core, plan, used, SuppliedSeparately, stage.Series == RelicSeries.Skysteel)
+            is not { } preview || preview.Plan.Lines.Count == 0)
             return status with { ProductionProblems = [L("Couldn’t read your bags for this stage.")] };
         var current = State is { BetweenStages: false, Delivered: false } saved && saved.Previous == status.Next?.Stage.Previous
             ? saved : null;
-        return status.WithProduction(preview.Plan, preview.Problems,
-            core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun, spent, current?.VendorQuotes, current?.ApprovedOrders);
+        problems.AddRange(preview.Problems);
+        return status.WithProduction(preview.Plan, problems,
+            core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun, spent, current?.VendorQuotes, current?.ApprovedOrders)
+            with { Trip = trip };
+    }
+
+    private RelicSupply? supply;
+    private string? supplyStop;
+
+    private void BeginTrip(DiademRequest request, RelicStock stock, Plan preview)
+    {
+        if (!CanProduce || !run.BeginSupply(request))
+        {
+            Stop(L("Check the items from the Diadem in your bags before continuing."));
+            return;
+        }
+        run.HoldMaterials(preview);
+        if (!Reserve(RelicPlan.From(run.Job, stage, stock, run, produce: true)))
+        {
+            Stop(L("The components couldn’t be reserved. Check your bags."));
+            return;
+        }
+        supplyStop = null;
+        supply = new RelicSupply(core.DiademSupply, this, request, Environment.TickCount64);
+        Enter(Phase.Diadem, supply.Order.Status, RelicGuard.ProductionLimit);
+    }
+
+    private void TickTrip(long now)
+    {
+        var trip = supply!;
+        if (!CanProduce && supplyStop == null)
+        {
+            Stop(L("Making items for relic tools is switched off."));
+            return;
+        }
+        var loading = QuestSteps.Loading || Services.Objects.LocalPlayer == null || GameState.CurrentJob == 0;
+        if (!loading && trip.NeedsTool && supplyStop == null && trip.Order.Result == DiademResult.Working
+            && (GameState.CurrentJob != run.Job || !GameState.Wearing(stage.RequiredTool)))
+        {
+            Stop(L("The previous tool wasn’t equipped in time. Check your gear before continuing."), now: true);
+            return;
+        }
+        trip.Tick(now, loading || Scene.Busy);
+        Status = trip.Order.Status;
+        if (trip.Order.Result == DiademResult.Working) return;
+        supply = null;
+        ReleaseMaterials();
+        var reason = supplyStop ?? trip.PlayerStep(ItemName(trip.Item));
+        if (reason != null || trip.Order.NeedsReview || trip.Order.SafetyStop)
+        {
+            Stop(reason);
+            return;
+        }
+        Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
     }
 
     private void BeginProduction(RelicPlan plan, RelicStock stock, Plan preview)
     {
         if (!CanProduce || run.Pending != null || run.Delivered) { Stop(); return; }
-        if (!run.TryPass(plan.Production))
+        // Leave space for bait and for the first stack of parts before the next exchange.
+        var targets = stage.SplitQuotas
+            ? plan.Batch(Stock.FreeSlots() - core.Config.Security.MinFreeSlots - 2)
+            : plan.Production;
+        if (targets.Count == 0) { Stop(L("The bags reached the free-slot limit in Security.")); return; }
+        if (!run.TryPass(targets, stage.SplitQuotas))
         {
             EndClass(L("The same items are still missing after two attempts. Bring them to your bags before continuing."));
             return;
@@ -69,7 +142,7 @@ internal sealed partial class RelicRun
         }
         settleBy = null;
         production = new RelicProduction(core, run, stage);
-        production.Begin(plan, stock);
+        production.Begin(targets, stock);
         Enter(Phase.Produce, L("Making the missing items for this stage"), RelicGuard.ProductionLimit);
     }
 
@@ -93,7 +166,7 @@ internal sealed partial class RelicRun
 
         // Core workers may switch class for a material. Recheck the actual tool before *every* tick on return.
         var chosen = GameState.CurrentJob == run.Job;
-        var tool = !pass.Active || pass.Stopping ? ToolAction.Work
+        var tool = !pass.Active || pass.Stopping || stage.RequiredTool == 0 ? ToolAction.Work
             : pass.Tool.Check(now, chosen, chosen && GameState.Wearing(stage.Previous));
         if (tool == ToolAction.Stop)
         {
@@ -111,8 +184,8 @@ internal sealed partial class RelicRun
             }
             nextRead = now + 250;
             var status = snapshot.Classes[run.Job];
-            if (status.Next?.Stage != stage || !snapshot.AcceptedUpgrades.TryGetValue(stage.Quest, out var job) || job != run.Job
-                || status.Plan is not { Ready: true } plan || stock.Unique(stage.Previous) is not { Usable: true })
+            if (status.Next?.Stage != stage || stage.Quest != 0 && snapshot.AcceptedUpgrades.GetValueOrDefault(stage.Quest) != run.Job
+                || status.Plan is not { Ready: true } plan || stage.RequiredTool != 0 && stock.Unique(stage.RequiredTool) is not { Usable: true })
             {
                 Stop(status.Plan?.Problem ?? L("Your class, tools or stock changed. Check the next upgrade again."), now: true);
                 return;

@@ -15,13 +15,21 @@ internal sealed partial class RelicRun
 {
     private RelicSettings Settings => core.Config.Relics;
     private RelicJourney Journey => run.Journey!;
-    private RelicStorage storage = new();
+    public RelicSeries Series => State?.Series ?? Settings.Series;
+    private RelicCatalogue? Selected => core.Plans.Catalog?.FindPart<RelicCatalogues>()?.For(Series);
+    private RelicGilLimits GilLimit => new(Settings.MaxGilPerRun, core.Config.Security.MaxGilPerRun, core.Config.Buying.VendorMaxPrice);
+    private int BaseLimit => run.BaseConsent?.Gil == true ? GilLimit.Effective : Settings.MaxScripsPerRun;
+    private readonly Dictionary<RelicSeries, RelicStorage> storage = new();
 
     private RelicSnapshot? Read(RelicCatalogue data, IReadOnlyList<uint> jobs, out RelicStock stock,
-        RelicRunState? saved, bool preview = false) =>
-        RelicReader.Read(data, jobs, core.Reservations.Current, storage, out stock, saved, CanProduce,
+        RelicRunState? saved, bool preview = false)
+    {
+        if (!storage.TryGetValue(data.Track.Series, out var seen)) storage[data.Track.Series] = seen = new();
+        return RelicReader.Read(data, jobs, core.Reservations.Current, seen, out stock, saved, CanProduce,
             preview ? CheckProduction : null, Settings.AllowExchange ? Settings.MaxScripsPerRun : 0,
-            Settings.CompletedStages.GetValueOrDefault(Character), RetainerCache.For(core.Config, Character));
+            Settings.AllowExchange ? GilLimit : default, Settings.Earned(data.Track.Series).GetValueOrDefault(Character),
+            RetainerCache.For(core.Config, Character));
+    }
 
     // Build the longer forecast only on request, never every frame while the page is open.
     private RelicRoute? Forecast(uint job, RelicCatalogue data, out RelicSnapshot? snapshot, out RelicStock stock)
@@ -34,7 +42,7 @@ internal sealed partial class RelicRun
         if (Settings.StagesPerRun == 1) lines = lines.OrderByDescending(line => line.ClassJob == job).ToList();
         var route = RelicRoute.Plan(lines, data.Coffer, reading, stock, Settings.StagesPerRun, CanProduce,
             (id, status, gil, used) => CheckProduction(status with { ClassProblem = classes[id].ClassProblem }, gil, used),
-            0, Settings.MaxScripsPerRun);
+            0, Settings.MaxScripsPerRun, GilLimit);
         return route.Stages.FirstOrDefault()?.Job == job ? route : null;
     }
 
@@ -72,10 +80,10 @@ internal sealed partial class RelicRun
             core.Config.Save();
             return;
         }
-        if (!Settings.CompletedStages.TryGetValue(Character, out var completed))
-            Settings.CompletedStages[Character] = completed = new();
+        if (!Settings.Earned(run.Series).TryGetValue(Character, out var completed))
+            Settings.Earned(run.Series)[Character] = completed = new();
         Journey.Record(run.Job, stage, completed);
-        Settings.LastFinished[Character] = run.Job;
+        Settings.Last(run.Series)[Character] = run.Job;
         if (!RelicJourney.CanSkipClass(Settings.StagesPerRun))
         {
             CompleteRun(Journey.Notes.TryGetValue(run.Job, out var note)
@@ -133,7 +141,7 @@ internal sealed partial class RelicRun
             return;
         }
         // Verify the journal has closed before letting a different class use the same repeatable quest.
-        if (run.Delivered && Core.Game.Quests.QuestSteps.Accepted(stage.Quest)) return;
+        if (run.Delivered && stage.Quest != 0 && Core.Game.Quests.QuestSteps.Accepted(stage.Quest)) return;
         var remaining = Journey.Jobs.Where(job => !Journey.Reasons.ContainsKey(job)).ToArray();
         if (remaining.Length == 0) { CompleteRun(); return; }
         var snapshot = Read(catalogue, remaining, out var stock, run, preview: true);

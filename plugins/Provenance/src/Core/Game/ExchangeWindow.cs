@@ -295,7 +295,7 @@ internal static unsafe class ExchangeWindow
     }
 
     /// <summary>A window's values as the checks read them (at most 128).</summary>
-    private static DialogValue[] Values(AtkUnitBase* dialog)
+    internal static DialogValue[] Values(AtkUnitBase* dialog)
     {
         var count = Math.Min((int)dialog->AtkValuesCount, 128);
         var values = new DialogValue[count];

@@ -3,7 +3,7 @@ using System.Linq;
 
 namespace Provenance.Modules.Relics.Logic;
 
-public enum RelicDecision { Accept, Convert, Deliver, UpdateGearset, OpenCoffer, BuyBase }
+public enum RelicDecision { Accept, Convert, Deliver, UpdateGearset, OpenCoffer, BuyBase, Barter }
 internal enum Receipt { Wait, Pause, Confirmed }
 
 /// <summary>Saved *before* a click. Even an unchanged inventory on restart does not prove a click was lost.</summary>
@@ -34,8 +34,16 @@ public sealed class RelicPending
     {
         Decision = RelicDecision.Deliver, Outgoing = stage.Previous, Incoming = stage.Tool,
         Before = stock.Count(stage.Previous) ?? -1, BeforeIncoming = stock.Count(stage.Tool) ?? -1,
-        Components = stage.Components.ToDictionary(c => c.Item, c => stock.BagCount(c.Item)),
+        Components = stage.Components.ToDictionary(c => c.Item, c => stock.BagCount(c.Item, c.Hq)),
     };
+
+    internal static RelicPending Barter(RelicStock stock, RelicBatch trade) => new()
+    {
+        Decision = RelicDecision.Barter, Outgoing = trade.Cost.Item, Incoming = trade.Output,
+        Before = stock.BagCount(trade.Cost.Item), BeforeIncoming = stock.BagCount(trade.Output), Quantity = trade.Count,
+    };
+
+    public int Quantity { get; set; }
 
     internal static RelicPending Conversion(RelicStock stock, uint item, uint component) => new()
     {
@@ -56,11 +64,16 @@ public sealed class RelicPending
                 && Before == 1 && BeforeIncoming == 0 && stock.Count(Outgoing) == 0
                 && stock.Unique(Incoming) is { Count: 1, Hq: false, Rating: null } tool && tool.Job == job,
             RelicDecision.Accept => Incoming == stage.Quest && acceptedAs == job,
+            RelicDecision.Barter => acceptedAs == job && Quantity > 0 && stage.Components.Any(c =>
+                c.Item == Incoming && c.Barter is { } price && price.Item == Outgoing
+                && Quantity <= c.Quantity && Before >= Quantity * price.PerComponent
+                && stock.BagCount(Outgoing) == Before - Quantity * price.PerComponent
+                && stock.BagCount(Incoming) == BeforeIncoming + Quantity),
             RelicDecision.Convert => acceptedAs == job && Converted(stage, stock),
             RelicDecision.Deliver => Outgoing == stage.Previous && Incoming == stage.Tool && Before == 1 && BeforeIncoming == 0
                 && stock.Count(Outgoing) == 0 && stock.Count(Incoming) == 1
                 && stage.Components.All(c => Components.TryGetValue(c.Item, out var before)
-                    && before >= c.Quantity && stock.BagCount(c.Item) == before - c.Quantity),
+                    && before >= c.Quantity && stock.BagCount(c.Item, c.Hq) == before - c.Quantity),
             _ => false,
         };
         return confirmed ? Receipt.Confirmed : resume ? Receipt.Pause : Receipt.Wait;

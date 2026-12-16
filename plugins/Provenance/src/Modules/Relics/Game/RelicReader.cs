@@ -35,7 +35,7 @@ internal static unsafe class RelicReader
 
     public static RelicSnapshot? Read(RelicCatalogue catalogue, IReadOnlyList<uint> ticked, ItemReservations reservations, RelicStorage storage,
         out RelicStock stock, RelicRunState? run = null, bool produce = false,
-        Func<RelicStatus, long, RelicStatus>? checkProduction = null, int scripLimit = 0,
+        Func<RelicStatus, long, RelicStatus>? checkProduction = null, int scripLimit = 0, RelicGilLimits gilLimit = default,
         IReadOnlyDictionary<uint, int>? completedStages = null, IReadOnlyDictionary<ulong, RetainerStock>? cached = null)
     {
         stock = new(false, [], reservations);
@@ -66,7 +66,7 @@ internal static unsafe class RelicReader
         stock = new(loaded, slots, reservations) { Gearsets = gearsets, GearsetUpdatesAvailable = RelicWindows.CanUpdateGearsets };
         if (loaded && Stock.CurrencyReady())
             foreach (var currency in catalogue.Lines.Values.Select(l => l.Base.Currency).Distinct())
-                balances[currency] = GameState.CurrencyCount(currency);
+                balances[currency] = currency == 1 ? GameState.BagCount(1) : GameState.CurrencyCount(currency);
 
         // A stored base rules out the coffer and purchases but cannot be used for a hand-in or a receipt.
         var lines = catalogue.CurrentLines(ticked).ToArray();
@@ -75,10 +75,12 @@ internal static unsafe class RelicReader
         foreach (var item in reservations.HeldItems(RelicExchange.Owner))
             if (item != catalogue.Coffer && held.ContainsKey(item) && !bases.Contains(item))
                 held[item] = stock.FreeInBags(item);
+        foreach (var item in catalogue.HighQuality)
+            held[item] = stock.FreeInBags(item, hq: true);
         collectables.RemoveAll(s => reservations.HeldCollectables(s.Item, RelicExchange.Owner) > 0);
         var reading = new RelicReading(completed, accepted, held, collectables, loaded, balances, CompletedStages: completedStages,
             StorageUnknown: true, CompletedUpgrades: upgrades);
-        if (lines.Any(line => RelicProgress.NeedsStorage(line, catalogue.Coffer, reading, scripLimit)))
+        if (lines.Any(line => RelicProgress.NeedsStorage(line, catalogue.Coffer, reading, line.Base.Gil ? gilLimit.Effective : scripLimit)))
         {
             var complete = ReadStorage(inventory, catalogue, storage);
             if (cached != null)
@@ -87,13 +89,13 @@ internal static unsafe class RelicReader
             reading = reading with { StoredBases = storage.Stored, StorageUnknown = !complete };
         }
         var onHand = stock;
-        return RelicProgress.Snapshot(lines, catalogue.Coffer, reading, Prepare, run);
+        return RelicProgress.Snapshot(lines, catalogue.Coffer, reading, Prepare, run) with { Series = catalogue.Track.Series };
 
         RelicStatus Prepare(uint job, RelicStatus status)
         {
-            var saved = run?.Job == job && status.Next?.Stage.Quest == run.Quest ? run : null;
+            var saved = run?.Job == job && status.Next?.Stage.Tool == run.Tool && status.Next.Stage.Quest == run.Quest ? run : null;
             var planned = status.WithClass(GameState.JobLevel(job), GameState.CurrentJob == job || GameState.BestGearset(job) >= 0)
-                .WithPlan(job, onHand, catalogue.Coffer, saved, produce, scripLimit, run?.ScripSpent ?? 0);
+                .WithPlan(job, onHand, catalogue.Coffer, saved, produce, scripLimit, run?.ScripSpent ?? 0, gilLimit, run?.GilSpent ?? 0);
             return checkProduction?.Invoke(planned, run?.GilSpent ?? 0) ?? planned;
         }
     }

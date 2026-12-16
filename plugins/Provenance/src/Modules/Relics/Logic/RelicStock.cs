@@ -82,13 +82,13 @@ internal sealed record RelicStock(bool Loaded, IReadOnlyList<RelicSlot> Slots, I
         return counts;
     }
 
-    public RelicSlot? Unique(uint item)
+    public RelicSlot? Unique(uint item, bool hqOnly = false)
     {
         if (!Loaded) return null;
         RelicSlot? found = null;
         foreach (var slot in Slots)
         {
-            if (slot.Item != item) continue;
+            if (slot.Item != item || hqOnly && !slot.Hq) continue;
             if (found != null) return null;
             found = slot;
         }
@@ -102,12 +102,13 @@ internal sealed record RelicStock(bool Loaded, IReadOnlyList<RelicSlot> Slots, I
             .OrderByDescending(s => s.Place == RelicPlace.Equipped).Select(s => s.Item).FirstOrDefault();
 
     // A copied hand-in entry need not identify the source. Refuse even a second matching stack.
-    public RelicSlot? Source(uint item, int quantity)
+    public RelicSlot? Source(uint item, int quantity, bool hq = false)
     {
-        var slot = Unique(item);
-        if (slot is not { Hq: false, Rating: null } || Protected(slot) || slot.Place == RelicPlace.Equipped
+        if (!Loaded) return null;
+        var slot = Unique(item, hqOnly: hq);
+        if (slot is not { Rating: null } || slot.Hq != hq || Protected(slot) || slot.Place == RelicPlace.Equipped
             || slot.Place == RelicPlace.Chest && slot.Job == 0
-            || !ItemReservations.CanSpend(slot.Count, Reservations.Held(item, false, RelicExchange.Owner), quantity))
+            || !ItemReservations.CanSpend(slot.Count, Reservations.Held(item, hq, RelicExchange.Owner), quantity))
             return null;
         return slot;
     }
@@ -116,7 +117,7 @@ internal sealed record RelicStock(bool Loaded, IReadOnlyList<RelicSlot> Slots, I
         => spare != 0 && spare != stage.Previous && spare != stage.Tool
             && Unique(spare) is { Place: RelicPlace.Equipped, Usable: true } worn && worn.Job == job
             && Source(stage.Previous, 1) is { Count: 1 } tool && tool.Job == job && Count(stage.Tool) == 0
-            && stage.Components.All(c => Source(c.Item, c.Quantity) is { Place: RelicPlace.Bag });
+            && stage.Components.All(c => Source(c.Item, c.Quantity, c.Hq) is { Place: RelicPlace.Bag });
 }
 
 internal static class RelicExchange

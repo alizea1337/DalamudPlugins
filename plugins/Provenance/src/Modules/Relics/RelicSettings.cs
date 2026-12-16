@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 
+using Provenance.Modules.Relics.Logic;
+
 namespace Provenance.Modules.Relics;
 
 [Serializable]
-public sealed class RelicSettings
+public sealed class RelicSettings : RelicProgressSettings
 {
     // Tick order decides which class gets the one-time coffer.
     public List<uint> Classes { get; set; } = new();
@@ -14,6 +16,4 @@ public sealed class RelicSettings
     public int MaxGilPerRun { get; set; }
     public int MaxScripsPerRun { get; set; }
     public int StagesPerRun { get; set; } = 1;
-    public Dictionary<ulong, Dictionary<uint, int>> CompletedStages { get; set; } = new();
-    public Dictionary<ulong, uint> LastFinished { get; set; } = new();
 }
