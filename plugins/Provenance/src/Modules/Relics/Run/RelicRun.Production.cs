@@ -1,8 +1,8 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
+using Provenance.Core.Logic.Inventory;
+using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Relics.Game;
 using Provenance.Modules.Relics.Logic;
 using Phase = Provenance.Modules.Relics.Logic.RelicPhase;
@@ -15,21 +15,24 @@ internal sealed partial class RelicRun
     private RelicProduction? production;
     private long? settleBy;
 
-    private void BeginProduction(RelicPlan plan, RelicStock stock)
+    private RelicStatus CheckProduction(RelicStatus status, long spent)
+    {
+        if (status.Plan is not { Production.Count: > 0 } plan) return status;
+        if (RelicProduction.Preview(core, plan) is not { } preview || preview.Plan.Lines.Count == 0)
+            return status with { ProductionProblems = [L("Couldn’t read your bags for this stage.")] };
+        return status.WithProduction(preview.Plan, preview.Problems,
+            core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun, spent);
+    }
+
+    private void BeginProduction(RelicPlan plan, RelicStock stock, Plan preview)
     {
         if (!CanProduce || run.Pending != null || run.Delivered) { Stop(); return; }
-        if (RelicProduction.Preview(core, plan) is not { } preview) return;
-        if (!preview.CanProduce) { Stop(string.Join(" ", preview.Problems)); return; }
         if (!run.TryPass(plan.Production))
         {
             Stop(L("The same items are still missing after two attempts. Bring them to your bags before continuing."));
             return;
         }
-        foreach (var line in preview.Plan.Lines.Where(l => !l.IsTarget && l.Needed > 0))
-        {
-            var count = Math.Max(line.Needed, line.FromStock + line.Produced);
-            run.Materials[line.ItemId] = Math.Max(count, run.Materials.GetValueOrDefault(line.ItemId));
-        }
+        run.HoldMaterials(preview);
         if (!Reserve(RelicPlan.From(run.Job, stage, stock, run, produce: true)))
         {
             Stop(L("The components couldn’t be reserved. Check your bags."));
@@ -100,10 +103,11 @@ internal sealed partial class RelicRun
             settleBy = null;
             if (tool != ToolAction.Work && !pass.Stopping) return;
             pass.Tick();
+            if (!pass.Active) ReleaseMaterials();
             Status = pass.Status;
             return;
         }
-        if (pass.StopReason != null || pass.NeedsReview || pass.Low == null && pass.Failure != null)
+        if (pass.StopReason != null || pass.NeedsReview || pass.Failure != null)
         {
             Stop(pass.StopReason ?? pass.Failure);
             return;
@@ -119,16 +123,26 @@ internal sealed partial class RelicRun
         else Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
     }
 
+    private void ReleaseMaterials()
+    {
+        if (run.Materials.Count == 0) return;
+        // Current may already be a different character's book when the pass stops on logout.
+        core.Config.Reservations.TryGetValue(Character, out var entries);
+        run.ReleaseMaterials(entries == null ? null : new ItemReservations(entries));
+        if (entries is { Count: 0 }) core.Config.Reservations.Remove(Character);
+        core.Config.Save();
+    }
+
     private void EndProduction()
     {
+        ReleaseMaterials();
         if (production == null) return;
         var pass = production;
         production = null;
         var interrupted = pass.Active;
         pass.Cancel();
-        if (Who != Character || QuestSteps.Loading) return;
         pass.Checkpoint();
-        run.EndGilPass(GameState.BagCount(1));
+        if (Who != Character || QuestSteps.Loading) return;
         // A forced stop can fall between a result reaching the bags and the next stock check.
         if (interrupted && RelicReader.Read(catalogue, [run.Job], core.Reservations.Current, out var stock, run, produce: true)
             is { } snapshot && snapshot.Classes[run.Job] is { Next.Stage: var current, Plan: { Ready: true } plan } && current == stage)

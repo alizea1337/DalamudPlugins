@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Inventory;
+using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Production;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Relics.Logic;
 
@@ -26,51 +29,48 @@ public sealed class RelicRunState
     public Dictionary<uint, List<int>> AcceptedRatings { get; set; } = new();
     public Dictionary<uint, List<int>> KeptRatings { get; set; } = new();
     public int? RetriesLeft { get; set; }
+    public HashSet<uint> RetryTargets { get; set; } = [];
     public Dictionary<string, int> ProductionPasses { get; set; } = new();
-    public Dictionary<uint, int> Materials { get; set; } = new();
-    public int GilLimit { get; set; }
+    // A worker never resumes in place. A fresh pass rebuilds these from its own plan.
+    internal Dictionary<uint, int> Materials { get; } = new();
     public long GilSpent { get; set; }
-    public long GilPassFrom { get; set; } = -1;
-    public long GilBeforePass { get; set; }
-    public long GilDebited { get; set; }
     public Dictionary<uint, Dictionary<int, int>>? SeenLow { get; set; }
 
-    internal void BeginGilPass(long balance)
-    {
-        GilBeforePass = GilSpent;
-        GilPassFrom = balance;
-        GilDebited = 0;
-    }
+    // The shopper's ledger starts afresh each pass and refunds a declined confirmation.
+    private long gilBeforePass;
+    internal void BeginGilPass() => gilBeforePass = GilSpent;
+    internal void CountGil(long committed) => GilSpent = gilBeforePass + committed;
 
-    // The displayed vendor price counts even while the balance lags. Never count its debit twice.
-    internal void CountGil(long balance, long committed)
-    {
-        if (GilPassFrom < 0) return;
-        GilDebited = Math.Max(GilDebited, GilPassFrom - balance);
-        GilSpent = GilBeforePass + Math.Max(committed, GilDebited);
-    }
+    internal static int Allowance(int current, int security) => security > 0 ? Math.Min(current, security) : current;
 
-    internal void EndGilPass(long balance)
+    internal static string? VendorProblem(long needed, int current, int security)
     {
-        CountGil(balance, GilSpent - GilBeforePass);
-        GilPassFrom = -1;
-    }
-
-    private int Allowance(int current, int security)
-    {
-        var cap = Math.Min(current, GilLimit);
-        return security > 0 ? Math.Min(cap, security) : cap;
+        if (needed <= Allowance(current, security)) return null;
+        return needed > current
+            ? L($"Vendor purchases for this stage need {needed:N0} gil in total. Raise \"Gil for relic materials per run\" on the Relics page.")
+            : L($"Vendor purchases for this stage need {needed:N0} gil in total. The Security limit is lower than \"Gil for relic materials per run\".");
     }
 
     internal long GilLeft(int current, int security) => Math.Max(0, Allowance(current, security) - GilSpent);
-    internal bool OverLimit(int current, int security) => GilSpent > Allowance(current, security);
 
-    // Keep the bound through a stop, a logout and a return to a previous shortfall.
+    // One saved run owns one stage. Gaining copies doesn't change its set of targets.
     internal bool TryPass(IReadOnlyList<ProductionItem> items)
     {
         if (items.Count == 0 || Delivered || Pending != null) return false;
+        var replacing = items.Any(i => RetryTargets.Contains(i.ItemId));
+        RetryTargets.Clear();
+        if (replacing) return true;
+        // Earlier saves keyed each target by item/quality/count/rating. Combine partial gains on resume.
+        foreach (var (old, used) in ProductionPasses.ToArray())
+        {
+            var targets = old.Split(',').Select(t => t.Split('/')).ToArray();
+            if (targets.Any(t => t.Length != 4)) continue;
+            var merged = string.Join(",", targets.Select(t => $"{t[0]}/{t[1]}/{t[3]}"));
+            ProductionPasses.Remove(old);
+            ProductionPasses[merged] = ProductionPasses.GetValueOrDefault(merged) + used;
+        }
         var key = string.Join(",", items.OrderBy(i => i.ItemId).Select(i =>
-            FormattableString.Invariant($"{i.ItemId}/{i.Hq}/{i.Count}/{i.Collectability}")));
+            FormattableString.Invariant($"{i.ItemId}/{i.Hq}/{i.Collectability}")));
         var passes = ProductionPasses.GetValueOrDefault(key);
         if (passes >= 2) return false;
         ProductionPasses[key] = passes + 1;
@@ -182,6 +182,19 @@ public sealed class RelicRunState
         && (entry.Collectable ? stage.Components.Any(c => c.Sources.Any(source => source.Item == entry.ItemId))
             : Materials.ContainsKey(entry.ItemId) || stage.Components.Any(c => c.Item == entry.ItemId));
 
+    internal void HoldMaterials(Plan plan)
+    {
+        foreach (var line in plan.Lines)
+            if (!line.IsTarget && line.Needed > 0) Materials[line.ItemId] = line.Needed;
+    }
+
+    internal void ReleaseMaterials(ItemReservations? book)
+    {
+        book?.ReleaseWhere(e => e.Owner == RelicExchange.Owner && !e.Collectable && Materials.ContainsKey(e.ItemId));
+        Items.RemoveAll(i => !i.Collectable && Materials.ContainsKey(i.Item));
+        Materials.Clear();
+    }
+
     internal bool Approved(RelicQuality low) => low.CanAccept && AcceptedRatings.TryGetValue(low.Item, out var ratings)
         && ratings.Contains(low.Rating);
 
@@ -203,32 +216,75 @@ public sealed class RelicRunState
         KeptRatings.GetValueOrDefault(low.Item)?.Remove(low.Rating);
     }
 
-    // Keep the last reading across a logout between a catch and the next inventory observation.
-    internal RelicQuality? ObserveCopies(RelicStock stock, RelicStage stage)
+    private readonly HashSet<RelicQuality> unreviewed = [];
+    private readonly HashSet<uint> loggedBands = [];
+
+    internal string? GatherBand(RelicStage stage, uint item, CollectableState state)
+    {
+        if (!loggedBands.Add(item)) return null;
+        var source = stage.Components.SelectMany(c => c.Sources).FirstOrDefault(s => s.Item == item);
+        return source == null ? null : FormattableString.Invariant(
+            $"gather item={item} aim={CollectableRotation.Scores(state).Target} relic={source.Rating.Wanted}");
+    }
+
+    // Invalidate an old decision immediately, but offer one choice for the whole pass once it settles.
+    internal IReadOnlyDictionary<RelicQuality, int>? ObserveCopies(RelicStock stock, RelicStage stage,
+        bool producing = false, bool resuming = false)
     {
         var current = stock.LowCopies(stage);
-        RelicQuality? review = null;
         if (SeenLow != null)
             foreach (var (low, count) in current)
             {
-                if (count <= (SeenLow.GetValueOrDefault(low.Item)?.GetValueOrDefault(low.Rating) ?? 0)) continue;
-                ReviewNewCopy(low);
-                review ??= low;
+                if (count > (SeenLow.GetValueOrDefault(low.Item)?.GetValueOrDefault(low.Rating) ?? 0))
+                    ReviewNewCopy(low);
+                // A logout or timeout can interrupt the choice after the last catch was already recorded.
+                else if (!resuming || Approved(low) || Keeping(low)) continue;
+                unreviewed.Add(low);
             }
         SeenLow = current.GroupBy(p => p.Key.Item).ToDictionary(g => g.Key, g => g.ToDictionary(p => p.Key.Rating, p => p.Value));
-        return review;
+        if (producing || unreviewed.Count == 0) return null;
+        var review = current.Where(p => unreviewed.Contains(p.Key)).ToDictionary();
+        unreviewed.Clear();
+        return review.Count > 0 ? review : null;
     }
 
-    internal bool Retry(int budget, RelicQuality? low = null, bool replace = false)
+    internal bool Decide(IReadOnlyDictionary<RelicQuality, int> review, bool accept, int budget, RelicStage? replace)
+    {
+        if (review.Count == 0 || Pending != null) return false;
+        if (!accept)
+        {
+            if (!Retry(budget)) return false;
+            foreach (var low in review.Keys)
+                if (!low.CanAccept || replace != null) Keep(low);
+            // Either species can make up a shared fishing quota. Unrelated targets get no extra pass.
+            if (replace != null)
+                foreach (var component in replace.Components)
+                    if (component.Sources.Any(s => review.Keys.Any(low => low.Item == s.Item)))
+                        RetryTargets.UnionWith(component.Sources.Select(s => s.Item));
+            return true;
+        }
+        if (!review.Keys.Any(low => low.CanAccept) || review.Keys.Any(Approved)) return false;
+        foreach (var low in review.Keys)
+        {
+            if (low.CanAccept) Accept(low);
+            else Keep(low);
+        }
+        return true;
+    }
+
+    private void Keep(RelicQuality low)
+    {
+        if (Keeping(low)) return;
+        if (!KeptRatings.TryGetValue(low.Item, out var ratings)) KeptRatings[low.Item] = ratings = [];
+        ratings.Add(low.Rating);
+    }
+
+    internal bool Retry(int budget, RelicQuality? low = null)
     {
         if (Pending != null) return false;
         RetriesLeft ??= Math.Clamp(budget, 0, 100);
         if (RetriesLeft <= 0) return false;
-        if (low != null && (!low.CanAccept || replace) && !Keeping(low))
-        {
-            if (!KeptRatings.TryGetValue(low.Item, out var ratings)) KeptRatings[low.Item] = ratings = [];
-            ratings.Add(low.Rating);
-        }
+        if (low is { CanAccept: false }) Keep(low);
         RetriesLeft--;
         return true;
     }

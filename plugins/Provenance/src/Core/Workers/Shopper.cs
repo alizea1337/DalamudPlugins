@@ -78,6 +78,8 @@ internal sealed unsafe class Shopper
     public string Status { get; private set; } = "";
 
     private long? BudgetLeft => gilBudget();
+    /// <summary>An activity may refuse the outstanding quantity at the shop's actual price before any partial purchase.</summary>
+    public Func<long, string?>? PurchaseBlocker { get; set; }
     private bool OtherPurchasePending => spending?.PendingItem > 0 && spending.PendingFor(this) == 0;
     public string? Failure { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
@@ -419,6 +421,11 @@ internal sealed unsafe class Shopper
         }
         long gil = GameState.BagCount(1);
         if (BudgetLeft is { } budget) gil = Math.Min(gil, budget);
+        if (PurchaseBlocker?.Invoke((long)items[index].CostAmount * left) is { } why)
+        {
+            Fail(why);
+            return;
+        }
         var cost = (long)items[index].CostAmount * amount;
         if (cost > gil)
         {

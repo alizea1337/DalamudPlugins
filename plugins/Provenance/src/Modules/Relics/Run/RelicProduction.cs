@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core;
 using Provenance.Core.Game;
@@ -11,11 +12,18 @@ namespace Provenance.Modules.Relics.Run;
 /// <summary>One pass. The exchange run owns the deadline, reservations and the player's quality decision.</summary>
 internal sealed class RelicProduction(CoreContext core, RelicRunState run, RelicStage stage)
 {
-    private readonly Preparation work = new(core, RelicExchange.Owner, Texts, RelicExchange.Owner, protectManualWork: true);
+    private readonly Preparation work = new(core, RelicExchange.Owner, Texts, RelicExchange.Owner, protectManualWork: true)
+    {
+        ReviewAfterPass = true,
+        ObserveCollectability = (id, state) =>
+        {
+            if (run.GatherBand(stage, id, state) is { } line) DebugLog.Write(RelicExchange.Owner, line);
+        },
+    };
     public RelicProductionTool Tool { get; } = new();
-    public RelicQuality? Low { get; private set; }
+    public IReadOnlyDictionary<RelicQuality, int>? Low { get; private set; }
     public string? StopReason { get; private set; }
-    public bool Stopping => Low != null || StopReason != null;
+    public bool Stopping => StopReason != null;
     public bool Active => work.Active;
     public string Status => work.Status;
     public string? Failure => work.Failure;
@@ -26,8 +34,8 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
 
     public void Begin(RelicPlan plan, RelicStock stock)
     {
+        run.BeginGilPass();
         run.ObserveCopies(stock, stage);
-        run.BeginGilPass(GameState.BagCount(1));
         core.Config.Save();
         var handIn = stage.Components.ToDictionary(c => (c.Item, false), c => c.Quantity);
         work.Begin(plan.Production, handIn, highQualityForNormal: false, GilLeft);
@@ -40,20 +48,20 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
         return run.GilLeft(core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun);
     }
 
+    private string? PurchaseBlocker(long cost) => RelicRunState.VendorProblem(run.GilSpent + cost,
+        core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun);
+
     public void Checkpoint()
     {
         var prior = run.GilSpent;
-        run.CountGil(GameState.BagCount(1), work.CommittedGil);
+        run.CountGil(work.CommittedGil);
         if (run.GilSpent != prior) core.Config.Save();
     }
 
     // A previous decision on this rating must not silently approve a new catch or craft.
     public void Observe(RelicStock stock)
     {
-        if (run.ObserveCopies(stock, stage) is not { } low) return;
-        Low ??= low;
-        work.RequestStop(null);
-        core.Config.Save();
+        Low ??= run.ObserveCopies(stock, stage, producing: Active || GameState.InCraftingStance || GameState.Occupied);
     }
 
     public void Tick()
@@ -62,6 +70,7 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
         if (shopper != null)
         {
             shopper.ExactMenu = true;
+            shopper.PurchaseBlocker ??= PurchaseBlocker;
             if (shopper.AtVendor)
             {
                 var other = !shopper.WithVendor ? RelicWindows.Unexpected()
@@ -75,9 +84,9 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
                 }
             }
             Checkpoint();
-            if (work.PurchasePending && run.OverLimit(core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun))
+            if (work.PurchasePending && PurchaseBlocker(0) is { } problem)
             {
-                RequestStop(L("This purchase would exceed the gil limit for the stage."));
+                RequestStop(problem);
                 return;
             }
         }

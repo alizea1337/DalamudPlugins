@@ -109,36 +109,36 @@ internal sealed class RelicPlan
 
     private void AddComponent(RelicComponent component, RelicStock stock, RelicRunState? run, bool produce)
     {
-        var holdAll = produce || run?.ProductionPasses.Count > 0;
         var held = stock.BagCount(component.Item);
         var free = stock.FreeInBags(component.Item);
         var usable = Math.Min(component.Quantity, free);
         if (held > 0 && stock.Source(component.Item, usable) == null)
             Problem ??= L("Check for protected, reserved or split stacks of components in your bags.");
-        if (usable > 0) Items.Add(new(component.Item, holdAll ? free : usable, false));
+        if (usable > 0) Items.Add(new(component.Item, usable, false));
 
         var need = component.Quantity - usable;
         RelicQuality? unpaid = null;
         RelicCollectable? best = null;
+        var bestAvailable = 0;
         foreach (var source in component.Sources)
         {
-            if (need <= 0 && !holdAll) break;
+            if (need <= 0) break;
             // The shop can offer any copy of an item. Never guess which rating another activity reserved.
             if (stock.Reservations.HeldCollectables(source.Item, RelicExchange.Owner) != 0) continue;
             var copies = stock.Slots.Where(s => s.Place == RelicPlace.Bag && s.Item == source.Item && s.Rating.HasValue).ToList();
             if (copies.Any(s => s.Protected || s.Registered || s.Hq)) continue;
-            if (best == null || source.Rating.Payout(int.MaxValue) > best.Rating.Payout(int.MaxValue)) best = source;
+            if (best == null || source.Rating.Payout(int.MaxValue) > best.Rating.Payout(int.MaxValue))
+            {
+                best = source;
+                bestAvailable = copies.Sum(s => s.Count);
+            }
             if (copies.Count == 0) continue;
-            if (holdAll) Items.Add(new(source.Item, copies.Sum(s => s.Count), true));
-            if (need <= 0) continue;
-
-            var units = Payout(source, copies, run, out var setAside);
+            var units = Payout(source, copies, run, need, out var setAside);
             if (units == 0)
             {
                 unpaid ??= RelicQuality.Review(source.Item, copies.Max(s => s.Rating!.Value), source.Rating);
                 continue;
             }
-            if (!holdAll) Items.Add(new(source.Item, copies.Sum(s => s.Count), true));
             if (Trade == null)
             {
                 Trade = new(source, component.Item);
@@ -150,8 +150,15 @@ internal sealed class RelicPlan
         if (produce && component.Sources.Count == 0)
             Production.Add(new(component.Item, false, need));
         else if (produce && best != null && best.Rating.Payout(int.MaxValue) is > 0 and var payout)
+        {
             // A shared fishing quota needs just one source for the outstanding units.
-            Production.Add(new(best.Item, false, (need + payout - 1) / payout, best.Rating.Wanted));
+            var count = (need + payout - 1) / payout;
+            Production.Add(new(best.Item, false, count, best.Rating.Wanted));
+            // Protect low copies awaiting review only up to the outstanding target.
+            var index = Items.FindIndex(i => i.Item == best.Item && i.Collectable);
+            if (index >= 0) Items[index] = Items[index] with { Count = Math.Min(bestAvailable, Items[index].Count + count) };
+            else if (bestAvailable > 0) Items.Add(new(best.Item, Math.Min(bestAvailable, count), true));
+        }
         else
         {
             if (need == component.Quantity - usable) Unpaid = unpaid;
@@ -159,11 +166,13 @@ internal sealed class RelicPlan
         }
     }
 
-    private int Payout(RelicCollectable source, List<RelicSlot> copies, RelicRunState? run, out RelicQuality? setAside)
+    private int Payout(RelicCollectable source, List<RelicSlot> copies, RelicRunState? run, int need, out RelicQuality? setAside)
     {
         setAside = null;
         var units = 0;
-        foreach (var slot in copies)
+        var held = 0;
+        // Check every rating for consent, even when the best copies alone already cover the quota.
+        foreach (var slot in copies.OrderByDescending(s => s.Rating))
         {
             var rating = slot.Rating!.Value;
             if (RelicQuality.Review(source.Item, rating, source.Rating) is { } low && run?.Approved(low) != true)
@@ -175,8 +184,13 @@ internal sealed class RelicPlan
                 }
                 if (Low == null || low.Payout < Low.Payout) Low = low;
             }
-            units += source.Rating.Payout(rating) * slot.Count;
+            var payout = source.Rating.Payout(rating);
+            if (payout <= 0 || units >= need) continue;
+            var count = Math.Min(slot.Count, (need - units + payout - 1) / payout);
+            held += count;
+            units += payout * count;
         }
+        if (held > 0) Items.Add(new(source.Item, held, true));
         return units;
     }
 

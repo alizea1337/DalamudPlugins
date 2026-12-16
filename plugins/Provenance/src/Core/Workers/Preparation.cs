@@ -104,6 +104,8 @@ internal sealed class Preparation
     }
 
     public bool Active => step is not (Step.Idle or Step.Finished);
+    public bool ReviewAfterPass { get; init; }
+    public Action<uint, CollectableState>? ObserveCollectability { init => gatherer.ObserveCollectability = value; }
     public long CommittedGil => spending.Committed;
     public bool PurchasePending => spending.PendingItem != 0;
     public Shopper? ActiveShopper => step == Step.Shop ? shopper : fisher?.ActiveShopper;
@@ -116,7 +118,7 @@ internal sealed class Preparation
     private void Log(string text, bool problem) => DebugLog.Write(logName, (problem ? "[!] " : "") + "production: " + text);
 
     /// <summary>Copies that count towards the work (<see cref="ProductionCount.Counted"/>).</summary>
-    private int Counted(uint id) => rated.TryGetValue(id, out var item) ? item.CountRated(GameState.Collectables(id))
+    private int Counted(uint id) => rated.TryGetValue(id, out var item) ? item.CountRated(GameState.Collectables(id), ReviewAfterPass)
         : ProductionCount.Counted(order, id, hqForNormal, GameState.BagCount(id, false), GameState.BagCount(id, true));
     /// <summary>The cap for the shopper and the fisher: what the whole run may still spend (the run counts every purchase as it lands).</summary>
     private long? GilLeft() => runGilLeft();
@@ -125,13 +127,13 @@ internal sealed class Preparation
 
     /// <summary>The production plan for these short items from the bags now, with every reason it can't be produced; null while the game data loads.</summary>
     public static ProductionPreview? Preview(CoreContext core, IReadOnlyList<ProductionItem> shortItems, PreparationTexts texts,
-        Func<uint, bool, int>? gained = null, string? reservationOwner = null)
+        Func<uint, bool, int>? gained = null, string? reservationOwner = null, bool reviewAfterPass = false)
     {
         if (core.Plans.Catalog is not { } catalog
             || Stock.InBagsLessReserved(core.Config, reservationOwner == null ? null : new(), reservationOwner) is not { } bags) return null;
         // Planner caps gains at the stock it sees. Ordinary bag stock excludes all collectables.
         foreach (var item in shortItems)
-            if (item.Collectability > 0) bags[item.ItemId] = item.CountRated(GameState.Collectables(item.ItemId));
+            if (item.Collectability > 0) bags[item.ItemId] = item.CountRated(GameState.Collectables(item.ItemId), reviewAfterPass);
         var plan = Build(core, catalog, shortItems, bags, gained);
         var problems = new List<string>();
         foreach (var line in plan.Lines)
@@ -337,7 +339,7 @@ internal sealed class Preparation
     private void PlanWork()
     {
         var words = texts();
-        if (Preview(core, order, words, Gained, reservationOwner) is not { } production)
+        if (Preview(core, order, words, Gained, reservationOwner, ReviewAfterPass) is not { } production)
         {
             if (DateTime.UtcNow >= deadline - TimeSpan.FromSeconds(1)) End(words.BagsUnreadable, true);
             return;

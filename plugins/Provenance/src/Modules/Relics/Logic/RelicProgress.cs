@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
 
 namespace Provenance.Modules.Relics.Logic;
 
@@ -61,7 +63,16 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
 {
     public RelicPlan? Plan { get; init; }
     public string? ClassProblem { get; init; }
+    public Plan? ProductionPlan { get; init; }
+    public RunWork ProductionWork => ProductionPlan?.Count(Supply.Fish) > 0 ? RunWork.Fishing : RunWork.None;
     public IReadOnlyList<string> ProductionProblems { get; init; } = [];
+    public RelicStatus WithProduction(Plan production, IReadOnlyList<string> problems, int current, int security, long spent = 0)
+    {
+        if (production.VendorGil > 0 && RelicRunState.VendorProblem(spent + production.VendorGil, current, security) is { } why)
+            problems = [why, .. problems];
+        return this with { ProductionPlan = production, ProductionProblems = problems };
+    }
+
     public bool CanStart => Plan is { Ready: true } && ClassProblem == null && Next != null && ProductionProblems.Count == 0
         && Missing.All(m => m is RelicReason.StageQuest { AcceptedAs: null } or RelicReason.Component { Need.ToProduce: 0 }
             or RelicReason.CheckStorage || m is RelicReason.Component && Plan.Production.Count > 0);

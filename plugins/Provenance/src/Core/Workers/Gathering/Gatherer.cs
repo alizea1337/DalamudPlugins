@@ -162,6 +162,7 @@ internal sealed unsafe class Gatherer
     public Func<uint, int>? FallbackCollectability { get; set; }
     /// <summary>Sample the chosen item's yield before working its slot. Zero ends the current observation.</summary>
     public Action<uint?>? ObserveGatheringSlot { get; set; }
+    public Action<uint, CollectableState>? ObserveCollectability { get; set; }
     /// <summary>Why the gatherer gave up (a missing gearset, nothing reachable); the run stops on it.</summary>
     public string? Failure { get; private set; }
     /// <summary>Nothing can be gathered right now (only closed timed nodes, or nothing reachable).</summary>
@@ -1510,6 +1511,7 @@ internal sealed unsafe class Gatherer
             low, mid, high, spendable, level,
             GatherActions.HasStatus(GatherActions.EurekaMoment), GatherActions.HasStatus(GatherActions.Status(GatherAction.Scrutiny)),
             GatherActions.HasStatus(GatherActions.CollectorsHighStandard), GatherActions.HasStatus(GatherActions.CollectorsStandard), itemsLeft);
+        ObserveCollectability?.Invoke(w.ItemId, state);
         var next = CollectableRotation.Next(state, GatherActions.ForCollectables(), collectableFull);
         Status = WithReserveNote(L($"Collectable {Catalog.ItemName(w.ItemId)}: {w.Collectability}"));
         if (w.Integrity > 1) lastRareSwing = false;

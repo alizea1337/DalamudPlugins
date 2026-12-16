@@ -8,7 +8,9 @@ namespace Provenance.Core.Logic.Production;
 public sealed record ProductionItem(uint ItemId, bool Hq, int Count, int Collectability = 0)
 {
     public int? CraftQuality => Collectability > 0 ? Collectability * 10 : null;
-    public int CountRated(IEnumerable<int> ratings) => ratings.Count(rating => rating >= Collectability);
+    // When the caller reviews the whole batch, even a low copy finishes one attempt.
+    public int CountRated(IEnumerable<int> ratings, bool reviewAfterPass = false)
+        => reviewAfterPass ? ratings.Count() : ratings.Count(rating => rating >= Collectability);
 }
 
 /// <summary>How the production of a shortfall list counts the bags.</summary>

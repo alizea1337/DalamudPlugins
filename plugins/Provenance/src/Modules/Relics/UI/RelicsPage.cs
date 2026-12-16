@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
@@ -104,6 +105,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             if (ImGui.InputInt("##relicgil", ref gil, 1000, 10000))
             {
                 Settings.MaxGilPerRun = Math.Clamp(gil, 0, 99_999_999);
+                observer.SelectionChanged();
                 Config.Save();
             }
             ImGui.PopStyleColor();
@@ -221,7 +223,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             if (catalog != null)
                 Ui.Wrapped(L($"Exchange {catalog.ItemName(state.Previous)} for {catalog.ItemName(state.Tool)}"), Palette.Text);
             Ui.Wrapped(L($"Collectables exchanged so far: {state.Converted}"));
-            if (state.ProductionPasses.Count > 0) Ui.Wrapped(L($"Gil spent on this stage so far: {state.GilSpent:N0}"));
+            if (state.ProductionPasses.Count > 0 || state.GilSpent > 0) Ui.Wrapped(L($"Gil spent on this stage so far: {state.GilSpent:N0}"));
             if (state.Delivered) Ui.Wrapped(L("The tool exchange is confirmed."), Palette.Text);
             else if (state.Pending != null && !run.Active)
                 Ui.Wrapped(L("The last action is unconfirmed. Check your journal and bags. Provenance won’t repeat it."), Palette.Text);
@@ -289,7 +291,10 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             using (Ui.F.Strong.Push()) Ui.Text(SettingRows.JobName(ask.Job));
             Ui.Wrapped(ask.Text, Palette.Text);
             if (run.CanProduce)
-                Ui.Wrapped(L($"Provenance can make missing items and spend up to {Settings.MaxGilPerRun:N0} gil at vendors."), Palette.Text);
+            {
+                var limit = RelicRunState.Allowance(Settings.MaxGilPerRun, Config.Security.MaxGilPerRun);
+                Ui.Wrapped(L($"Provenance can make missing items and spend up to {limit:N0} gil at vendors."), Palette.Text);
+            }
             if (ask.UpdateGearset) Ui.Wrapped(RelicExchange.GearsetNotice(SettingRows.JobName(ask.Job)), Palette.Text);
             if (Ui.Button(L("Cancel"), Ui.Kind.Ghost) || ImGui.IsKeyPressed(ImGuiKey.Escape)) consent = null;
             else if (Ui.Button(L("Exchange tools"), Ui.Kind.Primary))
@@ -305,22 +310,32 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         return true;
     }
 
-    private void DrawQuality(RelicQuality low)
+    private void DrawQuality(IReadOnlyDictionary<RelicQuality, int> review)
     {
         var run = module.Run;
         var left = run.State?.RetriesLeft;
-        var item = drawn?.ItemName(low.Item) ?? L("Collectable");
-        Ui.Wrapped(L($"{item} has a collectability of {low.Rating}. The best reward needs {low.Wanted}."), Palette.Text);
-        if (low.CanAccept)
+        var batch = review.Values.Sum() > 1;
+        var canAccept = review.Keys.Any(copy => copy.CanAccept);
+        foreach (var (copy, count) in review)
         {
-            Ui.Wrapped(run.CanProduce
+            var item = drawn?.ItemName(copy.Item) ?? L("Collectable");
+            Ui.Wrapped(batch
+                ? L($"{count}× {item} at {copy.Rating} pay {copy.Payout} each. The best reward needs {copy.Wanted}.")
+                : L($"{item} has a collectability of {copy.Rating}. The best reward needs {copy.Wanted}."), Palette.Text);
+        }
+        if (review.Keys.Any(copy => !copy.CanAccept))
+            Ui.Wrapped(batch ? L("Copies that pay nothing stay in your bags.") : L("This item pays nothing. It stays in your bags."), Palette.Text);
+        if (canAccept)
+        {
+            var low = review.Keys.First();
+            Ui.Wrapped(batch ? L("Recommended — accept the lower rewards. Provenance counts the paying copies and checks what’s still missing.")
+                : run.CanProduce
                 ? L($"Recommended — accept {low.Payout} instead of {low.Best}. This copy counts towards the stage and Provenance checks what’s still missing.")
                 : L($"Recommended — accept {low.Payout} instead of {low.Best}. Your stock covers the difference, so you don’t need another attempt."), Palette.Text);
-            if (Ui.Button(L("Accept lower reward"), Ui.Kind.Primary)) module.Request(() => run.Decide(low, true, 0));
+            if (Ui.Button(L("Accept lower reward"), Ui.Kind.Primary)) module.Request(() => run.Decide(review, true, 0));
         }
         else
         {
-            Ui.Wrapped(L("This item pays nothing. It stays in your bags."), Palette.Text);
             Ui.Wrapped(left == 0 ? L("Recommended — stop. You’ve used your retries.")
                 : L("Recommended — retry to check for another copy that pays."), Palette.Text);
         }
@@ -333,11 +348,11 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             Ui.Stepper("##relicretries", ref retries, 1, 100);
         }
         else Ui.Wrapped(L($"Retries left: {left.Value}"));
-        if (Ui.Button(L("Retry"), low.CanAccept ? Ui.Kind.Secondary : Ui.Kind.Primary, enabled: left != 0,
+        if (Ui.Button(L("Retry"), canAccept ? Ui.Kind.Secondary : Ui.Kind.Primary, enabled: left != 0,
             tooltip: left == 0 ? L("Recommended — stop. You’ve used your retries.") : null))
         {
             var budget = retries;
-            module.Request(() => run.Decide(low, false, budget));
+            module.Request(() => run.Decide(review, false, budget));
         }
         if (Ui.Button(L("Stop"), Ui.Kind.Ghost) || ImGui.IsKeyPressed(ImGuiKey.Escape)) module.Request(() => run.Stop());
     }
