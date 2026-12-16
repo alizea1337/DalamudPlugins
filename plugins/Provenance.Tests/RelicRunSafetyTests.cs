@@ -56,6 +56,17 @@ public class RelicRunSafetyTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void AnUnreadableSavedHandEndsRestoreAndLeavesTheUpdateToThePlayer(int worn)
+    {
+        var run = new RelicRunState { Delivered = true, Gearset = 3, GearsetTool = 2500 };
+        Assert.False(run.NeedsRestore(worn, 0));
+        Assert.True(run.ManualGearsetUpdate);
+        Assert.False(run.MayRestore(0));
+    }
+
+    [Theory]
     [InlineData(38726)]
     [InlineData(2500)]
     public void AManuallyChangedSetIsLeftAloneAfterDelivery(uint replacement)
@@ -131,6 +142,19 @@ public class RelicRunSafetyTests
     }
 
     [Fact]
+    public void RepeatableCompletionCanUnlockTheShopButNeverCountsAsStoryOrClassProgress()
+    {
+        var (story, upgrades) = RelicProgress.CompletedQuests([70266, 70267, 70340]);
+        Assert.Equal(70266u, Assert.Single(story));
+        var line = Carpenter with { Base = Carpenter.Base with { RequiredQuest = 70267 } };
+        Assert.NotNull(RelicProgress.Reconcile(line, Coffer, Reading).QuestBlocker);
+        var reading = Reading with { Completed = story, CompletedUpgrades = upgrades };
+        var offer = RelicProgress.Reconcile(line, Coffer, reading);
+        Assert.Null(offer.QuestBlocker);
+        Assert.Equal(1, offer.Next?.Stage.Number);
+    }
+
+    [Fact]
     public void TheShopQuestBlocksOnlyBuyingAndOnlyUntilItIsComplete()
     {
         var line = Carpenter with { Base = Carpenter.Base with { RequiredQuest = 70303 } };
@@ -167,6 +191,25 @@ public class RelicRunSafetyTests
         Assert.False(status.Complete);
         Assert.Equal(3, status.Next?.Stage.Number);
         Assert.Equal(new RelicReason.StoryQuest(70303, false), status.QuestBlocker);
+    }
+
+    [Fact]
+    public void ARefusedBaseOrderExplainsTheLimitOrMissingApprovalButAnUnsentPressCanRetry()
+    {
+        var offer = Offer(Reading);
+        var run = new RelicJourney { Jobs = [8], Approved = [RelicApproval.From(8, offer)] }.BeginStage(offer, Stock);
+        var reasons = new List<string>();
+        var attempts = 0;
+        bool Buy(int limit) => run.BuyBase(offer, 8, limit, () => { }, () => { attempts++; return false; }, reasons.Add);
+        Assert.False(Buy(750));
+        Assert.Empty(reasons);
+        Assert.False(Buy(749));
+        Assert.Equal(Carpenter.Base.Problem(1000, 749, 0), Assert.Single(reasons));
+        run.WithdrawApproval();
+        Assert.False(Buy(750));
+        Assert.Equal(RelicStatus.PurchaseReminder, reasons[1]);
+        Assert.Equal(1, attempts);
+        Assert.Null(run.Pending);
     }
 
     [Fact]
@@ -231,12 +274,12 @@ public class RelicRunSafetyTests
     }
 
     [Fact]
-    public void MissingOrInsufficientApprovalRefusesTheOrderWithoutSpending()
+    public void MissingApprovalOrAnInvalidOrderRefusesTheOrderWithoutSpending()
     {
         var run = ApprovedVendorRun();
         Assert.NotNull(run.Ordered(555, 3, 45));
         Assert.NotNull(run.Ordered(500, 3, 46));
-        Assert.NotNull(run.Ordered(500, 4, 45));
+        Assert.NotNull(run.Ordered(500, 0, 45));
         Assert.True(run.AllowsOrder(500, 3, 45));
         run.Journey!.Approved.Clear();
         Assert.NotNull(run.Ordered(500, 1, 45));
@@ -266,7 +309,7 @@ public class RelicRunSafetyTests
         Assert.False(run.SettleVendor(refunded: true));
         Assert.Null(run.ForgetBlocker);
         Assert.True(run.AllowsOrder(500, 3, 45));
-        Assert.False(run.AllowsOrder(500, 4, 45));
+        Assert.True(run.AllowsOrder(500, 4, 45));
         Assert.Equal(3, run.VendorQuotes[500].Count);
         Assert.Equal(70, run.GilSpent);
     }
@@ -284,7 +327,8 @@ public class RelicRunSafetyTests
         Assert.NotNull(run.ForgetBlocker);
         Assert.True(run.SettleVendor(refunded: false));
         Assert.Null(run.ForgetBlocker);
-        Assert.False(run.AllowsOrder(500, 1, 45));
+        Assert.True(run.AllowsOrder(500, 1, 45));
+        Assert.NotNull(run.BlockPurchase(45, 205, 0));
         Assert.Equal(205, run.GilSpent);
         run.Pending = new() { Decision = RelicDecision.BuyBase, Button = "confirm" };
         Assert.NotNull(run.ForgetBlocker);
@@ -300,16 +344,211 @@ public class RelicRunSafetyTests
     }
 
     [Fact]
-    public void ABusyBuyMomentCanRetryOnlyUntilTheOriginalDeadline()
+    public void TheReceiptAndFailureCleanupHaveIndependentDeadlinesOnBusyFrames()
+    {
+        var buyer = new object();
+        var now = DateTime.UnixEpoch;
+        var spending = new VendorSpending();
+        spending.Order(500, 7, 2, 45, now, buyer);
+        Assert.False(spending.ReceiptExpired(now.AddSeconds(11), buyer));
+        Assert.True(spending.ReceiptExpired(now.AddSeconds(12), buyer));
+        Assert.False(spending.ReceiptExpired(now.AddSeconds(12), new object()));
+        Assert.Equal(500u, spending.PendingFor(buyer));
+        var cleanup = new FailureWindowCleanup(17, 42);
+        Assert.True(cleanup.Begin(now, 17, 42));
+        Assert.False(cleanup.Expired(now.AddSeconds(5)));
+        Assert.True(cleanup.Expired(now.AddSeconds(8)));
+    }
+
+    [Fact]
+    public void OnlyContinuousBusyTimeCountsTowardsTheBuyDeadline()
     {
         var wait = new VendorBuyWait();
         Assert.True(wait.Busy(1000, true));
         Assert.False(wait.Busy(1500, false));
         Assert.True(wait.Busy(5500, true));
-        Assert.False(wait.Expired(5999));
-        Assert.True(wait.Expired(6000));
+        Assert.False(wait.Expired(6000));
+        Assert.True(wait.Busy(10499, true));
+        Assert.False(wait.Expired(10499));
+        Assert.True(wait.Expired(10500));
+        Assert.False(wait.Busy(10501, false));
+        Assert.False(wait.Expired(10501));
+        Assert.True(wait.Busy(11000, true));
         wait.Sent();
-        Assert.False(wait.Expired(12000));
+        Assert.False(wait.Expired(17000));
+    }
+
+    [Fact]
+    public void OnlyTheRelicsRecoveryEntryCanBeReviewedOrForgottenWithItsRun()
+    {
+        var run = ApprovedVendorRun();
+        var other = new PendingAction(ActionKind.Purchase, 500, 2, 7, 8, 456, Gil: 90);
+        Assert.Null(RelicPurchaseReview.For(run, other));
+        Assert.Null(RelicPurchaseReview.For(run, other with { Activity = "orders", Kind = ActionKind.Exchange }));
+        var own = other with { Activity = RelicExchange.Owner };
+        var restored = JsonConvert.DeserializeObject<PendingAction>(JsonConvert.SerializeObject(own))!;
+        var orphan = RelicPurchaseReview.For(run, restored)!;
+        Assert.Same(restored, orphan.Recovery);
+        Assert.Equal(90, orphan.Cost);
+        Assert.False(orphan.Matches(RelicPurchaseReview.For(run, own)));
+        Assert.Null(RelicPurchaseReview.For(run, own with { Kind = ActionKind.Delivery }));
+        Assert.Null(run.Ordered(new VendorPurchase(500, 2, 45, 7, 123, 42, 110)));
+        Assert.Null(RelicPurchaseReview.For(run, other)!.Recovery);
+        foreach (var different in new[] { own with { Item = 501 }, own with { Quantity = 1 },
+            own with { Before = 6 }, own with { Gil = 91 }, own with { Kind = ActionKind.Exchange } })
+            Assert.Null(RelicPurchaseReview.For(run, different)!.Recovery);
+        var pending = RelicPurchaseReview.For(run, restored)!;
+        Assert.Same(restored, pending.Recovery);
+        var seen = pending with { Held = 7, Balance = 20 };
+        Assert.Contains("2 × Wool", seen.Describe("Wool"));
+        Assert.Contains("90 gil", seen.Describe("Wool"));
+        Assert.Contains("7", seen.Describe("Wool"));
+        Assert.Contains("110", seen.Describe("Wool"));
+        Assert.Contains("20", seen.Describe("Wool"));
+        Assert.True(seen.Matches(pending with { Held = 7, Balance = 20 }));
+        Assert.False(seen.Matches(seen with { Held = 9 }));
+        Assert.False(seen.Matches(seen with { Balance = 110 }));
+        Assert.False(seen.Matches(seen with { Recovery = null }));
+        Assert.False(seen.Matches(null));
+    }
+
+    [Fact]
+    public void AStartingToolReviewIdentifiesThePriceAndUnreadableValues()
+    {
+        var run = new RelicRunState { Pending = new() { Decision = RelicDecision.BuyBase, Incoming = 38715,
+            Outgoing = 33913, Price = 750, Before = 900, Button = "confirm" } };
+        var review = RelicPurchaseReview.For(run, null)!;
+        Assert.Equal(38715u, review.Item);
+        var text = review.Describe("Saw");
+        Assert.Contains("Saw", text);
+        Assert.Contains("750 Purple Scrips", text);
+        Assert.Contains("Unknown", text);
+        Assert.Contains("900", text);
+        Assert.False(review.Matches(RelicPurchaseReview.For(JsonConvert.DeserializeObject<RelicRunState>(
+            JsonConvert.SerializeObject(run)), null)));
+    }
+
+    [Fact]
+    public void AChargeSeenWithUnreadableBagsOrAnOpenWindowCannotBeRefundedLater()
+    {
+        var vendor = ApprovedVendorRun();
+        Assert.Null(vendor.Ordered(new VendorPurchase(500, 2, 45, 7, 123, 42, 110) { ConfirmationAttempted = true }));
+        Assert.Equal(PurchaseOutcome.Pending, vendor.SettleConfirmed(null, 20));
+        Assert.Equal(PurchaseOutcome.Pending, vendor.SettleConfirmed(7, 110));
+        Assert.Equal(160, vendor.GilSpent);
+
+        var offer = Offer(Reading);
+        var run = new RelicJourney { Jobs = [8], Approved = [RelicApproval.From(8, offer)] }.BeginStage(offer, Stock);
+        Assert.True(run.BuyBase(offer, 8, 750, () => { }, () => true));
+        Assert.True(run.Press(run.Pending!, "confirm", () => { }, () => true));
+        Assert.Equal(PurchaseOutcome.Pending, run.SettleConfirmedBase(Stock, 250, quiet: false));
+        run = JsonConvert.DeserializeObject<RelicRunState>(JsonConvert.SerializeObject(run))!;
+        Assert.Equal(PurchaseOutcome.Pending, run.SettleConfirmedBase(Stock, 1000));
+        Assert.NotNull(run.ForgetBlocker);
+    }
+
+    [Fact]
+    public void ARejectedBaseCanBeTriedAgainOnlyWithUnchangedLoadedStockAndScrips()
+    {
+        var offer = Offer(Reading);
+        var run = new RelicJourney { Jobs = [8], Approved = [RelicApproval.From(8, offer)] }.BeginStage(offer, Stock);
+        Assert.True(run.BuyBase(offer, 8, 750, () => { }, () => true));
+        Assert.Equal(PurchaseOutcome.Pending, run.SettleConfirmedBase(Stock, 1000));
+        Assert.True(run.Press(run.Pending!, "confirm", () => { }, () => true));
+        run = JsonConvert.DeserializeObject<RelicRunState>(JsonConvert.SerializeObject(run))!;
+        Assert.Equal(PurchaseOutcome.Pending, run.SettleConfirmedBase(Stock with { Loaded = false }, 1000));
+        Assert.Equal(PurchaseOutcome.Pending, run.SettleConfirmedBase(Stock, null));
+        Assert.Equal(PurchaseOutcome.NotBought, run.SettleConfirmedBase(Stock, 1000));
+        Assert.Null(run.ForgetBlocker);
+        Assert.Equal(0, run.ScripSpent);
+        Assert.True(run.BuyBase(offer, 8, 750, () => { }, () => true));
+        Assert.True(run.Press(run.Pending!, "confirm", () => { }, () => true));
+        var gained = Stock with { Slots = [.. Stock.Slots, new(38715, 1, RelicPlace.Chest, 3, 0, Job: 8)] };
+        Assert.Equal(PurchaseOutcome.Pending, run.SettleConfirmedBase(gained, 1000));
+        Assert.Equal(PurchaseOutcome.Pending, run.SettleConfirmedBase(Stock, 250));
+        Assert.Equal(PurchaseOutcome.Pending, run.SettleConfirmedBase(Stock, 1000));
+        Assert.NotNull(run.ForgetBlocker);
+        Assert.Equal(PurchaseOutcome.Received, run.SettleConfirmedBase(gained, 250));
+        Assert.Equal(750, run.ScripSpent);
+        Assert.Null(run.ForgetBlocker);
+    }
+
+    [Fact]
+    public void ARejectedPurchaseAfterYesReturnsGilAndTheQuoteExactlyOnceAfterRestart()
+    {
+        var run = ApprovedVendorRun();
+        var order = new VendorPurchase(500, 2, 45, 7, 123, 42, 110);
+        Assert.Null(run.Ordered(order));
+        Assert.Equal(PurchaseOutcome.Pending, run.SettleConfirmed(7, 110));
+        order.ConfirmationAttempted = true;
+        run = JsonConvert.DeserializeObject<RelicRunState>(JsonConvert.SerializeObject(run))!;
+        Assert.Equal(PurchaseOutcome.Pending, run.SettleConfirmed(null, 110));
+        Assert.Equal(PurchaseOutcome.Pending, run.SettleConfirmed(7, null));
+        Assert.Equal(160, run.GilSpent);
+        Assert.Equal(PurchaseOutcome.NotBought, run.SettleConfirmed(7, 110));
+        Assert.Null(run.PendingVendor);
+        Assert.Equal(70, run.GilSpent);
+        Assert.Equal(3, run.VendorQuotes[500].Count);
+        Assert.True(run.AllowsOrder(500, 4, 45));
+        Assert.Equal(PurchaseOutcome.Pending, run.SettleConfirmed(7, 110));
+        Assert.Equal(70, run.GilSpent);
+    }
+
+    [Theory]
+    [InlineData(7, 20)]
+    [InlineData(9, 110)]
+    [InlineData(9, 19)]
+    [InlineData(8, 20)]
+    public void APartialVendorReceiptStaysPendingUntilBothChangesAreExact(int held, int gil)
+    {
+        var run = ApprovedVendorRun();
+        Assert.Null(run.Ordered(new VendorPurchase(500, 2, 45, 7, 123, 42, 110) { ConfirmationAttempted = true }));
+        Assert.Equal(PurchaseOutcome.Pending, run.SettleConfirmed(held, gil));
+        Assert.NotNull(run.ForgetBlocker);
+        Assert.Equal(160, run.GilSpent);
+        run = JsonConvert.DeserializeObject<RelicRunState>(JsonConvert.SerializeObject(run))!;
+        Assert.Equal(PurchaseOutcome.Pending, run.SettleConfirmed(7, 110));
+        Assert.Equal(PurchaseOutcome.Received, run.SettleConfirmed(9, 20));
+        Assert.Null(run.ForgetBlocker);
+        Assert.Equal(160, run.GilSpent);
+    }
+
+    [Fact]
+    public void TheFinalPurchaseReadRequiresAContinuousQuietWindowAfterTheReceiptTimeout()
+    {
+        var wait = new RelicSettlement(new object(), 1000);
+        Assert.False(wait.Ready(12000, closed: true));
+        Assert.False(wait.Ready(13000, closed: true));
+        Assert.False(wait.Ready(15999, closed: false));
+        Assert.False(wait.Ready(16000, closed: true));
+        Assert.False(wait.Ready(18999, closed: true));
+        Assert.True(wait.Ready(19000, closed: true));
+        Assert.True(wait.Expired(23000));
+        Assert.False(wait.Ready(23000, closed: true));
+
+        var afterCleanup = new RelicSettlement(new object(), 0);
+        Assert.False(afterCleanup.Ready(20000, closed: true));
+        Assert.True(afterCleanup.Ready(23000, closed: true));
+        Assert.True(afterCleanup.Expired(30000));
+    }
+
+    [Fact]
+    public void TheBoundShopperWaitsForBothChangesAndKeepsTheChargeOnTimeout()
+    {
+        var buyer = new object();
+        var now = DateTime.UnixEpoch;
+        var spending = new VendorSpending();
+        var order = new VendorPurchase(500, 2, 45, 7, 123, 42, 110);
+        spending.Order(500, 7, 2, 45, now, buyer);
+        Assert.True(spending.ConfirmBound(now, buyer, order, () => { }, () => true));
+        Assert.Equal(ExchangeState.Waiting, spending.ReadBound(order, 9, 110, now, buyer));
+        Assert.Equal(ExchangeState.Waiting, spending.ReadBound(order, 7, 20, now, buyer));
+        Assert.Equal(ExchangeState.Waiting, spending.ReadBound(order, 10, 20, now, buyer));
+        Assert.Equal(ExchangeState.Waiting, spending.ReadBound(order, 9, 19, now, buyer));
+        Assert.Equal(ExchangeState.Received, spending.ReadBound(order, 9, 20, now, buyer));
+        spending.Order(500, 7, 2, 45, now, buyer);
+        Assert.Equal(ExchangeState.TimedOut, spending.ReadBound(order, 9, 110, now.AddSeconds(12), buyer));
+        Assert.Equal(180, spending.Committed);
     }
 
     [Fact]

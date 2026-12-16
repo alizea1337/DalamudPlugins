@@ -46,7 +46,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     public ulong Character { get; private set; }
     public RelicRunState? State => core.Config.RelicRuns.GetValueOrDefault(Character);
     public string? ForgetBlocker => State?.ForgetBlocker
-        ?? (core.Recovery.Pending?.Kind is ActionKind.Purchase or ActionKind.Exchange ? core.Recovery.Blocker : null);
+        ?? (RelicPurchaseReview.Owned(core.Recovery.Pending) != null ? RelicRunState.PendingPurchase : null);
     public static ulong Who => Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
 
     public RelicSnapshot? Progress(RelicCatalogue data) => Progress(data, out _);
@@ -64,6 +64,8 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         var who = Who;
         if (who == Character) return;
         Stop(now: true);
+        settlement = null;
+        ForgetReview = null;
         storage = new();
         Character = who;
         Status = State?.Stopped;
@@ -108,6 +110,14 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     public void Continue()
     {
         if (Active || State is not { } state || Character == 0 || Who != Character || !core.Config.Relics.AllowExchange) return;
+        ForgetReview = null;
+        if (state.ConfirmedOrder != null)
+        {
+            // A retry can check the evidence again. It cannot issue another order.
+            if (settlement is { Finished: true }) settlement = null;
+            Status = CheckingPurchase;
+            return;
+        }
         if (state.PendingVendor != null)
         {
             CheckVendor();
@@ -153,14 +163,6 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         OtherPlugins.HoldForHandIn(true);
         Enter(run.BetweenStages ? Phase.NextStage : Phase.Check, L("Checking your journal, tools and bags…"), 10000);
         core.Config.Save();
-    }
-
-    public void Forget()
-    {
-        if (Active || Character == 0 || Who != Character || ForgetBlocker != null || !core.Config.RelicRuns.Remove(Character)) return;
-        core.Reservations.Release(Name);
-        core.Config.Save();
-        Status = null;
     }
 
     public void Stop(string? reason = null, bool problem = false, bool now = false)
@@ -267,6 +269,11 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         }
         if (guard.Timeout(now, choosing: false) is { } timeout)
         {
+            if (phase == Phase.BaseReceipt && run.ConfirmedOrder != null && baseTicket != null)
+            {
+                Enter(Phase.LeaveBaseShop, L("Leaving the exchange…"));
+                return;
+            }
             if (run.Pending?.Decision == RelicDecision.BuyBase)
             {
                 if (!QuestSteps.Loading && Services.Objects.LocalPlayer != null
@@ -304,6 +311,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         if (phase == Phase.Travel) { TickTravel(); return; }
         nextRead = now + 200;
         if (phase == Phase.NextStage) { NextStage(); return; }
+        if (phase == Phase.LeaveBaseShop) { LeaveBaseShop(); return; }
         var snapshot = Read(catalogue, [run.Job], out var stock, run);
         if (snapshot == null || !stock.Loaded) return;
         if (run.Pending?.Decision == RelicDecision.BuyBase)
@@ -311,7 +319,6 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             CheckBaseReceipt(snapshot, stock);
             return;
         }
-        if (phase == Phase.LeaveBaseShop) { LeaveBaseShop(); return; }
         var accepted = snapshot.AcceptedUpgrades.TryGetValue(stage.Quest, out var job) ? job : (uint?)null;
         if (!run.Delivered && accepted != null && accepted != run.Job)
         {

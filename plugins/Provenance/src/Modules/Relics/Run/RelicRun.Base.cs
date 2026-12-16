@@ -40,8 +40,8 @@ internal sealed partial class RelicRun
         if (actor != 0 && RelicWindows.CurrentActor() == 0) return;
         if (!Contact()) return;
         if (Interact.IsOpen("Talk")) { Talk(); return; }
-        if (status.Plan?.Purchase is not { } price || price != run.BaseConsent
-            || core.Plans.Catalog is not { } catalog || catalogue.BaseExchange(run.Job, run.BaseConsent, catalog) is not { ExactMenu: true } offer)
+        if (status.Plan?.Purchase is not { } price || price != run.BaseConsent) { Stop(RelicStatus.PurchaseReminder); return; }
+        if (core.Plans.Catalog is not { } catalog || catalogue.BaseExchange(run.Job, run.BaseConsent, catalog) is not { ExactMenu: true } offer)
         { Stop(L("Check the starting tool and its price at the exchange.")); return; }
 
         if (QuestSteps.Menu() is { } menu)
@@ -75,10 +75,10 @@ internal sealed partial class RelicRun
             return Who == Character && Settings.AllowExchange && RelicWindows.WithActor(actor)
                 && !guard.Expired(Environment.TickCount64) && ExchangeWindow.DirectListLoaded(kind, parent, catalog, price.Row)
                 && ExchangeWindow.Find(kind, parent, offer, catalog) == row && ExchangeWindow.SubmitDirect(parent, row, 1);
-        })) return;
+        }, why => Stop(why))) return;
         baseTicket = new ExchangePurchase(row, 1, 0, DateTime.UtcNow);
         Fired("baseOrder");
-        Enter(Phase.BaseReceipt, L("Checking the starting tool and Purple Scrip balance…"), 12000);
+        Enter(Phase.BaseReceipt, L("Checking the starting tool and Purple Scrip balance…"), ExchangeReceipt.TimeoutSeconds * 1000);
     }
 
     private unsafe void CheckBaseReceipt(RelicSnapshot snapshot, RelicStock stock, bool final = false)
@@ -156,6 +156,7 @@ internal sealed partial class RelicRun
         }
         if (GameState.Occupied) return;
         baseTicket = null;
+        if (run.ConfirmedOrder != null) { Stop(CheckingPurchase); return; }
         Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
     }
 }

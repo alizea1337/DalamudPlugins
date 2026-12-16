@@ -81,16 +81,20 @@ internal sealed unsafe class Shopper
     /// <summary>An activity may refuse the outstanding quantity at the shop's actual price before any partial purchase.</summary>
     public Func<uint, int, uint, string?>? PurchaseBlocker { get; set; }
     public Func<VendorPurchase, string?>? Ordered { get; set; }
+    public string? RecoveryOwner { get; set; }
     public Action<bool>? Settled { get; set; }
     public Func<uint, int, uint, Logic.Text.QuestionShape?>? BindPurchase { get; set; }
     private VendorPurchase? boundPurchase;
     private VendorBuyWait buyWait = new();
-    public bool BuyTimedOut(long now)
+    public string? BuyTimeout(long now)
     {
-        if (BindPurchase == null || step != Step.Buying || spending?.PendingItem != 0) return false;
-        // The preparation worker itself doesn't tick on busy frames.
-        buyWait.Busy(now, Scene.Busy);
-        return buyWait.Expired(now);
+        // Preparation doesn't tick on busy frames. Failure cleanup has its own deadline.
+        if (step == Step.FailureCleanup) return failureWindow.Expired ? Status : null;
+        var busy = BindPurchase != null && step == Step.Buying && Scene.Busy;
+        if (buyWait.Busy(now, busy && spending?.PendingItem == 0) && buyWait.Expired(now)
+            || busy && spending?.ReceiptExpired(DateTime.UtcNow, this) == true)
+            return L("The shop was busy for too long. Try again.");
+        return null;
     }
     private bool OtherPurchasePending => spending?.PendingItem > 0 && spending.PendingFor(this) == 0;
     public string? Failure { get; private set; }
@@ -434,9 +438,14 @@ internal sealed unsafe class Shopper
         if (OtherPurchasePending) { Fail(L("Another vendor purchase is still pending.")); return; }
         if (spending?.PendingFor(this) is > 0 and var item)
         {
-            var receipt = spending.Read(GameState.BagCount(item), DateTime.UtcNow, this);
+            var receipt = boundPurchase == null ? spending.Read(GameState.BagCount(item), DateTime.UtcNow, this)
+                : spending.ReadBound(boundPurchase, Stock.BagsReady() ? GameState.BagCount(item) : null,
+                    Stock.CurrencyReady() ? GameState.BagCount(1) : null, DateTime.UtcNow, this);
             if (receipt == ExchangeState.TimedOut)
             {
+                // Leave the saved order for a final check after our own shop has closed.
+                if (boundPurchase is { ConfirmationAttempted: true } && !Interact.IsOpen("SelectYesno"))
+                    boundPurchase = null;
                 Fail(L($"The shop did not confirm the purchase of {core.Plans.Catalog!.ItemName(item)}."));
                 return;
             }
@@ -504,31 +513,38 @@ internal sealed unsafe class Shopper
         }
         Status = L($"Buying {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)}");
         var held = GameState.BagCount(next.ItemId);
+        VendorPurchase? order = null;
         if (BindPurchase != null)
         {
             var now = Environment.TickCount64;
-            if (buyWait.Expired(now)) { Fail(L("The shop was busy for too long. Try again.")); return; }
-            if (buyWait.Busy(now, Scene.Busy)) { Wait(0.2); return; }
-            var order = new VendorPurchase(next.ItemId, amount, checked((uint)items[index].CostAmount), held,
+            if (buyWait.Busy(now, Scene.Busy))
+            {
+                if (buyWait.Expired(now)) Fail(L("The shop was busy for too long. Try again."));
+                else Wait(0.2);
+                return;
+            }
+            order = new VendorPurchase(next.ItemId, amount, checked((uint)items[index].CostAmount), held,
                 FailureWindow.CurrentActor(), shopAddon->Id, GameState.BagCount(1));
-            if (!WithVendor || order.Shop == 0 || spending == null || Ordered == null || order.Bind(BindPurchase) == null)
+            if (!WithVendor || order.Shop == 0 || spending == null || Ordered == null || !Stock.BagsReady()
+                || !Stock.CurrencyReady() || order.Bind(BindPurchase) == null)
             {
                 Fail(L("The purchase question could not be verified."));
                 return;
             }
-            boundPurchase = order;
         }
-        if (spending != null && !core.Recovery.Record(this, ActionKind.Purchase, next.ItemId, amount, held, (long)amount * items[index].CostAmount))
+        if (spending != null && !core.Recovery.Record(this, ActionKind.Purchase, next.ItemId, amount, held,
+            (long)amount * items[index].CostAmount, activity: RecoveryOwner))
         {
             Fail(ActionReview.CouldNotRecord);
             return;
         }
-        if (boundPurchase != null && Ordered?.Invoke(boundPurchase) is { } problem)
+        if (order != null && Ordered?.Invoke(order) is { } problem)
         {
             core.Recovery.Confirm(this);
             Fail(problem);
             return;
         }
+        boundPurchase = order;
         spending?.Order(next.ItemId, held, amount, items[index].CostAmount, DateTime.UtcNow, this);
         if (boundPurchase != null && buyWait.Busy(Environment.TickCount64, Scene.Busy))
         {

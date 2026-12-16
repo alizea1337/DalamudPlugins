@@ -12,6 +12,7 @@ internal sealed class VendorBuyWait
     internal bool Busy(long now, bool busy)
     {
         if (busy) deadline ??= now + 5000;
+        else deadline = null;
         return busy;
     }
     internal void Sent() => deadline = null;
@@ -32,6 +33,9 @@ public sealed record VendorPurchase(uint Item, int Count, uint Price, int Before
         && dialog != 0 && (Dialog == 0 || Dialog == dialog);
 
     internal bool CanRefund(int held, int gil) => !ConfirmationAttempted && Before == held && GilBefore > 0 && GilBefore == gil;
+
+    internal bool Received(int? held, int? gil) => Cost > 0 && GilBefore >= Cost
+        && (long?)held - Before == Count && gil == GilBefore - Cost;
 
     internal static string Describe(string? prompt, IReadOnlyList<QuestionShape> known) =>
         prompt != null && QuestionShape.AnyFits(prompt, known) ? prompt : $"other ({prompt?.Length ?? 0} chars)";
@@ -58,6 +62,8 @@ internal sealed class VendorSpending
         return cap > 0 ? Math.Max(0, cap - Math.Max(committed, netSpent)) : null;
     }
     public uint PendingFor(object? shopper) => ReferenceEquals(buyer, shopper) ? PendingItem : 0;
+    internal bool ReceiptExpired(DateTime now, object shopper) =>
+        ReferenceEquals(buyer, shopper) && receipt?.Read(false, now) == ExchangeState.TimedOut;
 
     public void Order(uint item, int owned, int amount, long price, DateTime now, object? shopper = null)
     {
@@ -72,7 +78,17 @@ internal sealed class VendorSpending
     public ExchangeState Read(int owned, DateTime now, object? shopper = null)
     {
         if (receipt != null && !ReferenceEquals(buyer, shopper)) return ExchangeState.Waiting;
-        var state = receipt?.Read(owned, now) ?? ExchangeState.Received;
+        return FinishRead(receipt?.Read(owned, now) ?? ExchangeState.Received, shopper);
+    }
+
+    internal ExchangeState ReadBound(VendorPurchase order, int? held, int? gil, DateTime now, object shopper)
+    {
+        if (receipt == null || PendingFor(shopper) != order.Item || pendingCost != order.Cost) return ExchangeState.Waiting;
+        return FinishRead(receipt.Read(order.Received(held, gil), now), shopper);
+    }
+
+    private ExchangeState FinishRead(ExchangeState state, object? shopper)
+    {
         if (state != ExchangeState.Waiting) Cancel(declined: false, shopper);
         return state;
     }

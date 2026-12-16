@@ -90,7 +90,7 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
 
     public static bool DeclinePending(VendorPurchase order) => Shopper.DeclinePending(order, Bind);
 
-    public bool BuyTimedOut(long now) => work.ActiveShopper?.BuyTimedOut(now) == true;
+    public string? BuyTimeout(long now) => work.ActiveShopper?.BuyTimeout(now);
 
     public void Checkpoint()
     {
@@ -111,6 +111,7 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
         if (shopper != null)
         {
             shopper.ExactMenu = true;
+            shopper.RecoveryOwner = RelicExchange.Owner;
             shopper.PurchaseBlocker ??= PurchaseBlocker;
             shopper.Ordered ??= Ordered;
             shopper.Settled ??= Settled;

@@ -42,13 +42,10 @@ internal static unsafe class RelicReader
         var journal = QuestManager.Instance();
         if (journal == null) return null;
 
-        var completed = new HashSet<uint>();
+        var (completed, upgrades) = RelicProgress.CompletedQuests(catalogue.Quests.Keys.Where(id => QuestManager.IsQuestComplete(id)));
         var accepted = new Dictionary<uint, uint>();
         foreach (var id in catalogue.Quests.Keys)
-        {
-            if (QuestManager.IsQuestComplete(id)) completed.Add(id);
             if (QuestSteps.Accepted(id)) accepted[id] = QuestSteps.AcceptJob(id);
-        }
 
         var held = new Dictionary<uint, int>();
         var collectables = new List<RatedItem>();
@@ -67,7 +64,7 @@ internal static unsafe class RelicReader
         var loaded = inventory != null && sets != null && sets->CharacterContentId == Services.PlayerState.ContentId
             && ReadStock(inventory, sets, slots, held, collectables, produce || run?.Materials.Count > 0);
         stock = new(loaded, slots, reservations) { Gearsets = gearsets, GearsetUpdatesAvailable = RelicWindows.CanUpdateGearsets };
-        if (loaded && Loaded(inventory->GetInventoryContainer(InventoryType.Currency)))
+        if (loaded && Stock.CurrencyReady())
             foreach (var currency in catalogue.Lines.Values.Select(l => l.Base.Currency).Distinct())
                 balances[currency] = GameState.CurrencyCount(currency);
 
@@ -80,7 +77,7 @@ internal static unsafe class RelicReader
                 held[item] = stock.FreeInBags(item);
         collectables.RemoveAll(s => reservations.HeldCollectables(s.Item, RelicExchange.Owner) > 0);
         var reading = new RelicReading(completed, accepted, held, collectables, loaded, balances, CompletedStages: completedStages,
-            StorageUnknown: true);
+            StorageUnknown: true, CompletedUpgrades: upgrades);
         if (lines.Any(line => RelicProgress.NeedsStorage(line, catalogue.Coffer, reading, scripLimit)))
         {
             var complete = ReadStorage(inventory, catalogue, storage);

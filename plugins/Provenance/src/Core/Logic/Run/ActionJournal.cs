@@ -10,6 +10,7 @@ public enum ActionKind { Purchase, Company, Delivery, Exchange, Appraisal }
 public sealed record PendingAction(ActionKind Kind, uint Item, long Quantity, int Before, uint Job, long Submitted,
     long Gil = 0, bool HighQuality = false, uint Source = 0, uint RequestJob = 0, int Used = 0, long Reset = 0)
 {
+    public string? Activity { get; init; }
     internal bool MatchesCount(int held) => (long)held - Before == (Kind is ActionKind.Purchase or ActionKind.Exchange ? Quantity : -Quantity);
     internal bool SameAllowance(long now) => now > 0 && now >= Submitted && now < Reset;
 

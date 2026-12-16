@@ -58,6 +58,7 @@ internal sealed class RelicsModule : IModule, IFrameObserver, IReservationOwner
     public void Observe()
     {
         Run.ObserveCharacter();
+        Run.ObservePurchase(Environment.TickCount64);
         Interlocked.Exchange(ref request, null)?.Invoke();
         observer.Observe(core.Main.PageVisit(Page), Environment.TickCount64);
     }

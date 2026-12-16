@@ -17,7 +17,7 @@ internal sealed partial class RelicRun
     private RelicProduction? production;
     private long? settleBy;
 
-    // A restart never repeats a purchase. Only a matching No, explicit cancellation or the goods can settle it.
+    // Checks an order whose Yes was never sent. A restart can only decline a matching prompt.
     public void CheckVendor(RelicVendorAction action = RelicVendorAction.Check)
     {
         if (Active || Character == 0 || Who != Character || State is not { PendingVendor: { } order } state
@@ -25,13 +25,15 @@ internal sealed partial class RelicRun
         var held = GameState.BagCount(order.Item);
         var limited = RelicRunState.VendorProblem(state.GilSpent, Settings.MaxGilPerRun, core.Config.Security.MaxGilPerRun);
         var closed = !GameState.Occupied && RelicWindows.Unexpected() == null;
-        var received = closed && (long)held - order.Before == order.Count;
+        var gil = Stock.CurrencyReady() ? GameState.BagCount(1) : (int?)null;
+        var received = closed && order.Received(held, gil);
         var declined = action == RelicVendorAction.Cancelled
-            ? closed && order.CanRefund(held, GameState.BagCount(1))
+            ? closed && gil is int balance && order.CanRefund(held, balance)
             : (action == RelicVendorAction.Decline || limited != null) && RelicWindows.Unexpected("Shop", "SelectYesno") == null
                 && RelicProduction.DeclinePending(order);
         if ((received || declined) && state.SettleVendor(refunded: declined))
         {
+            ResolvePurchase(order);
             Status = state.Stopped = declined ? L("Purchase cancelled.") : L("Purchase confirmed.");
             core.Config.Save();
         }
@@ -45,10 +47,10 @@ internal sealed partial class RelicRun
         if (status.Plan is not { Production.Count: > 0 } plan) return status;
         if (RelicProduction.Preview(core, plan, used) is not { } preview || preview.Plan.Lines.Count == 0)
             return status with { ProductionProblems = [L("Couldn’t read your bags for this stage.")] };
-        var quotes = State is { BetweenStages: false, Delivered: false } saved && saved.Previous == status.Next?.Stage.Previous
-            ? saved.VendorQuotes : null;
+        var current = State is { BetweenStages: false, Delivered: false } saved && saved.Previous == status.Next?.Stage.Previous
+            ? saved : null;
         return status.WithProduction(preview.Plan, preview.Problems,
-            core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun, spent, quotes);
+            core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun, spent, current?.VendorQuotes, current?.ApprovedOrders);
     }
 
     private void BeginProduction(RelicPlan plan, RelicStock stock, Plan preview)
@@ -74,7 +76,7 @@ internal sealed partial class RelicRun
     private void TickProduction(long now)
     {
         var pass = production!;
-        if (pass.BuyTimedOut(now)) { Stop(L("The shop was busy for too long. Try again."), now: true); return; }
+        if (pass.BuyTimeout(now) is { } timeout) { Stop(timeout, now: true); return; }
         if (guard.Expired(now))
         {
             Stop(L($"Making the items for this stage took too long ({Status})."), now: true);

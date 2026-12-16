@@ -24,6 +24,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
     private (ulong Character, RelicRoute Route, RelicStatus? Review, string Text)? consent;
     private int retries = 2;
     private long forgetUntil;
+    private RelicPurchaseReview? armedReview;
     private bool storageConfirmed;
     private GameCatalog? drawn;
     private double? opened;
@@ -35,13 +36,16 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
     {
         var catalog = Plans.Catalog;
         if (!Ui.Collecting) drawn = catalog;
+        var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S);
         if (catalog != null && catalog.FindPart<RelicCatalogue>() == null)
         {
             if (!Ui.Collecting)
+            {
                 Ui.Heading(Title, L("The relic data couldn’t be read after a game update. Only the Relics page is unavailable."));
+                if (module.Run.ForgetBlocker != null) DrawRun(width, catalog);
+            }
             return;
         }
-        var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S);
         Ui.Heading(Title, L("Tick classes in the order you want to work on them. Set how many stages to complete across all classes in one run."));
         if (!Ui.Collecting) DrawRun(width, catalog);
         Ui.BeginCard(width: width);
@@ -264,7 +268,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
     {
         var run = module.Run;
         var state = run.State;
-        if (state == null && run.Status == null) return;
+        if (state == null && run.Status == null && run.ForgetBlocker == null) return;
         Ui.BeginCard(width: width);
         if (state != null)
         {
@@ -295,36 +299,68 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 }
             }
         }
+        if (!run.Active && run.SettlingPurchase)
+        {
+            Ui.Wrapped(Run.RelicRun.CheckingPurchase, Palette.Text);
+            Ui.EndCard();
+            return;
+        }
         if (run.Status != null) Ui.Wrapped(run.Status, Palette.Text);
         if (run.Active)
         {
             if (Ui.Button(L("Stop"), Ui.Kind.Secondary, FontAwesomeIcon.Stop)) module.Request(() => run.Stop());
         }
-        else if (state != null)
+        else if (state != null || run.ForgetBlocker != null)
         {
-            Ui.Wrapped(L("Continue checks your journal and bags first. Forget releases the reserved items and clears the saved run."));
-            if (Settings.AllowExchange)
+            if (state != null)
+                Ui.Wrapped(L("Continue checks your journal and bags first. Forget releases the reserved items and clears the saved run."));
+            if (state != null && Settings.AllowExchange)
             {
                 if (Ui.Button(L("Continue"), Ui.Kind.Primary, FontAwesomeIcon.Play, enabled: !Context.Activities.AnyActive,
                     tooltip: Context.Activities.AnyActive ? L("Stop what's running first.") : null))
                     module.Request(run.Continue);
             }
-            else Ui.Wrapped(L("Turn on relic exchanges in Settings below to continue."));
-            var blocker = run.ForgetBlocker;
-            if (blocker != null)
-            {
-                forgetUntil = 0;
-                Ui.Wrapped(blocker, Palette.Text);
-            }
-            var armed = Environment.TickCount64 < forgetUntil;
-            if (Ui.Button(armed ? L("Click again to forget") : L("Forget"), armed ? Ui.Kind.Danger : Ui.Kind.Ghost,
-                enabled: blocker == null, tooltip: blocker))
-            {
-                if (armed) { module.Request(run.Forget); forgetUntil = 0; }
-                else forgetUntil = Environment.TickCount64 + 4000;
-            }
+            else if (state != null) Ui.Wrapped(L("Turn on relic exchanges in Settings below to continue."));
+            DrawForget(catalog);
         }
         Ui.EndCard();
+    }
+
+    private void DrawForget(GameCatalog? catalog)
+    {
+        var run = module.Run;
+        var blocker = run.ForgetBlocker;
+        var review = blocker == null ? null : run.ForgetReview;
+        if (blocker != null && review == null)
+        {
+            forgetUntil = 0;
+            Ui.Wrapped(blocker, Palette.Text);
+            if (Ui.Button(L("Review purchase before forgetting"), Ui.Kind.Ghost)) module.Request(run.ReviewForForget);
+            return;
+        }
+        if (review != null)
+        {
+            var item = catalog?.ItemName(review.Item) ?? L($"Item {review.Item}");
+            Ui.Wrapped(review.Describe(item), Palette.Text);
+            Ui.Wrapped(L("Forgetting clears this purchase and the saved run. It won’t undo a payment. Check your items and balance first."), Palette.Warn);
+            if (Ui.Button(L("Keep the run"), Ui.Kind.Secondary)) module.Request(run.KeepRun);
+        }
+        var armed = ReferenceEquals(armedReview, review) && Environment.TickCount64 < forgetUntil;
+        var label = review == null ? L("Forget") : L("Clear purchase and forget run");
+        var busy = review != null && Context.Activities.AnyActive;
+        if (!Ui.Button(armed ? L("Click again to forget") : label, armed ? Ui.Kind.Danger : Ui.Kind.Ghost,
+            enabled: !busy, tooltip: busy ? L("Stop what's running first.") : null)) return;
+        if (armed)
+        {
+            module.Request(() => run.Forget(review));
+            armedReview = null;
+            forgetUntil = 0;
+        }
+        else
+        {
+            armedReview = review;
+            forgetUntil = Environment.TickCount64 + 4000;
+        }
     }
 
     public override bool DrawOverlay(Vector2 windowPos, Vector2 windowSize, Vector2 pageMin, Vector2 pageSize)

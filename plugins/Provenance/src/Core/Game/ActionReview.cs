@@ -29,12 +29,12 @@ internal sealed class ActionReview(CoreContext core) : IFrameObserver
     public void Register(ActionKind kind, Func<PendingAction, RequestEvidence> read) => readers[kind] = read;
 
     public bool Record(object source, ActionKind kind, uint item, long quantity, int before, long gil = 0,
-        bool highQuality = false, uint client = 0, uint job = 0, int used = 0, long reset = 0)
+        bool highQuality = false, uint client = 0, uint job = 0, int used = 0, long reset = 0, string? activity = null)
     {
         if (!Journal.Enabled) return Pending == null;
         if (!Services.Framework.IsInFrameworkUpdateThread || Owner == 0 || Owner != Character || !Stock.BagsReady()) return false;
         var action = new PendingAction(kind, item, quantity, before, GameState.CurrentJob, GameState.ServerTime(),
-            gil, highQuality, client, job, used, reset);
+            gil, highQuality, client, job, used, reset) { Activity = activity };
         if (!Journal.TryRecord(Owner, action)) return false;
         core.Config.Save();
         worker = source;
@@ -92,10 +92,19 @@ internal sealed class ActionReview(CoreContext core) : IFrameObserver
     public void Acknowledge(ActionEvidence reviewed)
     {
         if (core.Activities.AnyActive || Owner != Character || !ReferenceEquals(Pending, reviewed.Action)
-            || Check(reviewed.Action) != reviewed || !Journal.Resolve(Owner, reviewed.Action)) return;
+            || Check(reviewed.Action) != reviewed) return;
+        if (Resolve(reviewed.Action)) core.Config.Save();
+    }
+
+    // The activity saves the resolution together with its own run state.
+    public bool Resolve(string activity, PendingAction action) => action.Activity == activity && Resolve(action);
+
+    private bool Resolve(PendingAction action)
+    {
+        if (core.Activities.AnyActive || Owner != Character || !Journal.Resolve(Owner, action)) return false;
         live = null;
         worker = null;
         Evidence = null;
-        core.Config.Save();
+        return true;
     }
 }

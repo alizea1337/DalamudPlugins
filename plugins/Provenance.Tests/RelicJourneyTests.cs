@@ -157,7 +157,7 @@ public class RelicJourneyTests
     }
 
     [Fact]
-    public void WholeRunShowsEveryToolAndPurchaseAndRefusesAnyGrowth()
+    public void WholeRunShowsEveryToolAndPurchaseAndRefusesUnnamedStagesItemsAndPrices()
     {
         var reading = WithoutBase() with
         {
@@ -181,7 +181,7 @@ public class RelicJourneyTests
         Assert.False(saved.Covers(approved with { Job = 10 }));
         Assert.False(saved.Covers(approved with { Purchase = Carpenter.Base with { Cost = 760 } }));
         Assert.False(saved.Covers(approved with { Purchases = [new(501, 2, 30)] }));
-        Assert.False(saved.Covers(approved with { Purchases = [new(500, 3, 30)] }));
+        Assert.True(saved.Covers(approved with { Purchases = [new(500, 3, 30)] }));
         Assert.False(saved.Covers(approved with { Purchases = [new(500, 2, 31)] }));
         Assert.True(saved.Covers(approved with { Purchases = [] }));
         Assert.False(saved.Covers(approved with { Number = 3, Quest = 70304, Previous = 38737, Tool = 39732 }));
@@ -190,24 +190,32 @@ public class RelicJourneyTests
     private static Plan GilOrder(uint id, int count, uint price) => new(new()
         { [id] = new() { ItemId = id, Supply = Supply.Vendor, Needed = count, VendorUnitPrice = price } }, [], []);
 
-    [Fact]
-    public void LiveVendorOrderCannotSpendMoreThanTheApprovedQuantityAcrossPassesOrRestart()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void NamedVendorItemsCanBeBoughtAgainUpToTheLiveLimitAcrossPassesAndRestart(int cap)
     {
-        var status = Offer(WithoutBase(), 750).WithProduction(GilOrder(500, 3, 40), [], 200, 0);
-        var allowed = RelicApproval.From(8, status);
-        var run = new RelicRunState { Job = 8, Tool = 38726, Quest = 70267, Previous = 38715,
-            Journey = new() { Jobs = [8], Approved = [allowed] } };
+        var reading = Reading();
+        var route = RelicRoute.Plan([Carpenter], Coffer, reading, Stock(reading), cap, false,
+            (_, s, _, _) => s.WithProduction(GilOrder(500, 2, 40), [], 240, 0), 0);
+        var status = RelicProgress.Reconcile(Carpenter, Coffer, reading).WithPlan(8, Stock(reading), Coffer);
+        var run = route.Start().BeginStage(status, Stock(reading));
         Assert.False(run.AllowsOrder(501, 1, 40));
         Assert.False(run.AllowsOrder(500, 3, 41));
-        Assert.True(run.AllowsOrder(500, 3, 40));
-        run.Ordered(500, 2, 40);
+        Assert.Null(run.Ordered(new(500, 2, 40, 0, 123, 42, 500)));
+        Assert.True(run.SettleVendor(refunded: false));
         run = JsonConvert.DeserializeObject<RelicRunState>(JsonConvert.SerializeObject(run))!;
-        Assert.False(run.AllowsOrder(500, 2, 40));
-        Assert.True(run.AllowsOrder(500, 1, 40));
-        Assert.False(run.Approves(status));
-        Assert.True(run.NeedsPurchaseApproval(status));
-        Assert.True(run.ApprovePurchases(status, status));
-        Assert.True(run.Approves(status));
+        var more = status.WithProduction(GilOrder(500, 4, 40), [], 240, 0, run.GilSpent);
+        Assert.True(run.Approves(more));
+        Assert.False(run.NeedsPurchaseApproval(more));
+        Assert.True(run.AllowsOrder(500, 4, 40));
+        Assert.Null(run.BlockPurchase(160, 240, 0));
+        Assert.NotNull(run.BlockPurchase(160, 239, 0));
+        Assert.NotNull(run.BlockPurchase(160, 240, 239));
+        var changed = status.WithProduction(GilOrder(501, 4, 40), [], 240, 0, run.GilSpent);
+        Assert.True(run.NeedsPurchaseApproval(changed));
+        Assert.True(run.ApprovePurchases(changed, changed));
+        Assert.True(run.Approves(changed));
     }
 
     [Fact]
@@ -311,6 +319,52 @@ public class RelicJourneyTests
         Assert.True(smith.CanStart);
         Assert.True(smith.FromCoffer);
         Assert.True(run.Journey.BeginStage(smith, stock, run).NeedsPurchaseApproval(smith));
+    }
+
+    [Fact]
+    public void ReviewAllowsQuantityChangesOnlyForPreviouslyApprovedMaterials()
+    {
+        var first = Offer(WithoutBase(), 750) with { Purchases = [new(500, 2, 40)] };
+        var run = new RelicJourney { Jobs = [8], Approved = [RelicApproval.From(8, first)] }
+            .BeginStage(first, Stock(WithoutBase()));
+        var shown = first with { Purchases = [new(500, 2, 40), new(501, 1, 50)] };
+        Assert.False(run.ApprovePurchases(shown with { Purchases = [new(500, 2, 40), new(501, 2, 50)] }, shown));
+        Assert.False(run.ApprovePurchases(shown with { Purchases = [new(500, 2, 41), new(501, 1, 50)] }, shown));
+        Assert.True(run.ApprovePurchases(shown with { Purchases = [new(500, 4, 40), new(501, 1, 50)] }, shown));
+    }
+
+    [Fact]
+    public void ApprovingAnotherItemDoesNotWithdrawPreviouslyNamedMaterialsForThisStage()
+    {
+        var status = Offer(WithoutBase(), 750).WithProduction(GilOrder(500, 2, 40), [], 300, 0);
+        var run = new RelicJourney { Jobs = [8], Approved = [RelicApproval.From(8, status)] }
+            .BeginStage(status, Stock(WithoutBase()));
+        var extra = status.WithProduction(GilOrder(501, 1, 50), [], 300, 0);
+        Assert.True(run.ApprovePurchases(extra, extra));
+        Assert.True(run.AllowsOrder(501, 1, 50));
+        Assert.True(run.AllowsOrder(500, 4, 40));
+        Assert.True(run.Approves(status));
+        Assert.False(run.AllowsOrder(500, 4, 41));
+    }
+
+    [Fact]
+    public void CorrectedUnitPriceFollowsTheLiveQuantityAcrossPasses()
+    {
+        var status = Offer(WithoutBase(), 750).WithProduction(GilOrder(500, 3, 40), [], 300, 0);
+        var run = new RelicJourney { Jobs = [8], Approved = [RelicApproval.From(8, status)] }
+            .BeginStage(status, Stock(WithoutBase()));
+        run.Quote(500, 3, 45);
+        var changed = status.WithProduction(GilOrder(500, 1, 40), [], 45, 0, quotes: run.VendorQuotes);
+        Assert.True(changed.CanStart);
+        Assert.Equal(45, Assert.Single(changed.Purchases).Cost);
+        Assert.True(run.ApprovePurchases(changed, changed));
+        Assert.Null(run.Ordered(500, 3, 45));
+        run = JsonConvert.DeserializeObject<RelicRunState>(JsonConvert.SerializeObject(run))!;
+        var more = status.WithProduction(GilOrder(500, 4, 40), [], 180, 0,
+            quotes: run.VendorQuotes, approved: run.ApprovedOrders);
+        Assert.Equal(180, Assert.Single(more.Purchases).Cost);
+        Assert.True(run.Approves(more));
+        Assert.False(run.AllowsOrder(500, 4, 40));
     }
 
     [Fact]

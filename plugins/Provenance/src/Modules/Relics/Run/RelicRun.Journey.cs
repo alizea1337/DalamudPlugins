@@ -59,13 +59,14 @@ internal sealed partial class RelicRun
 
     private void Done(bool manualUpdate = false)
     {
-        if (manualUpdate)
+        if (manualUpdate && run.Pending?.Decision == RelicDecision.UpdateGearset) run.Pending = null;
+        var restore = run.Gearset >= 0 && run.NeedsRestore(GameState.CurrentGearset, RelicWindows.GearsetTool(run.Gearset, run.Job));
+        if (manualUpdate || run.Gearset >= 0 && run.ManualGearsetUpdate)
         {
             Journey.Notes[run.Job] = RelicExchange.ManualUpdate(JobNames.Of(run.Job));
             run.ManualGearsetUpdate = true;
-            if (run.Pending?.Decision == RelicDecision.UpdateGearset) run.Pending = null;
         }
-        if (run.Gearset >= 0 && run.NeedsRestore(GameState.CurrentGearset, RelicWindows.GearsetTool(run.Gearset, run.Job)))
+        if (restore)
         {
             Enter(Phase.RestoreSet, L("Restoring the chosen gearset…"), RelicGuard.GearsetWait);
             core.Config.Save();

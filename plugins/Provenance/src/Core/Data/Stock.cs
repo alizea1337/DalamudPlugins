@@ -64,6 +64,14 @@ internal static unsafe class Stock
         return counts;
     }
 
+    public static bool CurrencyReady()
+    {
+        var manager = InventoryManager.Instance();
+        if (manager == null) return false;
+        var currency = manager->GetInventoryContainer(InventoryType.Currency);
+        return currency != null && currency->IsLoaded && currency->Items != null && currency->Size > 0;
+    }
+
     /// <summary>Missing containers during a login or transfer must not look like empty bags.</summary>
     public static bool BagsReady()
     {

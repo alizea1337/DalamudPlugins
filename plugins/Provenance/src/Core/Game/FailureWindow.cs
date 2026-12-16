@@ -31,6 +31,7 @@ internal sealed unsafe class FailureWindow(string name)
     }
 
     public bool Begin() => cleanup?.Begin(DateTime.UtcNow, Interact.VisibleWindow(name), CurrentActor()) == true;
+    public bool Expired => cleanup?.Expired(DateTime.UtcNow) == true;
 
     public bool Finished(bool otherPurchase = false)
         => cleanup?.Finished(DateTime.UtcNow, Interact.VisibleWindow(name), CurrentActor(), otherPurchase || Scene.Busy,

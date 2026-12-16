@@ -104,10 +104,10 @@ public sealed record RelicApproval(uint Job, int Number, uint Quest, uint Previo
         };
     }
 
-    internal bool Allows(uint item, int count, uint price) => count > 0
-        && Purchases.Any(p => p.Item == item && p.Price == price && p.Count >= count);
+    // Counts describe the forecast. Further passes share the run's live spending limit.
+    internal bool Allows(uint item, int count, uint price) => count > 0 && price > 0
+        && Purchases.Any(p => p.Item == item && p.Price == price);
 
-    // Holding more stock than expected can remove a purchase, never add one.
     internal bool Covers(RelicApproval other) => Job == other.Job && Number == other.Number && Quest == other.Quest
         && Previous == other.Previous && Tool == other.Tool && (Gearset || !other.Gearset)
         && (other.Coffer == 0 || Coffer == other.Coffer) && (other.Purchase == null || Purchase == other.Purchase)

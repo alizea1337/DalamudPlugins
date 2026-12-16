@@ -17,9 +17,11 @@ internal sealed class FailureWindowCleanup(ushort window, ulong actor)
         return true;
     }
 
+    public bool Expired(DateTime now) => now >= deadline;
+
     public bool Finished(DateTime now, ushort visible, ulong owner, bool busy, Action close)
     {
-        if (now >= deadline || !Matches(visible, owner)) return true;
+        if (Expired(now) || !Matches(visible, owner)) return true;
         if (!busy && now >= next)
         {
             close();

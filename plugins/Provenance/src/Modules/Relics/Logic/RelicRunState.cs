@@ -30,8 +30,11 @@ public sealed class RelicRunState
     public RelicPending? Pending { get; set; }
     public VendorPurchase? PendingVendor { get; set; }
     public RelicOrder? PendingQuote { get; set; }
-    internal string? ForgetBlocker => Pending?.Decision == RelicDecision.BuyBase || PendingVendor != null
-        ? L("A purchase is still pending. Check it before you forget this run.") : null;
+    public bool PurchaseDisputed { get; set; }
+    internal object? ConfirmedOrder => PendingVendor is { ConfirmationAttempted: true } vendor ? vendor
+        : Pending is { Decision: RelicDecision.BuyBase, Button: "confirm" } tool ? tool : null;
+    internal static string PendingPurchase => L("A purchase is still pending. Check it before you forget this run.");
+    internal string? ForgetBlocker => Pending?.Decision == RelicDecision.BuyBase || PendingVendor != null ? PendingPurchase : null;
     public bool Delivered { get; set; }
     public int Converted { get; set; }
     public string? Stopped { get; set; }
@@ -72,7 +75,10 @@ public sealed class RelicRunState
         : status.CanStart && (!status.CheckStorage || Approval?.StorageConfirmed == true)
             && Journey.Covers(RelicApproval.From(Job, status));
 
-    internal bool AllowsOrder(uint item, int count, uint price) => Approval?.Allows(item, count, price) == true;
+    internal IReadOnlyList<RelicOrder>? ApprovedOrders => Approval?.Purchases;
+
+    internal bool AllowsOrder(uint item, int count, uint price) =>
+        PendingVendor == null && Pending == null && Approval?.Allows(item, count, price) == true;
 
     internal string? Ordered(VendorPurchase order)
     {
@@ -85,22 +91,39 @@ public sealed class RelicRunState
         return null;
     }
 
-    internal bool SettleVendor(bool refunded)
+    internal bool SettleVendor(bool refunded) =>
+        (!refunded || PendingVendor?.ConfirmationAttempted == false) && FinishVendor(refunded);
+
+    private bool FinishVendor(bool refunded)
     {
         if (PendingVendor is not { } order) return false;
         if (refunded)
         {
-            if (order.ConfirmationAttempted || order.Cost <= 0 || GilSpent < order.Cost || Approval?.Purchases is not { } orders)
-                return false;
-            var index = orders.FindIndex(p => p.Item == order.Item && p.Price == order.Price);
-            if (index < 0 || orders[index].Count > int.MaxValue - order.Count) return false;
-            orders[index] = orders[index] with { Count = orders[index].Count + order.Count };
+            if (order.Cost <= 0 || GilSpent < order.Cost) return false;
             if (PendingQuote != null) VendorQuotes[order.Item] = PendingQuote;
             GilSpent -= order.Cost;
         }
         PendingVendor = null;
         PendingQuote = null;
+        PurchaseDisputed = false;
         return true;
+    }
+
+    // Called after the receipt and quiet waits. Once we see a partial change, a later return to
+    // the original values cannot prove that the game rejected the purchase.
+    internal PurchaseOutcome SettleConfirmed(int? held, int? balance, bool quiet = true)
+    {
+        if (PendingVendor is not { ConfirmationAttempted: true } order || order.GilBefore < order.Cost || order.Cost <= 0)
+            return PurchaseOutcome.Pending;
+        if (quiet && order.Received(held, balance) && FinishVendor(refunded: false)) return PurchaseOutcome.Received;
+        if (!UnchangedPurchase(order.Before, order.GilBefore, held, balance) || !quiet) return PurchaseOutcome.Pending;
+        return FinishVendor(refunded: true) ? PurchaseOutcome.NotBought : PurchaseOutcome.Pending;
+    }
+
+    private bool UnchangedPurchase(int before, int funds, int? held, int? balance)
+    {
+        if (held != null && held != before || balance != null && balance != funds) PurchaseDisputed = true;
+        return !PurchaseDisputed && held != null && balance != null;
     }
 
     internal void Quote(uint item, int count, uint price)
@@ -111,10 +134,7 @@ public sealed class RelicRunState
 
     internal string? Ordered(uint item, int count, uint price)
     {
-        if (count <= 0 || price == 0 || Approval?.Purchases is not { } orders) return RelicStatus.PurchaseReminder;
-        var index = orders.FindIndex(p => p.Item == item && p.Price == price && p.Count >= count);
-        if (index < 0) return RelicStatus.PurchaseReminder;
-        orders[index] = orders[index] with { Count = orders[index].Count - count };
+        if (!AllowsOrder(item, count, price)) return RelicStatus.PurchaseReminder;
         if (VendorQuotes.TryGetValue(item, out var quote))
         {
             if (quote.Count <= count) VendorQuotes.Remove(item);
@@ -129,13 +149,17 @@ public sealed class RelicRunState
 
     internal bool ApprovePurchases(RelicStatus current, RelicStatus shown, bool storageConfirmed = false)
     {
-        if (!NeedsPurchaseApproval(current) || !current.MatchesConsent(shown) || current.CheckStorage && !storageConfirmed) return false;
+        var prior = Approval;
+        if (!NeedsPurchaseApproval(current) || !current.MatchesConsent(shown, prior) || current.CheckStorage && !storageConfirmed) return false;
         Journey ??= new() { Jobs = [Job] };
+        var updated = RelicApproval.From(Job, shown) with { StorageConfirmed = shown.CheckStorage && storageConfirmed };
+        if (prior?.Number == updated.Number)
+            updated.Purchases.AddRange(prior.Purchases.Where(p => !shown.VendorItems.Contains(p.Item)));
         Journey.Approved.RemoveAll(a => a.Job == Job && a.Quest == Quest);
-        Journey.Approved.Add(RelicApproval.From(Job, shown) with { StorageConfirmed = shown.CheckStorage && storageConfirmed });
+        Journey.Approved.Add(updated);
         BaseConsent = shown.Plan?.Purchase;
         GearsetConsent = shown.Plan?.UpdatesGearset == true;
-        ApprovedVendorItems = shown.VendorItems.ToHashSet();
+        ApprovedVendorItems = updated.Purchases.Select(p => p.Item).ToHashSet();
         return true;
     }
 
@@ -271,8 +295,12 @@ public sealed class RelicRunState
         && GearsetHands.Keys.All(index => stock.Gearsets.Contains(new RelicGearset(index, Job, Tool)));
 
     // A manually changed set isn't ours to equip. Never try to equip a surrendered main hand either.
-    internal bool NeedsRestore(int worn, uint saved) => Gearset >= 0 && Gearset != worn
-        && (MayRestore(saved) || saved == 0 && !ManualGearsetUpdate);
+    internal bool NeedsRestore(int worn, uint saved)
+    {
+        if (Gearset < 0) return false;
+        if (Delivered && saved == 0) ManualGearsetUpdate = true;
+        return Gearset != worn && MayRestore(saved);
+    }
 
     // The chosen set may have held a normal main hand while a different set saved the relic.
     internal bool MayRestore(uint current)
@@ -308,13 +336,27 @@ public sealed class RelicRunState
         return Press(pending, "coffer", save, () => use(pending.Outgoing));
     }
 
-    internal bool BuyBase(RelicStatus status, uint currentJob, int limit, Action save, Func<bool> order)
+    internal bool BuyBase(RelicStatus status, uint currentJob, int limit, Action save, Func<bool> order,
+        Action<string>? refused = null)
     {
         if (Pending != null || Delivered || BaseAcquired || Coffer != 0 || Job != currentJob || !status.CanStart
-            || (Journey != null || status.CheckStorage) && !Approves(status)
             || status.Next?.Stage is not { Number: 1 } stage || stage.Previous != Previous || stage.Tool != Tool
-            || stage.Quest != Quest || status.Plan?.Purchase is not { } offer || offer != BaseConsent
-            || status.Balance is not int balance || offer.Problem(balance, limit, ScripSpent) != null) return false;
+            || stage.Quest != Quest || status.Plan?.Purchase is not { } offer)
+        {
+            refused?.Invoke(status.BaseProblem ?? L("Your class, tools or stock changed. Check the next upgrade again."));
+            return false;
+        }
+        if (offer != BaseConsent || (Journey != null || status.CheckStorage) && !Approves(status))
+        {
+            refused?.Invoke(RelicStatus.PurchaseReminder);
+            return false;
+        }
+        if (status.Balance is not int balance) return false;
+        if (offer.Problem(balance, limit, ScripSpent) is { } problem)
+        {
+            refused?.Invoke(problem);
+            return false;
+        }
         return Press(new RelicPending
         {
             Decision = RelicDecision.BuyBase, Outgoing = offer.Currency, Incoming = offer.Item,
@@ -322,18 +364,29 @@ public sealed class RelicRunState
         }, "order", save, order);
     }
 
+    private RelicPending? BaseOrder => Pending is { Decision: RelicDecision.BuyBase, BeforeIncoming: 0, Price: > 0 } order
+        && order.Incoming == Previous && BaseConsent?.Item == Previous && order.Outgoing == BaseConsent.Currency
+        && order.Price == BaseConsent.Cost && order.Before >= order.Price ? order : null;
+
     internal bool ReceiveBase(RelicStock stock, int? balance)
     {
-        if (Pending is not { Decision: RelicDecision.BuyBase, BeforeIncoming: 0, Price: > 0 } order
-            || order.Incoming != Previous || BaseConsent?.Item != Previous
-            || order.Outgoing != BaseConsent.Currency || order.Price != BaseConsent.Cost
-            || order.Before < order.Price || balance != order.Before - order.Price
+        if (BaseOrder is not { } order || balance != order.Before - order.Price
             || stock.Unique(Previous) is not { Count: 1, Hq: false, Rating: null } tool || tool.Job != Job) return false;
         ScripSpent += order.Price;
         BaseAcquired = true;
         BaseConsent = null;
+        PurchaseDisputed = false;
         Pending = null;
         return true;
+    }
+
+    internal PurchaseOutcome SettleConfirmedBase(RelicStock stock, int? balance, bool quiet = true)
+    {
+        if (BaseOrder is not { Button: "confirm" } order) return PurchaseOutcome.Pending;
+        if (quiet && ReceiveBase(stock, balance)) return PurchaseOutcome.Received;
+        if (!UnchangedPurchase(0, order.Before, stock.Count(Previous), balance) || !quiet) return PurchaseOutcome.Pending;
+        Pending = null;
+        return PurchaseOutcome.NotBought;
     }
 
     internal bool CanConfirmBase(RelicStatus status, uint currentJob, int limit) =>

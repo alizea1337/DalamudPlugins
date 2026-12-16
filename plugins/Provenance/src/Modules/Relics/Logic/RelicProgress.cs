@@ -15,7 +15,8 @@ internal sealed record RelicNeeds(RelicStage Stage, bool MissingTool, IReadOnlyL
 internal sealed record RelicReading(IReadOnlySet<uint> Completed, IReadOnlyDictionary<uint, uint> Accepted,
     IReadOnlyDictionary<uint, int> Held, IReadOnlyList<RatedItem> Collectables, bool InventoryLoaded,
     IReadOnlyDictionary<uint, int> Currencies, IReadOnlySet<uint>? StoredBases = null,
-    IReadOnlyDictionary<uint, int>? CompletedStages = null, bool StorageUnknown = false);
+    IReadOnlyDictionary<uint, int>? CompletedStages = null, bool StorageUnknown = false,
+    IReadOnlySet<uint>? CompletedUpgrades = null);
 
 internal abstract record RelicReason
 {
@@ -139,12 +140,18 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
     }
 
     public RelicStatus WithProduction(Plan production, IReadOnlyList<string> problems, int current, int security, long spent = 0,
-        IReadOnlyDictionary<uint, RelicOrder>? quotes = null)
+        IReadOnlyDictionary<uint, RelicOrder>? quotes = null, IReadOnlyList<RelicOrder>? approved = null)
     {
         var purchases = production.Lines.Where(line => line.Supply == Supply.Vendor && line.Remaining > 0)
             .ToDictionary(line => line.ItemId, line => new RelicOrder(line.ItemId, line.Remaining, line.VendorUnitPrice));
+        // A live quote beats the catalogue estimate. Replanning changes the quantity, not the unit price.
+        if (approved != null)
+            foreach (var order in approved)
+                if (purchases.TryGetValue(order.Item, out var need))
+                    purchases[order.Item] = need with { Price = order.Price };
         if (quotes != null)
-            foreach (var (id, quote) in quotes) purchases[id] = quote;
+            foreach (var (id, quote) in quotes)
+                purchases[id] = purchases.TryGetValue(id, out var need) ? need with { Price = quote.Price } : quote;
         var total = purchases.Values.Sum(p => p.Cost);
         if (total > 0 && RelicRunState.VendorProblem(spent + total, current, security) is { } why)
             problems = [why, .. problems];
@@ -163,9 +170,14 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
 
     public IEnumerable<uint> VendorItems => Purchases.Select(p => p.Item);
 
-    public bool MatchesConsent(RelicStatus consent) => CanStart && consent.CanStart && Next!.Stage == consent.Next!.Stage
+    public bool MatchesConsent(RelicStatus consent, RelicApproval? prior = null) =>
+        CanStart && consent.CanStart && Next!.Stage == consent.Next!.Stage
         && Plan!.Coffer == consent.Plan!.Coffer && Plan.UpdatesGearset == consent.Plan.UpdatesGearset
-        && Plan.Purchase == consent.Plan.Purchase && CheckStorage == consent.CheckStorage && Purchases.SequenceEqual(consent.Purchases);
+        && Plan.Purchase == consent.Plan.Purchase && CheckStorage == consent.CheckStorage
+        && Unapproved(prior).SequenceEqual(consent.Unapproved(prior));
+
+    private IEnumerable<RelicOrder> Unapproved(RelicApproval? prior) =>
+        Purchases.Where(p => prior?.Allows(p.Item, p.Count, p.Price) != true);
 
     public static string PurchaseReminder => L("Approve the purchase list again to continue.");
 
@@ -195,6 +207,15 @@ internal static class RelicProgress
 
     // The repeatable quests in order. Story quests gate the chain but never advance a class's tool.
     public static IReadOnlyList<uint> SplendorousQuests { get; } = [70267, 70268, 70304, 70305, 70339, 70340];
+
+    internal static (HashSet<uint> Story, HashSet<uint> Upgrades) CompletedQuests(IEnumerable<uint> completed)
+    {
+        var story = new HashSet<uint>();
+        var upgrades = new HashSet<uint>();
+        foreach (var id in completed)
+            (SplendorousQuests.Contains(id) ? upgrades : story).Add(id);
+        return (story, upgrades);
+    }
 
     internal static bool NeedsStorage(RelicLine line, uint coffer, RelicReading reading, int scripLimit) =>
         reading.InventoryLoaded && reading.Held.GetValueOrDefault(line.Base.Item) == 0
@@ -283,7 +304,8 @@ internal static class RelicProgress
             {
                 baseCost = line.Base.Cost;
                 var required = line.Base.RequiredQuest;
-                if (required != 0 && !reading.Completed.Contains(required) && !next.Stage.StoryGates.Contains(required))
+                if (required != 0 && !reading.Completed.Contains(required) && reading.CompletedUpgrades?.Contains(required) != true
+                    && !next.Stage.StoryGates.Contains(required))
                     missing.Add(new RelicReason.StoryQuest(required, reading.Accepted.ContainsKey(required)));
             }
         }
