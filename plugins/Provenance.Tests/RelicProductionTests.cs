@@ -269,6 +269,23 @@ public class RelicProductionTests
     }
 
     [Fact]
+    public void ASecurityLimitStopKeepsThePassCountedAndNamesBothLimitsWhenBothAreShort()
+    {
+        var run = new RelicRunState { Job = 16, Quest = Stage.Quest, GilSpent = 70 };
+        var targets = RelicPlan.From(16, Stage, Stock(), run, produce: true).Production;
+        Assert.True(run.TryPass(targets));
+        Assert.True(run.TryPass(targets));
+        // Relics allows 500, Security only 100: the player's own cap stops it, so the pass stays used.
+        var security = run.BlockPurchase(55, 500, 100);
+        Assert.Contains("Security limit is lower", security);
+        Assert.False(run.TryPass(targets));
+
+        var both = RelicRunState.VendorProblem(2000, 1000, 1500);
+        Assert.Contains("by 1,000 gil", both);
+        Assert.Contains("Security limit to at least 2,000 gil", both);
+    }
+
+    [Fact]
     public void AllowanceStopRestoresOnlyTheApprovedRetryAfterTwoPasses()
     {
         var run = new RelicRunState { Job = 16, Quest = Stage.Quest };

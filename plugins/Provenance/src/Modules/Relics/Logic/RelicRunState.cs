@@ -46,9 +46,12 @@ public sealed class RelicRunState
     internal static string? VendorProblem(long needed, int current, int security)
     {
         if (needed <= Allowance(current, security)) return null;
-        return needed > current
-            ? L($"Vendor purchases for this stage need at least {needed:N0} gil in total. Raise \"Gil for relic materials per run\" on the Relics page by {needed - current:N0} gil.")
-            : L($"Vendor purchases for this stage need {needed:N0} gil in total. The Security limit is lower than \"Gil for relic materials per run\".");
+        var securityShort = security > 0 && needed > security;
+        return needed <= current
+            ? L($"Vendor purchases for this stage need {needed:N0} gil in total. The Security limit is lower than \"Gil for relic materials per run\".")
+            : securityShort
+                ? L($"Vendor purchases for this stage need at least {needed:N0} gil in total. Raise \"Gil for relic materials per run\" on the Relics page by {needed - current:N0} gil, and the Security limit to at least {needed:N0} gil.")
+                : L($"Vendor purchases for this stage need at least {needed:N0} gil in total. Raise \"Gil for relic materials per run\" on the Relics page by {needed - current:N0} gil.");
     }
 
     internal long GilLeft(int current, int security) => Math.Max(0, Allowance(current, security) - GilSpent);
@@ -59,7 +62,8 @@ public sealed class RelicRunState
     internal string? BlockPurchase(long cost, int current, int security)
     {
         var problem = VendorProblem(GilSpent + cost, current, security);
-        if (problem != null && activePass is { } pass)
+        // Only the Relics allowance refunds the pass: a stop at the Security limit is the player's own cap, so it counts.
+        if (problem != null && GilSpent + cost > current && activePass is { } pass)
         {
             if (pass.Retry != null) RetryTargets = pass.Retry;
             else ProductionPasses[pass.Key]--;
