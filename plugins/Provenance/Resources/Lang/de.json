@@ -933,6 +933,8 @@
  "Couldn't put the rod away; reel in and start again.": "Die Angel ließ sich nicht verstauen; hole die Leine ein und starte neu.",
  "Couldn't put {0} on the line.": "{0} ließ sich nicht an die Leine hängen.",
  "Couldn't put {0} on; put it on and save the gearset yourself (crafting is judged on the gearset).": "{0} ließ sich nicht anlegen; lege es selbst an und speichere das Ausrüstungsset (das Herstellen wird nach dem Ausrüstungsset beurteilt).",
+ "{0} is on, but gearset {1} couldn't be saved. Save it yourself.": "{0} ist angelegt, aber Ausrüstungsset {1} ließ sich nicht speichern. Speichere es selbst.",
+ "{0} is on, but gearset {1} wasn't saved because more than the tool differs from it. Check it and save it yourself.": "{0} ist angelegt, aber Ausrüstungsset {1} wurde nicht gespeichert, weil es sich in mehr als dem Werkzeug unterscheidet. Prüfe es und speichere es selbst.",
  "Couldn't reach the last golem site. Walk to it near the swaystone, then resume.": "Der letzte Golem-Ort war nicht erreichbar. Geh beim Swaystone dorthin und setze dann fort.",
  "Couldn't reach the personnel officer.": "Der Personaloffizier konnte nicht erreicht werden.",
  "Couldn't reach the spot: a placed object is in the way.": "Der Ort ließ sich nicht erreichen: Ein platziertes Objekt ist im Weg.",

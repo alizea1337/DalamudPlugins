@@ -55,6 +55,9 @@ internal sealed unsafe class ToolUpgrade
     private bool awaySent;
     private int ticks;
     private int gearset = -1;
+    private uint savedMainHand;
+    private bool saving;
+    private bool saveSent;
     private DateTime waitUntil;
     private DateTime deadline;
     private DateTime giveUpAt;
@@ -409,8 +412,10 @@ internal sealed unsafe class ToolUpgrade
         // (the early prototypes are far below the tools crafters use, and wearing one would cost golds).
         if (!replaced && !BeatsGearset(gearset, newTool)) { Done(); return; }
         if (replaced) DebugLog.Write("tools", $"old tool {oldTool} is gone (enhanced): new tool {newTool} into gearset {gearset + 1}");
+        savedMainHand = Gearsets.SavedMainHand(gearset);
+        saving = saveSent = false;
         To(Step.Gearset, 15);
-        switchSent = false;
+        switchSent = switchedClass = false;
         Wait(0.5);
     }
 
@@ -486,11 +491,16 @@ internal sealed unsafe class ToolUpgrade
     }
 
     private bool switchSent;
+    private bool switchedClass;
 
-    /// <summary>The class's gearset on, once his talk is over and nothing else holds the character.</summary>
+    /// <summary>
+    /// The chosen gearset on, once his talk is over and nothing else holds the character. A set whose saved main hand is gone
+    /// may not count as worn once on, so after a switch from another class being on the class is enough to put the tool on;
+    /// the set is then saved only if the game counts it as worn, otherwise the player is asked to save it.
+    /// </summary>
     private void SwitchGearset()
     {
-        if (GameState.CurrentJob == classJob && !Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Casting])
+        if ((GameState.CurrentGearset == gearset || switchedClass && GameState.CurrentJob == classJob) && !Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Casting])
         {
             To(Step.Equip, 8);
             return;
@@ -502,6 +512,7 @@ internal sealed unsafe class ToolUpgrade
                        || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInQuestEvent];
             if (!busy)
             {
+                switchedClass = GameState.CurrentJob != classJob;
                 GameState.EquipGearset(gearset);
                 switchSent = true;
             }
@@ -516,15 +527,33 @@ internal sealed unsafe class ToolUpgrade
         Wait(0.3);
     }
 
-    /// <summary>The new tool on, then the gearset saved with it.</summary>
+    /// <summary>The new tool on, then the gearset saved with it when the tool is all that differs from it.</summary>
     private void EquipTool()
     {
         if (GameState.Wearing(newTool))
         {
-            var module = RaptureGearsetModule.Instance();
-            if (module != null && gearset >= 0) module->UpdateGearset(gearset);
-            DebugLog.Write("tools", $"new tool {newTool} on, gearset {gearset + 1} saved");
-            Done();
+            // Saving gets its own bound once the tool is on. The native return value isn't reliable, so the saved entry is read back.
+            if (!saving) { saving = true; deadline = DateTime.UtcNow.AddSeconds(8); }
+            if (Gearsets.SavedMainHand(gearset) == newTool)
+            {
+                DebugLog.Write("tools", $"new tool {newTool} on, gearset {gearset + 1} saved");
+                Done();
+                return;
+            }
+            var onlyTool = Gearsets.OnlyMainHandChanged(gearset, classJob, savedMainHand, newTool);
+            if (DateTime.UtcNow > deadline)
+            {
+                DebugLog.Write("tools", $"new tool {newTool} on, gearset {gearset + 1} not saved: current set {GameState.CurrentGearset + 1}, "
+                    + $"saved main hand {Gearsets.SavedMainHand(gearset)} (was {savedMainHand}), main hand only {onlyTool}, save sent {saveSent}, "
+                    + $"gearset window {Gearsets.WindowOpen()}, scene {Scene.Busy}");
+                log(onlyTool || GameState.CurrentGearset != gearset
+                    ? L($"{ItemName(newTool)} is on, but gearset {gearset + 1} couldn't be saved. Save it yourself.")
+                    : L($"{ItemName(newTool)} is on, but gearset {gearset + 1} wasn't saved because more than the tool differs from it. Check it and save it yourself."), true);
+                Done();
+                return;
+            }
+            if (onlyTool && !saveSent && Gearsets.SaveMainHand(gearset, classJob, savedMainHand, newTool)) { saveSent = true; Wait(0.8); return; }
+            Wait(0.3);
             return;
         }
         if (tries < 100 && GameState.Equip(newTool)) { tries = 100; Wait(0.8); return; }

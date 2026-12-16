@@ -103,8 +103,7 @@ internal static unsafe class RelicReader
         return false;
     }
 
-    internal static bool Protected(InventoryItem* slot) => slot->GlamourId != 0 || slot->Materia.ContainsAnyExcept((ushort)0)
-        || slot->Stains.ContainsAnyExcept((byte)0);
+    internal static bool Protected(InventoryItem* slot) => Gearsets.Protected(slot);
 
     private static bool ReadStock(InventoryManager* inventory, RaptureGearsetModule* sets, List<RelicSlot> slots,
         Dictionary<uint, int> held, List<RatedItem> collectables, bool includeCrystals)

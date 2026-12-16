@@ -85,68 +85,17 @@ internal static unsafe class RelicWindows
             || GameState.GearsetJob(index) != job ? 0 : sets->Entries[index].Items[0].ItemId;
     }
 
-    public static bool CanUpdateGearsets => RaptureGearsetModule.MemberFunctionPointers.UpdateGearset != null;
+    public static bool CanUpdateGearsets => Gearsets.CanSave;
 
-    public static bool GearsetUiOpen()
-    {
-        var manager = RaptureAtkUnitManager.Instance();
-        if (manager == null) return true;
-        ref var units = ref manager->AtkUnitManager.AllLoadedUnitsList;
-        if (units.Count > units.Entries.Length) return true;
-        for (var i = 0; i < units.Count; ++i)
-        {
-            var addon = units.Entries[i].Value;
-            if (addon != null && addon->IsVisible && RelicExchange.GearsetWindow(addon->NameString)) return true;
-        }
-        return false;
-    }
+    public static bool GearsetUiOpen() => Gearsets.WindowOpen();
 
-    // UpdateGearset writes all 14 slots. Never save changes to the rest of the player's gear.
-    // https://github.com/aers/FFXIVClientStructs/blob/main/FFXIVClientStructs/FFXIV/Client/UI/Misc/RaptureGearsetModule.cs#L261-L302
-    private static bool CanUpdateSet(RelicRunState state, int index)
-    {
-        var sets = RaptureGearsetModule.Instance();
-        var inventory = InventoryManager.Instance();
-        var gear = inventory == null ? null : inventory->GetInventoryContainer(InventoryType.EquippedItems);
-        if (sets == null || GameState.GearsetJob(index) != state.Job || gear == null || !gear->IsLoaded
-            || gear->Items == null || gear->Size < 14) return false;
-        var player = Control.GetLocalPlayer();
-        if (player == null) return false;
-        ref var entry = ref sets->Entries[index];
-        ref var draw = ref player->DrawData;
-        if (!entry.GlassesIds.SequenceEqual(draw.GlassesIds)
-            || entry.Flags.HasFlag(RaptureGearsetModule.GearsetFlag.HeadgearVisible) != !draw.IsHatHidden
-            || entry.Flags.HasFlag(RaptureGearsetModule.GearsetFlag.WeaponsVisible) != !draw.IsWeaponHidden
-            || entry.Flags.HasFlag(RaptureGearsetModule.GearsetFlag.VisorEnabled) != draw.IsVisorToggled) return false;
-        var items = entry.Items;
-        Span<uint> worn = stackalloc uint[14];
-        Span<uint> saved = stackalloc uint[14];
-        for (var i = 0; i < worn.Length; i++)
-        {
-            var slot = gear->GetInventorySlot(i);
-            if (slot == null || slot->IsSymbolic) return false;
-            if (i == 0 && (slot->ItemId != state.Tool || slot->IsHighQuality() || slot->IsCollectable()
-                || RelicReader.Protected(slot))) return false;
-            saved[i] = items[i].ItemId;
-            worn[i] = slot->GetBaseItemId() + (slot->IsHighQuality() ? 1_000_000u : 0);
-            if (i != 0 && worn[i] != 0 && (items[i].GlamourId != slot->GlamourId
-                || items[i].Stain0Id != slot->Stains[0] || items[i].Stain1Id != slot->Stains[1]
-                || !items[i].Materia.SequenceEqual(slot->Materia) || !items[i].MateriaGrades.SequenceEqual(slot->MateriaGrades)))
-                return false;
-        }
-        return RelicExchange.CanUpdate(index, GameState.CurrentGearset, state.Previous, state.Tool, saved, worn);
-    }
-
-    // https://ffxiv.wildwolf.dev/api/FFXIVClientStructs.FFXIV.Client.UI.Misc.RaptureGearsetModule.html#FFXIVClientStructs_FFXIV_Client_UI_Misc_RaptureGearsetModule_UpdateGearset_System_Int32_
     public static bool UpdateSet(RelicRunState run, ulong character, int index)
     {
         var sets = RaptureGearsetModule.Instance();
-        if (!CanUpdateGearsets || sets == null || sets->CharacterContentId != character || !run.Delivered || run.ManualGearsetUpdate
-            || run.GearsetHands?.GetValueOrDefault(index) != run.Previous || GameState.CurrentJob != run.Job
-            || !CanUpdateSet(run, index) || GearsetUiOpen() || Scene.Busy) return false;
+        if (sets == null || sets->CharacterContentId != character || !run.Delivered || run.ManualGearsetUpdate
+            || run.GearsetHands?.GetValueOrDefault(index) != run.Previous) return false;
         // The next frames verify the entry, even if the native return value suggests failure.
-        sets->UpdateGearset(index);
-        return true;
+        return Gearsets.SaveMainHand(index, run.Job, run.Previous, run.Tool);
     }
 
     public static bool SelectTab(ushort shop, int tab)

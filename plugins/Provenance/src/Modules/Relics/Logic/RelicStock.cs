@@ -92,10 +92,6 @@ internal static class RelicExchange
 {
     public const string Owner = "relics";
 
-    public static bool CanUpdate(int set, int current, uint original, uint incoming, ReadOnlySpan<uint> saved, ReadOnlySpan<uint> worn)
-        => set >= 0 && current == set && saved.Length == 14 && worn.Length == 14 && saved[0] == original
-            && worn[0] == incoming && saved[1..].SequenceEqual(worn[1..]);
-
     // EquipGearset(index, 0) uses the linked plate. ClientStructs has no opt-out.
     // https://github.com/aers/FFXIVClientStructs/blob/main/FFXIVClientStructs/FFXIV/Client/UI/Misc/RaptureGearsetModule.cs#L52-L60
     public static string Consent(string outgoing, string incoming)
@@ -107,10 +103,6 @@ internal static class RelicExchange
 
     public static string? GearsetWarning(string? prompt, IReadOnlyList<QuestionShape> warnings)
         => QuestionShape.AnyFits(prompt, warnings) ? L("Take the tool out of your gearsets first.") : null;
-
-    public static bool GearsetWindow(string name) => name.Contains("GearSet", StringComparison.OrdinalIgnoreCase)
-        || name.StartsWith("Character", StringComparison.Ordinal) || name.StartsWith("MiragePrism", StringComparison.Ordinal)
-        || name is "ArmouryBoard" or "RecommendEquip" or "BannerEditor" or "BannerList" or "BannerPreview";
 
     public static bool Named(string? text, string expected) => expected.Length > 0
         && StepRules.Normal(text ?? "").Equals(StepRules.Normal(expected), StringComparison.CurrentCultureIgnoreCase);

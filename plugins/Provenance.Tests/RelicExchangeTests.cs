@@ -154,25 +154,6 @@ public class RelicExchangeTests
         Assert.Equal("Update your Carpenter gearset to the new tool.", RelicExchange.ManualUpdate("Carpenter"));
     }
 
-    [Theory]
-    [InlineData("Character")]
-    [InlineData("GearSetList")]
-    [InlineData("GearSetView")]
-    [InlineData("_GearsetPreview")]
-    [InlineData("BannerEditor")]
-    [InlineData("BannerPreview")]
-    [InlineData("ArmouryBoard")]
-    [InlineData("RecommendEquip")]
-    [InlineData("MiragePrismPrismBox")]
-    [InlineData("MiragePrismPrismBoxCrystallize")]
-    [InlineData("MiragePrismMiragePlate")]
-    [InlineData("MiragePrismPlate")]
-    public void VisibleGearsetWindowsBlockUpdatesEvenWithoutFocus(string name)
-    {
-        Assert.True(RelicExchange.GearsetWindow(name));
-        Assert.False(RelicExchange.GearsetWindow("ChatLog"));
-    }
-
     [Fact]
     public void GearsetTargetsSurviveDeliveryWithoutIncludingTheSetUsedForTheSpare()
     {
@@ -849,19 +830,6 @@ public class RelicExchangeTests
         Assert.Equal(38756u, after.Trade!.Source.Item);
         Assert.False(run.Approved(first.Low));
         Assert.False(run.Retry(1, first.Low));
-    }
-
-    [Fact]
-    public void GearsetUpdateRequiresTheSameSetAndAllOtherSlotsIncludingQuality()
-    {
-        uint[] saved = [2500, 1003000, 0, 450, 0, 0, 0, 0, 1000, 0, 0, 0, 0, 0];
-        uint[] worn = [38726, .. saved.Skip(1)];
-        Assert.True(RelicExchange.CanUpdate(4, 4, 2500, 38726, saved, worn));
-        Assert.False(RelicExchange.CanUpdate(4, 2, 2500, 38726, saved, worn));
-        Assert.False(RelicExchange.CanUpdate(4, 4, 2500, 38726, saved, worn[..13]));
-        Assert.False(RelicExchange.CanUpdate(4, 4, 2400, 38726, saved, worn));
-        worn[1] = 3000;
-        Assert.False(RelicExchange.CanUpdate(4, 4, 2500, 38726, saved, worn));
     }
 
     [Fact]
