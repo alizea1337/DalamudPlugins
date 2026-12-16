@@ -3,6 +3,8 @@ using ECommons;
 using System.Linq;
 using Provenance.Core;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Run;
+using Provenance.Core.Logic.Text;
 using Provenance.Core.Workers;
 using Provenance.Modules.Relics.Game;
 using Provenance.Modules.Relics.Logic;
@@ -68,12 +70,27 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
         return problem;
     }
 
-    private void Ordered(uint item, int count, uint price)
+    private string? Ordered(VendorPurchase order)
     {
-        run.Ordered(item, count, price);
-        run.CountGil(work.CommittedGil);
+        if (run.Ordered(order) is { } problem) return problem;
         core.Config.Save();
+        return null;
     }
+
+    private void Settled(bool refunded)
+    {
+        if (run.SettleVendor(refunded)) core.Config.Save();
+        else RequestStop(RelicStatus.PurchaseReminder);
+    }
+
+    // Bind all three Addon 3406 arguments including noun forms in the game language.
+    private static QuestionShape? Bind(uint item, int count, uint price) => new RelicOrder(item, count, price).Confirmation(
+        Questions.Addon(Shopper.QuestionRows), (id, amount, cost) =>
+            GenericHelpers.GetText(Services.SeStrings.EvaluateFromAddon(3406, [id, amount, cost], Services.Data.Language)));
+
+    public static bool DeclinePending(VendorPurchase order) => Shopper.DeclinePending(order, Bind);
+
+    public bool BuyTimedOut(long now) => work.ActiveShopper?.BuyTimedOut(now) == true;
 
     public void Checkpoint()
     {
@@ -96,10 +113,8 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
             shopper.ExactMenu = true;
             shopper.PurchaseBlocker ??= PurchaseBlocker;
             shopper.Ordered ??= Ordered;
-            // Addon 3406 fills lnum1/2/3 with the item, quantity and total gil. Bind all three, including German noun forms.
-            shopper.BindPurchase ??= (item, count, price) => new RelicOrder(item, count, price).Confirmation(
-                Questions.Addon(Shopper.QuestionRows), (id, amount, cost) =>
-                    GenericHelpers.GetText(Services.SeStrings.EvaluateFromAddon(3406, [id, amount, cost], Services.Data.Language)));
+            shopper.Settled ??= Settled;
+            shopper.BindPurchase ??= Bind;
             if (shopper.AtVendor)
             {
                 var other = !shopper.WithVendor ? RelicWindows.Unexpected()

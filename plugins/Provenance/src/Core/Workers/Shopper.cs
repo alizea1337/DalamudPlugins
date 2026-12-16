@@ -80,10 +80,18 @@ internal sealed unsafe class Shopper
     private long? BudgetLeft => gilBudget();
     /// <summary>An activity may refuse the outstanding quantity at the shop's actual price before any partial purchase.</summary>
     public Func<uint, int, uint, string?>? PurchaseBlocker { get; set; }
-    public Action<uint, int, uint>? Ordered { get; set; }
+    public Func<VendorPurchase, string?>? Ordered { get; set; }
+    public Action<bool>? Settled { get; set; }
     public Func<uint, int, uint, Logic.Text.QuestionShape?>? BindPurchase { get; set; }
-    private IReadOnlyList<Logic.Text.QuestionShape> boundPurchase = [];
-    private IReadOnlyList<Logic.Text.QuestionShape> PurchaseQuestions => BindPurchase == null ? PurchaseQuestion.Value : boundPurchase;
+    private VendorPurchase? boundPurchase;
+    private VendorBuyWait buyWait = new();
+    public bool BuyTimedOut(long now)
+    {
+        if (BindPurchase == null || step != Step.Buying || spending?.PendingItem != 0) return false;
+        // The preparation worker itself doesn't tick on busy frames.
+        buyWait.Busy(now, Scene.Busy);
+        return buyWait.Expired(now);
+    }
     private bool OtherPurchasePending => spending?.PendingItem > 0 && spending.PendingFor(this) == 0;
     public string? Failure { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
@@ -99,6 +107,8 @@ internal sealed unsafe class Shopper
         stops.Clear();
         stops.AddRange(purchases.Where(p => p.Amount > 0).GroupBy(p => p.Offer.NpcId));
         stopIndex = 0;
+        buyWait = new();
+        boundPurchase = null;
         equipTickedAt = null;
         Failure = null;
         FailedItems = [];
@@ -217,7 +227,7 @@ internal sealed unsafe class Shopper
         }
         if (Scene.Busy) { Wait(0.3); return; }
         if (talk) Interact.SkipTalk();
-        if (question) Questions.Answer(PurchaseQuestions, yes: false);
+        if (question) AnswerOrder(yes: false);
         Interact.Close("Shop");
         Interact.Close("SelectIconString");
         Interact.Close("SelectString");
@@ -294,6 +304,51 @@ internal sealed unsafe class Shopper
 
     private static readonly Lazy<IReadOnlyList<Logic.Text.QuestionShape>> CannotEquipQuestion = new(() => Questions.Addon(CannotEquipRows));
 
+    // A replacement worker may only decline a saved order. Never replay a purchase or a Yes after a restart.
+    public static bool DeclinePending(VendorPurchase order, Func<uint, int, uint, Logic.Text.QuestionShape?> bind)
+        => AnswerBound(order, bind, null) == QuestionAnswer.Answered;
+
+    private QuestionAnswer AnswerOrder(bool yes) => BindPurchase == null ? Questions.Answer(PurchaseQuestion.Value, yes)
+        : AnswerBound(boundPurchase, BindPurchase, yes ? this : null);
+
+    private static QuestionAnswer AnswerBound(VendorPurchase? order, Func<uint, int, uint, Logic.Text.QuestionShape?> bind,
+        Shopper? buyer)
+    {
+        var dialog = Interact.Ready("SelectYesno");
+        if (dialog == null) return QuestionAnswer.None;
+        if (order == null || Scene.Busy || !order.CanDecline(FailureWindow.CurrentActor(), Interact.VisibleWindow("Shop"),
+            GameState.BagCount(order.Item), dialog->Id)) return QuestionAnswer.NotOurs;
+        order.Dialog = dialog->Id;
+        var exact = order.Bind(bind);
+        var prompt = Questions.Prompt();
+        if (exact == null || !exact.Fits(prompt))
+        {
+            LogMismatch(prompt);
+            return QuestionAnswer.NotOurs;
+        }
+        var answer = QuestionAnswer.Unclickable;
+        bool Click()
+        {
+            if (Scene.Busy || Interact.VisibleWindow("SelectYesno") != order.Dialog) return false;
+            answer = Questions.Answer([exact], buyer != null);
+            return answer == QuestionAnswer.Answered;
+        }
+        if (buyer == null) Click();
+        else buyer.spending?.ConfirmBound(DateTime.UtcNow, buyer, order, buyer.core.Config.Save, Click);
+        if (answer == QuestionAnswer.NotOurs) LogMismatch(Questions.Prompt());
+        return answer;
+    }
+
+    private static void LogMismatch(string? prompt) => DebugLog.Write("shop",
+        $"Yes/No left alone: purchase, prompt {VendorPurchase.Describe(prompt, PurchaseQuestion.Value)}");
+
+    private void Settle(bool refunded)
+    {
+        if (boundPurchase != null) Settled?.Invoke(refunded);
+        boundPurchase = null;
+        core.Recovery.Confirm(this);
+    }
+
     /// <summary>Yes to the shop's purchase question; another Yes/No is left alone and buying stops with the reason. True when a Yes/No was up.</summary>
     private bool AnswerPurchase()
     {
@@ -303,11 +358,11 @@ internal sealed unsafe class Shopper
             if (spending.CanDecline(this) && !spending.WithinLimit(core.Config.Security.MaxGilPerRun))
             {
                 var name = core.Plans.Catalog!.ItemName(spending.PendingItem);
-                var declined = !Scene.Busy && Questions.Answer(PurchaseQuestions, yes: false) == QuestionAnswer.Answered;
+                var declined = !Scene.Busy && AnswerOrder(yes: false) == QuestionAnswer.Answered;
                 if (declined)
                 {
                     spending.Cancel(declined: true, this);
-                    core.Recovery.Confirm(this);
+                    Settle(refunded: true);
                 }
                 Fail(declined
                     ? L($"The run reached its gil limit (Security tab) before buying {name}.")
@@ -315,10 +370,15 @@ internal sealed unsafe class Shopper
                 return true;
             }
             if (BindPurchase == null && AnswerCannotEquip()) return true;
-            if (!spending.TryConfirm(DateTime.UtcNow, Scene.Busy, this)) { Wait(0.3); return true; }
+            if (BindPurchase == null ? !spending.TryConfirm(DateTime.UtcNow, Scene.Busy, this)
+                : Scene.Busy || boundPurchase?.ConfirmationAttempted == true)
+            {
+                Wait(0.3);
+                return true;
+            }
         }
         else if (spending == null && AnswerCannotEquip()) return true;
-        switch (Questions.Answer(PurchaseQuestions))
+        switch (AnswerOrder(yes: true))
         {
             case QuestionAnswer.Answered: Wait(0.5); return true;
             case QuestionAnswer.NotOurs: Fail(L($"Stopped buying: {Questions.NotOursReason}.")); return true;
@@ -380,7 +440,7 @@ internal sealed unsafe class Shopper
                 Fail(L($"The shop did not confirm the purchase of {core.Plans.Catalog!.ItemName(item)}."));
                 return;
             }
-            if (receipt == ExchangeState.Received) core.Recovery.Confirm(this);
+            if (receipt == ExchangeState.Received) Settle(refunded: false);
         }
         if (AnswerPurchase()) return;
         if (spending?.PendingItem > 0) { Wait(0.3); return; }
@@ -443,24 +503,42 @@ internal sealed unsafe class Shopper
             }
         }
         Status = L($"Buying {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)}");
+        var held = GameState.BagCount(next.ItemId);
         if (BindPurchase != null)
         {
-            if (!WithVendor || Scene.Busy || BindPurchase(next.ItemId, amount, checked((uint)items[index].CostAmount)) is not { } exact)
+            var now = Environment.TickCount64;
+            if (buyWait.Expired(now)) { Fail(L("The shop was busy for too long. Try again.")); return; }
+            if (buyWait.Busy(now, Scene.Busy)) { Wait(0.2); return; }
+            var order = new VendorPurchase(next.ItemId, amount, checked((uint)items[index].CostAmount), held,
+                FailureWindow.CurrentActor(), shopAddon->Id, GameState.BagCount(1));
+            if (!WithVendor || order.Shop == 0 || spending == null || Ordered == null || order.Bind(BindPurchase) == null)
             {
                 Fail(L("The purchase question could not be verified."));
                 return;
             }
-            boundPurchase = [exact];
+            boundPurchase = order;
         }
-        var held = GameState.BagCount(next.ItemId);
         if (spending != null && !core.Recovery.Record(this, ActionKind.Purchase, next.ItemId, amount, held, (long)amount * items[index].CostAmount))
         {
             Fail(ActionReview.CouldNotRecord);
             return;
         }
+        if (boundPurchase != null && Ordered?.Invoke(boundPurchase) is { } problem)
+        {
+            core.Recovery.Confirm(this);
+            Fail(problem);
+            return;
+        }
         spending?.Order(next.ItemId, held, amount, items[index].CostAmount, DateTime.UtcNow, this);
-        Ordered?.Invoke(next.ItemId, amount, checked((uint)items[index].CostAmount));
+        if (boundPurchase != null && buyWait.Busy(Environment.TickCount64, Scene.Busy))
+        {
+            spending?.Cancel(declined: true, this);
+            Settle(refunded: true);
+            Wait(0.2);
+            return;
+        }
         items[index].Select(amount);
+        buyWait.Sent();
         log(L($"Bought {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)} from {next.Offer.NpcName}."), false);
         Wait(1.2);
     }
@@ -473,11 +551,11 @@ internal sealed unsafe class Shopper
         if (spending?.PendingFor(this) > 0)
         {
             var declined = mayClose && spending.CanDecline(this) && Services.ClientState.IsLoggedIn && !Scene.Busy
-                && Questions.Answer(PurchaseQuestions, yes: false) == QuestionAnswer.Answered;
+                && AnswerOrder(yes: false) == QuestionAnswer.Answered;
             spending.Cancel(declined, this);
-            if (declined) core.Recovery.Confirm(this);
+            if (declined) Settle(refunded: true);
         }
-        if (mayClose && !OtherPurchasePending && AtVendor) Interact.Close("Shop");
+        if (mayClose && !OtherPurchasePending && boundPurchase == null && AtVendor) Interact.Close("Shop");
         step = Step.Idle;
     }
 
@@ -520,7 +598,7 @@ internal sealed unsafe class Shopper
         spending?.Cancel(declined: false, this);
         travel.Cancel();
         Status = message;
-        if (failureWindow.Begin())
+        if (boundPurchase == null && failureWindow.Begin())
         {
             step = Step.FailureCleanup;
             return;

@@ -369,27 +369,33 @@ internal sealed unsafe class BookBuyer
         var transactions = ((long)Current.Amount - got + row.Units - 1) / row.Units;
         var amount = (int)Math.Min(Math.Min(transactions, MaxPerExchange), have / row.Price);
         if (amount <= 0) return;
-        if (BeforeExchange?.Invoke(owned, have, amount) == false)
+        bool Record()
         {
-            Fail(L("Review the previous exchange before spending again."));
-            return;
+            // Expeditions with a BeforeExchange callback already keep a persistent receipt of their own.
+            if (BeforeExchange != null)
+            {
+                if (BeforeExchange(owned, have, amount)) return true;
+                Fail(L("Review the previous exchange before spending again."));
+            }
+            else
+            {
+                if (core.Recovery.Record(this, ActionKind.Exchange, row.Item, (long)amount * row.Units, owned)) return true;
+                Fail(ActionReview.CouldNotRecord);
+            }
+            return false;
         }
-        // Expeditions with a BeforeExchange callback already keep a persistent receipt of their own.
-        if (BeforeExchange == null && !core.Recovery.Record(this, ActionKind.Exchange, row.Item, (long)amount * row.Units, owned))
-        {
-            Fail(ActionReview.CouldNotRecord);
-            return;
-        }
-        purchase = new ExchangePurchase(row, amount, owned, DateTime.UtcNow);
         if (row.Shop == ExchangeShop.Inclusion)
         {
+            if (!Record()) return;
+            purchase = new ExchangePurchase(row, amount, owned, DateTime.UtcNow);
             Trace($"InclusionShop: callback 14 (buy) row {row.Index}, {amount} time(s), item {row.Item} for {row.Price} of {row.Currency} each");
             Callback.Fire(shop, true, 14, (uint)row.Index, (uint)amount);
         }
         else
         {
+            if (!ExchangeWindow.SubmitDirect(shop, row, amount, Record)) return;
+            purchase = new ExchangePurchase(row, amount, owned, DateTime.UtcNow);
             Trace($"{ExchangeWindow.Name(row.Shop)}: callback 0 (buy) row {row.Index}, {amount} time(s), item {row.Item} for {row.Price} of {row.Currency} each");
-            ExchangeWindow.SubmitDirect(shop, row, amount);
         }
     }
 

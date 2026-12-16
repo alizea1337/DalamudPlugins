@@ -6,7 +6,6 @@ using ECommons.Automation.UIInput;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
-using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -31,13 +30,9 @@ internal static unsafe class RelicWindows
         "ShopExchangeCurrencyDialog", "SatisfactionSupply", "GrandCompanySupplyList", "GuildLeve", Shop,
     ];
 
-    public static bool WithActor(ulong actor)
-    {
-        var events = EventFramework.Instance();
-        if (actor == 0 || events == null) return false;
-        var scene = events->SceneGameObjectId.Id;
-        return (scene is 0 or 0xE0000000 ? Services.Targets.Target?.GameObjectId : scene) == actor;
-    }
+    public static bool WithActor(ulong actor) => actor != 0 && CurrentActor() == actor;
+
+    public static ulong CurrentActor() => FailureWindow.CurrentActor(requireEvents: true);
 
     // Focus also catches new modal window types. Check the known prompts even underneath another window.
     public static string? Unexpected(params string[] allowed)

@@ -4,6 +4,7 @@ using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using Lumina.Excel.Sheets;
+using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Inventory;
@@ -22,17 +23,20 @@ internal static unsafe class RelicReader
         InventoryType.Crystals,
     ];
 
-    private static readonly InventoryType[] Storage =
+    private static readonly InventoryType[] Saddlebags =
     [
         InventoryType.SaddleBag1, InventoryType.SaddleBag2, InventoryType.PremiumSaddleBag1, InventoryType.PremiumSaddleBag2,
+    ];
+    private static readonly InventoryType[] RetainerPages =
+    [
         InventoryType.RetainerPage1, InventoryType.RetainerPage2, InventoryType.RetainerPage3, InventoryType.RetainerPage4,
         InventoryType.RetainerPage5, InventoryType.RetainerPage6, InventoryType.RetainerPage7, InventoryType.RetainerEquippedItems,
     ];
 
-    public static RelicSnapshot? Read(RelicCatalogue catalogue, IReadOnlyList<uint> ticked, ItemReservations reservations,
+    public static RelicSnapshot? Read(RelicCatalogue catalogue, IReadOnlyList<uint> ticked, ItemReservations reservations, RelicStorage storage,
         out RelicStock stock, RelicRunState? run = null, bool produce = false,
         Func<RelicStatus, long, RelicStatus>? checkProduction = null, int scripLimit = 0,
-        IReadOnlyDictionary<uint, int>? completedStages = null)
+        IReadOnlyDictionary<uint, int>? completedStages = null, IReadOnlyDictionary<ulong, RetainerStock>? cached = null)
     {
         stock = new(false, [], reservations);
         var journal = QuestManager.Instance();
@@ -42,7 +46,7 @@ internal static unsafe class RelicReader
         var accepted = new Dictionary<uint, uint>();
         foreach (var id in catalogue.Quests.Keys)
         {
-            if (!RelicProgress.SplendorousQuests.Contains(id) && QuestManager.IsQuestComplete(id)) completed.Add(id);
+            if (QuestManager.IsQuestComplete(id)) completed.Add(id);
             if (QuestSteps.Accepted(id)) accepted[id] = QuestSteps.AcceptJob(id);
         }
 
@@ -68,21 +72,23 @@ internal static unsafe class RelicReader
                 balances[currency] = GameState.CurrencyCount(currency);
 
         // A stored base rules out the coffer and purchases but cannot be used for a hand-in or a receipt.
-        var lines = catalogue.CurrentLines(ticked, scripLimit > 0 && loaded
-            && ticked.Any(job => catalogue.Lines.TryGetValue(job, out var line) && !held.ContainsKey(line.Base.Item)
-                && (completedStages?.GetValueOrDefault(job) ?? 0) == 0)).ToArray();
+        var lines = catalogue.CurrentLines(ticked).ToArray();
         var bases = RelicProgress.BasesToCheck(lines, run);
-        var storedBases = new HashSet<uint>();
-        if (loaded)
-            foreach (var item in bases)
-                if (!held.ContainsKey(item) && InStorage(inventory, item)) storedBases.Add(item);
-
         // Reservations limit what can be spent, but mustn't make an existing coffer or base look absent.
         foreach (var item in reservations.HeldItems(RelicExchange.Owner))
             if (item != catalogue.Coffer && held.ContainsKey(item) && !bases.Contains(item))
                 held[item] = stock.FreeInBags(item);
         collectables.RemoveAll(s => reservations.HeldCollectables(s.Item, RelicExchange.Owner) > 0);
-        var reading = new RelicReading(completed, accepted, held, collectables, loaded, balances, storedBases, completedStages);
+        var reading = new RelicReading(completed, accepted, held, collectables, loaded, balances, CompletedStages: completedStages,
+            StorageUnknown: true);
+        if (lines.Any(line => RelicProgress.NeedsStorage(line, catalogue.Coffer, reading, scripLimit)))
+        {
+            var complete = ReadStorage(inventory, catalogue, storage);
+            if (cached != null)
+                foreach (var (owner, seen) in cached)
+                    storage.ObserveCache(owner, seen.SeenUtc, bases.Where(id => seen.Items.GetValueOrDefault(id) > 0));
+            reading = reading with { StoredBases = storage.Stored, StorageUnknown = !complete };
+        }
         var onHand = stock;
         return RelicProgress.Snapshot(lines, catalogue.Coffer, reading, Prepare, run);
 
@@ -98,12 +104,39 @@ internal static unsafe class RelicReader
     private static bool Loaded(InventoryContainer* container)
         => container != null && container->IsLoaded && container->Items != null && container->Size > 0;
 
-    private static bool InStorage(InventoryManager* inventory, uint item)
+    private static bool ReadStorage(InventoryManager* inventory, RelicCatalogue catalogue, RelicStorage storage)
     {
-        foreach (var type in Storage)
-            if (Loaded(inventory->GetInventoryContainer(type)) && inventory->GetItemCountInContainer(item, type) > 0)
-                return true;
-        return false;
+        ReadPages(0, Saddlebags);
+        var manager = RetainerManager.Instance();
+        if (manager == null) return false;
+        var active = manager->GetActiveRetainer();
+        if (active != null && active->RetainerId != 0 && ReadPages(active->RetainerId, RetainerPages))
+            storage.ReadRetainer(active->RetainerId, DateTime.UtcNow);
+        if (!manager->IsReady) return false;
+        var retainers = new List<ulong>();
+        var count = manager->GetRetainerCount();
+        for (uint i = 0; i < count; i++)
+        {
+            var retainer = manager->GetRetainerBySortedIndex(i);
+            if (retainer == null || retainer->RetainerId == 0) return false;
+            retainers.Add(retainer->RetainerId);
+        }
+        return storage.Complete(Saddlebags.Length, retainers, RetainerPages.Length);
+
+        bool ReadPages(ulong owner, InventoryType[] pages)
+        {
+            var complete = true;
+            for (var i = 0; i < pages.Length; ++i)
+            {
+                var type = pages[i];
+                if (!Loaded(inventory->GetInventoryContainer(type))) { complete = false; continue; }
+                var stored = new HashSet<uint>();
+                foreach (var line in catalogue.Lines.Values)
+                    if (inventory->GetItemCountInContainer(line.Base.Item, type) > 0) stored.Add(line.Base.Item);
+                storage.Observe(owner, i, stored);
+            }
+            return complete;
+        }
     }
 
     internal static bool Protected(InventoryItem* slot) => Gearsets.Protected(slot);

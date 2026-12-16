@@ -5,6 +5,7 @@ using System.Linq;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Data;
+using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Modules.Relics.Logic;
 
@@ -109,15 +110,19 @@ internal sealed class RelicCatalogue
             throw new InvalidDataException("Incomplete Splendorous tool catalogue.");
         var residents = excel.GetSheet<ENpcResident>();
         QuinnanaName = residents.GetRow(Quinnana).Singular.ExtractText();
-        Quests = gates.Concat(RelicProgress.SplendorousQuests).ToDictionary(id => id, id =>
+        // A missing price disables just that purchase. Keep the tool and bait ids for progress and hand-ins.
+        RelicPurchase Price(uint item, uint job) => prices.GetValueOrDefault(item)
+            ?? new(item, 0, ExchangeIndex.ScripItem(job < 16 ? 2u : 4u), 0, 0);
+        Lines = stages.ToDictionary(pair => pair.Key, pair => new RelicLine(pair.Key,
+            Price(pair.Value[0].Previous, pair.Key), pair.Value, pair.Key == 18 ? Price(SelectBaitBall, pair.Key) : null));
+        var shopQuests = Lines.Values.Select(line => line.Base.RequiredQuest).Where(id => id != 0);
+        Quests = gates.Concat(RelicProgress.SplendorousQuests).Concat(shopQuests).Distinct().ToDictionary(id => id, id =>
         {
             var quest = quests.GetRow(id);
             // Repeatable quest names start with the journal's private-use icon.
             var name = quest.Name.ExtractText().TrimStart('\uE0BF', ' ');
             return (name, residents.GetRowOrDefault(quest.IssuerStart.RowId)?.Singular.ExtractText() ?? "");
         });
-        Lines = stages.ToDictionary(pair => pair.Key, pair => new RelicLine(pair.Key,
-            prices[pair.Value[0].Previous], pair.Value, pair.Key == 18 ? prices[SelectBaitBall] : null));
     }
 
     private static Dictionary<uint, RelicPurchase> Prices(ExcelModule excel)
@@ -127,29 +132,32 @@ internal sealed class RelicCatalogue
         foreach (var id in new[] { CrafterShop, GathererShop })
         {
             var shop = shops.GetRow(id);
-            foreach (var row in shop.Item)
+            for (var index = 0; index < shop.Item.Count; ++index)
             {
+                var row = shop.Item[index];
                 var gift = row.ReceiveItems[0];
                 if (gift.Item.RowId == 0) continue;
                 var cost = row.ItemCosts[0];
-                if (shop.UseCurrencyType != 4 || gift.ReceiveCount != 1 || cost.CurrencyCost == 0
+                if (!RelicPurchase.PurpleScrips(shop.UseCurrencyType, cost.ItemCost.RowId, id == CrafterShop)
+                    || gift.ReceiveCount != 1 || cost.CurrencyCost is 0 or > int.MaxValue
                     || row.ReceiveItems.Skip(1).Any(g => g.Item.RowId != 0 || g.ReceiveCount != 0)
-                    || cost.ItemCost.RowId != (id == CrafterShop ? 2u : 4u)
                     || row.ItemCosts.Skip(1).Any(c => c.CurrencyCost != 0))
-                    throw new InvalidDataException($"Unexpected scrip price in shop {id}.");
-                result.Add(gift.Item.RowId, new(gift.Item.RowId, id, ExchangeIndex.ScripItem(cost.ItemCost.RowId),
-                    checked((int)cost.CurrencyCost), row.Quest.RowId));
+                {
+                    DebugLog.Write("relics", $"Skipping shop {id} row {index}, item {gift.Item.RowId}, unexpected currency or price ({cost.ItemCost.RowId}, {cost.CurrencyCost})");
+                    continue;
+                }
+                result.TryAdd(gift.Item.RowId, new(gift.Item.RowId, id, ExchangeIndex.ScripItem(cost.ItemCost.RowId),
+                    (int)cost.CurrencyCost, row.Quest.RowId) { Row = index });
             }
         }
         return result;
     }
 
-    internal IEnumerable<RelicLine> CurrentLines(IEnumerable<uint> jobs, bool checkPrices)
+    internal IEnumerable<RelicLine> CurrentLines(IEnumerable<uint> jobs)
     {
-        var prices = checkPrices ? Prices(Services.Data.Excel) : null;
         foreach (var job in jobs)
             if (Lines.TryGetValue(job, out var line))
-                yield return prices == null ? line : line with { Base = prices[line.Base.Item] };
+                yield return line;
     }
 
     // Both are direct SpecialShops on Quinnana, not subpages of an InclusionShop.
@@ -157,7 +165,7 @@ internal sealed class RelicCatalogue
     {
         if (!Lines.TryGetValue(job, out var line) || !VendorIndex.LoadPositions().TryGetValue(Quinnana, out var where)
             || price == null || price.Shop != (job < 16 ? CrafterShop : GathererShop)
-            || Prices(Services.Data.Excel).GetValueOrDefault(line.Base.Item) != price) return null;
+            || line.Base != price) return null;
         var label = Services.Data.GetExcelSheet<SpecialShop>().GetRow(price.Shop).Name.ExtractText().Trim();
         return label.Length == 0 ? null : new ExchangeOffer(price.Item, Quinnana, QuinnanaName, where.Territory, where.Position,
             price.Currency, catalog.ItemNamePlural(price.Currency), price.Cost, price.Shop, 0, -1, 0, [label]) { ExactMenu = true };
@@ -198,7 +206,7 @@ internal sealed class RelicCatalogue
         for (var i = 0; i < recipe.Ingredient.Count; i++)
             if (recipe.Ingredient[i].RowId != 0 && recipe.AmountIngredient[i] > 0)
                 ingredients.Add(new(recipe.Ingredient[i].RowId, recipe.AmountIngredient[i]));
-        var select = ingredients.Single(i => prices.ContainsKey(i.ItemId));
-        return new(recipe.RowId, recipe.IsExpert, ingredients, prices[select.ItemId]);
+        var select = ingredients.Select(i => prices.GetValueOrDefault(i.ItemId)).SingleOrDefault(price => price != null);
+        return new(recipe.RowId, recipe.IsExpert, ingredients, select);
     }
 }

@@ -24,6 +24,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
     private (ulong Character, RelicRoute Route, RelicStatus? Review, string Text)? consent;
     private int retries = 2;
     private long forgetUntil;
+    private bool storageConfirmed;
     private GameCatalog? drawn;
     private double? opened;
 
@@ -219,7 +220,13 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                         Line(FontAwesomeIcon.CheckCircle, Palette.Good, L($"You have the tool and components to give to {giver}."));
                 }
                 var automatic = Settings.AllowExchange && status.CanStart;
-                foreach (var reason in status.Steps(job, module.Run.State)) DrawReason(reason, catalog, relics, job, automatic, status);
+                var saved = module.Run.State;
+                foreach (var reason in status.Steps(job, saved))
+                {
+                    var playerChecksStorage = reason is RelicReason.BaseTool && status.CheckStorage
+                        && (saved == null || saved.Job != job || !saved.Approves(status));
+                    DrawReason(reason, catalog, relics, job, automatic && !playerChecksStorage, status);
+                }
                 if (!Settings.AllowExchange || status.Next == null) continue;
                 var problem = status.ClassProblem ?? status.BaseProblem ?? status.Plan?.Problem;
                 if (problem != null) Line(FontAwesomeIcon.Lock, Palette.Warn, problem);
@@ -249,6 +256,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         var relics = catalog.Part<RelicCatalogue>();
         var text = route.Consent(SettingRows.JobName, catalog.ItemName, relics.QuinnanaName, catalog.ItemNamePlural);
         consent = (module.Run.Character, route, review, text);
+        storageConfirmed = false;
         opened = null;
     }
 
@@ -277,6 +285,15 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             }
             else if (state.Pending != null && !run.Active)
                 Ui.Wrapped(L("The last action is unconfirmed. Check your journal and bags. Provenance won’t repeat it."), Palette.Text);
+            if (!run.Active && state.PendingVendor is { } pending)
+            {
+                Ui.Wrapped(L("Continue checks your bags for the purchase. Provenance won’t repeat it."), Palette.Text);
+                if (!pending.ConfirmationAttempted)
+                {
+                    if (Ui.Button(L("Decline the open purchase"), Ui.Kind.Secondary)) module.Request(() => run.CheckVendor(RelicVendorAction.Decline));
+                    if (Ui.Button(L("I cancelled the purchase"), Ui.Kind.Secondary)) module.Request(() => run.CheckVendor(RelicVendorAction.Cancelled));
+                }
+            }
         }
         if (run.Status != null) Ui.Wrapped(run.Status, Palette.Text);
         if (run.Active)
@@ -293,8 +310,15 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                     module.Request(run.Continue);
             }
             else Ui.Wrapped(L("Turn on relic exchanges in Settings below to continue."));
+            var blocker = run.ForgetBlocker;
+            if (blocker != null)
+            {
+                forgetUntil = 0;
+                Ui.Wrapped(blocker, Palette.Text);
+            }
             var armed = Environment.TickCount64 < forgetUntil;
-            if (Ui.Button(armed ? L("Click again to forget") : L("Forget"), armed ? Ui.Kind.Danger : Ui.Kind.Ghost))
+            if (Ui.Button(armed ? L("Click again to forget") : L("Forget"), armed ? Ui.Kind.Danger : Ui.Kind.Ghost,
+                enabled: blocker == null, tooltip: blocker))
             {
                 if (armed) { module.Request(run.Forget); forgetUntil = 0; }
                 else forgetUntil = Environment.TickCount64 + 4000;
@@ -310,7 +334,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         if (consent?.Character != run.Character || !Settings.AllowExchange
             || run.State != null && (review == null || !ReferenceEquals(consent?.Review, review))) consent = null;
         if (review != null && consent == null && Settings.AllowExchange && run.State is { } saved && drawn != null)
-            ShowConsent(new([saved.Job], [RelicApproval.From(saved.Job, review)]), drawn, review);
+            ShowConsent(new([saved.Job], [RelicApproval.From(saved.Job, review)], review.CheckStorage), drawn, review);
         var low = run.Quality;
         if (consent == null && low == null) { opened = null; return false; }
         var s = Ui.S;
@@ -351,19 +375,34 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                     ?? RelicRunState.Allowance(Settings.MaxGilPerRun, Config.Security.MaxGilPerRun);
                 Ui.Wrapped(L($"Provenance can make missing items and spend up to {limit:N0} gil at vendors."), Palette.Text);
             }
-            if (Ui.Button(review == null ? L("Cancel") : L("Skip class"), Ui.Kind.Ghost) || ImGui.IsKeyPressed(ImGuiKey.Escape))
+            if (ask.Route.CheckStorage)
             {
-                consent = null;
-                if (review != null) module.Request(() => run.SkipClass(review));
+                Ui.Wrapped(L("Some storage hasn’t loaded. Check it before buying, or get the starting tool yourself."), Palette.Text);
+                Ui.Checkbox(L("I checked my storage"), ref storageConfirmed,
+                    L("No base is stored in my saddlebags or with retainers."), search: false);
             }
-            else if (Ui.Button(review != null ? L("Approve stage") : L("Exchange tools"), Ui.Kind.Primary))
+            var confirmed = storageConfirmed;
+            var ready = !ask.Route.CheckStorage || confirmed;
+            var skip = review != null && RelicJourney.CanSkipClass(Settings.StagesPerRun);
+            var escape = ImGui.IsKeyPressed(ImGuiKey.Escape);
+            if (Ui.Button(skip ? L("Skip class") : L("Cancel"), Ui.Kind.Ghost) || escape)
             {
                 consent = null;
-                if (review != null) module.Request(() => run.ApprovePurchases(review));
+                if (review != null)
+                {
+                    if (skip && !escape) module.Request(() => run.SkipClass(review));
+                    else module.Request(() => run.Stop());
+                }
+            }
+            else if (Ui.Button(review != null ? L("Approve stage") : L("Exchange tools"), Ui.Kind.Primary,
+                enabled: ready, tooltip: ready ? null : L("Check your retainers and saddlebags for this class’s tool.")))
+            {
+                consent = null;
+                if (review != null) module.Request(() => run.ApprovePurchases(review, confirmed));
                 else
                 {
                     retries = 2;
-                    module.Request(() => run.Start(ask.Route));
+                    module.Request(() => run.Start(ask.Route, confirmed));
                 }
             }
         }

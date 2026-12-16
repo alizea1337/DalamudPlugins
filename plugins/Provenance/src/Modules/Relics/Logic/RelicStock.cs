@@ -10,6 +10,37 @@ namespace Provenance.Modules.Relics.Logic;
 
 internal enum RelicPlace { Bag, Chest, Equipped }
 
+// Only pages read for this character since login count. Owner zero stands for the saddlebags.
+internal sealed class RelicStorage
+{
+    private readonly Dictionary<(ulong Owner, int Page), HashSet<uint>> pages = new();
+    private readonly DateTime session = DateTime.UtcNow;
+    private readonly Dictionary<ulong, DateTime> checkedAt = new();
+    private readonly Dictionary<ulong, HashSet<uint>> deposits = new();
+
+    internal void Observe(ulong owner, int page, HashSet<uint> bases) => pages[(owner, page)] = bases;
+    internal HashSet<uint> Stored => pages.Values.Concat(deposits.Values).SelectMany(items => items).ToHashSet();
+
+    // The bell can see a later deposit while Relics is closed. Its cache cannot certify every page.
+    internal void ObserveCache(ulong owner, DateTime seen, IEnumerable<uint> bases)
+    {
+        if (seen <= checkedAt.GetValueOrDefault(owner, session)) return;
+        if (!deposits.TryGetValue(owner, out var stored)) deposits[owner] = stored = [];
+        stored.UnionWith(bases);
+    }
+
+    internal void ReadRetainer(ulong owner, DateTime now)
+    {
+        checkedAt[owner] = now;
+        deposits.Remove(owner);
+    }
+
+    internal bool Complete(int bags, IReadOnlyList<ulong>? retainers, int perRetainer) =>
+        retainers != null && Seen(0, bags) && retainers.All(id => id != 0 && Seen(id, perRetainer));
+
+    private bool Seen(ulong id, int count) => Enumerable.Range(0, count).All(page => pages.ContainsKey((id, page)));
+}
+
 internal readonly record struct RelicGearset(int Index, uint Job, uint Tool);
 
 internal sealed record RelicSlot(uint Item, int Count, RelicPlace Place, int Container, int Slot,

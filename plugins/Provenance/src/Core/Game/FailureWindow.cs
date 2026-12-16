@@ -22,9 +22,10 @@ internal sealed unsafe class FailureWindow(string name)
         return true;
     }
 
-    private static ulong CurrentActor()
+    internal static ulong CurrentActor(bool requireEvents = false)
     {
         var events = EventFramework.Instance();
+        if (events == null && requireEvents) return 0;
         var scene = events == null ? 0 : events->SceneGameObjectId.Id;
         return scene is 0 or 0xE0000000 ? Services.Targets.Target?.GameObjectId ?? 0 : scene;
     }

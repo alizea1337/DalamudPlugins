@@ -17,9 +17,10 @@ internal sealed class ExchangeReceipt(int owned, bool buying, DateTime sent, lon
         return now >= deadline ? ExchangeState.TimedOut : ExchangeState.Waiting;
     }
 
-    public bool TryConfirm(DateTime now, bool sceneBusy, bool buttonReady)
+    public bool TryConfirm(DateTime now, bool sceneBusy, bool buttonReady, Func<bool>? click = null)
     {
         if (!buying || ConfirmationAttempted || now >= deadline || sceneBusy || !buttonReady) return false;
+        if (click != null && !click()) return false;
         ConfirmationAttempted = true;
         return true;
     }

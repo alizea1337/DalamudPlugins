@@ -18,6 +18,7 @@ public sealed class RelicJourney
     internal uint NextJob => Jobs.FirstOrDefault(job => !Reasons.ContainsKey(job));
     internal int Count => Done.Values.Sum(stages => stages.Count);
     internal bool AtLimit(int limit) => Count >= Math.Max(1, limit);
+    internal static bool CanSkipClass(int limit) => limit > 1;
     internal bool Covers(RelicApproval requested) => Approved.Any(a => a.Covers(requested));
 
     internal void Record(uint job, RelicStage stage, Dictionary<uint, int> earned)
@@ -32,6 +33,8 @@ public sealed class RelicJourney
     internal uint SelectNext(RelicSnapshot snapshot, int limit, Func<RelicStatus, string> explain,
         Func<RelicStatus, string?>? blocker = null)
     {
+        // The player can lower the cap while a stopped class is saved between stages.
+        if (!CanSkipClass(limit) && Reasons.Count != 0) return 0;
         while (NextJob is > 0 and var job)
         {
             var status = snapshot.Classes[job];
@@ -40,6 +43,7 @@ public sealed class RelicJourney
             else if (!status.CanStart) FinishClass(explain(status));
             else if (blocker?.Invoke(status) is { } why) FinishClass(why);
             else return job;
+            if (!CanSkipClass(limit)) break;
         }
         return 0;
     }
@@ -87,6 +91,7 @@ public sealed record RelicOrder(uint Item, int Count, uint Price)
 public sealed record RelicApproval(uint Job, int Number, uint Quest, uint Previous, uint Tool, uint Coffer, bool Gearset)
 {
     public RelicPurchase? Purchase { get; init; }
+    public bool StorageConfirmed { get; init; }
     public List<RelicOrder> Purchases { get; init; } = [];
 
     internal static RelicApproval From(uint job, RelicStatus status)
@@ -110,11 +115,19 @@ public sealed record RelicApproval(uint Job, int Number, uint Quest, uint Previo
 }
 
 /// <summary>Forecast only. No projected slot, quest or balance can authorise a press.</summary>
-internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages)
+internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, bool CheckStorage = false)
 {
-    internal RelicJourney Start() => new() { Jobs = Jobs, Approved = Stages };
+    internal RelicJourney Start(bool storageConfirmed = false) => new()
+    {
+        Jobs = Jobs,
+        Approved = Stages.Select(s => s with
+        {
+            StorageConfirmed = s.Purchase != null && CheckStorage && storageConfirmed,
+            Purchases = [.. s.Purchases],
+        }).ToList(),
+    };
 
-    internal bool Matches(RelicRoute shown) => Jobs.SequenceEqual(shown.Jobs) && Stages.Count == shown.Stages.Count
+    internal bool Matches(RelicRoute shown) => CheckStorage == shown.CheckStorage && Jobs.SequenceEqual(shown.Jobs) && Stages.Count == shown.Stages.Count
         && Stages.Zip(shown.Stages).All(pair => pair.First.Covers(pair.Second) && pair.Second.Covers(pair.First));
 
     internal string Consent(Func<uint, string> jobName, Func<uint, string> itemName, string vendor, Func<uint, string> currency)
@@ -196,6 +209,6 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages)
                 };
             }
         }
-        return route;
+        return route with { CheckStorage = reading.StorageUnknown && route.Stages.Any(s => s.Purchase != null) };
     }
 }

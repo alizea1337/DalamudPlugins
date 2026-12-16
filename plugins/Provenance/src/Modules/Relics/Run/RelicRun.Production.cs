@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Inventory;
@@ -15,6 +16,27 @@ internal sealed partial class RelicRun
 {
     private RelicProduction? production;
     private long? settleBy;
+
+    // A restart never repeats a purchase. Only a matching No, explicit cancellation or the goods can settle it.
+    public void CheckVendor(RelicVendorAction action = RelicVendorAction.Check)
+    {
+        if (Active || Character == 0 || Who != Character || State is not { PendingVendor: { } order } state
+            || core.Activities.AnyActive || QuestSteps.Loading || Scene.Busy || !Stock.BagsReady()) return;
+        var held = GameState.BagCount(order.Item);
+        var limited = RelicRunState.VendorProblem(state.GilSpent, Settings.MaxGilPerRun, core.Config.Security.MaxGilPerRun);
+        var closed = !GameState.Occupied && RelicWindows.Unexpected() == null;
+        var received = closed && (long)held - order.Before == order.Count;
+        var declined = action == RelicVendorAction.Cancelled
+            ? closed && order.CanRefund(held, GameState.BagCount(1))
+            : (action == RelicVendorAction.Decline || limited != null) && RelicWindows.Unexpected("Shop", "SelectYesno") == null
+                && RelicProduction.DeclinePending(order);
+        if ((received || declined) && state.SettleVendor(refunded: declined))
+        {
+            Status = state.Stopped = declined ? L("Purchase cancelled.") : L("Purchase confirmed.");
+            core.Config.Save();
+        }
+        else Status = limited ?? state.ForgetBlocker;
+    }
 
     private RelicStatus CheckProduction(RelicStatus status, long spent) => CheckProduction(status, spent, null);
 
@@ -52,6 +74,7 @@ internal sealed partial class RelicRun
     private void TickProduction(long now)
     {
         var pass = production!;
+        if (pass.BuyTimedOut(now)) { Stop(L("The shop was busy for too long. Try again."), now: true); return; }
         if (guard.Expired(now))
         {
             Stop(L($"Making the items for this stage took too long ({Status})."), now: true);
@@ -126,10 +149,10 @@ internal sealed partial class RelicRun
         }
         if (pass.StopReason != null || pass.NeedsReview || pass.Failure != null)
         {
-            if (pass.LimitReached && !pass.NeedsReview && Settings.StagesPerRun > 1)
+            if (pass.LimitReached && !pass.NeedsReview && Settings.StagesPerRun > 1 && pass.StopReason is { } reason)
             {
                 EndProduction();
-                EndClass(pass.StopReason!);
+                EndClass(reason);
                 return;
             }
             Stop(pass.StopReason ?? pass.Failure);

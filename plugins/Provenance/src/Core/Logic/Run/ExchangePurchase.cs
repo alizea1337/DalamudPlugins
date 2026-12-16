@@ -3,7 +3,20 @@ using System;
 namespace Provenance.Core.Logic.Run;
 
 internal enum ExchangeShop { Inclusion, Item, Currency }
-internal readonly record struct ExchangeRow(ExchangeShop Shop, ushort Parent, int Index, uint Item, uint Units, uint Currency, uint Price);
+internal readonly record struct ExchangeRow(ExchangeShop Shop, ushort Parent, int Index, uint Item, uint Units, uint Currency, uint Price)
+{
+    // Validate before reserving a receipt, but persist it before the callback can spend anything.
+    internal bool PrepareDirect(ushort parent, int quantity, bool busy, Func<bool>? record) =>
+        !busy && parent != 0 && parent == Parent && Shop != ExchangeShop.Inclusion && Index >= 0
+        && quantity is >= 1 and <= 99 && (record == null || record());
+
+    internal static bool IndexReady(Span<bool> seen, int index, uint visible, uint underlying)
+    {
+        if ((uint)index >= seen.Length || seen[index] || visible == 0 || visible != underlying) return false;
+        seen[index] = true;
+        return true;
+    }
+}
 
 /// <summary>One submitted exchange. Match its current parent, row and modal before using its single confirmation.</summary>
 internal sealed class ExchangePurchase(ExchangeRow row, int quantity, int owned, DateTime now)

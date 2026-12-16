@@ -10,7 +10,7 @@ internal enum RelicPhase
     BaseShop, BaseReceipt, LeaveBaseShop, RestoreSet,
 }
 
-internal enum RelicStep { Contact, Talk, Menu, ClassChoice, Request, Confirm, Result, ItemArrival }
+internal enum RelicStep { Contact, Talk, Menu, ClassChoice, Request, Confirm, Result, ItemArrival, BaseList }
 
 internal enum ToolAction { Work, Equip, Wait, Stop }
 
@@ -65,9 +65,9 @@ internal sealed class RelicGuard
     // A window can stay visible for many frames. Moving between windows never restores press budgets.
     public void Step(RelicStep current, long now)
     {
-        if (step == null || step == current || ResultComplete || Expired(now)) return;
+        if (step == null || step == current || step == RelicStep.BaseList || ResultComplete || Expired(now)) return;
         step = current;
-        var duration = current switch { RelicStep.Talk => 30000, RelicStep.ItemArrival => 20000, _ => 10000 };
+        var duration = current switch { RelicStep.Talk => 30000, RelicStep.ItemArrival => 20000, RelicStep.BaseList => 5000, _ => 10000 };
         deadline = System.Math.Min(now + duration, visitDeadline);
     }
 
@@ -80,8 +80,10 @@ internal sealed class RelicGuard
         Pressed("complete", now);
     }
 
-    public string? Timeout(long now, bool choosing) => !Expired(now) ? null : choosing
-        ? L("No choice was made in time.") : L("The game didn’t confirm the last step. Check your journal and bags.");
+    public string? Timeout(long now, bool choosing) => !Expired(now) ? null
+        : choosing ? L("No choice was made in time.")
+        : step == RelicStep.BaseList ? L("The shop list didn’t load. Close the shop and try again.")
+        : L("The game didn’t confirm the last step. Check your journal and bags.");
 
     public static RelicPhase AfterChoice(bool shopOpen) => shopOpen ? RelicPhase.Shop : RelicPhase.Check;
 

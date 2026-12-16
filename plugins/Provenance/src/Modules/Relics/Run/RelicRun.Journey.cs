@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Modules.Relics.Data;
 using Provenance.Modules.Relics.Game;
@@ -14,12 +15,13 @@ internal sealed partial class RelicRun
 {
     private RelicSettings Settings => core.Config.Relics;
     private RelicJourney Journey => run.Journey!;
+    private RelicStorage storage = new();
 
     private RelicSnapshot? Read(RelicCatalogue data, IReadOnlyList<uint> jobs, out RelicStock stock,
         RelicRunState? saved, bool preview = false) =>
-        RelicReader.Read(data, jobs, core.Reservations.Current, out stock, saved, CanProduce,
+        RelicReader.Read(data, jobs, core.Reservations.Current, storage, out stock, saved, CanProduce,
             preview ? CheckProduction : null, Settings.AllowExchange ? Settings.MaxScripsPerRun : 0,
-            Settings.CompletedStages.GetValueOrDefault(Character));
+            Settings.CompletedStages.GetValueOrDefault(Character), RetainerCache.For(core.Config, Character));
 
     // Build the longer forecast only on request, never every frame while the page is open.
     private RelicRoute? Forecast(uint job, RelicCatalogue data, out RelicSnapshot? snapshot, out RelicStock stock)
@@ -27,7 +29,7 @@ internal sealed partial class RelicRun
         snapshot = Progress(data, out stock);
         if (snapshot?.Reading is not { InventoryLoaded: true } reading || snapshot.FirstReady != job || job == 0) return null;
         var classes = snapshot.Classes;
-        var lines = data.CurrentLines(classes.Keys, Settings.MaxScripsPerRun > 0).ToList();
+        var lines = data.CurrentLines(classes.Keys).ToList();
         // Keep the existing round-robin Start when the player still wants one stage.
         if (Settings.StagesPerRun == 1) lines = lines.OrderByDescending(line => line.ClassJob == job).ToList();
         var route = RelicRoute.Plan(lines, data.Coffer, reading, stock, Settings.StagesPerRun, CanProduce,
@@ -55,14 +57,6 @@ internal sealed partial class RelicRun
             ?? L("Check the missing items and quests above.");
     }
 
-    private void RecordStage(RelicRunState state, RelicStage earned)
-    {
-        if (!Settings.CompletedStages.TryGetValue(Character, out var completed))
-            Settings.CompletedStages[Character] = completed = new();
-        state.Journey!.Record(state.Job, earned, completed);
-        Settings.LastFinished[Character] = state.Job;
-    }
-
     private void Done(bool manualUpdate = false)
     {
         if (manualUpdate)
@@ -71,10 +65,21 @@ internal sealed partial class RelicRun
             run.ManualGearsetUpdate = true;
             if (run.Pending?.Decision == RelicDecision.UpdateGearset) run.Pending = null;
         }
-        if (run.Gearset >= 0 && GameState.CurrentGearset != run.Gearset)
+        if (run.Gearset >= 0 && run.NeedsRestore(GameState.CurrentGearset, RelicWindows.GearsetTool(run.Gearset, run.Job)))
         {
             Enter(Phase.RestoreSet, L("Restoring the chosen gearset…"), RelicGuard.GearsetWait);
             core.Config.Save();
+            return;
+        }
+        if (!Settings.CompletedStages.TryGetValue(Character, out var completed))
+            Settings.CompletedStages[Character] = completed = new();
+        Journey.Record(run.Job, stage, completed);
+        Settings.LastFinished[Character] = run.Job;
+        if (!RelicJourney.CanSkipClass(Settings.StagesPerRun))
+        {
+            CompleteRun(Journey.Notes.TryGetValue(run.Job, out var note)
+                ? L($"Stage {stage.Number} complete.") + " " + note
+                : L($"Stage {stage.Number} complete. Your new tool is equipped."));
             return;
         }
         BetweenStages();
@@ -90,7 +95,8 @@ internal sealed partial class RelicRun
     private void EndClass(string reason)
     {
         // A pending operation, unknown window or unverified hand-in is a run stop, never a class switch.
-        if (run.Pending != null || GameState.Occupied || Scene.Busy || RelicWindows.Unexpected() != null)
+        if (!RelicJourney.CanSkipClass(Settings.StagesPerRun) || run.Pending != null || run.PendingVendor != null
+            || GameState.Occupied || Scene.Busy || RelicWindows.Unexpected() != null)
         {
             Stop(reason);
             return;
@@ -101,6 +107,7 @@ internal sealed partial class RelicRun
 
     private void BetweenStages()
     {
+        purchaseReview = null;
         run.BetweenStages = true;
         run.Items.Clear();
         core.Reservations.Release(Name);
@@ -140,9 +147,9 @@ internal sealed partial class RelicRun
         Begin(catalogue, status.Next!.Stage, next, false);
     }
 
-    private void CompleteRun()
+    private void CompleteRun(string? result = null)
     {
-        var summary = Journey.Summary(JobNames.Of) + "\n" + L($"Spent this run: {run.GilSpent:N0} gil and {run.ScripSpent:N0} Purple Scrips.");
+        var summary = result ?? Journey.Summary(JobNames.Of) + "\n" + L($"Spent this run: {run.GilSpent:N0} gil and {run.ScripSpent:N0} Purple Scrips.");
         Active = false;
         OtherPlugins.HoldForHandIn(false);
         Forget();

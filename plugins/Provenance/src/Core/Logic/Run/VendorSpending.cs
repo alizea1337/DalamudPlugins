@@ -1,6 +1,41 @@
 using System;
+using System.Collections.Generic;
+using Provenance.Core.Logic.Text;
 
 namespace Provenance.Core.Logic.Run;
+
+internal sealed class VendorBuyWait
+{
+    private long? deadline;
+    internal bool Expired(long now) => now >= deadline;
+
+    internal bool Busy(long now, bool busy)
+    {
+        if (busy) deadline ??= now + 5000;
+        return busy;
+    }
+    internal void Sent() => deadline = null;
+}
+
+// Keep the values for Addon 3406, never the rendered question or a pointer to its shop.
+public sealed record VendorPurchase(uint Item, int Count, uint Price, int Before, ulong Actor, ushort Shop, int GilBefore = 0)
+{
+    public bool ConfirmationAttempted { get; set; }
+    public ushort Dialog { get; set; }
+    internal long Cost => (long)Count * Price;
+
+    internal QuestionShape? Bind(Func<uint, int, uint, QuestionShape?> render) =>
+        Item != 0 && Count is > 0 and <= 99 && Cost is > 0 and <= uint.MaxValue ? render(Item, Count, Price) : null;
+
+    internal bool CanDecline(ulong actor, ushort shop, int held, ushort dialog) => !ConfirmationAttempted
+        && Actor != 0 && Actor == actor && Shop != 0 && Shop == shop && Before == held
+        && dialog != 0 && (Dialog == 0 || Dialog == dialog);
+
+    internal bool CanRefund(int held, int gil) => !ConfirmationAttempted && Before == held && GilBefore > 0 && GilBefore == gil;
+
+    internal static string Describe(string? prompt, IReadOnlyList<QuestionShape> known) =>
+        prompt != null && QuestionShape.AnyFits(prompt, known) ? prompt : $"other ({prompt?.Length ?? 0} chars)";
+}
 
 /// <summary>Gil committed at a vendor's displayed price, including a purchase awaiting the game's receipt.</summary>
 internal sealed class VendorSpending
@@ -44,6 +79,18 @@ internal sealed class VendorSpending
 
     public bool TryConfirm(DateTime now, bool sceneBusy, object? shopper = null)
         => ReferenceEquals(buyer, shopper) && receipt?.TryConfirm(now, sceneBusy, true) == true;
+
+    // Keep an ambiguous send marked across a restart. Only a definite no-click frees both latches.
+    internal bool ConfirmBound(DateTime now, object shopper, VendorPurchase order, Action save, Func<bool> click) =>
+        !order.ConfirmationAttempted && PendingFor(shopper) == order.Item && receipt?.TryConfirm(now, false, true, () =>
+        {
+            order.ConfirmationAttempted = true;
+            save();
+            if (click()) return true;
+            order.ConfirmationAttempted = false;
+            save();
+            return false;
+        }) == true;
 
     // A shop window can remain visible after Yes. A second button click cannot prove the first was cancelled.
     public bool CanDecline(object? shopper) => ReferenceEquals(buyer, shopper) && receipt is { ConfirmationAttempted: false };

@@ -14,12 +14,43 @@ namespace Provenance.Core.Game;
 internal static unsafe class ExchangeWindow
 {
     // Both direct SpecialShop windows use buy callback 0, with the matched underlying row index.
-    public static bool SubmitDirect(AtkUnitBase* shop, ExchangeRow row, int quantity)
+    public static bool SubmitDirect(AtkUnitBase* shop, ExchangeRow row, int quantity, Func<bool>? record = null)
     {
-        if (Scene.Busy || shop == null || shop->Id != row.Parent || row.Shop == ExchangeShop.Inclusion
-            || row.Index < 0 || quantity is < 1 or > 99) return false;
+        if (shop == null || !row.PrepareDirect(shop->Id, quantity, Scene.Busy, record)) return false;
         Callback.Fire(shop, true, 0, row.Index, quantity, 0);
         return true;
+    }
+
+    // A visible window can precede both the agent's list and the parallel price/index arrays.
+    public static bool DirectListLoaded(ExchangeShop kind, AtkUnitBase* shop, GameCatalog catalog, int expectedRow)
+    {
+        if (shop == null || shop->Id == 0 || shop->AtkValues == null) return false;
+        var agent = AgentShop.Instance();
+        if (agent == null || !agent->IsAgentActive() || agent->ItemReceive == null || agent->ItemReceiveCount is < 1 or > 200
+            || agent->AddonId != 0 && agent->AddonId != shop->Id) return false;
+        var rows = agent->ItemReceiveCount;
+        if (expectedRow < 0 || expectedRow >= rows) return false;
+        foreach (ref var item in agent->ItemReceiveSpan)
+            if (item.ItemId == 0 || item.ItemCount == 0) return false;
+        if (kind == ExchangeShop.Item)
+        {
+            if (agent->ItemCost == null || agent->ItemCostCount != rows * 3) return false;
+            for (var i = 0; i < rows; ++i)
+            {
+                ref var cost = ref agent->ItemCostSpan[i * 3];
+                if (cost.ItemId == 0 || cost.ItemCount == 0) return false;
+            }
+            return true;
+        }
+        if (kind != ExchangeShop.Currency || At(shop, 3) != rows || At(shop, 4) is not (> 0 and <= 122 and var count)
+            || shop->AtkValuesCount < 1310 + count || catalog.SoleItemWithIcon(At(shop, 87) ?? 0) == 0) return false;
+        Span<bool> seen = stackalloc bool[(int)rows];
+        seen.Clear();
+        for (var i = 0; i < count; ++i)
+            if (At(shop, 456 + i) is not > 0 || At(shop, 1310 + i) is not uint index || index >= rows
+                || !ExchangeRow.IndexReady(seen, (int)index, At(shop, 1066 + i) ?? 0, agent->ItemReceiveSpan[(int)index].ItemId))
+                return false;
+        return seen[expectedRow];
     }
 
     public static string Name(ExchangeShop shop) => shop switch

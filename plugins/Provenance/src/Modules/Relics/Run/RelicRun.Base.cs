@@ -37,11 +37,12 @@ internal sealed partial class RelicRun
 
     private unsafe void BuyBase(RelicStatus status)
     {
+        if (actor != 0 && RelicWindows.CurrentActor() == 0) return;
         if (!Contact()) return;
         if (Interact.IsOpen("Talk")) { Talk(); return; }
-        if (status.Plan?.Purchase == null || status.Plan.Purchase != run.BaseConsent
+        if (status.Plan?.Purchase is not { } price || price != run.BaseConsent
             || core.Plans.Catalog is not { } catalog || catalogue.BaseExchange(run.Job, run.BaseConsent, catalog) is not { ExactMenu: true } offer)
-        { RecheckPrice(); return; }
+        { Stop(L("Check the starting tool and its price at the exchange.")); return; }
 
         if (QuestSteps.Menu() is { } menu)
         {
@@ -53,6 +54,7 @@ internal sealed partial class RelicRun
             menu.Select(entry);
             baseMenuSelected = true;
             Fired("baseMenu");
+            guard.Step(RelicStep.BaseList, Environment.TickCount64);
             return;
         }
 
@@ -63,18 +65,18 @@ internal sealed partial class RelicRun
         if (!baseMenuSelected || item && currency) { Refuse("ShopExchangeItem"); return; }
         var kind = item ? ExchangeShop.Item : ExchangeShop.Currency;
         var window = Interact.Ready(ExchangeWindow.Name(kind));
-        if (window == null) return;
-        if (ExchangeWindow.Find(kind, window, offer, catalog) is not { Units: 1 } row)
-        { RecheckPrice(); return; }
-        if (!Allow("baseOrder")) return;
-        var ticket = new ExchangePurchase(row, 1, 0, DateTime.UtcNow);
+        var loaded = ExchangeWindow.DirectListLoaded(kind, window, catalog, price.Row);
+        var live = loaded ? ExchangeWindow.Find(kind, window, offer, catalog) : null;
+        if (price.CheckRow(loaded, live) == BaseRow.Changed) { RecheckPrice(); return; }
+        if (live is not { } row || !guard.CanPress("baseOrder", Environment.TickCount64)) return;
         if (!run.BuyBase(status, GameState.CurrentJob, Settings.MaxScripsPerRun, core.Config.Save, () =>
         {
             var parent = Interact.Ready(ExchangeWindow.Name(kind));
             return Who == Character && Settings.AllowExchange && RelicWindows.WithActor(actor)
+                && !guard.Expired(Environment.TickCount64) && ExchangeWindow.DirectListLoaded(kind, parent, catalog, price.Row)
                 && ExchangeWindow.Find(kind, parent, offer, catalog) == row && ExchangeWindow.SubmitDirect(parent, row, 1);
-        })) { RecheckPrice(); return; }
-        baseTicket = ticket;
+        })) return;
+        baseTicket = new ExchangePurchase(row, 1, 0, DateTime.UtcNow);
         Fired("baseOrder");
         Enter(Phase.BaseReceipt, L("Checking the starting tool and Purple Scrip balance…"), 12000);
     }
@@ -107,7 +109,7 @@ internal sealed partial class RelicRun
         if (!Interact.IsOpen(name)) { ticket.DialogClosed(); return; }
         if (order.Button == "confirm") return;
         var dialog = Interact.Ready(name);
-        if (dialog == null || balance == null) return;
+        if (dialog == null || balance == null || RelicWindows.CurrentActor() == 0) return;
         var status = CheckProduction(snapshot.Classes[run.Job], run.GilSpent);
         if (count != 0 || !RelicWindows.WithActor(actor) || !run.CanConfirmBase(status, GameState.CurrentJob, Settings.MaxScripsPerRun)
             || core.Plans.Catalog is not { } catalog || catalogue.BaseExchange(run.Job, run.BaseConsent, catalog) is not { } offer)
@@ -119,7 +121,7 @@ internal sealed partial class RelicRun
         }
         var button = currency ? new AddonMaster.ShopExchangeCurrencyDialog(dialog).ExchangeButton
             : new AddonMaster.ShopExchangeItemDialog(dialog).ExchangeButton;
-        if (!ticket.TryConfirm(DateTime.UtcNow, Scene.Busy, Interact.ButtonReady(button))) return;
+        if (Scene.Busy || !Interact.ButtonReady(button)) return;
         if (!run.Press(order, "confirm", core.Config.Save, () =>
         {
             var current = Interact.Ready(name);
@@ -127,10 +129,10 @@ internal sealed partial class RelicRun
                 || ExchangeWindow.Mismatch(ticket, current, currency, offer, catalog) != null) return false;
             var exchange = currency ? new AddonMaster.ShopExchangeCurrencyDialog(current).ExchangeButton
                 : new AddonMaster.ShopExchangeItemDialog(current).ExchangeButton;
-            if (!Interact.ButtonReady(exchange) || Scene.Busy) return false;
+            if (!ticket.TryConfirm(DateTime.UtcNow, Scene.Busy, Interact.ButtonReady(exchange))) return false;
             exchange->ClickAddonButton(current);
             return true;
-        })) { Refuse(name); return; }
+        })) return;
         Fired("baseConfirm");
     }
 
