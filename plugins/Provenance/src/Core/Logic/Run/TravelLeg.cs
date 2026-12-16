@@ -74,6 +74,10 @@ internal sealed class TravelLeg(ulong? request = null)
 
     public bool FollowsMarker(ulong? active) => Owns(active) && floor == RouteFloor.Nearby;
 
+    /// <summary>A separate landing or a walk to open sky says nothing about reachability of the destination.</summary>
+    public NavFailure? DestinationRefusal(NavFailure failure, bool exactLanding)
+        => followedGoal.HasValue && !exactLanding ? failure : null;
+
     /// <summary>Keep the original height hint apart from any walkable floor the planner later finds.</summary>
     public Vector3 MarkerHint(ulong? active, Vector3 guess)
         => FollowsMarker(active) && followedGoal is { } sent ? guess with { Y = sent.Y } : guess;

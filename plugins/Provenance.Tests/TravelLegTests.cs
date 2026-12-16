@@ -22,6 +22,21 @@ public class TravelLegTests
     }
 
     [Fact]
+    public void FailingToWalkOutOfCoverOrReachASavedLandingDoesNotRuleOutTheTarget()
+    {
+        var leg = new TravelLeg();
+        var failure = new NavFailure("No way there", MapAnswer: true);
+        leg.Issued(1, Vector3.One, RouteFloor.Exact);
+        Assert.Same(failure, leg.DestinationRefusal(failure, exactLanding: false));
+        leg.Issued(2, null, RouteFloor.Exact);
+        Assert.Null(leg.DestinationRefusal(failure, exactLanding: false));
+        leg.Issued(3, Vector3.Zero, RouteFloor.Exact);
+        Assert.Null(leg.DestinationRefusal(failure, exactLanding: true));
+        leg.Issued(4, Vector3.One, RouteFloor.Exact);
+        Assert.Same(failure, leg.DestinationRefusal(failure, exactLanding: false));
+    }
+
+    [Fact]
     public void AlternateLaunchWalkAllowsSixSecondsButEndsAsSoonAsNavigationStops()
     {
         var start = DateTime.UnixEpoch;

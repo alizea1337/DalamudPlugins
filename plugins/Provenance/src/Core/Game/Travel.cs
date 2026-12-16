@@ -234,7 +234,7 @@ internal sealed unsafe partial class Travel
     public State Current { get; private set; } = State.Idle;
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
-    /// <summary>The navigation refusal that ended this trip. A timeout before the first walk has none.</summary>
+    /// <summary>The navigation refusal for the destination itself, excluding intermediate walks.</summary>
     internal NavFailure? RouteRefusal { get; private set; }
 
     /// <summary>The trip failed because the player stopped it (moved the character or stopped the walk themselves).</summary>
@@ -1112,7 +1112,7 @@ internal sealed unsafe partial class Travel
                         goto case NavEndStep.GiveUp;
                     case NavEndStep.GiveUp:
                         Note($"{what}: {Navigator.Name}: {ended.Text} (giving up without unsticking)");
-                        RouteRefusal = ended;
+                        RouteRefusal = walkLeg.DestinationRefusal(ended, exactLanding);
                         FailToReach(ended.Text);
                         return;
                 }

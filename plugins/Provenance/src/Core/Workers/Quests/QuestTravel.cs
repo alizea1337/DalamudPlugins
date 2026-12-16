@@ -45,7 +45,7 @@ internal sealed class QuestTravel
     /// <summary>The target's height is known (a Level row, a spawn point, an object): the trip goes for that height.</summary>
     private bool heightKnown;
     private Func<Vector3?>? exact;
-    private StepKind? stepKind;
+    private StepPlan? step;
     private uint giver;
     private Vector3? giverLanding;
     private Vector3 giverAt;
@@ -98,8 +98,9 @@ internal sealed class QuestTravel
     /// it's only a guess (a gathering area from the map), and the player's own height is gone by as before.
     /// </param>
     /// <param name="giver">A daily giver to reach on the ground, via their saved or known landing spot.</param>
+    /// <param name="step">The step's arrival rule, including any exact search site.</param>
     public void GoTo(string description, uint territoryId, Vector3 at, float withinYalms, Func<Vector3?>? exactPosition,
-        bool knownHeight = true, uint giver = 0, StepKind? stepKind = null)
+        bool knownHeight = true, uint giver = 0, StepPlan? step = null)
     {
         what = description;
         territory = territoryId;
@@ -107,7 +108,7 @@ internal sealed class QuestTravel
         within = withinYalms;
         heightKnown = knownHeight;
         exact = exactPosition;
-        this.stepKind = stepKind;
+        this.step = step;
         this.giver = giver;
         giverLanding = null;
         nextGiverCheck = default;
@@ -238,11 +239,13 @@ internal sealed class QuestTravel
         var level = KeepMount || (seen != null ? Math.Abs(me.Value.Y - spot.Y) <= 3f
             : afterTrip || !heightKnown || Math.Abs(me.Value.Y - Travel.FloorNear(spot).Y) <= Math.Max(Travel.SpotRise, reach));
         var inAirBeside = !afterTrip && seen != null && !KeepMount && Services.Condition[ConditionFlag.InFlight] && !Landing.RightAboveIt(me.Value, spot);
-        var nearSpot = level && !inAirBeside && StepPlan.WithinTravelRange(me.Value, spot, reach, stepKind, exact != null);
+        var nearSpot = !inAirBeside && (step is { ExactSite: true } site
+            ? site.AtSite(me.Value)
+            : level && StepPlan.WithinTravelRange(me.Value, spot, reach, step?.Kind, exact != null));
         GiverAction? action = VisitingGiver ? ActionAtGiver(actor, giverLanding.HasValue) : null;
         // Travel may project a journal marker horizontally onto the walkable floor. Its arrival there finishes
         // the search leg. A live target, exact trigger or separate giver landing still needs its own reach check.
-        if (here == territory && GiverApproach.Reached(nearSpot, giverLanding.HasValue, action, afterTrip && exact == null ? stepKind : null))
+        if (here == territory && GiverApproach.Reached(nearSpot, giverLanding.HasValue, action, afterTrip && exact == null ? step?.Kind : null))
         {
             if (action == GiverAction.Dismount)
             {
@@ -287,7 +290,8 @@ internal sealed class QuestTravel
             Func<Vector3?>? live = giverLanding is { } floor ? () => floor
                 : VisitingGiver ? () => GiverNpc(territory, giver)?.Position ?? exact?.Invoke() : exact;
             travel.GoTo(what, territory, new Vector2(spot.X, spot.Z), triedCloser ? Math.Min(reach, 1f) : reach,
-                live, heightKnown || seen != null ? spot.Y : null, useSavedLanding: !VisitingGiver, exactLanding: giverLanding.HasValue);
+                live, heightKnown || seen != null ? spot.Y : null, useSavedLanding: !VisitingGiver && step?.ExactSite != true,
+                exactLanding: giverLanding.HasValue);
             Current = State.Travelling;
             return;
         }

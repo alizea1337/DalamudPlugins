@@ -66,6 +66,21 @@ public class SahaginSearchTests
     }
 
     [Fact]
+    public void ResumingInCombatOnAGathererDoesNotFollowASubmergedMarker()
+    {
+        foreach (var q in new[] { Salvation(), Shadow() })
+        {
+            var s = new StepSnapshot
+            {
+                Quest = q.Quest, Accepted = true, Sequence = 1, AcceptJob = 31, Job = 16, Fighter = false,
+                Territory = Zone, Player = Aleport, ScriptRead = false, InCombat = true,
+                Markers = Journal(q, Aleport).Markers,
+            };
+            Assert.Equal(StepKind.Wait, StepRules.Decide(q, s, new StepMemory(), DateTime.UnixEpoch).Kind);
+        }
+    }
+
+    [Fact]
     public void OnlyAnUnfinishedMarkedSentryCanTakeOverFromTheSearch()
     {
         var q = Salvation();
@@ -139,6 +154,22 @@ public class SahaginSearchTests
         Assert.True(next.OnFoot);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyTheSearchSitesRequireTheFullApproachAtTheCorrectHeight(bool island)
+    {
+        var q = island ? Shadow() : Salvation();
+        var centre = island ? Ranges[0].Position : Sentries[0].Position;
+        var plan = StepRules.Decide(q, Journal(q, centre), new StepMemory(), DateTime.UnixEpoch);
+        Assert.True(plan.ExactSite);
+        Assert.True(plan.AtSite(centre + new Vector3(plan.Within, 3f, 0)));
+        Assert.True(plan.AtSite(centre - new Vector3(0, 3f, plan.Within)));
+        Assert.False(plan.AtSite(centre + new Vector3(0, 3.1f, 0)));
+        Assert.False(plan.AtSite(centre - new Vector3(0, 3.1f, 0)));
+        Assert.False(plan.AtSite(centre + new Vector3(plan.Within + .25f, 0, 0)));
+    }
+
     [Fact]
     public void TheFerryComesFirstOnlyOnTheMainland()
     {
@@ -146,6 +177,7 @@ public class SahaginSearchTests
         var m = new StepMemory();
         var plan = StepRules.Decide(q, Journal(q, Aleport, 0x20), m, DateTime.UnixEpoch);
         Assert.Equal(Ferry.Level, plan.Level);
+        Assert.False(plan.ExactSite);
         Assert.False(plan.OnFoot);
         var boat = new StepObject(1, Ferry.Object, StepObjectKind.Npc, "Pahh", Ferry.Position, 71026, true, true);
         var here = StepRules.Decide(q, Journal(q, Ferry.Position, 0x20, boat), m, DateTime.UnixEpoch);
@@ -201,16 +233,16 @@ public class SahaginSearchTests
         var ferry = StepRules.Decide(q, Journal(q, Aleport), m, DateTime.UnixEpoch);
         var blocked = new NavFailure("No way there", MapAnswer: true);
         var search = q.Sahagin!;
-        Assert.False(search.TryAnotherSite(first, s, m, blocked with { ByPlayer = true }));
-        Assert.False(search.TryAnotherSite(first, s, m, blocked with { Retryable = true }));
-        Assert.False(search.TryAnotherSite(first, s, m, null));
-        Assert.False(search.TryAnotherSite(ferry, s, m, blocked));
+        Assert.False(search.TryAnotherSite(q, first, s, m, blocked with { ByPlayer = true }));
+        Assert.False(search.TryAnotherSite(q, first, s, m, blocked with { Retryable = true }));
+        Assert.False(search.TryAnotherSite(q, first, s, m, null));
+        Assert.False(search.TryAnotherSite(q, ferry, s, m, blocked));
         Assert.Empty(m.Looked);
-        Assert.True(search.TryAnotherSite(first, s, m, blocked));
-        Assert.False(search.TryAnotherSite(first, s, m, blocked));
+        Assert.True(search.TryAnotherSite(q, first, s, m, blocked));
+        Assert.False(search.TryAnotherSite(q, first, s, m, blocked));
         var last = StepRules.Decide(q, s, m, DateTime.UnixEpoch);
         Assert.Equal(Ranges[1].Level, last.Level);
-        Assert.False(search.TryAnotherSite(last, s, m, blocked));
+        Assert.False(search.TryAnotherSite(q, last, s, m, blocked));
     }
 
     [Fact]
@@ -238,12 +270,29 @@ public class SahaginSearchTests
         var talk = StepRules.Decide(q, s, m, DateTime.UnixEpoch);
         Assert.Same(a, talk.Target);
         Assert.True(q.Sahagin!.LocalSearch(talk, s));
-        Assert.True(q.Sahagin.TryAnotherSite(talk, s, m, new NavFailure("No way there", MapAnswer: true)));
+        Assert.True(q.Sahagin.TryAnotherSite(q, talk, s, m, new NavFailure("No way there", MapAnswer: true)));
         Assert.Contains(a.Key, m.Tried);
         Assert.Contains(Sentries[0].Level, m.Looked);
         Assert.Same(b, StepRules.Decide(q, s, m, DateTime.UnixEpoch).Target);
         var look = StepRules.Decide(q, Journal(q, a.Position), m, DateTime.UnixEpoch);
         Assert.NotEqual(Sentries[0].Level, look.Level);
+    }
+
+    [Fact]
+    public void ANewlyVisibleSentryIsAnotherOptionEvenWhenEveryOtherSiteHasBeenChecked()
+    {
+        var q = Salvation();
+        var m = new StepMemory();
+        foreach (var site in Sentries[1..]) m.Looked.Add(site.Level);
+        var first = StepRules.Decide(q, Journal(q, Sentries[0].Position), m, DateTime.UnixEpoch);
+        var sentry = new StepObject(2, 1008817, StepObjectKind.Npc, "Sahagin sentry", Sentries[1].Position, 71026, true, true);
+        var refusal = new NavFailure("No way there", MapAnswer: true);
+        var s = Journal(q, Sentries[0].Position, 0, sentry);
+        m.Tried.Add(sentry.Key);
+        Assert.False(q.Sahagin!.TryAnotherSite(q, first, s, m, refusal));
+        m.Tried.Clear();
+        Assert.True(q.Sahagin.TryAnotherSite(q, first, s, m, refusal));
+        Assert.Same(sentry, StepRules.Decide(q, s, m, DateTime.UnixEpoch).Target);
     }
 
     [Fact]
@@ -254,9 +303,9 @@ public class SahaginSearchTests
         var m = new StepMemory();
         var first = StepRules.Decide(q, s, m, DateTime.UnixEpoch);
         var search = q.Sahagin!;
-        Assert.True(search.TryAnotherSite(first, s, m, new NavFailure("No way there", MapAnswer: true)));
+        Assert.True(search.TryAnotherSite(q, first, s, m, new NavFailure("No way there", MapAnswer: true)));
         var second = StepRules.Decide(q, s, m, DateTime.UnixEpoch);
-        Assert.False(search.TryAnotherSite(second, s, m, null));
+        Assert.False(search.TryAnotherSite(q, second, s, m, null));
         Assert.DoesNotContain(second.Level, m.Looked);
     }
 }

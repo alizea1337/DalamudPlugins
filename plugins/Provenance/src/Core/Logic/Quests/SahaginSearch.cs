@@ -53,8 +53,6 @@ internal sealed class SahaginSearch
         _ => null,
     };
 
-    internal bool IsSite(StepPlan plan) => plan.Kind == StepKind.Go && SiteFor(plan) != null;
-
     // The ferry and the island share a zone. Keep normal teleport recovery until the character
     // reaches the search area, especially when starting the mainland daily on the island.
     private bool InArea(StepSnapshot s)
@@ -63,11 +61,11 @@ internal sealed class SahaginSearch
     internal bool LocalSearch(StepPlan plan, StepSnapshot s)
         => s.Sequence == 1 && SiteFor(plan) != null && InArea(s);
 
-    internal bool TryAnotherSite(StepPlan failed, StepSnapshot s, StepMemory memory, NavFailure? failure)
+    internal bool TryAnotherSite(QuestScript q, StepPlan failed, StepSnapshot s, StepMemory memory, NavFailure? failure)
     {
         if (failure is not { ByPlayer: false, Retryable: false, MapAnswer: true } || s.Sequence != 1
             || SiteFor(failed) is not { } blocked || !InArea(s)
-            || !sites.Any(site => site != blocked && !s.SlotComplete(site.Slot) && !memory.Looked.Contains(site.Spot.Level)))
+            || FindSite(q, s, memory, blocked) == null)
             return false;
         var skipped = memory.Looked.Add(blocked.Spot.Level);
         return failed.Target is { } npc ? memory.Tried.Add(npc.Key) : skipped;
@@ -79,8 +77,7 @@ internal sealed class SahaginSearch
     internal StepPlan Next(QuestScript q, StepSnapshot s, StepMemory memory)
     {
         // The ferry stays marked even after the crossing.
-        var island = q.Quest == Shadow;
-        if (island && !InArea(s))
+        if (q.Quest == Shadow && !InArea(s))
         {
             var shore = q.TodosAt(1).SelectMany(t => t.Spots)
                 .FirstOrDefault(p => p.Object == ferry && ferry != 0 && p.Territory == WesternLaNoscea);
@@ -91,17 +88,24 @@ internal sealed class SahaginSearch
             return new(StepKind.Go, L("the marked spot")) { Territory = shore.Territory, Spot = shore.Position, Level = shore.Level, Within = 6 };
         }
 
-        var remaining = sites.Where(site => !s.SlotComplete(site.Slot)).ToList();
+        return FindSite(q, s, memory) ?? StepRules.NoEnemiesFound();
+    }
+
+    // A marked sentry can appear after a visit. A checked spot can still offer a talk.
+    private StepPlan? FindSite(QuestScript q, StepSnapshot s, StepMemory memory, Site? blocked = null)
+    {
+        var island = q.Quest == Shadow;
+        var remaining = sites.Where(site => site != blocked && !s.SlotComplete(site.Slot)).ToList();
         if (!island && StepRules.Pick(q, s, memory, o => o.Kind == StepObjectKind.Npc && remaining.Any(site => site.Npc == o.BaseId)) is { } npc)
             return StepRules.Talk(npc, L("the step's marked target")) with { Marked = true };
 
         var next = remaining.Where(site => !memory.Looked.Contains(site.Spot.Level))
             .MinBy(site => Vector3.DistanceSquared(s.Player, site.Spot.Position));
-        if (next == null) return StepRules.NoEnemiesFound();
+        if (next == null) return null;
         return new(StepKind.Go, L("where the quest's enemies appear"))
         {
             Territory = next.Spot.Territory, Spot = next.Spot.Position, Level = next.Spot.Level,
-            Within = island ? 2f : EnemyRules.SpawnWithin, OnFoot = island,
+            Within = island ? 2f : EnemyRules.SpawnWithin, OnFoot = island, ExactSite = true,
         };
     }
 }

@@ -73,6 +73,11 @@ public sealed record StepPlan(StepKind Kind, string What)
     public uint Territory { get; init; }
     /// <summary>How close to get before acting, in yalms.</summary>
     public float Within { get; init; } = 3f;
+    /// <summary>A search at the site's own position, without projecting a journal marker onto the floor.</summary>
+    internal bool ExactSite { get; init; }
+    internal bool AtSite(Vector3 player)
+        => Spot is { } centre && Math.Abs(player.Y - centre.Y) <= 3f
+            && InHorizontalRange(player, centre, Within);
     /// <summary>The job, emote, item or action to use.</summary>
     public uint Id { get; init; }
     /// <summary>The /say phrase or the emote's command.</summary>
@@ -549,7 +554,9 @@ public static class StepRules
         if (s.InCombat)
         {
             // Nothing of the run's to fight (the end of a fight, or someone else's): wait it out. The busy watch bounds it.
-            if (s.Fighter && !riding) return new StepPlan(StepKind.Wait, L("in combat"));
+            // These two searches have no usable journal marker while the script is unreadable.
+            if (s.Fighter && !riding || !s.ScriptRead && s.Sequence == 1 && q.Sahagin != null)
+                return new StepPlan(StepKind.Wait, L("in combat"));
             // A class that doesn't fight carries on: by the last calm look when the quest hasn't moved since (below),
             // else on to the next marked place, away from whatever attacks.
             if (!s.ScriptRead)

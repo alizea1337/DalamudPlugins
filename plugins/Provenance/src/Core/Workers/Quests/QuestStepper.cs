@@ -708,7 +708,6 @@ internal sealed unsafe class QuestStepper
         travel.KeepMount = ridingOwn;
         var target = p.Target;
         var enemy = p.Enemy;
-        var site = script!.Sahagin?.IsSite(p) == true;
         // For a step done at someone (talk, emote, item), the trip ends a little inside the reach: ending right on its
         // edge, a target that shifts a hair (a hovering moogle) is out of reach again, and the trip starts over. An
         // enemy moves more: a little further inside.
@@ -717,14 +716,14 @@ internal sealed unsafe class QuestStepper
             : p.Within;
         Func<Vector3?>? seen = target != null ? () => Live(target)?.Position
             : enemy != null ? () => QuestSteps.FindEnemy(enemy.Id)?.Position
-            : site || script.Workshop?.IsGolemRange(p) == true ? () => p.Spot
+            : p.ExactSite || script!.Workshop?.IsGolemRange(p) == true ? () => p.Spot
             : null;
         tripInCombat = snap.InCombat;
         rodeOnSince = default;
         // Another search site or enemy can be tried without going back to the aetheryte.
-        travel.FailFast = enemy != null || script.Sahagin?.LocalSearch(p, snap) == true;
+        travel.FailFast = enemy != null || script!.Sahagin?.LocalSearch(p, snap) == true;
         travel.GoTo(Describe(p), zone, to, within, seen, knownHeight: p.Target != null || p.Enemy != null || (p.Spot != null && p.Height),
-            giver: giver, stepKind: p.Kind);
+            giver: giver, step: p);
         Status = Capital(Describe(p));
         phase = Phase.Travel;
         nextLook = DateTime.UtcNow.AddSeconds(2);
@@ -842,7 +841,7 @@ internal sealed unsafe class QuestStepper
             }
             // The workshop has six possible golem sites. A ledge at one should not end the search.
             if (Navigator.Failure?.ByPlayer != true && NextGolemRange(p, snap, travel.Failure)) return;
-            if (script?.Sahagin?.TryAnotherSite(p, snap, memory, travel.RouteRefusal) == true)
+            if (script?.Sahagin?.TryAnotherSite(script, p, snap, memory, travel.RouteRefusal) == true)
             {
                 Note($"couldn't reach Sahagin search target {p.Target?.BaseId ?? p.Level} ({travel.Failure}), trying another");
                 phase = Phase.Decide;
@@ -909,6 +908,12 @@ internal sealed unsafe class QuestStepper
         spawnWaited = false;
         if (p.Kind == StepKind.Go)
         {
+            // The character may have moved between travel's arrival check and this snapshot.
+            if (p.ExactSite && !p.AtSite(snap.Player))
+            {
+                phase = Phase.Decide;
+                return;
+            }
             if (script?.Workshop?.IsGolemRange(p) == true && !KoboldWorkshop.AtGolemRange(p, snap.Player))
             {
                 if (!NextGolemRange(p, snap, "outside the trigger after arrival"))
@@ -2032,7 +2037,7 @@ internal sealed unsafe class QuestStepper
         {
             StepKind.Talk => flat <= p.Within && Math.Abs(me.Y - a.Y) <= 3f,
             StepKind.Go when script?.Workshop?.IsGolemRange(p) == true => KoboldWorkshop.AtGolemRange(p, me),
-            StepKind.Go when script?.Sahagin?.IsSite(p) == true => flat <= p.Within && Math.Abs(me.Y - a.Y) <= 3f,
+            StepKind.Go when p.ExactSite => p.AtSite(me),
             // A spot whose height is known: at the foot of its cliff isn't there.
             StepKind.Go => flat <= p.Within && (!p.Height || onQuestMount || Math.Abs(me.Y - Travel.FloorNear(a).Y) <= Math.Max(Travel.SpotRise, p.Within)),
             StepKind.Say when p.Target == null => flat <= p.Within,
