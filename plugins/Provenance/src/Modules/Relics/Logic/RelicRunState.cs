@@ -15,6 +15,7 @@ public sealed class RelicRunState
     public int Gearset { get; set; } = -1;
     public uint GearsetTool { get; set; }
     public Dictionary<int, uint>? GearsetHands { get; set; }
+    public bool GearsetConsent { get; set; }
     public bool ManualGearsetUpdate { get; set; }
     public RelicPending? Pending { get; set; }
     public bool Delivered { get; set; }
@@ -46,6 +47,16 @@ public sealed class RelicRunState
         && GearsetHands.All(pair => pair.Value == Previous
             && stock.Gearsets.Any(set => set.Index == pair.Key && set.Job == Job && set.Tool == Previous));
 
+    internal bool CanAnswerDelivery(RelicPhase phase, RelicStage stage, RelicStock stock, uint spare, bool busy, bool gearset)
+    {
+        if (phase != RelicPhase.Deliver || busy || Delivered
+            || Pending is not { Decision: RelicDecision.Deliver, Before: 1, BeforeIncoming: 0 } delivery
+            || delivery.Outgoing != Previous || Previous != stage.Previous || delivery.Incoming != Tool || Tool != stage.Tool
+            || !Unchanged(stock) || !stock.CanDeliver(Job, stage, spare)) return false;
+        return !gearset || GearsetConsent && !ManualGearsetUpdate && !delivery.GearsetAnswered
+            && GearsetHands is { Count: > 0 } && stock.Unique(Previous) is { Registered: true };
+    }
+
     internal int NextGearset(RelicStock stock, int current = -1)
     {
         if (!Delivered || Pending != null || ManualGearsetUpdate || !stock.GearsetUpdatesAvailable
@@ -60,17 +71,24 @@ public sealed class RelicRunState
         return first;
     }
 
-    internal bool CanVerifyGearset(RelicStock stock) => Delivered && GearsetHands is { Count: > 0 }
-        && Pending is { Decision: RelicDecision.UpdateGearset } update
-        && (update.Gearset == -1 ? Updated(stock) : GearsetHands.GetValueOrDefault(update.Gearset) == Previous);
-
     // Advance the saved before-state only after a readback. A later manual change must not requeue this set.
-    internal void ConfirmGearset()
+    internal bool ConfirmGearset(Func<int, uint, uint> mainHand)
     {
-        if (Pending is not { Decision: RelicDecision.UpdateGearset } update || GearsetHands == null) return;
-        if (update.Gearset >= 0) GearsetHands[update.Gearset] = Tool;
-        else // A saved batch from before per-set receipts was verified in full.
+        if (!Delivered || GearsetHands is not { Count: > 0 } || Pending is not { Decision: RelicDecision.UpdateGearset } update
+            || Tool == 0 || update.Incoming != Tool) return false;
+        if (update.Gearset == -1) // Legacy saves recorded a single decision for the entire batch.
+        {
+            if (!GearsetHands.Keys.All(index => mainHand(index, Job) == Tool)) return false;
             foreach (var index in GearsetHands.Keys) GearsetHands[index] = Tool;
+        }
+        else
+        {
+            if (update.Outgoing != Previous || GearsetHands.GetValueOrDefault(update.Gearset) != Previous
+                || mainHand(update.Gearset, Job) != Tool) return false;
+            GearsetHands[update.Gearset] = Tool;
+        }
+        Pending = null;
+        return true;
     }
 
     internal bool Updated(RelicStock stock) => GearsetHands != null
@@ -82,10 +100,16 @@ public sealed class RelicRunState
     {
         var prior = Pending;
         var priorButton = decision.Button;
+        if (button == RelicPending.GearsetYes)
+        {
+            if (prior != decision || decision.Decision != RelicDecision.Deliver || decision.GearsetAnswered) return false;
+            decision.GearsetAnswered = true;
+        }
         Pending = decision;
         decision.Button = button;
         save();
         if (press()) return true;
+        if (button == RelicPending.GearsetYes) decision.GearsetAnswered = false;
         decision.Button = priorButton;
         Pending = prior;
         return false;

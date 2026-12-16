@@ -9,7 +9,9 @@ internal enum Receipt { Wait, Pause, Confirmed }
 /// <summary>Saved *before* a click. Even an unchanged inventory on restart does not prove a click was lost.</summary>
 public sealed class RelicPending
 {
+    internal const string GearsetYes = "gearsetYes";
     public RelicDecision Decision { get; set; }
+    public bool GearsetAnswered { get; set; }
     public uint Outgoing { get; set; }
     public uint Incoming { get; set; }
     public int Gearset { get; set; } = -1;
@@ -18,6 +20,11 @@ public sealed class RelicPending
     public Dictionary<int, int> Ratings { get; set; } = new();
     public Dictionary<uint, int> Components { get; set; } = new();
     public string Button { get; set; } = "";
+
+    // A window id only identifies the live prompt. A restart can only reconcile the saved decision.
+    internal ushort AnsweredWindow { get; set; }
+    internal bool WaitingForClose(ushort window, string button)
+        => window != 0 && window == AnsweredWindow && button == Button;
 
     // The absence of this quest was checked immediately before accepting.
     internal static RelicPending Accept(RelicStage stage) => new() { Decision = RelicDecision.Accept, Incoming = stage.Quest };
@@ -39,8 +46,7 @@ public sealed class RelicPending
         => stock.Slots.Where(s => s.Place == RelicPlace.Bag && s.Item == item && s.Rating.HasValue)
             .GroupBy(s => s.Rating!.Value).ToDictionary(g => g.Key, g => g.Sum(s => s.Count));
 
-    internal Receipt Check(RelicStage stage, RelicStock stock, uint job, uint? acceptedAs,
-        bool resume = false, bool gearsetsSaved = false)
+    internal Receipt Check(RelicStage stage, RelicStock stock, uint job, uint? acceptedAs, bool resume = false)
     {
         if (acceptedAs != null && acceptedAs != job) return Receipt.Pause;
         var confirmed = stock.Loaded && Decision switch
@@ -51,8 +57,6 @@ public sealed class RelicPending
                 && stock.Count(Outgoing) == 0 && stock.Count(Incoming) == 1
                 && stage.Components.All(c => Components.TryGetValue(c.Item, out var before)
                     && before >= c.Quantity && stock.BagCount(c.Item) == before - c.Quantity),
-            RelicDecision.UpdateGearset => gearsetsSaved && Incoming == stage.Tool
-                && (Gearset == -1 || Outgoing == stage.Previous && stock.Gearsets.Contains(new RelicGearset(Gearset, job, Incoming))),
             _ => false,
         };
         return confirmed ? Receipt.Confirmed : resume ? Receipt.Pause : Receipt.Wait;

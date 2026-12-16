@@ -72,10 +72,19 @@ internal sealed class RelicPlan
     public static RelicPlan From(uint job, RelicStage stage, RelicStock stock, RelicRunState? run = null)
     {
         var plan = new RelicPlan { Spare = stock.Spare(job, stage) };
+        var ownClass = stock.Gearsets.Any(set => set.Job == job && set.Tool == stage.Previous);
         if (!stock.Loaded) plan.Problem = L("Wait for your equipment, Armoury Chest and bags to load.");
         else if (stock.OtherClass(job, stage.Previous))
             plan.Problem = L("The previous tool is saved in a gearset for another class. Remove it from that gearset first.");
-        else if (stock.Unique(stage.Previous) is not { Count: 1, Hq: false, Rating: null } tool
+        else if (run == null && ownClass && !stock.GearsetUpdatesAvailable)
+            plan.Problem = L("Take the tool out of your gearsets first.");
+        else if (run is { Delivered: false, GearsetConsent: false } && (ownClass || run.GearsetHands?.Count > 0))
+            plan.Problem = L("The gearset update needs your approval. Choose Forget, then start again to review the exchange.");
+        else if (run is { Delivered: false, GearsetHands: not null } && !run.Unchanged(stock))
+            plan.Problem = L("The gearset changed. Check it before continuing.");
+        if (!plan.Ready) return plan;
+
+        if (stock.Unique(stage.Previous) is not { Count: 1, Hq: false, Rating: null } tool
             || tool.Job != job || stock.Protected(tool) || stock.Count(stage.Tool) != 0 || stock.Reservations.Held(stage.Previous, false, RelicExchange.Owner) > 0)
             plan.Problem = L("Check the previous tool. Keep one genuine, unprotected copy without glamour, dye or materia.");
         else if (plan.Spare == 0) plan.Problem = L("Bring a spare main hand you can equip on this class.");
@@ -120,7 +129,7 @@ internal sealed class RelicPlan
                 plan.Problem = L("Bring the missing components or enough unreserved collectables to your bags.");
             }
         }
-        plan.UpdatesGearset = plan.Ready && stock.GearsetUpdatesAvailable && stock.GearsetsToUpdate(job, stage.Previous).Count > 0;
+        plan.UpdatesGearset = plan.Ready && stock.GearsetUpdatesAvailable && ownClass;
         return plan;
     }
 }

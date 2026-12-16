@@ -49,9 +49,7 @@ internal static unsafe class RelicReader
             {
                 ref var set = ref sets->Entries[i];
                 if ((set.Flags & RaptureGearsetModule.GearsetFlag.Exists) != 0)
-                    gearsets.Add(new(i, set.ClassJob, set.Items[0].ItemId,
-                        (set.Flags & RaptureGearsetModule.GearsetFlag.MainHandMissing) != 0
-                        || (set.Items[0].Flags & RaptureGearsetModule.GearsetItemFlag.ItemMissing) != 0));
+                    gearsets.Add(new(i, set.ClassJob, set.Items[0].ItemId));
             }
         var loaded = inventory != null && sets != null && sets->CharacterContentId == Services.PlayerState.ContentId
             && ReadStock(inventory, sets, slots, held, collectables);

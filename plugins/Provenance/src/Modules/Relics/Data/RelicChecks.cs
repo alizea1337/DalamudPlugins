@@ -1,7 +1,7 @@
 using System.Collections.Generic;
+using ECommons;
 using Lumina.Excel.Sheets;
 using Provenance.Core;
-using Provenance.Core.Data;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Text;
 using Provenance.Modules.Relics.Logic;
@@ -12,22 +12,21 @@ internal sealed class RelicChecks : ISelfCheckPart
 {
     public string Feature => "Relics";
 
-    private static RelicDeliveryPrompt? DeliveryQuestion()
+    private static QuestionShape? DeliveryQuestion()
     {
-        var sheet = Services.Data.Excel.GetSheet<Addon>();
+        var sheet = Services.Data.GetExcelSheet<Addon>();
         return RelicExchange.DeliveryQuestion(sheet.GetRowOrDefault(11194)?.Text.ToMacroString(),
             sheet.GetRowOrDefault(11195)?.Text.ToMacroString());
     }
 
-    public static QuestionShape? Match(GameCatalog? catalog, RelicStage stage, string? prompt)
+    public static QuestionShape? Match(RelicStage stage, string? prompt)
     {
-        if (catalog == null || prompt == null || DeliveryQuestion() is not { } shape) return null;
-        var incoming = catalog.ItemName(stage.Tool);
-        var bound = RelicExchange.BindDelivery(shape, catalog.ItemName(stage.Previous), incoming);
-        if (bound?.Fits(prompt) == true) return bound;
-        // The English row explicitly requests the plural form of the outgoing noun.
-        if (!shape.PluralOutgoing) return null;
-        bound = RelicExchange.BindDelivery(shape, catalog.ItemNamePlural(stage.Previous), incoming);
+        if (prompt == null || DeliveryQuestion() is not { } shape) return null;
+        // API 15 delegates noun macros to its internal NounProcessor. Render like SelectYesno.Text.
+        // https://dalamud.dev/api/Dalamud.Plugin.Services/Interfaces/ISeStringEvaluator/
+        var bound = RelicExchange.BindDelivery(shape, stage, (reward, amount, cost, count) =>
+            GenericHelpers.GetText(Services.SeStrings.EvaluateFromAddon(11195, [reward, amount, cost, count],
+                Services.Data.Language)));
         return bound?.Fits(prompt) == true ? bound : null;
     }
 

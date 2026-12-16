@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ECommons;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using Lumina.Excel;
 using Lumina.Text.ReadOnly;
@@ -64,6 +65,14 @@ internal static unsafe class Questions
 
     /// <summary>A game text as fixed parts and gaps, read from its macro string (<see cref="QuestionShape.FromMacro"/>).</summary>
     public static QuestionShape Shape(ReadOnlySeString text) => QuestionShape.FromMacro(text.ToMacroString());
+
+    /// <summary>Use the same rendering as SelectYesno.Text. Refuse rows with any variable fields.</summary>
+    public static QuestionShape? FixedAddon(uint row)
+    {
+        var text = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRowOrDefault(row)?.Text;
+        return text is { } value && Shape(value).Parts.Count == 1
+            ? QuestionShape.Exact(GenericHelpers.GetText(value)) : null;
+    }
 
     /// <summary>The text of the Yes/No that's up, or null (none up, or its text can't be read).</summary>
     public static string? Prompt() => Prompt(0);

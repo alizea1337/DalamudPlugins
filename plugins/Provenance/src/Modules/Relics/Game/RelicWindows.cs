@@ -81,7 +81,8 @@ internal static unsafe class RelicWindows
     public static uint GearsetTool(int index, uint job)
     {
         var sets = RaptureGearsetModule.Instance();
-        return sets == null || GameState.GearsetJob(index) != job ? 0 : sets->Entries[index].Items[0].ItemId;
+        return sets == null || sets->CharacterContentId != Services.PlayerState.ContentId || job == 0
+            || GameState.GearsetJob(index) != job ? 0 : sets->Entries[index].Items[0].ItemId;
     }
 
     public static bool CanUpdateGearsets => RaptureGearsetModule.MemberFunctionPointers.UpdateGearset != null;
@@ -136,18 +137,11 @@ internal static unsafe class RelicWindows
         return RelicExchange.CanUpdate(index, GameState.CurrentGearset, state.Previous, state.Tool, saved, worn);
     }
 
-    public static bool GearsetsSettled(ulong character)
-    {
-        var sets = RaptureGearsetModule.Instance();
-        return sets != null && character != 0 && sets->CharacterContentId == character
-            && !sets->GetHasChanges() && !sets->GetIsSavePending();
-    }
-
     // https://ffxiv.wildwolf.dev/api/FFXIVClientStructs.FFXIV.Client.UI.Misc.RaptureGearsetModule.html#FFXIVClientStructs_FFXIV_Client_UI_Misc_RaptureGearsetModule_UpdateGearset_System_Int32_
     public static bool UpdateSet(RelicRunState run, ulong character, int index)
     {
         var sets = RaptureGearsetModule.Instance();
-        if (!CanUpdateGearsets || sets == null || !GearsetsSettled(character) || !run.Delivered || run.ManualGearsetUpdate
+        if (!CanUpdateGearsets || sets == null || sets->CharacterContentId != character || !run.Delivered || run.ManualGearsetUpdate
             || run.GearsetHands?.GetValueOrDefault(index) != run.Previous || GameState.CurrentJob != run.Job
             || !CanUpdateSet(run, index) || GearsetUiOpen() || Scene.Busy) return false;
         // The next frames verify the entry, even if the native return value suggests failure.

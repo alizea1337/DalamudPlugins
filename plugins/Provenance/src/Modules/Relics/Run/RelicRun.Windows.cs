@@ -30,6 +30,7 @@ internal sealed partial class RelicRun
     private RelicHandIn handIn = new();
     private RelicClassChoice? classChoice;
     private string QuestName => catalogue.Quests[stage.Quest].Name;
+    private bool AwaitingDelivery => phase == Phase.Deliver && run.Pending?.Decision == RelicDecision.Deliver;
 
     private string? Unexpected() => phase switch
     {
@@ -40,9 +41,9 @@ internal sealed partial class RelicRun
         Phase.Shop => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", Shop),
         Phase.Row or Phase.Trade or Phase.Payment => RelicWindows.Unexpected(Shop),
         Phase.CloseShop => RelicWindows.Unexpected(Shop, "Talk", "SelectString", "SelectIconString"),
+        Phase.Deliver when AwaitingDelivery => RelicWindows.Unexpected("Talk", "Request", "JournalResult", "SelectYesno"),
         Phase.Deliver => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "Request", "ContextIconMenu"),
-        Phase.Verify when guard.ResultComplete => RelicWindows.Unexpected("Talk", "Request", "JournalResult"),
-        Phase.Verify => RelicWindows.Unexpected("Talk", "Request", "JournalResult", "SelectYesno"),
+        Phase.Verify => RelicWindows.Unexpected("Talk", "Request", "JournalResult"),
         _ => RelicWindows.Unexpected(),
     };
 
@@ -258,13 +259,14 @@ internal sealed partial class RelicRun
             case OfferStep.Opened:
             case OfferStep.Picked: Fired(action); break;
             case OfferStep.Ready:
-                if (!GearsetsSettled(Character)) return;
                 if (run.GearsetHands == null) run.CaptureGearsets(stock);
                 if (!run.Unchanged(stock)) { Stop(L("The gearset changed. Check it before continuing.")); return; }
                 if (!run.Press(RelicPending.Delivery(stage, stock), "handOver", core.Config.Save, ItemRequest.HandOver))
                 { Stop(); return; }
                 Fired("handOver");
-                Enter(Phase.Verify, L("Checking the old and new tools…"));
+                // Both Yes/No prompts belong to this delivery. Keep its deadline and press history.
+                guard.Step(RelicStep.Confirm, Environment.TickCount64);
+                Status = L("Checking the old and new tools…");
                 break;
         }
     }
@@ -276,17 +278,26 @@ internal sealed partial class RelicRun
         if (Interact.IsOpen("SelectYesno"))
         {
             guard.Step(RelicStep.Confirm, Environment.TickCount64);
-            // A generic exchange shape alone is insufficient. Require both named items and this live request.
-            if (!WithActor(actor) || accepted != run.Job || !stock.CanDeliver(run.Job, stage, spare)
-                || !run.Unchanged(stock) || !handIn.StillStaged(stage, stock)
-                || RelicChecks.Match(core.Plans.Catalog, stage, Questions.Prompt()) is not { } question)
-            { Refuse("SelectYesno"); return; }
             var window = (AddonSelectYesno*)Interact.Ready("SelectYesno");
-            if (window == null || !Interact.ButtonReady(window->YesButton) || !Allow("yes")) return;
+            if (window == null || window->Id == 0) return;
+            var id = window->Id;
+            var prompt = Questions.Prompt(id);
+            var exchange = Questions.FixedAddon(17862);
+            var gearset = exchange?.Fits(prompt) == true;
+            var question = gearset ? exchange : RelicChecks.Match(stage, prompt);
+            if (question == null || !AwaitingDelivery) { Refuse("SelectYesno"); return; }
+            var button = gearset ? RelicPending.GearsetYes : "yes";
+            var pending = run.Pending!;
+            if (pending.WaitingForClose(id, button)) return;
+            if (!WithActor(actor) || accepted != run.Job || !run.CanAnswerDelivery(phase, stage, stock, spare, Scene.Busy, gearset)
+                || !handIn.StillStaged(stage, stock))
+            { Refuse("SelectYesno"); return; }
+            if (!Interact.ButtonReady(window->YesButton) || !Allow(button)) return;
             // Repeat the exact, fully bound check inside Answer in case the prompt changed during the save.
-            if (!run.Press(run.Pending!, "yes", core.Config.Save,
-                () => Questions.Answer([question]) == QuestionAnswer.Answered)) { Refuse("SelectYesno"); return; }
-            Fired("yes");
+            if (!run.Press(pending, button, core.Config.Save, () => !Scene.Busy && Interact.VisibleWindow("SelectYesno") == id
+                && Questions.Answer([question]) == QuestionAnswer.Answered)) { Refuse("SelectYesno"); return; }
+            pending.AnsweredWindow = id;
+            Fired(button);
             return;
         }
         if (Interact.IsOpen("Request")) return;
@@ -299,6 +310,7 @@ internal sealed partial class RelicRun
             if (!QuestSteps.CanComplete() || !Allow("complete")) return;
             if (!run.Press(run.Pending!, "complete", core.Config.Save, QuestSteps.PressComplete)) { Stop(); return; }
             guard.Completed(Environment.TickCount64);
+            phase = Phase.Verify;
             return;
         }
         if (Interact.IsOpen("Talk")) { Talk(); return; }

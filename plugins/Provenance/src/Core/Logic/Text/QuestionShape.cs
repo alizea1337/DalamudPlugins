@@ -27,8 +27,14 @@ public sealed class QuestionShape
     };
 
     private readonly string[] parts;
+    private readonly string? exact;
 
     private QuestionShape(string[] parts) => this.parts = parts;
+
+    private QuestionShape(string text) : this([Normal(text)]) => exact = text;
+
+    /// <summary>A fully rendered prompt. Even case and whitespace must agree on every read.</summary>
+    public static QuestionShape Exact(string text) => new(text);
 
     /// <summary>The fixed text, without spaces, between the filled-in parts (one more than there are of those).</summary>
     public IReadOnlyList<string> Parts => parts;
@@ -128,6 +134,7 @@ public sealed class QuestionShape
     {
         var fixedLength = parts.Sum(p => p.Length);
         if (fixedLength < MinFixed) return false;
+        if (exact != null) return prompt == exact;
         if (parts.Length > 1 && (parts[0].Length == 0 || parts[^1].Length == 0) && fixedLength < MinFixedWithOpenEnd) return false;
         var p = Normal(prompt ?? "");
         if (parts.Length == 1) return string.Equals(p, parts[0], StringComparison.CurrentCultureIgnoreCase);
