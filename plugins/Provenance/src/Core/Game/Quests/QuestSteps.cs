@@ -192,6 +192,7 @@ internal static unsafe class QuestSteps
             KeyItems = keyItems,
             Workshop = row == KoboldWorkshop.QuestRow ? ReadWorkshop(facts, todos, Text(KoboldWorkshop.EntryTextKey))
                 : KoboldWorkshop.ReadDaily(row, todos, facts.Arg, QuestFacts.LevelSpot, Text),
+            Sahagin = SahaginSearch.Read(row, facts.Arg, facts.Listeners, QuestFacts.LevelSpot),
             Mount = mount,
             Say = say,
             Emotes = emotes,

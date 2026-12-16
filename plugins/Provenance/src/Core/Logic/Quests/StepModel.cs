@@ -195,6 +195,7 @@ public sealed class QuestScript
 
     public IReadOnlyList<KeyItemFact> KeyItems { get; init; } = Array.Empty<KeyItemFact>();
     public KoboldWorkshop? Workshop { get; init; }
+    internal SahaginSearch? Sahagin { get; init; }
     public MountFact? Mount { get; init; }
     /// <summary>The phrase to /say, by to-do line (the line's text names the phrase).</summary>
     public IReadOnlyDictionary<int, string> Say { get; init; } = new Dictionary<int, string>();

@@ -798,6 +798,8 @@ public static class StepRules
     {
         if (q.Workshop is { } workshop && workshop.Active(s.Sequence))
             return workshop.Next(q, s, m, now);
+        if (s.Sequence == 1 && q.Sahagin is { } search)
+            return search.Next(q, s, m);
 
         // Crafting: the to-do line is about the product, or (older quests) the materials are in the bags and products
         // are still short. Short of both: talk to whoever the step marks (a crate, the materials NPC hands more out).
@@ -905,7 +907,7 @@ public static class StepRules
         if (fights)
         {
             if (EnemyRules.Search(q, s, m) is { } look) return look with { OnFoot = carrying };
-            return Ask(L("Couldn't find the quest's enemies (none in view that the quest marks, and nowhere left to look); do this step yourself, then resume."));
+            return NoEnemiesFound();
         }
         if (craftShort)
             return Ask(L("Out of the materials for the quest's item, and nobody marked hands out more; get them from the quest's NPC, then resume."));
@@ -1331,6 +1333,14 @@ public static class StepRules
         => new(StepKind.Talk, what) { Target = target, Within = TalkWithin, Key = $"talk:{target.Key}" };
 
     private static StepPlan Ask(string text) => new(StepKind.AskUser, text);
+
+    internal static StepPlan NoEnemiesFound()
+        => Ask(L("Couldn't find the quest's enemies (none in view that the quest marks, and nowhere left to look); do this step yourself, then resume."));
+
+    // A site can set its journal flag before the enemy appears. Finish the current spawn wait.
+    internal static bool AwaitSpawn(QuestScript q, byte sequence, StepPlan? plan)
+        => sequence == 2 && q.Workshop?.IsGolemRange(plan) == true
+            || sequence == 1 && q.Sahagin?.SummonsEnemy(plan) == true;
 
     /// <summary>The to-do lines of the current sequence still open (all of them when the game reports none).</summary>
     public static List<ScriptTodo> OpenLines(QuestScript q, StepSnapshot s)

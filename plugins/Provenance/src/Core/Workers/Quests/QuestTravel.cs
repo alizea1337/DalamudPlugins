@@ -8,6 +8,7 @@ using Provenance.Core.Data.Quests;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Quests;
 using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
@@ -60,6 +61,7 @@ internal sealed class QuestTravel
     public State Current { get; private set; } = State.Idle;
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
+    public NavFailure? RouteRefusal { get; private set; }
     public bool SteeringConflict => Current == State.Failed && travel.SteeringConflict;
     public bool Done => Current is State.Arrived or State.Failed;
     /// <summary>A giver trip controls its landing and final walk until it arrives.</summary>
@@ -71,7 +73,7 @@ internal sealed class QuestTravel
     public bool NoFly { get => travel.NoFly; set => travel.NoFly = value; }
     /// <summary>Riding a quest mount: arrive by the distance on the ground, never dismount on the way.</summary>
     public bool KeepMount { get => travel.KeepMount; set => travel.KeepMount = value; }
-    /// <summary>A trip to an enemy: stuck a second time it fails (the enemy is left) instead of starting over from the aetheryte.</summary>
+    /// <summary>A local search or enemy can be left for another without restarting from the aetheryte.</summary>
     public bool FailFast { get => travel.FailFast; set => travel.FailFast = value; }
 
     /// <summary>The question the portal being taken asks (answered Yes), while at it; null otherwise.</summary>
@@ -120,6 +122,7 @@ internal sealed class QuestTravel
         legs = 0;
         broken.Clear();
         Failure = null;
+        RouteRefusal = null;
         Plan();
     }
 
@@ -148,7 +151,11 @@ internal sealed class QuestTravel
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed)
                 {
-                    if (travel.SteeringConflict || !FollowMovedGiver()) Fail(travel.Failure ?? L("the trip failed"));
+                    if (travel.SteeringConflict || !FollowMovedGiver())
+                    {
+                        if (travel.TicketFailure == null) RouteRefusal = travel.RouteRefusal;
+                        Fail(travel.Failure ?? L("the trip failed"));
+                    }
                     return;
                 }
                 // A phased giver may first appear after the flight has started.
