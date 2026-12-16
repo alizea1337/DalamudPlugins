@@ -98,14 +98,13 @@ internal sealed unsafe class DeliveryTitles(Configuration config)
             ? new(achievement->ProgressAchievementId, achievement->ProgressCurrent, achievement->ProgressMax) : null;
         var occupied = achievement != null && achievement->ProgressRequestState == Achievement.AchievementState.Requested;
         var blocked = !activity.MayRequest || busy || achievement == null || !achievement->IsLoaded() || Achievement.MemberFunctionPointers.IsComplete == null ||
-                      Achievement.MemberFunctionPointers.RequestAchievementProgress == null || !AchievementWatch.Progress.Available(this, now);
+                      Achievement.MemberFunctionPointers.RequestAchievementProgress == null;
         uint? request;
         bool changed = false;
         lock (progress)
         {
             var viewed = observations.Viewed(result, viewing);
             request = progress.Poll(owner, week, now, selected, result, occupied, viewing, blocked);
-            if (progress.PendingId == null) AchievementWatch.Progress.Release(this);
             live.Clear();
             foreach (var (clientId, sample) in readable)
             {
@@ -126,7 +125,6 @@ internal sealed unsafe class DeliveryTitles(Configuration config)
         }
         if (changed) config.Save();
         if (request is not { } id || achievement == null) return;
-        AchievementWatch.Progress.Sent(this, now);
         achievement->RequestAchievementProgress(id);
         if (achievement->ProgressRequestState != Achievement.AchievementState.Loaded)
             lock (progress) progress.SawRequestStart();

@@ -7,12 +7,14 @@ namespace Provenance.Modules.Diadem.Logic;
 
 public sealed record DiademTarget(uint ItemId, string Name, uint Job, int Level, uint Weather, uint Bait);
 internal readonly record struct DiademSlot(uint Item, int Level);
-internal sealed record DiademNode(uint Point, uint Base, uint Job, uint Weather, IReadOnlyList<DiademSlot> Slots, IReadOnlyList<Vector3> Positions);
+internal sealed record DiademNode(uint Point, uint Base, uint Job, uint Weather, IReadOnlyList<DiademSlot> Slots,
+    IReadOnlyList<Vector3> Positions, uint Territory = DiademNodes.CurrentTerritory);
 internal sealed record DiademPick(DiademNode Node, uint Item, Vector3 Position);
 
 /// <summary>Each of the four ordinary paths has six chains sharing one active step. Harvesting advances that path only.</summary>
 internal sealed class DiademNodes
 {
+    public const uint CurrentTerritory = 939;
     private readonly Dictionary<int, int> active = new(), previous = new();
     private readonly HashSet<uint> missed = [];
     private uint lastSkysteel;
@@ -54,10 +56,10 @@ internal sealed class DiademNodes
         }
         (int Rank, float Distance) best = (int.MaxValue, float.MaxValue);
         DiademPick? result = null;
-        var skysteel = nodes.Any(n => Skysteel(n.Point) && n.Slots.Any(slot => slot.Item == target.ItemId));
+        var skysteel = nodes.Any(n => n.Territory == CurrentTerritory && Skysteel(n.Point) && n.Slots.Any(slot => slot.Item == target.ItemId));
         foreach (var node in nodes)
         {
-            if (Skysteel(node.Point) != skysteel) continue;
+            if (node.Territory != CurrentTerritory || Skysteel(node.Point) != skysteel) continue;
             if (node.Job != target.Job || node.Weather != target.Weather || missed.Contains(node.Point)) continue;
             var path = Path(node.Point);
             var expected = -1;

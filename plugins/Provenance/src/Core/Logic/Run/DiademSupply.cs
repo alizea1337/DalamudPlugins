@@ -1,6 +1,18 @@
+using System;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Run;
+
+internal interface IDiademSupply
+{
+    DiademOrder GatherFor(IActivity owner, DiademRequest request);
+    static IDiademSupply Unloaded { get; } = new MissingModule();
+
+    private sealed class MissingModule : IDiademSupply
+    {
+        public DiademOrder GatherFor(IActivity owner, DiademRequest request) => new(L("The Diadem module isn't loaded."));
+    }
+}
 
 /// <summary>Additional copies for the active expedition. For inspection, ItemId may be the approved or raw item.</summary>
 internal readonly record struct DiademRequest(uint ItemId, int Count, bool Inspected = false)
@@ -23,6 +35,8 @@ internal interface IDiademTrip
     bool Active { get; }
     string Status { get; }
     string? Failure { get; }
+    bool NeedsReview => false;
+    RunWork Work => RunWork.None;
     int Received { get; }
     void Tick();
     void Stop(bool now);
@@ -33,9 +47,13 @@ internal sealed class DiademOrder
 {
     private readonly DiademRequest request;
     private readonly IDiademTrip? trip;
+    private readonly Func<bool>? owned, bagsReady;
+    private Func<string?>? start;
+    private DateTime lastTick = DateTime.UtcNow;
+    private readonly DateTime loadBy = DateTime.UtcNow.AddMinutes(2);
     private bool stopping;
 
-    public DiademOrder(string refusal) { Status = refusal; Result = DiademResult.Unavailable; }
+    public DiademOrder(string refusal, DiademResult result = DiademResult.Unavailable) { Status = refusal; Result = result; }
 
     public DiademOrder(DiademRequest request, IDiademTrip trip)
     {
@@ -45,12 +63,55 @@ internal sealed class DiademOrder
         Check(trip);
     }
 
+    public DiademOrder(DiademRequest request, IDiademTrip trip, Func<bool> owned, Func<bool> bagsReady, Func<string?> start)
+    {
+        this.request = request;
+        this.trip = trip;
+        this.owned = owned;
+        this.bagsReady = bagsReady;
+        this.start = start;
+        Status = L("Wait for your bags to finish loading.");
+        Tick();
+    }
+
     public DiademResult Result { get; private set; }
     public string Status { get; private set; }
+    public bool NeedsReview => trip?.NeedsReview == true;
+    public RunWork Work => Result == DiademResult.Working ? trip?.Work ?? RunWork.None : RunWork.None;
+
+    // The owner still ticks through area changes, when advancing the trip itself is unsafe.
+    public void OwnerWaiting(DateTime now) => lastTick = now;
+
+    public void Observe(DateTime now)
+    {
+        if (Result != DiademResult.Working || owned == null) return;
+        if (!owned() || now - lastTick >= TimeSpan.FromSeconds(30))
+        {
+            Stop(now: true);
+            if (Status == L("Expedition stopped.")) Status = L("The expedition is no longer running.");
+        }
+        else if (start != null && now >= loadBy)
+        {
+            Status = L("Your bags did not finish loading.");
+            Result = DiademResult.Unavailable;
+        }
+    }
 
     public void Tick()
     {
+        var now = DateTime.UtcNow;
+        lastTick = now;
+        Observe(now);
         if (Result != DiademResult.Working || trip == null) return;
+        if (start != null)
+        {
+            if (bagsReady?.Invoke() != true) return;
+            var refusal = start();
+            start = null;
+            if (refusal != null) { Status = refusal; Result = DiademResult.Unavailable; return; }
+            Check(trip);
+            return;
+        }
         trip.Tick();
         Check(trip);
     }
@@ -59,8 +120,10 @@ internal sealed class DiademOrder
     {
         if (Result != DiademResult.Working || trip == null) return;
         stopping = true;
+        if (start != null) { Status = L("Expedition stopped."); Result = DiademResult.Interrupted; return; }
         trip.Stop(now);
         Check(trip);
+        if (now) Result = DiademResult.Interrupted;
     }
 
     private void Check(IDiademTrip current)

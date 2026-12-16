@@ -27,6 +27,9 @@ public static class KupoFortune
 {
     public const int CardLimit = 10, StampsPerCard = 5;
 
+    public static int SkywardDraws(int balance, bool earned, bool play)
+        => balance == CardLimit ? balance : balance > 0 && earned && play ? 1 : 0;
+
     public static bool FinishDrawing(int remaining, bool forScore) => remaining == 0 || forScore;
 
     public static KupoSupplyStep NextSupply(int startingCards, int cards, bool hasCraft, bool voucherAward)

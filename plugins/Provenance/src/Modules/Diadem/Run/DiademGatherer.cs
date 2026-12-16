@@ -43,11 +43,14 @@ internal sealed class DiademGatherer(CoreContext core)
     public string? Failure { get; private set; }
     public bool Finished => target == null;
     public bool ReelingIn => releasing;
+    public bool Fishing => target?.Job == FishAccess.Fisher;
+    public bool Unavailable { get; private set; }
 
     public void Start(DiademTarget selected, int quantity, bool forScore = false)
     {
         if (!Finished) return;
         Failure = null;
+        Unavailable = false;
         if (!Safe() || core.Plans.Catalog is not { } catalog) { FailStart(L("Enter the Diadem before gathering.")); return; }
         var known = Targets(catalog).FirstOrDefault(t => t.ItemId == selected.ItemId);
         if (known == null || quantity < 1) { FailStart(L("Choose a Diadem material and an amount to gather.")); return; }
@@ -86,9 +89,14 @@ internal sealed class DiademGatherer(CoreContext core)
             return;
         }
         // A failed cast can use the last bait. Let the rod wind down and inspect the complete catches.
-        if (forScore && goal.Job == FishAccess.Fisher && count > startingCount && GameState.BagCount(goal.Bait) == 0)
+        if (forScore && goal.Job == FishAccess.Fisher && rod?.HandlingCatch != true && GameState.BagCount(goal.Bait) == 0)
         {
-            Stop();
+            if (count > startingCount) Stop();
+            else
+            {
+                Unavailable = true;
+                Fail(L($"Bring {core.Plans.Catalog?.ItemName(goal.Bait)} to catch {goal.Name}."));
+            }
             return;
         }
         var weather = CurrentWeather();
@@ -157,7 +165,7 @@ internal sealed class DiademGatherer(CoreContext core)
         pick = route.Choose(data.Nodes, goal, GameState.JobLevel(goal.Job), goal.Weather, me.Position, visible);
         if (pick == null)
         {
-            if (++searches > 1) { Fail(L($"Could not find an available node for {goal.Name}.")); return; }
+            if (++searches > 1) { Unavailable = true; Fail(L($"Could not find an available node for {goal.Name}.")); return; }
             route = new DiademNodes();
             return;
         }
@@ -176,13 +184,16 @@ internal sealed class DiademGatherer(CoreContext core)
     {
         if (rod == null)
         {
+            // The plugin guard has had a frame to pause AutoHook. Refuse before putting out a rod.
+            if (forScore && SkywardPlan.AutoHookProblem(OtherPlugins.State, OtherPlugins.Paused, beforeCast: true) is { } blocker)
+            { Unavailable = true; Fail(blocker); return; }
             if (data.Fish(goal.ItemId) is not { } fish || GameState.BagCount(goal.Bait) == 0)
-            { Fail(L($"Bring {core.Plans.Catalog!.ItemName(goal.Bait)} to catch {goal.Name}.")); return; }
+            { Unavailable = true; Fail(L($"Bring {core.Plans.Catalog!.ItemName(goal.Bait)} to catch {goal.Name}.")); return; }
             var at = Services.Objects.LocalPlayer!.Position;
             var hole = fish.Spots.Select(data.Spot).OfType<FishingSpotInfo>()
                 .Where(h => h.TerritoryId == DiademAccess.Territory && h.Level <= GameState.JobLevel(goal.Job) && data.StandsFor(h.Id).Count > 0)
                 .MinBy(h => data.StandsFor(h.Id).Min(s => Vector3.DistanceSquared(at, new(s.X, s.Y, s.Z))));
-            if (hole == null) { Fail(L($"No fishing hole is available for {goal.Name}.")); return; }
+            if (hole == null) { Unavailable = true; Fail(L($"No fishing hole is available for {goal.Name}.")); return; }
             rod = new Fisher(core, Log, () => 0, core.Angler, allowBaitSubstitution: false, automaticReduction: false)
                 { ProtectManualGear = true, DutyGround = (hole, weather) };
             rod.Begin([new GatherTarget(goal.ItemId, Supply.Fish, amount, 1)],
@@ -192,7 +203,12 @@ internal sealed class DiademGatherer(CoreContext core)
         if (Scene.Busy && !rod.HandlingCatch) return;
         rod.Tick();
         Status = rod.Status;
-        if (rod.Failure is { } why) Fail(why);
+        if (forScore && rod.Unreachable.Contains(goal.ItemId))
+        {
+            Unavailable = true;
+            Fail(rod.Failure ?? L($"Can't obtain {goal.Name}."));
+        }
+        else if (rod.Failure is { } why) Fail(why);
     }
 
     public void Stop(bool now = false)

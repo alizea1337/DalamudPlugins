@@ -23,7 +23,7 @@ namespace Provenance.Modules.Diadem.Game;
 /// <summary>Aurvael in the Firmament, the current Diadem duty and the personal Leave button on its duty menu.</summary>
 internal sealed unsafe class DiademAccess
 {
-    public const uint Territory = 939;
+    public const uint Territory = Logic.DiademNodes.CurrentTerritory;
     private const uint Duty = 753, Aurvael = 1031694;
     private const string EntranceText = "custom/006/CtsHwdSkyIsland_00636";
     private enum Step { Idle, Travel, Talk, Offer, Entering, Exit, Leaving, Done, Failed }

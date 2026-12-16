@@ -115,8 +115,9 @@ public sealed class Plugin : IDalamudPlugin
         Context = new Core.CoreContext(Config, Plans, Raphael, Activities, angler);
         Orders = new Modules.Orders.OrdersModule(Context);
         Ocean = new Modules.Ocean.OceanModule(Context);
-        Diadem = new Modules.Diadem.DiademModule(Context);
-        Context.GatherDiadem = Diadem.GatherFor;
+        Deliveries = new Modules.Deliveries.DeliveriesModule(Context);
+        Diadem = new Modules.Diadem.DiademModule(Context, () => Deliveries.Titles.Reading);
+        Context.DiademSupply = Diadem;
         Diadem.Run.Fortune.Production = Orders.Runs.ProductionFor(Diadem.Activity);
         Logbook = new Modules.Logbook.LogbookModule(Context, voyage =>
         {
@@ -126,7 +127,6 @@ public sealed class Plugin : IDalamudPlugin
         });
         Context.RecipeProduction = Orders.Runs.ProductionFor(Logbook.Activity);
         Cosmic = new Modules.Cosmic.CosmicModule(Context);
-        Deliveries = new Modules.Deliveries.DeliveriesModule(Context);
         Tribes = new Modules.Tribes.TribesModule(Context);
         GrandCompany = new Modules.GrandCompany.GrandCompanyModule(Context);
         Sightseeing = new Modules.Sightseeing.SightseeingModule(Context);

@@ -52,6 +52,7 @@ internal interface IRecipeProduction
     void Cancel();
     bool OwnsSynthesis(uint itemId);
     bool Finished { get; }
+    bool FishingNow { get; }
     string Status { get; }
     string? Failure { get; }
     bool NeedsReview { get; }

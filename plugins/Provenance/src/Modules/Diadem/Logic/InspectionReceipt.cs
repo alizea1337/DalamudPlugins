@@ -1,19 +1,50 @@
 using System;
 using Provenance.Core.Logic.Nav.Links;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Diadem.Logic;
 
-/// <summary>Flotpassant exchanges each inspected resource for one approved resource, in complete sets.</summary>
+/// <summary>Count only approved items received on this order that are also free to use.</summary>
+internal sealed class ApprovedProgress(int wanted, int freeAtStart)
+{
+    private int receipts, stalled, best;
+    public int Received { get; private set; }
+    public int Missing => Math.Max(0, wanted - Received);
+
+    public string? Record(int output, int free)
+    {
+        receipts += output;
+        var usable = Math.Min(receipts, Math.Max(0, free - freeAtStart));
+        stalled = usable > best ? 0 : stalled + 1;
+        best = Math.Max(best, usable);
+        Received = usable;
+        return stalled < 2 ? null : output == 0 ? L("Two inspections yielded no approved items.")
+            : L("The approved items are reserved or no longer in your bags.");
+    }
+}
+
+/// <summary>The whole submitted stack must leave the bags before any output can be credited.</summary>
 internal sealed class InspectionReceipt(int raw, int approved, int submitted, DateTime sent)
 {
+    public int Submitted => submitted;
+
     public static int Quantity(int held, int allowance, int perSet)
         => perSet > 0 ? Math.Max(0, Math.Min(held, allowance)) / perSet * perSet : 0;
 
     public int Received(int rawNow, int approvedNow, DateTime now)
+        => Read(rawNow, approvedNow, now, false) ?? 0;
+
+    public int? Measured(int rawNow, int approvedNow, DateTime now)
+        => Read(rawNow, approvedNow, now, true);
+
+    private int? Read(int rawNow, int approvedNow, DateTime now, bool measureOutput)
     {
         var spent = raw - rawNow;
-        if (submitted > 0 && spent == submitted && approvedNow - approved == submitted) return submitted;
-        return now - sent >= TimeSpan.FromSeconds(12) ? -1 : 0;
+        var gain = approvedNow - approved;
+        var settled = now - sent >= TimeSpan.FromSeconds(12);
+        // A partial bag update can precede the rest of the output. Allow it the full receipt window.
+        if (submitted > 0 && spent == submitted && (gain == submitted || measureOutput && settled && gain >= 0)) return gain;
+        return settled ? -1 : null;
     }
 
     public static bool Displayed(string visible, string full)

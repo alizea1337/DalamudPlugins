@@ -40,23 +40,20 @@ internal sealed class RestorationSupplies
         return new(supplies.OrderBy(s => s.JobId).ThenBy(s => s.Level).ThenBy(s => s.RecipeId).ToArray());
     }
 
-    // Achievement keys 827–837 are Skyward Saw through Skyward Rod in ClassJob order.
-    // Read each threshold from Data[0], independently of the client's language.
-    private static Dictionary<uint, SkywardTiers> ReadTiers()
+    internal static Dictionary<uint, SkywardTiers> ReadTiers()
     {
-        var tiers = new Dictionary<uint, SkywardTiers>();
-        var achievements = Services.Data.GetExcelSheet<Achievement>();
-        for (uint job = 8; job <= 18; job++)
+        try
         {
-            uint id = 2489 + (job - 8) * 3, key = 827 + job - 8;
-            if (achievements.GetRowOrDefault(id) is not { } a || achievements.GetRowOrDefault(id + 1) is not { } b ||
-                achievements.GetRowOrDefault(id + 2) is not { } c || a.Key.RowId != key || b.Key.RowId != key || c.Key.RowId != key) continue;
-            var first = a.Data[0].RowId;
-            var second = b.Data[0].RowId;
-            var third = c.Data[0].RowId;
-            if (first > 0 && first < second && second < third && third <= int.MaxValue)
-                tiers[job] = new(c.RowId, (int)first, (int)second, (int)third);
+            return SkywardTiers.Find(Services.Data.GetExcelSheet<Achievement>()
+                .Where(a => a.Type == 1 && a.Key.RowId is >= 827 and <= 837)
+                .Select(a => new SkywardAchievement(a.RowId, a.Key.RowId, a.AchievementCategory.RowId,
+                    a.AchievementTarget.ValueNullable is { Type: 2 } target ? target.Value : 0, a.Data[0].RowId)));
         }
-        return tiers;
+        catch (System.Exception ex)
+        {
+            // A missing sheet must not prevent the rest of the catalogue from loading.
+            Services.Log.Warning("Could not read Skyward achievements ({Type})", ex.GetType().Name);
+            return [];
+        }
     }
 }

@@ -24,14 +24,14 @@ internal sealed unsafe class DiademInspection
     private sealed record Material(uint Raw, uint Approved, int Tab, int Batch, int Scrips, int Points, uint Icon, string RawName, string ApprovedName);
     private static readonly Lazy<Dictionary<uint, Material>> Materials = new(ReadMaterials);
     private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
-    private enum Step { Idle, Travel, Talk, Prepare, Stage, Confirm, Receipt, Done, Failed }
+    private enum Step { Idle, Travel, Talk, Prepare, Stage, Confirm, Receipt, Closing, Done, Failed }
     private readonly Travel travel = new();
     private uint selected;
     private int allowance;
     private Step step;
     private DateTime deadline, next;
-    private bool spoke, viaContext;
-    private Func<(bool Ready, string? Problem)>? beforeExchange;
+    private bool spoke, viaContext, measureOutput;
+    private uint scoringJob;
     private uint windowId;
     private Material? item;
     private InspectionReceipt? receipt;
@@ -43,6 +43,8 @@ internal sealed unsafe class DiademInspection
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
     public int Approved { get; private set; }
+    public int Submitted { get; private set; }
+    public static uint ApprovedFor(uint raw) => Materials.Value.GetValueOrDefault(raw)?.Approved ?? 0;
     public static int BatchFor(uint itemId) => Materials.Value.GetValueOrDefault(itemId)?.Batch ?? 0;
     public static int ScripsFor(uint itemId) => Materials.Value.GetValueOrDefault(itemId)?.Scrips ?? 0;
     public static int PointsFor(uint itemId) => Materials.Value.GetValueOrDefault(itemId)?.Points ?? 0;
@@ -69,15 +71,16 @@ internal sealed unsafe class DiademInspection
         return result;
     }
 
-    public void Start(uint rawItem, int maximum, Func<(bool Ready, string? Problem)>? checkScore = null)
+    public void Start(uint rawItem, int maximum, uint scoringJob = 0, bool measureOutput = false)
     {
         Stop();
         Failure = null;
-        Approved = 0;
+        Approved = Submitted = 0;
+        this.measureOutput = measureOutput;
         spoke = false;
         windowId = 0;
         selected = rawItem;
-        beforeExchange = checkScore;
+        this.scoringJob = scoringJob;
         allowance = InspectionReceipt.Quantity(GameState.BagCount(rawItem, false), maximum, BatchFor(rawItem));
         if (allowance == 0) { Finish(); return; }
         if (!DiademWindows.Ready || DiademWindows.InDuty || Interact.IsOpen(Window))
@@ -108,15 +111,31 @@ internal sealed unsafe class DiademInspection
         if (now < next) return;
         next = now.AddMilliseconds(450);
         var window = Interact.Ready(Window);
+        if (step == Step.Closing)
+        {
+            if (!Interact.IsOpen(Window)) { Finish(); return; }
+            if (window != null && window->Id == windowId && !Scene.Busy && !DiademWindows.AnyDialogue &&
+                !Interact.IsOpen("InputNumeric") && !Interact.IsOpen("ContextMenu")) Interact.Close(Window);
+            return;
+        }
         if (step == Step.Talk) { Talk(window); return; }
         if (step == Step.Receipt && item != null && receipt != null)
         {
-            var received = receipt.Received(GameState.BagCount(item.Raw, false), GameState.BagCount(item.Approved, false), now);
-            if (received < 0) { Fail(L("The bags did not confirm the inspection. Check your resources before restarting.")); return; }
-            if (received == 0) return;
+            var raw = GameState.BagCount(item.Raw, false);
+            var output = GameState.BagCount(item.Approved, false);
+            var result = measureOutput ? receipt.Measured(raw, output, now) : receipt.Received(raw, output, now);
+            if (result is not { } received || !measureOutput && received == 0) return;
+            if (received < 0)
+            {
+                Fail(measureOutput ? L("The inspection did not confirm a gain of approved items. Check your bags.")
+                    : L("The bags did not confirm the inspection. Check your resources before restarting."));
+                return;
+            }
             Approved += received;
+            Submitted += receipt.Submitted;
             receipt = null;
-            if (beforeExchange != null || Approved >= allowance || !HasBatch(selected)) { Finish(); return; }
+            if (scoringJob != 0 || measureOutput) { Move(Step.Closing, L("Closing the inspection window"), 15); return; }
+            if (Submitted >= allowance || !HasBatch(selected)) { Finish(); return; }
             Move(Step.Prepare, L("Selecting the next resource"), 25);
         }
         if (window == null || window->Id != windowId) return;
@@ -153,7 +172,7 @@ internal sealed unsafe class DiademInspection
     private void Prepare(AtkUnitBase* window)
     {
         var id = selected;
-        if (!HasBatch(id) || Approved >= allowance) { Finish(); return; }
+        if (!HasBatch(id) || Submitted >= allowance) { Finish(); return; }
         item = Materials.Value[id];
         if (ActiveTab(window) != item.Tab)
         {
@@ -164,7 +183,7 @@ internal sealed unsafe class DiademInspection
         }
         tabAttempt = 0;
         if (ReadRows(window, item) != 0) { Fail(L("Clear the staged resources before starting this inspection.")); return; }
-        viaContext = InspectionReceipt.Quantity(GameState.BagCount(id, false), int.MaxValue, item.Batch) > allowance - Approved ||
+        viaContext = InspectionReceipt.Quantity(GameState.BagCount(id, false), int.MaxValue, item.Batch) > allowance - Submitted ||
             Materials.Value.Values.Any(m => m.Tab == item.Tab && m.Raw != id && HasBatch(m.Raw));
         if (!viaContext)
         {
@@ -235,7 +254,7 @@ internal sealed unsafe class DiademInspection
                 numeric->NumericInput == null || !Interact.ButtonReady(numeric->OkButton)) return;
             var maximum = numeric->AtkValues[3].UInt;
             if (maximum == 0 || maximum > GameState.BagCount(material.Raw, false)) return;
-            var amount = InspectionReceipt.Quantity((int)maximum, allowance - Approved, material.Batch);
+            var amount = InspectionReceipt.Quantity((int)maximum, allowance - Submitted, material.Batch);
             if (amount == 0) { Fail(L("This stack cannot supply another complete inspection set.")); return; }
             numeric->NumericInput->SetValue(amount);
             numeric->OkButton->ClickAddonButton((AtkUnitBase*)numeric);
@@ -245,18 +264,14 @@ internal sealed unsafe class DiademInspection
         if (qty < 0) { Fail(L("The staged items differ from the selected resource. Review the inspection.")); return; }
         if (qty == 0 || qty % material.Batch != 0) return;
         var raw = GameState.BagCount(material.Raw, false);
-        if (qty > raw || qty > allowance - Approved) { Fail(L("The staged quantity exceeds the selected inspection amount.")); return; }
+        if (qty > raw || qty > allowance - Submitted) { Fail(L("The staged quantity exceeds the selected inspection amount.")); return; }
         // Without positive stack selection, repeat the eligibility check immediately before the exchange.
         if (!viaContext && Materials.Value.Values.Any(m => m.Tab == material.Tab && m.Raw != material.Raw && HasBatch(m.Raw)))
         { Fail(L("The contents of your bags changed before inspection.")); return; }
         if (GameState.CurrencyCount(Scrip) + (long)(qty / material.Batch) * material.Scrips > 10_000)
         { Fail(L("Spend some skybuilders’ scrips before inspecting this batch.")); return; }
-        if (beforeExchange != null)
-        {
-            var check = beforeExchange();
-            if (check.Problem != null) { Fail(check.Problem); return; }
-            if (!check.Ready) return;
-        }
+        if (scoringJob != 0 && GameState.CurrentJob != scoringJob)
+        { Fail(L("The selected class changed before the hand-in. Check your items and restart.")); return; }
         var before = new InspectionReceipt(raw, GameState.BagCount(material.Approved, false), qty, now);
         if (!DiademWindows.Click(window, 10, 13463)) return;
         receipt = before;

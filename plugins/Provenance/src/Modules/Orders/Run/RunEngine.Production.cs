@@ -70,6 +70,7 @@ internal sealed partial class RunEngine
         }
 
         public bool Finished { get; private set; } = true;
+        public bool FishingNow => !Finished && (run.FishingNow || run.ReelingIn);
         public bool NeedsReview { get; private set; }
         public bool PausedAfterHunt => Finished && run.Active && run.Stage == RunStage.Hunt && run.Hunt.IsPaused;
         public string? Failure { get; private set; }

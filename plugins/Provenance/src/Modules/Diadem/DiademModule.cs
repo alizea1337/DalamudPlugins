@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using Provenance.Core;
 using Provenance.Core.Data;
+using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Diadem.Data;
 using Provenance.Modules.Diadem.Run;
@@ -9,15 +11,16 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Diadem;
 
-internal sealed class DiademModule : IModule, IFrameObserver
+internal sealed class DiademModule : IModule, IFrameObserver, ISelfCheckPart, IDiademSupply
 {
     private DateTime checkAfter;
     private readonly CoreContext core;
+    private readonly Func<bool> readingTitles;
     private DiademOrder? order;
-    private IActivity? owner;
-    public DiademModule(CoreContext core)
+    public DiademModule(CoreContext core, Func<bool> readingTitles)
     {
         this.core = core;
+        this.readingTitles = readingTitles;
         Run = new(core);
         Page = new(core, this);
     }
@@ -30,27 +33,41 @@ internal sealed class DiademModule : IModule, IFrameObserver
     public IActivity Activity => Run;
     public ICompactView CompactView => Page;
     public IFrameObserver Observer => this;
+    public ISelfCheckPart SelfCheck => this;
+    public string Feature => "The Diadem";
+
+    public IEnumerable<CheckItem> Check()
+    {
+        var tiers = RestorationSupplies.ReadTiers();
+        for (uint job = 8; job <= 18; job++)
+        {
+            var what = $"Skyward achievements for class {job}";
+            yield return tiers.ContainsKey(job) ? CheckItem.Ok(Feature, CheckKind.Data, what)
+                : CheckItem.Broken(Feature, CheckKind.Data, what, "the achievement data could not be read",
+                    "the skyward score for this class cannot be checked");
+        }
+    }
     public int? Scrips { get; private set; }
     public ulong CurrentCharacter { get; private set; }
 
     public DiademOrder GatherFor(IActivity activity, DiademRequest request)
     {
-        if (!Services.Framework.IsInFrameworkUpdateThread || core.Activities.Current != activity || !activity.Working)
-            return new(L("The expedition is no longer running."));
+        bool Owned() => core.Activities.Current == activity && activity.Working;
+        if (!Services.Framework.IsInFrameworkUpdateThread || !Owned())
+            return new(L("The expedition is no longer running."), DiademResult.Interrupted);
+        order?.Observe(DateTime.UtcNow);
         if (order?.Result == DiademResult.Working) return new(Run.BusyMessage);
-        if (!Stock.BagsReady()) return new(L("Wait for your bags to finish loading."));
         var trip = new DiademRun(core, activity);
-        if (trip.Start(request) is { } why) return new(why);
-        owner = activity;
-        return order = new(request, trip);
+        return order = new(request, trip, Owned, Stock.BagsReady, () => trip.Start(request));
     }
 
     public void Observe()
     {
-        if (order?.Result == DiademResult.Working && (owner != core.Activities.Current || owner is not { Working: true }))
-            order.Stop(now: true);
+        order?.Observe(DateTime.UtcNow);
+        if (order is { Result: not DiademResult.Working }) order = null;
         var character = Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
-        Run.Scores.Observe(character, core.Plans.Catalog?.Part<RestorationSupplies>().Tiers, !core.Activities.AnyActive);
+        Run.Scores.Observe(character, core.Plans.Catalog?.Part<RestorationSupplies>().Tiers,
+            !core.Activities.AnyActive, core.Config.Diadem.SkywardClasses, readingTitles());
         if (CurrentCharacter != character) { Scrips = null; checkAfter = default; CurrentCharacter = character; }
         if (character == 0) return;
         var now = DateTime.UtcNow;

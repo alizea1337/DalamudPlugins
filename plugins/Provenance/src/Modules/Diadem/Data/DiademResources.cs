@@ -10,17 +10,18 @@ using Provenance.Modules.Diadem.Logic;
 namespace Provenance.Modules.Diadem.Data;
 
 /// <summary>Raw items and landing positions for the current Diadem. Appraised materials have different item IDs.</summary>
-internal sealed record DiademResources(IReadOnlyList<DiademTarget> Targets, IReadOnlyList<DiademNode> Nodes)
+internal sealed record DiademResources(IReadOnlyList<DiademTarget> Targets, IReadOnlyList<DiademNode> Nodes,
+    IReadOnlySet<uint> Unconfirmed)
 {
     public static DiademResources Read(GameCatalog catalog)
     {
         var nodes = new List<DiademNode>();
         var targets = new Dictionary<uint, DiademTarget>();
         var gathering = Services.Data.GetExcelSheet<GatheringItem>();
-        // The six Skysteel points (bases 803 and 806) still name the first Diadem in GatheringPoint.
-        // Only use their recorded positions. The gatherer must find the actual point and item in the current duty.
-        var points = Services.Data.GetExcelSheet<GatheringPoint>().Where(p => p.TerritoryType.RowId == DiademAccess.Territory ||
-            p.TerritoryType.RowId == 901 && DiademNodes.Skysteel(p.RowId) && p.GatheringPointBase.RowId is 803 or 806).ToArray();
+        // Keep only the item ids from the old duty, for an explicit refusal. Never load its positions.
+        var unconfirmed = new HashSet<uint>();
+        var points = Services.Data.GetExcelSheet<GatheringPoint>()
+            .Where(p => p.TerritoryType.RowId is DiademAccess.Territory or 901).ToArray();
         var pointIds = points.Select(p => p.RowId).ToHashSet();
         var extra = Services.Data.GetSubrowExcelSheet<GatheringItemPoint>()
             .SelectMany(row => row.Where(link => pointIds.Contains(link.GatheringPoint.RowId))
@@ -34,11 +35,12 @@ internal sealed record DiademResources(IReadOnlyList<DiademTarget> Targets, IRea
             foreach (var id in group.Item.Select(i => i.RowId).Concat(extra[point.RowId]).Where(i => i != 0).Distinct())
             {
                 if (gathering.GetRowOrDefault(id) is not { } gi || gi.Item.RowId == 0) continue;
+                if (point.TerritoryType.RowId != DiademAccess.Territory) { unconfirmed.Add(gi.Item.RowId); continue; }
                 var level = Math.Max((int)group.GatheringLevel, gi.GatheringItemLevel.ValueNullable?.GatheringItemLevel ?? 0);
                 slots.Add(new DiademSlot(gi.Item.RowId, level));
                 targets.TryAdd(gi.Item.RowId, new(gi.Item.RowId, catalog.ItemName(gi.Item.RowId), job, level, weather, 0));
             }
-            if (slots.Count != 0) nodes.Add(new(point.RowId, group.RowId, job, weather, slots, catalog.Gather.Positions(point.RowId)));
+            if (slots.Count != 0) nodes.Add(new(point.RowId, group.RowId, job, weather, slots, catalog.Gather.Positions(point.RowId), point.TerritoryType.RowId));
         }
         var fishLevels = Services.Data.GetExcelSheet<FishParameter>().Where(f => f.Item.RowId != 0)
             .ToLookup(f => f.Item.RowId, f => (int)(f.GatheringItemLevel.ValueNullable?.GatheringItemLevel ?? 0));
@@ -50,6 +52,7 @@ internal sealed record DiademResources(IReadOnlyList<DiademTarget> Targets, IRea
             var level = Math.Max(fishLevels[fish.ItemId].DefaultIfEmpty().Max(), holes.Min(h => h.Level));
             targets.TryAdd(fish.ItemId, new(fish.ItemId, catalog.ItemName(fish.ItemId), FishAccess.Fisher, level, fish.Weather.FirstOrDefault(), fish.Bait));
         }
-        return new(targets.Values.OrderBy(t => t.Job).ThenBy(t => t.Level).ThenBy(t => t.Name).ToArray(), nodes);
+        unconfirmed.ExceptWith(targets.Keys);
+        return new(targets.Values.OrderBy(t => t.Job).ThenBy(t => t.Level).ThenBy(t => t.Name).ToArray(), nodes, unconfirmed);
     }
 }
