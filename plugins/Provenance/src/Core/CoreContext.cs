@@ -70,6 +70,7 @@ internal sealed class CoreContext
     public ActionReview Recovery { get; }
     public PlanService Plans { get; }
     public IRecipeProduction RecipeProduction { get; set; } = null!;
+    public System.Func<IActivity, DiademRequest, DiademOrder> GatherDiadem { get; set; } = null!;
     public Raphael Raphael { get; }
 
     /// <summary>The order run and the loops as one: only one is under way at a time.</summary>

@@ -17,7 +17,10 @@ internal sealed record DiademResources(IReadOnlyList<DiademTarget> Targets, IRea
         var nodes = new List<DiademNode>();
         var targets = new Dictionary<uint, DiademTarget>();
         var gathering = Services.Data.GetExcelSheet<GatheringItem>();
-        var points = Services.Data.GetExcelSheet<GatheringPoint>().Where(p => p.TerritoryType.RowId == DiademAccess.Territory).ToArray();
+        // The six Skysteel points (bases 803 and 806) still name the first Diadem in GatheringPoint.
+        // Only use their recorded positions. The gatherer must find the actual point and item in the current duty.
+        var points = Services.Data.GetExcelSheet<GatheringPoint>().Where(p => p.TerritoryType.RowId == DiademAccess.Territory ||
+            p.TerritoryType.RowId == 901 && DiademNodes.Skysteel(p.RowId) && p.GatheringPointBase.RowId is 803 or 806).ToArray();
         var pointIds = points.Select(p => p.RowId).ToHashSet();
         var extra = Services.Data.GetSubrowExcelSheet<GatheringItemPoint>()
             .SelectMany(row => row.Where(link => pointIds.Contains(link.GatheringPoint.RowId))

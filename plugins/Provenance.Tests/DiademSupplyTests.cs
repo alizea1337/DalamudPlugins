@@ -1,0 +1,55 @@
+using Provenance.Core.Logic.Run;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public class DiademSupplyTests
+{
+    private sealed class Trip : IDiademTrip
+    {
+        public bool Active { get; set; } = true;
+        public string Status => "trip";
+        public string? Failure { get; set; }
+        public int Received { get; set; }
+        public void Tick() => Active = false;
+        public void Stop(bool now) => Active = !now;
+    }
+
+    [Theory]
+    [InlineData(false, 7, 7)]
+    [InlineData(true, 7, 10)]
+    [InlineData(true, 10, 10)]
+    [InlineData(true, 0, 0)]
+    public void OnlyAnInspectedShortfallRoundsUpToAFullSet(bool inspected, int count, int expected)
+        => Assert.Equal(expected, new DiademRequest(42, count, inspected).RawNeeded(5));
+
+    [Fact]
+    public void SuccessRequiresTheRequestedGainAndACompletedTrip()
+    {
+        var trip = new Trip { Received = 10 };
+        var order = new DiademOrder(new(42, 7, true), trip);
+        Assert.Equal(DiademResult.Working, order.Result);
+        order.Tick();
+        Assert.Equal(DiademResult.Done, order.Result);
+        var shortTrip = new DiademOrder(new(42, 12), new Trip { Received = 11 });
+        shortTrip.Tick();
+        Assert.Equal(DiademResult.Unavailable, shortTrip.Result);
+        Assert.Contains("11", shortTrip.Status);
+    }
+
+    [Fact]
+    public void ARefusalOrInterruptionCannotBecomeSuccess()
+    {
+        var failed = new DiademOrder(new(42, 1), new Trip { Failure = "No gearset" });
+        failed.Tick();
+        Assert.Equal(DiademResult.Unavailable, failed.Result);
+        Assert.Equal("No gearset", failed.Status);
+        var stopped = new DiademOrder(new(42, 1), new Trip { Received = 3 });
+        stopped.Stop();
+        Assert.Equal(DiademResult.Working, stopped.Result);
+        stopped.Tick();
+        Assert.Equal(DiademResult.Interrupted, stopped.Result);
+        stopped.Tick();
+        Assert.Equal(DiademResult.Interrupted, stopped.Result);
+    }
+}

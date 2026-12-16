@@ -1050,17 +1050,32 @@ internal sealed class PlanService : IDisposable
     /// Gearset stats plus the crafting food and medicine picked on the Character page, in the quality picked, whether or not
     /// they're in the bags (the note says so when they aren't: <see cref="MissingConsumables"/>).
     /// </summary>
-    private static int[] CraftStats(int[] stats, GameCatalog catalog, Configuration cfg)
+    private static int[] CraftStats(int[] stats, GameCatalog catalog, Configuration cfg, bool inBagsOnly = false)
     {
         var result = (int[])stats.Clone();
         var (food, medicine) = cfg.Consumables.For(Discipline.Hand);
         foreach (var choice in new[] { food, medicine })
         {
             if (choice.ItemId == 0 || catalog.Consumable(choice.ItemId) is not { } info) continue;
+            if (inBagsOnly && Reservations.Free(cfg, choice.ItemId, choice.Hq) == 0) continue;
             var bonus = info.Bonus(stats, choice.Hq);
             for (var i = 0; i < 3 && i < result.Length; i++) result[i] += bonus[i];
         }
         return result;
+    }
+
+    /// <summary>Preview a collectable before sourcing its ingredients. Assume ordinary inputs and only supplies on hand.</summary>
+    public Task<RaphaelSolution>? CollectableRotation(RecipeInfo recipe, int quality)
+    {
+        if (Catalog is not { } catalog || Profile?.Job(recipe.Job.ClassJobId()) is not
+            { Source: not StatSource.None, Stats.Length: >= 3, Level: > 0 } job) return null;
+        var cfg = config();
+        var stats = CraftStats(job.Stats, catalog, cfg, inBagsOnly: true);
+        var needs = catalog.NeedsFor(recipe);
+        if (needs.Specialist && !job.Specialist || job.Source != StatSource.GearOnly &&
+            (stats[0] < needs.Craftsmanship || stats[1] < needs.Control)) return null;
+        var specialist = cfg.Crafting.UseSpecialistActions && job.Specialist && GameState.Delineations >= 2;
+        return raphael.Solve(new(recipe.RecipeId, job.Level, stats[0], stats[1], stats[2], job.Manipulation, specialist, quality));
     }
 
     /// <summary>

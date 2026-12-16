@@ -8,10 +8,16 @@ namespace Provenance.Modules.Diadem.Logic;
 public sealed record RestorationSupply(uint RecipeId, uint ItemId, string Name, uint JobId, int Level, int MaxLevel,
     int MinCollectability, int MidCollectability, int HighCollectability, int BaseScrips, int MidScrips, int HighScrips)
 {
+    public int BasePoints { get; init; }
+    public int MidPoints { get; init; }
+    public int HighPoints { get; init; }
+    public int Points(int rating) => rating >= HighCollectability ? HighPoints :
+        rating >= MidCollectability ? MidPoints : rating >= MinCollectability ? BasePoints : 0;
     public bool Eligible(int jobLevel) => jobLevel >= Level && jobLevel <= MaxLevel;
     public int Reward(int rating) => rating >= HighCollectability ? HighScrips :
         rating >= MidCollectability ? MidScrips : rating >= MinCollectability ? BaseScrips : 0;
-    public bool Fits(int balance, int rating) => balance >= 0 && Reward(rating) is > 0 and var credit && balance <= 10000 - credit;
+    public bool Fits(int balance, int rating, int inspections = 0) => balance >= 0 && inspections >= 0 &&
+        Reward(rating) is > 0 and var credit && (long)balance + inspections + credit <= 10000;
 }
 
 public readonly record struct KupoItem(uint Container, int Slot, int Rating);
@@ -20,6 +26,8 @@ public enum KupoSupplyStep { Craft, Offer, Redeem, Changed }
 public static class KupoFortune
 {
     public const int CardLimit = 10, StampsPerCard = 5;
+
+    public static bool FinishDrawing(int remaining, bool forScore) => remaining == 0 || forScore;
 
     public static KupoSupplyStep NextSupply(int startingCards, int cards, bool hasCraft, bool voucherAward)
         => cards < startingCards || cards > startingCards + 1 ? KupoSupplyStep.Changed :

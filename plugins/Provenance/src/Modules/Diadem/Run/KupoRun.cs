@@ -32,12 +32,15 @@ internal sealed class KupoRun(CoreContext core)
     private bool spoke, held, tab, voucherMessage, prizeMessage, confirmation, clearingCap, earned, closed;
     private IReadOnlyList<QuestionShape> play = [], replay = [];
     public IRecipeProduction? Production { get; set; }
+    public Func<(bool Ready, string? Problem)>? BeforeDelivery { get; init; }
     public bool Done => step == Step.Idle;
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
+    private bool skyward, declinedReplay;
+    public int? EarnedBalance => earned && handIns > 0 ? startingCards + 1 : null;
     private int Scrips => GameState.CurrencyCount(RestorationShop.Scrip);
 
-    public void Begin(FortuneStamp side, uint recipeId = 0)
+    public void Begin(FortuneStamp side, uint recipeId = 0, bool forScore = false, int? earnedBalance = null)
     {
         if (!Done) return;
         Failure = null;
@@ -50,12 +53,15 @@ internal sealed class KupoRun(CoreContext core)
         if (supply == null && chest == null) { Finish(L("Choose a recipe to earn stamps or a side to redeem your vouchers.")); return; }
         if (DiademWindows.AnyDialogue || KupoWindow.Supply || KupoWindow.Request || KupoWindow.Picker || KupoWindow.Card)
         { Fail(L("Close the current dialogue, supply or prize window before starting.")); return; }
-        originals = []; made = null; expectedCards = null; reveal = null;
+        originals = []; made = null; expectedCards = earnedBalance; reveal = null;
+        skyward = forScore;
+        declinedReplay = false;
         handIns = prizes = 0; startingCards = -1;
         earned = clearingCap = voucherMessage = prizeMessage = confirmation = false;
         play = Questions.Raw(KupoWindow.LotteryText, 1, 18);
         replay = Questions.Raw(KupoWindow.LotteryText, 1, 22);
-        Production?.StartSession();
+        // Skyward supplies share the whole expedition's gil limit, including across jobs.
+        if (!skyward) Production?.StartSession();
         Services.Chat.LogMessage += OnLog;
         OtherPlugins.HoldForHandIn(true);
         held = true;
@@ -158,7 +164,12 @@ internal sealed class KupoRun(CoreContext core)
         if (npc == KupoWindow.Potkin && KupoWindow.Supply) { Set(Step.Supply, L("Checking vouchers at Potkin's counter")); return; }
         if (npc == KupoWindow.Lizbeth)
         {
-            if (KupoWindow.TalkMatches(16)) { Finish(L("There are no kupo vouchers to redeem.")); return; }
+            if (KupoWindow.TalkMatches(16))
+            {
+                if (skyward && expectedCards > 0) Fail(L("Lizbeth's voucher count changed. Check it before drawing."));
+                else Finish(L("There are no kupo vouchers to redeem."));
+                return;
+            }
             if (KupoWindow.TalkMatches(17)) { Fail(L("Make room in your bags for the Kupo of Fortune prize.")); return; }
             if (Interact.IsOpen("SelectYesno")) { Set(Step.Invite, L("Checking Lizbeth's invitation")); return; }
         }
@@ -178,6 +189,7 @@ internal sealed class KupoRun(CoreContext core)
         }
         if (cards >= KupoFortune.CardLimit && !earned)
         {
+            if (skyward) { Fail(L("You hold ten kupo vouchers. Redeem one before earning more stamps.")); return; }
             if (chest == null) { Interact.Close("HWDSupply"); Finish(L("You hold ten kupo vouchers. Redeem one before earning more stamps.")); return; }
             clearingCap = true; expectedCards = cards;
         }
@@ -198,6 +210,8 @@ internal sealed class KupoRun(CoreContext core)
         if (Interact.SkipTalk()) return;
         if (DiademWindows.AnyDialogue) return;
         if (voucherMessage) { earned = true; expectedCards = startingCards + 1; }
+        if (skyward && handIns > 0) { Finish(L("Checking the score for this delivery")); return; }
+        if (skyward && earned) { Fail(L("The voucher balance changed unexpectedly. Check it with Potkin.")); return; }
         if (earned || clearingCap)
         {
             if (chest == null) Finish(L($"Earned one kupo voucher from {handIns} deliveries."));
@@ -209,7 +223,7 @@ internal sealed class KupoRun(CoreContext core)
         if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots) { Fail(L("Make room in your bags for the next collectable.")); return; }
         if (KupoWindow.Copies(supply.ItemId) is not { } copies) return;
         originals = copies;
-        Production.Begin(recipe, supply.MinCollectability * 10);
+        Production.Begin(recipe, (skyward ? supply.HighCollectability : supply.MinCollectability) * 10);
         Set(Step.Craft, L($"Crafting {supply.Name}"), 3600);
     }
 
@@ -243,6 +257,12 @@ internal sealed class KupoRun(CoreContext core)
         beforeScrips = Scrips;
         if (!supply.Fits(beforeScrips, made.Value.Rating)) { Fail(L("Spend some skybuilders' scrips before handing this item to Potkin.")); return; }
         if (!ItemRequest.CanHandOver) return;
+        if (skyward && BeforeDelivery != null)
+        {
+            var check = BeforeDelivery();
+            if (check.Problem != null) { Fail(check.Problem); return; }
+            if (!check.Ready) return;
+        }
         beforeStamps = KupoWindow.Stamps();
         confirmation = false;
         // Arm the receipt before the click in case the game emits a synchronous log message.
@@ -298,12 +318,18 @@ internal sealed class KupoRun(CoreContext core)
         { Fail(L("Could not confirm Lizbeth's prize.")); return; }
         expectedCards--;
         prizes++;
-        if (expectedCards == 0) { closed = false; Set(Step.Farewell, L("Finishing the last prize")); }
+        if (KupoFortune.FinishDrawing(expectedCards.Value, skyward)) { closed = false; Set(Step.Farewell, L("Finishing the last prize")); }
         else Set(Step.Invite, L("Checking Lizbeth's next invitation"), 35);
     }
 
     private void Farewell()
     {
+        // Leave any vouchers held before this Skyward delivery alone.
+        if (skyward && expectedCards > 0 && !declinedReplay && Interact.IsOpen("SelectYesno"))
+        {
+            declinedReplay = Questions.Answer(replay, yes: false) == QuestionAnswer.Answered;
+            return;
+        }
         if (KupoWindow.Card || Scene.Busy && !Interact.IsOpen("Talk")) return;
         if (Interact.SkipTalk()) return;
         if (DiademWindows.AnyDialogue) return;

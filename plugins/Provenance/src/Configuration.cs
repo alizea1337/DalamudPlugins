@@ -141,6 +141,9 @@ public sealed class Configuration : IPluginConfiguration
         c.LeveRuns ??= new();
         c.Diadem ??= new();
         c.Diadem.Shopping ??= [];
+        c.Diadem.SkywardClasses ??= [];
+        c.Diadem.SkywardClasses.RemoveAll(job => job is < 8 or > 18);
+        c.Diadem.SkywardTarget = Math.Max(1, c.Diadem.SkywardTarget);
         c.Diadem.Shopping.RemoveAll(w => w == null || w.ItemId == 0 || w.Count <= 0);
         foreach (var wish in c.Diadem.Shopping) wish.Count = Math.Min(999, wish.Count);
         c.Diadem.GatherCount = Math.Clamp(c.Diadem.GatherCount, 1, 9999);

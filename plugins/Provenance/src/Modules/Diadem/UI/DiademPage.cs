@@ -6,6 +6,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core;
 using Provenance.Core.Data;
+using Provenance.Core.Game;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.UI;
@@ -21,7 +22,7 @@ namespace Provenance.Modules.Diadem.UI;
 internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(core), ICompactView
 {
     private string? startProblem;
-    private static string[] Goals => [L("Gather"), L("Shopping list"), L("Kupo of Fortune")];
+    private static string[] Goals => [L("Gather"), L("Shopping list"), L("Kupo of Fortune"), L("Skyward score")];
     private static string[] Sides => [L("Choose in game"), L("Left stamp"), L("Right stamp")];
     private List<DropdownItem>? targetOptions, shopOptions, recipeOptions;
     private IReadOnlyList<DiademTarget> shownTargets = [];
@@ -50,6 +51,7 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
                     {
                         DiademGoal.Gather => L("Starts the gather expedition."),
                         DiademGoal.Shopping => L("Starts the shopping list expedition."),
+                        DiademGoal.Skyward => L("Raises the skyward score of each ticked class in turn."),
                         _ => L("Starts the kupo of fortune expedition."),
                     });
         }
@@ -79,10 +81,16 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
             Ui.Found(L("Gathering target"), L("Ordinary, clouded and umbral gathering points and fishing holes"));
             Ui.Found(L("Shopping list"), L("Skybuilders' Scrips and Enie"));
             Ui.Found(L("Kupo of Fortune"), L("Potkin, vouchers and left or right stamp"));
+            using (Ui.Reveal(Settings.Goal == DiademGoal.Skyward, new(L("Expedition goal"))))
+            {
+                Ui.Found(L("Score to stop at"), L("Skyward score"));
+                DrawScoreCards(width);
+            }
             return;
         }
         if (Plans.Catalog is not { } catalog) { Ui.Wrapped(L("Reading the expedition data…"), Palette.TextMuted, width); return; }
-        if (Settings.Goal == DiademGoal.Fortune) DrawFortune(catalog, width);
+        if (Settings.Goal == DiademGoal.Skyward) DrawSkyward(catalog, width);
+        else if (Settings.Goal == DiademGoal.Fortune) DrawFortune(catalog, width);
         else
         {
             DrawTargets(catalog, width);
@@ -147,17 +155,120 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
         {
             using (Ui.F.Strong.Push()) Ui.Text(L("Expedition goal"));
             ImGui.BeginDisabled(Run.Active);
-            if (Ui.Segmented("##diademgoal", Goals, ref goal, MathF.Min(Ui.CardInnerWidth, 450 * s)))
-            { Settings.Goal = (DiademGoal)goal; Config.Save(); }
+            var labels = Goals;
+            float needed;
+            using (Ui.F.Strong.Push()) needed = labels.Sum(label => ImGui.CalcTextSize(label).X + 28 * s) + 8 * s;
+            if (needed <= Ui.CardInnerWidth)
+                Ui.Segmented("##diademgoal", labels, ref goal);
+            else
+            {
+                Ui.DropdownField("##diademgoals", labels[Math.Clamp(goal, 0, labels.Length - 1)], L("Expedition goal"), Ui.CardInnerWidth);
+                var pick = Ui.DropdownList("##diademgoals", labels.Select(label => new DropdownItem(label)).ToArray(), goal, "", Ui.CardInnerWidth);
+                if (pick >= 0) goal = pick;
+            }
+            if (!Run.Active && goal != (int)Settings.Goal) { Settings.Goal = (DiademGoal)goal; Config.Save(); }
             ImGui.EndDisabled();
+            if (Run.Active) Ui.Tooltip(Run.BusyMessage);
             ImGui.Dummy(new Vector2(0, 2 * s));
             Ui.Wrapped(Settings.Goal switch
             {
                 DiademGoal.Gather => L("Gathers the material you pick until you have the amount you set, with full batches taken to Flotpassant for inspection if you like."),
                 DiademGoal.Shopping => L("Buys your shopping list from Enie. When scrips run short, it gathers a paying material and has it inspected for more."),
+                DiademGoal.Skyward => L("Takes full batches to Flotpassant or crafts deliveries for Potkin. Chooses the best estimated score per hour and checks the score after each hand-in."),
                 _ => L("Crafts eligible deliveries for Potkin, collects the stamps and plays Lizbeth's Kupo of Fortune with the cards they earn."),
             }, Palette.TextMuted);
         }
+        Ui.EndCard();
+    }
+
+    // ------------------------------------------------------------------ Skyward score
+
+    private void DrawSkyward(GameCatalog catalog, float width)
+    {
+        Run.Scores.Show();
+        var tiers = catalog.Part<RestorationSupplies>().Tiers;
+        var s = Ui.S;
+        Ui.BeginCard(width: width);
+        using (Ui.F.Strong.Push()) Ui.Text(L("Score to stop at"));
+        var target = Settings.SkywardTarget;
+        var maximum = tiers.Values.Select(t => t.Third).DefaultIfEmpty(target).Min();
+        ImGui.BeginDisabled(Run.Active);
+        ImGui.SetNextItemWidth(MathF.Min(190 * s, Ui.CardInnerWidth));
+        if (ImGui.InputInt("##skywardtarget", ref target, 10000, 50000))
+        {
+            Settings.SkywardTarget = target = Math.Clamp(target, 1, maximum);
+            Config.Save();
+        }
+        ImGui.EndDisabled();
+        if (Run.Active) Ui.Tooltip(Run.BusyMessage);
+        Ui.Found(L("Score to stop at"), L("Skyward score"));
+        Ui.Wrapped(L($"Tick classes in the list below. Each one reaches the target before the next starts. Achievement progress shows up to {maximum:N0} points."), Palette.TextMuted);
+        ImGui.Dummy(new(0, 4 * s));
+        var jobs = ClassJobs.Crafters.Concat(ClassJobs.Gatherers).ToArray();
+        var names = jobs.Select(JobNames.Of).ToArray();
+        var progressX = jobs.Select((job, i) => Ui.ToggleChipWidth(names[i], job)).Max() + 10 * s;
+        var highest = L($"{maximum:N0}+");
+        var topTier = L("Tier III");
+        var stacked = Ui.CardInnerWidth - progressX < ImGui.CalcTextSize(L($"{highest} / {maximum:N0} · {topTier}")).X + 24 * s;
+        for (var i = 0; i < jobs.Length; i++)
+        {
+            var job = jobs[i];
+            var reading = Run.Scores.For(job);
+            var reason = reading == null ? L("Reading class level…") : SkywardPlan.LockedReason(reading.Level);
+            if (!tiers.TryGetValue(job, out var tier)) reason ??= L("Achievement thresholds unavailable");
+            var on = Settings.SkywardClasses.Contains(job);
+            var row = ImGui.GetCursorScreenPos();
+            ImGui.BeginDisabled(Run.Active || reason != null);
+            if (Ui.ToggleChip("##skyward" + job, names[i], reason == null ? Palette.ClassJobColor(job) : Palette.TextMuted, on && reason == null, job))
+            {
+                if (on) Settings.SkywardClasses.RemoveAll(j => j == job);
+                else Settings.SkywardClasses.Add(job);
+                Config.Save();
+            }
+            ImGui.EndDisabled();
+            if (reason != null || Run.Active) Ui.Tooltip(reason ?? Run.BusyMessage);
+            if (!stacked) ImGui.SetCursorScreenPos(row + new Vector2(progressX, 4 * s));
+            if (on && reason == null)
+            {
+                Ui.Icon(FontAwesomeIcon.Check, Palette.Accent, small: true);
+                ImGui.SameLine(0, 6 * s);
+            }
+            var current = reading?.Score is { } value ? value >= tier?.Third ? L($"{value:N0}+") : L($"{value:N0}") : "—";
+            var achievement = tier?.Tier(target) switch
+            {
+                3 => topTier, 2 => L("Tier II"), 1 => L("Tier I"), 0 => L("Below tier I"), _ => "—",
+            };
+            var progress = L($"{current} / {target:N0} · {achievement}");
+            Ui.Wrapped(reason == null ? progress : L($"{progress} · {reason}"), reason == null && on ? Palette.Text : Palette.TextMuted);
+            ImGui.SetCursorScreenPos(new(row.X, MathF.Max(row.Y + 36 * s, ImGui.GetCursorScreenPos().Y)));
+        }
+        Ui.Wrapped(L("A dash means the game has not sent a score. Close the Achievements window to let Provenance check."), Palette.TextMuted);
+        Ui.EndCard();
+        DrawScoreCards(width);
+    }
+
+    private void DrawScoreCards(float width)
+    {
+        Ui.BeginCard(width: width);
+        ImGui.BeginDisabled(Run.Active);
+        var play = Settings.PlaySkywardCards;
+        if (Ui.Checkbox(L("Play Kupo of Fortune"), ref play, L("Play each newly earned voucher. Keep the vouchers you already have.")))
+        { Settings.PlaySkywardCards = play; Config.Save(); }
+        if (Run.Active) Ui.Tooltip(Run.BusyMessage);
+        using var cards = Ui.Reveal(play, Ui.Last);
+        if (cards)
+        {
+            ImGui.Indent(30 * Ui.S);
+            var side = Settings.SkywardStamp == FortuneStamp.Left ? 0 : 1;
+            if (Ui.Segmented("##skywardstamp", [L("Left stamp"), L("Right stamp")], ref side))
+            { Settings.SkywardStamp = side == 0 ? FortuneStamp.Left : FortuneStamp.Right; Config.Save(); }
+            if (Run.Active) Ui.Tooltip(Run.BusyMessage);
+            Ui.Found(L("Which stamp to scratch"), L("Skyward score"));
+            Ui.Wrapped(L("The left stamp offers second to fourth prize. The right stamp can win first prize or fifth prize."), Palette.TextMuted);
+            ImGui.Unindent(30 * Ui.S);
+        }
+        ImGui.EndDisabled();
+        Ui.Wrapped(L("Bring bait for Fisher. Crafting uses your usual supplies and spending limits. Spend Skybuilders' Scrips before you reach the cap or the run will stop."), Palette.TextMuted);
         Ui.EndCard();
     }
 

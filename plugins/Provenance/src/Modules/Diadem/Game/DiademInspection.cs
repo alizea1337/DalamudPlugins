@@ -21,7 +21,7 @@ internal sealed unsafe class DiademInspection
 {
     private const uint Flotpassant = 1031693, Scrip = 28063;
     private const string Window = "HWDGathereInspect";
-    private sealed record Material(uint Raw, uint Approved, int Tab, int Batch, int Scrips, uint Icon, string RawName, string ApprovedName);
+    private sealed record Material(uint Raw, uint Approved, int Tab, int Batch, int Scrips, int Points, uint Icon, string RawName, string ApprovedName);
     private static readonly Lazy<Dictionary<uint, Material>> Materials = new(ReadMaterials);
     private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
     private enum Step { Idle, Travel, Talk, Prepare, Stage, Confirm, Receipt, Done, Failed }
@@ -31,6 +31,7 @@ internal sealed unsafe class DiademInspection
     private Step step;
     private DateTime deadline, next;
     private bool spoke, viaContext;
+    private Func<(bool Ready, string? Problem)>? beforeExchange;
     private uint windowId;
     private Material? item;
     private InspectionReceipt? receipt;
@@ -44,6 +45,8 @@ internal sealed unsafe class DiademInspection
     public int Approved { get; private set; }
     public static int BatchFor(uint itemId) => Materials.Value.GetValueOrDefault(itemId)?.Batch ?? 0;
     public static int ScripsFor(uint itemId) => Materials.Value.GetValueOrDefault(itemId)?.Scrips ?? 0;
+    public static int PointsFor(uint itemId) => Materials.Value.GetValueOrDefault(itemId)?.Points ?? 0;
+    public static uint RawFor(uint approved) => Materials.Value.Values.FirstOrDefault(m => m.Approved == approved)?.Raw ?? 0;
     public static bool HasBatch(uint itemId) => BatchFor(itemId) is > 0 and var batch && GameState.BagCount(itemId, false) >= batch;
 
     private static Dictionary<uint, Material> ReadMaterials()
@@ -60,13 +63,13 @@ internal sealed unsafe class DiademInspection
                     items.GetRowOrDefault(id) is not { } raw || entry.ItemReceived.ValueNullable is not { } approved) continue;
                 // Reward[1] is the post-restoration reward for a complete set. The former seasonal tier was Reward[0].
                 result[id] = new(id, approved.RowId, (int)category.RowId - 1, entry.AmountRequired, entry.Reward[1].ValueNullable?.Scrips ?? 0,
-                    raw.Icon, raw.Name.ExtractText(), approved.Name.ExtractText());
+                    entry.Reward[1].ValueNullable?.Points ?? 0, raw.Icon, raw.Name.ExtractText(), approved.Name.ExtractText());
             }
         }
         return result;
     }
 
-    public void Start(uint rawItem, int maximum)
+    public void Start(uint rawItem, int maximum, Func<(bool Ready, string? Problem)>? checkScore = null)
     {
         Stop();
         Failure = null;
@@ -74,6 +77,7 @@ internal sealed unsafe class DiademInspection
         spoke = false;
         windowId = 0;
         selected = rawItem;
+        beforeExchange = checkScore;
         allowance = InspectionReceipt.Quantity(GameState.BagCount(rawItem, false), maximum, BatchFor(rawItem));
         if (allowance == 0) { Finish(); return; }
         if (!DiademWindows.Ready || DiademWindows.InDuty || Interact.IsOpen(Window))
@@ -112,7 +116,7 @@ internal sealed unsafe class DiademInspection
             if (received == 0) return;
             Approved += received;
             receipt = null;
-            if (Approved >= allowance || !HasBatch(selected)) { Finish(); return; }
+            if (beforeExchange != null || Approved >= allowance || !HasBatch(selected)) { Finish(); return; }
             Move(Step.Prepare, L("Selecting the next resource"), 25);
         }
         if (window == null || window->Id != windowId) return;
@@ -247,6 +251,12 @@ internal sealed unsafe class DiademInspection
         { Fail(L("The contents of your bags changed before inspection.")); return; }
         if (GameState.CurrencyCount(Scrip) + (long)(qty / material.Batch) * material.Scrips > 10_000)
         { Fail(L("Spend some skybuilders’ scrips before inspecting this batch.")); return; }
+        if (beforeExchange != null)
+        {
+            var check = beforeExchange();
+            if (check.Problem != null) { Fail(check.Problem); return; }
+            if (!check.Ready) return;
+        }
         var before = new InspectionReceipt(raw, GameState.BagCount(material.Approved, false), qty, now);
         if (!DiademWindows.Click(window, 10, 13463)) return;
         receipt = before;

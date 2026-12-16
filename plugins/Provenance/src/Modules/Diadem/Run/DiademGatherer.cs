@@ -36,7 +36,7 @@ internal sealed class DiademGatherer(CoreContext core)
     private DiademNodes route = new();
     private DateTime started, nodeBy, noProgressBy, augerSettled;
     private int startingCount, amount, nodeStart, lastCount, searches;
-    private bool sawNode, stopping, releasing, cloudedDepleted, augerUsed;
+    private bool sawNode, stopping, releasing, cloudedDepleted, augerUsed, forScore;
     private string weatherName = "";
 
     public string Status { get; private set; } = "";
@@ -44,7 +44,7 @@ internal sealed class DiademGatherer(CoreContext core)
     public bool Finished => target == null;
     public bool ReelingIn => releasing;
 
-    public void Start(DiademTarget selected, int quantity)
+    public void Start(DiademTarget selected, int quantity, bool forScore = false)
     {
         if (!Finished) return;
         Failure = null;
@@ -56,6 +56,7 @@ internal sealed class DiademGatherer(CoreContext core)
         if (core.Angler.Active || Fisher.GearInUse || Interact.IsOpen("Gathering") || Interact.IsOpen("GatheringMasterpiece"))
         { FailStart(L("Finish your current gathering or fishing interaction first.")); return; }
         target = known;
+        this.forScore = forScore;
         amount = quantity;
         startingCount = lastCount = GameState.BagCount(known.ItemId);
         started = DateTime.UtcNow;
@@ -84,7 +85,19 @@ internal sealed class DiademGatherer(CoreContext core)
             Stop();
             return;
         }
+        // A failed cast can use the last bait. Let the rod wind down and inspect the complete catches.
+        if (forScore && goal.Job == FishAccess.Fisher && count > startingCount && GameState.BagCount(goal.Bait) == 0)
+        {
+            Stop();
+            return;
+        }
         var weather = CurrentWeather();
+        if (forScore && goal.Weather != 0 && (cloudedDepleted || weather != goal.Weather))
+        {
+            // Return a complete set or let the score planner choose an ordinary target immediately.
+            Stop();
+            return;
+        }
         if (goal.Weather != 0 && weather != goal.Weather)
         {
             if (cloudedDepleted) { cloudedDepleted = false; route = new DiademNodes(); }
@@ -226,7 +239,7 @@ internal sealed class DiademGatherer(CoreContext core)
         if (stopping) target = null;
     }
 
-    private static unsafe uint CurrentWeather()
+    internal static unsafe uint CurrentWeather()
     {
         var manager = WeatherManager.Instance();
         return manager == null ? 0u : manager->GetCurrentWeather();

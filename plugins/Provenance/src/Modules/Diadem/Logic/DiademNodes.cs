@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 namespace Provenance.Modules.Diadem.Logic;
@@ -14,16 +15,27 @@ internal sealed class DiademNodes
 {
     private readonly Dictionary<int, int> active = new(), previous = new();
     private readonly HashSet<uint> missed = [];
+    private uint lastSkysteel;
 
     // GatheringPoint rows for the four ordinary paths in territory 939. Clouded points lie outside the rotation.
     private static int Path(uint point) => point is >= 33644 and <= 33835 ? (int)(point - 33644) / 48 : -1;
     private static int Phase(uint point) => (int)(point - 33644) % 8;
+    public static bool Skysteel(uint point) => point is >= 33843 and <= 33845 or >= 33852 and <= 33854;
     public static uint CloudedWeather(uint pointBase) => pointBase switch { 798 => 133, 799 => 135, 800 => 136, 801 => 134, _ => 0 };
 
     public void Missed(uint point) => missed.Add(point);
 
     public void Harvested(uint point)
     {
+        if (Skysteel(point))
+        {
+            // These three independent points respawn as the others are worked.
+            missed.RemoveWhere(Skysteel);
+            if (lastSkysteel != 0) missed.Add(lastSkysteel);
+            missed.Add(point);
+            lastSkysteel = point;
+            return;
+        }
         var path = Path(point);
         if (path < 0) { missed.Add(point); return; }
         missed.RemoveWhere(p => Path(p) == path);
@@ -42,8 +54,10 @@ internal sealed class DiademNodes
         }
         (int Rank, float Distance) best = (int.MaxValue, float.MaxValue);
         DiademPick? result = null;
+        var skysteel = nodes.Any(n => Skysteel(n.Point) && n.Slots.Any(slot => slot.Item == target.ItemId));
         foreach (var node in nodes)
         {
+            if (Skysteel(node.Point) != skysteel) continue;
             if (node.Job != target.Job || node.Weather != target.Weather || missed.Contains(node.Point)) continue;
             var path = Path(node.Point);
             var expected = -1;
@@ -55,7 +69,7 @@ internal sealed class DiademNodes
                 if (slot.Item == target.ItemId) { item = slot.Item; break; }
                 if (item == 0) item = slot.Item;
             }
-            if (item == 0 || node.Weather != 0 && item != target.ItemId) continue;
+            if (item == 0 || (skysteel || node.Weather != 0) && item != target.ItemId) continue;
             var visible = live.TryGetValue(node.Point, out var actual);
             var predicted = node.Weather != 0 || path >= 0 && active.ContainsKey(path);
             var rank = visible ? (item == target.ItemId ? 0 : 2) : predicted ? (item == target.ItemId ? 1 : 3)

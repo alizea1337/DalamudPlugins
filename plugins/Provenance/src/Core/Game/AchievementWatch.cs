@@ -33,6 +33,7 @@ internal enum AchievementHint
 internal sealed unsafe class AchievementWatch : IFrameObserver
 {
     private static readonly AchievementLoad Load = new();
+    public static AchievementProgressSlot Progress { get; } = new();
     private static long openUntil, busyUntil;
     private static GameAchievement.AchievementState lastState = (GameAchievement.AchievementState)255;
 
