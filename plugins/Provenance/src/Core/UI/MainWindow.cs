@@ -65,6 +65,7 @@ internal sealed class MainWindow : Window
 
     // The page entrance: which page it ran for, when it started, and from which side (+1 below, -1 above, 0 opening).
     private int shown = -1;
+    private int pageVisit;
     private double enteredAt = double.NegativeInfinity;
     private int enterFrom;
 
@@ -220,6 +221,10 @@ internal sealed class MainWindow : Window
     /// <summary>The page of this type (pages are created once with the window).</summary>
     public T? Page<T>() where T : Page => pages.OfType<T>().FirstOrDefault();
 
+    /// <summary>A new number each time this page opens, even if an observer missed the frame it closed.</summary>
+    public int? PageVisit(Page page) =>
+        IsOpen && !Compact && !touring && shown >= 0 && pages[shown] == page ? pageVisit : null;
+
     /// <summary>Shows the first page of this type (for the settings, General).</summary>
     public void Select<T>() where T : Page
     {
@@ -346,6 +351,7 @@ internal sealed class MainWindow : Window
             {
                 // The page waits for the settle, then comes in with its own entrance.
                 shown = selected;
+                ++pageVisit;
                 enterFrom = 0;
                 enteredAt = tour.Finale.PageAt;
             }
@@ -404,6 +410,7 @@ internal sealed class MainWindow : Window
             if (shown >= 0 && pages[shown] is CharacterPage) core.Plans.CancelMeldPlan();
             enterFrom = shown < 0 ? 0 : Math.Sign(current - shown);
             shown = current;
+            ++pageVisit;
             enteredAt = ImGui.GetTime();
         }
         var (alpha, rise) = Entrance(s);

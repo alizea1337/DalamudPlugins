@@ -6,6 +6,7 @@ namespace Provenance.Modules.Relics;
 [Serializable]
 public sealed class RelicSettings
 {
-    public HashSet<uint> Classes { get; set; } = new();
+    // Tick order decides which class gets the one-time coffer.
+    public List<uint> Classes { get; set; } = new();
     public bool AllowBuyBack { get; set; }
 }

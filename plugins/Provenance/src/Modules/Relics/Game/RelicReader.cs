@@ -17,7 +17,7 @@ internal static unsafe class RelicReader
         InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
     ];
 
-    public static RelicSnapshot? Read(RelicCatalogue catalogue)
+    public static RelicSnapshot? Read(RelicCatalogue catalogue, IReadOnlyList<uint> ticked)
     {
         var journal = QuestManager.Instance();
         if (journal == null) return null;
@@ -40,7 +40,8 @@ internal static unsafe class RelicReader
                 balances[currency] = GameState.CurrencyCount(currency);
 
         var reading = new RelicReading(completed, accepted, held, collectables, loaded, balances);
-        return RelicProgress.Snapshot(catalogue.Lines.Values, catalogue.Coffer, reading);
+        var lines = ticked.Where(catalogue.Lines.ContainsKey).Select(job => catalogue.Lines[job]);
+        return RelicProgress.Snapshot(lines, catalogue.Coffer, reading);
     }
 
     private static bool Loaded(InventoryContainer* container)

@@ -92,21 +92,21 @@ internal sealed class GameCatalog : IGameCatalog
         c.IndexOtherWays();
         // Tomes first: the browser rows carry the tome their nodes need.
         c.ApplyTomes();
-        foreach (var part in moduleData) c.parts[part.Type] = part.Read(c);
+        foreach (var part in moduleData) c.parts.Read(part.Type, () => part.Read(c), part.OnFailure);
         c.BuildBrowse();
         Services.Log.Information("Catalog ready: {Recipes} recipes, {Sources} sourced items, {Points} node points, {Fish} fish in {Ms} ms",
             c.recipesById.Count, c.sources.Count, c.Gather.PointCount, c.Gather.FishCount, sw.ElapsedMilliseconds);
-        foreach (var part in moduleData) part.Later?.Invoke(c.parts[part.Type]);
+        foreach (var part in moduleData) part.Later?.Invoke(c.parts.Get(part.Type));
         return c;
     }
 
     /// <summary>The modules' own game data read with this catalogue, by type. Filled while it is built, only read after.</summary>
-    private readonly Dictionary<Type, object> parts = new();
+    private readonly CatalogParts parts = new();
 
     /// <summary>A module's own game data, as it was read with this catalogue (<see cref="CatalogPart"/>).</summary>
-    public T Part<T>() where T : class
-        => parts.TryGetValue(typeof(T), out var part) ? (T)part
-            : throw new InvalidOperationException($"No {typeof(T).Name} was read with the catalogue: its module isn't listed in Plugin.cs.");
+    public T Part<T>() where T : class => (T)parts.Get(typeof(T));
+
+    public T? FindPart<T>() where T : class => parts.Find<T>();
 
     // ------------------------------------------------------------------ IGameCatalog
 

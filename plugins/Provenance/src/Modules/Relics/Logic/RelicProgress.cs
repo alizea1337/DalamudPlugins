@@ -20,6 +20,7 @@ internal abstract record RelicReason
     public sealed record StoryQuest(uint Quest, bool Accepted) : RelicReason;
     public sealed record BaseTool(uint Item, bool FromCoffer) : RelicReason;
     public sealed record PreviousTool(uint Item) : RelicReason;
+    public sealed record CheckStorage : RelicReason;
     public sealed record StageQuest(uint Quest, uint? AcceptedAs) : RelicReason;
     public sealed record Component(RelicShortfall Need) : RelicReason;
     public sealed record Bait(uint Item, int Short) : RelicReason;
@@ -36,6 +37,7 @@ internal sealed record RelicSnapshot(IReadOnlyDictionary<uint, RelicStatus> Clas
 internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> Missing)
 {
     public bool Complete => Next == null && Missing.Count == 0;
+    public bool ReadyToHandIn => Next != null && Missing.All(reason => reason is RelicReason.CheckStorage);
 }
 
 internal static class RelicProgress
@@ -46,11 +48,16 @@ internal static class RelicProgress
     public static IReadOnlyList<uint> SplendorousQuests { get; } = [70267, 70268, 70304, 70305, 70339, 70340];
 
     // Keep the journal visible even when the class or stage it belongs to isn't on the page.
-    public static RelicSnapshot Snapshot(IEnumerable<RelicLine> lines, uint coffer, RelicReading reading)
-        => new(lines.ToDictionary(line => line.ClassJob, line => Reconcile(line, coffer, reading)),
+    public static RelicSnapshot Snapshot(IEnumerable<RelicLine> ticked, uint coffer, RelicReading reading)
+    {
+        var classes = new Dictionary<uint, RelicStatus>();
+        foreach (var line in ticked.DistinctBy(line => line.ClassJob))
+            classes.Add(line.ClassJob, Reconcile(line, coffer, reading, first: classes.Count == 0));
+        return new(classes,
             reading.Accepted.Where(pair => SplendorousQuests.Contains(pair.Key)).ToDictionary());
+    }
 
-    public static RelicStatus Reconcile(RelicLine line, uint coffer, RelicReading reading)
+    public static RelicStatus Reconcile(RelicLine line, uint coffer, RelicReading reading, bool first = true)
     {
         // Even a visible base is inconclusive while a later tool might be in an unreadable container.
         if (!reading.InventoryLoaded) return new(null, [new RelicReason.InventoryUnknown()]);
@@ -64,16 +71,22 @@ internal static class RelicProgress
             if (!reading.Completed.Contains(quest))
                 missing.Add(new RelicReason.StoryQuest(quest, reading.Accepted.ContainsKey(quest)));
 
+        // Later story gates are shared. They suggest a tool could be in storage, never that this class earned it.
+        var missingAfterUnlock = next.MissingTool && (active != null || missing.Count == 0);
+        var laterGate = line.Stages.Any(s => s.Number > next.Stage.Number && s.StoryGates.Any(q =>
+            !next.Stage.StoryGates.Contains(q) && (reading.Completed.Contains(q) || reading.Accepted.ContainsKey(q))));
+
         // The extra base and this class's select materials draw on the same scrip balance.
         var baseCost = 0;
         if (next.MissingTool && next.Stage.Previous != line.Base.Item)
             missing.Add(new RelicReason.PreviousTool(next.Stage.Previous));
         else if (next.MissingTool)
         {
-            var free = !reading.Completed.Contains(Introduction) || reading.Held.GetValueOrDefault(coffer) > 0;
+            var free = first && (!reading.Completed.Contains(Introduction) || reading.Held.GetValueOrDefault(coffer) > 0);
             missing.Add(new RelicReason.BaseTool(line.Base.Item, free));
             if (!free) baseCost = line.Base.Cost;
         }
+        if (missingAfterUnlock || laterGate) missing.Add(new RelicReason.CheckStorage());
 
         var stage = next.Stage.Quest;
         if (!reading.Accepted.TryGetValue(stage, out var job)) missing.Add(new RelicReason.StageQuest(stage, null));

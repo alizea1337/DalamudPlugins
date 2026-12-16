@@ -1,5 +1,8 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using Provenance.Core.Logic.Catalog;
 using Provenance.Modules.Relics.Logic;
 using Xunit;
 
@@ -15,6 +18,103 @@ public class RelicTests
         new(1, 70267, 1045068, 38715, 38726, 590, Opening,
             [new(38772, 60, [Chair with { Recipe = new(35401, false, [new(38748, 1)], new(38748, 1770637, 33913, 25, 70266)) }])]),
     ], null);
+    private static readonly RelicLine CarpenterThroughStageThree = Carpenter with
+    {
+        Stages =
+        [
+            .. Carpenter.Stages,
+            new(2, 70268, 1045068, 38726, 38737, 620, Opening, []),
+            new(3, 70304, 1045068, 38737, 39732, 625, [.. Opening, 70303], []),
+        ],
+    };
+
+    [Fact]
+    public void AFailedRelicReadLeavesTheOtherCataloguePartsAvailable()
+    {
+        var parts = new CatalogParts();
+        var errors = new List<Exception>();
+        var failure = new InvalidDataException("Broken tool chain");
+        parts.Read(typeof(string), () => "Logbook");
+        parts.Read(typeof(RelicLine), () => throw failure, errors.Add);
+        parts.Read(typeof(int[]), () => new[] { 42 });
+
+        Assert.Same(failure, Assert.Single(errors));
+        Assert.Null(parts.Find<RelicLine>());
+        Assert.Equal("Logbook", parts.Find<string>());
+        Assert.Equal(42, Assert.Single(parts.Find<int[]>()!));
+        Assert.Throws<InvalidDataException>(() => parts.Read(typeof(object), () => throw failure));
+    }
+
+    [Fact]
+    public void ALogFailureCannotBreakTheCatalogueOrEscapeTheObserver()
+    {
+        static void UnavailableLog(Exception error) => throw new IOException("Log unavailable", error);
+        var parts = new CatalogParts();
+        parts.Read(typeof(RelicLine), () => throw new InvalidDataException(), UnavailableLog);
+        Assert.Null(parts.Find<RelicLine>());
+
+        var observer = new RelicObserver(() => throw new InvalidOperationException(), () => null, UnavailableLog);
+        observer.Observe(visit: 1, now: 0);
+        Assert.True(observer.Failed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // An earlier observer failed while the page was closed.
+    public void AnObserverFaultIsLoggedOnceAndReadingResumesOnlyAfterReopening(bool sawClose)
+    {
+        var reads = 0;
+        var errors = new List<Exception>();
+        var failure = new InvalidOperationException("Journal read failed");
+        var checks = 0;
+        var observer = new RelicObserver(() => { ++checks; return 1; }, () =>
+        {
+            if (++reads == 1) throw failure;
+            return null;
+        }, errors.Add);
+
+        observer.Observe(visit: null, now: 0);
+        Assert.Equal(0, reads);
+        observer.Observe(visit: 1, now: 3000);
+        var checksAtFault = checks;
+        observer.Observe(visit: 1, now: 60000);
+        Assert.True(observer.Failed);
+        Assert.Equal(1, reads);
+        Assert.Same(failure, Assert.Single(errors));
+
+        if (sawClose) observer.Observe(visit: null, now: 61000);
+        Assert.Equal(checksAtFault, checks);
+        Assert.Equal(1, reads);
+        observer.Observe(visit: 2, now: 62000);
+        observer.Observe(visit: 2, now: 65000);
+        Assert.False(observer.Failed);
+        Assert.Equal(2, reads);
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public void LoggingBackInWhileRelicsIsClosedWaitsForTheJournalEvenOnTheSameCharacter()
+    {
+        ulong character = 42;
+        var reads = 0;
+        var errors = new List<Exception>();
+        var snapshot = new RelicSnapshot(new Dictionary<uint, RelicStatus>(), new Dictionary<uint, uint>());
+        var observer = new RelicObserver(() => character, () => { ++reads; return snapshot; }, errors.Add);
+        observer.Observe(visit: 1, now: 0);
+        observer.Observe(visit: 1, now: 3000);
+        Assert.Equal(1, reads);
+        Assert.Same(snapshot, observer.Latest(3000));
+        character = 0;
+        observer.Observe(visit: null, now: 5000);
+        Assert.Null(observer.Latest(5000));
+        character = 42;
+        observer.Observe(visit: 2, now: 10000);
+        Assert.Equal(1, reads);
+        observer.Observe(visit: 2, now: 13000);
+        Assert.Equal(2, reads);
+        Assert.Null(observer.Latest(16000));
+        Assert.Empty(errors);
+    }
 
     [Fact]
     public void TheFirstClassNeedsTheOpeningStoryAndGetsOneFreeBase()
@@ -26,6 +126,33 @@ public class RelicTests
         Assert.Equal(Opening, progress.Missing.OfType<RelicReason.StoryQuest>().Select(q => q.Quest));
         Assert.Contains(new RelicReason.BaseTool(38715, true), progress.Missing);
         Assert.Empty(progress.Missing.OfType<RelicReason.Scrips>());
+    }
+
+    [Theory]
+    [InlineData(false, 0)] // The introduction will award the coffer.
+    [InlineData(true, 1)]  // The same coffer, still unopened.
+    public void OnlyTheFirstTickedClassGetsTheCoffer(bool introduced, int coffers)
+    {
+        var miner = new RelicLine(16, new(38723, 1770638, 33914, 750, 0),
+            [new(1, 70267, 1045068, 38723, 38734, 590, Opening, [])], null);
+        var reading = new RelicReading(introduced ? Opening.ToHashSet() : new HashSet<uint>(),
+            new Dictionary<uint, uint>(), new Dictionary<uint, int> { [38809] = coffers }, [], true,
+            new Dictionary<uint, int> { [33913] = 200, [33914] = 0 });
+
+        var classes = RelicProgress.Snapshot([miner, Carpenter], 38809, reading).Classes;
+        Assert.Contains(new RelicReason.BaseTool(38723, true), classes[16].Missing);
+        Assert.Empty(classes[16].Missing.OfType<RelicReason.Scrips>());
+        Assert.Contains(new RelicReason.BaseTool(38715, false), classes[8].Missing);
+        var estimate = Assert.Single(classes[8].Missing.OfType<RelicReason.Scrips>());
+        Assert.Equal(1050, estimate.Short); // 500 supplies + 750 provisional base price - 200 held.
+        Assert.Equal(300, estimate.SuppliesShort);
+
+        // A duplicate in the saved list mustn't change the order or prevent later classes from loading.
+        var reversed = RelicProgress.Snapshot([Carpenter, Carpenter, miner], 38809, reading).Classes;
+        Assert.Equal([8u, 16u], reversed.Keys);
+        Assert.Contains(new RelicReason.BaseTool(38715, true), reversed[8].Missing);
+        Assert.Contains(new RelicReason.BaseTool(38723, false), reversed[16].Missing);
+        Assert.Equal(750, Assert.Single(reversed[16].Missing.OfType<RelicReason.Scrips>()).BaseCost);
     }
 
     [Theory]
@@ -100,9 +227,7 @@ public class RelicTests
         {
             Stages =
             [
-                .. Carpenter.Stages,
-                new(2, 70268, 1045068, 38726, 38737, 620, Opening, []),
-                new(3, 70304, 1045068, 38737, 39732, 625, [.. Opening, 70303], []),
+                .. CarpenterThroughStageThree.Stages,
                 new(4, 70305, 1045068, 39732, 39743, 630, [.. Opening, 70303], []),
                 new(5, 70339, 1045068, 39743, 41180, 635, [.. Opening, 70303, 70306, 70338], []),
             ],
@@ -147,6 +272,47 @@ public class RelicTests
     }
 
     [Fact]
+    public void MissingOrLowerToolsPromptAStorageCheckWithoutAdvancingTheClass()
+    {
+        var done = Opening.ToHashSet();
+        var held = new Dictionary<uint, int>();
+        var accepted = new Dictionary<uint, uint>();
+        var reading = new RelicReading(done, accepted, held, [], true, new Dictionary<uint, int>());
+        RelicStatus Status() => RelicProgress.Reconcile(CarpenterThroughStageThree, 38809, reading);
+        var hint = new RelicReason.CheckStorage();
+
+        Assert.Contains(hint, Status().Missing);
+        done.Remove(70266);
+        Assert.DoesNotContain(hint, Status().Missing);
+        done.Add(70266);
+        held[38715] = 1;
+        accepted[70268] = 9;
+        Assert.DoesNotContain(hint, Status().Missing); // Another class took the quest.
+        accepted[70268] = 8;
+        Assert.Contains(hint, Status().Missing);
+
+        accepted.Clear();
+        done.Add(70303); // The story reached stage three, but only the base is visible.
+        Assert.Equal(1, Status().Next!.Stage.Number);
+        Assert.Contains(hint, Status().Missing);
+        held[38737] = 1;
+        Assert.DoesNotContain(hint, Status().Missing);
+    }
+
+    [Fact]
+    public void ASharedStoryGateCanSuggestStorageWithoutBlockingAReadyHandIn()
+    {
+        var held = new Dictionary<uint, int> { [38715] = 1, [38772] = 60 };
+        var reading = new RelicReading(Opening.Append(70303u).ToHashSet(), new Dictionary<uint, uint> { [70267] = 8 },
+            held, [], true, new Dictionary<uint, int>());
+        var ready = RelicProgress.Reconcile(CarpenterThroughStageThree, 38809, reading);
+        Assert.IsType<RelicReason.CheckStorage>(Assert.Single(ready.Missing));
+        Assert.True(ready.ReadyToHandIn);
+        held.Remove(38715);
+        Assert.False(RelicProgress.Reconcile(CarpenterThroughStageThree, 38809, reading).ReadyToHandIn);
+    }
+
+    [Fact]
     public void TheAcceptedUpgradeIdentifiesTheMissingPredecessorEvenIfItIsInStorage()
     {
         var line = Carpenter with
@@ -157,7 +323,7 @@ public class RelicTests
             new Dictionary<uint, int> { [38780] = 90 }, [], true, new Dictionary<uint, int> { [33913] = 0 });
         var result = RelicProgress.Reconcile(line, 38809, reading);
         Assert.Equal(2, result.Next!.Stage.Number);
-        Assert.Equal(new RelicReason.PreviousTool(38726), Assert.Single(result.Missing));
+        Assert.Equal([new RelicReason.PreviousTool(38726), new RelicReason.CheckStorage()], result.Missing);
 
         // A different class's later acceptance is no evidence about this tool.
         var other = reading with { Accepted = new Dictionary<uint, uint> { [70268] = 9, [70306] = 8 } };

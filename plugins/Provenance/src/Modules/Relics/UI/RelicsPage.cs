@@ -16,7 +16,7 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Relics.UI;
 
-internal sealed class RelicsPage(CoreContext core, RelicsModule module) : Page(core)
+internal sealed class RelicsPage(CoreContext core, RelicObserver observer) : Page(core)
 {
     private static readonly uint[] Jobs = [.. ClassJobs.Crafters, .. ClassJobs.Gatherers];
     private RelicSettings Settings => Config.Relics;
@@ -26,6 +26,12 @@ internal sealed class RelicsPage(CoreContext core, RelicsModule module) : Page(c
 
     public override void Draw()
     {
+        if (Plans.Catalog is { } catalog && catalog.FindPart<RelicCatalogue>() == null)
+        {
+            if (!Ui.Collecting)
+                Ui.Heading(Title, L("The relic data couldn’t be read after a game update. Only the Relics page is unavailable."));
+            return;
+        }
         var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S);
         Ui.Heading(Title, L("Tick a class to see its next tool and what you still need. This page only shows your progress."));
         Ui.BeginCard(width: width);
@@ -46,7 +52,7 @@ internal sealed class RelicsPage(CoreContext core, RelicsModule module) : Page(c
         using (Ui.F.Strong.Push()) Ui.Text(L("Settings"));
         var allow = Settings.AllowBuyBack;
         if (Ui.Checkbox(L("Allow buy-back"), ref allow,
-            L("Some older tools can be bought back once unlocked. This only saves your preference. Provenance won’t buy anything.")))
+            L("Buy-back isn’t supported for Splendorous tools yet. This only saves your preference. Provenance won’t buy anything.")))
         {
             Settings.AllowBuyBack = allow;
             Config.Save();
@@ -78,7 +84,8 @@ internal sealed class RelicsPage(CoreContext core, RelicsModule module) : Page(c
                 var ticked = Settings.Classes.Contains(job);
                 if (!Ui.Checkbox(SettingRows.JobName(job), ref ticked, search: false, width: cell)) continue;
                 if (ticked) Settings.Classes.Add(job);
-                else Settings.Classes.Remove(job);
+                else Settings.Classes.RemoveAll(id => id == job);
+                observer.SelectionChanged();
                 Config.Save();
             }
         }
@@ -86,10 +93,10 @@ internal sealed class RelicsPage(CoreContext core, RelicsModule module) : Page(c
 
     private void DrawProgress(float width)
     {
-        module.PageShown = DateTime.UtcNow;
         if (Plans.LoadError != null) Ui.Wrapped(L("The tool data couldn’t be read."), Palette.Text, width);
-        else if (!module.LoggedIn) Ui.Wrapped(L("Log in to see your tools."), Palette.TextMuted, width);
-        else if (Plans.Catalog is not { } catalog || module.Snapshot is not { } snapshot)
+        else if (observer.Failed) Ui.Wrapped(L("Your tool progress couldn’t be read. Reopen the Relics page to try again."), Palette.Text, width);
+        else if (!observer.LoggedIn) Ui.Wrapped(L("Log in to see your tools."), Palette.TextMuted, width);
+        else if (Plans.Catalog is not { } catalog || observer.Latest(Environment.TickCount64) is not { } snapshot)
             Ui.Wrapped(L("Reading your journal and tools…"), Palette.TextMuted, width);
         else
         {
@@ -100,18 +107,16 @@ internal sealed class RelicsPage(CoreContext core, RelicsModule module) : Page(c
             foreach (var (id, takenBy) in snapshot.AcceptedUpgrades)
             {
                 // A matching stage already reports the journal entry under its class below.
-                if (Jobs.Any(job => Settings.Classes.Contains(job) && snapshot.Classes[job].Next?.Stage.Quest == id)) continue;
+                if (snapshot.Classes.Values.Any(status => status.Next?.Stage.Quest == id)) continue;
                 var name = relics.Quests[id].Name;
                 Line(FontAwesomeIcon.Scroll, Palette.TextMuted, takenBy is >= 8 and <= 18
                     ? L($"You took \"{name}\" as {SettingRows.JobName(takenBy)}.")
                     : L($"\"{name}\" is in your journal. Check which class took it."));
             }
-            foreach (var job in Jobs)
+            foreach (var (job, status) in snapshot.Classes)
             {
-                if (!Settings.Classes.Contains(job)) continue;
                 ImGui.Dummy(new Vector2(0, 6 * Ui.S));
                 using (Ui.F.Strong.Push()) Ui.Text(SettingRows.JobName(job));
-                var status = snapshot.Classes[job];
                 if (status.Complete)
                 {
                     Line(FontAwesomeIcon.CheckCircle, Palette.Good, L($"All stages complete. You have {catalog.ItemName(relics.Lines[job].Stages[^1].Tool)}."));
@@ -124,7 +129,7 @@ internal sealed class RelicsPage(CoreContext core, RelicsModule module) : Page(c
                     var (quest, giver) = relics.Quests[stage.Quest];
                     if (snapshot.AcceptedUpgrades.TryGetValue(stage.Quest, out var takenBy) && takenBy == job)
                         Line(FontAwesomeIcon.Scroll, Palette.Good, L($"You’ve accepted \"{quest}\" on this class."));
-                    if (status.Missing.Count == 0)
+                    if (status.ReadyToHandIn)
                         Line(FontAwesomeIcon.CheckCircle, Palette.Good, L($"You have the tool and components to give to {giver}."));
                 }
                 foreach (var reason in status.Missing) DrawReason(reason, catalog, relics);
@@ -147,11 +152,14 @@ internal sealed class RelicsPage(CoreContext core, RelicsModule module) : Page(c
             case RelicReason.BaseTool tool:
                 var item = catalog.ItemName(tool.Item);
                 Line(FontAwesomeIcon.BoxOpen, Palette.Warn, tool.FromCoffer
-                    ? L($"You need {item}. Open {catalog.ItemName(relics.Coffer)} on your chosen class. Only one class gets a free tool.")
-                    : L($"Check your storage for {item}. {relics.QuinnanaName} sells extra starting tools for scrips."));
+                    ? L($"Open {catalog.ItemName(relics.Coffer)} on this class for a free {item}.")
+                    : L($"You need {item}. {relics.QuinnanaName} sells extra starting tools for scrips (price unknown)."));
                 break;
             case RelicReason.PreviousTool previous:
-                Line(FontAwesomeIcon.BoxOpen, Palette.Warn, L($"Check your storage for {catalog.ItemName(previous.Item)}. You need it for this upgrade."));
+                Line(FontAwesomeIcon.BoxOpen, Palette.Warn, L($"You need {catalog.ItemName(previous.Item)} for this upgrade."));
+                break;
+            case RelicReason.CheckStorage:
+                Line(FontAwesomeIcon.QuestionCircle, Palette.Warn, L("Check your retainers and saddlebags for this class’s tool."));
                 break;
             case RelicReason.StageQuest stage:
                 var quest = relics.Quests[stage.Quest];
@@ -166,7 +174,7 @@ internal sealed class RelicsPage(CoreContext core, RelicsModule module) : Page(c
                 var need = component.Need;
                 var held = need.Component.Quantity - need.ToHandIn;
                 var convert = need.ToHandIn - need.ToProduce;
-                var stock = L($"{catalog.ItemName(need.Component.Item)} · {held} of {need.Component.Quantity} in your bags.");
+                var stock = L($"{catalog.ItemName(need.Component.Item)} · {held} of {need.Component.Quantity} on you.");
                 var more = convert == 0 ? L($"You need {need.ToProduce} more.")
                     : need.ToProduce == 0 ? L($"Exchange your collectables with {relics.QuinnanaName} for the remaining {convert}.")
                     : L($"Your collectables are worth {convert}. You still need {need.ToProduce} more.");
@@ -182,8 +190,6 @@ internal sealed class RelicsPage(CoreContext core, RelicsModule module) : Page(c
                 var currency = catalog.ItemNamePlural(scrips.Currency);
                 if (scrips.SuppliesShort > 0)
                     Line(FontAwesomeIcon.Coins, Palette.Warn, L($"You need about {scrips.SuppliesShort:N0} more {currency} for supplies."));
-                if (scrips.BaseCost > 0)
-                    Line(FontAwesomeIcon.Coins, Palette.Warn, L($"The tool may cost more {currency} than you have left. Check the price with {relics.QuinnanaName}."));
                 break;
         }
     }
