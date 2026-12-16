@@ -58,6 +58,18 @@ public sealed class LeveRunState
     /// <summary>Leves this run finished (a band run goes on to the next one).</summary>
     public int Finished { get; set; }
 
+    /// <summary>The leves this run finished, by id: a band run never picks one of them again.</summary>
+    public List<uint> FinishedLeves { get; set; } = new();
+
+    /// <summary>Gil this run spent on materials so far, across Continue and every leve of a band run.</summary>
+    public long GilSpent { get; set; }
+
+    /// <summary>A production pass went from <paramref name="before"/> to <paramref name="after"/> gil: a drop counts, a gain never does.</summary>
+    public void SpendGil(long before, long after) => GilSpent += Math.Max(0, before - after);
+
+    /// <summary>Gil the run may still spend under the limit (null: no limit set).</summary>
+    public long? GilLeft(int limit) => limit <= 0 ? null : Math.Max(0, limit - GilSpent);
+
     /// <summary>A band run goes on to its next leve: the leve's own fields start afresh, what the run spent and may spend stay.</summary>
     internal void NextLeve(LeveInfo leve)
     {

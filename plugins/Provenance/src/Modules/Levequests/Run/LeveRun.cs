@@ -31,7 +31,7 @@ internal sealed unsafe class LeveRun : IActivity
 {
     public const string Owner = "levequests";
 
-    private enum Phase { Idle, Reconcile, Produce, SwitchJob, ToCounter, TalkCounter, Window, Confirm, Leave, ToRecipient, TalkRecipient, Fill, Handed, AfterSet }
+    private enum Phase { Idle, Reconcile, NextLeve, Produce, SwitchJob, ToCounter, TalkCounter, Window, Confirm, Leave, ToRecipient, TalkRecipient, Fill, Handed, AfterSet }
 
     private static readonly TimeSpan WindowLimit = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ReceiptLimit = TimeSpan.FromSeconds(10);
@@ -157,7 +157,6 @@ internal sealed unsafe class LeveRun : IActivity
             Started = DateTime.UtcNow,
         };
         core.Config.Save();
-        preparation.StartBudget();
         Note($"start: leve {leveId} ({leve.Name}), class {leve.Info.Job}, cost {leve.Info.AllowanceCost}, sets {leve.Info.Sets}, "
              + $"in journal {inJournal}, allowances {allowances}, reserve {settings.Reserve}, limit {settings.RunLimit}, hq for normal {settings.HqForNormalSlots}");
         Begin(id);
@@ -180,7 +179,6 @@ internal sealed unsafe class LeveRun : IActivity
         var id = Character;
         core.Config.LeveRuns[id] = state;
         core.Config.Save();
-        preparation.StartBudget();
         Note($"band start: class {job}, band {band}, first leve {leve.Id} (adopted {pick.Adopted}), limit {settings.RunLimit}, reserve {settings.Reserve}");
         Begin(id);
         return null;
@@ -198,9 +196,39 @@ internal sealed unsafe class LeveRun : IActivity
         var spendable = LeveBudget.Spendable(state.Limit, state.Spent, read.Allowances, settings.Reserve);
         var books = new Dictionary<uint, bool>();
         var inJournal = read.Journal.Select(e => e.Leve).ToList();
-        return LeveBandRun.Next(state.Job, state.Band, level, target, catalogue.Listings, read.Access,
+        var pick = LeveBandRun.Next(state.Job, state.Band, level, target, catalogue.Listings, read.Access,
             leve => LeveReader.Recipe(catalogue.Leve(leve.Id), books), inJournal, spendable,
-            leve => Ready(leve, inJournal.Any(j => j.Id == leve.Id) ? 1 : leve.Sets), settings.LargeScale);
+            leve => Ready(leve, inJournal.Any(j => j.Id == leve.Id) ? 1 : leve.Sets), settings.LargeScale, state.FinishedLeves.ToHashSet());
+        BandLeft = pick.Left;
+        if (pick.Left.Count > 0) Note($"band run leaves journal leves: {string.Join(", ", pick.Left.Select(l => $"{l.Leve.Id} {l.Reason}"))}");
+        return pick;
+    }
+
+    /// <summary>The class's journal leves the band run leaves alone, with the reason (the page lists them).</summary>
+    public IReadOnlyList<LeftLeve> BandLeft { get; private set; } = Array.Empty<LeftLeve>();
+
+    /// <summary>After a leve of a band run: the journal drops it (bounded), then the next one is picked.</summary>
+    private static readonly TimeSpan JournalDrop = TimeSpan.FromSeconds(8);
+    private DateTime nextLeveBy;
+    private uint previousLeve;
+
+    private void TickNextLeve(DateTime now)
+    {
+        var state = Mine!;
+        if (LeveGame.InJournal(previousLeve) && now < nextLeveBy) { Status = L("Waiting for the journal to drop the finished leve"); return; }
+        var pick = NextOfBand(state);
+        if (pick.Leve is { } next)
+        {
+            state.NextLeve(next);
+            core.Config.Save();
+            Note($"band next: leve {next.Id} (adopted {pick.Adopted})");
+            Begin(character);
+            return;
+        }
+        core.Config.LeveRuns.Remove(character);
+        core.Config.Save();
+        Step($"band run ended: {pick.Stop}, leves {state.Finished}, spent {state.Spent}");
+        End(L($"Band run finished after {state.Finished} leves: {BandEnd(pick.Stop)}"), false);
     }
 
     /// <summary>The bags hold the sets, or the run can make what's short.</summary>
@@ -226,7 +254,6 @@ internal sealed unsafe class LeveRun : IActivity
         state.Stopped = false;
         state.StopReason = "";
         core.Config.Save();
-        preparation.StartBudget();
         Note($"continue: leve {state.Leve}, pending {state.Pending}, sets {state.ConfirmedSets} of {state.ChosenSets}, spent {state.Spent}");
         Begin(Character);
         return null;
@@ -350,6 +377,7 @@ internal sealed unsafe class LeveRun : IActivity
         switch (phase)
         {
             case Phase.Reconcile: TickReconcile(); break;
+            case Phase.NextLeve: TickNextLeve(now); break;
             case Phase.Produce: TickProduce(now); break;
             case Phase.SwitchJob: TickSwitchJob(); break;
             case Phase.ToCounter:
@@ -477,12 +505,27 @@ internal sealed unsafe class LeveRun : IActivity
         // The copies the hand-in takes, by quality: production never crafts with them.
         var handIn = new Dictionary<(uint, bool), int>();
         foreach (var slot in entry.Info.Slots)
+        {
             handIn[(slot.ItemId, slot.HighQuality)] = handIn.GetValueOrDefault((slot.ItemId, slot.HighQuality)) + slot.Count * sets;
+            // High quality may fill a normal slot: those copies are kept back from crafting too.
+            if (!slot.HighQuality && HqForNormal) handIn[(slot.ItemId, true)] = handIn.GetValueOrDefault((slot.ItemId, true)) + slot.Count * sets;
+        }
+        passGil = GameState.BagCount(1);
+        passRecorded = false;
+        hqBefore = NormalSlotItems().ToDictionary(id => id, id => GameState.BagCount(id, true));
         Step($"production pass {pass}: {string.Join(", ", items.Select(i => $"{i.ItemId}{(i.Hq ? " HQ" : "")} x{i.Count}"))}");
         settleBy = default;
-        preparation.Begin(items, handIn, HqForNormal);
+        preparation.Begin(items, handIn, HqForNormal, state.GilSpent);
         Enter(Phase.Produce, ProduceLimit, L("Making the leve's items"));
     }
+
+    private long passGil;
+    private bool passRecorded;
+    private Dictionary<uint, int> hqBefore = new();
+    private DateTime bagsBy;
+
+    /// <summary>Items a normal slot of the leve asks for.</summary>
+    private IEnumerable<uint> NormalSlotItems() => entry!.Info.Slots.Where(s => !s.HighQuality).Select(s => s.ItemId).Distinct();
 
     private void TickProduce(DateTime now)
     {
@@ -491,6 +534,14 @@ internal sealed unsafe class LeveRun : IActivity
             preparation.Tick();
             Status = preparation.Status;
             return;
+        }
+        if (!passRecorded && Mine is { } spender)
+        {
+            // What the pass spent counts for the whole run, saved (Continue and a band run's next leve go on from it).
+            passRecorded = true;
+            spender.SpendGil(passGil, GameState.BagCount(1));
+            core.Config.Save();
+            Note($"production pass {pass}: gil spent in this run {spender.GilSpent}");
         }
         if (stopAfterAction is { } stop)
         {
@@ -510,9 +561,17 @@ internal sealed unsafe class LeveRun : IActivity
         }
         var state = Mine!;
         var sets = SetsToStock(state, produceForAccept);
-        if (CheckStart(entry!.Info, sets) is not { } check) return;
+        if (bagsBy == default) bagsBy = now + SettleLimit;
+        if (CheckStart(entry!.Info, sets) is not { } check)
+        {
+            if (now >= bagsBy) Stop(L("Your bags couldn't be read after making the leve's items."), true);
+            return;
+        }
+        bagsBy = default;
         var missingAfter = check.CanStart ? 0 : check.Missing.Values.Sum();
-        var next = check.CanStart ? LeveProduce.Done : !check.Producible ? LeveProduce.NoProgress : DeliveryPlan.AfterPass(pass, missingBefore, missingAfter);
+        var hqGained = NormalSlotItems().Sum(id => Math.Max(0, GameState.BagCount(id, true) - hqBefore.GetValueOrDefault(id)));
+        var next = check.CanStart ? LeveProduce.Done : !check.Producible ? LeveProduce.NoProgress
+            : DeliveryPlan.AfterPass(pass, missingBefore, missingAfter, hqGained, HqForNormal);
         Step($"production pass {pass} ended: missing {missingBefore} -> {missingAfter}, next {next}");
         switch (next)
         {
@@ -521,6 +580,9 @@ internal sealed unsafe class LeveRun : IActivity
                 return;
             case LeveProduce.Again:
                 NextPass(check);
+                return;
+            case LeveProduce.CameOutHq:
+                Stop(L("The craft came out high quality, which a normal slot doesn't take: turn on “Hand in high quality when normal runs short”, or hand it in yourself."), true);
                 return;
             default:
                 Stop(check.Producible
@@ -1090,21 +1152,17 @@ internal sealed unsafe class LeveRun : IActivity
         if (state is { Band: > 0 })
         {
             // A band run goes on with its next leve; what it spent stays with it.
-            state.Finished++;
-            Step($"finished leve {state.Leve} of band {state.Band}: sets {state.ConfirmedSets} of {state.ChosenSets}, spent {state.Spent}, leves {state.Finished}");
-            var pick = NextOfBand(state);
-            if (pick.Leve is { } next)
+            // Counted once, even when a Continue finishes the same leve again.
+            if (!state.FinishedLeves.Contains(state.Leve))
             {
-                state.NextLeve(next);
-                core.Config.Save();
-                Note($"band next: leve {next.Id} (adopted {pick.Adopted})");
-                Begin(character);
-                return;
+                state.Finished++;
+                state.FinishedLeves.Add(state.Leve);
             }
-            core.Config.LeveRuns.Remove(character);
             core.Config.Save();
-            Step($"band run ended: {pick.Stop}, leves {state.Finished}, spent {state.Spent}");
-            End(L($"Band run finished after {state.Finished} leves: {BandEnd(pick.Stop)}"), false);
+            Step($"finished leve {state.Leve} of band {state.Band}: sets {state.ConfirmedSets} of {state.ChosenSets}, spent {state.Spent}, leves {state.Finished}");
+            previousLeve = state.Leve;
+            nextLeveBy = DateTime.UtcNow + JournalDrop;
+            Enter(Phase.NextLeve, JournalDrop + ReceiptLimit, L("Waiting for the journal to drop the finished leve"));
             return;
         }
         if (state != null) core.Config.LeveRuns.Remove(character);

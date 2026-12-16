@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Provenance.Modules.Levequests.Logic;
 
 /// <summary>Why a journal leve is left alone.</summary>
-internal enum LeftReason { OtherClass, NotDelivery, Unsupported }
+public enum LeftReason { OtherClass, NotDelivery, Unsupported, OtherBand, LargeScaleOff, TooHigh }
 
 internal readonly record struct LeftLeve(JournalLeve Leve, LeftReason Reason);
 

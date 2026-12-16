@@ -5488,5 +5488,13 @@
  "{0} needs a battle class and a fight; take it on and do the battle part yourself.": "{0} braucht eine Kampfklasse und einen Kampf; nimm ihn an und erledige den Kampfteil selbst.",
  "Make a gearset for a crafting or gathering class first: the unlock never runs on a battle class.": "Lege zuerst ein Ausrüstungsset für eine Handwerks- oder Sammelklasse an: Das Freischalten läuft nie mit einer Kampfklasse.",
  "You're in a fight: finish it, then press Unlock again.": "Du bist in einem Kampf: Beende ihn und drücke dann erneut „Freischalten“.",
- "Changing to a crafting or gathering class": "Wechsle zu einer Handwerks- oder Sammelklasse"
+ "Changing to a crafting or gathering class": "Wechsle zu einer Handwerks- oder Sammelklasse",
+ "Levequests: finish {0} from your journal (no allowance needed).": "Freibriefe: Schließe {0} aus deinem Freibriefbuch ab (keine Vollmacht nötig).",
+ "Waiting for the journal to drop the finished leve": "Warte, bis das Freibriefbuch den erledigten Freibrief entfernt",
+ "Your bags couldn't be read after making the leve's items.": "Deine Taschen ließen sich nach dem Herstellen der Gegenstände nicht lesen.",
+ "The craft came out high quality, which a normal slot doesn't take: turn on “Hand in high quality when normal runs short”, or hand it in yourself.": "Die Herstellung ergab hohe Qualität, die ein normales Feld nicht annimmt: Schalte „HQ abgeben, wenn normale Qualität nicht reicht“ ein oder gib es selbst ab.",
+ "{0}: left in your journal, it isn't in this band.": "{0}: bleibt im Freibriefbuch, es gehört nicht zu diesem Stufenbereich.",
+ "{0}: left in your journal, large-scale leves are switched off in the settings.": "{0}: bleibt im Freibriefbuch, Groß-Freibriefe sind in den Einstellungen ausgeschaltet.",
+ "{0}: left in your journal, it is above your level.": "{0}: bleibt im Freibriefbuch, es liegt über deiner Stufe.",
+ "{0}: left in your journal.": "{0}: bleibt im Freibriefbuch."
 }

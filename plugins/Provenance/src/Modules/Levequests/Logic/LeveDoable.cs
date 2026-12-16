@@ -40,7 +40,11 @@ internal static class LeveDoable
 public enum BandStop { None, TargetReached, Budget, NothingDoable }
 
 /// <summary>The band run's next leve (null when it ends, <see cref="Stop"/> says why), and whether it is one already in the journal.</summary>
-internal readonly record struct LeveBandPick(LeveInfo? Leve, bool Adopted, BandStop Stop);
+internal readonly record struct LeveBandPick(LeveInfo? Leve, bool Adopted, BandStop Stop)
+{
+    /// <summary>The class's journal leves the band run leaves alone, with the reason (shown on the page).</summary>
+    public IReadOnlyList<LeftLeve> Left { get; init; } = Array.Empty<LeftLeve>();
+}
 
 /// <summary>
 /// The band mode and levelling: every leve of a band the class can do (<see cref="LeveDoable"/>), leves of the class
@@ -54,19 +58,29 @@ internal static class LeveBandRun
     /// <param name="ready">Whether the bags hold the leve's sets or the run can make what's short.</param>
     public static LeveBandPick Next(uint job, int band, int level, int target, IReadOnlyList<LeveListing> leves,
         Func<uint, CounterAccess> counter, Func<LeveInfo, RecipeState> recipe, IEnumerable<JournalLeve> journal, int spendable,
-        Func<LeveInfo, bool> ready, bool largeScale)
+        Func<LeveInfo, bool> ready, bool largeScale, IReadOnlySet<uint>? finished = null)
     {
+        var left = new List<LeftLeve>();
         if (target > 0 && level >= target) return new(null, false, BandStop.TargetReached);
         var byId = leves.GroupBy(l => l.Leve.Id).ToDictionary(g => g.Key, g => g.First());
-        // Already accepted: the counter doesn't matter, the level, the recipe and the bags do.
-        foreach (var entry in journal.Where(j => j.Job == job))
-            if (byId.TryGetValue(entry.Id, out var held) && held.Leve.Level <= level && recipe(held.Leve) == RecipeState.Ready && ready(held.Leve))
-                return new(held.Leve, true, BandStop.None);
-        var doable = leves.Where(l => l.Leve.Job == job && InBandAndDoable(l)).Select(l => l.Leve).ToList();
+        bool Done(uint id) => finished?.Contains(id) == true;
+        // Already accepted: the counter doesn't matter; the band, the large-scale setting, the level, the recipe and the
+        // bags do. One left out is listed with the reason, never run.
+        LeveInfo? adopt = null;
+        foreach (var entry in journal.Where(j => j.Job == job && !Done(j.Id)))
+        {
+            if (!byId.TryGetValue(entry.Id, out var held)) continue;
+            if (!LeveDoable.InBand(held.Leve, band)) left.Add(new LeftLeve(entry, LeftReason.OtherBand));
+            else if (held.Leve.LargeScale && !largeScale) left.Add(new LeftLeve(entry, LeftReason.LargeScaleOff));
+            else if (held.Leve.Level > level) left.Add(new LeftLeve(entry, LeftReason.TooHigh));
+            else if (adopt == null && recipe(held.Leve) == RecipeState.Ready && ready(held.Leve)) adopt = held.Leve;
+        }
+        if (adopt != null) return new(adopt, true, BandStop.None) { Left = left };
+        var doable = leves.Where(l => l.Leve.Job == job && !Done(l.Leve.Id) && InBandAndDoable(l)).Select(l => l.Leve).ToList();
         var affordable = doable.Where(l => l.AllowanceCost <= spendable).ToList();
         foreach (var leve in LeveChoice.ByExperience(affordable))
-            if (ready(leve)) return new(leve, false, BandStop.None);
-        return new(null, false, doable.Count > 0 && affordable.Count == 0 ? BandStop.Budget : BandStop.NothingDoable);
+            if (ready(leve)) return new(leve, false, BandStop.None) { Left = left };
+        return new(null, false, doable.Count > 0 && affordable.Count == 0 ? BandStop.Budget : BandStop.NothingDoable) { Left = left };
 
         bool InBandAndDoable(LeveListing l) => LeveDoable.InBand(l.Leve, band) && LeveDoable.Of(l, level, counter, recipe, largeScale) == LeveDoability.Doable;
     }

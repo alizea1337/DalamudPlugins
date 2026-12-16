@@ -8,7 +8,7 @@ namespace Provenance.Modules.Levequests.Logic;
 internal readonly record struct ShortItem(uint ItemId, bool Hq, int Count);
 
 /// <summary>What a production pass leads to: another pass, done, or a stop (no progress, or too many passes).</summary>
-public enum LeveProduce { Again, Done, NoProgress, TooManyPasses }
+public enum LeveProduce { Again, Done, NoProgress, TooManyPasses, CameOutHq }
 
 /// <summary>
 /// How much a delivery leve still needs: per item, the counts of its slots summed over one set, times the sets left, less
@@ -71,9 +71,11 @@ internal static class DeliveryPlan
     /// After production pass <paramref name="pass"/> (1 for the first): done when nothing is missing, a stop when the pass
     /// made nothing or the passes are used up, otherwise another pass from the bags.
     /// </summary>
-    public static LeveProduce AfterPass(int pass, int missingBefore, int missingAfter)
+    public static LeveProduce AfterPass(int pass, int missingBefore, int missingAfter, int hqGainedForNormal = 0, bool hqForNormal = false)
     {
         if (missingAfter <= 0) return LeveProduce.Done;
+        // High quality came out where a normal slot takes normal quality only: another pass would do the same.
+        if (hqGainedForNormal > 0 && !hqForNormal) return LeveProduce.CameOutHq;
         if (missingAfter >= missingBefore) return LeveProduce.NoProgress;
         return pass >= Passes ? LeveProduce.TooManyPasses : LeveProduce.Again;
     }

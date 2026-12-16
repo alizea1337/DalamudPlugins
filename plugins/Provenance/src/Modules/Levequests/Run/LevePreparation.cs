@@ -68,12 +68,7 @@ internal sealed class LevePreparation
 
     public bool Active => step is not (Step.Idle or Step.Finished);
 
-    /// <summary>The gil limit counts from here: once per run (a band run's leves and every pass share it).</summary>
-    public void StartBudget()
-    {
-        startGil = GameState.BagCount(1);
-        spending.Reset(core.Config.Security.MaxGilPerRun);
-    }
+
     public bool Finished => step == Step.Finished;
     public string? Failure { get; private set; }
     public bool NeedsReview { get; private set; }
@@ -149,8 +144,13 @@ internal sealed class LevePreparation
 
     /// <param name="shortItems">What the leve is still short of (<see cref="DeliveryPlan.Missing"/>).</param>
     /// <param name="handInCopies">The copies of each leve item, by quality, the hand-in takes: production never uses them.</param>
-    public void Begin(IReadOnlyList<ShortItem> shortItems, IReadOnlyDictionary<(uint Item, bool Hq), int> handInCopies, bool highQualityForNormal)
+    /// <param name="gilSpentBefore">Gil the run spent in earlier passes, leves and sessions (<see cref="LeveRunState.GilSpent"/>): the limit counts it.</param>
+    public void Begin(IReadOnlyList<ShortItem> shortItems, IReadOnlyDictionary<(uint Item, bool Hq), int> handInCopies, bool highQualityForNormal,
+        long gilSpentBefore)
     {
+        // The limit is for the whole run: what it spent before counts as spent from this pass's start.
+        startGil = GameState.BagCount(1) + Math.Max(0, gilSpentBefore);
+        spending.Reset(core.Config.Security.MaxGilPerRun);
         Cancel();
         order = shortItems;
         hqForNormal = highQualityForNormal;

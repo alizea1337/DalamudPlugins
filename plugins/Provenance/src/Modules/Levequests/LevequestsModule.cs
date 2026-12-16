@@ -167,6 +167,10 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
         var best = LeveChoice.ByExperience(catalogue.Listings.Where(l => l.Leve.Job == job && LeveDoable.InBand(l.Leve, band)
                 && LeveDoable.Of(l, level, snapshot.Access, leve => LeveReader.Recipe(catalogue.Leve(leve.Id), books), core.Config.Levequests.LargeScale) == LeveDoability.Doable)
             .Select(l => l.Leve)).FirstOrDefault();
+        // No allowances to spend: only a leve of the class already in the journal makes the offer, so it is named.
+        if (snapshot.Allowances - core.Config.Levequests.Reserve <= 0
+            && snapshot.Journal.FirstOrDefault(j => j.Leve.Job == job) is { } held)
+            return L($"Levequests: finish {held.Name} from your journal (no allowance needed).");
         if (best == null || catalogue.Leve(best.Id) is not { } entry) return L("Do levequests with this class.");
         // The sheet's experience for every set; the game may give less to a character above the leve's level (not checked yet).
         return L($"Levequests: next {entry.Name}, about {best.Exp * (uint)best.Sets:N0} EXP (an estimate).");

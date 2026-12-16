@@ -53,9 +53,9 @@ public sealed class LeveBandRunTests
     }
 
     private static LeveBandPick Pick(IEnumerable<LeveListing> leves, int level = 55, int band = 50, int target = 0, int spendable = 10,
-        IEnumerable<JournalLeve>? journal = null, Func<LeveInfo, bool>? ready = null, bool largeScale = false)
+        IEnumerable<JournalLeve>? journal = null, Func<LeveInfo, bool>? ready = null, bool largeScale = false, IReadOnlySet<uint>? finished = null)
         => LeveBandRun.Next(Crp, band, level, target, leves.ToList(), _ => CounterAccess.Open, _ => RecipeState.Ready,
-            journal ?? [], spendable, ready ?? (_ => true), largeScale);
+            journal ?? [], spendable, ready ?? (_ => true), largeScale, finished);
 
     [Fact]
     public void Best_experience_per_allowance_goes_first()
@@ -118,5 +118,47 @@ public sealed class LeveBandRunTests
         Assert.False(state.Adopted);
         Assert.Equal(LevePending.None, state.Pending);
         Assert.Equal(50, state.Band);
+    }
+
+    [Fact]
+    public void A_journal_leve_outside_the_band_is_left_with_the_reason_and_not_run()
+    {
+        var outside = Leve(4, 45, exp: 10);
+        var pick = Pick([At(Leve(2, 52)), At(outside)], journal: [new JournalLeve(4, Crp)]);
+        Assert.Equal(2u, pick.Leve!.Id);
+        Assert.Contains(pick.Left, l => l.Leve.Id == 4 && l.Reason == LeftReason.OtherBand);
+    }
+
+    [Fact]
+    public void A_large_scale_journal_leve_with_the_setting_off_is_left_with_the_reason()
+    {
+        var large = Leve(4, 50, cost: 10);
+        var pick = Pick([At(Leve(2, 52)), At(large)], journal: [new JournalLeve(4, Crp)], largeScale: false);
+        Assert.Equal(2u, pick.Leve!.Id);
+        Assert.Contains(pick.Left, l => l.Leve.Id == 4 && l.Reason == LeftReason.LargeScaleOff);
+    }
+
+    [Fact]
+    public void The_leve_just_finished_is_never_picked_again_even_while_the_journal_still_lists_it()
+    {
+        var done = new HashSet<uint> { 2 };
+        var pick = Pick([At(Leve(2, 52, exp: 9000)), At(Leve(3, 50, exp: 100))], journal: [new JournalLeve(2, Crp)], finished: done);
+        Assert.Equal(3u, pick.Leve!.Id);
+        Assert.False(pick.Adopted);
+    }
+
+    [Fact]
+    public void The_gil_a_run_spent_carries_over_continue_and_the_next_leve_of_a_band()
+    {
+        var state = new LeveRunState { Band = 50 };
+        state.SpendGil(before: 10_000, after: 7_000);
+        Assert.Equal(3_000, state.GilSpent);
+        Assert.Equal(2_000, state.GilLeft(5_000));
+        state.SpendGil(before: 7_000, after: 9_000); // a reward came in: never a negative spend
+        Assert.Equal(3_000, state.GilSpent);
+        state.NextLeve(Leve(2, 52));
+        Assert.Equal(3_000, state.GilSpent);
+        Assert.Null(state.GilLeft(0));              // no limit set
+        Assert.Equal(0, new LeveRunState { GilSpent = 6_000 }.GilLeft(5_000));
     }
 }

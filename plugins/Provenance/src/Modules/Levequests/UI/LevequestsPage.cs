@@ -75,7 +75,11 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
             var name = catalogue.Leve(state.Leve)?.Name ?? "";
             Ui.Text(name);
             if (state.Band > 0)
+            {
                 Ui.Wrapped(L($"Band {LeveBands.Label(state.Band)}: {state.Finished} leves finished in this run."), Palette.TextMuted);
+                foreach (var left in run.BandLeft)
+                    Line(FontAwesomeIcon.Minus, Palette.TextMuted, BandLeftText(catalogue.Leve(left.Leve.Id)?.Name ?? $"#{left.Leve.Id}", left.Reason));
+            }
             Ui.Wrapped(L($"Sets handed in: {state.ConfirmedSets} of {state.ChosenSets}. Allowances spent in this run: {state.Spent}."), Palette.TextMuted);
         }
         if (run.Active)
@@ -100,6 +104,15 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         }
         Ui.EndCard();
     }
+
+    /// <summary>Why the band run leaves a journal leve of its class alone.</summary>
+    private static string BandLeftText(string name, LeftReason reason) => reason switch
+    {
+        LeftReason.OtherBand => L($"{name}: left in your journal, it isn't in this band."),
+        LeftReason.LargeScaleOff => L($"{name}: left in your journal, large-scale leves are switched off in the settings."),
+        LeftReason.TooHigh => L($"{name}: left in your journal, it is above your level."),
+        _ => L($"{name}: left in your journal."),
+    };
 
     // ------------------------------------------------------------------ one leve
 

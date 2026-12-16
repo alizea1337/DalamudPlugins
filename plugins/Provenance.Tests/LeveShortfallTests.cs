@@ -88,6 +88,15 @@ public sealed class LeveShortfallTests
         => Assert.Equal(expected, DeliveryPlan.AfterPass(pass, before, after));
 
     [Fact]
+    public void A_craft_that_came_out_high_quality_for_a_normal_slot_stops_after_the_first_pass()
+    {
+        Assert.Equal(LeveProduce.CameOutHq, DeliveryPlan.AfterPass(1, 10, 10, hqGainedForNormal: 3, hqForNormal: false));
+        Assert.Equal(LeveProduce.CameOutHq, DeliveryPlan.AfterPass(1, 10, 4, hqGainedForNormal: 3, hqForNormal: false));
+        // With high quality allowed for normal slots it counts as progress (the gate already counted it).
+        Assert.Equal(LeveProduce.Done, DeliveryPlan.AfterPass(1, 10, 0, hqGainedForNormal: 3, hqForNormal: true));
+    }
+
+    [Fact]
     public void Crafts_round_up_at_the_recipe_yield_and_keep_the_surplus()
     {
         Assert.Equal(3, DeliveryPlan.Crafts(7, 3));
