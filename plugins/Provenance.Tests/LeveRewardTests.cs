@@ -17,6 +17,13 @@ public sealed class LeveRewardTests
         => Assert.True(LeveReward.Ours(["  a clockwork wonder "], Leve));
 
     [Fact]
+    public void A_soft_hyphen_on_one_side_only_still_matches()
+    {
+        Assert.True(LeveReward.Ours(["A Clock\u00ADwork Wonder"], Leve));
+        Assert.True(LeveReward.Ours(OurWindow, "A Clock\u00ADwork Wonder"));
+    }
+
+    [Fact]
     public void Another_window_is_left_to_the_player()
         => Assert.Equal(RewardMove.Player, LeveReward.Decide(["Levequest Complete", "Other Leve"], Leve, 0, true, false, false));
 

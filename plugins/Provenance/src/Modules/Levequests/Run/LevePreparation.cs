@@ -178,8 +178,9 @@ internal sealed class LevePreparation
     public void Tick()
     {
         if (!Active) return;
-        // The bound holds while the game stays busy too: the pass ends with its reason (no press is sent here; the
-        // workers' own presses wait for a calm scene), and a busy end asks for a look at the bags.
+        // The bound holds while the game stays busy too: the pass ends with its reason, and a busy end asks for a look at
+        // the bags. Releasing the workers sends no callback while busy (the shop's answer and close wait for a calm scene;
+        // the fisher's quit is an action the game takes only when it allows it).
         if (DateTime.UtcNow >= deadline)
         {
             End(L($"Timed out while making the leve's items ({Status})."), Scene.Busy || step == Step.Craft && crafter.MidCraft);
