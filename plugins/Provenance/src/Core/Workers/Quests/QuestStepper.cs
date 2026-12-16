@@ -51,9 +51,13 @@ internal enum StepperState
 /// <param name="SealsLost">Whether to hand in a daily at full reputation even when Company Seals would be lost.</param>
 /// <param name="PreferredMateriaStat">The stat whose materia a reward choice prefers (0: none).</param>
 /// <param name="EmoteAtPlace">An emote line naming only a place is done there (Sightseeing); off, the place is gone to and the emote is the player's.</param>
+/// <param name="Plays">
+/// Which kinds of step the run plays itself (null: all). Any other is handed to the player at once, before the stepper
+/// moves or acts on it (<see cref="StepperState.WaitingForUser"/>, <see cref="QuestStepper.Problem"/> says what).
+/// </param>
 internal sealed record StepOptions(bool PauseForCutscenes, bool LeaveOutSay, uint CombatJob = 0, bool TomestonesLost = false, bool StopAtReport = false,
     CarryoverHandIn? Carryover = null, bool SealsLost = false, uint PreferredMateriaStat = 0,
-    bool EmoteAtPlace = false);
+    bool EmoteAtPlace = false, Func<StepKind, bool>? Plays = null);
 
 /// <summary>What the quest wants crafted.</summary>
 /// <param name="Product">The item to craft (its recipe for <paramref name="ClassJob"/>, the class the quest was accepted as).</param>
@@ -624,6 +628,11 @@ internal sealed unsafe class QuestStepper
         tries = 0;
         faced = false;
         pendingFire = false;
+        if (options.Plays is { } plays && !plays(next.Kind))
+        {
+            AskUser(Capital(next.What), now: true);
+            return;
+        }
         switch (next.Kind)
         {
             case StepKind.Wait:
