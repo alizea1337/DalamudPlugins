@@ -12,7 +12,7 @@ public sealed class LeveUnlockRunTests
 
     [Theory]
     [InlineData(UnlockState.Available, UnlockMove.Accept)]
-    [InlineData(UnlockState.NeedsBattleTrial, UnlockMove.Accept)]
+    [InlineData(UnlockState.NeedsBattleTrial, UnlockMove.NeedsBattleTrial)]
     [InlineData(UnlockState.Accepted, UnlockMove.Play)]
     [InlineData(UnlockState.NeedsQuest, UnlockMove.NeedsQuest)]
     [InlineData(UnlockState.NeedsLevel, UnlockMove.NeedsLevel)]
@@ -42,4 +42,19 @@ public sealed class LeveUnlockRunTests
     [InlineData(StepKind.MountAction, false)]
     public void Only_talk_and_travel_steps_are_played_the_rest_pause_for_the_player(StepKind kind, bool plays)
         => Assert.Equal(plays, UnlockSteps.Plays(kind));
+
+    [Theory]
+    [InlineData(15u, 8u, 15u)]   // already a crafter: stays
+    [InlineData(17u, 8u, 17u)]   // a gatherer: stays
+    [InlineData(19u, 8u, 8u)]    // a battle class: the page's class when it has a gearset
+    [InlineData(19u, 18u, 18u)]  // Fisher counts as the page's class
+    public void The_unlock_runs_on_a_crafting_or_gathering_class_never_a_battle_one(uint current, uint preferred, uint expected)
+        => Assert.Equal(expected, UnlockSteps.JobFor(current, preferred, _ => true));
+
+    [Fact]
+    public void Without_the_page_classs_gearset_any_crafting_or_gathering_set_does_and_none_refuses()
+    {
+        Assert.Equal(10u, UnlockSteps.JobFor(19, 8, j => j == 10));
+        Assert.Equal(0u, UnlockSteps.JobFor(19, 8, _ => false));
+    }
 }

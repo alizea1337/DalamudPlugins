@@ -22,7 +22,14 @@ namespace Provenance.Modules.Levequests.Run;
 /// </summary>
 internal sealed unsafe class UnlockRun
 {
-    private enum Phase { Idle, Travel, Accept, Play }
+    private enum Phase { Idle, SwitchJob, Travel, Accept, Play }
+
+    /// <summary>The class change before setting out: one press, a second after this, the phase bounded by <see cref="SwitchLimit"/>.</summary>
+    private static readonly TimeSpan SwitchAgain = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan SwitchLimit = TimeSpan.FromSeconds(6);
+    private uint job;
+    private int switchPresses;
+    private DateTime lastSwitch;
 
     private static readonly TimeSpan TravelLimit = TimeSpan.FromMinutes(6);
     /// <summary>The quest's talk-and-travel steps at most, from accepted to done or a step for the player.</summary>
@@ -58,7 +65,8 @@ internal sealed unsafe class UnlockRun
     private static void Note(string text) => DebugLog.Write("levequests", "unlock: " + text);
 
     /// <summary>Starts on the next locked counter; why it can't, or null.</summary>
-    public string? Begin(CounterStatus? next, Func<uint, string> questName)
+    /// <param name="preferredJob">The page's class: the run changes to it from a battle class (or to any crafting or gathering set).</param>
+    public string? Begin(CounterStatus? next, Func<uint, string> questName, uint preferredJob)
     {
         Result = null;
         Problem = false;
@@ -71,22 +79,56 @@ internal sealed unsafe class UnlockRun
                     ? L($"{questName(next.Value.Quest)} needs {questName(next.Value.Missing)} completed first (main scenario or the quest before it).")
                     : L($"{questName(next.Value.Quest)} needs its city's main scenario quest first.");
             case UnlockMove.NeedsLevel: return L($"{questName(next!.Value.Quest)} needs a higher level ({next.Value.Level}).");
+            case UnlockMove.NeedsBattleTrial:
+                return L($"{questName(next!.Value.Quest)} needs a battle class and a fight; take it on and do the battle part yourself.");
         }
+        if (QuestSteps.InCombat) return InFight;
+        job = UnlockSteps.JobFor(GameState.CurrentJob, preferredJob, j => GameState.BestGearset(j) >= 0);
+        if (job == 0) return L("Make a gearset for a crafting or gathering class first: the unlock never runs on a battle class.");
         var status = next!.Value;
         quest = status.Quest;
         ownQuest = status.Counter.Quests.Count > 0 ? status.Counter.Quests[0].Quest : quest;
         giverTrips = 0;
         accept = null;
         Note($"start: counter {status.Counter.Counter}, quest {quest}, state {status.State}");
+        if (GameState.CurrentJob != job) ToSwitch();
+        else Proceed();
+        return Active ? null : Result;
+    }
+
+    private static string InFight => L("You're in a fight: finish it, then press Unlock again.");
+
+    private void Proceed()
+    {
         if (QuestSteps.Accepted(quest)) BeginPlay();
         else ToTravel(DateTime.UtcNow);
-        return Active ? null : Result;
+    }
+
+    private void ToSwitch()
+    {
+        phase = Phase.SwitchJob;
+        deadline = DateTime.UtcNow + SwitchLimit;
+        switchPresses = 0;
+        Status = L("Changing to a crafting or gathering class");
+    }
+
+    private void TickSwitch(DateTime now)
+    {
+        if (GameState.CurrentJob == job) { Note($"class {job} on"); Proceed(); return; }
+        if (GameState.Occupied || GameState.InCraftingStance) return;
+        if (switchPresses >= 2 || switchPresses == 1 && now - lastSwitch < SwitchAgain) return;
+        var set = GameState.BestGearset(job);
+        if (set < 0) { End(L("Make a gearset for a crafting or gathering class first: the unlock never runs on a battle class."), true); return; }
+        // A press counts only when the gearset change was sent.
+        if (GameState.EquipGearset(set)) { switchPresses++; lastSwitch = now; }
     }
 
     public void Tick()
     {
         if (!Active) return;
         var now = DateTime.UtcNow;
+        // A screen change: everything waits (the phase deadline still bounds it).
+        if (QuestSteps.Loading || GameState.AreaLoads.Loading) return;
         if (Completed(quest))
         {
             // Another starter route's quest only probably opens it (not confirmed yet): said so, as on the page.
@@ -97,9 +139,11 @@ internal sealed unsafe class UnlockRun
         if (now >= deadline) { End(L("The unlock took too long. Press Unlock to try again."), true); return; }
         if (GameState.InDuty) { End(L("You entered a duty, so the unlock stopped. Press Unlock again afterwards."), true); return; }
         if (Services.Objects.LocalPlayer is { IsDead: true }) { End(L("You were knocked out, so the unlock stopped."), true); return; }
-        if (phase is Phase.Travel or Phase.Accept && QuestSteps.InCombat) { End(L("You were attacked, so the unlock stopped."), true); return; }
+        // The unlock never fights, in any phase: the player finishes the fight and starts it again.
+        if (QuestSteps.InCombat) { End(InFight, true); return; }
         switch (phase)
         {
+            case Phase.SwitchJob: TickSwitch(now); break;
             case Phase.Travel: TickTravel(now); break;
             case Phase.Accept: TickAccept(now); break;
             case Phase.Play: TickPlay(now); break;

@@ -5461,7 +5461,6 @@
  "The unlock took too long. Press Unlock to try again.": "Das Freischalten hat zu lange gedauert. Drücke „Freischalten“, um es erneut zu versuchen.",
  "You entered a duty, so the unlock stopped. Press Unlock again afterwards.": "Du hast einen Inhalt betreten, deshalb wurde das Freischalten angehalten. Drücke danach erneut „Freischalten“.",
  "You were knocked out, so the unlock stopped.": "Du wurdest besiegt, deshalb wurde das Freischalten angehalten.",
- "You were attacked, so the unlock stopped.": "Du wurdest angegriffen, deshalb wurde das Freischalten angehalten.",
  "Provenance can't tell where the unlock quest starts.": "Provenance weiß nicht, wo der Auftrag zum Freischalten beginnt.",
  "Travelling to {0} for {1}": "Reise zu {0} für {1}",
  "Couldn't reach the quest giver ({0}).": "Der Auftraggeber ließ sich nicht erreichen ({0}).",
@@ -5485,5 +5484,9 @@
  "Run band {0}": "Stufenbereich {0} abarbeiten",
  "Every leve of this band you can do: journal leves of this class first, then the most experience per allowance, until the run's limit or the class's target on the Character page.": "Jeder Freibrief dieses Stufenbereichs, den du machen kannst: zuerst Freibriefe dieser Klasse aus dem Freibriefbuch, dann die meisten EP pro Vollmacht, bis zur Grenze des Laufs oder zur Zielstufe der Klasse auf der Charakterseite.",
  "{0} is complete, which should open the counter too (not confirmed yet).": "{0} ist abgeschlossen, was die Ausgabestelle ebenfalls öffnen sollte (noch nicht bestätigt).",
- "{0} are large-scale leves, switched off in the settings.": "{0} sind Groß-Freibriefe, in den Einstellungen ausgeschaltet."
+ "{0} are large-scale leves, switched off in the settings.": "{0} sind Groß-Freibriefe, in den Einstellungen ausgeschaltet.",
+ "{0} needs a battle class and a fight; take it on and do the battle part yourself.": "{0} braucht eine Kampfklasse und einen Kampf; nimm ihn an und erledige den Kampfteil selbst.",
+ "Make a gearset for a crafting or gathering class first: the unlock never runs on a battle class.": "Lege zuerst ein Ausrüstungsset für eine Handwerks- oder Sammelklasse an: Das Freischalten läuft nie mit einer Kampfklasse.",
+ "You're in a fight: finish it, then press Unlock again.": "Du bist in einem Kampf: Beende ihn und drücke dann erneut „Freischalten“.",
+ "Changing to a crafting or gathering class": "Wechsle zu einer Handwerks- oder Sammelklasse"
 }

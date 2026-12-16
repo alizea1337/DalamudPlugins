@@ -92,14 +92,14 @@ internal sealed unsafe class LeveRun : IActivity
     private readonly UnlockRun unlock;
 
     /// <summary>Opens the next locked counter of the page's class (the page's Unlock). Why it can't, or null. Framework thread.</summary>
-    public string? StartUnlock(CounterStatus? next, Func<uint, string> questName)
+    public string? StartUnlock(CounterStatus? next, Func<uint, string> questName, uint preferredJob)
     {
         if (Blocked() is { } why) return why;
         character = Character;
         var security = core.Config.Security;
         Travel.AdvancedUnstuck = security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(security.StuckSeconds, 3, 30));
-        if (unlock.Begin(next, questName) is { } cannot) return cannot;
+        if (unlock.Begin(next, questName, preferredJob) is { } cannot) return cannot;
         Status = unlock.Status;
         return null;
     }
@@ -336,6 +336,7 @@ internal sealed unsafe class LeveRun : IActivity
         if (!Active) return;
         var now = DateTime.UtcNow;
         if (Character != character) { Stop(L("The character changed or logged out."), true, now: true); return; }
+        if (Services.Objects.LocalPlayer == null || GameState.AreaLoads.Loading) return;
         if (unlock.Active)
         {
             unlock.Tick();
@@ -343,7 +344,6 @@ internal sealed unsafe class LeveRun : IActivity
             if (!unlock.Active) End(unlock.Result ?? L("Stopped."), unlock.Problem);
             return;
         }
-        if (Services.Objects.LocalPlayer == null || GameState.AreaLoads.Loading) return;
         // A stop already waits for production to end its action: the deadline doesn't stop it twice.
         if (guard.Expired(now) && stopAfterAction == null) { TimedOut(); return; }
         if (now < waitUntil) return;

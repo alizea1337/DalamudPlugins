@@ -3,7 +3,7 @@ using Provenance.Core.Logic.Quests;
 namespace Provenance.Modules.Levequests.Logic;
 
 /// <summary>What the unlock run does for a counter: take its quest on, play the quest on, or stop with why.</summary>
-public enum UnlockMove { Accept, Play, NothingLocked, NeedsQuest, NeedsLevel, Unknown }
+public enum UnlockMove { Accept, Play, NothingLocked, NeedsQuest, NeedsLevel, NeedsBattleTrial, Unknown }
 
 /// <summary>
 /// The unlock run's rules: which counter state it can act on, and which quest steps it plays itself (talking and going
@@ -16,12 +16,30 @@ internal static class UnlockSteps
     {
         null => UnlockMove.NothingLocked,
         UnlockState.Accepted => UnlockMove.Play,
-        UnlockState.Available or UnlockState.NeedsBattleTrial => UnlockMove.Accept,
+        UnlockState.Available => UnlockMove.Accept,
+        // A battle trial is the player's: the run doesn't take that quest on.
+        UnlockState.NeedsBattleTrial => UnlockMove.NeedsBattleTrial,
         UnlockState.NeedsQuest => UnlockMove.NeedsQuest,
         UnlockState.NeedsLevel => UnlockMove.NeedsLevel,
         UnlockState.Open or UnlockState.ProbablyOpen => UnlockMove.NothingLocked,
         _ => UnlockMove.Unknown,
     };
+
+    /// <summary>Crafting and gathering classes (Carpenter 8 … Fisher 18): the unlock run never runs on a battle class.</summary>
+    public static bool HandOrLand(uint job) => job is >= 8 and <= 18;
+
+    /// <summary>
+    /// The class the unlock runs on: the current one when it crafts or gathers, else the page's class, else any crafting or
+    /// gathering class with a gearset; 0 when there's none (the run refuses).
+    /// </summary>
+    public static uint JobFor(uint current, uint preferred, System.Func<uint, bool> hasGearset)
+    {
+        if (HandOrLand(current)) return current;
+        if (HandOrLand(preferred) && hasGearset(preferred)) return preferred;
+        for (var job = 8u; job <= 18; job++)
+            if (hasGearset(job)) return job;
+        return 0;
+    }
 
     /// <summary>A step the run plays itself: waiting, talking, going somewhere, getting off a mount, or the quest done.</summary>
     public static bool Plays(StepKind kind) => kind is StepKind.Wait or StepKind.Done or StepKind.Talk or StepKind.Go or StepKind.Dismount;
