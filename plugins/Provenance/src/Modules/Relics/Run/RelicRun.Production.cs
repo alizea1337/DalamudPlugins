@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Inventory;
@@ -15,13 +16,17 @@ internal sealed partial class RelicRun
     private RelicProduction? production;
     private long? settleBy;
 
-    private RelicStatus CheckProduction(RelicStatus status, long spent)
+    private RelicStatus CheckProduction(RelicStatus status, long spent) => CheckProduction(status, spent, null);
+
+    private RelicStatus CheckProduction(RelicStatus status, long spent, IReadOnlyDictionary<uint, int>? used)
     {
         if (status.Plan is not { Production.Count: > 0 } plan) return status;
-        if (RelicProduction.Preview(core, plan) is not { } preview || preview.Plan.Lines.Count == 0)
+        if (RelicProduction.Preview(core, plan, used) is not { } preview || preview.Plan.Lines.Count == 0)
             return status with { ProductionProblems = [L("Couldn’t read your bags for this stage.")] };
+        var quotes = State is { BetweenStages: false, Delivered: false } saved && saved.Previous == status.Next?.Stage.Previous
+            ? saved.VendorQuotes : null;
         return status.WithProduction(preview.Plan, preview.Problems,
-            core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun, spent);
+            core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun, spent, quotes);
     }
 
     private void BeginProduction(RelicPlan plan, RelicStock stock, Plan preview)
@@ -29,7 +34,7 @@ internal sealed partial class RelicRun
         if (!CanProduce || run.Pending != null || run.Delivered) { Stop(); return; }
         if (!run.TryPass(plan.Production))
         {
-            Stop(L("The same items are still missing after two attempts. Bring them to your bags before continuing."));
+            EndClass(L("The same items are still missing after two attempts. Bring them to your bags before continuing."));
             return;
         }
         run.HoldMaterials(preview);
@@ -72,7 +77,7 @@ internal sealed partial class RelicRun
         }
         if (!pass.Active || now >= nextRead || tool == ToolAction.Equip)
         {
-            if (RelicReader.Read(catalogue, [run.Job], core.Reservations.Current, out var stock, run, produce: true)
+            if (Read(catalogue, [run.Job], out var stock, run)
                 is not { } snapshot || !stock.Loaded)
             {
                 settleBy ??= now + 10000;
@@ -107,8 +112,26 @@ internal sealed partial class RelicRun
             Status = pass.Status;
             return;
         }
+        if (pass.ReviewPurchases && !pass.NeedsReview)
+        {
+            if (GameState.Occupied || RelicWindows.Unexpected() != null)
+            {
+                settleBy ??= now + 5000;
+                if (now >= settleBy) Stop(RelicStatus.PurchaseReminder);
+                return;
+            }
+            EndProduction();
+            Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
+            return;
+        }
         if (pass.StopReason != null || pass.NeedsReview || pass.Failure != null)
         {
+            if (pass.LimitReached && !pass.NeedsReview && Settings.StagesPerRun > 1)
+            {
+                EndProduction();
+                EndClass(pass.StopReason!);
+                return;
+            }
             Stop(pass.StopReason ?? pass.Failure);
             return;
         }
@@ -144,7 +167,7 @@ internal sealed partial class RelicRun
         pass.Checkpoint();
         if (Who != Character || QuestSteps.Loading) return;
         // A forced stop can fall between a result reaching the bags and the next stock check.
-        if (interrupted && RelicReader.Read(catalogue, [run.Job], core.Reservations.Current, out var stock, run, produce: true)
+        if (interrupted && Read(catalogue, [run.Job], out var stock, run)
             is { } snapshot && snapshot.Classes[run.Job] is { Next.Stage: var current, Plan: { Ready: true } plan } && current == stage)
         {
             run.RecordPassCopies(stock, stage);

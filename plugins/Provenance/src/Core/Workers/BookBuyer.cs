@@ -389,7 +389,7 @@ internal sealed unsafe class BookBuyer
         else
         {
             Trace($"{ExchangeWindow.Name(row.Shop)}: callback 0 (buy) row {row.Index}, {amount} time(s), item {row.Item} for {row.Price} of {row.Currency} each");
-            Callback.Fire(shop, true, 0, row.Index, amount, 0);
+            ExchangeWindow.SubmitDirect(shop, row, amount);
         }
     }
 

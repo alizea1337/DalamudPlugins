@@ -1,0 +1,159 @@
+using System;
+using ECommons.Automation.UIInput;
+using ECommons.UIHelpers.AddonMasterImplementations;
+using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
+using Provenance.Core.Logic.Run;
+using Provenance.Modules.Relics.Game;
+using Provenance.Modules.Relics.Logic;
+using Phase = Provenance.Modules.Relics.Logic.RelicPhase;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Modules.Relics.Run;
+
+internal sealed partial class RelicRun
+{
+    private ExchangePurchase? baseTicket;
+    private bool baseMenuSelected;
+    private static string PriceChanged => L("The exchange no longer matches the approved starting tool and price. Check the shop and review the purchase again.");
+
+    private void RecheckPrice()
+    {
+        if (run.Pending == null) run.WithdrawApproval();
+        Stop(PriceChanged);
+    }
+
+    public void CancelUnconfirmedBase()
+    {
+        if (Active || Character == 0 || Who != Character || State is not { } state || state.Pending == null
+            || Scene.Busy || GameState.Occupied || RelicWindows.Unexpected() != null || QuestSteps.Loading
+            || core.Plans.Catalog?.FindPart<Data.RelicCatalogue>() is not { } data
+            || Read(data, [state.Job], out var stock, state)?.Reading is not { } reading
+            || !reading.Currencies.TryGetValue(state.Pending.Outgoing, out var balance)
+            || !state.CancelUnconfirmedBase(stock, balance)) return;
+        Status = state.Stopped = RelicStatus.PurchaseReminder;
+        core.Config.Save();
+    }
+
+    private unsafe void BuyBase(RelicStatus status)
+    {
+        if (!Contact()) return;
+        if (Interact.IsOpen("Talk")) { Talk(); return; }
+        if (status.Plan?.Purchase == null || status.Plan.Purchase != run.BaseConsent
+            || core.Plans.Catalog is not { } catalog || catalogue.BaseExchange(run.Job, run.BaseConsent, catalog) is not { ExactMenu: true } offer)
+        { RecheckPrice(); return; }
+
+        if (QuestSteps.Menu() is { } menu)
+        {
+            if (baseMenuSelected) return;
+            guard.Step(RelicStep.Menu, Environment.TickCount64);
+            var entry = RelicExchange.MenuEntry(menu.Entries, offer.MenuLabels[0]);
+            if (entry < 0) { Refuse("SelectString"); return; }
+            if (!Allow("baseMenu") || Scene.Busy) return;
+            menu.Select(entry);
+            baseMenuSelected = true;
+            Fired("baseMenu");
+            return;
+        }
+
+        // Quinnana opens a direct shop. Never try other menus or sweep tabs looking for this item.
+        var item = Interact.IsOpen("ShopExchangeItem");
+        var currency = Interact.IsOpen("ShopExchangeCurrency");
+        if (!item && !currency) return;
+        if (!baseMenuSelected || item && currency) { Refuse("ShopExchangeItem"); return; }
+        var kind = item ? ExchangeShop.Item : ExchangeShop.Currency;
+        var window = Interact.Ready(ExchangeWindow.Name(kind));
+        if (window == null) return;
+        if (ExchangeWindow.Find(kind, window, offer, catalog) is not { Units: 1 } row)
+        { RecheckPrice(); return; }
+        if (!Allow("baseOrder")) return;
+        var ticket = new ExchangePurchase(row, 1, 0, DateTime.UtcNow);
+        if (!run.BuyBase(status, GameState.CurrentJob, Settings.MaxScripsPerRun, core.Config.Save, () =>
+        {
+            var parent = Interact.Ready(ExchangeWindow.Name(kind));
+            return Who == Character && Settings.AllowExchange && RelicWindows.WithActor(actor)
+                && ExchangeWindow.Find(kind, parent, offer, catalog) == row && ExchangeWindow.SubmitDirect(parent, row, 1);
+        })) { RecheckPrice(); return; }
+        baseTicket = ticket;
+        Fired("baseOrder");
+        Enter(Phase.BaseReceipt, L("Checking the starting tool and Purple Scrip balance…"), 12000);
+    }
+
+    private unsafe void CheckBaseReceipt(RelicSnapshot snapshot, RelicStock stock, bool final = false)
+    {
+        var order = run.Pending!;
+        int? balance = snapshot.Reading?.Currencies.TryGetValue(order.Outgoing, out var seen) == true ? seen : null;
+        var count = stock.Count(order.Incoming);
+        // After reload the window has lost its identity. Only the two inventory changes can settle the order.
+        if (run.ReceiveBase(stock, balance))
+        {
+            core.Config.Save();
+            if (resume || baseTicket == null)
+            {
+                resume = false;
+                Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
+            }
+            else Enter(Phase.LeaveBaseShop, L("Leaving the exchange…"));
+            return;
+        }
+        if (final || resume || baseTicket == null)
+        {
+            Stop(run.BaseReceiptProblem(count, balance));
+            return;
+        }
+        var ticket = baseTicket;
+        var currency = ticket.Row.Shop == ExchangeShop.Currency;
+        var name = currency ? "ShopExchangeCurrencyDialog" : "ShopExchangeItemDialog";
+        if (!Interact.IsOpen(name)) { ticket.DialogClosed(); return; }
+        if (order.Button == "confirm") return;
+        var dialog = Interact.Ready(name);
+        if (dialog == null || balance == null) return;
+        var status = CheckProduction(snapshot.Classes[run.Job], run.GilSpent);
+        if (count != 0 || !RelicWindows.WithActor(actor) || !run.CanConfirmBase(status, GameState.CurrentJob, Settings.MaxScripsPerRun)
+            || core.Plans.Catalog is not { } catalog || catalogue.BaseExchange(run.Job, run.BaseConsent, catalog) is not { } offer)
+        { Stop(status.BaseProblem ?? run.BaseReceiptProblem(count, balance)); return; }
+        if (ExchangeWindow.Mismatch(ticket, dialog, currency, offer, catalog) != null)
+        {
+            if (!ticket.MayRecheck(DateTime.UtcNow)) Stop(PriceChanged);
+            return;
+        }
+        var button = currency ? new AddonMaster.ShopExchangeCurrencyDialog(dialog).ExchangeButton
+            : new AddonMaster.ShopExchangeItemDialog(dialog).ExchangeButton;
+        if (!ticket.TryConfirm(DateTime.UtcNow, Scene.Busy, Interact.ButtonReady(button))) return;
+        if (!run.Press(order, "confirm", core.Config.Save, () =>
+        {
+            var current = Interact.Ready(name);
+            if (Scene.Busy || Who != Character || !Settings.AllowExchange || !RelicWindows.WithActor(actor)
+                || ExchangeWindow.Mismatch(ticket, current, currency, offer, catalog) != null) return false;
+            var exchange = currency ? new AddonMaster.ShopExchangeCurrencyDialog(current).ExchangeButton
+                : new AddonMaster.ShopExchangeItemDialog(current).ExchangeButton;
+            if (!Interact.ButtonReady(exchange) || Scene.Busy) return false;
+            exchange->ClickAddonButton(current);
+            return true;
+        })) { Refuse(name); return; }
+        Fired("baseConfirm");
+    }
+
+    private void LeaveBaseShop()
+    {
+        var row = baseTicket!.Row;
+        var name = ExchangeWindow.Name(row.Shop);
+        if (Interact.IsOpen(name))
+        {
+            if (!RelicWindows.WithActor(actor) || Interact.VisibleWindow(name) != row.Parent) { Refuse(name); return; }
+            if (guard.CanPress("closeBase", Environment.TickCount64)) { Interact.Close(name); Fired("closeBase"); }
+            return;
+        }
+        if (Interact.IsOpen("Talk")) { Talk(); return; }
+        foreach (var menu in new[] { "SelectString", "SelectIconString" })
+        {
+            if (!Interact.IsOpen(menu)) continue;
+            if (!RelicWindows.WithActor(actor)) { Refuse(menu); return; }
+            if (guard.CanPress("closeMenu", Environment.TickCount64)) { Interact.Close(menu); Fired("closeMenu"); }
+            return;
+        }
+        if (GameState.Occupied) return;
+        baseTicket = null;
+        Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
+    }
+}

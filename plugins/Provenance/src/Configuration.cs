@@ -134,6 +134,9 @@ public sealed class Configuration : IPluginConfiguration
         c.Relics ??= new();
         c.Relics.Classes ??= new();
         c.Relics.LastFinished ??= new();
+        c.Relics.CompletedStages ??= new();
+        c.Relics.StagesPerRun = Math.Max(1, c.Relics.StagesPerRun);
+        c.Relics.MaxScripsPerRun = Math.Max(0, c.Relics.MaxScripsPerRun);
         c.RelicRuns ??= new();
         c.LeveRuns ??= new();
         c.Diadem ??= new();

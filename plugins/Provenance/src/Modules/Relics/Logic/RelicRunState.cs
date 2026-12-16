@@ -12,6 +12,8 @@ namespace Provenance.Modules.Relics.Logic;
 /// <summary>Owned by exactly one character. No pointers, rendered dialogue or player names survive a frame.</summary>
 public sealed class RelicRunState
 {
+    public RelicJourney? Journey { get; set; }
+    public bool BetweenStages { get; set; }
     public uint Job { get; set; }
     public uint Quest { get; set; }
     public uint Previous { get; set; }
@@ -35,19 +37,52 @@ public sealed class RelicRunState
     // A worker never resumes in place. A fresh pass rebuilds these from its own plan.
     internal Dictionary<uint, int> Materials { get; } = new();
     public long GilSpent { get; set; }
+    public long ScripSpent { get; set; }
+    public RelicPurchase? BaseConsent { get; set; }
+    public bool BaseAcquired { get; set; }
     public HashSet<uint> ApprovedVendorItems { get; set; } = [];
+    public Dictionary<uint, RelicOrder> VendorQuotes { get; set; } = new();
     public Dictionary<uint, Dictionary<int, int>>? SeenLow { get; set; }
 
-    // Amounts can change between passes within the live gil allowance. A new item needs fresh consent.
-    internal bool Approves(RelicStatus status) => ApprovedVendorItems.IsSupersetOf(status.VendorItems);
+    private RelicApproval? Approval => Journey?.Approved.SingleOrDefault(a => a.Job == Job && a.Quest == Quest
+        && a.Previous == Previous && a.Tool == Tool);
+
+    internal bool Approves(RelicStatus status) => Journey == null
+        ? status.Plan?.Purchase == null && ApprovedVendorItems.IsSupersetOf(status.VendorItems)
+        : status.CanStart && Journey.Covers(RelicApproval.From(Job, status));
+
+    internal bool AllowsOrder(uint item, int count, uint price) => Approval?.Allows(item, count, price) == true;
+
+    internal void Quote(uint item, int count, uint price)
+    {
+        VendorQuotes[item] = new(item, count, price);
+        ReturnPass();
+    }
+
+    internal void Ordered(uint item, int count, uint price)
+    {
+        var orders = Approval!.Purchases;
+        var index = orders.FindIndex(p => p.Item == item && p.Price == price);
+        orders[index] = orders[index] with { Count = orders[index].Count - count };
+        if (VendorQuotes.TryGetValue(item, out var quote))
+        {
+            if (quote.Count <= count) VendorQuotes.Remove(item);
+            else VendorQuotes[item] = quote with { Count = quote.Count - count };
+        }
+    }
 
     // Older runs have no item list. Keep the saved exchange and its spending history intact.
     internal bool NeedsPurchaseApproval(RelicStatus status) => !Delivered && Pending == null
-        && ApprovedVendorItems.Count == 0 && status.VendorItems.Any();
+        && (Journey != null ? !Approves(status) : status.Plan?.Purchase != null || status.VendorItems.Any());
 
     internal bool ApprovePurchases(RelicStatus current, RelicStatus shown)
     {
         if (!NeedsPurchaseApproval(current) || !current.MatchesConsent(shown)) return false;
+        Journey ??= new() { Jobs = [Job] };
+        Journey.Approved.RemoveAll(a => a.Job == Job && a.Quest == Quest);
+        Journey.Approved.Add(RelicApproval.From(Job, shown));
+        BaseConsent = shown.Plan!.Purchase;
+        GearsetConsent = shown.Plan.UpdatesGearset;
         ApprovedVendorItems = shown.VendorItems.ToHashSet();
         return true;
     }
@@ -64,10 +99,10 @@ public sealed class RelicRunState
         if (needed <= Allowance(current, security)) return null;
         var securityShort = security > 0 && needed > security;
         return needed <= current
-            ? L($"Vendor purchases for this stage need {needed:N0} gil in total. The Security limit is lower than \"Gil for relic materials per run\".")
+            ? L($"Vendor purchases for this run need {needed:N0} gil in total. The Security limit is lower than \"Gil for relic materials per run\".")
             : securityShort
-                ? L($"Vendor purchases for this stage need at least {needed:N0} gil in total. Raise \"Gil for relic materials per run\" on the Relics page by {needed - current:N0} gil, and the Security limit to at least {needed:N0} gil.")
-                : L($"Vendor purchases for this stage need at least {needed:N0} gil in total. Raise \"Gil for relic materials per run\" on the Relics page by {needed - current:N0} gil.");
+                ? L($"Vendor purchases for this run need at least {needed:N0} gil in total. Raise \"Gil for relic materials per run\" on the Relics page by {needed - current:N0} gil, and the Security limit to at least {needed:N0} gil.")
+                : L($"Vendor purchases for this run need at least {needed:N0} gil in total. Raise \"Gil for relic materials per run\" on the Relics page by {needed - current:N0} gil.");
     }
 
     internal long GilLeft(int current, int security) => Math.Max(0, Allowance(current, security) - GilSpent);
@@ -79,13 +114,16 @@ public sealed class RelicRunState
     {
         var problem = VendorProblem(GilSpent + cost, current, security);
         // Only the Relics allowance refunds the pass: a stop at the Security limit is the player's own cap, so it counts.
-        if (problem != null && GilSpent + cost > current && activePass is { } pass)
-        {
-            if (pass.Retry != null) RetryTargets = pass.Retry;
-            else ProductionPasses[pass.Key]--;
-            activePass = null;
-        }
+        if (problem != null && GilSpent + cost > current) ReturnPass();
         return problem;
+    }
+
+    private void ReturnPass()
+    {
+        if (activePass is not { } pass) return;
+        if (pass.Retry != null) RetryTargets = pass.Retry;
+        else ProductionPasses[pass.Key]--;
+        activePass = null;
     }
 
     internal bool TryPass(IReadOnlyList<ProductionItem> items)
@@ -180,6 +218,15 @@ public sealed class RelicRunState
         && !stock.Gearsets.Any(set => set.Tool == Previous)
         && GearsetHands.Keys.All(index => stock.Gearsets.Contains(new RelicGearset(index, Job, Tool)));
 
+    // The chosen set may have held a normal main hand while a different set saved the relic.
+    internal bool MayRestore(uint current)
+    {
+        if (Pending != null || Gearset < 0 || current == 0) return false;
+        if (!Delivered) return BetweenStages && current == GearsetTool;
+        return current != Previous && (GearsetTool == Previous
+            ? current == Tool && GearsetHands?.GetValueOrDefault(Gearset) == Tool : current == GearsetTool);
+    }
+
     internal string DeadlineStop(RelicPhase phase, string timeout, Func<uint, string> jobName) =>
         phase is RelicPhase.Check or RelicPhase.ChangeClass && Coffer != 0 && Pending == null
             ? CofferFailed(jobName(Job)) : timeout;
@@ -193,7 +240,7 @@ public sealed class RelicRunState
     internal bool OpenCoffer(RelicStatus status, uint currentJob, bool enabled, Action save, Func<uint, bool> use)
     {
         if (!enabled || Job != currentJob || Delivered || Pending != null || Coffer == 0 || !status.CanStart
-            || status.Plan?.Coffer != Coffer || status.Next?.Stage is not { Number: 1 } stage
+            || Journey != null && !Approves(status) || status.Plan?.Coffer != Coffer || status.Next?.Stage is not { Number: 1 } stage
             || stage.Quest != Quest || stage.Previous != Previous || stage.Tool != Tool) return false;
 
         // The plan proved one free bag coffer and no predecessor. Spend consent before the one item use.
@@ -203,6 +250,68 @@ public sealed class RelicRunState
         };
         Coffer = 0;
         return Press(pending, "coffer", save, () => use(pending.Outgoing));
+    }
+
+    internal bool BuyBase(RelicStatus status, uint currentJob, int limit, Action save, Func<bool> order)
+    {
+        if (Pending != null || Delivered || BaseAcquired || Coffer != 0 || Job != currentJob || !status.CanStart
+            || Journey != null && !Approves(status)
+            || status.Next?.Stage is not { Number: 1 } stage || stage.Previous != Previous || stage.Tool != Tool
+            || stage.Quest != Quest || status.Plan?.Purchase is not { } offer || offer != BaseConsent
+            || status.Balance is not int balance || offer.Problem(balance, limit, ScripSpent) != null) return false;
+        return Press(new RelicPending
+        {
+            Decision = RelicDecision.BuyBase, Outgoing = offer.Currency, Incoming = offer.Item,
+            Before = balance, BeforeIncoming = 0, Price = offer.Cost,
+        }, "order", save, order);
+    }
+
+    internal bool ReceiveBase(RelicStock stock, int? balance)
+    {
+        if (Pending is not { Decision: RelicDecision.BuyBase, BeforeIncoming: 0, Price: > 0 } order
+            || order.Incoming != Previous || BaseConsent?.Item != Previous
+            || order.Outgoing != BaseConsent.Currency || order.Price != BaseConsent.Cost
+            || order.Before < order.Price || balance != order.Before - order.Price
+            || stock.Unique(Previous) is not { Count: 1, Hq: false, Rating: null } tool || tool.Job != Job) return false;
+        ScripSpent += order.Price;
+        BaseAcquired = true;
+        BaseConsent = null;
+        Pending = null;
+        return true;
+    }
+
+    internal bool CanConfirmBase(RelicStatus status, uint currentJob, int limit) =>
+        Pending is { Decision: RelicDecision.BuyBase, Button: "order", BeforeIncoming: 0 } order
+        && currentJob == Job && !BaseAcquired && !Delivered && status.CanStart && status.Balance == order.Before
+        && (Journey == null || Approves(status))
+        && status.Next?.Stage is { Number: 1 } stage && stage.Quest == Quest && stage.Tool == Tool
+        && stage.Previous == Previous && status.Plan?.Purchase is { } offer && offer == BaseConsent
+        && offer.Item == order.Incoming && offer.Currency == order.Outgoing && offer.Cost == order.Price
+        && offer.Problem(status.Balance, limit, ScripSpent) == null;
+
+    internal void WithdrawApproval()
+    {
+        Journey?.Approved.RemoveAll(a => a.Job == Job && a.Quest == Quest);
+        BaseConsent = null;
+    }
+
+    // Only the player's explicit cancellation can settle a submitted order without a receipt.
+    // Once the confirmation was attempted, even that is insufficient.
+    internal bool CancelUnconfirmedBase(RelicStock stock, int? balance)
+    {
+        if (Pending is not { Decision: RelicDecision.BuyBase, Button: "order", BeforeIncoming: 0 } order
+            || order.Incoming != Previous || stock.Count(Previous) != 0 || balance != order.Before) return false;
+        Pending = null;
+        WithdrawApproval();
+        return true;
+    }
+
+    internal string BaseReceiptProblem(int? count, int? balance)
+    {
+        var order = Pending!;
+        var items = count?.ToString() ?? L("Unknown");
+        var after = balance?.ToString() ?? L("Unknown");
+        return L($"Expected one starting tool and a charge of {order.Price:N0} Purple Scrips. Tools seen: {items}. Balance before: {order.Before:N0}. Balance now: {after}. Check the exchange. Provenance won’t repeat it.");
     }
 
     // False means no input was sent. A throw leaves the decision pending, as does an earlier fired button.

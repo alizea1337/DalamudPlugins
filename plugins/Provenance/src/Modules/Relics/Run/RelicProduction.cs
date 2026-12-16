@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ECommons;
 using System.Linq;
 using Provenance.Core;
 using Provenance.Core.Game;
@@ -29,8 +30,8 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
     public string? Failure => work.Failure;
     public bool NeedsReview => work.NeedsReview;
 
-    public static ProductionPreview? Preview(CoreContext core, RelicPlan plan) =>
-        Preparation.Preview(core, plan.Production, Texts(), reservationOwner: RelicExchange.Owner);
+    public static ProductionPreview? Preview(CoreContext core, RelicPlan plan, IReadOnlyDictionary<uint, int>? used = null) =>
+        Preparation.Preview(core, plan.Production, Texts(), reservationOwner: RelicExchange.Owner, alreadyUsed: used);
 
     public void Begin(RelicPlan plan, RelicStock stock)
     {
@@ -48,13 +49,30 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
         return run.GilLeft(core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun);
     }
 
-    private string? PurchaseBlocker(long cost)
+    public bool ReviewPurchases { get; private set; }
+    public bool LimitReached { get; private set; }
+
+    private string? PurchaseBlocker(uint item, int count, uint price)
     {
-        var problem = run.BlockPurchase(cost, core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun);
+        var problem = run.BlockPurchase((long)count * price, core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun);
+        LimitReached = problem != null;
+        if (problem == null && count > 0 && !run.AllowsOrder(item, count, price))
+        {
+            run.Quote(item, count, price);
+            ReviewPurchases = true;
+            problem = RelicStatus.PurchaseReminder;
+        }
         if (problem == null) return null;
         StopReason = problem;
         core.Config.Save();
         return problem;
+    }
+
+    private void Ordered(uint item, int count, uint price)
+    {
+        run.Ordered(item, count, price);
+        run.CountGil(work.CommittedGil);
+        core.Config.Save();
     }
 
     public void Checkpoint()
@@ -77,6 +95,11 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
         {
             shopper.ExactMenu = true;
             shopper.PurchaseBlocker ??= PurchaseBlocker;
+            shopper.Ordered ??= Ordered;
+            // Addon 3406 fills lnum1/2/3 with the item, quantity and total gil. Bind all three, including German noun forms.
+            shopper.BindPurchase ??= (item, count, price) => new RelicOrder(item, count, price).Confirmation(
+                Questions.Addon(Shopper.QuestionRows), (id, amount, cost) =>
+                    GenericHelpers.GetText(Services.SeStrings.EvaluateFromAddon(3406, [id, amount, cost], Services.Data.Language)));
             if (shopper.AtVendor)
             {
                 var other = !shopper.WithVendor ? RelicWindows.Unexpected()
@@ -90,7 +113,7 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
                 }
             }
             Checkpoint();
-            if (work.PurchasePending && PurchaseBlocker(0) is { } problem)
+            if (work.PurchasePending && PurchaseBlocker(0, 0, 0) is { } problem)
             {
                 RequestStop(problem);
                 return;

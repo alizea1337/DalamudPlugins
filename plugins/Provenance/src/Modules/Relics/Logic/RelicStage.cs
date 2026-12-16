@@ -17,8 +17,19 @@ internal readonly record struct RelicRating(int Low, int Mid, int High, int Rewa
         Low > 0 && rating >= Low ? RewardLow : 0;
 }
 
-internal sealed record RelicPurchase(uint Item, uint Shop, uint Currency, int Cost, uint RequiredQuest)
+public sealed record RelicPurchase(uint Item, uint Shop, uint Currency, int Cost, uint RequiredQuest)
 {
+    internal string? Problem(int? balance, int limit, long spent)
+    {
+        if (Cost <= 0 || Currency == 0 || Shop == 0 || Item == 0 || RequiredQuest != 0)
+            return L("Check the starting tool and its price at the exchange.");
+        if (balance == null) return L("Wait for your Purple Scrip balance to load.");
+        if (balance < Cost) return L($"You need {Cost - balance.Value:N0} more Purple Scrips for this starting tool.");
+        if (spent + Cost > limit)
+            return L($"The starting tool costs {Cost:N0} Purple Scrips. Raise \"Purple Scrips for relic bases per run\" by {spent + Cost - limit:N0} to cover it.");
+        return null;
+    }
+
     public string Instruction(string item, string vendor, string currency) =>
         L($"Buy {item} from {vendor} yourself. The listed price is {Cost:N0} {currency}.");
 }

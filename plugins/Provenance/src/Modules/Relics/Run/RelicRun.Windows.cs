@@ -38,6 +38,11 @@ internal sealed partial class RelicRun
             => RelicWindows.Unexpected("SelectYesno"),
         Phase.Accept => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "JournalAccept"),
         Phase.LeaveQuest => RelicWindows.Unexpected("Talk", "JournalAccept"),
+        Phase.BaseShop => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "ShopExchangeItem", "ShopExchangeCurrency"),
+        Phase.BaseReceipt when baseTicket != null => RelicWindows.Unexpected(ExchangeWindow.Name(baseTicket.Row.Shop),
+            baseTicket.Row.Shop == Core.Logic.Run.ExchangeShop.Item ? "ShopExchangeItemDialog" : "ShopExchangeCurrencyDialog"),
+        Phase.LeaveBaseShop when baseTicket != null => RelicWindows.Unexpected(ExchangeWindow.Name(baseTicket.Row.Shop),
+            "Talk", "SelectString", "SelectIconString"),
         Phase.Shop => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", Shop),
         Phase.Row or Phase.Trade or Phase.Payment => RelicWindows.Unexpected(Shop),
         Phase.CloseShop => RelicWindows.Unexpected(Shop, "Talk", "SelectString", "SelectIconString"),
@@ -58,8 +63,10 @@ internal sealed partial class RelicRun
         classChoice = null;
         Vector3 position;
         string name;
-        if (target == Phase.Shop)
+        if (target is Phase.Shop or Phase.BaseShop)
         {
+            baseTicket = null;
+            baseMenuSelected = false;
             npc = RelicCatalogue.Quinnana;
             if (!VendorIndex.LoadPositions().TryGetValue(npc, out var where)) { Stop(); return; }
             territory = where.Territory;
@@ -80,7 +87,7 @@ internal sealed partial class RelicRun
         Enter(Phase.Travel, L($"Travelling to {name}"), 360000);
         // Both vendors are in the Crystarium. Walk from the aetheryte without opening any shard menus.
         travel.GoTo(name, territory, new Vector2(position.X, position.Z), StepRules.TalkWithin,
-            () => QuestTravel.GiverNpc(territory, npc)?.Position, height: target == Phase.Shop ? null : position.Y, useAethernet: false);
+            () => QuestTravel.GiverNpc(territory, npc)?.Position, height: npc == RelicCatalogue.Quinnana ? null : position.Y, useAethernet: false);
     }
 
     private void TickTravel()
@@ -93,6 +100,7 @@ internal sealed partial class RelicRun
         Enter(destination, destination switch
         {
             Phase.Accept => L($"Accepting \"{QuestName}\"…"),
+            Phase.BaseShop => L($"Buying the starting tool from {catalogue.QuinnanaName}…"),
             Phase.Shop => L($"Exchanging collectables with {catalogue.QuinnanaName}…"),
             _ => L($"Delivering the tool and components to {catalogue.Quests[stage.Quest].Giver}…"),
         }, visit: true);
@@ -291,9 +299,7 @@ internal sealed partial class RelicRun
             var question = gearset ? exchange : RelicChecks.Match(stage, prompt);
             if (question == null || !AwaitingDelivery)
             {
-                // Only a prompt shaped like the exchange question (its gaps hold item names) is logged as text;
-                // any other Yes/No (a party invite) can name a player, so only its length is logged.
-                var shown = RelicChecks.LooksLikeExchange(prompt) ? $"\"{prompt!.Replace("\n", "\\n")}\"" : $"other ({prompt?.Length ?? 0} chars)";
+                var shown = RelicChecks.LooksLikeExchange(prompt) ? "exchange" : $"other ({prompt?.Length ?? 0} chars)";
                 DebugLog.Write(Name, $"Yes/No left alone: quest {stage.Quest}, tool {stage.Tool}, awaiting {AwaitingDelivery}, prompt {shown}");
                 Refuse("SelectYesno");
                 return;

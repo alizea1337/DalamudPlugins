@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Dalamud.Memory;
+using ECommons.Automation;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -12,6 +13,15 @@ namespace Provenance.Core.Game;
 /// <summary>Reads the current exchange row and the confirmation it owns. Native pointers live for this call only.</summary>
 internal static unsafe class ExchangeWindow
 {
+    // Both direct SpecialShop windows use buy callback 0, with the matched underlying row index.
+    public static bool SubmitDirect(AtkUnitBase* shop, ExchangeRow row, int quantity)
+    {
+        if (Scene.Busy || shop == null || shop->Id != row.Parent || row.Shop == ExchangeShop.Inclusion
+            || row.Index < 0 || quantity is < 1 or > 99) return false;
+        Callback.Fire(shop, true, 0, row.Index, quantity, 0);
+        return true;
+    }
+
     public static string Name(ExchangeShop shop) => shop switch
     {
         ExchangeShop.Inclusion => "InclusionShop",

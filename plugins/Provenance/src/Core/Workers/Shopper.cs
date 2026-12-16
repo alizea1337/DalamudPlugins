@@ -79,7 +79,11 @@ internal sealed unsafe class Shopper
 
     private long? BudgetLeft => gilBudget();
     /// <summary>An activity may refuse the outstanding quantity at the shop's actual price before any partial purchase.</summary>
-    public Func<long, string?>? PurchaseBlocker { get; set; }
+    public Func<uint, int, uint, string?>? PurchaseBlocker { get; set; }
+    public Action<uint, int, uint>? Ordered { get; set; }
+    public Func<uint, int, uint, Logic.Text.QuestionShape?>? BindPurchase { get; set; }
+    private IReadOnlyList<Logic.Text.QuestionShape> boundPurchase = [];
+    private IReadOnlyList<Logic.Text.QuestionShape> PurchaseQuestions => BindPurchase == null ? PurchaseQuestion.Value : boundPurchase;
     private bool OtherPurchasePending => spending?.PendingItem > 0 && spending.PendingFor(this) == 0;
     public string? Failure { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
@@ -213,7 +217,7 @@ internal sealed unsafe class Shopper
         }
         if (Scene.Busy) { Wait(0.3); return; }
         if (talk) Interact.SkipTalk();
-        if (question) Questions.Answer(PurchaseQuestion.Value, yes: false);
+        if (question) Questions.Answer(PurchaseQuestions, yes: false);
         Interact.Close("Shop");
         Interact.Close("SelectIconString");
         Interact.Close("SelectString");
@@ -299,7 +303,7 @@ internal sealed unsafe class Shopper
             if (spending.CanDecline(this) && !spending.WithinLimit(core.Config.Security.MaxGilPerRun))
             {
                 var name = core.Plans.Catalog!.ItemName(spending.PendingItem);
-                var declined = !Scene.Busy && Questions.Answer(PurchaseQuestion.Value, yes: false) == QuestionAnswer.Answered;
+                var declined = !Scene.Busy && Questions.Answer(PurchaseQuestions, yes: false) == QuestionAnswer.Answered;
                 if (declined)
                 {
                     spending.Cancel(declined: true, this);
@@ -310,11 +314,11 @@ internal sealed unsafe class Shopper
                     : L($"The run reached its gil limit before buying {name}. Check the open question before continuing."));
                 return true;
             }
-            if (AnswerCannotEquip()) return true;
+            if (BindPurchase == null && AnswerCannotEquip()) return true;
             if (!spending.TryConfirm(DateTime.UtcNow, Scene.Busy, this)) { Wait(0.3); return true; }
         }
         else if (spending == null && AnswerCannotEquip()) return true;
-        switch (Questions.Answer(PurchaseQuestion.Value))
+        switch (Questions.Answer(PurchaseQuestions))
         {
             case QuestionAnswer.Answered: Wait(0.5); return true;
             case QuestionAnswer.NotOurs: Fail(L($"Stopped buying: {Questions.NotOursReason}.")); return true;
@@ -421,7 +425,7 @@ internal sealed unsafe class Shopper
         }
         long gil = GameState.BagCount(1);
         if (BudgetLeft is { } budget) gil = Math.Min(gil, budget);
-        if (PurchaseBlocker?.Invoke((long)items[index].CostAmount * left) is { } why)
+        if (PurchaseBlocker?.Invoke(next.ItemId, left, checked((uint)items[index].CostAmount)) is { } why)
         {
             Fail(why);
             return;
@@ -439,6 +443,15 @@ internal sealed unsafe class Shopper
             }
         }
         Status = L($"Buying {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)}");
+        if (BindPurchase != null)
+        {
+            if (!WithVendor || Scene.Busy || BindPurchase(next.ItemId, amount, checked((uint)items[index].CostAmount)) is not { } exact)
+            {
+                Fail(L("The purchase question could not be verified."));
+                return;
+            }
+            boundPurchase = [exact];
+        }
         var held = GameState.BagCount(next.ItemId);
         if (spending != null && !core.Recovery.Record(this, ActionKind.Purchase, next.ItemId, amount, held, (long)amount * items[index].CostAmount))
         {
@@ -446,6 +459,7 @@ internal sealed unsafe class Shopper
             return;
         }
         spending?.Order(next.ItemId, held, amount, items[index].CostAmount, DateTime.UtcNow, this);
+        Ordered?.Invoke(next.ItemId, amount, checked((uint)items[index].CostAmount));
         items[index].Select(amount);
         log(L($"Bought {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)} from {next.Offer.NpcName}."), false);
         Wait(1.2);
@@ -459,7 +473,7 @@ internal sealed unsafe class Shopper
         if (spending?.PendingFor(this) > 0)
         {
             var declined = mayClose && spending.CanDecline(this) && Services.ClientState.IsLoggedIn && !Scene.Busy
-                && Questions.Answer(PurchaseQuestion.Value, yes: false) == QuestionAnswer.Answered;
+                && Questions.Answer(PurchaseQuestions, yes: false) == QuestionAnswer.Answered;
             spending.Cancel(declined, this);
             if (declined) core.Recovery.Confirm(this);
         }

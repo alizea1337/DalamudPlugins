@@ -127,10 +127,14 @@ internal sealed class Preparation
 
     /// <summary>The production plan for these short items from the bags now, with every reason it can't be produced; null while the game data loads.</summary>
     public static ProductionPreview? Preview(CoreContext core, IReadOnlyList<ProductionItem> shortItems, PreparationTexts texts,
-        Func<uint, bool, int>? gained = null, string? reservationOwner = null, bool reviewAfterPass = false)
+        Func<uint, bool, int>? gained = null, string? reservationOwner = null, bool reviewAfterPass = false,
+        IReadOnlyDictionary<uint, int>? alreadyUsed = null)
     {
         if (core.Plans.Catalog is not { } catalog
             || Stock.InBagsLessReserved(core.Config, reservationOwner == null ? null : new(), reservationOwner) is not { } bags) return null;
+        if (alreadyUsed != null)
+            foreach (var (id, count) in alreadyUsed)
+                if (bags.TryGetValue(id, out var owned)) bags[id] = Math.Max(0, owned - count);
         // Planner caps gains at the stock it sees. Ordinary bag stock excludes all collectables.
         foreach (var item in shortItems)
             if (item.Collectability > 0) bags[item.ItemId] = item.CountRated(GameState.Collectables(item.ItemId), reviewAfterPass);

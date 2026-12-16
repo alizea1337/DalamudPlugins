@@ -3,7 +3,7 @@ using System.Linq;
 
 namespace Provenance.Modules.Relics.Logic;
 
-public enum RelicDecision { Accept, Convert, Deliver, UpdateGearset, OpenCoffer }
+public enum RelicDecision { Accept, Convert, Deliver, UpdateGearset, OpenCoffer, BuyBase }
 internal enum Receipt { Wait, Pause, Confirmed }
 
 /// <summary>Saved *before* a click. Even an unchanged inventory on restart does not prove a click was lost.</summary>
@@ -17,6 +17,7 @@ public sealed class RelicPending
     public int Gearset { get; set; } = -1;
     public int Before { get; set; }
     public int BeforeIncoming { get; set; }
+    public int Price { get; set; }
     public Dictionary<int, int> Ratings { get; set; } = new();
     public Dictionary<uint, int> Components { get; set; } = new();
     public string Button { get; set; } = "";

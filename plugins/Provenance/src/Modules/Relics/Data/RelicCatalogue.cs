@@ -133,6 +133,8 @@ internal sealed class RelicCatalogue
                 if (gift.Item.RowId == 0) continue;
                 var cost = row.ItemCosts[0];
                 if (shop.UseCurrencyType != 4 || gift.ReceiveCount != 1 || cost.CurrencyCost == 0
+                    || row.ReceiveItems.Skip(1).Any(g => g.Item.RowId != 0 || g.ReceiveCount != 0)
+                    || cost.ItemCost.RowId != (id == CrafterShop ? 2u : 4u)
                     || row.ItemCosts.Skip(1).Any(c => c.CurrencyCost != 0))
                     throw new InvalidDataException($"Unexpected scrip price in shop {id}.");
                 result.Add(gift.Item.RowId, new(gift.Item.RowId, id, ExchangeIndex.ScripItem(cost.ItemCost.RowId),
@@ -140,6 +142,25 @@ internal sealed class RelicCatalogue
             }
         }
         return result;
+    }
+
+    internal IEnumerable<RelicLine> CurrentLines(IEnumerable<uint> jobs, bool checkPrices)
+    {
+        var prices = checkPrices ? Prices(Services.Data.Excel) : null;
+        foreach (var job in jobs)
+            if (Lines.TryGetValue(job, out var line))
+                yield return prices == null ? line : line with { Base = prices[line.Base.Item] };
+    }
+
+    // Both are direct SpecialShops on Quinnana, not subpages of an InclusionShop.
+    internal ExchangeOffer? BaseExchange(uint job, RelicPurchase? price, GameCatalog catalog)
+    {
+        if (!Lines.TryGetValue(job, out var line) || !VendorIndex.LoadPositions().TryGetValue(Quinnana, out var where)
+            || price == null || price.Shop != (job < 16 ? CrafterShop : GathererShop)
+            || Prices(Services.Data.Excel).GetValueOrDefault(line.Base.Item) != price) return null;
+        var label = Services.Data.GetExcelSheet<SpecialShop>().GetRow(price.Shop).Name.ExtractText().Trim();
+        return label.Length == 0 ? null : new ExchangeOffer(price.Item, Quinnana, QuinnanaName, where.Territory, where.Position,
+            price.Currency, catalog.ItemNamePlural(price.Currency), price.Cost, price.Shop, 0, -1, 0, [label]) { ExactMenu = true };
     }
 
     private static ILookup<uint, RelicCollectable> Sources(ExcelModule excel)

@@ -14,7 +14,8 @@ internal sealed record RelicNeeds(RelicStage Stage, bool MissingTool, IReadOnlyL
 /// <summary>One reading for all classes. Accepted maps a quest to the class that took it.</summary>
 internal sealed record RelicReading(IReadOnlySet<uint> Completed, IReadOnlyDictionary<uint, uint> Accepted,
     IReadOnlyDictionary<uint, int> Held, IReadOnlyList<RatedItem> Collectables, bool InventoryLoaded,
-    IReadOnlyDictionary<uint, int> Currencies, IReadOnlySet<uint>? StoredBases = null);
+    IReadOnlyDictionary<uint, int> Currencies, IReadOnlySet<uint>? StoredBases = null,
+    IReadOnlyDictionary<uint, int>? CompletedStages = null);
 
 internal abstract record RelicReason
 {
@@ -62,6 +63,7 @@ internal sealed record RelicSnapshot(IReadOnlyDictionary<uint, RelicStatus> Clas
     IReadOnlyDictionary<uint, uint> AcceptedUpgrades)
 {
     public uint LastFinished { get; init; }
+    internal RelicReading? Reading { get; init; }
 
     // Keep tick order (including the coffer preference) intact. After an exchange give the next class its turn.
     public uint FirstReady
@@ -87,6 +89,9 @@ internal sealed record RelicSnapshot(IReadOnlyDictionary<uint, RelicStatus> Clas
 internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> Missing)
 {
     public RelicPlan? Plan { get; init; }
+    public RelicPurchase? BaseOffer { get; init; }
+    public int? Balance { get; init; }
+    public string? BaseProblem { get; init; }
     public string? ClassProblem { get; init; }
     public Plan? ProductionPlan { get; init; }
     public RunWork ProductionWork => ProductionPlan?.Count(Supply.Fish) > 0 ? RunWork.Fishing : RunWork.None;
@@ -98,8 +103,12 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
     public IEnumerable<RelicReason> Steps(uint job, RelicRunState? run)
     {
         // The coffer is shared. While its receipt is pending even a reordered class mustn't suggest another use.
-        var waiting = run?.Pending?.Decision == RelicDecision.OpenCoffer
-            && (run.Job == job || FromCoffer || Missing.Any(m => m is RelicReason.CofferForOtherClass));
+        var waiting = run?.Pending?.Decision switch
+        {
+            RelicDecision.OpenCoffer => run.Job == job || FromCoffer || Missing.Any(m => m is RelicReason.CofferForOtherClass),
+            RelicDecision.BuyBase => run.Job == job,
+            _ => false,
+        };
         if (QuestBlocker == null && !waiting) return Missing;
         return Missing.Where(m => m is not (RelicReason.BaseTool or RelicReason.StageQuest { AcceptedAs: null }
             or RelicReason.CheckStorage or RelicReason.Scrips { BaseCost: > 0 })
@@ -112,38 +121,50 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
             : !canSwitch ? L("Save a gearset for this class or switch to it first.") : null,
     };
 
-    public RelicStatus WithPlan(uint job, RelicStock stock, uint coffer, RelicRunState? run = null, bool produce = false)
+    public RelicStatus WithPlan(uint job, RelicStock stock, uint coffer, RelicRunState? run = null, bool produce = false,
+        int scripLimit = 0, long scripSpent = 0)
     {
         if (Next == null || QuestBlocker != null) return this;
         var useCoffer = FromCoffer;
-        // A scrip purchase belongs to the player. A saved exchange cannot gain new coffer consent.
-        if (Next.MissingTool && (!useCoffer || run != null && run.Coffer != coffer)) return this with { Plan = null };
-        return this with { Plan = RelicPlan.From(job, Next.Stage, stock, run, produce, useCoffer ? coffer : 0) };
+        if (Next.MissingTool && useCoffer && run != null && run.Coffer != coffer) return this with { Plan = null };
+        if (Next.MissingTool && !useCoffer)
+        {
+            if (BaseOffer == null || run is { BaseAcquired: true } or { Coffer: > 0 } || stock.Count(coffer) != 0)
+                return this with { Plan = null };
+            if (BaseOffer.Problem(Balance, scripLimit, scripSpent) is { } why)
+                return this with { Plan = null, BaseProblem = why };
+        }
+        return this with { Plan = RelicPlan.From(job, Next.Stage, stock, run, produce, useCoffer ? coffer : 0, BaseOffer) };
     }
 
-    public RelicStatus WithProduction(Plan production, IReadOnlyList<string> problems, int current, int security, long spent = 0)
+    public RelicStatus WithProduction(Plan production, IReadOnlyList<string> problems, int current, int security, long spent = 0,
+        IReadOnlyDictionary<uint, RelicOrder>? quotes = null)
     {
-        if (production.VendorGil > 0 && RelicRunState.VendorProblem(spent + production.VendorGil, current, security) is { } why)
+        var purchases = production.Lines.Where(line => line.Supply == Supply.Vendor && line.Remaining > 0)
+            .ToDictionary(line => line.ItemId, line => new RelicOrder(line.ItemId, line.Remaining, line.VendorUnitPrice));
+        if (quotes != null)
+            foreach (var (id, quote) in quotes) purchases[id] = quote;
+        var total = purchases.Values.Sum(p => p.Cost);
+        if (total > 0 && RelicRunState.VendorProblem(spent + total, current, security) is { } why)
             problems = [why, .. problems];
-        return this with { ProductionPlan = production, ProductionProblems = problems };
+        return this with { ProductionPlan = production, ProductionProblems = problems, Purchases = purchases.Values.OrderBy(p => p.Item).ToArray() };
     }
 
     public bool CanStart => Plan is { Ready: true } && ClassProblem == null && Next != null && ProductionProblems.Count == 0
         && Missing.All(m => m is RelicReason.StageQuest { AcceptedAs: null } or RelicReason.Component { Need.ToProduce: 0 }
             or RelicReason.CheckStorage || m is RelicReason.Component && Plan.Production.Count > 0
-            || m is RelicReason.BaseTool { FromCoffer: true } && Plan.Coffer != 0);
+            || m is RelicReason.BaseTool { FromCoffer: true } && Plan.Coffer != 0
+            || m is RelicReason.BaseTool { FromCoffer: false } && Plan.Purchase != null);
     public bool Complete => Next == null && Missing.Count == 0;
     public bool ReadyToHandIn => Next != null && Missing.Count == 0;
 
-    private IEnumerable<(uint Item, int Count, uint Price)> Purchases => ProductionPlan?.Lines
-        .Where(line => line.Supply == Supply.Vendor && line.Remaining > 0).OrderBy(line => line.ItemId)
-        .Select(line => (line.ItemId, line.Remaining, line.VendorUnitPrice)) ?? [];
+    internal IReadOnlyList<RelicOrder> Purchases { get; init; } = [];
 
     public IEnumerable<uint> VendorItems => Purchases.Select(p => p.Item);
 
     public bool MatchesConsent(RelicStatus consent) => CanStart && consent.CanStart && Next!.Stage == consent.Next!.Stage
         && Plan!.Coffer == consent.Plan!.Coffer && Plan.UpdatesGearset == consent.Plan.UpdatesGearset
-        && Purchases.SequenceEqual(consent.Purchases);
+        && Plan.Purchase == consent.Plan.Purchase && Purchases.SequenceEqual(consent.Purchases);
 
     public static string PurchaseReminder => L("Approve the purchase list again to continue.");
 
@@ -200,7 +221,7 @@ internal static class RelicProgress
             var fallback = candidates.FirstOrDefault(job => classes[job] is { ClassProblem: null, QuestBlocker: null }, candidates[0]);
             var owner = candidates.FirstOrDefault(job => classes[job].CanStart, fallback);
             // Continue still uses the saved class, even if it was unticked or opening was handed back to the player.
-            if (run is { Delivered: false } && run.Quest == SplendorousQuests[0]
+            if (run is { Delivered: false, BetweenStages: false } && run.Quest == SplendorousQuests[0]
                 && reading.Held.GetValueOrDefault(run.Previous) == 0 && reading.Held.GetValueOrDefault(run.Tool) == 0
                 && reading.StoredBases?.Contains(run.Previous) != true)
                 owner = run.Job;
@@ -214,7 +235,7 @@ internal static class RelicProgress
             }
         }
         return new(classes,
-            reading.Accepted.Where(pair => SplendorousQuests.Contains(pair.Key)).ToDictionary());
+            reading.Accepted.Where(pair => SplendorousQuests.Contains(pair.Key)).ToDictionary()) { Reading = reading };
     }
 
     public static RelicStatus Reconcile(RelicLine line, uint coffer, RelicReading reading, bool first = true)
@@ -223,7 +244,8 @@ internal static class RelicProgress
         if (!reading.InventoryLoaded) return new(null, [new RelicReason.InventoryUnknown()]);
         // The journal identifies the stage, but doesn't prove the class has ever held its starting tool.
         var active = line.Stages.Where(s => reading.Accepted.GetValueOrDefault(s.Quest) == line.ClassJob).MaxBy(s => s.Number);
-        var next = Next(line.Stages, reading.Held, reading.Collectables, active?.Number ?? 1);
+        var earned = reading.CompletedStages?.GetValueOrDefault(line.ClassJob) ?? 0;
+        var next = Next(line.Stages, reading.Held, reading.Collectables, Math.Max(active?.Number ?? 1, earned + 1));
         if (next == null) return new(null, []);
 
         var missing = new List<RelicReason>();
@@ -278,7 +300,11 @@ internal static class RelicProgress
         foreach (var (quest, owner) in reading.Accepted)
             if (quest != stage && owner != line.ClassJob && SplendorousQuests.Contains(quest))
                 missing.Add(new RelicReason.StageQuest(quest, owner));
-        return new(next, missing);
+        return new(next, missing)
+        {
+            BaseOffer = baseCost > 0 ? line.Base : null,
+            Balance = reading.Currencies.TryGetValue(currency, out var amount) ? amount : null,
+        };
     }
 
     /// <summary>Use the exact tools held for one class. A replica or another class's quest completion cannot count.</summary>

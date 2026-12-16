@@ -31,7 +31,8 @@ internal static unsafe class RelicReader
 
     public static RelicSnapshot? Read(RelicCatalogue catalogue, IReadOnlyList<uint> ticked, ItemReservations reservations,
         out RelicStock stock, RelicRunState? run = null, bool produce = false,
-        Func<RelicStatus, long, RelicStatus>? checkProduction = null)
+        Func<RelicStatus, long, RelicStatus>? checkProduction = null, int scripLimit = 0,
+        IReadOnlyDictionary<uint, int>? completedStages = null)
     {
         stock = new(false, [], reservations);
         var journal = QuestManager.Instance();
@@ -66,11 +67,13 @@ internal static unsafe class RelicReader
             foreach (var currency in catalogue.Lines.Values.Select(l => l.Base.Currency).Distinct())
                 balances[currency] = GameState.CurrencyCount(currency);
 
-        // A stored base rules out the coffer but cannot be used for a hand-in or a receipt.
-        var lines = ticked.Where(catalogue.Lines.ContainsKey).Select(job => catalogue.Lines[job]).ToArray();
+        // A stored base rules out the coffer and purchases but cannot be used for a hand-in or a receipt.
+        var lines = catalogue.CurrentLines(ticked, scripLimit > 0 && loaded
+            && ticked.Any(job => catalogue.Lines.TryGetValue(job, out var line) && !held.ContainsKey(line.Base.Item)
+                && (completedStages?.GetValueOrDefault(job) ?? 0) == 0)).ToArray();
         var bases = RelicProgress.BasesToCheck(lines, run);
         var storedBases = new HashSet<uint>();
-        if (loaded && held.GetValueOrDefault(catalogue.Coffer) > 0)
+        if (loaded)
             foreach (var item in bases)
                 if (!held.ContainsKey(item) && InStorage(inventory, item)) storedBases.Add(item);
 
@@ -79,7 +82,7 @@ internal static unsafe class RelicReader
             if (item != catalogue.Coffer && held.ContainsKey(item) && !bases.Contains(item))
                 held[item] = stock.FreeInBags(item);
         collectables.RemoveAll(s => reservations.HeldCollectables(s.Item, RelicExchange.Owner) > 0);
-        var reading = new RelicReading(completed, accepted, held, collectables, loaded, balances, storedBases);
+        var reading = new RelicReading(completed, accepted, held, collectables, loaded, balances, storedBases, completedStages);
         var onHand = stock;
         return RelicProgress.Snapshot(lines, catalogue.Coffer, reading, Prepare, run);
 
@@ -87,8 +90,8 @@ internal static unsafe class RelicReader
         {
             var saved = run?.Job == job && status.Next?.Stage.Quest == run.Quest ? run : null;
             var planned = status.WithClass(GameState.JobLevel(job), GameState.CurrentJob == job || GameState.BestGearset(job) >= 0)
-                .WithPlan(job, onHand, catalogue.Coffer, saved, produce);
-            return checkProduction?.Invoke(planned, saved?.GilSpent ?? 0) ?? planned;
+                .WithPlan(job, onHand, catalogue.Coffer, saved, produce, scripLimit, run?.ScripSpent ?? 0);
+            return checkProduction?.Invoke(planned, run?.GilSpent ?? 0) ?? planned;
         }
     }
 
