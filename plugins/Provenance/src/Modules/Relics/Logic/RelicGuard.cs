@@ -5,16 +5,42 @@ namespace Provenance.Modules.Relics.Logic;
 
 internal enum RelicPhase
 {
-    Check, ChangeClass, Travel, Accept, LeaveQuest, Shop, Row, Trade, Payment, CloseShop,
+    Check, ChangeClass, Produce, Travel, Accept, LeaveQuest, Shop, Row, Trade, Payment, CloseShop,
     WearSpare, Deliver, Verify, EquipSet, EquipTool, UpdateSet, Quality,
 }
 
 internal enum RelicStep { Contact, Talk, Menu, ClassChoice, Request, Confirm, Result, ItemArrival }
 
+internal enum ToolAction { Work, Equip, Wait, Stop }
+
+/// <summary>Another class may make a material. Each return must prove the main hand again before work.</summary>
+internal sealed class RelicProductionTool
+{
+    private long? deadline;
+    private bool pressed;
+
+    public ToolAction Check(long now, bool chosenClass, bool wearing)
+    {
+        if (pressed && !chosenClass) return ToolAction.Stop;
+        if (!chosenClass || wearing)
+        {
+            deadline = null;
+            pressed = false;
+            return ToolAction.Work;
+        }
+        deadline ??= now + RelicGuard.GearsetWait;
+        if (now >= deadline) return ToolAction.Stop;
+        return pressed ? ToolAction.Wait : ToolAction.Equip;
+    }
+
+    public void Pressed() => pressed = true;
+}
+
 /// <summary>One deadline per phase in monotonic milliseconds. Count only fired presses.</summary>
 internal sealed class RelicGuard
 {
     public const int GearsetWait = 10000;
+    public const int ProductionLimit = 8 * 60 * 60 * 1000;
     private readonly Dictionary<string, int> presses = new();
     private long deadline;
     private long next;
@@ -59,6 +85,7 @@ internal sealed class RelicGuard
     public static RelicPhase AfterChoice(bool shopOpen) => shopOpen ? RelicPhase.Shop : RelicPhase.Check;
 
     public bool Expired(long now) => now >= deadline;
+    public void FinishAction(long now) => deadline = System.Math.Min(deadline, now + 120000);
     public bool Waiting(long now) => now < next;
     public bool CanPress(string action, long now, int limit = 1)
         => !Expired(now) && !Waiting(now) && presses.GetValueOrDefault(action) < (action == "talk" ? 40 : limit);

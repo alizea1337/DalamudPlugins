@@ -2,13 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Inventory;
+using Provenance.Core.Logic.Production;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Relics.Logic;
 
-public sealed record RelicHold(uint Item, int Count, bool Collectable)
+public sealed record RelicHold(uint Item, int Count, bool Collectable, bool Hq = false)
 {
-    internal bool Matches(ItemReservation entry) => entry.ItemId == Item && !entry.Hq && entry.Collectable == Collectable;
+    internal bool Matches(ItemReservation entry) => entry.ItemId == Item && entry.Hq == Hq && entry.Collectable == Collectable;
 }
 
 internal sealed record RelicQuality(uint Item, int Rating, int Wanted, int Payout, int Best)
@@ -16,7 +17,7 @@ internal sealed record RelicQuality(uint Item, int Rating, int Wanted, int Payou
     public bool CanAccept => Payout > 0;
     public static RelicQuality? Review(uint item, int rating, RelicRating bands)
     {
-        var wanted = bands.High > 0 ? bands.High : bands.Mid > 0 ? bands.Mid : bands.Low;
+        var wanted = bands.Wanted;
         return rating >= wanted ? null : new(item, rating, wanted, bands.Payout(rating), bands.Payout(int.MaxValue));
     }
 }
@@ -60,16 +61,19 @@ internal sealed record RelicTrade(RelicCollectable Source, uint Component)
 /// <summary>One stage from free bag stock. Rebuild after each payment, including shared fishing quotas.</summary>
 internal sealed class RelicPlan
 {
+    public static bool CanProduce(bool exchange, bool make) => exchange && make;
+
     public uint Spare { get; private init; }
     public string? Problem { get; private set; }
     public bool Ready => Problem == null;
     public bool UpdatesGearset { get; private set; }
     public List<RelicHold> Items { get; } = [];
+    public List<ProductionItem> Production { get; } = [];
     public RelicTrade? Trade { get; private set; }
     public RelicQuality? Low { get; private set; }
     public RelicQuality? Unpaid { get; private set; }
 
-    public static RelicPlan From(uint job, RelicStage stage, RelicStock stock, RelicRunState? run = null)
+    public static RelicPlan From(uint job, RelicStage stage, RelicStock stock, RelicRunState? run = null, bool produce = false)
     {
         var plan = new RelicPlan { Spare = stock.Spare(job, stage) };
         var ownClass = stock.Gearsets.Any(set => set.Job == job && set.Tool == stage.Previous);
@@ -90,46 +94,102 @@ internal sealed class RelicPlan
         else if (plan.Spare == 0) plan.Problem = L("Bring a spare main hand you can equip on this class.");
 
         foreach (var component in stage.Components)
-        {
-            var held = stock.BagCount(component.Item);
-            var usable = Math.Min(component.Quantity, stock.FreeInBags(component.Item));
-            if (held > 0 && stock.Source(component.Item, usable) == null)
-                plan.Problem ??= L("Check for protected, reserved or split stacks of components in your bags.");
-            if (usable > 0) plan.Items.Add(new(component.Item, usable, false));
-            var need = component.Quantity - usable;
-            RelicQuality? unpaid = null;
-            foreach (var source in component.Sources)
-            {
-                if (need <= 0) break;
-                // The shop can offer any copy of an item. Never guess which rating another activity reserved.
-                if (stock.Reservations.HeldCollectables(source.Item, RelicExchange.Owner) != 0) continue;
-                var copies = stock.Slots.Where(s => s.Place == RelicPlace.Bag && s.Item == source.Item && s.Rating.HasValue).ToList();
-                if (copies.Count == 0 || copies.Any(s => s.Protected || s.Registered || s.Hq)) continue;
-                var units = 0;
-                foreach (var slot in copies)
-                {
-                    var rating = slot.Rating!.Value;
-                    if (RelicQuality.Review(source.Item, rating, source.Rating) is { } low && run?.Approved(low) != true
-                        && run?.Keeping(low) != true
-                        && (plan.Low == null || low.Payout < plan.Low.Payout)) plan.Low = low;
-                    units += source.Rating.Payout(rating) * slot.Count;
-                }
-                if (units == 0)
-                {
-                    unpaid ??= RelicQuality.Review(source.Item, copies.Max(s => s.Rating!.Value), source.Rating);
-                    continue;
-                }
-                plan.Items.Add(new(source.Item, copies.Sum(s => s.Count), true));
-                plan.Trade ??= new(source, component.Item);
-                need -= units;
-            }
-            if (need > 0 && plan.Problem == null)
-            {
-                if (need == component.Quantity - usable) plan.Unpaid = unpaid;
-                plan.Problem = L("Bring the missing components or enough unreserved collectables to your bags.");
-            }
-        }
+            plan.AddComponent(component, stock, run, produce);
+
+        if (plan.Ready && plan.Production.Count > 0 && stock.Unique(stage.Previous) is not { Usable: true })
+            plan.Problem = L("Check that you can equip the previous tool and that it’s repaired.");
+        // Quinnana may take any paying copy. A retry never grants consent to trade the original.
+        if (plan.Production.Count == 0) plan.Low ??= plan.reviewBeforeTrade;
+        if (run != null) plan.HoldMaterials(stock, run.Materials);
         plan.UpdatesGearset = plan.Ready && stock.GearsetUpdatesAvailable && ownClass;
         return plan;
+    }
+
+    private RelicQuality? reviewBeforeTrade;
+
+    private void AddComponent(RelicComponent component, RelicStock stock, RelicRunState? run, bool produce)
+    {
+        var holdAll = produce || run?.ProductionPasses.Count > 0;
+        var held = stock.BagCount(component.Item);
+        var free = stock.FreeInBags(component.Item);
+        var usable = Math.Min(component.Quantity, free);
+        if (held > 0 && stock.Source(component.Item, usable) == null)
+            Problem ??= L("Check for protected, reserved or split stacks of components in your bags.");
+        if (usable > 0) Items.Add(new(component.Item, holdAll ? free : usable, false));
+
+        var need = component.Quantity - usable;
+        RelicQuality? unpaid = null;
+        RelicCollectable? best = null;
+        foreach (var source in component.Sources)
+        {
+            if (need <= 0 && !holdAll) break;
+            // The shop can offer any copy of an item. Never guess which rating another activity reserved.
+            if (stock.Reservations.HeldCollectables(source.Item, RelicExchange.Owner) != 0) continue;
+            var copies = stock.Slots.Where(s => s.Place == RelicPlace.Bag && s.Item == source.Item && s.Rating.HasValue).ToList();
+            if (copies.Any(s => s.Protected || s.Registered || s.Hq)) continue;
+            if (best == null || source.Rating.Payout(int.MaxValue) > best.Rating.Payout(int.MaxValue)) best = source;
+            if (copies.Count == 0) continue;
+            if (holdAll) Items.Add(new(source.Item, copies.Sum(s => s.Count), true));
+            if (need <= 0) continue;
+
+            var units = Payout(source, copies, run, out var setAside);
+            if (units == 0)
+            {
+                unpaid ??= RelicQuality.Review(source.Item, copies.Max(s => s.Rating!.Value), source.Rating);
+                continue;
+            }
+            if (!holdAll) Items.Add(new(source.Item, copies.Sum(s => s.Count), true));
+            if (Trade == null)
+            {
+                Trade = new(source, component.Item);
+                reviewBeforeTrade = setAside;
+            }
+            need -= units;
+        }
+        if (need <= 0 || !Ready) return;
+        if (produce && component.Sources.Count == 0)
+            Production.Add(new(component.Item, false, need));
+        else if (produce && best != null && best.Rating.Payout(int.MaxValue) is > 0 and var payout)
+            // A shared fishing quota needs just one source for the outstanding units.
+            Production.Add(new(best.Item, false, (need + payout - 1) / payout, best.Rating.Wanted));
+        else
+        {
+            if (need == component.Quantity - usable) Unpaid = unpaid;
+            Problem = L("Bring the missing components or enough unreserved collectables to your bags.");
+        }
+    }
+
+    private int Payout(RelicCollectable source, List<RelicSlot> copies, RelicRunState? run, out RelicQuality? setAside)
+    {
+        setAside = null;
+        var units = 0;
+        foreach (var slot in copies)
+        {
+            var rating = slot.Rating!.Value;
+            if (RelicQuality.Review(source.Item, rating, source.Rating) is { } low && run?.Approved(low) != true)
+            {
+                if (run?.Keeping(low) == true)
+                {
+                    if (low.CanAccept) setAside = low;
+                    continue;
+                }
+                if (Low == null || low.Payout < Low.Payout) Low = low;
+            }
+            units += source.Rating.Payout(rating) * slot.Count;
+        }
+        return units;
+    }
+
+    // Intermediates can be either quality. Protect only actual copies, leaving other owners' stock alone.
+    private void HoldMaterials(RelicStock stock, IReadOnlyDictionary<uint, int> materials)
+    {
+        foreach (var (item, needed) in materials)
+        {
+            var normal = Math.Min(needed, stock.FreeInBags(item));
+            if (normal > 0) Items.Add(new(item, normal, false));
+            if (normal == needed) continue;
+            var free = stock.FreeInBags(item, hq: true);
+            if (free > 0) Items.Add(new(item, Math.Min(free, needed - normal), false, Hq: true));
+        }
     }
 }

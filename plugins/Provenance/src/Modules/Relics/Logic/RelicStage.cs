@@ -8,6 +8,8 @@ namespace Provenance.Modules.Relics.Logic;
 /// <summary>Quinnana pays the highest qualifying band. Some two-band rows still have a third reward.</summary>
 internal readonly record struct RelicRating(int Low, int Mid, int High, int RewardLow, int RewardMid, int RewardHigh)
 {
+    public int Wanted => High > 0 ? High : Mid > 0 ? Mid : Low;
+
     public int Payout(int rating) =>
         High > 0 && rating >= High ? RewardHigh :
         Mid > 0 && rating >= Mid ? RewardMid :

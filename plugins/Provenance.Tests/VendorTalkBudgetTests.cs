@@ -7,6 +7,18 @@ namespace Provenance.Tests;
 public sealed class VendorTalkBudgetTests
 {
     [Fact]
+    public void ExactVendorPathRejectsAmbiguousUnrecognisedAndRepeatedChoices()
+    {
+        string[] labels = ["Purchase items", "Materials"];
+        Assert.Equal(1, VendorTalkBudget.ExactEntry(["Cancel", "Purchase items"], labels, 0));
+        Assert.Equal(0, VendorTalkBudget.ExactEntry(["Materials", "Cancel"], labels, 1));
+        Assert.Equal(-1, VendorTalkBudget.ExactEntry(["Materials", "Materials"], labels, 1));
+        Assert.Equal(-1, VendorTalkBudget.ExactEntry(["Purchase items", "Cancel"], labels, 1));
+        Assert.Equal(-1, VendorTalkBudget.ExactEntry(["Sell materials"], labels, 1));
+        Assert.Equal(-1, VendorTalkBudget.ExactEntry(["Materials"], labels, 2));
+    }
+
+    [Fact]
     public void OnlyANewMenuEntryAllowsTryingAnotherShop()
     {
         var budget = new VendorTalkBudget();

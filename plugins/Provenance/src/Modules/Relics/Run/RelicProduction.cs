@@ -1,0 +1,107 @@
+using System.Linq;
+using Provenance.Core;
+using Provenance.Core.Game;
+using Provenance.Core.Workers;
+using Provenance.Modules.Relics.Game;
+using Provenance.Modules.Relics.Logic;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Modules.Relics.Run;
+
+/// <summary>One pass. The exchange run owns the deadline, reservations and the player's quality decision.</summary>
+internal sealed class RelicProduction(CoreContext core, RelicRunState run, RelicStage stage)
+{
+    private readonly Preparation work = new(core, RelicExchange.Owner, Texts, RelicExchange.Owner, protectManualWork: true);
+    public RelicProductionTool Tool { get; } = new();
+    public RelicQuality? Low { get; private set; }
+    public string? StopReason { get; private set; }
+    public bool Stopping => Low != null || StopReason != null;
+    public bool Active => work.Active;
+    public string Status => work.Status;
+    public string? Failure => work.Failure;
+    public bool NeedsReview => work.NeedsReview;
+
+    public static ProductionPreview? Preview(CoreContext core, RelicPlan plan) =>
+        Preparation.Preview(core, plan.Production, Texts(), reservationOwner: RelicExchange.Owner);
+
+    public void Begin(RelicPlan plan, RelicStock stock)
+    {
+        run.ObserveCopies(stock, stage);
+        run.BeginGilPass(GameState.BagCount(1));
+        core.Config.Save();
+        var handIn = stage.Components.ToDictionary(c => (c.Item, false), c => c.Quantity);
+        work.Begin(plan.Production, handIn, highQualityForNormal: false, GilLeft);
+    }
+
+    private long? GilLeft()
+    {
+        if (Stopping) return 0;
+        Checkpoint();
+        return run.GilLeft(core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun);
+    }
+
+    public void Checkpoint()
+    {
+        var prior = run.GilSpent;
+        run.CountGil(GameState.BagCount(1), work.CommittedGil);
+        if (run.GilSpent != prior) core.Config.Save();
+    }
+
+    // A previous decision on this rating must not silently approve a new catch or craft.
+    public void Observe(RelicStock stock)
+    {
+        if (run.ObserveCopies(stock, stage) is not { } low) return;
+        Low ??= low;
+        work.RequestStop(null);
+        core.Config.Save();
+    }
+
+    public void Tick()
+    {
+        var shopper = work.ActiveShopper;
+        if (shopper != null)
+        {
+            shopper.ExactMenu = true;
+            if (shopper.AtVendor)
+            {
+                var other = !shopper.WithVendor ? RelicWindows.Unexpected()
+                    : work.PurchasePending ? RelicWindows.Unexpected("Shop", "SelectYesno")
+                    : RelicWindows.Unexpected("Shop", "Talk", "SelectIconString", "SelectString");
+                if (other != null)
+                {
+                    DebugLog.Write(RelicExchange.Owner, $"Produce {other} no match");
+                    RequestStop(L("Check the open window yourself. Provenance left it alone."));
+                    return;
+                }
+            }
+            Checkpoint();
+            if (work.PurchasePending && run.OverLimit(core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun))
+            {
+                RequestStop(L("This purchase would exceed the gil limit for the stage."));
+                return;
+            }
+        }
+        work.Tick();
+        Checkpoint();
+        if (shopper?.Failure != null && work.Active) RequestStop(shopper.Failure);
+    }
+
+    public void RequestStop(string? reason)
+    {
+        StopReason ??= reason ?? L("Stopped.");
+        work.RequestStop(StopReason);
+    }
+
+    public void Cancel() => work.Cancel();
+
+    private static PreparationTexts Texts() => new(
+        Checking: L("Checking what the stage still needs"),
+        TimedOut: status => L($"Making the items for this stage took too long ({status})."),
+        Fishing: L("Fishing for the relic tool"),
+        BagsUnreadable: L("Couldn’t read your bags for this stage."),
+        FieldWorkLeft: L("Couldn’t gather or catch everything this stage needs."),
+        Crafting: L("Crafting the items for this stage"),
+        Released: L("work on the stage’s items ended"),
+        Done: L("The items for this stage are ready"),
+        GetYourself: name => L($"Get {name} first. Provenance can only craft, gather, fish and buy from gil vendors for this stage."));
+}

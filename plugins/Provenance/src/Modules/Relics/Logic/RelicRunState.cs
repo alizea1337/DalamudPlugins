@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Inventory;
+using Provenance.Core.Logic.Production;
 
 namespace Provenance.Modules.Relics.Logic;
 
@@ -25,6 +26,56 @@ public sealed class RelicRunState
     public Dictionary<uint, List<int>> AcceptedRatings { get; set; } = new();
     public Dictionary<uint, List<int>> KeptRatings { get; set; } = new();
     public int? RetriesLeft { get; set; }
+    public Dictionary<string, int> ProductionPasses { get; set; } = new();
+    public Dictionary<uint, int> Materials { get; set; } = new();
+    public int GilLimit { get; set; }
+    public long GilSpent { get; set; }
+    public long GilPassFrom { get; set; } = -1;
+    public long GilBeforePass { get; set; }
+    public long GilDebited { get; set; }
+    public Dictionary<uint, Dictionary<int, int>>? SeenLow { get; set; }
+
+    internal void BeginGilPass(long balance)
+    {
+        GilBeforePass = GilSpent;
+        GilPassFrom = balance;
+        GilDebited = 0;
+    }
+
+    // The displayed vendor price counts even while the balance lags. Never count its debit twice.
+    internal void CountGil(long balance, long committed)
+    {
+        if (GilPassFrom < 0) return;
+        GilDebited = Math.Max(GilDebited, GilPassFrom - balance);
+        GilSpent = GilBeforePass + Math.Max(committed, GilDebited);
+    }
+
+    internal void EndGilPass(long balance)
+    {
+        CountGil(balance, GilSpent - GilBeforePass);
+        GilPassFrom = -1;
+    }
+
+    private int Allowance(int current, int security)
+    {
+        var cap = Math.Min(current, GilLimit);
+        return security > 0 ? Math.Min(cap, security) : cap;
+    }
+
+    internal long GilLeft(int current, int security) => Math.Max(0, Allowance(current, security) - GilSpent);
+    internal bool OverLimit(int current, int security) => GilSpent > Allowance(current, security);
+
+    // Keep the bound through a stop, a logout and a return to a previous shortfall.
+    internal bool TryPass(IReadOnlyList<ProductionItem> items)
+    {
+        if (items.Count == 0 || Delivered || Pending != null) return false;
+        var key = string.Join(",", items.OrderBy(i => i.ItemId).Select(i =>
+            FormattableString.Invariant($"{i.ItemId}/{i.Hq}/{i.Count}/{i.Collectability}")));
+        var passes = ProductionPasses.GetValueOrDefault(key);
+        if (passes >= 2) return false;
+        ProductionPasses[key] = passes + 1;
+        return true;
+    }
 
     // Keep the before-state across the delivery receipt, which clears Pending.
     internal void CaptureGearsets(RelicStock stock)
@@ -126,26 +177,54 @@ public sealed class RelicRunState
     }
 
     internal bool StillNeeds(ItemReservation entry) => !Delivered && Items.Any(item => item.Matches(entry));
+
+    internal bool StillNeeds(ItemReservation entry, RelicStage stage) => StillNeeds(entry)
+        && (entry.Collectable ? stage.Components.Any(c => c.Sources.Any(source => source.Item == entry.ItemId))
+            : Materials.ContainsKey(entry.ItemId) || stage.Components.Any(c => c.Item == entry.ItemId));
+
     internal bool Approved(RelicQuality low) => low.CanAccept && AcceptedRatings.TryGetValue(low.Item, out var ratings)
         && ratings.Contains(low.Rating);
 
     internal bool Accept(RelicQuality low)
     {
         if (Pending != null || !low.CanAccept || Approved(low)) return false;
+        KeptRatings.GetValueOrDefault(low.Item)?.Remove(low.Rating);
         if (!AcceptedRatings.TryGetValue(low.Item, out var ratings)) AcceptedRatings[low.Item] = ratings = [];
         ratings.Add(low.Rating);
         return true;
     }
 
-    internal bool Keeping(RelicQuality low) => !low.CanAccept && KeptRatings.TryGetValue(low.Item, out var ratings)
+    internal bool Keeping(RelicQuality low) => KeptRatings.TryGetValue(low.Item, out var ratings)
         && ratings.Contains(low.Rating);
 
-    internal bool Retry(int budget, RelicQuality? low = null)
+    internal void ReviewNewCopy(RelicQuality low)
+    {
+        AcceptedRatings.GetValueOrDefault(low.Item)?.Remove(low.Rating);
+        KeptRatings.GetValueOrDefault(low.Item)?.Remove(low.Rating);
+    }
+
+    // Keep the last reading across a logout between a catch and the next inventory observation.
+    internal RelicQuality? ObserveCopies(RelicStock stock, RelicStage stage)
+    {
+        var current = stock.LowCopies(stage);
+        RelicQuality? review = null;
+        if (SeenLow != null)
+            foreach (var (low, count) in current)
+            {
+                if (count <= (SeenLow.GetValueOrDefault(low.Item)?.GetValueOrDefault(low.Rating) ?? 0)) continue;
+                ReviewNewCopy(low);
+                review ??= low;
+            }
+        SeenLow = current.GroupBy(p => p.Key.Item).ToDictionary(g => g.Key, g => g.ToDictionary(p => p.Key.Rating, p => p.Value));
+        return review;
+    }
+
+    internal bool Retry(int budget, RelicQuality? low = null, bool replace = false)
     {
         if (Pending != null) return false;
         RetriesLeft ??= Math.Clamp(budget, 0, 100);
         if (RetriesLeft <= 0) return false;
-        if (low is { CanAccept: false } && !Keeping(low))
+        if (low != null && (!low.CanAccept || replace) && !Keeping(low))
         {
             if (!KeptRatings.TryGetValue(low.Item, out var ratings)) KeptRatings[low.Item] = ratings = [];
             ratings.Add(low.Rating);

@@ -12,12 +12,13 @@ internal sealed unsafe class FailureWindow(string name)
 
     public void Reset() { actor = 0; cleanup = null; }
     public void Contacted(ulong id) => actor = id;
+    public bool WithActor => actor != 0 && CurrentActor() == actor;
 
     public bool Open()
     {
         var open = Interact.Ready(name);
         if (open == null) return false;
-        cleanup = open->Id != 0 && actor != 0 && CurrentActor() == actor ? new(open->Id, actor) : null;
+        cleanup = open->Id != 0 && WithActor ? new(open->Id, actor) : null;
         return true;
     }
 

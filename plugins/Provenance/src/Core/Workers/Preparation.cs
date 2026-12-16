@@ -5,6 +5,7 @@ using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
@@ -58,9 +59,11 @@ internal sealed class Preparation
     private readonly Homecoming travel;
     private readonly VendorSpending spending = new();
     private Fisher? fisher;
+    private GatheringDeparture? departure;
     private Step step;
     private DateTime deadline, nextSafety;
     private IReadOnlyList<ProductionItem> order = [];
+    private Dictionary<uint, ProductionItem> rated = new();
     /// <summary>Copies of each item (by quality) the caller keeps back (e.g. items an activity will hand in): never crafted with.</summary>
     private Dictionary<(uint Item, bool Hq), int> keepBack = new();
     /// <summary>Bag counts of the order's items when the pass began: only what the pass gains counts against it.</summary>
@@ -74,22 +77,36 @@ internal sealed class Preparation
     private bool stopping, hqForNormal;
 
     private readonly string logName;
+    private readonly string? reservationOwner;
+    private readonly bool protectManualWork;
     private readonly Func<PreparationTexts> texts;
 
     /// <param name="logName">The debug log's name for the lines (the activity's).</param>
     /// <param name="texts">The activity's wordings, built at each use.</param>
-    public Preparation(CoreContext core, string logName, Func<PreparationTexts> texts)
+    /// <param name="reservationOwner">An activity that reserves its own intermediate materials.</param>
+    /// <param name="protectManualWork">Require owned gathering and fishing sessions and leave a node when stopping.</param>
+    public Preparation(CoreContext core, string logName, Func<PreparationTexts> texts, string? reservationOwner = null,
+        bool protectManualWork = false)
     {
         this.core = core;
         this.logName = logName;
         this.texts = texts;
-        crafter = new Crafter(core, Log) { AvailableIngredient = SpareIngredient };
-        gatherer = new Gatherer(core, Log, automaticReduction: false);
+        this.reservationOwner = reservationOwner;
+        this.protectManualWork = protectManualWork;
+        crafter = new Crafter(core, Log) { AvailableIngredient = SpareIngredient, ReservationOwner = reservationOwner };
+        gatherer = new Gatherer(core, Log, automaticReduction: false)
+        {
+            ProtectManualNodes = protectManualWork,
+            FallbackCollectability = id => rated.GetValueOrDefault(id)?.Collectability ?? 0,
+        };
         shopper = new Shopper(core, Log, GilLeft, spending);
         travel = new Homecoming(core, Log);
     }
 
     public bool Active => step is not (Step.Idle or Step.Finished);
+    public long CommittedGil => spending.Committed;
+    public bool PurchasePending => spending.PendingItem != 0;
+    public Shopper? ActiveShopper => step == Step.Shop ? shopper : fisher?.ActiveShopper;
 
     public bool Finished => step == Step.Finished;
     public string? Failure { get; private set; }
@@ -99,16 +116,22 @@ internal sealed class Preparation
     private void Log(string text, bool problem) => DebugLog.Write(logName, (problem ? "[!] " : "") + "production: " + text);
 
     /// <summary>Copies that count towards the work (<see cref="ProductionCount.Counted"/>).</summary>
-    private int Counted(uint id) => ProductionCount.Counted(order, id, hqForNormal, GameState.BagCount(id, false), GameState.BagCount(id, true));
+    private int Counted(uint id) => rated.TryGetValue(id, out var item) ? item.CountRated(GameState.Collectables(id))
+        : ProductionCount.Counted(order, id, hqForNormal, GameState.BagCount(id, false), GameState.BagCount(id, true));
     /// <summary>The cap for the shopper and the fisher: what the whole run may still spend (the run counts every purchase as it lands).</summary>
     private long? GilLeft() => runGilLeft();
 
     // ------------------------------------------------------------------ plan (also the page's preview)
 
     /// <summary>The production plan for these short items from the bags now, with every reason it can't be produced; null while the game data loads.</summary>
-    public static ProductionPreview? Preview(CoreContext core, IReadOnlyList<ProductionItem> shortItems, PreparationTexts texts, Func<uint, bool, int>? gained = null)
+    public static ProductionPreview? Preview(CoreContext core, IReadOnlyList<ProductionItem> shortItems, PreparationTexts texts,
+        Func<uint, bool, int>? gained = null, string? reservationOwner = null)
     {
-        if (core.Plans.Catalog is not { } catalog || Stock.InBagsLessReserved(core.Config) is not { } bags) return null;
+        if (core.Plans.Catalog is not { } catalog
+            || Stock.InBagsLessReserved(core.Config, reservationOwner == null ? null : new(), reservationOwner) is not { } bags) return null;
+        // Planner caps gains at the stock it sees. Ordinary bag stock excludes all collectables.
+        foreach (var item in shortItems)
+            if (item.Collectability > 0) bags[item.ItemId] = item.CountRated(GameState.Collectables(item.ItemId));
         var plan = Build(core, catalog, shortItems, bags, gained);
         var problems = new List<string>();
         foreach (var line in plan.Lines)
@@ -167,11 +190,13 @@ internal sealed class Preparation
         spending.Reset();
         Cancel();
         order = shortItems;
+        rated = shortItems.Where(s => s.Collectability > 0).ToDictionary(s => s.ItemId);
         hqForNormal = highQualityForNormal;
         keepBack = new(keptCopies);
         before = shortItems.Select(s => s.ItemId).Distinct()
             .SelectMany(id => new[] { ((id, false), GameState.BagCount(id, false)), ((id, true), GameState.BagCount(id, true)) })
             .ToDictionary(x => x.Item1, x => x.Item2);
+        foreach (var id in rated.Keys) before[(id, false)] = Counted(id);
         rounds.Clear();
         Failure = null;
         NeedsReview = false;
@@ -182,6 +207,7 @@ internal sealed class Preparation
     /// <summary>What this pass gained of a list item since it began (<see cref="ProductionCount.Gained"/>).</summary>
     private int Gained(uint id, bool hqOnly)
     {
+        if (rated.ContainsKey(id)) return Math.Max(0, Counted(id) - before[(id, false)]);
         int Now(bool hq) => GameState.BagCount(id, hq) - before.GetValueOrDefault((id, hq));
         return ProductionCount.Gained(hqOnly, hqForNormal, Now(false), Now(true));
     }
@@ -210,17 +236,20 @@ internal sealed class Preparation
             case Step.Shop:
                 shopper.Tick();
                 Status = shopper.Status;
-                if (shopper.Finished) AfterStep(shopper.Failure);
+                if (shopper.ExactMenu && shopper.Failure != null) End(shopper.Failure);
+                else if (shopper.Finished) AfterStep(shopper.Failure);
                 break;
             case Step.Gather:
                 gatherer.Tick();
                 Status = gatherer.Status;
+                if (gatherer.NeedsReview) { End(gatherer.Failure, true); return; }
                 if (gatherer.OnNode || gatherer.UpkeepBusy) break;
                 if (gatherer.Failure != null || !fieldWork.Any(t => GatherTargets.Left(t, Counted) > 0 && !gatherer.Unreachable.Contains(t.ItemId)))
                     AfterStep(gatherer.Failure);
                 break;
             case Step.Fish:
-                fisher!.Tick();
+                if (fisher!.ManualGear) { End(L("Finish your current fishing session before resuming."), true); return; }
+                fisher.Tick();
                 Status = fisher.Status;
                 if (fisher.UpkeepBusy) break;
                 if (fisher.Failure != null || fisher.RestockBait != 0 || !fieldWork.Any(t => GatherTargets.Left(t, Counted) > 0 && !fisher.Unreachable.Contains(t.ItemId)))
@@ -256,11 +285,14 @@ internal sealed class Preparation
     public void RequestStop(string? reason)
     {
         if (!Active || stopping) return;
+        if (protectManualWork && ActiveShopper != null) { End(reason ?? L("Stopped.")); return; }
         stopping = true;
         stopReason = reason;
         if (step == Step.Craft) crafter.RequestYield();
         if (step == Step.Fish) fisher!.RequestPause();
         if (step == Step.Shop) shopper.RequestPause();
+        if (protectManualWork && step == Step.Gather && !gatherer.UpkeepBusy)
+            departure = gatherer.StopAtNode(DateTimeOffset.UtcNow);
         Status = L("Finishing the current action before stopping");
     }
 
@@ -277,6 +309,11 @@ internal sealed class Preparation
             case Step.ReelIn:
                 fisher!.Tick();
                 if (fisher.Busy || step == Step.Fish && !fisher.IsPaused && fisher.Failure == null) return;
+                break;
+            case Step.Gather when departure != null:
+                var action = Gatherer.LeaveNode(departure, DateTimeOffset.UtcNow);
+                if (action == LeaveGathering.NeedsReview) { End(GatheringDeparture.ManualClose, true); return; }
+                if (action != LeaveGathering.Done) return;
                 break;
             case Step.Gather when gatherer.OnNode || gatherer.UpkeepBusy:
                 gatherer.Tick();
@@ -300,7 +337,7 @@ internal sealed class Preparation
     private void PlanWork()
     {
         var words = texts();
-        if (Preview(core, order, words, Gained) is not { } production)
+        if (Preview(core, order, words, Gained, reservationOwner) is not { } production)
         {
             if (DateTime.UtcNow >= deadline - TimeSpan.FromSeconds(1)) End(words.BagsUnreadable, true);
             return;
@@ -333,15 +370,20 @@ internal sealed class Preparation
         if (fieldWork.Count > 0 && Round(Step.Fish))
         {
             Set(Step.Fish, words.Fishing, TimeSpan.FromHours(2));
-            fisher = new Fisher(core, Log, GilLeft, core.Angler, automaticReduction: false, spending: spending);
-            fisher.Begin(fieldWork, t => GatherTargets.Left(t, Counted), NeededCollectables, (_, _) => { });
+            fisher = new Fisher(core, Log, GilLeft, core.Angler, automaticReduction: false, spending: spending)
+            {
+                ProtectManualGear = protectManualWork,
+            };
+            // Keep lower-rated fish too. The activity must review the catch before another attempt.
+            fisher.Begin(fieldWork, t => GatherTargets.Left(t, Counted), NeededCollectables, (_, _) => { }, collect: rated.ContainsKey);
             return;
         }
         if (targets.Count > 0) { End(words.FieldWorkLeft); return; }
 
         var consumables = core.Config.Consumables;
         var useConsumables = !keep.Contains(consumables.CraftFood.ItemId) && !keep.Contains(consumables.CraftMedicine.ItemId);
-        var jobs = plan.CraftSteps.Select(l => new CraftJob(l.Recipe!, l.Crafts, l.Hq, UseConsumables: useConsumables)).ToList();
+        var jobs = plan.CraftSteps.Select(l => new CraftJob(l.Recipe!, l.Crafts, l.Hq,
+            Quality: rated.GetValueOrDefault(l.ItemId)?.CraftQuality, UseConsumables: useConsumables)).ToList();
         if (jobs.Count == 0) { End(); return; }
         this.jobs = jobs;
         var (at, place) = PlaceChooser.ForCrafting(core, cosmic: false);
@@ -396,10 +438,13 @@ internal sealed class Preparation
         switch (step)
         {
             case Step.Shop: shopper.Cancel(); break;
-            case Step.Gather: gatherer.Stop(); break;
+            case Step.Gather:
+                if (departure == null) gatherer.Stop();
+                departure = null;
+                break;
             case Step.Fish:
             case Step.ReelIn:
-                fisher?.Stop();
+                fisher?.Stop(now: protectManualWork);
                 fisher?.Dispose();
                 fisher = null;
                 break;

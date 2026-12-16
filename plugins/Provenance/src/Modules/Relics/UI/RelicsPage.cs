@@ -40,7 +40,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             return;
         }
         var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S);
-        Ui.Heading(Title, L("Tick classes in the order you want to work on them. Each run exchanges one tool using items you already have."));
+        Ui.Heading(Title, L("Tick classes in the order you want to work on them. Each run upgrades one tool by one stage."));
         if (!Ui.Collecting) DrawRun(width, catalog);
         Ui.BeginCard(width: width);
         using (Ui.Section(L("Splendorous tools (level 90)")))
@@ -63,16 +63,53 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             L("The exchange is permanent. You’ll confirm both tools before Provenance sets off.")))
         {
             Settings.AllowExchange = exchange;
+            observer.SelectionChanged();
             Config.Save();
         }
+        using (var enabled = Ui.Reveal(exchange, Ui.Last))
+            if (enabled) DrawProductionSettings();
         var allow = Settings.AllowBuyBack;
         if (Ui.Checkbox(L("Allow buy-back"), ref allow,
-            L("Buy-back isn’t supported for Splendorous tools yet. This only saves your preference. Provenance won’t buy anything.")))
+            L("Buy-back isn’t supported for Splendorous tools yet. This only saves your preference.")))
         {
             Settings.AllowBuyBack = allow;
             Config.Save();
         }
         Ui.EndCard();
+    }
+
+    private void DrawProductionSettings()
+    {
+        var make = Settings.MakeMissingItems;
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * Ui.S);
+        if (Ui.Checkbox(L("Make missing items for the stage"), ref make,
+            L("With relic exchanges on, Provenance can craft, gather and fish for this stage. Bring items that need a hunt or an exchange.")))
+        {
+            Settings.MakeMissingItems = make;
+            observer.SelectionChanged();
+            Config.Save();
+        }
+        using var making = Ui.Reveal(make, Ui.Last);
+        if (!making) return;
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 60 * Ui.S);
+        var limit = L("Gil for relic materials per run");
+        var hint = L("Set this to 0 to prevent vendor purchases. The lower limit in Security also applies.");
+        using (Ui.Setting(limit, hint))
+        {
+            Ui.Wrapped(limit, Palette.Text);
+            ImGui.SetNextItemWidth(MathF.Min(ImGui.GetContentRegionAvail().X, 170 * Ui.S));
+            var gil = Settings.MaxGilPerRun;
+            ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, Ui.S);
+            ImGui.PushStyleColor(ImGuiCol.Border, Palette.TextMuted);
+            if (ImGui.InputInt("##relicgil", ref gil, 1000, 10000))
+            {
+                Settings.MaxGilPerRun = Math.Clamp(gil, 0, 99_999_999);
+                Config.Save();
+            }
+            ImGui.PopStyleColor();
+            ImGui.PopStyleVar();
+            Ui.Wrapped(hint);
+        }
     }
 
     private void DrawClasses()
@@ -152,9 +189,10 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 if (!Settings.AllowExchange || status.Next == null) continue;
                 var problem = status.ClassProblem ?? status.Plan?.Problem;
                 if (problem != null) Line(FontAwesomeIcon.Lock, Palette.Warn, problem);
+                foreach (var reason in status.ProductionProblems) Line(FontAwesomeIcon.Lock, Palette.Warn, reason);
                 var why = module.Run.State != null ? L("Finish or forget the saved run first.")
                     : Context.Activities.AnyActive ? L("Stop what's running first.")
-                    : !status.CanStart ? problem ?? L("Check the missing items and quests above.")
+                    : !status.CanStart ? problem ?? status.ProductionProblems.FirstOrDefault() ?? L("Check the missing items and quests above.")
                     : first != job ? L("Another class is next in your tick order.") : null;
                 var update = why == null && status.Plan?.UpdatesGearset == true;
                 if (update) Ui.Wrapped(RelicExchange.GearsetNotice(SettingRows.JobName(job)), Palette.Text);
@@ -183,6 +221,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             if (catalog != null)
                 Ui.Wrapped(L($"Exchange {catalog.ItemName(state.Previous)} for {catalog.ItemName(state.Tool)}"), Palette.Text);
             Ui.Wrapped(L($"Collectables exchanged so far: {state.Converted}"));
+            if (state.ProductionPasses.Count > 0) Ui.Wrapped(L($"Gil spent on this stage so far: {state.GilSpent:N0}"));
             if (state.Delivered) Ui.Wrapped(L("The tool exchange is confirmed."), Palette.Text);
             else if (state.Pending != null && !run.Active)
                 Ui.Wrapped(L("The last action is unconfirmed. Check your journal and bags. Provenance won’t repeat it."), Palette.Text);
@@ -249,6 +288,8 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         {
             using (Ui.F.Strong.Push()) Ui.Text(SettingRows.JobName(ask.Job));
             Ui.Wrapped(ask.Text, Palette.Text);
+            if (run.CanProduce)
+                Ui.Wrapped(L($"Provenance can make missing items and spend up to {Settings.MaxGilPerRun:N0} gil at vendors."), Palette.Text);
             if (ask.UpdateGearset) Ui.Wrapped(RelicExchange.GearsetNotice(SettingRows.JobName(ask.Job)), Palette.Text);
             if (Ui.Button(L("Cancel"), Ui.Kind.Ghost) || ImGui.IsKeyPressed(ImGuiKey.Escape)) consent = null;
             else if (Ui.Button(L("Exchange tools"), Ui.Kind.Primary))
@@ -272,7 +313,9 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         Ui.Wrapped(L($"{item} has a collectability of {low.Rating}. The best reward needs {low.Wanted}."), Palette.Text);
         if (low.CanAccept)
         {
-            Ui.Wrapped(L($"Recommended — accept {low.Payout} instead of {low.Best}. Your stock covers the difference, so you don’t need another attempt."), Palette.Text);
+            Ui.Wrapped(run.CanProduce
+                ? L($"Recommended — accept {low.Payout} instead of {low.Best}. This copy counts towards the stage and Provenance checks what’s still missing.")
+                : L($"Recommended — accept {low.Payout} instead of {low.Best}. Your stock covers the difference, so you don’t need another attempt."), Palette.Text);
             if (Ui.Button(L("Accept lower reward"), Ui.Kind.Primary)) module.Request(() => run.Decide(low, true, 0));
         }
         else
@@ -281,7 +324,9 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             Ui.Wrapped(left == 0 ? L("Recommended — stop. You’ve used your retries.")
                 : L("Recommended — retry to check for another copy that pays."), Palette.Text);
         }
-        Ui.Wrapped(L("Retry checks your bags again. Provenance won’t make or discard anything."));
+        Ui.Wrapped(run.CanProduce
+            ? L("Retry checks your bags and makes up any shortfall. Put aside any lower-paying copies you don’t want to exchange.")
+            : L("Retry checks your bags again. Provenance won’t make or discard anything."));
         if (left == null)
         {
             Ui.Text(L("Retry limit"));

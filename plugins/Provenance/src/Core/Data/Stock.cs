@@ -133,10 +133,10 @@ internal static unsafe class Stock
     /// <see cref="InBags"/> without the items reserved for an activity (<see cref="Game.Reservations"/>): what a craft or
     /// a hand-in may plan with. Null while the bags are loading.
     /// </summary>
-    public static Dictionary<uint, int>? InBagsLessReserved(Configuration config, Dictionary<uint, int>? hq = null)
+    public static Dictionary<uint, int>? InBagsLessReserved(Configuration config, Dictionary<uint, int>? hq = null, string? except = null)
     {
         if (InBags(hq) is not { } bags) return null;
-        Game.Reservations.For(config).Subtract(bags, hq);
+        Game.Reservations.For(config).Subtract(bags, hq, except);
         return bags;
     }
 

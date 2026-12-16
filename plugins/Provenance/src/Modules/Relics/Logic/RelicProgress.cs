@@ -61,9 +61,10 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
 {
     public RelicPlan? Plan { get; init; }
     public string? ClassProblem { get; init; }
-    public bool CanStart => Plan is { Ready: true } && ClassProblem == null && Next != null
+    public IReadOnlyList<string> ProductionProblems { get; init; } = [];
+    public bool CanStart => Plan is { Ready: true } && ClassProblem == null && Next != null && ProductionProblems.Count == 0
         && Missing.All(m => m is RelicReason.StageQuest { AcceptedAs: null } or RelicReason.Component { Need.ToProduce: 0 }
-            or RelicReason.CheckStorage);
+            or RelicReason.CheckStorage || m is RelicReason.Component && Plan.Production.Count > 0);
     public bool Complete => Next == null && Missing.Count == 0;
     public bool ReadyToHandIn => Next != null && Missing.Count == 0;
 }

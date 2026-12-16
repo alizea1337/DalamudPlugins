@@ -45,8 +45,7 @@ internal sealed class RelicsModule : IModule, IFrameObserver, IReservationOwner
         if (RelicRunState.ForReservation(core.Config.Reservations, core.Config.RelicRuns, entry) is not { } saved) return false;
         if (core.Plans.Catalog?.FindPart<RelicCatalogue>() is not { } data) return true;
         return data.Lines.TryGetValue(saved.Job, out var line) && line.Stages.Any(s => s.Quest == saved.Quest
-            && s.Previous == saved.Previous && s.Tool == saved.Tool && s.Components.Any(c =>
-                entry.Collectable ? c.Sources.Any(source => source.Item == entry.ItemId) : c.Item == entry.ItemId));
+            && s.Previous == saved.Previous && s.Tool == saved.Tool && saved.StillNeeds(entry, s));
     }
     public IFrameObserver Observer => this;
 

@@ -4,8 +4,12 @@ using System.Linq;
 
 namespace Provenance.Core.Logic.Production;
 
-/// <summary>One item of a shortfall list to produce: how many copies, and whether they must be high quality.</summary>
-public sealed record ProductionItem(uint ItemId, bool Hq, int Count);
+/// <summary>One shortfall in exact quality. A positive collectability asks for rated copies instead.</summary>
+public sealed record ProductionItem(uint ItemId, bool Hq, int Count, int Collectability = 0)
+{
+    public int? CraftQuality => Collectability > 0 ? Collectability * 10 : null;
+    public int CountRated(IEnumerable<int> ratings) => ratings.Count(rating => rating >= Collectability);
+}
 
 /// <summary>How the production of a shortfall list counts the bags.</summary>
 public static class ProductionCount

@@ -20,10 +20,11 @@ internal static unsafe class RelicReader
     [
         InventoryType.EquippedItems, InventoryType.ArmoryMainHand,
         InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
+        InventoryType.Crystals,
     ];
 
     public static RelicSnapshot? Read(RelicCatalogue catalogue, IReadOnlyList<uint> ticked, ItemReservations reservations,
-        out RelicStock stock, RelicRunState? run = null)
+        out RelicStock stock, RelicRunState? run = null, bool produce = false)
     {
         stock = new(false, [], reservations);
         var journal = QuestManager.Instance();
@@ -52,7 +53,7 @@ internal static unsafe class RelicReader
                     gearsets.Add(new(i, set.ClassJob, set.Items[0].ItemId));
             }
         var loaded = inventory != null && sets != null && sets->CharacterContentId == Services.PlayerState.ContentId
-            && ReadStock(inventory, sets, slots, held, collectables);
+            && ReadStock(inventory, sets, slots, held, collectables, produce || run?.Materials.Count > 0);
         stock = new(loaded, slots, reservations) { Gearsets = gearsets, GearsetUpdatesAvailable = RelicWindows.CanUpdateGearsets };
         if (loaded && Loaded(inventory->GetInventoryContainer(InventoryType.Currency)))
             foreach (var currency in catalogue.Lines.Values.Select(l => l.Base.Currency).Distinct())
@@ -71,7 +72,7 @@ internal static unsafe class RelicReader
             if (status.Next == null) { classes.Add(job, status); continue; }
             var problem = GameState.JobLevel(job) < 90 ? L("Reach level 90 on this class first.")
                 : GameState.CurrentJob != job && GameState.BestGearset(job) < 0 ? L("Save a gearset for this class or switch to it first.") : null;
-            classes.Add(job, status with { Plan = RelicPlan.From(job, status.Next.Stage, stock, run), ClassProblem = problem });
+            classes.Add(job, status with { Plan = RelicPlan.From(job, status.Next.Stage, stock, run, produce), ClassProblem = problem });
         }
         return snapshot with { Classes = classes };
     }
@@ -83,11 +84,12 @@ internal static unsafe class RelicReader
         || slot->Stains.ContainsAnyExcept((byte)0);
 
     private static bool ReadStock(InventoryManager* inventory, RaptureGearsetModule* sets, List<RelicSlot> slots,
-        Dictionary<uint, int> held, List<RatedItem> collectables)
+        Dictionary<uint, int> held, List<RatedItem> collectables, bool includeCrystals)
     {
         var items = Services.Data.GetExcelSheet<Item>();
         foreach (var type in Containers)
         {
+            if (type == InventoryType.Crystals && !includeCrystals) continue;
             var place = type switch
             {
                 InventoryType.ArmoryMainHand => RelicPlace.Chest,
@@ -104,7 +106,13 @@ internal static unsafe class RelicReader
                 var item = slot->GetBaseItemId();
                 if (item == 0) continue;
                 var count = (int)slot->GetQuantity();
+                if (type == InventoryType.Crystals && count == 0) continue;
                 if (count < 1 || slot->Container != type || slot->Slot != i) return false;
+                if (type == InventoryType.Crystals)
+                {
+                    slots.Add(new(item, count, place, (int)type, i));
+                    continue;
+                }
                 var row = items.GetRowOrDefault(item);
                 var job = row is { } gear && gear.EquipSlotCategory.ValueNullable is { MainHand: > 0 }
                     && gear.ClassJobCategory.RowId is >= 9 and <= 19 ? gear.ClassJobCategory.RowId - 1 : 0;

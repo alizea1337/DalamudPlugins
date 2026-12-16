@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
+using Provenance.Modules.Relics.Game;
+using Provenance.Modules.Relics.Logic;
+using Phase = Provenance.Modules.Relics.Logic.RelicPhase;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Modules.Relics.Run;
+
+internal sealed partial class RelicRun
+{
+    private RelicProduction? production;
+    private long? settleBy;
+
+    private void BeginProduction(RelicPlan plan, RelicStock stock)
+    {
+        if (!CanProduce || run.Pending != null || run.Delivered) { Stop(); return; }
+        if (RelicProduction.Preview(core, plan) is not { } preview) return;
+        if (!preview.CanProduce) { Stop(string.Join(" ", preview.Problems)); return; }
+        if (!run.TryPass(plan.Production))
+        {
+            Stop(L("The same items are still missing after two attempts. Bring them to your bags before continuing."));
+            return;
+        }
+        foreach (var line in preview.Plan.Lines.Where(l => !l.IsTarget && l.Needed > 0))
+        {
+            var count = Math.Max(line.Needed, line.FromStock + line.Produced);
+            run.Materials[line.ItemId] = Math.Max(count, run.Materials.GetValueOrDefault(line.ItemId));
+        }
+        if (!Reserve(RelicPlan.From(run.Job, stage, stock, run, produce: true)))
+        {
+            Stop(L("The components couldn’t be reserved. Check your bags."));
+            return;
+        }
+        settleBy = null;
+        production = new RelicProduction(core, run, stage);
+        production.Begin(plan, stock);
+        Enter(Phase.Produce, L("Making the missing items for this stage"), RelicGuard.ProductionLimit);
+    }
+
+    private void TickProduction(long now)
+    {
+        var pass = production!;
+        if (guard.Expired(now))
+        {
+            Stop(L($"Making the items for this stage took too long ({Status})."), now: true);
+            return;
+        }
+        if (!CanProduce) pass.RequestStop(L("Making items for relic tools is switched off."));
+        if (pass.Stopping) guard.FinishAction(now);
+        if (QuestSteps.Loading || Services.Objects.LocalPlayer == null || Scene.Busy || GameState.CurrentJob == 0) return;
+        if (GameState.InDuty || QuestSteps.InCombat)
+        {
+            Stop(L("Leave the duty or finish combat before continuing."), now: true);
+            return;
+        }
+
+        // Core workers may switch class for a material. Recheck the actual tool before *every* tick on return.
+        var chosen = GameState.CurrentJob == run.Job;
+        var tool = !pass.Active || pass.Stopping ? ToolAction.Work
+            : pass.Tool.Check(now, chosen, chosen && GameState.Wearing(stage.Previous));
+        if (tool == ToolAction.Stop)
+        {
+            Stop(L("The previous tool wasn’t equipped in time. Check your gear before continuing."), now: true);
+            return;
+        }
+        if (!pass.Active || now >= nextRead || tool == ToolAction.Equip)
+        {
+            if (RelicReader.Read(catalogue, [run.Job], core.Reservations.Current, out var stock, run, produce: true)
+                is not { } snapshot || !stock.Loaded)
+            {
+                settleBy ??= now + 10000;
+                if (now >= settleBy) Stop(L("Couldn’t read your bags for this stage."), now: true);
+                return;
+            }
+            nextRead = now + 250;
+            var status = snapshot.Classes[run.Job];
+            if (status.Next?.Stage != stage || !snapshot.AcceptedUpgrades.TryGetValue(stage.Quest, out var job) || job != run.Job
+                || status.Plan is not { Ready: true } plan || stock.Unique(stage.Previous) is not { Usable: true })
+            {
+                Stop(status.Plan?.Problem ?? L("Your class, tools or stock changed. Check the next upgrade again."), now: true);
+                return;
+            }
+            pass.Observe(stock);
+            if (!Reserve(plan)) { Stop(L("The components couldn’t be reserved. Check your bags."), now: true); return; }
+            if (tool == ToolAction.Equip && !pass.Stopping)
+            {
+                Status = L("Equipping the previous tool…");
+                if (GameState.Occupied || RelicWindows.GearsetUiOpen()) return;
+                if (RelicWindows.Unexpected() is { } open) { Refuse(open); return; }
+                if (GameState.Equip(stage.Previous)) pass.Tool.Pressed();
+                return;
+            }
+        }
+        if (pass.Active)
+        {
+            settleBy = null;
+            if (tool != ToolAction.Work && !pass.Stopping) return;
+            pass.Tick();
+            Status = pass.Status;
+            return;
+        }
+        if (pass.StopReason != null || pass.NeedsReview || pass.Low == null && pass.Failure != null)
+        {
+            Stop(pass.StopReason ?? pass.Failure);
+            return;
+        }
+        if (GameState.InCraftingStance || GameState.Occupied)
+        {
+            settleBy ??= now + 10000;
+            if (now >= settleBy) Stop(L("Finish the current action before continuing."));
+            return;
+        }
+        EndProduction();
+        if (pass.Low != null) AskQuality(pass.Low);
+        else Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
+    }
+
+    private void EndProduction()
+    {
+        if (production == null) return;
+        var pass = production;
+        production = null;
+        var interrupted = pass.Active;
+        pass.Cancel();
+        if (Who != Character || QuestSteps.Loading) return;
+        pass.Checkpoint();
+        run.EndGilPass(GameState.BagCount(1));
+        // A forced stop can fall between a result reaching the bags and the next stock check.
+        if (interrupted && RelicReader.Read(catalogue, [run.Job], core.Reservations.Current, out var stock, run, produce: true)
+            is { } snapshot && snapshot.Classes[run.Job] is { Next.Stage: var current, Plan: { Ready: true } plan } && current == stage)
+        {
+            run.ObserveCopies(stock, stage);
+            Reserve(plan);
+        }
+        core.Config.Save();
+    }
+}

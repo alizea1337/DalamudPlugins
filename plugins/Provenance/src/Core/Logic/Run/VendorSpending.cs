@@ -10,6 +10,7 @@ internal sealed class VendorSpending
     private ExchangeReceipt? receipt;
     private object? buyer;
     public uint PendingItem { get; private set; }
+    public long Committed => committed;
 
     // A run started without a cap follows the live setting. Otherwise the starting cap is the ceiling.
     private int Limit(int current) => startingLimit > 0 && (current <= 0 || current > startingLimit) ? startingLimit : current;

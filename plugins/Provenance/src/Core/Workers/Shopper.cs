@@ -82,6 +82,9 @@ internal sealed unsafe class Shopper
     public string? Failure { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
     public bool IsPaused { get; private set; }
+    public bool ExactMenu { get; set; }
+    public bool AtVendor => step is Step.Talk or Step.Menu or Step.Buying or Step.Closing;
+    public bool WithVendor => failureWindow.WithActor;
     public int StopsTotal => stops.Count;
     public int StopNumber => Math.Min(stopIndex + 1, stops.Count);
 
@@ -253,6 +256,15 @@ internal sealed unsafe class Shopper
         var menu = Interact.Menu();
         if (menu == null) { step = Step.Talk; Wait(0.3); return; }
         var labels = Stop.First().Offer.MenuLabels;
+        if (ExactMenu)
+        {
+            var entry = VendorTalkBudget.ExactEntry(menu.Select(m => m.Text).ToArray(), labels, menuTry);
+            if (entry < 0) { Fail(L($"Couldn't find the right shop at {Stop.First().Offer.NpcName}.")); return; }
+            menuTry++;
+            menu[entry].Select();
+            Wait(0.6);
+            return;
+        }
         if (menuTry == 0 && Interact.Choose(labels)) { menuTry = 1; Wait(0.6); return; }
         // Name didn't match: try each entry (the last is usually "Cancel").
         var index = Math.Max(0, menuTry - 1);
@@ -434,15 +446,17 @@ internal sealed unsafe class Shopper
 
     public void Cancel()
     {
+        if (ExactMenu) StopTalkApproach();
         travel.Cancel();
+        var mayClose = !ExactMenu || Services.ClientState.IsLoggedIn && !Scene.Busy && WithVendor;
         if (spending?.PendingFor(this) > 0)
         {
-            var declined = spending.CanDecline(this) && Services.ClientState.IsLoggedIn && !Scene.Busy
+            var declined = mayClose && spending.CanDecline(this) && Services.ClientState.IsLoggedIn && !Scene.Busy
                 && Questions.Answer(PurchaseQuestion.Value, yes: false) == QuestionAnswer.Answered;
             spending.Cancel(declined, this);
             if (declined) core.Recovery.Confirm(this);
         }
-        if (!OtherPurchasePending && step is Step.Talk or Step.Menu or Step.Buying or Step.Closing) Interact.Close("Shop");
+        if (mayClose && !OtherPurchasePending && AtVendor) Interact.Close("Shop");
         step = Step.Idle;
     }
 

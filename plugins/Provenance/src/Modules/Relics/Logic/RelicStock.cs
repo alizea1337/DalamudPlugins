@@ -15,7 +15,7 @@ internal readonly record struct RelicGearset(int Index, uint Job, uint Tool);
 internal sealed record RelicSlot(uint Item, int Count, RelicPlace Place, int Container, int Slot,
     uint Job = 0, bool Usable = true, bool Protected = false, bool Hq = false, int? Rating = null, bool Registered = false);
 
-/// <summary>One frame. Only main hands can come from outside the four bags.</summary>
+/// <summary>One frame. Includes main hands and, for production, the crystal pouch.</summary>
 internal sealed record RelicStock(bool Loaded, IReadOnlyList<RelicSlot> Slots, ItemReservations Reservations)
 {
     public IReadOnlyList<RelicGearset> Gearsets { get; init; } = [];
@@ -31,10 +31,25 @@ internal sealed record RelicStock(bool Loaded, IReadOnlyList<RelicSlot> Slots, I
 
     public int? Count(uint item) => Loaded ? Slots.Where(s => s.Item == item).Sum(s => s.Count) : null;
 
-    public int BagCount(uint item) => Slots.Where(s => s.Place == RelicPlace.Bag && s.Item == item && !s.Hq && s.Rating == null)
+    public int BagCount(uint item, bool hq = false) => Slots.Where(s => s.Place == RelicPlace.Bag && s.Item == item && s.Hq == hq && s.Rating == null)
         .Sum(s => s.Count);
 
-    public int FreeInBags(uint item) => ItemReservations.Free(BagCount(item), Reservations.Held(item, false, RelicExchange.Owner));
+    public int FreeInBags(uint item, bool hq = false) =>
+        ItemReservations.Free(BagCount(item, hq), Reservations.Held(item, hq, RelicExchange.Owner));
+
+    public Dictionary<RelicQuality, int> LowCopies(RelicStage stage)
+    {
+        var counts = new Dictionary<RelicQuality, int>();
+        foreach (var source in stage.Components.SelectMany(c => c.Sources))
+        {
+            if (Reservations.HeldCollectables(source.Item, RelicExchange.Owner) > 0) continue;
+            foreach (var slot in Slots)
+                if (slot.Place == RelicPlace.Bag && slot.Item == source.Item && slot.Rating is { } rating
+                    && RelicQuality.Review(slot.Item, rating, source.Rating) is { } low)
+                    counts[low] = counts.GetValueOrDefault(low) + slot.Count;
+        }
+        return counts;
+    }
 
     public RelicSlot? Unique(uint item)
     {

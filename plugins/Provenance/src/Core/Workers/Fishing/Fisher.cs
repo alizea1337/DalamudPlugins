@@ -182,6 +182,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     public bool Running => step is not (Step.Idle or Step.Paused or Step.Ending) && targets.Any(t => left(t) > 0);
     /// <summary>Paused, with the rod reeled in and the spearfishing window closed.</summary>
     public bool IsPaused => step == Step.Paused;
+    internal Shopper? ActiveShopper => step == Step.Shop ? shopper : null;
     /// <summary>Nothing can be fished now: every fish left waits for its time or weather window.</summary>
     public bool Waiting { get; private set; }
     /// <summary>Waiting at the stand for GP the catch can't do without.</summary>

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using Provenance.Core.Logic.Nav.Links;
 
 namespace Provenance.Core.Logic.Run;
 
@@ -43,6 +45,19 @@ internal sealed class VendorTalkBudget
 
     public bool Expired(DateTime now) => now >= deadline;
     public bool ClicksUsed => clicks >= MaxClicks;
+
+    public static int ExactEntry(IReadOnlyList<string> entries, IReadOnlyList<string> path, int step)
+    {
+        if (step < 0 || step >= path.Count) return -1;
+        var match = -1;
+        for (var i = 0; i < entries.Count; i++)
+        {
+            if (!MenuText.Same(entries[i], path[step])) continue;
+            if (match >= 0) return -1;
+            match = i;
+        }
+        return match;
+    }
 
     /// <summary>Null is the interaction guard waiting, standing up, or walking to a better spot, not a sent click.</summary>
     public void Observe(bool? sent)
