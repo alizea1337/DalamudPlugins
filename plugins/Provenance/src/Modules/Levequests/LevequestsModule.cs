@@ -75,6 +75,9 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
     public IReadOnlyList<LeveEntry> Pickable { get; private set; } = Array.Empty<LeveEntry>();
     public StartCheck? PickedCheck { get; private set; }
     public uint PickedCheckFor { get; private set; }
+    /// <summary>What production would make for the picked leve's shortfall (null: nothing short, or not read yet).</summary>
+    public LeveProduction? PickedProduction { get; private set; }
+    private DateTime nextProduction;
 
     /// <summary>What the page asked the run to do, done on the framework thread at the next frame.</summary>
     private Func<string?>? request;
@@ -124,7 +127,15 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
         var shown = DateTime.UtcNow - PageShown < TimeSpan.FromSeconds(2);
         Snapshot = LeveReader.Read(who, catalogue, core.Config.Levequests.Job, shown);
         PickedCheck = shown && catalogue.Leve(Picked) is { } picked ? Run.CheckStart(picked.Info, LeveGame.InJournal(Picked) ? 1 : picked.Info.Sets) : null;
+        if (PickedCheckFor != Picked || PickedCheck is not { Producible: true }) { PickedProduction = null; nextProduction = default; }
         PickedCheckFor = Picked;
+        // The planner runs every few seconds at most, only while the page shows a leve the bags are short for.
+        if (PickedCheck is { Producible: true } && catalogue.Leve(Picked) is { } shortLeve && DateTime.UtcNow >= nextProduction)
+        {
+            nextProduction = DateTime.UtcNow.AddSeconds(3);
+            var sets = LeveGame.InJournal(Picked) ? 1 : shortLeve.Info.Sets;
+            PickedProduction = Run.Shortfall(shortLeve.Info, sets) is { } items ? LevePreparation.Preview(core, items) : null;
+        }
         if (shown && Snapshot is { } read)
         {
             var job = read.Job;

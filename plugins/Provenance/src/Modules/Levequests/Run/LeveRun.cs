@@ -31,12 +31,16 @@ internal sealed unsafe class LeveRun : IActivity
 {
     public const string Owner = "levequests";
 
-    private enum Phase { Idle, Reconcile, SwitchJob, ToCounter, TalkCounter, Window, Confirm, Leave, ToRecipient, TalkRecipient, Fill, Handed, AfterSet }
+    private enum Phase { Idle, Reconcile, Produce, SwitchJob, ToCounter, TalkCounter, Window, Confirm, Leave, ToRecipient, TalkRecipient, Fill, Handed, AfterSet }
 
     private static readonly TimeSpan WindowLimit = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ReceiptLimit = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan TalkLimit = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan TravelLimit = TimeSpan.FromMinutes(6);
+    /// <summary>Production as a whole: each of its steps keeps its own, shorter bound (<see cref="LevePreparation"/>).</summary>
+    private static readonly TimeSpan ProduceLimit = TimeSpan.FromHours(8);
+    /// <summary>After production, the crafting stance and any busy state must clear within this.</summary>
+    private static readonly TimeSpan SettleLimit = TimeSpan.FromSeconds(30);
     /// <summary>Talk pages a phase may click through: clicking Talk costs nothing, the phase deadline bounds it.</summary>
     private const int TalkPages = 40;
     /// <summary>A press of the same action waits this long for the window to answer before another is fired.</summary>
@@ -67,11 +71,20 @@ internal sealed unsafe class LeveRun : IActivity
     private List<bool> askedHq = new();
     private (int, int) loggedCounts = (-2, -2);
     private long gilBefore;
+    private readonly LevePreparation preparation;
+    /// <summary>The production pass under way (1 for the first) and how many items were missing before it.</summary>
+    private int pass, missingBefore;
+    /// <summary>What the run does once the bags hold the sets: accept at the counter, or go to the recipient.</summary>
+    private bool produceForAccept;
+    private DateTime settleBy;
+    /// <summary>A stop asked for while a craft or a catch ends first: its reason and whether it is a problem.</summary>
+    private (string? Reason, bool Problem)? stopAfterAction;
 
     public LeveRun(CoreContext core, LevequestsModule module)
     {
         this.core = core;
         this.module = module;
+        preparation = new LevePreparation(core);
     }
 
     public string Name => "levequests";
@@ -117,7 +130,7 @@ internal sealed unsafe class LeveRun : IActivity
         // A new leve needs every set in the bags; one already in the journal (its sets before unknown) needs the next set.
         var sets = inJournal ? 1 : leve.Info.Sets;
         if (CheckStart(leve.Info, sets) is not { } check) return L("Your bags can't be read yet.");
-        if (!check.CanStart) return Short(check);
+        if (!check.CanStart && ProductionProblem(leve.Info, sets, check) is { } cannot) return cannot;
         var id = Character;
         core.Config.LeveRuns[id] = new LeveRunState
         {
@@ -216,11 +229,11 @@ internal sealed unsafe class LeveRun : IActivity
             case LeveStep.Accept:
                 if (LeveBudget.Spendable(state.Limit, state.Spent, LeveGame.Allowances, core.Config.Levequests.Reserve) < state.Cost)
                 { Stop(L("Not enough allowances above the ones you keep, or above this run's limit."), true); return; }
-                ToSwitchJob();
+                // Every set in the bags before an allowance is spent: what's short is made first.
+                StockThen(forAccept: true);
                 return;
             case LeveStep.HandIn:
-                if (!ReserveRemaining(state)) return;
-                ToRecipient();
+                StockThen(forAccept: false);
                 return;
             case LeveStep.Finished:
                 Finish();
@@ -247,13 +260,15 @@ internal sealed unsafe class LeveRun : IActivity
     {
         if (!Active) return;
         var now = DateTime.UtcNow;
-        if (Character != character) { Stop(L("The character changed or logged out."), true); return; }
+        if (Character != character) { Stop(L("The character changed or logged out."), true, now: true); return; }
         if (Services.Objects.LocalPlayer == null || GameState.AreaLoads.Loading) return;
-        if (guard.Expired(now)) { TimedOut(); return; }
+        // A stop already waits for production to end its action: the deadline doesn't stop it twice.
+        if (guard.Expired(now) && stopAfterAction == null) { TimedOut(); return; }
         if (now < waitUntil) return;
         switch (phase)
         {
             case Phase.Reconcile: TickReconcile(); break;
+            case Phase.Produce: TickProduce(now); break;
             case Phase.SwitchJob: TickSwitchJob(); break;
             case Phase.ToCounter:
             case Phase.ToRecipient:
@@ -310,6 +325,7 @@ internal sealed unsafe class LeveRun : IActivity
         var reason = phase switch
         {
             Phase.Reconcile => L("Your journal or bags didn't load in time. Press Continue to try again."),
+            Phase.Produce => L("Making the leve's items took too long."),
             Phase.SwitchJob => L("The class change didn't happen in time."),
             Phase.ToCounter or Phase.ToRecipient => L("The trip took too long."),
             Phase.TalkCounter => L("The counter's leve window didn't open."),
@@ -324,6 +340,110 @@ internal sealed unsafe class LeveRun : IActivity
         };
         Note($"[!] timed out in {phase}");
         Stop(reason, true);
+    }
+
+    // ------------------------------------------------------------------ production
+
+    /// <summary>Sets the run still means to hand in from the bags: every set left, or for an adopted leve the next one.</summary>
+    private static int SetsToStock(LeveRunState state, bool forAccept)
+        => forAccept ? state.ChosenSets - state.ConfirmedSets : state.Adopted ? 1 : Math.Max(1, state.ChosenSets - state.ConfirmedSets);
+
+    /// <summary>Why the shortfall can't be produced (a merge, a hunt, a missing gearset …), or null when it can.</summary>
+    private string? ProductionProblem(LeveInfo leve, int sets, StartCheck check)
+    {
+        if (!check.Producible) return Short(check);
+        if (Shortfall(leve, sets) is not { } items) return L("Your bags can't be read yet.");
+        if (LevePreparation.Preview(core, items) is not { } production) return L("The game data is still loading.");
+        if (production.Problems.Count > 0) return L($"Your bags are short of what this leve asks for, and Provenance can't make all of it: {string.Join(" ", production.Problems)}");
+        return null;
+    }
+
+    /// <summary>What the bags are still short of for these sets, by item and quality; null while the bags can't be read.</summary>
+    public List<ShortItem>? Shortfall(LeveInfo leve, int sets)
+    {
+        var items = leve.Slots.Select(s => s.ItemId).Distinct().ToList();
+        return LeveGame.Stacks(items) is { } bags ? DeliveryPlan.Missing(leve, sets, bags, ReservedByOthers(items), HqForNormal) : null;
+    }
+
+    /// <summary>The bags hold the sets: hold them and go on; short: produce first; anything else stops with the reason.</summary>
+    private void StockThen(bool forAccept)
+    {
+        var state = Mine!;
+        var sets = SetsToStock(state, forAccept);
+        if (CheckStart(entry!.Info, sets) is not { } check) { Stop(L("Your bags can't be read."), true); return; }
+        if (check.CanStart)
+        {
+            if (!ReserveRemaining(state)) return;
+            if (forAccept) ToSwitchJob();
+            else ToRecipient();
+            return;
+        }
+        if (ProductionProblem(entry.Info, sets, check) is { } why) { Stop(why, true); return; }
+        produceForAccept = forAccept;
+        pass = 0;
+        NextPass(check);
+    }
+
+    private void NextPass(StartCheck check)
+    {
+        var state = Mine!;
+        var sets = SetsToStock(state, produceForAccept);
+        if (Shortfall(entry!.Info, sets) is not { } items) { Stop(L("Your bags can't be read."), true); return; }
+        pass++;
+        missingBefore = check.Missing.Values.Sum();
+        // The copies the hand-in takes, by quality: production never crafts with them.
+        var handIn = new Dictionary<(uint, bool), int>();
+        foreach (var slot in entry.Info.Slots)
+            handIn[(slot.ItemId, slot.HighQuality)] = handIn.GetValueOrDefault((slot.ItemId, slot.HighQuality)) + slot.Count * sets;
+        Step($"production pass {pass}: {string.Join(", ", items.Select(i => $"{i.ItemId}{(i.Hq ? " HQ" : "")} x{i.Count}"))}");
+        settleBy = default;
+        preparation.Begin(items, handIn);
+        Enter(Phase.Produce, ProduceLimit, L("Making the leve's items"));
+    }
+
+    private void TickProduce(DateTime now)
+    {
+        if (preparation.Active)
+        {
+            preparation.Tick();
+            Status = preparation.Status;
+            return;
+        }
+        if (stopAfterAction is { } stop)
+        {
+            stopAfterAction = null;
+            Stop(stop.Reason, stop.Problem || preparation.NeedsReview, now: true);
+            return;
+        }
+        if (preparation.Failure is { } failure) { Stop(failure, true); return; }
+        // The crafting stance and the crafting log close before the class change or the trip.
+        if (settleBy == default) settleBy = now + SettleLimit;
+        if (GameState.InCraftingStance || GameState.Occupied)
+        {
+            if (now >= settleBy) Stop(L("Crafting didn't end in time after making the leve's items."), true);
+            else Status = L("Putting the crafting tools away");
+            return;
+        }
+        var state = Mine!;
+        var sets = SetsToStock(state, produceForAccept);
+        if (CheckStart(entry!.Info, sets) is not { } check) return;
+        var missingAfter = check.CanStart ? 0 : check.Missing.Values.Sum();
+        var next = check.CanStart ? LeveProduce.Done : !check.Producible ? LeveProduce.NoProgress : DeliveryPlan.AfterPass(pass, missingBefore, missingAfter);
+        Step($"production pass {pass} ended: missing {missingBefore} -> {missingAfter}, next {next}");
+        switch (next)
+        {
+            case LeveProduce.Done:
+                StockThen(produceForAccept);
+                return;
+            case LeveProduce.Again:
+                NextPass(check);
+                return;
+            default:
+                Stop(check.Producible
+                    ? L($"Provenance made what it could, but the bags are still short: {Missing(check.Missing)}.")
+                    : Short(check), true);
+                return;
+        }
     }
 
     // ------------------------------------------------------------------ class and counter
@@ -884,6 +1004,18 @@ internal sealed unsafe class LeveRun : IActivity
     public void Stop(string? reason = null, bool problem = false, bool now = false)
     {
         if (!Active) return;
+        if (phase == Phase.Produce && preparation.Active)
+        {
+            if (!now)
+            {
+                // A craft or a catch ends first; the run stops once production has.
+                stopAfterAction = (reason, problem);
+                preparation.RequestStop(reason);
+                Status = preparation.Status;
+                return;
+            }
+            preparation.Cancel();
+        }
         if (Mine is { } state)
         {
             state.Stopped = true;
@@ -897,6 +1029,7 @@ internal sealed unsafe class LeveRun : IActivity
     private void End(string text, bool problem)
     {
         travel.Cancel();
+        stopAfterAction = null;
         phase = Phase.Idle;
         picks.Clear();
         safeCopies.Clear();
@@ -906,7 +1039,7 @@ internal sealed unsafe class LeveRun : IActivity
         else if (core.Config.ChatUpdates) Services.Chat.Print("[Provenance] " + text);
     }
 
-    public void Unload() => Stop(L("Provenance was unloaded."), true);
+    public void Unload() => Stop(L("Provenance was unloaded."), true, now: true);
     public void Note(string text) => DebugLog.Write(Name, text);
 
     /// <summary>A debug-log line with the probe's full reading (D12).</summary>

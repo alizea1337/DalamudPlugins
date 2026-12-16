@@ -11,6 +11,7 @@ using Provenance.Core.UI.Theme;
 using Provenance.Modules.Levequests.Data;
 using Provenance.Modules.Levequests.Game;
 using Provenance.Modules.Levequests.Logic;
+using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Levequests.Run;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -105,7 +106,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         var s = Ui.S;
         Ui.BeginCard(width: width);
         using (Ui.F.Strong.Push()) Ui.Text(L("Take a leve"));
-        Ui.Wrapped(L("One leve of this class from your bags: Provenance takes it at its counter, hands in every set and collects the reward. Making missing items comes later."), Palette.TextMuted);
+        Ui.Wrapped(L("One leve of this class: Provenance makes what your bags are short of, takes the leve at its counter, hands in every set and collects the reward."), Palette.TextMuted);
         ImGui.Dummy(new Vector2(0, 4 * s));
         var choices = module.Pickable;
         var picked = catalogue.Leve(module.Picked);
@@ -149,6 +150,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         {
             Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Your bags are short of these (protected items and items held for other activities don't count):"));
             foreach (var (item, count) in check.Missing) Line(FontAwesomeIcon.Minus, Palette.Text, L($"{count} × {LeveRun.ItemName(item)}"));
+            if (check.Producible) DrawProduction(module.PickedProduction);
         }
         else
         {
@@ -156,10 +158,39 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
             foreach (var item in check.Merge) Line(FontAwesomeIcon.Minus, Palette.Text, LeveRun.ItemName(item));
         }
         ImGui.Dummy(new Vector2(0, 6 * s));
-        var can = check is { CanStart: true } && !module.Run.Active && module.Run.State == null;
-        var why = module.Run.Active || module.Run.State != null ? L("Finish or forget the run above first.") : check is { CanStart: false } ? L("Your bags don't hold the leve's items yet.") : null;
+        var producible = check is { CanStart: false, Producible: true } && module.PickedProduction is { CanProduce: true };
+        var can = (check is { CanStart: true } || producible) && !module.Run.Active && module.Run.State == null;
+        var why = module.Run.Active || module.Run.State != null ? L("Finish or forget the run above first.")
+            : check is { CanStart: false } && !producible ? L("Your bags don't hold the leve's items, and Provenance can't make all of them.") : null;
         if (Ui.Button(L("Start"), Ui.Kind.Primary, FontAwesomeIcon.Play, enabled: can, tooltip: why)) module.StartPicked(info.Id);
         Ui.EndCard();
+    }
+
+    /// <summary>What Provenance makes before taking the leve: crafts, catches, purchases and gathering, or why it can't.</summary>
+    private static void DrawProduction(LeveProduction? production)
+    {
+        var s = Ui.S;
+        ImGui.Dummy(new Vector2(0, 4 * s));
+        if (production == null) { Ui.Wrapped(L("Working out what to make…"), Palette.TextMuted); return; }
+        if (production.Problems.Count > 0)
+        {
+            Line(FontAwesomeIcon.Ban, Palette.Danger, L("Provenance can't make all of it:"));
+            foreach (var problem in production.Problems) Line(FontAwesomeIcon.Minus, Palette.Text, problem);
+            return;
+        }
+        Line(FontAwesomeIcon.Hammer, Palette.Text, L("Before taking the leve, Provenance makes them:"));
+        foreach (var line in production.Plan.Lines.Where(l => l.Remaining > 0).OrderBy(l => l.Supply == Supply.Craft ? 1 : 0))
+        {
+            var name = LeveRun.ItemName(line.ItemId);
+            var text = line.Supply switch
+            {
+                Supply.Craft => line.Crafts == 1 ? L($"Craft {line.Remaining} × {name} (1 craft)") : L($"Craft {line.Remaining} × {name} ({line.Crafts} crafts)"),
+                Supply.Fish => L($"Catch {line.Remaining} × {name}"),
+                Supply.Vendor => L($"Buy {line.Remaining} × {name}"),
+                _ => L($"Gather {line.Remaining} × {name}"),
+            };
+            Line(FontAwesomeIcon.Minus, Palette.Text, text);
+        }
     }
 
     // ------------------------------------------------------------------ allowances
