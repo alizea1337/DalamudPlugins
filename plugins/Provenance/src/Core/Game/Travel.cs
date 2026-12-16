@@ -1093,6 +1093,7 @@ internal sealed unsafe partial class Travel
                     case NavEndStep.Unstick:
                         Note($"{what}: {Navigator.Name}: {ended.Text}");
                         GotStuck(me, target);
+                        if (Current == State.Failed) RouteRefusal = walkLeg.DestinationRefusal(ended, exactLanding);
                         return;
                     // The trip already stepped aside and worked out a new way: the unsticking ladder starts at its second step. Only the
                     // ladder's step moves on; the stuck count doesn't (a fail-fast trip still gets its one more path, the plain ladder its

@@ -335,6 +335,7 @@ public sealed class StepSnapshot
     /// <summary>The mount ridden (0 when not mounted or unknown).</summary>
     public uint Mount { get; init; }
     public bool Flying { get; init; }
+    public bool Swimming { get; init; }
     /// <summary>
     /// Casting, in an event or cutscene, crafting, gathering, between areas: nothing is started now. Being in combat
     /// isn't in it (<see cref="InCombat"/>): attacked, the run fights back or carries on.

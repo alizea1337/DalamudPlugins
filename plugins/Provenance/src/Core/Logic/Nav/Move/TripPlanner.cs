@@ -369,6 +369,8 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     /// away it says the same.
     /// </summary>
     internal bool MapAnswer { get; init; }
+    /// <summary>Only the walk from a proposed landing failed. A ground route to the goal hasn't been ruled out.</summary>
+    internal bool FlightOnlyRefusal { get; init; }
     /// <summary>A ground start on a prop or off the map where a step aside could change the answer.</summary>
     internal bool StartBlocked { get; init; }
 
@@ -975,7 +977,12 @@ public static class TripPlanner
                         if (onFoot) ways.Add(RouteKind.Ground, primary ?? Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns), fallback: true);
                         return null;
                     }
-                    if (!onFoot || r.LandOnGoal || !JoinedAtGoal(ground, r, maps)) return flown;
+                    if (!onFoot || r.LandOnGoal || !JoinedAtGoal(ground, r, maps))
+                    {
+                        // Keep the flight's reason for recovery, but remember whether the direct walk also refused the goal.
+                        var groundRefused = !onFoot && !passing && goalSide;
+                        return groundRefused ? flown with { FlightOnlyRefusal = false } : flown;
+                    }
                     note = L("Taking the walking route because no flight to the goal was found.");
                 }
                 else if (!onFoot || r.LandOnGoal) failure = L($"No way there: {why}, and {flightWhy}.");
@@ -1946,7 +1953,8 @@ public static class TripPlanner
     {
         var mount = !r.Mounted;
         var (onFoot, why, passing) = JudgeLandingWalk(path, r, maps);
-        if (!onFoot) return MapFailure(L($"No way there: the flight lands {Vector3.Distance(landing, r.To):0} yalms from it, and from there {why}."), passing, GoalSide(path, startMaps: null));
+        if (!onFoot) return MapFailure(L($"No way there: the flight lands {Vector3.Distance(landing, r.To):0} yalms from it, and from there {why}."), passing, GoalSide(path, startMaps: null))
+            with { FlightOnlyRefusal = true };
         if (Joined(path, maps, r.To) && Near(landing, r.To, r.Range, r.Rise)) return new TripPlan(new[] { flight }, mount, "", null);
         var legs = new List<TripLeg> { flight };
         // Landed, the character is still on its mount.

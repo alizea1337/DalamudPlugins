@@ -18,10 +18,12 @@ internal sealed class SahaginSearch
 
     private SahaginSearch(uint ferry) => this.ferry = ferry;
 
+    internal static bool ForQuest(uint quest) => quest is Salvation or Shadow;
+
     internal static SahaginSearch? Read(uint quest, Func<string, uint?> arg, IReadOnlyList<ListenerRow> listeners,
-        Func<uint, ScriptSpot?> level)
+        Func<uint, ScriptSpot?> level, Action<uint>? missingRows = null)
     {
-        if (quest is not (Salvation or Shadow)) return null;
+        if (!ForQuest(quest)) return null;
         var search = new SahaginSearch(quest == Shadow ? arg("ACTOR1") ?? 0 : 0);
         if (quest == Shadow)
         {
@@ -31,19 +33,39 @@ internal sealed class SahaginSearch
                     && listeners.Any(l => l is { Sequence: 1, Kind: 10, ConditionType: 3, Listener: EventRange } && l.ConditionValue == id)
                     && level(id) is { Territory: WesternLaNoscea, Object: EventRange } trigger)
                     search.sites.Add(new(i, trigger, 0));
-            return search;
         }
-
-        // ACTOR1..7 stand at ENEMY0..6. The script checks GetQuestBitFlag8(1..7) in that order.
-        for (var i = 0; i < 7; ++i)
+        else
         {
-            if (arg($"ACTOR{i + 1}") is not uint npc || npc == 0 || arg($"ENEMY{i}") is not uint id
-                || !listeners.Any(l => l is { Sequence: 1, Kind: 1 } && l.Listener == npc)
-                || !listeners.Any(l => l is { Sequence: 1, Kind: 9, ConditionType: 3, Listener: Sentry } && l.ConditionValue == id)
-                || level(id) is not { Territory: WesternLaNoscea, Object: Sentry } spot) continue;
-            search.sites.Add(new(i, spot, npc));
+            // ACTOR1..7 stand at ENEMY0..6. The script checks GetQuestBitFlag8(1..7) in that order.
+            for (var i = 0; i < 7; ++i)
+            {
+                if (arg($"ACTOR{i + 1}") is not uint npc || npc == 0 || arg($"ENEMY{i}") is not uint id
+                    || !listeners.Any(l => l is { Sequence: 1, Kind: 1 } && l.Listener == npc)
+                    || !listeners.Any(l => l is { Sequence: 1, Kind: 9, ConditionType: 3, Listener: Sentry } && l.ConditionValue == id)
+                    || level(id) is not { Territory: WesternLaNoscea, Object: Sentry } spot) continue;
+                search.sites.Add(new(i, spot, npc));
+            }
         }
-        return search;
+        if (search.sites.Count == 0 || quest == Shadow && search.ferry == 0) missingRows?.Invoke(quest);
+        return search.sites.Count == 0 ? null : search;
+    }
+
+    // The script is cached. A missing ferry only rules out this search while the character is off the island.
+    internal static SahaginSearch? Read(QuestScript q, StepSnapshot s)
+        => s.Sequence == 1 && q.Sahagin is { } search
+            && (q.Quest != Shadow || search.ferry != 0 || search.InArea(s)) ? search : null;
+
+    internal static HashSet<uint> SubmergedAreas(QuestScript q, StepSnapshot s)
+        => s.Markers.Where(k => k.IsArea).Select(StepRules.MarkerKey)
+            .Concat(q.TodosAt(1).SelectMany(t => t.Spots).Where(p => p.Area).Select(p => p.Level)).ToHashSet();
+
+    internal static float? FloorHeight(Vector3 row, Func<Vector3, float, float, Vector3?> nearest)
+    {
+        // These open-air sites have a submerged layer. Look down from above the row, allowing
+        // five yalms of height error plus map rounding, and keep the original trigger's X/Z.
+        const float reach = 6f;
+        var floor = nearest(row + reach * Vector3.UnitY, 1f, 2 * reach);
+        return floor is { } p && Math.Abs(p.Y - row.Y) <= reach ? p.Y : null;
     }
 
     private Site? SiteFor(StepPlan? plan) => plan switch
@@ -53,20 +75,27 @@ internal sealed class SahaginSearch
         _ => null,
     };
 
-    // The ferry and the island share a zone. Keep normal teleport recovery until the character
-    // reaches the search area, especially when starting the mainland daily on the island.
+    // The ferry and the island share a zone.
     private bool InArea(StepSnapshot s)
-        => s.Territory == WesternLaNoscea && sites.Any(site => StepPlan.InHorizontalRange(s.Player, site.Spot.Position, 100));
+        => !s.Swimming && s.Territory == WesternLaNoscea
+            && sites.Any(site => StepPlan.InHorizontalRange(s.Player, site.Spot.Position, 100));
 
     internal bool LocalSearch(StepPlan plan, StepSnapshot s)
         => s.Sequence == 1 && SiteFor(plan) != null && InArea(s);
 
     internal bool TryAnotherSite(QuestScript q, StepPlan failed, StepSnapshot s, StepMemory memory, NavFailure? failure)
     {
-        if (failure is not { ByPlayer: false, Retryable: false, MapAnswer: true } || s.Sequence != 1
-            || SiteFor(failed) is not { } blocked || !InArea(s)
-            || FindSite(q, s, memory, blocked) == null)
+        // Recovery can have taken the character back to Aleport before the final refusal.
+        if (failure is not { GroundRefusal: true } || s.Sequence != 1
+            || s.Territory != WesternLaNoscea || SiteFor(failed) is not { } blocked)
             return false;
+        memory.RefusedSites.Add(blocked.Spot.Level);
+        if (FindSite(q, s, memory) == null)
+        {
+            memory.ResumeSentry = blocked.Npc;
+            return false;
+        }
+        memory.ResumeSentry = 0;
         var skipped = memory.Looked.Add(blocked.Spot.Level);
         return failed.Target is { } npc ? memory.Tried.Add(npc.Key) : skipped;
     }
@@ -81,21 +110,34 @@ internal sealed class SahaginSearch
         {
             var shore = q.TodosAt(1).SelectMany(t => t.Spots)
                 .FirstOrDefault(p => p.Object == ferry && ferry != 0 && p.Territory == WesternLaNoscea);
-            if (shore == null || sites.Count == 0) return StepRules.NoEnemiesFound();
+            if (shore == null) return StepRules.NoEnemiesFound();
             if (StepRules.Pick(q, s, memory, o => o.Kind == StepObjectKind.Npc && o.BaseId == ferry) is { } boat)
                 return StepRules.Talk(boat, L("the step's marked target")) with { Marked = true };
             if (memory.Looked.Contains(shore.Level)) return StepRules.NoEnemiesFound();
             return new(StepKind.Go, L("the marked spot")) { Territory = shore.Territory, Spot = shore.Position, Level = shore.Level, Within = 6 };
         }
 
-        return FindSite(q, s, memory) ?? StepRules.NoEnemiesFound();
+        if (FindSite(q, s, memory) is { } next) return next;
+
+        // The player was asked to walk to the last sentry. Allow the talk on resuming, never another trip.
+        if (memory.ResumeSentry != 0 && !s.Flying
+            && sites.Any(site => site.Npc == memory.ResumeSentry && !s.SlotComplete(site.Slot))
+            && StepRules.Pick(q, s, memory, o => o.Kind == StepObjectKind.Npc && o.BaseId == memory.ResumeSentry
+                && StepPlan.InHorizontalRange(s.Player, o.Position, StepRules.TalkWithin)
+                && Math.Abs(s.Player.Y - o.Position.Y) <= 3f) is { } sentry)
+        {
+            var talk = StepRules.Talk(sentry, L("the step's marked target"));
+            if (LocalSearch(talk, s)) return talk with { Marked = true, MayStepCloser = false };
+        }
+        return StepRules.NoEnemiesFound();
     }
 
     // A marked sentry can appear after a visit. A checked spot can still offer a talk.
-    private StepPlan? FindSite(QuestScript q, StepSnapshot s, StepMemory memory, Site? blocked = null)
+    private StepPlan? FindSite(QuestScript q, StepSnapshot s, StepMemory memory)
     {
         var island = q.Quest == Shadow;
-        var remaining = sites.Where(site => site != blocked && !s.SlotComplete(site.Slot)).ToList();
+        var remaining = sites.Where(site => !memory.RefusedSites.Contains(site.Spot.Level)
+            && !s.SlotComplete(site.Slot)).ToList();
         if (!island && StepRules.Pick(q, s, memory, o => o.Kind == StepObjectKind.Npc && remaining.Any(site => site.Npc == o.BaseId)) is { } npc)
             return StepRules.Talk(npc, L("the step's marked target")) with { Marked = true };
 

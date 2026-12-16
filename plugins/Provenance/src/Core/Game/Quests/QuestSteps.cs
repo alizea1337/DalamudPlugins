@@ -192,7 +192,8 @@ internal static unsafe class QuestSteps
             KeyItems = keyItems,
             Workshop = row == KoboldWorkshop.QuestRow ? ReadWorkshop(facts, todos, Text(KoboldWorkshop.EntryTextKey))
                 : KoboldWorkshop.ReadDaily(row, todos, facts.Arg, QuestFacts.LevelSpot, Text),
-            Sahagin = SahaginSearch.Read(row, facts.Arg, facts.Listeners, QuestFacts.LevelSpot),
+            Sahagin = SahaginSearch.Read(row, facts.Arg, facts.Listeners, QuestFacts.LevelSpot,
+                id => DebugLog.Write("steps", $"[!] Sahagin search rows missing for quest {id}")),
             Mount = mount,
             Say = say,
             Emotes = emotes,
@@ -488,6 +489,7 @@ internal static unsafe class QuestSteps
             MountReady = busy || !settled || !accepted || !EnemyRules.Fights(q, sequence) || Travel.CanMountNow,
             Mount = Services.Condition[ConditionFlag.Mounted] ? chara->Mount.MountId : 0u,
             Flying = Services.Condition[ConditionFlag.InFlight],
+            Swimming = Services.Condition[ConditionFlag.Swimming],
             Busy = occupied,
             InCombat = inCombat,
             Fighter = Core.Workers.Combat.BasicCombo.For(player.ClassJob.RowId) != null,
@@ -771,7 +773,8 @@ internal static unsafe class QuestSteps
 
     /// <summary>Talks to (interacts with) an object of the quest.</summary>
     /// <param name="mayRide">A step nearer may mount up and fly (the stepper's talks, not while carrying something a mount would drop).</param>
-    public static bool Talk(IGameObject o, bool travels = false, bool mayRide = false) => Interact.With(o, travels, mayRide);
+    public static bool Talk(IGameObject o, bool travels = false, bool mayRide = false, bool mayStep = true)
+        => Interact.With(o, travels, mayRide, mayStep);
 
     /// <summary>Says the quest's phrase in /say, as typed in the chat box. Once per call; the caller keeps the count.</summary>
     public static bool Say(string phrase)

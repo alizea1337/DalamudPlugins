@@ -45,6 +45,8 @@ public enum StepKind
 /// <summary>How a key item is used.</summary>
 public enum ItemUse { Target, Ground, Self }
 
+internal enum SiteArrival { Arrived, Retry, Ask }
+
 /// <summary>A decision: what to do, on what or where, and how close to get first.</summary>
 public sealed record StepPlan(StepKind Kind, string What)
 {
@@ -73,11 +75,14 @@ public sealed record StepPlan(StepKind Kind, string What)
     public uint Territory { get; init; }
     /// <summary>How close to get before acting, in yalms.</summary>
     public float Within { get; init; } = 3f;
-    /// <summary>A search at the site's own position, without projecting a journal marker onto the floor.</summary>
+    /// <summary>A search at the site's own horizontal position, on its walkable floor.</summary>
     internal bool ExactSite { get; init; }
-    internal bool AtSite(Vector3 player)
-        => Spot is { } centre && Math.Abs(player.Y - centre.Y) <= 3f
-            && InHorizontalRange(player, centre, Within);
+    /// <summary>A talk resumed at an unreachable site must stay where the player put the character.</summary>
+    internal bool MayStepCloser { get; init; } = true;
+    internal bool AtSite(Vector3 player, float? floorY = null, bool travelReach = false)
+        => Spot is { } centre && Math.Abs(player.Y - (floorY ?? centre.Y)) <= 3f
+            && (travelReach ? WithinTravelRange(player, centre, Within, Kind, exactTarget: true)
+                : InHorizontalRange(player, centre, Within));
     /// <summary>The job, emote, item or action to use.</summary>
     public uint Id { get; init; }
     /// <summary>The /say phrase or the emote's command.</summary>
@@ -161,6 +166,9 @@ public sealed class StepMemory
     public HashSet<ulong> Tried { get; } = new();
     /// <summary>To-do spots and markers gone to and looked at since the last progress.</summary>
     public HashSet<uint> Looked { get; } = new();
+    /// <summary>Sites skipped in sequence 1 of this quest. Keep them through progress and temporary gaps in the journal.</summary>
+    internal HashSet<uint> RefusedSites { get; } = [];
+    internal uint ResumeSentry { get; set; }
     /// <summary>
     /// Objects (<see cref="StepObject.Key"/>) among <see cref="Tried"/> the game wouldn't let the character talk to or
     /// use from anywhere it got to (stranded on a roof beside an NPC), with why in plain words; cleared by progress.
@@ -250,6 +258,25 @@ public sealed class StepMemory
 
     private string decoyLines = "";
     private readonly HashSet<ulong> decoys = new();
+    private (uint Level, int Count) siteMisses;
+
+    internal void ResetSiteRetries() => siteMisses = default;
+
+    // The character may move between travel's arrival and the quest snapshot. Only the third miss
+    // allows travel's extra half yalm, and only on the same floor.
+    internal SiteArrival CheckSite(StepPlan site, StepSnapshot s, float floorY)
+    {
+        var here = s.Territory == site.Territory;
+        if (here && site.AtSite(s.Player, floorY))
+        {
+            ResetSiteRetries();
+            return SiteArrival.Arrived;
+        }
+        if (siteMisses.Level != site.Level) siteMisses = (site.Level, 0);
+        if (++siteMisses.Count < 3) return SiteArrival.Retry;
+        ResetSiteRetries();
+        return here && site.AtSite(s.Player, floorY, travelReach: true) ? SiteArrival.Arrived : SiteArrival.Ask;
+    }
 
     /// <summary>Takes the snapshot's signature: a change is progress, which clears what was tried.</summary>
     /// <returns>True when it changed.</returns>
@@ -554,15 +581,19 @@ public static class StepRules
         if (s.InCombat)
         {
             // Nothing of the run's to fight (the end of a fight, or someone else's): wait it out. The busy watch bounds it.
-            // These two searches have no usable journal marker while the script is unreadable.
-            if (s.Fighter && !riding || !s.ScriptRead && s.Sequence == 1 && q.Sahagin != null)
+            if (s.Fighter && !riding)
                 return new StepPlan(StepKind.Wait, L("in combat"));
             // A class that doesn't fight carries on: by the last calm look when the quest hasn't moved since (below),
             // else on to the next marked place, away from whatever attacks.
-            if (!s.ScriptRead)
-                return Where(q, s, m) is { } on
+            var search = SahaginSearch.Read(q, s);
+            var missing = search == null && s.Sequence == 1 && SahaginSearch.ForQuest(q.Quest);
+            if (!s.ScriptRead || missing)
+            {
+                var away = search?.Next(q, s, m) ?? Where(q, s, m, missing ? SahaginSearch.SubmergedAreas(q, s) : null);
+                return away is { Kind: StepKind.Go } on
                     ? on with { What = L($"carry on while attacked: {on.What}"), NoFly = riding && !q.Mount!.CanFly }
                     : new StepPlan(StepKind.Wait, L("in combat"));
+            }
         }
         if (!s.ScriptRead) return new StepPlan(StepKind.Wait, "busy");
         if (stopAtReport && ReadyToReport(q, s)) return new StepPlan(StepKind.ReportLater, L("only the report is left: it's done with the other dailies' turn-ins"));
@@ -805,7 +836,7 @@ public static class StepRules
     {
         if (q.Workshop is { } workshop && workshop.Active(s.Sequence))
             return workshop.Next(q, s, m, now);
-        if (s.Sequence == 1 && q.Sahagin is { } search)
+        if (SahaginSearch.Read(q, s) is { } search)
             return search.Next(q, s, m);
 
         // Crafting: the to-do line is about the product, or (older quests) the materials are in the bags and products

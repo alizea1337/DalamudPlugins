@@ -73,7 +73,7 @@ internal sealed class QuestTravel
     public bool NoFly { get => travel.NoFly; set => travel.NoFly = value; }
     /// <summary>Riding a quest mount: arrive by the distance on the ground, never dismount on the way.</summary>
     public bool KeepMount { get => travel.KeepMount; set => travel.KeepMount = value; }
-    /// <summary>A local search or enemy can be left for another without restarting from the aetheryte.</summary>
+    /// <summary>An enemy can be left for another without restarting from the aetheryte.</summary>
     public bool FailFast { get => travel.FailFast; set => travel.FailFast = value; }
 
     /// <summary>The question the portal being taken asks (answered Yes), while at it; null otherwise.</summary>
@@ -240,11 +240,11 @@ internal sealed class QuestTravel
             : afterTrip || !heightKnown || Math.Abs(me.Value.Y - Travel.FloorNear(spot).Y) <= Math.Max(Travel.SpotRise, reach));
         var inAirBeside = !afterTrip && seen != null && !KeepMount && Services.Condition[ConditionFlag.InFlight] && !Landing.RightAboveIt(me.Value, spot);
         var nearSpot = !inAirBeside && (step is { ExactSite: true } site
-            ? site.AtSite(me.Value)
+            ? afterTrip || site.AtSite(me.Value, spot.Y)
             : level && StepPlan.WithinTravelRange(me.Value, spot, reach, step?.Kind, exact != null));
         GiverAction? action = VisitingGiver ? ActionAtGiver(actor, giverLanding.HasValue) : null;
         // Travel may project a journal marker horizontally onto the walkable floor. Its arrival there finishes
-        // the search leg. A live target, exact trigger or separate giver landing still needs its own reach check.
+        // the search leg. The stepper rechecks exact sites against the same floor before looking around.
         if (here == territory && GiverApproach.Reached(nearSpot, giverLanding.HasValue, action, afterTrip && exact == null ? step?.Kind : null))
         {
             if (action == GiverAction.Dismount)

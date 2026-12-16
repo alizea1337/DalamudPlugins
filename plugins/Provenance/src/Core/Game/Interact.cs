@@ -110,17 +110,17 @@ internal static unsafe class Interact
     /// no small drop down). Only for a caller that leaves such a step alone while it lands (the tribe stepper): no other
     /// caller holds off meanwhile, and a step cut short in the air drops the mount wherever it is.
     /// </param>
-    public static bool With(IGameObject o, bool travels = false, bool mayRide = false)
-        => TryStart(o, travels, mayRide) == true;
+    public static bool With(IGameObject o, bool travels = false, bool mayRide = false, bool mayStep = true)
+        => TryStart(o, travels, mayRide, mayStep) == true;
 
     /// <summary>Null when no click was sent. Otherwise the game's answer to the click, including a refusal.</summary>
-    public static bool? TryStart(IGameObject o, bool travels = false, bool mayRide = false)
+    public static bool? TryStart(IGameObject o, bool travels = false, bool mayRide = false, bool mayStep = true)
     {
         // Seated, the game refuses the click: no click goes out, the character stands up first and the caller tries again.
         if (Seat.StandFirst("talking to " + o.Name.TextValue)) return null;
         var guarded = Services.Objects.LocalPlayer is { } me ? me.Position : (Vector3?)null;
         var noSight = false;
-        if (guarded is { } from && !Guard(o, from, mayRide, out noSight)) return null;
+        if (guarded is { } from && !Guard(o, from, mayRide, mayStep, out noSight)) return null;
         if (travels) MoveIntent.Expect(30, "talking to " + o.Name.TextValue);
         var ts = TargetSystem.Instance();
         if (ts == null) return null;
@@ -151,7 +151,7 @@ internal static unsafe class Interact
     private static Vector3? stepSpot;
 
     /// <summary>Whether a click may go out now; otherwise steps nearer, waits or gives up (said once in the debug log).</summary>
-    private static bool Guard(IGameObject o, Vector3 me, bool mayRide, out bool noSight)
+    private static bool Guard(IGameObject o, Vector3 me, bool mayRide, bool mayStep, out bool noSight)
     {
         noSight = false;
         Listen();
@@ -166,7 +166,7 @@ internal static unsafe class Interact
             pathfinding: stepRunning && Navigator.Pathfinding, stepMapExpired: failure?.MapExpiredFor(stepRequest) == true, mounted: OnMount,
             // Across only: the map's ground sits a little above the floor the character stands on (0.2 at Engerrand's stall).
             stepReachedSpot: !stepRunning && stepSpot is { } sent && Vector2.Distance(new(me.X, me.Z), new(sent.X, sent.Z)) <= SpotArrive + 0.1f,
-            clickBlind: MayClickBlind(o) && !GameState.Occupied && InReach(o) == true);
+            clickBlind: MayClickBlind(o) && !GameState.Occupied && InReach(o) == true, mayStep: mayStep);
         if (d.Move != TalkMove.Wait && d.Move != TalkMove.StopStep) { stepRequest = null; stepSpot = null; }
         switch (d.Move)
         {

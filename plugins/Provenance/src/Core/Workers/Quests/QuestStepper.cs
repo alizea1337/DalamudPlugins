@@ -169,6 +169,7 @@ internal sealed unsafe class QuestStepper
     private StepMemory memory = new() { Public = PublicAttemptStore.Shared };
     private Phase phase;
     private StepPlan? plan;
+    private float? siteFloor;
     private string lastPlan = "";
     private DateTime waitUntil;
     private DateTime settleUntil;
@@ -364,6 +365,7 @@ internal sealed unsafe class QuestStepper
         }
         pendingAsk = null;
         memory.RestSince = default;
+        memory.ResetSiteRetries();
         memory.Touch(DateTime.UtcNow);
         phase = Phase.Decide;
         lastPlan = "";
@@ -624,6 +626,7 @@ internal sealed unsafe class QuestStepper
             Note($"seq {snap.Sequence} -> {text}");
         }
         plan = next;
+        if (!next.ExactSite) memory.ResetSiteRetries();
         tries = 0;
         faced = false;
         pendingFire = false;
@@ -695,6 +698,7 @@ internal sealed unsafe class QuestStepper
     {
         if (HandsOver(p)) return;
         plan = p;
+        siteFloor = null;
         approachSequence = snap.Sequence;
         var zone = p.Territory != 0 ? p.Territory : snap.Territory;
         var ridingOwn = StepRules.RidingQuestMount(script!, snap);
@@ -716,12 +720,12 @@ internal sealed unsafe class QuestStepper
             : p.Within;
         Func<Vector3?>? seen = target != null ? () => Live(target)?.Position
             : enemy != null ? () => QuestSteps.FindEnemy(enemy.Id)?.Position
-            : p.ExactSite || script!.Workshop?.IsGolemRange(p) == true ? () => p.Spot
+            : p.ExactSite ? () => SiteGoal(p)
+            : script!.Workshop?.IsGolemRange(p) == true ? () => p.Spot
             : null;
         tripInCombat = snap.InCombat;
         rodeOnSince = default;
-        // Another search site or enemy can be tried without going back to the aetheryte.
-        travel.FailFast = enemy != null || script!.Sahagin?.LocalSearch(p, snap) == true;
+        travel.FailFast = enemy != null;
         travel.GoTo(Describe(p), zone, to, within, seen, knownHeight: p.Target != null || p.Enemy != null || (p.Spot != null && p.Height),
             giver: giver, step: p);
         Status = Capital(Describe(p));
@@ -908,11 +912,17 @@ internal sealed unsafe class QuestStepper
         spawnWaited = false;
         if (p.Kind == StepKind.Go)
         {
-            // The character may have moved between travel's arrival check and this snapshot.
-            if (p.ExactSite && !p.AtSite(snap.Player))
+            if (p.ExactSite)
             {
-                phase = Phase.Decide;
-                return;
+                switch (memory.CheckSite(p, snap, SiteGoal(p).Y))
+                {
+                    case SiteArrival.Retry:
+                        phase = Phase.Decide;
+                        return;
+                    case SiteArrival.Ask:
+                        AskUser(L("Couldn't reach the search spot after three attempts. Walk closer to it, then resume."));
+                        return;
+                }
             }
             if (script?.Workshop?.IsGolemRange(p) == true && !KoboldWorkshop.AtGolemRange(p, snap.Player))
             {
@@ -986,7 +996,8 @@ internal sealed unsafe class QuestStepper
                 Status = L($"Talking to {target!.Name.TextValue}");
                 lastTalkedKey = p.Target!.Key;
                 lastTalkedBase = target.BaseId;
-                if (!QuestSteps.Talk(target, travels: script!.Territories.Count > 0, mayRide: !p.OnFoot && !StepRules.RidingQuestMount(script!, snap)))
+                if (!QuestSteps.Talk(target, travels: script!.Territories.Count > 0,
+                    mayRide: !p.OnFoot && !StepRules.RidingQuestMount(script!, snap), mayStep: p.MayStepCloser))
                     Note($"talking to {target.Name.TextValue} didn't start");
                 memory.Note(p.Key, now);
                 Note($"talk {target.Name.TextValue} ({target.BaseId}) {Interact.Distance(target):0.0} yalms away, try {memory.Count(p.Key)}");
@@ -2024,6 +2035,15 @@ internal sealed unsafe class QuestStepper
         => Services.Condition[ConditionFlag.OccupiedInEvent] || Services.Condition[ConditionFlag.OccupiedInQuestEvent]
            || Services.Condition[ConditionFlag.Casting] || Services.Condition[ConditionFlag.Casting87];
 
+    // Keep the trigger's X/Z. Pin the floor for this approach once the destination map is ready.
+    private Vector3 SiteGoal(StepPlan site)
+    {
+        var row = site.Spot!.Value;
+        if (site.Territory == Services.ClientState.TerritoryType)
+            siteFloor ??= SahaginSearch.FloorHeight(row, Navigator.NearestPoint);
+        return row with { Y = siteFloor ?? row.Y };
+    }
+
     /// <summary>The target is close enough to act on.</summary>
     /// <param name="onQuestMount">Riding the quest mount: a spot is reached by the distance on the ground alone.</param>
     private bool InReach(StepPlan p, Vector3 me, bool onQuestMount = false)
@@ -2037,7 +2057,7 @@ internal sealed unsafe class QuestStepper
         {
             StepKind.Talk => flat <= p.Within && Math.Abs(me.Y - a.Y) <= 3f,
             StepKind.Go when script?.Workshop?.IsGolemRange(p) == true => KoboldWorkshop.AtGolemRange(p, me),
-            StepKind.Go when p.ExactSite => p.AtSite(me),
+            StepKind.Go when p.ExactSite => p.AtSite(me, SiteGoal(p).Y),
             // A spot whose height is known: at the foot of its cliff isn't there.
             StepKind.Go => flat <= p.Within && (!p.Height || onQuestMount || Math.Abs(me.Y - Travel.FloorNear(a).Y) <= Math.Max(Travel.SpotRise, p.Within)),
             StepKind.Say when p.Target == null => flat <= p.Within,

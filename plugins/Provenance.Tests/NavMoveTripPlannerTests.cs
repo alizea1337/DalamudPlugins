@@ -980,6 +980,34 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
+    public void ARefusedFlightDoesNotRuleOutTheDestinationUnlessTheGroundPlanAlsoRefusedIt()
+    {
+        var goal = new Vector3(100, 0, 0);
+        var maps = new FakeMaps
+        {
+            WalkAnswer = (a, _) => Ready(new GroundPath(PathEnd.Unreachable, [a, goal - Vector3.UnitX])),
+            AirNearAnswer = _ => new Vector3(98, 2, 0),
+            ClosedGate = (_, b) => b == goal,
+        };
+        var request = Request(goal, mayFly: true, mounted: true);
+        NavFailure? Refusal(TripRequest trip)
+        {
+            var driver = new TripDriver();
+            var leg = new TravelLeg();
+            driver.Go(trip, 138, 0);
+            leg.Issued(driver.ActiveRequest, goal, RouteFloor.Exact);
+            driver.Planned(Plan(maps, trip), 0);
+            driver.Tick(new NavWorld(new TripSense { Time = 1, Position = trip.From, Mounted = true, Flying = trip.Flying }, 138));
+            Assert.True(driver.Failure?.MapAnswer, driver.Failure?.Text);
+            return leg.DestinationRefusal(driver.Failure!, exactLanding: false);
+        }
+
+        Assert.Null(Refusal(request with { From = new(0, 8, 0), Flying = true }));
+        Assert.NotNull(Refusal(request));
+        Assert.NotNull(Refusal(request with { MayFly = false }));
+    }
+
+    [Fact]
     public void AGoalSnappedToFloorAcrossAClosedGateIsNotReached()
     {
         var goal = new Vector3(20, 0, 0);

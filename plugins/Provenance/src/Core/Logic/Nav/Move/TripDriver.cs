@@ -22,6 +22,8 @@ public sealed record NavFailure(string Text, bool Retryable = false, bool ByPlay
     bool SteppedAside = false, ulong? SteeringRequest = null, bool NoHeadway = false, bool LandingRefused = false, bool TakeOffRefused = false)
 {
     public bool MapExpiredFor(ulong? request) => Retryable && MapRequest.HasValue && MapRequest == request;
+    internal bool FlightOnlyRefusal { get; init; }
+    internal bool GroundRefusal => MapAnswer && !FlightOnlyRefusal && !TakeOffRefused && !LandingRefused && !ByPlayer && !Retryable;
 }
 
 /// <summary>How a trip ended: arrived, or with a failure.</summary>
@@ -722,7 +724,7 @@ public sealed class TripDriver
         {
             Failure = new NavFailure(t.Failure ?? L("Stopped."), t.FailureRetryable, MapRequest: t.FailureNeedsMap ? requestNumber : null,
                 MapAnswer: t.FailureMapAnswer, SteppedAside: t.SteppedAside, NoHeadway: t.NoHeadway, LandingRefused: t.LandingRefused,
-                TakeOffRefused: t.TakeOffRefused);
+                TakeOffRefused: t.TakeOffRefused) { FlightOnlyRefusal = t.FlightOnlyRefusal };
             ended = new NavEnd(false, Failure, Asides: t.Asides);
         }
     }

@@ -110,6 +110,7 @@ public sealed class TalkTries
     /// <param name="pathfinding">The navigator is still working out the route.</param>
     /// <param name="stepMapExpired">The owned step ended because the navigator could not verify its map in time.</param>
     /// <param name="mounted">The character is on its mount now.</param>
+    /// <param name="mayStep">The caller permits a walk nearer after a refused click.</param>
     /// <param name="clickBlind">
     /// The caller allows one click without the game client's sight check: an NPC or a crystal (never a gathering node), with the
     /// game's own reach check saying the character is in reach.
@@ -120,7 +121,7 @@ public sealed class TalkTries
     /// </param>
     public TalkDecision Next(DateTime now, ulong id, Vector3 me, bool stepRunning, string? stepFailure = null,
         bool stepLanding = false, bool otherWalkRunning = false, bool waitingForMap = false, bool pathfinding = false,
-        bool stepMapExpired = false, bool mounted = false, bool stepReachedSpot = false, bool clickBlind = false)
+        bool stepMapExpired = false, bool mounted = false, bool stepReachedSpot = false, bool clickBlind = false, bool mayStep = true)
     {
         if (id != target) Start(id);
         // The game refused a click made from the mount, and the character has got off it since (the gatherer lands when opening from
@@ -171,7 +172,7 @@ public sealed class TalkTries
             {
                 // Nowhere nearer on this side (the way ends where the character stands: a node set in a cliff face): another side
                 // first, while a step is left.
-                if (steps < MaxSteps) return StepFrom(now, me);
+                if (steps < MaxSteps) return StepFrom(now, me, mayStep);
                 return Give(now, me, stepFailure is { Length: > 0 } why
                     ? L($"the game doesn't let the character do that from where it stands, and stepping nearer failed: {why}")
                     : L("the game doesn't let the character do that from where it stands, and there's no ground nearer to it"));
@@ -189,7 +190,7 @@ public sealed class TalkTries
         if (refused && sameSpot)
         {
             if (steps >= MaxSteps) return Give(now, me, EvenNearer);
-            return StepFrom(now, me);
+            return StepFrom(now, me, mayStep);
         }
         refused = false;
         return now - clickedAt < Gap ? new TalkDecision(TalkMove.Wait) : new TalkDecision(TalkMove.Click, NoSight: blindDue && clickBlind && !mounted && sameSpot);
@@ -201,8 +202,9 @@ public sealed class TalkTries
     /// The next step, from where the character stands: the first one nearer, the second one to another side of the target
     /// (<see cref="TalkDecision.OtherSide"/>, <see cref="StepSpots"/>).
     /// </summary>
-    private TalkDecision StepFrom(DateTime now, Vector3 me)
+    private TalkDecision StepFrom(DateTime now, Vector3 me, bool mayStep)
     {
+        if (!mayStep) return Give(now, me, L("the game doesn't let the character do that from where it stands"));
         stepping = true;
         waitingForStepRoute = true;
         stepSince = now;
