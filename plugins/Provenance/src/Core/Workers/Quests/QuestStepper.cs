@@ -628,11 +628,7 @@ internal sealed unsafe class QuestStepper
         tries = 0;
         faced = false;
         pendingFire = false;
-        if (options.Plays is { } plays && !plays(next.Kind))
-        {
-            AskUser(Capital(next.What), now: true);
-            return;
-        }
+        if (HandsOver(next)) return;
         switch (next.Kind)
         {
             case StepKind.Wait:
@@ -698,6 +694,7 @@ internal sealed unsafe class QuestStepper
     /// <summary>Travels to the plan's target or spot, or acts right away when it's already in reach.</summary>
     private void Approach(StepPlan p, StepSnapshot snap)
     {
+        if (HandsOver(p)) return;
         plan = p;
         approachSequence = snap.Sequence;
         var zone = p.Territory != 0 ? p.Territory : snap.Territory;
@@ -894,6 +891,7 @@ internal sealed unsafe class QuestStepper
     /// <summary>Does the plan's step once, then waits for it to count.</summary>
     private void Act(StepPlan p, StepSnapshot snap)
     {
+        if (HandsOver(p)) return;
         var now = DateTime.UtcNow;
         plan = p;
         phase = Phase.Settle;
@@ -1785,7 +1783,9 @@ internal sealed unsafe class QuestStepper
         if (QuestSteps.Question() is { } question)
         {
             // The quest's own question from whoever the step talks to (a transport ride, "Ride the elbst to Moonshade Isle?").
-            var own = phase == Phase.Settle && QuestSteps.Sequence(script!.Quest) is { } sequence && StepRules.OwnQuestion(script, sequence, plan, question);
+            // Under a gate (StepOptions.Plays) the quest's own questions are the player's: a trial's "Undertake …?" never gets a Yes.
+            var own = StepGate.AnswersOwnQuestions(options.Plays) && phase == Phase.Settle
+                && QuestSteps.Sequence(script!.Quest) is { } sequence && StepRules.OwnQuestion(script, sequence, plan, question);
             var losses = StepRules.RewardLosses(question, QuestSteps.RewardWarning);
             var sealsAllowed = options.SealsLost && QuestSteps.Sequence(script!.Quest) == 255;
             if (own || StepRules.KnownQuestion(question, QuestSteps.KnownQuestions)
@@ -2102,9 +2102,25 @@ internal sealed unsafe class QuestStepper
     /// (<see cref="TickPending"/>, which also says how long at most), and only the defence goes on meanwhile.
     /// </summary>
     /// <param name="now">Ask at once, in combat or not (a cutscene to pause for; the ask that was held back).</param>
+    /// <summary>
+    /// A step of a kind the run doesn't play (<see cref="StepOptions.Plays"/>): handed to the player at once, before
+    /// anything moves or acts, even in combat (no defence either). Every path that starts a step comes through here.
+    /// </summary>
+    private bool HandsOver(StepPlan step)
+    {
+        if (!StepGate.HandsOver(options.Plays, step)) return false;
+        plan = step;
+        travel.Cancel();
+        Navigator.Stop();
+        Note($"step {step.Kind} handed to the player");
+        AskUser(Capital(step.What), now: true);
+        return true;
+    }
+
     private void AskUser(string why, bool now = false)
     {
-        if (!now && QuestSteps.InCombat && QuestFighter.CanFight)
+        // Under a gate (StepOptions.Plays) the run never fights, not even in defence: the ask lands at once.
+        if (!now && options.Plays == null && QuestSteps.InCombat && QuestFighter.CanFight)
         {
             if (pendingAsk != null) return;
             pendingAsk = why;
