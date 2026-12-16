@@ -69,9 +69,17 @@ internal static unsafe class Questions
     /// <summary>Use the same rendering as SelectYesno.Text. Refuse rows with any variable fields.</summary>
     public static QuestionShape? FixedAddon(uint row)
     {
-        var text = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRowOrDefault(row)?.Text;
-        return text is { } value && Shape(value).Parts.Count == 1
-            ? QuestionShape.Exact(GenericHelpers.GetText(value)) : null;
+        try
+        {
+            var text = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRowOrDefault(row)?.Text;
+            return text is { } value && Shape(value).Parts.Count == 1
+                ? QuestionShape.Exact(GenericHelpers.GetText(value)) : null;
+        }
+        catch (Exception e)
+        {
+            Services.Log.Warning(e, "The game's question text (Addon {Row}) couldn't be read; that question is left alone", row);
+            return null;
+        }
     }
 
     /// <summary>The text of the Yes/No that's up, or null (none up, or its text can't be read).</summary>

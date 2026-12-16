@@ -271,6 +271,8 @@ internal sealed partial class RelicRun
         }
     }
 
+    private static readonly Lazy<QuestionShape?> GearsetQuestion = new(() => Questions.FixedAddon(17862));
+
     private static readonly Lazy<IReadOnlyList<QuestionShape>> TicketQuestions = new(() => Questions.Addon(Teleporter.TicketRow));
 
     private unsafe void Verify(RelicStock stock, uint? accepted)
@@ -282,10 +284,18 @@ internal sealed partial class RelicRun
             if (window == null || window->Id == 0) return;
             var id = window->Id;
             var prompt = Questions.Prompt(id);
-            var exchange = Questions.FixedAddon(17862);
+            // The answered window can linger a frame with its text gone; wait for it to close (the step deadline still runs).
+            if (prompt == null && AwaitingDelivery && run.Pending!.AnsweredWindow == id) return;
+            var exchange = GearsetQuestion.Value;
             var gearset = exchange?.Fits(prompt) == true;
             var question = gearset ? exchange : RelicChecks.Match(stage, prompt);
-            if (question == null || !AwaitingDelivery) { Refuse("SelectYesno"); return; }
+            if (question == null || !AwaitingDelivery)
+            {
+                // The prompt holds only item names and counts; logged so a report shows why the texts differed.
+                DebugLog.Write(Name, $"exchange question not recognised: quest {stage.Quest}, tool {stage.Tool}, prompt \"{prompt?.Replace("\n", "\\n")}\"");
+                Refuse("SelectYesno");
+                return;
+            }
             var button = gearset ? RelicPending.GearsetYes : "yes";
             var pending = run.Pending!;
             if (pending.WaitingForClose(id, button)) return;
