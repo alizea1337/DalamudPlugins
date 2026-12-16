@@ -24,6 +24,7 @@ internal sealed class RelicsModule : IModule, IFrameObserver, IReservationOwner
     public RelicsModule(CoreContext core)
     {
         this.core = core;
+        SelfCheck = new RelicChecks(core);
         Run = new RelicRun(core);
         observer = new RelicObserver(
             () => Run.Character, Read, error => DebugLog.Write("relics", $"Progress read stopped: {error.GetType().Name}"));
@@ -36,7 +37,7 @@ internal sealed class RelicsModule : IModule, IFrameObserver, IReservationOwner
     public RelicsPage Page { get; }
     public RelicRun Run { get; }
     public IActivity Activity => Run;
-    public ISelfCheckPart SelfCheck { get; } = new RelicChecks();
+    public ISelfCheckPart SelfCheck { get; }
     public IReservationOwner ReservationOwner => this;
     string IReservationOwner.Key => RelicExchange.Owner;
     string IReservationOwner.Name => L("Relics");

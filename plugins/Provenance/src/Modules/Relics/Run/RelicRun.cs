@@ -37,6 +37,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     public bool CanProduce => RelicPlan.CanProduce(core.Config.Relics.AllowExchange, core.Config.Relics.MakeMissingItems);
     public string BusyMessage => L("A relic exchange is under way. Stop it first.");
     public bool Active { get; private set; }
+    public bool Problem { get; private set; }
     public bool Paused => Active && (Quality != null || PurchaseReview != null);
     public bool Working => Active && !Paused;
     public string? StatusLine => Active ? Status : null;
@@ -68,6 +69,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         ForgetReview = null;
         storage.Clear();
         Character = who;
+        Problem = false;
         Status = State?.Stopped;
     }
 
@@ -153,11 +155,12 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     private void Begin(RelicCatalogue data, RelicStage chosen, RelicRunState state, bool continuing)
     {
         run = state;
-        run.ResetSupply();
+        run.StageNumber = chosen.Number;
         purchaseReview = null;
         catalogue = data;
         stage = chosen;
         run.Stopped = null;
+        Problem = false;
         if (continuing) run.RestoreGearsets();
         resume = continuing && !run.BetweenStages;
         Active = true;
@@ -171,11 +174,11 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         if (!Active) return;
         if (supply != null)
         {
-            supplyStop ??= reason ?? L("Stopped.");
-            supply.Stop(Environment.TickCount64, now);
-            if (supply.Order.Result == DiademResult.Working) return;
+            supply.Stop(problem);
+            if (supply.Order.Status != L("Expedition stopped.")) Status = supply.Order.Status;
             supply = null;
-            reason = supplyStop;
+            reason ??= L("Stopped.");
+            now = true;
         }
         if (!now && production is { Active: true })
         {
@@ -188,6 +191,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             reason = production.StopReason;
         }
         Active = false;
+        Problem = problem;
         Quality = null;
         purchaseReview = null;
         OtherPlugins.HoldForHandIn(false);
@@ -316,6 +320,12 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             DebugLog.Write(Name, $"{phase} SelectYesno no match");
             Stop(warning);
             return;
+        }
+        if (resume && phase == Phase.Check && Interact.IsOpen(RelicWindows.Shop))
+        {
+            if (Scene.Busy) return;
+            if (!ResumeShop()) { Refuse(RelicWindows.Shop); return; }
+            Enter(Phase.Shop, L("Checking the remaining components…"), 10000);
         }
         if (Unexpected() is { } other) { Refuse(other); return; }
         if (Scene.Busy || now < nextRead) return;
@@ -502,6 +512,8 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             run.Gearset = switchingTo;
             run.GearsetTool = switchingTool;
             core.Config.Save();
+            // Once the set is verified, a required tool may replace its main hand.
+            phase = Phase.Check;
         }
         if (run.Gearset >= 0 && GameState.CurrentGearset != run.Gearset) { Stop(); return; }
         if (plan.Coffer != 0)
@@ -532,16 +544,16 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         else if (status.ProductionPlan is { } preview)
         {
             if (OtherPlugins.StartBlocker(status.ProductionWork, lookFirst: true) is { } why) { EndClass(why); return; }
-            if (status.Trip is { } request)
+            // An ingredient trip may have changed both the class and the main hand.
+            var required = run.ProductionTool(stage, status.Trip);
+            if (required != 0 && !GameState.Wearing(required))
             {
-                if (!request.Inspected && !GameState.Wearing(stage.RequiredTool))
-                {
-                    if (!RelicWindows.GearsetUiOpen() && guard.CanPress("rawTool", Environment.TickCount64)
-                        && GameState.Equip(stage.RequiredTool)) Fired("rawTool");
-                    return;
-                }
-                BeginTrip(request, stock, preview);
+                Status = L("Equipping the previous tool…");
+                if (!RelicWindows.GearsetUiOpen() && guard.CanPress("productionTool", Environment.TickCount64)
+                    && GameState.Equip(required)) Fired("productionTool");
+                return;
             }
+            if (status.Trip is { } request) BeginTrip(request, stock, preview);
             else BeginProduction(plan, stock, preview);
         }
         else if (plan.Trade != null) Go(Phase.Shop);

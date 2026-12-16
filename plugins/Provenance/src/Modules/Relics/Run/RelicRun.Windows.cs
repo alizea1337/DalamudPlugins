@@ -50,11 +50,11 @@ internal sealed partial class RelicRun
         Phase.BaseShop => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "ShopExchangeItem", "ShopExchangeCurrency"),
         Phase.BaseReceipt when baseTicket != null => RelicWindows.Unexpected(ExchangeWindow.Name(baseTicket.Row.Shop),
             baseTicket.Row.Shop == Core.Logic.Run.ExchangeShop.Item ? "ShopExchangeItemDialog" : "ShopExchangeCurrencyDialog"),
-        Phase.LeaveBaseShop when baseTicket != null => RelicWindows.Unexpected(ExchangeWindow.Name(baseTicket.Row.Shop),
-            "Talk", "SelectString", "SelectIconString"),
+        Phase.LeaveBaseShop when baseTicket != null => RelicWindows.Unexpected(ExchangeWindow.Name(baseTicket.Row.Shop), "Talk"),
         Phase.Shop => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", Shop),
         Phase.Row or Phase.Trade or Phase.Payment => RelicWindows.Unexpected(Shop),
-        Phase.CloseShop => RelicWindows.Unexpected(Shop, "Talk", "SelectString", "SelectIconString"),
+        Phase.CloseShop when run.CanCloseMenu => RelicWindows.Unexpected(Shop, "Talk", "SelectString", "SelectIconString"),
+        Phase.CloseShop => RelicWindows.Unexpected(Shop, "Talk"),
         Phase.Deliver when AwaitingDelivery => RelicWindows.Unexpected("Talk", "Request", "JournalResult", "SelectYesno"),
         Phase.Deliver => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "Request", "ContextIconMenu"),
         Phase.Verify => RelicWindows.Unexpected("Talk", "Request", "JournalResult"),
@@ -63,6 +63,7 @@ internal sealed partial class RelicRun
 
     private void Go(Phase target)
     {
+        if (stage.ExchangeProblem is { } why) { Stop(why); return; }
         destination = target;
         actor = 0;
         approaching = 0;
@@ -197,6 +198,19 @@ internal sealed partial class RelicRun
             return;
         }
         if (Interact.IsOpen("Talk")) Talk();
+    }
+
+    private bool ResumeShop()
+    {
+        var current = ShopActor();
+        if (current == 0 || Services.Objects.SearchById(current) is not { ObjectKind: Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventNpc } vendor
+            || !run.CanResumeShop(GameState.CurrentJob, vendor.BaseId) || vendor.BaseId != stage.Trader
+            || RelicWindows.Unexpected(Shop) != null) return false;
+        actor = current;
+        shop = Interact.VisibleWindow(Shop);
+        section = RelicCatalogue.TradeGoods;
+        selected = null;
+        return shop != 0;
     }
 
     private void Exchange(RelicTrade? trade, RelicStock stock)

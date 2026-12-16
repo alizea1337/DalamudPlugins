@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using ECommons.Automation.UIInput;
 using ECommons.UIHelpers.AddonMasterImplementations;
@@ -22,9 +21,8 @@ internal static unsafe class RelicShop
         if (parent != window->Id || !price.Gil) return BaseRow.Changed;
         var rows = new AddonMaster.Shop((nint)window).ShopItems;
         if (rows.Length == 0) return BaseRow.Wait;
-        var index = Array.FindIndex(rows, item => item.ItemId == price.Item);
-        if (index < 0 || index != price.Row || rows[index].CostAmount != price.Cost
-            || Array.FindLastIndex(rows, item => item.ItemId == price.Item) != index) return BaseRow.Changed;
+        var index = price.PrototypeIndex(rows.Length, i => (rows[i].ItemId, rows[i].CostAmount));
+        if (index < 0) return BaseRow.Changed;
         if (submit)
         {
             if (Scene.Busy) return BaseRow.Wait;

@@ -72,11 +72,10 @@ internal sealed partial class RelicRun
     }
 
     private RelicSupply? supply;
-    private string? supplyStop;
 
     private void BeginTrip(DiademRequest request, RelicStock stock, Plan preview)
     {
-        if (!CanProduce || !run.BeginSupply(request))
+        if (!CanProduce || run.Supplied.Contains(request.ItemId))
         {
             Stop(L("Check the items from the Diadem in your bags before continuing."));
             return;
@@ -87,7 +86,8 @@ internal sealed partial class RelicRun
             Stop(L("The components couldn’t be reserved. Check your bags."));
             return;
         }
-        supplyStop = null;
+        if (!run.BeginSupply(request)) { Stop(); return; }
+        core.Config.Save();
         supply = new RelicSupply(core.DiademSupply, this, request, Environment.TickCount64);
         Enter(Phase.Diadem, supply.Order.Status, RelicGuard.ProductionLimit);
     }
@@ -95,27 +95,21 @@ internal sealed partial class RelicRun
     private void TickTrip(long now)
     {
         var trip = supply!;
-        if (!CanProduce && supplyStop == null)
+        if (!CanProduce)
         {
             Stop(L("Making items for relic tools is switched off."));
             return;
         }
         var loading = QuestSteps.Loading || Services.Objects.LocalPlayer == null || GameState.CurrentJob == 0;
-        if (!loading && trip.NeedsTool && supplyStop == null && trip.Order.Result == DiademResult.Working
-            && (GameState.CurrentJob != run.Job || !GameState.Wearing(stage.RequiredTool)))
-        {
-            Stop(L("The previous tool wasn’t equipped in time. Check your gear before continuing."), now: true);
-            return;
-        }
         trip.Tick(now, loading || Scene.Busy);
         Status = trip.Order.Status;
         if (trip.Order.Result == DiademResult.Working) return;
         supply = null;
         ReleaseMaterials();
-        var reason = supplyStop ?? trip.PlayerStep(ItemName(trip.Item));
+        var reason = trip.PlayerStep(ItemName(trip.Item));
         if (reason != null || trip.Order.NeedsReview || trip.Order.SafetyStop)
         {
-            Stop(reason);
+            Stop(reason, problem: true);
             return;
         }
         Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
@@ -167,7 +161,7 @@ internal sealed partial class RelicRun
         // Core workers may switch class for a material. Recheck the actual tool before *every* tick on return.
         var chosen = GameState.CurrentJob == run.Job;
         var tool = !pass.Active || pass.Stopping || stage.RequiredTool == 0 ? ToolAction.Work
-            : pass.Tool.Check(now, chosen, chosen && GameState.Wearing(stage.Previous));
+            : pass.Tool.Check(now, chosen, chosen && GameState.Wearing(stage.RequiredTool));
         if (tool == ToolAction.Stop)
         {
             Stop(L("The previous tool wasn’t equipped in time. Check your gear before continuing."), now: true);
@@ -197,7 +191,7 @@ internal sealed partial class RelicRun
                 Status = L("Equipping the previous tool…");
                 if (GameState.Occupied || RelicWindows.GearsetUiOpen()) return;
                 if (RelicWindows.Unexpected() is { } open) { Refuse(open); return; }
-                if (GameState.Equip(stage.Previous)) pass.Tool.Pressed();
+                if (GameState.Equip(stage.RequiredTool)) pass.Tool.Pressed();
                 return;
             }
         }

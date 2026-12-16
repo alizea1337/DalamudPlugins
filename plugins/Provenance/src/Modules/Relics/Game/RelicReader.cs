@@ -172,7 +172,7 @@ internal static unsafe class RelicReader
                 }
                 var row = items.GetRowOrDefault(item);
                 var job = row is { } gear && gear.EquipSlotCategory.ValueNullable is { MainHand: > 0 }
-                    && gear.ClassJobCategory.RowId is >= 9 and <= 19 ? gear.ClassJobCategory.RowId - 1 : 0;
+                    ? RelicRows.Job(gear.ClassJobCategory.RowId) : 0;
                 var usable = job != 0 && slot->Condition > 0 && row!.Value.LevelEquip <= GameState.JobLevel(job);
                 int? rating = slot->IsCollectable() ? slot->GetCollectability() : null;
                 var hq = slot->IsHighQuality();

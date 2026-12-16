@@ -5,7 +5,7 @@ namespace Provenance.Modules.Relics.Logic;
 
 public enum RelicSeries { Splendorous, Skysteel }
 
-internal sealed record RelicUpgrade(uint Quest, uint Npc = 0, IReadOnlyList<uint>? Gates = null, uint Trader = 0,
+internal sealed record RelicUpgrade(uint Quest, uint Npc = 0, IReadOnlyList<uint>? Gates = null, uint ExpectedTrader = 0,
     uint Shop = 0, uint StartGate = 0, bool AnyGatheringTool = false);
 
 /// <summary>Stable sheet keys in upgrade order. The catalogue joins them to the live quests, shops and recipes.</summary>
@@ -42,7 +42,7 @@ internal sealed record RelicTrack(RelicSeries Series, int Level, uint Introducti
         {
             Series = Series, Shop = step.Shop, StartGate = step.StartGate,
             RequiredTool = step.AnyGatheringTool && job >= 16 ? 0 : previous,
-            Trader = step.Trader == 0 ? Vendor : step.Trader,
+            Trader = step.ExpectedTrader == 0 ? Vendor : step.ExpectedTrader,
         };
     }
 }

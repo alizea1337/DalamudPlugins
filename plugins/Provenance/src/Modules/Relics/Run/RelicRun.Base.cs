@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using ECommons.Automation.UIInput;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using Provenance.Core.Game;
@@ -40,11 +41,11 @@ internal sealed partial class RelicRun
     private bool InSection(uint id, string label)
     {
         if (QuestSteps.Menu() is not { } menu) return section == id;
-        if (section != 0) return false;
+        if (section != 0 && run.Series == RelicSeries.Skysteel) return false;
         guard.Step(RelicStep.Menu, Environment.TickCount64);
         var entry = RelicExchange.MenuEntry(menu.Entries, label);
         if (entry < 0) { Refuse("SelectString"); return false; }
-        if (!Allow("section") || Scene.Busy) return false;
+        if (!Allow("section", RelicGuard.SectionAttempts(run.Series)) || Scene.Busy) return false;
         menu.Select(entry);
         section = id;
         Fired("section");
@@ -63,8 +64,10 @@ internal sealed partial class RelicRun
         var row = RelicShop.Prototype(price, parent);
         if (row == BaseRow.Changed) { RecheckPrice(); return; }
         if (row != BaseRow.Ready || !guard.CanPress("baseOrder", Environment.TickCount64)) return;
-        if (!run.BuyBase(status, GameState.CurrentJob, BaseLimit, core.Config.Save, () =>
-            OwnShop() && RelicShop.Prototype(price, parent, submit: true) == BaseRow.Ready, why => Stop(why))) return;
+        var limits = GilLimit;
+        if (!run.BuyBase(status, GameState.CurrentJob, limits.Current, core.Config.Save, () =>
+            OwnShop() && RelicShop.Prototype(price, parent, submit: true) == BaseRow.Ready, why => Stop(why),
+            limits.Security, limits.UnitCap)) return;
         gilShop = parent;
         Fired("baseOrder");
         Enter(Phase.BaseReceipt, L("Checking the starting tool and gil balance…"), ExchangeReceipt.TimeoutSeconds * 1000);
@@ -76,7 +79,9 @@ internal sealed partial class RelicRun
         var id = Interact.VisibleWindow("SelectYesno");
         if (id == 0 || Questions.Prompt(id) is not { } prompt) return;
         var status = CheckProduction(snapshot.Classes[run.Job], run.GilSpent);
-        if (!OwnShop() || !run.CanConfirmBase(status, GameState.CurrentJob, BaseLimit)
+        var limits = GilLimit;
+        if ((status.BaseProblem ?? status.ProductionProblems.FirstOrDefault()) is { } why) { Stop(why); return; }
+        if (!OwnShop() || !run.CanConfirmBase(status, GameState.CurrentJob, limits.Current, limits.Security, limits.UnitCap)
             || run.BaseConsent is not { Gil: true } price || section != price.Shop
             || RelicProduction.Bind(price.Item, 1, (uint)price.Cost) is not { } question || !question.Fits(prompt)
             || RelicShop.Prototype(price, gilShop) != BaseRow.Ready)
@@ -112,7 +117,7 @@ internal sealed partial class RelicRun
         var live = loaded ? ExchangeWindow.Find(kind, window, offer, catalog) : null;
         if (price.CheckRow(loaded, live) == BaseRow.Changed) { RecheckPrice(); return; }
         if (live is not { } row || !guard.CanPress("baseOrder", Environment.TickCount64)) return;
-        if (!run.BuyBase(status, GameState.CurrentJob, BaseLimit, core.Config.Save, () =>
+        if (!run.BuyBase(status, GameState.CurrentJob, Settings.MaxScripsPerRun, core.Config.Save, () =>
         {
             var parent = Interact.Ready(ExchangeWindow.Name(kind));
             return Who == Character && Settings.AllowExchange && RelicWindows.WithActor(actor)
@@ -159,7 +164,7 @@ internal sealed partial class RelicRun
         var dialog = Interact.Ready(name);
         if (dialog == null || balance == null || RelicWindows.CurrentActor() == 0) return;
         var status = CheckProduction(snapshot.Classes[run.Job], run.GilSpent);
-        if (count != 0 || !RelicWindows.WithActor(actor) || !run.CanConfirmBase(status, GameState.CurrentJob, BaseLimit)
+        if (count != 0 || !RelicWindows.WithActor(actor) || !run.CanConfirmBase(status, GameState.CurrentJob, Settings.MaxScripsPerRun)
             || core.Plans.Catalog is not { } catalog || catalogue.BaseExchange(run.Job, run.BaseConsent, catalog) is not { } offer)
         { Stop(status.BaseProblem ?? run.BaseReceiptProblem(count, balance)); return; }
         if (ExchangeWindow.Mismatch(ticket, dialog, currency, offer, catalog) != null)
@@ -203,7 +208,7 @@ internal sealed partial class RelicRun
         foreach (var menu in new[] { "SelectString", "SelectIconString" })
         {
             if (!Interact.IsOpen(menu)) continue;
-            if (!RelicWindows.WithActor(actor)) { Refuse(menu); return; }
+            if (!run.CanCloseMenu || !RelicWindows.WithActor(actor)) { Refuse(menu); return; }
             if (guard.CanPress("closeMenu", Environment.TickCount64)) { Interact.Close(menu); Fired("closeMenu"); }
             return;
         }
@@ -211,7 +216,7 @@ internal sealed partial class RelicRun
         gilShop = 0;
         baseTicket = null;
         if (run.Delivered) { BeginGearset(); return; }
-        if (run.ConfirmedOrder != null) { Stop(CheckingPurchase); return; }
+        if (run.AwaitReceiptOnExit) { Stop(CheckingPurchase); return; }
         Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
     }
 }

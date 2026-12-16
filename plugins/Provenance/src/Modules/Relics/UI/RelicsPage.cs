@@ -59,8 +59,8 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
 
         if (!Ui.Collecting)
         {
-            if (catalog != null && catalog.Part<RelicCatalogues>().For(module.Run.Series) == null)
-                Ui.Wrapped(L("The tool data couldn’t be read."), Palette.Warn, width);
+            if (catalog?.Part<RelicCatalogues>().Failure(module.Run.Series) is { } failure)
+                Ui.Wrapped(L($"Level {RelicTrack.For(module.Run.Series).Level} tools are unavailable. {failure} Run /prov selfcheck for details."), Palette.Warn, width);
             else if (Jobs.Any(Settings.Classes.Contains)) DrawProgress(width, catalog);
             ImGui.Dummy(new Vector2(0, 4 * Ui.S));
         }
@@ -267,6 +267,13 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 {
                     var stage = next.Stage;
                     Ui.Wrapped(L($"Stage {stage.Number} of {relics.Lines[job].Stages.Count} · {catalog.ItemName(stage.Tool)}"), Palette.Text);
+                    if (stage.ExchangeProblem is { } problemAtShop)
+                    {
+                        Line(FontAwesomeIcon.Lock, Palette.Warn, problemAtShop);
+                        continue;
+                    }
+                    if (stage.MaterialProblem is { } missingPrice)
+                        Line(FontAwesomeIcon.Box, Palette.Warn, missingPrice);
                     var (quest, giver) = stage.Shop != 0 ? ("", relics.VendorName) : relics.Quests[stage.Quest];
                     if (stage.Shop != 0)
                         Line(FontAwesomeIcon.Box, Palette.Text, L($"At {giver}, choose \"{relics.Menus[stage.Shop]}\"."));
@@ -277,10 +284,10 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                         Line(FontAwesomeIcon.Scroll, Palette.Good, L($"You’ve accepted \"{quest}\" on this class."));
                     if (status.ReadyToHandIn)
                         Line(FontAwesomeIcon.CheckCircle, Palette.Good, L($"You have the tool and components to give to {giver}."));
+                    foreach (var (offer, count) in next.Materials)
+                        Line(FontAwesomeIcon.Box, Palette.TextMuted,
+                            L($"For crafting, bring {count:N0} × {catalog.ItemName(offer.Item)}. At the exchange this costs {count * offer.Cost:N0} {catalog.ItemNamePlural(offer.Currency)}."));
                 }
-                if (relics.Track.Series == RelicSeries.Skysteel && status.Next?.Material is { } material)
-                    Line(FontAwesomeIcon.Box, Palette.TextMuted,
-                        L($"For crafting, bring {material.Short:N0} × {catalog.ItemName(material.Offer.Item)}. At the exchange this costs {status.Next.MaterialScrips:N0} {catalog.ItemNamePlural(material.Offer.Currency)}."));
                 if (status.GilBait is { } bait && (!Settings.AllowExchange || !Settings.MakeMissingItems || Config.Fishing.BuyBait))
                     DrawReason(bait, catalog, relics, job, false, status);
                 var automatic = Settings.AllowExchange && status.CanStart;
@@ -367,7 +374,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             Ui.EndCard();
             return;
         }
-        if (run.Status != null) Ui.Wrapped(run.Status, Palette.Text);
+        if (run.Status != null) Ui.Wrapped(run.Status, run.Problem ? Palette.Warn : Palette.Text);
         if (run.Active)
         {
             if (Ui.Button(L("Stop"), Ui.Kind.Secondary, FontAwesomeIcon.Stop)) module.Request(() => run.Stop());

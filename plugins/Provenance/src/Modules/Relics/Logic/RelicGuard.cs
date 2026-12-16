@@ -86,6 +86,7 @@ internal sealed class RelicGuard
         : L("The game didn’t confirm the last step. Check your journal and bags.");
 
     public static RelicPhase AfterChoice(bool shopOpen) => shopOpen ? RelicPhase.Shop : RelicPhase.Check;
+    public static int SectionAttempts(RelicSeries series) => series == RelicSeries.Splendorous ? 2 : 1;
 
     public bool Expired(long now) => now >= deadline;
     public void FinishAction(long now) => deadline = System.Math.Min(deadline, now + 120000);

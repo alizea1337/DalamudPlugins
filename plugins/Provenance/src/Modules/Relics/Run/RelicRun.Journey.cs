@@ -18,7 +18,6 @@ internal sealed partial class RelicRun
     public RelicSeries Series => State?.Series ?? Settings.Series;
     private RelicCatalogue? Selected => core.Plans.Catalog?.FindPart<RelicCatalogues>()?.For(Series);
     private RelicGilLimits GilLimit => new(Settings.MaxGilPerRun, core.Config.Security.MaxGilPerRun, core.Config.Buying.VendorMaxPrice);
-    private int BaseLimit => run.BaseConsent?.Gil == true ? GilLimit.Effective : Settings.MaxScripsPerRun;
     private readonly Dictionary<RelicSeries, RelicStorage> storage = new();
 
     private RelicSnapshot? Read(RelicCatalogue data, IReadOnlyList<uint> jobs, out RelicStock stock,

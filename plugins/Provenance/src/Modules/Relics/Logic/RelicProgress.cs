@@ -11,7 +11,7 @@ namespace Provenance.Modules.Relics.Logic;
 internal sealed record RelicNeeds(RelicStage Stage, bool MissingTool, IReadOnlyList<RelicShortfall> Components,
     int CraftsAtBestRating, int MaterialScrips)
 {
-    internal (RelicPurchase Offer, int Short)? Material { get; init; }
+    internal IReadOnlyList<(RelicPurchase Offer, int Short)> Materials { get; init; } = [];
 }
 
 /// <summary>One reading for all classes. Accepted maps a quest to the class that took it.</summary>
@@ -382,20 +382,23 @@ internal static class RelicProgress
         var missing = next.Components.Select(c => c.Missing(held.GetValueOrDefault(c.Item), collectables,
             c.Barter == null ? 0 : held.GetValueOrDefault(c.Barter.Item))).ToArray();
         int crafts = 0, scrips = 0;
-        (RelicPurchase, int)? supply = null;
+        var supplies = new List<(RelicPurchase, int)>();
+        var remaining = new Dictionary<uint, int>();
         foreach (var need in missing)
         {
-            var recipe = need.Component.Recipe ?? need.Component.Sources.FirstOrDefault()?.Recipe;
+            var recipe = need.Component.CraftingRecipe;
             if (recipe == null) continue;
             var count = AtBestRating(need);
             crafts += count;
             if (recipe.SelectMaterial is not { } material) continue;
-            var perCraft = recipe.Ingredients.Single(i => i.ItemId == material.Item).Amount;
-            var shortfall = Math.Max(0, count * perCraft - held.GetValueOrDefault(material.Item));
-            if (shortfall > 0) supply = (material, shortfall);
+            var required = count * recipe.Ingredients.Where(i => i.ItemId == material.Item).Sum(i => i.Amount);
+            var available = remaining.GetValueOrDefault(material.Item, held.GetValueOrDefault(material.Item));
+            var shortfall = Math.Max(0, required - available);
+            remaining[material.Item] = Math.Max(0, available - required);
+            if (shortfall > 0) supplies.Add((material, shortfall));
             scrips += shortfall * material.Cost;
         }
-        return new(next, held.GetValueOrDefault(next.Previous) <= 0, missing, crafts, scrips) { Material = supply };
+        return new(next, held.GetValueOrDefault(next.Previous) <= 0, missing, crafts, scrips) { Materials = supplies };
     }
 
     private static int AtBestRating(RelicShortfall need)

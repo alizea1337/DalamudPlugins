@@ -1,14 +1,16 @@
 using System.Collections.Generic;
+using System.Linq;
 using ECommons;
 using Lumina.Excel.Sheets;
 using Provenance.Core;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Text;
 using Provenance.Modules.Relics.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Relics.Data;
 
-internal sealed class RelicChecks : ISelfCheckPart
+internal sealed class RelicChecks(CoreContext core) : ISelfCheckPart
 {
     public string Feature => "Relics";
 
@@ -35,6 +37,27 @@ internal sealed class RelicChecks : ISelfCheckPart
 
     public IEnumerable<CheckItem> Check()
     {
+        var catalogues = core.Plans.Catalog?.FindPart<RelicCatalogues>() ?? RelicCatalogues.Read();
+        foreach (var track in RelicTrack.All)
+        {
+            var what = $"{track.Series} tool catalogue";
+            if (catalogues.For(track.Series) is not { } catalogue)
+            {
+                yield return CheckItem.Broken(Feature, CheckKind.Data, what,
+                    catalogues.Failure(track.Series) ?? L("The tool data couldn’t be read."),
+                    L("these tool upgrades are unavailable"));
+                continue;
+            }
+            var stages = catalogue.Lines.Values.SelectMany(line => line.Stages).ToArray();
+            var exchanges = stages.Select(s => s.ExchangeProblem).OfType<string>().Distinct().ToArray();
+            var prices = stages.Select(s => s.MaterialProblem).OfType<string>().Distinct().ToArray();
+            if (exchanges.Length == 0 && prices.Length == 0) yield return CheckItem.Ok(Feature, CheckKind.Data, what);
+            foreach (var problem in exchanges)
+                yield return CheckItem.Broken(Feature, CheckKind.Data, what, problem, L("this exchange is unavailable"));
+            foreach (var problem in prices)
+                yield return CheckItem.Broken(Feature, CheckKind.Data, what, problem, L("the material price is unavailable"));
+        }
+
         const string label = "Addon 11194 and 11195 (tool exchange)";
         yield return DeliveryQuestion() != null ? CheckItem.Ok(Feature, CheckKind.Data, label)
             : CheckItem.Broken(Feature, CheckKind.Data, label, "the tool exchange question changed or is missing",

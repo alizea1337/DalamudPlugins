@@ -170,8 +170,14 @@ public class SkysteelTests
         var status = RelicProgress.Reconcile(line, 29679, reading).WithPlan(8, bags, 29679, gilLimit: new(85000), gilSpent: 5000);
         var run = route.Start().BeginStage(status, bags);
         run.GilSpent = 5000;
+        Assert.False(run.BuyBase(status, 8, 85000, () => { }, () => true, security: 84999));
+        Assert.False(run.BuyBase(status, 8, 85000, () => { }, () => true, unitCap: 79999));
+        Assert.Null(run.Pending);
         Assert.False(run.BuyBase(status, 8, 84999, () => { }, () => true));
         Assert.True(run.BuyBase(status, 8, 85000, () => { }, () => true));
+        Assert.False(run.CanConfirmBase(status, 8, 85000, security: 84999));
+        Assert.False(run.CanConfirmBase(status, 8, 85000, unitCap: 79999));
+        Assert.True(run.CanConfirmBase(status, 8, 85000, security: 85000, unitCap: 80000));
         Assert.False(run.CanConfirmBase(status, 8, 84999));
         Assert.True(run.CanConfirmBase(status, 8, 85000));
         var after = Stock(Spare(8), Bag(29612, 1, 8) with { Place = RelicPlace.Chest });
@@ -185,6 +191,19 @@ public class SkysteelTests
         Assert.Null(RelicProgress.Reconcile(line, 29679, coffer).BaseOffer);
     }
 
+
+    [Fact]
+    public void PrototypeFollowsTheUniqueLiveItemAndPriceEvenWhenRowsMove()
+    {
+        var price = Carpenter().Base;
+        (uint Item, long Cost)[] rows = [(29621, 80000), (29612, 80000)];
+        Assert.Equal(1, price.PrototypeIndex(rows.Length, i => rows[i]));
+        rows[0] = rows[1];
+        Assert.Equal(-1, price.PrototypeIndex(rows.Length, i => rows[i]));
+        rows[0] = (29612, 80001);
+        rows[1] = (29621, 80000);
+        Assert.Equal(-1, price.PrototypeIndex(rows.Length, i => rows[i]));
+    }
 
     [Fact]
     public void EmptySecondRewardHasTheSheetDefaultCountOfOne()
@@ -226,6 +245,8 @@ public class SkysteelTests
         }
         public void Tick() { Received = Requests.Last().Count; Active = false; }
         public void Stop(bool now) => Active = false;
+        public bool Problem { get; private set; }
+        public void Stop(bool now, bool problem) { Active = !now; Problem = problem; }
     }
 
     [Fact]
@@ -244,11 +265,17 @@ public class SkysteelTests
         Assert.Contains("583", reason);
         Assert.Empty(source.Requests);
         var trip = new RelicSupply(source, owner, order.Value, 0);
-        Assert.Equal(new DiademRequest(31769, 583), Assert.Single(source.Requests));
+        Assert.Equal(new DiademRequest(31769, 583, MainHand: 30302), Assert.Single(source.Requests));
         Assert.Contains("territory 901", trip.PlayerStep("Raw Jade"));
         Assert.Contains("Raw Jade", trip.PlayerStep("Raw Jade"));
         var craft = Carpenter().Stages[4];
         var logs = RelicSupply.Need(craft, new() { ItemId = 31991, Needed = 100, FromStock = 12 }, inspected);
+        var state = new RelicRunState();
+        Assert.Equal(30302u, state.ProductionTool(stage, order));
+        Assert.Equal(0u, state.ProductionTool(craft, null));
+        Assert.True(state.BeginSupply(logs!.Value));
+        Assert.Equal(0u, state.ProductionTool(craft, logs));
+        Assert.Equal(craft.Previous, state.ProductionTool(craft, null));
         Assert.Null(RelicSupply.Need(craft, new() { ItemId = 31995, Needed = 100, FromStock = 100 }, inspected));
         Assert.Null(RelicSupply.Need(craft, new() { ItemId = 31758, Needed = 20 }, inspected));
         trip = new RelicSupply(source, owner, logs!.Value, 1);
@@ -262,6 +289,17 @@ public class SkysteelTests
         var stuck = new RelicSupply(new Supply(), owner, logs.Value, 0);
         stuck.Tick(86400000, waiting: true);
         Assert.Equal(DiademResult.Interrupted, stuck.Order.Result);
+    }
+
+    [Fact]
+    public void StoppingASupplyTripForcesAnImmediateStopAndKeepsTheProblemFlag()
+    {
+        var source = new Supply();
+        var trip = new RelicSupply(source, new Expedition(), new(31991, 88, true), 0);
+        trip.Stop(problem: true);
+        Assert.False(source.Active);
+        Assert.True(source.Problem);
+        Assert.Equal(DiademResult.Interrupted, trip.Order.Result);
     }
 
 
@@ -369,9 +407,25 @@ public class SkysteelTests
         var next = RelicProgress.Reconcile(line with { Stages = [stage] }, 29679, reading);
         Assert.Equal(18, next.Next!.CraftsAtBestRating);
         Assert.Equal(300, next.Next.MaterialScrips);
-        Assert.Equal((recipe.SelectMaterial!, 15), next.Next.Material);
+        Assert.Equal((recipe.SelectMaterial!, 15), Assert.Single(next.Next.Materials));
         Assert.Equal(80000, next.BaseOffer!.Cost);
         Assert.DoesNotContain(next.Missing, m => m is RelicReason.Scrips or RelicReason.CurrencyUnknown);
+    }
+
+    [Fact]
+    public void AllComponentShortfallsUseTheirOwnPriceAndSpendSharedStockOnlyOnce()
+    {
+        var first = new RelicPurchase(29661, 1770907, 33913, 20, 0);
+        var second = new RelicPurchase(31117, 1770907, 33913, 30, 0);
+        var a = new RelicRecipe(1, false, [new(first.Item, 2)], first);
+        var b = new RelicRecipe(2, false, [new(second.Item, 1)], second);
+        var stage = Carpenter().Stages[0] with
+        {
+            Components = [new(10, 4, [], Recipe: a), new(11, 5, [], Recipe: b), new(12, 2, [], Recipe: a)],
+        };
+        var next = RelicProgress.Next([stage], new Dictionary<uint, int> { [29661] = 3, [31117] = 1 }, [])!;
+        Assert.Equal(new[] { (first, 5), (second, 4), (first, 4) }, next.Materials);
+        Assert.Equal(300, next.MaterialScrips);
     }
 
     [Theory]
@@ -455,7 +509,7 @@ public class SkysteelTests
     }
 
     [Fact]
-    public void AProductionPassCanConsumeTheFirstDeliveryThenRequestAnIngredientTopUp()
+    public void EachItemGetsJustOneTripUntilTheStageChangesEvenAfterProductionAndReload()
     {
         var source = new Supply();
         var owner = new Expedition();
@@ -472,9 +526,29 @@ public class SkysteelTests
         Gather(31991, 100);
         Gather(31995, 100);
         Assert.True(run.TryPass([new(31750, false, 20, 1230)]));
+        Assert.False(run.BeginSupply(new(31991, 5, true)));
+        run = JsonConvert.DeserializeObject<RelicRunState>(JsonConvert.SerializeObject(run))!;
+        Assert.False(run.BeginSupply(new(31995, 5, true)));
+        Assert.Equal(new[] { 100, 100 }, source.Requests.Select(r => r.Count));
+        var stage = Carpenter().Stages[0];
+        var stock = Stock(Spare(8), Bag(stage.Previous, 1, 8));
+        var status = new RelicStatus(new(stage, false, [], 0, 0), []).WithPlan(8, stock, 29679);
+        run = new RelicJourney { Jobs = [8] }.BeginStage(status, stock, run);
         Gather(31991, 5);
-        Gather(31995, 5);
-        Assert.Equal(new[] { 100, 100, 5, 5 }, source.Requests.Select(r => r.Count));
+    }
+
+    [Theory]
+    [InlineData(0, true, true)]
+    [InlineData(1, false, false)]
+    public void OnlyTheFirstShopCanClaimTheCoffer(int index, bool acquired, bool starting)
+    {
+        var stage = Carpenter().Stages[index];
+        var stock = Stock(Spare(8), Bag(stage.Previous, 1, 8));
+        var status = new RelicStatus(new(stage, false, [], 0, 0), []).WithPlan(8, stock, 29679);
+        var run = new RelicJourney { Jobs = [8] }.BeginStage(status, stock);
+        run.BaseAcquired = acquired;
+        var saved = JsonConvert.DeserializeObject<RelicRunState>(JsonConvert.SerializeObject(run))!;
+        Assert.Equal(starting, saved.StartingStage);
     }
 
 

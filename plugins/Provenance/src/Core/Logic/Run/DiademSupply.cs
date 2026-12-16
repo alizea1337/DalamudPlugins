@@ -18,7 +18,7 @@ internal interface IDiademSupply
 }
 
 /// <summary>Additional copies for the active expedition. For inspection, ItemId may be the approved or raw item.</summary>
-internal readonly record struct DiademRequest(uint ItemId, int Count, bool Inspected = false)
+internal readonly record struct DiademRequest(uint ItemId, int Count, bool Inspected = false, uint MainHand = 0)
 {
     public int RawNeeded(int batch)
     {
@@ -44,6 +44,7 @@ internal interface IDiademTrip
     int Received { get; }
     void Tick();
     void Stop(bool now);
+    void Stop(bool now, bool problem) => Stop(now);
 }
 
 /// <summary>The owning activity ticks the order, including while winding down after Stop, and forwards a forced stop.</summary>
@@ -121,13 +122,13 @@ internal sealed class DiademOrder
         Check(trip);
     }
 
-    public void Stop(bool now = false)
+    public void Stop(bool now = false, bool problem = false)
     {
         if (Result != DiademResult.Working || trip == null) return;
         if (start != null) { Status = L("Expedition stopped."); Result = DiademResult.Interrupted; return; }
         if (!trip.Active) { Check(trip); return; }
         stopping = true;
-        trip.Stop(now);
+        trip.Stop(now, problem);
         Check(trip);
         if (now) Result = DiademResult.Interrupted;
     }

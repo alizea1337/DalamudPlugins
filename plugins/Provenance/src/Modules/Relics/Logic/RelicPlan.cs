@@ -104,7 +104,8 @@ internal sealed class RelicPlan
                 && stock.Count(stage.Previous) == 0 ? purchase : null,
         };
         var ownClass = stock.Gearsets.Any(set => set.Job == job && set.Tool == stage.Previous);
-        if (!stock.Loaded) plan.Problem = L("Wait for your equipment, Armoury Chest and bags to load.");
+        if (stage.ExchangeProblem != null) plan.Problem = stage.ExchangeProblem;
+        else if (!stock.Loaded) plan.Problem = L("Wait for your equipment, Armoury Chest and bags to load.");
         else if (stock.OtherClass(job, stage.Previous))
             plan.Problem = L("The previous tool is saved in a gearset for another class. Remove it from that gearset first.");
         else if (run == null && ownClass && !stock.GearsetUpdatesAvailable)

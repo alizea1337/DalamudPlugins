@@ -18,7 +18,11 @@ public sealed class RelicRunState
     public RelicJourney? Journey { get; set; }
     public bool BetweenStages { get; set; }
     public RelicSeries Series { get; set; }
-    internal bool StartingStage => Quest == RelicTrack.For(Series).Steps[0].Quest && (Quest != 0 || Coffer != 0 || !BaseAcquired);
+    public int StageNumber { get; set; }
+    // Older runs have a numbered approval. Only pre-journey Splendorous saves need the quest lookup.
+    internal bool StartingStage => StageNumber != 0 ? StageNumber == 1
+        : Approval is { } approval ? approval.Number == 1
+        : Series == RelicSeries.Splendorous && RelicTrack.Splendorous.Steps[0].Quest == Quest;
     public uint Job { get; set; }
     public uint Quest { get; set; }
     public uint Previous { get; set; }
@@ -35,6 +39,9 @@ public sealed class RelicRunState
     public bool PurchaseDisputed { get; set; }
     internal object? ConfirmedOrder => PendingVendor is { ConfirmationAttempted: true } vendor ? vendor
         : Pending is { Decision: RelicDecision.BuyBase, Button: "confirm" } tool ? tool : null;
+    internal bool AwaitReceiptOnExit => ConfirmedOrder is RelicPending
+        || Series == RelicSeries.Skysteel && PendingVendor is { ConfirmationAttempted: true };
+    internal bool CanCloseMenu => Series == RelicSeries.Skysteel;
     internal static string PendingPurchase => L("A purchase is still pending. Check it before you forget this run.");
     internal string? ForgetBlocker => Pending?.Decision == RelicDecision.BuyBase || PendingVendor != null ? PendingPurchase : null;
     public bool Delivered { get; set; }
@@ -52,6 +59,9 @@ public sealed class RelicRunState
     public long ScripSpent { get; set; }
     public RelicPurchase? BaseConsent { get; set; }
     public bool BaseAcquired { get; set; }
+    internal bool CanResumeShop(uint currentJob, uint npc) =>
+        Series == RelicSeries.Splendorous && npc == RelicTrack.Quinnana && currentJob == Job
+        && !Delivered && !BetweenStages && PendingVendor == null && Pending?.Decision is null or RelicDecision.Convert;
     public HashSet<uint> ApprovedVendorItems { get; set; } = [];
     public Dictionary<uint, RelicOrder> VendorQuotes { get; set; } = new();
     public Dictionary<uint, Dictionary<int, int>>? SeenLow { get; set; }
@@ -204,10 +214,12 @@ public sealed class RelicRunState
         activePass = null;
     }
 
-    private readonly HashSet<uint> supplied = new();
-    internal void ResetSupply() => supplied.Clear();
+    public HashSet<uint> Supplied { get; set; } = [];
+    internal uint ProductionTool(RelicStage stage, DiademRequest? trip) =>
+        trip?.MainHand ?? (Supplied.Count > 0 ? stage.RequiredTool : 0);
+
     internal bool BeginSupply(DiademRequest request) =>
-        Pending == null && !Delivered && supplied.Add(request.ItemId);
+        Pending == null && !Delivered && Supplied.Add(request.ItemId);
 
     internal bool TryPass(IReadOnlyList<ProductionItem> items, bool splitQuotas = false)
     {
@@ -230,7 +242,6 @@ public sealed class RelicRunState
             if (passes >= 2) return false;
             ProductionPasses[key] = passes + 1;
         }
-        ResetSupply();
         activePass = (key, retry);
         return true;
     }
@@ -348,13 +359,14 @@ public sealed class RelicRunState
     }
 
     internal bool BuyBase(RelicStatus status, uint currentJob, int limit, Action save, Func<bool> order,
-        Action<string>? refused = null)
+        Action<string>? refused = null, int security = 0, uint unitCap = 0)
     {
         if (Pending != null || Delivered || BaseAcquired || Coffer != 0 || Job != currentJob || !status.CanStart
             || status.Next?.Stage is not { Number: 1 } stage || stage.Previous != Previous || stage.Tool != Tool
             || stage.Quest != Quest || status.Plan?.Purchase is not { } offer)
         {
-            refused?.Invoke(status.BaseProblem ?? L("Your class, tools or stock changed. Check the next upgrade again."));
+            refused?.Invoke(status.BaseProblem ?? status.ProductionProblems.FirstOrDefault()
+                ?? L("Your class, tools or stock changed. Check the next upgrade again."));
             return false;
         }
         if (offer != BaseConsent || (Journey != null || status.CheckStorage) && !Approves(status))
@@ -363,7 +375,7 @@ public sealed class RelicRunState
             return false;
         }
         if (status.Balance is not int balance) return false;
-        if (offer.Problem(balance, limit, offer.Gil ? GilSpent : ScripSpent) is { } problem)
+        if (offer.Problem(balance, limit, offer.Gil ? GilSpent : ScripSpent, security, unitCap) is { } problem)
         {
             refused?.Invoke(problem);
             return false;
@@ -401,14 +413,14 @@ public sealed class RelicRunState
         return PurchaseOutcome.NotBought;
     }
 
-    internal bool CanConfirmBase(RelicStatus status, uint currentJob, int limit) =>
+    internal bool CanConfirmBase(RelicStatus status, uint currentJob, int limit, int security = 0, uint unitCap = 0) =>
         Pending is { Decision: RelicDecision.BuyBase, Button: "order", BeforeIncoming: 0 } order
         && currentJob == Job && !BaseAcquired && !Delivered && status.CanStart && status.Balance == order.Before
         && (Journey == null && !status.CheckStorage || Approves(status))
         && status.Next?.Stage is { Number: 1 } stage && stage.Quest == Quest && stage.Tool == Tool
         && stage.Previous == Previous && status.Plan?.Purchase is { } offer && offer == BaseConsent
         && offer.Item == order.Incoming && offer.Currency == order.Outgoing && offer.Cost == order.Price
-        && offer.Problem(status.Balance, limit, offer.Gil ? GilSpent : ScripSpent) == null;
+        && offer.Problem(status.Balance, limit, offer.Gil ? GilSpent : ScripSpent, security, unitCap) == null;
 
     internal void WithdrawApproval()
     {

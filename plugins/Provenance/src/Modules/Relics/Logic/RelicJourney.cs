@@ -54,6 +54,7 @@ public sealed class RelicJourney
         var state = new RelicRunState
         {
             Series = stage.Series, Job = NextJob, Previous = stage.Previous, Tool = stage.Tool, Quest = stage.Quest,
+            StageNumber = stage.Number,
             GearsetConsent = status.Plan!.UpdatesGearset, Coffer = status.Plan.Coffer,
             BaseConsent = status.Plan.Purchase, BaseAcquired = !status.Next.MissingTool,
             ApprovedVendorItems = status.VendorItems.ToHashSet(), Journey = this,

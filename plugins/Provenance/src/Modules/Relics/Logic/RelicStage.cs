@@ -31,7 +31,21 @@ public sealed record RelicPurchase(uint Item, uint Shop, uint Currency, int Cost
 
     internal bool Gil => Currency == 1;
     internal static bool EmptyReward(uint item, uint count) => item == 0 && count <= 1;
+    internal static bool EmptyReward(uint item, uint count, uint first, uint expectedTool) =>
+        EmptyReward(item, count) && (count == 0 || expectedTool != 0 && first == expectedTool);
     internal static bool PurpleScrips(int mode, uint cost, bool crafter) => mode == 4 && cost == (crafter ? 2u : 4u);
+
+    internal int PrototypeIndex(int count, Func<int, (uint Item, long Cost)> read)
+    {
+        var match = -1;
+        for (var i = 0; i < count; ++i)
+        {
+            if (read(i) != (Item, Cost)) continue;
+            if (match >= 0) return -1;
+            match = i;
+        }
+        return match;
+    }
 
     internal BaseRow CheckRow(bool loaded, ExchangeRow? row) => !loaded ? BaseRow.Wait
         : row is { Units: 1 } live && live.Index == Row && live.Item == Item && live.Currency == Currency && live.Price == Cost
@@ -65,6 +79,11 @@ internal sealed record RelicRecipe(uint Id, bool Expert, IReadOnlyList<Ingredien
 
 internal sealed record RelicCollectable(uint Item, RelicRating Rating, uint RequiredQuest = 0, RelicRecipe? Recipe = null, int Tab = 0, uint Shop = 0);
 
+internal readonly record struct RelicCounter(uint Npc, uint Handler, uint? Target = null)
+{
+    public uint Shop => Target ?? Handler;
+}
+
 internal sealed record RelicStage(int Number, uint Quest, uint Npc, uint Previous, uint Tool, uint ItemLevel,
     IReadOnlyList<uint> StoryGates, IReadOnlyList<RelicComponent> Components)
 {
@@ -77,6 +96,27 @@ internal sealed record RelicStage(int Number, uint Quest, uint Npc, uint Previou
         && Components.All(c => c.Sources.Count > 0);
     public uint StartGate { get; init; }
     public uint Trader { get; init; } = RelicTrack.Quinnana;
+    internal string? ExchangeProblem { get; private init; }
+    internal string? MaterialProblem => Series == RelicSeries.Skysteel &&
+        Components.Select(c => c.CraftingRecipe).FirstOrDefault(r => r is { SelectMaterial: null }) is { } recipe
+            ? L($"Couldn’t verify the material price for recipe {recipe.Id}.") : null;
+
+    // A stage can use both a collectables counter and a barter. Prove the host of each before travel.
+    internal RelicStage AtCounters(IReadOnlyList<RelicCounter> counters)
+    {
+        var shops = Components.SelectMany(c => c.Sources).Select(s => s.Shop)
+            .Concat(Components.Select(c => c.Barter?.Shop ?? 0)).Append(Shop).Where(id => id != 0).Distinct();
+        uint host = 0;
+        foreach (var id in shops)
+        {
+            var matches = counters.Where(c => c.Shop == id).Select(c => c.Npc).Distinct().ToArray();
+            if (matches.Length != 1 || matches[0] != Trader)
+                return this with { Trader = 0, ExchangeProblem = L($"Couldn’t verify the vendor for shop {id} at stage {Number}.") };
+            host = matches[0];
+        }
+        return host != 0 ? this with { Trader = host }
+            : this with { Trader = 0, ExchangeProblem = L($"Couldn’t find the exchange for stage {Number}.") };
+    }
 }
 
 internal sealed record RelicLine(uint ClassJob, RelicPurchase Base, IReadOnlyList<RelicStage> Stages, RelicPurchase? Bait)
@@ -99,6 +139,8 @@ internal sealed record RelicShortfall(RelicComponent Component, int ToHandIn, in
 internal sealed record RelicComponent(uint Item, int Quantity, IReadOnlyList<RelicCollectable> Sources,
     bool Hq = false, RelicRecipe? Recipe = null, RelicBarter? Barter = null)
 {
+    internal RelicRecipe? CraftingRecipe => Recipe ?? Sources.FirstOrDefault()?.Recipe;
+
     public RelicShortfall Missing(int held, IReadOnlyList<RatedItem> collectables, int raw = 0)
     {
         var shortfall = Math.Max(0, Quantity - Math.Max(0, held));

@@ -37,6 +37,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     private FortuneStamp stamp;
     private uint recipe, selectedItem;
     private DiademTarget? target;
+    private DiademTool? tool;
     private int quantity, goalCount, beforeInspection, rawAtStart, inspectLimit;
     private bool gathered, inspect, stoppingFortune;
     private ulong character;
@@ -102,6 +103,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     bool IDiademTrip.SafetyStop => safetyStop;
     int IDiademTrip.Received => approved?.Received ?? GameState.BagCount(selectedItem, false) - rawAtStart;
     void IDiademTrip.Stop(bool now) => Stop(now: now);
+    void IDiademTrip.Stop(bool now, bool problem) => Stop(problem: problem, now: now);
 
     public string? Start(DiademRequest? request = null)
     {
@@ -124,6 +126,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         if (chosenGoal == DiademGoal.Shopping && Settings.Shopping.Count == 0) return L("Add an item to your shopping list first.");
         goal = chosenGoal;
         selectedItem = request?.ItemId ?? Settings.GatherItem;
+        tool = request is { MainHand: > 0 } orderTool ? new(orderTool.MainHand) : null;
         if (request is { Inspected: true } && DiademInspection.RawFor(selectedItem) is > 0 and var raw) selectedItem = raw;
         target = goal is DiademGoal.Gather or DiademGoal.Shopping
             ? DiademGatherer.Targets(catalog).FirstOrDefault(t => t.ItemId == selectedItem) : null;
@@ -216,10 +219,12 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
                 if (access.Failure is { } why) { ClassFailure(why, access.SafetyStop, review: true); break; }
                 if (!access.Done) break;
                 if (step == Step.Enter && goal == DiademGoal.Skyward) Move(Step.Choose, access.Status);
+                else if (step == Step.Enter && tool != null) PrepareGear();
                 else if (step == Step.Enter) Gather();
                 else Move(Step.Choose, L("Back in the Firmament"));
                 break;
             case Step.Gather:
+                if (tool != null && gatherer.CanChangeTool && !ToolReady()) return;
                 gatherer.Tick();
                 Status = gatherer.Status;
                 if (!gatherer.Finished) break;
@@ -391,6 +396,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         if (target == null) { ClassFailure(L("The gathering target is unavailable.")); return; }
         if (GameState.CurrentJob == target.Job)
         {
+            if (!ToolReady()) return;
             if (DiademAccess.Inside) Gather();
             else { Move(Step.Enter, L("Going to Aurvael")); access.StartEntry(); }
             return;
@@ -409,6 +415,17 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         }
         GameState.EquipGearset(set);
         nextEquip = now.AddSeconds(3);
+    }
+
+    private bool ToolReady()
+    {
+        if (tool == null) return true;
+        var correctJob = GameState.CurrentJob == target?.Job;
+        if (tool.Ready(DateTime.UtcNow, correctJob && GameState.Wearing(tool.Item),
+            correctJob && !Scene.Busy && !GameState.Occupied && !Gearsets.WindowOpen(), GameState.Equip)) return true;
+        if (tool.Failure is { } why) Stop(why, problem: true, now: true);
+        else Status = L("Equipping the previous tool…");
+        return false;
     }
 
     private void Gather()

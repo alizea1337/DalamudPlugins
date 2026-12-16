@@ -266,6 +266,8 @@ internal sealed class DiademGatherer(CoreContext core)
         return manager == null ? 0u : manager->GetCurrentWeather();
     }
 
+    internal bool CanChangeTool => !Finished && !releasing && Safe();
+
     private static bool Safe()
     {
         if (!Services.Framework.IsInFrameworkUpdateThread || !DiademAccess.Inside || Services.Objects.LocalPlayer is not { IsDead: false }) return false;
