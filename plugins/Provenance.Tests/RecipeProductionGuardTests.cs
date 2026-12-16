@@ -1,5 +1,6 @@
 using System;
 using Provenance.Core.Logic.Combat;
+using Provenance.Core.Logic.Crafting;
 using Provenance.Modules.Orders.Logic;
 using Xunit;
 
@@ -133,8 +134,12 @@ public sealed class RecipeProductionGuardTests
         var guard = new RecipeProductionGuard();
         guard.RequestStop(Start, closeCraftingLog: true);
         Assert.Equal(ProductionAction.Stop, guard.Next(Start, false, false, false, craftReleased: true));
-        Assert.True(guard.CraftNeedsReview(resultNeedsReview: false, failed: true));
-        Assert.False(guard.CraftNeedsReview(resultNeedsReview: false, failed: false));
+        var craft = new CraftProgress();
+        Assert.False(guard.CraftNeedsReview(craft));
+        craft.Go(CraftStep.Materia);
+        craft.Fail("Extraction failed", finalRepairPending: false);
+        Assert.False(craft.LogClosePending);
+        Assert.True(guard.CraftNeedsReview(craft));
     }
 
     [Fact]
@@ -142,12 +147,41 @@ public sealed class RecipeProductionGuardTests
     {
         var guard = new RecipeProductionGuard();
         Assert.False(guard.Stopping);
-        Assert.False(guard.CraftNeedsReview(resultNeedsReview: false, failed: true, closingBatchLog: false));
-        Assert.True(guard.CraftNeedsReview(resultNeedsReview: false, failed: true, closingBatchLog: true));
-        Assert.False(guard.CraftNeedsReview(resultNeedsReview: false, failed: false, closingBatchLog: true));
+        var craft = new CraftProgress { AfterLeave = CraftStep.Finished };
+        craft.Go(CraftStep.LeaveStance);
+        Assert.False(guard.CraftNeedsReview(craft, batch: true));
+        Assert.Null(craft.CloseFailure(Start));
+        craft.Fail(Assert.IsType<string>(craft.CloseFailure(Start.AddSeconds(10))), finalRepairPending: false);
+        Assert.False(guard.CraftNeedsReview(craft));
+        Assert.True(guard.CraftNeedsReview(craft, batch: true));
+        // The failure can land between the run's half-second stage checks, just before a busy scene.
+        Assert.Equal(ProductionAction.Stop, guard.Next(Start.AddSeconds(10), true, false, false, craftReleased: true, logbookCraft: craft));
+        Assert.Equal("Couldn't close the crafting log.", craft.Failure);
+    }
 
-        Assert.Equal(ProductionAction.Wait, guard.Next(Start, true, false, false, closingBatchLog: true));
-        Assert.Equal(ProductionAction.CloseTimedOut, guard.Next(Start.AddSeconds(30), true, false, false, closingBatchLog: true));
+    [Fact]
+    public void A_busy_scene_during_the_last_close_holds_the_batch_even_without_a_handoff()
+    {
+        var guard = new RecipeProductionGuard();
+        var craft = new CraftProgress { AfterLeave = CraftStep.Finished };
+        craft.Go(CraftStep.LeaveStance);
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start, true, false, false, logbookCraft: craft));
+        Assert.Equal(ProductionAction.CloseTimedOut, guard.Next(Start.AddSeconds(30), true, false, false, logbookCraft: craft));
+    }
+
+    [Fact]
+    public void Closing_for_setup_or_upkeep_keeps_the_ordinary_scene_timeout()
+    {
+        foreach (var next in new[] { CraftStep.SwitchJob, CraftStep.Repair, CraftStep.Consumables, CraftStep.Materia })
+        {
+            var guard = new RecipeProductionGuard();
+            var craft = new CraftProgress { AfterLeave = next };
+            craft.Go(CraftStep.LeaveStance);
+            Assert.True(craft.LogClosePending);
+            Assert.Equal(ProductionAction.Wait, guard.Next(Start, true, false, false, logbookCraft: craft));
+            Assert.Equal(ProductionAction.SceneTimedOut,
+                guard.Next(Start.AddSeconds(30), true, false, false, logbookCraft: craft));
+        }
     }
 
     [Fact]
@@ -165,9 +199,12 @@ public sealed class RecipeProductionGuardTests
     public void A_busy_scene_after_successful_close_does_not_hold_setup_for_the_next_job()
     {
         var guard = new RecipeProductionGuard();
-        Assert.Equal(ProductionAction.Run, guard.Next(Start, false, false, false, closingBatchLog: true));
-        Assert.Equal(ProductionAction.Wait, guard.Next(Start.AddSeconds(1), true, false, false));
-        Assert.Equal(ProductionAction.SceneTimedOut, guard.Next(Start.AddSeconds(31), true, false, false));
+        var craft = new CraftProgress { AfterLeave = CraftStep.SwitchJob };
+        craft.Go(CraftStep.LeaveStance);
+        Assert.Equal(ProductionAction.Run, guard.Next(Start, false, false, false, logbookCraft: craft));
+        craft.Go(craft.AfterLeave);
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start.AddSeconds(1), true, false, false, logbookCraft: craft));
+        Assert.Equal(ProductionAction.SceneTimedOut, guard.Next(Start.AddSeconds(31), true, false, false, logbookCraft: craft));
         Assert.False(RecipeProductionGuard.ReviewTimeout(synthesis: false, fishing: false, craftingBatch: true, finalRepair: false));
     }
 
@@ -187,12 +224,73 @@ public sealed class RecipeProductionGuardTests
     }
 
     [Fact]
+    public void The_handoff_timeout_names_the_step_that_did_not_finish()
+    {
+        var craft = new CraftProgress();
+        craft.Go(CraftStep.AfterCraft);
+        Assert.Contains("synthesis", craft.CloseTimeoutMessage);
+        craft.Go(CraftStep.Repair);
+        Assert.Contains("repair", craft.CloseTimeoutMessage);
+        craft.Go(CraftStep.Materia);
+        Assert.Contains("Materia extraction", craft.CloseTimeoutMessage);
+        craft.Go(CraftStep.LeaveStance);
+        Assert.Equal("Couldn't close the crafting log.", craft.CloseTimeoutMessage);
+        Assert.Equal(RepairReadiness.Wait, craft.Repair.Check(Start, false, true, false, false));
+        Assert.Contains("synthesis", craft.CloseTimeoutMessage);
+        Assert.Equal(RepairReadiness.Ready, craft.Repair.Check(Start.AddSeconds(1), false, false, false, false));
+        Assert.Equal("Couldn't close the crafting log.", craft.CloseTimeoutMessage);
+    }
+
+    [Fact]
+    public void The_log_close_counts_only_unblocked_time_across_busy_scenes()
+    {
+        var guard = new RecipeProductionGuard();
+        var craft = new CraftProgress { AfterLeave = CraftStep.Finished };
+        craft.Go(CraftStep.LeaveStance);
+        ProductionAction Tick(int second, bool busy) => guard.Next(Start.AddSeconds(second), busy, false, false, logbookCraft: craft);
+
+        Assert.Null(craft.CloseFailure(Start));
+        Assert.Equal(ProductionAction.Wait, Tick(3, true));
+        Assert.Equal(ProductionAction.Wait, Tick(12, true));
+        Assert.Equal(ProductionAction.Run, Tick(17, false));
+        Assert.Null(craft.CloseFailure(Start.AddSeconds(17)));
+        Assert.Equal(ProductionAction.Wait, Tick(19, true));
+        Assert.Equal(ProductionAction.Run, Tick(21, false));
+        Assert.Null(craft.CloseFailure(Start.AddSeconds(25.9)));
+        Assert.Equal("Couldn't close the crafting log.", craft.CloseFailure(Start.AddSeconds(26)));
+    }
+
+    [Fact]
+    public void Intermittent_scenes_cannot_extend_the_last_close_beyond_two_minutes_even_without_a_handoff()
+    {
+        var guard = new RecipeProductionGuard();
+        var craft = new CraftProgress { AfterLeave = CraftStep.Finished };
+        craft.Go(CraftStep.LeaveStance);
+        Assert.Null(craft.CloseFailure(Start));
+        ProductionAction Tick(int second, bool busy) => guard.Next(Start.AddSeconds(second), busy, false, false, logbookCraft: craft);
+        for (var second = 1; second < 100; second += 25)
+        {
+            Assert.Equal(ProductionAction.Wait, Tick(second, true));
+            Assert.Equal(ProductionAction.Run, Tick(second + 24, false));
+            Assert.Null(craft.CloseFailure(Start.AddSeconds(second + 24)));
+        }
+        Assert.Equal(ProductionAction.Wait, Tick(101, true));
+        Assert.Equal(ProductionAction.Wait, Tick(119, true));
+        Assert.Equal(ProductionAction.CloseTimedOut, Tick(120, true));
+    }
+
+    [Fact]
     public void A_blocked_logbook_handoff_expires_without_marking_the_craft_as_unconfirmed()
     {
         var guard = new RecipeProductionGuard();
         guard.RequestStop(Start, closeCraftingLog: true);
-        Assert.Equal(ProductionAction.Wait, guard.Next(Start.AddSeconds(119), true, false, false));
-        Assert.Equal(ProductionAction.CloseTimedOut, guard.Next(Start.AddMinutes(2), true, false, false));
+        var craft = new CraftProgress();
+        craft.RequestYield();
+        craft.Pause(logOpen: true);
+        Assert.Null(craft.CloseFailure(Start));
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start.AddSeconds(1), true, false, false, logbookCraft: craft));
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start.AddSeconds(119), true, false, false, logbookCraft: craft));
+        Assert.Equal(ProductionAction.CloseTimedOut, guard.Next(Start.AddMinutes(2), true, false, false, logbookCraft: craft));
     }
 
     [Fact]

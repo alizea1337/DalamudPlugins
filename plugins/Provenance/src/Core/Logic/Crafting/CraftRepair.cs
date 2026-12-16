@@ -4,7 +4,6 @@ namespace Provenance.Core.Logic.Crafting;
 
 internal enum RepairStep { Ready, Repair, NextRecipe, Warn, Fail, Wait, ArchiveAndPause }
 internal enum CraftHandoff { Continue, FinishRecipe, Pause }
-internal enum CraftLogTransition { Other, Archive, Skip, CheckMateria, LeaveStance, Fail }
 internal enum RepairReadiness { Ready, Wait, TimedOut }
 
 internal sealed class CraftRepair
@@ -15,6 +14,7 @@ internal sealed class CraftRepair
 
     // A busy scene or refused action can delay the first input. Repeats can still pause before it.
     public bool Started => startBy != default;
+    public bool WaitingForSynthesis { get; private set; }
 
     public RepairReadiness BeforeInput(DateTime now, bool sceneBusy, DateTime deadline)
     {
@@ -30,14 +30,6 @@ internal sealed class CraftRepair
     // is archived. With no current job (null total), a pending pause can take effect.
     public static CraftHandoff Handoff(int done, int? total, bool pauseRequested)
         => done >= total ? CraftHandoff.FinishRecipe : pauseRequested ? CraftHandoff.Pause : CraftHandoff.Continue;
-
-    // Archiving, skipping unavailable recipes and checking materia may span several frames before the log closes.
-    public static bool AwaitingLogClose(CraftLogTransition change, bool pending) => change switch
-    {
-        CraftLogTransition.Archive or CraftLogTransition.LeaveStance => true,
-        CraftLogTransition.Skip or CraftLogTransition.CheckMateria or CraftLogTransition.Fail => pending,
-        _ => false
-    };
 
     public static bool KeepHandover(bool requested, bool stopping, bool finishing)
         => requested && !(stopping && finishing);
@@ -68,7 +60,8 @@ internal sealed class CraftRepair
             if (giveUpAt == default) giveUpAt = now.AddMinutes(5);
             resumeAt = now.AddSeconds(0.6);
         }
-        if (now >= resumeAt) return RepairReadiness.Ready;
+        WaitingForSynthesis = now < resumeAt;
+        if (!WaitingForSynthesis) return RepairReadiness.Ready;
         return now < giveUpAt ? RepairReadiness.Wait : RepairReadiness.TimedOut;
     }
 }

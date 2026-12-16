@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Modules.Logbook.Logic;
 using Provenance.Modules.Orders.Logic;
@@ -37,6 +38,8 @@ public class LogbookBatchSessionTests
         public bool PausedAfterHunt { get; set; }
         public void ResumeHuntCheck() { PausedAfterHunt = Finished = false; }
         public bool Finished { get; set; }
+        public CraftProgress Craft { get; private set; } = new();
+        private RecipeProductionGuard guard = new();
         public string? Failure { get; set; }
         public bool NeedsReview { get; set; }
         public string Status => "Crafting";
@@ -56,6 +59,8 @@ public class LogbookBatchSessionTests
         public void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack)
         {
             Batches.Add((entries.Select(e => e.Id).ToArray(), handBack));
+            Craft = new();
+            guard = new();
             Stopping = Finished = false;
             Failure = null;
             Left = [];
@@ -75,7 +80,20 @@ public class LogbookBatchSessionTests
         public TimeSpan TimedLead => TimeSpan.FromMinutes(2);
         public void Tick() { }
         public void RequestStop() => Stopping = true;
-        public void RequestHandoff() { Handoffs++; Stopping = true; }
+        public void RequestHandoff()
+        {
+            Handoffs++;
+            Stopping = true;
+            guard.RequestStop(Now.UtcDateTime, closeCraftingLog: true);
+            Craft.RequestYield();
+        }
+        public void FailCraft(string reason)
+        {
+            Craft.Fail(reason, finalRepairPending: false);
+            Failure = Craft.Failure;
+            NeedsReview = guard.CraftNeedsReview(Craft, batch: true);
+            Finished = true;
+        }
         public void Cancel() => Cancelled = true;
     }
 
@@ -155,16 +173,52 @@ public class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void NextRecipe_blocked_after_an_archive_leaves_out_the_entry_and_continues()
+        => CheckFailureAfterArchive("No available gearset.", extracting: false);
+
+    [Fact]
+    public void Extraction_failure_after_an_archive_leaves_out_the_entry_and_continues()
+        => CheckFailureAfterArchive("Materia extraction failed.", extracting: true);
+
+    private static void CheckFailureAfterArchive(string reason, bool extracting)
+    {
+        var worker = new Worker();
+        var entries = Tools(11);
+        var run = Make(worker, entries);
+        Frames(run, Now);
+        foreach (var entry in entries[..9]) worker.Credit[entry.Id] = true;
+        Frames(run, Now.AddSeconds(1));
+        Assert.Equal(0, worker.Handoffs);
+
+        worker.Craft.Go(CraftStep.AfterCraft);
+        worker.Craft.Go(CraftStep.NextRecipe, finalRepairPending: true);
+        if (extracting) worker.Craft.Go(CraftStep.Materia);
+        Assert.True(worker.Craft.LogClosePending);
+        worker.FailCraft(reason);
+        Frames(run, Now.AddSeconds(2));
+
+        Assert.False(run.Paused);
+        Assert.Equal(entries[..9], run.TakeRecorded());
+        Assert.Equal([entries[10].Id], worker.Batches[1].Ids);
+    }
+
+    [Fact]
     public void A_blocked_close_holds_the_session_without_losing_or_retrying_the_recorded_entry()
     {
         var worker = new Worker();
         var run = Make(worker, File);
         Frames(run, Now);
+        worker.CraftingNow = File.Id;
+        worker.Craft.Go(CraftStep.AfterCraft);
         worker.Credit[File.Id] = true;
         Frames(run, Now.AddSeconds(1));
         Assert.Equal(1, worker.Handoffs);
-        worker.Failure = "Couldn't close the crafting log.";
-        worker.Finished = worker.NeedsReview = true;
+        worker.Craft.Go(CraftStep.NextRecipe, finalRepairPending: true);
+        Assert.True(worker.Craft.ArchiveAndPauseIfRequested(() => worker.CraftingNow = 0, () => true));
+        Assert.Equal(CraftStep.LeaveStance, worker.Craft.Step);
+        Assert.Null(worker.Craft.CloseFailure(Now.AddSeconds(1).UtcDateTime));
+        worker.FailCraft(Assert.IsType<string>(worker.Craft.CloseFailure(Now.AddSeconds(11).UtcDateTime)));
+        Assert.True(worker.Craft.LogClosePending);
         Frames(run, Now.AddSeconds(12));
 
         Assert.True(run.Paused);

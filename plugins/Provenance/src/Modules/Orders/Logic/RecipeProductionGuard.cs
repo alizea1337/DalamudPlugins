@@ -1,4 +1,5 @@
 using System;
+using Provenance.Core.Logic.Crafting;
 
 namespace Provenance.Modules.Orders.Logic;
 
@@ -11,6 +12,7 @@ internal enum ProductionAction
 /// <summary>An expedition yields after its current synthesis, fishing wind-down, fight against an attacker or post-hunt combat check.</summary>
 internal sealed class RecipeProductionGuard
 {
+    private static readonly TimeSpan StopLimit = TimeSpan.FromMinutes(2);
     private DateTime? stopBy;
     private DateTime? sceneSince;
 
@@ -20,8 +22,8 @@ internal sealed class RecipeProductionGuard
     public bool LeavingNode { get; private set; }
     private bool resumeAfterHunt;
 
-    public bool CraftNeedsReview(bool resultNeedsReview, bool failed, bool closingBatchLog = false)
-        => resultNeedsReview || failed && (CraftHandoffRequested || closingBatchLog);
+    public bool CraftNeedsReview(CraftProgress craft, bool batch = false)
+        => craft.ResultNeedsReview || craft.Failure != null && (CraftHandoffRequested || batch && craft.LogClosePending);
 
     // The final result still belongs to this recipe until it is archived. Earlier recipes do not block retries.
     public static bool ReviewTimeout(bool synthesis, bool fishing, bool craftingBatch, bool finalRepair)
@@ -30,7 +32,7 @@ internal sealed class RecipeProductionGuard
     public void RequestStop(DateTime now, bool resumeAfterHunt = false, bool closeCraftingLog = false, bool gathering = false)
     {
         if (Stopping) return;
-        stopBy = now.AddMinutes(2);
+        stopBy = now + StopLimit;
         this.resumeAfterHunt = resumeAfterHunt;
         CraftHandoffRequested = closeCraftingLog;
         // A batch can be crafting during a wait for a timed node. Only the active worker owns the handoff.
@@ -50,8 +52,17 @@ internal sealed class RecipeProductionGuard
 
     /// <param name="defending">The hunter is fighting off something that attacked the party (only read once a stop is asked for).</param>
     public ProductionAction Next(DateTime now, bool sceneBusy, bool synthesis, bool fishing, bool postDrop = false, bool defending = false,
-        bool finalRepair = false, bool craftReleased = false, bool closingBatchLog = false)
+        bool finalRepair = false, bool craftReleased = false, CraftProgress? logbookCraft = null)
     {
+        // A busy frame between a failed close and the run's next stage check must not replace the failure.
+        if (sceneBusy && logbookCraft is { Failure: not null, LogClosePending: true }) return ProductionAction.Stop;
+        if (logbookCraft?.CloseStarted is { } started)
+        {
+            // A natural queue end has no stop request. Repeated short scenes must still leave a way out.
+            if (now - started >= StopLimit)
+                return CraftHandoffRequested || logbookCraft.ClosingQueue ? ProductionAction.CloseTimedOut : ProductionAction.SceneTimedOut;
+            logbookCraft.ObserveScene(now, sceneBusy);
+        }
         // Leaving an attacker mid-fight would let a trip, a job change or a sale start in combat, so before the last drop a stop
         // waits for that fight, within the same two-minute stop deadline (the hunter's own limit on one fight is two minutes too).
         var fight = Stopping && defending && !postDrop && !synthesis && !fishing;
@@ -70,7 +81,8 @@ internal sealed class RecipeProductionGuard
             if (Stopping && (synthesis || fishing)) return ProductionAction.Wait;
             sceneSince ??= now;
             if (now - sceneSince < TimeSpan.FromSeconds(30)) return ProductionAction.Wait;
-            if (closingBatchLog) return ProductionAction.CloseTimedOut;
+            // A job change or upkeep can also close the notebook. Only the last close hands the batch back.
+            if (logbookCraft is { ClosingQueue: true }) return ProductionAction.CloseTimedOut;
             return postDrop ? ProductionAction.HuntTimedOut : fight ? ProductionAction.FightTimedOut : ProductionAction.SceneTimedOut;
         }
         sceneSince = null;

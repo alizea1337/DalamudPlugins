@@ -21,6 +21,7 @@ using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Estimating;
 using Provenance.Core.Logic.Inventory;
 using EventFramework = FFXIVClientStructs.FFXIV.Client.Game.Event.EventFramework;
+using Step = Provenance.Core.Logic.Crafting.CraftStep;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
@@ -51,11 +52,8 @@ internal sealed record CraftJob(RecipeInfo Recipe, int Crafts, bool Hq, int? Qua
 /// </summary>
 internal sealed unsafe class Crafter
 {
-    private enum Step { Idle, NextRecipe, LeaveStance, SwitchJob, Repair, Materia, Consumables, Solve, OpenRecipe, Ingredients, Synthesize, Acting, WaitResult, AfterCraft, Paused, WaitingForReadyRecipe, Finished, Failed }
-
     private const uint BasicSynthesis = 100001;
     private const uint RepairAction = 6;
-    private CraftRepair? repairGuard;
 
     private readonly CoreContext core;
     private Raphael raphael => core.Raphael;
@@ -69,8 +67,8 @@ internal sealed unsafe class Crafter
     private readonly HashSet<string> warnedOnce = new();
     private CraftConsumable? serving;
 
-    private Step step = Step.Idle;
-    private Step afterLeave;
+    public CraftProgress Progress { get; private set; } = new();
+    private Step step => Progress.Step;
     private DateTime waitUntil;
     private DateTime deadline;
     private int attempts;
@@ -143,8 +141,8 @@ internal sealed unsafe class Crafter
     private (int Attempt, int Left)? withoutSteadyHand;
     private bool fallback;
     private int doneThisJob;
-    private bool pauseRequested;
-    private bool leaveStanceOnPause;
+    private bool pauseRequested => Progress.PauseRequested;
+    private bool leaveStanceOnPause => Progress.LeaveStanceOnPause;
     private CraftSetupRequest? submittedSetup;
     private bool retryingSetup;
     private MissionRecipeSetup? missionSetup;
@@ -222,10 +220,8 @@ internal sealed unsafe class Crafter
     public int CraftsTotal { get; private set; }
     public int DoneThisRecipe => doneThisJob;
     public string Status { get; private set; } = "";
-    public string? Failure { get; private set; }
-    public bool ResultNeedsReview { get; private set; }
-    /// <summary>Leaving crafting stance, or a failure during final cleanup before it was safe to leave.</summary>
-    public bool LogClosePending { get; private set; }
+    public string? Failure => Progress.Failure;
+    public bool ResultNeedsReview => Progress.ResultNeedsReview;
     public string CurrentAction { get; private set; } = "";
     public int ActionNumber => Math.Min(actionIndex, Steps.Count);
     public int ActionCount => Steps.Count;
@@ -325,11 +321,7 @@ internal sealed unsafe class Crafter
         CraftsTotal = pending.Sum(j => j.Crafts);
         CraftsDone = 0;
         Current = null;
-        Failure = null;
-        ResultNeedsReview = false;
-        LogClosePending = false;
-        pauseRequested = false;
-        leaveStanceOnPause = false;
+        Progress = new();
         // Nothing of an earlier list carries over: a rotation still being worked out, the one in use, its quality.
         solving = null;
         solvingFor = null;
@@ -367,29 +359,26 @@ internal sealed unsafe class Crafter
     /// <summary>Pause after the craft that's under way (or right away between crafts).</summary>
     public void RequestPause(bool stopping = false)
     {
-        pauseRequested = true;
         // A stop cancels a pending handover. There is no gathering job to close the log for.
-        leaveStanceOnPause = CraftRepair.KeepHandover(leaveStanceOnPause, stopping, FinishingCraft);
+        Progress.RequestPause(stopping, FinishingCraft);
     }
 
     /// <summary>Pause after the current craft and close the crafting log, so gathering can take over.</summary>
     public void RequestYield()
     {
-        pauseRequested = true;
-        leaveStanceOnPause = true;
+        Progress.RequestYield();
         if (IsPaused || WaitingForReadyRecipe) Pause();
     }
 
     public void Resume()
     {
-        pauseRequested = false;
-        leaveStanceOnPause = false;
-        if (step is Step.Paused or Step.WaitingForReadyRecipe || step == Step.LeaveStance && afterLeave == Step.Paused)
+        Progress.Resume();
+        if (step is Step.Paused or Step.WaitingForReadyRecipe || step == Step.LeaveStance && Progress.AfterLeave == Step.Paused)
         {
             if (serving?.Expired(DateTime.UtcNow) == true) serving = null;
             preClickReplans = 0;
             var next = Current != null && doneThisJob < Current.Crafts ? Step.SwitchJob : Step.NextRecipe;
-            if (step == Step.LeaveStance) afterLeave = next;
+            if (step == Step.LeaveStance) Progress.AfterLeave = next;
             else Go(next);
         }
     }
@@ -574,9 +563,11 @@ internal sealed unsafe class Crafter
 
     private void NextRecipe()
     {
-        // Archive even a failed final repair before pausing. Resume must never retry it.
-        ArchiveFinishedRecipe();
-        if (pauseRequested) { Pause(); return; }
+        if (Progress.ArchiveAndPauseIfRequested(() => ArchiveFinishedRecipe(), PreparePause))
+        {
+            EnterStep();
+            return;
+        }
         if (Current == null)
         {
             if (pending.Count == 0)
@@ -603,6 +594,7 @@ internal sealed unsafe class Crafter
             if (Missing(next) == null && MateriaNow(next)) { Go(Step.Materia); return; }
             pending.Remove(next);
             Current = next;
+            Progress.StartRecipe();
             doneThisJob = 0;
             preClickReplans = 0;
             macro.Clear();
@@ -635,7 +627,7 @@ internal sealed unsafe class Crafter
         if (now < waitUntil) return true;
         // Acting and WaitResult own our synthesis. The pending-result check is defensive
         // in case a future setup path reaches this guard before the window is visible.
-        var ready = (repairGuard ??= new()).Check(now, result != null, Visible("Synthesis"), Visible("SynthesisSimple"),
+        var ready = Progress.Repair.Check(now, result != null, Visible("Synthesis"), Visible("SynthesisSimple"),
             Services.Condition[ConditionFlag.ExecutingCraftingAction]);
         if (ready == RepairReadiness.Ready) return false;
         if (ready == RepairReadiness.TimedOut)
@@ -648,19 +640,23 @@ internal sealed unsafe class Crafter
         return true;
     }
 
+    private void LeaveStanceFor(Step destination)
+    {
+        Progress.AfterLeave = destination;
+        Go(Step.LeaveStance);
+    }
+
     /// <summary>Closes the recipe log so the job can change, items can be used or gear repaired.</summary>
     private void LeaveStance()
     {
         if (!InStanceOrLog)
         {
-            if (afterLeave == Step.Paused) { Status = L("Paused"); CurrentAction = ""; }
-            Go(afterLeave);
+            Go(Progress.AfterLeave);
             return;
         }
-        if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(10);
-        if (DateTime.UtcNow >= deadline)
+        if (Progress.CloseFailure(DateTime.UtcNow) is { } failure)
         {
-            Fail(L("Couldn't close the crafting log."));
+            Fail(failure);
             return;
         }
         if (Addon("RecipeNote") is var note && note != null) note->Close(true);
@@ -680,8 +676,7 @@ internal sealed unsafe class Crafter
         }
         if (equipped != 0 && (InStanceOrLog || Visible("Synthesis")))
         {
-            afterLeave = Step.SwitchJob;
-            Go(Step.LeaveStance);
+            LeaveStanceFor(Step.SwitchJob);
             return;
         }
         if (deadline == default)
@@ -727,8 +722,8 @@ internal sealed unsafe class Crafter
             Go(Step.Consumables);
             return;
         }
-        if (InStanceOrLog) { afterLeave = Step.Repair; Go(Step.LeaveStance); return; }
-        var guard = repairGuard ??= new();
+        if (InStanceOrLog) { LeaveStanceFor(Step.Repair); return; }
+        var guard = Progress.Repair;
         if (!guard.Started)
         {
             Status = L("Repairing gear");
@@ -788,7 +783,7 @@ internal sealed unsafe class Crafter
     private void EndOfQueue()
     {
         Status = L("All crafts done");
-        if (InStanceOrLog) { afterLeave = Step.Finished; Go(Step.LeaveStance); }
+        if (InStanceOrLog) LeaveStanceFor(Step.Finished);
         else Go(Step.Finished);
     }
 
@@ -810,7 +805,7 @@ internal sealed unsafe class Crafter
         // NextRecipe already compared the queued recipe for outgoing gear. A newly equipped
         // crafter has a Current recipe instead, which still needs its mission check.
         if (!MateriaNow(Current)) { AfterMateria(); return; }
-        if (InStanceOrLog || Visible("Synthesis")) { afterLeave = Step.Materia; Go(Step.LeaveStance); return; }
+        if (InStanceOrLog || Visible("Synthesis")) { LeaveStanceFor(Step.Materia); return; }
         if (extraction.BeginMateria()) { Status = extraction.Status; return; }
         DebugLog.Write("crafter", "materia extraction couldn't start (combat, a mount or the crafting stance); trying again later");
         materia.End(DateTime.UtcNow, piecesLeft: true);
@@ -824,7 +819,7 @@ internal sealed unsafe class Crafter
         if (serving == null)
         {
             if (NextServing(report: true) is not { } next) { Go(Step.Solve); return; }
-            if (InStanceOrLog) { afterLeave = Step.Consumables; Go(Step.LeaveStance); return; }
+            if (InStanceOrLog) { LeaveStanceFor(Step.Consumables); return; }
             serving = new CraftConsumable(next.Item, next.Hq, now);
             Status = next.Item.Kind == ConsumableKind.Medicine ? L("Taking medicine") : L("Eating");
         }
@@ -2432,40 +2427,45 @@ internal sealed unsafe class Crafter
         Go(Step.NextRecipe);
     }
 
-    private void Pause()
+    private bool PreparePause()
     {
         if (leaveStanceOnPause && availability.BetweenWindows) materia.HandBack();
         EndLanding();
-        if (leaveStanceOnPause && (InStanceOrLog || Visible("Synthesis")))
-        {
-            Status = L("Closing the crafting log");
-            afterLeave = Step.Paused;
-            Go(Step.LeaveStance);
-            return;
-        }
-        Status = L("Paused");
-        CurrentAction = "";
-        Go(Step.Paused);
+        return leaveStanceOnPause && (InStanceOrLog || Visible("Synthesis"));
+    }
+
+    private void Pause()
+    {
+        Progress.Pause(PreparePause());
+        EnterStep();
     }
 
     private void Fail(string message, bool reviewResult = false)
     {
         // A final repair or handover can fail after the last result was confirmed.
-        LogClosePending |= FinalRepairPending;
+        var finalRepair = FinalRepairPending;
         ArchiveFinishedRecipe(failing: true);
         EndLanding();
         extraction.Cancel();
         EndResultWatch();
-        ResultNeedsReview = reviewResult;
-        Failure = message;
+        Progress.Fail(message, finalRepair, reviewResult);
         Status = message;
         CurrentAction = "";
         solving = null;
-        Go(Step.Failed);
+        EnterStep();
     }
 
     private void Go(Step next, bool keepWait = false)
     {
+        Progress.Go(next, FinalRepairPending);
+        EnterStep(keepWait);
+    }
+
+    private void EnterStep(bool keepWait = false)
+    {
+        var next = step;
+        if (next == Step.Paused) { Status = L("Paused"); CurrentAction = ""; }
+        if (next == Step.LeaveStance && Progress.AfterLeave == Step.Paused) Status = L("Closing the crafting log");
         if (next == Step.Finished) Status = L("All crafts done");
         if (next is Step.Finished or Step.Failed)
         {
@@ -2473,17 +2473,6 @@ internal sealed unsafe class Crafter
             SummariseReplans();
             DropReplanner(next == Step.Finished ? "all crafts done" : "crafting stopped");
         }
-        LogClosePending = CraftRepair.AwaitingLogClose((step, next) switch
-        {
-            (_, Step.Failed) => CraftLogTransition.Fail,
-            (_, Step.LeaveStance) => CraftLogTransition.LeaveStance,
-            (_, Step.NextRecipe) when FinalRepairPending => CraftLogTransition.Archive,
-            (Step.NextRecipe, Step.NextRecipe) => CraftLogTransition.Skip,
-            (Step.NextRecipe, Step.Materia) => CraftLogTransition.CheckMateria,
-            _ => CraftLogTransition.Other
-        }, LogClosePending);
-        step = next;
-        repairGuard = null;
         preparation = null;
         submittedSetup = null;
         retryingSetup = false;
@@ -2492,7 +2481,7 @@ internal sealed unsafe class Crafter
         if (next is not Step.Ingredients) { attempts = 0; swaps = default; }
         if (recipeGear != null && next is not (Step.Ingredients or Step.Synthesize))
         {
-            var forServing = next == Step.LeaveStance && afterLeave == Step.Consumables;
+            var forServing = next == Step.LeaveStance && Progress.AfterLeave == Step.Consumables;
             var preparing = forServing || next is Step.Consumables or Step.Solve or Step.OpenRecipe;
             if (!preparing || !recipeGear.PrepareAgain(forServing))
             {

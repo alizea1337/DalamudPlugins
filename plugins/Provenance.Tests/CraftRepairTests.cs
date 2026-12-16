@@ -8,26 +8,94 @@ public sealed class CraftRepairTests
 {
     private static readonly DateTime Start = new(2026, 12, 12, 16, 0, 0, DateTimeKind.Utc);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Going_to_the_next_recipe_archives_the_confirmed_result_before_the_step_changes(bool repaired)
+    {
+        var craft = new CraftProgress();
+        craft.Go(repaired ? CraftStep.Repair : CraftStep.AfterCraft);
+        craft.Go(CraftStep.NextRecipe, finalRepairPending: true);
+        Assert.Equal(CraftStep.NextRecipe, craft.Step);
+        Assert.True(craft.LogClosePending);
+        craft.StartRecipe();
+        Assert.False(craft.LogClosePending);
+        craft.Fail("Missing HQ material", finalRepairPending: false);
+        Assert.False(craft.LogClosePending);
+    }
+
+    [Fact]
+    public void A_yield_waits_for_the_archive_then_leaves_stance_before_pausing()
+    {
+        var craft = new CraftProgress();
+        craft.Go(CraftStep.AfterCraft);
+        craft.RequestYield();
+        Assert.Equal(RepairStep.NextRecipe, CraftRepair.AfterCraft(RepairStep.NextRecipe,
+            craft.PauseRequested, craft.LeaveStanceOnPause, () => false));
+        craft.Go(CraftStep.NextRecipe, finalRepairPending: true);
+        var archived = false;
+        Assert.True(craft.ArchiveAndPauseIfRequested(
+            () => { Assert.Equal(CraftStep.NextRecipe, craft.Step); archived = true; },
+            () => { Assert.True(archived); return true; }));
+        Assert.Equal(CraftStep.LeaveStance, craft.Step);
+        Assert.True(craft.LogClosePending);
+        craft.Go(craft.AfterLeave);
+        Assert.Equal(CraftStep.Paused, craft.Step);
+        Assert.False(craft.LogClosePending);
+    }
+
+    [Fact]
+    public void Archiving_without_a_yield_can_continue_without_inspecting_the_notebook()
+    {
+        var craft = new CraftProgress();
+        craft.Go(CraftStep.NextRecipe, finalRepairPending: true);
+        var archives = 0;
+        Assert.False(craft.ArchiveAndPauseIfRequested(() => archives++,
+            () => throw new InvalidOperationException("No pause was requested.")));
+        Assert.Equal(1, archives);
+        Assert.Equal(CraftStep.NextRecipe, craft.Step);
+    }
+
+    [Fact]
+    public void A_failure_during_final_repair_still_blocks_travel()
+    {
+        var craft = new CraftProgress();
+        craft.Go(CraftStep.Repair);
+        craft.Fail("Final repair failed", finalRepairPending: true);
+        Assert.Equal(CraftStep.Failed, craft.Step);
+        Assert.True(craft.LogClosePending);
+    }
+
     [Fact]
     public void Skipping_an_unavailable_recipe_keeps_an_outstanding_close_but_never_creates_one()
     {
-        static bool Skip(bool pending) => CraftRepair.AwaitingLogClose(CraftLogTransition.Skip, pending);
-        Assert.True(Skip(Skip(true)));
-        Assert.False(Skip(false));
+        var craft = new CraftProgress();
+        craft.Go(CraftStep.NextRecipe);
+        craft.Go(CraftStep.NextRecipe);
+        Assert.False(craft.LogClosePending);
+        craft.Go(CraftStep.AfterCraft);
+        craft.Go(CraftStep.NextRecipe, finalRepairPending: true);
+        craft.Go(CraftStep.NextRecipe);
+        craft.Go(CraftStep.NextRecipe);
+        Assert.True(craft.LogClosePending);
     }
 
     [Fact]
     public void The_materia_check_after_archiving_keeps_the_log_pending_only_until_stance_is_released()
     {
-        var archive = CraftRepair.AwaitingLogClose(CraftLogTransition.Archive, false);
-        var beforeClose = CraftRepair.AwaitingLogClose(CraftLogTransition.CheckMateria, archive);
-        Assert.True(beforeClose);
-        var leaving = CraftRepair.AwaitingLogClose(CraftLogTransition.LeaveStance, beforeClose);
-        Assert.True(leaving);
-        Assert.True(CraftRepair.AwaitingLogClose(CraftLogTransition.Fail, leaving));
-        var afterClose = CraftRepair.AwaitingLogClose(CraftLogTransition.Other, leaving);
-        Assert.False(afterClose);
-        Assert.False(CraftRepair.AwaitingLogClose(CraftLogTransition.CheckMateria, afterClose));
+        var craft = new CraftProgress();
+        craft.Go(CraftStep.AfterCraft);
+        craft.Go(CraftStep.NextRecipe, finalRepairPending: true);
+        craft.Go(CraftStep.Materia);
+        Assert.True(craft.LogClosePending);
+        craft.AfterLeave = CraftStep.Materia;
+        craft.Go(CraftStep.LeaveStance);
+        Assert.True(craft.LogClosePending);
+        craft.Go(craft.AfterLeave);
+        Assert.False(craft.LogClosePending);
+        craft.Go(CraftStep.NextRecipe);
+        craft.Go(CraftStep.Materia);
+        Assert.False(craft.LogClosePending);
     }
 
     [Theory]
