@@ -198,27 +198,26 @@ internal sealed partial class RelicRun
             _ when gilShop != 0 => ("Shop", gilShop),
             _ => (ExchangeWindow.Name(baseTicket!.Row.Shop), baseTicket.Row.Parent),
         };
-        if (Interact.IsOpen(name))
+        var menu = RelicGuard.ExitMenus.FirstOrDefault(Interact.IsOpen);
+        var action = run.LeaveCounter(phase, Interact.IsOpen(name), Interact.IsOpen("Talk"), menu != null, GameState.Occupied);
+        if (action == RelicExit.Wait) return;
+        if (action == RelicExit.CloseShop)
         {
-            if (phase == Phase.CloseShop) return; // The collectables shop was already asked to close.
             if (!RelicWindows.WithActor(actor) || Interact.VisibleWindow(name) != parent) { Refuse(name); return; }
             if (guard.CanPress("closeBase", Environment.TickCount64)) { Interact.Close(name); Fired("closeBase"); }
             return;
         }
-        if (Interact.IsOpen("Talk")) { Talk(); return; }
-        var exit = run.CounterExit(phase);
-        foreach (var menu in RelicGuard.ExitMenus)
+        if (action == RelicExit.Talk) { Talk(); return; }
+        if (menu != null)
         {
-            if (!Interact.IsOpen(menu)) continue;
-            if (!exit.CloseMenu || !RelicWindows.WithActor(actor)) { Refuse(menu); return; }
+            if (action != RelicExit.CloseMenu || !RelicWindows.WithActor(actor)) { Refuse(menu); return; }
             if (guard.CanPress("closeMenu", Environment.TickCount64)) { Interact.Close(menu); Fired("closeMenu"); }
             return;
         }
-        if (GameState.Occupied) return;
         gilShop = 0;
         baseTicket = null;
-        if (run.Delivered) { BeginGearset(); return; }
-        if (exit.AwaitReceipt) { Stop(CheckingPurchase); return; }
+        if (action == RelicExit.EquipSet) { BeginGearset(); return; }
+        if (action == RelicExit.Stop) { Stop(CheckingPurchase); return; }
         Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
     }
 }

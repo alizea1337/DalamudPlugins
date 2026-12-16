@@ -266,7 +266,8 @@ public class SkysteelTests
         Assert.Empty(source.Requests);
         var trip = new RelicSupply(source, owner, order.Value, 0);
         Assert.Equal(new DiademRequest(31769, 583, MainHand: 30302), Assert.Single(source.Requests));
-        Assert.Contains("territory 901", trip.PlayerStep("Raw Jade"));
+        Assert.Contains("territory 901", trip.Status);
+        Assert.DoesNotContain(trip.Status, trip.PlayerStep("Raw Jade"));
         Assert.Contains("Raw Jade", trip.PlayerStep("Raw Jade"));
         var craft = Carpenter().Stages[4];
         var logs = RelicSupply.Need(craft, new() { ItemId = 31991, Needed = 100, FromStock = 12 }, inspected);
@@ -289,6 +290,7 @@ public class SkysteelTests
         var stuck = new RelicSupply(new Supply(), owner, logs.Value, 0);
         stuck.Tick(86400000, waiting: true);
         Assert.Equal(DiademResult.Interrupted, stuck.Order.Result);
+        Assert.Contains("too long", stuck.Status);
     }
 
     [Fact]
@@ -403,13 +405,34 @@ public class SkysteelTests
         var recipe = new RelicRecipe(33761, false, [new(29661, 1)], new(29661, 1770907, 33913, 20, 0));
         var stage = line.Stages[0] with { Components = [new(29645, 20, [], true, recipe)] };
         var reading = new RelicReading(new HashSet<uint>(stage.StoryGates), new Dictionary<uint, uint>(),
-            new Dictionary<uint, int> { [29645] = 2, [29661] = 3 }, [], true, new Dictionary<uint, int> { [1] = 80000 });
+            new Dictionary<uint, int> { [29645] = 2, [29661] = 3 }, [], true, new Dictionary<uint, int> { [1] = 80000, [33913] = 300 });
         var next = RelicProgress.Reconcile(line with { Stages = [stage] }, 29679, reading);
         Assert.Equal(18, next.Next!.CraftsAtBestRating);
         Assert.Equal(300, next.Next.MaterialScrips);
         Assert.Equal((recipe.SelectMaterial!, 15), Assert.Single(next.Next.Materials));
         Assert.Equal(80000, next.BaseOffer!.Cost);
         Assert.DoesNotContain(next.Missing, m => m is RelicReason.Scrips or RelicReason.CurrencyUnknown);
+    }
+
+    [Fact]
+    public void APrototypePaidInGilDoesNotCoverTheCraftingScripShortfall()
+    {
+        var line = Carpenter();
+        var recipe = new RelicRecipe(33761, false, [new(29661, 1)], new(29661, 1770907, 33913, 20, 0));
+        var stage = line.Stages[0] with { Components = [new(29645, 20, [], true, recipe)] };
+        var balances = new Dictionary<uint, int> { [1] = 90000, [33913] = 125 };
+        var reading = new RelicReading(new HashSet<uint>(stage.StoryGates), new Dictionary<uint, uint>(),
+            new Dictionary<uint, int> { [29661] = 5 }, [], true, balances);
+        RelicStatus Preview() => RelicProgress.Reconcile(line with { Stages = [stage] }, 29679, reading);
+
+        var status = Preview();
+        Assert.Equal(90000, status.Balance);
+        Assert.Equal(80000, status.BaseOffer!.Cost);
+        Assert.Equal(300, status.Next!.MaterialScrips);
+        Assert.Equal(new RelicReason.Scrips(33913, 175), Assert.Single(status.Steps(8, null).OfType<RelicReason.Scrips>()));
+
+        balances.Remove(33913);
+        Assert.Contains(new RelicReason.CurrencyUnknown(33913), Preview().Missing);
     }
 
     [Fact]

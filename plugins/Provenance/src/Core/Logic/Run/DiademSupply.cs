@@ -51,6 +51,7 @@ internal interface IDiademTrip
 /// <summary>The owning activity ticks the order, including while winding down after Stop, and forwards a forced stop.</summary>
 internal sealed class DiademOrder
 {
+    internal static readonly TimeSpan InactivityLimit = TimeSpan.FromSeconds(30);
     private readonly DiademRequest request;
     private readonly IDiademTrip? trip;
     private readonly Func<bool>? owned, bagsReady;
@@ -90,13 +91,15 @@ internal sealed class DiademOrder
     public void OwnerWaiting(DateTime now)
     {
         lastTick = now;
-        if (request.MainHand != 0 && Result == DiademResult.Working && start == null) trip?.OwnerWaiting(now);
+        if (request.MainHand == 0 || Result != DiademResult.Working || start != null || trip == null) return;
+        trip.OwnerWaiting(now);
+        Check(trip);
     }
 
     public void Observe(DateTime now)
     {
         if (Result != DiademResult.Working || owned == null) return;
-        if (!owned() || now - lastTick >= TimeSpan.FromSeconds(30))
+        if (!owned() || now - lastTick >= InactivityLimit)
         {
             Stop(now: true);
             if (Status == L("Expedition stopped.")) Status = L("The expedition is no longer running.");

@@ -102,9 +102,16 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     bool IDiademTrip.NeedsReview => needsReview;
     bool IDiademTrip.SafetyStop => safetyStop;
     int IDiademTrip.Received => approved?.Received ?? GameState.BagCount(selectedItem, false) - rawAtStart;
-    void IDiademTrip.OwnerWaiting(DateTime now) => tool?.Pause(now);
     void IDiademTrip.Stop(bool now) => Stop(now: now);
     void IDiademTrip.Stop(bool now, bool problem) => Stop(problem: problem, now: now);
+
+    void IDiademTrip.OwnerWaiting(DateTime now)
+    {
+        // The owner withholds the entire trip tick during a scene. Only observe the tool wait.
+        if (DiademWindows.Ready && GameState.CurrentJob != 0 && Scene.Busy && Stock.BagsReady())
+            CheckTool(now, scene: true);
+        else PauseTool(now);
+    }
 
     public string? Start(DiademRequest? request = null)
     {
@@ -196,7 +203,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
             (owner != null || goal == DiademGoal.Skyward && step is not (Step.Choose or Step.Enter)) && !Stock.BagsReady())
         {
             ingredient?.OwnerWaiting(now);
-            tool?.Pause(now);
+            if (!PauseTool(now)) return;
             if (loadingBy == default) loadingBy = now.AddMinutes(2);
             if (now >= loadingBy) Stop(L("The area did not finish loading."), true, true);
             return;
@@ -207,13 +214,14 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         if (minutes > 0 && now - started >= TimeSpan.FromMinutes(minutes)) { Stop(L("The expedition reached your run time limit."), owner != null); return; }
         if ((InOtherDuty && !access.Entering && step != Step.Ingredient) || Services.Objects.LocalPlayer.IsDead)
         { Stop(L("Your character can no longer continue this expedition."), true, true); return; }
+        if (!CheckTool(now)) return;
         if (goal == DiademGoal.Skyward) scoreWeather.Observe(DiademAccess.Inside ? DiademGatherer.CurrentWeather() : 0);
         switch (step)
         {
             case Step.Choose: Choose(); break;
             case Step.ReadScore: ReadScore(now); break;
             case Step.Ingredient: GetIngredient(); break;
-            case Step.Equip: Equip(); break;
+            case Step.Equip: Equip(now); break;
             case Step.Enter:
             case Step.Leave:
                 access.Tick();
@@ -226,7 +234,6 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
                 else Move(Step.Choose, L("Back in the Firmament"));
                 break;
             case Step.Gather:
-                if (tool != null && gatherer.CanChangeTool && !ToolReady()) return;
                 gatherer.Tick();
                 Status = gatherer.Status;
                 if (!gatherer.Finished) break;
@@ -393,18 +400,15 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
 
     private static bool HasBait(DiademTarget target) => target.Bait == 0 || GameState.BagCount(target.Bait) > 0;
 
-    private void Equip()
+    private void Equip(DateTime now)
     {
         if (target == null) { ClassFailure(L("The gathering target is unavailable.")); return; }
-        if (GameState.CurrentJob == target.Job)
+        if (tool != null || GameState.CurrentJob == target.Job)
         {
-            if (!ToolReady()) return;
             if (DiademAccess.Inside) Gather();
             else { Move(Step.Enter, L("Going to Aurvael")); access.StartEntry(); }
             return;
         }
-        var now = DateTime.UtcNow;
-        tool?.Pause(now);
         if (now >= equipBy) { ClassFailure(L("Could not change to the gathering job.")); return; }
         if (now < nextEquip || Scene.Busy) return;
         var set = GameState.BestGearset(target.Job);
@@ -420,25 +424,38 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         nextEquip = now.AddSeconds(3);
     }
 
-    private bool ToolReady()
+    private bool PauseTool(DateTime now)
+    {
+        tool?.Pause(now);
+        if (tool?.Failure is not { } why) return true;
+        Stop(why, problem: true, now: true);
+        return false;
+    }
+
+    private bool CheckTool(DateTime now, bool scene = false)
     {
         if (tool == null) return true;
-        // A class change during gathering must leave the worker and its starting count intact.
-        void RestoreJob()
-        {
-            if (target == null) return;
-            var set = GameState.BestGearset(target.Job);
-            if (set >= 0) GameState.EquipGearset(set);
-        }
+        // A required-tool trip must stay on the chosen class through registration and the return trip too.
         var correctJob = GameState.CurrentJob == target?.Job;
-        var c = Services.Condition;
-        var mounting = c[ConditionFlag.Mounting] || c[ConditionFlag.Mounting71] || c[ConditionFlag.MountOrOrnamentTransition];
-        if (tool.Ready(DateTime.UtcNow, correctJob && GameState.Wearing(tool.Item),
-            !mounting && !Scene.Busy && !GameState.Occupied && !Gearsets.WindowOpen(),
-            GameState.Equip, correctJob ? null : RestoreJob)) return true;
+        if (correctJob && step is not (Step.Equip or Step.Gather)) return true;
+        if (correctJob && !scene && step == Step.Gather && !gatherer.CanChangeTool) return PauseTool(now);
+        var wearing = correctJob && GameState.Wearing(tool.Item);
+        var block = !correctJob ? DiademToolBlock.ClassChanged
+            : wearing ? DiademToolBlock.None
+            : scene || Scene.Busy ? DiademToolBlock.Scene : EquipBlock();
+        if (tool.Ready(now, wearing, block, GameState.Equip)) return true;
         if (tool.Failure is { } why) Stop(why, problem: true, now: true);
-        else Status = L("Equipping the previous tool…");
+        else Status = tool.Status;
         return false;
+    }
+
+    private static DiademToolBlock EquipBlock()
+    {
+        var c = Services.Condition;
+        if (c[ConditionFlag.Mounted] || c[ConditionFlag.InFlight] || c[ConditionFlag.Mounting]
+            || c[ConditionFlag.Mounting71] || c[ConditionFlag.MountOrOrnamentTransition]) return DiademToolBlock.Mounted;
+        if (Gearsets.WindowOpen()) return DiademToolBlock.GearsetWindow;
+        return GameState.Occupied ? DiademToolBlock.Occupied : DiademToolBlock.None;
     }
 
     private void Gather()

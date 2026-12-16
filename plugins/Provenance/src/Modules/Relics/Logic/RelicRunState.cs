@@ -11,6 +11,7 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Modules.Relics.Logic;
 
 internal enum RelicVendorAction { Check, Decline, Cancelled }
+internal enum RelicExit { Wait, CloseShop, Talk, CloseMenu, RefuseMenu, Check, EquipSet, Stop }
 
 /// <summary>Owned by exactly one character. No pointers, rendered dialogue or player names survive a frame.</summary>
 public sealed class RelicRunState
@@ -41,6 +42,18 @@ public sealed class RelicRunState
         : Pending is { Decision: RelicDecision.BuyBase, Button: "confirm" } tool ? tool : null;
     internal (bool CloseMenu, bool AwaitReceipt) CounterExit(RelicPhase exit) =>
         exit is RelicPhase.LeaveBaseShop or RelicPhase.LeaveSwap ? (true, ConfirmedOrder != null) : (false, false);
+
+    internal RelicExit LeaveCounter(RelicPhase phase, bool shop, bool talk, bool menu, bool occupied)
+    {
+        if (shop) return phase == RelicPhase.CloseShop ? RelicExit.Wait : RelicExit.CloseShop;
+        if (talk) return RelicExit.Talk;
+        var exit = CounterExit(phase);
+        if (menu) return exit.CloseMenu ? RelicExit.CloseMenu : RelicExit.RefuseMenu;
+        if (occupied) return RelicExit.Wait;
+        if (phase != RelicPhase.CloseShop && Delivered) return RelicExit.EquipSet;
+        return exit.AwaitReceipt ? RelicExit.Stop : RelicExit.Check;
+    }
+
     internal static string PendingPurchase => L("A purchase is still pending. Check it before you forget this run.");
     internal string? ForgetBlocker => Pending?.Decision == RelicDecision.BuyBase || PendingVendor != null ? PendingPurchase : null;
     public bool Delivered { get; set; }

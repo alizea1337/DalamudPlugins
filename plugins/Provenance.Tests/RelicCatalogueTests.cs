@@ -244,6 +244,50 @@ public class RelicCatalogueTests
     }
 
     [Fact]
+    public void SplendorousPickaxesKeepTheDirectGatherAlongsideTheMinersCollectable()
+    {
+        // MIN, QuestClassJobReward subrow 8 in tool-upgrades.csv and tab 8 in tool-materials.csv.
+        var rewards = new Dictionary<uint, RelicRewardRow>
+        {
+            [25] = new(17, new(38723, 17, 570), new(38734, 17, 590), [new(38801, 180), new(38791, 180)]),
+            [26] = new(17, new(38734, 17, 590), new(38745, 17, 620), [new(38805, 210), new(38797, 210)]),
+            [29] = new(17, new(38745, 17, 620), new(39740, 17, 625), [new(39817, 210), new(39806, 210)]),
+            [30] = new(17, new(39740, 17, 625), new(39751, 17, 630), [new(39821, 210), new(39812, 210)]),
+            [32] = new(17, new(39751, 17, 630), new(41188, 17, 635), [new(41294, 220), new(41287, 220)]),
+            [33] = new(17, new(41188, 17, 635), new(41199, 17, 640), [new(41296, 220), new(41291, 220)]),
+        };
+        (uint Part, RelicCollectable Source)[] sources =
+        [
+            (38801, new(38790, new(570, 1000, 0, 1, 3, 0), 0, Tab: 8, Shop: 3866631)),
+            (38805, new(38796, new(570, 1000, 0, 1, 3, 0), 0, Tab: 8, Shop: 3866631)),
+            (39817, new(39805, new(570, 1000, 0, 1, 3, 0), 70303, Tab: 8, Shop: 3866631)),
+            (39821, new(39811, new(580, 1000, 0, 1, 3, 0), 70303, Tab: 8, Shop: 3866631)),
+            (41294, new(41286, new(570, 1000, 0, 1, 2, 0), 70338, Tab: 8, Shop: 3866631)),
+            (41296, new(41290, new(580, 1000, 0, 1, 2, 0), 70338, Tab: 8, Shop: 3866631)),
+        ];
+        var rows = new RelicStageRows(RelicTrack.Splendorous, new Dictionary<uint, RelicPurchase>(),
+            new Dictionary<uint, RelicRecipeRow>(), sources.ToLookup(s => s.Part, s => s.Source), new Dictionary<uint, RelicBarter>());
+        var story = RelicRows.Story(RelicTrack.Splendorous, SplendorousQuests().GetValueOrDefault);
+        var plans = new List<RelicPlan>();
+        RelicStage? stage = null;
+        foreach (var id in RelicTrack.Splendorous.Upgrades)
+        {
+            var quest = story.Upgrades[id];
+            stage = rows.Upgrade(quest, story.Gates[id], rewards[quest.Reward], stage);
+            var stock = new RelicStock(true, [new(2500, 1, RelicPlace.Equipped, 0, 0, Job: 16),
+                new(stage.Previous, 1, RelicPlace.Chest, 1, 0, Job: 16)], new ItemReservations([]));
+            var plan = RelicPlan.From(16, stage, stock, produce: true);
+            Assert.True(plan.Ready, plan.Problem);
+            Assert.Empty(stage.Components[1].Sources);
+            plans.Add(plan);
+        }
+        Assert.Equal(new[] { (38790u, 60), (38796u, 70), (39805u, 70), (39811u, 70), (41286u, 110), (41290u, 110) },
+            plans.Select(p => Assert.Single(p.Production, item => item.Collectability == 1000)).Select(i => (i.ItemId, i.Count)));
+        Assert.Equal(new[] { (38791u, 180), (38797u, 210), (39806u, 210), (39812u, 210), (41287u, 220), (41291u, 220) },
+            plans.Select(p => Assert.Single(p.Production, item => item.Collectability == 0)).Select(i => (i.ItemId, i.Count)));
+    }
+
+    [Fact]
     public void SkysteelCountsOnlyPopulatedCostsAndRejectsAnAmountWithoutAnItem()
     {
         var rows = StageRows();
@@ -431,6 +475,30 @@ public class RelicCatalogueTests
         var state = new RelicRunState { Series = series,
             PendingVendor = new(500, 2, 45, 7, 123, 42, 110) { ConfirmationAttempted = true } };
         Assert.Equal((false, false), state.CounterExit(RelicPhase.CloseShop));
+    }
+
+    [Fact]
+    public void TheShopTalkAndMenusLeaveInOrderBeforeStoppingForAConfirmedPurchase()
+    {
+        var state = new RelicRunState { Pending = new() { Decision = RelicDecision.BuyBase, Button = "confirm" } };
+        const RelicPhase phase = RelicPhase.LeaveBaseShop;
+        Assert.Equal(RelicExit.CloseShop, state.LeaveCounter(phase, shop: true, talk: true, menu: true, occupied: true));
+        Assert.Equal(RelicExit.Talk, state.LeaveCounter(phase, shop: false, talk: true, menu: true, occupied: true));
+        Assert.Equal(RelicExit.CloseMenu, state.LeaveCounter(phase, shop: false, talk: false, menu: true, occupied: true));
+        Assert.Equal(RelicExit.Wait, state.LeaveCounter(phase, shop: false, talk: false, menu: false, occupied: true));
+        Assert.Equal(RelicExit.Stop, state.LeaveCounter(phase, shop: false, talk: false, menu: false, occupied: false));
+    }
+
+    [Fact]
+    public void ADeliveredToolNeverStartsAGearsetChangeOnLeavingCollectables()
+    {
+        var state = new RelicRunState { Delivered = true };
+        const RelicPhase phase = RelicPhase.CloseShop;
+        Assert.Equal(RelicExit.Wait, state.LeaveCounter(phase, shop: true, talk: true, menu: true, occupied: false));
+        Assert.Equal(RelicExit.Talk, state.LeaveCounter(phase, shop: false, talk: true, menu: true, occupied: false));
+        Assert.Equal(RelicExit.RefuseMenu, state.LeaveCounter(phase, shop: false, talk: false, menu: true, occupied: false));
+        Assert.Equal(RelicExit.Check, state.LeaveCounter(phase, shop: false, talk: false, menu: false, occupied: false));
+        Assert.Equal(RelicExit.EquipSet, state.LeaveCounter(RelicPhase.LeaveSwap, shop: false, talk: false, menu: false, occupied: false));
     }
 
     [Fact]

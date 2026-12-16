@@ -65,7 +65,7 @@ internal static unsafe class RelicReader
             && ReadStock(inventory, sets, slots, held, collectables, produce || run?.Materials.Count > 0);
         stock = new(loaded, slots, reservations) { Gearsets = gearsets, GearsetUpdatesAvailable = RelicWindows.CanUpdateGearsets };
         if (loaded && Stock.CurrencyReady())
-            foreach (var currency in catalogue.Lines.Values.Select(l => l.Base.Currency).Distinct())
+            foreach (var currency in catalogue.Currencies)
                 balances[currency] = currency == 1 ? GameState.BagCount(1) : GameState.CurrencyCount(currency);
 
         // A stored base rules out the coffer and purchases but cannot be used for a hand-in or a receipt.

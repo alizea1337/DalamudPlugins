@@ -9,7 +9,7 @@ public class DiademSupplyTests
     private sealed class Trip : IDiademTrip
     {
         public bool Active { get; set; } = true;
-        public string Status => "trip";
+        public string Status { get; set; } = "trip";
         public string? Failure { get; set; }
         public int Received { get; set; }
         public DateTime? PausedAt { get; private set; }
@@ -40,6 +40,23 @@ public class DiademSupplyTests
         new DiademOrder(new(42, 1), ordinary).OwnerWaiting(DateTime.UnixEpoch);
         Assert.Null(ordinary.PausedAt);
         Assert.True(ordinary.Active);
+    }
+
+    [Fact]
+    public void TheOwnerSeesTheToolWaitAndItsFailureEvenWhileAScenePreventsTripTicks()
+    {
+        var trip = new Trip();
+        var order = new DiademOrder(new(31769, 30, MainHand: 30302), trip);
+        trip.Status = "A scene is in progress.";
+        order.OwnerWaiting(DateTime.UnixEpoch);
+        Assert.Equal(trip.Status, order.Status);
+        Assert.True(trip.Active);
+
+        trip.Active = false;
+        trip.Failure = "The scene blocked the tool change.";
+        order.OwnerWaiting(DateTime.UnixEpoch.AddMinutes(2));
+        Assert.Equal(DiademResult.Unavailable, order.Result);
+        Assert.Equal(trip.Failure, order.Status);
     }
 
     [Fact]

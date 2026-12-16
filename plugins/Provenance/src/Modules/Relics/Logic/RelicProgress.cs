@@ -308,7 +308,6 @@ internal static class RelicProgress
         var laterGate = line.Stages.Any(s => s.Number > next.Stage.Number && s.StoryGates.Any(q =>
             !next.Stage.StoryGates.Contains(q) && (reading.Completed.Contains(q) || reading.Accepted.ContainsKey(q))));
 
-        // The extra base and this class's select materials draw on the same scrip balance.
         var baseCost = 0;
         var storedBase = next.MissingTool && next.Stage.Previous == line.Base.Item && reading.StoredBases?.Contains(line.Base.Item) == true;
         if (next.MissingTool && (next.Stage.Previous != line.Base.Item || storedBase))
@@ -338,7 +337,8 @@ internal static class RelicProgress
         foreach (var need in next.Components)
             if (need.ToHandIn > 0) missing.Add(new RelicReason.Component(need));
 
-        var cost = line.Base.Gil ? 0 : baseCost + next.MaterialScrips;
+        var baseScrips = line.Base.Gil ? 0 : baseCost;
+        var cost = baseScrips + next.MaterialScrips;
         RelicReason.Bait? gilBait = null;
         if (line.Bait is { } bait)
         {
@@ -352,11 +352,12 @@ internal static class RelicProgress
             }
         }
 
-        var currency = line.Base.Currency;
         if (cost > 0)
         {
+            // Skysteel material offers all use crafting scrips. Only Splendorous shares the base currency.
+            var currency = next.Materials.Count > 0 ? next.Materials[0].Offer.Currency : line.Base.Currency;
             if (!reading.Currencies.TryGetValue(currency, out var balance)) missing.Add(new RelicReason.CurrencyUnknown(currency));
-            else if (balance < cost) missing.Add(new RelicReason.Scrips(currency, cost - balance, baseCost));
+            else if (balance < cost) missing.Add(new RelicReason.Scrips(currency, cost - balance, baseScrips));
         }
         if (storedBase || missingAfterUnlock || laterGate && missing.Count > 0) missing.Add(new RelicReason.CheckStorage(storedBase));
         foreach (var (quest, owner) in reading.Accepted)
@@ -367,7 +368,7 @@ internal static class RelicProgress
             GilBait = gilBait,
             BaseOffer = baseCost > 0 ? line.Base : null,
             CheckStorage = baseCost > 0 && reading.StorageUnknown,
-            Balance = reading.Currencies.TryGetValue(currency, out var amount) ? amount : null,
+            Balance = reading.Currencies.TryGetValue(line.Base.Currency, out var amount) ? amount : null,
         };
     }
 

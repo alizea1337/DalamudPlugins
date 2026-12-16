@@ -14,6 +14,7 @@ internal sealed class RelicSupply(IDiademSupply supply, IActivity owner, DiademR
     private bool expired;
     internal uint Item => request.ItemId;
     internal DiademOrder Order { get; } = supply.GatherFor(owner, request);
+    internal string Status => expired ? L("The Diadem trip took too long.") : Order.Status;
 
     internal static string? Preflight(IDiademSupply supply, DiademRequest request, string item) =>
         supply.Refusal(request) is { } why ? L($"Bring {request.Count:N0} more × {item} yourself. {why}") : null;
@@ -40,10 +41,6 @@ internal sealed class RelicSupply(IDiademSupply supply, IActivity owner, DiademR
 
     internal void Stop(bool problem) => Order.Stop(now: true, problem: problem);
 
-    internal string? PlayerStep(string item)
-    {
-        if (Order.Result == DiademResult.Done) return null;
-        var why = expired ? L("The Diadem trip took too long.") : Order.Status;
-        return L($"Check how much {item} is in your bags and bring the rest yourself. {why}");
-    }
+    internal string? PlayerStep(string item) => Order.Result == DiademResult.Done ? null
+        : L($"Check how much {item} is in your bags and bring the rest yourself.");
 }

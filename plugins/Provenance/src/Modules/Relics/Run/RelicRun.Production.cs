@@ -89,7 +89,7 @@ internal sealed partial class RelicRun
         if (!run.BeginSupply(request)) { Stop(); return; }
         core.Config.Save();
         supply = new RelicSupply(core.DiademSupply, this, request, Environment.TickCount64);
-        Enter(Phase.Diadem, supply.Order.Status, RelicGuard.ProductionLimit);
+        Enter(Phase.Diadem, supply.Status, RelicGuard.ProductionLimit);
     }
 
     private void TickTrip(long now)
@@ -102,7 +102,7 @@ internal sealed partial class RelicRun
         }
         var loading = QuestSteps.Loading || Services.Objects.LocalPlayer == null || GameState.CurrentJob == 0;
         trip.Tick(now, loading || Scene.Busy);
-        Status = trip.Order.Status;
+        Status = trip.Status;
         if (trip.Order.Result == DiademResult.Working) return;
         supply = null;
         ReleaseMaterials();

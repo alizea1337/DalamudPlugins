@@ -55,6 +55,7 @@ internal sealed partial class RelicCatalogue
     public IReadOnlyDictionary<uint, string> Menus { get; }
     public IReadOnlySet<uint> HighQuality { get; }
     public IReadOnlySet<uint> Inspected { get; }
+    public IReadOnlyList<uint> Currencies { get; }
     public IReadOnlyDictionary<uint, (string Name, string Giver)> Quests { get; }
     public IReadOnlyDictionary<uint, RelicLine> Lines { get; }
 
@@ -158,6 +159,7 @@ internal sealed partial class RelicCatalogue
             ?? new(item, 0, ExchangeIndex.ScripItem(job < 16 ? 2u : 4u), 0, 0);
         Lines = stages.ToDictionary(pair => pair.Key, pair => new RelicLine(pair.Key,
             Price(pair.Value[0].Previous, pair.Key), pair.Value, pair.Key == 18 ? Price(bait, pair.Key) : null));
+        Currencies = Lines.Values.Select(line => line.Base.Currency).Union(prices.Values.Select(offer => offer.Currency)).ToArray();
         reading = L("Couldn’t read the quest names for the tool upgrades.");
         var shopQuests = Lines.Values.Select(line => line.Base.RequiredQuest).Where(id => id != 0);
         var allGates = story.Gates[track.Upgrades[^1]].ToList();

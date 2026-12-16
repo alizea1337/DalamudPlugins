@@ -6,51 +6,71 @@ namespace Provenance.Modules.Diadem.Logic;
 
 public enum DiademGoal { Gather, Shopping, Fortune, Skyward }
 
+internal enum DiademToolBlock { None, GearsetWindow, Occupied, Mounted, Scene, ClassChanged }
+
 /// <summary>Retry only while equipping is possible. Wait for the worn tool to confirm success.</summary>
 internal sealed class DiademTool(uint item)
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10), Retry = TimeSpan.FromSeconds(3);
     public uint Item => item;
+    public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
-    private DateTime? last;
-    private TimeSpan spent, waitingForJob, retryAt, switchAt;
+    private DateTime? last, blockedSince;
+    private string reason = "";
+    private TimeSpan spent, retryAt;
     private int attempts;
-    private bool submitted, onJob;
+    private bool submitted;
 
     public void Pause(DateTime now)
     {
+        // A whole deadline without a sample ending on a blocked frame is not evidence of active time.
+        CountActiveTime(now, Limit);
+        if (now - blockedSince >= TimeSpan.FromMinutes(2))
+            Failure = L($"{reason} Couldn’t equip the previous tool within two minutes.");
+    }
+
+    private void CountActiveTime(DateTime now, TimeSpan maxGap)
+    {
         if (last is not { } start) return;
-        if (onJob) spent += now - start;
-        else waitingForJob += now - start;
+        var elapsed = now - start;
+        if (elapsed > TimeSpan.Zero && elapsed < maxGap) spent += elapsed;
         last = null;
     }
 
-    public bool Ready(DateTime now, bool wearing, bool canEquip, Func<uint, bool> equip, Action? restoreJob = null)
+    public bool Ready(DateTime now, bool wearing, DiademToolBlock block, Func<uint, bool> equip)
     {
-        if (restoreJob == null && wearing)
+        if (block == DiademToolBlock.ClassChanged)
         {
-            last = null;
-            spent = waitingForJob = retryAt = switchAt = default;
+            Failure = L("You changed class during the Diadem trip. Switch back to the gathering class before continuing.");
+            return false;
+        }
+        if (wearing)
+        {
+            last = blockedSince = null;
+            spent = retryAt = default;
             attempts = 0;
             submitted = false;
             Failure = null;
             return true;
         }
-        // Charge the interval since the last frame to the wait that was active then.
-        Pause(now);
-        if (!canEquip) return false;
-        last = now;
-        onJob = restoreJob == null;
-        if (restoreJob != null)
+        if (block != DiademToolBlock.None)
         {
-            if (waitingForJob >= Limit) Failure = L("Could not change to the gathering job.");
-            else if (waitingForJob >= switchAt)
+            blockedSince ??= now;
+            reason = block switch
             {
-                switchAt = waitingForJob + Retry;
-                restoreJob();
-            }
+                DiademToolBlock.GearsetWindow => L("Check for an open gear or gearset window."),
+                DiademToolBlock.Mounted => L("You’re mounted."),
+                DiademToolBlock.Scene => L("A scene is in progress."),
+                _ => L("You’re busy."),
+            };
+            Status = L($"{reason} Waiting to equip the previous tool…");
+            Pause(now);
             return false;
         }
+        blockedSince = null;
+        CountActiveTime(now, DiademOrder.InactivityLimit);
+        last = now;
+        Status = L("Equipping the previous tool…");
         if (spent >= Limit)
             Failure = submitted ? L("The previous tool wasn’t equipped in time. Check your gear before continuing.")
                 : L("Couldn’t equip the required gathering tool. Check your Armoury Chest and bags.");
