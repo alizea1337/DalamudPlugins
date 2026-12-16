@@ -169,10 +169,13 @@ public sealed class StepMemory
     public HashSet<ulong> Tried { get; } = new();
     /// <summary>To-do spots and markers gone to and looked at since the last progress.</summary>
     public HashSet<uint> Looked { get; } = new();
-    /// <summary>Sites skipped in sequence 1 of this quest. Keep them through progress and temporary gaps in the journal.</summary>
+    /// <summary>Skipped sites and spent manual triggers. Keep them through progress and temporary gaps in the journal.</summary>
     internal HashSet<uint> RefusedSites { get; } = [];
     /// <summary>The last site, left for the player to approach when there's nowhere else to go.</summary>
     internal ScriptSpot? ResumeSite { get; set; }
+    /// <summary>The floor at the original trigger row. A pending map leaves it unset for the next decision.</summary>
+    internal float? ResumeFloor;
+    internal int ResumeFloorRetries;
     /// <summary>
     /// Objects (<see cref="StepObject.Key"/>) among <see cref="Tried"/> the game wouldn't let the character talk to or
     /// use from anywhere it got to (stranded on a roof beside an NPC), with why in plain words; cleared by progress.
@@ -263,22 +266,52 @@ public sealed class StepMemory
     private string decoyLines = "";
     private readonly HashSet<ulong> decoys = new();
     private (uint Level, int Count) siteMisses;
+    private int shoreMisses;
 
-    internal void ResetSiteRetries() => siteMisses = default;
+    internal void ResetShoreRetries() => shoreMisses = 0;
+
+    // A busy frame between trips doesn't start a new search.
+    internal void ResetSiteRetries(StepPlan? next = null)
+    {
+        if (next is { Kind: StepKind.Wait } or { ExactSite: true } or { Ashore: true }) return;
+        siteMisses = default;
+        ResetShoreRetries();
+    }
+
+    internal void CloseResumeSite()
+    {
+        if (ResumeSite is not { } site) return;
+        RefusedSites.Add(site.Level);
+        ResumeSite = null;
+        ResumeFloor = null;
+        ResumeFloorRetries = 0;
+    }
+
+    internal void FinishLook(StepPlan plan, bool seen, bool spawnWaited)
+    {
+        if (plan.ExactSite && plan.Level == ResumeSite?.Level)
+        {
+            // A non-fighter can arrive under attack before the combat job gets its spawn wait.
+            if (!spawnWaited) return;
+            CloseResumeSite();
+        }
+        if (seen && plan.Level != 0) Looked.Add(plan.Level);
+    }
 
     // The character may move between travel's arrival and the quest snapshot. Only the third miss
     // allows travel's extra half yalm, and only on the same floor.
     internal SiteArrival CheckSite(StepPlan site, StepSnapshot s, float? floorY = null)
     {
+        if (!site.Ashore && siteMisses.Level != site.Level) siteMisses = (site.Level, 0);
+        ref var misses = ref (site.Ashore ? ref shoreMisses : ref siteMisses.Count);
         var here = !site.Ashore && s.Territory == site.Territory && !(s.Swimming && site.OnFoot);
         if (site.ReachedShore(s) || here && site.AtSite(s.Player, floorY))
         {
-            ResetSiteRetries();
+            misses = 0;
             return SiteArrival.Arrived;
         }
-        if (siteMisses.Level != site.Level) siteMisses = (site.Level, 0);
-        if (++siteMisses.Count < 3) return SiteArrival.Retry;
-        ResetSiteRetries();
+        if (++misses < 3) return SiteArrival.Retry;
+        misses = 0;
         return here && site.AtSite(s.Player, floorY, travelReach: true) ? SiteArrival.Arrived : SiteArrival.Ask;
     }
 
@@ -616,7 +649,10 @@ public static class StepRules
         // A fight ahead on a class the basic combat has no actions for (a quest already in the journal can have been
         // accepted as any combat class): the player's, before anything calls the enemy.
         if (fights && !s.Fighter) return Ask(NoActions);
-        return Careful(q, s, m, now, Step(q, s, m, now, leaveOutSay, riding, fights, emoteAtPlace), fights);
+        var next = Careful(q, s, m, now, Step(q, s, m, now, leaveOutSay, riding, fights, emoteAtPlace), fights);
+        // A rest can still defer the first look at a trigger that has already set its journal bit.
+        if (m.ResumeSite != null && next.Kind != StepKind.Wait) q.Sahagin?.CloseCompletedTrigger(s, m);
+        return next;
     }
 
     /// <summary>
@@ -1383,6 +1419,11 @@ public static class StepRules
 
     internal static StepPlan NoEnemiesFound()
         => Ask(L("Couldn't find the quest's enemies (none in view that the quest marks, and nowhere left to look); do this step yourself, then resume."));
+
+    // The trigger rows can be present even when the enemy rows are missing.
+    internal static bool StartSpawnWait(QuestScript q, StepSnapshot s, StepPlan plan)
+        => s.Fighter && plan.Enemy == null && plan.Kind is StepKind.Talk or StepKind.UseItem or StepKind.Go
+            && (EnemyRules.Fights(q, s.Sequence) || plan.ExactSite && AwaitSpawn(q, s.Sequence, plan));
 
     // A site can set its journal flag before the enemy appears. Finish the current spawn wait.
     internal static bool AwaitSpawn(QuestScript q, byte sequence, StepPlan? plan)

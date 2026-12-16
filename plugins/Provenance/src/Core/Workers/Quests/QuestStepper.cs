@@ -355,7 +355,7 @@ internal sealed unsafe class QuestStepper
         if (State == StepperState.WaitingForUser)
         {
             if (memory.ResumeSite?.Territory == Services.ClientState.TerritoryType)
-                script?.Sahagin?.RefreshResumeFloor(memory, Navigator.NearestPoint);
+                SahaginSearch.RefreshResumeFloor(memory, core.Maps);
             State = StepperState.Working;
             Problem = null;
             // The player took over for a moment: the counts that asked for it start over, and the enemies given up on
@@ -618,6 +618,8 @@ internal sealed unsafe class QuestStepper
 
     private void Decide(StepSnapshot snap, DateTime now)
     {
+        if (memory.ResumeFloor == null && memory.ResumeSite?.Territory == snap.Territory)
+            SahaginSearch.RefreshResumeFloor(memory, core.Maps, retry: true);
         var next = StepRules.Decide(script!, snap, memory, now, options.LeaveOutSay, options.CombatJob, options.StopAtReport, options.EmoteAtPlace);
         hqProduct = StepRules.WantsHq(script!, snap) ? script!.Product : 0;
         NoteEnemies(snap);
@@ -628,7 +630,7 @@ internal sealed unsafe class QuestStepper
             Note($"seq {snap.Sequence} -> {text}");
         }
         plan = next;
-        if (!next.ExactSite && !next.Ashore) memory.ResetSiteRetries();
+        memory.ResetSiteRetries(next);
         tries = 0;
         faced = false;
         pendingFire = false;
@@ -701,9 +703,9 @@ internal sealed unsafe class QuestStepper
         if (HandsOver(p)) return;
         if (p.Ashore)
             p = p with { Spot = SahaginSearch.ShoreGoal(snap.Player, p.Spot!.Value,
-                (point, across, rise) => core.Maps.Nearest(point, across, rise, walkOnly: true).Value) };
+                (point, across, rise) => core.Maps.Nearest(point, across, rise, walkOnly: true), Note) };
         plan = p;
-        siteFloor = p.ExactSite && p.Level == memory.ResumeSite?.Level ? p.Spot?.Y : null;
+        siteFloor = p.ExactSite && p.Level == memory.ResumeSite?.Level ? memory.ResumeFloor : null;
         approachSequence = snap.Sequence;
         var zone = p.Territory != 0 ? p.Territory : snap.Territory;
         var ridingOwn = StepRules.RidingQuestMount(script!, snap);
@@ -752,7 +754,7 @@ internal sealed unsafe class QuestStepper
             && (snap.AdvancedFrom(approachSequence) || p.ReachedShore(snap)))
         {
             travel.Cancel();
-            if (p.Ashore) memory.ResetSiteRetries();
+            if (p.Ashore) memory.ResetShoreRetries();
             phase = Phase.Decide;
             lastPlan = "";
             return;
@@ -1168,8 +1170,7 @@ internal sealed unsafe class QuestStepper
         if (now < settleUntil) return;
         // What was just done may call the quest's enemies (an object used, a key item, a place walked into): a moment
         // more for them to appear, once.
-        if (!spawnWaited && snap.Fighter && p.Enemy == null && p.Kind is StepKind.Talk or StepKind.UseItem or StepKind.Go
-            && EnemyRules.Fights(script!, snap.Sequence))
+        if (!spawnWaited && StepRules.StartSpawnWait(script!, snap, p))
         {
             spawnWaited = true;
             settleUntil = now + SpawnWait;
@@ -1179,7 +1180,7 @@ internal sealed unsafe class QuestStepper
         {
             // Only a look the quest's script could be asked at counts: one in the middle of a fight saw nothing.
             var seen = snap.ScriptRead && !snap.Remembered;
-            if (p.Level != 0 && seen) memory.Looked.Add(p.Level);
+            memory.FinishLook(p, seen, spawnWaited);
             Note($"looked around {Describe(p)}: {(seen ? "nothing to do there yet" : "in combat, so nothing could be read there")}");
         }
         else if (p.Kind == StepKind.Talk && p.Target is { Kind: StepObjectKind.Object } decoy && sawEvent)
@@ -2054,9 +2055,8 @@ internal sealed unsafe class QuestStepper
     {
         var row = site.Spot!.Value;
         if (siteFloor is { } pinned) return row with { Y = pinned };
-        if (site.Territory != Services.ClientState.TerritoryType || Services.Objects.LocalPlayer is not { } me) return row;
-        var from = me.Position;
-        var y = SahaginSearch.TripFloor(row, ref siteFloor, (p, across, rise) => core.Maps.NearestJoined(p, across, rise, from));
+        if (site.Territory != Services.ClientState.TerritoryType) return row;
+        var y = SahaginSearch.TripFloor(row, ref siteFloor, core.Maps);
         return row with { Y = y };
     }
 

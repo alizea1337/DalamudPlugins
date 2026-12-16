@@ -63,6 +63,10 @@ internal sealed class SahaginSearch
         => s.Markers.Where(k => k.IsArea).Select(StepRules.MarkerKey)
             .Concat(q.TodosAt(1).SelectMany(t => t.Spots).Where(p => p.Area).Select(p => p.Level)).ToHashSet();
 
+    // A site may be on a different island from the player. Its floor must not depend on the trip's start.
+    internal static float TripFloor(Vector3 row, ref float? cached, INavMaps maps)
+        => TripFloor(row, ref cached, (p, across, rise) => maps.Nearest(p, across, rise));
+
     internal static float TripFloor(Vector3 row, ref float? cached, Func<Vector3, float, float, NavAnswer<Vector3?>> nearest)
     {
         if (cached is { } height) return height;
@@ -97,18 +101,42 @@ internal sealed class SahaginSearch
         return floor is { Y: >= DryFloor } p && Math.Abs(p.Y - row.Y) <= reach ? p.Y : null;
     }
 
-    internal static Vector3 ShoreGoal(Vector3 player, Vector3 land, Func<Vector3, float, float, Vector3?> nearestDry)
+    internal static Vector3 ShoreGoal(Vector3 player, Vector3 land,
+        Func<Vector3, float, float, NavAnswer<Vector3?>> nearest, Action<string>? log = null)
     {
-        // Stay near sea level so a cliff above the swimmer doesn't hide the beach.
-        const float rise = 1.5f;
         var across = Math.Min(IslandRadius, Vector3.Distance(player, land));
-        var from = player with { Y = DryFloor + rise };
-        var shore = nearestDry(from, across, rise);
-        // At the water's edge travel may stop immediately. Aim a few yalms farther onto the island.
-        if (shore is { } edge && AtShoreGoal(player, edge) && across > 3f)
-            shore = nearestDry(Vector3.Lerp(from, land with { Y = from.Y }, 3f / across), across, rise);
-        return shore is { Y: >= DryFloor } at && !AtShoreGoal(player, at)
-            && StepPlan.InHorizontalRange(player, at, across) && StepPlan.InHorizontalRange(land, at, IslandRadius) ? at : land;
+        if (Search(across, out var wide) is { } shore) return shore;
+        // A missing distant tile can hold up the whole box even when the beach is already mapped.
+        var nearby = Math.Min(12f, across / 2);
+        if (Search(nearby, out var local) is { } close) return close;
+        log?.Invoke($"shore fallback to trigger (box {across:0.0} {wide}, box {nearby:0.0} {local})");
+        return land;
+
+        Vector3? Search(float halfXz, out string reason)
+        {
+            reason = "no floor";
+            // Look for a beach before widening upwards to a higher bank. A cliff can hide the beach.
+            foreach (var rise in new[] { 1.5f, 3f })
+            {
+                var from = player with { Y = DryFloor + rise };
+                var answer = nearest(from, halfXz, rise);
+                // At the water's edge travel may stop immediately. Aim a few yalms farther inland.
+                if (answer is { IsReady: true, Value: { Y: >= DryFloor } edge } && AtShoreGoal(player, edge) && across > 3f)
+                    answer = nearest(Vector3.Lerp(from, land with { Y = from.Y }, 3f / across), halfXz, rise);
+                if (!answer.IsReady)
+                {
+                    reason = answer.Status == NavStatus.NotReady ? "tiles not ready" : $"map status {(int)answer.Status}";
+                    break;
+                }
+                if (answer.Value is not { } at) continue;
+                if (at.Y < DryFloor) reason = "water floor";
+                else if (AtShoreGoal(player, at)) reason = "already in reach";
+                else if (!StepPlan.InHorizontalRange(player, at, across) || !StepPlan.InHorizontalRange(land, at, IslandRadius))
+                    reason = "outside island search";
+                else return at;
+            }
+            return null;
+        }
     }
 
     private static bool AtShoreGoal(Vector3 player, Vector3 point)
@@ -136,26 +164,35 @@ internal sealed class SahaginSearch
             || s.Territory != WesternLaNoscea || SiteFor(failed) is not { } blocked
             || memory.RefusedSites.Contains(blocked.Spot.Level))
             return false;
-        memory.ResumeSite = floorY is { } y ? OnFloor(blocked.Spot, y) : blocked.Spot;
+        memory.ResumeSite = blocked.Spot;
+        memory.ResumeFloor = floorY;
         if (ChooseSiteAndRecordSkip(q, s, memory) == null) return false;
         memory.Looked.Add(blocked.Spot.Level);
         if (failed.Target is { } npc) memory.Tried.Add(npc.Key);
         return true;
     }
 
-    private static ScriptSpot OnFloor(ScriptSpot spot, float y) => spot with { Position = spot.Position with { Y = y } };
-
-    // A miss belonged to the failed trip. After a manual walk the floor may be visible from here.
-    internal void RefreshResumeFloor(StepMemory memory, Func<Vector3, float, float, Vector3?> nearest)
+    // The tiles may have finished building during the manual walk.
+    internal static void RefreshResumeFloor(StepMemory memory, INavMaps maps, bool retry = false)
     {
-        if (memory.ResumeSite is { Object: EventRange } last
-            && sites.Find(site => site.Spot.Level == last.Level) is { } trigger
-            && FloorHeight(trigger.Spot.Position, nearest) is { } height)
-            memory.ResumeSite = OnFloor(trigger.Spot, height);
+        if (memory.ResumeSite is not { Object: EventRange } trigger) return;
+        if (!retry)
+        {
+            memory.ResumeFloor = null;
+            memory.ResumeFloorRetries = 3;
+        }
+        TripFloor(trigger.Position, ref memory.ResumeFloor, maps);
     }
 
     internal bool SummonsEnemy(StepPlan? plan)
         => SiteFor(plan) is { } site && (site.Npc == 0 || plan?.Kind == StepKind.Talk);
+
+    internal void CloseCompletedTrigger(StepSnapshot s, StepMemory memory)
+    {
+        if (s.Sequence == 1 && memory.ResumeSite is { Object: EventRange } resume
+            && sites.Any(site => site.Spot.Level == resume.Level && s.SlotComplete(site.Slot)))
+            memory.CloseResumeSite();
+    }
 
     internal StepPlan Next(QuestScript q, StepSnapshot s, StepMemory memory)
     {
@@ -183,7 +220,15 @@ internal sealed class SahaginSearch
         // Walking in can set the bit and reopen other sites before the enemy appears. Wait here first.
         if (memory.ResumeSite is { Object: EventRange } spot && !s.Flying && !memory.Looked.Contains(spot.Level))
         {
+            if (memory.ResumeFloor is { } y) spot = spot with { Position = spot.Position with { Y = y } };
             var trigger = Visit(spot, island: true);
+            // Give pending tiles three decisions before using the row height, even if the bit is already set.
+            if (memory.ResumeFloor == null && memory.ResumeFloorRetries > 0
+                && StepPlan.InHorizontalRange(s.Player, spot.Position, trigger.Within))
+            {
+                --memory.ResumeFloorRetries;
+                return new(StepKind.Wait, "busy");
+            }
             if (trigger.AtSite(s.Player)) return trigger;
         }
 
@@ -220,11 +265,7 @@ internal sealed class SahaginSearch
         }
 
         // An alternative can first appear when the player resumes. Only now is the previous site skipped.
-        if (memory.ResumeSite is { } skipped)
-        {
-            memory.RefusedSites.Add(skipped.Level);
-            memory.ResumeSite = null;
-        }
+        memory.CloseResumeSite();
         return next;
     }
 

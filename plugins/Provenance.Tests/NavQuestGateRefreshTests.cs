@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
+using Provenance.Core.Logic.Quests;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -205,6 +206,19 @@ public class NavQuestGateRefreshTests
         }, from);
         Assert.True(maps.WaitSettled(TimeSpan.FromSeconds(10)));
         return maps;
+    }
+
+    [Fact]
+    public void ASahaginSiteUsesItsOwnFloorEvenWhenItIsNotJoinedToTheStart()
+    {
+        var start = new Vector3(4, 0, 4);
+        using var maps = GroundWithRoof(30, start);
+        var row = new Vector3(32, 25, 32);
+        Assert.Equal(new NavAnswer<Vector3?>(NavStatus.Ready, null), maps.NearestJoined(row, 1, 6, start));
+
+        float? cached = null;
+        var height = SahaginSearch.TripFloor(row, ref cached, maps);
+        Assert.InRange(height, 29.7f, 30.5f);
     }
 
     [Fact]

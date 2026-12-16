@@ -1012,6 +1012,8 @@ public class NavMoveTripPlannerTests
     [InlineData(PathEnd.StartOffMesh)]
     public void AFlightRefusalAloneCannotRuleOutAWalkFromThePlayer(PathEnd start)
     {
+        // AfterLanding already marks this failure as flight-only. Setting the flag from the ground
+        // answer in fix 2 preserves that behaviour for both an unfinished map and a blocked start.
         var goal = new Vector3(100, 0, 0);
         var maps = new FakeMaps
         {

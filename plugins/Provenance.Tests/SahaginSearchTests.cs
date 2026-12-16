@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Quests;
@@ -10,6 +11,7 @@ using Xunit;
 
 namespace Provenance.Tests;
 
+[Collection("Map building")]
 public class SahaginSearchTests
 {
     private const uint Keys = 65536 + 1383, Moon = 65536 + 1398, Zone = 138;
@@ -293,6 +295,12 @@ public class SahaginSearchTests
             .Where(p => Math.Abs(point.Y - p.Y) <= rise && StepPlan.InHorizontalRange(p, point, across))
             .OrderBy(p => Vector3.DistanceSquared(p, point)).Select(p => (Vector3?)p).FirstOrDefault();
 
+    private static Func<Vector3, float, float, NavAnswer<Vector3?>> ShoreFloors(params Vector3[] points)
+    {
+        var floors = Floors(points);
+        return (point, across, rise) => new(NavStatus.Ready, floors(point, across, rise));
+    }
+
     [Fact]
     public void TheFloorNearestTheRowWinsOverAHigherWalkableFloor()
     {
@@ -400,12 +408,51 @@ public class SahaginSearchTests
         var edge = land - 4 * Vector3.UnitX;
         var water = edge with { Y = -42.2f };
         var swimmer = water - 10 * Vector3.UnitX;
-        var floors = Floors(water, edge, land);
+        var floors = ShoreFloors(water, edge, land);
         Assert.Equal(edge, SahaginSearch.ShoreGoal(swimmer, land, floors));
         Assert.Equal(land, SahaginSearch.ShoreGoal(water, land, floors));
-        Assert.Equal(land, SahaginSearch.ShoreGoal(swimmer, land, (_, _, _) => null));
+        Assert.Equal(land, SahaginSearch.ShoreGoal(swimmer, land, ShoreFloors()));
         var inland = edge + 3 * Vector3.UnitX;
-        Assert.Equal(inland, SahaginSearch.ShoreGoal(water, land, Floors(water, edge, inland, land)));
+        Assert.Equal(inland, SahaginSearch.ShoreGoal(water, land, ShoreFloors(water, edge, inland, land)));
+    }
+
+    [Fact]
+    public void TheShoreSearchCanSeeDryGroundAboveTheBeachBand()
+    {
+        var swimmer = new Vector3(0, -42.2f, 0);
+        var bank = new Vector3(5, -37.5f, 0);
+        var land = new Vector3(24, -40, 0);
+        Assert.Equal(bank, SahaginSearch.ShoreGoal(swimmer, land, ShoreFloors(swimmer, bank)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALocalShoreCanBeReadyWhenTheWideBoxIsPendingOrOnlyFindsWater(bool pending)
+    {
+        var swimmer = new Vector3(0, -42.2f, 0);
+        var edge = new Vector3(4, -41, 0);
+        var land = new Vector3(32, -40, 0);
+        var log = new List<string>();
+        var shore = SahaginSearch.ShoreGoal(swimmer, land, (_, across, _) => across <= 12
+            ? new(NavStatus.Ready, edge)
+            : pending ? new(NavStatus.NotReady, null) : new(NavStatus.Ready, swimmer), log.Add);
+        Assert.Equal(edge, shore);
+        Assert.Empty(log);
+    }
+
+    [Fact]
+    public void TheShoreFallbackExplainsWhyNeitherBoxFoundLand()
+    {
+        var swimmer = new Vector3(0, -42.2f, 0);
+        var land = new Vector3(32, -40, 0);
+        var log = new List<string>();
+        var shore = SahaginSearch.ShoreGoal(swimmer, land, (_, across, _) => across <= 12
+            ? new(NavStatus.Ready, swimmer) : new(NavStatus.NotReady, null), log.Add);
+        Assert.Equal(land, shore);
+        var reason = Assert.Single(log);
+        Assert.Contains("not ready", reason);
+        Assert.Contains("water", reason);
     }
 
     [Fact]
@@ -418,7 +465,7 @@ public class SahaginSearchTests
             Territory = Zone, Player = Ranges[0].Position - Vector3.UnitX - Vector3.UnitY,
         };
         var shore = StepRules.Decide(q, swimming, new StepMemory(), DateTime.UnixEpoch);
-        var goal = SahaginSearch.ShoreGoal(swimming.Player, shore.Spot!.Value, Floors(Ranges[0].Position, Ranges[1].Position));
+        var goal = SahaginSearch.ShoreGoal(swimming.Player, shore.Spot!.Value, ShoreFloors(Ranges[0].Position, Ranges[1].Position));
         Assert.False(StepPlan.WithinTravelRange(swimming.Player, goal, shore.Within, shore.Kind, exactTarget: true));
     }
 
@@ -444,6 +491,37 @@ public class SahaginSearchTests
         var site = StepRules.Decide(q, Journal(q, swimming.Player), m, DateTime.UnixEpoch);
         Assert.Equal(SiteArrival.Retry, m.CheckSite(site, swimming, swimming.Player.Y));
         Assert.Empty(m.Looked);
+    }
+
+    [Fact]
+    public void AlternatingShoreAndSiteMissesStillStopsOnTheThirdOfEach()
+    {
+        var q = Shadow();
+        var m = new StepMemory();
+        var wet = new StepSnapshot
+        {
+            Quest = Moon, Accepted = true, Sequence = 1, Fighter = true, Swimming = true,
+            Territory = Zone, Player = Ranges[0].Position,
+        };
+        var dry = Journal(q, wet.Player);
+        var site = StepRules.Decide(q, dry, m, DateTime.UnixEpoch);
+        var shore = StepRules.Decide(q, wet, m, DateTime.UnixEpoch);
+        var busy = new StepPlan(StepKind.Wait, "busy");
+        for (var attempt = 1; attempt <= 3; ++attempt)
+        {
+            var expected = attempt == 3 ? SiteArrival.Ask : SiteArrival.Retry;
+            m.ResetSiteRetries(site);
+            Assert.Equal(expected, m.CheckSite(site, wet));
+            m.ResetSiteRetries(busy);
+            m.ResetSiteRetries(shore);
+            Assert.Equal(expected, m.CheckSite(shore, wet));
+        }
+
+        Assert.Equal(SiteArrival.Retry, m.CheckSite(site, wet));
+        Assert.Equal(SiteArrival.Arrived, m.CheckSite(shore, dry));
+        Assert.Equal(SiteArrival.Retry, m.CheckSite(site, wet));
+        Assert.Equal(SiteArrival.Arrived, m.CheckSite(shore, dry));
+        Assert.Equal(SiteArrival.Ask, m.CheckSite(site, wet));
     }
 
     [Fact]
@@ -579,9 +657,10 @@ public class SahaginSearchTests
     }
 
     [Theory]
-    [InlineData(0f)]
-    [InlineData(4.5f)]
-    public void WalkingToTheLastRefusedTriggerResumesTheSearchThereOnce(float floorOffset)
+    [InlineData(0f, true)]
+    [InlineData(4.5f, true)]
+    [InlineData(0f, false)]
+    public void WalkingToTheLastRefusedTriggerResumesTheSearchThereOnce(float floorOffset, bool seen)
     {
         var q = Shadow();
         var m = new StepMemory();
@@ -595,17 +674,67 @@ public class SahaginSearchTests
         Assert.Equal(StepKind.AskUser, StepRules.Decide(q, above, m, DateTime.UnixEpoch).Kind);
 
         var here = Journal(q, floor, 0x7C);
+        m.Observe(here.Signature(), DateTime.UnixEpoch);
         var resumed = StepRules.Decide(q, here, m, DateTime.UnixEpoch);
         Assert.Equal(StepKind.Go, resumed.Kind);
         Assert.Equal(last.Level, resumed.Level);
         Assert.True(resumed.AtSite(here.Player));
         Assert.True(StepRules.AwaitSpawn(q, 1, resumed));
-        m.Looked.Add(resumed.Level);
+        m.FinishLook(resumed, seen, spawnWaited: true);
         Assert.Equal(StepKind.AskUser, StepRules.Decide(q, here, m, DateTime.UnixEpoch).Kind);
+        for (byte change = 1; change <= 3; ++change)
+        {
+            here.Variables[0] = change;
+            var now = DateTime.UnixEpoch.AddSeconds(5 * change);
+            Assert.True(m.Observe(here.Signature(), now));
+            Assert.Equal(StepKind.AskUser, StepRules.Decide(q, here, m, now).Kind);
+        }
+        Assert.Null(m.ResumeSite);
     }
 
     [Fact]
-    public void AManualWalkCanRevealTheFloorMissingDuringTheFailedTrip()
+    public void TheResumedTriggerGetsItsOneSpawnWaitEvenIfTheEnemyRowsAreMissing()
+    {
+        var full = Shadow();
+        var q = new QuestScript { Quest = Moon, Giver = full.Giver, Todos = full.Todos, Sahagin = full.Sahagin };
+        var m = new StepMemory();
+        var here = Journal(q, Ranges[0].Position, 0x7C);
+        var last = StepRules.Decide(q, here, m, DateTime.UnixEpoch);
+        Assert.False(q.Sahagin!.TryAnotherSite(q, last, here, m, new("No way there", MapAnswer: true)));
+        var resumed = StepRules.Decide(q, here, m, DateTime.UnixEpoch);
+        Assert.Equal(last.Level, resumed.Level);
+        var wait = StepRules.StartSpawnWait(q, here, resumed);
+        Assert.True(wait);
+        m.FinishLook(resumed, seen: true, spawnWaited: wait);
+        Assert.Equal(StepKind.AskUser, StepRules.Decide(q, here, m, DateTime.UnixEpoch.AddSeconds(5)).Kind);
+    }
+
+    [Fact]
+    public void ALookOnANonFighterBeforeTheSpawnWaitDoesNotSpendTheManualTrigger()
+    {
+        var q = Shadow();
+        var m = new StepMemory();
+        var here = Journal(q, Ranges[0].Position, 0x7C);
+        var last = StepRules.Decide(q, here, m, DateTime.UnixEpoch);
+        Assert.False(q.Sahagin!.TryAnotherSite(q, last, here, m, new("No way there", MapAnswer: true)));
+        var attacked = new StepSnapshot
+        {
+            Quest = Moon, Accepted = true, Sequence = 1, AcceptJob = 31, Job = 16, InCombat = true,
+            ScriptRead = false, Territory = Zone, Player = here.Player, Variables = here.Variables,
+        };
+        var look = StepRules.Decide(q, attacked, m, DateTime.UnixEpoch);
+        Assert.Equal(last.Level, look.Level);
+        Assert.False(StepRules.StartSpawnWait(q, attacked, look));
+        m.FinishLook(look, seen: false, spawnWaited: false);
+        var resumed = StepRules.Decide(q, here, m, DateTime.UnixEpoch.AddSeconds(5));
+        Assert.Equal(last.Level, resumed.Level);
+        Assert.True(StepRules.AwaitSpawn(q, 1, resumed));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AManualWalkCanRevealTheFloorMissingDuringTheFailedTrip(bool tilesPendingAtResume)
     {
         var q = Shadow();
         var m = new StepMemory();
@@ -614,10 +743,44 @@ public class SahaginSearchTests
         var last = StepRules.Decide(q, away, m, DateTime.UnixEpoch);
         Assert.False(q.Sahagin!.TryAnotherSite(q, last, away, m, new("No way there", MapAnswer: true), row.Y));
         var floor = row + Vector3.UnitY * 4.5f;
-        q.Sahagin.RefreshResumeFloor(m, Floors(floor));
-        var resumed = StepRules.Decide(q, Journal(q, floor, 0x7C), m, DateTime.UnixEpoch);
+        var mesh = NavTestFiles.FloorPcb(row.X - 8, row.Z - 8, row.X + 8, row.Z + 8, floor.Y);
+        using var maps = new NavMaps(new MapEnvironment { Files = _ => mesh }) { Enabled = true };
+        if (tilesPendingAtResume)
+        {
+            Assert.Equal(NavStatus.NotReady, maps.Nearest(row, 1, 6).Status);
+            SahaginSearch.RefreshResumeFloor(m, maps);
+            Assert.Null(m.ResumeFloor);
+            var earlyBit = Journal(q, floor, 0xFC);
+            Assert.Equal(StepKind.Wait, StepRules.Decide(q, earlyBit, m, DateTime.UnixEpoch).Kind);
+        }
+        maps.Enter(new ZoneLayout
+        {
+            Territory = Zone, Pieces = [new(PieceShape.Mesh, "island.pcb", Matrix4x4.Identity, 0, 0, ColliderOrigin.Terrain, 1)],
+        }, floor);
+        Assert.True(maps.WaitSettled(TimeSpan.FromSeconds(10)));
+        SahaginSearch.RefreshResumeFloor(m, maps, retry: tilesPendingAtResume);
+        var resumed = StepRules.Decide(q, Journal(q, floor, tilesPendingAtResume ? (byte)0xFC : (byte)0x7C), m, DateTime.UnixEpoch);
         Assert.Equal(last.Level, resumed.Level);
         Assert.True(resumed.AtSite(floor));
+    }
+
+    [Fact]
+    public void TheManualTriggerDoesNotWaitForeverForMissingTiles()
+    {
+        var q = Shadow();
+        var m = new StepMemory();
+        var here = Journal(q, Ranges[0].Position, 0x7C);
+        var last = StepRules.Decide(q, here, m, DateTime.UnixEpoch);
+        Assert.False(q.Sahagin!.TryAnotherSite(q, last, here, m, new("No way there", MapAnswer: true)));
+        using var maps = new NavMaps(new MapEnvironment { Files = _ => null }) { Enabled = true };
+        SahaginSearch.RefreshResumeFloor(m, maps);
+        for (var i = 0; i < 3; ++i)
+        {
+            Assert.Equal(StepKind.Wait, StepRules.Decide(q, here, m, DateTime.UnixEpoch.AddSeconds(i)).Kind);
+            SahaginSearch.RefreshResumeFloor(m, maps, retry: true);
+        }
+        Assert.Equal(last.Level, StepRules.Decide(q, here, m, DateTime.UnixEpoch.AddSeconds(3)).Level);
+        Assert.Null(m.ResumeFloor);
     }
 
     [Theory]
@@ -637,10 +800,17 @@ public class SahaginSearchTests
         Assert.False(q.Sahagin!.TryAnotherSite(q, last, away, m, new("No way there", MapAnswer: true)));
         var here = Journal(q, spot, 0xF0);
         Assert.True(m.Observe(here.Signature(), DateTime.UnixEpoch.AddSeconds(5)));
+        var resting = new StepSnapshot
+        {
+            Quest = Moon, Accepted = true, Sequence = 1, Fighter = true, Hp = 50,
+            Territory = Zone, Player = spot, Variables = here.Variables,
+        };
+        Assert.Equal(StepKind.Wait, StepRules.Decide(q, resting, m, DateTime.UnixEpoch.AddSeconds(5)).Kind);
         var resumed = StepRules.Decide(q, here, m, DateTime.UnixEpoch.AddSeconds(6));
         Assert.Equal(last.Level, resumed.Level);
         Assert.True(StepRules.AwaitSpawn(q, 1, resumed));
-        m.Looked.Add(resumed.Level);
+        Assert.Null(m.ResumeSite);
+        m.FinishLook(resumed, seen: true, spawnWaited: true);
         var after = StepRules.Decide(q, here, m, DateTime.UnixEpoch.AddSeconds(10));
         if (checkedAnotherSite) Assert.Equal(Ranges[4].Level, after.Level);
         else Assert.Equal(StepKind.AskUser, after.Kind);
