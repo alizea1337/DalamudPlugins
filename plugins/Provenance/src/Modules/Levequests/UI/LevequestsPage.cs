@@ -5,6 +5,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core;
+using Provenance.Core.Workers;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
@@ -182,7 +183,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
     }
 
     /// <summary>What Provenance makes before taking the leve: crafts, catches, purchases and gathering, or why it can't.</summary>
-    private static void DrawProduction(LeveProduction? production)
+    private static void DrawProduction(ProductionPreview? production)
     {
         var s = Ui.S;
         ImGui.Dummy(new Vector2(0, 4 * s));

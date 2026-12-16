@@ -4,6 +4,7 @@ using System.Linq;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Logic.Run;
+using Provenance.Core.Workers;
 using Provenance.Modules.Levequests.Data;
 using Provenance.Modules.Levequests.Game;
 using Provenance.Modules.Levequests.Logic;
@@ -77,7 +78,7 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
     public StartCheck? PickedCheck { get; private set; }
     public uint PickedCheckFor { get; private set; }
     /// <summary>What production would make for the picked leve's shortfall (null: nothing short, or not read yet).</summary>
-    public LeveProduction? PickedProduction { get; private set; }
+    public ProductionPreview? PickedProduction { get; private set; }
     private DateTime nextProduction;
 
     /// <summary>What the page asked the run to do, done on the framework thread at the next frame.</summary>
