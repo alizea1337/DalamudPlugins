@@ -26,7 +26,7 @@ internal sealed record CounterUnlock(uint Counter, IReadOnlyList<QuestGate> Ques
     public int Level => Quests.Count == 0 ? 0 : Quests.Min(q => q.Level);
 }
 
-internal enum UnlockState { Open, ProbablyOpen, Unknown, Accepted, Available, NeedsQuest, NeedsLevel, NeedsBattleTrial }
+public enum UnlockState { Open, ProbablyOpen, Unknown, Accepted, Available, NeedsQuest, NeedsLevel, NeedsBattleTrial }
 
 /// <summary>What the band list and the offer make of a counter: open, probably open, locked, or can't tell.</summary>
 internal enum CounterAccess { Open, ProbablyOpen, Locked, Unknown }

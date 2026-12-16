@@ -1,0 +1,270 @@
+using System;
+using System.Linq;
+using System.Numerics;
+using Provenance.Core;
+using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
+using Provenance.Core.Logic.Quests;
+using Provenance.Core.Workers.Quests;
+using Provenance.Modules.Levequests.Logic;
+using static Provenance.Core.Logic.Text.Loc;
+
+namespace Provenance.Modules.Levequests.Run;
+
+/// <summary>
+/// Opens the next locked leve counter of the page's class (<see cref="LeveUnlocks.Next"/>): travels to the quest's giver,
+/// takes the quest on with the bounded acceptance of the guild unlocks (<see cref="QuestAccept"/>: a few talks, Accept,
+/// the journal checked), then plays the quest with the quest stepper for talking and travelling only
+/// (<see cref="UnlockSteps.Plays"/>). Before any other step (a fight, a battle trial, a scene, an item) it stops and tells
+/// the player what to do; started again, it picks up from the quest's progress in the game, so nothing is saved. A quest
+/// missing before it, or a level, stops with the reason. Cutscenes are the player's (the stepper pauses for them). Every
+/// phase is bounded. Framework thread; run inside <see cref="LeveRun"/>, the module's one activity.
+/// </summary>
+internal sealed unsafe class UnlockRun
+{
+    private enum Phase { Idle, Travel, Accept, Play }
+
+    private static readonly TimeSpan TravelLimit = TimeSpan.FromMinutes(6);
+    /// <summary>The quest's talk-and-travel steps at most, from accepted to done or a step for the player.</summary>
+    private static readonly TimeSpan PlayLimit = TimeSpan.FromMinutes(20);
+    private const int MaxGiverTrips = 2;
+
+    private static readonly string[] InTheWayOfAccept =
+        { "Request", "TelepotTown", "Shop", "ShopExchangeItem", "ShopExchangeCurrency", "InclusionShop", "RecipeNote", "Trade" };
+
+    private readonly CoreContext core;
+    private readonly QuestStepper stepper;
+    private readonly QuestTravel travel = new();
+    private QuestAccept? accept;
+    private Phase phase;
+    private uint quest;
+    private DateTime deadline, waitUntil, settleUntil;
+    private int giverTrips;
+
+    public UnlockRun(CoreContext core)
+    {
+        this.core = core;
+        stepper = new QuestStepper(core, (text, problem) => Note((problem ? "[!] " : "") + text));
+    }
+
+    public bool Active => phase != Phase.Idle;
+    public string Status { get; private set; } = "";
+    /// <summary>How the last unlock ended (shown and printed by the run), and whether it needs the player.</summary>
+    public string? Result { get; private set; }
+    public bool Problem { get; private set; }
+
+    private static void Note(string text) => DebugLog.Write("levequests", "unlock: " + text);
+
+    /// <summary>Starts on the next locked counter; why it can't, or null.</summary>
+    public string? Begin(CounterStatus? next, Func<uint, string> questName)
+    {
+        Result = null;
+        Problem = false;
+        switch (UnlockSteps.For(next))
+        {
+            case UnlockMove.NothingLocked: return L("No counter of this class waits on a quest.");
+            case UnlockMove.Unknown: return L("Provenance doesn't know which quest opens the next counter.");
+            case UnlockMove.NeedsQuest:
+                return next!.Value.Missing != 0
+                    ? L($"{questName(next.Value.Quest)} needs {questName(next.Value.Missing)} completed first (main scenario or the quest before it).")
+                    : L($"{questName(next.Value.Quest)} needs its city's main scenario quest first.");
+            case UnlockMove.NeedsLevel: return L($"{questName(next!.Value.Quest)} needs a higher level ({next.Value.Level}).");
+        }
+        var status = next!.Value;
+        quest = status.Quest;
+        giverTrips = 0;
+        accept = null;
+        Note($"start: counter {status.Counter.Counter}, quest {quest}, state {status.State}");
+        if (QuestSteps.Accepted(quest)) BeginPlay();
+        else ToTravel(DateTime.UtcNow);
+        return Active ? null : Result;
+    }
+
+    public void Tick()
+    {
+        if (!Active) return;
+        var now = DateTime.UtcNow;
+        if (Completed(quest)) { End(L($"Counter opened: {QuestName(quest)} is complete."), false); return; }
+        if (now >= deadline) { End(L("The unlock took too long. Press Unlock to try again."), true); return; }
+        if (GameState.InDuty) { End(L("You entered a duty, so the unlock stopped. Press Unlock again afterwards."), true); return; }
+        if (Services.Objects.LocalPlayer is { IsDead: true }) { End(L("You were knocked out, so the unlock stopped."), true); return; }
+        if (phase is Phase.Travel or Phase.Accept && QuestSteps.InCombat) { End(L("You were attacked, so the unlock stopped."), true); return; }
+        switch (phase)
+        {
+            case Phase.Travel: TickTravel(now); break;
+            case Phase.Accept: TickAccept(now); break;
+            case Phase.Play: TickPlay(now); break;
+        }
+    }
+
+    public void Stop(string? reason = null)
+    {
+        if (!Active) return;
+        End(reason ?? L("Stopped."), false);
+    }
+
+    private void End(string text, bool problem)
+    {
+        stepper.Stop();
+        travel.Cancel();
+        accept = null;
+        phase = Phase.Idle;
+        Result = text;
+        Problem = problem;
+        Status = text;
+        Note((problem ? "[!] " : "") + "end: " + (problem ? "problem" : "done"));
+    }
+
+    // ------------------------------------------------------------------ travel and accept (after the guild unlocks)
+
+    private void ToTravel(DateTime now)
+    {
+        travel.Cancel();
+        if (Giver(quest) is not { } giver) { End(L("Provenance can't tell where the unlock quest starts."), true); return; }
+        phase = Phase.Travel;
+        deadline = now + TravelLimit;
+        travel.OnFoot = travel.NoFly = travel.KeepMount = false;
+        travel.GoTo(NpcName(giver.Npc), giver.Territory, giver.At, StepRules.TalkWithin, null, knownHeight: true, giver: giver.Npc);
+        Status = L($"Travelling to {NpcName(giver.Npc)} for {QuestName(quest)}");
+        Note($"quest {quest}: to giver {giver.Npc} in {giver.Territory}");
+    }
+
+    private void TickTravel(DateTime now)
+    {
+        if (QuestSteps.InCutscene || QuestSteps.Loading) return;
+        travel.Tick();
+        Status = travel.Status;
+        if (!travel.Done) return;
+        if (travel.Current != QuestTravel.State.Arrived) { End(L($"Couldn't reach the quest giver ({travel.Failure ?? L("the trip failed")})."), true); return; }
+        phase = Phase.Accept;
+        deadline = now + QuestAccept.Limit;
+        if (accept == null) accept = new QuestAccept(QuestName(quest), now);
+        else accept.Arrived(now);
+    }
+
+    private void TickAccept(DateTime now)
+    {
+        if (now < waitUntil) return;
+        var offerOpen = Interact.Ready("JournalAccept") is not null;
+        var other = InTheWayOfAccept.FirstOrDefault(Interact.IsOpen) ?? (Interact.IsOpen("JournalResult") ? "JournalResult" : null);
+        var view = new AcceptView(QuestSteps.Accepted(quest), Scene.Busy, QuestSteps.Busy,
+            offerOpen ? QuestSteps.OfferTitle() ?? "" : null, QuestSteps.Question() != null, QuestSteps.Menu()?.Entries,
+            Interact.IsOpen("Talk"), AcceptEnabled: !offerOpen || QuestSteps.AcceptEnabled(), OtherWindow: other,
+            Completed: Completed(quest), OwnResult: false, CanComplete: false, Rewards: null, ExpectsChoice: false);
+        var d = accept!.Next(view, now);
+        Status = L($"Taking on {QuestName(quest)}");
+        switch (d.Step)
+        {
+            case AcceptStep.Done:
+                // Verified: the journal shows the quest (or it is already complete).
+                Note($"quest {quest}: accepted (completed {view.Completed})");
+                accept = null;
+                BeginPlay();
+                return;
+            case AcceptStep.Wait: waitUntil = now.AddSeconds(0.3); return;
+            case AcceptStep.SkipTalk: Interact.SkipTalk(); waitUntil = now.AddSeconds(0.3); return;
+            case AcceptStep.Pick:
+                if (QuestSteps.Menu() is { } menu && d.Entry < menu.Entries.Count) { Note($"menu entry {d.Entry} of {menu.Entries.Count}"); menu.Select(d.Entry); }
+                waitUntil = now.AddSeconds(1);
+                return;
+            case AcceptStep.Accept:
+                if (QuestSteps.Accept()) { accept.Pressed(now); Note($"quest {quest}: accept pressed"); }
+                waitUntil = now.AddSeconds(1);
+                return;
+            case AcceptStep.Decline:
+                if (QuestSteps.Decline()) Note($"quest {quest}: another quest offered, declined");
+                waitUntil = now.AddSeconds(1);
+                return;
+            case AcceptStep.Talk:
+                break;
+            default:
+                // A window or question the run doesn't answer, a reward window, or the giver's refusal: the player's.
+                Note($"[!] quest {quest}: {d.Step} {d.Reason}");
+                End(L($"{QuestName(quest)} couldn't be taken on (a requirement not met, or a window Provenance doesn't answer). Take it on yourself, then press Unlock."), true);
+                return;
+        }
+        var start = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(quest);
+        var npc = QuestTravel.GiverNpc(start?.IssuerLocation.ValueNullable?.Territory.RowId ?? 0, start?.IssuerStart.RowId ?? 0);
+        var action = QuestTravel.ActionAtGiver(npc);
+        if (npc == null || action == GiverAction.Approach)
+        {
+            if (++giverTrips > MaxGiverTrips) { End(L("Couldn't get to the quest giver."), true); return; }
+            ToTravel(now);
+            return;
+        }
+        if (action == GiverAction.Dismount) { QuestSteps.GetOff(); waitUntil = now.AddSeconds(1.5); return; }
+        if (Interact.Refusal(npc) is { } refused) { End(L($"The quest giver couldn't be talked to ({refused})."), true); return; }
+        if (!Interact.TryStart(npc).HasValue) { waitUntil = now.AddSeconds(0.5); return; }
+        accept.Talked();
+        Note($"quest {quest}: talk, try {accept.Talks} of {QuestAccept.MaxTalks}");
+        waitUntil = now.AddSeconds(1.5);
+    }
+
+    // ------------------------------------------------------------------ play (talk and travel only)
+
+    private void BeginPlay()
+    {
+        phase = Phase.Play;
+        deadline = DateTime.UtcNow + PlayLimit;
+        settleUntil = default;
+        // Scenes stay the player's: the stepper pauses at a cutscene and the run hands it over.
+        stepper.Begin(quest, new StepOptions(PauseForCutscenes: true, LeaveOutSay: true, core.Config.Combat.ClassJob));
+    }
+
+    private void TickPlay(DateTime now)
+    {
+        if (now < waitUntil) return;
+        // A step the run doesn't play: stopped before the stepper acts on it.
+        if (stepper.Plan is { } next && !UnlockSteps.Plays(next.Kind))
+        {
+            Note($"quest {quest}: step {next.Kind} is the player's");
+            End(L($"This part of {QuestName(quest)} is yours: {next.What}. Do it, then press Unlock to carry on."), true);
+            return;
+        }
+        stepper.Tick();
+        if (stepper.Plan is { } planned && !UnlockSteps.Plays(planned.Kind))
+        {
+            Note($"quest {quest}: step {planned.Kind} is the player's");
+            End(L($"This part of {QuestName(quest)} is yours: {planned.What}. Do it, then press Unlock to carry on."), true);
+            return;
+        }
+        switch (stepper.State)
+        {
+            case StepperState.Working:
+                Status = stepper.Status;
+                settleUntil = default;
+                return;
+            case StepperState.Done or StepperState.WaitingForUser:
+                // The quest reads complete at the top of the next frame; played this far without that, it's the player's.
+                if (settleUntil == default) { settleUntil = now.AddSeconds(2); return; }
+                if (now < settleUntil) return;
+                End(L($"{QuestName(quest)} needs you here: {stepper.Problem ?? stepper.Status}. Press Unlock to carry on afterwards."), true);
+                return;
+            default:
+                Note($"[!] steps ended {stepper.State}: {stepper.Problem}");
+                End(L($"{QuestName(quest)} couldn't go on: {stepper.Problem ?? L("the quest stopped")}."), true);
+                return;
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private static (uint Npc, uint Territory, Vector3 At)? Giver(uint questId)
+    {
+        var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(questId);
+        if (row?.IssuerLocation.ValueNullable is not { } at || at.Territory.RowId == 0 || at.X == 0 && at.Y == 0 && at.Z == 0) return null;
+        return (row.Value.IssuerStart.RowId, at.Territory.RowId, new Vector3(at.X, at.Y, at.Z));
+    }
+
+    private static bool Completed(uint row)
+        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(row) is { } q && Services.Unlocks.IsQuestCompleted(q);
+
+    private static string QuestName(uint row)
+        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(row)?.Name.ExtractText() ?? "";
+
+    private static string NpcName(uint npc)
+    {
+        var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ENpcResident>().GetRowOrDefault(npc)?.Singular.ExtractText() ?? "";
+        return name.Length == 0 ? L("the quest giver") : char.ToUpperInvariant(name[0]) + name[1..];
+    }
+}

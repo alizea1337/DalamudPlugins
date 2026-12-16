@@ -275,7 +275,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
 
     // ------------------------------------------------------------------ unlocks
 
-    private static void DrawUnlocks(LeveCatalogue catalogue, LeveSnapshot snapshot, float width)
+    private void DrawUnlocks(LeveCatalogue catalogue, LeveSnapshot snapshot, float width)
     {
         var s = Ui.S;
         var mine = catalogue.Listings.Where(l => l.Leve.Job == snapshot.Job).Select(l => l.Counter).ToHashSet();
@@ -307,6 +307,14 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
                 Ui.Chip(L("Next"), Palette.Accent);
             }
             Ui.Wrapped(UnlockText(catalogue, status), open ? Palette.TextMuted : Palette.Text);
+        }
+        if (next != null)
+        {
+            ImGui.Dummy(new Vector2(0, 6 * s));
+            var busy = module.Run.Active;
+            if (Ui.Button(L("Unlock"), Ui.Kind.Secondary, FontAwesomeIcon.Unlock, enabled: !busy,
+                    tooltip: busy ? L("Wait until the run under way ends.") : L("Provenance travels, takes the quest on and plays its talking and travelling; fights and scenes stay yours.")))
+                module.UnlockNext(next);
         }
         Ui.EndCard();
     }

@@ -87,6 +87,8 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
 
     public void StartPicked(uint leve) => request = () => Run.Start(leve);
     public void ContinueRun() => request = Run.Continue;
+    /// <summary>Opens the next locked counter of the page's class.</summary>
+    public void UnlockNext(CounterStatus? next) => request = () => Run.StartUnlock(next, id => Catalogue?.QuestName(id) ?? "");
     public void ForgetRun() => request = () => { Run.Forget(); return null; };
     public void StopRun() => request = () => { Run.Stop(L("Stopped.")); return null; };
 

@@ -85,11 +85,28 @@ internal sealed unsafe class LeveRun : IActivity
         this.core = core;
         this.module = module;
         preparation = new LevePreparation(core);
+        unlock = new UnlockRun(core);
+    }
+
+    /// <summary>The unlock of the next counter (the page's Unlock), run inside this activity.</summary>
+    private readonly UnlockRun unlock;
+
+    /// <summary>Opens the next locked counter of the page's class (the page's Unlock). Why it can't, or null. Framework thread.</summary>
+    public string? StartUnlock(CounterStatus? next, Func<uint, string> questName)
+    {
+        if (Blocked() is { } why) return why;
+        character = Character;
+        var security = core.Config.Security;
+        Travel.AdvancedUnstuck = security.AdvancedUnstuck;
+        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(security.StuckSeconds, 3, 30));
+        if (unlock.Begin(next, questName) is { } cannot) return cannot;
+        Status = unlock.Status;
+        return null;
     }
 
     public string Name => "levequests";
     public string BusyMessage => L("Levequests are under way; stop them first.");
-    public bool Active => phase != Phase.Idle;
+    public bool Active => phase != Phase.Idle || unlock.Active;
     public bool Working => Active;
     public bool Paused => false;
     public string Status { get; private set; } = "";
@@ -261,6 +278,13 @@ internal sealed unsafe class LeveRun : IActivity
         if (!Active) return;
         var now = DateTime.UtcNow;
         if (Character != character) { Stop(L("The character changed or logged out."), true, now: true); return; }
+        if (unlock.Active)
+        {
+            unlock.Tick();
+            Status = unlock.Status;
+            if (!unlock.Active) End(unlock.Result ?? L("Stopped."), unlock.Problem);
+            return;
+        }
         if (Services.Objects.LocalPlayer == null || GameState.AreaLoads.Loading) return;
         // A stop already waits for production to end its action: the deadline doesn't stop it twice.
         if (guard.Expired(now) && stopAfterAction == null) { TimedOut(); return; }
@@ -1004,6 +1028,12 @@ internal sealed unsafe class LeveRun : IActivity
     public void Stop(string? reason = null, bool problem = false, bool now = false)
     {
         if (!Active) return;
+        if (unlock.Active)
+        {
+            unlock.Stop(reason);
+            End(reason ?? L("Stopped."), problem);
+            return;
+        }
         if (phase == Phase.Produce && preparation.Active)
         {
             if (!now)
