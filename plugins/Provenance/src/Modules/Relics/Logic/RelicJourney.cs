@@ -92,6 +92,7 @@ public sealed record RelicOrder(uint Item, int Count, uint Price)
 public sealed record RelicApproval(uint Job, int Number, uint Quest, uint Previous, uint Tool, uint Coffer, bool Gearset)
 {
     public RelicPurchase? Purchase { get; init; }
+    internal bool CheckStorage { get; init; }
     public bool StorageConfirmed { get; init; }
     public List<RelicSupplyOrder> Supplies { get; init; } = [];
     public uint Payment { get; init; }
@@ -103,6 +104,7 @@ public sealed record RelicApproval(uint Job, int Number, uint Quest, uint Previo
         return new(job, stage.Number, stage.Quest, stage.Previous, stage.Tool, status.Plan!.Coffer, status.Plan.UpdatesGearset)
         {
             Purchase = status.Plan.Purchase,
+            CheckStorage = status.CheckStorage,
             Purchases = status.Purchases.ToList(),
             Supplies = status.Orders.ToList(),
             Payment = stage.Series == RelicSeries.Resplendent ? stage.Components.Single().Item : 0,
@@ -128,7 +130,7 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
         Jobs = Jobs,
         Approved = Stages.Select(s => s with
         {
-            StorageConfirmed = (s.Purchase != null || s.Supplies.Any(o => o.Offer.Gil)) && CheckStorage && storageConfirmed,
+            StorageConfirmed = s.CheckStorage && CheckStorage && storageConfirmed,
             Purchases = [.. s.Purchases], Supplies = [.. s.Supplies],
         }).ToList(),
     };
@@ -223,7 +225,7 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
                     else scrips += purchase.Cost;
                     balances[purchase.Currency] -= purchase.Cost;
                 }
-                foreach (var order in step.Supplies)
+                foreach (var order in status.Work?.OrdersForLimits ?? [])
                 {
                     if (order.Offer.Gil) gil += order.Cost;
                     else if (order.Seals) seals += order.Cost;
@@ -259,6 +261,6 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
                 };
             }
         }
-        return route with { CheckStorage = reading.StorageUnknown && route.Stages.Any(s => s.Purchase != null || s.Supplies.Any(o => o.Offer.Gil)) };
+        return route with { CheckStorage = route.Stages.Any(s => s.CheckStorage) };
     }
 }

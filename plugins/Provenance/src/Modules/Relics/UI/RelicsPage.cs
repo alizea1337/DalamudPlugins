@@ -81,12 +81,22 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             if (enabled) DrawProductionSettings();
         if (module.Run.Series == RelicSeries.Lucis)
         {
+            var allow = Settings.AllowLucisBuyBack;
+            if (Ui.Checkbox(L("Buy back starting and Lucis tools"), ref allow,
+                L("With exchanges on, Provenance can spend 1,000 gil per tool within your gil limit. It can buy an eligible Lucis tool directly from the Calamity Salvager and skip the upgrades.")))
+            {
+                Settings.AllowLucisBuyBack = allow;
+                observer.SelectionChanged();
+                Config.Save();
+            }
+        }
+        else
+        {
             var allow = Settings.AllowBuyBack;
-            if (Ui.Checkbox(L("Buy back tools you have earned"), ref allow,
-                L("Allow the Calamity Salvager to sell you a missing starting tool or an eligible Lucis tool for 1,000 gil each.")))
+            if (Ui.Checkbox(L("Allow buy-back"), ref allow,
+                L("Buy-back isn’t available for these tools. This only saves your preference.")))
             {
                 Settings.AllowBuyBack = allow;
-                observer.SelectionChanged();
                 Config.Save();
             }
         }
@@ -334,6 +344,11 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                     Line(FontAwesomeIcon.CheckCircle, Palette.Good, L($"All stages complete. Final tool: {catalog.ItemName(relics.Lines[job].Stages[^1].Tool)}."));
                     continue;
                 }
+                if (status.StoredTool is { } stored)
+                {
+                    Line(FontAwesomeIcon.BoxOpen, Palette.Warn, stored.Instruction(catalog.ItemName(stored.Item)));
+                    continue;
+                }
                 if (status.Next is { } next)
                 {
                     var stage = next.Stage;
@@ -564,9 +579,13 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 Ui.Wrapped(L($"Company seals for relic materials per run: {Settings.MaxSealsPerRun:N0}."), Palette.Text);
             if (ask.Route.CheckStorage)
             {
-                Ui.Wrapped(L("Some storage hasn’t loaded. Check your saddlebags and retainers before buying a tool."), Palette.Text);
-                Ui.Checkbox(L("I checked my storage"), ref storageConfirmed,
-                    L("None of the tools to be bought are in my saddlebags or with retainers."), search: false);
+                var legacy = run.Series is RelicSeries.Lucis or RelicSeries.Resplendent;
+                Ui.Wrapped(legacy
+                    ? L("Some storage hasn’t loaded. Check your saddlebags and retainers for tools on the selected classes, including later upgrades.")
+                    : L("Some storage hasn’t loaded. Check your saddlebags and retainers before buying a tool."), Palette.Text);
+                Ui.Checkbox(L("I checked my storage"), ref storageConfirmed, legacy
+                    ? L("I have no stored tools that would let me skip a purchase or upgrade.")
+                    : L("None of the tools to be bought are in my saddlebags or with retainers."), search: false);
             }
             var confirmed = storageConfirmed;
             var ready = !ask.Route.CheckStorage || confirmed;
@@ -652,6 +671,9 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         {
             case RelicReason.InventoryUnknown:
                 Line(FontAwesomeIcon.QuestionCircle, Palette.Warn, L("Your equipment, Armoury Chest or bags haven’t loaded yet. The next stage is unknown."));
+                break;
+            case RelicReason.AchievementsUnknown:
+                Line(FontAwesomeIcon.QuestionCircle, Palette.Warn, L("Open Achievements to load your progress."));
                 break;
             case RelicReason.StoryQuest story:
                 var (name, giver) = relics.Quests[story.Quest];

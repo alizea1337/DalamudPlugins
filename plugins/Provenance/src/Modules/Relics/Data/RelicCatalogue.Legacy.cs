@@ -44,7 +44,7 @@ internal sealed partial class RelicCatalogue
                 var job = RelicRows.Job(tool.Category);
                 var book = job + 64;
                 var bookItem = books.GetRow(book).Item.RowId;
-                var orders = new List<RelicPurchase> { Scrip(excel, Books, (int)job + 32, bookItem, 100) };
+                var orders = new List<RelicPurchase> { Scrip(excel, Books, (int)job + 32, bookItem) };
                 var tiers = new RelicComponent[3];
                 var output = row.Costs.Single().Item;
                 for (var i = 2; i >= 0; --i)
@@ -55,7 +55,7 @@ internal sealed partial class RelicCatalogue
                     if (craft.Tool != 0 || craft.CraftType + 8 != job || craft.Yield != 1 || recipe.SecretRecipeBook.RowId != book)
                         throw new InvalidDataException(L($"Couldn’t verify the recipe and required tool for item {source.Item}."));
                     var input = craft.Ingredients.Single(a => a.ItemId > 19);
-                    var buy = i == 0 ? Scrip(excel, MaterialA, (int)job - 7, input.ItemId, 25) : null;
+                    var buy = i == 0 ? Scrip(excel, MaterialA, (int)job - 7, input.ItemId) : null;
                     if (buy != null) orders.Add(buy);
                     var result = source with { Recipe = new(craft.Id, craft.Expert, craft.Ingredients, buy) };
                     tiers[i] = new(output, i == 2 ? 60 : 0, [result]);
@@ -77,7 +77,7 @@ internal sealed partial class RelicCatalogue
         var sales = excel.GetSubrowSheet<GilShopItem>().GetRow(Recovery).ToDictionary(r => (int)r.SubrowId);
         var prices = new List<RelicPurchase>
         {
-            Scrip(excel, Demimateria, 19, Mastercraft, 800), Scrip(excel, Demimateria, 20, Fieldcraft, 200),
+            Scrip(excel, Demimateria, 19), Scrip(excel, Demimateria, 20),
         };
         prices.AddRange(SealOffers(excel, vendors));
         foreach (var location in excel.GetSheet<Level>().Where(l => Quartermasters.Contains(l.Object.RowId)))
@@ -87,8 +87,8 @@ internal sealed partial class RelicCatalogue
         {
             var quest = ClassQuests[job - 8];
             quests.Add(quest);
-            var first = Gil(10 + (int)job - 8, 0);
-            var last = Gil(22 + (int)job - 8, job < 16 ? 1078u : 1079u);
+            var first = Gil(10 + (int)job - 8);
+            var last = Gil(22 + (int)job - 8);
             var stages = new List<RelicStage>();
             var previous = first.Item;
             foreach (var shop in job < 16 ? new uint[] { 1769554, 1769555 } : new uint[] { 1769521, 1769551 })
@@ -110,38 +110,34 @@ internal sealed partial class RelicCatalogue
                 Supplies = prices, Recovery = last, BookItem = job < 16 ? books.GetRow(job - 7).Item.RowId : 0,
             });
 
-            RelicPurchase Gil(int index, uint group)
+            RelicPurchase Gil(int index)
             {
                 var sale = sales[index];
                 var item = sale.Item.Value;
-                if (sale.IsHQ || item.PriceMid != 1000 || RelicRows.Job(item.ClassJobCategory.RowId) != job
-                    || item.LevelItem.RowId != (group == 0 ? 55 : 90) || sale.AchievementRequired.RowId != group
-                    || !sale.QuestRequired.Where(q => q.RowId != 0).Select(q => q.RowId).SequenceEqual([quest]))
-                    throw new InvalidDataException(L($"Couldn’t read the gil price in shop {Recovery}, row {index}."));
-                return new(item.RowId, Recovery, 1, (int)item.PriceMid, quest) { Row = index, Achievement = group };
+                var required = sale.QuestRequired.Select(q => q.RowId).Where(id => id != 0).ToArray();
+                return RecoveryOffer(new(Recovery, sale.SubrowId, required is [var gate] ? gate : 0,
+                    Tool(item), item.PriceMid, sale.IsHQ), job, sale.AchievementRequired.RowId);
             }
         }
         return lines;
     }
 
-    private static RelicPurchase Scrip(ExcelModule excel, uint id, int index, uint item, int price)
+    private static RelicPurchase Scrip(ExcelModule excel, uint id, int index, uint item = 0)
     {
-        var shop = excel.GetSheet<SpecialShop>().GetRow(id);
-        var row = shop.Item[index];
-        var cost = row.ItemCosts[0];
-        var reward = row.ReceiveItems[0];
         var category = excel.GetSheet<InclusionShopCategory>().GetRow(ScripCategory);
         var tabs = excel.GetSubrowSheet<InclusionShopSeries>().GetRow(category.InclusionShopSeries.RowId);
         if (!Counters(excel, LegacyScripVendor).Any(c => c.Shop == Inclusion)
-            || !excel.GetSheet<InclusionShop>().GetRow(Inclusion).Category.Any(c => c.RowId == ScripCategory)
-            || shop.UseCurrencyType != 16 || cost.ItemCost.RowId != 2 || cost.CostType != 3 || cost.CurrencyCost != price
-            || row.ItemCosts.Skip(1).Any(c => c.CurrencyCost != 0) || row.Quest.RowId != 0 || reward.Item.RowId != item
-            || reward.ReceiveCount != 1 || reward.ReceiveHq || row.ReceiveItems.Skip(1).Any(g => g.Item.RowId != 0))
+            || !excel.GetSheet<InclusionShop>().GetRow(Inclusion).Category.Any(c => c.RowId == ScripCategory))
             throw new InvalidDataException(L($"Couldn’t verify the component exchange in shop {id}, row {index}."));
-        return new(item, id, ExchangeIndex.ScripItem(2), price, id == Books ? 66959u : 67631u)
-        {
-            Row = index, Category = tabs.Single(t => t.SpecialShop.RowId == id).SubrowId + 1,
-        };
+        var shop = excel.GetSheet<SpecialShop>().GetRow(id);
+        var row = shop.Item[index];
+        var reward = row.ReceiveItems[0];
+        var costs = row.ItemCosts.Where((c, slot) => slot == 0 || c.CurrencyCost != 0)
+            .Select(c => new RelicCostRow(c.ItemCost.RowId, c.CurrencyCost, c.CostType, c.CollectabilityCost)).ToArray();
+        var offer = new RelicShopRow(id, index, shop.UseCurrencyType, reward.Item.RowId, costs, reward.ReceiveCount,
+            reward.ReceiveHq, row.ReceiveItems.Skip(1).Any(g => g.Item.RowId != 0));
+        return ScripOffer(offer, row.Quest.RowId, ExchangeIndex.ScripItem(2), item) with
+            { Category = tabs.Single(t => t.SpecialShop.RowId == id).SubrowId + 1 };
     }
 
     private static IEnumerable<RelicPurchase> SealOffers(ExcelModule excel, HashSet<uint> vendors)
@@ -151,7 +147,7 @@ internal sealed partial class RelicCatalogue
         foreach (var category in excel.GetSheet<GCScripShopCategory>())
         {
             var company = category.GrandCompany.RowId;
-            if (company is < 1 or > 3 || category.Tier != 3 || !entries.HasRow(category.RowId)) continue;
+            if (!SealCategory(company, category.Tier) || !entries.HasRow(category.RowId)) continue;
             var npc = Quartermasters[company - 1];
             var shop = Counters(excel, npc).Single(c => shops.GetRowOrDefault(c.Shop)?.GrandCompany.RowId == company).Shop;
             vendors.Add(npc);

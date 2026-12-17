@@ -68,17 +68,17 @@ internal static unsafe class RelicReader
             foreach (var currency in catalogue.Currencies)
                 balances[currency] = currency == 1 ? GameState.BagCount(1) : GameState.CurrencyCount(currency);
 
-        // A stored base rules out the coffer and purchases but cannot be used for a hand-in or a receipt.
+        // Check the whole series so reading a page for one class doesn't erase another class's stored tools.
         var lines = catalogue.CurrentLines(ticked).ToArray();
-        var bases = RelicProgress.BasesToCheck(lines, run);
-        // Reservations limit what can be spent, but mustn't make an existing coffer or base look absent.
+        var tools = RelicProgress.BasesToCheck(catalogue.Lines.Values, run);
+        // Reservations limit what can be spent, but mustn't make an existing coffer or tool look absent.
         foreach (var item in reservations.HeldItems(RelicExchange.Owner))
-            if (item != catalogue.Coffer && held.ContainsKey(item) && !bases.Contains(item))
+            if (item != catalogue.Coffer && held.ContainsKey(item) && !tools.Contains(item))
                 held[item] = stock.FreeInBags(item);
         if (catalogue.Track.Series == RelicSeries.Lucis)
             foreach (var line in lines)
                 foreach (var part in line.Stages[0].Components.Where(c => c.EitherQuality))
-                    held[part.Item] = stock.FreeInBags(part.Item) + stock.FreeInBags(part.Item, hq: true);
+                    held[part.Item] = stock.FreeInBags(part.Item, stock.Payment(part).Hq);
         foreach (var item in catalogue.HighQuality)
             held[item] = stock.FreeInBags(item, hq: true);
         collectables.RemoveAll(s => reservations.HeldCollectables(s.Item, RelicExchange.Owner) > 0);
@@ -91,13 +91,18 @@ internal static unsafe class RelicReader
             var books = new HashSet<uint>();
             foreach (var book in lines.SelectMany(l => l.Stages).Select(s => s.Book).Where(b => b != 0).Distinct())
                 if (player->IsSecretRecipeBookUnlocked(book)) books.Add(book);
-            var done = new HashSet<uint>();
+            HashSet<uint>? done = [];
             if (catalogue.Track.Series == RelicSeries.Lucis)
             {
                 foreach (var group in new uint[] { 1078, 1079 })
                 {
-                    if (AchievementWatch.Done(group) is not bool achieved) AchievementWatch.Need();
-                    else if (achieved) done.Add(group);
+                    if (AchievementWatch.Done(group) is not bool achieved)
+                    {
+                        AchievementWatch.Need();
+                        done = null;
+                        break;
+                    }
+                    if (achieved) done.Add(group);
                 }
                 if (loaded && Stock.CurrencyReady() && player->GrandCompany is >= 1 and <= 3)
                     balances[19u + player->GrandCompany] = checked((int)inventory->GetCompanySeals(player->GrandCompany));
@@ -108,13 +113,12 @@ internal static unsafe class RelicReader
                     sealLimit, done, books),
             };
         }
-        if (loaded && buyBack && catalogue.Track.Series == RelicSeries.Lucis
-            || lines.Any(line => RelicProgress.NeedsStorage(line, catalogue.Coffer, reading, line.Base.Gil ? gilLimit.Effective : scripLimit)))
+        if (lines.Any(line => RelicProgress.NeedsStorage(line, catalogue.Coffer, reading, line.Base.Gil ? gilLimit.Effective : scripLimit)))
         {
-            var complete = ReadStorage(inventory, catalogue, storage);
+            var complete = ReadStorage(inventory, tools, storage);
             if (cached != null)
                 foreach (var (owner, seen) in cached)
-                    storage.ObserveCache(owner, seen.SeenUtc, bases.Where(id => seen.Items.GetValueOrDefault(id) > 0));
+                    storage.ObserveCache(owner, seen.SeenUtc, tools.Where(id => seen.Items.GetValueOrDefault(id) > 0));
             reading = reading with { StoredBases = storage.Stored, StorageUnknown = !complete };
         }
         var onHand = stock;
@@ -133,7 +137,7 @@ internal static unsafe class RelicReader
     private static bool Loaded(InventoryContainer* container)
         => container != null && container->IsLoaded && container->Items != null && container->Size > 0;
 
-    private static bool ReadStorage(InventoryManager* inventory, RelicCatalogue catalogue, RelicStorage storage)
+    private static bool ReadStorage(InventoryManager* inventory, HashSet<uint> tools, RelicStorage storage)
     {
         ReadPages(0, Saddlebags);
         var manager = RetainerManager.Instance();
@@ -160,11 +164,8 @@ internal static unsafe class RelicReader
                 var type = pages[i];
                 if (!Loaded(inventory->GetInventoryContainer(type))) { complete = false; continue; }
                 var stored = new HashSet<uint>();
-                foreach (var line in catalogue.Lines.Values)
-                {
-                    if (line.Base.Item != 0 && inventory->GetItemCountInContainer(line.Base.Item, type) > 0) stored.Add(line.Base.Item);
-                    if (line.Recovery is { } sale && inventory->GetItemCountInContainer(sale.Item, type) > 0) stored.Add(sale.Item);
-                }
+                foreach (var item in tools)
+                    if (inventory->GetItemCountInContainer(item, type) > 0) stored.Add(item);
                 storage.Observe(owner, i, stored);
             }
             return complete;

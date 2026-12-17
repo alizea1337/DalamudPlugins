@@ -318,12 +318,21 @@ internal sealed class RelicPlan
     {
         foreach (var (item, needed) in materials)
         {
-            if (Items.Any(i => !i.Collectable && i.Item == item)) continue;
-            var normal = Math.Min(needed, stock.FreeInBags(item));
-            if (normal > 0) Items.Add(new(item, normal, false));
-            if (normal == needed) continue;
-            var free = stock.FreeInBags(item, hq: true);
-            if (free > 0) Items.Add(new(item, Math.Min(free, needed - normal), false, Hq: true));
+            var missing = needed - Items.Where(i => !i.Collectable && i.Item == item).Sum(i => i.Count);
+            if (missing <= 0) continue;
+            missing -= HoldMore(item, missing, false);
+            if (missing > 0) HoldMore(item, missing, true);
+        }
+
+        int HoldMore(uint item, int missing, bool hq)
+        {
+            var index = Items.FindIndex(i => !i.Collectable && i.Item == item && i.Hq == hq);
+            var held = index < 0 ? 0 : Items[index].Count;
+            var extra = Math.Min(missing, stock.FreeInBags(item, hq) - held);
+            if (extra <= 0) return 0;
+            if (index < 0) Items.Add(new(item, extra, false, hq));
+            else Items[index] = Items[index] with { Count = held + extra };
+            return extra;
         }
     }
 }

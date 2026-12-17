@@ -169,6 +169,25 @@ public class RelicProductionTests
     }
 
     [Fact]
+    public void SkysteelBarterStockAlsoCoversTheSameIntermediateWithoutDoubleCounting()
+    {
+        var stage = RelicTrack.Skysteel.Stage(16, 3, 101, 30291, 485,
+            [new(30335, 1, [], Barter: new(1770303, 2, 31127, 10))]);
+        var run = new RelicRunState { Materials = { [31127] = 15 } };
+        var stock = Stock(new RelicSlot(31127, 20, RelicPlace.Bag, 1, 0));
+        var plan = RelicPlan.From(16, stage, stock, run);
+        Assert.True(plan.Ready, plan.Problem);
+        Assert.Equal(10, plan.Barter!.Units);
+        Assert.Equal(new RelicHold(31127, 15, false), Assert.Single(plan.Items));
+
+        var mixed = Stock(new(31127, 12, RelicPlace.Bag, 1, 0), new(31127, 8, RelicPlace.Bag, 1, 1, Hq: true));
+        mixed.Reservations.Reserve("other", 31127, false, 1, DateTime.UnixEpoch);
+        mixed.Reservations.Reserve("other", 31127, true, 5, DateTime.UnixEpoch);
+        var holds = RelicPlan.From(16, stage, mixed, run).Items;
+        Assert.Equal([new RelicHold(31127, 11, false), new RelicHold(31127, 3, false, Hq: true)], holds);
+    }
+
+    [Fact]
     public void StageStockOutlivesThePassButMaterialsDoNotSurviveAStop()
     {
         var stock = Stock(Chip, Chip with { Slot = 1, Rating = 200 }, new(302, 2, RelicPlace.Bag, 1, 2),

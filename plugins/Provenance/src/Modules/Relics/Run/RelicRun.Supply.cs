@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using ECommons;
 using ECommons.Automation;
 using ECommons.Automation.UIInput;
 using ECommons.UIHelpers.AddonMasterImplementations;
@@ -73,7 +72,7 @@ internal sealed partial class RelicRun
             var row = RelicShop.Prototype(sale, shop);
             if (row == BaseRow.Changed) { Refuse(supplyWindow); return; }
             if (row != BaseRow.Ready) return;
-            submit = () => Settings.AllowBuyBack && RelicShop.Prototype(sale, shop, submit: true) == BaseRow.Ready;
+            submit = () => Settings.AllowLucisBuyBack && RelicShop.Prototype(sale, shop, submit: true) == BaseRow.Ready;
         }
         else if (order.Seals)
         {
@@ -192,15 +191,13 @@ internal sealed partial class RelicRun
         if (question == null) return;
         var id = question->Id;
         var known = sale.Gil ? RelicProduction.Bind(sale.Item, 1, (uint)sale.Cost)
-            : new RelicOrder(sale.Item, 1, (uint)sale.Cost).Confirmation(Questions.Addon(3290),
-                (item, count, cost) => GenericHelpers.GetText(Services.SeStrings.EvaluateFromAddon(3290,
-                    [item, count, cost], Services.Data.Language)));
+            : RelicChecks.SealConfirmation(sale);
         bool Matches()
         {
             var current = Interact.Ready("SelectYesno");
             return OwnShop() && current != null && current->Id == id && (current->ParentId == shop || current->BlockedParentId == shop)
                 && known?.Fits(Questions.Prompt(id)) == true && (sale.Gil
-                    ? Settings.AllowBuyBack && section == sale.Shop && RelicShop.Prototype(sale, shop) == BaseRow.Ready
+                    ? Settings.AllowLucisBuyBack && section == sale.Shop && RelicShop.Prototype(sale, shop) == BaseRow.Ready
                     : sealRow >= 0 && RelicCompanyShop.Find(shop, sale, ItemName(sale.Item)) == sealRow);
         }
         if (known == null || !Matches() || !run.Press(pending, "confirm", core.Config.Save, () =>

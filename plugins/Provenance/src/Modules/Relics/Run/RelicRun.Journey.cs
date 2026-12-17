@@ -27,7 +27,7 @@ internal sealed partial class RelicRun
         return RelicReader.Read(data, jobs, core.Reservations.Current, seen, out stock, saved, CanProduce,
             preview ? CheckProduction : null, Settings.AllowExchange ? Settings.MaxScripsPerRun : 0,
             Settings.AllowExchange ? GilLimit : default, Settings.Earned(data.Track.Series).GetValueOrDefault(Character),
-            RetainerCache.For(core.Config, Character), Settings.AllowBuyBack, Settings.MaxSealsPerRun);
+            RetainerCache.For(core.Config, Character), Settings.AllowLucisBuyBack, Settings.MaxSealsPerRun);
     }
 
     // Build the longer forecast only on request, never every frame while the page is open.
@@ -48,6 +48,7 @@ internal sealed partial class RelicRun
     private string Reason(RelicStatus status, RelicCatalogue data)
     {
         if (status.Complete) return L("All stages complete.");
+        if (status.StoredTool is { } stored) return stored.Instruction(ItemName(stored.Item));
         if (status.QuestBlocker is RelicReason.StoryQuest story)
         {
             var (name, giver) = data.Quests[story.Quest];

@@ -14,6 +14,15 @@ internal sealed class RelicChecks(CoreContext core) : ISelfCheckPart
 {
     public string Feature => "Relics";
 
+    private static QuestionShape? SealQuestion() => LegacyCounter.SealQuestion(
+        Services.Data.GetExcelSheet<Addon>().GetRowOrDefault(3290)?.Text.ToMacroString());
+
+    public static QuestionShape? SealConfirmation(RelicPurchase sale) => SealQuestion() is { } shape
+        ? new RelicOrder(sale.Item, 1, (uint)sale.Cost).Confirmation([shape],
+            (item, count, cost) => GenericHelpers.GetText(Services.SeStrings.EvaluateFromAddon(3290,
+                [item, count, cost], Services.Data.Language)))
+        : null;
+
     private static QuestionShape? DeliveryQuestion()
     {
         var sheet = Services.Data.GetExcelSheet<Addon>();
@@ -62,5 +71,10 @@ internal sealed class RelicChecks(CoreContext core) : ISelfCheckPart
         yield return DeliveryQuestion() != null ? CheckItem.Ok(Feature, CheckKind.Data, label)
             : CheckItem.Broken(Feature, CheckKind.Data, label, "the tool exchange question changed or is missing",
                 "Provenance leaves the question open and stops the exchange");
+
+        const string seals = "Addon 3290 (company seal exchange)";
+        yield return SealQuestion() != null ? CheckItem.Ok(Feature, CheckKind.Data, seals)
+            : CheckItem.Broken(Feature, CheckKind.Data, seals, "the company seal exchange question changed or is missing",
+                "Provenance leaves the question open and stops the purchase");
     }
 }

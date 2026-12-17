@@ -27,6 +27,7 @@ internal sealed record RelicReading(IReadOnlySet<uint> Completed, IReadOnlyDicti
 internal abstract record RelicReason
 {
     public sealed record InventoryUnknown : RelicReason;
+    public sealed record AchievementsUnknown : RelicReason;
     public sealed record CurrencyUnknown(uint Currency) : RelicReason;
     public sealed record StoryQuest(uint Quest, bool Accepted, bool Take = false) : RelicReason
     {
@@ -45,6 +46,10 @@ internal abstract record RelicReason
             L($"Open {coffer} as {job} first, or buy {item} yourself.");
     }
     public sealed record PreviousTool(uint Item) : RelicReason;
+    public sealed record StoredTool(uint Item) : RelicReason
+    {
+        public string Instruction(string name) => L($"Move {name} from your retainer or saddlebag to your bags.");
+    }
     public sealed record CheckStorage(bool Stored = false) : RelicReason
     {
         public string Instruction(string? coffer) => Stored
@@ -118,6 +123,7 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
     public RelicReason? QuestBlocker => Missing.FirstOrDefault(m =>
         m is RelicReason.StoryQuest or RelicReason.StageQuest { AcceptedAs: not null });
     public bool FromCoffer => Missing.Any(m => m is RelicReason.BaseTool { FromCoffer: true });
+    public RelicReason.StoredTool? StoredTool => Missing.OfType<RelicReason.StoredTool>().FirstOrDefault();
 
     public IEnumerable<RelicReason> Steps(uint job, RelicRunState? run)
     {
@@ -197,7 +203,7 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
             || m is RelicReason.BaseTool { FromCoffer: true } && Plan.Coffer != 0
             || m is RelicReason.BaseTool { FromCoffer: false } && Plan.Purchase != null));
     public bool Complete => Next == null && Missing.Count == 0;
-    public bool ReadyToHandIn => Next != null && Missing.Count == 0;
+    public bool ReadyToHandIn => Next != null && Missing.Count == 0 && (Work == null || Plan is { Ready: true });
 
     internal IReadOnlyList<RelicOrder> Purchases { get; init; } = [];
 
@@ -251,15 +257,20 @@ internal static class RelicProgress
         return (story, upgrades);
     }
 
-    internal static bool NeedsStorage(RelicLine line, uint coffer, RelicReading reading, int scripLimit) =>
-        reading.InventoryLoaded && reading.Held.GetValueOrDefault(line.Base.Item) == 0
-        && (reading.Held.GetValueOrDefault(coffer) > 0 || scripLimit > 0 && line.Base.Cost > 0)
-        && Reconcile(line, coffer, reading).Next?.Stage.Number == 1;
+    internal static bool NeedsStorage(RelicLine line, uint coffer, RelicReading reading, int scripLimit)
+    {
+        if (!reading.InventoryLoaded) return false;
+        if (line.Track.Series is RelicSeries.Lucis or RelicSeries.Resplendent) return true;
+        return reading.Held.GetValueOrDefault(line.Base.Item) == 0
+            && (reading.Held.GetValueOrDefault(coffer) > 0 || scripLimit > 0 && line.Base.Cost > 0)
+            && Reconcile(line, coffer, reading).Next?.Stage.Number == 1;
+    }
 
     public static HashSet<uint> BasesToCheck(IEnumerable<RelicLine> lines, RelicRunState? run)
     {
         var items = lines.Select(line => line.Base.Item).ToHashSet();
-        items.UnionWith(lines.Where(l => l.Recovery != null).Select(l => l.Recovery!.Item));
+        items.UnionWith(lines.Where(l => l.Track.Series is RelicSeries.Lucis or RelicSeries.Resplendent)
+            .SelectMany(l => l.Stages).Select(s => s.Tool));
         items.Remove(0);
         if (run is { Delivered: false, Previous: > 0 } && run.StartingStage) items.Add(run.Previous);
         return items;

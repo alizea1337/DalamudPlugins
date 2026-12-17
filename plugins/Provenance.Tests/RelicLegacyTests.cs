@@ -34,6 +34,49 @@ public class RelicLegacyTests
     private static RelicStage Miner => LegacyRows.Lucis(new(8444, 17, 75), Pick, 66182, seal: Mining);
 
     [Fact]
+    public void DemimateriaRequiresTheRightRowItemAndPurpleScripCost()
+    {
+        var master = new RelicShopRow(1770484, 19, 16, 8155, [new(2, 800, 3)]);
+        var field = new RelicShopRow(1770484, 20, 16, 8150, [new(2, 200, 3)]);
+        RelicPurchase Offer(RelicShopRow row) => LegacyRows.ScripOffer(row, 0, 33913);
+        Assert.Equal(new RelicPurchase(8155, 1770484, 33913, 800, 67631) { Row = 19 }, Offer(master));
+        Assert.Equal(new RelicPurchase(8150, 1770484, 33913, 200, 67631) { Row = 20 }, Offer(field));
+        Assert.Throws<InvalidDataException>(() => Offer(master with { Index = 20 }));
+        Assert.Throws<InvalidDataException>(() => Offer(field with { Item = 8155 }));
+        Assert.Throws<InvalidDataException>(() => Offer(master with { Costs = [new(2, 200, 3)] }));
+        Assert.Throws<InvalidDataException>(() => Offer(field with { Costs = [new(4, 200, 3)] }));
+        Assert.Throws<InvalidDataException>(() => Offer(master with { Costs = [default, new(2, 800, 3)] }));
+        Assert.Throws<InvalidDataException>(() => Offer(master with { ExtraReward = true }));
+    }
+
+    [Fact]
+    public void OnlyThirdTierGrandCompanyCategoriesSupplyLucisMaterials()
+    {
+        Assert.True(LegacyRows.SealCategory(1, 3));
+        Assert.True(LegacyRows.SealCategory(3, 3));
+        Assert.False(LegacyRows.SealCategory(2, 2));
+        Assert.False(LegacyRows.SealCategory(0, 3));
+        Assert.False(LegacyRows.SealCategory(4, 3));
+    }
+
+    [Fact]
+    public void SalvagerRequiresTheClassQuestAndCorrectToolAndAchievementForEachRow()
+    {
+        var first = new RelicGilRow(262445, 10, 66075, new(2327, 9, 55), 1000);
+        var last = new RelicGilRow(262445, 22, 66075, new(10132, 9, 90), 1000);
+        var miner = new RelicGilRow(262445, 30, 66182, new(10140, 17, 90), 1000);
+        Assert.Equal(Base, LegacyRows.RecoveryOffer(first, 8, 0));
+        Assert.Equal(Reclaim, LegacyRows.RecoveryOffer(last, 8, 1078));
+        Assert.Equal(10140u, LegacyRows.RecoveryOffer(miner, 16, 1079).Item);
+        Assert.Throws<InvalidDataException>(() => LegacyRows.RecoveryOffer(miner, 16, 1078));
+        Assert.Throws<InvalidDataException>(() => LegacyRows.RecoveryOffer(first with { Price = 999 }, 8, 0));
+        Assert.Throws<InvalidDataException>(() => LegacyRows.RecoveryOffer(first with { Hq = true }, 8, 0));
+        Assert.Throws<InvalidDataException>(() => LegacyRows.RecoveryOffer(last with { Index = 23 }, 8, 1078));
+        Assert.Throws<InvalidDataException>(() => LegacyRows.RecoveryOffer(last with { Quest = 0 }, 8, 1078));
+        Assert.Throws<InvalidDataException>(() => LegacyRows.RecoveryOffer(last with { Tool = first.Tool }, 8, 1078));
+    }
+
+    [Fact]
     public void TalanUsesTheClassQuestAndSeparateCraftAndGatherShops()
     {
         Assert.Equal(new uint[] { 66075, 66959 }, Supra.StoryGates);
@@ -121,7 +164,7 @@ public class RelicLegacyTests
 
     private static readonly RelicPurchase Base = new(2327, 262445, 1, 1000, 66075) { Row = 10 };
     private static readonly RelicPurchase Reclaim = new(10132, 262445, 1, 1000, 66075) { Row = 22, Achievement = 1078 };
-    private static readonly RelicPurchase A = new(33186, 1770487, 33913, 25, 0) { Row = 1 };
+    private static readonly RelicPurchase A = new(33186, 1770487, 33913, 25, 67631) { Row = 1 };
     private static readonly RelicPurchase Book = new(29484, 1770502, 33913, 100, 66959) { Row = 40 };
     private static readonly RelicPurchase Stones = new(10124, 1441793, 20, 4000, 0) { Company = 1, Rank = 9, Row = 8 };
     private static RelicLine Carpenter => new(8, Base, [Supra, Crafter], null)
@@ -130,7 +173,7 @@ public class RelicLegacyTests
         { BookItem = 29484, Supplies = [A, Book] };
     private static RelicReading Reading(RelicStock stock, bool buy = false, uint achievement = 0,
         int rank = 9, int limit = 0, int purple = 1000, bool learned = true) =>
-        new(new HashSet<uint> { 66075, 66959, 69139 }, new Dictionary<uint, uint>(),
+        new(new HashSet<uint> { 66075, 66959, 69139, 67631 }, new Dictionary<uint, uint>(),
             stock.Slots.ToDictionary(s => s.Item, s => s.Count), [], true,
             new Dictionary<uint, int> { [1] = 1000, [20] = 25000, [33913] = purple })
         { Legacy = new(buy, 1, rank, limit, new HashSet<uint> { achievement }, learned ? new HashSet<uint> { 1, 72 } : []) };
@@ -155,6 +198,100 @@ public class RelicLegacyTests
     }
 
     [Fact]
+    public void UnknownLucisAchievementCannotAuthoriseABasePurchase()
+    {
+        var stock = Stock(Worn(8), Bag(8155), Bag(8032));
+        var reading = Reading(stock, buy: true);
+        var waiting = reading with { Legacy = reading.Legacy! with { Achievements = null } };
+        var status = RelicProgress.Reconcile(Carpenter, 0, waiting).WithPlan(8, stock, 0, gilLimit: new(1000));
+        Assert.False(status.CanStart);
+        Assert.Empty(status.Orders);
+        Assert.Equal("Open Achievements to load your progress.", status.BaseProblem);
+        Assert.Equal(Base, RelicProgress.Reconcile(Carpenter, 0, reading).BuyNow?.Offer);
+        Assert.Equal(Reclaim, RelicProgress.Reconcile(Carpenter, 0, Reading(stock, true, 1078)).BuyNow?.Offer);
+    }
+
+    [Fact]
+    public void UnreadLegacyStorageRequiresConsentBeforeAResplendentPurchaseOrSupraCraft()
+    {
+        var stock = Stock(Worn(8), Tool(2327, 8), Bag(8155), Bag(8150, 2));
+        var reading = Reading(stock) with { StorageUnknown = true };
+        foreach (var line in new[] { Carpenter, Expert })
+        {
+            var status = RelicProgress.Reconcile(line, 0, reading).WithPlan(8, stock, 0, produce: true, scripLimit: 125);
+            Assert.True(status.CanStart);
+            Assert.True(status.CheckStorage);
+            var route = RelicRoute.Plan([line], 0, reading, stock, 1, true, (_, s, _, _) => s, 0, 125);
+            Assert.True(route.CheckStorage);
+            Assert.False(route.Start().BeginStage(status, stock).Approves(status));
+            var run = route.Start(storageConfirmed: true).BeginStage(status, stock);
+            Assert.True(run.Approves(status));
+            var storage = new RelicStorage();
+            storage.ObserveCache(11, DateTime.UtcNow.AddSeconds(1), [line.Stages[0].Tool]);
+            var found = RelicProgress.Reconcile(line, 0, reading with { StoredBases = storage.Stored })
+                .WithPlan(8, stock, 0, produce: true, scripLimit: 125);
+            Assert.False(run.Approves(found));
+            Assert.Empty(found.Orders);
+        }
+    }
+
+    [Fact]
+    public void StorageChecksIncludeEveryLegacyToolBeforeSpending()
+    {
+        var storage = RelicProgress.BasesToCheck([Carpenter, Expert], null);
+        Assert.Equal(new uint[] { 2327, 8436, 10132, 33154 }, storage.Order());
+        var reading = Reading(Stock(Worn(8), Tool(2327, 8)));
+        Assert.True(RelicProgress.NeedsStorage(Carpenter, 0, reading, 0));
+        Assert.True(RelicProgress.NeedsStorage(Expert, 0, reading, 0));
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1079)]
+    [InlineData(true, 1078)]
+    public void StoredSupraMustBeRetrievedEvenWhenBuyBackIsAllowed(bool buy, uint achievement)
+    {
+        var stock = Stock(Worn(8), Bag(8155), Bag(8032));
+        var reading = Reading(stock, buy, achievement) with { StoredBases = new HashSet<uint> { 8436 } };
+        var status = RelicProgress.Reconcile(Carpenter, 0, reading).WithPlan(8, stock, 0, produce: true, gilLimit: new(1000));
+        Assert.False(status.CanStart);
+        Assert.Equal(10132u, status.Next!.Stage.Tool);
+        Assert.Equal(new RelicReason.StoredTool(8436), status.StoredTool);
+        Assert.Equal("Move the tool from your retainer or saddlebag to your bags.", status.BaseProblem);
+        Assert.Empty(status.Orders);
+        Assert.Null(status.Plan);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StoredFinalToolStopsBeforeBuyingOrCrafting(bool expert)
+    {
+        var line = expert ? Expert : Carpenter;
+        var tool = line.Stages[^1].Tool;
+        var stock = Stock(Worn(8), Tool(2327, 8));
+        var reading = Reading(stock, learned: false) with { StoredBases = new HashSet<uint> { tool } };
+        var status = RelicProgress.Reconcile(line, 0, reading).WithPlan(8, stock, 0, produce: true, scripLimit: 1000);
+        Assert.False(status.CanStart);
+        var stored = Assert.IsType<RelicReason.StoredTool>(Assert.Single(status.Missing));
+        Assert.Equal(tool, stored.Item);
+        Assert.Equal("Move Saw from your retainer or saddlebag to your bags.", stored.Instruction("Saw"));
+        Assert.Equal("Move the tool from your retainer or saddlebag to your bags.", status.BaseProblem);
+        Assert.Empty(status.Orders);
+        Assert.Null(status.Plan);
+    }
+
+    [Fact]
+    public void ResplendentInPersonalInventoryIsComplete()
+    {
+        foreach (var place in Enum.GetValues<RelicPlace>())
+        {
+            var stock = Stock(Tool(33154, 8) with { Place = place });
+            Assert.True(RelicProgress.Reconcile(Expert, 0, Reading(stock, learned: false)).Complete);
+        }
+    }
+
+    [Fact]
     public void SealsAreLimitedByRankAndRunSpend()
     {
         var stock = Stock(Worn(8), Tool(8436, 8), Bag(10100, 5, true));
@@ -168,6 +305,20 @@ public class RelicLegacyTests
     }
 
     [Fact]
+    public void InscrutableTastesIsNeededOnlyWhenMaterialAMustBeBought()
+    {
+        var stock = Stock(Worn(8));
+        var locked = Reading(stock) with { Completed = new HashSet<uint> { 69139, 66959 } };
+        var status = RelicProgress.Reconcile(Expert, 0, locked).WithPlan(8, stock, 0, produce: true, scripLimit: 750);
+        Assert.False(status.CanStart);
+        Assert.Equal(new RelicReason.StoryQuest(67631, false), status.QuestBlocker);
+        var accepted = locked with { Accepted = new Dictionary<uint, uint> { [67631] = 8 } };
+        Assert.Equal(new RelicReason.StoryQuest(67631, true), RelicProgress.Reconcile(Expert, 0, accepted).QuestBlocker);
+        var stocked = locked with { Held = new Dictionary<uint, int> { [33186] = 30 } };
+        Assert.Null(RelicProgress.Reconcile(Expert, 0, stocked).QuestBlocker);
+    }
+
+    [Fact]
     public void BookAndMaterialAreSeparateApprovalsAndTheScripLimitIsShared()
     {
         var stock = Stock(Worn(8));
@@ -176,19 +327,21 @@ public class RelicLegacyTests
                 .WithPlan(8, stock, 0, produce: true, scripLimit: cap, scripSpent: spent);
         Assert.False(Check(99, 100, false).CanStart);
         Assert.Equal(Book, Assert.Single(Check(100, 100, false).Orders).Offer);
-        Assert.False(Check(750, 1000, spent: 100).CanStart);
-        Assert.Contains("50", Check(750, 700).BaseProblem);
-        var ready = Check(850, 750, spent: 100);
+        Assert.Equal("You need 50 more Purple Crafters’ Scrips.", Check(750, 75).BaseProblem);
+        Assert.Equal("Raise the Purple Scrip limit for relics by 1 to cover this purchase.",
+            Check(224, 750, spent: 100).BaseProblem);
+        var ready = Check(225, 125, spent: 100);
         Assert.True(ready.CanStart);
+        Assert.Equal(750, ready.Next!.MaterialScrips);
         Assert.Equal(30, Assert.Single(ready.Orders).Count);
         Assert.Equal(5, ready.BuyNow!.Count);
-        Assert.Equal(90, ready.Next!.CraftsAtBestRating);
+        Assert.Equal(90, ready.Next.CraftsAtBestRating);
         var approval = RelicApproval.From(8, ready);
         Assert.False(approval.Covers(approval with { Supplies = [new(A, 31)] }));
         Assert.False(approval.Covers(approval with { Supplies = [new(A with { Cost = 20 }, 30)] }));
         var consent = new RelicRoute([8], [approval]).Consent(_ => "CRP", id => $"Item{id}", "Limbeth", _ => "Scrips");
-        Assert.Contains("Item33186", consent);
-        Assert.Contains("750", consent);
+        Assert.Contains("Buy 30 × Item33186 for 750 Purple Crafters’ Scrips.", consent.Split('\n'));
+        Assert.Equal("Planned purchases total 0 gil and 750 Purple Scrips.", consent.Split('\n')[^1]);
         Assert.DoesNotContain("Give up", consent);
     }
 
@@ -259,6 +412,19 @@ public class RelicLegacyTests
         Assert.False(LegacyCounter.Matches(offer, view, [row with { EntryCurrency = 33914 }]));
         Assert.False(LegacyCounter.Matches(offer with { Row = 0 }, view, [row]));
         Assert.False(LegacyCounter.Matches(offer, view, [row, row]));
+    }
+
+    [Fact]
+    public void Addon3290MustIdentifyASealExchangeAndBindThePriceToParameterThree()
+    {
+        const string row = @"Exchange <kilo(lnum3,\,)> <if([lnum3==1],seal,seals)> for <if([lnum2==1],<ennoun(Item,1,lnum1,1,1)>,<kilo(lnum2,\,)> <ennoun(Item,3,lnum1,lnum2,1)>)>?";
+        var shape = LegacyCounter.SealQuestion(row);
+        Assert.NotNull(shape);
+        Assert.True(shape.Fits("Exchange 4,000 seals for a moonstone?"));
+        Assert.Null(LegacyCounter.SealQuestion(null));
+        Assert.Null(LegacyCounter.SealQuestion(row.Replace("seals", "gil")));
+        Assert.Null(LegacyCounter.SealQuestion(row.Replace("lnum3", "lnum1")));
+        Assert.Null(LegacyCounter.SealQuestion(row.Replace("Item", "Action")));
     }
 
     [Fact]
@@ -338,9 +504,17 @@ public class RelicLegacyTests
         var state = new RelicRunState { Job = 8, Series = RelicSeries.Resplendent };
         var reading = Reading(Stock(Worn(8))) with { Collectables = [new(36311, 1420, 4), new(36311, 1200)] };
         var status = RelicProgress.Reconcile(Expert, 0, reading).WithPlan(8, stock, 0, state, true, 750, 125);
-        Assert.False(status.CanStart);
-        Assert.Contains("25", status.BaseProblem);
+        Assert.True(status.CanStart);
+        Assert.Null(status.BuyNow);
+        Assert.Null(status.BaseProblem);
+        Assert.Equal(650, status.Next!.MaterialScrips);
         Assert.Equal(1200, status.Plan?.Low?.Rating);
+
+        var after = Stock(Worn(8), Bag(33210, 9));
+        var purchase = RelicProgress.Reconcile(Expert, 0, Reading(after)).WithPlan(8, after, 0, state, true, 225, 125);
+        Assert.False(purchase.CanStart);
+        Assert.Equal(125, purchase.BuyNow!.Cost);
+        Assert.Equal("Raise the Purple Scrip limit for relics by 25 to cover this purchase.", purchase.BaseProblem);
     }
 
     [Fact]
@@ -425,6 +599,34 @@ public class RelicLegacyTests
         Assert.True(queue.ResetFor(2, true));
         Assert.True(queue.CanRequest(1721, 120001));
         Assert.True(queue.ResetFor(2, false));
+    }
+
+    [Fact]
+    public void AmbiguousSupraStacksNeverShowAReadyHandIn()
+    {
+        var single = Stock(Worn(8), Tool(2327, 8), Bag(8032), Bag(8155));
+        var both = Stock(Worn(8), Tool(2327, 8), Bag(8032), Bag(8032, hq: true), Bag(8155));
+        var status = RelicProgress.Reconcile(Carpenter, 0, Reading(single));
+        Assert.True(status.WithPlan(8, single, 0).ReadyToHandIn);
+        Assert.False(both.CanDeliver(8, Supra, 500));
+        Assert.False(status.WithPlan(8, both, 0).ReadyToHandIn);
+    }
+
+    [Fact]
+    public void TwoNormalAndOneHighQualityDoNotPayAThreeItemCost()
+    {
+        var part = Supra.Components[1] with { Quantity = 3 };
+        var stage = Supra with { Components = [part] };
+        var stock = Stock(Worn(8), Tool(2327, 8), Bag(8032, 2), Bag(8032, 1, hq: true));
+        Assert.Equal(2, stock.PaymentCount(part));
+        Assert.Equal(1, part.Missing(stock.PaymentCount(part), []).ToHandIn);
+        Assert.False(RelicPlan.From(8, stage, stock).Ready);
+        Assert.False(stock.CanDeliver(8, stage, 500));
+
+        var high = Stock(Worn(8), Tool(2327, 8), Bag(8032, 3, hq: true));
+        Assert.Equal(3, high.PaymentCount(part));
+        Assert.True(RelicPlan.From(8, stage, high).Ready);
+        Assert.True(high.CanDeliver(8, stage, 500));
     }
 
     [Fact]

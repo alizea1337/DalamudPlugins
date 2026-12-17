@@ -447,7 +447,10 @@ public sealed partial class RelicRunState
     // Once the confirmation was attempted, even that is insufficient.
     internal bool CancelUnconfirmedBase(RelicStock stock, int? balance)
     {
-        if ((BaseOrder ?? SupplyOrder) is not { Button: "order" } order || !stock.Loaded
+        // Base consent may already have been withdrawn after the order was saved.
+        var order = Pending is { Decision: RelicDecision.BuyBase, BeforeIncoming: 0 } tool && tool.Incoming == Previous
+            ? tool : SupplyOrder;
+        if (order is not { Button: "order" } || !stock.Loaded
             || stock.Count(order.Incoming) != order.BeforeIncoming || balance != order.Before) return false;
         Pending = null;
         WithdrawApproval();

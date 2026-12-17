@@ -11,6 +11,7 @@ public sealed class RelicSettings : RelicProgressSettings
     // Tick order decides which class gets the one-time coffer.
     public List<uint> Classes { get; set; } = new();
     public bool AllowBuyBack { get; set; }
+    public bool AllowLucisBuyBack { get; set; }
     public bool AllowExchange { get; set; }
     public bool MakeMissingItems { get; set; }
     public int MaxGilPerRun { get; set; }

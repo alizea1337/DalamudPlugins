@@ -68,6 +68,12 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         settlement = null;
         ForgetReview = null;
         storage.Clear();
+        // A retainer visit can precede the first time either legacy series is shown.
+        if (who != 0)
+        {
+            storage[RelicSeries.Lucis] = new();
+            storage[RelicSeries.Resplendent] = new();
+        }
         Character = who;
         Problem = false;
         Status = State?.Stopped;

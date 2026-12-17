@@ -16,6 +16,35 @@ internal static class LegacyRows
     private static InvalidDataException Bad(RelicShopRow row) =>
         new(L($"Couldn’t verify the tool upgrade in shop {row.Shop}, row {row.Index}."));
 
+    internal static RelicPurchase ScripOffer(RelicShopRow row, uint quest, uint currency, uint expectedItem = 0)
+    {
+        var (item, price) = (row.Shop, row.Index) switch
+        {
+            (Demimateria, 19) => (Mastercraft, 800),
+            (Demimateria, 20) => (Fieldcraft, 200),
+            (Books, >= 40 and <= 47) => (expectedItem, 100),
+            (MaterialA, >= 1 and <= 8) => (expectedItem, 25),
+            _ => (0u, 0),
+        };
+        if (item == 0 || row.Item != item || row.Mode != 16 || row.Count != 1 || row.Hq || row.ExtraReward || quest != 0
+            || row.Costs is not [var cost] || cost != new RelicCostRow(2, (uint)price, 3))
+            throw new InvalidDataException(L($"Couldn’t verify the component exchange in shop {row.Shop}, row {row.Index}."));
+        return new(item, row.Shop, currency, price, row.Shop == Books ? 66959u : 67631u) { Row = row.Index };
+    }
+
+    internal static bool SealCategory(uint company, int tier) => company is >= 1 and <= 3 && tier == 3;
+
+    internal static RelicPurchase RecoveryOffer(RelicGilRow row, uint job, uint achievement)
+    {
+        var lucis = row.Index == 22 + job - 8;
+        var group = lucis ? job < 16 ? 1078u : 1079u : 0u;
+        if (job is < 8 or > 18 || row.Shop != Recovery || !lucis && row.Index != 10 + job - 8
+            || row.Hq || row.Price != 1000 || row.Tool.Item == 0 || RelicRows.Job(row.Tool.Category) != job
+            || row.Tool.Level != (lucis ? 90 : 55) || achievement != group || row.Quest != ClassQuests[job - 8])
+            throw new InvalidDataException(L($"Couldn’t read the gil price in shop {Recovery}, row {row.Index}."));
+        return new(row.Tool.Item, Recovery, 1, (int)row.Price, row.Quest) { Row = row.Index, Achievement = group };
+    }
+
     internal static RelicStage Lucis(RelicToolRow tool, RelicShopRow row, uint quest, RelicRecipeRow? recipe = null,
         RelicShopRow? seal = null)
     {

@@ -448,6 +448,19 @@ public class RelicRunSafetyTests
     }
 
     [Fact]
+    public void PlayerCanCancelAnUnconfirmedBaseAfterConsentWasWithdrawn()
+    {
+        var offer = Offer(Reading);
+        var run = new RelicJourney { Jobs = [8], Approved = [RelicApproval.From(8, offer)] }.BeginStage(offer, Stock);
+        Assert.True(run.BuyBase(offer, 8, 750, () => { }, () => true));
+        run.WithdrawApproval();
+        Assert.False(run.CancelUnconfirmedBase(Stock, 250));
+        Assert.True(run.CancelUnconfirmedBase(Stock, 1000));
+        Assert.Null(run.Pending);
+        Assert.True(run.NeedsPurchaseApproval(offer));
+    }
+
+    [Fact]
     public void ARejectedBaseCanBeTriedAgainOnlyWithUnchangedLoadedStockAndScrips()
     {
         var offer = Offer(Reading);

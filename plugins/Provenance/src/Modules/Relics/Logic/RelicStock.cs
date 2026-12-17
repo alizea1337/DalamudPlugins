@@ -117,8 +117,7 @@ internal sealed record RelicStock(bool Loaded, IReadOnlyList<RelicSlot> Slots, I
         component.EitherQuality && BagCount(component.Item) == 0 && BagCount(component.Item, hq: true) > 0
             ? component with { Hq = true } : component;
 
-    internal int PaymentCount(RelicComponent component) => component.EitherQuality
-        ? BagCount(component.Item) + BagCount(component.Item, hq: true) : BagCount(component.Item, component.Hq);
+    internal int PaymentCount(RelicComponent component) => BagCount(component.Item, Payment(component).Hq);
 
     public bool CanDeliver(uint job, RelicStage stage, uint spare)
         => Loaded && Count(stage.Tool) == 0 && (stage.Previous == 0
