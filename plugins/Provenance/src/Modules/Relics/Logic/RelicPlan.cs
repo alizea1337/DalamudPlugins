@@ -95,7 +95,7 @@ internal sealed class RelicPlan
     public RelicQuality? Unpaid { get; private set; }
 
     public static RelicPlan From(uint job, RelicStage stage, RelicStock stock, RelicRunState? run = null, bool produce = false,
-        uint coffer = 0, RelicPurchase? purchase = null)
+        uint coffer = 0, RelicPurchase? purchase = null, LegacyWork? supplies = null)
     {
         var plan = new RelicPlan
         {
@@ -103,10 +103,10 @@ internal sealed class RelicPlan
             Purchase = purchase?.Item == stage.Previous && coffer == 0 && stage.Number == 1
                 && stock.Count(stage.Previous) == 0 ? purchase : null,
         };
-        var ownClass = stock.Gearsets.Any(set => set.Job == job && set.Tool == stage.Previous);
+        var ownClass = stage.Previous != 0 && stock.Gearsets.Any(set => set.Job == job && set.Tool == stage.Previous);
         if (stage.ExchangeProblem != null) plan.Problem = stage.ExchangeProblem;
         else if (!stock.Loaded) plan.Problem = L("Wait for your equipment, Armoury Chest and bags to load.");
-        else if (stock.OtherClass(job, stage.Previous))
+        else if (stage.Previous != 0 && stock.OtherClass(job, stage.Previous))
             plan.Problem = L("The previous tool is saved in a gearset for another class. Remove it from that gearset first.");
         else if (run == null && ownClass && !stock.GearsetUpdatesAvailable)
             plan.Problem = L("Take the tool out of your gearsets first.");
@@ -120,15 +120,39 @@ internal sealed class RelicPlan
             && stock.Source(coffer, 1) is { Place: RelicPlace.Bag, Count: 1 })
             plan.Coffer = coffer;
         if (stock.Count(stage.Tool) != 0 || stock.Reservations.Held(stage.Previous, false, RelicExchange.Owner) > 0
-            || plan.Coffer == 0 && plan.Purchase == null && (stock.Unique(stage.Previous) is not { Count: 1, Hq: false, Rating: null } tool
+            || stage.Previous != 0 && supplies?.Buying(stage.Previous) != true && plan.Coffer == 0 && plan.Purchase == null && (stock.Unique(stage.Previous) is not { Count: 1, Hq: false, Rating: null } tool
                 || tool.Job != job || stock.Protected(tool)))
             plan.Problem = L("Check the previous tool. Keep one genuine, unprotected copy without glamour, dye or materia.");
-        else if (plan.Spare == 0) plan.Problem = L("Bring a spare main hand you can equip on this class.");
+        else if (stage.Previous != 0 && plan.Spare == 0) plan.Problem = L("Bring a spare main hand you can equip on this class.");
 
-        foreach (var component in stage.Components)
-            plan.AddComponent(component, stock, run, produce);
+        if (stage.Series == RelicSeries.Resplendent)
+            plan.AddExpertBatch(stage, stock, run, produce, supplies);
+        else if (supplies?.BuyNow != null)
+        {
+            foreach (var component in stage.Components.Select(stock.Payment))
+            {
+                plan.HoldAvailable(stock, component.Item, component.Quantity, component.Hq);
+                var missing = component.Quantity - stock.FreeInBags(component.Item, component.Hq);
+                if (missing <= 0) continue;
+                if (component.Recipe != null && produce)
+                    plan.Production.Add(new(component.Item, component.Hq, missing));
+                if (component.Barter is { } barter)
+                {
+                    plan.HoldAvailable(stock, barter.Item, barter.PerComponent);
+                    var raw = barter.PerComponent * missing - stock.FreeInBags(barter.Item);
+                    if (raw > 0 && produce) plan.Production.Add(new(barter.Item, false, raw));
+                    if (barter.Extra is { } extra) plan.HoldAvailable(stock, extra.Item, (int)extra.Count);
+                }
+            }
+        }
+        else
+            foreach (var component in stage.Components)
+                plan.AddComponent(stock.Payment(component), stock, run, produce);
 
         // Keep the whole stage reserved, but only preview and make the replacements on a retry.
+        if (supplies != null)
+            foreach (var (item, count) in supplies.FromStock)
+                if (!plan.Items.Any(i => i.Item == item)) plan.HoldAvailable(stock, item, count);
         if (run is { RetryTargets.Count: > 0 } && plan.Production.Any(i => run.RetryTargets.Contains(i.ItemId)))
             plan.Production.RemoveAll(i => !run.RetryTargets.Contains(i.ItemId));
 
@@ -141,6 +165,41 @@ internal sealed class RelicPlan
         if (run != null) plan.HoldMaterials(stock, run.Materials);
         plan.UpdatesGearset = plan.Ready && stock.GearsetUpdatesAvailable && ownClass;
         return plan;
+    }
+
+    private void AddExpertBatch(RelicStage stage, RelicStock stock, RelicRunState? run, bool produce, LegacyWork? supplies)
+    {
+        var work = supplies?.Batch;
+        if (work == null)
+        {
+            var held = stock.Slots.Select(s => s.Item).Distinct().ToDictionary(id => id, id => stock.FreeInBags(id));
+            var copies = stock.Slots.Where(s => s.Place == RelicPlace.Bag && s.Rating.HasValue
+                    && stock.Reservations.HeldCollectables(s.Item, RelicExchange.Owner) == 0)
+                .Select(s => new RatedItem(s.Item, s.Rating!.Value, s.Count)).ToArray();
+            work = ResplendentWork.Plan(stage, held, copies, run);
+        }
+        if (supplies?.BuyNow == null)
+        {
+            if (work.Next != null) AddComponent(work.Next, stock, run, produce);
+            else if (!work.Buy) AddComponent(stage.Components.Single(), stock, run, false);
+            else Problem ??= L("Bring the missing materials for the exchange to your bags.");
+        }
+        else if (supplies.BuyNow.Offer.Shop == LegacyRows.MaterialA && produce)
+        {
+            var source = stage.Conversions[0].Sources.Single();
+            Production.Add(new(source.Item, false, supplies.BuyNow.Count, source.Rating.Wanted));
+        }
+        foreach (var hold in work.Holds)
+            if (!Items.Any(i => i.Item == hold.Item)) Items.Add(hold);
+    }
+
+    private void HoldAvailable(RelicStock stock, uint item, int needed, bool hq = false)
+    {
+        var count = Math.Min(needed, stock.FreeInBags(item, hq));
+        if (count <= 0) return;
+        if (stock.Source(item, count, hq) == null)
+            Problem ??= L("Check for protected, reserved or split stacks of components in your bags.");
+        Items.Add(new(item, count, false, hq));
     }
 
     private RelicQuality? reviewBeforeTrade;
@@ -164,6 +223,13 @@ internal sealed class RelicPlan
                 if (stock.Source(cost.Item, kept) is not { Place: RelicPlace.Bag })
                     Problem ??= L("Check for protected, reserved or split stacks of components in your bags.");
                 Items.Add(new(cost.Item, kept, false));
+            }
+            if (cost.Extra is { } extra)
+            {
+                var count = checked((int)extra.Count * need);
+                if (stock.Source(extra.Item, count) is not { Place: RelicPlace.Bag })
+                    Problem ??= L("Bring the missing materials for the exchange to your bags.");
+                else Items.Add(new(extra.Item, count, false));
             }
             if (kept == batch.Units) Barter ??= batch;
             else if (produce) Production.Add(new(cost.Item, false, batch.Units - kept));
@@ -252,6 +318,7 @@ internal sealed class RelicPlan
     {
         foreach (var (item, needed) in materials)
         {
+            if (Items.Any(i => !i.Collectable && i.Item == item)) continue;
             var normal = Math.Min(needed, stock.FreeInBags(item));
             if (normal > 0) Items.Add(new(item, normal, false));
             if (normal == needed) continue;

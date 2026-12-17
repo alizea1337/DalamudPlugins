@@ -26,7 +26,7 @@ internal sealed partial class RelicRun
             swap = RelicSwap.Upgrade(stage);
             pending = RelicPending.Delivery(stage, stock);
         }
-        else if (stage.Shop == 0 && plan.Barter is { } barter && plan.Trade == null)
+        else if (plan.Barter is { } barter && plan.Trade == null)
         {
             swap = RelicSwap.Components(barter);
             pending = RelicPending.Barter(stock, barter);
@@ -54,9 +54,10 @@ internal sealed partial class RelicRun
             return false;
         if (pending.Decision == RelicDecision.Deliver)
             return stage.Shop == swap.Shop && stock.CanDeliver(run.Job, stage, spare)
-                && stage.Components.All(c => stock.BagCount(c.Item, c.Hq) == pending.Components[c.Item]);
+                && stage.Components.All(c => stock.PaymentCount(c) == pending.Components[c.Item]);
         return pending.Decision == RelicDecision.Barter && plan.Barter is { } batch
             && batch.Cost.Shop == swap.Shop && batch.Cost.Row == swap.Row && batch.Count == pending.Quantity
+            && (batch.Cost.Extra is not { } extra || stock.BagCount(extra.Item) == pending.Components[extra.Item])
             && batch.Cost.Item == pending.Outgoing && stock.BagCount(pending.Outgoing) == pending.Before;
     }
 

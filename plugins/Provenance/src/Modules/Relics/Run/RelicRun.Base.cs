@@ -195,6 +195,7 @@ internal sealed partial class RelicRun
         {
             Phase.CloseShop => (RelicWindows.Shop, shop),
             Phase.LeaveSwap => (RelicShop.Window, shop),
+            Phase.LeaveSupply => (supplyWindow, shop),
             _ when gilShop != 0 => ("Shop", gilShop),
             _ => (ExchangeWindow.Name(baseTicket!.Row.Shop), baseTicket.Row.Parent),
         };
@@ -211,7 +212,7 @@ internal sealed partial class RelicRun
         if (menu != null)
         {
             if (action != RelicExit.CloseMenu || !RelicWindows.WithActor(actor)) { Refuse(menu); return; }
-            if (guard.CanPress("closeMenu", Environment.TickCount64)) { Interact.Close(menu); Fired("closeMenu"); }
+            if (guard.CanPress("closeMenu", Environment.TickCount64, phase == Phase.LeaveSupply ? 2 : 1)) { Interact.Close(menu); Fired("closeMenu"); }
             return;
         }
         gilShop = 0;

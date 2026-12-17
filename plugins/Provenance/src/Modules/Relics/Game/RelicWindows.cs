@@ -27,7 +27,7 @@ internal static unsafe class RelicWindows
         "Talk", "SelectYesno", "SelectString", "SelectIconString", "SelectOk", "SelectYesnoCountDown",
         "SelectIconString2", "SelectStringCutScene", "CutSceneSelectString", "InputNumeric", "InputString",
         "Request", "ContextIconMenu", "ContextMenu", "JournalAccept", "JournalResult", "Trade",
-        "Shop", "InclusionShop", "ShopExchangeItem", "ShopExchangeCurrency", "ShopExchangeItemDialog",
+        "GrandCompanyExchange", "Shop", "InclusionShop", "ShopExchangeItem", "ShopExchangeCurrency", "ShopExchangeItemDialog",
         "ShopExchangeCurrencyDialog", "SatisfactionSupply", "GrandCompanySupplyList", "GuildLeve", Shop,
     ];
 
@@ -97,7 +97,7 @@ internal static unsafe class RelicWindows
     {
         var sets = RaptureGearsetModule.Instance();
         if (sets == null || sets->CharacterContentId != character || !run.Delivered || run.ManualGearsetUpdate
-            || run.GearsetHands?.GetValueOrDefault(index) != run.Previous) return false;
+            || run.Previous == 0 || !run.GearsetConsent || run.GearsetHands?.TryGetValue(index, out var saved) != true || saved != run.Previous) return false;
         // The next frames verify the entry, even if the native return value suggests failure.
         return Gearsets.SaveMainHand(index, run.Job, run.Previous, run.Tool);
     }

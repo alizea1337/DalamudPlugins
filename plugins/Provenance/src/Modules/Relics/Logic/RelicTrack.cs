@@ -3,7 +3,7 @@ using System.Linq;
 
 namespace Provenance.Modules.Relics.Logic;
 
-public enum RelicSeries { Splendorous, Skysteel }
+public enum RelicSeries { Splendorous, Skysteel, Lucis, Resplendent }
 
 internal sealed record RelicUpgrade(uint Quest, uint Npc = 0, IReadOnlyList<uint>? Gates = null, uint ExpectedTrader = 0,
     uint Shop = 0, uint StartGate = 0, bool AnyGatheringTool = false);
@@ -27,7 +27,12 @@ internal sealed record RelicTrack(RelicSeries Series, int Level, uint Introducti
         [Augmentation(1770066), Augmentation(1770067), new(69429, Nimie, Workshop), new(69430, Nimie, Workshop),
          new(69519, Emeny, [.. Workshop, 69518], Spanner)], 69520);
 
-    public static IReadOnlyList<RelicTrack> All { get; } = [Splendorous, Skysteel];
+    public const uint Talan = 1006972, Limbeth = 1027566;
+    public static readonly RelicTrack Lucis = new(RelicSeries.Lucis, 50, 66959, Talan,
+        [new(0, Talan), new(0, Talan)]);
+    public static readonly RelicTrack Resplendent = new(RelicSeries.Resplendent, 80, 69139, Limbeth,
+        [new(0, Limbeth, [69139], Shop: 1770333)]);
+    public static IReadOnlyList<RelicTrack> All { get; } = [Splendorous, Skysteel, Lucis, Resplendent];
     public static RelicTrack For(RelicSeries series) => All.Single(t => t.Series == series);
 
     public IReadOnlyList<uint> Upgrades { get; } = Steps.Where(s => s.Quest != 0).Select(s => s.Quest).ToArray();
@@ -57,8 +62,24 @@ public class RelicProgressSettings
     public Dictionary<ulong, Dictionary<uint, int>> SkysteelStages { get; set; } = new();
     public Dictionary<ulong, uint> SkysteelLastFinished { get; set; } = new();
 
-    internal Dictionary<ulong, Dictionary<uint, int>> Earned(RelicSeries series) =>
-        series == RelicSeries.Skysteel ? SkysteelStages : CompletedStages;
-    internal Dictionary<ulong, uint> Last(RelicSeries series) =>
-        series == RelicSeries.Skysteel ? SkysteelLastFinished : LastFinished;
+    public Dictionary<ulong, Dictionary<uint, int>> LucisStages { get; set; } = new();
+    public Dictionary<ulong, Dictionary<uint, int>> ResplendentStages { get; set; } = new();
+    public Dictionary<ulong, uint> LucisLastFinished { get; set; } = new();
+    public Dictionary<ulong, uint> ResplendentLastFinished { get; set; } = new();
+
+    internal Dictionary<ulong, Dictionary<uint, int>> Earned(RelicSeries series) => series switch
+    {
+        RelicSeries.Skysteel => SkysteelStages,
+        RelicSeries.Lucis => LucisStages,
+        RelicSeries.Resplendent => ResplendentStages,
+        _ => CompletedStages,
+    };
+
+    internal Dictionary<ulong, uint> Last(RelicSeries series) => series switch
+    {
+        RelicSeries.Skysteel => SkysteelLastFinished,
+        RelicSeries.Lucis => LucisLastFinished,
+        RelicSeries.Resplendent => ResplendentLastFinished,
+        _ => LastFinished,
+    };
 }

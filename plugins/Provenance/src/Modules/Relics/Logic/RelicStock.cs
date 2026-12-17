@@ -71,7 +71,7 @@ internal sealed record RelicStock(bool Loaded, IReadOnlyList<RelicSlot> Slots, I
     public Dictionary<RelicQuality, int> LowCopies(RelicStage stage)
     {
         var counts = new Dictionary<RelicQuality, int>();
-        foreach (var source in stage.Components.SelectMany(c => c.Sources))
+        foreach (var source in stage.Conversions.SelectMany(c => c.Sources))
         {
             if (Reservations.HeldCollectables(source.Item, RelicExchange.Owner) > 0) continue;
             foreach (var slot in Slots)
@@ -113,11 +113,20 @@ internal sealed record RelicStock(bool Loaded, IReadOnlyList<RelicSlot> Slots, I
         return slot;
     }
 
+    internal RelicComponent Payment(RelicComponent component) =>
+        component.EitherQuality && BagCount(component.Item) == 0 && BagCount(component.Item, hq: true) > 0
+            ? component with { Hq = true } : component;
+
+    internal int PaymentCount(RelicComponent component) => component.EitherQuality
+        ? BagCount(component.Item) + BagCount(component.Item, hq: true) : BagCount(component.Item, component.Hq);
+
     public bool CanDeliver(uint job, RelicStage stage, uint spare)
-        => spare != 0 && spare != stage.Previous && spare != stage.Tool
-            && Unique(spare) is { Place: RelicPlace.Equipped, Usable: true } worn && worn.Job == job
-            && Source(stage.Previous, 1) is { Count: 1 } tool && tool.Job == job && Count(stage.Tool) == 0
-            && stage.Components.All(c => Source(c.Item, c.Quantity, c.Hq) is { Place: RelicPlace.Bag });
+        => Loaded && Count(stage.Tool) == 0 && (stage.Previous == 0
+            ? stage.Series == RelicSeries.Resplendent && Slots.Any(s => s.Place == RelicPlace.Equipped && s.Job == job)
+            : spare != 0 && spare != stage.Previous && spare != stage.Tool
+                && Unique(spare) is { Place: RelicPlace.Equipped, Usable: true } worn && worn.Job == job
+                && Source(stage.Previous, 1) is { Count: 1 } tool && tool.Job == job)
+            && stage.Components.Select(Payment).All(c => Source(c.Item, c.Quantity, c.Hq) is { Place: RelicPlace.Bag });
 }
 
 internal static class RelicExchange

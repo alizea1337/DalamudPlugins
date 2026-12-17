@@ -3,7 +3,7 @@ using System.Linq;
 
 namespace Provenance.Modules.Relics.Logic;
 
-public enum RelicDecision { Accept, Convert, Deliver, UpdateGearset, OpenCoffer, BuyBase, Barter }
+public enum RelicDecision { Accept, Convert, Deliver, UpdateGearset, OpenCoffer, BuyBase, Barter, BuySupply }
 internal enum Receipt { Wait, Pause, Confirmed }
 
 /// <summary>Saved *before* a click. Even an unchanged inventory on restart does not prove a click was lost.</summary>
@@ -34,16 +34,18 @@ public sealed class RelicPending
     {
         Decision = RelicDecision.Deliver, Outgoing = stage.Previous, Incoming = stage.Tool,
         Before = stock.Count(stage.Previous) ?? -1, BeforeIncoming = stock.Count(stage.Tool) ?? -1,
-        Components = stage.Components.ToDictionary(c => c.Item, c => stock.BagCount(c.Item, c.Hq)),
+        Components = stage.Components.ToDictionary(c => c.Item, stock.PaymentCount),
     };
 
     internal static RelicPending Barter(RelicStock stock, RelicBatch trade) => new()
     {
         Decision = RelicDecision.Barter, Outgoing = trade.Cost.Item, Incoming = trade.Output,
+        Components = trade.Cost.Extra is { } extra ? new() { [extra.Item] = stock.BagCount(extra.Item) } : new(),
         Before = stock.BagCount(trade.Cost.Item), BeforeIncoming = stock.BagCount(trade.Output), Quantity = trade.Count,
     };
 
     public int Quantity { get; set; }
+    public RelicSupplyOrder? Supply { get; set; }
 
     internal static RelicPending Conversion(RelicStock stock, uint item, uint component) => new()
     {
@@ -64,16 +66,19 @@ public sealed class RelicPending
                 && Before == 1 && BeforeIncoming == 0 && stock.Count(Outgoing) == 0
                 && stock.Unique(Incoming) is { Count: 1, Hq: false, Rating: null } tool && tool.Job == job,
             RelicDecision.Accept => Incoming == stage.Quest && acceptedAs == job,
-            RelicDecision.Barter => acceptedAs == job && Quantity > 0 && stage.Components.Any(c =>
+            RelicDecision.Barter => (stage.Quest == 0 || acceptedAs == job) && Quantity > 0 && stage.Components.Any(c =>
                 c.Item == Incoming && c.Barter is { } price && price.Item == Outgoing
                 && Quantity <= c.Quantity && Before >= Quantity * price.PerComponent
                 && stock.BagCount(Outgoing) == Before - Quantity * price.PerComponent
-                && stock.BagCount(Incoming) == BeforeIncoming + Quantity),
-            RelicDecision.Convert => acceptedAs == job && Converted(stage, stock),
-            RelicDecision.Deliver => Outgoing == stage.Previous && Incoming == stage.Tool && Before == 1 && BeforeIncoming == 0
-                && stock.Count(Outgoing) == 0 && stock.Count(Incoming) == 1
+                && (price.Extra is not { } extra || Components.TryGetValue(extra.Item, out var before)
+                        && before >= (long)Quantity * extra.Count && stock.BagCount(extra.Item) == before - (long)Quantity * extra.Count)
+                    && stock.BagCount(Incoming) == BeforeIncoming + Quantity),
+            RelicDecision.Convert => (stage.Quest == 0 || acceptedAs == job) && Converted(stage, stock),
+            RelicDecision.Deliver => Outgoing == stage.Previous && Incoming == stage.Tool && BeforeIncoming == 0
+                && (Outgoing == 0 ? stage.Series == RelicSeries.Resplendent && Before == 0 : Before == 1 && stock.Count(Outgoing) == 0)
+                && stock.Count(Incoming) == 1
                 && stage.Components.All(c => Components.TryGetValue(c.Item, out var before)
-                    && before >= c.Quantity && stock.BagCount(c.Item, c.Hq) == before - c.Quantity),
+                    && before >= c.Quantity && stock.PaymentCount(c) == before - c.Quantity),
             _ => false,
         };
         return confirmed ? Receipt.Confirmed : resume ? Receipt.Pause : Receipt.Wait;
@@ -81,7 +86,7 @@ public sealed class RelicPending
 
     private bool Converted(RelicStage stage, RelicStock stock)
     {
-        var source = stage.Components.FirstOrDefault(c => c.Item == Incoming)?.Sources.FirstOrDefault(s => s.Item == Outgoing);
+        var source = stage.Conversions.FirstOrDefault(c => c.Item == Incoming)?.Sources.FirstOrDefault(s => s.Item == Outgoing);
         if (source == null) return false;
         // The player can change the selected copy. Verify exactly one missing rating and its actual payment.
         var after = Counts(stock, Outgoing);

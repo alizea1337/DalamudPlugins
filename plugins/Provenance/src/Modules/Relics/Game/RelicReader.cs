@@ -36,7 +36,7 @@ internal static unsafe class RelicReader
     public static RelicSnapshot? Read(RelicCatalogue catalogue, IReadOnlyList<uint> ticked, ItemReservations reservations, RelicStorage storage,
         out RelicStock stock, RelicRunState? run = null, bool produce = false,
         Func<RelicStatus, long, RelicStatus>? checkProduction = null, int scripLimit = 0, RelicGilLimits gilLimit = default,
-        IReadOnlyDictionary<uint, int>? completedStages = null, IReadOnlyDictionary<ulong, RetainerStock>? cached = null)
+        IReadOnlyDictionary<uint, int>? completedStages = null, IReadOnlyDictionary<ulong, RetainerStock>? cached = null, bool buyBack = false, int sealLimit = 0)
     {
         stock = new(false, [], reservations);
         var journal = QuestManager.Instance();
@@ -75,12 +75,41 @@ internal static unsafe class RelicReader
         foreach (var item in reservations.HeldItems(RelicExchange.Owner))
             if (item != catalogue.Coffer && held.ContainsKey(item) && !bases.Contains(item))
                 held[item] = stock.FreeInBags(item);
+        if (catalogue.Track.Series == RelicSeries.Lucis)
+            foreach (var line in lines)
+                foreach (var part in line.Stages[0].Components.Where(c => c.EitherQuality))
+                    held[part.Item] = stock.FreeInBags(part.Item) + stock.FreeInBags(part.Item, hq: true);
         foreach (var item in catalogue.HighQuality)
             held[item] = stock.FreeInBags(item, hq: true);
         collectables.RemoveAll(s => reservations.HeldCollectables(s.Item, RelicExchange.Owner) > 0);
         var reading = new RelicReading(completed, accepted, held, collectables, loaded, balances, CompletedStages: completedStages,
             StorageUnknown: true, CompletedUpgrades: upgrades);
-        if (lines.Any(line => RelicProgress.NeedsStorage(line, catalogue.Coffer, reading, line.Base.Gil ? gilLimit.Effective : scripLimit)))
+        if (catalogue.Track.Series is RelicSeries.Lucis or RelicSeries.Resplendent)
+        {
+            var player = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Instance();
+            if (player == null) return null;
+            var books = new HashSet<uint>();
+            foreach (var book in lines.SelectMany(l => l.Stages).Select(s => s.Book).Where(b => b != 0).Distinct())
+                if (player->IsSecretRecipeBookUnlocked(book)) books.Add(book);
+            var done = new HashSet<uint>();
+            if (catalogue.Track.Series == RelicSeries.Lucis)
+            {
+                foreach (var group in new uint[] { 1078, 1079 })
+                {
+                    if (AchievementWatch.Done(group) is not bool achieved) AchievementWatch.Need();
+                    else if (achieved) done.Add(group);
+                }
+                if (loaded && Stock.CurrencyReady() && player->GrandCompany is >= 1 and <= 3)
+                    balances[19u + player->GrandCompany] = checked((int)inventory->GetCompanySeals(player->GrandCompany));
+            }
+            reading = reading with
+            {
+                Legacy = new(buyBack, player->GrandCompany, player->GrandCompany == 0 ? 0 : player->GetGrandCompanyRank(),
+                    sealLimit, done, books),
+            };
+        }
+        if (loaded && buyBack && catalogue.Track.Series == RelicSeries.Lucis
+            || lines.Any(line => RelicProgress.NeedsStorage(line, catalogue.Coffer, reading, line.Base.Gil ? gilLimit.Effective : scripLimit)))
         {
             var complete = ReadStorage(inventory, catalogue, storage);
             if (cached != null)
@@ -95,7 +124,8 @@ internal static unsafe class RelicReader
         {
             var saved = run?.Job == job && status.Next?.Stage.Tool == run.Tool && status.Next.Stage.Quest == run.Quest ? run : null;
             var planned = status.WithClass(GameState.JobLevel(job), GameState.CurrentJob == job || GameState.BestGearset(job) >= 0)
-                .WithPlan(job, onHand, catalogue.Coffer, saved, produce, scripLimit, run?.ScripSpent ?? 0, gilLimit, run?.GilSpent ?? 0);
+                .WithPlan(job, onHand, catalogue.Coffer, saved, produce, scripLimit,
+                    scripSpent: run?.ScripSpent ?? 0, gilLimit: gilLimit, gilSpent: run?.GilSpent ?? 0, sealSpent: run?.SealsSpent ?? 0);
             return checkProduction?.Invoke(planned, run?.GilSpent ?? 0) ?? planned;
         }
     }
@@ -131,7 +161,10 @@ internal static unsafe class RelicReader
                 if (!Loaded(inventory->GetInventoryContainer(type))) { complete = false; continue; }
                 var stored = new HashSet<uint>();
                 foreach (var line in catalogue.Lines.Values)
-                    if (inventory->GetItemCountInContainer(line.Base.Item, type) > 0) stored.Add(line.Base.Item);
+                {
+                    if (line.Base.Item != 0 && inventory->GetItemCountInContainer(line.Base.Item, type) > 0) stored.Add(line.Base.Item);
+                    if (line.Recovery is { } sale && inventory->GetItemCountInContainer(sale.Item, type) > 0) stored.Add(sale.Item);
+                }
                 storage.Observe(owner, i, stored);
             }
             return complete;

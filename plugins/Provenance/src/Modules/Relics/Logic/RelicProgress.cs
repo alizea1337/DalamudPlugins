@@ -19,7 +19,10 @@ internal sealed record RelicReading(IReadOnlySet<uint> Completed, IReadOnlyDicti
     IReadOnlyDictionary<uint, int> Held, IReadOnlyList<RatedItem> Collectables, bool InventoryLoaded,
     IReadOnlyDictionary<uint, int> Currencies, IReadOnlySet<uint>? StoredBases = null,
     IReadOnlyDictionary<uint, int>? CompletedStages = null, bool StorageUnknown = false,
-    IReadOnlySet<uint>? CompletedUpgrades = null);
+    IReadOnlySet<uint>? CompletedUpgrades = null)
+{
+    internal LegacyAccount? Legacy { get; init; }
+}
 
 internal abstract record RelicReason
 {
@@ -99,6 +102,9 @@ internal sealed record RelicSnapshot(IReadOnlyDictionary<uint, RelicStatus> Clas
 internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> Missing)
 {
     public RelicPlan? Plan { get; init; }
+    internal LegacyWork? Work { get; init; }
+    internal IReadOnlyList<RelicSupplyOrder> Orders => Work?.Orders ?? [];
+    internal RelicSupplyOrder? BuyNow => Work?.BuyNow;
     internal RelicReason.Bait? GilBait { get; init; }
     public RelicPurchase? BaseOffer { get; init; }
     public bool CheckStorage { get; init; }
@@ -137,9 +143,20 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
     };
 
     public RelicStatus WithPlan(uint job, RelicStock stock, uint coffer, RelicRunState? run = null, bool produce = false,
-        int scripLimit = 0, long scripSpent = 0, RelicGilLimits gilLimit = default, long gilSpent = 0)
+        int scripLimit = 0, long scripSpent = 0, RelicGilLimits gilLimit = default, long gilSpent = 0, long sealSpent = 0)
     {
         if (Next == null || QuestBlocker != null) return this;
+        if (Work is { } work)
+        {
+            var why = work.Problem(produce, scripLimit, scripSpent, gilLimit, gilSpent, sealSpent);
+            return this with
+            {
+                BaseProblem = why,
+                // A running expert batch must still observe lower ratings before stopping for extra scrips.
+                Plan = why == null || run != null && work.Batch != null
+                    ? RelicPlan.From(job, Next.Stage, stock, run, produce, supplies: work) : null,
+            };
+        }
         var useCoffer = FromCoffer;
         if (Next.MissingTool && useCoffer && run != null && run.Coffer != coffer) return this with { Plan = null };
         if (Next.MissingTool && !useCoffer)
@@ -156,7 +173,8 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
     public RelicStatus WithProduction(Plan production, IReadOnlyList<string> problems, int current, int security, long spent = 0,
         IReadOnlyDictionary<uint, RelicOrder>? quotes = null, IReadOnlyList<RelicOrder>? approved = null)
     {
-        var purchases = production.Lines.Where(line => line.Supply == Supply.Vendor && line.Remaining > 0)
+        var purchases = production.Lines.Where(line => line.Supply == Supply.Vendor && line.Remaining > 0
+                && Work?.Buying(line.ItemId) != true)
             .ToDictionary(line => line.ItemId, line => new RelicOrder(line.ItemId, line.Remaining, line.VendorUnitPrice));
         // A live quote beats the catalogue estimate. Replanning changes the quantity, not the unit price.
         if (approved != null)
@@ -166,17 +184,18 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
         if (quotes != null)
             foreach (var (id, quote) in quotes)
                 purchases[id] = purchases.TryGetValue(id, out var need) ? need with { Price = quote.Price } : quote;
-        var total = purchases.Values.Sum(p => p.Cost) + (Plan?.Purchase is { Gil: true } tool ? tool.Cost : 0);
+        var total = purchases.Values.Sum(p => p.Cost) + (Plan?.Purchase is { Gil: true } tool ? tool.Cost : 0)
+            + Orders.Where(o => o.Offer.Gil).Sum(o => o.Cost);
         if (total > 0 && RelicRunState.VendorProblem(spent + total, current, security) is { } why)
             problems = [why, .. problems];
         return this with { ProductionPlan = production, ProductionProblems = problems, Purchases = purchases.Values.OrderBy(p => p.Item).ToArray() };
     }
 
-    public bool CanStart => Plan is { Ready: true } && ClassProblem == null && Next != null && ProductionProblems.Count == 0
-        && Missing.All(m => m is RelicReason.StageQuest { AcceptedAs: null } or RelicReason.Component { Need.ToProduce: 0 }
+    public bool CanStart => BaseProblem == null && Plan is { Ready: true } && ClassProblem == null && Next != null && ProductionProblems.Count == 0
+        && (Work != null || Missing.All(m => m is RelicReason.StageQuest { AcceptedAs: null } or RelicReason.Component { Need.ToProduce: 0 }
             or RelicReason.CheckStorage || m is RelicReason.Component && Plan.Production.Count > 0
             || m is RelicReason.BaseTool { FromCoffer: true } && Plan.Coffer != 0
-            || m is RelicReason.BaseTool { FromCoffer: false } && Plan.Purchase != null);
+            || m is RelicReason.BaseTool { FromCoffer: false } && Plan.Purchase != null));
     public bool Complete => Next == null && Missing.Count == 0;
     public bool ReadyToHandIn => Next != null && Missing.Count == 0;
 
@@ -187,7 +206,7 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
     public bool MatchesConsent(RelicStatus consent, RelicApproval? prior = null) =>
         CanStart && consent.CanStart && Next!.Stage == consent.Next!.Stage
         && Plan!.Coffer == consent.Plan!.Coffer && Plan.UpdatesGearset == consent.Plan.UpdatesGearset
-        && Plan.Purchase == consent.Plan.Purchase && CheckStorage == consent.CheckStorage
+        && Orders.SequenceEqual(consent.Orders) && Plan.Purchase == consent.Plan.Purchase && CheckStorage == consent.CheckStorage
         && Unapproved(prior).SequenceEqual(consent.Unapproved(prior));
 
     private IEnumerable<RelicOrder> Unapproved(RelicApproval? prior) =>
@@ -240,7 +259,9 @@ internal static class RelicProgress
     public static HashSet<uint> BasesToCheck(IEnumerable<RelicLine> lines, RelicRunState? run)
     {
         var items = lines.Select(line => line.Base.Item).ToHashSet();
-        if (run is { Delivered: false } && run.StartingStage) items.Add(run.Previous);
+        items.UnionWith(lines.Where(l => l.Recovery != null).Select(l => l.Recovery!.Item));
+        items.Remove(0);
+        if (run is { Delivered: false, Previous: > 0 } && run.StartingStage) items.Add(run.Previous);
         return items;
     }
 
@@ -253,7 +274,7 @@ internal static class RelicProgress
         var candidates = new List<uint>();
         foreach (var line in ticked.DistinctBy(line => line.ClassJob))
         {
-            var status = Reconcile(line, coffer, reading, first: inBags || candidates.Count == 0);
+            var status = Reconcile(line, coffer, reading, first: inBags || candidates.Count == 0, run: run?.Job == line.ClassJob ? run : null);
             if (status.Next != null && prepare != null) status = prepare(line.ClassJob, status);
             classes.Add(line.ClassJob, status);
             if (status.FromCoffer) candidates.Add(line.ClassJob);
@@ -280,11 +301,13 @@ internal static class RelicProgress
             reading.Accepted.Where(pair => IsUpgrade(pair.Key)).ToDictionary()) { Reading = reading };
     }
 
-    public static RelicStatus Reconcile(RelicLine line, uint coffer, RelicReading reading, bool first = true)
+    public static RelicStatus Reconcile(RelicLine line, uint coffer, RelicReading reading, bool first = true, RelicRunState? run = null)
     {
         // Even a visible base is inconclusive while a later tool might be in an unreadable container.
         if (!reading.InventoryLoaded) return new(null, [new RelicReason.InventoryUnknown()]);
         // The journal identifies the stage, but doesn't prove the class has ever held its starting tool.
+        if (line.Track.Series is RelicSeries.Lucis or RelicSeries.Resplendent)
+            return LegacyWork.Reconcile(line, reading, run);
         bool MissingGate(RelicStage stage, uint quest) => !reading.Completed.Contains(quest)
             && (quest != stage.StartGate || !reading.Accepted.ContainsKey(quest));
 

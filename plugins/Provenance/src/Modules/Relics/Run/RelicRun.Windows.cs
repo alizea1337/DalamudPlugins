@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using Provenance.Core.Data;
@@ -41,6 +42,11 @@ internal sealed partial class RelicRun
             => RelicWindows.Unexpected("SelectYesno"),
         Phase.Accept => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", "JournalAccept"),
         Phase.LeaveQuest => RelicWindows.Unexpected("Talk", "JournalAccept"),
+        Phase.Supply => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", supplyWindow),
+        Phase.SupplyReceipt when supplyWindow == "InclusionShop" =>
+            RelicWindows.Unexpected(supplyWindow, "ShopExchangeItemDialog"),
+        Phase.SupplyReceipt => RelicWindows.Unexpected(supplyWindow, "SelectYesno"),
+        Phase.LeaveSupply => RelicWindows.Unexpected(RelicGuard.ExitWindows(supplyWindow)),
         Phase.Swap => RelicWindows.Unexpected("Talk", "SelectIconString", "SelectString", RelicShop.Window),
         Phase.SwapReceipt => RelicWindows.Unexpected(RelicShop.Window, RelicShop.Dialog, "SelectYesno"),
         Phase.LeaveSwap => RelicWindows.Unexpected(RelicGuard.ExitWindows(RelicShop.Window)),
@@ -71,16 +77,26 @@ internal sealed partial class RelicRun
         handIn = new();
         classChoice = null;
         Vector3 position;
+        float? elevation = null;
         string name;
-        if (target is Phase.Shop or Phase.BaseShop or Phase.Swap)
+        if (target is Phase.Shop or Phase.BaseShop or Phase.Swap or Phase.Supply)
         {
             baseTicket = null;
             section = 0;
             gilShop = 0;
-            npc = target == Phase.BaseShop ? catalogue.Track.Vendor : stage.Trader;
-            if (!VendorIndex.LoadPositions().TryGetValue(npc, out var where)) { Stop(); return; }
-            territory = where.Territory;
-            position = new(where.Position.X, 0, where.Position.Y);
+            npc = target == Phase.Supply ? supplyNpc : target == Phase.BaseShop ? catalogue.Track.Vendor : stage.Trader;
+            if (target == Phase.Supply && orderToBuy is { Seals: true })
+            {
+                if (!catalogue.CompanyLocations.TryGetValue(npc, out var place) || place.Territory == 0) { Stop(); return; }
+                (territory, position) = place;
+                elevation = position.Y;
+            }
+            else
+            {
+                if (!VendorIndex.LoadPositions().TryGetValue(npc, out var where)) { Stop(); return; }
+                territory = where.Territory;
+                position = new(where.Position.X, 0, where.Position.Y);
+            }
             name = catalogue.Vendors[npc];
         }
         else
@@ -98,7 +114,7 @@ internal sealed partial class RelicRun
         // Only the Firmament needs a menu at Foundation's aetheryte.
         travel.GoTo(name, territory, new Vector2(position.X, position.Z), StepRules.TalkWithin,
             () => QuestTravel.GiverNpc(territory, npc)?.Position,
-            height: target is Phase.Shop or Phase.BaseShop or Phase.Swap ? null : position.Y,
+            height: target is Phase.Accept or Phase.Deliver ? position.Y : elevation,
             useAethernet: territory == Travel.Firmament);
     }
 
@@ -112,6 +128,7 @@ internal sealed partial class RelicRun
         Enter(destination, destination switch
         {
             Phase.Accept => L($"Accepting \"{QuestName}\"…"),
+            Phase.Supply => L($"Buying {ItemName(orderToBuy!.Offer.Item)} from {catalogue.Vendors[npc]}…"),
             Phase.BaseShop => L($"Buying the starting tool from {catalogue.Vendors[npc]}…"),
             Phase.Swap => L($"Exchanging items with {catalogue.Vendors[npc]}…"),
             Phase.Shop => L($"Exchanging collectables with {catalogue.Vendors[npc]}…"),

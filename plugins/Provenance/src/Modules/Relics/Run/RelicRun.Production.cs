@@ -53,6 +53,7 @@ internal sealed partial class RelicRun
         DiademRequest? trip = null;
         bool SuppliedSeparately(PlanLine line)
         {
+            if (status.Work?.Buying(line.ItemId) == true) return true;
             if (Selected is not { } data || RelicSupply.Need(stage, line, data.Inspected) is not { } request)
                 return false;
             if (RelicSupply.Preflight(core.DiademSupply, request, ItemName(request.ItemId)) is { } reason)

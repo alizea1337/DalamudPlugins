@@ -54,6 +54,8 @@ internal sealed partial class RelicRun
                 ? L("The purchase didn’t go through. Nothing was spent.")
                 : L("Purchase confirmed.");
         }
+        if (result == PurchaseOutcome.Received && order is RelicPending { Decision: RelicDecision.BuySupply }
+            && !ReserveItems(state)) Status = state.Stopped = L("The components couldn’t be reserved. Check your bags.");
         core.Config.Save();
     }
 

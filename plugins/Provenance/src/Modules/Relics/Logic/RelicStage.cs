@@ -29,6 +29,10 @@ public sealed record RelicPurchase(uint Item, uint Shop, uint Currency, int Cost
 {
     public int Row { get; init; } = -1;
 
+    public uint Company { get; init; }
+    public uint Rank { get; init; }
+    public int Category { get; init; }
+    public uint Achievement { get; init; }
     internal bool Gil => Currency == 1;
     internal static bool EmptyReward(uint item, uint count) => item == 0 && count <= 1;
     internal static bool EmptyReward(uint item, uint count, uint first, uint expectedTool) =>
@@ -92,7 +96,10 @@ internal sealed record RelicStage(int Number, uint Quest, uint Npc, uint Previou
     public int Row { get; init; } = -1;
     public uint RequiredTool { get; init; } = Previous;
     // Unlike alternative sources for one component, these quotas can fill the bags before both are met.
-    internal bool SplitQuotas => Series == RelicSeries.Skysteel && Components.Count > 1
+    public uint Book { get; init; }
+    private readonly IReadOnlyList<RelicComponent>? tiers;
+    public IReadOnlyList<RelicComponent> Conversions { get => tiers ?? Components; init => tiers = value; }
+    internal bool SplitQuotas => Series == RelicSeries.Resplendent || Series == RelicSeries.Skysteel && Components.Count > 1
         && Components.All(c => c.Sources.Count > 0);
     public uint StartGate { get; init; }
     public uint Trader { get; init; } = RelicTrack.Quinnana;
@@ -104,7 +111,7 @@ internal sealed record RelicStage(int Number, uint Quest, uint Npc, uint Previou
     // A stage can use both a collectables counter and a barter. Prove the host of each before travel.
     internal RelicStage AtCounters(IReadOnlyList<RelicCounter> counters)
     {
-        var shops = Components.SelectMany(c => c.Sources).Select(s => s.Shop)
+        var shops = Conversions.SelectMany(c => c.Sources).Select(s => s.Shop)
             .Concat(Components.Select(c => c.Barter).OfType<RelicBarter>().Select(b => b.Shop));
         if (Shop != 0) shops = shops.Append(Shop);
         foreach (var id in shops.Distinct())
@@ -121,12 +128,20 @@ internal sealed record RelicStage(int Number, uint Quest, uint Npc, uint Previou
 
 internal sealed record RelicLine(uint ClassJob, RelicPurchase Base, IReadOnlyList<RelicStage> Stages, RelicPurchase? Bait)
 {
+    public uint BookItem { get; init; }
+    public RelicPurchase? Recovery { get; init; }
+    public IReadOnlyList<RelicPurchase> Supplies { get; init; } = [];
+    public RelicStage? Shortcut => Recovery is not { } sale ? null : Stages[^1] with
+    {
+        Previous = 0, RequiredTool = 0, Shop = sale.Shop, Row = sale.Row, Components = [], Book = 0,
+    };
+    public IEnumerable<RelicStage> Routes => Shortcut is { } stage ? Stages.Append(stage) : Stages;
     public RelicTrack Track => RelicTrack.For(Stages[0].Series);
 }
 
 internal readonly record struct RatedItem(uint Item, int Rating, int Count = 1);
 
-internal sealed record RelicBarter(uint Shop, int Row, uint Item, int PerComponent, bool Diadem = false);
+internal sealed record RelicBarter(uint Shop, int Row, uint Item, int PerComponent, bool Diadem = false, RelicCost? Extra = null);
 internal sealed record RelicBatch(RelicBarter Cost, uint Output, int Count)
 {
     public int Units => checked(Count * Cost.PerComponent);
@@ -139,6 +154,7 @@ internal sealed record RelicShortfall(RelicComponent Component, int ToHandIn, in
 internal sealed record RelicComponent(uint Item, int Quantity, IReadOnlyList<RelicCollectable> Sources,
     bool Hq = false, RelicRecipe? Recipe = null, RelicBarter? Barter = null)
 {
+    internal bool EitherQuality { get; init; }
     internal RelicRecipe? CraftingRecipe => Recipe ?? Sources.FirstOrDefault()?.Recipe;
 
     public RelicShortfall Missing(int held, IReadOnlyList<RatedItem> collectables, int raw = 0)

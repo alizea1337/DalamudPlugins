@@ -68,6 +68,26 @@ internal sealed partial class RelicCatalogue
         var rewards = excel.GetSubrowSheet<QuestClassJobReward>();
         var items = excel.GetSheet<Item>();
         var residents = excel.GetSheet<ENpcResident>();
+        if (track.Series is RelicSeries.Lucis or RelicSeries.Resplendent)
+        {
+            var menusById = new Dictionary<uint, string>();
+            var suppliers = new HashSet<uint> { track.Vendor, LegacyScripVendor };
+            var unlocks = new HashSet<uint> { track.Introduction, 66959, 67631 };
+            Lines = LegacyLines(excel, track, menusById, suppliers, unlocks);
+            Menus = menusById;
+            Vendors = suppliers.ToDictionary(id => id, id => residents.GetRow(id).Singular.ExtractText());
+            Inspected = new HashSet<uint>();
+            HighQuality = Lines.Values.SelectMany(l => l.Stages).SelectMany(s => s.Components)
+                .Where(c => c.Hq).Select(c => c.Item).ToHashSet();
+            Currencies = Lines.Values.SelectMany(l => l.Supplies).Select(o => o.Currency).Append(1u).Distinct().ToArray();
+            Quests = unlocks.ToDictionary(id => id, id =>
+            {
+                var q = quests.GetRow(id);
+                return (q.Name.ExtractText().TrimStart('\uE0BF', ' '),
+                    residents.GetRowOrDefault(q.IssuerStart.RowId)?.Singular.ExtractText() ?? "");
+            });
+            return;
+        }
         var shops = sky ? new[] { Crafting, Delicate } : new[] { TradeGoods };
         var menus = shops.ToDictionary(id => id, id => excel.GetSheet<CollectablesShop>().GetRow(id).Name.ExtractText());
         var vendors = sky ? new[] { track.Vendor, RelicTrack.Spanner } : new[] { track.Vendor };

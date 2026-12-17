@@ -27,7 +27,7 @@ internal sealed partial class RelicRun
         return RelicReader.Read(data, jobs, core.Reservations.Current, seen, out stock, saved, CanProduce,
             preview ? CheckProduction : null, Settings.AllowExchange ? Settings.MaxScripsPerRun : 0,
             Settings.AllowExchange ? GilLimit : default, Settings.Earned(data.Track.Series).GetValueOrDefault(Character),
-            RetainerCache.For(core.Config, Character));
+            RetainerCache.For(core.Config, Character), Settings.AllowBuyBack, Settings.MaxSealsPerRun);
     }
 
     // Build the longer forecast only on request, never every frame while the page is open.
@@ -68,7 +68,7 @@ internal sealed partial class RelicRun
     {
         if (manualUpdate && run.Pending?.Decision == RelicDecision.UpdateGearset) run.Pending = null;
         var restore = run.Gearset >= 0 && run.NeedsRestore(GameState.CurrentGearset, RelicWindows.GearsetTool(run.Gearset, run.Job));
-        if (manualUpdate || run.Gearset >= 0 && run.ManualGearsetUpdate)
+        if (stage.Previous != 0 && (manualUpdate || run.Gearset >= 0 && run.ManualGearsetUpdate))
         {
             Journey.Notes[run.Job] = RelicExchange.ManualUpdate(JobNames.Of(run.Job));
             run.ManualGearsetUpdate = true;
@@ -158,6 +158,7 @@ internal sealed partial class RelicRun
     private void CompleteRun(string? result = null)
     {
         var summary = result ?? Journey.Summary(JobNames.Of) + "\n" + L($"Spent this run: {run.GilSpent:N0} gil and {run.ScripSpent:N0} Purple Scrips.");
+        if (run.SealsSpent > 0) summary += "\n" + L($"Company seals spent this run: {run.SealsSpent:N0}.");
         Active = false;
         OtherPlugins.HoldForHandIn(false);
         Forget();

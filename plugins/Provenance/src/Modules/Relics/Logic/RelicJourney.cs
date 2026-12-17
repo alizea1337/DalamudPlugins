@@ -58,7 +58,7 @@ public sealed class RelicJourney
             GearsetConsent = status.Plan!.UpdatesGearset, Coffer = status.Plan.Coffer,
             BaseConsent = status.Plan.Purchase, BaseAcquired = !status.Next.MissingTool,
             ApprovedVendorItems = status.VendorItems.ToHashSet(), Journey = this,
-            GilSpent = prior?.GilSpent ?? 0, ScripSpent = prior?.ScripSpent ?? 0,
+            GilSpent = prior?.GilSpent ?? 0, ScripSpent = prior?.ScripSpent ?? 0, SealsSpent = prior?.SealsSpent ?? 0,
         };
         state.CaptureGearsets(stock);
         return state;
@@ -93,6 +93,8 @@ public sealed record RelicApproval(uint Job, int Number, uint Quest, uint Previo
 {
     public RelicPurchase? Purchase { get; init; }
     public bool StorageConfirmed { get; init; }
+    public List<RelicSupplyOrder> Supplies { get; init; } = [];
+    public uint Payment { get; init; }
     public List<RelicOrder> Purchases { get; init; } = [];
 
     internal static RelicApproval From(uint job, RelicStatus status)
@@ -102,6 +104,8 @@ public sealed record RelicApproval(uint Job, int Number, uint Quest, uint Previo
         {
             Purchase = status.Plan.Purchase,
             Purchases = status.Purchases.ToList(),
+            Supplies = status.Orders.ToList(),
+            Payment = stage.Series == RelicSeries.Resplendent ? stage.Components.Single().Item : 0,
         };
     }
 
@@ -112,6 +116,7 @@ public sealed record RelicApproval(uint Job, int Number, uint Quest, uint Previo
     internal bool Covers(RelicApproval other) => Job == other.Job && Number == other.Number && Quest == other.Quest
         && Previous == other.Previous && Tool == other.Tool && (Gearset || !other.Gearset)
         && (other.Coffer == 0 || Coffer == other.Coffer) && (other.Purchase == null || Purchase == other.Purchase)
+        && Payment == other.Payment && other.Supplies.All(next => Supplies.Any(o => o.Covers(next)))
         && other.Purchases.All(p => Allows(p.Item, p.Count, p.Price));
 }
 
@@ -123,8 +128,8 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
         Jobs = Jobs,
         Approved = Stages.Select(s => s with
         {
-            StorageConfirmed = s.Purchase != null && CheckStorage && storageConfirmed,
-            Purchases = [.. s.Purchases],
+            StorageConfirmed = (s.Purchase != null || s.Supplies.Any(o => o.Offer.Gil)) && CheckStorage && storageConfirmed,
+            Purchases = [.. s.Purchases], Supplies = [.. s.Supplies],
         }).ToList(),
     };
 
@@ -145,11 +150,21 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
             lines.Add(job);
             foreach (var step in group)
             {
-                var previous = itemName(step.Previous);
+                var previous = step.Previous == 0 ? "" : itemName(step.Previous);
                 if (step.Coffer != 0) lines.Add(RelicStatus.CofferNotice(itemName(step.Coffer), job, previous));
                 if (step.Purchase is { } offer)
                     lines.Add(L($"Buy 1 × {previous} from {vendor} for {offer.Cost:N0} {currency(offer.Currency)}."));
-                lines.Add(L($"Stage {step.Number} · Give up {previous} and your components for {itemName(step.Tool)}."));
+                if (step.Previous != 0)
+                    lines.Add(L($"Stage {step.Number} · Give up {previous} and your components for {itemName(step.Tool)}."));
+                else if (step.Payment != 0)
+                    lines.Add(L($"Exchange 60 × {itemName(step.Payment)} for {itemName(step.Tool)}. You keep your current tool."));
+                foreach (var order in step.Supplies)
+                {
+                    var item = itemName(order.Offer.Item);
+                    lines.Add(order.Offer.Gil ? L($"Buy back {item} from the Calamity Salvager for {order.Cost:N0} gil.")
+                        : order.Seals ? L($"Buy {order.Count:N0} × {item} for {order.Cost:N0} company seals.")
+                        : L($"Buy {order.Count:N0} × {item} for {order.Cost:N0} Purple Crafters’ Scrips."));
+                }
                 foreach (var p in step.Purchases)
                     lines.Add(L($"Planned purchase of {p.Count:N0} × {itemName(p.Item)} for {p.Cost:N0} gil."));
             }
@@ -157,9 +172,26 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
         }
         var gil = Stages.Sum(s => s.Purchases.Sum(p => p.Cost) + (s.Purchase is { Gil: true } tool ? tool.Cost : 0));
         var scrips = Stages.Sum(s => s.Purchase is { Gil: false } tool ? (long)tool.Cost : 0);
+        var supplies = Stages.SelectMany(s => s.Supplies).ToArray();
+        gil += supplies.Where(o => o.Offer.Gil).Sum(o => o.Cost);
+        scrips += supplies.Where(o => !o.Offer.Gil && !o.Seals).Sum(o => o.Cost);
+        var seals = supplies.Where(o => o.Seals).Sum(o => o.Cost);
         lines.Add("");
+        if (seals > 0) lines.Add(L($"Total company seals for relic materials this run: {seals:N0}."));
         lines.Add(L($"Planned purchases total {gil:N0} gil and {scrips:N0} Purple Scrips."));
         return string.Join("\n", lines);
+    }
+
+    private static IReadOnlyList<RelicSlot> Deduct(IReadOnlyList<RelicSlot> slots, uint item, int count)
+    {
+        var remaining = new List<RelicSlot>(slots.Count);
+        foreach (var slot in slots)
+        {
+            var take = slot.Item == item && !slot.Hq && slot.Place == RelicPlace.Bag ? Math.Min(slot.Count, count) : 0;
+            count -= take;
+            if (slot.Count > take) remaining.Add(take == 0 ? slot : slot with { Count = slot.Count - take });
+        }
+        return remaining;
     }
 
     internal static RelicRoute Plan(IReadOnlyList<RelicLine> lines, uint coffer, RelicReading reading,
@@ -171,7 +203,7 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
         var held = reading.Held.ToDictionary();
         var accepted = reading.Accepted.ToDictionary();
         var balances = reading.Currencies.ToDictionary();
-        long scrips = 0;
+        long scrips = 0, seals = 0;
         reading = reading with { Held = held, Accepted = accepted, Currencies = balances };
         foreach (var line in lines)
         {
@@ -181,7 +213,7 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
                 var status = RelicProgress.Reconcile(line, coffer, reading);
                 if (status.Next == null || status.QuestBlocker != null) break;
                 status = prepare(job, status.WithPlan(job, stock, coffer, produce: produce,
-                    scripLimit: scripLimit, scripSpent: scrips, gilLimit: gilLimit, gilSpent: gil), gil, used);
+                    scripLimit: scripLimit, scripSpent: scrips, gilLimit: gilLimit, gilSpent: gil, sealSpent: seals), gil, used);
                 if (!status.CanStart) break;
                 var step = RelicApproval.From(job, status);
                 route.Stages.Add(step);
@@ -191,6 +223,14 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
                     else scrips += purchase.Cost;
                     balances[purchase.Currency] -= purchase.Cost;
                 }
+                foreach (var order in step.Supplies)
+                {
+                    if (order.Offer.Gil) gil += order.Cost;
+                    else if (order.Seals) seals += order.Cost;
+                    else scrips += order.Cost;
+                    balances[order.Offer.Currency] -= (int)order.Cost;
+                }
+                if (status.Work?.Learn > 0) break;
                 if (status.ProductionPlan is { } plan)
                 {
                     gil += plan.VendorGil;
@@ -198,6 +238,14 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
                         used[item.ItemId] = used.GetValueOrDefault(item.ItemId) + item.FromStock;
                 }
                 // The next preview may use the reward and the updated sets, never the surrendered tool as its spare.
+                if (status.Work is { } work)
+                {
+                    foreach (var (item, count) in work.FromStock)
+                    {
+                        held[item] -= count;
+                        stock = stock with { Slots = Deduct(stock.Slots, item, count) };
+                    }
+                }
                 accepted.Remove(step.Quest);
                 held.Remove(step.Previous);
                 held.Remove(step.Coffer);
@@ -211,6 +259,6 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
                 };
             }
         }
-        return route with { CheckStorage = reading.StorageUnknown && route.Stages.Any(s => s.Purchase != null) };
+        return route with { CheckStorage = reading.StorageUnknown && route.Stages.Any(s => s.Purchase != null || s.Supplies.Any(o => o.Offer.Gil)) };
     }
 }

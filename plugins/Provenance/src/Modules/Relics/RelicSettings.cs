@@ -14,6 +14,7 @@ public sealed class RelicSettings : RelicProgressSettings
     public bool AllowExchange { get; set; }
     public bool MakeMissingItems { get; set; }
     public int MaxGilPerRun { get; set; }
+    public int MaxSealsPerRun { get; set; }
     public int MaxScripsPerRun { get; set; }
     public int StagesPerRun { get; set; } = 1;
 }

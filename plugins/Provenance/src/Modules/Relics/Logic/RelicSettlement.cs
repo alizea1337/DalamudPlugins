@@ -25,6 +25,8 @@ internal sealed record RelicPurchaseReview(object Order, PendingAction? Recovery
         if (state?.Pending is { Decision: RelicDecision.BuyBase } tool)
             return new(tool, null, tool.Incoming, 1, tool.Price, tool.Outgoing, tool.BeforeIncoming, tool.Before);
         // The journal can survive a crash between recording an action and saving the order.
+        if (state?.Pending is { Decision: RelicDecision.BuySupply } supply)
+            return new(supply, null, supply.Incoming, supply.Quantity, supply.Price, supply.Outgoing, supply.BeforeIncoming, supply.Before);
         var recovery = Owned(pending);
         return recovery == null ? null : new(recovery, recovery, recovery.Item, recovery.Quantity, recovery.Gil,
             1, recovery.Before, null);
@@ -37,8 +39,9 @@ internal sealed record RelicPurchaseReview(object Order, PendingAction? Recovery
     {
         static string Number(int? value) => value?.ToString("N0", Culture) ?? L("Unknown");
         var price = Currency == 1 ? L($"{Quantity:N0} × {item} for {Cost:N0} gil.")
+            : Order is RelicPending { Supply.Seals: true } ? L($"{Quantity:N0} × {item} for {Cost:N0} company seals.")
             : L($"{Quantity:N0} × {item} for {Cost:N0} Purple Scrips.");
-        var items = Order is not RelicPending ? L($"In your bags · {Before:N0} before, {Number(Held)} now.")
+        var items = Order is not RelicPending || Order is RelicPending { Supply.Offer.Gil: false } ? L($"In your bags · {Before:N0} before, {Number(Held)} now.")
             : L($"Tools equipped or in your bags and Armoury Chest · {Before:N0} before, {Number(Held)} now.");
         return price + " " + items + " " + L($"Balance · {Number(BalanceBefore)} before, {Number(Balance)} now.");
     }

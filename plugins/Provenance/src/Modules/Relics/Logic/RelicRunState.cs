@@ -14,11 +14,12 @@ internal enum RelicVendorAction { Check, Decline, Cancelled }
 internal enum RelicExit { Wait, CloseShop, Talk, CloseMenu, RefuseMenu, Check, EquipSet, Stop }
 
 /// <summary>Owned by exactly one character. No pointers, rendered dialogue or player names survive a frame.</summary>
-public sealed class RelicRunState
+public sealed partial class RelicRunState
 {
     public RelicJourney? Journey { get; set; }
     public bool BetweenStages { get; set; }
     public RelicSeries Series { get; set; }
+    public long SealsSpent { get; set; }
     public int StageNumber { get; set; }
     // Older runs have a numbered approval. Only pre-journey Splendorous saves need the quest lookup.
     internal bool StartingStage => StageNumber != 0 ? StageNumber == 1
@@ -39,23 +40,23 @@ public sealed class RelicRunState
     public RelicOrder? PendingQuote { get; set; }
     public bool PurchaseDisputed { get; set; }
     internal object? ConfirmedOrder => PendingVendor is { ConfirmationAttempted: true } vendor ? vendor
-        : Pending is { Decision: RelicDecision.BuyBase, Button: "confirm" } tool ? tool : null;
+        : Pending is { Decision: RelicDecision.BuyBase or RelicDecision.BuySupply, Button: "confirm" } tool ? tool : null;
     internal (bool CloseMenu, bool AwaitReceipt) CounterExit(RelicPhase exit) =>
-        exit is RelicPhase.LeaveBaseShop or RelicPhase.LeaveSwap ? (true, ConfirmedOrder != null) : (false, false);
+        exit is RelicPhase.LeaveBaseShop or RelicPhase.LeaveSwap or RelicPhase.LeaveSupply ? (true, ConfirmedOrder != null) : (false, false);
 
     internal RelicExit LeaveCounter(RelicPhase phase, bool shop, bool talk, bool menu, bool occupied)
     {
         if (shop) return phase == RelicPhase.CloseShop ? RelicExit.Wait : RelicExit.CloseShop;
         if (talk) return RelicExit.Talk;
         var exit = CounterExit(phase);
-        if (menu) return exit.CloseMenu ? RelicExit.CloseMenu : RelicExit.RefuseMenu;
+        if (menu) return exit.CloseMenu || Series == RelicSeries.Resplendent ? RelicExit.CloseMenu : RelicExit.RefuseMenu;
         if (occupied) return RelicExit.Wait;
         if (phase != RelicPhase.CloseShop && Delivered) return RelicExit.EquipSet;
         return exit.AwaitReceipt ? RelicExit.Stop : RelicExit.Check;
     }
 
     internal static string PendingPurchase => L("A purchase is still pending. Check it before you forget this run.");
-    internal string? ForgetBlocker => Pending?.Decision == RelicDecision.BuyBase || PendingVendor != null ? PendingPurchase : null;
+    internal string? ForgetBlocker => Pending?.Decision is RelicDecision.BuyBase or RelicDecision.BuySupply || PendingVendor != null ? PendingPurchase : null;
     public bool Delivered { get; set; }
     public int Converted { get; set; }
     public string? Stopped { get; set; }
@@ -261,7 +262,7 @@ public sealed class RelicRunState
     // Keep the before-state across the delivery receipt, which clears Pending.
     internal void CaptureGearsets(RelicStock stock)
     {
-        GearsetHands = stock.GearsetsToUpdate(Job, Previous).ToDictionary(index => index, _ => Previous);
+        GearsetHands = Previous == 0 ? [] : stock.GearsetsToUpdate(Job, Previous).ToDictionary(index => index, _ => Previous);
         ManualGearsetUpdate = !stock.GearsetUpdatesAvailable;
     }
 
@@ -274,8 +275,8 @@ public sealed class RelicRunState
 
     internal bool Unchanged(RelicStock stock) => GearsetHands != null
         && (Gearset < 0 || GearsetTool != 0 && stock.Gearsets.Any(s => s.Index == Gearset && s.Job == Job && s.Tool == GearsetTool))
-        && !stock.OtherClass(Job, Previous)
-        && stock.GearsetsToUpdate(Job, Previous).All(GearsetHands.ContainsKey)
+        && (Previous == 0 || !stock.OtherClass(Job, Previous)
+        && stock.GearsetsToUpdate(Job, Previous).All(GearsetHands.ContainsKey))
         && GearsetHands.All(pair => pair.Value == Previous
             && stock.Gearsets.Any(set => set.Index == pair.Key && set.Job == Job && set.Tool == Previous));
 
@@ -292,7 +293,7 @@ public sealed class RelicRunState
 
     internal int NextGearset(RelicStock stock, int current = -1)
     {
-        if (!Delivered || Pending != null || ManualGearsetUpdate || !stock.GearsetUpdatesAvailable
+        if (!Delivered || Previous == 0 || Pending != null || ManualGearsetUpdate || !stock.GearsetUpdatesAvailable
             || !stock.Loaded || GearsetHands == null) return -1;
         var first = -1;
         foreach (var set in stock.Gearsets)
@@ -307,7 +308,7 @@ public sealed class RelicRunState
     // Advance the saved before-state only after a readback. A later manual change must not requeue this set.
     internal bool ConfirmGearset(Func<int, uint, uint> mainHand)
     {
-        if (!Delivered || GearsetHands is not { Count: > 0 } || Pending is not { Decision: RelicDecision.UpdateGearset } update
+        if (!Delivered || Previous == 0 || GearsetHands is not { Count: > 0 } || Pending is not { Decision: RelicDecision.UpdateGearset } update
             || Tool == 0 || update.Incoming != Tool) return false;
         if (update.Gearset == -1) // Legacy saves recorded a single decision for the entire batch.
         {
@@ -325,7 +326,7 @@ public sealed class RelicRunState
     }
 
     internal bool Updated(RelicStock stock) => GearsetHands != null
-        && !stock.Gearsets.Any(set => set.Tool == Previous)
+        && (Previous == 0 || !stock.Gearsets.Any(set => set.Tool == Previous))
         && GearsetHands.Keys.All(index => stock.Gearsets.Contains(new RelicGearset(index, Job, Tool)));
 
     // A manually changed set isn't ours to equip. Never try to equip a surrendered main hand either.
@@ -418,9 +419,11 @@ public sealed class RelicRunState
 
     internal PurchaseOutcome SettleConfirmedBase(RelicStock stock, int? balance, bool quiet = true)
     {
-        if (BaseOrder is not { Button: "confirm" } order) return PurchaseOutcome.Pending;
-        if (quiet && ReceiveBase(stock, balance)) return PurchaseOutcome.Received;
-        if (!UnchangedPurchase(0, order.Before, stock.Count(Previous), balance) || !quiet) return PurchaseOutcome.Pending;
+        if ((BaseOrder ?? SupplyOrder) is not { Button: "confirm" } order || !stock.Loaded) return PurchaseOutcome.Pending;
+        if (quiet && (order.Decision == RelicDecision.BuyBase ? ReceiveBase(stock, balance) : ReceiveSupply(stock, balance)))
+            return PurchaseOutcome.Received;
+        if (!UnchangedPurchase(order.BeforeIncoming, order.Before, stock.Count(order.Incoming), balance) || !quiet)
+            return PurchaseOutcome.Pending;
         Pending = null;
         return PurchaseOutcome.NotBought;
     }
@@ -444,8 +447,8 @@ public sealed class RelicRunState
     // Once the confirmation was attempted, even that is insufficient.
     internal bool CancelUnconfirmedBase(RelicStock stock, int? balance)
     {
-        if (Pending is not { Decision: RelicDecision.BuyBase, Button: "order", BeforeIncoming: 0 } order
-            || order.Incoming != Previous || stock.Count(Previous) != 0 || balance != order.Before) return false;
+        if ((BaseOrder ?? SupplyOrder) is not { Button: "order" } order || !stock.Loaded
+            || stock.Count(order.Incoming) != order.BeforeIncoming || balance != order.Before) return false;
         Pending = null;
         WithdrawApproval();
         return true;
@@ -478,7 +481,7 @@ public sealed class RelicRunState
         if (button == RelicPending.GearsetYes) decision.GearsetAnswered = false;
         decision.Button = priorButton;
         Pending = prior;
-        if (decision.Decision == RelicDecision.BuyBase) save();
+        if (decision.Decision is RelicDecision.BuyBase or RelicDecision.BuySupply) save();
         return false;
     }
 
@@ -495,8 +498,11 @@ public sealed class RelicRunState
     internal bool StillNeeds(ItemReservation entry) => !Delivered && Items.Any(item => item.Matches(entry));
 
     internal bool StillNeeds(ItemReservation entry, RelicStage stage) => StillNeeds(entry)
-        && (entry.Collectable ? stage.Components.Any(c => c.Sources.Any(source => source.Item == entry.ItemId))
-            : Materials.ContainsKey(entry.ItemId) || stage.Components.Any(c => c.Item == entry.ItemId || c.Barter?.Item == entry.ItemId));
+        && (entry.Collectable ? stage.Conversions.Any(c => c.Sources.Any(source => source.Item == entry.ItemId))
+            : Materials.ContainsKey(entry.ItemId) || stage.Conversions.Any(c => c.Item == entry.ItemId
+                || c.Barter?.Item == entry.ItemId || c.Barter?.Extra?.Item == entry.ItemId
+                || c.Recipe?.Ingredients.Any(i => i.ItemId == entry.ItemId) == true
+                || c.Sources.Any(s => s.Recipe?.SelectMaterial?.Item == entry.ItemId)));
 
     internal void HoldMaterials(Plan plan)
     {
@@ -538,7 +544,7 @@ public sealed class RelicRunState
     internal string? GatherBand(RelicStage stage, uint item, CollectableState state)
     {
         if (!loggedBands.Add(item)) return null;
-        var source = stage.Components.SelectMany(c => c.Sources).FirstOrDefault(s => s.Item == item);
+        var source = stage.Conversions.SelectMany(c => c.Sources).FirstOrDefault(s => s.Item == item);
         return source == null ? null : FormattableString.Invariant(
             $"gather item={item} aim={CollectableRotation.Scores(state).Target} relic={source.Rating.Wanted}");
     }
@@ -577,7 +583,7 @@ public sealed class RelicRunState
                 if (!low.CanAccept || replace != null) Keep(low);
             // Either species can make up a shared fishing quota. Unrelated targets get no extra pass.
             if (replace != null)
-                foreach (var component in replace.Components)
+                foreach (var component in replace.Conversions)
                     if (component.Sources.Any(s => review.Keys.Any(low => low.Item == s.Item)))
                         RetryTargets.UnionWith(component.Sources.Select(s => s.Item));
             return true;

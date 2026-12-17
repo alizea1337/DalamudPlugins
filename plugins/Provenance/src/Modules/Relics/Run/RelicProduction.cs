@@ -47,7 +47,7 @@ internal sealed class RelicProduction(CoreContext core, RelicRunState run, Relic
         run.RecordPassCopies(stock, stage);
         core.Config.Save();
         var handIn = stage.Components.ToDictionary(c => (c.Item, c.Hq), c => c.Quantity);
-        work.Begin(targets, handIn, highQualityForNormal: false, GilLeft);
+        work.Begin(targets, handIn, highQualityForNormal: stage.Components.Any(c => c.EitherQuality), GilLeft);
     }
 
     private long? GilLeft()

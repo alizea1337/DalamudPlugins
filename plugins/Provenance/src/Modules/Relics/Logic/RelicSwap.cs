@@ -15,10 +15,13 @@ internal readonly record struct RelicCost(uint Item, uint Count, bool Hq = false
 internal sealed record RelicSwap(uint Shop, int Row, uint Item, int Quantity, IReadOnlyList<RelicCost> Costs)
 {
     public static RelicSwap Upgrade(RelicStage stage) => new(stage.Shop, stage.Row, stage.Tool, 1,
-        [new(stage.Previous, 1), .. stage.Components.Select(c => new RelicCost(c.Item, (uint)c.Quantity, c.Hq))]);
+        [.. stage.Previous == 0 ? System.Array.Empty<RelicCost>() : new[] { new RelicCost(stage.Previous, 1) },
+         .. stage.Components.Select(c => new RelicCost(c.Item, (uint)c.Quantity, c.Hq || c.EitherQuality))]);
 
     public static RelicSwap Components(RelicBatch batch) => new(batch.Cost.Shop, batch.Cost.Row, batch.Output,
-        batch.Count, [new(batch.Cost.Item, (uint)batch.Cost.PerComponent)]);
+        batch.Count, batch.Cost.Extra is { } extra
+            ? [new(batch.Cost.Item, (uint)batch.Cost.PerComponent), extra]
+            : [new(batch.Cost.Item, (uint)batch.Cost.PerComponent)]);
 
     public bool Matches(int index, uint item, uint units, IReadOnlyList<RelicCost> costs)
     {

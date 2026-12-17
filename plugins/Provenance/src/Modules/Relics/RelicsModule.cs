@@ -35,6 +35,7 @@ internal sealed class RelicsModule : IModule, IFrameObserver, IReservationOwner
         error => DebugLog.Write("relics", $"Catalogue unavailable: {error.GetType().Name}: {error.Message}"));
     public string Name => "Relics";
     public RelicsPage Page { get; }
+    internal RelicAchievements Achievements { get; } = new();
     public RelicRun Run { get; }
     public IActivity Activity => Run;
     public ISelfCheckPart SelfCheck { get; }
@@ -45,7 +46,7 @@ internal sealed class RelicsModule : IModule, IFrameObserver, IReservationOwner
     {
         if (RelicRunState.ForReservation(core.Config.Reservations, core.Config.RelicRuns, entry) is not { } saved) return false;
         if (core.Plans.Catalog?.FindPart<RelicCatalogues>()?.For(saved.Series) is not { } data) return true;
-        return data.Lines.TryGetValue(saved.Job, out var line) && line.Stages.Any(s => s.Quest == saved.Quest
+        return data.Lines.TryGetValue(saved.Job, out var line) && line.Routes.Any(s => s.Quest == saved.Quest
             && s.Previous == saved.Previous && s.Tool == saved.Tool && saved.StillNeeds(entry, s));
     }
     public IFrameObserver Observer => this;
@@ -61,7 +62,15 @@ internal sealed class RelicsModule : IModule, IFrameObserver, IReservationOwner
         Run.ObserveCharacter();
         Run.ObservePurchase(Environment.TickCount64);
         Interlocked.Exchange(ref request, null)?.Invoke();
-        observer.Observe(core.Main.PageVisit(Page), Environment.TickCount64);
+        var visit = core.Main.PageVisit(Page);
+        var now = Environment.TickCount64;
+        observer.Observe(visit, now);
+        try { Achievements.Observe(Run.Character, visit != null && !core.Activities.AnyActive, now); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Achievements.Showing = false;
+            DebugLog.Write("relics", $"Achievement read stopped: {error.GetType().Name}");
+        }
     }
 
     private RelicSnapshot? Read()
