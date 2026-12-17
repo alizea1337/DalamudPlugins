@@ -5864,5 +5864,15 @@
  "Gil spent": "Ausgegebene Gil",
  "Purple Scrips spent": "Ausgegebene violette Scheine",
  "Company seals spent": "Ausgegebene Staatstaler",
- "Not unlocked": "Nicht freigeschaltet"
+ "Not unlocked": "Nicht freigeschaltet",
+ "Go to the quest giver": "Zum Auftraggeber reisen",
+ "This counter's quest has no giver to visit now.": "Zum Auftrag dieses Schalters gibt es gerade keinen Auftraggeber zum Besuchen.",
+ "The trip to the quest giver took too long.": "Die Reise zum Auftraggeber hat zu lange gedauert.",
+ "Provenance travels to the quest's giver and stops there. The quest needs a battle class; the fight is yours.": "Provenance reist zum Auftraggeber des Auftrags und hält dort an. Der Auftrag braucht eine Kampfklasse; den Kampf übernimmst du.",
+ "You're at {0} for {1}. It needs a battle class at level {2}; the fight is yours.": "Du bist bei {0} für {1}. Er braucht eine Kampfklasse auf Stufe {2}; den Kampf übernimmst du.",
+ "You're at {0} for {1}. Take it on with a battle class; the fight is yours.": "Du bist bei {0} für {1}. Nimm ihn mit einer Kampfklasse an; den Kampf übernimmst du.",
+ "You're in a fight: finish it, then start the trip again.": "Du bist in einem Kampf: Beende ihn und starte die Reise dann erneut.",
+ "You entered a duty, so the trip stopped.": "Du hast einen Inhalt betreten, deshalb wurde die Reise angehalten.",
+ "You were knocked out, so the trip stopped.": "Du wurdest besiegt, deshalb wurde die Reise angehalten.",
+ "You're in a fight, so the trip stopped.": "Du bist in einem Kampf, deshalb wurde die Reise angehalten."
 }

@@ -110,6 +110,19 @@ internal sealed unsafe class LeveRun : IActivity
         return null;
     }
 
+    /// <summary>Travels to the giver of a battle counter's quest and stops there (the quest and the fight stay the player's).</summary>
+    public string? StartVisit(CounterStatus status)
+    {
+        if (Blocked() is { } why) return why;
+        character = Character;
+        var security = core.Config.Security;
+        Travel.AdvancedUnstuck = security.AdvancedUnstuck;
+        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(security.StuckSeconds, 3, 30));
+        if (unlock.BeginVisit(status) is { } cannot) return cannot;
+        Status = unlock.Status;
+        return null;
+    }
+
     public string Name => "levequests";
     public string BusyMessage => L("Levequests are under way; stop them first.");
     public bool Active => phase != Phase.Idle || unlock.Active;

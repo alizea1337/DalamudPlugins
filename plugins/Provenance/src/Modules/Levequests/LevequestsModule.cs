@@ -93,6 +93,8 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
     public void StartBand(uint job, int band) => request = () => Run.StartBand(job, band);
     /// <summary>Opens the next locked counter of the page's class.</summary>
     public void UnlockNext(CounterStatus? next) => request = () => Run.StartUnlock(next, id => Catalogue?.QuestName(id) ?? "", core.Config.Levequests.Job);
+    /// <summary>Takes the player to the giver of a battle counter's quest.</summary>
+    public void VisitGiver(CounterStatus status) => request = () => Run.StartVisit(status);
     public void ForgetRun() => request = () => { Run.Forget(); return null; };
     public void StopRun() => request = () => { Run.Stop(L("Stopped.")); return null; };
 

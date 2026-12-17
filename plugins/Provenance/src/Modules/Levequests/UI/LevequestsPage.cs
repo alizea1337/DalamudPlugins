@@ -351,16 +351,23 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
                 _ when isNext => (FontAwesomeIcon.Unlock, Palette.Accent, new RowChip(L("Up next"), Palette.Accent, FontAwesomeIcon.Unlock)),
                 _ => (FontAwesomeIcon.Lock, Palette.TextMuted, new RowChip(L("Locked"), Palette.TextMuted, FontAwesomeIcon.Lock)),
             };
-            var unlock = L("Unlock");
-            var buttonW = isNext ? Ui.ButtonWidth(unlock, FontAwesomeIcon.Unlock) : 0;
+            // A battle quest stays the player's: the row offers the trip to its giver instead of the unlock.
+            var visit = UnlockSteps.CanVisitGiver(status);
+            var label = visit ? L("Go to the quest giver") : L("Unlock");
+            var glyph = visit ? FontAwesomeIcon.MapMarkerAlt : FontAwesomeIcon.Unlock;
+            var buttonW = isNext || visit ? Ui.ButtonWidth(label, glyph) : 0;
             var at = Ui.ListRow(RowLead.Of(icon, tint), CounterName(catalogue, status.Counter.Counter), chip: chip, actions: buttonW);
-            if (isNext)
+            if (buttonW > 0)
                 Ui.AtRowEnd(at, () =>
                 {
                     ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() - new Vector2(0, 2 * s));
-                    if (Ui.Button(unlock, Ui.Kind.Secondary, FontAwesomeIcon.Unlock, enabled: !busy,
-                            tooltip: busy ? L("Wait until the run under way ends.") : L("Provenance travels, takes the quest on and plays its talking and travelling; fights and scenes stay yours.")))
-                        module.UnlockNext(next!);
+                    if (!Ui.Button(label, Ui.Kind.Secondary, glyph, enabled: !busy,
+                            tooltip: busy ? L("Wait until the run under way ends.")
+                                : visit ? L("Provenance travels to the quest's giver and stops there. The quest needs a battle class; the fight is yours.")
+                                : L("Provenance travels, takes the quest on and plays its talking and travelling; fights and scenes stay yours.")))
+                        return;
+                    if (visit) module.VisitGiver(status);
+                    else module.UnlockNext(next!);
                 });
             if (access != CounterAccess.Open)
             {

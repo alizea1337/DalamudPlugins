@@ -49,6 +49,10 @@ internal sealed unsafe class UnlockRun
     private uint ownQuest;
     private DateTime deadline, waitUntil, settleUntil;
     private int giverTrips;
+    /// <summary>Only to the giver of a battle quest: the trip ends on arrival.</summary>
+    private bool visitOnly;
+    /// <summary>The battle level the visited quest still asks for (0: only a battle class).</summary>
+    private int visitLevel;
 
     public UnlockRun(CoreContext core)
     {
@@ -70,6 +74,7 @@ internal sealed unsafe class UnlockRun
     {
         Result = null;
         Problem = false;
+        visitOnly = false;
         switch (UnlockSteps.For(next))
         {
             case UnlockMove.NothingLocked: return L("No counter of this class waits on a quest.");
@@ -93,6 +98,27 @@ internal sealed unsafe class UnlockRun
         Note($"start: counter {status.Counter.Counter}, quest {quest}, state {status.State}");
         if (GameState.CurrentJob != job) ToSwitch();
         else Proceed();
+        return Active ? null : Result;
+    }
+
+    /// <summary>
+    /// Takes the player to the giver of a battle counter's quest (<see cref="UnlockSteps.CanVisitGiver"/>) and stops there:
+    /// no class change, no talk, no quest taken on. Why it can't, or null.
+    /// </summary>
+    public string? BeginVisit(CounterStatus status)
+    {
+        Result = null;
+        Problem = false;
+        if (!UnlockSteps.CanVisitGiver(status)) return L("This counter's quest has no giver to visit now.");
+        if (QuestSteps.InCombat) return L("You're in a fight: finish it, then start the trip again.");
+        quest = status.Quest;
+        ownQuest = status.Counter.Quests.Count > 0 ? status.Counter.Quests[0].Quest : quest;
+        giverTrips = 0;
+        accept = null;
+        visitOnly = true;
+        visitLevel = status.State == UnlockState.NeedsLevel ? status.Level : 0;
+        Note($"visit: counter {status.Counter.Counter}, quest {quest}, state {status.State}");
+        ToTravel(DateTime.UtcNow);
         return Active ? null : Result;
     }
 
@@ -138,15 +164,16 @@ internal sealed unsafe class UnlockRun
         }
         if (now >= deadline)
         {
-            End(phase == Phase.SwitchJob && (GameState.Occupied || GameState.InCraftingStance)
+            End(visitOnly ? L("The trip to the quest giver took too long.")
+                : phase == Phase.SwitchJob && (GameState.Occupied || GameState.InCraftingStance)
                 ? L("Close the crafting log or gathering window, then press Unlock again.")
                 : L("The unlock took too long. Press Unlock to try again."), true);
             return;
         }
-        if (GameState.InDuty) { End(L("You entered a duty, so the unlock stopped. Press Unlock again afterwards."), true); return; }
-        if (Services.Objects.LocalPlayer is { IsDead: true }) { End(L("You were knocked out, so the unlock stopped."), true); return; }
+        if (GameState.InDuty) { End(visitOnly ? L("You entered a duty, so the trip stopped.") : L("You entered a duty, so the unlock stopped. Press Unlock again afterwards."), true); return; }
+        if (Services.Objects.LocalPlayer is { IsDead: true }) { End(visitOnly ? L("You were knocked out, so the trip stopped.") : L("You were knocked out, so the unlock stopped."), true); return; }
         // The unlock never fights, in any phase: the player finishes the fight and starts it again.
-        if (QuestSteps.InCombat) { End(InFight, true); return; }
+        if (QuestSteps.InCombat) { End(visitOnly ? L("You're in a fight, so the trip stopped.") : InFight, true); return; }
         switch (phase)
         {
             case Phase.SwitchJob: TickSwitch(now); break;
@@ -195,6 +222,14 @@ internal sealed unsafe class UnlockRun
         Status = travel.Status;
         if (!travel.Done) return;
         if (travel.Current != QuestTravel.State.Arrived) { End(L($"Couldn't reach the quest giver ({travel.Failure ?? L("the trip failed")})."), true); return; }
+        if (visitOnly)
+        {
+            var who = Giver(quest) is { } giver ? NpcName(giver.Npc) : L("the quest giver");
+            End(visitLevel > 0
+                ? L($"You're at {who} for {QuestName(quest)}. It needs a battle class at level {visitLevel}; the fight is yours.")
+                : L($"You're at {who} for {QuestName(quest)}. Take it on with a battle class; the fight is yours."), false);
+            return;
+        }
         phase = Phase.Accept;
         deadline = now + QuestAccept.Limit;
         if (accept == null) accept = new QuestAccept(QuestName(quest), now);

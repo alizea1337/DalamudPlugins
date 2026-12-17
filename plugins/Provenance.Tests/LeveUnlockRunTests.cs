@@ -21,6 +21,26 @@ public sealed class LeveUnlockRunTests
     public void The_next_counters_state_decides_the_move(UnlockState state, UnlockMove move)
         => Assert.Equal(move, UnlockSteps.For(Status(state)));
 
+    private static CounterStatus Battle(UnlockState state, uint quest = 100)
+        => new(new CounterUnlock(1, [new QuestGate(100, 30, UnlockClasses.WarOrMagic, Array.Empty<uint>(), false)], true), state, quest, 0, 30);
+
+    [Theory]
+    [InlineData(UnlockState.NeedsBattleTrial, true)]
+    [InlineData(UnlockState.NeedsLevel, true)]
+    [InlineData(UnlockState.Accepted, false)]
+    [InlineData(UnlockState.NeedsQuest, false)]
+    [InlineData(UnlockState.Open, false)]
+    [InlineData(UnlockState.ProbablyOpen, false)]
+    public void A_battle_counters_quest_giver_can_be_visited_while_the_quest_waits_on_the_player(UnlockState state, bool visit)
+        => Assert.Equal(visit, UnlockSteps.CanVisitGiver(Battle(state)));
+
+    [Fact]
+    public void A_counter_without_a_battle_quest_or_without_a_known_quest_has_no_giver_visit()
+    {
+        Assert.False(UnlockSteps.CanVisitGiver(Status(UnlockState.NeedsLevel)));
+        Assert.False(UnlockSteps.CanVisitGiver(Battle(UnlockState.NeedsLevel, quest: 0)));
+    }
+
     [Fact]
     public void No_locked_counter_leaves_nothing_to_do()
         => Assert.Equal(UnlockMove.NothingLocked, UnlockSteps.For(null));

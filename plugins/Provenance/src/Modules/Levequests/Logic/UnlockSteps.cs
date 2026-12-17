@@ -25,6 +25,13 @@ internal static class UnlockSteps
         _ => UnlockMove.Unknown,
     };
 
+    /// <summary>
+    /// A counter whose quest asks for a battle class and is still waiting on the player (a battle trial, or a battle level
+    /// not reached yet): the run can take the player to the quest's giver, and nothing more (no class change, no talk).
+    /// </summary>
+    public static bool CanVisitGiver(CounterStatus status)
+        => status.Counter.BattleTrial && status.Quest != 0 && status.State is UnlockState.NeedsBattleTrial or UnlockState.NeedsLevel;
+
     /// <summary>Crafting and gathering classes (Carpenter 8 … Fisher 18): the unlock run never runs on a battle class.</summary>
     public static bool HandOrLand(uint job) => job is >= 8 and <= 18;
 
