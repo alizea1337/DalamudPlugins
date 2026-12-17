@@ -169,16 +169,19 @@ public class RelicProductionTests
     }
 
     [Fact]
-    public void SkysteelBarterStockAlsoCoversTheSameIntermediateWithoutDoubleCounting()
+    public void BarterAndCraftingReserveTheirCombinedNeedUpToFreeStock()
     {
         var stage = RelicTrack.Skysteel.Stage(16, 3, 101, 30291, 485,
             [new(30335, 1, [], Barter: new(1770303, 2, 31127, 10))]);
         var run = new RelicRunState { Materials = { [31127] = 15 } };
-        var stock = Stock(new RelicSlot(31127, 20, RelicPlace.Bag, 1, 0));
+        var stock = Stock(new RelicSlot(31127, 30, RelicPlace.Bag, 1, 0));
         var plan = RelicPlan.From(16, stage, stock, run);
         Assert.True(plan.Ready, plan.Problem);
         Assert.Equal(10, plan.Barter!.Units);
-        Assert.Equal(new RelicHold(31127, 15, false), Assert.Single(plan.Items));
+        Assert.Equal(new RelicHold(31127, 25, false), Assert.Single(plan.Items));
+
+        var limited = Stock(new RelicSlot(31127, 20, RelicPlace.Bag, 1, 0));
+        Assert.Equal(new RelicHold(31127, 20, false), Assert.Single(RelicPlan.From(16, stage, limited, run).Items));
 
         var mixed = Stock(new(31127, 12, RelicPlace.Bag, 1, 0), new(31127, 8, RelicPlace.Bag, 1, 1, Hq: true));
         mixed.Reservations.Reserve("other", 31127, false, 1, DateTime.UnixEpoch);

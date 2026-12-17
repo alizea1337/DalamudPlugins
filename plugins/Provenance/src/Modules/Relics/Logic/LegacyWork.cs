@@ -104,7 +104,8 @@ internal sealed class LegacyWork(RelicReading reading)
         var held = reading.Held;
         var missing = new List<RelicReason>();
         var last = line.Stages[^1];
-        if (held.GetValueOrDefault(last.Tool) > 0) return new(null, []);
+        var earned = reading.CompletedStages?.GetValueOrDefault(line.ClassJob) ?? 0;
+        if (earned == line.Stages.Count || held.GetValueOrDefault(last.Tool) > 0) return new(null, []);
         if (reading.StoredBases?.Contains(last.Tool) == true) return Fetch(last, last.Tool);
         if (last.Previous != 0 && held.GetValueOrDefault(last.Previous) == 0
             && reading.StoredBases?.Contains(last.Previous) == true) return Fetch(last, last.Previous);
@@ -116,8 +117,6 @@ internal sealed class LegacyWork(RelicReading reading)
                 return new(null, [new RelicReason.AchievementsUnknown()]) { BaseProblem = L("Open Achievements to load your progress.") };
             shortcut = account.Achievements.Contains(recovery.Achievement);
         }
-        var earned = reading.CompletedStages?.GetValueOrDefault(line.ClassJob) ?? 0;
-        if (!shortcut && earned == line.Stages.Count) return new(null, []);
         var stage = shortcut ? line.Shortcut! : line.Stages.Count == 2 && earned != 1 && held.GetValueOrDefault(line.Stages[0].Tool) == 0
             ? line.Stages[0] : last;
         var gates = shortcut ? new[] { recovery!.RequiredQuest } : stage.StoryGates;
@@ -178,7 +177,8 @@ internal sealed class LegacyWork(RelicReading reading)
             }
         }
         var scrips = work.Orders.Where(o => !o.Offer.Gil && !o.Seals);
-        foreach (var id in scrips.Select(o => o.Offer.RequiredQuest).Distinct())
+        var purchases = scrips.Where(o => o.Offer.Shop != LegacyRows.MaterialA || o.Offer == work.BuyNow?.Offer);
+        foreach (var id in purchases.Select(o => o.Offer.RequiredQuest).Distinct())
             if (id != 0 && !reading.Completed.Contains(id) && !gates.Contains(id))
                 missing.Add(new RelicReason.StoryQuest(id, reading.Accepted.ContainsKey(id)));
         var cost = scrips.Sum(o => o.Cost);

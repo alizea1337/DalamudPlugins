@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Provenance.Core.Logic.Inventory;
+using Provenance.Core.Logic.Production;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Relics.Logic;
 using Xunit;
@@ -282,6 +283,22 @@ public class RelicLegacyTests
     }
 
     [Fact]
+    public void FullyEarnedLinesAreCompleteWithTheFinalToolInStorage()
+    {
+        foreach (var line in new[] { Carpenter, Expert })
+        {
+            var reading = Reading(Stock(Worn(8)), buy: true, achievement: 1078) with
+            {
+                CompletedStages = new Dictionary<uint, int> { [8] = line.Stages.Count },
+                StoredBases = new HashSet<uint> { line.Stages[^1].Tool },
+            };
+            var status = RelicProgress.Reconcile(line, 0, reading);
+            Assert.True(status.Complete);
+            Assert.Empty(status.Orders);
+        }
+    }
+
+    [Fact]
     public void ResplendentInPersonalInventoryIsComplete()
     {
         foreach (var place in Enum.GetValues<RelicPlace>())
@@ -316,6 +333,26 @@ public class RelicLegacyTests
         Assert.Equal(new RelicReason.StoryQuest(67631, true), RelicProgress.Reconcile(Expert, 0, accepted).QuestBlocker);
         var stocked = locked with { Held = new Dictionary<uint, int> { [33186] = 30 } };
         Assert.Null(RelicProgress.Reconcile(Expert, 0, stocked).QuestBlocker);
+    }
+
+    [Fact]
+    public void FutureMaterialAPurchasesDoNotBlockCraftingOrTradingAtLimbeth()
+    {
+        var stock = Stock(Worn(8), Bag(33186));
+        var locked = Reading(stock) with { Completed = new HashSet<uint> { 69139, 66959 } };
+        var craft = RelicProgress.Reconcile(Expert, 0, locked).WithPlan(8, stock, 0, produce: true);
+        Assert.True(craft.CanStart);
+        Assert.Null(craft.BuyNow);
+        Assert.Equal(29, Assert.Single(craft.Orders).Count);
+        Assert.Equal(36311u, Assert.Single(craft.Plan!.Production).ItemId);
+
+        var made = Stock(Worn(8), Bag(36311, rating: 1420));
+        var ready = locked with { Held = new Dictionary<uint, int>(), Collectables = [new(36311, 1420)] };
+        var trade = RelicProgress.Reconcile(Expert, 0, ready).WithPlan(8, made, 0, produce: true);
+        Assert.True(trade.CanStart);
+        Assert.Null(trade.BuyNow);
+        Assert.Equal(29, Assert.Single(trade.Orders).Count);
+        Assert.Equal(33194u, trade.Plan!.Trade!.Component);
     }
 
     [Fact]
@@ -472,8 +509,9 @@ public class RelicLegacyTests
         Assert.Contains(new RelicReason.PreviousTool(8436), supra.Missing);
         var earned = seen with { CompletedStages = new Dictionary<uint, int> { [8] = 2 } };
         Assert.Null(RelicProgress.Reconcile(Carpenter, 0, earned).Next);
-        var recover = Reading(stock, true, 1078) with { CompletedStages = earned.CompletedStages };
+        var recover = Reading(stock, true, 1078) with { CompletedStages = seen.CompletedStages };
         Assert.Equal(10132u, RelicProgress.Reconcile(Carpenter, 0, recover).BuyNow!.Offer.Item);
+        Assert.True(RelicProgress.Reconcile(Carpenter, 0, recover with { CompletedStages = earned.CompletedStages }).Complete);
     }
 
     [Fact]
@@ -515,6 +553,16 @@ public class RelicLegacyTests
         Assert.False(purchase.CanStart);
         Assert.Equal(125, purchase.BuyNow!.Cost);
         Assert.Equal("Raise the Purple Scrip limit for relics by 25 to cover this purchase.", purchase.BaseProblem);
+    }
+
+    [Fact]
+    public void ResplendentCraftUsesMaterialAAlreadyReservedForTheStage()
+    {
+        var stock = Stock(Worn(8), Bag(33186, 40));
+        var run = new RelicRunState { Materials = { [33186] = 5 } };
+        var plan = RelicPlan.From(8, Resplendent, stock, run, produce: true);
+        Assert.Equal(5, Assert.Single(plan.Production).Count);
+        Assert.Equal(new RelicHold(33186, 30, false), Assert.Single(plan.Items));
     }
 
     [Fact]
@@ -627,6 +675,19 @@ public class RelicLegacyTests
         Assert.Equal(3, high.PaymentCount(part));
         Assert.True(RelicPlan.From(8, stage, high).Ready);
         Assert.True(high.CanDeliver(8, stage, 500));
+    }
+
+    [Fact]
+    public void HighQualityGainDoesNotFinishANormalSupraCraft()
+    {
+        var part = Supra.Components[1] with { Quantity = 3 };
+        var stage = Supra with { Components = [part] };
+        var before = Stock(Worn(8), Tool(2327, 8), Bag(8032, 2));
+        var plan = RelicPlan.From(8, stage, before, produce: true);
+        Assert.Equal(new ProductionItem(8032, false, 1), Assert.Single(plan.Production));
+
+        Assert.Equal(2, ProductionCount.Counted(plan.Production, 8032, RelicPlan.HighQualityForNormal, normal: 2, hq: 1));
+        Assert.Equal(0, ProductionCount.Gained(false, RelicPlan.HighQualityForNormal, normalGained: 0, hqGained: 1));
     }
 
     [Fact]

@@ -583,9 +583,13 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 Ui.Wrapped(legacy
                     ? L("Some storage hasn’t loaded. Check your saddlebags and retainers for tools on the selected classes, including later upgrades.")
                     : L("Some storage hasn’t loaded. Check your saddlebags and retainers before buying a tool."), Palette.Text);
-                Ui.Checkbox(L("I checked my storage"), ref storageConfirmed, legacy
-                    ? L("I have no stored tools that would let me skip a purchase or upgrade.")
-                    : L("None of the tools to be bought are in my saddlebags or with retainers."), search: false);
+                var confirmation = run.Series switch
+                {
+                    RelicSeries.Resplendent => L("None of the tools to be made or bought are in my saddlebags or with retainers."),
+                    RelicSeries.Lucis => L("I have no stored tools that would let me skip a purchase or upgrade."),
+                    _ => L("None of the tools to be bought are in my saddlebags or with retainers."),
+                };
+                Ui.Checkbox(L("I checked my storage"), ref storageConfirmed, confirmation, search: false);
             }
             var confirmed = storageConfirmed;
             var ready = !ask.Route.CheckStorage || confirmed;

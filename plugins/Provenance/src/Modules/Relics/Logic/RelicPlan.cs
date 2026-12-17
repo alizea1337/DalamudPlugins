@@ -64,6 +64,9 @@ internal sealed record RelicTrade(RelicCollectable Source, uint Component)
 /// <summary>One stage from free bag stock. Rebuild after each payment, including shared fishing quotas.</summary>
 internal sealed class RelicPlan
 {
+    // Even when either quality is accepted, the whole payment must be in the chosen quality.
+    internal const bool HighQualityForNormal = false;
+
     public static bool CanProduce(bool exchange, bool make) => exchange && make;
 
     public uint Spare { get; private init; }
@@ -162,7 +165,7 @@ internal sealed class RelicPlan
         if (plan.Production.Count == 0) plan.Low ??= plan.reviewBeforeTrade;
         plan.TradeFirst = stage.SplitQuotas && plan.Trade != null && plan.Low == null && plan.reviewBeforeTrade == null
             && run?.RetryTargets.Count is not > 0;
-        if (run != null) plan.HoldMaterials(stock, run.Materials);
+        if (run != null) plan.HoldMaterials(stage, stock, run.Materials);
         plan.UpdatesGearset = plan.Ready && stock.GearsetUpdatesAvailable && ownClass;
         return plan;
     }
@@ -314,11 +317,14 @@ internal sealed class RelicPlan
     }
 
     // Intermediates can be either quality. Protect only actual copies, leaving other owners' stock alone.
-    private void HoldMaterials(RelicStock stock, IReadOnlyDictionary<uint, int> materials)
+    private void HoldMaterials(RelicStage stage, RelicStock stock, IReadOnlyDictionary<uint, int> materials)
     {
         foreach (var (item, needed) in materials)
         {
-            var missing = needed - Items.Where(i => !i.Collectable && i.Item == item).Sum(i => i.Count);
+            // A barter spends its copies separately. A recipe's own stock already covers part of its need.
+            var missing = needed;
+            if (!stage.Components.Any(c => c.Barter?.Item == item || c.Barter?.Extra?.Item == item))
+                missing -= Items.Where(i => !i.Collectable && i.Item == item).Sum(i => i.Count);
             if (missing <= 0) continue;
             missing -= HoldMore(item, missing, false);
             if (missing > 0) HoldMore(item, missing, true);
