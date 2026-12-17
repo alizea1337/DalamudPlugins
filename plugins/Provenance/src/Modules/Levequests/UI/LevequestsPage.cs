@@ -30,6 +30,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
     private List<DropdownItem>? jobItems;
     private List<DropdownItem>? leveItems;
     private List<LeveEntry> leveChoices = new();
+    private readonly HashSet<int> flippedBands = [];
 
     public override string Title => L("Levequests");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Scroll;
@@ -40,7 +41,6 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         var s = Ui.S;
         var width = MathF.Min(ImGui.GetContentRegionAvail().X, 760 * s);
         Ui.Heading(L("Levequests"), L("Delivery leves for the crafting classes and Fisher: what each class can take, where, and what is still missing. Provenance can take one leve and hand it in from your bags."));
-        ImGui.Dummy(new Vector2(0, 2 * s));
         if (!Ui.Collecting)
         {
             module.PageShown = DateTime.UtcNow;
@@ -50,7 +50,6 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
             else
             {
                 DrawRun(catalogue, width);
-                DrawAllowances(snapshot, width);
                 DrawClass(catalogue, snapshot, width);
                 DrawPick(catalogue, snapshot, width);
                 DrawUnlocks(catalogue, snapshot, width);
@@ -70,38 +69,40 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         var refused = DateTime.UtcNow - module.RequestRefusedAt < TimeSpan.FromSeconds(20) ? module.RequestRefused : null;
         if (!run.Active && state == null && refused == null) return;
         Ui.BeginCard(width: width);
-        using (Ui.F.Strong.Push()) Ui.Text(L("Run"));
         if (state != null)
         {
             var name = catalogue.Leve(state.Leve)?.Name ?? "";
-            Ui.Text(name);
-            if (state.Band > 0)
-            {
-                Ui.Wrapped(L($"Band {LeveBands.Label(state.Band)}: {state.Finished} leves finished in this run."), Palette.TextMuted);
-                foreach (var left in run.BandLeft)
-                    Line(FontAwesomeIcon.Minus, Palette.TextMuted, BandLeftText(catalogue.Leve(left.Leve.Id)?.Name ?? $"#{left.Leve.Id}", left.Reason));
-            }
-            Ui.Wrapped(L($"Sets handed in: {state.ConfirmedSets} of {state.ChosenSets}. Allowances spent in this run: {state.Spent}."), Palette.TextMuted);
+            Ui.ListRow(RowLead.Of(FontAwesomeIcon.Scroll, Palette.Accent), name.Length > 0 ? name : L("Run"),
+                state.Band > 0 ? L($"Band {LeveBands.Label(state.Band)}: {state.Finished} leves finished in this run.") : null,
+                run.Active ? new RowChip(L("Running"), Palette.Accent, FontAwesomeIcon.Play) : new RowChip(L("Paused"), Palette.Warn, FontAwesomeIcon.Pause));
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            Ui.StatRow((L($"{state.ConfirmedSets} of {state.ChosenSets}"), L("Sets handed in"), null),
+                (state.Spent.ToString("N0", Culture), L("Allowances spent"), null));
+            ImGui.Dummy(new Vector2(0, 4 * s));
+            foreach (var left in run.BandLeft)
+                Ui.Note(FontAwesomeIcon.Minus, Palette.TextMuted, BandLeftText(catalogue.Leve(left.Leve.Id)?.Name ?? $"#{left.Leve.Id}", left.Reason));
         }
+        else
+            using (Ui.F.Strong.Push()) Ui.Text(L("Run"));
         if (run.Active)
         {
-            Line(FontAwesomeIcon.Play, Palette.Good, run.Status);
+            Ui.Note(FontAwesomeIcon.Play, Palette.Accent, run.Status);
             ImGui.Dummy(new Vector2(0, 4 * s));
             if (Ui.Button(L("Stop"), Ui.Kind.Secondary, FontAwesomeIcon.Stop)) module.StopRun();
         }
         else if (state != null)
         {
-            Line(FontAwesomeIcon.PauseCircle, Palette.Warn, state.StopReason.Length > 0 ? state.StopReason : L("The run is waiting for you."));
+            Ui.Note(FontAwesomeIcon.PauseCircle, Palette.Warn, state.StopReason.Length > 0 ? state.StopReason : L("The run is waiting for you."));
             Ui.Wrapped(L("Continue checks your journal and bags first, then goes on from where it stopped. Forget drops the saved run and frees its items; it changes nothing in the game."), Palette.TextMuted);
             ImGui.Dummy(new Vector2(0, 4 * s));
             if (Ui.Button(L("Continue"), Ui.Kind.Primary, FontAwesomeIcon.Play)) module.ContinueRun();
-            ImGui.SameLine(0, 8 * s);
+            ImGui.SameLine(0, 10 * s);
             if (Ui.Button(L("Forget"), Ui.Kind.Ghost, FontAwesomeIcon.Times)) module.ForgetRun();
         }
         if (refused != null)
         {
             ImGui.Dummy(new Vector2(0, 4 * s));
-            Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, refused);
+            Ui.Note(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, refused);
         }
         Ui.EndCard();
     }
@@ -145,7 +146,8 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         var adopted = snapshot.Journal.Any(e => e.Leve.Id == info.Id);
         ImGui.Dummy(new Vector2(0, 4 * s));
         foreach (var slot in info.Slots.GroupBy(x => x.ItemId))
-            Line(FontAwesomeIcon.Box, Palette.Text, L($"{slot.Sum(x => x.Count)} × {LeveRun.ItemName(slot.Key)} per set"));
+            Ui.ItemLine(ItemIcon(slot.Key), L($"{slot.Sum(x => x.Count)} × {LeveRun.ItemName(slot.Key)} per set"));
+        ImGui.Dummy(new Vector2(0, 2 * s));
         var sets = info.Sets == 1 ? L("One set.") : L($"Up to {info.Sets} sets, all handed in.");
         var cost = adopted ? L("Already in your journal: taken over without spending an allowance.")
             : info.AllowanceCost == 1 ? L("Costs 1 allowance.") : L($"Costs {info.AllowanceCost} allowances.");
@@ -156,22 +158,26 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         if (check == null) Ui.Wrapped(L("Reading your bags…"), Palette.TextMuted);
         else if (check.CanStart)
         {
-            Line(FontAwesomeIcon.CheckCircle, Palette.Good, L("Your bags hold everything it asks for."));
+            Ui.Note(FontAwesomeIcon.CheckCircle, Palette.Good, L("Your bags hold everything it asks for."));
             if (check.HighQualityUsed > 0)
-                Line(FontAwesomeIcon.InfoCircle, Palette.Warn, check.HighQualityUsed == 1
+                Ui.Note(FontAwesomeIcon.InfoCircle, Palette.Warn, check.HighQualityUsed == 1
                     ? L("1 high-quality item will be handed in where normal quality would do.")
                     : L($"{check.HighQualityUsed} high-quality items will be handed in where normal quality would do."));
         }
         else if (check.Missing.Count > 0)
         {
-            Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Your bags are short of these (protected items and items held for other activities don't count):"));
-            foreach (var (item, count) in check.Missing) Line(FontAwesomeIcon.Minus, Palette.Text, L($"{count} × {LeveRun.ItemName(item)}"));
+            Ui.Note(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Your bags are short of these (protected items and items held for other activities don't count):"));
+            ImGui.Indent(22 * s);
+            foreach (var (item, count) in check.Missing) Ui.ItemLine(ItemIcon(item), L($"{count} × {LeveRun.ItemName(item)}"));
+            ImGui.Unindent(22 * s);
             if (check.Producible) DrawProduction(module.PickedProduction);
         }
         else
         {
-            Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Each slot takes one stack. Put these into fewer, larger stacks:"));
-            foreach (var item in check.Merge) Line(FontAwesomeIcon.Minus, Palette.Text, LeveRun.ItemName(item));
+            Ui.Note(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Each slot takes one stack. Put these into fewer, larger stacks:"));
+            ImGui.Indent(22 * s);
+            foreach (var item in check.Merge) Ui.ItemLine(ItemIcon(item), LeveRun.ItemName(item));
+            ImGui.Unindent(22 * s);
         }
         ImGui.Dummy(new Vector2(0, 6 * s));
         var producible = check is { CanStart: false, Producible: true } && module.PickedProduction is { CanProduce: true };
@@ -183,18 +189,19 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
     }
 
     /// <summary>What Provenance makes before taking the leve: crafts, catches, purchases and gathering, or why it can't.</summary>
-    private static void DrawProduction(ProductionPreview? production)
+    private void DrawProduction(ProductionPreview? production)
     {
         var s = Ui.S;
         ImGui.Dummy(new Vector2(0, 4 * s));
         if (production == null) { Ui.Wrapped(L("Working out what to make…"), Palette.TextMuted); return; }
         if (production.Problems.Count > 0)
         {
-            Line(FontAwesomeIcon.Ban, Palette.Danger, L("Provenance can't make all of it:"));
-            foreach (var problem in production.Problems) Line(FontAwesomeIcon.Minus, Palette.Text, problem);
+            Ui.Note(FontAwesomeIcon.Ban, Palette.Danger, L("Provenance can't make all of it:"));
+            foreach (var problem in production.Problems) Ui.Note(FontAwesomeIcon.Minus, Palette.TextMuted, problem);
             return;
         }
-        Line(FontAwesomeIcon.Hammer, Palette.Text, L("Before taking the leve, Provenance makes them:"));
+        Ui.Note(FontAwesomeIcon.Hammer, Palette.TextMuted, L("Before taking the leve, Provenance makes them:"));
+        ImGui.Indent(22 * s);
         foreach (var line in production.Plan.Lines.Where(l => l.Remaining > 0).OrderBy(l => l.Supply == Supply.Craft ? 1 : 0))
         {
             var name = LeveRun.ItemName(line.ItemId);
@@ -205,25 +212,29 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
                 Supply.Vendor => L($"Buy {line.Remaining} × {name}"),
                 _ => L($"Gather {line.Remaining} × {name}"),
             };
-            Line(FontAwesomeIcon.Minus, Palette.Text, text);
+            Ui.ItemLine(ItemIcon(line.ItemId), text);
         }
+        ImGui.Unindent(22 * s);
     }
 
     // ------------------------------------------------------------------ allowances
 
-    private static void DrawAllowances(LeveSnapshot snapshot, float width)
+    /// <summary>The allowances and when more come, as figures at the top of the class card.</summary>
+    private static (string, string, Vector4?)[] AllowanceStats(LeveSnapshot snapshot, int level)
     {
-        Ui.BeginCard(width: width);
-        using (Ui.F.Strong.Push()) Ui.Text(L("Allowances"));
-        Ui.Text(L($"{snapshot.Allowances} of {MaxAllowances}"));
         var left = snapshot.NextRefresh - DateTimeOffset.UtcNow;
         var when = snapshot.NextRefresh.ToLocalTime().ToString("HH:mm");
         var wait = left.TotalHours >= 1 ? L($"{(int)left.TotalHours} h {left.Minutes} min") : L($"{Math.Max(0, (int)Math.Ceiling(left.TotalMinutes))} min");
-        Ui.Wrapped(snapshot.Allowances >= MaxAllowances
-            ? L("Full: none are added until you spend some.")
-            : L($"Three more at {when} (in {wait})."), Palette.TextMuted);
-        Ui.EndCard();
+        var full = snapshot.Allowances >= MaxAllowances;
+        return
+        [
+            (L($"{snapshot.Allowances} of {MaxAllowances}"), L("Allowances"), null),
+            (full ? L("Full") : when, full ? L("None are added until you spend some.") : L($"Three more, in {wait}"), null),
+            (level > 0 ? level.ToString(Culture) : level == 0 ? L("Not unlocked") : "–", L("Class level"), null),
+        ];
     }
+
+    private uint ItemIcon(uint item) => Plans.Catalog?.ItemIcon(item) ?? 0;
 
     // ------------------------------------------------------------------ class and bands
 
@@ -231,9 +242,6 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
     {
         var s = Ui.S;
         Ui.BeginCard(width: width);
-        using (Ui.F.Strong.Push()) Ui.Text(L("Bands"));
-        Ui.Wrapped(L("Leves by level, ten levels to a band, with the counter that offers them."), Palette.TextMuted);
-        ImGui.Dummy(new Vector2(0, 4 * s));
         var job = Settings.Job;
         var jobs = LeveReader.Jobs;
         if (Ui.DropdownField("##levejob", SettingRows.JobName(job), L("Choose a class"), Math.Min(Ui.CardInnerWidth, 340 * s), job: job))
@@ -245,6 +253,11 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
             Config.Save();
             module.ReadSoon();
         }
+        ImGui.Dummy(new Vector2(0, 4 * s));
+        Ui.StatRow(AllowanceStats(snapshot, snapshot.Job == job ? snapshot.Levels.GetValueOrDefault(job) : -1));
+        ImGui.Dummy(new Vector2(0, 8 * s));
+        using (Ui.F.Strong.Push()) Ui.Text(L("Bands"));
+        Ui.Wrapped(L("Leves by level, ten levels to a band, with the counter that offers them."), Palette.TextMuted);
         if (snapshot.Job != job || snapshot.Bands.Count == 0 && catalogue.Listings.Any(l => l.Leve.Job == job))
         {
             Ui.Wrapped(L("Reading…"), Palette.TextMuted);
@@ -252,49 +265,60 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
             return;
         }
         var level = snapshot.Levels.GetValueOrDefault(job);
-        Ui.Wrapped(level > 0 ? L($"Level {level}") : L("You haven't unlocked this class yet."), Palette.TextMuted);
         if (snapshot.Bands.Count == 0) Ui.Wrapped(L("This class has no delivery leves."), Palette.TextMuted);
+        var busy = module.Run.Active || module.Run.State != null;
         foreach (var band in snapshot.Bands)
         {
-            ImGui.Dummy(new Vector2(0, 6 * s));
-            DrawBand(catalogue, band);
-            if (band.Doable > 0 && level > 0)
+            ImGui.PushID(band.Band);
+            var runnable = band.Doable > 0 && level > 0;
+            var label = L($"Run band {LeveBands.Label(band.Band)}");
+            var buttonW = runnable ? Ui.ButtonWidth(label, FontAwesomeIcon.Play) + 8 * s : 0;
+            // Bands that can be run show what to check first; the rest stay folded.
+            var open = band.Doable > 0 != flippedBands.Contains(band.Band);
+            var counters = string.Join(" · ", band.Counters.Select(c => CounterName(catalogue, c)).Where(n => n.Length > 0));
+            var chip = band.Ready > 0 ? new RowChip(L($"{band.Ready} ready"), Palette.Good, FontAwesomeIcon.BoxOpen)
+                : band.Doable > 0 ? new RowChip(L($"{band.Doable} of {band.Total}"), Palette.Accent)
+                : new RowChip(L($"0 of {band.Total}"), Palette.TextMuted);
+            var at = Ui.ListRow(RowLead.Of(FontAwesomeIcon.LayerGroup, band.Doable > 0 ? Palette.Accent : Palette.TextMuted),
+                L($"Level {LeveBands.Label(band.Band)}"), counters.Length > 0 ? counters : null, chip, actions: buttonW + 30 * s, done: band.Doable == 0);
+            Ui.AtRowEnd(at, () =>
             {
-                ImGui.Dummy(new Vector2(0, 2 * s));
-                var busy = module.Run.Active || module.Run.State != null;
-                if (Ui.Button(L($"Run band {LeveBands.Label(band.Band)}"), Ui.Kind.Secondary, FontAwesomeIcon.Play, enabled: !busy,
-                        tooltip: busy ? L("Finish or forget the run above first.")
-                            : L("Every leve of this band you can do: journal leves of this class first, then the most experience per allowance, until the run's limit or the class's target on the Character page."),
-                        id: $"##leveband{band.Band}"))
-                    module.StartBand(job, band.Band);
+                if (runnable)
+                {
+                    ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() - new Vector2(0, 2 * s));
+                    if (Ui.Button(label, Ui.Kind.Secondary, FontAwesomeIcon.Play, enabled: !busy,
+                            tooltip: busy ? L("Finish or forget the run above first.")
+                                : L("Every leve of this band you can do: journal leves of this class first, then the most experience per allowance, until the run's limit or the class's target on the Character page."),
+                            id: $"##leveband{band.Band}"))
+                        module.StartBand(job, band.Band);
+                    ImGui.SameLine(0, 8 * s);
+                    ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() + new Vector2(0, 2 * s));
+                }
+                if (Ui.FoldButton("##fold", open) && !flippedBands.Remove(band.Band)) flippedBands.Add(band.Band);
+            });
+            if (open)
+            {
+                ImGui.Indent(44 * s);
+                DrawBand(band);
+                ImGui.Unindent(44 * s);
             }
+            ImGui.PopID();
         }
         Ui.EndCard();
     }
 
-    private static void DrawBand(LeveCatalogue catalogue, BandRow band)
+    private static void DrawBand(BandRow band)
     {
-        var s = Ui.S;
-        using (Ui.F.Strong.Push()) Ui.Text(LeveBands.Label(band.Band));
-        ImGui.SameLine(0, 10 * s);
-        Ui.Muted(string.Join(" · ", band.Counters.Select(c => CounterName(catalogue, c)).Where(n => n.Length > 0)));
         var color = band.Doable > 0 ? Palette.Text : Palette.TextMuted;
         Ui.Wrapped(band.Doable == 1 ? L($"You can take 1 of its {band.Total} leves.") : L($"You can take {band.Doable} of its {band.Total} leves."), color);
-        if (band.Ready > 0) Line(FontAwesomeIcon.BoxOpen, Palette.Good, L($"For {band.Ready}, your bags hold enough for a set."));
-        if (band.Probable > 0) Line(FontAwesomeIcon.QuestionCircle, Palette.Warn, L($"{band.Probable} of them are at a counter that is probably open (not confirmed yet)."));
-        if (band.Unknown > 0) Line(FontAwesomeIcon.QuestionCircle, Palette.TextMuted, L($"For {band.Unknown}, Provenance can't tell yet whether their counter is open."));
-        if (band.Locked > 0) Line(FontAwesomeIcon.Lock, Palette.Warn, L($"{band.Locked} wait for the counter to be unlocked."));
-        if (band.TooHigh > 0) Line(FontAwesomeIcon.LevelUpAlt, Palette.TextMuted, L($"{band.TooHigh} are above your level."));
-        if (band.NeedBook > 0) Line(FontAwesomeIcon.Book, Palette.Warn, L($"{band.NeedBook} need a master recipe book you haven't read."));
-        if (band.NoRecipe > 0) Line(FontAwesomeIcon.Ban, Palette.TextMuted, L($"{band.NoRecipe} ask for items this class can't craft."));
-        if (band.LargeOff > 0) Line(FontAwesomeIcon.ToggleOff, Palette.TextMuted, L($"{band.LargeOff} are large-scale leves, switched off in the settings."));
-    }
-
-    private static void Line(FontAwesomeIcon icon, Vector4 color, string text)
-    {
-        Ui.Icon(icon, color, small: true);
-        ImGui.SameLine(0, 8 * Ui.S);
-        Ui.Wrapped(text, Palette.Text);
+        if (band.Ready > 0) Ui.Note(FontAwesomeIcon.BoxOpen, Palette.Good, L($"For {band.Ready}, your bags hold enough for a set."));
+        if (band.Probable > 0) Ui.Note(FontAwesomeIcon.QuestionCircle, Palette.Warn, L($"{band.Probable} of them are at a counter that is probably open (not confirmed yet)."));
+        if (band.Unknown > 0) Ui.Note(FontAwesomeIcon.QuestionCircle, Palette.TextMuted, L($"For {band.Unknown}, Provenance can't tell yet whether their counter is open."));
+        if (band.Locked > 0) Ui.Note(FontAwesomeIcon.Lock, Palette.Warn, L($"{band.Locked} wait for the counter to be unlocked."));
+        if (band.TooHigh > 0) Ui.Note(FontAwesomeIcon.LevelUpAlt, Palette.TextMuted, L($"{band.TooHigh} are above your level."));
+        if (band.NeedBook > 0) Ui.Note(FontAwesomeIcon.Book, Palette.Warn, L($"{band.NeedBook} need a master recipe book you haven't read."));
+        if (band.NoRecipe > 0) Ui.Note(FontAwesomeIcon.Ban, Palette.TextMuted, L($"{band.NoRecipe} ask for items this class can't craft."));
+        if (band.LargeOff > 0) Ui.Note(FontAwesomeIcon.ToggleOff, Palette.TextMuted, L($"{band.LargeOff} are large-scale leves, switched off in the settings."));
     }
 
     private static string CounterName(LeveCatalogue catalogue, uint counter)
@@ -313,35 +337,39 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         Ui.BeginCard(width: width);
         using (Ui.F.Strong.Push()) Ui.Text(L("Counters"));
         Ui.Wrapped(next == null ? L("No counter for this class waits on a quest.") : L("Each counter opens with a quest. The next one to unlock is marked."), Palette.TextMuted);
+        var busy = module.Run.Active;
         foreach (var status in statuses)
         {
-            ImGui.Dummy(new Vector2(0, 4 * s));
+            ImGui.PushID((int)status.Counter.Counter);
             var access = LeveUnlocks.Access(status.State);
-            var open = access == CounterAccess.Open;
-            var (icon, tint) = access switch
+            var isNext = next is { } n && n.Counter.Counter == status.Counter.Counter;
+            var (icon, tint, chip) = access switch
             {
-                CounterAccess.Open => (FontAwesomeIcon.CheckCircle, Palette.Good),
-                CounterAccess.ProbablyOpen => (FontAwesomeIcon.QuestionCircle, Palette.Warn),
-                CounterAccess.Unknown => (FontAwesomeIcon.QuestionCircle, Palette.TextMuted),
-                _ => (FontAwesomeIcon.Lock, Palette.TextMuted),
+                CounterAccess.Open => (FontAwesomeIcon.CheckCircle, Palette.Good, new RowChip(L("Open"), Palette.Good, FontAwesomeIcon.Check)),
+                CounterAccess.ProbablyOpen => (FontAwesomeIcon.QuestionCircle, Palette.Warn, new RowChip(L("Probably open"), Palette.Warn)),
+                CounterAccess.Unknown => (FontAwesomeIcon.QuestionCircle, Palette.TextMuted, new RowChip(L("Unknown"), Palette.TextMuted)),
+                _ when isNext => (FontAwesomeIcon.Unlock, Palette.Accent, new RowChip(L("Up next"), Palette.Accent, FontAwesomeIcon.Unlock)),
+                _ => (FontAwesomeIcon.Lock, Palette.TextMuted, new RowChip(L("Locked"), Palette.TextMuted, FontAwesomeIcon.Lock)),
             };
-            Ui.Icon(icon, tint, small: true);
-            ImGui.SameLine(0, 8 * s);
-            using (Ui.F.Strong.Push()) Ui.Text(CounterName(catalogue, status.Counter.Counter));
-            if (next is { } n && n.Counter.Counter == status.Counter.Counter)
+            var unlock = L("Unlock");
+            var buttonW = isNext ? Ui.ButtonWidth(unlock, FontAwesomeIcon.Unlock) : 0;
+            var at = Ui.ListRow(RowLead.Of(icon, tint), CounterName(catalogue, status.Counter.Counter), chip: chip, actions: buttonW);
+            if (isNext)
+                Ui.AtRowEnd(at, () =>
+                {
+                    ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() - new Vector2(0, 2 * s));
+                    if (Ui.Button(unlock, Ui.Kind.Secondary, FontAwesomeIcon.Unlock, enabled: !busy,
+                            tooltip: busy ? L("Wait until the run under way ends.") : L("Provenance travels, takes the quest on and plays its talking and travelling; fights and scenes stay yours.")))
+                        module.UnlockNext(next!);
+                });
+            if (access != CounterAccess.Open)
             {
-                ImGui.SameLine(0, 8 * s);
-                Ui.Chip(L("Next"), Palette.Accent);
+                ImGui.Indent(44 * s);
+                Ui.Wrapped(UnlockText(catalogue, status), isNext ? Palette.Text : Palette.TextMuted);
+                ImGui.Unindent(44 * s);
+                ImGui.Dummy(new Vector2(0, 2 * s));
             }
-            Ui.Wrapped(UnlockText(catalogue, status), open ? Palette.TextMuted : Palette.Text);
-        }
-        if (next != null)
-        {
-            ImGui.Dummy(new Vector2(0, 6 * s));
-            var busy = module.Run.Active;
-            if (Ui.Button(L("Unlock"), Ui.Kind.Secondary, FontAwesomeIcon.Unlock, enabled: !busy,
-                    tooltip: busy ? L("Wait until the run under way ends.") : L("Provenance travels, takes the quest on and plays its talking and travelling; fights and scenes stay yours.")))
-                module.UnlockNext(next);
+            ImGui.PopID();
         }
         Ui.EndCard();
     }
@@ -393,20 +421,16 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         var delivery = snapshot.Journal.Where(e => e.Leve.Job != 0).Select(e => e.Leve.Id).ToHashSet();
         var (adopted, left) = LeveAdoption.Sort(snapshot.Journal.Select(e => e.Leve), snapshot.Job, delivery.Contains);
         foreach (var leve in adopted)
-        {
-            ImGui.Dummy(new Vector2(0, 2 * s));
-            Line(FontAwesomeIcon.Check, Palette.Good, L($"{names[leve.Id]}: will be taken over."));
-        }
+            Ui.ListRow(RowLead.Of(FontAwesomeIcon.Scroll, Palette.Accent), names[leve.Id], chip: new RowChip(L("Taken over"), Palette.Good, FontAwesomeIcon.Check));
         foreach (var leve in left)
         {
-            ImGui.Dummy(new Vector2(0, 2 * s));
             var why = leve.Reason switch
             {
-                LeftReason.OtherClass => L($"{names[leve.Leve.Id]}: left alone, it belongs to {SettingRows.JobName(leve.Leve.Job)}."),
-                LeftReason.NotDelivery => L($"{names[leve.Leve.Id]}: left alone, it isn't a delivery leve."),
-                _ => L($"{names[leve.Leve.Id]}: left alone, not supported yet."),
+                LeftReason.OtherClass => L($"It belongs to {SettingRows.JobName(leve.Leve.Job)}."),
+                LeftReason.NotDelivery => L("It isn't a delivery leve."),
+                _ => L("Not supported yet."),
             };
-            Line(FontAwesomeIcon.Minus, Palette.TextMuted, why);
+            Ui.ListRow(RowLead.Of(FontAwesomeIcon.Scroll), names[leve.Leve.Id], why, new RowChip(L("Left alone"), Palette.TextMuted), done: true);
         }
         Ui.EndCard();
     }
@@ -435,7 +459,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         { Settings.HqForNormalSlots = hq; Config.Save(); }
         ImGui.Dummy(new Vector2(0, 6 * s));
         using (Ui.F.Strong.Push()) Ui.Text(L("Not tried in the game yet"));
-        Line(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Leave this off unless you are testing it and can send a bug report."));
+        Ui.Note(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Leave this off unless you are testing it and can send a bug report."));
         var large = Settings.LargeScale;
         if (Ui.Checkbox(L("Take large-scale leves"), ref large, L("They cost ten allowances each.")))
         { Settings.LargeScale = large; Config.Save(); }

@@ -195,8 +195,7 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
         var target = Settings.SkywardTarget;
         var maximum = tiers.Values.Select(t => t.Third).DefaultIfEmpty(Math.Max(1, target)).Min();
         ImGui.BeginDisabled(Run.Active);
-        ImGui.SetNextItemWidth(MathF.Min(190 * s, Ui.CardInnerWidth));
-        if (ImGui.InputInt("##skywardtarget", ref target, 10000, 50000))
+        if (Ui.Stepper("##skywardtarget", ref target, 1, Math.Max(maximum, target), 180, 10000) && !Run.Active)
         {
             Settings.SkywardTarget = target = Math.Clamp(target, 1, maximum);
             Config.Save();
@@ -207,45 +206,67 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
         Ui.Wrapped(tiers.Count == 0 ? SkywardTiers.Unreadable :
             L($"Tick the classes to work on in order. If a class can't continue, you'll see why it was skipped. Scores show up to {maximum:N0} points."), Palette.TextMuted);
         ImGui.Dummy(new(0, 4 * s));
-        var jobs = ClassJobs.Crafters.Concat(ClassJobs.Gatherers).ToArray();
-        var names = jobs.Select(JobNames.Of).ToArray();
-        var progressX = jobs.Select((job, i) => Ui.ToggleChipWidth(names[i], job)).Max() + 10 * s;
-        var highest = L($"{maximum:N0}+");
         var topTier = L("Tier III");
-        var stacked = Ui.CardInnerWidth - progressX < ImGui.CalcTextSize(L($"{highest} / {maximum:N0} · {topTier}")).X + 24 * s;
-        for (var i = 0; i < jobs.Length; i++)
+        var reasons = new Dictionary<uint, string?>();
+        DrawSkywardChips(ClassJobs.Crafters);
+        DrawSkywardChips(ClassJobs.Gatherers);
+        ImGui.Dummy(new(0, 4 * s));
+        foreach (var job in Settings.SkywardClasses.Distinct().ToArray())
         {
-            var job = jobs[i];
+            if (!reasons.TryGetValue(job, out var reason)) continue;
+            if (reason != null)
+            {
+                // Ticked but can't be worked now: say why in the open, not only on the chip.
+                Ui.ListRow(new RowLead(Job: job, Dim: true), JobNames.Of(job), reason, new RowChip(L("Locked"), Palette.TextMuted, FontAwesomeIcon.Lock), done: true);
+                continue;
+            }
             var reading = Run.Scores.For(job);
-            var reason = reading == null ? L("Reading class level…") : SkywardPlan.LockedReason(reading.Level);
-            if (!tiers.TryGetValue(job, out var tier)) reason = SkywardTiers.Unreadable;
-            var on = Settings.SkywardClasses.Contains(job);
-            var row = ImGui.GetCursorScreenPos();
-            ImGui.BeginDisabled(Run.Active || reason != null);
-            if (Ui.ToggleChip("##skyward" + job, names[i], reason == null ? Palette.ClassJobColor(job) : Palette.TextMuted, on && reason == null, job))
-            {
-                if (on) Settings.SkywardClasses.RemoveAll(j => j == job);
-                else Settings.SkywardClasses.Add(job);
-                Config.Save();
-            }
-            ImGui.EndDisabled();
-            if (reason != null || Run.Active) Ui.Tooltip(reason ?? Run.BusyMessage);
-            if (!stacked) ImGui.SetCursorScreenPos(row + new Vector2(progressX, 4 * s));
-            if (on && reason == null)
-            {
-                Ui.Icon(FontAwesomeIcon.Check, Palette.Accent, small: true);
-                ImGui.SameLine(0, 6 * s);
-            }
+            tiers.TryGetValue(job, out var tier);
             var current = reading?.Score is { } value ? value >= tier?.Third ? L($"{value:N0}+") : L($"{value:N0}") : "—";
             var achievement = tier?.Tier(target) switch
             {
                 3 => topTier, 2 => L("Tier II"), 1 => L("Tier I"), 0 => L("Below tier I"), _ => "—",
             };
-            var progress = L($"{current} / {target:N0} · {achievement}");
-            if (Run.Skipped.TryGetValue(job, out var skipped))
-                Ui.Wrapped(L($"{progress} · Skipped. {skipped}"), Palette.Warn);
-            else Ui.Wrapped(reason == null ? progress : L($"{progress} · {reason}"), reason == null && on ? Palette.Text : Palette.TextMuted);
-            ImGui.SetCursorScreenPos(new(row.X, MathF.Max(row.Y + 36 * s, ImGui.GetCursorScreenPos().Y)));
+            var skipped = Run.Skipped.TryGetValue(job, out var why) ? why : null;
+            Ui.ListRow(new RowLead(Job: job), JobNames.Of(job), skipped ?? L($"At {target:N0}: {achievement}"),
+                skipped != null ? new RowChip(L("Skipped"), Palette.Warn, FontAwesomeIcon.ExclamationTriangle) : null,
+                L($"{current} / {target:N0}"), detailColor: skipped != null ? Palette.Warn : null);
+            ImGui.Indent(44 * s);
+            Ui.Bar($"##skywardbar{job}", reading?.Score is { } score ? MathF.Min(1f, (float)score / Math.Max(1, target)) : 0f,
+                Palette.ClassJobColor(job), Ui.RemainingWidth());
+            ImGui.Unindent(44 * s);
+            ImGui.Dummy(new(0, 2 * s));
+        }
+
+        void DrawSkywardChips(uint[] jobs)
+        {
+            var gap = 8 * s;
+            var left = ImGui.GetCursorScreenPos().X;
+            var right = left + Ui.CardInnerWidth;
+            var x = left;
+            for (var i = 0; i < jobs.Length; i++)
+            {
+                var job = jobs[i];
+                var name = JobNames.Of(job);
+                var reading = Run.Scores.For(job);
+                var reason = reading == null ? L("Reading class level…") : SkywardPlan.LockedReason(reading.Level);
+                if (!tiers.ContainsKey(job)) reason = SkywardTiers.Unreadable;
+                reasons[job] = reason;
+                var on = Settings.SkywardClasses.Contains(job);
+                var w = Ui.ToggleChipWidth(name, job);
+                if (i > 0 && x + gap + w <= right) { ImGui.SameLine(0, gap); x += gap; }
+                else x = left;
+                x += w;
+                ImGui.BeginDisabled(Run.Active || reason != null);
+                if (Ui.ToggleChip("##skyward" + job, name, reason == null ? Palette.ClassJobColor(job) : Palette.TextMuted, on && reason == null, job))
+                {
+                    if (on) Settings.SkywardClasses.RemoveAll(j => j == job);
+                    else Settings.SkywardClasses.Add(job);
+                    Config.Save();
+                }
+                ImGui.EndDisabled();
+                if (reason != null || Run.Active) Ui.Tooltip(reason ?? Run.BusyMessage);
+            }
         }
         Ui.Wrapped(L("Scores are checked for ticked classes. A dash means no score has been read yet. Close the Achievements window to allow checks."), Palette.TextMuted);
         Ui.EndCard();

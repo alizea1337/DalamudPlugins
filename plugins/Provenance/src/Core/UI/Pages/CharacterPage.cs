@@ -266,17 +266,23 @@ internal sealed partial class CharacterPage : Page
         foreach (var owner in book.Owners())
         {
             var name = Context.Reservations.NameOf(owner);
-            var held = book.Entries.Where(e => e.Owner == owner).Select(e =>
-                e.Collectable ? L($"{e.Count}× {catalog.ItemName(e.ItemId)} (collectable)")
-                : e.Hq ? L($"{e.Count}× {catalog.ItemName(e.ItemId)} (HQ)")
-                : L($"{e.Count}× {catalog.ItemName(e.ItemId)}"));
-            ImGui.Dummy(new Vector2(0, 2 * s));
-            using (Ui.F.Strong.Push()) Ui.Text(name);
-            ImGui.SameLine(0, 12 * s);
-            if (Ui.Button(L("Release"), Ui.Kind.Secondary, FontAwesomeIcon.Unlock,
-                    tooltip: L($"Lets other activities use these items again. {name} may then be short of them."), id: "##release" + owner))
-                release = owner;
-            Ui.Wrapped(string.Join(", ", held));
+            var entries = book.Entries.Where(e => e.Owner == owner).ToList();
+            var label = L("Release");
+            var at = Ui.ListRow(RowLead.Of(FontAwesomeIcon.Lock), name, actions: Ui.ButtonWidth(label, FontAwesomeIcon.Unlock));
+            Ui.AtRowEnd(at, () =>
+            {
+                ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() - new Vector2(0, 2 * s));
+                if (Ui.Button(label, Ui.Kind.Secondary, FontAwesomeIcon.Unlock,
+                        tooltip: L($"Lets other activities use these items again. {name} may then be short of them."), id: "##release" + owner))
+                    release = owner;
+            });
+            ImGui.Indent(44 * s);
+            foreach (var e in entries)
+                Ui.ItemLine(catalog.ItemIcon(e.ItemId),
+                    e.Collectable ? L($"{e.Count}× {catalog.ItemName(e.ItemId)} (collectable)")
+                    : e.Hq ? L($"{e.Count}× {catalog.ItemName(e.ItemId)} (HQ)")
+                    : L($"{e.Count}× {catalog.ItemName(e.ItemId)}"));
+            ImGui.Unindent(44 * s);
         }
         if (release != null) Context.Reservations.Release(release);
         ImGui.Dummy(new Vector2(0, 4 * s));
