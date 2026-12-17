@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.51.0
+
+**Levequests (new page under Expeditions)**
+
+- Shows delivery leves for every crafting class and Fisher: what each class can take, at which counter, and what is still missing, band by band. The Character page lists every way a class can earn experience, with the next leve to take.
+- Take one leve: Provenance makes what your bags are short of (craft, gather, fish or buy within a gil limit), takes the leve at its counter, hands in every set and collects the reward.
+- Run a whole band: every leve of the band you can do, journal leves of the class first, then the most experience per allowance, until the run's allowance limit or the class's target level.
+- Allowances to keep and allowances per run are set on the page. High quality goes into normal slots only when you allow it. Large-scale leves stay off unless you turn them on.
+- Unlock opens the next counter: it travels, takes the quest on and plays its talking and travelling. Fights and scenes stay yours. For counters whose quest needs a battle class, "Go to the quest giver" takes you to the quest giver and stops there.
+- A stopped run can be continued or forgotten. It checks your journal and bags first and never spends an allowance twice.
+
+**Relics (new page under Expeditions, all spending off by default)**
+
+- Splendorous (level 90), Skysteel (level 80), Lucis (level 50) and Resplendent (level 80) tools for crafters and gatherers: each ticked class shows its next stage and what it still needs.
+- With exchanges turned on, Provenance can do the stages class after class, up to a stage count per run. Before it starts, it asks you to approve the tools, materials and costs. Gil, Purple Scrips and company seals each have their own limit per run, and the lower limits in Security still apply.
+- It can make a stage's missing collectables and materials, buy a starting tool, open the starting coffer on the right class and fetch Skysteel's Diadem items. It updates your gearset only through the game's own update.
+- Tools kept with retainers or in the saddlebag are found before anything is bought or made.
+- An optional list shows your progress towards the achievement tools.
+
+**Items held for an activity**
+
+- Items a levequest or relic stage needs are kept for it. Other activities don't craft with them, use, reduce, sell or hand them in. The Character page lists what is held, and Release frees the items again.
+
+**The Diadem**
+
+- New goal "Skyward score": works each ticked class towards a score target (500,000 by default) through Flotpassant inspections or Potkin deliveries, choosing the best estimated score per hour. It can play Kupo of Fortune with the vouchers it earns.
+
+**Cosmic Exploration**
+
+- After a tool upgrade, Cosmic saves the gearset only when the tool is the only change. Otherwise it tells you to save it yourself.
+
+**Logbook**
+
+- Ten recipes are planned together, and a smaller batch says why.
+- The chosen crafting place is kept for the whole batch and after a resume.
+- The crafting log is closed before travelling to the next batch, after the open craft finishes.
+- Timed nodes leave time for the way back.
+
+**Allied society quests**
+
+- Sahagin quests go to the sentries and Moonshade spots instead of underwater markers. They check that you really arrived and retry only a blocked spot. When swimming at the island, Provenance goes ashore.
+
+**Look of the pages**
+
+- Relics, Levequests, the Diadem's Skyward score and the held items show one row per class, band, counter or activity, with a state chip and the details folded underneath.
+
 ## 0.50.1
 
 - Updated the ECommons library Provenance uses to 3.2.1.28. Nothing changes in how Provenance works.
