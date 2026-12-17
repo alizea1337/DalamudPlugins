@@ -208,6 +208,10 @@ public class RelicLegacyTests
         Assert.False(status.CanStart);
         Assert.Empty(status.Orders);
         Assert.Equal("Open Achievements to load your progress.", status.BaseProblem);
+        var earned = waiting with { CompletedStages = new Dictionary<uint, int> { [8] = 2 } };
+        var missing = RelicProgress.Reconcile(Carpenter, 0, earned);
+        Assert.IsType<RelicReason.AchievementsUnknown>(Assert.Single(missing.Missing));
+        Assert.Empty(missing.Orders);
         Assert.Equal(Base, RelicProgress.Reconcile(Carpenter, 0, reading).BuyNow?.Offer);
         Assert.Equal(Reclaim, RelicProgress.Reconcile(Carpenter, 0, Reading(stock, true, 1078)).BuyNow?.Offer);
     }
@@ -296,6 +300,24 @@ public class RelicLegacyTests
             Assert.True(status.Complete);
             Assert.Empty(status.Orders);
         }
+    }
+
+    [Fact]
+    public void FullyEarnedLucisChecksForTheFinalToolEvenWithSupraInStorage()
+    {
+        var reading = Reading(Stock(Worn(8)), buy: true, achievement: 1078) with
+        {
+            CompletedStages = new Dictionary<uint, int> { [8] = 2 },
+            StoredBases = new HashSet<uint> { 8436 },
+            StorageUnknown = true,
+        };
+        var missing = RelicProgress.Reconcile(Carpenter, 0, reading);
+        Assert.Equal(Reclaim, missing.BuyNow?.Offer);
+        Assert.True(missing.CheckStorage);
+
+        var held = RelicProgress.Reconcile(Carpenter, 0, reading with { Held = new Dictionary<uint, int> { [10132] = 1 } });
+        Assert.True(held.Complete);
+        Assert.Empty(held.Orders);
     }
 
     [Fact]
@@ -502,16 +524,21 @@ public class RelicLegacyTests
     {
         var stock = Stock(Worn(8));
         var seen = Reading(stock) with { CompletedStages = new Dictionary<uint, int> { [8] = 1 } };
-        Assert.Null(RelicProgress.Reconcile(Expert, 0, seen).Next);
+        Assert.True(RelicProgress.Reconcile(Expert, 0, seen).Complete);
         var supra = RelicProgress.Reconcile(Carpenter, 0, seen);
         Assert.Equal(10132u, supra.Next!.Stage.Tool);
         Assert.Empty(supra.Orders);
         Assert.Contains(new RelicReason.PreviousTool(8436), supra.Missing);
         var earned = seen with { CompletedStages = new Dictionary<uint, int> { [8] = 2 } };
-        Assert.Null(RelicProgress.Reconcile(Carpenter, 0, earned).Next);
+        var disabled = RelicProgress.Reconcile(Carpenter, 0, earned);
+        Assert.Null(disabled.Next);
+        Assert.Contains(new RelicReason.BaseTool(10132, false), disabled.Missing);
+        Assert.Empty(disabled.Orders);
         var recover = Reading(stock, true, 1078) with { CompletedStages = seen.CompletedStages };
         Assert.Equal(10132u, RelicProgress.Reconcile(Carpenter, 0, recover).BuyNow!.Offer.Item);
-        Assert.True(RelicProgress.Reconcile(Carpenter, 0, recover with { CompletedStages = earned.CompletedStages }).Complete);
+        var missing = RelicProgress.Reconcile(Carpenter, 0, recover with { CompletedStages = earned.CompletedStages });
+        Assert.False(missing.Complete);
+        Assert.Equal(Reclaim, missing.BuyNow?.Offer);
     }
 
     [Fact]

@@ -105,9 +105,12 @@ internal sealed class LegacyWork(RelicReading reading)
         var missing = new List<RelicReason>();
         var last = line.Stages[^1];
         var earned = reading.CompletedStages?.GetValueOrDefault(line.ClassJob) ?? 0;
-        if (earned == line.Stages.Count || held.GetValueOrDefault(last.Tool) > 0) return new(null, []);
-        if (reading.StoredBases?.Contains(last.Tool) == true) return Fetch(last, last.Tool);
-        if (last.Previous != 0 && held.GetValueOrDefault(last.Previous) == 0
+        var fullyEarned = earned == line.Stages.Count;
+        if (held.GetValueOrDefault(last.Tool) > 0 || fullyEarned && last.Series == RelicSeries.Resplendent)
+            return new(null, []);
+        if (reading.StoredBases?.Contains(last.Tool) == true)
+            return fullyEarned ? new(null, []) : Fetch(last, last.Tool);
+        if (!fullyEarned && last.Previous != 0 && held.GetValueOrDefault(last.Previous) == 0
             && reading.StoredBases?.Contains(last.Previous) == true) return Fetch(last, last.Previous);
         var recovery = line.Recovery;
         var shortcut = false;
@@ -117,6 +120,7 @@ internal sealed class LegacyWork(RelicReading reading)
                 return new(null, [new RelicReason.AchievementsUnknown()]) { BaseProblem = L("Open Achievements to load your progress.") };
             shortcut = account.Achievements.Contains(recovery.Achievement);
         }
+        if (fullyEarned && !shortcut) return new(null, [new RelicReason.BaseTool(last.Tool, false)]);
         var stage = shortcut ? line.Shortcut! : line.Stages.Count == 2 && earned != 1 && held.GetValueOrDefault(line.Stages[0].Tool) == 0
             ? line.Stages[0] : last;
         var gates = shortcut ? new[] { recovery!.RequiredQuest } : stage.StoryGates;
