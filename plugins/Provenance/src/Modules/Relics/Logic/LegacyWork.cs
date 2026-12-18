@@ -23,16 +23,18 @@ internal sealed class LegacyWork(RelicReading reading)
     private readonly LegacyAccount account = reading.Legacy ?? new(false, 0, 0, 0, new HashSet<uint>(), new HashSet<uint>());
     internal List<RelicSupplyOrder> Orders { get; } = [];
     internal RelicSupplyOrder? BuyNow { get; private set; }
-    // Keep the full quote for display and consent. Only the next scrip purchase counts towards the live limit.
+    // Keep the full quote for display and consent. Only the next scrip purchase counts towards the live limit,
+    // even when a gil buy-back comes before it: otherwise the run buys the tool and stops on the next read.
     internal IEnumerable<RelicSupplyOrder> OrdersForLimits
     {
         get
         {
             foreach (var order in Orders)
                 if (order.Seals || order.Offer.Gil) yield return order;
-            if (BuyNow is { Seals: false, Offer.Gil: false } scrips) yield return scrips;
+            if (nextScrips != null) yield return nextScrips;
         }
     }
+    private RelicSupplyOrder? nextScrips;
     internal bool Buying(uint item) => Orders.Any(o => o.Offer.Item == item);
     internal int? Funds(uint currency) => reading.Currencies.TryGetValue(currency, out var value) ? value : null;
     internal ResplendentWork? Batch { get; private set; }
@@ -44,7 +46,9 @@ internal sealed class LegacyWork(RelicReading reading)
         if (count <= 0) return;
         var order = new RelicSupplyOrder(offer, count);
         Orders.Add(order);
-        if (now) BuyNow ??= order with { Count = order.Batch };
+        if (!now) return;
+        BuyNow ??= order with { Count = order.Batch };
+        if (!order.Seals && !offer.Gil) nextScrips ??= order with { Count = order.Batch };
     }
 
     internal Dictionary<uint, int> FromStock { get; } = [];
@@ -181,7 +185,7 @@ internal sealed class LegacyWork(RelicReading reading)
             }
         }
         var scrips = work.Orders.Where(o => !o.Offer.Gil && !o.Seals);
-        var purchases = scrips.Where(o => o.Offer.Shop != LegacyRows.MaterialA || o.Offer == work.BuyNow?.Offer);
+        var purchases = scrips.Where(o => o.Offer.Shop != LegacyRows.MaterialA || o.Offer == work.nextScrips?.Offer);
         foreach (var id in purchases.Select(o => o.Offer.RequiredQuest).Distinct())
             if (id != 0 && !reading.Completed.Contains(id) && !gates.Contains(id))
                 missing.Add(new RelicReason.StoryQuest(id, reading.Accepted.ContainsKey(id)));

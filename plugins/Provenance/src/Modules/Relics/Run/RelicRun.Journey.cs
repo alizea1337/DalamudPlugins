@@ -103,6 +103,7 @@ internal sealed partial class RelicRun
 
     private void EndClass(string reason)
     {
+        DebugLog.Write(Name, $"class {run.Job} ends in {phase}: {reason}");
         // A pending operation, unknown window or unverified hand-in is a run stop, never a class switch.
         if (!RelicJourney.CanSkipClass(Settings.StagesPerRun) || run.Pending != null || run.PendingVendor != null
             || GameState.Occupied || Scene.Busy || RelicWindows.Unexpected() != null)
@@ -164,5 +165,6 @@ internal sealed partial class RelicRun
         OtherPlugins.HoldForHandIn(false);
         Forget();
         Status = summary;
+        DebugLog.Write(Name, $"run complete: {summary.Replace('\n', ' ')}");
     }
 }

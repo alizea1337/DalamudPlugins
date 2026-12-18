@@ -199,6 +199,24 @@ public class RelicLegacyTests
     }
 
     [Fact]
+    public void ABoughtBackStartingToolDoesNotHideTheScripLimitOfTheMaterialsAfterIt()
+    {
+        // The 1,000 gil buy-back comes first; the Purple Scrip demimateria after it must still meet the limit,
+        // or the run buys the tool and then stops on the first re-read.
+        var demimateria = new RelicPurchase(8155, 1770484, 33913, 800, 67631) { Row = 19 };
+        var line = Carpenter with { Supplies = [demimateria, Stones] };
+        var stock = Stock(Worn(8), Bag(8032));
+        var status = RelicProgress.Reconcile(line, 0, Reading(stock, buy: true))
+            .WithPlan(8, stock, 0, produce: true, scripLimit: 0, gilLimit: new(1000));
+        Assert.Equal(Base, status.BuyNow?.Offer);
+        Assert.False(status.CanStart);
+        Assert.Equal("Raise the Purple Scrip limit for relics by 800 to cover this purchase.", status.BaseProblem);
+        var allowed = RelicProgress.Reconcile(line, 0, Reading(stock, buy: true))
+            .WithPlan(8, stock, 0, produce: true, scripLimit: 800, gilLimit: new(1000));
+        Assert.Null(allowed.BaseProblem);
+    }
+
+    [Fact]
     public void UnknownLucisAchievementCannotAuthoriseABasePurchase()
     {
         var stock = Stock(Worn(8), Bag(8155), Bag(8032));

@@ -92,6 +92,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             Status = snapshot?.Classes.GetValueOrDefault(job) is { CanStart: false } status
                 ? Reason(status, data) : L("Your class, tools or stock changed. Check the next upgrade again.");
         }
+        DebugLog.Write(Name, $"start refused for job {job}: {Status}");
         return null;
     }
 
@@ -103,11 +104,14 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         var route = Forecast(job, data, out var snapshot, out var stock);
         if (route == null || snapshot == null || !route.Matches(consent) || route.CheckStorage && !storageConfirmed)
         {
+            DebugLog.Write(Name, $"start refused for job {job}: route {(route == null ? "none" : route.Matches(consent) ? "matches" : "differs")}, "
+                + $"storage check {route?.CheckStorage} confirmed {storageConfirmed}");
             Status = L("Your class, tools or stock changed. Check the next upgrade again.");
             return;
         }
         var status = snapshot.Classes[job];
-        if (Blocker(status) is { } why) { Status = why; return; }
+        if (Blocker(status) is { } why) { DebugLog.Write(Name, $"start refused for job {job}: {why}"); Status = why; return; }
+        DebugLog.BeginSession(Name);
         var journey = route.Start(storageConfirmed);
         while (journey.NextJob != job) journey.FinishClass(Reason(snapshot.Classes[journey.NextJob], data));
         var state = journey.BeginStage(status, stock);
@@ -143,7 +147,8 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             && Read(data, [state.Job], out _, state)?.Classes.GetValueOrDefault(state.Job) is { } current
             && current.Next?.Stage == chosen)
             status = CheckProduction(current, state.GilSpent);
-        if (Blocker(status) is { } why) { Status = why; return; }
+        if (Blocker(status) is { } why) { DebugLog.Write(Name, $"continue refused: {why}"); Status = why; return; }
+        DebugLog.BeginSession(Name);
         // A legacy save approved just one exchange, without exact purchase quantities or prices.
         state.Journey ??= new()
         {
@@ -168,6 +173,8 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         run.Stopped = null;
         Problem = false;
         if (continuing) run.RestoreGearsets();
+        DebugLog.Write(Name, $"stage: {chosen.Series} job {state.Job} stage {chosen.Number}, quest {chosen.Quest}, previous {chosen.Previous}, "
+            + $"tool {chosen.Tool}, stages per run {Settings.StagesPerRun}, continuing {continuing}, gil {state.GilSpent}, scrips {state.ScripSpent}");
         resume = continuing && !run.BetweenStages;
         Active = true;
         OtherPlugins.HoldForHandIn(true);
@@ -206,6 +213,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         if (approaching != 0) Interact.StopApproach(approaching);
         if (phase == Phase.Produce && Status == reason) Status = L("Making the missing items for this stage");
         Status = run.Stopped = L($"Stopped while working on stage {stage.Number}. {Status} {reason ?? L("Check your tools and journal before continuing.")}");
+        DebugLog.Write(Name, $"{(problem ? "[!] " : "")}stopped in {phase}: {Status}");
         core.Config.Save();
     }
 
