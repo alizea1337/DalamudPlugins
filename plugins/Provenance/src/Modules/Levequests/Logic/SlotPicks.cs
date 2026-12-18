@@ -21,10 +21,12 @@ internal readonly record struct SlotPick(int Slot, int StackKey, int Count);
 internal static class SlotPicks
 {
     /// <summary>The picks for one set, or null when the bags can't fill every slot.</summary>
-    /// <param name="hqForNormal">A normal slot may take high quality when normal runs short (the player's setting; off: normal only).</param>
+    /// <param name="hqForNormal">High quality a normal slot may take after normal runs short: every copy with the player's setting on, otherwise only what the run made (<see cref="HqAllowance"/>).</param>
     public static List<SlotPick>? ForSet(IReadOnlyList<LeveSlot> slots, IEnumerable<BagStack> bags, IReadOnlyDictionary<(uint Item, bool Hq), int> reserved,
-        bool hqForNormal = false)
+        HqAllowance? hqForNormal = null)
     {
+        hqForNormal ??= HqAllowance.None;
+        var hqLeft = new Dictionary<uint, int>();
         var left = bags.Where(b => !b.Protected && b.Count > 0).ToDictionary(b => b.Key, b => b.Count);
         var stacks = bags.Where(b => !b.Protected && b.Count > 0).ToList();
         // Reserved items come off the end of the stacks, so the picks below never reach them.
@@ -46,8 +48,11 @@ internal static class SlotPicks
             foreach (var stack in Candidates(stacks, slots[slot], hqForNormal))
             {
                 if (want <= 0) break;
+                var forNormal = stack.HighQuality && !slots[slot].HighQuality;
                 var take = Math.Min(want, left[stack.Key]);
+                if (forNormal) take = Math.Min(take, HqLeft(hqLeft, hqForNormal, stack.ItemId));
                 if (take <= 0) continue;
+                if (forNormal) hqLeft[stack.ItemId] -= take;
                 left[stack.Key] -= take;
                 want -= take;
                 picks.Add(new SlotPick(slot, stack.Key, take));
@@ -63,20 +68,24 @@ internal static class SlotPicks
     /// first, each in the smallest stack that holds it; reserved items come off as in <see cref="ForSet"/>.
     /// </summary>
     public static List<SlotPick>? ForSetWhole(IReadOnlyList<LeveSlot> slots, IEnumerable<BagStack> bags, IReadOnlyDictionary<(uint Item, bool Hq), int> reserved,
-        bool hqForNormal = false)
+        HqAllowance? hqForNormal = null)
     {
+        hqForNormal ??= HqAllowance.None;
+        var hqLeft = new Dictionary<uint, int>();
         var stacks = bags.Where(b => !b.Protected && b.Count > 0).ToList();
         var left = Left(stacks, reserved);
         var picks = new List<SlotPick>();
         foreach (var slot in Enumerable.Range(0, slots.Count).OrderByDescending(i => slots[i].HighQuality).ThenByDescending(i => slots[i].Count))
         {
             var want = slots[slot].Count;
-            var candidates = Candidates(stacks, slots[slot], hqForNormal).Where(s => left[s.Key] >= want).ToList();
+            var candidates = Candidates(stacks, slots[slot], hqForNormal).Where(s => left[s.Key] >= want
+                && (!s.HighQuality || slots[slot].HighQuality || HqLeft(hqLeft, hqForNormal, s.ItemId) >= want)).ToList();
             if (candidates.Count == 0) return null;
             // Normal quality first for a normal slot (Candidates' order), then the smallest stack that holds it.
             var first = candidates[0].HighQuality;
             var stack = candidates.Where(s => s.HighQuality == first).OrderBy(s => left[s.Key]).First();
             left[stack.Key] -= want;
+            if (stack.HighQuality && !slots[slot].HighQuality) hqLeft[stack.ItemId] -= want;
             picks.Add(new SlotPick(slot, stack.Key, want));
         }
         return picks.OrderBy(p => p.Slot).ToList();
@@ -99,12 +108,19 @@ internal static class SlotPicks
         return left;
     }
 
-    private static IEnumerable<BagStack> Candidates(List<BagStack> stacks, LeveSlot slot, bool hqForNormal)
+    /// <summary>High quality still allowed into normal slots for this item in this pick.</summary>
+    private static int HqLeft(Dictionary<uint, int> left, HqAllowance allowance, uint item)
+    {
+        if (!left.TryGetValue(item, out var n)) left[item] = n = allowance.For(item);
+        return n;
+    }
+
+    private static IEnumerable<BagStack> Candidates(List<BagStack> stacks, LeveSlot slot, HqAllowance hqForNormal)
     {
         var same = stacks.Where(s => s.ItemId == slot.ItemId);
         if (slot.HighQuality) return same.Where(s => s.HighQuality);
         var normal = same.Where(s => !s.HighQuality);
-        return hqForNormal ? normal.Concat(same.Where(s => s.HighQuality)) : normal;
+        return hqForNormal.For(slot.ItemId) > 0 ? normal.Concat(same.Where(s => s.HighQuality)) : normal;
     }
 }
 

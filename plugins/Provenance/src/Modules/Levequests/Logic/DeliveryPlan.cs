@@ -8,7 +8,7 @@ namespace Provenance.Modules.Levequests.Logic;
 internal readonly record struct ShortItem(uint ItemId, bool Hq, int Count);
 
 /// <summary>What a production pass leads to: another pass, done, or a stop (no progress, or too many passes).</summary>
-public enum LeveProduce { Again, Done, NoProgress, TooManyPasses, CameOutHq }
+public enum LeveProduce { Again, Done, NoProgress, TooManyPasses }
 
 /// <summary>
 /// How much a delivery leve still needs: per item, the counts of its slots summed over one set, times the sets left, less
@@ -35,16 +35,18 @@ internal static class DeliveryPlan
     /// <summary>
     /// What <paramref name="sets"/> sets are still short of, by item and quality, from the same reading the start gate uses:
     /// protected stacks and what other activities hold never count; a high-quality slot takes high quality only; a normal
-    /// slot takes normal quality, and high quality left over from the high-quality slots only with the player's setting on.
+    /// slot takes normal quality, and high quality left over from the high-quality slots only as far as <paramref name="hqForNormal"/>
+    /// allows (the player's setting, or the copies the run made).
     /// </summary>
     public static List<ShortItem> Missing(LeveInfo leve, int sets, IReadOnlyList<BagStack> bags,
-        IReadOnlyDictionary<(uint Item, bool Hq), int> reserved, bool hqForNormal = false)
+        IReadOnlyDictionary<(uint Item, bool Hq), int> reserved, HqAllowance? hqForNormal = null)
         => Missing(Enumerable.Repeat(leve.Slots, Math.Max(0, sets)).SelectMany(s => s).ToList(), bags, reserved, hqForNormal);
 
     /// <summary>The same for a list of slots (every set's slots in one list).</summary>
     public static List<ShortItem> Missing(IReadOnlyList<LeveSlot> slots, IReadOnlyList<BagStack> bags,
-        IReadOnlyDictionary<(uint Item, bool Hq), int> reserved, bool hqForNormal = false)
+        IReadOnlyDictionary<(uint Item, bool Hq), int> reserved, HqAllowance? hqForNormal = null)
     {
+        hqForNormal ??= HqAllowance.None;
         var missing = new List<ShortItem>();
         foreach (var item in slots.GroupBy(s => s.ItemId))
         {
@@ -54,7 +56,7 @@ internal static class DeliveryPlan
             var needAny = item.Where(s => !s.HighQuality).Sum(s => s.Count);
             var freeHq = Free(true);
             var shortHq = Math.Max(0, needHq - freeHq);
-            var shortAny = Math.Max(0, needAny - Free(false) - (hqForNormal ? Math.Max(0, freeHq - needHq) : 0));
+            var shortAny = Math.Max(0, needAny - Free(false) - Math.Min(hqForNormal.For(item.Key), Math.Max(0, freeHq - needHq)));
             if (shortHq > 0) missing.Add(new ShortItem(item.Key, true, shortHq));
             if (shortAny > 0) missing.Add(new ShortItem(item.Key, false, shortAny));
         }
@@ -71,11 +73,9 @@ internal static class DeliveryPlan
     /// After production pass <paramref name="pass"/> (1 for the first): done when nothing is missing, a stop when the pass
     /// made nothing or the passes are used up, otherwise another pass from the bags.
     /// </summary>
-    public static LeveProduce AfterPass(int pass, int missingBefore, int missingAfter, int hqGainedForNormal = 0, bool hqForNormal = false)
+    public static LeveProduce AfterPass(int pass, int missingBefore, int missingAfter)
     {
         if (missingAfter <= 0) return LeveProduce.Done;
-        // High quality came out where a normal slot takes normal quality only: another pass would do the same.
-        if (hqGainedForNormal > 0 && !hqForNormal) return LeveProduce.CameOutHq;
         if (missingAfter >= missingBefore) return LeveProduce.NoProgress;
         return pass >= Passes ? LeveProduce.TooManyPasses : LeveProduce.Again;
     }

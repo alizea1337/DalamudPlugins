@@ -479,7 +479,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         { Settings.RunLimit = limit; Config.Save(); }
         ImGui.Dummy(new Vector2(0, 2 * s));
         var hq = Settings.HqForNormalSlots;
-        if (Ui.Checkbox(L("Hand in high quality when normal runs short"), ref hq, L("Off: only normal-quality items go where a leve doesn't ask for high quality.")))
+        if (Ui.Checkbox(L("Hand in high quality when normal runs short"), ref hq, L("Off: your own high-quality items never go where a leve doesn't ask for high quality. A copy the run makes for the leve that comes out high quality still goes.")))
         { Settings.HqForNormalSlots = hq; Config.Save(); }
         ImGui.Dummy(new Vector2(0, 6 * s));
         using (Ui.F.Strong.Push()) Ui.Text(L("Not tried in the game yet"));

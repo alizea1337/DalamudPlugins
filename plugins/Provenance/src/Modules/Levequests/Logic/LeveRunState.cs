@@ -61,6 +61,30 @@ public sealed class LeveRunState
     /// <summary>The leves this run finished, by id: a band run never picks one of them again.</summary>
     public List<uint> FinishedLeves { get; set; } = new();
 
+    /// <summary>
+    /// High-quality copies the run's own production made for normal slots (a craft that came out high quality), by item,
+    /// not yet handed in: only these may fill a normal slot with the player's setting off (<see cref="HqAllowance.Made"/>).
+    /// </summary>
+    public Dictionary<uint, int> MadeHq { get; set; } = new();
+
+    /// <summary>
+    /// A production pass ended with <paramref name="gained"/> more high-quality copies of the item than it began with;
+    /// the <paramref name="askedHq"/> it ordered high quality (for high-quality slots) aren't extras.
+    /// </summary>
+    public void RecordMadeHq(uint item, int gained, int askedHq)
+    {
+        var extra = gained - askedHq;
+        if (extra > 0) MadeHq[item] = MadeHq.GetValueOrDefault(item) + extra;
+    }
+
+    /// <summary>A hand-in took <paramref name="count"/> of the run's own high-quality copies (never below 0).</summary>
+    public void UseMadeHq(uint item, int count)
+    {
+        if (!MadeHq.TryGetValue(item, out var n)) return;
+        if (n - count > 0) MadeHq[item] = n - count;
+        else MadeHq.Remove(item);
+    }
+
     /// <summary>Gil this run spent on materials so far, across Continue and every leve of a band run.</summary>
     public long GilSpent { get; set; }
 
@@ -105,6 +129,8 @@ public sealed class LeveRunState
         Adopted = false;
         Stopped = false;
         StopReason = "";
+        // Copies made for the last leve weren't made for this one: they are the player's now.
+        MadeHq.Clear();
         Clear();
     }
 

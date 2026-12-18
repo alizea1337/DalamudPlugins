@@ -50,7 +50,12 @@ internal static class LeveReconcile
             case LevePending.HandIn:
                 switch (SetReceipts.Check(run.BagsBefore, bags, set))
                 {
-                    case SetReceipt.HandedIn: run.ConfirmSet(); break;
+                    case SetReceipt.HandedIn:
+                        run.ConfirmSet();
+                        // Which quality went isn't known here: the set's counts come off the run's own copies, so the
+                        // player's high quality is never let in in their place.
+                        foreach (var (item, count) in set) run.UseMadeHq(item, count);
+                        break;
                     case SetReceipt.NotYet when inJournal: run.Clear(); break;
                     default: return new(LeveStep.Pause, LevePause.UnexpectedHandIn);
                 }

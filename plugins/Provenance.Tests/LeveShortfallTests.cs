@@ -88,12 +88,72 @@ public sealed class LeveShortfallTests
         => Assert.Equal(expected, DeliveryPlan.AfterPass(pass, before, after));
 
     [Fact]
-    public void A_craft_that_came_out_high_quality_for_a_normal_slot_stops_after_the_first_pass()
+    public void High_quality_the_run_made_fills_a_normal_slot_but_the_players_own_copies_stay_out()
     {
-        Assert.Equal(LeveProduce.CameOutHq, DeliveryPlan.AfterPass(1, 10, 10, hqGainedForNormal: 3, hqForNormal: false));
-        Assert.Equal(LeveProduce.CameOutHq, DeliveryPlan.AfterPass(1, 10, 4, hqGainedForNormal: 3, hqForNormal: false));
-        // With high quality allowed for normal slots it counts as progress (the gate already counted it).
-        Assert.Equal(LeveProduce.Done, DeliveryPlan.AfterPass(1, 10, 0, hqGainedForNormal: 3, hqForNormal: true));
+        // A round shield came out high quality: the run made 1, the player already had 2 of their own.
+        var leve = Leve(1, Crp, 1, new LeveSlot(5000, 2, false));
+        IReadOnlyList<BagStack> bags = [Stack(1, 5000, 3, hq: true)];
+        var made = HqAllowance.Made(new Dictionary<uint, int> { [5000] = 1 });
+
+        Assert.Equal([new ShortItem(5000, false, 1)], DeliveryPlan.Missing(leve, 1, bags, NoneReserved, made));
+        Assert.Empty(DeliveryPlan.Missing(leve, 1, [Stack(1, 5000, 1), Stack(2, 5000, 3, hq: true)], NoneReserved, made));
+    }
+
+    [Fact]
+    public void The_hand_in_picks_no_more_high_quality_for_normal_slots_than_the_run_made()
+    {
+        LeveSlot[] slots = [new(5000, 1, false), new(5000, 1, false)];
+        var made = HqAllowance.Made(new Dictionary<uint, int> { [5000] = 1 });
+
+        Assert.Null(SlotPicks.ForSetWhole(slots, [Stack(1, 5000, 1, hq: true), Stack(2, 5000, 1, hq: true)], NoneReserved, made));
+        Assert.Null(SlotPicks.ForSet(slots, [Stack(1, 5000, 2, hq: true)], NoneReserved, made));
+        var mixed = SlotPicks.ForSetWhole(slots, [Stack(1, 5000, 1), Stack(2, 5000, 1, hq: true)], NoneReserved, made);
+        Assert.Equal([1, 2], mixed!.Select(p => p.StackKey).Order());
+        Assert.NotNull(SlotPicks.ForSet(slots, [Stack(1, 5000, 1), Stack(2, 5000, 4, hq: true)], NoneReserved, made));
+        Assert.NotNull(SlotPicks.ForSetWhole(slots, [Stack(1, 5000, 1, hq: true), Stack(2, 5000, 1, hq: true)], NoneReserved, true));
+    }
+
+    [Fact]
+    public void The_run_counts_as_its_own_only_the_high_quality_a_pass_made_beyond_what_high_quality_slots_asked_for()
+    {
+        var run = new LeveRunState();
+        run.RecordMadeHq(5000, gained: 3, askedHq: 2); // two were ordered high quality for a high-quality slot
+        run.RecordMadeHq(6000, gained: 0, askedHq: 0);
+        run.RecordMadeHq(5000, gained: 1, askedHq: 0); // a later pass
+        var made = HqAllowance.Made(run.MadeHq);
+        Assert.Equal(2, made.For(5000));
+        Assert.Equal(0, made.For(6000));
+        Assert.Equal(0, made.For(7000));
+
+        run.UseMadeHq(5000, 1);
+        Assert.Equal(1, HqAllowance.Made(run.MadeHq).For(5000));
+        run.UseMadeHq(5000, 5);
+        Assert.Equal(0, HqAllowance.Made(run.MadeHq).For(5000));
+
+        Assert.True(made.Covers([(5000u, 2)]));
+        Assert.False(made.Covers([(5000u, 1), (5000u, 2)]));
+
+        // A band run's next leve: copies made for the last one weren't made for it.
+        run.RecordMadeHq(5000, gained: 2, askedHq: 0);
+        run.NextLeve(Leve(2, Crp, 1, new LeveSlot(5000, 1, false)));
+        Assert.Empty(run.MadeHq);
+        Assert.True(((HqAllowance)true).Covers([(5000u, 50)]));
+    }
+
+    [Fact]
+    public void A_high_quality_slot_still_takes_its_high_quality_and_the_normal_slot_only_the_runs_own_extra()
+    {
+        // The player has 3 high-quality copies, the run made 1 more by accident; the leve wants 2 HQ and 2 normal.
+        var leve = Leve(1, Crp, 1, new LeveSlot(5000, 2, true), new LeveSlot(5000, 1, false), new LeveSlot(5000, 1, false));
+        IReadOnlyList<BagStack> bags = [Stack(1, 5000, 4, hq: true)];
+        var made = HqAllowance.Made(new Dictionary<uint, int> { [5000] = 1 });
+
+        Assert.Equal([new ShortItem(5000, false, 1)], DeliveryPlan.Missing(leve, 1, bags, NoneReserved, made));
+        Assert.False(LeveStart.Check(leve, 1, [Stack(1, 5000, 2, hq: true), Stack(2, 5000, 1, hq: true), Stack(3, 5000, 1, hq: true)],
+            NoneReserved, made).CanStart);
+        var withNormal = LeveStart.Check(leve, 1, [Stack(1, 5000, 2, hq: true), Stack(2, 5000, 1, hq: true), Stack(3, 5000, 1)], NoneReserved, made);
+        Assert.True(withNormal.CanStart);
+        Assert.Equal(0, withNormal.HighQualityUsed);
     }
 
     [Fact]

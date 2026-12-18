@@ -143,6 +143,9 @@ internal sealed unsafe class LeveRun : IActivity
 
     private bool HqForNormal => core.Config.Levequests.HqForNormalSlots;
 
+    /// <summary>High quality normal slots may take: all with the setting on, otherwise only the copies this run made.</summary>
+    private HqAllowance HqUse => HqForNormal || Mine is not { } state ? HqForNormal : HqAllowance.Made(state.MadeHq);
+
     // ------------------------------------------------------------------ start, continue, forget
 
     /// <summary>Starts a run for this leve (the page's Start); why it can't, or null. Framework thread.</summary>
@@ -498,7 +501,7 @@ internal sealed unsafe class LeveRun : IActivity
     public List<ShortItem>? Shortfall(LeveInfo leve, int sets)
     {
         var items = leve.Slots.Select(s => s.ItemId).Distinct().ToList();
-        return LeveGame.Stacks(items) is { } bags ? DeliveryPlan.Missing(leve, sets, bags, ReservedByOthers(items), HqForNormal) : null;
+        return LeveGame.Stacks(items) is { } bags ? DeliveryPlan.Missing(leve, sets, bags, ReservedByOthers(items), HqUse) : null;
     }
 
     /// <summary>The bags hold the sets: hold them and go on; short: produce first; anything else stops with the reason.</summary>
@@ -528,25 +531,25 @@ internal sealed unsafe class LeveRun : IActivity
         if (Shortfall(entry!.Info, sets) is not { } items) { Stop(L("Your bags can't be read."), true); return; }
         pass++;
         missingBefore = check.Missing.Values.Sum();
-        // The copies the hand-in takes, by quality: production never crafts with them.
+        // The copies the hand-in takes, by quality: production never crafts with them. High quality may fill a normal
+        // slot (the setting, or a craft of the run's that comes out high quality): those copies are kept back too.
         var handIn = new Dictionary<(uint, bool), int>();
         foreach (var slot in entry.Info.Slots)
         {
             handIn[(slot.ItemId, slot.HighQuality)] = handIn.GetValueOrDefault((slot.ItemId, slot.HighQuality)) + slot.Count * sets;
-            // High quality may fill a normal slot: those copies are kept back from crafting too.
-            if (!slot.HighQuality && HqForNormal) handIn[(slot.ItemId, true)] = handIn.GetValueOrDefault((slot.ItemId, true)) + slot.Count * sets;
+            if (!slot.HighQuality) handIn[(slot.ItemId, true)] = handIn.GetValueOrDefault((slot.ItemId, true)) + slot.Count * sets;
         }
+        // High quality the pass makes beyond what it orders high quality is the run's own (counted when it ends).
+        hqBefore = NormalSlotItems().ToDictionary(id => id, id => GameState.BagCount(id, true));
+        hqAsked = items.Where(i => i.Hq).GroupBy(i => i.ItemId).ToDictionary(g => g.Key, g => g.Sum(i => i.Count));
         bagsBy = default;
         state.BeginGilPass(GameState.BagCount(1));
         core.Config.Save();
-        hqBefore = NormalSlotItems().ToDictionary(id => id, id => GameState.BagCount(id, true));
         Step($"production pass {pass}: {string.Join(", ", items.Select(i => $"{i.ItemId}{(i.Hq ? " HQ" : "")} x{i.Count}"))}");
         settleBy = default;
         preparation.Begin(items, handIn, HqForNormal, GilLeft);
         Enter(Phase.Produce, ProduceLimit, L("Making the leve's items"));
     }
-
-    private Dictionary<uint, int> hqBefore = new();
 
     /// <summary>What the run may still spend on materials, with every purchase so far counted and saved.</summary>
     private long? GilLeft()
@@ -576,6 +579,9 @@ internal sealed unsafe class LeveRun : IActivity
     private DateTime bagsBy;
 
     /// <summary>Items a normal slot of the leve asks for.</summary>
+    private Dictionary<uint, int>? hqBefore;
+    private Dictionary<uint, int> hqAsked = new();
+
     private IEnumerable<uint> NormalSlotItems() => entry!.Info.Slots.Where(s => !s.HighQuality).Select(s => s.ItemId).Distinct();
 
     private void TickProduce(DateTime now)
@@ -609,6 +615,14 @@ internal sealed unsafe class LeveRun : IActivity
         var state = Mine!;
         var sets = SetsToStock(state, produceForAccept);
         if (bagsBy == default) bagsBy = now + SettleLimit;
+        // Once, from bags that can be read: what came out high quality beyond the high-quality order is the run's own.
+        if (hqBefore is { } before && LeveGame.BagsLoaded)
+        {
+            foreach (var (id, count) in before) state.RecordMadeHq(id, GameState.BagCount(id, true) - count, hqAsked.GetValueOrDefault(id));
+            hqBefore = null;
+            if (state.MadeHq.Count > 0) Step($"run's own high quality: {string.Join(", ", state.MadeHq.Select(m => $"{m.Key} x{m.Value}"))}");
+            core.Config.Save();
+        }
         if (CheckStart(entry!.Info, sets) is not { } check)
         {
             if (now >= bagsBy) Stop(L("Your bags couldn't be read after making the leve's items."), true);
@@ -616,9 +630,8 @@ internal sealed unsafe class LeveRun : IActivity
         }
         bagsBy = default;
         var missingAfter = check.CanStart ? 0 : check.Missing.Values.Sum();
-        var hqGained = NormalSlotItems().Sum(id => Math.Max(0, GameState.BagCount(id, true) - hqBefore.GetValueOrDefault(id)));
         var next = check.CanStart ? LeveProduce.Done : !check.Producible ? LeveProduce.NoProgress
-            : DeliveryPlan.AfterPass(pass, missingBefore, missingAfter, hqGained, HqForNormal);
+            : DeliveryPlan.AfterPass(pass, missingBefore, missingAfter);
         Step($"production pass {pass} ended: missing {missingBefore} -> {missingAfter}, next {next}");
         switch (next)
         {
@@ -627,9 +640,6 @@ internal sealed unsafe class LeveRun : IActivity
                 return;
             case LeveProduce.Again:
                 NextPass(check);
-                return;
-            case LeveProduce.CameOutHq:
-                Stop(L("The craft came out high quality, which a normal slot doesn't take: turn on “Hand in high quality when normal runs short”, or hand it in yourself."), true);
                 return;
             default:
                 Stop(check.Producible
@@ -1015,7 +1025,7 @@ internal sealed unsafe class LeveRun : IActivity
     {
         var items = slots.Select(s => s.ItemId).Distinct().ToList();
         if (LeveGame.Stacks(items) is not { } bags) return false;
-        var chosen = SlotPicks.ForSetWhole(slots, bags, ReservedByOthers(items), HqForNormal);
+        var chosen = SlotPicks.ForSetWhole(slots, bags, ReservedByOthers(items), HqUse);
         if (chosen == null) { Stop(L("Your bags don't hold the set's items, one stack per slot (unprotected and not held for another activity)."), true); return false; }
         safeCopies.Clear();
         askedHq = slots.Select(x => x.HighQuality).ToList();
@@ -1034,8 +1044,10 @@ internal sealed unsafe class LeveRun : IActivity
         if (Interact.Ready("SelectYesno") != null)
         {
             if (Scene.Busy || answered) return;
-            // Yes when a high-quality stack went where the window asked for high quality, or with the player's setting on.
-            if (LeveRules.QualityYes(picks.Select(p => p.Hq).ToList(), askedHq, HqForNormal)
+            // Yes when a high-quality stack went where the window asked for high quality, or into a normal slot the
+            // player's setting or the run's own high-quality copies allow.
+            var hqForNormal = picks.Where(p => p.Hq && !(p.Slot < askedHq.Count && askedHq[p.Slot])).Select(p => (p.ItemId, p.Count));
+            if (LeveRules.QualityYes(picks.Select(p => p.Hq).ToList(), askedHq, HqUse.Covers(hqForNormal))
                 && QuestionShape.AnyFits(Questions.Prompt(), QualityQuestion.Value))
             {
                 if (!May("quality question", 1)) return;
@@ -1061,6 +1073,7 @@ internal sealed unsafe class LeveRun : IActivity
                 return;
         }
         state.ConfirmSet();
+        foreach (var pick in picks.Where(p => p.Hq && !(p.Slot < askedHq.Count && askedHq[p.Slot]))) state.UseMadeHq(pick.ItemId, pick.Count);
         foreach (var group in picks.GroupBy(p => (p.ItemId, p.Hq)))
             core.Reservations.Release(Owner, group.Key.ItemId, group.Key.Hq, group.Sum(p => p.Count));
         core.Config.Save();
@@ -1185,7 +1198,7 @@ internal sealed unsafe class LeveRun : IActivity
     {
         var leve = entry!.Info;
         var items = leve.Slots.Select(s => s.ItemId).Distinct().ToList();
-        return LeveGame.Stacks(items) is { } bags && SlotPicks.ForSetWhole(leve.Slots, bags, ReservedByOthers(items), HqForNormal) != null;
+        return LeveGame.Stacks(items) is { } bags && SlotPicks.ForSetWhole(leve.Slots, bags, ReservedByOthers(items), HqUse) != null;
     }
 
     // ------------------------------------------------------------------ helpers
@@ -1194,7 +1207,7 @@ internal sealed unsafe class LeveRun : IActivity
     public StartCheck? CheckStart(LeveInfo leve, int sets)
     {
         var items = leve.Slots.Select(s => s.ItemId).Distinct().ToList();
-        return LeveGame.Stacks(items) is { } bags ? LeveStart.Check(leve, sets, bags, ReservedByOthers(items), HqForNormal) : null;
+        return LeveGame.Stacks(items) is { } bags ? LeveStart.Check(leve, sets, bags, ReservedByOthers(items), HqUse) : null;
     }
 
     private Dictionary<(uint Item, bool Hq), int> ReservedByOthers(IEnumerable<uint> items)

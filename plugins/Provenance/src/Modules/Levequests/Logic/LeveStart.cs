@@ -29,9 +29,9 @@ internal sealed record StartCheck(IReadOnlyDictionary<uint, int> Missing, IReadO
 internal static class LeveStart
 {
     /// <param name="reserved">What other activities hold, by item and quality (the run's own holds left out).</param>
-    /// <param name="hqForNormal">Normal slots may take high quality when normal runs short (the player's setting).</param>
+    /// <param name="hqForNormal">High quality normal slots may take when normal runs short (<see cref="HqAllowance"/>).</param>
     public static StartCheck Check(LeveInfo leve, int sets, IReadOnlyList<BagStack> bags, IReadOnlyDictionary<(uint Item, bool Hq), int> reserved,
-        bool hqForNormal = false)
+        HqAllowance? hqForNormal = null)
     {
         // High-quality slots first: a normal slot may take high quality, so it must not take what a high-quality one needs.
         var slots = Enumerable.Repeat(leve.Slots, Math.Max(0, sets)).SelectMany(s => s).OrderByDescending(s => s.HighQuality).ToList();
@@ -41,7 +41,10 @@ internal static class LeveStart
             var byKey = bags.ToDictionary(b => b.Key);
             var reserve = picks.GroupBy(p => (byKey[p.StackKey].ItemId, byKey[p.StackKey].HighQuality)).ToDictionary(g => g.Key, g => g.Sum(p => p.Count));
             var hqSlots = slots.Where(s => s.HighQuality).Sum(s => s.Count);
-            return new StartCheck(new Dictionary<uint, int>(), reserve, []) { HighQualityUsed = Math.Max(0, reserve.Where(r => r.Key.HighQuality).Sum(r => r.Value) - hqSlots) };
+            return new StartCheck(new Dictionary<uint, int>(), reserve, []) {
+                // With the setting off only the run's own copies go into normal slots: nothing of the player's to warn about.
+                HighQualityUsed = hqForNormal?.All == true ? Math.Max(0, reserve.Where(r => r.Key.HighQuality).Sum(r => r.Value) - hqSlots) : 0,
+            };
         }
         // Enough copies, only spread over too many stacks: the player merges them.
         if (SlotPicks.ForSet(slots, bags, reserved, hqForNormal) != null)
