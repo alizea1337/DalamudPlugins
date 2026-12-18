@@ -5,6 +5,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Utility;
+using Provenance.Core.Logic.Appearance;
 using Provenance.Core.UI.Theme;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -333,35 +334,52 @@ internal static partial class Ui
     /// itself can be typed. Kept within <paramref name="min"/> and <paramref name="max"/>. Returns true when it changed.
     /// </summary>
     /// <param name="width">How wide the pill is, before scaling.</param>
-    public static bool Stepper(string id, ref int value, int min, int max, float width = 140, int step = 1)
+    /// <param name="layout">Use the group's measured size and centre the number when idle.</param>
+    public static bool Stepper(string id, ref int value, int min, int max, float width = StepperLayout.Width, int step = 1,
+        StepperLayout? layout = null)
     {
         var s = S;
-        var h = 34 * s;
-        var w = width * s;
+        var h = layout?.FieldHeight ?? StepperLayout.Height * s;
+        var w = layout?.FieldWidth ?? width * s;
+        var iconY = (h - 30 * s) / 2;
         var pos = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
         dl.AddRectFilled(pos, pos + new Vector2(w, h), Palette.U32(Palette.Raised), h / 2);
         var before = value;
         var by = ImGui.GetIO().KeyShift ? step * 10 : step;
-        ImGui.SetCursorScreenPos(pos + new Vector2(2 * s, 2 * s));
+        ImGui.SetCursorScreenPos(pos + new Vector2(2 * s, iconY));
         if (IconButton(id + "-", FontAwesomeIcon.Minus, by == 1 ? L("One fewer (Shift: ten)") : L($"{by} fewer"), size: 30, enabled: value > min)) value -= by;
         // The number: typed in place, on the pill's own colour.
-        var fieldW = w - 2 * 34 * s;
+        var side = StepperLayout.ButtonSpace * s;
+        var fieldW = w - 2 * side;
+        var inset = StepperLayout.PaddingX * s;
+        var paddingY = StepperLayout.PaddingY * s;
+        // Padding is set before InputInt reports focus. Keep the full editing width while typing.
+        var editId = layout.HasValue ? ImGui.GetID(id + "##editing") : 0;
         float lineH;
-        using (F.Strong.Push()) lineH = ImGui.GetTextLineHeight();
-        ImGui.SetCursorScreenPos(pos + new Vector2(34 * s, (h - lineH - 2 * 4 * s) / 2));
+        using (F.Strong.Push())
+        {
+            lineH = ImGui.GetTextLineHeight();
+            if (layout.HasValue)
+            {
+                var editing = ImGui.GetStateStorage().GetInt(editId) != 0;
+                inset = StepperLayout.ValueInset(fieldW, ImGui.CalcTextSize(value.ToString()).X, s, editing);
+            }
+        }
+        ImGui.SetCursorScreenPos(pos + new Vector2(side, (h - lineH - 2 * paddingY) / 2));
         ImGui.SetNextItemWidth(fieldW);
         ImGui.PushStyleColor(ImGuiCol.FrameBg, Vector4.Zero);
         ImGui.PushStyleColor(ImGuiCol.FrameBgHovered, Palette.WithAlpha(Palette.RaisedHover, 0.6f));
         ImGui.PushStyleColor(ImGuiCol.FrameBgActive, Palette.RaisedHover);
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(8 * s, 4 * s));
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(inset, paddingY));
         // Typed: taken (and saved by the caller) once the field is left, not on every keystroke.
         var typed = value;
         using (F.Strong.Push()) ImGui.InputInt(id, ref typed, 0, 0);
+        if (layout.HasValue) ImGui.GetStateStorage().SetInt(editId, ImGui.IsItemActive() ? 1 : 0);
         if (ImGui.IsItemDeactivatedAfterEdit()) value = typed;
         ImGui.PopStyleVar();
         ImGui.PopStyleColor(3);
-        ImGui.SetCursorScreenPos(pos + new Vector2(w - 32 * s, 2 * s));
+        ImGui.SetCursorScreenPos(pos + new Vector2(w - 32 * s, iconY));
         if (IconButton(id + "+", FontAwesomeIcon.Plus, by == 1 ? L("One more (Shift: ten)") : L($"{by} more"), size: 30, enabled: value < max)) value += by;
         value = Math.Clamp(value, min, max);
         ImGui.SetCursorScreenPos(pos);

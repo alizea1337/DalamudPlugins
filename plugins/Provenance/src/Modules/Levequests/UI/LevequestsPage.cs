@@ -5,6 +5,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core;
+using Provenance.Core.Logic.Appearance;
 using Provenance.Core.Workers;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
@@ -444,22 +445,38 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
 
     // ------------------------------------------------------------------ settings
 
+    private static bool Allowance(string label, string hint, string id, ref int value, int min, StepperLayout layout)
+    {
+        using var setting = Ui.Setting(label, hint);
+        if (layout.Stacked)
+            Ui.Wrapped(label, Palette.Text);
+        else
+        {
+            var start = ImGui.GetCursorScreenPos();
+            ImGui.SetCursorScreenPos(start + new Vector2(0, layout.LabelY));
+            Ui.Text(label);
+            ImGui.SetCursorScreenPos(start + new Vector2(layout.FieldX, 0));
+        }
+        return Ui.Stepper(id, ref value, min, MaxAllowances, layout: layout);
+    }
+
     private void DrawSettings(float width)
     {
         var s = Ui.S;
         Ui.BeginCard(width: width);
         using (Ui.F.Strong.Push()) Ui.Text(L("Settings"));
-        using (Ui.Setting(L("Allowances to keep"), L("A run never spends these."), label: true))
-        {
-            var reserve = Settings.Reserve;
-            if (Ui.Stepper("##levereserve", ref reserve, 0, MaxAllowances)) { Settings.Reserve = reserve; Config.Save(); }
-        }
-        ImGui.Dummy(new Vector2(0, 2 * s));
-        using (Ui.Setting(L("Allowances per run"), L("The most one run spends."), label: true))
-        {
-            var limit = Settings.RunLimit;
-            if (Ui.Stepper("##leverunlimit", ref limit, 1, MaxAllowances)) { Settings.RunLimit = limit; Config.Save(); }
-        }
+        var keep = L("Allowances to keep");
+        var perRun = L("Allowances per run");
+        var labelWidth = MathF.Max(ImGui.CalcTextSize(keep).X, ImGui.CalcTextSize(perRun).X);
+        float valueWidth;
+        using (Ui.F.Strong.Push()) valueWidth = ImGui.CalcTextSize(MaxAllowances.ToString()).X;
+        var layout = StepperLayout.Fit(Ui.CardInnerWidth, s, labelWidth, ImGui.GetTextLineHeight(), valueWidth);
+        var reserve = Settings.Reserve;
+        if (Allowance(keep, L("A run never spends these."), "##levereserve", ref reserve, 0, layout))
+        { Settings.Reserve = reserve; Config.Save(); }
+        var limit = Settings.RunLimit;
+        if (Allowance(perRun, L("The most one run spends."), "##leverunlimit", ref limit, 1, layout))
+        { Settings.RunLimit = limit; Config.Save(); }
         ImGui.Dummy(new Vector2(0, 2 * s));
         var hq = Settings.HqForNormalSlots;
         if (Ui.Checkbox(L("Hand in high quality when normal runs short"), ref hq, L("Off: only normal-quality items go where a leve doesn't ask for high quality.")))
