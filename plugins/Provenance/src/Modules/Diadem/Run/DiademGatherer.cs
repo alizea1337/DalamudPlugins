@@ -35,6 +35,8 @@ internal sealed class DiademGatherer(CoreContext core)
     private DiademPick? pick;
     private DiademNodes? route;
     private DateTime started, nodeBy, noProgressBy, augerSettled;
+    private DateTime? waitingSince;
+    private DateTime lastWait;
     private int startingCount, amount, nodeStart, lastCount, searches;
     private bool sawNode, stopping, releasing, cloudedDepleted, augerUsed, forScore;
     private string weatherName = "";
@@ -69,6 +71,7 @@ internal sealed class DiademGatherer(CoreContext core)
         stopping = releasing = augerUsed = false;
         augerSettled = default;
         searches = 0;
+        waitingSince = null;
         route = null;
         weatherName = known.Weather == 0 ? "" : Services.Data.GetExcelSheet<Weather>().GetRowOrDefault(known.Weather)?.Name.ExtractText() ?? L("umbral weather");
         Status = L($"Looking for {known.Name}");
@@ -77,9 +80,35 @@ internal sealed class DiademGatherer(CoreContext core)
     public void Tick()
     {
         if (target is not { } goal) return;
-        if (!Safe()) { SafetyStop = true; Failure ??= L("Diadem gathering stopped when the duty or character changed."); Stop(now: true); return; }
-        if (releasing) { TickRelease(); return; }
         var now = DateTime.UtcNow;
+        var busy = BusyFlag();
+        // A wait is one unbroken run of scene frames; a gap (the run skipped this worker while loading) starts it again.
+        if (waitingSince != null && now - lastWait > TimeSpan.FromSeconds(2)) waitingSince = null;
+        var verdict = DiademSafety.Classify(Services.Framework.IsInFrameworkUpdateThread && DiademAccess.Inside,
+            Services.Objects.LocalPlayer is { IsDead: false }, Services.Condition[ConditionFlag.LoggingOut], busy != null, now, waitingSince);
+        // Only a gatherer with no worker yet waits (the scene right after entering, for one). Once a worker travels,
+        // gathers or casts, its own timers keep running, so a scene then still stops the run as before.
+        if (verdict == DiademSafety.Verdict.Wait && (releasing || departure != null || land != null || rod != null))
+            verdict = DiademSafety.Verdict.Stop;
+        switch (verdict)
+        {
+            case DiademSafety.Verdict.Stop:
+                DebugLog.Write(DiademRun.Key, $"[!] gathering stopped: inside {DiademAccess.Inside}, scene or load {busy ?? "none"}"
+                    + (waitingSince is { } since ? $" for {(now - since).TotalSeconds:0} s" : ""));
+                waitingSince = null;
+                SafetyStop = true;
+                Failure ??= L("Diadem gathering stopped when the duty or character changed.");
+                Stop(now: true);
+                return;
+            case DiademSafety.Verdict.Wait:
+                if (waitingSince == null) DebugLog.Write(DiademRun.Key, $"waiting for {busy} to end");
+                waitingSince ??= now;
+                lastWait = now;
+                Status = L("Waiting for the scene to end");
+                return;
+        }
+        waitingSince = null;
+        if (releasing) { TickRelease(); return; }
         if (now - started >= TimeSpan.FromMinutes(180)) { Fail(L("The time for this Diadem visit is up.")); return; }
         var count = GameState.BagCount(goal.ItemId);
         if ((long)count - startingCount >= amount) { Status = L($"Gathered {amount} {goal.Name}"); Stop(); return; }
@@ -268,6 +297,15 @@ internal sealed class DiademGatherer(CoreContext core)
 
     internal bool CanChangeTool => !Finished && !releasing && Safe();
 
+    private static string? BusyFlag()
+    {
+        var c = Services.Condition;
+        foreach (var flag in (ReadOnlySpan<ConditionFlag>)[ConditionFlag.BetweenAreas, ConditionFlag.BetweenAreas51,
+            ConditionFlag.OccupiedInCutSceneEvent, ConditionFlag.WatchingCutscene, ConditionFlag.WatchingCutscene78])
+            if (c[flag]) return flag.ToString();
+        return null;
+    }
+
     private static bool Safe()
     {
         if (!Services.Framework.IsInFrameworkUpdateThread || !DiademAccess.Inside || Services.Objects.LocalPlayer is not { IsDead: false }) return false;
@@ -282,5 +320,6 @@ internal sealed class DiademGatherer(CoreContext core)
     {
         if (problem) Services.Log.Warning("Diadem: {Message}", message);
         else Services.Log.Information("Diadem: {Message}", message);
+        DebugLog.Write(DiademRun.Key, (problem ? "[!] " : "") + message);
     }
 }

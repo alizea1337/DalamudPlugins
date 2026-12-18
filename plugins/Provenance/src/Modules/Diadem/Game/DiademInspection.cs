@@ -188,7 +188,12 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
             return;
         }
         tabAttempt = 0;
-        if (ReadRows(window, item) != 0) { Fail(L("Clear the staged resources before starting this inspection.")); return; }
+        if (ReadRows(window, item, out var staged) != 0)
+        {
+            DebugLog.Write("diadem", $"[!] inspection found staged rows before staging: {staged ?? "some"}");
+            Fail(L("Clear the staged resources before starting this inspection."));
+            return;
+        }
         viaContext = InspectionReceipt.Quantity(GameState.BagCount(id, false), int.MaxValue, item.Batch) > allowance - Submitted ||
             Materials.Value.Values.Any(m => m.Tab == item.Tab && m.Raw != id && HasBatch(m.Raw));
         if (!viaContext)
@@ -231,7 +236,7 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
         var menu = Interact.Ready("ContextMenu");
         if (menu == null)
         {
-            if (ReadRows(window, material) > 0) Move(Step.Confirm, L($"Checking {material.RawName}"), 18);
+            if (ReadRows(window, material, out _) > 0) Move(Step.Confirm, L($"Checking {material.RawName}"), 18);
             return;
         }
         var agent = AgentInventoryContext.Instance();
@@ -266,8 +271,14 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
             numeric->OkButton->ClickAddonButton((AtkUnitBase*)numeric);
             return;
         }
-        var qty = ReadRows(window, material);
-        if (qty < 0) { Fail(L("The staged items differ from the selected resource. Review the inspection.")); return; }
+        var qty = ReadRows(window, material, out var mismatch);
+        if (qty < 0)
+        {
+            DebugLog.Write("diadem", $"[!] inspection row check failed: {mismatch}; via menu {viaContext}, allowance {allowance - Submitted}, "
+                + $"held {GameState.BagCount(material.Raw, false)}");
+            Fail(L("The staged items differ from the selected resource. Review the inspection."));
+            return;
+        }
         if (qty == 0 || qty % material.Batch != 0) return;
         var raw = GameState.BagCount(material.Raw, false);
         if (qty > raw || qty > allowance - Submitted) { Fail(L("The staged quantity exceeds the selected inspection amount.")); return; }
@@ -287,15 +298,16 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
     // The five physical staging slots in HWDGathererInspection.uld share one component. The text group holds
     // the raw name (4), set size (5), quantity (6) and approved name (7). The official restoration guide shows
     // both labels ellipsised. Also check the raw icon and set size, then check the resulting item IDs in the bags.
-    private static int ReadRows(AtkUnitBase* window, Material material)
+    private static int ReadRows(AtkUnitBase* window, Material material, out string? mismatch)
     {
+        mismatch = null;
         var quantity = 0;
         for (uint id = 21; id <= 25; id++)
         {
             var row = window->GetComponentByNodeId(id);
-            if (row == null) return -1;
+            if (row == null) { mismatch = $"row {id} missing"; return -1; }
             var group = row->GetNodeById(3);
-            if (group == null) return -1;
+            if (group == null) { mismatch = $"row {id} has no text group"; return -1; }
             if (!group->IsVisible()) continue;
             var raw = Label(row, 4);
             var approved = Label(row, 7);
@@ -304,7 +316,14 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
             var drag = iconNode == null ? null : iconNode->GetAsAtkComponentDragDrop();
             if (drag == null || drag->GetIconId() != material.Icon || !InspectionReceipt.Displayed(raw, material.RawName) ||
                 !InspectionReceipt.Displayed(approved, material.ApprovedName) || Number(row, 5) != material.Batch ||
-                Number(row, 6) is not (> 0 and var amount) || amount > 9999) return -1;
+                Number(row, 6) is not (> 0 and var amount) || amount > 9999)
+            {
+                // Names here are item names from the game, never player names.
+                mismatch = $"row {id}: icon {(drag == null ? "none" : drag->GetIconId().ToString())} vs {material.Icon}, "
+                    + $"raw '{raw}' vs '{material.RawName}', approved '{approved}' vs '{material.ApprovedName}', "
+                    + $"label 5 '{Label(row, 5)}' vs set {material.Batch}, label 6 '{Label(row, 6)}'";
+                return -1;
+            }
             quantity += amount;
         }
         return quantity;

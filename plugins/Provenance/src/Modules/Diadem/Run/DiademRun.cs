@@ -252,6 +252,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
                     break;
                 }
                 gathered = true;
+                DebugLog.Write(Key, $"gatherer finished: {gatherer.Status}");
                 Move(Step.Choose, L("Finished gathering"));
                 break;
             case Step.Inspect:

@@ -1,0 +1,21 @@
+using System;
+
+namespace Provenance.Modules.Diadem.Logic;
+
+/// <summary>
+/// Decides whether Diadem gathering may act this frame. Leaving the duty, dying or logging out stops at once;
+/// a load screen or a scene (the duty's opening event, for one) is waited out for a bounded time.
+/// </summary>
+internal static class DiademSafety
+{
+    public enum Verdict { Go, Wait, Stop }
+
+    public static readonly TimeSpan Bound = TimeSpan.FromSeconds(60);
+
+    public static Verdict Classify(bool inside, bool alive, bool loggingOut, bool busy, DateTime now, DateTime? waitingSince)
+    {
+        if (!inside || !alive || loggingOut) return Verdict.Stop;
+        if (!busy) return Verdict.Go;
+        return waitingSince is { } since && now - since >= Bound ? Verdict.Stop : Verdict.Wait;
+    }
+}
