@@ -422,7 +422,15 @@ internal sealed partial class RunEngine
             else if (NeedsReview || run.Phase == RunPhase.Stopped && run.WindowHandBack == null)
             {
                 Failure = run.Detail;
-                if (batch && !NeedsReview) CheckFailedItems();
+                if (batch && !NeedsReview)
+                {
+                    CheckFailedItems();
+                    // The crafter failed on one recipe alone (an equipment piece nobody chose, no rotation): that entry is
+                    // left out and the others are planned again, instead of trying every entry alone from the start.
+                    if (failedFor.Count == 0 && !guard.Stopping && run.Crafter.Failure != null
+                        && run.Crafter.FailedRecipe is var failedRecipe and not 0 && kept.Any(r => r.RecipeId == failedRecipe))
+                        failedFor = [failedRecipe];
+                }
             }
             else if (!batch) Failure = run.Crafter.History.FirstOrDefault(h => h.Skipped != null).Skipped;
             else

@@ -623,12 +623,17 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             else
             {
                 failed[open[0]] = failure;
+                notes.Add(L($"{open[0].Name} left out: {failure.TrimEnd('.')}."));
                 // Two entries alone failed the same way: the cause is the run's (a missing gearset, no gil), so the rest aren't tried.
                 soloFailures = failure == soloReason ? soloFailures + 1 : 1;
                 soloReason = failure;
                 if (soloFailures >= SoloFailuresBeforeStop)
                 {
-                    foreach (var rest in retryAlone) failed[rest] = failure;
+                    foreach (var rest in retryAlone)
+                    {
+                        failed[rest] = failure;
+                        notes.Add(L($"{rest.Name} left out: {failure.TrimEnd('.')}."));
+                    }
                     retryAlone.Clear();
                 }
             }

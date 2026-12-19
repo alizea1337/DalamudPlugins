@@ -97,7 +97,14 @@ internal sealed partial class RunEngine
 
     private void TickGathering(int free)
     {
-        if (Gather.Failure is { } failure) { Stop(failure, true, now: true); return; }
+        if (Gather.Failure is { } failure)
+        {
+            // Nothing still needed can be reached: a batch leaves out only the entries that need it. Other failures
+            // (no gearset, a ticket, a trip) belong to the run, so FailedItems stays empty for them.
+            FailedItems = Gather.FailedItems.ToArray();
+            Stop(failure, true, now: true);
+            return;
+        }
         // Let the land worker observe the result of its accepted click before handing its targets to another worker.
         if (hosted && worker == Worker.Land && Gather.OpeningNode) { Detail = Gather.Status; return; }
         // The collectables for a reduction are in, but reducing them would take something else too: say what.
@@ -422,6 +429,7 @@ internal sealed partial class RunEngine
         onlyUnreachableSince ??= DateTime.UtcNow;
         if (DateTime.UtcNow - onlyUnreachableSince < TimeSpan.FromSeconds(10)) return false;
         var leftNames = string.Join(", ", left.Select(t => ItemName(t.ItemId)));
+        FailedItems = left.Select(t => t.ItemId).ToArray();
         Stop(left.Count == 1 ? L($"Nothing left that the run can get: {leftNames}. Get it yourself, then start again.") : L($"Nothing left that the run can get: {leftNames}. Get them yourself, then start again."), true, now: true);
         return true;
     }

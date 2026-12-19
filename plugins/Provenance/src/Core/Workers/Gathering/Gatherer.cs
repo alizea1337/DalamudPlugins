@@ -184,6 +184,8 @@ internal sealed unsafe class Gatherer
     /// <summary>Items the gatherer can't get anywhere (no known nodes, level, folklore, zone).</summary>
     public IReadOnlyCollection<uint> Unreachable => unreachable;
     private readonly HashSet<uint> unreachable = new();
+    /// <summary>When the gatherer failed because every item still needed is out of reach: those items. Empty otherwise.</summary>
+    public IReadOnlyCollection<uint> FailedItems { get; private set; } = [];
 
     private GameCatalog Catalog => core.Plans.Catalog!;
     private Func<IReadOnlySet<uint>> reduceNow = () => new HashSet<uint>();
@@ -255,6 +257,7 @@ internal sealed unsafe class Gatherer
         abandoned.Clear();
         drops.Clear();
         unreachable.Clear();
+        FailedItems = [];
         lastVisitEnd = null;
         visitStart = null;
         wasOnNode = false;
@@ -537,6 +540,7 @@ internal sealed unsafe class Gatherer
         var stillNeeded = targets.Where(t => left(t) > 0).ToList();
         if (stillNeeded.Count > 0 && stillNeeded.All(t => unreachable.Contains(t.ItemId)))
         {
+            if (!homeWorldNeeded) FailedItems = stillNeeded.Select(t => t.ItemId).ToArray();
             Fail(homeWorldNeeded ? L("Return to your Home World to gather at timed nodes, then resume the order.")
                 : L($"Can't gather {string.Join(", ", stillNeeded.Select(t => Catalog.ItemName(t.ItemId)))}: no node you can reach (level, folklore tome, zone, no known position, or a node that couldn't be found, landed at or opened). Get them yourself."));
             return;

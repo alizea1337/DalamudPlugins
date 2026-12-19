@@ -221,6 +221,8 @@ internal sealed unsafe class Crafter
     public int DoneThisRecipe => doneThisJob;
     public string Status { get; private set; } = "";
     public string? Failure => Progress.Failure;
+    /// <summary>The recipe a failure belongs to alone (an equipment piece nobody chose, no rotation); 0 when the failure is the run's.</summary>
+    public uint FailedRecipe { get; private set; }
     public bool ResultNeedsReview => Progress.ResultNeedsReview;
     public string CurrentAction { get; private set; } = "";
     public int ActionNumber => Math.Min(actionIndex, Steps.Count);
@@ -307,6 +309,7 @@ internal sealed unsafe class Crafter
     public void Begin(IEnumerable<CraftJob> jobs, bool betweenWindows = false, IReadOnlyDictionary<uint, int>? keepHq = null)
     {
         reservedHq = keepHq;
+        FailedRecipe = 0;
         EndLanding();
         extraction.Cancel();
         materia = new();
@@ -1364,6 +1367,8 @@ internal sealed unsafe class Crafter
                 ReopenRecipe(gear);
                 return false;
             }
+            // Nobody chose the piece, or the choice couldn't be confirmed: that is this recipe's, not the run's.
+            if (gear.Notice is not (GearNotice.SceneBusy or GearNotice.InputTimeout)) FailedRecipe = Current!.Recipe.RecipeId;
             Fail(gear.Notice switch
             {
                 GearNotice.Cancelled => L($"Selection of {name} was cancelled. No craft started."),
@@ -2411,7 +2416,12 @@ internal sealed unsafe class Crafter
     private void CannotPrepare(string reason, bool onlyThisRecipe = false)
     {
         var recipe = Current!.Recipe;
-        if (!availability.Defer(recipe, reason, pending.Select(j => j.Recipe).Append(recipe), onlyThisRecipe)) { Fail(reason); return; }
+        if (!availability.Defer(recipe, reason, pending.Select(j => j.Recipe).Append(recipe), onlyThisRecipe))
+        {
+            if (onlyThisRecipe) FailedRecipe = recipe.RecipeId;
+            Fail(reason);
+            return;
+        }
         EndLanding();
         DeferCurrent();
         if (availability.BetweenWindows || HasReadyWork())

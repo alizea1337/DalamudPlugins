@@ -479,6 +479,32 @@ public class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void An_entry_that_fails_alone_says_why_it_was_left_out_and_so_do_the_ones_a_repeated_failure_skips()
+    {
+        // 2026-12-18 report: entries dropped after their solo try went on to the next without a word.
+        var worker = new Worker();
+        var run = Make(worker, File, Saw, Pick);
+        Frames(run, Now);
+        worker.Failure = "The run could not buy Iron Ore.";
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+        run.TakeNotes();
+        Assert.Equal(Ids(File), worker.Batches[1].Ids);
+        worker.Failure = "The run could not buy Iron Ore.";
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(2));
+        Assert.Contains(run.TakeNotes(), n => n == "Iron File left out: The run could not buy Iron Ore.");
+        Assert.Equal(Ids(Saw), worker.Batches[2].Ids);
+        worker.Failure = "The run could not buy Iron Ore.";
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(3));
+        Assert.Equal(3, worker.Batches.Count);
+        // Two alone, the same way: the cause is the run's, so the last isn't tried, and the log says so.
+        Assert.Equal(new[] { "Iron Saw left out: The run could not buy Iron Ore.", "Iron Pick left out: The run could not buy Iron Ore." },
+            run.TakeNotes().Where(n => n.Contains("left out")));
+    }
+
+    [Fact]
     public void An_entry_tried_alone_after_a_failed_batch_works_on_the_others_while_its_timed_node_is_closed()
     {
         var worker = new Worker();
