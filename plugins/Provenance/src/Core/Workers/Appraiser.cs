@@ -48,6 +48,8 @@ internal sealed unsafe class Appraiser
     /// <summary>0: pick the tab, 1: pick the row, 2: submit.</summary>
     private int phase;
     private Func<uint, bool>? covered;
+    /// <summary>Copies per item this visit leaves in the bags on top of the reserved ones (the player's own, which the caller didn't make).</summary>
+    private IReadOnlyDictionary<uint, int>? keep;
     private DateTime limitDismissalBy;
 
     public Appraiser(CoreContext core, Action<string, bool> log)
@@ -67,10 +69,12 @@ internal sealed unsafe class Appraiser
     public string? Problem { get; private set; }
 
     /// <summary>Turns in collectables of these items until the bags or the round have enough.</summary>
-    public void Begin(IEnumerable<uint> collectables, Func<uint, bool>? enoughOfCurrency = null)
+    /// <param name="keepCopies">Copies per item to leave in the bags as well as the reserved ones; none when not given.</param>
+    public void Begin(IEnumerable<uint> collectables, Func<uint, bool>? enoughOfCurrency = null, IReadOnlyDictionary<uint, int>? keepCopies = null)
     {
         failureWindow.Reset();
         covered = enoughOfCurrency;
+        keep = keepCopies;
         limitDismissalBy = default;
         items.Clear();
         Failure = null;
@@ -87,8 +91,11 @@ internal sealed unsafe class Appraiser
             var have = GameState.Collectables(item);
             if (have.Count == 0) continue;
             var min = catalog.Collectable(item)?.LowCollectability ?? 0;
+            var good = have.Count(c => c >= min);
             if (Eligible(item) > 0) items.Add(item);
-            else if (have.Count(c => c >= min) > 0)
+            // Only the player's own copies are good enough to trade: they stay, and nothing needs saying.
+            else if (good > 0 && Reservations.For(core.Config).HeldCollectables(item) == 0 && (keep?.GetValueOrDefault(item) ?? 0) > 0) continue;
+            else if (good > 0)
                 held.Add(L($"{catalog.ItemName(item)} is held for {core.Reservations.HolderOf(item, collectable: true)}"));
             else low.Add(L($"{catalog.ItemName(item)} reached collectability {have.Max()}, the appraiser wants {min}"));
         }
@@ -331,13 +338,16 @@ internal sealed unsafe class Appraiser
 
     /// <summary>
     /// Collectables of an item in the bags at or above the appraiser's minimum, as many as may go while the ones reserved
-    /// for an activity (a relic's components) stay.
+    /// for an activity (a relic's components) stay. Copies to keep are taken as good enough to trade (the window picks
+    /// the copy), so only good copies beyond them may go.
     /// </summary>
     private int Eligible(uint item)
     {
         var min = core.Plans.Catalog?.Collectable(item)?.LowCollectability ?? 0;
         var have = GameState.Collectables(item);
-        return ItemReservations.Spendable(have.Count(c => c >= min), have.Count, Reservations.For(core.Config).HeldCollectables(item));
+        var kept = keep?.GetValueOrDefault(item) ?? 0;
+        return ItemReservations.Spendable(Math.Max(0, have.Count(c => c >= min) - kept), Math.Max(0, have.Count - kept),
+            Reservations.For(core.Config).HeldCollectables(item));
     }
 
     internal static AtkComponentTreeList* ItemTree(AtkUnitBase* window)

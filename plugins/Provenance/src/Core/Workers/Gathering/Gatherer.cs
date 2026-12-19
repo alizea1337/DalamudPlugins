@@ -1367,7 +1367,7 @@ internal sealed unsafe class Gatherer
         if (window.Integrity > 1) lastRareSwing = false;
         // Luck of the Pioneer reveals hidden items when the wanted one is hidden.
         var wantHidden = current is { } cur && Catalog.GatherPoints(cur.ItemId).Any(p => p.Hidden) && slots.All(s => s.ItemId != cur.ItemId);
-        if (wantHidden && !luckUsed && !window.AnyUnhidden() && GatherActions.Learned(GatherAction.Luck, GameState.JobLevel(job)))
+        if (wantHidden && !luckUsed && !window.AnyUnhidden() && GatherActions.Learned(GatherAction.Luck, GameState.JobLevel(job), job))
         {
             luckUsed = true;
             if (GatherActions.Use(GatherAction.Luck, job)) { Wait(0.6); return; }
@@ -1404,7 +1404,7 @@ internal sealed unsafe class Gatherer
 
         // Wise to the World after Solid Reason's proc: integrity back for free; plan again.
         if (window.Integrity < window.MaxIntegrity && GatherActions.HasStatus(GatherActions.EurekaMoment)
-            && GatherActions.Learned(GatherAction.Wise, GameState.JobLevel(job)))
+            && GatherActions.Learned(GatherAction.Wise, GameState.JobLevel(job), job))
         {
             plan = null;
             if (GatherActions.Use(GatherAction.Wise, job)) { Wait(0.6); return; }
@@ -1568,7 +1568,7 @@ internal sealed unsafe class Gatherer
             GatherActions.HasStatus(GatherActions.EurekaMoment), GatherActions.HasStatus(GatherActions.Status(GatherAction.Scrutiny)),
             GatherActions.HasStatus(GatherActions.CollectorsHighStandard), GatherActions.HasStatus(GatherActions.CollectorsStandard), itemsLeft);
         ObserveCollectability?.Invoke(w.ItemId, state);
-        var next = CollectableRotation.Next(state, GatherActions.ForCollectables(), collectableFull);
+        var next = CollectableRotation.Next(state, GatherActions.ForCollectables(job), collectableFull);
         Status = WithReserveNote(L($"Collectable {Catalog.ItemName(w.ItemId)}: {w.Collectability}"));
         if (w.Integrity > 1) lastRareSwing = false;
         if (!GatherActions.Use(next, job))

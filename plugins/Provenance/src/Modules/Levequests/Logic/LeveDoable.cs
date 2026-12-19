@@ -37,7 +37,7 @@ internal static class LeveDoable
 }
 
 /// <summary>Why a band run ends: the class target reached, the allowances it may spend gone, or nothing left it can do.</summary>
-public enum BandStop { None, TargetReached, Budget, NothingDoable, AllDone }
+public enum BandStop { None, TargetReached, Budget, NothingDoable, AllDone, JournalFull }
 
 /// <summary>The band run's next leve (null when it ends, <see cref="Stop"/> says why), and whether it is one already in the journal.</summary>
 internal readonly record struct LeveBandPick(LeveInfo? Leve, bool Adopted, BandStop Stop)

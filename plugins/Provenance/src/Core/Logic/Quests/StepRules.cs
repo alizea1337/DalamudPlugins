@@ -1109,7 +1109,7 @@ public static class StepRules
         var line = s.Todos.FirstOrDefault(t => t.ItemId == q.Product && t.Needed > 0);
         int needed;
         if (line != null) needed = (int)line.Needed;
-        else if (s.Count(q.Materials) > 0 && q.TodosAt(s.Sequence).Any()) needed = have + s.Count(q.Materials);
+        else if (!q.MaterialsGuessed && s.Count(q.Materials) > 0 && q.TodosAt(s.Sequence).Any()) needed = have + s.Count(q.Materials);
         else return null;
         return new StepPlan(StepKind.Craft, hq ? L("craft the quest's item, high quality (only that counts)") : L("craft the quest's item"))
         {

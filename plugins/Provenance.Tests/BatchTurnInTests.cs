@@ -21,9 +21,10 @@ public class BatchTurnInTests
     private static ScriptSpot Npc(uint id, float x) => new(id + 7, Zone, new Vector3(x, 0, 0), id, false);
     private static ScriptTodo Line(int index, byte seq, string text, params ScriptSpot[] spots) => new(index, seq, 1, spots, text);
 
-    private static QuestScript CraftQuest() => new()
+    private static QuestScript CraftQuest(bool materialsGuessed = false) => new()
     {
         Quest = 65536 + 3902, Name = "Lakeland Neighbors", Giver = Giver, TargetEnd = Giver, Product = 31147, Materials = 31146,
+        MaterialsGuessed = materialsGuessed,
         GiverSpot = Npc(Giver, 500),
         Todos = new[]
         {
@@ -95,6 +96,17 @@ public class BatchTurnInTests
         Assert.Equal(StepKind.Talk, Decide(q, s, stopAtReport: false).Kind);
         // Before the report: the quest's own step.
         Assert.Equal(StepKind.Talk, Decide(q, Snap(q, 1, new[] { Obj(2, 1034103, 20) })).Kind);
+    }
+
+    [Fact]
+    public void WithNoLineNamingTheProductOnlyTheScriptsOwnMaterialsAreCraftedUp()
+    {
+        // No to-do line carries the product (older quests): one product per material held, when the script names them.
+        var named = CraftQuest();
+        var s = Snap(named, 2, new[] { Obj(1, 1034104, 21) }, items: new() { [31146] = 5 });
+        Assert.Equal(5, StepRules.Craft(named, s)?.Count);
+        // Materials only guessed from the recipe (an ordinary ingredient): the player's own stock isn't crafted up.
+        Assert.Null(StepRules.Craft(CraftQuest(materialsGuessed: true), s));
     }
 
     [Fact]

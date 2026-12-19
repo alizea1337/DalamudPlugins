@@ -181,6 +181,11 @@ public sealed class QuestScript
     public uint Product { get; init; }
     public uint Materials { get; init; }
     /// <summary>
+    /// The script names no materials, so <see cref="Materials"/> is only the recipe's first ingredient: an ordinary item the
+    /// player may keep a stock of, never crafted up without a to-do line asking for the product.
+    /// </summary>
+    public bool MaterialsGuessed { get; init; }
+    /// <summary>
     /// Only high-quality copies of the product count (the quest's script counts with the "high quality only" filter):
     /// normal-quality ones serve no purpose, as the game itself says at the hand-in.
     /// </summary>

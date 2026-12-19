@@ -60,11 +60,16 @@ internal sealed class CosmicPlanner
     {
         frozenKey = null;
         judgeLimit.Clear();
+        // A solver that failed (a timeout, an internal error) is asked again; "no rotation" verdicts stay as they are.
+        foreach (var request in solverFailed.Values) core.Raphael.ForgetFailure(request);
+        solverFailed.Clear();
         last = null;
         showPlanningUntil = DateTime.UtcNow.AddSeconds(1.2);
     }
     private DateTime builtAt;
     private readonly Dictionary<uint, int> judgeLimit = new();
+    /// <summary>Judgements the solver failed on for its own reasons (not "no rotation"), forgotten by <see cref="Replan"/>.</summary>
+    private readonly Dictionary<string, RaphaelRequest> solverFailed = new();
 
     public CosmicPlanner(CoreContext core, CosmicToolJournal toolJournal)
         => (this.core, this.toolJournal) = (core, toolJournal);
@@ -637,21 +642,21 @@ internal sealed class CosmicPlanner
             MaxGp = maxGp,
             Attempts = s.GatherAttempts.TryGetValue(m.ClassJob, out var attempts) && attempts > 0 ? attempts : 4,
             BoonChance = boon,
-            Learned = LearnedForScore(job.Level),
+            Learned = LearnedForScore(job.Level, m.ClassJob),
             GreaterReach = m.Action == StellarAction.GreaterReach,
             TravelSeconds = HopSeconds(m),
             MaxVisits = StellarGathering.MaxVisits(m.Goal),
         };
     }
 
-    private readonly Dictionary<int, (DateTime At, Dictionary<Core.Logic.Gathering.GatherAction, int> Actions)> learnedCache = new();
+    private readonly Dictionary<(int Level, uint Job), (DateTime At, Dictionary<Core.Logic.Gathering.GatherAction, int> Actions)> learnedCache = new();
 
-    /// <summary>The planner's actions learned at a level (read from the game at most every ten seconds).</summary>
-    private IReadOnlyDictionary<Core.Logic.Gathering.GatherAction, int> LearnedForScore(int level)
+    /// <summary>The planner's actions learned at a level on a job (read from the game at most every ten seconds).</summary>
+    private IReadOnlyDictionary<Core.Logic.Gathering.GatherAction, int> LearnedForScore(int level, uint job)
     {
-        if (learnedCache.TryGetValue(level, out var c) && DateTime.UtcNow - c.At < TimeSpan.FromSeconds(10)) return c.Actions;
-        var actions = Core.Workers.Gathering.GatherActions.LearnedForScore(level);
-        learnedCache[level] = (DateTime.UtcNow, actions);
+        if (learnedCache.TryGetValue((level, job), out var c) && DateTime.UtcNow - c.At < TimeSpan.FromSeconds(10)) return c.Actions;
+        var actions = Core.Workers.Gathering.GatherActions.LearnedForScore(level, job);
+        learnedCache[(level, job)] = (DateTime.UtcNow, actions);
         return actions;
     }
 
@@ -840,7 +845,15 @@ internal sealed class CosmicPlanner
             var task = core.Raphael.Solve(request);
             if (!task.IsCompleted) return null;
             if (!task.IsCompletedSuccessfully)
-                return new Judgement(Tier.None, Basis.Estimated, L($"Can't be finished with this gear: {task.Exception?.GetBaseException().Message ?? L("no rotation")}"), 0);
+            {
+                var error = task.Exception?.GetBaseException();
+                if (!task.IsCanceled && error is null or InvalidOperationException)
+                    return new Judgement(Tier.None, Basis.Estimated, L($"Can't be finished with this gear: {error?.Message ?? L("no rotation")}"), 0);
+                // A timeout, a cancel or the solver's own error says nothing about the gear.
+                solverFailed[request.CacheKey] = request;
+                var why = error?.Message ?? L("it was cancelled");
+                return new Judgement(Tier.None, Basis.Estimated, L($"The rotation solver failed ({why}); choose \"Work it out again\" to try once more."), 0);
+            }
             steps.Add(task.Result.Actions.Count);
             final = task.Result;
         }

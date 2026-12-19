@@ -755,7 +755,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
             GreaterReachOnMission = onMission,
             GreaterReachReady = reachLit,
             Active = active,
-            Learned = GatherActions.LearnedForScore(GameState.JobLevel(job)),
+            Learned = GatherActions.LearnedForScore(GameState.JobLevel(job), job),
         };
         var action = MissionScorePlanner.Next(state);
         // The game lights Greater Reach up by its own chain count: trust it over ours when they differ.
@@ -809,7 +809,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
             }
         }
         Status = mission.Goal == GatherGoal.TimeAttack ? L("Gathering against the clock") : L($"Gathering (score {Game.Cosmic.Score:N0}, {RankText()})");
-        if (window.Integrity < window.MaxIntegrity && GatherActions.HasStatus(GatherActions.EurekaMoment) && GatherActions.Learned(GatherAction.Wise, GameState.JobLevel(job)))
+        if (window.Integrity < window.MaxIntegrity && GatherActions.HasStatus(GatherActions.EurekaMoment) && GatherActions.Learned(GatherAction.Wise, GameState.JobLevel(job), job))
         {
             plan = null;
             if (GatherActions.Use(GatherAction.Wise, job)) { Wait(0.6); return; }
@@ -880,7 +880,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
             DebugLog.Write("stellar", $"Collector's Stellar Standard at {w.Collectability} of {aim} ({charges} charges): {(used ? "used" : "didn't go off, " + DutyActions.Describe())}");
             if (used) { Wait(0.8); return; }
         }
-        var next = CollectableRotation.Next(state, GatherActions.ForCollectables(), collectableFull);
+        var next = CollectableRotation.Next(state, GatherActions.ForCollectables(job), collectableFull);
         DebugLog.Write("stellar", $"collectable {w.ItemId}: {w.Collectability} (tiers {low}/{mid}/{high}), attempts {w.Integrity}/{w.MaxIntegrity}, GP {p.CurrentGp}, "
                                   + $"high standard {highStandard}, score {Game.Cosmic.Score} -> {next}");
         if (!GatherActions.Use(next, job)) GatherActions.Use(GatherAction.Collect, job);

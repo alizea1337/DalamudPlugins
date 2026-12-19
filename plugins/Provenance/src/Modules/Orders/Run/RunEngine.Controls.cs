@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using ECommons;
 using Dalamud.Game.ClientState.Conditions;
@@ -170,12 +171,16 @@ internal sealed partial class RunEngine
         TakeAmounts();
         scripPhase = plans.ScripTasks.Count > 0;
         Add(L("Planning again with the new settings, from what you have now."), false);
-        // A round no longer needed: what it already made goes to the appraiser once, then on with the plan.
-        var leftOver = Core.Logic.Scrips.ScripHold.TurnInFirst(earning, plans.ScripPools, id => GameState.Collectables(id).Count);
+        // A round no longer needed: what it already made goes to the appraiser once, then on with the plan. With
+        // "Inventory and crystals" off when the round began, the copies there before it are the player's own and stay
+        // (the baseline is only taken with the setting off, so a change being applied now doesn't matter).
+        var keep = scripBaseline.Count == 0 ? null : new Dictionary<uint, int>(scripBaseline);
+        var leftOver = ScripHold.TurnInFirst(earning, plans.ScripPools,
+            id => Math.Max(0, GameState.Collectables(id).Count - (keep?.GetValueOrDefault(id) ?? 0)));
         if (leftOver.Count > 0)
         {
             leftoverTurnIn = true;
-            StartTurnIn(leftOver);
+            StartTurnIn(leftOver, keep: keep);
             return;
         }
         if (scripPhase && ScripBuysNow() > 0) { BeginBookStop(); return; }

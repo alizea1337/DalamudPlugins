@@ -361,7 +361,8 @@ internal sealed partial class RunEngine
 
     /// <summary>Collectables made: take them (those of the scrip round, or <paramref name="items"/>) to an appraiser.</summary>
     /// <param name="why">The log line, when it isn't that the collectables are done.</param>
-    private void StartTurnIn(IReadOnlyList<uint>? items = null, string? why = null)
+    /// <param name="keep">Copies per item the visit leaves in the bags (the player's own, with "Inventory and crystals" off).</param>
+    private void StartTurnIn(IReadOnlyList<uint>? items = null, string? why = null, IReadOnlyDictionary<uint, int>? keep = null)
     {
         CancelNodeTrip();
         Gather.Pause();
@@ -375,7 +376,7 @@ internal sealed partial class RunEngine
         var budget = items == null ? AppraisalBudget.For(plans.ScripPools, GameState.CurrencyCount, PlanService.ScripCap) : null;
         TurnIn.Begin(items ?? plans.ScripTasks.Select(t => t.Option.ItemId).ToList(),
             budget == null ? null : currency => budget.Covered(currency, GameState.CurrencyCount(currency),
-                turnInFirst && Stock.FreeSlots() <= MinFreeSlots));
+                turnInFirst && Stock.FreeSlots() <= MinFreeSlots), keep);
         Add(why ?? L("Collectables done; turning them in for scrips."), false);
     }
 

@@ -106,13 +106,18 @@ internal static unsafe class QuestSteps
         var items = facts.Args.Where(a => (a.Name.StartsWith("RITEM", StringComparison.Ordinal) || a.Name == "QST_PRODUCT_ITEM") && a.Value is > 100 and < 2_000_000)
             .Select(a => a.Value).Distinct().ToList();
         uint product = 0, materials = 0, craftStatus = 0, craftEquip = 0;
+        var materialsGuessed = false;
         foreach (var item in items)
         {
             if (FirstRecipe(lookup, item) is not { } recipe) continue;
             product = item;
             var ingredients = recipe.Ingredient.Select(i => i.RowId).Where(i => i != 0).ToList();
             materials = items.FirstOrDefault(i => i != item && ingredients.Contains(i));
-            if (materials == 0) materials = ingredients.FirstOrDefault(i => i > 19); // ingredient 0; crystals are 2-19
+            if (materials == 0)
+            {
+                materials = ingredients.FirstOrDefault(i => i > 19); // ingredient 0; crystals are 2-19
+                materialsGuessed = materials != 0;
+            }
             craftStatus = recipe.StatusRequired.RowId;
             craftEquip = recipe.ItemRequired.RowId;
             break;
@@ -184,7 +189,7 @@ internal static unsafe class QuestSteps
             TargetEnd = quest.TargetEnd.RowId != 0 ? quest.TargetEnd.RowId : quest.IssuerStart.RowId,
             Todos = todos,
             Product = product,
-            Materials = materials,
+            Materials = materials, MaterialsGuessed = materialsGuessed,
             ProductHq = product != 0 && facts.WantsHq,
             CraftStatus = craftStatus,
             CraftEquip = craftEquip,

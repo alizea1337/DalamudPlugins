@@ -138,15 +138,24 @@ internal sealed unsafe class LeveRun : IActivity
     /// <summary>The saved run of the logged-in character, or null.</summary>
     public LeveRunState? State => Character is var id and not 0 && core.Config.LeveRuns.TryGetValue(id, out var s) ? s : null;
 
-    /// <summary>The saved run of the character this run belongs to.</summary>
     /// <summary>The purse can be read for this run's character (logged in as it, bags loaded).</summary>
     private bool GilReadable => Character == character && LeveGame.BagsLoaded;
 
+    /// <summary>The saved run of the character this run belongs to.</summary>
     private LeveRunState? Mine => character != 0 && core.Config.LeveRuns.TryGetValue(character, out var s) ? s : null;
 
     private static ulong Character => Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
 
     private bool HqForNormal => core.Config.Levequests.HqForNormalSlots;
+
+    /// <summary>The journal holds as many leves as the game allows: a counter would refuse another one, so none is made or pressed for.</summary>
+    private static bool JournalFull => JournalFullBut(0);
+
+    /// <summary>As <see cref="JournalFull"/>, not counting this leve (a band run's finished one the journal hasn't dropped yet).</summary>
+    private static bool JournalFullBut(uint leave)
+        => LeveGame.JournalCounts.Listed - (leave != 0 && LeveGame.InJournal(leave) ? 1 : 0) >= LeveRules.JournalCap;
+
+    private static string JournalFullText => L("Your journal is full of leves; finish or give up one first.");
 
     /// <summary>High quality normal slots may take: all with the setting on, otherwise only the copies this run made.</summary>
     private HqAllowance HqUse => HqForNormal || Mine is not { } state ? HqForNormal : HqAllowance.Made(state.MadeHq);
@@ -164,6 +173,7 @@ internal sealed unsafe class LeveRun : IActivity
         var allowances = LeveGame.Allowances;
         if (!inJournal)
         {
+            if (JournalFull) return JournalFullText;
             if (allowances < 0) return L("Your leves can't be read yet.");
             var spendable = LeveBudget.Spendable(settings.RunLimit, 0, allowances, settings.Reserve);
             switch (LeveBudget.Refusal(leve.Info, spendable, settings.LargeScale))
@@ -200,6 +210,7 @@ internal sealed unsafe class LeveRun : IActivity
         if (State != null) return L("A levequest run is waiting; continue or forget it first.");
         var settings = core.Config.Levequests;
         var state = new LeveRunState { Job = job, Band = band, Limit = settings.RunLimit, Started = DateTime.UtcNow };
+        previousLeve = 0;
         var pick = NextOfBand(state);
         if (pick.Leve is not { } leve) return BandEnd(pick.Stop);
         state.NextLeve(leve);
@@ -227,6 +238,7 @@ internal sealed unsafe class LeveRun : IActivity
             leve => LeveReader.Recipe(catalogue.Leve(leve.Id), books), inJournal, spendable,
             leve => Ready(leve, inJournal.Any(j => j.Id == leve.Id) ? 1 : leve.Sets), settings.LargeScale, state.FinishedLeves.ToHashSet());
         BandLeft = pick.Left;
+        if (pick.Leve != null && !pick.Adopted && JournalFullBut(previousLeve)) return new(null, false, BandStop.JournalFull) { Left = pick.Left };
         if (pick.Left.Count > 0) Note($"band run leaves journal leves: {string.Join(", ", pick.Left.Select(l => $"{l.Leve.Id} {l.Reason}"))}");
         return pick;
     }
@@ -271,6 +283,7 @@ internal sealed unsafe class LeveRun : IActivity
         BandStop.TargetReached => L("The class has reached its target level from the Character page."),
         BandStop.AllDone => L("Every leve of this band is done for this run."),
         BandStop.Budget => L("No allowances left above the ones you keep, or above this run's limit."),
+        BandStop.JournalFull => JournalFullText,
         _ => L("No leve of this band can be done now (counter, level, recipes, or items Provenance can't make)."),
     };
 
@@ -361,6 +374,7 @@ internal sealed unsafe class LeveRun : IActivity
             case LeveStep.Accept:
                 if (Spendable(state) < state.Cost)
                 { Stop(NoAllowances(), true); return; }
+                if (!LeveGame.InJournal(state.Leve) && JournalFull) { Stop(JournalFullText, true); return; }
                 // Every set in the bags before an allowance is spent: what's short is made first.
                 StockThen(forAccept: true);
                 return;
@@ -774,6 +788,7 @@ internal sealed unsafe class LeveRun : IActivity
         }
         if (GameState.CurrentJob != entry.Info.Job) { Stop(L("The class changed before the leve was accepted. Nothing was accepted."), true); return; }
         if (Scene.Busy) return;
+        if (JournalFull) { Stop(L("Your journal is full of leves; finish or give up one first. Nothing was accepted."), true); return; }
         state.BeginAccept(LeveGame.Allowances);
         core.Config.Save();
         Step($"accepting leve {state.Leve}: cost {state.Cost}, allowances {state.AllowancesBefore}, spendable {spendable}");

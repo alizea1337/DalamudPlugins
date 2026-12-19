@@ -17,6 +17,9 @@ internal static class LeveRules
     public static bool JournalReady(bool loggedIn, bool questManager, TimeSpan sinceLogin)
         => loggedIn && questManager && sinceLogin >= Settle;
 
+    /// <summary>The most leves the game's journal holds at once; a counter refuses another one past it.</summary>
+    public const int JournalCap = 16;
+
     /// <summary>
     /// The game's "hand over high quality?" question is answered Yes only when every high-quality item picked goes into a
     /// slot the window asked high quality for, or the player allows high quality for normal slots.

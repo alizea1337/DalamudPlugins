@@ -86,6 +86,8 @@ internal sealed unsafe class CosmicRun : IActivity
     private bool gpReady;
     /// <summary>Since when the loop waits for the mission to be clear to report or abandon.</summary>
     private DateTime clearWaitSince;
+    /// <summary>When a finished crafting mission was first seen still under bronze at its report.</summary>
+    private DateTime belowBronzeSince;
     /// <summary>The mission score when the report went out (gatherers' runs note it).</summary>
     private int reportedScore;
     /// <summary>Why the mission is being abandoned, and whether the loop ends after it (with that as the reason).</summary>
@@ -141,6 +143,8 @@ internal sealed unsafe class CosmicRun : IActivity
     /// <summary>The tab each offered mission was read from, and missions off the special tabs the game wouldn't start.</summary>
     private readonly Dictionary<uint, BoardTab> offeredTab = new();
     private readonly HashSet<uint> refused = new();
+    /// <summary>Crafting missions abandoned below bronze after their crafts: left out for the rest of the run (the rotation won't change).</summary>
+    private readonly HashSet<uint> belowBronze = new();
 
     private Step step = Step.Idle;
     private DateTime waitUntil;
@@ -387,6 +391,8 @@ internal sealed unsafe class CosmicRun : IActivity
         resumed = craftFailed = gatherFailed = recordAbandon = false;
         boardReopens = 0;
         refused.Clear();
+        belowBronze.Clear();
+        belowBronzeSince = default;
         module.Planner.ClearRunState();
         researchSince = default;
         ResetMeasure();
@@ -974,6 +980,7 @@ internal sealed unsafe class CosmicRun : IActivity
         if (job == null) { Finish(L($"{CosmicPlanner.JobName(classJob)}'s stats aren't known. Check your character on the Character page."), true); return; }
         var selectedGoal = Settings.Goal == CosmicGoal.SelectedMissions;
         var board = CosmicBoard.Sort(offered, data.Mission, classJob, m => refused.Contains(m.Id) ? CosmicBoard.Refused
+            : belowBronze.Contains(m.Id) ? L("Ended below bronze after its crafts; left out for the rest of this run")
             : incompleteMastery.Contains(m.Id) ? IncompleteMasteryReason
             : BoardProblem(m, Ticked(m)));
         // Ticked missions are judged first, so their rotations are asked for (and worked out) before the rest of the board's.
@@ -1712,6 +1719,18 @@ internal sealed unsafe class CosmicRun : IActivity
             return;
         }
         clearWaitSince = default;
+        // A crafting mission done with every craft but still under bronze: reporting it earns nothing (and a send the game
+        // ignores would end the run). After a moment for the score to settle, it is abandoned instead.
+        if (m.IsCraft && !m.Mastery && Game.Cosmic.ActiveMission == m.Id && Game.Cosmic.Rank == Tier.None)
+        {
+            if (belowBronzeSince == default) belowBronzeSince = DateTime.UtcNow;
+            if (DateTime.UtcNow - belowBronzeSince < TimeSpan.FromSeconds(3)) { Wait(0.5); return; }
+            belowBronzeSince = default;
+            belowBronze.Add(m.Id);
+            StartAbandon(L("Below bronze after the crafts; it's left out for the rest of this run."), finish: false);
+            return;
+        }
+        belowBronzeSince = default;
         if (++tries > 4) { Finish(L($"Couldn't report the mission \"{m.Name}\"."), true); return; }
         reportedTier = m.Mastery ? Tier.None : Game.Cosmic.Rank;
         reportedScore = (int)(m.IsCraft && m.Mastery ? Math.Max(craftMastery?.Score ?? 0, Game.Cosmic.Score) : Game.Cosmic.Score);
@@ -2037,7 +2056,7 @@ internal sealed unsafe class CosmicRun : IActivity
         var level = core.Plans.Profile?.Job(job)?.Level ?? 0;
         module.Planner.Candidates(data, planet, job, level, Game.Cosmic.Loaded, out var closed);
         var shut = closed.Where(c => c.Reason != CosmicPlanner.ExLeftOut).Select(c => c.Mission.Rank).ToHashSet();
-        return MissionSelection.Remaining(data.For(planet, job).Where(m => m.ClassJob == job && !refused.Contains(m.Id)), Settings.Selection,
+        return MissionSelection.Remaining(data.For(planet, job).Where(m => m.ClassJob == job && !refused.Contains(m.Id) && !belowBronze.Contains(m.Id)), Settings.Selection,
             module.Planner.DoneInFull, shortOfGold, TickProblem, rank => !shut.Contains(rank), runCharacter);
     }
 

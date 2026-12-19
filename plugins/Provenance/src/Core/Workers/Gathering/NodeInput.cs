@@ -20,7 +20,8 @@ internal static class NodeInput
     public static GatherSolverInput TimedAhead((int Gathering, int Perception) baseStats, bool isCrystal)
     {
         var p = Services.Objects.LocalPlayer!;
-        var level = GameState.JobLevel(GameState.CurrentJob);
+        var job = GameState.CurrentJob;
+        var level = GameState.JobLevel(job);
         var stats = GameState.LiveStats(Discipline.Land);
         const int integrity = 4;
         return new GatherSolverInput
@@ -32,11 +33,11 @@ internal static class NodeInput
             Integrity = integrity,
             Yield = 1,
             BoonChance = GatherActions.BaseBoonChance(stats[1], baseStats.Perception),
-            BountifulYield = GatherActions.BountifulBonus(stats[0], baseStats.Gathering),
+            BountifulYield = GatherActions.BountifulBonus(stats[0], baseStats.Gathering, job),
             IsCrystal = isCrystal,
             RegularNode = false,
             GpRegenPerHit = level >= 80 ? 6 : 5,
-            Learned = GatherActions.LearnedForSolver(level),
+            Learned = GatherActions.LearnedForSolver(level, job),
         };
     }
 
@@ -47,7 +48,7 @@ internal static class NodeInput
         var job = GameState.CurrentJob;
         var level = GameState.JobLevel(job);
         var stats = GameState.LiveStats(Discipline.Land);
-        var bountiful = GatherActions.BountifulBonus(stats[0], baseStats.Gathering);
+        var bountiful = GatherActions.BountifulBonus(stats[0], baseStats.Gathering, job);
         var active = new HashSet<GatherAction>();
         foreach (var a in new[] { GatherAction.TwelvesBounty, GatherAction.Bountiful, GatherAction.Yield1, GatherAction.Yield2, GatherAction.GivingLand,
                      GatherAction.Gift1, GatherAction.Gift2, GatherAction.Tidings })
@@ -72,7 +73,7 @@ internal static class NodeInput
             GpRegenPerHit = level >= 80 ? 6 : 5,
             GpRegenPerTick = level >= 83 ? 8 : level >= 80 ? 7 : 6,
             GivingLandCooldown = GatherActions.GivingLandCooldown(job),
-            Learned = GatherActions.LearnedForSolver(level),
+            Learned = GatherActions.LearnedForSolver(level, job),
             Active = active,
         };
     }

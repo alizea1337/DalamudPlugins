@@ -1863,8 +1863,12 @@ internal sealed unsafe partial class Travel
         pickBusySince = default;
         if (Interact.IsOpen("TelepotTown"))
         {
-            // Open but never ready to take a pick: past the step's time, close it and walk.
-            if (DateTime.UtcNow > deadline && !Scene.Busy)
+            // Open but never ready to take a pick: timed from when it was first seen open, then closed and walked from (the
+            // close waits for the scene, within its own limit).
+            if (listSince == default) listSince = DateTime.UtcNow;
+            var waited = DateTime.UtcNow - listSince;
+            if (Scene.Busy && waited > ListPatience * 3 + PickBusyFor) { Fail(L("The Firmament's aethernet stayed busy.")); return; }
+            if (waited > ListPatience * 3 && !Scene.Busy)
             {
                 Note($"{what}: the aethernet list never got ready; walking");
                 Interact.Close("TelepotTown");

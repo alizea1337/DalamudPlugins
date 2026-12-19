@@ -369,22 +369,30 @@ public static class CosmicPicker
         if (!goal.Supported() && !goal.FisherSupported()) return new Judgement(Tier.None, Basis.Estimated, goal.SkipReason() ?? L("Not a gathering mission"), 0);
         var seconds = GatherSeconds(mission, record);
         var retry = false;
+        var reachedBronze = false;
         if (record is { Recent.Count: > 0 } r)
         {
             if (r.MissesGold)
             {
                 var reached = r.Recent.Where(x => x.Tier < Tier.Gold).Max(x => x.Tier);
                 var why = L($"missed gold in {r.RecentGoldMisses} of the last {r.Recent.Count} runs");
-                if (reached != Tier.None) return new Judgement(reached, Basis.Learned, why, seconds);
-                // Below bronze: left out for a while after the last miss, then tried again.
-                if (r.LastMissUtc is not { } last || (now ?? DateTime.UtcNow) - last < MissionRecord.RetryAfter)
+                // Judged by the misses for a while after the last one, then tried again (better gear, or another character).
+                var waiting = r.LastMissUtc is not { } last || (now ?? DateTime.UtcNow) - last < MissionRecord.RetryAfter;
+                if (reached != Tier.None)
+                {
+                    if (r.LastMissUtc == null || waiting) return new Judgement(reached, Basis.Learned, why, seconds);
+                }
+                else if (waiting)
                     return new Judgement(Tier.None, Basis.Learned, L($"Didn't reach bronze in earlier runs: {why}; tried again an hour after the last one"), seconds);
                 retry = true;
+                reachedBronze = reached != Tier.None;
             }
             else if (r.Recent.Any(x => x.Tier == Tier.Gold)) return new Judgement(Tier.Gold, Basis.Learned, L("gold in earlier runs"), seconds);
         }
         if (retry && !goal.Estimable())
-            return new Judgement(Tier.Gold, Basis.Estimated, L("didn't reach bronze in earlier runs; trying again an hour on"), seconds);
+            return new Judgement(Tier.Gold, Basis.Estimated, reachedBronze
+                ? L("missed gold in earlier runs; trying again an hour on")
+                : L("didn't reach bronze in earlier runs; trying again an hour on"), seconds);
         if (goal.Estimable())
         {
             if (estimate == null) return new Judgement(Tier.None, Basis.Estimated, L("GP and Perception aren't known; check your character on the Character page"), 0);

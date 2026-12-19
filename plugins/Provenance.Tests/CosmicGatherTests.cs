@@ -356,6 +356,26 @@ public class CosmicGatherTests
     }
 
     [Fact]
+    public void A_mission_that_missed_gold_at_silver_is_tried_again_an_hour_after_the_last_miss()
+    {
+        var missedAt = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        var missed = new MissionRecord();
+        missed.AddGatherRun(Tier.Silver, 900, 600, missedAt);
+        missed.AddGatherRun(Tier.Bronze, 700, 600, missedAt);
+        var chain = Gatherer(1, GatherGoal.Chains);
+        var good = new ScoreEstimate(2000, 20, 600, ScoreNodePlan.Nothing);
+
+        // Within the hour the misses stand.
+        Assert.Equal((Tier.Silver, Basis.Learned), Verdict(CosmicPicker.JudgeGatherer(chain, missed, good, now: missedAt.AddMinutes(30))));
+        // An hour on, a chain goes by the estimate again (better gear, or another character)...
+        Assert.Equal((Tier.Gold, Basis.Estimated), Verdict(CosmicPicker.JudgeGatherer(chain, missed, good, now: missedAt.AddHours(1))));
+        // ...and a kind with no estimate gets one more try.
+        Assert.Equal((Tier.Gold, Basis.Estimated), Verdict(CosmicPicker.JudgeGatherer(Gatherer(2, GatherGoal.Items), missed, null, now: missedAt.AddHours(1))));
+
+        static (Tier, Basis) Verdict(Judgement j) => (j.Tier, j.Basis);
+    }
+
+    [Fact]
     public void Kinds_left_out_are_skipped_with_their_reason()
     {
         var j = CosmicPicker.JudgeGatherer(Gatherer(1, GatherGoal.Critical), null, null);

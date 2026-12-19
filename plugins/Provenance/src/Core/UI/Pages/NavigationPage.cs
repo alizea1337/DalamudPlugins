@@ -27,6 +27,8 @@ internal sealed class NavigationPage : Page
     private DateTime clearedAt;
     /// <summary>The last clearing, once done: false when some saved maps couldn't be deleted.</summary>
     private Task<bool>? clearTask;
+    /// <summary>When the last clear finished (its message shows for a few seconds from then, however long it took).</summary>
+    private DateTime clearDoneAt = DateTime.MinValue;
 
     public NavigationPage(CoreContext core) : base(core) { }
 
@@ -287,7 +289,8 @@ internal sealed class NavigationPage : Page
                     confirmUntil = now.AddSeconds(8);
                 ImGui.SameLine(0, 12 * s);
                 ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (34 * s - ImGui.GetTextLineHeight()) / 2);
-                var cleared = now - clearedAt < TimeSpan.FromSeconds(6);
+                if (clearTask is { IsCompleted: true } && clearDoneAt < clearedAt) clearDoneAt = now;
+                var cleared = clearDoneAt >= clearedAt && now - clearDoneAt < TimeSpan.FromSeconds(6);
                 var failed = clearTask is { IsCompletedSuccessfully: true, Result: false };
                 if (clearing) Ui.Text(L("Clearing…"), Palette.TextMuted);
                 else if (cleared && failed) Ui.Text(L("Some saved maps couldn't be deleted (in use?). Try again later."), Palette.Warn);

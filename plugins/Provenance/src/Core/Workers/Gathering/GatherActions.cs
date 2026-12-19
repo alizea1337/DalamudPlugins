@@ -35,7 +35,7 @@ internal static unsafe class GatherActions
 
     /// <summary>Bountiful Yield/Harvest II: its status counts as Bountiful; its quest raises Bountiful's bonus.</summary>
     public const uint BountifulIIStatus = 1286;
-    private const uint BountifulIIBtn = 273;
+    private const uint BountifulIIBtn = 273, BountifulIIMin = 272;
 
     // Out-of-node buffs: Triangulate / Prospect (shows nodes), Stealth, Truth of Forests / Mountains.
     public static (uint Action, uint Status) Prospect(uint job) => job == 17 ? (210u, 217u) : (227u, 225u);
@@ -52,49 +52,50 @@ internal static unsafe class GatherActions
     public static uint Id(GatherAction action, uint job) => Ids.TryGetValue(action, out var a) ? job == 17 ? a.Btn : a.Min : 0;
     public static uint Status(GatherAction action) => Ids.TryGetValue(action, out var a) ? a.Status : 0;
 
-    public static Lumina.Excel.Sheets.Action? Row(GatherAction action)
-        => Ids.TryGetValue(action, out var a) ? Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Action>().GetRowOrDefault(a.Btn) : null;
+    /// <summary>The job's own row (a miner's actions unlock with the miner's quests, not the botanist's).</summary>
+    public static Lumina.Excel.Sheets.Action? Row(GatherAction action, uint job)
+        => Id(action, job) is var id and not 0 ? Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Action>().GetRowOrDefault(id) : null;
 
-    public static int Level(GatherAction action) => Row(action)?.ClassJobLevel ?? 999;
-    public static int Cost(GatherAction action) => Row(action)?.PrimaryCostValue ?? 0;
+    public static int Level(GatherAction action, uint job) => Row(action, job)?.ClassJobLevel ?? 999;
+    public static int Cost(GatherAction action, uint job) => Row(action, job)?.PrimaryCostValue ?? 0;
 
-    /// <summary>The character has it: level high enough and its unlock quest done.</summary>
-    public static bool Learned(GatherAction action, int level)
+    /// <summary>The character has it on that job: level high enough and its unlock quest done.</summary>
+    public static bool Learned(GatherAction action, int level, uint job)
     {
-        if (Row(action) is not { } row || row.ClassJobLevel > level) return false;
+        if (Row(action, job) is not { } row || row.ClassJobLevel > level) return false;
         return row.UnlockLink.RowId == 0 || UIState.Instance()->IsUnlockLinkUnlockedOrQuestCompleted(row.UnlockLink.RowId);
     }
 
     /// <summary>Learned yield/boon actions with their GP cost, for the solver.</summary>
-    public static Dictionary<GatherAction, int> LearnedForSolver(int level)
+    public static Dictionary<GatherAction, int> LearnedForSolver(int level, uint job)
         => new[] { GatherAction.TwelvesBounty, GatherAction.SolidAge, GatherAction.Yield1, GatherAction.Yield2, GatherAction.Gift1,
                    GatherAction.Gift2, GatherAction.Tidings, GatherAction.Bountiful, GatherAction.GivingLand }
-            .Where(a => Learned(a, level)).ToDictionary(a => a, Cost);
+            .Where(a => Learned(a, level, job)).ToDictionary(a => a, a => Cost(a, job));
 
     /// <summary>Levels and GP costs of the collectable actions, for <see cref="CollectableRotation"/>.</summary>
-    public static CollectableActions ForCollectables() => new(
-        Level(GatherAction.Scour), Cost(GatherAction.Scour),
-        Level(GatherAction.Brazen), Cost(GatherAction.Brazen),
-        Level(GatherAction.Meticulous), Cost(GatherAction.Meticulous),
-        Level(GatherAction.Scrutiny), Cost(GatherAction.Scrutiny),
-        Level(GatherAction.SolidAge), Cost(GatherAction.SolidAge),
-        Level(GatherAction.Wise));
+    public static CollectableActions ForCollectables(uint job) => new(
+        Level(GatherAction.Scour, job), Cost(GatherAction.Scour, job),
+        Level(GatherAction.Brazen, job), Cost(GatherAction.Brazen, job),
+        Level(GatherAction.Meticulous, job), Cost(GatherAction.Meticulous, job),
+        Level(GatherAction.Scrutiny, job), Cost(GatherAction.Scrutiny, job),
+        Level(GatherAction.SolidAge, job), Cost(GatherAction.SolidAge, job),
+        Level(GatherAction.Wise, job));
 
     /// <summary>
     /// The actions the mission-score planner weighs, learned at <paramref name="level"/>, with their GP cost: Solid Reason
     /// / Ageless Words, the Gifts, and Wise to the World (no GP; <see cref="LearnedForSolver"/> leaves it out).
     /// </summary>
-    public static Dictionary<GatherAction, int> LearnedForScore(int level)
+    public static Dictionary<GatherAction, int> LearnedForScore(int level, uint job)
     {
-        var learned = new[] { GatherAction.SolidAge, GatherAction.Gift1, GatherAction.Gift2 }.Where(a => Learned(a, level)).ToDictionary(a => a, Cost);
-        if (Learned(GatherAction.Wise, level)) learned[GatherAction.Wise] = 0;
+        var learned = new[] { GatherAction.SolidAge, GatherAction.Gift1, GatherAction.Gift2 }.Where(a => Learned(a, level, job)).ToDictionary(a => a, a => Cost(a, job));
+        if (Learned(GatherAction.Wise, level, job)) learned[GatherAction.Wise] = 0;
         return learned;
     }
 
     /// <summary>Bountiful's extra yield: 1 until Bountiful II's quest, then 1–3 by Gathering against the item's base.</summary>
-    public static int BountifulBonus(int gathering, int baseGathering)
+    public static int BountifulBonus(int gathering, int baseGathering, uint job)
     {
-        var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Action>().GetRowOrDefault(BountifulIIBtn);
+        var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Action>().GetRowOrDefault(job == 17 ? BountifulIIBtn : BountifulIIMin);
         if (row is { UnlockLink.RowId: > 0 } r && !UIState.Instance()->IsUnlockLinkUnlockedOrQuestCompleted(r.UnlockLink.RowId)) return 1;
         if (baseGathering <= 0) return 1;
         if (gathering >= baseGathering * 11 / 10) return 3;
