@@ -50,7 +50,7 @@ internal static class Readiness
                 continue;
             }
             var stats = WithConsumables(job.Stats, Discipline.Hand, catalog, cfg);
-            var picked = WithConsumables(job.Stats, Discipline.Hand, catalog, cfg, inBagsOnly: false);
+            var picked = WithConsumables(job.Stats, Discipline.Hand, catalog, cfg, Counting.Picked);
             // Gear-only numbers leave out base stats, so they read low: warn, don't block.
             var sure = job.Source != StatSource.GearOnly;
             var unsure = sure ? "" : L(" (gear only; switch to it once and check your character again)");
@@ -120,7 +120,7 @@ internal static class Readiness
             if (needs.Perception <= 0 || profile?.Job(needs.ClassJobId) is not { Source: not StatSource.None } job) continue;
             // No worker eats gathering food (the player does): only an effect already on the character makes up for it. When
             // the picks in the bags would, it's a reminder, not a block: food running out mid-run doesn't stop the run.
-            var stats = WithConsumables(job.Stats, Discipline.Land, catalog, cfg, inBagsOnly: false, effectOnly: true);
+            var stats = WithConsumables(job.Stats, Discipline.Land, catalog, cfg, Counting.EffectOnly);
             if (stats[1] < needs.Perception)
             {
                 var eat = WithConsumables(job.Stats, Discipline.Land, catalog, cfg)[1] >= needs.Perception;
@@ -283,26 +283,36 @@ internal static class Readiness
     /// <summary>"12 min", "1 h 05 min", "under a minute".</summary>
     private static string Short(TimeSpan span) => Estimator.Describe(span).Replace(L("about "), "");
 
+    /// <summary>Which picked food and medicine count (logged out, or with no character to read, every pick counts).</summary>
+    private enum Counting
+    {
+        /// <summary>Every pick, in the bags or not.</summary>
+        Picked,
+        /// <summary>An effect already on the character, or a copy in the bags.</summary>
+        Usable,
+        /// <summary>Only an effect already on the character.</summary>
+        EffectOnly,
+    }
+
     /// <summary>
-    /// Gearset stats plus the food and medicine picked for that discipline. With <paramref name="inBagsOnly"/>, only what
+    /// Gearset stats plus the food and medicine picked for that discipline. With <see cref="Counting.Usable"/>, only what
     /// the crafter can use counts (the run buys none, and the game refuses a craft below its minimum): an effect already on
     /// the character, else a copy in the bags, normal quality when no HQ one is left (the crafter takes that instead).
-    /// With <paramref name="effectOnly"/>, only an effect already on the character counts (nothing eats it for the player).
+    /// With <see cref="Counting.EffectOnly"/>, only an effect already on the character counts (nothing eats it for the player).
     /// Logged out, every pick counts.
     /// </summary>
-    private static int[] WithConsumables(int[] stats, Discipline discipline, GameCatalog catalog, Configuration cfg, bool inBagsOnly = true,
-        bool effectOnly = false)
+    private static int[] WithConsumables(int[] stats, Discipline discipline, GameCatalog catalog, Configuration cfg, Counting counting = Counting.Usable)
     {
         var result = (int[])stats.Clone();
         var (food, medicine) = cfg.Consumables.For(discipline);
         // Without the character (a loading screen) its effects can't be read: every pick counts, as logged out.
-        var bagsKnown = (inBagsOnly || effectOnly) && Services.ClientState.IsLoggedIn && Services.Objects.LocalPlayer != null;
+        var characterKnown = counting != Counting.Picked && Services.ClientState.IsLoggedIn && Services.Objects.LocalPlayer != null;
         foreach (var choice in new[] { food, medicine })
         {
             if (catalog.Consumable(choice.ItemId) is not { } info) continue;
             var hq = choice.Hq;
-            bool Usable(bool quality) => GameState.BuffSecondsLeft(info, quality) > 0 || !effectOnly && Reservations.Free(cfg, choice.ItemId, quality) > 0;
-            if (bagsKnown && !Usable(hq))
+            bool Usable(bool quality) => GameState.BuffSecondsLeft(info, quality) > 0 || counting == Counting.Usable && Reservations.Free(cfg, choice.ItemId, quality) > 0;
+            if (characterKnown && !Usable(hq))
             {
                 if (!hq || !Usable(false)) continue;
                 hq = false;

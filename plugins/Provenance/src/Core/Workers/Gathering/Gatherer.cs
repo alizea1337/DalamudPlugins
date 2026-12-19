@@ -798,11 +798,11 @@ internal sealed unsafe class Gatherer
         {
             if (travel.TicketFailure is { } ticket) { Fail(ticket); return; }
             var why = L($"Couldn't get to the {Catalog.ItemName(current!.Value.ItemId)} node: {travel.Failure}");
-            if (ConfirmEmptySite) { FailedTimedSpot(liveDestination?.Spot ?? spot, why); return; }
+            var tried = liveDestination?.Spot ?? spot;
+            if (ConfirmEmptySite) { FailedTimedSpot(tried, why); return; }
             log(why, true);
             if (liveDestination is { } failed)
                 skipNodes[failed.Id] = DateTime.UtcNow + GiveUpFor;
-            var tried = liveDestination?.Spot ?? spot;
             MarkTravelledSpot(arrived: false);
             // Only a way that fails for the spot itself counts (not a busy teleport or a crowded server); quest areas keep their own bound.
             if (travel.SpotOutOfReach && area == null && spotSearch.TripFailed(current!.Value.ItemId, node!.BaseId, tried))
@@ -954,13 +954,9 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private void DropUnreachableGroup()
     {
-        var item = Catalog.ItemName(current!.Value.ItemId);
         var trips = GatheringSpotSearch.FailedTripsBeforeGivingUp;
-        DebugLog.Write("gather", $"{trips} trips in a row to group {node!.BaseId} for item {current.Value.ItemId} in zone {node.TerritoryId} failed; dropping the group for the run");
-        abandoned.Add(node.BaseId);
-        log(L($"Couldn't get to the {item} node {trips} times in a row. Not trying this node again in this run."), true);
-        mustLand = false;
-        Go(Step.Choose, 1);
+        DebugLog.Write("gather", $"{trips} trips in a row to group {node!.BaseId} for item {current!.Value.ItemId} in zone {node.TerritoryId} failed; dropping the group for the run");
+        GiveUpGroup(L($"Couldn't get to the {Catalog.ItemName(current.Value.ItemId)} node {trips} times in a row."), forRun: true);
     }
 
     /// <summary>
@@ -1144,11 +1140,12 @@ internal sealed unsafe class Gatherer
         GiveUpGroup(why);
     }
 
-    private void GiveUpGroup(string why, bool nextOpening = false)
+    /// <param name="forRun">Drop the group for the run now, whatever the give-ups so far.</param>
+    private void GiveUpGroup(string why, bool nextOpening = false, bool forRun = false)
     {
         var group = node!.BaseId;
         var times = giveUps[group] = giveUps.GetValueOrDefault(group) + 1;
-        if (times >= MaxGiveUps)
+        if (forRun || times >= MaxGiveUps)
         {
             // The same failure again and again: retrying every 10 minutes would never end.
             abandoned.Add(group);
