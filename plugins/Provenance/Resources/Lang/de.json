@@ -5883,15 +5883,12 @@
  "The game asks a question the run doesn't answer; answer it yourself, then resume.": "Das Spiel stellt eine Frage, die der Lauf nicht beantwortet; beantworte sie selbst und setze dann fort.",
  "{0}'s shop kept closing.": "Der Laden von {0} wurde immer wieder geschlossen.",
  "The summoning bell stayed busy.": "Die Rufglocke blieb beschäftigt.",
- "The game stayed busy at the node.": "Das Spiel blieb am Sammelpunkt beschäftigt.",
  "Couldn't take the mission \"{0}\": the game stayed busy.": "Die Mission „{0}“ ließ sich nicht annehmen: Das Spiel blieb beschäftigt.",
  "Pausing after these purchases": "Pausiere nach diesen Käufen",
  "Pausing after this turn-in": "Pausiere nach dieser Abgabe",
  "No loading screen came after {0} tries (the cast was interrupted or the window closed).": "Nach {0} Versuchen kam kein Ladebildschirm (das Wirken wurde unterbrochen oder das Fenster geschlossen).",
  "Couldn't change to {0}: still in combat.": "Der Wechsel zu {0} hat nicht geklappt: noch im Kampf.",
  "The Firmament's aethernet stayed busy.": "Das Äthernetz des Firmaments blieb beschäftigt.",
- "In your saddlebag: move it into your inventory so the run can read it": "In deiner Satteltasche: Lege es in dein Inventar, damit der Lauf es lesen kann",
- " {0} as picked on the Character page would make up for it, but your bags hold none.": " {0} wie auf der Charakterseite gewählt würde es ausgleichen, aber deine Taschen enthalten nichts davon.",
  "No order run is under way. Other activities pause from their own page.": "Es läuft kein Auftragslauf. Andere Aktivitäten pausierst du auf ihrer eigenen Seite.",
  "craft": "herstellen",
  "vendor": "Händler",
@@ -5905,5 +5902,8 @@
  "{0:N0} {1} per {2}": "{0:N0} {1} pro {2}",
  "Still missing": "Fehlt noch",
  "Couldn't get to the {0} node {1} times in a row. Not trying this node again in this run.": "Der Sammelplatz für {0} war {1}-mal hintereinander nicht erreichbar. Er wird in diesem Lauf nicht mehr versucht.",
- " The gathering food picked on the Character page would make up for it; eat it before you start.": " Das auf der Seite Charakter gewählte Essen fürs Sammeln würde das ausgleichen; iss es, bevor du startest."
+ "In your saddlebag: move it into your bags so the run can read it": "In deiner Satteltasche: Lege es in dein Inventar, damit der Lauf es lesen kann",
+ " {0} as picked on the Character page would make up for it, but your bags hold none.": " {0}, wie auf der Seite Charakter gewählt, würde das ausgleichen, aber du hast nichts davon im Inventar.",
+ "The game stayed busy at the node.": "Das Spiel blieb am Sammelplatz beschäftigt.",
+ " The food and medicine picked on the Character page would make up for it; take them before you start.": " Das auf der Seite Charakter gewählte Essen und die Medizin würden das ausgleichen; nimm sie, bevor du startest."
 }

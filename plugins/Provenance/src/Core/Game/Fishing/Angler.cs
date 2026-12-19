@@ -467,8 +467,7 @@ internal sealed unsafe class Angler : IDisposable
         FollowIntuition(now);
 
         // Should the collectable prompt come up (the order run keeps Collect off unless it wants the fish as a collectable; a
-        // collectable mission turns it on), keep
-        // the fish: only when the yes/no up is the game's own collectable question.
+        // collectable mission turns it on), keep the fish: only when the yes/no up is the game's own collectable question.
         if (read.State == FishingState.ConfirmingCollectable)
         {
             if (now < lockUntil) return;

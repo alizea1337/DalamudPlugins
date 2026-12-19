@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -94,29 +93,28 @@ internal sealed class GatheringSpotSearch
 
     /// <summary>
     /// A trip to one of the item's spots failed. True once <see cref="FailedTripsBeforeGivingUp"/> trips in a row failed over
-    /// two or more of the group's points (or its only point): the way to the group fails, not the way to one point. Quest-marker
-    /// searches (point zero) have their own bound and don't count.
+    /// two or more of the group's points: the way to the group fails, not the way to one point (an item with one point keeps the
+    /// rounds and give-ups). Quest-marker searches (point zero) have their own bound and don't count.
     /// </summary>
-    public bool TripFailed(uint item, uint group, GatheringSpot spot, IReadOnlyCollection<GatheringSpot> spots)
+    public bool TripFailed(uint item, uint group, GatheringSpot spot)
     {
         if (spot.Point == 0) return false;
         var key = (item, group);
         if (!failedTrips.TryGetValue(key, out var run)) run = (0, new HashSet<uint>());
         run.Points.Add(spot.Point);
         failedTrips[key] = run = (run.Trips + 1, run.Points);
-        var points = spots.Where(s => s.Point != 0).Select(s => s.Point).Distinct().Count();
-        if (run.Trips < FailedTripsBeforeGivingUp || run.Points.Count < Math.Min(2, Math.Max(1, points))) return false;
+        if (run.Trips < FailedTripsBeforeGivingUp || run.Points.Count < 2) return false;
         failedTrips.Remove(key);
         return true;
     }
 
-    /// <summary>A trip for the item got there (whether or not the node was up): its failed trips weren't in a row.</summary>
-    public void TripArrived(uint item, uint group) => failedTrips.Remove((item, group));
+    /// <summary>A trip got there (whether or not a node was up), for any item: the failed trips weren't in a row.</summary>
+    public void TripArrived() => failedTrips.Clear();
 
     /// <summary>The item's node was found (and opened): its empty rounds and failed trips weren't in a row.</summary>
     public void NodeFound(uint item, uint group)
     {
         emptyRounds.Remove((item, group));
-        failedTrips.Remove((item, group));
+        failedTrips.Clear();
     }
 }

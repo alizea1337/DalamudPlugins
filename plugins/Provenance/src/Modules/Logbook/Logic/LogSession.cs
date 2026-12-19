@@ -93,6 +93,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     {
         get
         {
+            if (phase is Phase.Paused or Phase.Ended) return []; // a resume plans afresh
             var leftOut = batcher?.LeftOut;
             return Batch.Where(e => e != Current && !recordedInBatch.Contains(e) && !failed.ContainsKey(e) && leftOut?.ContainsKey(e.Id) != true)
                 .Concat(retryAlone.Where(e => e != Current)).ToList();

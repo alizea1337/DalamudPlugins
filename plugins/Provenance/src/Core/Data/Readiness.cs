@@ -118,15 +118,16 @@ internal static class Readiness
                 continue;
             }
             if (needs.Perception <= 0 || profile?.Job(needs.ClassJobId) is not { Source: not StatSource.None } job) continue;
-            // No worker eats gathering food (the player does): only an effect already on the character counts.
+            // No worker eats gathering food (the player does): only an effect already on the character makes up for it. When
+            // the picks in the bags would, it's a reminder, not a block: food running out mid-run doesn't stop the run.
             var stats = WithConsumables(job.Stats, Discipline.Land, catalog, cfg, inBagsOnly: false, effectOnly: true);
             if (stats[1] < needs.Perception)
             {
-                var eat = WithConsumables(job.Stats, Discipline.Land, catalog, cfg, inBagsOnly: false)[1] >= needs.Perception
-                    ? L(" The gathering food picked on the Character page would make up for it; eat it before you start.") : "";
+                var eat = WithConsumables(job.Stats, Discipline.Land, catalog, cfg)[1] >= needs.Perception;
+                var hint = eat ? L(" The food and medicine picked on the Character page would make up for it; take them before you start.") : "";
                 issues.Add(job.Source == StatSource.GearOnly
-                    ? new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {needs.Perception:N0} Perception; your {abbr} gear alone has {stats[1]:N0} (switch to it once and check your character again).") + eat, false)
-                    : new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {needs.Perception:N0} Perception; your {abbr} gearset has {stats[1]:N0}. The item can't be gathered without it.") + eat, true));
+                    ? new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {needs.Perception:N0} Perception; your {abbr} gear alone has {stats[1]:N0} (switch to it once and check your character again).") + hint, false)
+                    : new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {needs.Perception:N0} Perception; your {abbr} gearset has {stats[1]:N0}. The item can't be gathered without it.") + hint, !eat));
             }
         }
 

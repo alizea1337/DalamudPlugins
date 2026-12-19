@@ -804,7 +804,8 @@ internal sealed unsafe class Gatherer
                 skipNodes[failed.Id] = DateTime.UtcNow + GiveUpFor;
             var tried = liveDestination?.Spot ?? spot;
             MarkTravelledSpot(arrived: false);
-            if (spotSearch.TripFailed(current!.Value.ItemId, node!.BaseId, tried, BasePositions(current.Value.ItemId, node)))
+            // Only a way that fails for the spot itself counts (not a busy teleport or a crowded server); quest areas keep their own bound.
+            if (travel.SpotOutOfReach && area == null && spotSearch.TripFailed(current!.Value.ItemId, node!.BaseId, tried))
             {
                 DropUnreachableGroup();
                 return;
@@ -817,6 +818,7 @@ internal sealed unsafe class Gatherer
             CheckFromAir(me);
             return;
         }
+        spotSearch.TripArrived();
         var schedule = GameState.ScheduleNow;
         if (visit?.OpensAt is { } opens && opens > schedule)
         {
@@ -943,7 +945,7 @@ internal sealed unsafe class Gatherer
     {
         if (liveDestination is { } observed) MarkVisitedAt(observed.Spot.At, arrived);
         else spotSearch.Mark(spot, arrived);
-        if (arrived && current is { } target && node != null) spotSearch.TripArrived(target.ItemId, node.BaseId);
+        if (arrived) spotSearch.TripArrived();
     }
 
     /// <summary>

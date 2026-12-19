@@ -49,6 +49,9 @@ internal sealed unsafe class RetainerRun
     private Step step = Step.Idle;
     private DateTime waitUntil;
     private DateTime deadline;
+    /// <summary>When the bell's windows found the game busy (scene tasks pending), for <see cref="BusyFor"/>.</summary>
+    private DateTime busySince;
+    private static readonly TimeSpan BusyFor = TimeSpan.FromSeconds(30);
     private int tries;
     private bool pauseRequested;
     private bool travelledByTeleport;
@@ -84,6 +87,7 @@ internal sealed unsafe class RetainerRun
         pauseRequested = false;
         ResetBellSearch();
         waitUntil = default;
+        busySince = default;
         step = work.Count == 0 ? Step.Done : Step.FindBell;
     }
 
@@ -120,14 +124,16 @@ internal sealed unsafe class RetainerRun
     public void Tick()
     {
         if (Finished || IsPaused || DateTime.UtcNow < waitUntil) return;
-        // The bell's windows take callbacks: never while the game has scene tasks pending, and only until the step's deadline.
-        // Past it, the bell's talk falls through to its own way out (another bell, or the reason); the windows stop the run.
+        // The bell's windows take callbacks: never while the game has scene tasks pending. Their wait has its own bound, like
+        // the other busy waits; past the talk's deadline the talk goes to its own way out (another bell, or the reason).
         if (Scene.Busy && (step is Step.PickRetainer or Step.RetainerMenu or Step.Dismiss || step == Step.Talk && DateTime.UtcNow <= deadline))
         {
-            if (DateTime.UtcNow > deadline) Fail(L("The summoning bell stayed busy."));
+            if (busySince == default) busySince = DateTime.UtcNow;
+            if (DateTime.UtcNow - busySince > BusyFor) Fail(L("The summoning bell stayed busy."));
             else Wait(0.3);
             return;
         }
+        busySince = default;
         switch (step)
         {
             case Step.FindBell: FindBell(); return;
@@ -283,7 +289,8 @@ internal sealed unsafe class RetainerRun
     private void Talk()
     {
         if (Interact.Ready("RetainerList") != null) { Go(Step.PickRetainer, 10); return; }
-        if (Interact.SkipTalk()) { Wait(0.3); return; }
+        // Past the deadline the busy wait above lets the talk through: no click while the game is busy, only the way out.
+        if (!Scene.Busy && Interact.SkipTalk()) { Wait(0.3); return; }
         if (DateTime.UtcNow > deadline)
         {
             if (chosenHome.HasValue) StartCity();
@@ -459,6 +466,7 @@ internal sealed unsafe class RetainerRun
         step = next;
         deadline = DateTime.UtcNow.AddSeconds(seconds);
         tries = 0;
+        busySince = default;
     }
 
     private void Fail(string message)

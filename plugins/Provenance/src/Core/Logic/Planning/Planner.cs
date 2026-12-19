@@ -162,7 +162,7 @@ public static class Planner
                 ItemId = book, Supply = Supply.Learn, Needed = 1, FromStock = have, NeededFor = still, Purchase = purchase,
                 IsTarget = booksToLearn.Contains(book),
                 ManualReason = have > 0 ? null
-                    : stashed ? L("In your saddlebag: move it into your inventory so the run can read it")
+                    : stashed ? L("In your saddlebag: move it into your bags so the run can read it")
                     : purchase?.Text ?? L("Not learned yet and not in your bags"),
             };
         }

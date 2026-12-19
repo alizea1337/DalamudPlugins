@@ -542,7 +542,6 @@ internal sealed class PlanService : IDisposable
             : Planner.Build(order, catalog, owned, options);
     }
 
-    /// <summary>The character's recipe, source and bait choices, also used to plan a separate expedition.</summary>
     /// <summary>
     /// This plan's own stock counts the saddlebag, but the run can't read a book from it: such a book is held, not on
     /// hand. Only where the plan's counts are <see cref="owned"/> (callers with a stock of their own count it themselves);
@@ -556,6 +555,7 @@ internal sealed class PlanService : IDisposable
         return options with { BookOnHand = id => Math.Max(0, counts.GetValueOrDefault(id) - (saddlebag ??= Stock.InSaddlebag()).GetValueOrDefault(id)) };
     }
 
+    /// <summary>The character's recipe, source and bait choices, also used to plan a separate expedition.</summary>
     public PlannerOptions OptionsFor(GameCatalog catalog)
     {
         var c = config();

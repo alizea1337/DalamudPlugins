@@ -163,9 +163,9 @@ public sealed class GatheringSpotTests
     {
         var search = new GatheringSpotSearch();
 
-        Assert.False(search.TripFailed(1, 7, TwoPoints[0], TwoPoints));
-        Assert.False(search.TripFailed(1, 7, TwoPoints[1], TwoPoints));
-        Assert.True(search.TripFailed(1, 7, TwoPoints[3], TwoPoints));
+        Assert.False(search.TripFailed(1, 7, TwoPoints[0]));
+        Assert.False(search.TripFailed(1, 7, TwoPoints[1]));
+        Assert.True(search.TripFailed(1, 7, TwoPoints[3]));
     }
 
     [Fact]
@@ -174,41 +174,40 @@ public sealed class GatheringSpotTests
         // Nearest first visits a point's three positions in a row: the way to that one point may be what fails.
         var search = new GatheringSpotSearch();
 
-        foreach (var spot in TwoPoints[..3]) Assert.False(search.TripFailed(1, 7, spot, TwoPoints));
-        Assert.True(search.TripFailed(1, 7, TwoPoints[3], TwoPoints));
+        foreach (var spot in TwoPoints[..3]) Assert.False(search.TripFailed(1, 7, spot));
+        Assert.True(search.TripFailed(1, 7, TwoPoints[3]));
     }
 
     [Fact]
     public void An_arrival_breaks_the_run_of_failed_trips()
     {
         var search = new GatheringSpotSearch();
-        search.TripFailed(1, 7, TwoPoints[0], TwoPoints);
-        search.TripFailed(1, 7, TwoPoints[3], TwoPoints);
+        search.TripFailed(1, 7, TwoPoints[0]);
+        search.TripFailed(1, 7, TwoPoints[3]);
 
-        search.TripArrived(1, 7);
+        search.TripArrived();
 
-        Assert.False(search.TripFailed(1, 7, TwoPoints[0], TwoPoints));
-        Assert.False(search.TripFailed(1, 7, TwoPoints[3], TwoPoints));
-        Assert.True(search.TripFailed(1, 7, TwoPoints[1], TwoPoints));
+        Assert.False(search.TripFailed(1, 7, TwoPoints[0]));
+        Assert.False(search.TripFailed(1, 7, TwoPoints[3]));
+        Assert.True(search.TripFailed(1, 7, TwoPoints[1]));
     }
 
     [Fact]
-    public void A_group_with_one_point_gives_up_after_three_failed_trips_to_it()
+    public void An_item_with_one_point_keeps_its_rounds_and_give_ups_however_many_trips_fail()
     {
+        // Its point alone may be out of reach while the group's other points, giving other items, are not.
         var search = new GatheringSpotSearch();
 
-        Assert.False(search.TripFailed(1, 7, TwoPoints[0], TwoPoints[..3]));
-        Assert.False(search.TripFailed(1, 7, TwoPoints[1], TwoPoints[..3]));
-        Assert.True(search.TripFailed(1, 7, TwoPoints[2], TwoPoints[..3]));
+        for (var i = 0; i < 6; i++) Assert.False(search.TripFailed(1, 7, TwoPoints[i % 3]));
     }
 
     [Fact]
     public void Failed_trips_count_per_item_and_group()
     {
         var search = new GatheringSpotSearch();
-        search.TripFailed(1, 7, TwoPoints[0], TwoPoints);
-        search.TripFailed(1, 7, TwoPoints[3], TwoPoints);
+        search.TripFailed(1, 7, TwoPoints[0]);
+        search.TripFailed(1, 7, TwoPoints[3]);
 
-        Assert.False(search.TripFailed(2, 7, TwoPoints[1], TwoPoints));
+        Assert.False(search.TripFailed(2, 7, TwoPoints[1]));
     }
 }
