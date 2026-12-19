@@ -9,43 +9,56 @@ internal enum CraftStep
     Synthesize, Acting, WaitResult, AfterCraft, Paused, WaitingForReadyRecipe, Finished, Failed
 }
 
+/// <summary>The batch can inspect this frame without changing the worker's step, repair or pause request.</summary>
+internal readonly record struct CraftBatchStatus(CraftStep Step, bool ResultNeedsReview, bool CloseFailed,
+    bool ClosingQueue, DateTime? CloseStarted, bool WaitingForSynthesis)
+{
+    public string CloseTimeoutMessage => Step switch
+    {
+        _ when Step == CraftStep.AfterCraft || WaitingForSynthesis
+            => L("A synthesis is still open. Finish it before starting again."),
+        CraftStep.Repair => L("The repair took too long. Check your gear before resuming."),
+        CraftStep.Materia => L("Materia extraction took too long. Check your gear before resuming."),
+        CraftStep.LeaveStance => L("Couldn't close the crafting log."),
+        _ => L("The game stayed busy while preparing this recipe.")
+    };
+}
+
 /// <summary>Tracks the crafter's handover across a confirmed result, its archive and the closing notebook.</summary>
 internal sealed class CraftProgress
 {
     public CraftStep Step { get; private set; }
+    public bool Finished => Step is CraftStep.Finished or CraftStep.Failed;
+    public bool FinalRepairPending(int done, int? total)
+        => !Finished && CraftRepair.Handoff(done, total, PauseRequested) == CraftHandoff.FinishRecipe;
     public CraftStep AfterLeave { get; set; }
     public bool PauseRequested { get; private set; }
     public bool LeaveStanceOnPause { get; private set; }
     public string? Failure { get; private set; }
     public bool ResultNeedsReview { get; private set; }
     public bool LogClosePending { get; private set; }
-    public bool ClosingQueue => Step == CraftStep.LeaveStance && AfterLeave == CraftStep.Finished;
+    private bool ClosingQueue => Step == CraftStep.LeaveStance && AfterLeave == CraftStep.Finished;
     private CraftRepair? repair;
     public CraftRepair Repair => repair ??= new();
 
-    public string CloseTimeoutMessage => Step switch
-    {
-        _ when Step == CraftStep.AfterCraft || repair?.WaitingForSynthesis == true
-            => L("A synthesis is still open. Finish it before starting again."),
-        CraftStep.Repair => L("The repair took too long. Check your gear before resuming."),
-        CraftStep.Materia => L("Materia extraction took too long. Check your gear before resuming."),
-        _ => L("Couldn't close the crafting log.")
-    };
+    public CraftBatchStatus BatchStatus => new(Step, ResultNeedsReview, Step == CraftStep.Failed && LogClosePending,
+        ClosingQueue, CloseStarted, repair?.WaitingForSynthesis == true);
 
-    public DateTime? CloseStarted { get; private set; }
+    private DateTime? CloseStarted { get; set; }
     private DateTime? heldSince;
     private TimeSpan held;
 
     // The production guard skips the crafter's tick while the scene is busy. Keep the time already spent closing.
-    public void ObserveScene(DateTime now, bool busy)
+    public CraftBatchStatus ObserveScene(DateTime now, bool busy)
     {
-        if (CloseStarted == null) return;
+        if (CloseStarted == null) return BatchStatus;
         if (busy) heldSince ??= now;
         else if (heldSince is { } start)
         {
             held += now - start;
             heldSince = null;
         }
+        return BatchStatus;
     }
 
     public string? CloseFailure(DateTime now)
@@ -93,19 +106,24 @@ internal sealed class CraftProgress
         else Go(CraftStep.Paused);
     }
 
-    public void Fail(string message, bool finalRepairPending, bool reviewResult = false)
+    public void Fail(string message, int done = 0, int? total = null, bool reviewResult = false)
     {
         Failure = message;
         ResultNeedsReview = reviewResult;
-        Go(CraftStep.Failed, finalRepairPending);
+        Go(CraftStep.Failed, done, total);
     }
 
-    // The worker samples the outgoing recipe before changing step or clearing it on failure.
-    public void Go(CraftStep next, bool finalRepairPending = false)
+    // Sample the outgoing recipe here. Once the step is Failed, a final repair is no longer pending.
+    public void Go(CraftStep next, int done = 0, int? total = null)
     {
+        var finalRepairPending = FinalRepairPending(done, total);
         LogClosePending = (Step, next) switch
         {
-            (_, CraftStep.Failed) => Step == CraftStep.LeaveStance || finalRepairPending,
+            // A timed node can request a yield directly, even halfway through a job change.
+            // Only ordinary setup can recover when a synthesis blocked the close before it began.
+            (CraftStep.LeaveStance, CraftStep.Failed) => finalRepairPending || ClosingQueue
+                || LeaveStanceOnPause || repair?.WaitingForSynthesis != true,
+            (_, CraftStep.Failed) => finalRepairPending,
             (_, CraftStep.LeaveStance) => true,
             // Skips and a check of the outgoing gear can span several ticks after an archive.
             (CraftStep.NextRecipe, CraftStep.NextRecipe or CraftStep.Materia) => LogClosePending,

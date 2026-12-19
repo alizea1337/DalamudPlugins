@@ -22,8 +22,10 @@ internal sealed class RecipeProductionGuard
     public bool LeavingNode { get; private set; }
     private bool resumeAfterHunt;
 
-    public bool CraftNeedsReview(CraftProgress craft, bool batch = false)
-        => craft.ResultNeedsReview || craft.Failure != null && (CraftHandoffRequested || batch && craft.LogClosePending);
+    public bool CraftNeedsReview(CraftBatchStatus craft, bool batch = false)
+        => craft.ResultNeedsReview
+            || CraftHandoffRequested && craft.Step == CraftStep.Failed
+            || batch && craft.CloseFailed;
 
     // The final result still belongs to this recipe until it is archived. Earlier recipes do not block retries.
     public static bool ReviewTimeout(bool synthesis, bool fishing, bool craftingBatch, bool finalRepair)
@@ -52,17 +54,13 @@ internal sealed class RecipeProductionGuard
 
     /// <param name="defending">The hunter is fighting off something that attacked the party (only read once a stop is asked for).</param>
     public ProductionAction Next(DateTime now, bool sceneBusy, bool synthesis, bool fishing, bool postDrop = false, bool defending = false,
-        bool finalRepair = false, bool craftReleased = false, CraftProgress? logbookCraft = null)
+        bool finalRepair = false, bool craftReleased = false, CraftBatchStatus logbookCraft = default)
     {
         // A busy frame between a failed close and the run's next stage check must not replace the failure.
-        if (sceneBusy && logbookCraft is { Failure: not null, LogClosePending: true }) return ProductionAction.Stop;
-        if (logbookCraft?.CloseStarted is { } started)
-        {
-            // A natural queue end has no stop request. Repeated short scenes must still leave a way out.
-            if (now - started >= StopLimit)
-                return CraftHandoffRequested || logbookCraft.ClosingQueue ? ProductionAction.CloseTimedOut : ProductionAction.SceneTimedOut;
-            logbookCraft.ObserveScene(now, sceneBusy);
-        }
+        if (sceneBusy && logbookCraft.CloseFailed) return ProductionAction.Stop;
+        // A natural queue end has no stop request. Repeated short scenes must still leave a way out.
+        if (logbookCraft.CloseStarted is { } started && now - started >= StopLimit)
+            return CraftHandoffRequested || logbookCraft.ClosingQueue ? ProductionAction.CloseTimedOut : ProductionAction.SceneTimedOut;
         // Leaving an attacker mid-fight would let a trip, a job change or a sale start in combat, so before the last drop a stop
         // waits for that fight, within the same two-minute stop deadline (the hunter's own limit on one fight is two minutes too).
         var fight = Stopping && defending && !postDrop && !synthesis && !fishing;
@@ -82,7 +80,7 @@ internal sealed class RecipeProductionGuard
             sceneSince ??= now;
             if (now - sceneSince < TimeSpan.FromSeconds(30)) return ProductionAction.Wait;
             // A job change or upkeep can also close the notebook. Only the last close hands the batch back.
-            if (logbookCraft is { ClosingQueue: true }) return ProductionAction.CloseTimedOut;
+            if (logbookCraft.ClosingQueue) return ProductionAction.CloseTimedOut;
             return postDrop ? ProductionAction.HuntTimedOut : fight ? ProductionAction.FightTimedOut : ProductionAction.SceneTimedOut;
         }
         sceneSince = null;

@@ -67,7 +67,9 @@ internal sealed unsafe class Crafter
     private readonly HashSet<string> warnedOnce = new();
     private CraftConsumable? serving;
 
-    public CraftProgress Progress { get; private set; } = new();
+    private CraftProgress Progress { get; set; } = new();
+    public CraftBatchStatus BatchStatus => Progress.BatchStatus;
+    public CraftBatchStatus ObserveBatchScene(DateTime now, bool busy) => Progress.ObserveScene(now, busy);
     private Step step => Progress.Step;
     private DateTime waitUntil;
     private DateTime deadline;
@@ -264,7 +266,7 @@ internal sealed unsafe class Crafter
     private int? miracleSubmittedAt;
     public List<(CraftJob Job, int Done, string? Skipped)> History { get; } = new();
 
-    public bool Finished => step is Step.Finished or Step.Failed;
+    public bool Finished => Progress.Finished;
     public bool IsPaused => step == Step.Paused;
     /// <summary>None of the remaining recipes can be started in this gathering window.</summary>
     public bool WaitingForReadyRecipe => step == Step.WaitingForReadyRecipe;
@@ -303,7 +305,7 @@ internal sealed unsafe class Crafter
 
     private CraftHandoff Handoff => CraftRepair.Handoff(doneThisJob, Current?.Crafts, pauseRequested);
     /// <summary>A final result is counted but its repair and handover still need ticks.</summary>
-    public bool FinalRepairPending => !Finished && Handoff == CraftHandoff.FinishRecipe;
+    public bool FinalRepairPending => Progress.FinalRepairPending(doneThisJob, Current?.Crafts);
     public bool FinishingCraft => MidCraft || FinalRepairPending;
 
     public void Begin(IEnumerable<CraftJob> jobs, bool betweenWindows = false, IReadOnlyDictionary<uint, int>? keepHq = null)
@@ -2464,12 +2466,12 @@ internal sealed unsafe class Crafter
     private void Fail(string message, bool reviewResult = false)
     {
         // A final repair or handover can fail after the last result was confirmed.
-        var finalRepair = FinalRepairPending;
+        var counts = (Done: doneThisJob, Total: Current?.Crafts);
         ArchiveFinishedRecipe(failing: true);
         EndLanding();
         extraction.Cancel();
         EndResultWatch();
-        Progress.Fail(message, finalRepair, reviewResult);
+        Progress.Fail(message, counts.Done, counts.Total, reviewResult);
         Status = message;
         CurrentAction = "";
         solving = null;
@@ -2478,7 +2480,7 @@ internal sealed unsafe class Crafter
 
     private void Go(Step next, bool keepWait = false)
     {
-        Progress.Go(next, FinalRepairPending);
+        Progress.Go(next, doneThisJob, Current?.Crafts);
         EnterStep(keepWait);
     }
 

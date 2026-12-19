@@ -15,12 +15,27 @@ public sealed class CraftRepairTests
     {
         var craft = new CraftProgress();
         craft.Go(repaired ? CraftStep.Repair : CraftStep.AfterCraft);
-        craft.Go(CraftStep.NextRecipe, finalRepairPending: true);
+        craft.Go(CraftStep.NextRecipe, done: 1, total: 1);
         Assert.Equal(CraftStep.NextRecipe, craft.Step);
         Assert.True(craft.LogClosePending);
         craft.StartRecipe();
         Assert.False(craft.LogClosePending);
-        craft.Fail("Missing HQ material", finalRepairPending: false);
+        craft.Fail("Missing HQ material");
+        Assert.False(craft.LogClosePending);
+    }
+
+    [Fact]
+    public void The_outgoing_recipe_count_decides_whether_cleanup_is_pending_before_the_step_changes()
+    {
+        var craft = new CraftProgress();
+        craft.Go(CraftStep.AfterCraft);
+        craft.Go(CraftStep.NextRecipe, done: 1, total: 2);
+        Assert.False(craft.LogClosePending);
+        craft.Go(CraftStep.Repair);
+        craft.Go(CraftStep.NextRecipe, done: 2, total: 2);
+        Assert.True(craft.LogClosePending);
+        craft.Go(CraftStep.Finished);
+        craft.Go(CraftStep.NextRecipe, done: 2, total: 2);
         Assert.False(craft.LogClosePending);
     }
 
@@ -32,7 +47,7 @@ public sealed class CraftRepairTests
         craft.RequestYield();
         Assert.Equal(RepairStep.NextRecipe, CraftRepair.AfterCraft(RepairStep.NextRecipe,
             craft.PauseRequested, craft.LeaveStanceOnPause, () => false));
-        craft.Go(CraftStep.NextRecipe, finalRepairPending: true);
+        craft.Go(CraftStep.NextRecipe, done: 1, total: 1);
         var archived = false;
         Assert.True(craft.ArchiveAndPauseIfRequested(
             () => { Assert.Equal(CraftStep.NextRecipe, craft.Step); archived = true; },
@@ -48,7 +63,7 @@ public sealed class CraftRepairTests
     public void Archiving_without_a_yield_can_continue_without_inspecting_the_notebook()
     {
         var craft = new CraftProgress();
-        craft.Go(CraftStep.NextRecipe, finalRepairPending: true);
+        craft.Go(CraftStep.NextRecipe, done: 1, total: 1);
         var archives = 0;
         Assert.False(craft.ArchiveAndPauseIfRequested(() => archives++,
             () => throw new InvalidOperationException("No pause was requested.")));
@@ -61,7 +76,7 @@ public sealed class CraftRepairTests
     {
         var craft = new CraftProgress();
         craft.Go(CraftStep.Repair);
-        craft.Fail("Final repair failed", finalRepairPending: true);
+        craft.Fail("Final repair failed", done: 1, total: 1);
         Assert.Equal(CraftStep.Failed, craft.Step);
         Assert.True(craft.LogClosePending);
     }
@@ -74,7 +89,7 @@ public sealed class CraftRepairTests
         craft.Go(CraftStep.NextRecipe);
         Assert.False(craft.LogClosePending);
         craft.Go(CraftStep.AfterCraft);
-        craft.Go(CraftStep.NextRecipe, finalRepairPending: true);
+        craft.Go(CraftStep.NextRecipe, done: 1, total: 1);
         craft.Go(CraftStep.NextRecipe);
         craft.Go(CraftStep.NextRecipe);
         Assert.True(craft.LogClosePending);
@@ -85,7 +100,7 @@ public sealed class CraftRepairTests
     {
         var craft = new CraftProgress();
         craft.Go(CraftStep.AfterCraft);
-        craft.Go(CraftStep.NextRecipe, finalRepairPending: true);
+        craft.Go(CraftStep.NextRecipe, done: 1, total: 1);
         craft.Go(CraftStep.Materia);
         Assert.True(craft.LogClosePending);
         craft.AfterLeave = CraftStep.Materia;

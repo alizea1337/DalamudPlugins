@@ -288,10 +288,12 @@ internal sealed partial class RunEngine
             var defending = guard.Stopping && run.Active && run.Stage == RunStage.Hunt && run.Hunt.Defending;
             var craftingBatch = batch && run.Active && run.Crafting;
             var finalRepair = run.Active && run.Crafting && run.Crafter.FinalRepairPending;
-            var decision = guard.Next(DateTime.UtcNow, scene, synthesis, fishing, postDrop, defending,
+            var now = DateTime.UtcNow;
+            var craft = craftingBatch || guard.CraftHandoffRequested ? run.Crafter.ObserveBatchScene(now, scene) : default;
+            var decision = guard.Next(now, scene, synthesis, fishing, postDrop, defending,
                 finalRepair: finalRepair,
                 craftReleased: run.Crafter.IsPaused || run.Crafter.Finished,
-                logbookCraft: craftingBatch || guard.CraftHandoffRequested ? run.Crafter.Progress : null);
+                logbookCraft: craft);
             if (decision == ProductionAction.FinishHunt)
             {
                 run.Hunt.RequestPause();
@@ -321,8 +323,8 @@ internal sealed partial class RunEngine
                     HoldHuntFailure();
                     return;
                 case ProductionAction.CloseTimedOut:
-                    DebugLog.Write("crafter", $"recipe production stopped ({decision}, step {run.Crafter.Progress.Step})");
-                    Failure = run.Crafter.Progress.CloseTimeoutMessage;
+                    DebugLog.Write("crafter", $"recipe production stopped ({decision}, step {craft.Step})");
+                    Failure = craft.CloseTimeoutMessage;
                     NeedsReview = true;
                     Cancel();
                     return;
@@ -341,7 +343,7 @@ internal sealed partial class RunEngine
                         Failure = CheckFishingGear;
                         NeedsReview = true;
                     }
-                    else if (!pendingStart && guard.CraftNeedsReview(run.Crafter.Progress, batch))
+                    else if (!pendingStart && guard.CraftNeedsReview(run.Crafter.BatchStatus, batch))
                     {
                         Failure = run.Crafter.Failure;
                         NeedsReview = true;
@@ -415,7 +417,7 @@ internal sealed partial class RunEngine
             if (run.Active || run.ReelingIn) return;
             Finished = true;
             NeedsReview = run.Phase == RunPhase.Stopped && run.Stage == RunStage.Hunt && run.Hunt.UnsafeToContinue
-                || guard.CraftNeedsReview(run.Crafter.Progress, batch)
+                || guard.CraftNeedsReview(run.Crafter.BatchStatus, batch)
                 || run.windDownNeedsReview || run.errandReview != null;
             if (run.errandReview != null) Failure = run.errandReview;
             else if (run.windDownNeedsReview) Failure = CheckFishingGear;

@@ -89,9 +89,9 @@ public class LogbookBatchSessionTests
         }
         public void FailCraft(string reason)
         {
-            Craft.Fail(reason, finalRepairPending: false);
+            Craft.Fail(reason);
             Failure = Craft.Failure;
-            NeedsReview = guard.CraftNeedsReview(Craft, batch: true);
+            NeedsReview = guard.CraftNeedsReview(Craft.BatchStatus, batch: true);
             Finished = true;
         }
         public void Cancel() => Cancelled = true;
@@ -228,7 +228,7 @@ public class LogbookBatchSessionTests
         Assert.Equal(0, worker.Handoffs);
 
         worker.Craft.Go(CraftStep.AfterCraft);
-        worker.Craft.Go(CraftStep.NextRecipe, finalRepairPending: true);
+        worker.Craft.Go(CraftStep.NextRecipe, done: 1, total: 1);
         if (extracting) worker.Craft.Go(CraftStep.Materia);
         Assert.True(worker.Craft.LogClosePending);
         worker.FailCraft(reason);
@@ -237,6 +237,41 @@ public class LogbookBatchSessionTests
         Assert.False(run.Paused);
         Assert.Equal(entries[..9], run.TakeRecorded());
         Assert.Equal([entries[10].Id], worker.Batches[1].Ids);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_blocked_return_to_gathering_keeps_the_rest_of_the_batch_on_hold(bool alreadyClosing)
+    {
+        var worker = new Worker();
+        var entries = Tools(11);
+        var run = Make(worker, entries);
+        Frames(run, Now);
+        foreach (var entry in entries[..9]) worker.Credit[entry.Id] = true;
+        Frames(run, Now.AddSeconds(1));
+        Assert.Equal(0, worker.Handoffs);
+
+        var craft = worker.Craft;
+        if (alreadyClosing)
+        {
+            craft.AfterLeave = CraftStep.SwitchJob;
+            craft.Go(CraftStep.LeaveStance);
+        }
+        else craft.Go(CraftStep.SwitchJob);
+        // A timed node can call the worker back directly, without a Logbook stop request.
+        craft.RequestYield();
+        if (!alreadyClosing) craft.Pause(logOpen: true);
+        Assert.Equal(CraftStep.LeaveStance, craft.Step);
+        Assert.Equal(RepairReadiness.Wait, craft.Repair.Check(Now.UtcDateTime, false, true, false, false));
+        Assert.Equal(RepairReadiness.TimedOut, craft.Repair.Check(Now.AddMinutes(5).UtcDateTime, false, true, false, false));
+        worker.FailCraft(craft.BatchStatus.CloseTimeoutMessage);
+        Frames(run, Now.AddMinutes(5));
+
+        Assert.True(run.Paused);
+        Assert.Equal(worker.Failure, run.Status);
+        Assert.Equal(entries[..9], run.TakeRecorded());
+        Assert.Single(worker.Batches);
     }
 
     [Fact]
@@ -250,7 +285,7 @@ public class LogbookBatchSessionTests
         worker.Credit[File.Id] = true;
         Frames(run, Now.AddSeconds(1));
         Assert.Equal(1, worker.Handoffs);
-        worker.Craft.Go(CraftStep.NextRecipe, finalRepairPending: true);
+        worker.Craft.Go(CraftStep.NextRecipe, done: 1, total: 1);
         Assert.True(worker.Craft.ArchiveAndPauseIfRequested(() => worker.CraftingNow = 0, () => true));
         Assert.Equal(CraftStep.LeaveStance, worker.Craft.Step);
         Assert.Null(worker.Craft.CloseFailure(Now.AddSeconds(1).UtcDateTime));
