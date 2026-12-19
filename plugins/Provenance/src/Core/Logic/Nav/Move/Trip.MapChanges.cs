@@ -41,7 +41,9 @@ public sealed partial class Trip
     {
         if (Over || Phase is TripPhase.Planning or TripPhase.Replanning) return false;
         planPredatesMapChange = true;
-        if (Phase is TripPhase.Link or TripPhase.Land || DeferForLanding(request)) mapChangedDuringTransfer = true;
+        // Mid take-off hop: a way asked now would be worked out from the ground though the mount is lifting off; it is asked once it flies.
+        if (Phase is TripPhase.Link or TripPhase.Land || DeferForLanding(request) || Phase == TripPhase.TakeOff && mountOrJumpPending)
+            mapChangedDuringTransfer = true;
         else ReplanAfterMapChange(now);
         return true;
     }

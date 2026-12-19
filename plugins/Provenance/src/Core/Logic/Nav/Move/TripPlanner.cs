@@ -932,8 +932,10 @@ public static class TripPlanner
         var stuck = StuckYalms(ground.RoutingCost, ground.Corners, ground.Length, ground.Links);
         var crossesRepeatedSpot = ground.CrossesRepeatedSpot;
         IReadOnlyList<GroundCrossing> downCrossings = Array.Empty<GroundCrossing>();
+        // Whether the walk that would be taken gets right to the goal's floor (complete, over no drop or jump of the map's own).
+        var walkJoined = JoinedAtGoal(ground, r, maps);
         // Standing on a roof or a ledge beside the goal (an island of its own): a small drop is walked off.
-        if (!onFoot && why != ClosedGate && await OffTheEdge(maps, r, ground, cancel).ConfigureAwait(false) is var (down, edge, noWayDown, penalty, repeated, crossed))
+        if (!onFoot && why != ClosedGate && await OffTheEdge(maps, r, ground, cancel).ConfigureAwait(false) is var (down, edge, noWayDown, penalty, repeated, crossed, streetJoined))
         {
             if (down != null)
             {
@@ -945,6 +947,7 @@ public static class TripPlanner
                 // A walked-off roof and the street below are walk-overs only: their whole extra cost is stuck spots and fixes.
                 stuck = penalty;
                 crossesRepeatedSpot = repeated;
+                walkJoined = streetJoined;
                 onFoot = true;
             }
             else if (noWayDown != null) (why, goalSide) = (noWayDown, false);
@@ -977,7 +980,10 @@ public static class TripPlanner
                         if (onFoot) ways.Add(RouteKind.Ground, primary ?? Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns), fallback: true);
                         return null;
                     }
-                    if (!onFoot || r.LandOnGoal || !JoinedAtGoal(ground, r, maps))
+                    // The walk the judge accepted (over a jump, a drop or off a roof, or ending short within range) beats a failed flight,
+                    // unless the flight failed only for a map still being built: then it is asked again, as long as the walk isn't plainly joined.
+                    var flightPending = flown.Retryable || flown.NeedsTiles || flown.Unbuilt;
+                    if (!onFoot || r.LandOnGoal || flightPending && !walkJoined)
                     {
                         // Keep the flight's reason for recovery, but remember whether the direct walk also refused the goal.
                         var groundRefused = !onFoot && !passing && goalSide;
@@ -1428,33 +1434,34 @@ public static class TripPlanner
     /// collision tells: the navigator asks it before walking off, and plans again with <see cref="TripRequest.WalkOff"/>
     /// false when it isn't.
     /// </summary>
-    private static async Task<(IReadOnlyList<Vector3>? Walk, int Edge, string? Why, float Penalty, bool CrossesRepeatedSpot, IReadOnlyList<GroundCrossing> Crossings)> OffTheEdge(
+    private static async Task<(IReadOnlyList<Vector3>? Walk, int Edge, string? Why, float Penalty, bool CrossesRepeatedSpot, IReadOnlyList<GroundCrossing> Crossings,
+        bool Joined)> OffTheEdge(
         ITripMaps maps, TripRequest r, GroundPath ground, CancellationToken cancel)
     {
         IReadOnlyList<GroundCrossing> none = Array.Empty<GroundCrossing>();
-        if (!ground.CanWalkLinks()) return (null, -1, null, 0, false, none);
+        if (!ground.CanWalkLinks()) return (null, -1, null, 0, false, none, false);
         IReadOnlyList<Vector3> toEdge;
         if (ground.End == PathEnd.StartOffMesh || ground.Corners.Count > 0 && r.From.Y - ground.Corners[0].Y > LedgeAbove) toEdge = new[] { r.From };
         else if (ground.End == PathEnd.Unreachable && ground.Corners.Count > 0) toEdge = ground.Corners;
-        else return (null, -1, null, 0, false, none);
+        else return (null, -1, null, 0, false, none, false);
         var edge = toEdge[^1];
-        if (Flat(edge, r.To) > DropBeside) return (null, -1, null, 0, false, none);
+        if (Flat(edge, r.To) > DropBeside) return (null, -1, null, 0, false, none, false);
         var fromGoal = await maps.WalkOnFloor(r.To, edge, cancel).ConfigureAwait(false);
         if (!fromGoal.IsReady || fromGoal.Value is not { End: PathEnd.Complete or PathEnd.Unreachable, Corners.Count: > 0 } up || !up.CanWalkLinks())
-            return (null, -1, null, 0, false, none);
+            return (null, -1, null, 0, false, none, false);
         var below = up.Corners[^1];
         var drop = edge.Y - below.Y;
-        if (drop < LedgeAbove) return (null, -1, null, 0, false, none);
+        if (drop < LedgeAbove) return (null, -1, null, 0, false, none, false);
         var side = Flat(edge, r.To);
         var maxDrop = MaxDrop;
-        if (Flat(edge, below) > DropOut) return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no way down"), 0, false, none);
-        if (drop > MaxDrop) return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no way down (a {drop:0.0}-yalm drop; more than {maxDrop:0.0} isn't walked off)"), 0, false, none);
-        if (!r.WalkOff) return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no way down (its edge isn't open: a railing or a wall, or a gap under it)"), 0, false, none);
+        if (Flat(edge, below) > DropOut) return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no way down"), 0, false, none, false);
+        if (drop > MaxDrop) return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no way down (a {drop:0.0}-yalm drop; more than {maxDrop:0.0} isn't walked off)"), 0, false, none, false);
+        if (!r.WalkOff) return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no way down (its edge isn't open: a railing or a wall, or a gap under it)"), 0, false, none, false);
         // The outward search located the landing. The way back can differ because links and stuck spots have a direction.
         var onward = await maps.WalkOnFloor(below, r.To, cancel).ConfigureAwait(false);
         if (!onward.IsReady || onward.Value is not { Corners.Count: > 0 } street || !street.CanWalkLinks() || !Judge(street, r.To, r.Range, maps, r.Rise).OnFoot
             || Vector3.Distance(street.Corners[0], below) > GroundLink.Reach)
-            return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no walk from the landing to the goal"), 0, false, none);
+            return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no walk from the landing to the goal"), 0, false, none, false);
         var walk = new List<Vector3>(toEdge.Count + street.Corners.Count);
         walk.AddRange(toEdge);
         walk.AddRange(street.Corners);
@@ -1464,7 +1471,8 @@ public static class TripPlanner
         var crossings = new List<GroundCrossing>();
         if (toEdge == ground.Corners) crossings.AddRange(ground.Links);
         foreach (var c in street.Links) crossings.Add(c with { Corner = c.Corner + toEdge.Count });
-        return (walk, toEdge.Count - 1, null, penalty, crossed, crossings);
+        // Whether the walk on the street gets right to the goal's floor (for keeping a flight that failed only for a map still being built).
+        return (walk, toEdge.Count - 1, null, penalty, crossed, crossings, JoinedAtGoal(street, r, maps));
     }
 
     /// <summary>

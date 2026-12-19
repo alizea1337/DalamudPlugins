@@ -2473,4 +2473,105 @@ public class NavMoveTripTests
         Assert.Single(sim.Orders, order => order.Replan);
     }
 
+    [Fact]
+    public void AMapChangeDuringTheTakeOffHopIsReplannedOnceTheMountFlies()
+    {
+        var sim = new Sim { Mounted = true };
+        var trip = Started(sim, Request(new Vector3(0, 1, 200), mayFly: true, mounted: true), Chosen(Flight(mountFirst: false), RouteKind.Flight));
+        sim.Run(trip, 5, _ => sim.Presses.Contains(TripPress.Jump));
+        Assert.Equal(TripPhase.TakeOff, trip.Phase);
+
+        // Asked now, the new way would be worked out as if on the ground, but the mount is already lifting off.
+        Assert.True(trip.MapChanged(sim.T));
+        Assert.Equal(TripPhase.TakeOff, trip.Phase);
+        sim.Run(trip, 5, t => t.Phase != TripPhase.TakeOff);
+        Assert.True(sim.Flying);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Contains("ground on the way changed", trip.Note);
+        // A map change is no evidence against the way: the kind is kept.
+        Assert.Equal(RouteKind.Flight, trip.Variation.Keep);
+        Assert.False(trip.Variation.TakeBest);
+    }
+
+    private static TripPlan Chosen(TripPlan plan, RouteKind kind) => plan with { Candidates = [new RouteCandidate(kind, 10, default)], Chosen = 0 };
+
+    [Fact]
+    public void AMapChangeHeldOverAHopThatDoesNotFlyIsReplannedFromTheGround()
+    {
+        var sim = new Sim { Mounted = true, TakeOffWorks = false };
+        var trip = Started(sim, Request(new Vector3(0, 1, 200), mayFly: true, mounted: true), Flight(mountFirst: false));
+        sim.Run(trip, 5, _ => sim.Presses.Contains(TripPress.Jump));
+        Assert.True(trip.MapChanged(sim.T));
+        sim.Run(trip, 10, t => t.Phase != TripPhase.TakeOff);
+        Assert.False(sim.Flying);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Contains("ground on the way changed", trip.Note);
+        Assert.Single(sim.Presses, p => p == TripPress.Jump);
+    }
+
+    [Fact]
+    public void AMapChangeInTheTakeOffBeforeTheJumpIsReplannedAtOnce()
+    {
+        var sim = new Sim { Mounted = true };
+        var trip = Started(sim, Request(new Vector3(0, 1, 200), mayFly: true, mounted: true), Flight(mountFirst: false));
+        Assert.Equal(TripPhase.TakeOff, trip.Phase);
+        Assert.True(trip.MapChanged(sim.T));
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+    }
+
+    private static (Trip Trip, Sim Sim) WalkingInTheAir()
+    {
+        var sim = new Sim { Mounted = true, Flying = true, At = new Vector3(0, 20, 0), Speed = 15f };
+        var trip = Started(sim, Request(new Vector3(0, 0, 200), mayFly: true, mounted: true) with { From = sim.At, Flying = true },
+            Chosen(Walk(sim.At, new Vector3(0, 0, 100), new Vector3(0, 0, 200)), RouteKind.Ground));
+        return (trip, sim);
+    }
+
+    [Fact]
+    public void AWalkLegFollowedWhileTheMountFliesIsReplannedFromTheAirWithinASecondOrSo()
+    {
+        var (trip, sim) = WalkingInTheAir();
+        var start = sim.T;
+        sim.Run(trip, 5, t => t.Phase == TripPhase.Replanning);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.InRange(sim.T - start, 0.9, 1.5);
+        // Being in the air is no evidence against the way: the kind is kept.
+        Assert.Equal(RouteKind.Ground, trip.Variation.Keep);
+        Assert.False(trip.Variation.TakeBest);
+    }
+
+    [Fact]
+    public void WalkLegsThatKeepComingBackWhileTheMountFliesEndTheTrip()
+    {
+        var (trip, sim) = WalkingInTheAir();
+        for (var i = 0; i < 6 && !trip.Over; i++)
+        {
+            sim.Run(trip, 5, t => t.Phase == TripPhase.Replanning);
+            if (trip.Over) break;
+            Assert.Equal(TripPhase.Replanning, trip.Phase);
+            trip.Planned(Walk(sim.At, new Vector3(0, 0, 100), new Vector3(0, 0, 200)), sim.T);
+        }
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("kept flying while a walking route was followed", trip.Failure);
+    }
+
+    [Fact]
+    public void WalkLegsInTheAirAtSeparateMomentsOfALongTripDoNotEndIt()
+    {
+        // Each time the walk is followed on the ground for a while in between: the re-plans from the air count only in a row.
+        var (trip, sim) = WalkingInTheAir();
+        for (var i = 0; i < 5; i++)
+        {
+            sim.Run(trip, 5, t => t.Phase == TripPhase.Replanning);
+            Assert.Equal(TripPhase.Replanning, trip.Phase);
+            (sim.Flying, sim.At.Y) = (false, 0);
+            trip.Planned(Walk(sim.At, new Vector3(0, 0, 400)), sim.T);
+            sim.Run(trip, 0.5);
+            Assert.Equal(TripPhase.Walk, trip.Phase);
+            (sim.Flying, sim.At.Y) = (true, 20);
+            trip.Planned(Walk(sim.At, new Vector3(0, 0, 400)), sim.T);
+        }
+        Assert.False(trip.Over, trip.Failure);
+    }
+
 }

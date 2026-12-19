@@ -110,6 +110,10 @@ public sealed partial class Trip
     private const double AirborneRetryInterval = 0.12;
     private const int AirbornePressLimit = 2;
     private const double StepAsideFor = 1.2;
+    /// <summary>A walk leg followed this long while the mount flies (or the character dives) is worked out again from there.</summary>
+    private const double WalkInAirFor = 1.0;
+    /// <summary>A trip worked out again this many times in a row for a walk leg in the air ends: the ways keep coming back on the ground.</summary>
+    private const int WalkInAirReplans = 3;
     /// <summary>A corner sharper than this, on foot, earns a short pause.</summary>
     private const float SharpCorner = 100f * MathF.PI / 180f;
     private const double PauseShortest = 0.15, PauseLongest = 0.4;
@@ -248,6 +252,9 @@ public sealed partial class Trip
     private float rideSpeed = TripTimeModel.StartingRideSpeed;
     private bool rideSpeedSeen;
     private float asideHeading;
+    /// <summary>Since when a walk leg has been followed in the air or under water (NaN: it isn't).</summary>
+    private double walkInAirSince = double.NaN;
+    private int walkInAirReplans;
     private Vector3 previous;
     private bool hasPrevious;
     // While the old legs still steer, keep the reason to retry if they end before a new route is accepted.
@@ -892,6 +899,7 @@ public sealed partial class Trip
         phaseSince += dt;
         triedAt += dt;
         shortStepSince += dt;
+        walkInAirSince += dt;
         surfacingSince += dt;
         pauseUntil += dt;
         if (!double.IsNaN(planSince)) planSince += dt;
@@ -1122,6 +1130,13 @@ public sealed partial class Trip
         if (s.Flying || s.Diving)
         {
             TookOff(s);
+            if (mapChangedDuringTransfer)
+            {
+                // No climb is measured across the pause for the new way.
+                climb = null;
+                ReplanAfterMapChange(s.Time);
+                return TripOrder.Still();
+            }
             BeginFollow(s, TripPhase.Cruise);
             if (ramp == null) return TripOrder.Still();
             // Taking off forward: the take-off's corners lie behind or below the mount; it flies on for the ramp's end without a pause,
@@ -1157,6 +1172,13 @@ public sealed partial class Trip
         // A second press in the same hop is fine. A new ground attempt needs the new route.
         if (s.MoveState == 0 && s.Time - triedAt >= interval && ReplanAfterTransfer(s.Time))
             return TripOrder.Still();
+        // The hop came down without flying (or the jump was refused, so none is under way): the map change held for it is
+        // worked out from the ground before another try. Not after the last try: that fails as a refused take-off.
+        if (mapChangedDuringTransfer && tries < Tries && (!mountOrJumpPending || s.MoveState == 0 && s.Time - triedAt >= interval))
+        {
+            ReplanAfterMapChange(s.Time);
+            return TripOrder.Still();
+        }
         var press = Try(s with { Busy = s.Busy || s.MoveState != 0 }, interval, TripPress.Jump);
         if (press == null)
         {
@@ -1699,6 +1721,27 @@ public sealed partial class Trip
         }
         if (Phase == TripPhase.Cruise) Climbing(s, order);
         if (!s.MayLearn || s.Occupied || s.Flying || s.Diving) groundObservableSince = s.Time;
+        if (!f.Flying && !s.Occupied && (s.Flying || s.Diving))
+        {
+            // A walk leg in the air or under water steers level and never comes down to its corners: worked out again from here.
+            if (double.IsNaN(walkInAirSince)) walkInAirSince = s.Time;
+            else if (s.Time - walkInAirSince >= WalkInAirFor)
+            {
+                if (++walkInAirReplans > WalkInAirReplans)
+                {
+                    Fail(L("The mount kept flying while a walking route was followed; try again from the ground."), retryable: true);
+                    return TripOrder.Still();
+                }
+                Enter(TripPhase.Replanning, s.Time);
+                return Replanning(s);
+            }
+        }
+        else
+        {
+            walkInAirSince = double.NaN;
+            // Followed as planned (on the ground, or a flight leg in the air): the re-plans for a walk in the air count only in a row.
+            if (f.Flying || !s.Flying && !s.Diving) walkInAirReplans = 0;
+        }
         if (!f.Flying && (s.Occupied || s.Flying || s.Diving))
         {
             // Mid-jump or mounting: keep steering, but the grounded guard has no evidence here.
@@ -2400,7 +2443,7 @@ public sealed partial class Trip
         hop = Hop.None;
         rampTurning = rampFaced = false;
         rampSide = 0;
-        shortStepSince = creepSince = double.NaN;
+        shortStepSince = creepSince = walkInAirSince = double.NaN;
         flightHeld = false;
         liftFor = -1;
         StopStep();

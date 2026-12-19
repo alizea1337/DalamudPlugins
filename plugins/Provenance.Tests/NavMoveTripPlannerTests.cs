@@ -1604,6 +1604,70 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
+    public void AFarWalkOffARoofIsTakenWhenNoFlightFinishesAtTheGoal()
+    {
+        // Far along a roof beside the goal: the walk off its edge gets there, but every landing's walk misses the goal.
+        var maps = StreetBesideARoof(roofHeight: 2f);
+        var ordinary = maps.WalkAnswer;
+        var trip = FromTheRoof(mayFly: true, mounted: true) with { From = new Vector3(-60, 2, 303) };
+        var below = new Vector3(0, 0, 300.9f);
+        maps.WalkAnswer = (a, b) => a.Y < 0.5f && a != below && b == trip.To ? Ready(new GroundPath(PathEnd.GoalOffMesh)) : ordinary(a, b);
+
+        var plan = Plan(maps, trip);
+
+        Assert.Null(plan.Failure);
+        var walk = Assert.Single(plan.Legs);
+        Assert.True(walk.Drop >= 0);
+        Assert.Equal(trip.To, walk.Points[^1]);
+        Assert.Contains("walking route", plan.Note);
+    }
+
+    /// <summary>Far along a roof beside the goal, flying allowed; the ground where the flight lands isn't built yet.</summary>
+    private static (FakeMaps Maps, TripRequest Trip) FarOnARoofWithTheLandingUnbuilt()
+    {
+        var maps = StreetBesideARoof(roofHeight: 2f);
+        var ordinary = maps.WalkAnswer;
+        var trip = FromTheRoof(mayFly: true, mounted: true) with { From = new Vector3(-60, 2, 303) };
+        var below = new Vector3(0, 0, 300.9f);
+        maps.WalkAnswer = (a, b) => a.Y < 0.5f && a != below && b == trip.To ? new(NavStatus.NotReady, null) : ordinary(a, b);
+        return (maps, trip);
+    }
+
+    [Fact]
+    public void AFarWalkOffARoofThatReachesTheGoalIsTakenWhileTheFlightsLandingIsStillBeingBuilt()
+    {
+        // The walk off the roof gets right to the goal: no need to wait for the flight's landing to be built.
+        var (maps, trip) = FarOnARoofWithTheLandingUnbuilt();
+
+        var plan = Plan(maps, trip);
+
+        Assert.Null(plan.Failure);
+        var walk = Assert.Single(plan.Legs);
+        Assert.True(walk.Drop >= 0);
+        Assert.Equal(trip.To, walk.Points[^1]);
+    }
+
+    [Fact]
+    public void AFarWalkOffARoofEndingShortWaitsForTheMapWhenTheFlightsLandingIsStillBeingBuilt()
+    {
+        // The walk off the roof ends a yalm short of the goal (within its range, but not on its floor): the flight may still work,
+        // so it is asked again once its landing is built.
+        var (maps, trip) = FarOnARoofWithTheLandingUnbuilt();
+        var below = new Vector3(0, 0, 300.9f);
+        var landingUnbuilt = maps.WalkAnswer;
+        maps.WalkAnswer = (a, b) => a == below && b == trip.To
+            ? Ready(new GroundPath(PathEnd.Unreachable, [below, new Vector3(1, 0, 300)], polygons: 3)) : landingUnbuilt(a, b);
+        // On foot alone that walk is taken.
+        Assert.Null(Plan(maps, trip with { MayFly = false }).Failure);
+
+        var plan = Plan(maps, trip);
+
+        Assert.NotNull(plan.Failure);
+        Assert.True(plan.Retryable);
+        Assert.DoesNotContain("walking route", plan.Note);
+    }
+
+    [Fact]
     public void OnARoofBesideTheGoalWithAHigherDropTheCharacterTakesOffAndLandsOnTheGoalsStreet()
     {
         var maps = StreetBesideARoof(roofHeight: 4f);
