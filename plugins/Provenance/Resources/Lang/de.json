@@ -5904,6 +5904,6 @@
  "In your saddlebag: move it into your bags so the run can read it": "In deiner Satteltasche: Lege es in dein Inventar, damit der Lauf es lesen kann",
  " {0} as picked on the Character page would make up for it, but your bags hold none.": " {0}, wie auf der Seite Charakter gewählt, würde das ausgleichen, aber du hast nichts davon im Inventar.",
  "The game stayed busy at the node.": "Das Spiel blieb am Sammelplatz beschäftigt.",
- " The food and medicine picked on the Character page would make up for it; take them before you start.": " Das auf der Seite Charakter gewählte Essen und die Medizin würden das ausgleichen; nimm sie, bevor du startest.",
- "Couldn't get to the {0} node {1} times in a row.": "Der Sammelplatz für {0} war {1}-mal hintereinander nicht erreichbar."
+ "Couldn't get to the {0} node {1} times in a row.": "Der Sammelplatz für {0} war {1}-mal hintereinander nicht erreichbar.",
+ " What you picked under food and medicine on the Character page would make up for it; use it before you start.": " Was du auf der Seite Charakter unter Essen und Medizin gewählt hast, würde das ausgleichen; nimm es, bevor du startest."
 }

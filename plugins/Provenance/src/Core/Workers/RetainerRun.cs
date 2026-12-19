@@ -51,6 +51,8 @@ internal sealed unsafe class RetainerRun
     private DateTime deadline;
     /// <summary>When the bell's windows found the game busy (scene tasks pending), for <see cref="BusyFor"/>.</summary>
     private DateTime busySince;
+    /// <summary>How long this step has waited on the busy game so far (its waits together are bounded by <see cref="BusyFor"/>).</summary>
+    private TimeSpan busyWaited;
     private static readonly TimeSpan BusyFor = TimeSpan.FromSeconds(30);
     private int tries;
     private bool pauseRequested;
@@ -88,6 +90,7 @@ internal sealed unsafe class RetainerRun
         ResetBellSearch();
         waitUntil = default;
         busySince = default;
+        busyWaited = TimeSpan.Zero;
         step = work.Count == 0 ? Step.Done : Step.FindBell;
     }
 
@@ -129,11 +132,18 @@ internal sealed unsafe class RetainerRun
         if (Scene.Busy && (step is Step.PickRetainer or Step.RetainerMenu or Step.Dismiss || step == Step.Talk && DateTime.UtcNow <= deadline))
         {
             if (busySince == default) busySince = DateTime.UtcNow;
-            if (DateTime.UtcNow - busySince > BusyFor) Fail(L("The summoning bell stayed busy."));
+            if (busyWaited + (DateTime.UtcNow - busySince) > BusyFor) Fail(L("The summoning bell stayed busy."));
             else Wait(0.3);
             return;
         }
-        busySince = default;
+        // The step's own deadline is for the step, not for the game being busy: it starts again from where it stood.
+        if (busySince != default)
+        {
+            var waited = DateTime.UtcNow - busySince;
+            deadline += waited;
+            busyWaited += waited;
+            busySince = default;
+        }
         switch (step)
         {
             case Step.FindBell: FindBell(); return;
@@ -467,6 +477,7 @@ internal sealed unsafe class RetainerRun
         deadline = DateTime.UtcNow.AddSeconds(seconds);
         tries = 0;
         busySince = default;
+        busyWaited = TimeSpan.Zero;
     }
 
     private void Fail(string message)

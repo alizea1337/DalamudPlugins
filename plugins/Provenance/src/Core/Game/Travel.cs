@@ -250,6 +250,11 @@ internal sealed unsafe partial class Travel
     /// zone), not for something that would stop any trip (the player, a teleport, a timeout): another place may still do.
     /// </summary>
     public bool SpotOutOfReach { get; private set; }
+    /// <summary>
+    /// <see cref="SpotOutOfReach"/> came from the navigator refusing the way for a passing reason (a map still being built, a
+    /// zone change, a cutscene): another place may do, but the spot itself may well be reachable on a later try.
+    /// </summary>
+    public bool PassingRefusal { get; private set; }
 
     /// <summary>The trip yielded its movement to another controller; do not retry until deliberately resumed.</summary>
     public bool SteeringConflict { get; private set; }
@@ -378,7 +383,7 @@ internal sealed unsafe partial class Travel
         Failure = null;
         RouteRefusal = null;
         StoppedByPlayer = false;
-        SpotOutOfReach = SteeringConflict = false;
+        SpotOutOfReach = PassingRefusal = SteeringConflict = false;
         walkingTo = null;
         mountUntil = default;
         checkedBelow = triedLaunch = false;
@@ -1187,7 +1192,11 @@ internal sealed unsafe partial class Travel
                 Note(noPath
                     ? $"{what}: {Navigator.Name} found no path for {idle.TotalSeconds:0} seconds"
                     : $"{what}: paths issued for {idle.TotalSeconds:0} seconds without getting anywhere");
-                if (Navigator.Failure is { Retryable: true } waiting) FailToReach(waiting.Text);
+                if (Navigator.Failure is { Retryable: true } waiting)
+                {
+                    FailToReach(waiting.Text);
+                    PassingRefusal = true;
+                }
                 else GotStuck(me, target);
                 return;
             }

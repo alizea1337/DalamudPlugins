@@ -124,7 +124,7 @@ internal static class Readiness
             if (stats[1] < needs.Perception)
             {
                 var eat = WithConsumables(job.Stats, Discipline.Land, catalog, cfg)[1] >= needs.Perception;
-                var hint = eat ? L(" The food and medicine picked on the Character page would make up for it; take them before you start.") : "";
+                var hint = eat ? L(" What you picked under food and medicine on the Character page would make up for it; use it before you start.") : "";
                 issues.Add(job.Source == StatSource.GearOnly
                     ? new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {needs.Perception:N0} Perception; your {abbr} gear alone has {stats[1]:N0} (switch to it once and check your character again).") + hint, false)
                     : new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {needs.Perception:N0} Perception; your {abbr} gearset has {stats[1]:N0}. The item can't be gathered without it.") + hint, !eat));
