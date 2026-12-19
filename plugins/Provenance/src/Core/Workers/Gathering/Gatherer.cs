@@ -312,6 +312,8 @@ internal sealed unsafe class Gatherer
 
     public void Resume()
     {
+        // The time paused doesn't count against the wait for a busy game at the node.
+        nodeBusySince = default;
         if (step == Step.Paused) Go(Step.Choose);
     }
 
@@ -610,12 +612,23 @@ internal sealed unsafe class Gatherer
         }
         Status = L($"Changing to {ClassJobs.Abbreviation(job)}");
         if (GameState.CurrentJob == job) { Go(Step.Buffs); return; }
-        if (DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(10)) { Fail(L($"Couldn't change to {ClassJobs.Abbreviation(job)}.")); return; }
+        // The game changes no class in combat. A gatherer can't fight back, so a fight is waited out only briefly (the run
+        // stops and the player deals with it); the change itself then gets its own ten seconds. A hard cap bounds the lot.
+        var inCombat = Services.Condition[ConditionFlag.InCombat];
+        var waited = DateTime.UtcNow - stepSince;
+        if (inCombat && waited > GearChangeCombatLimit) { Fail(L($"Couldn't change to {ClassJobs.Abbreviation(job)}: still in combat.")); return; }
+        if (!inCombat && waited > GearChangeLimit + gearCombatTime || waited > GearChangeHardLimit) { Fail(L($"Couldn't change to {ClassJobs.Abbreviation(job)}.")); return; }
         var set = GameState.BestGearset(job);
         if (set < 0) { Fail(L($"No gearset saved for {ClassJobs.Abbreviation(job)}.")); return; }
-        if (!Services.Condition[ConditionFlag.InCombat]) GameState.EquipGearset(set);
+        if (inCombat) gearCombatTime = waited;
+        else GameState.EquipGearset(set);
         Wait(1.5);
     }
+
+    private static readonly TimeSpan GearChangeLimit = TimeSpan.FromSeconds(10), GearChangeCombatLimit = TimeSpan.FromSeconds(30),
+        GearChangeHardLimit = TimeSpan.FromSeconds(60);
+    /// <summary>How far into the class change the last fight lasted: the change gets its own ten seconds after it.</summary>
+    private TimeSpan gearCombatTime;
 
     private bool PrepareTimedGear(GatherPoint point)
     {
@@ -1242,6 +1255,7 @@ internal sealed unsafe class Gatherer
     private void OnVisitStart()
     {
         visitClick = default;
+        nodeBusySince = default;
         rareOpenedAt = node is { OncePerWindow: true } ? GameState.ScheduleNow : null;
         lastRareSwing = false;
         rareSlotsTried.Clear();
@@ -1300,10 +1314,23 @@ internal sealed unsafe class Gatherer
 
     // ------------------------------------------------------------------ inside a node
 
+    /// <summary>Since when the game has had scene tasks pending at the node (default: none).</summary>
+    private DateTime nodeBusySince;
+    private static readonly TimeSpan NodeBusyFor = TimeSpan.FromSeconds(30);
+
     private void WorkNode()
     {
         var c = Services.Condition;
         if (c[ConditionFlag.ExecutingGatheringAction] || c[ConditionFlag.Casting]) { Wait(0.1); return; }
+        // A slot is a callback to the node's window: never while the game has scene tasks pending, and not for ever.
+        if (Scene.Busy)
+        {
+            if (nodeBusySince == default) nodeBusySince = DateTime.UtcNow;
+            else if (DateTime.UtcNow - nodeBusySince > NodeBusyFor) { Fail(L("The game stayed busy at the node.")); return; }
+            Wait(0.1);
+            return;
+        }
+        nodeBusySince = default;
         if (CollectableWindow.Open() is { } masterpiece) { WorkCollectable(masterpiece); return; }
         if (GatheringWindow.Open() is not { } window) { Wait(0.1); return; }
 
@@ -1565,6 +1592,7 @@ internal sealed unsafe class Gatherer
     {
         if (next != Step.CompareSpots) CancelTour();
         if (next == Step.Gear && node is { Timed: true }) timedGear.Reset();
+        if (next == Step.Gear) gearCombatTime = default;
         if (next != Step.Interact) EndGpWait();
         step = next;
         stepSince = DateTime.UtcNow;

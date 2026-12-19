@@ -13,12 +13,26 @@ internal sealed class VendorTalkBudget
     private int clicks;
     private int lastWrongShop;
     private int lastMenuReturn;
+    private const int MaxShopClosures = 3;
+    private int shopClosures;
 
     public void Start(DateTime now)
     {
         lastMenuReturn = -1;
         lastWrongShop = 0;
+        shopClosures = 0;
         Renew(now);
+    }
+
+    /// <summary>
+    /// The shop closed with no menu behind it (the player's Escape, or the game): the talk starts again with a fresh
+    /// allowance, a few times per stop. False once the shop has closed too often to keep talking.
+    /// </summary>
+    public bool ShopClosed(DateTime now)
+    {
+        if (++shopClosures > MaxShopClosures) return false;
+        Renew(now);
+        return true;
     }
 
     // A vendor can sell through several menus. Reopening the same directly accessed shop cannot advance the search.

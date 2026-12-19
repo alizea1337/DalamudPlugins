@@ -132,6 +132,12 @@ internal sealed unsafe partial class Travel
     private long arrivingAt;
     private bool watchingCongestion;
     private int stuckCount;
+    /// <summary>Teleports or hops asked again this trip because no loading screen came (the player moved, the window closed).</summary>
+    private int noLoadRetries;
+    /// <summary>Since when an open aethernet list has waited for the game's scene tasks (default: not waiting).</summary>
+    private DateTime pickBusySince;
+    private static readonly TimeSpan PickBusyFor = TimeSpan.FromSeconds(30);
+    private const int MostNoLoadRetries = 2;
     /// <summary>
     /// Steps of the unsticking ladder skipped, not counted as getting stuck: 1 once the trip had already stepped aside and found a new
     /// way itself (the ladder's "finding another way"). Fail-fast trips and the plain ladder go by <see cref="stuckCount"/> alone.
@@ -365,7 +371,8 @@ internal sealed unsafe partial class Travel
         this.exactLanding = saved != null || exactLanding;
         this.landOnGoal = landOnGoal && saved == null && exactPosition != null;
         exact = exactPosition;
-        stuckCount = ladderSkip = 0;
+        stuckCount = ladderSkip = noLoadRetries = 0;
+        pickBusySince = default;
         // Server-load refusals are counted per trip, not per Travel object.
         congestion.Reset();
         Failure = null;
@@ -662,6 +669,20 @@ internal sealed unsafe partial class Travel
                 if (Interact.Ready("TelepotTown") != null)
                 {
                     if (!double.IsNaN(hopTalkAt)) hopWindows.Add("TelepotTown");
+                    // The pick is an agent event: never while the game has scene tasks pending. The list can't be closed
+                    // while busy either, so past the wait's own limit the trip stops with the reason, the list left open.
+                    if (Scene.Busy)
+                    {
+                        if (pickBusySince == default) pickBusySince = DateTime.UtcNow;
+                        else if (DateTime.UtcNow - pickBusySince > PickBusyFor)
+                        {
+                            Fail(L($"The aethernet at {Teleporter.AethernetName(hopFrom)} stayed busy."));
+                            return;
+                        }
+                        nextTry = DateTime.UtcNow.AddSeconds(0.3);
+                        return;
+                    }
+                    pickBusySince = default;
                     if (listSince == default) listSince = DateTime.UtcNow;
                     var pick = Teleporter.TakeAethernet(hopTo);
                     if (pick == Teleporter.AethernetPick.Taken) { Enter(State.Arriving, 40); return; }
@@ -679,6 +700,7 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 listSince = default;
+                pickBusySince = default;
                 if (Interact.Menu() is { Count: > 0 } menu)
                 {
                     // Up after the talk to the crystal: its menu, the hop's to close if it is given up.
@@ -772,6 +794,22 @@ internal sealed unsafe partial class Travel
                     if (inZoneChoice)
                     {
                         WalkInstead("no loading screen came");
+                        return;
+                    }
+                    // Asked again a bounded number of times: a player who keeps moving to stop the cast stops the trip.
+                    if (++noLoadRetries > MostNoLoadRetries)
+                    {
+                        var noLoad = L($"No loading screen came after {noLoadRetries} tries (the cast was interrupted or the window closed).");
+                        Note($"{what}: no loading screen came {noLoadRetries} times; giving up");
+                        if (hopOptional && hopTo != 0) HopFailed(noLoad);
+                        else if (firmamentHop)
+                        {
+                            // The Firmament's shard hop is a shortcut: past the tries the rest is walked.
+                            firmamentHop = false;
+                            hopTo = 0;
+                            Enter(State.Walking);
+                        }
+                        else Fail(noLoad);
                         return;
                     }
                     Note($"{what}: no loading screen came (cast interrupted or window closed); trying again");
@@ -1782,6 +1820,16 @@ internal sealed unsafe partial class Travel
         if (DateTime.UtcNow < nextTry) return;
         if (Interact.Ready("TelepotTown") != null)
         {
+            // The pick is an agent event: never while the game has scene tasks pending. The list can't be closed while busy
+            // either, so past the wait's own limit the trip stops with the reason, the list left open.
+            if (Scene.Busy)
+            {
+                if (pickBusySince == default) pickBusySince = DateTime.UtcNow;
+                else if (DateTime.UtcNow - pickBusySince > PickBusyFor) { Fail(L("The Firmament's aethernet stayed busy.")); return; }
+                nextTry = DateTime.UtcNow.AddSeconds(0.3);
+                return;
+            }
+            pickBusySince = default;
             if (listSince == default) listSince = DateTime.UtcNow;
             var pick = Teleporter.TakeAethernetPlace(firmamentTo);
             if (pick == Teleporter.AethernetPick.Taken) { Enter(State.Arriving, 40); return; }
@@ -1798,6 +1846,7 @@ internal sealed unsafe partial class Travel
             nextTry = DateTime.UtcNow.AddSeconds(0.5);
             return;
         }
+        pickBusySince = default;
         if (Interact.IsOpen("TelepotTown")) { nextTry = DateTime.UtcNow.AddSeconds(0.3); return; }
         if (Interact.Menu() is { Count: > 0 } options)
         {

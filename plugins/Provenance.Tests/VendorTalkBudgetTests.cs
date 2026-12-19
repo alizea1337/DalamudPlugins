@@ -50,6 +50,27 @@ public sealed class VendorTalkBudgetTests
     }
 
     [Fact]
+    public void A_shop_closed_with_nothing_behind_it_renews_the_talk_a_few_times_per_stop()
+    {
+        var budget = new VendorTalkBudget();
+        var now = DateTime.UnixEpoch;
+        budget.Start(now);
+        for (var i = 0; i < 6; i++) budget.Observe(true);
+        Assert.True(budget.ClicksUsed);
+        // Long after arrival the talk budget has run out; the shop closing gives the talk a fresh one.
+        Assert.True(budget.ShopClosed(now.AddMinutes(5)));
+        Assert.False(budget.Expired(now.AddMinutes(5)));
+        Assert.False(budget.ClicksUsed);
+        Assert.True(budget.ShopClosed(now.AddMinutes(6)));
+        Assert.True(budget.ShopClosed(now.AddMinutes(7)));
+        // A shop that keeps closing ends the stop rather than talking forever.
+        Assert.False(budget.ShopClosed(now.AddMinutes(8)));
+        // The next stop starts with its own allowance.
+        budget.Start(now.AddMinutes(9));
+        Assert.True(budget.ShopClosed(now.AddMinutes(9)));
+    }
+
+    [Fact]
     public void AGuardThatNeverClearsStillTimesOut()
     {
         var budget = new VendorTalkBudget();

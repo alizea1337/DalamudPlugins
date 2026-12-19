@@ -524,7 +524,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
                     if (Phase == RunPhase.Running) recipes.AfterVisit(stock, Retainers.Failure);
                     else if (Phase == RunPhase.Pausing) PauseErrand();
                 }
-                else TickErrand(Retainers.Finished, Retainers.Failure, Retainers.IsPaused, Retainers.Status, StartLearning);
+                // A visit that finished counts as the pause point too: a pause asked for at its last retainer pauses here.
+                else TickErrand(Retainers.Finished, Retainers.Failure, Retainers.IsPaused || Retainers.Finished, Retainers.Status, StartLearning);
                 break;
             case RunStage.Vendors:
                 if (Shopper.Failure != null) FailedItems = Shopper.FailedItems;
@@ -541,7 +542,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
                 else if (Phase == RunPhase.Running) StartCrafting();
                 break;
             case RunStage.Gather: TickGathering(free); break;
-            case RunStage.TurnIn: TickErrand(TurnIn.Finished, TurnIn.Failure, false, TurnIn.Status, AfterTurnIn); break;
+            // A finished turn-in counts as the pause point: a pause asked for meanwhile pauses there, and Resume goes on.
+            case RunStage.TurnIn: TickErrand(TurnIn.Finished, TurnIn.Failure, TurnIn.Finished, TurnIn.Status, AfterTurnIn); break;
             default: TickCrafting(); break;
         }
     }

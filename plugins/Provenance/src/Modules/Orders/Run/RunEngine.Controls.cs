@@ -33,6 +33,8 @@ internal sealed partial class RunEngine
         else if (Stage == RunStage.Vendors) { Shopper.RequestPause(); Headline = L("Pausing after this vendor"); }
         else if (Stage == RunStage.Retainers) { Retainers.RequestPause(); Headline = L("Pausing after this retainer"); }
         else if (Stage == RunStage.Hunt) { Hunt.RequestPause(); Headline = L("Pausing after this fight"); }
+        else if (Stage == RunStage.Learn) Headline = buyingBooks ? L("Pausing after these purchases") : L("Pausing");
+        else if (Stage == RunStage.TurnIn) Headline = L("Pausing after this turn-in");
         else if (Stage == RunStage.ToPlace) Headline = L($"Pausing at {toPlaceWhat}");
         else if (Stage == RunStage.CheckPlace) Headline = L("Pausing");
         else if (Stage == RunStage.Return)

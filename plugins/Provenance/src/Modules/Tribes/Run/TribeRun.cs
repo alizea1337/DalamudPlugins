@@ -146,7 +146,7 @@ internal sealed unsafe partial class TribeRun : IActivity
     private bool pauseWhenUp;
     /// <summary>
     /// A Yes/No question that was already open when the character went down (a quest's own, left open mid-fight): not
-    /// the game's question about getting back up, so it isn't answered.
+    /// the game's question about getting back up, so it isn't answered. Held as its kind only, never the live text.
     /// </summary>
     private string? openWhenDown;
     /// <summary>While down: a question about getting back up was answered; a question left alone was noted.</summary>
@@ -592,12 +592,13 @@ internal sealed unsafe partial class TribeRun : IActivity
                 revivedAt = default;
                 knockOuts++;
                 var max = core.Config.Security.MaxKnockOuts;
-                openWhenDown = QuestSteps.Question();
+                // Live question text can name another player (an invite, a raise): only its kind reaches the log.
+                openWhenDown = QuestSteps.Question() is { } openText ? QuestWindowLog.Question(openText, QuestSteps.KnownQuestions) : null;
                 answeredDown = false;
                 strangerNoted = false;
                 DebugLog.Write("tribes", $"[!] knocked out ({knockOuts} of {max}) in zone {Services.ClientState.TerritoryType}{(quest != null ? $", on {quest.Quest.Number}" : "")}, "
                                          + $"step {step}/{visitStep}, stepper {stepper.State} \"{stepper.Status}\""
-                                         + (openWhenDown != null ? $", a question was open: \"{openWhenDown}\"" : ""));
+                                         + (openWhenDown != null ? $", {openWhenDown}" : ""));
                 foreach (var l in stepper.DescribeFight()) DebugLog.Write("tribes", "  " + l);
                 // The daily under way isn't tried a second time today: what knocked the character out is still there. One
                 // that had only its turn-in left isn't left to the player: the next plan turns it in with the others.
@@ -660,9 +661,8 @@ internal sealed unsafe partial class TribeRun : IActivity
             }
             if (!answeredDown && now - knockedOutAt > DownFor)
             {
-                var open = QuestSteps.Question();
-                Finish(open != null
-                    ? L($"Knocked out, and the game didn't ask about getting back up within {DownFor.TotalSeconds:0} seconds: another question is in the way (“{open}”). Answer it and get back up yourself, then start again.")
+                Finish(QuestSteps.Question() != null
+                    ? L($"Knocked out, and the game didn't ask about getting back up within {DownFor.TotalSeconds:0} seconds: another question is in the way. Answer it and get back up yourself, then start again.")
                     : L($"Knocked out, and the game didn't ask about getting back up within {DownFor.TotalSeconds:0} seconds. Get back up yourself, then start again."), true);
                 return true;
             }
@@ -1212,21 +1212,22 @@ internal sealed unsafe partial class TribeRun : IActivity
                                                                    && StepRules.Normal(TribeData.CleanName(q.Quest.Name)).Equals(StepRules.Normal(TribeData.CleanName(commenced)), StringComparison.CurrentCultureIgnoreCase));
             if (planned && GameState.CurrentJob == v.ClassJob)
             {
-                if (QuestSteps.Yes()) DebugLog.Write("tribes", $"question \"{question}\" -> Yes");
+                if (QuestSteps.Yes()) DebugLog.Write("tribes", $"commence \"{commenced}\" -> Yes");
                 Wait(0.8);
                 return;
             }
             if (planned)
             {
                 // Not on the visit's class (changed meanwhile): No, and the class put on first.
-                DebugLog.Write("tribes", $"question \"{question}\" -> No: on {GameState.CurrentJob}, not {v.ClassJob}");
+                DebugLog.Write("tribes", $"commence \"{commenced}\" -> No: on {GameState.CurrentJob}, not {v.ClassJob}");
                 Interact.No();
                 To(Visit.SwitchJob);
                 Wait(1);
                 return;
             }
-            DebugLog.Write("tribes", $"[!] {(commenced != null ? "a daily not in the plan in the" : "unknown")} question while accepting: \"{question}\"");
-            AwaitUser(L($"The game asks “{question}”; answer it yourself, then resume."));
+            // Live question text can name another player (a party invite): it reaches no log, chat line or report.
+            DebugLog.Write("tribes", $"[!] {(commenced != null ? "a daily not in the plan in the commence question" : QuestWindowLog.Question(question, QuestSteps.KnownQuestions))} while accepting");
+            AwaitUser(L("The game asks a question the run doesn't answer; answer it yourself, then resume."));
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }

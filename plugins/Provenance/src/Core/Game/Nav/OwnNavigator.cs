@@ -611,8 +611,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
             var bad = step.Bad || refusedOut || step.EntryMissing && menuMisses.Missed(link.Id);
             if (bad) badLinks.Add(link.Id);
             Note($"[!] {step.Failure} ({link}){(bad ? step.Bad ? "; not used again this session" : refusedOut ? $"; its holder refused {MenuMisses.MostMisses} times, not used again this session" : $"; its menu entry wasn't found {MenuMisses.MostMisses} times, not used again this session" : "")}");
-            // A holder that keeps refusing is then the link's own failure: the trip asks once for a way without it.
-            driver.LinkFailed(step.Failure, Now, step.Bad || refusedOut, step.Retryable && !refusedOut, step.LeftForPlayer);
+            // A link that has just turned bad (its holder kept refusing, its menu entry kept missing) is then the link's own
+            // failure: the trip asks once for a way without it.
+            driver.LinkFailed(step.Failure, Now, bad, step.Retryable && !bad, step.LeftForPlayer);
         }
     }
 

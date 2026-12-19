@@ -1218,6 +1218,15 @@ internal sealed unsafe class Crafter
             if (ing.ItemId != 0 && ing.Amount != 0 && ing.NQCount + ing.HQCount < ing.Amount) full = false;
         }
         if (full) { attempts = 0; Go(Step.Synthesize); return; }
+        // An ingredient input is a callback: never while the game has scene tasks pending; a busy tick spends no attempt.
+        if (Scene.Busy)
+        {
+            if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(30);
+            if (DateTime.UtcNow >= deadline) Fail(L("The scene stayed busy while filling in the ingredients."));
+            else Wait(0.2);
+            return;
+        }
+        deadline = default;
         if (++attempts > 6)
         {
             // Nothing left to put in: the mission's supplies are used up.

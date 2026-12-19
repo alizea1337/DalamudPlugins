@@ -287,6 +287,7 @@ internal sealed unsafe class CosmicRun : IActivity
             case Step.Stellar:
                 if (Mission is { } sm) Worker(sm).Resume(sm, missionStarted, !resumed, runCharacter);
                 break;
+            case Step.Accept:
             case Step.Report:
             case Step.Abandon:
                 // A fresh wait for the mission to be clear.
@@ -1132,6 +1133,19 @@ internal sealed unsafe class CosmicRun : IActivity
         }
         if (deadline != default && DateTime.UtcNow < deadline) { Wait(0.3); return; }
         if (m.IsGatherMission && m.Goal.Estimable() && !gpReady && !WaitForGp()) return;
+        // Taking a mission is an agent call: never while the game has scene tasks pending, and only as long as a report waits.
+        if (Scene.Busy)
+        {
+            if (clearWaitSince == default) clearWaitSince = DateTime.UtcNow;
+            if (DateTime.UtcNow - clearWaitSince > TimeSpan.FromSeconds(ClearWaitSeconds))
+            {
+                Finish(L($"Couldn't take the mission \"{m.Name}\": the game stayed busy."), true);
+                return;
+            }
+            Wait(0.5);
+            return;
+        }
+        clearWaitSince = default;
         if (++tries > 3)
         {
             // Off a special tab (provisional, Tool Mastery) the game may list missions it won't start: choose again without it.

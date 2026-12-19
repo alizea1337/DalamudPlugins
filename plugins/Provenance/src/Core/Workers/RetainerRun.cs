@@ -120,6 +120,14 @@ internal sealed unsafe class RetainerRun
     public void Tick()
     {
         if (Finished || IsPaused || DateTime.UtcNow < waitUntil) return;
+        // The bell's windows take callbacks: never while the game has scene tasks pending, and only until the step's deadline.
+        // Past it, the bell's talk falls through to its own way out (another bell, or the reason); the windows stop the run.
+        if (Scene.Busy && (step is Step.PickRetainer or Step.RetainerMenu or Step.Dismiss || step == Step.Talk && DateTime.UtcNow <= deadline))
+        {
+            if (DateTime.UtcNow > deadline) Fail(L("The summoning bell stayed busy."));
+            else Wait(0.3);
+            return;
+        }
         switch (step)
         {
             case Step.FindBell: FindBell(); return;
@@ -169,6 +177,13 @@ internal sealed unsafe class RetainerRun
                     else Wait(0.3);
                     return;
                 }
+                // Nothing left: done, also with a pause asked for (the run pauses at its next stop, not at a bell).
+                if (current == null && work.Count == 0)
+                {
+                    step = Step.Done;
+                    Status = L("Took everything out");
+                    return;
+                }
                 if (pauseRequested)
                 {
                     IsPaused = true;
@@ -176,9 +191,8 @@ internal sealed unsafe class RetainerRun
                     Status = L("Paused");
                     return;
                 }
-                if (current != null || work.Count > 0) { ResetBellSearch(); step = Step.FindBell; return; }
-                step = Step.Done;
-                Status = L("Took everything out");
+                ResetBellSearch();
+                step = Step.FindBell;
                 return;
         }
     }

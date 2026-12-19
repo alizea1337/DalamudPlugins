@@ -1599,7 +1599,6 @@
  "Knocked out {0} times; stopping.{1}": "{0} Mal kampfunfähig; ich stoppe.{1}",
  "Knocked out, and still down after {0:0} minutes. Get back up yourself, then start again.": "Kampfunfähig und nach {0:0} Minuten noch immer am Boden. Steh selbst wieder auf und starte dann neu.",
  "Knocked out, and the game didn't ask about getting back up within {0:0} seconds. Get back up yourself, then start again.": "Kampfunfähig, und das Spiel hat innerhalb von {0:0} Sekunden nicht nach dem Aufstehen gefragt. Steh selbst wieder auf und starte dann neu.",
- "Knocked out, and the game didn't ask about getting back up within {0:0} seconds: another question is in the way (“{1}”). Answer it and get back up yourself, then start again.": "Kampfunfähig, und das Spiel hat innerhalb von {0:0} Sekunden nicht nach dem Aufstehen gefragt: Eine andere Frage ist im Weg („{1}“). Beantworte sie, steh selbst wieder auf und starte dann neu.",
  "Knocked out, and {0}. Get back up yourself, then start again.": "Kampfunfähig, und {0}. Steh selbst wieder auf und starte dann neu.",
  "Knocked out, and {0}; stopping.": "Kampfunfähig, und {0}; ich stoppe.",
  "Kupo of Fortune": "Kupo des Glücks",
@@ -2914,7 +2913,6 @@
  "The fortune wheels didn't show after paying.": "Die Losräder sind nach der Bezahlung nicht erschienen.",
  "The fortune wheels didn't show.": "Die Losräder sind nicht erschienen.",
  "The fortune wheels showed no prizes.": "Die Losräder zeigten keine Preise.",
- "The game asks “{0}”; answer it yourself, then resume.": "Das Spiel fragt „{0}“; beantworte es selbst und setze dann fort.",
  "The game catalogue is unavailable.": "Der Spielkatalog ist nicht verfügbar.",
  "The game could not put this bait on the line. Select it before starting again.": "Das Spiel konnte diesen Köder nicht an die Leine bringen. Wähle ihn aus, bevor du erneut startest.",
  "The game counts only your own keys, clicks and buttons as activity, never what Provenance does for you.": "Das Spiel zählt nur deine eigenen Tasten, Klicks und Knöpfe als Aktivität, nie das, was Provenance für dich tut.",
@@ -5880,5 +5878,16 @@
  "You're in a fight: finish it, then start the trip again.": "Du bist in einem Kampf: Beende ihn und starte die Reise dann erneut.",
  "You entered a duty, so the trip stopped.": "Du hast einen Inhalt betreten, deshalb wurde die Reise angehalten.",
  "You were knocked out, so the trip stopped.": "Du wurdest besiegt, deshalb wurde die Reise angehalten.",
- "You're in a fight, so the trip stopped.": "Du bist in einem Kampf, deshalb wurde die Reise angehalten."
+ "You're in a fight, so the trip stopped.": "Du bist in einem Kampf, deshalb wurde die Reise angehalten.",
+ "Knocked out, and the game didn't ask about getting back up within {0:0} seconds: another question is in the way. Answer it and get back up yourself, then start again.": "Kampfunfähig, und das Spiel hat innerhalb von {0:0} Sekunden nicht nach dem Aufstehen gefragt: Eine andere Frage ist im Weg. Beantworte sie, steh selbst wieder auf und starte dann neu.",
+ "The game asks a question the run doesn't answer; answer it yourself, then resume.": "Das Spiel stellt eine Frage, die der Lauf nicht beantwortet; beantworte sie selbst und setze dann fort.",
+ "{0}'s shop kept closing.": "Der Laden von {0} wurde immer wieder geschlossen.",
+ "The summoning bell stayed busy.": "Die Rufglocke blieb beschäftigt.",
+ "The game stayed busy at the node.": "Das Spiel blieb am Sammelpunkt beschäftigt.",
+ "Couldn't take the mission \"{0}\": the game stayed busy.": "Die Mission „{0}“ ließ sich nicht annehmen: Das Spiel blieb beschäftigt.",
+ "Pausing after these purchases": "Pausiere nach diesen Käufen",
+ "Pausing after this turn-in": "Pausiere nach dieser Abgabe",
+ "No loading screen came after {0} tries (the cast was interrupted or the window closed).": "Nach {0} Versuchen kam kein Ladebildschirm (das Wirken wurde unterbrochen oder das Fenster geschlossen).",
+ "Couldn't change to {0}: still in combat.": "Der Wechsel zu {0} hat nicht geklappt: noch im Kampf.",
+ "The Firmament's aethernet stayed busy.": "Das Äthernetz des Firmaments blieb beschäftigt."
 }

@@ -69,6 +69,8 @@ internal sealed unsafe class LeveRun : IActivity
     private readonly Dictionary<int, bool> safeCopies = new();
     /// <summary>This run talked to the leve's recipient in this visit: only then is a hand-over window its own.</summary>
     private bool talkedToRecipient;
+    /// <summary>"Decide later." was taken for an adopted leve short of its next set: once the talk is over, the set is made.</summary>
+    private bool laterChosen;
     /// <summary>When the reward window's Complete was pressed in this phase (null: not yet).</summary>
     private DateTime? rewardPressed;
     private readonly RewardSettle rewardSettle = new();
@@ -426,6 +428,7 @@ internal sealed unsafe class LeveRun : IActivity
     {
         phase = next;
         guard.Enter(DateTime.UtcNow, limit);
+        laterChosen = false;
         rewardPressed = null;
         rewardSettle.Reset();
         Status = status;
@@ -1161,13 +1164,26 @@ internal sealed unsafe class LeveRun : IActivity
         if (Scene.Busy) return;
         if (UnknownQuestion("after the set")) return;
         if (Interact.IsOpen("JournalResult")) { Enter(Phase.Reward, RewardLimit, L("Waiting for the reward")); return; }
+        if (laterChosen)
+        {
+            // The phase's deadline bounds the wait for the conversation to end.
+            if (Interact.Menu() != null) { Wait(0.3); return; }
+            if (Interact.Ready("Talk") != null) { SkipTalk(); return; }
+            if (GameState.Occupied) return;
+            laterChosen = false;
+            Step("continuation put off: making the adopted leve's next set");
+            StockThen(forAccept: false);
+            return;
+        }
         if (Interact.Menu() is { Count: > 0 } menu)
         {
             var texts = menu.Select(m => m.Text).ToList();
             // "Submit additional items?": "Yes." / "No, complete the current order." / "Decide later." (CraftLeveClient 1–3).
             if (!IsContinuation(texts)) { Unknown("after the set", "SelectString"); return; }
             var yes = LeveMenu.Find(texts, SheetText("leve/CraftLeveClient", 1));
-            var answer = LeveContinue.Decide(state.ChosenSets, state.ConfirmedSets, NextSetInBags());
+            var inBags = NextSetInBags();
+            var answer = LeveContinue.Decide(state.ChosenSets, state.ConfirmedSets, inBags, state.Adopted,
+                state.Adopted && !inBags && NextSetProducible());
             Step($"continuation asked: answer {answer}");
             switch (answer)
             {
@@ -1179,7 +1195,16 @@ internal sealed unsafe class LeveRun : IActivity
                     Fired("continue menu");
                     Enter(Phase.TalkRecipient, TalkLimit, L("Handing in the next set"));
                     return;
-                case ContinueAnswer.PauseNoStock:
+                case ContinueAnswer.Later when LeveMenu.Find(texts, SheetText("leve/CraftLeveClient", 3)) is var later and >= 0:
+                    // An adopted leve stocks only its next set: "Decide later." (not a decline) ends the talk, the run makes
+                    // the next set, and the recipient is asked again.
+                    if (!May("continue later", 1)) return;
+                    menu[later].Select();
+                    Fired("continue later");
+                    laterChosen = true;
+                    Wait(0.5);
+                    return;
+                case ContinueAnswer.PauseNoStock or ContinueAnswer.Later:
                     Stop(L("The leve asks for another set, but your bags don't hold it. Bring the items, then answer the question yourself."), true);
                     return;
                 default:
@@ -1193,6 +1218,10 @@ internal sealed unsafe class LeveRun : IActivity
     /// <summary>"Submit additional items?": the menu has the game's "Yes." and "No, complete the current order." (CraftLeveClient 1, 2).</summary>
     private static bool IsContinuation(IReadOnlyList<string> texts)
         => LeveMenu.Find(texts, SheetText("leve/CraftLeveClient", 1)) >= 0 && LeveMenu.Find(texts, SheetText("leve/CraftLeveClient", 2)) >= 0;
+
+    /// <summary>The bags can be read and the next set is short of nothing Provenance can't make.</summary>
+    private bool NextSetProducible()
+        => CheckStart(entry!.Info, 1) is { } check && (check.CanStart || ProductionProblem(entry.Info, 1, check) == null);
 
     private bool NextSetInBags()
     {

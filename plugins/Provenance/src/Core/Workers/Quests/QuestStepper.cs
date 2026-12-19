@@ -1225,6 +1225,17 @@ internal sealed unsafe class QuestStepper
             memory.Tried.Add(npc.Key);
             Note($"talked to {npc.Name} ({npc.BaseId}): the scene played without anything changing, and the open to-do lines point elsewhere; on to those");
         }
+        else if (p is { Kind: StepKind.UseItem, Target: null, Level: not 0 } && memory.Count(p.Key) >= StepRules.InteractTries)
+        {
+            // Used on the character in the marked area that often without the quest moving: under attack the tries don't
+            // count; otherwise that area is done with, so the next marker is looked at, or the player is asked.
+            if (snap.InCombat) memory.Attempts.Remove(p.Key);
+            else
+            {
+                memory.Looked.Add(p.Level);
+                Note($"used item {p.Id} in the marked area (level {p.Level}) {StepRules.InteractTries} times without anything changing; trying something else");
+            }
+        }
         else if (!p.Public && p.Target != null && memory.Count(p.Key) >= StepRules.InteractTries)
         {
             if (snap.InCombat)

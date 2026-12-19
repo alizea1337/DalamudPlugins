@@ -499,6 +499,13 @@ internal sealed unsafe class Homecoming
         var i = inn!;
         Status = L($"Asking {i.NpcName} for a room");
         if (AwaitEntry()) return;
+        // The room is a menu entry, a callback: never while the game has scene tasks pending.
+        if (Scene.Busy)
+        {
+            if (DateTime.UtcNow > deadline) { Fail(L($"{i.NpcName} didn't let you in.")); return; }
+            Wait(0.3);
+            return;
+        }
         // An innkeeper asks nothing before the room: a question after the trip's click is declined, anyone else's left alone.
         switch (PlaceDoors.AnswerQuestion(_ => false, FromOurClick))
         {
@@ -534,6 +541,8 @@ internal sealed unsafe class Homecoming
         Status = L("Going inside");
         if (AwaitEntry()) return;
         if (DateTime.UtcNow >= deadline) { Fail(L("The door didn't open in time.")); return; }
+        // The entrance's menu entry is a callback: never while the game has scene tasks pending.
+        if (Scene.Busy) { Wait(0.3); return; }
         var answer = PlaceDoors.AnswerQuestion(s.Kind == PlaceKind.Apartment ? PlaceDoors.IsApartmentQuestion : PlaceDoors.IsHouseQuestion, FromOurClick);
         if (answer == PlaceDoors.Answer.Declined) { Fail(L("The door asked something unexpected, so it was declined.")); return; }
         if (answer == PlaceDoors.Answer.NotOurs) { WaitOutForeign(); return; }

@@ -22,9 +22,10 @@ public enum VisitEnd { None, Recorded, CantStand, CantDismount, EmoteRefused, No
 /// The last steps at a vista: get off the mount, stand inside its volume, hold still, use the emote, and let the game's own
 /// log say whether it counted. The emote is public, so it is pressed at most twice (once, plus once more from the middle),
 /// and only from inside, still, standing, with the window open and the game saying the emote can be used now. A seat emote
-/// is pressed once: pressed again while seated it stands the character up. Every wait has a bound.
+/// is pressed once: pressed again while seated it stands the character up. Every wait has a bound. A second try at the same
+/// vista (after a landing on the spot) starts with the presses the first already spent, so the allowance holds across both.
 /// </summary>
-public sealed class VistaVisit(bool seatEmote)
+public sealed class VistaVisit(bool seatEmote, int pressedBefore = 0)
 {
     public const int MostWalks = 2, MostDismounts = 4, MostStandUps = 2;
     public static readonly TimeSpan StillFor = TimeSpan.FromSeconds(2), UsableWait = TimeSpan.FromSeconds(5),
@@ -34,7 +35,8 @@ public sealed class VistaVisit(bool seatEmote)
     private enum Phase { Ready, Walking, Verify, Standing }
 
     private Phase phase;
-    private int presses, walks, dismounts, standUps;
+    private int presses = pressedBefore;
+    private int walks, dismounts, standUps;
     private DateTime since, stillSince, refusedSince, dismountAt, standAt;
     private VisitEnd afterStanding;
 
@@ -99,6 +101,7 @@ public sealed class VistaVisit(bool seatEmote)
             if (refusedSince == default) refusedSince = now;
             return now - refusedSince >= UsableWait ? Finish(VisitEnd.EmoteRefused) : VisitDo.Wait;
         }
+        if (presses >= MostPresses) return Finish(VisitEnd.NotRecorded);
         presses++;
         phase = Phase.Verify;
         since = now;

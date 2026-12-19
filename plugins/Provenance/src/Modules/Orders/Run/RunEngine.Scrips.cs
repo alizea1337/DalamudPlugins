@@ -51,7 +51,9 @@ internal sealed partial class RunEngine
         buyingBooks = false;
         toLearn.Clear();
         foreach (var l in LearnPlan.Learn.Where(l => GameState.BagCount(l.ItemId) > 0)) toLearn.Enqueue(l.ItemId);
-        if (toLearn.Count == 0) { StartAfterLearning(); return; }
+        // Nothing to read: go on only while running. A pause asked for during the purchases pauses here first
+        // (TickLearning), and Resume goes on from there.
+        if (toLearn.Count == 0) { if (Phase == RunPhase.Running) StartAfterLearning(); return; }
         Headline = L("Learning");
         reading.Reset();
         Add(toLearn.Count == 1 ? L($"Reading {toLearn.Count} book first.") : L($"Reading {toLearn.Count} books first."), false);

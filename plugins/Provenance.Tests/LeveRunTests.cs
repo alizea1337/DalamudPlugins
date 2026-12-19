@@ -311,6 +311,18 @@ public sealed class LeveContinueTests
         => Assert.Equal(ContinueAnswer.PauseNoStock, LeveContinue.Decide(chosen: 3, confirmed: 1, nextSetInBags: false));
 
     [Fact]
+    public void An_adopted_leve_short_of_a_next_set_it_can_make_puts_the_question_off_and_makes_it()
+    {
+        Assert.Equal(ContinueAnswer.Later, LeveContinue.Decide(chosen: 3, confirmed: 1, nextSetInBags: false, adopted: true, nextSetProducible: true));
+        // One that can't be made, or a leve the run took itself (it stocks every set), still pauses for the player.
+        Assert.Equal(ContinueAnswer.PauseNoStock, LeveContinue.Decide(chosen: 3, confirmed: 1, nextSetInBags: false, adopted: true, nextSetProducible: false));
+        Assert.Equal(ContinueAnswer.PauseNoStock, LeveContinue.Decide(chosen: 3, confirmed: 1, nextSetInBags: false, adopted: false, nextSetProducible: true));
+        // In the bags: the set goes in; every chosen set handed in: never put off, never declined.
+        Assert.Equal(ContinueAnswer.Another, LeveContinue.Decide(chosen: 3, confirmed: 1, nextSetInBags: true, adopted: true, nextSetProducible: true));
+        Assert.Equal(ContinueAnswer.PauseChosenDone, LeveContinue.Decide(chosen: 3, confirmed: 3, nextSetInBags: false, adopted: true, nextSetProducible: true));
+    }
+
+    [Fact]
     public void Asked_again_after_every_chosen_set_the_run_pauses_since_declining_is_off()
         => Assert.Equal(ContinueAnswer.PauseChosenDone, LeveContinue.Decide(chosen: 3, confirmed: 3, nextSetInBags: true));
 

@@ -108,9 +108,10 @@ public class VistaVisitTests
     private static VisitSeen Ready(DateTime _) => new(Recorded: false, Inside: true, Mounted: false, Still: true, Busy: false,
         WindowOpen: true, EmoteUsable: true, Walking: false, Seated: false);
 
-    private static (List<VisitDo> Actions, VistaVisit Visit) Run(Func<int, DateTime, VisitSeen> seen, int seconds, bool seat = false)
+    private static (List<VisitDo> Actions, VistaVisit Visit) Run(Func<int, DateTime, VisitSeen> seen, int seconds, bool seat = false,
+        int pressedBefore = 0)
     {
-        var visit = new VistaVisit(seat);
+        var visit = new VistaVisit(seat, pressedBefore);
         var actions = new List<VisitDo>();
         for (var tick = 0; tick <= seconds * 10 && !visit.Finished; tick++)
         {
@@ -164,6 +165,24 @@ public class VistaVisitTests
         var (actions, visit) = Run((_, now) => Ready(now), 60);
         Assert.Equal([VisitDo.Emote, VisitDo.StepCloser, VisitDo.Emote], actions);
         Assert.Equal(VisitEnd.NotRecorded, visit.End);
+    }
+
+    [Fact]
+    public void A_second_try_at_the_same_vista_presses_only_what_the_first_left_of_one_emote_and_one_retry()
+    {
+        var (once, afterOne) = Run((_, now) => Ready(now), 60, pressedBefore: 1);
+        Assert.Equal([VisitDo.Emote], once);
+        Assert.Equal(VisitEnd.NotRecorded, afterOne.End);
+        Assert.Equal(2, afterOne.Presses);
+
+        var (none, afterTwo) = Run((_, now) => Ready(now), 60, pressedBefore: 2);
+        Assert.Empty(none);
+        Assert.Equal(VisitEnd.NotRecorded, afterTwo.End);
+
+        // A seat emote is pressed once in all: a second try after it presses nothing.
+        var (seatNone, seat) = Run((_, now) => Ready(now), 60, seat: true, pressedBefore: 1);
+        Assert.Empty(seatNone);
+        Assert.Equal(VisitEnd.NotRecorded, seat.End);
     }
 
     [Fact]

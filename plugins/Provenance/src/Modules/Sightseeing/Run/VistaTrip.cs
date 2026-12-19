@@ -44,6 +44,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     /// awning the flight map has no free air over, Loth ast Gnath, The Jewel of the Desert).
     /// </summary>
     private bool landOnSpot;
+    /// <summary>Emote presses the visit before a landing on the spot spent: the public allowance holds across both tries.</summary>
+    private int pressedBeforeLanding;
     // A tour through the log: the vistas already tried, and how the tour went so far. Null on a single trip.
     private HashSet<uint>? tour;
     private int tourRecorded, tourSkipped;
@@ -261,6 +263,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         climb = paused = null;
         climbed = false;
         landOnSpot = false;
+        pressedBeforeLanding = 0;
         Failed = false;
         Status = tour != null ? L($"Tour: on the way to {spot.Name}") : L($"On the way to {spot.Name}");
         Note(Status);
@@ -543,7 +546,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         if (Services.Objects.LocalPlayer is not { } me) return;
         if (visit == null)
         {
-            visit = new VistaVisit(Seat.IsSeatEmote(spot.EmoteId));
+            visit = new VistaVisit(Seat.IsSeatEmote(spot.EmoteId), pressedBeforeLanding);
             row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Adventure>().GetRow(spot.Id);
             still = me.Position;
             movedAt = DateTime.UtcNow;
@@ -653,6 +656,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         if (landOnSpot || route != null || JumpRoutes.For(spot.Id) != null || JumpRoutes.NeedsPuzzle(spot.Id)
             || Services.ClientState.TerritoryType != spot.Territory || trip.NoFly || !Travel.MayFlyIn(spot.Territory)) return false;
         landOnSpot = true;
+        pressedBeforeLanding = visit?.Presses ?? 0;
         visit = null;
         Note($"vista {spot.Id}: {why}; trying once more by air, landing on the spot itself");
         var p = spot.Position;

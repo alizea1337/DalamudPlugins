@@ -131,6 +131,8 @@ internal sealed unsafe class Shopper
         pauseRequested = false;
         if (!IsPaused) return;
         IsPaused = false;
+        // Paused after the last vendor: nothing is left to buy.
+        if (step == Step.Done) return;
         StartStop();
     }
 
@@ -165,9 +167,13 @@ internal sealed unsafe class Shopper
         if (Finished || IsPaused || DateTime.UtcNow < waitUntil) return;
         if ((step is Step.Talk or Step.Menu) && talkBudget.Expired(DateTime.UtcNow) && !failureWindow.Open())
         {
-            FailAtStop(L($"{Stop.First().Offer.NpcName} didn't answer."), VendorStopFailure.Refused);
+            // A game busy with its scenes the whole time didn't turn the shopper away: no switch to another vendor for that.
+            FailAtStop(L($"{Stop.First().Offer.NpcName} didn't answer."), Scene.Busy ? VendorStopFailure.Other : VendorStopFailure.Refused);
             return;
         }
+        // Talking and menu entries wait out the game's scene tasks (a menu entry is a callback); the talk budget bounds it.
+        // With the shop already open the step moves on to buying, which waits for itself.
+        if ((step is Step.Talk or Step.Menu) && Scene.Busy && !failureWindow.Open()) { Wait(0.3); return; }
         switch (step)
         {
             case Step.Travel:
@@ -193,7 +199,12 @@ internal sealed unsafe class Shopper
                 Interact.Close("Shop");
                 Interact.Close("SelectIconString");
                 Interact.Close("SelectString");
-                if (Interact.IsOpen("Shop")) { Wait(0.3); return; }
+                if (Interact.IsOpen("Shop"))
+                {
+                    if (DateTime.UtcNow > leaveBy) { Fail(L("A window of the last vendor stayed open; check it before resuming.")); return; }
+                    Wait(0.3);
+                    return;
+                }
                 stopIndex++;
                 if (pauseRequested) { IsPaused = true; Status = L("Paused"); pauseRequested = false; if (stopIndex >= stops.Count) step = Step.Done; return; }
                 if (stopIndex >= stops.Count) { step = Step.Done; Status = L("Bought everything"); return; }
@@ -219,6 +230,8 @@ internal sealed unsafe class Shopper
         var menus = Interact.Menu() != null || Interact.IsOpen("Shop");
         if (!Scene.Busy && !talk && !question && !menus)
         {
+            // A pause asked for during the visit holds here; resuming starts the next vendor's stop.
+            if (pauseRequested) { IsPaused = true; pauseRequested = false; Status = L("Paused"); return; }
             StartStop();
             Wait(0.5);
             return;
@@ -240,6 +253,8 @@ internal sealed unsafe class Shopper
 
     /// <summary>How long leaving a vendor's windows may take before the shopper gives up.</summary>
     private static readonly TimeSpan LeaveWithin = TimeSpan.FromSeconds(5);
+    /// <summary>How long the shop may take to close after the last item (a window closes only once the scene is calm).</summary>
+    private static readonly TimeSpan ClosingWithin = TimeSpan.FromSeconds(30);
 
     private void Talk()
     {
@@ -462,11 +477,23 @@ internal sealed unsafe class Shopper
                 step = Step.Menu;
                 return;
             }
-            Wait(0.2);
+            if (Interact.IsOpen("Shop")) { Wait(0.2); return; }
+            // Closed after the last item: nothing to talk about.
+            if (NextToBuy() == null) { leaveBy = DateTime.UtcNow + ClosingWithin; step = Step.Closing; return; }
+            // The shop closed with nothing behind it (the player's Escape, or the game): talk to the vendor again, its menu
+            // from the first entry.
+            if (!talkBudget.ShopClosed(DateTime.UtcNow))
+            {
+                FailAtStop(L($"{Stop.First().Offer.NpcName}'s shop kept closing."), VendorStopFailure.Other);
+                return;
+            }
+            menuTry = 0;
+            step = Step.Talk;
+            Wait(0.3);
             return;
         }
         var next = NextToBuy();
-        if (next == null) { step = Step.Closing; return; }
+        if (next == null) { leaveBy = DateTime.UtcNow + ClosingWithin; step = Step.Closing; return; }
 
         var shop = new AddonMaster.Shop((nint)shopAddon);
         var items = shop.ShopItems;
@@ -514,15 +541,16 @@ internal sealed unsafe class Shopper
         Status = L($"Buying {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)}");
         var held = GameState.BagCount(next.ItemId);
         VendorPurchase? order = null;
+        // The purchase is a callback: never while the game has scene tasks pending, and not for longer than the wait allows.
+        var now = Environment.TickCount64;
+        if (buyWait.Busy(now, Scene.Busy))
+        {
+            if (buyWait.Expired(now)) Fail(L("The shop was busy for too long. Try again."));
+            else Wait(0.2);
+            return;
+        }
         if (BindPurchase != null)
         {
-            var now = Environment.TickCount64;
-            if (buyWait.Busy(now, Scene.Busy))
-            {
-                if (buyWait.Expired(now)) Fail(L("The shop was busy for too long. Try again."));
-                else Wait(0.2);
-                return;
-            }
             order = new VendorPurchase(next.ItemId, amount, checked((uint)items[index].CostAmount), held,
                 FailureWindow.CurrentActor(), shopAddon->Id, GameState.BagCount(1));
             if (!WithVendor || order.Shop == 0 || spending == null || Ordered == null || !Stock.BagsReady()
