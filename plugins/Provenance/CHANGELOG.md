@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.52.0
+
+**Logbook**
+
+- Batches go class by class, lowest level first. The compact view shows what comes next and what is still missing.
+- An entry whose equipment pick fails or whose materials can't be reached is left out on its own, and every left-out entry says why.
+- A group of gathering points Provenance can't reach is dropped with the reason instead of holding up the batch.
+- A craft that ends with the crafting log or a synthesis still open now waits for it before moving on, and says which step didn't close.
+
+**Gathering**
+
+- Miner and Botanist each use their own actions (Bountiful Yield II, collectable actions and the rest are looked up for the class you're on).
+- Gathering food counts only while its effect is on.
+
+**Levequests**
+
+- A full journal is caught before anything is made or bought, with the reason.
+- A high-quality craft the run made can fill a normal slot; your own high-quality items stay protected.
+- The allowance settings line up at every text size.
+
+**Cosmic Exploration**
+
+- A crafting mission that is still below bronze after its crafts is abandoned rather than reported, and left out for the rest of the run.
+- A mission that missed gold at silver or bronze is tried again an hour after the last miss, so better gear gets a chance.
+- When the rotation solver fails (rather than finding no rotation), the mission says so and "Work it out again" tries once more.
+
+**Relics**
+
+- The Purple Scrip limit is checked again after buying back a tool.
+
+**The Diadem**
+
+- After entering, Provenance waits for the scene to end instead of stopping.
+
+**Crafting**
+
+- An equipment row the game filled in counts as chosen, and a picker left open after a pick no longer stalls the craft.
+
+**Orders and scrips**
+
+- With "Inventory and crystals" off, collectables you already had stay in your bags when a dropped round's leftovers are turned in.
+
+**Travel and navigation**
+
+- Aethernet lists that stay empty or never get ready are given up on after a bounded wait instead of waiting on.
+- A walk off a roof is taken when no flight lands at the goal.
+- A walking route followed while the mount is flying is planned again from the air.
+- "Clear saved maps" says when some maps couldn't be deleted.
+
+**Fixes**
+
+- Many waits that could run without end now have a limit and a reason (delivery and levequest menus, dismounting, spearfishing), and quest portal menus are no longer pressed twice.
+- Older quests no longer craft up an ordinary ingredient you keep a stock of.
+- Allied society runs no longer copy a game question's text (which can name another player) into the debug log or bug report.
+
 ## 0.51.0
 
 **Levequests (new page under Expeditions)**
