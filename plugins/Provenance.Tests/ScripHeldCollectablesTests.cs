@@ -86,11 +86,15 @@ public class ScripHeldCollectablesTests
         var ingredients = new[] { (material, 2), (second, 1), (crystal, 3) };
         var atStart = new Dictionary<uint, int> { [material] = 90, [second] = 4, [crystal] = 500 };
         var now = new Dictionary<uint, int> { [material] = 96, [second] = 9, [crystal] = 470 };
-        Assert.Equal(3, ScripTask.MaterialsForExtras(ingredients, id => now[id], id => atStart[id], id => id == crystal));
+        int? Start(uint id) => atStart.TryGetValue(id, out var n) ? n : null;
+        Assert.Equal(3, ScripTask.MaterialsForExtras(ingredients, id => now[id], Start, id => id == crystal));
         // Nothing gathered beyond the plan: no extras, though the bags hold plenty.
-        Assert.Equal(0, ScripTask.MaterialsForExtras(ingredients, id => atStart[id], id => atStart[id], id => id == crystal));
+        Assert.Equal(0, ScripTask.MaterialsForExtras(ingredients, id => atStart[id], Start, id => id == crystal));
         // Fewer than at the start (the round's crafts used own stock): none, never a negative count.
-        Assert.Equal(0, ScripTask.MaterialsForExtras(ingredients, id => atStart[id] - 5, id => atStart[id], id => id == crystal));
+        Assert.Equal(0, ScripTask.MaterialsForExtras(ingredients, id => atStart[id] - 5, Start, id => id == crystal));
+        // An ingredient never counted at the start (the round changed since): unknown, so no extras rather than all of it.
+        atStart.Remove(second);
+        Assert.Equal(0, ScripTask.MaterialsForExtras(ingredients, id => now[id], Start, id => id == crystal));
     }
 
     [Fact]

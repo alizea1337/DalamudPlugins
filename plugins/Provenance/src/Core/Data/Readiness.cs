@@ -288,7 +288,8 @@ internal static class Readiness
     {
         var result = (int[])stats.Clone();
         var (food, medicine) = cfg.Consumables.For(discipline);
-        var bagsKnown = inBagsOnly && Services.ClientState.IsLoggedIn;
+        // Without the character (a loading screen) its effects can't be read: every pick counts, as logged out.
+        var bagsKnown = inBagsOnly && Services.ClientState.IsLoggedIn && Services.Objects.LocalPlayer != null;
         foreach (var choice in new[] { food, medicine })
         {
             if (catalog.Consumable(choice.ItemId) is not { } info) continue;

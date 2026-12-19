@@ -349,7 +349,7 @@ internal sealed partial class RunEngine
         {
             if (catalog.RecipesFor(task.Option.ItemId).FirstOrDefault() is not { } recipe) continue;
             var materialsFor = ScripTask.MaterialsForExtras(recipe.Ingredients.Select(i => (i.ItemId, i.Amount)),
-                id => GameState.BagCount(id), id => scripMaterialsAtStart.GetValueOrDefault(id),
+                id => GameState.BagCount(id), id => scripMaterialsAtStart.TryGetValue(id, out var before) ? before : null,
                 id => core.Config.Stock.Inventory && Items.IsCrystal(id));
             var more = task.ExtraCrafts(materialsFor, spareSlots);
             if (more == 0) continue;
