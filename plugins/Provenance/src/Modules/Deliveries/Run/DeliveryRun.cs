@@ -413,6 +413,8 @@ internal sealed unsafe class DeliveryRun : IActivity
         aim.Clear();
         want.Clear();
         var crystalsTaken = new Dictionary<uint, int>();
+        // Components already counted from the bags for an earlier delivery: a later one buys its share instead.
+        var ingredientsTaken = new Dictionary<uint, int>();
         deliveryItems = plan.Deliveries.Select(d => d.Request.Item.ItemId).ToHashSet();
         foreach (var d in plan.Deliveries)
         {
@@ -433,7 +435,9 @@ internal sealed unsafe class DeliveryRun : IActivity
                     crystalsTaken[ing.ItemId] = crystalsTaken.GetValueOrDefault(ing.ItemId) + ing.Amount * possible;
                 foreach (var ing in recipe.Ingredients.Where(i => !Items.IsCrystal(i.ItemId)))
                 {
-                    var missing = DeliveryPlanner.ToBuy(ing.Amount, possible, Reservations.Free(core.Config, ing.ItemId));
+                    var free = Math.Max(0, Reservations.Free(core.Config, ing.ItemId) - ingredientsTaken.GetValueOrDefault(ing.ItemId));
+                    var missing = DeliveryPlanner.ToBuy(ing.Amount, possible, free);
+                    ingredientsTaken[ing.ItemId] = ingredientsTaken.GetValueOrDefault(ing.ItemId) + Math.Min(free, ing.Amount * possible);
                     if (missing > 0 && Offer(catalog, d.Client, ing.ItemId) is { } offer) purchases.Add(new Purchase(ing.ItemId, missing, offer));
                     else if (missing > 0) Log(L($"No vendor known for {catalog.ItemName(ing.ItemId)}."), true);
                 }

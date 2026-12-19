@@ -94,6 +94,15 @@ internal static unsafe class Stock
         return container != null && container->IsLoaded;
     }
 
+    /// <summary>What the saddlebag holds, by item (normal and high quality together).</summary>
+    public static Dictionary<uint, int> InSaddlebag()
+    {
+        var counts = new Dictionary<uint, int>();
+        var manager = InventoryManager.Instance();
+        if (manager != null) Add(manager, Saddlebags, counts);
+        return counts;
+    }
+
     /// <summary>HQ stock outside the main bags that can satisfy a restock line.</summary>
     public static Dictionary<uint, int> SaddlebagHq()
     {

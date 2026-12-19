@@ -77,6 +77,9 @@ internal sealed record AnglerJob(
     /// <summary>The lowest applicable threshold among possible collectables here.</summary>
     public int? MinimumCollectability { get; init; }
 
+    /// <summary>The fish is wanted as a collectable (reduction, scrips): Collector's Glove stays on between casts.</summary>
+    public bool KeepCollect { get; init; }
+
     /// <summary>A worker that protects manual casts records each accepted cast before waiting for the game's stance.</summary>
     public FishingGearOwnership? Ownership { get; init; }
 
@@ -281,7 +284,7 @@ internal sealed unsafe class Angler : IDisposable
         {
             var request = new CatchRequest(job.Target, job.Bait, job.SpotFish, job.FishData, learned, (int)(me?.MaxGp ?? 0), job.WeatherTable,
                 job.UseBuffs, job.UseCordials);
-            plan = job.Strategy?.Plan(request) ?? CatchPlanner.Plan(request);
+            plan = (job.Strategy?.Plan(request) ?? CatchPlanner.Plan(request)) with { KeepCollect = job.KeepCollect };
         }
         if (plan.Problem is { } problem)
         {
@@ -463,7 +466,8 @@ internal sealed unsafe class Angler : IDisposable
         Observe(read, now);
         FollowIntuition(now);
 
-        // Should the collectable prompt come up (the order run keeps Collect off; a collectable mission turns it on), keep
+        // Should the collectable prompt come up (the order run keeps Collect off unless it wants the fish as a collectable; a
+        // collectable mission turns it on), keep
         // the fish: only when the yes/no up is the game's own collectable question.
         if (read.State == FishingState.ConfirmingCollectable)
         {

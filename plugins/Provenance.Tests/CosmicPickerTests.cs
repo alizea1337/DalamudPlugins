@@ -113,6 +113,34 @@ public class CosmicPickerTests
     }
 
     [Fact]
+    public void A_run_paid_at_the_credit_cap_keeps_its_time_and_quality_but_not_its_cut_short_pay()
+    {
+        var record = new MissionRecord();
+        record.Add(Tier.Gold, 500, 120, 3000);
+        // The wallet was full: the game paid 0, which says nothing about the mission's reward.
+        record.Add(Tier.Gold, 0, 90, 2800, creditsKnown: false);
+        Assert.Equal(500, record.CreditsAt(Tier.Gold));
+        // Its time still counts: at the cap every run is paid nothing, and mission times must still be learned.
+        Assert.Equal(105, record.AverageSeconds);
+        Assert.Equal(2800, record.MinGoldQuality);
+        record.Add(Tier.Gold, 700, 90, 2900);
+        Assert.Equal(600, record.CreditsAt(Tier.Gold));
+    }
+
+    [Fact]
+    public void A_lucky_gold_below_runs_that_missed_gold_does_not_promise_gold_between_them()
+    {
+        // Good conditions carried one run to gold at 3,000; two runs planned at 3,100 missed it.
+        var rec = new MissionRecord();
+        rec.Add(Tier.Gold, 100, 60, 3000);
+        rec.Add(Tier.Silver, 80, 60, 3100);
+        rec.Add(Tier.Silver, 80, 60, 3100);
+        Assert.Equal((Tier.Silver, Basis.Learned), CosmicPicker.PredictCraft(3050, 6000, rec));
+        // Above every miss, the gold that was reached still counts.
+        Assert.Equal((Tier.Gold, Basis.Learned), CosmicPicker.PredictCraft(3200, 6000, rec));
+    }
+
+    [Fact]
     public void Crafts_count_the_steps_in_between()
     {
         // Data Entry Paper: 1 paper from 2 pulp, each pulp from 1 container.

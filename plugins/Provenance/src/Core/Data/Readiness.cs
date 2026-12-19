@@ -50,13 +50,16 @@ internal static class Readiness
                 continue;
             }
             var stats = WithConsumables(job.Stats, Discipline.Hand, catalog, cfg);
+            var picked = WithConsumables(job.Stats, Discipline.Hand, catalog, cfg, inBagsOnly: false);
             // Gear-only numbers leave out base stats, so they read low: warn, don't block.
             var sure = job.Source != StatSource.GearOnly;
             var unsure = sure ? "" : L(" (gear only; switch to it once and check your character again)");
             if (needs.Craftsmanship > stats[0])
-                issues.Add(new ReadinessIssue(line.ItemId, classJob, L($"Needs {needs.Craftsmanship:N0} Craftsmanship to start; your {abbr} gearset has {stats[0]:N0}{unsure}."), sure));
+                issues.Add(new ReadinessIssue(line.ItemId, classJob, L($"Needs {needs.Craftsmanship:N0} Craftsmanship to start; your {abbr} gearset has {stats[0]:N0}{unsure}.")
+                    + MakesUpFor(needs.Craftsmanship <= picked[0], Discipline.Hand, catalog, cfg), sure));
             if (needs.Control > stats[1])
-                issues.Add(new ReadinessIssue(line.ItemId, classJob, L($"Needs {needs.Control:N0} Control to start; your {abbr} gearset has {stats[1]:N0}{unsure}."), sure));
+                issues.Add(new ReadinessIssue(line.ItemId, classJob, L($"Needs {needs.Control:N0} Control to start; your {abbr} gearset has {stats[1]:N0}{unsure}.")
+                    + MakesUpFor(needs.Control <= picked[1], Discipline.Hand, catalog, cfg), sure));
             if (needs.Specialist && !job.Specialist)
                 issues.Add(new ReadinessIssue(line.ItemId, classJob, L($"Only a {abbr} specialist can craft this; equip a Soul of the {recipe.Job} in the gearset."), true));
             var hq = line.IsTarget ? recipe.CanHq && hqItems.Contains(line.ItemId) : line.Hq;
@@ -115,7 +118,8 @@ internal static class Readiness
                 continue;
             }
             if (needs.Perception <= 0 || profile?.Job(needs.ClassJobId) is not { Source: not StatSource.None } job) continue;
-            var stats = WithConsumables(job.Stats, Discipline.Land, catalog, cfg);
+            // No worker eats gathering food (the player does): every pick counts, in the bags or not.
+            var stats = WithConsumables(job.Stats, Discipline.Land, catalog, cfg, inBagsOnly: false);
             if (stats[1] < needs.Perception)
                 issues.Add(job.Source == StatSource.GearOnly
                     ? new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {needs.Perception:N0} Perception; your {abbr} gear alone has {stats[1]:N0} (switch to it once and check your character again)."), false)
@@ -263,18 +267,39 @@ internal static class Readiness
         return replaced.Count == 0 ? "" : string.Join(L(" and "), replaced);
     }
 
+    /// <summary>When the picked food or medicine the bags lack would meet a minimum: says so, naming it; otherwise "".</summary>
+    private static string MakesUpFor(bool withPicked, Discipline discipline, GameCatalog catalog, Configuration cfg)
+    {
+        if (!withPicked || !Services.ClientState.IsLoggedIn) return "";
+        var missing = PlanService.MissingConsumables(catalog, cfg, discipline);
+        return missing.Length == 0 ? "" : L($" {missing} as picked on the Character page would make up for it, but your bags hold none.");
+    }
+
     /// <summary>"12 min", "1 h 05 min", "under a minute".</summary>
     private static string Short(TimeSpan span) => Estimator.Describe(span).Replace(L("about "), "");
 
-    /// <summary>Gearset stats plus the food and medicine picked for that discipline.</summary>
-    private static int[] WithConsumables(int[] stats, Discipline discipline, GameCatalog catalog, Configuration cfg)
+    /// <summary>
+    /// Gearset stats plus the food and medicine picked for that discipline. With <paramref name="inBagsOnly"/>, only what
+    /// the crafter can use counts (the run buys none, and the game refuses a craft below its minimum): an effect already on
+    /// the character, else a copy in the bags, normal quality when no HQ one is left (the crafter takes that instead).
+    /// Logged out, every pick counts.
+    /// </summary>
+    private static int[] WithConsumables(int[] stats, Discipline discipline, GameCatalog catalog, Configuration cfg, bool inBagsOnly = true)
     {
         var result = (int[])stats.Clone();
         var (food, medicine) = cfg.Consumables.For(discipline);
+        var bagsKnown = inBagsOnly && Services.ClientState.IsLoggedIn;
         foreach (var choice in new[] { food, medicine })
         {
             if (catalog.Consumable(choice.ItemId) is not { } info) continue;
-            var bonus = info.Bonus(stats, choice.Hq);
+            var hq = choice.Hq;
+            bool Usable(bool quality) => GameState.BuffSecondsLeft(info, quality) > 0 || Reservations.Free(cfg, choice.ItemId, quality) > 0;
+            if (bagsKnown && !Usable(hq))
+            {
+                if (!hq || !Usable(false)) continue;
+                hq = false;
+            }
+            var bonus = info.Bonus(stats, hq);
             for (var i = 0; i < 3 && i < result.Length; i++) result[i] += bonus[i];
         }
         return result;

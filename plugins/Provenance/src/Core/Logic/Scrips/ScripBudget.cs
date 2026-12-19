@@ -4,8 +4,17 @@ using System.Linq;
 
 namespace Provenance.Core.Logic.Scrips;
 
-/// <summary>Something a run buys at an exchange: its price per item in one currency, and how many.</summary>
-public readonly record struct ScripCost(uint ItemId, uint Currency, int UnitCost, int Amount);
+/// <summary>Something a run buys at an exchange: its price per purchase in one currency, and how many items.</summary>
+/// <param name="UnitCost">The price of one purchase, which gives <paramref name="Units"/> items.</param>
+/// <param name="Units">Items one purchase gives (an offer sold in bundles gives more than one).</param>
+public readonly record struct ScripCost(uint ItemId, uint Currency, int UnitCost, int Amount, int Units = 1)
+{
+    /// <summary>Purchases that cover <see cref="Amount"/> items.</summary>
+    public int Purchases => (Amount + Math.Max(1, Units) - 1) / Math.Max(1, Units);
+
+    /// <summary>What every purchase together costs.</summary>
+    public long Spend => (long)UnitCost * Purchases;
+}
 
 /// <summary>
 /// How a run spends scrips on what an order buys at exchanges (master books, folklore tomes, materials): what the
@@ -33,16 +42,17 @@ public sealed record ScripBudget(IReadOnlyDictionary<uint, int> BuyNow, IReadOnl
             var waiting = 0;
             // Cheapest per item first: the most for the scrips at hand. Once something doesn't fit in full, everything
             // dearer waits for the next round too (a material is still bought in part, as far as the scrips go).
-            foreach (var c in group.OrderBy(c => c.UnitCost).ThenBy(c => c.ItemId))
+            // Bundles are bought whole: the purchases count, then the items they give (no more than wanted).
+            foreach (var c in group.OrderBy(c => c.UnitCost / (double)Math.Max(1, c.Units)).ThenBy(c => c.ItemId))
             {
-                var bought = rest == 0 ? Math.Min(c.Amount, left / c.UnitCost) : 0;
+                var bought = rest == 0 ? Math.Min(c.Purchases, left / c.UnitCost) : 0;
                 if (bought > 0)
                 {
-                    buyNow[c.ItemId] = bought;
+                    buyNow[c.ItemId] = Math.Min(c.Amount, bought * Math.Max(1, c.Units));
                     left -= bought * c.UnitCost;
                 }
-                if (bought == c.Amount) continue;
-                rest += (long)(c.Amount - bought) * c.UnitCost;
+                if (bought == c.Purchases) continue;
+                rest += (long)(c.Purchases - bought) * c.UnitCost;
                 waiting++;
             }
             if (waiting == 0) continue;

@@ -829,6 +829,35 @@ public class NavMapsTests
     }
 
     [Fact]
+    public void AVisitCarriedOnAfterARefreshCountsTheTilesItKeptAsCheckedForTodaysStamp()
+    {
+        // A map an older builder stamped; the visit checking it is refreshed (a quest step switched a collider) after one
+        // tile. The visit carrying on keeps that tile as it was: it was checked all the same, so once the rest are, the map
+        // carries today's stamp.
+        var setup = new Setup();
+        var at = new Vector3(8, 0, 8);
+        using (var first = setup.Maps())
+        {
+            first.Enter(Zone(rock: new Vector3(40, 0, 40)), at);
+            Assert.True(first.WaitSettled(Long));
+        }
+        var made = ZoneArchive.FromBytes(setup.Store.Files[500]);
+        setup.Store.Files[500] = new ZoneArchive(500, made.Tiles.Values, made.Flight, TileFingerprint.BuilderVersion - 1).ToBytes();
+
+        setup.TileMs = 40;
+        var before = setup.Order.Count;
+        using (var maps = setup.Maps(workers: 1))
+        {
+            maps.Enter(Zone(rock: new Vector3(40, 0, 40)), at);
+            // Two tiles done and answering, a third under way.
+            Assert.True(SpinWait.SpinUntil(() => setup.Order.Count >= before + 3, Long));
+            maps.Refresh(Zone(rock: new Vector3(41, 0, 40)), at);
+            Assert.True(maps.WaitSettled(Long));
+        }
+        Assert.Equal(TileFingerprint.BuilderVersion, ZoneArchive.FromBytes(setup.Store.Files[500]).Builder);
+    }
+
+    [Fact]
     public void SwitchedOffNothingIsBuiltAndQuestionsSaySo()
     {
         var setup = new Setup();

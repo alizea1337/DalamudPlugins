@@ -545,7 +545,8 @@ internal sealed unsafe class Crafter
         catch (Exception e)
         {
             Services.Log.Error(e, "Crafter step {Step} failed", step);
-            Fail(L($"Crafting hit an error: {e.Message}"));
+            // A synthesis under way holds the materials: its result needs a look, as every other mid-craft failure's does.
+            Fail(L($"Crafting hit an error: {e.Message}"), reviewResult: SynthesisUnderWay);
         }
     }
 

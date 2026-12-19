@@ -31,6 +31,8 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     private bool resume;
     private RelicStatus? purchaseReview;
     private bool reviewStorageConfirmed;
+    /// <summary>A production pass met a vendor price that wasn't approved: the next check opens the purchase review.</summary>
+    private bool reviewAfterPass;
 
     public string Name => RelicExchange.Owner;
     public RunWork Work => supply?.Order.Work ?? (Active && phase == Phase.Produce ? RunWork.Fishing : RunWork.None);
@@ -168,6 +170,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         run = state;
         run.StageNumber = chosen.Number;
         purchaseReview = null;
+        reviewAfterPass = false;
         catalogue = data;
         stage = chosen;
         run.Stopped = null;
@@ -458,7 +461,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             core.Config.Save();
         }
         var multiStage = RelicJourney.CanSkipClass(Settings.StagesPerRun);
-        if ((resuming || multiStage || status.Work != null && phase == Phase.Check) && run.NeedsPurchaseApproval(status))
+        if ((resuming || multiStage || reviewAfterPass || status.Work != null && phase == Phase.Check) && run.NeedsPurchaseApproval(status))
         {
             if (phase is not (Phase.Check or Phase.ChangeClass) || RelicWindows.Unexpected() != null)
             {
@@ -466,11 +469,13 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
                 return;
             }
             purchaseReview = status;
+            reviewAfterPass = false;
             reviewStorageConfirmed = false;
             Enter(Phase.ConfirmPurchases, multiStage ? L("The plan changed. Review the stage on the Relics page before continuing.")
                 : RelicStatus.PurchaseReminder, 300000);
             return;
         }
+        reviewAfterPass = false; // nothing to approve after all
         if (!run.Approves(status))
         {
             Stop(L("The stage now needs a different vendor purchase. Bring the missing items or choose Forget, then Start to review the purchases."));

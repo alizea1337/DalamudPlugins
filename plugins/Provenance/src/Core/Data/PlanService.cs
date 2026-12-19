@@ -271,6 +271,12 @@ internal sealed class PlanService : IDisposable
     {
         // A stock source switched a moment ago: plan with what the new settings count, not the last second's snapshot.
         if (Services.ClientState.IsLoggedIn) (stockSource ?? this).RefreshStock();
+        // A production plan reads its source's counts: take the fresh ones now, as Tick would.
+        if (stockSource != null)
+        {
+            owned = stockSource.owned;
+            ownedHq = stockSource.ownedHq;
+        }
         Rebuild(recountScrips: true);
         if (Catalog is { } catalog)
             Readiness = Data.Readiness.Check(Plan, catalog, Profile, config(), RotationProblem, Outlook, QualityNote, Order);
@@ -418,7 +424,7 @@ internal sealed class PlanService : IDisposable
         }
         ScripPools = pools;
         ScripTasks = pools.SelectMany(p => p.Kinds).ToList();
-        var options = OptionsFor(catalog);
+        var options = WithStashedBooks(OptionsFor(catalog));
         ScripPlan = Logic.Scrips.ScripPlanner.PlanRound(ScripTasks, catalog, RecipeMaterials, options);
         ScripEffortPlan = pools.All(p => p.Kinds.Count == 1)
             ? ScripPlan
@@ -482,7 +488,7 @@ internal sealed class PlanService : IDisposable
             {
                 // A round cannot earn the same scrips it first needs to buy its own bait.
                 if (plan.Lines.Any(l => l.Supply == Supply.Exchange && l.Remaining > 0 && BookOffer(l.ItemId) is { } bait
-                        && GameState.CurrencyCount(bait.CurrencyItemId) < (long)l.Remaining * bait.Cost)) continue;
+                        && GameState.CurrencyCount(bait.CurrencyItemId) < CostAt(bait, l.Remaining).Spend)) continue;
                 if (task.Count > 0 && plan[task.Option.ItemId]?.Supply != Supply.Fish) continue;
                 zones.UnionWith(waters.Spots.Select(s => s.TerritoryId));
                 timed = waters.Restricted;
@@ -523,7 +529,7 @@ internal sealed class PlanService : IDisposable
 
     private Plan BuildPlan(Logic.Orders.Order order, GameCatalog catalog)
     {
-        var options = OptionsFor(catalog);
+        var options = WithStashedBooks(OptionsFor(catalog));
         if (temporaryOrder == null && order == config().Order)
         {
             options = options with { CountOwnedTargets = CountFinishedTargets };
@@ -537,6 +543,19 @@ internal sealed class PlanService : IDisposable
     }
 
     /// <summary>The character's recipe, source and bait choices, also used to plan a separate expedition.</summary>
+    /// <summary>
+    /// This plan's own stock counts the saddlebag, but the run can't read a book from it: such a book is held, not on
+    /// hand. Only where the plan's counts are <see cref="owned"/> (callers with a stock of their own count it themselves);
+    /// the saddlebag is read once per plan, only when a book is asked about.
+    /// </summary>
+    private PlannerOptions WithStashedBooks(PlannerOptions options)
+    {
+        if (!config().Stock.Saddlebag || LogStock != null || !Services.ClientState.IsLoggedIn) return options;
+        Dictionary<uint, int>? saddlebag = null;
+        var counts = owned;
+        return options with { BookOnHand = id => Math.Max(0, counts.GetValueOrDefault(id) - (saddlebag ??= Stock.InSaddlebag()).GetValueOrDefault(id)) };
+    }
+
     public PlannerOptions OptionsFor(GameCatalog catalog)
     {
         var c = config();
@@ -896,8 +915,8 @@ internal sealed class PlanService : IDisposable
             return new BookPurchase(false, L($"Sold for {any.Cost:N0} {any.CurrencyName} each by {any.Who} in {any.PlaceName}, which you can't teleport to yet"));
         }
         var have = GameState.CurrencyCount(offer.CurrencyItemId);
-        var each = L($"{offer.Cost:N0} {offer.CurrencyName} each");
-        var total = (long)offer.Cost * amount;
+        var each = offer.Units > 1 ? L($"{offer.Cost:N0} {offer.CurrencyName} per {offer.Units}") : L($"{offer.Cost:N0} {offer.CurrencyName} each");
+        var total = CostAt(offer, amount).Spend;
         var where = L($"{offer.Who} in {offer.PlaceName}");
         var now = scripBudget.BuyNow.GetValueOrDefault(itemId);
         if (now >= amount)
@@ -935,11 +954,16 @@ internal sealed class PlanService : IDisposable
     /// <summary>Everything the order still buys at exchanges, at the exchange the run would use: books and materials.</summary>
     internal IEnumerable<Logic.Scrips.ScripCost> ScripCosts()
     {
-        foreach (var l in Plan.Learn.Where(l => l.Remaining > 0))
-            if (BookOffer(l.ItemId) is { } o) yield return new Logic.Scrips.ScripCost(l.ItemId, o.CurrencyItemId, o.Cost, 1);
+        // A book with no purchase is never bought here (one in the saddlebag is moved by the player instead).
+        foreach (var l in Plan.Learn.Where(l => l.Remaining > 0 && l.Purchase != null))
+            if (BookOffer(l.ItemId) is { } o) yield return CostAt(o, 1);
         foreach (var l in Plan.Lines.Where(l => l.Supply == Supply.Exchange && l.Remaining > 0))
-            if (BookOffer(l.ItemId) is { } o) yield return new Logic.Scrips.ScripCost(l.ItemId, o.CurrencyItemId, o.Cost, l.Remaining);
+            if (BookOffer(l.ItemId) is { } o) yield return CostAt(o, l.Remaining);
     }
+
+    /// <summary><paramref name="amount"/> items at an offer, priced per purchase (an offer may sell a bundle of several).</summary>
+    private static Logic.Scrips.ScripCost CostAt(ExchangeOffer o, int amount)
+        => new(o.ItemId, o.CurrencyItemId, o.Cost, amount, (int)Math.Max(1u, o.Units));
 
     /// <summary>The price of the cheapest book or material the run still buys with this currency (0: none), as the book stop buys.</summary>
     public int CheapestScripBuy(uint currency)
@@ -957,7 +981,7 @@ internal sealed class PlanService : IDisposable
     public bool OverScripCap(uint currency) => ScripSpend(currency) > ScripCap(currency);
 
     /// <summary>What every book and material still to buy costs in one currency.</summary>
-    private long ScripSpend(uint currency) => ScripCosts().Where(c => c.Currency == currency).Sum(c => (long)c.UnitCost * c.Amount);
+    private long ScripSpend(uint currency) => ScripCosts().Where(c => c.Currency == currency).Sum(c => c.Spend);
 
     /// <summary>The most of a currency a character can hold (4,000 for scrips); unlimited when the sheet has no cap.</summary>
     public static int ScripCap(uint currency)
@@ -1082,9 +1106,9 @@ internal sealed class PlanService : IDisposable
     /// The crafting food and medicine picked that the bags don't hold in the quality picked ("Mate Cookie (HQ) and
     /// Grade 2 Gemdraught of Craftsmanship"), empty when all are there. The crafter uses only what's in the bags.
     /// </summary>
-    private static string MissingConsumables(GameCatalog catalog, Configuration cfg)
+    internal static string MissingConsumables(GameCatalog catalog, Configuration cfg, Discipline discipline = Discipline.Hand)
     {
-        var (food, medicine) = cfg.Consumables.For(Discipline.Hand);
+        var (food, medicine) = cfg.Consumables.For(discipline);
         var missing = new List<string>();
         foreach (var choice in new[] { food, medicine })
         {

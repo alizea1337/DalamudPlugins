@@ -100,6 +100,34 @@ public class CharacterTests
     }
 
     [Fact]
+    public void A_book_held_only_where_the_run_cannot_read_it_from_asks_to_move_it_rather_than_counting_or_buying_it()
+    {
+        const uint Book = 9001;
+        var catalog = new FakeCatalog();
+        var bought = false;
+        // Owned (in the saddlebag), but none in the bags or with a retainer: the run can't read it.
+        var plan = Planner.Build(OrderOf(Bow, 1), catalog, new Dictionary<uint, int> { [Book] = 1 }, new PlannerOptions
+        {
+            MissingBook = r => r.ItemId == Bow ? Book : 0,
+            BuyBook = _ => { bought = true; return new BookPurchase(true, "300 Purple Crafters' Scrips"); },
+            BookOnHand = _ => 0,
+        });
+        var line = plan[Book]!;
+        Assert.Equal(0, line.FromStock);
+        Assert.False(line.WillBuy);
+        Assert.False(bought);
+        Assert.False(plan.CanStart);
+        Assert.Contains("saddlebag", line.ManualReason);
+
+        var readable = Planner.Build(OrderOf(Bow, 1), catalog, new Dictionary<uint, int> { [Book] = 1 }, new PlannerOptions
+        {
+            MissingBook = r => r.ItemId == Bow ? Book : 0,
+            BookOnHand = id => id == Book ? 1 : 0,
+        });
+        Assert.True(readable.CanStart);
+    }
+
+    [Fact]
     public void A_book_the_run_can_buy_does_not_block_the_start()
     {
         const uint Book = 9001;

@@ -348,7 +348,12 @@ public sealed class Plugin : IDalamudPlugin
                 Runs.Start();
                 Main.Select<RunPage>();
                 return;
-            case "pause": if (Runs.Phase == RunPhase.Paused) Runs.Resume(); else Runs.Pause(); return;
+            case "pause":
+                // The order run only (the command's scope); a run still pausing resumes as a paused one does.
+                if (Runs.Phase is RunPhase.Paused or RunPhase.Pausing) Runs.Resume();
+                else if (Runs.Phase == RunPhase.Running) Runs.Pause();
+                else Services.Chat.Print("[Provenance] " + L("No order run is under way. Other activities pause from their own page."));
+                return;
             case "stop": StopCommand(); return;
             case "tp": TeleportCommand(rest); return;
             case "flag": FlagCommand(); return;

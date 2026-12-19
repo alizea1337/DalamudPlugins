@@ -46,10 +46,10 @@ internal static class SelfCheck
         var parts = core.SelfChecks.ToList();
         var watch = Stopwatch.StartNew();
         busy = true;
-        Task.Run(() => Background(parts))
+        Task.Run(Background)
             .ContinueWith(t => Services.Framework.RunOnFrameworkThread(() =>
             {
-                try { OnFrames(core, t, watch); }
+                try { OnFrames(core, parts, t, watch); }
                 catch (Exception e)
                 {
                     busy = false;
@@ -60,7 +60,7 @@ internal static class SelfCheck
     }
 
     /// <summary>Everything that touches neither the game's memory nor the hooks nor the scanner: off the framework thread.</summary>
-    private static List<CheckItem> Background(IReadOnlyList<ISelfCheckPart> modules)
+    private static List<CheckItem> Background()
     {
         var items = new List<CheckItem>();
         void Part(string feature, Func<IEnumerable<CheckItem>> part) => Collect(items, feature, part);
@@ -72,7 +72,6 @@ internal static class SelfCheck
         Part("Shipped tables", ShippedTables.Check);
         Part("Game functions", () => GameChecks.Functions(scan));
         Part("Game data", () => GameChecks.Sheets(scan));
-        foreach (var part in modules) Part(part.Feature, part.Check);
         return items;
     }
 
@@ -91,9 +90,9 @@ internal static class SelfCheck
     /// <summary>
     /// On the framework thread, one step a frame: each pattern Provenance looks for itself (the scans are kept, so the
     /// hooks' own checks after them only read), ECommons' click set-up, the movement and fishing hooks, then the scene
-    /// tasks, the layout and the character, the windows; then the result.
+    /// tasks, the layout and the character, the windows, each module's part (their contract: framework thread); then the result.
     /// </summary>
-    private static void OnFrames(CoreContext core, Task<List<CheckItem>> background, Stopwatch watch)
+    private static void OnFrames(CoreContext core, IReadOnlyList<ISelfCheckPart> modules, Task<List<CheckItem>> background, Stopwatch watch)
     {
         var items = new List<CheckItem>();
         if (background.IsCompletedSuccessfully) items.AddRange(background.Result);
@@ -116,6 +115,7 @@ internal static class SelfCheck
             Collect(items, "Stay active during runs", StayActiveTimers.SelfCheck);
             Collect(items, "Windows", () => WindowWatch.Check(CodeScan.Provenance.Windows));
         });
+        foreach (var part in modules) steps.Enqueue(() => Collect(items, part.Feature, part.Check));
         Step(steps, () => Finish(items, watch));
     }
 

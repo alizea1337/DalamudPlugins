@@ -143,6 +143,14 @@ internal sealed unsafe class Homecoming
                     log(L("The run started somewhere it can't travel back to (a house or a duty); staying here."), true);
                     return false;
                 }
+                // Every ward of a district shares its zone, and the only way in may be your own estate's ward: walking to the
+                // start's spot there would end in the wrong ward.
+                if (territories.GetRowOrDefault(s.Territory)?.TerritoryIntendedUse.RowId == SafeZones.HousingDistrict
+                    && Services.ClientState.TerritoryType != s.Territory)
+                {
+                    log(L("The run started in a housing ward it can't find its way back to; staying here."), true);
+                    return false;
+                }
                 Walk(L("where the run started"), s.Territory, new Vector2(s.Position.X, s.Position.Z), 4f, Then.Done);
                 return true;
 

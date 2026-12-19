@@ -168,6 +168,16 @@ public class FishCatchDeciderTests
     }
 
     [Fact]
+    public void A_fish_wanted_as_a_collectable_keeps_the_collect_toggle_on()
+    {
+        // Reduction or scrips want the fish as a collectable: the toggle the run turned on stays on, and is turned on if off.
+        var plan = Plan(Straight, buffs: false) with { KeepCollect = true };
+        var collecting = Ready() with { Statuses = Statuses((FishingIds.CollectStatus, 0)) };
+        Assert.Equal(RodMoveKind.Cast, Next(plan, collecting).Kind);
+        IsUse(Next(plan, Ready()), FishingIds.Collect);
+    }
+
+    [Fact]
     public void Nothing_happens_between_casts_until_cast_is_usable_again()
     {
         // The catch animation: Cast isn't usable yet, so no mooch, bait change or buff goes out either.

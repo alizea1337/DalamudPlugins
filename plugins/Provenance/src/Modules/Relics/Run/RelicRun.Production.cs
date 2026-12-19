@@ -214,6 +214,8 @@ internal sealed partial class RelicRun
                 return;
             }
             EndProduction();
+            // The check opens the purchase review, whatever the stages per run.
+            reviewAfterPass = true;
             Enter(Phase.Check, L("Checking your journal, tools and bags…"), 10000);
             return;
         }

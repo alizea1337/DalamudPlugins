@@ -78,6 +78,22 @@ public class ScripHeldCollectablesTests
     }
 
     [Fact]
+    public void Extra_crafts_use_only_what_the_round_added_to_the_bags_never_the_players_own_stock()
+    {
+        // 90 of the main material were the player's before the round; the round left 6 more of it. Crystals count as
+        // the bags hold them here (the run may use the player's stock).
+        const uint material = 5001, second = 5002, crystal = 2;
+        var ingredients = new[] { (material, 2), (second, 1), (crystal, 3) };
+        var atStart = new Dictionary<uint, int> { [material] = 90, [second] = 4, [crystal] = 500 };
+        var now = new Dictionary<uint, int> { [material] = 96, [second] = 9, [crystal] = 470 };
+        Assert.Equal(3, ScripTask.MaterialsForExtras(ingredients, id => now[id], id => atStart[id], id => id == crystal));
+        // Nothing gathered beyond the plan: no extras, though the bags hold plenty.
+        Assert.Equal(0, ScripTask.MaterialsForExtras(ingredients, id => atStart[id], id => atStart[id], id => id == crystal));
+        // Fewer than at the start (the round's crafts used own stock): none, never a negative count.
+        Assert.Equal(0, ScripTask.MaterialsForExtras(ingredients, id => atStart[id] - 5, id => atStart[id], id => id == crystal));
+    }
+
+    [Fact]
     public void The_collectable_already_in_the_bags_is_the_easier_pick()
     {
         // Without held ones the cheaper-per-scrip option wins; 45 ore in the bags leave far fewer to gather.

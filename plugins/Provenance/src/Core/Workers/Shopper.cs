@@ -39,6 +39,8 @@ internal sealed unsafe class Shopper
     private readonly VendorTalkBudget talkBudget = new();
     private ulong talkActor;
     private bool pauseRequested;
+    /// <summary>The run-log line of the purchase sent, written once the shop's receipt arrives.</summary>
+    private string? receiptLine;
     /// <summary>Leaving a vendor that turned the shopper away: by when its windows must be gone, else the shopper fails.</summary>
     private DateTime leaveBy;
 
@@ -109,10 +111,13 @@ internal sealed unsafe class Shopper
     public void Begin(IEnumerable<Purchase> purchases)
     {
         stops.Clear();
-        stops.AddRange(purchases.Where(p => p.Amount > 0).GroupBy(p => p.Offer.NpcId));
+        // Bought counts an item's whole gain since here, so one item is one purchase: amounts of repeats add up (first vendor).
+        stops.AddRange(purchases.Where(p => p.Amount > 0).GroupBy(p => p.ItemId).Select(g => g.First() with { Amount = g.Sum(p => p.Amount) })
+            .GroupBy(p => p.Offer.NpcId));
         stopIndex = 0;
         buyWait = new();
         boundPurchase = null;
+        receiptLine = null;
         equipTickedAt = null;
         Failure = null;
         FailedItems = [];
@@ -464,7 +469,12 @@ internal sealed unsafe class Shopper
                 Fail(L($"The shop did not confirm the purchase of {core.Plans.Catalog!.ItemName(item)}."));
                 return;
             }
-            if (receipt == ExchangeState.Received) Settle(refunded: false);
+            if (receipt == ExchangeState.Received)
+            {
+                if (receiptLine != null) log(receiptLine, false);
+                receiptLine = null;
+                Settle(refunded: false);
+            }
         }
         if (AnswerPurchase()) return;
         if (spending?.PendingItem > 0) { Wait(0.3); return; }
@@ -583,7 +593,10 @@ internal sealed unsafe class Shopper
         }
         items[index].Select(amount);
         buyWait.Sent();
-        log(L($"Bought {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)} from {next.Offer.NpcName}."), false);
+        // With a receipt to wait for, the line waits for it: a declined or unconfirmed purchase bought nothing.
+        var bought = L($"Bought {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)} from {next.Offer.NpcName}.");
+        if (spending == null) log(bought, false);
+        else receiptLine = bought;
         Wait(1.2);
     }
 

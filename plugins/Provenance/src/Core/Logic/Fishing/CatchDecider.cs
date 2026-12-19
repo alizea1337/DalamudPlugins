@@ -323,8 +323,8 @@ public static class CatchDecider
         // Like AutoHook, act between casts only once Cast is usable: the catch animation is over.
         if (!s.Ready(FishingIds.Cast)) return RodMove.Idle(RodWait.Action, FishingIds.Cast);
         // Fish come in as normal items: keep the Collect toggle off (should it stick, the collectable prompt is accepted).
-        // A mission scoring collectables wants it on instead.
-        if (plan.Mission is { KeepCollectables: true })
+        // A mission scoring collectables, or a fish the order wants as a collectable, wants it on instead.
+        if (plan.Mission is { KeepCollectables: true } || plan.KeepCollect)
         {
             if (!s.Has(FishingIds.CollectStatus) && s.Ready(FishingIds.Collect)) return RodMove.Use(FishingIds.Collect);
         }

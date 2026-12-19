@@ -269,6 +269,12 @@ public sealed record CatchPlan(
     /// </summary>
     public MissionCatch? Mission { get; init; }
 
+    /// <summary>
+    /// The order run wants this fish as a collectable (for aetherial reduction, or rated for scrips): Collector's Glove stays
+    /// on between casts, as for a mission that scores collectables. Off by default: fish come in as normal items.
+    /// </summary>
+    public bool KeepCollect { get; init; }
+
     /// <summary>The routes of the fish that count: <see cref="TargetRoute"/> alone, or every fish of a mission (the first is <see cref="TargetRoute"/>).</summary>
     public IReadOnlyList<CatchRoute> TargetRoutes
     {

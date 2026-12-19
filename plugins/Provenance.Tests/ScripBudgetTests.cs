@@ -27,6 +27,20 @@ public class ScripBudgetTests
     }
 
     [Fact]
+    public void An_offer_sold_in_bundles_costs_per_bundle_not_per_item()
+    {
+        // Ten per purchase for 50: 200 at hand buys four bundles, all ten wanted come from one of them.
+        var b = Allocate(200, new ScripCost(FlintCorn, Orange, 50, 10, Units: 10));
+        Assert.Equal(10, b.BuyNow[FlintCorn]);
+        Assert.Empty(b.ToEarn);
+        // 25 wanted take three bundles (150): 100 at hand buys two of them (20 items), the third is earned.
+        b = Allocate(100, new ScripCost(FlintCorn, Orange, 50, 25, Units: 10));
+        Assert.Equal(20, b.BuyNow[FlintCorn]);
+        Assert.Equal(50, b.ToEarn[Orange]);
+        Assert.Equal(150, new ScripCost(FlintCorn, Orange, 50, 25, Units: 10).Spend);
+    }
+
+    [Fact]
     public void The_cheaper_unit_goes_first_across_books_and_materials()
     {
         // 500 at hand: all ten Flint Corn (150), then the 450 book doesn't fit in the 350 left.

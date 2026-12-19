@@ -5,6 +5,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Provenance.Core.Logic.Search;
 using Provenance.Core.UI.Pages;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI;
 
@@ -100,6 +101,6 @@ internal sealed class SearchIndex
     /// <summary>Why a hidden setting isn't there: as its page said, else from what it shows under.</summary>
     private static string Note(SettingMark mark, List<SettingMark> kept)
         => mark.Note ?? (kept.FirstOrDefault(k => k.Name == mark.Parent)?.Toggle == true
-            ? $"“{mark.Name}” shows once this is on."
-            : $"“{mark.Name}” shows with another choice here.");
+            ? L($"“{mark.Name}” shows once this is on.")
+            : L($"“{mark.Name}” shows with another choice here."));
 }

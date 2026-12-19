@@ -124,6 +124,12 @@ public sealed record PlannerOptions
     public System.Func<uint, int>? BaitOnHand { get; init; }
 
     /// <summary>
+    /// How many of a master book or folklore tome the run can read: the main bags and what a retainer visit brings, not
+    /// the saddlebag (nothing takes it out of there). Null: books count like any owned item.
+    /// </summary>
+    public System.Func<uint, int>? BookOnHand { get; init; }
+
+    /// <summary>
     /// Where the player can get a bait that no gil vendor sells ("Sold for 2 White Gatherers' Scrips by the
     /// scrip exchange in Solution Nine"), for the plan's reason. Null or null result: the plan says it
     /// in general terms (crafted, or not sold for gil).

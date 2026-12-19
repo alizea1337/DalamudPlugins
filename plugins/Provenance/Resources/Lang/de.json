@@ -5889,5 +5889,18 @@
  "Pausing after this turn-in": "Pausiere nach dieser Abgabe",
  "No loading screen came after {0} tries (the cast was interrupted or the window closed).": "Nach {0} Versuchen kam kein Ladebildschirm (das Wirken wurde unterbrochen oder das Fenster geschlossen).",
  "Couldn't change to {0}: still in combat.": "Der Wechsel zu {0} hat nicht geklappt: noch im Kampf.",
- "The Firmament's aethernet stayed busy.": "Das Äthernetz des Firmaments blieb beschäftigt."
+ "The Firmament's aethernet stayed busy.": "Das Äthernetz des Firmaments blieb beschäftigt.",
+ "In your saddlebag: move it into your inventory so the run can read it": "In deiner Satteltasche: Lege es in dein Inventar, damit der Lauf es lesen kann",
+ " {0} as picked on the Character page would make up for it, but your bags hold none.": " {0} wie auf der Charakterseite gewählt würde es ausgleichen, aber deine Taschen enthalten nichts davon.",
+ "No order run is under way. Other activities pause from their own page.": "Es läuft kein Auftragslauf. Andere Aktivitäten pausierst du auf ihrer eigenen Seite.",
+ "craft": "herstellen",
+ "vendor": "Händler",
+ "monster drop": "Monsterbeute",
+ "scrip exchange": "Scrip-Tausch",
+ "get it yourself": "selbst besorgen",
+ "learn first": "erst lernen",
+ "“{0}” shows once this is on.": "„{0}“ erscheint, sobald dies an ist.",
+ "“{0}” shows with another choice here.": "„{0}“ erscheint bei einer anderen Auswahl hier.",
+ "The run started in a housing ward it can't find its way back to; staying here.": "Der Lauf hat in einem Wohnbezirk begonnen, zu dem er nicht zurückfindet; bleibe hier.",
+ "{0:N0} {1} per {2}": "{0:N0} {1} pro {2}"
 }

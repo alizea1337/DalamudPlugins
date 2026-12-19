@@ -107,6 +107,11 @@ internal sealed unsafe class OwnNavigator : IDisposable
     private IReadOnlyList<NavLink> zoneLinks = Array.Empty<NavLink>();
     /// <summary>Links that failed this session: never offered again until the plugin starts afresh.</summary>
     private readonly HashSet<uint> badLinks = new();
+    /// <summary>
+    /// Links this character can't take (its menu entry never there, its holder refusing): offered again once another
+    /// character is logged in, as the misses that led to them are forgotten then (<see cref="SameCharacter"/>).
+    /// </summary>
+    private readonly HashSet<uint> characterBadLinks = new();
     private LinkTaker? taker;
     /// <summary>
     /// A housing district's aethernet stops as its list last showed them, by zone and place name: attuned or not. Learned
@@ -609,8 +614,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
             // Only the link's own failures keep it out for the session; a fight or another window doesn't.
             var refusedOut = step.HolderRefused && holderRefusals.Missed(link.Id);
             var bad = step.Bad || refusedOut || step.EntryMissing && menuMisses.Missed(link.Id);
-            if (bad) badLinks.Add(link.Id);
-            Note($"[!] {step.Failure} ({link}){(bad ? step.Bad ? "; not used again this session" : refusedOut ? $"; its holder refused {MenuMisses.MostMisses} times, not used again this session" : $"; its menu entry wasn't found {MenuMisses.MostMisses} times, not used again this session" : "")}");
+            if (bad) (step.Bad ? badLinks : characterBadLinks).Add(link.Id);
+            Note($"[!] {step.Failure} ({link}){(bad ? step.Bad ? "; not used again this session" : refusedOut ? $"; its holder refused {MenuMisses.MostMisses} times, not used again for this character" : $"; its menu entry wasn't found {MenuMisses.MostMisses} times, not used again for this character" : "")}");
             // A link that has just turned bad (its holder kept refusing, its menu entry kept missing) is then the link's own
             // failure: the trip asks once for a way without it.
             driver.LinkFailed(step.Failure, Now, bad, step.Retryable && !bad, step.LeftForPlayer);
@@ -648,9 +653,10 @@ internal sealed unsafe class OwnNavigator : IDisposable
         if (all.Count == 0) return all;
         var ui = UIState.Instance();
         var c = Services.Condition;
+        SameCharacter(); // another character: its own bad links go
         var facts = new LinkFacts
         {
-            Bad = badLinks,
+            Bad = characterBadLinks.Count == 0 ? badLinks : badLinks.Union(characterBadLinks).ToHashSet(),
             QuestDone = q => QuestManager.IsQuestComplete(q),
             Attuned = row => ui != null && ui->IsAetheryteUnlocked(row),
             HousingAttuned = place => SameCharacter() && housingStops.TryGetValue((zone, place), out var open) ? open : null,
@@ -675,6 +681,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         housingStops.Clear();
         menuMisses.Clear();
         holderRefusals.Clear();
+        characterBadLinks.Clear();
         return false;
     }
 

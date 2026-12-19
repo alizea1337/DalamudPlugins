@@ -651,9 +651,11 @@ internal sealed partial class CharacterPage : Page
             pickerOptions[id] = options;
             pickerItems[id] = items;
         }
-        Ui.Tooltip((current == null
-            ? food ? L("No food is used.") : L("No medicine is used.")
-            : L($"Picked: {current.Name}: {Describe(current, choice.Hq, d)}.")) + BestText(kind, d));
+        // Ranking every consumable for the text: only while it shows.
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            Ui.ShowTooltip((current == null
+                ? food ? L("No food is used.") : L("No medicine is used.")
+                : L($"Picked: {current.Name}: {Describe(current, choice.Hq, d)}.")) + BestText(kind, d));
 
         // Read unseen by the search: the field's name is all it needs.
         if (Ui.Collecting) return;

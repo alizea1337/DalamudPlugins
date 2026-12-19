@@ -1059,6 +1059,12 @@ internal sealed unsafe partial class TribeRun : IActivity
         {
             var why = L($"Couldn't get to {g.Name}: {travel.Failure}");
             excludedGivers[g.NpcId] = why;
+            // Back to a giver after accepting there: the dailies already accepted are done, as when the talk fails.
+            if (acceptedHere.Count > 0)
+            {
+                FailAccepts(travel.Failure ?? why);
+                return;
+            }
             Log(why, true);
             visit = null;
             SetBatch(null);

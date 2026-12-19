@@ -42,6 +42,11 @@ public sealed class MissionRecord
     public int[] Runs { get; set; } = new int[4];
     /// <summary>Cosmocredits those runs paid, per tier.</summary>
     public int[] Credits { get; set; } = new int[4];
+    /// <summary>
+    /// The runs among <see cref="Runs"/> whose pay counts, per tier: one paid at the credit cap doesn't. Null until such a
+    /// run, when every run's pay counts (records saved before it).
+    /// </summary>
+    public int[]? CreditRuns { get; set; }
     /// <summary>Cosmic class score those runs earned, per tier, and how many runs of each tier it was measured on.</summary>
     public int[] Score { get; set; } = new int[4];
     public int[] ScoreRuns { get; set; } = new int[4];
@@ -123,7 +128,8 @@ public sealed class MissionRecord
     public double AverageSeconds => Total == 0 ? 0 : Seconds / Total;
 
     /// <summary>Average Cosmocredits of the runs that ended in <paramref name="tier"/>, or null with none.</summary>
-    public double? CreditsAt(Tier tier) => Runs[(int)tier] == 0 ? null : (double)Credits[(int)tier] / Runs[(int)tier];
+    public double? CreditsAt(Tier tier)
+        => (CreditRuns is { Length: 4 } paid ? paid : Runs)[(int)tier] is var runs and > 0 ? (double)Credits[(int)tier] / runs : null;
 
     /// <summary>Average class score of the runs measured at <paramref name="tier"/>, or null with none.</summary>
     public double? ScoreAt(Tier tier)
@@ -131,10 +137,14 @@ public sealed class MissionRecord
 
     /// <summary>Notes a finished run: the tier, what it paid, how long it took and its final craft's quality (0: no craft).</summary>
     /// <param name="score">The class score it earned, or null when it wasn't measured.</param>
-    public void Add(Tier tier, int credits, double seconds, int quality, int? score = null)
+    /// <param name="creditsKnown">
+    /// False when the wallet reached the cap: the pay was cut short, so it stays out of the credit average; the run's
+    /// time, tier, quality and score still count.
+    /// </param>
+    public void Add(Tier tier, int credits, double seconds, int quality, int? score = null, bool creditsKnown = true)
     {
         if (tier == Tier.None) return;
-        AddReward(tier, credits, seconds, score);
+        AddReward(tier, credits, seconds, score, creditsKnown);
         if (quality <= 0) return;
         if (tier == Tier.Gold) MinGoldQuality = MinGoldQuality == 0 ? quality : Math.Min(MinGoldQuality, quality);
         else MaxBelowGoldQuality = Math.Max(MaxBelowGoldQuality, quality);
@@ -143,13 +153,19 @@ public sealed class MissionRecord
     }
 
     /// <summary>A reported Tool Mastery run earns credits and class score without a bronze, silver or gold medal.</summary>
-    public void AddMasteryReward(int credits, double seconds, int? score) => AddReward(Tier.None, credits, seconds, score);
+    public void AddMasteryReward(int credits, double seconds, int? score, bool creditsKnown = true)
+        => AddReward(Tier.None, credits, seconds, score, creditsKnown);
 
-    private void AddReward(Tier tier, int credits, double seconds, int? score)
+    private void AddReward(Tier tier, int credits, double seconds, int? score, bool creditsKnown)
     {
+        if (!creditsKnown && CreditRuns is not { Length: 4 }) CreditRuns = (int[])Runs.Clone();
         Runs[(int)tier]++;
-        Credits[(int)tier] += credits;
         Seconds += seconds;
+        if (creditsKnown)
+        {
+            Credits[(int)tier] += credits;
+            if (CreditRuns is { Length: 4 } paid) paid[(int)tier]++;
+        }
         if (score is > 0 and var earned)
         {
             if (Score is not { Length: 4 }) Score = new int[4];
@@ -269,7 +285,8 @@ public static class CosmicPicker
             return (Tier.Gold, Basis.Learned);
         if (record != null)
         {
-            if (record.MinGoldQuality > 0 && quality >= record.MinGoldQuality) return (Tier.Gold, Basis.Learned);
+            // Gold from the lowest quality that reached it, but only above every quality that fell short (one lucky run doesn't settle it).
+            if (record.MinGoldQuality > 0 && quality >= record.MinGoldQuality && quality > record.MaxBelowGoldQuality) return (Tier.Gold, Basis.Learned);
             // At least silver from the lowest quality that reached it; gold only by the estimate, above all that fell short of it.
             if (record.MinSilverQuality > 0 && quality >= record.MinSilverQuality)
                 return estimate == Tier.Gold && quality > record.MaxBelowGoldQuality ? (Tier.Gold, Basis.Estimated) : (Tier.Silver, Basis.Learned);

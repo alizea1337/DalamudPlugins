@@ -24,6 +24,23 @@ public sealed record ScripTask(CollectableOption Option, int Count, int Expected
     /// <summary>Spare materials can extend a planned craft, within the room left for unstackable collectables.</summary>
     public int ExtraCrafts(int materialsFor, int spareSlots)
         => Count > 0 && Option.Crafted ? Math.Clamp(Math.Min(materialsFor, spareSlots), 0, 20) : 0;
+
+    /// <summary>
+    /// How many more crafts the round's own surplus covers: per ingredient, what the bags hold now less what they held when
+    /// the round's gathering began, so the player's stock and the order's materials stay untouched.
+    /// </summary>
+    /// <param name="asHeld">Ingredients that count as the bags hold them (crystals, when the run may use your stock).</param>
+    public static int MaterialsForExtras(IEnumerable<(uint ItemId, int Amount)> ingredients, Func<uint, int> now,
+        Func<uint, int> atStart, Func<uint, bool> asHeld)
+    {
+        var crafts = int.MaxValue;
+        foreach (var (id, amount) in ingredients)
+        {
+            var spare = asHeld(id) ? now(id) : now(id) - atStart(id);
+            crafts = Math.Min(crafts, Math.Max(0, spare) / Math.Max(1, amount));
+        }
+        return crafts == int.MaxValue ? 0 : crafts;
+    }
 }
 
 /// <summary>Picks the collectable to earn missing scrips with. Pure, so it is tested without the game.</summary>

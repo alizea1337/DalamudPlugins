@@ -383,6 +383,8 @@ internal sealed unsafe class CosmicRun : IActivity
         selectionMisses.Clear();
         boardsWithoutTicked = 0;
         masteryTabBroken = false;
+        // A mission the last run carried on or failed at says nothing about this run's first one.
+        resumed = craftFailed = gatherFailed = recordAbandon = false;
         boardReopens = 0;
         refused.Clear();
         module.Planner.ClearRunState();
@@ -1642,10 +1644,13 @@ internal sealed unsafe class CosmicRun : IActivity
                 if (bonus > 0) DebugLog.Write("cosmic", $"gold count {streakBefore} -> {Game.Cosmic.GoldStreak}: +{bonus:P0} on {gained} Cosmocredits, noted as {gained / (1 + bonus):0}");
                 // With Material Miracle the tier says what the rotation and its conditions came to together: noted apart.
                 var quality = craftFailed || !m.IsCraft ? 0 : crafter.LastQuality;
-                if (m.Mastery) record.AddMasteryReward(Math.Max(0, gained), seconds, scoreGained);
+                // A full wallet cut the pay short: it says nothing about the mission's reward.
+                var creditsKnown = Game.Cosmic.Credits < Planets.CosmocreditCap;
+                if (!creditsKnown) DebugLog.Write("cosmic", $"Cosmocredits at the cap: {gained} not noted as {m.Id}'s pay");
+                if (m.Mastery) record.AddMasteryReward(Math.Max(0, gained), seconds, scoreGained, creditsKnown);
                 else
                 {
-                    record.Add(tier, (int)Math.Round(Math.Max(0, gained) / (1 + bonus)), seconds, miracleUsed ? 0 : quality, scoreGained);
+                    record.Add(tier, (int)Math.Round(Math.Max(0, gained) / (1 + bonus)), seconds, miracleUsed ? 0 : quality, scoreGained, creditsKnown);
                     if (miracleUsed) record.AddMiracle(tier, quality);
                 }
                 if (m.IsOwnMission && !m.Mastery && !gatherFailed) record.AddGatherRun(tier, reportedScore, seconds);

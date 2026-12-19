@@ -439,6 +439,8 @@ internal sealed unsafe partial class Fisher
             FallbackBait = CanSubstituteBait ? FishAccess.VersatileLure : 0,
             Ownership = ProtectManualGear ? gear : null,
             MinimumCollectability = MinimumAt(s),
+            // Turned on above for a fish wanted as a collectable: the angler keeps it on.
+            KeepCollect = collect(t.ItemId),
         });
         sessionCounted = false;
         // Fishing with its own bait: learn how much of it a catch really takes (see LearnBait).

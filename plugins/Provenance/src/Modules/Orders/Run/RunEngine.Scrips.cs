@@ -7,6 +7,7 @@ using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Scrips;
@@ -187,6 +188,8 @@ internal sealed partial class RunEngine
     /// round doesn't either: those there when its gathering began are left out (per kind, by count).
     /// </summary>
     private readonly Dictionary<uint, int> scripBaseline = new();
+    /// <summary>What the bags held of the round's recipe ingredients when its gathering began: extras use only the gain.</summary>
+    private readonly Dictionary<uint, int> scripMaterialsAtStart = new();
 
     /// <summary>The round's collectables in the bags and the free slots, read at most four times a second (every target asks).</summary>
     private (DateTime At, Dictionary<uint, List<int>>? Bags, int Free) scripLook;
@@ -268,6 +271,12 @@ internal sealed partial class RunEngine
         scripLook = default;
         scripEndSaid = false;
         scripKindSaid = 0;
+        scripMaterialsAtStart.Clear();
+        if (scripPhase)
+            foreach (var task in plans.ScripTasks.Where(t => t.Option.Crafted))
+                if (plans.Catalog!.RecipesFor(task.Option.ItemId).FirstOrDefault() is { } recipe)
+                    foreach (var i in recipe.Ingredients)
+                        scripMaterialsAtStart[i.ItemId] = GameState.BagCount(i.ItemId);
         if (!scripPhase || core.Config.Stock.Inventory) return;
         foreach (var id in plans.ScripTasks.Select(k => k.Option.ItemId).Distinct())
             scripBaseline[id] = GameState.Collectables(id).Count;
@@ -327,7 +336,10 @@ internal sealed partial class RunEngine
         Add(L($"{ItemName(before)}'s node is closed (opens in {opens}); gathering {ItemName(item)} meanwhile."), false);
     }
 
-    /// <summary>More of each scrip collectable the bags still hold every ingredient for (at most 20).</summary>
+    /// <summary>
+    /// More of each scrip collectable the round's leftover materials make (at most 20): only what the bags gained since the
+    /// round's gathering began, never the player's own stock or materials the order counts on.
+    /// </summary>
     private List<CraftJob> ExtraCollectables()
     {
         var catalog = plans.Catalog!;
@@ -336,7 +348,9 @@ internal sealed partial class RunEngine
         foreach (var task in plans.ScripTasks.Where(t => t.Option.Crafted && t.Count > 0))
         {
             if (catalog.RecipesFor(task.Option.ItemId).FirstOrDefault() is not { } recipe) continue;
-            var materialsFor = recipe.Ingredients.Min(i => GameState.BagCount(i.ItemId) / Math.Max(1, i.Amount));
+            var materialsFor = ScripTask.MaterialsForExtras(recipe.Ingredients.Select(i => (i.ItemId, i.Amount)),
+                id => GameState.BagCount(id), id => scripMaterialsAtStart.GetValueOrDefault(id),
+                id => core.Config.Stock.Inventory && Items.IsCrystal(id));
             var more = task.ExtraCrafts(materialsFor, spareSlots);
             if (more == 0) continue;
             jobs.Add(new CraftJob(recipe, more, false, task.Option.HighCollectability * 10));

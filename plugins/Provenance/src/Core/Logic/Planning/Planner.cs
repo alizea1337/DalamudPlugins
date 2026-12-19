@@ -152,13 +152,18 @@ public static class Planner
         {
             var still = users.Where(u => lines.TryGetValue(u, out var l) && l.Remaining > 0).Distinct().ToList();
             if (still.Count == 0 && !booksToLearn.Contains(book)) continue;
-            var have = Math.Min(1, Math.Max(0, owned.GetValueOrDefault(book)));
-            var purchase = have > 0 ? null : options.BuyBook?.Invoke(book);
+            var held = Math.Max(0, owned.GetValueOrDefault(book));
+            var have = Math.Min(1, Math.Max(0, options.BookOnHand?.Invoke(book) ?? held));
+            // Owned, but only where the run can't read it from (the saddlebag): moved by the player, never bought again.
+            var stashed = have == 0 && held > 0;
+            var purchase = have > 0 || stashed ? null : options.BuyBook?.Invoke(book);
             lines[book] = new PlanLine
             {
                 ItemId = book, Supply = Supply.Learn, Needed = 1, FromStock = have, NeededFor = still, Purchase = purchase,
                 IsTarget = booksToLearn.Contains(book),
-                ManualReason = have > 0 ? null : purchase?.Text ?? L("Not learned yet and not in your bags"),
+                ManualReason = have > 0 ? null
+                    : stashed ? L("In your saddlebag: move it into your inventory so the run can read it")
+                    : purchase?.Text ?? L("Not learned yet and not in your bags"),
             };
         }
         // Items from a scrip exchange: bought by the run (with the scrips at hand, or earned first), or why not.

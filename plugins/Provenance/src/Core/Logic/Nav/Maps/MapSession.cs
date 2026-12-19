@@ -410,7 +410,12 @@ internal sealed class MapSession
                           ?? TileFingerprint.Of(world, coord, env.Ground, Layout.Doors, Fixes);
                     if (Ground.Tile(coord) is { Problem: null } have
                         && (have.Fingerprint == print || have.FailedGateFingerprint == print
-                            && have.Fingerprint == TileFingerprint.Of(world, coord, env.Ground, Layout.Doors, Fixes))) kept++;
+                            && have.Fingerprint == TileFingerprint.Of(world, coord, env.Ground, Layout.Doors, Fixes)))
+                    {
+                        kept++;
+                        // Checked all the same: it counts towards today's builder stamp, as a tile this visit builds would.
+                        if (saved.TryGetValue(coord, out var same) && same.Fingerprint == have.Fingerprint) fresh[coord] = same;
+                    }
                     else
                     {
                         // A route made before the switch must not continue through the old collider while rebuilding.

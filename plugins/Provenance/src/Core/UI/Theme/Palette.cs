@@ -4,6 +4,7 @@ using Dalamud.Bindings.ImGui;
 using Provenance.Core.Logic.Appearance;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Planning;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.UI.Theme;
 
@@ -117,16 +118,16 @@ internal static class Palette
 
     public static string SupplyLabel(Supply supply) => supply switch
     {
-        Supply.Craft => "craft",
-        Supply.Gather => "gather",
-        Supply.GatherTimed => "timed node",
-        Supply.Fish => "fish",
-        Supply.Vendor => "vendor",
-        Supply.Drop => "monster drop",
-        Supply.Reduce => "aetherial reduction",
-        Supply.Exchange => "scrip exchange",
-        Supply.Manual => "get it yourself",
-        Supply.Learn => "learn first",
+        Supply.Craft => L("craft"),
+        Supply.Gather => L("gather"),
+        Supply.GatherTimed => L("timed node"),
+        Supply.Fish => L("fish"),
+        Supply.Vendor => L("vendor"),
+        Supply.Drop => L("monster drop"),
+        Supply.Reduce => L("aetherial reduction"),
+        Supply.Exchange => L("scrip exchange"),
+        Supply.Manual => L("get it yourself"),
+        Supply.Learn => L("learn first"),
         _ => supply.ToString(),
     };
 
