@@ -254,4 +254,13 @@ public class ReservationLifecycleTests
     [InlineData(3, 3, 0, 3)]
     public void The_appraiser_turns_in_only_collectables_past_the_reserved_ones(int eligible, int have, int held, int turnable)
         => Assert.Equal(turnable, ItemReservations.Spendable(eligible, have, held));
+
+    [Theory]
+    [InlineData(5, 8, 0, 5, 0)] // The player's 5 good copies may be the ones the window offers: none go.
+    [InlineData(8, 8, 0, 5, 3)] // Three good copies beyond the player's own.
+    [InlineData(2, 8, 0, 5, 0)]
+    [InlineData(8, 8, 2, 5, 1)] // Reserved ones stay as well.
+    [InlineData(4, 4, 0, 0, 4)]
+    public void Copies_kept_for_the_player_are_taken_as_good_enough_to_trade(int eligible, int have, int held, int kept, int turnable)
+        => Assert.Equal(turnable, ItemReservations.Spendable(eligible, have, held, kept));
 }

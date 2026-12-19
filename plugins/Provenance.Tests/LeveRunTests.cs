@@ -548,4 +548,12 @@ public sealed class LeveSecondReviewTests
     [InlineData(new[] { true, true }, new[] { true, false }, false, false)]
     public void The_high_quality_question_is_answered_yes_only_for_high_quality_the_set_may_hand_in(bool[] pickedHq, bool[] askedHq, bool hqForNormal, bool yes)
         => Assert.Equal(yes, LeveRules.QualityYes(pickedHq, askedHq, hqForNormal));
+
+    [Theory]
+    [InlineData(15, false, false)]
+    [InlineData(16, false, true)]
+    [InlineData(16, true, false)] // A band run's finished leve the journal hasn't dropped yet leaves room.
+    [InlineData(17, true, true)]
+    public void The_journal_is_full_at_the_games_cap_not_counting_a_finished_leve_still_listed(int listed, bool finishedStillListed, bool full)
+        => Assert.Equal(full, LeveRules.JournalFull(listed, finishedStillListed));
 }

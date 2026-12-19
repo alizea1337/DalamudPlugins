@@ -345,9 +345,8 @@ internal sealed unsafe class Appraiser
     {
         var min = core.Plans.Catalog?.Collectable(item)?.LowCollectability ?? 0;
         var have = GameState.Collectables(item);
-        var kept = keep?.GetValueOrDefault(item) ?? 0;
-        return ItemReservations.Spendable(Math.Max(0, have.Count(c => c >= min) - kept), Math.Max(0, have.Count - kept),
-            Reservations.For(core.Config).HeldCollectables(item));
+        return ItemReservations.Spendable(have.Count(c => c >= min), have.Count, Reservations.For(core.Config).HeldCollectables(item),
+            keep?.GetValueOrDefault(item) ?? 0);
     }
 
     internal static AtkComponentTreeList* ItemTree(AtkUnitBase* window)

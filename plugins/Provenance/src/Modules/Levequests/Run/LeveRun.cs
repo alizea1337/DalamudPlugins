@@ -153,7 +153,7 @@ internal sealed unsafe class LeveRun : IActivity
 
     /// <summary>As <see cref="JournalFull"/>, not counting this leve (a band run's finished one the journal hasn't dropped yet).</summary>
     private static bool JournalFullBut(uint leave)
-        => LeveGame.JournalCounts.Listed - (leave != 0 && LeveGame.InJournal(leave) ? 1 : 0) >= LeveRules.JournalCap;
+        => LeveRules.JournalFull(LeveGame.JournalCounts.Listed, leave != 0 && LeveGame.InJournal(leave));
 
     private static string JournalFullText => L("Your journal is full of leves; finish or give up one first.");
 

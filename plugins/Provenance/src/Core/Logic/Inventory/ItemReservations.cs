@@ -151,6 +151,13 @@ internal sealed class ItemReservations
     public static int Spendable(int eligible, int have, int held) => Math.Min(eligible, Free(have, held));
 
     /// <summary>
+    /// As <see cref="Spendable(int, int, int)"/>, with <paramref name="kept"/> more copies left for the player. They are
+    /// taken as eligible (the caller can't choose which copy goes), so only eligible copies beyond them may go.
+    /// </summary>
+    public static int Spendable(int eligible, int have, int held, int kept)
+        => Spendable(Math.Max(0, eligible - kept), Math.Max(0, have - kept), held);
+
+    /// <summary>
     /// Takes the held ordinary copies out of counted stock: <paramref name="all"/> (both qualities) and <paramref name="hq"/>
     /// (the HQ part). Without the HQ part a held copy of either quality comes off the total. Nothing goes below zero.
     /// </summary>

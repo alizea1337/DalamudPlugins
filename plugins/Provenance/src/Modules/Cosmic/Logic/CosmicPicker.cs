@@ -380,7 +380,7 @@ public static class CosmicPicker
                 var waiting = r.LastMissUtc is not { } last || (now ?? DateTime.UtcNow) - last < MissionRecord.RetryAfter;
                 if (reached != Tier.None)
                 {
-                    if (r.LastMissUtc == null || waiting) return new Judgement(reached, Basis.Learned, why, seconds);
+                    if (waiting) return new Judgement(reached, Basis.Learned, why, seconds);
                 }
                 else if (waiting)
                     return new Judgement(Tier.None, Basis.Learned, L($"Didn't reach bronze in earlier runs: {why}; tried again an hour after the last one"), seconds);

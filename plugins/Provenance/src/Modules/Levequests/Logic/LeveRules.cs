@@ -20,6 +20,9 @@ internal static class LeveRules
     /// <summary>The most leves the game's journal holds at once; a counter refuses another one past it.</summary>
     public const int JournalCap = 16;
 
+    /// <summary>The journal can't take another leve: <paramref name="listed"/> at the cap, a finished leve still listed not counted.</summary>
+    public static bool JournalFull(int listed, bool finishedStillListed) => listed - (finishedStillListed ? 1 : 0) >= JournalCap;
+
     /// <summary>
     /// The game's "hand over high quality?" question is answered Yes only when every high-quality item picked goes into a
     /// slot the window asked high quality for, or the player allows high quality for normal slots.
