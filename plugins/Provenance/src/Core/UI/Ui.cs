@@ -417,6 +417,12 @@ internal static partial class Ui
         var fill = Palette.Mix(hovered ? Palette.RaisedHover : Palette.Raised, Palette.Accent, on);
         if (!enabled) fill = Palette.WithAlpha(fill, 0.5f);
         dl.AddRectFilled(boxMin, boxMin + new Vector2(box), Palette.U32(fill), 6 * s);
+        // An unticked box gets an outline in the faint text colour (3:1 against the cards), fading out as it ticks.
+        if (on < 1f)
+        {
+            var edge = Palette.WithAlpha(hovered ? Palette.TextMuted : Palette.TextFaint, (1f - on) * (enabled ? 1f : 0.5f));
+            dl.AddRect(boxMin, boxMin + new Vector2(box), Palette.U32(edge), 6 * s, ImDrawFlags.None, 1.5f * s);
+        }
         if (on > 0.5f)
         {
             // Check mark drawn as two strokes, so it scales cleanly.

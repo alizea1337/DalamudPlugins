@@ -328,14 +328,11 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
             var count = Settings.GatherCount;
             using (Ui.Setting(L("Items to gather"), L("How many of the material to gather")))
             {
-                var row = ImGui.GetCursorScreenPos();
-                float lh;
-                using (Ui.F.Body.Push()) lh = ImGui.GetTextLineHeight();
-                ImGui.GetWindowDrawList().AddText(new Vector2(row.X, row.Y + (34 * s - lh) / 2), Palette.U32(Palette.Text), L("Items to gather"));
-                ImGui.SetCursorScreenPos(new Vector2(row.X + 150 * s, row.Y));
-                if (Ui.Stepper("##diademcount", ref count, 1, 9999, 150)) { Settings.GatherCount = count; Config.Save(); }
+                // Label above the field, as on the other pages: a longer translation can't run into it.
+                Ui.Wrapped(L("Items to gather"), Palette.Text);
+                if (Ui.Stepper("##diademcount", ref count, 1, 9999, 180)) { Settings.GatherCount = count; Config.Save(); }
             }
-            ImGui.Dummy(new Vector2(0, 2 * s));
+            ImGui.Dummy(new Vector2(0, 6 * s));
             var inspect = Settings.InspectAfterGathering;
             if (Ui.Checkbox(L("Return for inspection"), ref inspect, L("Take full batches of the material to Flotpassant.")))
             { Settings.InspectAfterGathering = inspect; Config.Save(); }

@@ -96,16 +96,6 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 Config.Save();
             }
         }
-        else
-        {
-            var allow = Settings.AllowBuyBack;
-            if (Ui.Checkbox(L("Allow buy-back"), ref allow,
-                L("Buy-back isn’t available for these tools. This only saves your preference.")))
-            {
-                Settings.AllowBuyBack = allow;
-                Config.Save();
-            }
-        }
         Ui.EndCard();
         if (!Ui.Collecting && catalog != null) DrawAchievements(width, catalog);
     }
@@ -173,7 +163,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         using (Ui.Setting(stageLabel, stageHint))
         {
             Ui.Wrapped(stageLabel, Palette.Text);
-            if (Ui.Stepper("##relicstages", ref stages, 1, Jobs.Length * RelicTrack.All.Max(t => t.Steps.Count)))
+            if (Ui.Stepper("##relicstages", ref stages, 1, Jobs.Length * RelicTrack.All.Max(t => t.Steps.Count), 180))
             {
                 Settings.StagesPerRun = stages;
                 observer.SelectionChanged();
