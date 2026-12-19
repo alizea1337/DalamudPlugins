@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.52.1
+
+- Unticked boxes now have a visible outline, so they're easier to find on the cards.
+- The Diadem's "Items to gather" label now sits above its number, so longer translations no longer run into it.
+- Relics no longer shows the "Allow buy-back" tick for lines without buy-back. It did nothing. The Lucis buy-back option stays.
+
 ## 0.52.0
 
 **Logbook**
