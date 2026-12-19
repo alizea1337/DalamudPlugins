@@ -322,6 +322,8 @@ internal sealed class QuestTravel
             GiveUpOnPortal(p, "didn't take the character in time");
             return;
         }
+        // Each click (a talk, Yes, the menu entry) waits out its own pause: never again on the next frame, to a closing window.
+        if (DateTime.UtcNow < nextTry) return;
         if (Interact.SkipTalk()) { nextTry = DateTime.UtcNow.AddSeconds(0.5); return; }
         if (QuestSteps.Question() is { } question)
         {

@@ -320,15 +320,7 @@ internal sealed unsafe partial class Fisher
         if (SpotNodes.InReach(live.Position, me.Position))
         {
             Navigator.Stop();
-            if (mounted)
-            {
-                if (++landPresses > 8) { GiveUpNode(live, L("Couldn't get off the mount next to the spearfishing node")); return; }
-                Status = c[ConditionFlag.InFlight] ? L("Landing") : L("Dismounting");
-                var am = ActionManager.Instance();
-                if (am != null) am->UseAction(ActionType.GeneralAction, LandOrDismount);
-                Wait(1.2);
-                return;
-            }
+            if (mounted) { GetOff(); return; }
             if (HoldForBite()) return;
             Go(Step.SpearOpen);
             return;
@@ -337,7 +329,8 @@ internal sealed unsafe partial class Fisher
         Navigator.Stop();
         if (approachWalks >= 3)
         {
-            // As close as it gets: try opening from here.
+            // As close as it gets: try opening from here, on foot (opening sends a mounted character back here).
+            if (mounted) { GetOff(); return; }
             if (HoldForBite()) return;
             Go(Step.SpearOpen);
             return;
@@ -348,6 +341,15 @@ internal sealed unsafe partial class Fisher
         Navigator.MoveCloseTo(goal, swim, 1.5f, mayMount: false);
         Status = L("Moving up to the node");
         Wait(0.5);
+
+        void GetOff()
+        {
+            if (++landPresses > 8) { GiveUpNode(live, L("Couldn't get off the mount next to the spearfishing node")); return; }
+            Status = c[ConditionFlag.InFlight] ? L("Landing") : L("Dismounting");
+            var am = ActionManager.Instance();
+            if (am != null) am->UseAction(ActionType.GeneralAction, LandOrDismount);
+            Wait(1.2);
+        }
     }
 
     private void SpearOpenTick(IGameObject me)

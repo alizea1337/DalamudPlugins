@@ -666,7 +666,8 @@ internal sealed unsafe class DeliveryRun : IActivity
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var timedOut = RunNow > leaveBy;
-        if (!timedOut && (Scene.Busy || Interact.Ready("SelectYesno") != null)) { Wait(0.3); return; }
+        // Past the deadline a Yes/No no longer holds the visit, but a busy game always does (the 30 s above still moves on).
+        if (Scene.Busy || !timedOut && Interact.Ready("SelectYesno") != null) { Wait(0.3); return; }
         if (Interact.Ready("Request") != null) { Interact.Close("Request"); Wait(0.5); return; }
         if (Interact.Ready("SatisfactionSupply") != null) { Interact.Close("SatisfactionSupply"); Wait(0.8); return; }
         if (Interact.Menu() is { Count: > 0 } menu)
@@ -769,6 +770,8 @@ internal sealed unsafe class DeliveryRun : IActivity
                     FailVisit(L("their menu has no delivery entry (a story quest or the weekly limit?)."));
                     return;
                 }
+                // The menu again after the pick (no window): bounded with the talks, like them.
+                if (++tries > 6) { FailVisit(L("the delivery window didn't open.")); return; }
                 menu[0].Select();
                 visit = Visit.Talk;
                 Wait(1);

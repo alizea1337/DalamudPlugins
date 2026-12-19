@@ -5905,5 +5905,7 @@
  " {0} as picked on the Character page would make up for it, but your bags hold none.": " {0}, wie auf der Seite Charakter gewählt, würde das ausgleichen, aber du hast nichts davon im Inventar.",
  "The game stayed busy at the node.": "Das Spiel blieb am Sammelplatz beschäftigt.",
  "Couldn't get to the {0} node {1} times in a row.": "Der Sammelplatz für {0} war {1}-mal hintereinander nicht erreichbar.",
- " What you picked under food and medicine on the Character page would make up for it; use it before you start.": " Was du auf der Seite Charakter unter Essen und Medizin gewählt hast, würde das ausgleichen; nimm es, bevor du startest."
+ " What you picked under food and medicine on the Character page would make up for it; use it before you start.": " Was du auf der Seite Charakter unter Essen und Medizin gewählt hast, würde das ausgleichen; nimm es, bevor du startest.",
+ "The aethernet list here stayed empty.": "Die Äthernetz-Liste hier blieb leer.",
+ "Some saved maps couldn't be deleted (in use?). Try again later.": "Einige gespeicherte Karten konnten nicht gelöscht werden (in Benutzung?). Versuche es später noch einmal."
 }

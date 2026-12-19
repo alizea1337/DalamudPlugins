@@ -14,8 +14,8 @@ public interface IMapStore
     /// <summary>Replaces the zone's saved map with what <paramref name="write"/> writes, whole or not at all.</summary>
     void Save(uint territory, Action<Stream> write);
 
-    /// <summary>Removes every saved map.</summary>
-    void Clear();
+    /// <summary>Removes every saved map; how many files couldn't be deleted (locked, or no access).</summary>
+    int Clear();
 
     /// <summary>How many zones are saved and how many bytes they take, as last known: never waits for a save.</summary>
     (int Zones, long Bytes) Size();
@@ -82,18 +82,20 @@ public sealed class FolderMapStore : IMapStore
         }
     }
 
-    public void Clear()
+    public int Clear()
     {
+        var left = 0;
         lock (gate)
         {
             if (Directory.Exists(folder))
                 foreach (var file in Directory.GetFiles(folder, "zone-*" + Extension).Concat(Directory.GetFiles(folder, "zone-*" + Extension + ".*.tmp")))
                 {
                     try { File.Delete(file); }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { left++; }
                 }
             lock (sizesGate) sizes = Scan();
         }
+        return left;
     }
 
     public (int Zones, long Bytes) Size()

@@ -139,6 +139,9 @@ internal sealed unsafe class LeveRun : IActivity
     public LeveRunState? State => Character is var id and not 0 && core.Config.LeveRuns.TryGetValue(id, out var s) ? s : null;
 
     /// <summary>The saved run of the character this run belongs to.</summary>
+    /// <summary>The purse can be read for this run's character (logged in as it, bags loaded).</summary>
+    private bool GilReadable => Character == character && LeveGame.BagsLoaded;
+
     private LeveRunState? Mine => character != 0 && core.Config.LeveRuns.TryGetValue(character, out var s) ? s : null;
 
     private static ulong Character => Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
@@ -565,7 +568,7 @@ internal sealed unsafe class LeveRun : IActivity
     /// <summary>Counts and saves what the open pass spent so far (a logout or an unload can't lose it).</summary>
     private void GilCheckpoint(LeveRunState state)
     {
-        if (!state.GilPassOpen) return;
+        if (!state.GilPassOpen || !GilReadable) return;
         var before = state.GilSpent;
         state.GilCheckpoint(GameState.BagCount(1));
         if (state.GilSpent != before) core.Config.Save();
@@ -574,7 +577,9 @@ internal sealed unsafe class LeveRun : IActivity
     /// <summary>Ends the open pass's count (pass over, run stopped, or found open on Continue).</summary>
     private void EndGilPass(LeveRunState state)
     {
-        if (!state.GilPassOpen) return;
+        // A logout can clear the bags before the run sees it: such a reading would count the whole purse as spent. The pass
+        // stays open, and Continue closes it with a reading of the same character.
+        if (!state.GilPassOpen || !GilReadable) return;
         state.EndGilPass(GameState.BagCount(1));
         core.Config.Save();
         Note($"production: gil spent in this run {state.GilSpent}");
@@ -906,7 +911,14 @@ internal sealed unsafe class LeveRun : IActivity
         {
             var texts = menu.Select(m => m.Text).ToList();
             // Talking to the recipient again during this leve brings "Submit additional items?": this run's own question.
-            if (talkedToRecipient && IsContinuation(texts)) { Enter(Phase.AfterSet, TalkLimit, L("Waiting for the next question or the reward")); return; }
+            if (talkedToRecipient && IsContinuation(texts))
+            {
+                // "Yes." was already pressed for the next set: the same menu still up is the old one closing, never a second
+                // press (going back to AfterSet would reset its one-press budget and the deadline). This step's deadline ends it.
+                if (Mine is { Pending: LevePending.Continue }) { Wait(0.5); return; }
+                Enter(Phase.AfterSet, TalkLimit, L("Waiting for the next question or the reward"));
+                return;
+            }
             // Several leves for this recipient: the one with this leve's name, exactly.
             var at = LeveMenu.Find(texts, entry!.Name);
             if (at < 0 || !talkedToRecipient) { Unknown("recipient menu", "SelectString"); return; }
@@ -1194,6 +1206,7 @@ internal sealed unsafe class LeveRun : IActivity
                     menu[yes].Select();
                     Fired("continue menu");
                     Enter(Phase.TalkRecipient, TalkLimit, L("Handing in the next set"));
+                    Wait(0.5);
                     return;
                 case ContinueAnswer.Later when LeveMenu.Find(texts, SheetText("leve/CraftLeveClient", 3)) is var later and >= 0:
                     // An adopted leve stocks only its next set: "Decide later." (not a decline) ends the talk, the run makes

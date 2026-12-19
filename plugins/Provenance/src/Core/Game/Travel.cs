@@ -64,6 +64,8 @@ internal sealed unsafe partial class Travel
     private const float FirmamentShardRange = 3f;
     /// <summary>The aethernet window open this long without the destination in it: give up.</summary>
     private static readonly TimeSpan ListPatience = TimeSpan.FromSeconds(6);
+    /// <summary>How long an open aethernet list may stay unable to take the pick: a list still filling gets longer than one that lacks the stop.</summary>
+    private static TimeSpan ListPatienceFor(Teleporter.AethernetPick pick) => pick == Teleporter.AethernetPick.NotReady ? ListPatience * 3 : ListPatience;
 
     /// <summary>From the Security tab: escalating unstuck steps, and how long without progress counts as stuck.</summary>
     public static bool AdvancedUnstuck { get; set; } = true;
@@ -432,7 +434,7 @@ internal sealed unsafe partial class Travel
         Current = State.Idle;
         Note($"trip to {what} in {Place(territory)} (zone {territory}), within {range:0.#} yalms, from {Place(Services.ClientState.TerritoryType)} (zone {Services.ClientState.TerritoryType})"
              + (saved != null ? $"; to the spot saved for {saved.Name}, {Where(saved.Spot)}" : ""));
-        if (Services.ClientState.TerritoryType == territory) { Enter(State.WaitingForMap); return; }
+        if (Services.ClientState.TerritoryType == territory) { Enter(State.WaitingForMap, 90); return; }
         if (OnFoot) { Fail(L($"{what} is in another zone, and what you carry doesn't go along on a teleport.")); return; }
         if (useAethernet && territory == Firmament) { StartFirmament(); return; }
         if (Teleporter.NearestTo(territory, null) != null) { Enter(State.Teleporting); return; }
@@ -691,14 +693,17 @@ internal sealed unsafe partial class Travel
                     if (listSince == default) listSince = DateTime.UtcNow;
                     var pick = Teleporter.TakeAethernet(hopTo);
                     if (pick == Teleporter.AethernetPick.Taken) { Enter(State.Arriving, 40); return; }
-                    if (pick != Teleporter.AethernetPick.NotReady && DateTime.UtcNow - listSince > ListPatience)
+                    if (DateTime.UtcNow - listSince > ListPatienceFor(pick))
                     {
                         // The window is open but can't take us there: close it, so the character isn't left in it.
                         Interact.Close("TelepotTown");
                         var stop = Teleporter.AethernetName(hopTo);
-                        HopFailed(pick == Teleporter.AethernetPick.Locked
-                            ? L($"The aethernet stop {stop} isn't attuned.")
-                            : L($"The aethernet here doesn't list {stop}."));
+                        HopFailed(pick switch
+                        {
+                            Teleporter.AethernetPick.Locked => L($"The aethernet stop {stop} isn't attuned."),
+                            Teleporter.AethernetPick.NotReady => L("The aethernet list here stayed empty."),
+                            _ => L($"The aethernet here doesn't list {stop}."),
+                        });
                         return;
                     }
                     nextTry = DateTime.UtcNow.AddSeconds(0.5);
@@ -1842,9 +1847,9 @@ internal sealed unsafe partial class Travel
             if (listSince == default) listSince = DateTime.UtcNow;
             var pick = Teleporter.TakeAethernetPlace(firmamentTo);
             if (pick == Teleporter.AethernetPick.Taken) { Enter(State.Arriving, 40); return; }
-            if (pick != Teleporter.AethernetPick.NotReady && DateTime.UtcNow - listSince > ListPatience)
+            if (DateTime.UtcNow - listSince > ListPatienceFor(pick))
             {
-                Note($"{what}: the aethernet list {(pick == Teleporter.AethernetPick.Locked ? "has " + PlaceText(firmamentTo) + " locked (not attuned yet)" : "doesn't list " + PlaceText(firmamentTo))}; walking");
+                Note($"{what}: the aethernet list {pick switch { Teleporter.AethernetPick.Locked => "has " + PlaceText(firmamentTo) + " locked (not attuned yet)", Teleporter.AethernetPick.NotReady => "stayed empty", _ => "doesn't list " + PlaceText(firmamentTo) }}; walking");
                 Interact.Close("TelepotTown");
                 firmamentHop = false;
                 hopTo = 0;
@@ -1856,7 +1861,22 @@ internal sealed unsafe partial class Travel
             return;
         }
         pickBusySince = default;
-        if (Interact.IsOpen("TelepotTown")) { nextTry = DateTime.UtcNow.AddSeconds(0.3); return; }
+        if (Interact.IsOpen("TelepotTown"))
+        {
+            // Open but never ready to take a pick: past the step's time, close it and walk.
+            if (DateTime.UtcNow > deadline && !Scene.Busy)
+            {
+                Note($"{what}: the aethernet list never got ready; walking");
+                Interact.Close("TelepotTown");
+                firmamentHop = false;
+                hopTo = 0;
+                nextTry = DateTime.UtcNow.AddSeconds(1);
+                Enter(State.Walking);
+                return;
+            }
+            nextTry = DateTime.UtcNow.AddSeconds(0.3);
+            return;
+        }
         if (Interact.Menu() is { Count: > 0 } options)
         {
             // A menu entry is a callback: never while the game has scene tasks pending (past the time limit: walk).

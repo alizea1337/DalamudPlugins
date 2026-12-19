@@ -71,6 +71,8 @@ internal sealed class MainWindow : Window
 
     // Frames left before Escape may close the window again, after a dialog over it closed.
     private int overlayHold;
+    /// <summary>A dropdown list or colour panel is open: Escape closes it, not the window (the hold covers the frame it closes).</summary>
+    private static bool AnyPopupOpen => ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel);
 
     // The selection pill, relative to the top of the list; null until the list has been laid out once.
     private float? pillTop;
@@ -339,7 +341,7 @@ internal sealed class MainWindow : Window
             tour.Draw(pos, size);
             // "Start using Provenance" just handed over: the circle starts opening over the window this frame already.
             if (core.Config.Tour is not { Showing: true }) tour.Finale.DrawOverlay(pos, size);
-            overlayHold = tour.DialogOpen || tour.Finale.Playing ? 2 : Math.Max(0, overlayHold - 1);
+            overlayHold = tour.DialogOpen || tour.Finale.Playing || AnyPopupOpen ? 2 : Math.Max(0, overlayHold - 1);
             RespectCloseHotkey = overlayHold == 0;
             return;
         }
@@ -454,7 +456,7 @@ internal sealed class MainWindow : Window
 
         // A dialog over the window (the Teamcraft import), or the search's list. While it's up, and a frame after, Escape is its own.
         var overlay = pages[current].DrawOverlay(pos, size, new Vector2(left, pos.Y + top), new Vector2(width, size.Y - top - footer));
-        overlayHold = overlay || search.Open ? 2 : Math.Max(0, overlayHold - 1);
+        overlayHold = overlay || search.Open || AnyPopupOpen ? 2 : Math.Max(0, overlayHold - 1);
         RespectCloseHotkey = overlayHold == 0;
     }
 

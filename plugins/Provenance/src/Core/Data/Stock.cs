@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Logic.Planning;
@@ -21,7 +22,10 @@ internal static unsafe class Stock
 
     /// <param name="hq">When given, filled with the high-quality ones in the bags and saddlebag (retainers aren't told apart).</param>
     /// <param name="lessReserved">Leave out the items reserved for an activity (the planner's view; <see cref="Game.Reservations"/>).</param>
-    public static Dictionary<uint, int> Snapshot(Configuration config, Dictionary<uint, int>? hq = null, bool lessReserved = false)
+    /// <param name="collectable">When given, a collectable copy counts only for the items it says yes to (an order that wants
+    /// collectables); a synthesis can't use one as a material. Null: every copy counts.</param>
+    public static Dictionary<uint, int> Snapshot(Configuration config, Dictionary<uint, int>? hq = null, bool lessReserved = false,
+        Func<uint, bool>? collectable = null)
     {
         var settings = config.Stock;
         var counts = new Dictionary<uint, int>();
@@ -29,11 +33,11 @@ internal static unsafe class Stock
         if (manager == null) return counts;
         if (settings.Inventory)
         {
-            Add(manager, Bags, counts, hq);
+            Add(manager, Bags, counts, hq, collectable: collectable);
             // Reserved items are in the bags: taken off the bags' part only.
             if (lessReserved) Game.Reservations.For(config).Subtract(counts, hq);
         }
-        if (settings.Saddlebag) Add(manager, Saddlebags, counts, hq);
+        if (settings.Saddlebag) Add(manager, Saddlebags, counts, hq, collectable: collectable);
         if (settings.Retainers)
             foreach (var (id, n) in RetainerCache.Totals(config))
                 counts[id] = counts.GetValueOrDefault(id) + n;
@@ -122,15 +126,16 @@ internal static unsafe class Stock
     }
 
     /// <summary>Bags and saddlebag counted by the order's stock settings, without the bags' reserved items (as the planner counts them).</summary>
-    public static Dictionary<uint, int> OnHand(Configuration config)
+    /// <param name="collectable">As for <see cref="Snapshot"/>: the items whose collectable copies count.</param>
+    public static Dictionary<uint, int> OnHand(Configuration config, Func<uint, bool>? collectable = null)
     {
         var counts = new Dictionary<uint, int>();
         var manager = InventoryManager.Instance();
         if (manager == null) return counts;
         var hq = new Dictionary<uint, int>();
-        Add(manager, Bags, counts, hq);
+        Add(manager, Bags, counts, hq, collectable: collectable);
         Game.Reservations.For(config).Subtract(counts, hq);
-        if (config.Stock.Saddlebag) Add(manager, Saddlebags, counts);
+        if (config.Stock.Saddlebag) Add(manager, Saddlebags, counts, collectable: collectable);
         return counts;
     }
 
@@ -165,7 +170,7 @@ internal static unsafe class Stock
     }
 
     private static bool Add(InventoryManager* manager, InventoryType[] types, Dictionary<uint, int> counts, Dictionary<uint, int>? hq = null,
-        bool ordinaryOnly = false)
+        bool ordinaryOnly = false, Func<uint, bool>? collectable = null)
     {
         foreach (var type in types)
         {
@@ -186,6 +191,7 @@ internal static unsafe class Stock
                 if (ordinaryOnly && (slot->IsSymbolic || slot->IsCollectable())) continue;
                 var id = slot->GetBaseItemId();
                 if (id == 0) continue;
+                if (collectable != null && slot->IsCollectable() && !collectable(id)) continue;
                 counts[id] = counts.GetValueOrDefault(id) + (int)slot->GetQuantity();
                 if (hq != null && slot->GetFlags().HasFlag(InventoryItem.ItemFlags.HighQuality))
                     hq[id] = hq.GetValueOrDefault(id) + (int)slot->GetQuantity();

@@ -405,7 +405,8 @@ public sealed class NavMaps : INavMaps, IDisposable
     /// stopped without saving, and the files go once they have all ended (between tiles; at most a few seconds), so none
     /// can write its map back afterwards. Doesn't block the caller.
     /// </summary>
-    public Task ClearSaved()
+    /// <returns>True when every saved map is gone; false when some couldn't be deleted or clearing failed.</returns>
+    public Task<bool> ClearSaved()
     {
         List<MapSession> ending;
         lock (gate)
@@ -417,12 +418,14 @@ public sealed class NavMaps : INavMaps, IDisposable
         }
         return Task.Run(() =>
         {
+            var cleared = false;
             try
             {
                 foreach (var s in ending) s.Settled.WaitOne(TimeSpan.FromSeconds(5));
-                env.Store?.Clear();
+                var left = env.Store?.Clear() ?? 0;
                 saved?.ForgetAll();
-                env.Log("saved maps cleared");
+                env.Log(left == 0 ? "saved maps cleared" : $"saved maps cleared but {left} file(s) couldn't be deleted");
+                cleared = left == 0;
             }
             catch (Exception e)
             {
@@ -433,6 +436,7 @@ public sealed class NavMaps : INavMaps, IDisposable
                 clearing--;
                 if (enabled && !disposed && layout != null && session == null) StartLocked();
             }
+            return cleared;
         });
     }
 
@@ -482,6 +486,9 @@ public sealed class NavMaps : INavMaps, IDisposable
 
     private void StartLocked()
     {
+        // Saved maps being cleared: a visit now would read a file about to go (and could write it back). The clear starts
+        // the visit when it is done, with the zone and place recorded here.
+        if (clearing > 0) return;
         // The zone's previous visit, if it is still saving: the new one reads its map after it.
         var previous = stopping.LastOrDefault(s => s.Layout.Territory == layout!.Territory);
         var s = new MapSession(layout!, env, at, previous, Settled);

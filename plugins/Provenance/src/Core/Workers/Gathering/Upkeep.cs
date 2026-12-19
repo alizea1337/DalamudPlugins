@@ -34,6 +34,8 @@ internal sealed unsafe class Upkeep
     private const int ReduceBelowFreeSlots = 20;
 
     private enum Step { Idle, Materia, Closing, Reduce, Dismount, Done }
+    private static readonly TimeSpan DismountRetryAfter = TimeSpan.FromMinutes(2);
+    private DateTime dismountFailedUntil;
 
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
@@ -128,6 +130,8 @@ internal sealed unsafe class Upkeep
         // flying), or nothing would ever reduce them and the run would stand there.
         if (c[ConditionFlag.Mounted])
         {
+            // A dismount that timed out (no ground to land on here) isn't tried again for a while: the run travels and lands as usual.
+            if (DateTime.UtcNow < dismountFailedUntil) return false;
             if (reduceNow is not { Count: > 0 } || !QuestDone(ReductionQuest) || !Reducible().Spare.Any(reduceNow.Contains)) return false;
             step = Step.Dismount;
             deadline = DateTime.UtcNow.AddSeconds(20);
@@ -294,7 +298,12 @@ internal sealed unsafe class Upkeep
         // Checked before the waits: the tick on which the time runs out closes the windows and says so.
         if (step == Step.Materia && extraction.TimedOut(now)) { Finish(L("took too long; carrying on")); return; }
         if (now < waitUntil) return;
-        if (step is Step.Reduce or Step.Dismount && now > deadline) { Finish(L("took too long; carrying on")); return; }
+        if (step is Step.Reduce or Step.Dismount && now > deadline)
+        {
+            if (step == Step.Dismount) dismountFailedUntil = now + DismountRetryAfter;
+            Finish(L("took too long; carrying on"));
+            return;
+        }
         var occupied = Services.Condition[ConditionFlag.Occupied39];
         switch (step)
         {

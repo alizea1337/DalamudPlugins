@@ -32,7 +32,14 @@ internal sealed class MemoryStore : IMapStore
         Files[territory] = stream.ToArray();
         Interlocked.Increment(ref Saves);
     }
-    public void Clear() => Files.Clear();
+    /// <summary>Holds <see cref="Clear"/> until set (to catch a visit started while the maps are being cleared).</summary>
+    public ManualResetEventSlim? ClearGate;
+    public int Clear()
+    {
+        ClearGate?.Wait(TimeSpan.FromSeconds(10));
+        Files.Clear();
+        return 0;
+    }
     public (int Zones, long Bytes) Size() => (Files.Count, Files.Values.Sum(b => (long)b.Length));
     public void Close() => Closed = true;
 }
@@ -1095,6 +1102,31 @@ public class NavMapsTests
         Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
         Assert.Equal(maps.Progress.TilesTotal, maps.Counts.Built);
         Assert.Equal(0, maps.Counts.Loaded);
+    }
+
+    [Fact]
+    public async Task AVisitStartedWhileTheSavedMapsAreClearedNeverReadsTheOldMap()
+    {
+        var setup = new Setup();
+        var at = new Vector3(8, 0, 8);
+        using var maps = setup.Maps();
+        maps.Enter(Zone(), at);
+        Assert.True(maps.WaitSettled(Long));
+        Assert.True(setup.Store.Files.ContainsKey(500));
+
+        using var gate = new ManualResetEventSlim();
+        setup.Store.ClearGate = gate;
+        var clear = maps.ClearSaved();
+        // A teleport back into the zone before the files are gone.
+        maps.Enter(Zone(), at);
+        Assert.True(maps.WaitSettled(Long));
+        gate.Set();
+        await clear.WaitAsync(Long);
+        Assert.True(maps.WaitSettled(Long));
+
+        Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+        Assert.Equal(0, maps.Counts.Loaded);
+        Assert.Equal(maps.Progress.TilesTotal, maps.Counts.Built);
     }
 
     [Fact]

@@ -367,7 +367,8 @@ internal sealed class PlanService : IDisposable
         nextStockCheck = DateTime.UtcNow.AddSeconds(1);
         RetainerCache.Tick(config());
         var hq = new Dictionary<uint, int>();
-        var snapshot = Stock.Snapshot(config(), hq, lessReserved: true);
+        // Collectable copies are materials only for an order that wants the collectable itself.
+        var snapshot = Stock.Snapshot(config(), hq, lessReserved: true, collectable: NeedsCollectable);
         if (SameCounts(snapshot, owned) && SameCounts(hq, ownedHq)) return;
         owned = snapshot;
         ownedHq = hq;

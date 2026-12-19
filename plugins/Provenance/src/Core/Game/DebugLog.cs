@@ -145,12 +145,18 @@ internal static class DebugLog
         prepared = true;
         var dir = Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "logs");
         Directory.CreateDirectory(dir);
+        folder = dir; // a file that can't be cleared out (locked by a viewer) must not turn the log off
         foreach (var f in Directory.GetFiles(dir, "*.log"))
-            if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-7)) File.Delete(f);
+            if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-7)) TryDelete(f);
         var sessions = Directory.GetFiles(dir, "session-*.log").OrderBy(f => f).ToList();
         // Keep the last 40 runs' files.
-        foreach (var f in sessions.Take(Math.Max(0, sessions.Count - 40))) File.Delete(f);
+        foreach (var f in sessions.Take(Math.Max(0, sessions.Count - 40))) TryDelete(f);
         previous = sessions.LastOrDefault(File.Exists);
-        folder = dir;
+    }
+
+    private static void TryDelete(string file)
+    {
+        try { File.Delete(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }

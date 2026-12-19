@@ -1645,6 +1645,7 @@ internal sealed unsafe class Crafter
                 }
             }
             actionPending = false; // applied, or timed out and we move on
+            deadline = default; // the next action gets its own grace for a refusal, not what is left of this one's
         }
         // Sitting down at the start of a craft, and every action's animation, lock actions for a moment; one sent then is
         // refused. Wait the lock out (the game keeps it), and give the very first action a second after the window opens.

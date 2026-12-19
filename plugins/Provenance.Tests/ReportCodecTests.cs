@@ -17,6 +17,17 @@ public class ReportCodecTests
     }
 
     [Fact]
+    public void AReportLargerThanTheLimitIsRefusedWithoutUnpackingItWhole()
+    {
+        var plain = BigReport();
+        var packed = ReportCodec.Encode(plain, "0.25.5");
+        var bytes = Encoding.UTF8.GetByteCount(plain);
+
+        Assert.Equal(plain, ReportCodec.Decode(packed, maxBytes: bytes));
+        Assert.Throws<FormatException>(() => ReportCodec.Decode(packed, maxBytes: bytes - 1));
+    }
+
+    [Fact]
     public void ARoundTripGivesBackTheWholeReportMuchShorter()
     {
         var plain = BigReport();

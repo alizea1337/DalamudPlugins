@@ -21,7 +21,20 @@ internal sealed class Raphael : IDisposable
     /// <summary>The one raphael-cli in serve mode, for re-planning during synthesis.</summary>
     public RaphaelServer Server { get; } = new(ExecutablePath, line => DebugLog.Write("raphael", line));
 
-    public void Dispose() => Server.Dispose();
+    /// <summary>Cancelled when Provenance unloads (one per load of the plugin): solver processes still running are ended, not left behind.</summary>
+    private static readonly CancellationTokenSource unloading = new();
+    private volatile bool disposed;
+
+    public void Dispose()
+    {
+        unloading.Cancel();
+        // Rotations kept in the last seconds are written now; a late write after a reload would overwrite the new file.
+        bool flush;
+        lock (keptLock) flush = saveScheduled;
+        if (flush) SaveKept();
+        disposed = true;
+        Server.Dispose();
+    }
 
     /// <summary>The longest a plan waits for rotations to be worked out; then the best found so far is taken and kept.</summary>
     public const int ThinkSeconds = 60;
@@ -116,6 +129,7 @@ internal sealed class Raphael : IDisposable
 
     private void SaveKept()
     {
+        if (disposed) return;
         try
         {
             string json;
@@ -335,7 +349,8 @@ internal sealed class Raphael : IDisposable
                 CreateNoWindow = true,
             },
         };
-        using var timeout = new CancellationTokenSource(Timeout);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(unloading.Token);
+        timeout.CancelAfter(Timeout);
         process.Start();
         var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
         var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
@@ -346,6 +361,7 @@ internal sealed class Raphael : IDisposable
         catch (OperationCanceledException)
         {
             try { process.Kill(true); } catch { /* already gone */ }
+            if (unloading.IsCancellationRequested) throw new OperationCanceledException("Provenance is unloading.");
             throw new TimeoutException("Raphael took longer than two minutes for this recipe.");
         }
         var output = await stdout.ConfigureAwait(false);

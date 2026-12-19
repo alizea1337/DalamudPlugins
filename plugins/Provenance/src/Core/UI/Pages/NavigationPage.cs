@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Numerics;
+using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Provenance.Core.Game.Nav;
@@ -24,6 +25,8 @@ internal sealed class NavigationPage : Page
     /// <summary>"Clear saved maps" was clicked once: it asks before it deletes, until this time.</summary>
     private DateTime confirmUntil;
     private DateTime clearedAt;
+    /// <summary>The last clearing, once done: false when some saved maps couldn't be deleted.</summary>
+    private Task<bool>? clearTask;
 
     public NavigationPage(CoreContext core) : base(core) { }
 
@@ -270,7 +273,7 @@ internal sealed class NavigationPage : Page
                 {
                     confirmUntil = DateTime.MinValue;
                     clearedAt = now;
-                    _ = Maps.ClearSaved();
+                    clearTask = Maps.ClearSaved();
                     sinceSize.Reset();
                 }
                 ImGui.SameLine(0, 8 * s);
@@ -285,7 +288,10 @@ internal sealed class NavigationPage : Page
                 ImGui.SameLine(0, 12 * s);
                 ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (34 * s - ImGui.GetTextLineHeight()) / 2);
                 var cleared = now - clearedAt < TimeSpan.FromSeconds(6);
-                Ui.Text(clearing ? L("Clearing…") : cleared ? L("Cleared. This zone is being mapped again.") : size, cleared ? Palette.Accent : Palette.TextMuted);
+                var failed = clearTask is { IsCompletedSuccessfully: true, Result: false };
+                if (clearing) Ui.Text(L("Clearing…"), Palette.TextMuted);
+                else if (cleared && failed) Ui.Text(L("Some saved maps couldn't be deleted (in use?). Try again later."), Palette.Warn);
+                else Ui.Text(cleared ? L("Cleared. This zone is being mapped again.") : size, cleared ? Palette.Accent : Palette.TextMuted);
             }
         }
     }

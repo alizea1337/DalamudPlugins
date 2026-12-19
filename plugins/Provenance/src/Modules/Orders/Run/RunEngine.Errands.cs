@@ -96,7 +96,7 @@ internal sealed partial class RunEngine
         var result = new Dictionary<ulong, (string Name, List<(uint, int)> Items)>();
         if (!Services.PlayerState.IsLoaded || RetainerCache.For(core.Config, Services.PlayerState.ContentId) is not { } retainers) return new();
         var logStock = plans.LogStock;
-        var onHand = logStock == null ? Stock.OnHand(core.Config) : null;
+        var onHand = logStock == null ? Stock.OnHand(core.Config, plans.NeedsCollectable) : null;
         foreach (var line in ActivePlan.Lines)
         {
             var need = logStock?.ToWithdraw(line) ?? (Math.Min(line.Needed, line.FromStock) - onHand!.GetValueOrDefault(line.ItemId));

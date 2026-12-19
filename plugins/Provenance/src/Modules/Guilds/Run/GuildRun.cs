@@ -130,7 +130,8 @@ internal sealed unsafe class GuildRun : IActivity
         if (phase is Phase.Travel or Phase.Accept && QuestSteps.InCombat) { Stop(L("You were attacked, so the class unlocking stopped."), true); return; }
         if (phase == Phase.Accept)
         {
-            if (QuestSteps.Occupied || QuestSteps.InCutscene || QuestSteps.Loading) anchor = null;
+            // The talk's own step to another side of the giver (a refused talk) moves the character too: measured again after it.
+            if (QuestSteps.Occupied || QuestSteps.InCutscene || QuestSteps.Loading || Navigator.Busy) anchor = null;
             else if (anchor == null) anchor = Services.Objects.LocalPlayer?.Position;
             else if (Moved()) { Stop(L("You moved, so the class unlocking stopped."), true); return; }
         }
