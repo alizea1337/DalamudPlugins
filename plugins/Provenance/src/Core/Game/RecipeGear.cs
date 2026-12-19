@@ -74,7 +74,8 @@ internal sealed unsafe class RecipeGear
 
         if (!FindPicker(agent, notebook->Id, out picker)) return new(busy, GearNotice.PickerChanged);
         var visible = picker != null && picker->IsVisible;
-        // Compare with the localised Addon label for diagnosis only. Never log the node's text.
+        // The label still reading the localised "Unselected" vetoes the counts (GearReading.RowEmpty); without the Addon
+        // text the counts decide alone. Never log the node's text.
         var matches = unselectedText.Length > 0 && row.QuantityUnselectedText->NodeText.ToString().Trim() == unselectedText;
         return new(busy, GearNotice.None, picker == null ? (ushort)0 : picker->Id, visible,
             visible && GenericHelpers.IsAddonReady(picker), row.QuantityUnselectedText->IsVisible(), matches,
@@ -101,20 +102,9 @@ internal sealed unsafe class RecipeGear
             return lastAction.Value;
         }
         if (reading.Problem != GearNotice.None) return Invalid(reading.Problem);
-        var fits = CraftStartCheck.IngredientsFit(1, (reading.Nq, reading.Hq), available,
-            CraftStartCheck.PlannedHq(1, available.Hq, requireHq));
         var slot = new GearSlot(recipeId, Index, reading.Item, notebook->Id);
-        var frame = new GearFrame(slot, copies.ToArray())
-        {
-            Unselected = reading.Unselected,
-            SelectionFits = fits,
-            NqAllowed = available.Hq == 0 && available.Nq > 0,
-            HighQuality = reading.Hq == 1,
-            OtherStorageClear = GameState.EquipmentOnlyInBags(ItemId),
-            PickerId = reading.Picker,
-            PickerReady = reading.Ready,
-            Busy = reading.Busy,
-        };
+        var frame = GearFrame.From(slot, copies.ToArray(), reading, available, requireHq, GameState.EquipmentOnlyInBags(ItemId));
+        var fits = frame.SelectionFits;
         var action = choice.Next(frame, DateTime.UtcNow);
         if (action != lastAction && action != GearAction.Wait)
         {
@@ -160,7 +150,7 @@ internal sealed unsafe class RecipeGear
             if (binding.Item2.AgentInterface != (AgentInterface*)agent || binding.Item2.EventKind != PickerResult) continue;
             if (binding.Item1 is 0 or > ushort.MaxValue || binding.Item1 == notebook) return false;
             var candidate = manager->GetAddonById((ushort)binding.Item1);
-            if (candidate == null && binding.Item1 == choice.StalePicker) continue;
+            if (candidate == null && choice.Ignores((ushort)binding.Item1)) continue;
             if (candidate == null || candidate->Id != binding.Item1) return false;
             if (picker != null)
             {
@@ -173,7 +163,7 @@ internal sealed unsafe class RecipeGear
     }
 
     private bool HiddenStale(AtkUnitBase* picker)
-        => picker->Id == choice.StalePicker && (!picker->IsVisible || !GenericHelpers.IsAddonReady(picker));
+        => choice.Ignores(picker->Id) && (!picker->IsVisible || !GenericHelpers.IsAddonReady(picker));
 
     // Called before checking for missing materials. A readable, empty set is an ordinary shortage.
     public bool Refresh()

@@ -258,7 +258,7 @@ public class GearIngredientTests
     [Fact]
     public void The_trace_reports_a_busy_scene_and_a_disappearing_picker_without_repeating_frames()
     {
-        var picker = new GearReading(false, Picker: 51, Visible: true, Ready: true, Unselected: true, LabelMatches: true);
+        var picker = new GearReading(false, Picker: 51, Visible: true, Ready: true, LabelVisible: true, LabelMatches: true);
         Assert.NotNull(picker.ChangeFrom(null));
         Assert.Null(picker.ChangeFrom(picker));
         var busy = picker with { Busy = true };
@@ -269,7 +269,7 @@ public class GearIngredientTests
         Assert.Contains("picker 51", busy.ChangeFrom(rebuilding));
         var hidden = busy with { Visible = false, Ready = false };
         Assert.Contains("visible False", hidden.ChangeFrom(busy));
-        var closed = hidden with { Picker = 0, Nq = 1, Unselected = false };
+        var closed = hidden with { Picker = 0, Nq = 1, LabelVisible = false };
         Assert.Contains("NQ/HQ 1/0", closed.ChangeFrom(hidden));
         Assert.Contains("scene busy False", (closed with { Busy = false }).ChangeFrom(closed));
         Assert.NotNull((closed with { LabelMatches = false }).ChangeFrom(closed));
@@ -381,7 +381,7 @@ public class GearIngredientTests
         Assert.Equal(GearAction.Open, choice.Next(Start, Now));
         Assert.Equal(GearAction.Select, choice.Next(Start with { PickerId = 51 }, Now));
         choice.SelectionSent(Mail.Item);
-        var filled = Start with { PickerId = 51, PickerReady = false, Unselected = false };
+        var filled = Start with { PickerId = 51, PickerReady = false, PickerHidden = true, Unselected = false };
         Assert.Equal(GearAction.Wait, choice.Next(filled, Now.AddSeconds(3)));
         Assert.Equal(GearAction.Ready, choice.Next(filled, Now.AddSeconds(6)));
         Assert.True(choice.AutomaticSelection(FilledMail));
@@ -398,7 +398,7 @@ public class GearIngredientTests
         Assert.True(choice.AutomaticSelection(hq));
         Assert.False(choice.AutomaticSelection(FilledMail));
         Assert.False(choice.AutomaticSelection(hq with { Item = 5072 }));
-        Assert.False(choice.AutomaticSelection(hq with { Unselected = true }));
+        Assert.False(choice.AutomaticSelection(hq with { LabelVisible = true, LabelMatches = true }));
         choice.SelectionSent(Mail.Item);
         Assert.False(choice.AutomaticSelection(hq));
         Assert.False(choice.AutomaticSelection(FilledMail with { Nq = 0 }));
@@ -426,9 +426,9 @@ public class GearIngredientTests
         Assert.Equal(GearAction.Open, choice.Next(empty, Now));
         Assert.Equal(GearAction.Select, choice.Next(picker, Now.AddMilliseconds(129)));
         choice.SelectionSent(Mail.Item);
-        var hidden = picker with { PickerReady = false };
+        var hidden = picker with { PickerReady = false, PickerHidden = true };
         Assert.Equal(GearAction.Manual, choice.Next(hidden, Now.AddMilliseconds(5233)));
-        var filled = Start with { Unselected = false, PickerReady = false };
+        var filled = Start with { Unselected = false, PickerReady = false, PickerHidden = true };
         Assert.Equal(GearAction.Ready, choice.Next(filled with { PickerId = 51 }, Now.AddSeconds(6)));
         Assert.Equal(GearAction.Ready, choice.Next(filled with { PickerId = 51 }, Now.AddSeconds(6.5)));
         Assert.Equal(GearAction.Ready, choice.Next(filled, Now.AddSeconds(7)));
@@ -447,9 +447,9 @@ public class GearIngredientTests
         Assert.Equal(GearAction.Open, choice.Next(Start, Now));
         Assert.Equal(GearAction.Select, choice.Next(Start with { PickerId = 51 }, Now));
         choice.SelectionSent(Mail.Item);
-        Assert.Equal(GearAction.Manual, choice.Next(Start with { PickerId = 51, PickerReady = readyAtHandoff }, Now.AddSeconds(6)));
+        Assert.Equal(GearAction.Manual, choice.Next(Start with { PickerId = 51, PickerReady = readyAtHandoff, PickerHidden = !readyAtHandoff }, Now.AddSeconds(6)));
         Assert.Equal(GearAction.Manual, choice.Next(Start with { PickerId = 52 }, Now.AddSeconds(7)));
-        var filled = Start with { PickerId = remaining, PickerReady = false, Unselected = false };
+        var filled = Start with { PickerId = remaining, PickerReady = false, PickerHidden = true, Unselected = false };
         Assert.Equal(GearAction.Ready, choice.Next(filled, Now.AddSeconds(8)));
         Assert.Equal(GearAction.Ready, choice.Next(filled, Now.AddSeconds(9)));
         Assert.False(choice.AutomaticSelection(FilledMail));
@@ -793,5 +793,204 @@ public class GearIngredientTests
         Assert.Equal(GearAction.Manual, choice.Next(selected with { PickerId = 51 }, Now));
         Assert.Equal(GearAction.Manual, choice.Next(selected, Now));
         Assert.Equal(GearAction.Stop, choice.Next(selected, Now.AddSeconds(60)));
+    }
+
+    // 2026-12-18 report, Vintage Buckler (recipe 1241) and Vintage Haubergeon (recipe 1248): the readings below are the logged ones.
+    private static readonly GearSlot Buckler = new(1241, 0, 2227, 7);
+    private static readonly GearCopy[] OneBuckler = [new GearCopy(0, 3, MailPiece, 0, 0, 0, default, default, default)];
+
+    // One plain NQ Notched Buckler in the bags, as in the report.
+    private static GearFrame FromReading(GearReading r) => GearFrame.From(Buckler, OneBuckler, r, (1, 0), false, true);
+    private static readonly GearReading Leftover = new(false, Picker: 10, LabelVisible: true, LabelMatches: true, Item: 2227);
+
+    [Fact]
+    public void A_row_the_game_filled_after_our_select_is_selected_although_its_label_node_stays_visible()
+    {
+        // After Select the label node stayed visible and only its text changed; the game's counts read 1/0.
+        var empty = new GearReading(false, LabelVisible: true, LabelMatches: true, Item: 2227);
+        var open = empty with { Picker = 10, Visible = true, Ready = true };
+        var filled = new GearReading(false, Picker: 10, LabelVisible: true, LabelMatches: false, Nq: 1, Item: 2227);
+        Assert.True(empty.RowEmpty);
+        Assert.False(filled.RowEmpty);
+        Assert.True((filled with { LabelMatches = true }).RowEmpty); // the label still says "Unselected": not proven, keep waiting
+        Assert.False((filled with { LabelVisible = false }).RowEmpty);
+
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(FromReading(empty), Now));
+        Assert.Equal(GearAction.Select, choice.Next(FromReading(open), Now.AddMilliseconds(125)));
+        choice.SelectionSent(2227);
+        Assert.Equal(GearAction.Wait, choice.Next(FromReading(filled), Now.AddMilliseconds(190)));
+        Assert.Equal(GearAction.Ready, choice.Next(FromReading(filled), Now.AddMilliseconds(5250)));
+        Assert.True(choice.AutomaticSelection(filled));
+    }
+
+    [Fact]
+    public void A_hidden_picker_left_bound_by_an_earlier_craft_does_not_hand_a_plain_piece_to_the_player()
+    {
+        // Haubergeon: picker 10 from the earlier craft is still bound but hidden, the row is empty.
+        var leftover = new GearReading(false, Picker: 10, LabelVisible: true, LabelMatches: true, Item: 2227);
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(FromReading(leftover), Now));
+        Assert.Equal(GearAction.Wait, choice.Next(FromReading(leftover), Now.AddMilliseconds(100)));
+        Assert.Equal(GearAction.Select, choice.Next(FromReading(leftover with { Visible = true, Ready = true }), Now.AddMilliseconds(200)));
+        choice.SelectionSent(2227);
+        var filled = leftover with { LabelMatches = false, Nq = 1 };
+        Assert.Equal(GearAction.Ready, choice.Next(FromReading(filled), Now.AddMilliseconds(300)));
+        Assert.True(choice.AutomaticSelection(filled));
+
+        // Buckler retry: the earlier Select already filled the row, the picker is still bound.
+        Assert.Equal(GearAction.Ready, new GearIngredient().Next(FromReading(filled), Now));
+    }
+
+    [Fact]
+    public void A_leftover_picker_still_hands_over_when_the_picker_is_ready_or_the_piece_is_not_plain()
+    {
+        var leftover = new GearReading(false, Picker: 10, LabelVisible: true, LabelMatches: true, Item: 2227);
+        // A ready picker may be one the player opened.
+        Assert.Equal(GearAction.Manual, new GearIngredient().Next(FromReading(leftover with { Visible = true, Ready = true }), Now));
+        // A copy outside the bags is never chosen for the player.
+        Assert.Equal(GearAction.Manual, new GearIngredient().Next(FromReading(leftover) with { OtherStorageClear = false }, Now));
+        // Our own Select doesn't make a later picker of the same craft stale before it answers.
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(FromReading(leftover with { Picker = 0 }), Now));
+        Assert.Equal(GearAction.Select, choice.Next(FromReading(leftover with { Visible = true, Ready = true }), Now.AddMilliseconds(100)));
+        choice.SelectionSent(2227);
+        Assert.Equal(GearAction.Wait, choice.Next(FromReading(leftover), Now.AddMilliseconds(200)));
+    }
+
+    [Fact]
+    public void A_picker_still_loading_on_the_first_look_is_not_taken_for_a_leftover()
+    {
+        // It may be the player's, or ours from before a replan: never send a second Open into it.
+        Assert.Equal(GearAction.Manual, new GearIngredient().Next(FromReading(Leftover with { Visible = true }), Now));
+    }
+
+    [Fact]
+    public void A_leftover_picker_stays_ignored_when_our_own_picker_gets_another_id()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(FromReading(Leftover), Now));
+        Assert.Equal(GearAction.Select, choice.Next(FromReading(Leftover with { Picker = 11, Visible = true, Ready = true }), Now.AddMilliseconds(100)));
+        choice.SelectionSent(2227);
+        var filled = Leftover with { Picker = 11, LabelMatches = false, Nq = 1 };
+        Assert.Equal(GearAction.Wait, choice.Next(FromReading(filled), Now.AddMilliseconds(200)));
+        Assert.Equal(GearAction.Ready, choice.Next(FromReading(filled), Now.AddSeconds(5.2)));
+        Assert.True(choice.Ignores(10) && choice.Ignores(11));
+        // The reader may then find the leftover binding again: it is still not an open picker.
+        Assert.Equal(GearAction.Ready, choice.Next(FromReading(filled with { Picker = 10 }), Now.AddSeconds(5.3)));
+    }
+
+    [Fact]
+    public void After_an_unanswered_select_into_a_reused_leftover_the_players_own_pick_is_recognised()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(FromReading(Leftover), Now));
+        Assert.Equal(GearAction.Select, choice.Next(FromReading(Leftover with { Visible = true, Ready = true }), Now.AddMilliseconds(100)));
+        choice.SelectionSent(2227);
+        Assert.Equal(GearAction.Wait, choice.Next(FromReading(Leftover), Now.AddMilliseconds(200)));
+        Assert.Equal(GearAction.Manual, choice.Next(FromReading(Leftover), Now.AddSeconds(6)));
+        Assert.Equal(GearAction.Manual, choice.Next(FromReading(Leftover with { Visible = true, Ready = true }), Now.AddSeconds(8)));
+        var picked = Leftover with { LabelMatches = false, Nq = 1 };
+        Assert.Equal(GearAction.Ready, choice.Next(FromReading(picked), Now.AddSeconds(9)));
+        Assert.False(choice.AutomaticSelection(picked));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_recheck_that_finds_the_row_emptied_meets_a_hidden_leftover_like_a_first_look(bool leftoverBefore)
+    {
+        var choice = new GearIngredient();
+        var filled = Leftover with { LabelMatches = false, Nq = 1 };
+        if (leftoverBefore)
+            Assert.Equal(GearAction.Ready, choice.Next(FromReading(filled), Now)); // the Buckler retry
+        else
+        {
+            Assert.Equal(GearAction.Open, choice.Next(FromReading(Leftover with { Picker = 0 }), Now));
+            Assert.Equal(GearAction.Select, choice.Next(FromReading(Leftover with { Visible = true, Ready = true }), Now.AddMilliseconds(100)));
+            choice.SelectionSent(2227);
+            Assert.Equal(GearAction.Ready, choice.Next(FromReading(filled), Now.AddSeconds(5.2)));
+        }
+        Assert.True(choice.PrepareAgain(closedLog: true)); // food closes the log
+        var later = Now.AddMinutes(1);
+        Assert.Equal(GearAction.Open, choice.Next(FromReading(Leftover), later));
+        Assert.Equal(GearAction.Select, choice.Next(FromReading(Leftover with { Visible = true, Ready = true }), later.AddMilliseconds(100)));
+        choice.SelectionSent(2227);
+        Assert.Equal(GearAction.Ready, choice.Next(FromReading(filled), later.AddMilliseconds(300)));
+    }
+
+    [Fact]
+    public void A_shown_picker_with_the_leftovers_id_after_a_recheck_is_the_players_and_gets_no_callback()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(FromReading(Leftover), Now));
+        Assert.Equal(GearAction.Select, choice.Next(FromReading(Leftover with { Visible = true, Ready = true }), Now.AddMilliseconds(100)));
+        choice.SelectionSent(2227);
+        Assert.Equal(GearAction.Ready, choice.Next(FromReading(Leftover with { LabelMatches = false, Nq = 1 }), Now.AddMilliseconds(200)));
+        Assert.True(choice.PrepareAgain(closedLog: true));
+        // The game reuses id 10 for the picker the player is opening.
+        Assert.Equal(GearAction.Manual, choice.Next(FromReading(Leftover with { Visible = true }), Now.AddMinutes(1)));
+        Assert.Equal(GearAction.Manual, choice.Next(FromReading(Leftover with { Visible = true, Ready = true }), Now.AddMinutes(1).AddMilliseconds(100)));
+    }
+
+    [Fact]
+    public void The_players_own_pick_is_recognised_although_their_picker_stays_bound_after_it()
+    {
+        var choice = new GearIngredient();
+        var players = Leftover with { Picker = 20, Visible = true, Ready = true };
+        Assert.Equal(GearAction.Manual, choice.Next(FromReading(players), Now));
+        var picked = players with { Visible = false, Ready = false, LabelMatches = false, Nq = 1 };
+        Assert.Equal(GearAction.Ready, choice.Next(FromReading(picked), Now.AddSeconds(3)));
+        Assert.False(choice.AutomaticSelection(picked));
+    }
+
+    [Fact]
+    public void A_players_high_quality_pick_is_recognised_and_kept_through_a_recheck_while_their_picker_stays_bound()
+    {
+        static GearFrame HqOnly(GearReading r) => GearFrame.From(Buckler, OneBuckler, r, (0, 1), false, true);
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Manual, choice.Next(HqOnly(Leftover), Now)); // never chosen for the player
+        Assert.Equal(GearAction.Manual, choice.Next(HqOnly(Leftover with { Visible = true, Ready = true }), Now.AddSeconds(2)));
+        var picked = Leftover with { LabelMatches = false, Hq = 1 };
+        Assert.Equal(GearAction.Ready, choice.Next(HqOnly(picked), Now.AddSeconds(3)));
+        Assert.True(choice.PrepareAgain(closedLog: false)); // food, then the solve
+        Assert.Equal(GearAction.Ready, choice.Next(HqOnly(picked), Now.AddSeconds(30)));
+    }
+
+    [Fact]
+    public void Closing_the_players_picker_without_a_pick_is_a_cancellation_not_a_minute_long_wait()
+    {
+        static GearFrame HqOnly(GearReading r) => GearFrame.From(Buckler, OneBuckler, r, (0, 1), false, true);
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Manual, choice.Next(HqOnly(Leftover with { Visible = true, Ready = true }), Now));
+        Assert.Equal(GearAction.Manual, choice.Next(HqOnly(Leftover), Now.AddSeconds(1)));
+        Assert.Equal(GearAction.Stop, choice.Next(HqOnly(Leftover), Now.AddSeconds(3.5)));
+        Assert.Equal(GearNotice.Cancelled, choice.Notice);
+    }
+
+    [Fact]
+    public void A_shown_picker_after_our_pick_may_change_the_piece_so_synthesis_waits()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(FromReading(Leftover with { Picker = 0 }), Now));
+        Assert.Equal(GearAction.Select, choice.Next(FromReading(Leftover with { Visible = true, Ready = true }), Now.AddMilliseconds(100)));
+        choice.SelectionSent(2227);
+        var filled = Leftover with { LabelMatches = false, Nq = 1 };
+        Assert.Equal(GearAction.Ready, choice.Next(FromReading(filled), Now.AddSeconds(5.2)));
+        // The player reopens picker 10: shown, still loading.
+        Assert.NotEqual(GearAction.Ready, choice.Next(FromReading(filled with { Visible = true }), Now.AddSeconds(5.3)));
+    }
+
+    [Fact]
+    public void A_recheck_keeps_ignoring_every_picker_it_has_seen_answered()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(FromReading(Leftover), Now));
+        Assert.Equal(GearAction.Select, choice.Next(FromReading(Leftover with { Picker = 11, Visible = true, Ready = true }), Now.AddMilliseconds(100)));
+        choice.SelectionSent(2227);
+        Assert.Equal(GearAction.Ready, choice.Next(FromReading(Leftover with { Picker = 11, LabelMatches = false, Nq = 1 }), Now.AddSeconds(5.2)));
+        Assert.True(choice.PrepareAgain(closedLog: true));
+        Assert.Equal(GearAction.Open, choice.Next(FromReading(Leftover), Now.AddMinutes(1)));
+        Assert.True(choice.Ignores(10) && choice.Ignores(11));
     }
 }

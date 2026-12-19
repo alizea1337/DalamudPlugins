@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Crafting;
@@ -25,9 +26,27 @@ internal readonly record struct GearFrame(GearSlot Slot, GearCopy[] Copies)
     public required bool Busy { get; init; }
     public required ushort PickerId { get; init; }
     public required bool PickerReady { get; init; }
+    /// <summary>A picker is bound but not shown: a leftover of an earlier choice, never one the player is opening.</summary>
+    public bool PickerHidden { get; init; }
     public bool PickerOpen => PickerId != 0;
     // The first row is safe only when every possibility is interchangeable. Never infer the game's ordering.
     public bool Plain => OtherStorageClear && NqAllowed && Array.TrueForAll(Copies, static copy => copy.Piece.Safe);
+
+    /// <summary>The frame RecipeGear builds from one reading of the row and the stock in the bags.</summary>
+    public static GearFrame From(GearSlot slot, GearCopy[] copies, GearReading reading, (int Nq, int Hq) available,
+        bool requireHq, bool otherStorageClear) => new(slot, copies)
+    {
+        Unselected = reading.RowEmpty,
+        SelectionFits = CraftStartCheck.IngredientsFit(1, (reading.Nq, reading.Hq), available,
+            CraftStartCheck.PlannedHq(1, available.Hq, requireHq)),
+        NqAllowed = available.Hq == 0 && available.Nq > 0,
+        HighQuality = reading.Hq == 1,
+        OtherStorageClear = otherStorageClear,
+        PickerId = reading.Picker,
+        PickerReady = reading.Ready,
+        PickerHidden = reading.Picker != 0 && !reading.Visible,
+        Busy = reading.Busy,
+    };
 }
 internal enum GearAction { Open, Wait, Select, Manual, Ready, Stop }
 internal enum GearNotice
@@ -38,14 +57,18 @@ internal enum GearNotice
 
 /// <summary>Value-only picker observations. Reading a frame never authorises a selection.</summary>
 internal readonly record struct GearReading(bool Busy, GearNotice Problem = GearNotice.None, ushort Picker = 0,
-    bool Visible = false, bool Ready = false, bool Unselected = false, bool LabelMatches = false, int Nq = 0, int Hq = 0,
+    bool Visible = false, bool Ready = false, bool LabelVisible = false, bool LabelMatches = false, int Nq = 0, int Hq = 0,
     uint Item = 0)
 {
+    // The label node stays visible after a pick and only changes its text ("Unselected" to "Selected"). The counts are
+    // the game's data; a label that still reads "Unselected" vetoes them, so a row counts as filled only when both agree.
+    public bool RowEmpty => Nq + Hq == 0 || LabelVisible && LabelMatches;
+
     public string? ChangeFrom(GearReading? previous)
     {
         if (previous == this) return null;
         if (Problem != GearNotice.None) return $"{Problem}, scene busy {Busy}";
-        return $"picker {Picker}, visible {Visible}, ready {Ready}, unselected {Unselected}, label matches {LabelMatches}, "
+        return $"picker {Picker}, visible {Visible}, ready {Ready}, label visible {LabelVisible}, label matches {LabelMatches}, "
             + $"selected NQ/HQ {Nq}/{Hq}, scene busy {Busy}";
     }
 }
@@ -85,6 +108,15 @@ internal sealed class GearIngredient
     private DateTime? cancelledAt;
     private bool plainHandoff;
     public ushort StalePicker { get; private set; }
+    /// <summary>A hidden picker that was already bound before our request: it never takes a callback of ours.</summary>
+    public ushort LeftoverPicker { get; private set; }
+    /// <summary>The picker the player chose in: once hidden it stays bound but is closed (2026-12-18 report).</summary>
+    private ushort playerPicker;
+    /// <summary>Whether a bound picker is one this choice no longer answers or waits for.</summary>
+    public bool Ignores(ushort picker) => picker != 0 && (picker == StalePicker || picker == LeftoverPicker || picker == playerPicker
+                                                          || closed.Contains(picker));
+    /// <summary>Every picker this choice has seen answered or left over: a recheck forgets StalePicker, not these.</summary>
+    private readonly HashSet<ushort> closed = [];
     private bool originalStillReady;
     private ushort manualPicker;
     private bool SawManualPicker => manualPicker != 0;
@@ -93,7 +125,7 @@ internal sealed class GearIngredient
     private bool? previousHq;
     public void SelectionSent(uint item, bool highQuality = false) => submitted = (item, highQuality);
     public bool AutomaticSelection(GearReading row)
-        => submitted is { } sent && !SawManualPicker && !row.Unselected && row.Item == sent.Item
+        => submitted is { } sent && !SawManualPicker && !row.RowEmpty && row.Item == sent.Item
             && (row.Nq, row.Hq) == (sent.Hq ? (0, 1) : (1, 0));
     public bool Manual => phase == Phase.Manual;
     public GearNotice Notice { get; private set; }
@@ -179,16 +211,24 @@ internal sealed class GearIngredient
     private bool IsStale(GearFrame frame, DateTime now)
     {
         if (!frame.PickerOpen || frame.PickerReady || !frame.Plain || frame.HighQuality) return false;
+        // A hidden picker from an earlier craft keeps its binding (2026-12-18 report). At Start no request of ours is
+        // pending (a recheck only returns here after our Select was answered), so a hidden binding belongs to no one.
+        // A shown picker, even one still loading, may be the player's and still counts as open.
+        if (phase == Phase.Start && frame.PickerHidden) LeftoverPicker = frame.PickerId;
         if (phase == Phase.Rechecking && frame.Unselected) return false;
         if (phase == Phase.Submitted && now >= responseDue && !frame.Busy && !frame.Unselected
             && frame.SelectionFits && frame.PickerId == pickerId)
             StalePicker = pickerId;
-        return plainHandoff || frame.PickerId == StalePicker
+        // A shown picker, even one still loading, may be the player's changing the piece: never stale.
+        if (!frame.PickerHidden) return false;
+        return plainHandoff || frame.PickerId == StalePicker || frame.PickerId == LeftoverPicker || closed.Contains(frame.PickerId)
             || StalePicker != 0 && frame.PickerId == manualPicker && !frame.Unselected;
     }
 
     public GearAction Next(GearFrame frame, DateTime now)
     {
+        foreach (var known in (ReadOnlySpan<ushort>)[StalePicker, LeftoverPicker, playerPicker])
+            if (known != 0) closed.Add(known);
         notebookLost = null;
         Notice = GearNotice.None;
         if (copies == null)
@@ -203,8 +243,17 @@ internal sealed class GearIngredient
         // Stock uncertainty cannot turn our own submission into a player's choice.
         if (frame.PickerOpen && !frame.Plain && (phase == Phase.Submitted || selectSent && frame.PickerId == StalePicker))
             return Stop(GearNotice.UnsafePiece);
+        var bound = frame.PickerId;
+        // The player's picker hides after the pick but keeps its binding. We never send it a callback, so a hidden one
+        // counts as closed whatever the piece; a shown one is open again.
+        if (frame.PickerHidden && frame.PickerId == playerPicker) frame = frame with { PickerId = 0 };
         if (IsStale(frame, now)) frame = frame with { PickerId = 0 };
-        if (phase == Phase.Rechecking) Recheck(frame, now);
+        if (phase == Phase.Rechecking)
+        {
+            Recheck(frame, now);
+            // A recheck that starts over meets a hidden leftover the way a first look does.
+            if (phase == Phase.Start && IsStale(frame, now)) frame = frame with { PickerId = 0 };
+        }
         if (slot != frame.Slot) return Stop(GearNotice.RowChanged);
         if (frame.Copies.Length == 0 || !frame.Copies.AsSpan().SequenceEqual(copies)) return Stop(GearNotice.StockChanged);
         if (now >= until)
@@ -222,8 +271,8 @@ internal sealed class GearIngredient
             return frame.Busy ? GearAction.Wait : GearAction.Ready;
         }
 
-        // A pre-existing picker, or a change to the row before our picker arrived,
-        // means we can no longer identify our own request.
+        // A pre-existing picker (other than a hidden plain one, see IsStale), or a change to the row
+        // before our picker arrived, means we can no longer identify our own request.
         var noResponse = phase is Phase.Opening or Phase.Submitted && !selected && !frame.Busy && now >= responseDue;
         if (noResponse || phase == Phase.Start && (frame.PickerOpen || !frame.Plain) ||
             phase == Phase.Opening && (!frame.Unselected || !frame.Plain))
@@ -231,7 +280,7 @@ internal sealed class GearIngredient
             plainHandoff = noResponse && frame.Unselected && frame.Plain;
             if (plainHandoff)
             {
-                StalePicker = frame.PickerId;
+                StalePicker = bound;
                 originalStillReady = selectSent && frame.PickerOpen && frame.PickerReady;
             }
             phase = Phase.Manual;
@@ -282,7 +331,7 @@ internal sealed class GearIngredient
         if (plainHandoff && selected && !frame.HighQuality) return null;
         if (frame.PickerOpen && frame.PickerReady && !SawManualPicker)
         {
-            manualPicker = frame.PickerId;
+            manualPicker = playerPicker = frame.PickerId;
             previousHq = frame.Unselected ? null : frame.HighQuality;
             cancelledAt = null;
         }
