@@ -151,4 +151,64 @@ public sealed class GatheringSpotTests
         Assert.Equal(2, LooksBeforeGivingUp(search, BirchLog, 357, other, other[0].At).Looks);
         Assert.Equal(2, LooksBeforeGivingUp(search, BirchBranch, BirchGroup, other, other[0].At).Looks);
     }
+
+    private static readonly GatheringSpot[] TwoPoints =
+    [
+        new(31401, new(300f, -120f, 600f)), new(31401, new(305f, -120f, 604f)), new(31401, new(310f, -120f, 608f)),
+        new(31402, new(400f, -110f, 500f)),
+    ];
+
+    [Fact]
+    public void Three_failed_trips_in_a_row_over_two_points_give_the_group_up_for_the_run()
+    {
+        var search = new GatheringSpotSearch();
+
+        Assert.False(search.TripFailed(1, 7, TwoPoints[0], TwoPoints));
+        Assert.False(search.TripFailed(1, 7, TwoPoints[1], TwoPoints));
+        Assert.True(search.TripFailed(1, 7, TwoPoints[3], TwoPoints));
+    }
+
+    [Fact]
+    public void Failed_trips_to_one_point_alone_dont_give_up_a_group_that_has_others()
+    {
+        // Nearest first visits a point's three positions in a row: the way to that one point may be what fails.
+        var search = new GatheringSpotSearch();
+
+        foreach (var spot in TwoPoints[..3]) Assert.False(search.TripFailed(1, 7, spot, TwoPoints));
+        Assert.True(search.TripFailed(1, 7, TwoPoints[3], TwoPoints));
+    }
+
+    [Fact]
+    public void An_arrival_breaks_the_run_of_failed_trips()
+    {
+        var search = new GatheringSpotSearch();
+        search.TripFailed(1, 7, TwoPoints[0], TwoPoints);
+        search.TripFailed(1, 7, TwoPoints[3], TwoPoints);
+
+        search.TripArrived(1, 7);
+
+        Assert.False(search.TripFailed(1, 7, TwoPoints[0], TwoPoints));
+        Assert.False(search.TripFailed(1, 7, TwoPoints[3], TwoPoints));
+        Assert.True(search.TripFailed(1, 7, TwoPoints[1], TwoPoints));
+    }
+
+    [Fact]
+    public void A_group_with_one_point_gives_up_after_three_failed_trips_to_it()
+    {
+        var search = new GatheringSpotSearch();
+
+        Assert.False(search.TripFailed(1, 7, TwoPoints[0], TwoPoints[..3]));
+        Assert.False(search.TripFailed(1, 7, TwoPoints[1], TwoPoints[..3]));
+        Assert.True(search.TripFailed(1, 7, TwoPoints[2], TwoPoints[..3]));
+    }
+
+    [Fact]
+    public void Failed_trips_count_per_item_and_group()
+    {
+        var search = new GatheringSpotSearch();
+        search.TripFailed(1, 7, TwoPoints[0], TwoPoints);
+        search.TripFailed(1, 7, TwoPoints[3], TwoPoints);
+
+        Assert.False(search.TripFailed(2, 7, TwoPoints[1], TwoPoints));
+    }
 }

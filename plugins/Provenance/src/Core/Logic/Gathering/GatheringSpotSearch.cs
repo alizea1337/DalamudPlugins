@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -53,6 +54,7 @@ internal sealed class GatheringSpotSearch
         visited.Clear();
         reached.Clear();
         emptyRounds.Clear();
+        failedTrips.Clear();
     }
 
     /// <summary>
@@ -81,6 +83,40 @@ internal sealed class GatheringSpotSearch
         return anyReached ? SpotRound.NoNodeFound : SpotRound.NoneReached;
     }
 
-    /// <summary>The item's node was found (and opened): its empty rounds weren't in a row.</summary>
-    public void NodeFound(uint item, uint group) => emptyRounds.Remove((item, group));
+    /// <summary>
+    /// Trips in a row that didn't get there before a node group is given up for the run. Without it a group whose way always
+    /// fails took two rounds over every spot, then three 10-minute give-ups: about an hour of trips that could never arrive.
+    /// </summary>
+    public const int FailedTripsBeforeGivingUp = 3;
+
+    /// <summary>Trips in a row with no arrival per item and node group, and the points they went for.</summary>
+    private readonly Dictionary<(uint Item, uint Group), (int Trips, HashSet<uint> Points)> failedTrips = new();
+
+    /// <summary>
+    /// A trip to one of the item's spots failed. True once <see cref="FailedTripsBeforeGivingUp"/> trips in a row failed over
+    /// two or more of the group's points (or its only point): the way to the group fails, not the way to one point. Quest-marker
+    /// searches (point zero) have their own bound and don't count.
+    /// </summary>
+    public bool TripFailed(uint item, uint group, GatheringSpot spot, IReadOnlyCollection<GatheringSpot> spots)
+    {
+        if (spot.Point == 0) return false;
+        var key = (item, group);
+        if (!failedTrips.TryGetValue(key, out var run)) run = (0, new HashSet<uint>());
+        run.Points.Add(spot.Point);
+        failedTrips[key] = run = (run.Trips + 1, run.Points);
+        var points = spots.Where(s => s.Point != 0).Select(s => s.Point).Distinct().Count();
+        if (run.Trips < FailedTripsBeforeGivingUp || run.Points.Count < Math.Min(2, Math.Max(1, points))) return false;
+        failedTrips.Remove(key);
+        return true;
+    }
+
+    /// <summary>A trip for the item got there (whether or not the node was up): its failed trips weren't in a row.</summary>
+    public void TripArrived(uint item, uint group) => failedTrips.Remove((item, group));
+
+    /// <summary>The item's node was found (and opened): its empty rounds and failed trips weren't in a row.</summary>
+    public void NodeFound(uint item, uint group)
+    {
+        emptyRounds.Remove((item, group));
+        failedTrips.Remove((item, group));
+    }
 }

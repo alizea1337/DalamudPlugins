@@ -182,7 +182,9 @@ items that need it off the order instead.
 
 The plan checks the order against your character: job levels, master books and folklore tomes, specialist
 recipes, the Craftsmanship, Control and Perception asked for, and whether a rotation finishes each craft, all
-with your best gearsets plus the food and medicine you picked. It goes by the last check of your character;
+with your best gearsets plus the food and medicine you picked. Crafting food and medicine count while their effect
+is on or a copy is in your bags; gathering food counts only while its effect is on, so eat it before you start.
+It goes by the last check of your character;
 *Check again* on that card reads gearsets, stats, books and tomes again after you level or change gear.
 
 ### How do I see which materia to meld?
@@ -549,7 +551,8 @@ timers pause during a stun, and so do the short waits while searching.
 The Crafting Log plans up to ten missing recipes together and counts each as soon as the game records it.
 It groups recipes that need the same materials or different items from the same gathering point. Among equally
 convenient points, it prefers the one with more items still needed. Limited gathering attempts can mean a return
-visit. The log explains when bag space or the gil limit in Security calls for a smaller batch.
+visit. The log explains when bag space or the gil limit in Security calls for a smaller batch. A batch crafts
+by job, then from the lowest level up; the compact view's *Next* lists the batch's remaining recipes in that order.
 
 ### Where does the Crafting Log craft?
 

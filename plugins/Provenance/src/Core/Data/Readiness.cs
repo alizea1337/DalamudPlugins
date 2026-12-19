@@ -118,12 +118,16 @@ internal static class Readiness
                 continue;
             }
             if (needs.Perception <= 0 || profile?.Job(needs.ClassJobId) is not { Source: not StatSource.None } job) continue;
-            // No worker eats gathering food (the player does): every pick counts, in the bags or not.
-            var stats = WithConsumables(job.Stats, Discipline.Land, catalog, cfg, inBagsOnly: false);
+            // No worker eats gathering food (the player does): only an effect already on the character counts.
+            var stats = WithConsumables(job.Stats, Discipline.Land, catalog, cfg, inBagsOnly: false, effectOnly: true);
             if (stats[1] < needs.Perception)
+            {
+                var eat = WithConsumables(job.Stats, Discipline.Land, catalog, cfg, inBagsOnly: false)[1] >= needs.Perception
+                    ? L(" The gathering food picked on the Character page would make up for it; eat it before you start.") : "";
                 issues.Add(job.Source == StatSource.GearOnly
-                    ? new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {needs.Perception:N0} Perception; your {abbr} gear alone has {stats[1]:N0} (switch to it once and check your character again)."), false)
-                    : new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {needs.Perception:N0} Perception; your {abbr} gearset has {stats[1]:N0}. The item can't be gathered without it."), true));
+                    ? new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {needs.Perception:N0} Perception; your {abbr} gear alone has {stats[1]:N0} (switch to it once and check your character again).") + eat, false)
+                    : new ReadinessIssue(line.ItemId, needs.ClassJobId, L($"Needs {needs.Perception:N0} Perception; your {abbr} gearset has {stats[1]:N0}. The item can't be gathered without it.") + eat, true));
+            }
         }
 
         // The run changes into the Fisher gearset before it fishes.
@@ -282,19 +286,21 @@ internal static class Readiness
     /// Gearset stats plus the food and medicine picked for that discipline. With <paramref name="inBagsOnly"/>, only what
     /// the crafter can use counts (the run buys none, and the game refuses a craft below its minimum): an effect already on
     /// the character, else a copy in the bags, normal quality when no HQ one is left (the crafter takes that instead).
+    /// With <paramref name="effectOnly"/>, only an effect already on the character counts (nothing eats it for the player).
     /// Logged out, every pick counts.
     /// </summary>
-    private static int[] WithConsumables(int[] stats, Discipline discipline, GameCatalog catalog, Configuration cfg, bool inBagsOnly = true)
+    private static int[] WithConsumables(int[] stats, Discipline discipline, GameCatalog catalog, Configuration cfg, bool inBagsOnly = true,
+        bool effectOnly = false)
     {
         var result = (int[])stats.Clone();
         var (food, medicine) = cfg.Consumables.For(discipline);
         // Without the character (a loading screen) its effects can't be read: every pick counts, as logged out.
-        var bagsKnown = inBagsOnly && Services.ClientState.IsLoggedIn && Services.Objects.LocalPlayer != null;
+        var bagsKnown = (inBagsOnly || effectOnly) && Services.ClientState.IsLoggedIn && Services.Objects.LocalPlayer != null;
         foreach (var choice in new[] { food, medicine })
         {
             if (catalog.Consumable(choice.ItemId) is not { } info) continue;
             var hq = choice.Hq;
-            bool Usable(bool quality) => GameState.BuffSecondsLeft(info, quality) > 0 || Reservations.Free(cfg, choice.ItemId, quality) > 0;
+            bool Usable(bool quality) => GameState.BuffSecondsLeft(info, quality) > 0 || !effectOnly && Reservations.Free(cfg, choice.ItemId, quality) > 0;
             if (bagsKnown && !Usable(hq))
             {
                 if (!hq || !Usable(false)) continue;

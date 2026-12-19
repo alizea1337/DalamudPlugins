@@ -34,6 +34,8 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     public LogEntry? Current => session?.Current;
     /// <summary>The crafting-log entries the run is working on together now (empty between batches).</summary>
     public IReadOnlyList<LogEntry> Planned => session?.Batch ?? [];
+    /// <summary>What the run works on after <see cref="Current"/>, in its order (crafting log only; empty when the order isn't known yet).</summary>
+    public IReadOnlyList<LogEntry> Upcoming => session?.Upcoming ?? [];
     public string? StatusLine => Active ? $"{KindName(Kind)} · {Status}" : null;
     /// <summary>The Fishing log fishes (AutoHook is paused for it); the others don't.</summary>
     public RunWork Work => Active ? WorkOf(Kind) : RunWork.None;

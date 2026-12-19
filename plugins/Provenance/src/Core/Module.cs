@@ -160,8 +160,9 @@ internal readonly record struct CompactStep(string Text, string Detail = "", uin
 /// <param name="Next">The next steps in order; the card shows the first three.</param>
 /// <param name="Log">The latest log lines, newest first (<see cref="CompactText.Latest{T}"/>).</param>
 /// <param name="Timing">"23 min left", "12 min so far" (<see cref="CompactText.Timing"/>), or "".</param>
+/// <param name="NextTitle">The heading over <paramref name="Next"/> when it isn't the run's own order ("Still missing"); null shows "Next".</param>
 internal sealed record CompactDetails(Dalamud.Interface.FontAwesomeIcon Glyph, CompactNow? Now, IReadOnlyList<CompactStep> Next,
-    IReadOnlyList<CompactLine> Log, string Timing)
+    IReadOnlyList<CompactLine> Log, string Timing, string? NextTitle = null)
 {
     public static readonly CompactDetails Empty = new(Dalamud.Interface.FontAwesomeIcon.Circle, null, [], [], "");
 }

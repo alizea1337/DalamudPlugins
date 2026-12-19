@@ -5902,5 +5902,8 @@
  "“{0}” shows once this is on.": "„{0}“ erscheint, sobald dies an ist.",
  "“{0}” shows with another choice here.": "„{0}“ erscheint bei einer anderen Auswahl hier.",
  "The run started in a housing ward it can't find its way back to; staying here.": "Der Lauf hat in einem Wohnbezirk begonnen, zu dem er nicht zurückfindet; bleibe hier.",
- "{0:N0} {1} per {2}": "{0:N0} {1} pro {2}"
+ "{0:N0} {1} per {2}": "{0:N0} {1} pro {2}",
+ "Still missing": "Fehlt noch",
+ "Couldn't get to the {0} node {1} times in a row. Not trying this node again in this run.": "Der Sammelplatz für {0} war {1}-mal hintereinander nicht erreichbar. Er wird in diesem Lauf nicht mehr versucht.",
+ " The gathering food picked on the Character page would make up for it; eat it before you start.": " Das auf der Seite Charakter gewählte Essen fürs Sammeln würde das ausgleichen; iss es, bevor du startest."
 }

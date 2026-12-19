@@ -271,7 +271,7 @@ internal sealed class CompactCard
     private void DrawSteps(ImDrawListPtr dl, Vector2 at, float inner, float s, CompactDetails details)
     {
         using (Ui.F.Strong.Push())
-            dl.AddText(at, Palette.U32(Palette.Text), L("Next"));
+            dl.AddText(at, Palette.U32(Palette.Text), details.NextTitle ?? L("Next"));
         var steps = details.Next.Take(3).ToArray();
         nextRows.Update(steps.Select((st, i) => st.Text + "\u0001" + st.Icon).ToArray(), ImGui.GetIO().DeltaTime, Ui.ReduceMotion);
         var listTop = at.Y + 22 * s;

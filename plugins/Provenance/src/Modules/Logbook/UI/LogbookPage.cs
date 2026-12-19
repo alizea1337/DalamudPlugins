@@ -547,16 +547,19 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             if (Run.Current is { } entry)
                 current = new(entry.Name, Run.Status, entry.ItemId == 0 ? 0 : catalog?.ItemIcon(entry.ItemId) ?? 0,
                     catalog == null || entry.ItemId == 0 ? entry.JobId : 0);
-            IReadOnlyList<CompactStep> next = [];
+            CompactStep Step(LogEntry e) => new(e.Name, L($"{ClassJobs.Abbreviation(e.JobId)} Lv. {e.Level}"), catalog?.ItemIcon(e.ItemId) ?? 0, catalog == null ? e.JobId : 0);
+            // The run's own order when it has one (the batch under way, then the entries retried alone).
+            if (Run.Upcoming is { Count: > 0 } upcoming)
+                return new(Icon, current, CompactText.First(upcoming.Select(Step), 3), log, "");
+            // Otherwise the run picks its next entry as it goes: show what is still missing, not a promise of order.
+            IReadOnlyList<CompactStep> missing = [];
             if (module.Preview(Run.Kind) is { } progress)
             {
                 var pool = LogJobs.Pick(progress.Missing, Run.Kind == LogKind.Crafting ? PickedJobs : []);
-                // Entries already in the batch under way aren't "next".
                 var planned = Run.Planned.Select(e => e.Id).ToHashSet();
-                next = CompactText.First(pool.Where(e => e.Expedition == null && e.Id != Run.Current?.Id && !planned.Contains(e.Id))
-                    .Select(e => new CompactStep(e.Name, L($"{ClassJobs.Abbreviation(e.JobId)} Lv. {e.Level}"), catalog?.ItemIcon(e.ItemId) ?? 0, catalog == null ? e.JobId : 0)), 3);
+                missing = CompactText.First(pool.Where(e => e.Expedition == null && e.Id != Run.Current?.Id && !planned.Contains(e.Id)).Select(Step), 3);
             }
-            return new(Icon, current, next, log, "");
+            return new(Icon, current, missing, log, "", L("Still missing"));
         }
     }
 

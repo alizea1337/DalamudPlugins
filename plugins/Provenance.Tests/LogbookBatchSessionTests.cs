@@ -110,6 +110,43 @@ public class LogbookBatchSessionTests
         => Enumerable.Range(1, count).Select(i => new LogEntry((uint)i, (uint)(100 + i), 9, 20, $"Tool {i}")).ToArray();
 
     [Fact]
+    public void A_batch_crafts_by_job_then_from_low_to_high_level_whatever_ranked_its_entries()
+    {
+        // The level-50 cane ranks first (cheapest), yet it is crafted after the level 20-22 tools of the same job; a
+        // carpenter entry goes after the blacksmith ones.
+        var bowl = new LogEntry(4, 304, 8, 10, "Maple Bowl");
+        var worker = new Worker();
+        var run = Make(worker, Cane, Pick, bowl, File, Saw);
+        Frames(run, Now);
+        Assert.Equal(Ids(bowl, File, Saw, Pick, Cane), worker.Batches[0].Ids);
+    }
+
+    [Fact]
+    public void Upcoming_lists_the_rest_of_the_batch_then_the_solo_retries()
+    {
+        var bowl = new LogEntry(4, 304, 8, 10, "Maple Bowl");
+        var worker = new Worker();
+        var run = Make(worker, Cane, Pick, bowl, File, Saw);
+        Frames(run, Now);
+        Assert.Equal(bowl, run.Current);
+        Assert.Equal(Ids(File, Saw, Pick, Cane), Ids([.. run.Upcoming]));
+
+        // Recorded and left-out entries are not coming up.
+        worker.Credit[File.Id] = true;
+        worker.Left[Saw.Id] = "missing ore";
+        Frames(run, Now.AddSeconds(5));
+        Assert.Equal(Ids(Pick, Cane), Ids([.. run.Upcoming]));
+
+        // A failed batch's entries come up one at a time, in their order.
+        worker.Left = [];
+        worker.Failure = "The run could not buy Iron Ore.";
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+        Assert.Equal(Ids(bowl), worker.Batches[1].Ids);
+        Assert.Equal(Ids(Saw, Pick, Cane), Ids([.. run.Upcoming]));
+    }
+
+    [Fact]
     public void A_single_entry_with_a_place_pauses_on_left_out_without_retrying()
     {
         var pin = new SavedPlace { Id = 1, CraftHere = true };
@@ -779,7 +816,7 @@ public class LogbookBatchSessionTests
         worker.Facts[Saw.Id] = Needs([Ore]) with { Gil = 60 };
         var run = Make(worker, Cane, File, Saw);
         Frames(run, Now);
-        Assert.Equal(Ids(Cane, File), worker.Batches[0].Ids);
+        Assert.Equal(Ids(File, Cane), worker.Batches[0].Ids); // crafted from low to high level
         worker.HandBack = (Now.AddMinutes(61), new[] { TimedLog });
         worker.Finished = true;
         Frames(run, Now.AddMinutes(1));

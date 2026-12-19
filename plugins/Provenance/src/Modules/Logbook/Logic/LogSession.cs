@@ -88,6 +88,16 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     public DateTimeOffset? NextWindow { get; private set; }
     /// <summary>The entries the worker is on together now (batch mode); empty between batches.</summary>
     public IReadOnlyList<LogEntry> Batch => phase is Phase.Work or Phase.Confirm ? batch : [];
+    /// <summary>What the run works on after <see cref="Current"/>: the batch's open entries in its order, then the entries retried one at a time.</summary>
+    public IReadOnlyList<LogEntry> Upcoming
+    {
+        get
+        {
+            var leftOut = batcher?.LeftOut;
+            return Batch.Where(e => e != Current && !recordedInBatch.Contains(e) && !failed.ContainsKey(e) && leftOut?.ContainsKey(e.Id) != true)
+                .Concat(retryAlone.Where(e => e != Current)).ToList();
+        }
+    }
 
     /// <summary>Entries the game recorded since the last call, oldest first.</summary>
     public IReadOnlyList<LogEntry> TakeRecorded() => Take(recorded);
@@ -383,7 +393,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var parkedItems = parked.Where(p => now < p.Value.Due).SelectMany(p => p.Value.Items).ToHashSet();
         var limits = batcher.Limits();
         var choice = LogBatch.Choose(probed, limits, due, dueItems, parkedItems, batcher.Zones);
-        var entries = choice.Entries.Take(batchLimit).ToList();
+        // The batch crafts in its order: by job, then from low to high level (the ranking only chose which entries go).
+        var entries = choice.Entries.Take(batchLimit).OrderBy(e => e.JobId).ThenBy(e => e.Level).ThenBy(e => e.Id).ToList();
         if (entries.Count > 1)
         {
             var joint = batcher.ProbeTogether(entries);

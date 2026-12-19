@@ -802,7 +802,13 @@ internal sealed unsafe class Gatherer
             log(why, true);
             if (liveDestination is { } failed)
                 skipNodes[failed.Id] = DateTime.UtcNow + GiveUpFor;
+            var tried = liveDestination?.Spot ?? spot;
             MarkTravelledSpot(arrived: false);
+            if (spotSearch.TripFailed(current!.Value.ItemId, node!.BaseId, tried, BasePositions(current.Value.ItemId, node)))
+            {
+                DropUnreachableGroup();
+                return;
+            }
             Go(Step.Choose, 2);
             return;
         }
@@ -937,6 +943,22 @@ internal sealed unsafe class Gatherer
     {
         if (liveDestination is { } observed) MarkVisitedAt(observed.Spot.At, arrived);
         else spotSearch.Mark(spot, arrived);
+        if (arrived && current is { } target && node != null) spotSearch.TripArrived(target.ItemId, node.BaseId);
+    }
+
+    /// <summary>
+    /// Trips in a row to the group's points all failed (<see cref="GatheringSpotSearch.TripFailed"/>): the way there fails,
+    /// so the group is dropped for the run at once rather than after rounds over every spot and the 10-minute give-ups.
+    /// </summary>
+    private void DropUnreachableGroup()
+    {
+        var item = Catalog.ItemName(current!.Value.ItemId);
+        var trips = GatheringSpotSearch.FailedTripsBeforeGivingUp;
+        DebugLog.Write("gather", $"{trips} trips in a row to group {node!.BaseId} for item {current.Value.ItemId} in zone {node.TerritoryId} failed; dropping the group for the run");
+        abandoned.Add(node.BaseId);
+        log(L($"Couldn't get to the {item} node {trips} times in a row. Not trying this node again in this run."), true);
+        mustLand = false;
+        Go(Step.Choose, 1);
     }
 
     /// <summary>
