@@ -95,6 +95,22 @@ public sealed class CraftRepairTests
         Assert.True(craft.LogClosePending);
     }
 
+    [Theory]
+    [InlineData(1, true)]  // The queue's last result archived: the open synthesis still holds the session.
+    [InlineData(2, false)] // More of the recipe to make: ordinary setup, so a lingering synthesis lets go.
+    public void A_synthesis_left_open_during_the_materia_check_after_the_last_archive_still_holds(int total, bool holds)
+    {
+        var craft = new CraftProgress();
+        craft.Go(CraftStep.AfterCraft);
+        craft.Go(CraftStep.NextRecipe, done: 1, total: total);
+        craft.Go(CraftStep.Materia);
+        craft.AfterLeave = CraftStep.Materia;
+        craft.Go(CraftStep.LeaveStance);
+        Assert.Equal(RepairReadiness.Wait, craft.Repair.Check(Start, pending: false, synthesis: true, quick: false, executing: false));
+        craft.Fail("A synthesis is still open.");
+        Assert.Equal(holds, craft.LogClosePending);
+    }
+
     [Fact]
     public void The_materia_check_after_archiving_keeps_the_log_pending_only_until_stance_is_released()
     {

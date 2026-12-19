@@ -39,6 +39,8 @@ internal sealed class CraftProgress
     public bool LogClosePending { get; private set; }
     private bool ClosingQueue => Step == CraftStep.LeaveStance && AfterLeave == CraftStep.Finished;
     private CraftRepair? repair;
+    /// <summary>A close was pending as the worker went to leave stance (the materia check right after the last archive).</summary>
+    private bool closeBeforeLeave;
     public CraftRepair Repair => repair ??= new();
 
     public CraftBatchStatus BatchStatus => new(Step, ResultNeedsReview, Step == CraftStep.Failed && LogClosePending,
@@ -117,12 +119,14 @@ internal sealed class CraftProgress
     public void Go(CraftStep next, int done = 0, int? total = null)
     {
         var finalRepairPending = FinalRepairPending(done, total);
+        if (next == CraftStep.LeaveStance && Step != CraftStep.LeaveStance) closeBeforeLeave = LogClosePending;
         LogClosePending = (Step, next) switch
         {
             // A timed node can request a yield directly, even halfway through a job change.
             // Only ordinary setup can recover when a synthesis blocked the close before it began.
             (CraftStep.LeaveStance, CraftStep.Failed) => finalRepairPending || ClosingQueue
-                || LeaveStanceOnPause || repair?.WaitingForSynthesis != true,
+                || LeaveStanceOnPause || AfterLeave == CraftStep.Materia && closeBeforeLeave
+                || repair?.WaitingForSynthesis != true,
             (_, CraftStep.Failed) => finalRepairPending,
             (_, CraftStep.LeaveStance) => true,
             // Skips and a check of the outgoing gear can span several ticks after an archive.
