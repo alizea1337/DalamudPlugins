@@ -22,9 +22,11 @@ internal sealed class TeleportTicket(long started, uint previous, uint issued)
 
     // A caller waiting for Travel may yield to the ticket window. Only Observe can claim a
     // delayed invoker, recognise the actual question or record that the player has answered.
+    // Before Observe claims an owner the game's invoker can lag the window by a frame (or reuse the last id), so any
+    // dialog within the reply limit counts; once claimed, only the owner's window.
     public bool OwnsTravelWindow(long now, uint invoker, uint dialog) =>
-        !Finished && answered == null && invoker != 0 && invoker == dialog &&
-        (owner != 0 ? owner == invoker : invoker != previous && now - started < TravelReplyLimit);
+        !Finished && answered == null && dialog != 0 &&
+        (owner != 0 ? owner == dialog : now - started < TravelReplyLimit);
 
     public TicketStep Observe(long now, bool pending, bool casting, bool busy, uint invoker, uint dialog,
         string? text, IReadOnlyList<QuestionShape> known, bool? congested = null)

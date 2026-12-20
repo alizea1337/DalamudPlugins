@@ -1075,12 +1075,12 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <see cref="TimesIn"/>, no Sprint). None while the own maps are off.
     /// </summary>
     public Task<IReadOnlyList<float?>?>? TravelTimes(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly, CancellationToken cancel,
-        bool mayMount = true, TripTimeModel? times = null)
+        bool mayMount = true, TripTimeModel? times = null, bool useAethernet = true)
     {
         if (!maps.Enabled) return null;
         // Availability (quests, bad links and live holders) is read on the framework thread.
         var links = UsableLinks(zone, zone == Services.ClientState.TerritoryType
-            ? Services.Objects.LocalPlayer?.Position : null);
+            ? Services.Objects.LocalPlayer?.Position : null, useAethernet);
         return travelTimes.Estimate(zone, goal, range, froms, mayFly, times ?? TimesIn(zone), cancel,
             mayMount: mayMount && MayRideIn(zone), links: links);
     }

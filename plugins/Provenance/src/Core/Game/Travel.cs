@@ -345,6 +345,12 @@ internal sealed unsafe partial class Travel
     public bool NoFly { get; set; }
 
     /// <summary>
+    /// Walk straight there: the route never takes an aethernet shard, not even inside the zone (a merchant visit). Unlike
+    /// <see cref="GoTo"/>'s <c>useAethernet</c>, which only skips the hop before the walk. Set before <see cref="GoTo"/>; it stays until changed.
+    /// </summary>
+    public bool NoShards { get; set; }
+
+    /// <summary>
     /// Riding a quest mount whose action reaches up and down: arrive by the distance on the ground alone, and never
     /// dismount to get down to the target (the quest mount can't be called back). Set before <see cref="GoTo"/>.
     /// </summary>
@@ -616,7 +622,7 @@ internal sealed unsafe partial class Travel
         crystalTrip = new Travel
         {
             border = { NoBorders = true }, NoFly = NoFly, KeepMount = KeepMount, OnFoot = OnFoot, FailFast = FailFast, GiveUpOnMapAnswer = GiveUpOnMapAnswer,
-            AllowInZoneTeleport = AllowInZoneTeleport,
+            AllowInZoneTeleport = AllowInZoneTeleport, NoShards = NoShards,
         };
         crystalTrip.GoTo(L($"the border of {Place(line.To)}"), line.Territory, new Vector2(line.At.X, line.At.Z), BorderRange, null, height: line.At.Y,
             useAethernet: border.MayHop, useSavedLanding: false);
@@ -1144,7 +1150,7 @@ internal sealed unsafe partial class Travel
                     if (player != null)
                     {
                         var walk = Vector2.Distance(new Vector2(player.Position.X, player.Position.Z), approx);
-                        if (walk > 80) Note($"{what}: walking {walk:0} yalms ({(!border.MayHop ? "direct trip" : hopped ? "after the aethernet" : "no aethernet hop is quicker here")})");
+                        if (walk > 80) Note($"{what}: walking {walk:0} yalms ({(NoShards ? "direct trip" : hopped ? "after the aethernet" : "no aethernet hop is quicker here")})");
                     }
                     Enter(State.Walking);
                     return;
@@ -1182,8 +1188,8 @@ internal sealed unsafe partial class Travel
         // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
         var accepted = within is { } range ? Navigator.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
                 exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise, landOnGoal: landOnGoal && fly && !openSpot,
-                continuing: continuing, targetMoved: targetMoved, redirect: redirect, useAethernet: border.MayHop)
-            : Navigator.MoveTo(destination, fly, mayMount, floor: floor, useAethernet: border.MayHop);
+                continuing: continuing, targetMoved: targetMoved, redirect: redirect, useAethernet: !NoShards)
+            : Navigator.MoveTo(destination, fly, mayMount, floor: floor, useAethernet: !NoShards);
         var planning = accepted && Navigator.Pathfinding;
         walkLeg.Issued(accepted ? Navigator.ActiveRequest : null, followTarget ? destination : null, floor, planning);
         if (planning) Status = Navigator.RouteMapStatus ?? L($"Working out the way to {what}");
@@ -1878,7 +1884,7 @@ internal sealed unsafe partial class Travel
             var within = Math.Max(range, 1f);
             var mayMount = MayMount;
             aethernetAsk = AethernetAsk.Start(stops, me, goal, times, mayRide,
-                (to, froms, model, cancel) => Navigator.TravelTimes(zone, to, within, froms, mayFly: false, cancel, mayMount, model), Seconds);
+                (to, froms, model, cancel) => Navigator.TravelTimes(zone, to, within, froms, mayFly: false, cancel, mayMount, model, !NoShards), Seconds);
         }
         if (aethernetAsk == null) return false;
         if (aethernetAsk.Tick(Seconds) is not { } pick)
@@ -2008,7 +2014,8 @@ internal sealed unsafe partial class Travel
         var zone = territory;
         var within = Math.Max(range, 1f);
         var mayMount = MayMount;
-        return (froms, cancel) => Navigator.TravelTimes(zone, goal, within, froms, mayFly, cancel, mayMount);
+        var shards = !NoShards;
+        return (froms, cancel) => Navigator.TravelTimes(zone, goal, within, froms, mayFly, cancel, mayMount, useAethernet: shards);
     }
 
     /// <summary>

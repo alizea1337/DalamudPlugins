@@ -26,11 +26,14 @@ public class TeleportTicketTests
     }
 
     [Fact]
-    public void LateTicketOwnershipRespectsTheTravelReplyWindowAndPreviousInvoker()
+    public void BeforeOwnershipAnyTicketWindowWithinTheReplyLimitIsLeftToTheTeleport()
     {
+        // The invoker can lag the window by a frame or reuse the last id; the merchant trip waits rather than failing
+        // with the ticket question open. Only the teleport's own text check answers it.
         var request = new TeleportTicket(0, 41, 41);
         Assert.False(request.OwnsTravelWindow(50, 0, 0));
-        Assert.False(request.OwnsTravelWindow(50, 41, 41));
+        Assert.True(request.OwnsTravelWindow(50, 41, 41));
+        Assert.True(request.OwnsTravelWindow(50, 0, 42));
         Assert.True(request.OwnsTravelWindow(14_999, 42, 42));
         Assert.False(request.OwnsTravelWindow(15_000, 42, 42));
         var ended = new TeleportTicket(0, 0, 0);

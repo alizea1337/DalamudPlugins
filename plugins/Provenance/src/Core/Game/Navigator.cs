@@ -166,8 +166,8 @@ internal static class Navigator
     /// no map to plan on.
     /// </summary>
     public static Task<IReadOnlyList<float?>?>? TravelTimes(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly,
-        CancellationToken cancel, bool mayMount = true, TripTimeModel? times = null)
-        => own?.TravelTimes(zone, goal, range, froms, mayFly, cancel, mayMount, times);
+        CancellationToken cancel, bool mayMount = true, TripTimeModel? times = null, bool useAethernet = true)
+        => own?.TravelTimes(zone, goal, range, froms, mayFly, cancel, mayMount, times, useAethernet);
 
     /// <summary>False while comparing the remaining stops. A missing order preserves the caller's priorities.</summary>
     public static bool TryNodeOrder(ref NodeTourAsk? pending, Vector3 start, Vector3[] points, float range, out int[]? order)

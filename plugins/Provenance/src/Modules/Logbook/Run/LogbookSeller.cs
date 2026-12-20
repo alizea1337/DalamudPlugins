@@ -18,7 +18,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
 {
     public static string CheckLastSale => L("Check your bags and the merchant's shop, then press Resume. If the last sale still cannot be confirmed, stop Logbook and start a new run.");
     private enum Step { Idle, Travel, Talk, Choose, Context, DismissContext, Receipt, Close, Done, Failed }
-    private readonly Travel travel = new() { RoofAware = true };
+    private readonly Travel travel = new() { RoofAware = true, NoShards = true };
     private Step step;
     private VendorOffer? vendor;
     private ulong character, actor;
@@ -230,7 +230,17 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
             Fail(UnconfirmedSale ? CheckLastSale : L("This merchant did not offer to buy the selected stack."));
     }
 
-    private bool Reopen() => next().MaySell(selected) == true && LogbookShop.OpenContext(selected, out _);
+    // A stack no longer to be sold is kept without a menu to close; otherwise asks for the menu again under the same owner rules.
+    private bool Reopen()
+    {
+        var maySell = next().MaySell(selected);
+        if (maySell == false)
+        {
+            Move(Step.Choose, L("Keeping the stack and checking the remaining Logbook items"), 12);
+            return false;
+        }
+        return maySell == true && LogbookShop.OpenContext(selected, out contextOwner);
+    }
 
     private void TickReceipt(DateTime now)
     {

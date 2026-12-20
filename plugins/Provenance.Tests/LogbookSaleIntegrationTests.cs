@@ -277,13 +277,31 @@ public class LogbookSaleIntegrationTests
         Assert.Equal(alreadyAccepted ? 1 : 0, shop.Answers.Count);
     }
 
+    [Fact]
+    public void ARefusedSendAfterAnAcceptedQuantityIsNotTakenAsTheStackBeingKept()
+    {
+        var now = DateTime.UnixEpoch;
+        var shop = new Counter { Eligible = true, Prompt = new(4, null, false) };
+        var sale = new LogSaleTransaction(new(5, 2, 100), now.AddSeconds(12));
+        sale.Tick(now, shop);
+        shop.Prompt = new(7, "Sell this stack?", false);
+        shop.Refuse = true;
+        sale.Tick(now.AddSeconds(1), shop);
+        shop.Prompt = null;
+        Assert.Equal(LogSaleProgress.TimedOut, sale.Tick(now.AddSeconds(12), shop));
+
+        Assert.False(sale.ReviewReceipt(shop));
+        Assert.True(sale.Pending);
+    }
+
     private sealed class Counter : ILogSaleCounter
     {
         public LogSalePrompt? Prompt { get; set; } = new(7, "Sell this stack?", false);
         public List<bool> Answers { get; } = [];
         public bool? Eligible { get; init; }
         public bool? MaySell() => Eligible;
-        public bool Reply(LogSalePrompt prompt, bool accept) { Answers.Add(accept); return true; }
+        public bool Refuse { get; set; }
+        public bool Reply(LogSalePrompt prompt, bool accept) { if (Refuse) return false; Answers.Add(accept); return true; }
         public bool Paid { get; set; }
         public bool Confirmed(LogSaleReceipt receipt) => Paid ? receipt.Confirmed(3, 104, true) : receipt.Confirmed(5, 100, false);
         public bool Declined(LogSaleReceipt receipt, bool dismissed) => receipt.Declined(dismissed, Prompt == null, 5, true);

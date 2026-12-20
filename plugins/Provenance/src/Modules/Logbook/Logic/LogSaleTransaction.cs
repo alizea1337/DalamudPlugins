@@ -18,7 +18,7 @@ internal enum LogSaleProgress { Wait, Sold, Kept, TimedOut }
 /// <summary>Owns the receipt from the Sell click through confirmation, cancellation or explicit review.</summary>
 internal sealed class LogSaleTransaction(LogSaleReceipt receipt, DateTime deadline)
 {
-    private readonly HashSet<string?> answered = new(StringComparer.CurrentCultureIgnoreCase);
+    private readonly HashSet<string?> answered = new(StringComparer.OrdinalIgnoreCase);
     private bool dismissed, declining;
     public bool Declining => declining;
     public bool ProtectedStack { get; private set; }
@@ -46,7 +46,7 @@ internal sealed class LogSaleTransaction(LogSaleReceipt receipt, DateTime deadli
         {
             if (!eligible) { declining = true; Deadline = now.AddSeconds(12); }
         }
-        else dismissed = true;
+        else if (answered.Count == 0) dismissed = true;
         return LogSaleProgress.Wait;
     }
 
