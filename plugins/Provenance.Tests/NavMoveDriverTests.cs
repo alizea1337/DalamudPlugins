@@ -642,6 +642,23 @@ public class NavMoveDriverTests
     }
 
     [Fact]
+    public void AWalkToOpenGroundBeforeTakingOffCantBeRedirected()
+    {
+        // The walk to the take-off point was chosen for the old goal: a new goal starts a new trip rather than walking there first.
+        var from = Vector3.Zero;
+        var request = Request(from, 200 * Vector3.UnitZ) with { MayMount = true, Mounted = true, MayFly = true };
+        var driver = new TripDriver();
+        driver.Go(request, Zone, 0);
+        var trip = driver.Trip!;
+        driver.Planned(trip.LaunchApproach(request, _ => -6 * Vector3.UnitZ)!, 0);
+        driver.Tick(new NavWorld(new TripSense(0, from, 0, true, false, false, false), Zone));
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+        Assert.False(driver.CanRedirect(driver.ActiveRequest));
+        var npc = request with { To = 150 * Vector3.UnitX, Range = 1.5f, Floor = RouteFloor.Exact };
+        Assert.Equal(GoResult.Started, driver.Go(npc, Zone, Frame, continuing: driver.ActiveRequest, redirect: true).Result);
+    }
+
+    [Fact]
     public void ATripStillWorkingOutItsFirstWayCantBeRedirected()
     {
         var driver = new TripDriver();

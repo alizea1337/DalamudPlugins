@@ -758,9 +758,10 @@ public sealed partial class Trip
     /// <summary>
     /// The trip can take another goal while it keeps moving (<see cref="Redirect"/>): walking or flying along its way, with no
     /// detour of its own and nothing under way that has to finish first (a ramp, a ledge, a link, a landing, a way on after a landing
-    /// refused or come down elsewhere).
+    /// refused or come down elsewhere, a walk to a take-off point chosen for the old goal).
     /// </summary>
-    internal bool CanRedirect => Phase is TripPhase.Walk or TripPhase.Cruise && !HasOwnSnag && !TransferUnderWay && !upAfterRefusal && !downElsewhere;
+    internal bool CanRedirect => Phase is TripPhase.Walk or TripPhase.Cruise && !HasOwnSnag && !TransferUnderWay && !upAfterRefusal && !downElsewhere
+        && !walkingToLaunch;
 
     /// <summary>
     /// The caller's goal changed for another (a quest's target came into view on the way to its marker), however far from the old one:
