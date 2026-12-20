@@ -13,6 +13,32 @@ namespace Provenance.Tests;
 public class ScripWaitTests
 {
     [Fact]
+    public void An_exchange_receipt_keeps_its_own_deadline_then_the_bag_wait_starts_at_handover()
+    {
+        var (step, _) = ScripRoundEnd.After(true, false, true, 1, buysNow: true);
+        Assert.Equal(ScripRoundStep.BookStop, step);
+        var wait = new ScripBagWait();
+        var now = DateTime.UnixEpoch;
+        int Unavailable() => throw new InvalidOperationException("The bags are still loading");
+        foreach (var seconds in new[] { 0, 7, 11 })
+            Assert.Equal(ScripBagStep.InProgress, wait.Read(now.AddSeconds(seconds), false, Unavailable, handingOver: false).Step);
+        Assert.Equal(ScripBagStep.Wait, wait.Read(now.AddSeconds(11), false, Unavailable, handingOver: true).Step);
+        Assert.Equal(ScripBagStep.Wait, wait.Read(now.AddSeconds(20), false, Unavailable, handingOver: true).Step);
+        Assert.Equal((ScripBagStep.Ready, 3), wait.Read(now.AddSeconds(21), true, () => 3, handingOver: true));
+    }
+
+    [Fact]
+    public void Pausing_or_failing_during_handover_releases_the_wait_but_readable_bags_still_report_free_slots()
+    {
+        var wait = new ScripBagWait();
+        var now = DateTime.UnixEpoch;
+        Assert.Equal(ScripBagStep.Wait, wait.Read(now, false, () => 0).Step);
+        Assert.Equal(ScripBagStep.InProgress, wait.Read(now.AddSeconds(11), false, () => 0, handingOver: false).Step);
+        Assert.Equal(ScripBagStep.Wait, wait.Read(now.AddSeconds(12), false, () => 0).Step);
+        Assert.Equal((ScripBagStep.Ready, 2), wait.Read(now.AddSeconds(13), true, () => 2, handingOver: false));
+    }
+
+    [Fact]
     public void The_handover_wait_starts_before_free_slots_are_read_and_resets_after_a_pause()
     {
         var wait = new ScripBagWait();

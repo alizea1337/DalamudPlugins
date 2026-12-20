@@ -517,13 +517,11 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         // full-bag stop before control reaches the gathering handover.
         if (Stage == RunStage.CheckBags && Phase == RunPhase.Pausing) PauseErrand();
         if (Stage == RunStage.CheckBags && Phase != RunPhase.Running) return;
-        var beforeGather = scripPhase && Stage is RunStage.Retainers or RunStage.Learn or RunStage.Vendors or RunStage.Hunt or RunStage.CheckBags;
-        var afterTrade = Stage == RunStage.TurnIn && TurnIn.Finished && TurnIn.Failure == null;
-        var (bagStep, free) = scripBagWait.Read(DateTime.UtcNow,
-            (!beforeGather && Stage != RunStage.TurnIn) || Stock.BagsReady(verifyCollectables: true), Stock.FreeSlots);
-        // A pending receipt still has its own deadline. Only start the next wait at handover.
-        if (Stage == RunStage.TurnIn && !afterTrade) scripBagWait.Reset();
-        if ((beforeGather || afterTrade) && Phase == RunPhase.Running && bagStep != ScripBagStep.Ready)
+        var checkBags = Stage == RunStage.TurnIn || ScripShopping
+            || scripPhase && Stage is RunStage.Retainers or RunStage.Vendors or RunStage.Hunt or RunStage.CheckBags;
+        var (bagStep, free) = scripBagWait.Read(DateTime.UtcNow, !checkBags || Stock.BagsReady(verifyCollectables: true),
+            Stock.FreeSlots, handingOver: checkBags && Phase == RunPhase.Running && AtScripHandover);
+        if (bagStep is ScripBagStep.Wait or ScripBagStep.Stop)
         {
             Detail = L("Waiting for your bags to load");
             if (bagStep == ScripBagStep.Stop) Stop(L("Wait for your bags to finish loading."), true, now: true);
@@ -538,7 +536,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         {
             case RunStage.Learn: TickLearning(); break;
             case RunStage.CheckBags:
-                if (Phase == RunPhase.Running) StartGatherOrCraft();
+                if (SettingsChangedSincePlanned) PlanAgainForNewSettings();
+                else StartGatherOrCraft();
                 break;
             case RunStage.Retainers:
                 if (Retainers.Finished && !Retainers.NeedsReview && Phase != RunPhase.Stopping
@@ -553,7 +552,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
                 break;
             case RunStage.Vendors:
                 if (Shopper.Failure != null) FailedItems = Shopper.FailedItems;
-                TickErrand(Shopper.Finished, Shopper.Failure, Shopper.IsPaused, Shopper.Status, StartHunt);
+                TickErrand(Shopper.Finished, Shopper.Failure, Shopper.IsPaused || Shopper.Finished, Shopper.Status, StartHunt);
                 break;
             case RunStage.Hunt:
                 if (Hunt.Failure != null) FailedItems = Hunt.FailedItems;
@@ -571,6 +570,20 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             default: TickCrafting(); break;
         }
     }
+
+    // A book stop after a turn-in runs against the order, with the earning flag cleared.
+    private bool ScripShopping => Stage == RunStage.Learn && (scripPhase || bookStop || buyingBooks);
+
+    private bool AtScripHandover => Stage switch
+    {
+        RunStage.CheckBags => true,
+        RunStage.Retainers => Retainers.Finished && Retainers.Failure == null,
+        RunStage.Vendors => Shopper.Finished && Shopper.Failure == null,
+        RunStage.Hunt => Hunt.Finished && Hunt.Failure == null,
+        RunStage.TurnIn => TurnIn.Finished && TurnIn.Failure == null,
+        RunStage.Learn => !buyingBooks || Books.Finished && Books.Failure == null,
+        _ => false,
+    };
 
     /// <summary>A worker's frame. A tick that keeps throwing stops the run (with the reason) instead of failing every frame.</summary>
     private void TickWorker(Worker which)

@@ -52,8 +52,7 @@ internal sealed partial class RunEngine
         buyingBooks = false;
         toLearn.Clear();
         foreach (var l in LearnPlan.Learn.Where(l => GameState.BagCount(l.ItemId) > 0)) toLearn.Enqueue(l.ItemId);
-        // Nothing to read: go on only while running. A pause asked for during the purchases pauses here first
-        // (TickLearning), and Resume goes on from there.
+        // A purchase paused at its receipt reaches this point only after resuming with readable bags.
         if (toLearn.Count == 0) { if (Phase == RunPhase.Running) StartAfterLearning(); return; }
         Headline = L("Learning");
         reading.Reset();
@@ -470,7 +469,9 @@ internal sealed partial class RunEngine
             Detail = Books.Status;
             if (Books.Failure is { } why) { Stop(why, true, now: true); return; }
             if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? L("Stopped."), pendingStopProblem, now: true); return; }
-            if (!Books.Finished) return; // a pause waits until the books are bought
+            if (!Books.Finished) return;
+            if (Phase == RunPhase.Pausing) { PauseErrand(); return; }
+            if (Phase != RunPhase.Running) return;
             plans.Invalidate();
             ReadBooks();
             return;

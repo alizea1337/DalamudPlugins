@@ -77,7 +77,7 @@ internal sealed partial class RunEngine
                 Add(Detail, false);
                 return;
             }
-            if (scripPhase && !Core.Data.Stock.BagsReady(verifyCollectables: true))
+            if ((scripPhase || ScripShopping) && !Core.Data.Stock.BagsReady(verifyCollectables: true))
             {
                 Detail = L("Wait for your bags to finish loading.");
                 return;
