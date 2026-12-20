@@ -213,6 +213,19 @@ public class ScripRoundTests
     }
 
     [Fact]
+    public void An_item_left_in_the_bags_for_a_saved_copy_stays_out_of_the_run_until_the_next_one()
+    {
+        var stock = new ScripStock();
+        stock.Begin(Round(24, (Fish, 1)).Kinds, false, _ => [800]);
+        stock.KeepOut(Fish.ItemId);
+        stock.EndRound(_ => [800, 600]);
+        Assert.True(stock.KeptOut(Fish.ItemId));
+        Assert.False(stock.KeptOut(Fish.ItemId + 1));
+        stock.Clear();
+        Assert.False(stock.KeptOut(Fish.ItemId));
+    }
+
+    [Fact]
     public void A_low_starting_copy_cannot_replace_the_paying_catch_in_the_round()
     {
         var stock = new ScripStock();

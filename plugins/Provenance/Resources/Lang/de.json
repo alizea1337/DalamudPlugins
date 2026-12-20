@@ -6137,10 +6137,10 @@
  "Quests for {0}": "Quests für {0}",
  "Quests for another plugin": "Quests für ein anderes Plugin",
  "{0} of {1} quests done": "{0} von {1} Quests erledigt",
- "Kept in your bags: {0}. The appraiser could take your saved copy instead of a new one, as their collectability differs. Turn these in yourself, or move the saved copy out of your bags before the next round.": "Bleibt in deinen Taschen: {0}. Der Schätzmeister könnte dein zurückgelegtes Exemplar statt eines neuen nehmen, weil ihr Sammlerwert abweicht. Gib sie selbst ab oder nimm das zurückgelegte Exemplar vor der nächsten Runde aus deinen Taschen.",
  "\"{0}\" needs the main scenario quest \"{1}\" completed first.": "Für „{0}“ muss zuerst die Hauptszenario-Quest „{1}“ abgeschlossen sein.",
  "\"{0}\" needs the quest before it, \"{1}\", completed first.": "Für „{0}“ muss zuerst die Quest davor, „{1}“, abgeschlossen sein.",
  "\"{0}\" needs one of these quests completed first: {1}.": "Für „{0}“ muss zuerst eine dieser Quests abgeschlossen sein: {1}.",
  "\"{0}\" needs these quests completed first: {1}.": "Für „{0}“ müssen zuerst diese Quests abgeschlossen sein: {1}.",
- "{0} (main scenario)": "{0} (Hauptszenario)"
+ "{0} (main scenario)": "{0} (Hauptszenario)",
+ "Kept in your bags, and not made again this run: {0}. The appraiser could take your saved copy instead of a new one, as their collectability differs. Turn these in yourself.": "Bleibt in deinen Taschen und wird in diesem Lauf nicht noch einmal hergestellt: {0}. Der Schätzmeister könnte dein zurückgelegtes Exemplar statt eines neuen nehmen, weil ihr Sammlerwert abweicht. Gib sie selbst ab."
 }

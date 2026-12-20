@@ -361,7 +361,7 @@ internal sealed partial class RunEngine
     private bool TurnInDropped(IReadOnlyList<ScripPool> earning)
     {
         var left = ScripHold.TurnInFirst(earning, plans.ScripPools,
-            id => plans.ScripStock.Started(id) ? plans.CollectablesHeld(id).Count : 0, plans.ProtectedFromAppraisal);
+            id => plans.ScripStock.Started(id) ? plans.CollectablesHeld(id).Count : 0, plans.LeftOutOfScrips);
         if (left.Count == 0) return false;
         leftoverTurnIn = true;
         StartTurnIn(left);
@@ -393,6 +393,8 @@ internal sealed partial class RunEngine
     {
         var leftover = leftoverTurnIn;
         leftoverTurnIn = false;
+        // An item left for a saved copy would be made again each round and left again: the rest of the run leaves it out.
+        foreach (var item in TurnIn.KeptForSavedCopy) plans.ScripStock.KeepOut(item);
         var first = turnInFirst;
         turnInFirst = false;
         // The run started full to turn these in: from here on the free-slot rule holds, before anything takes a slot.

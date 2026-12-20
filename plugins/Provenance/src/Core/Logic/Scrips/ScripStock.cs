@@ -23,11 +23,18 @@ internal sealed class ScripStock
     // Copies earlier rounds of this run made and left behind. Anything else in the bags at a round's start is protected.
     private readonly Dictionary<uint, IReadOnlyList<int>> leftovers = new();
 
+    // Items left in the bags because the appraiser could take a saved copy: no later round of this run makes them.
+    private readonly HashSet<uint> keptOut = new();
+
     public void Clear()
     {
         starting.Clear();
         leftovers.Clear();
+        keptOut.Clear();
     }
+
+    public void KeepOut(uint item) => keptOut.Add(item);
+    public bool KeptOut(uint item) => keptOut.Contains(item);
 
     /// <summary>A round's visit is over. The next round starts afresh but never protects the copies this round left
     /// behind (refused at a cap, beyond the wallet goal, not selected); copies added after now stay protected.</summary>

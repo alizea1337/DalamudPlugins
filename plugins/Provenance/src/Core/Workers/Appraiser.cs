@@ -52,6 +52,7 @@ internal sealed unsafe class Appraiser
     private int phase;
     private Func<uint, bool>? covered;
     private ScripStock stock = new();
+    private readonly HashSet<uint> keptForSavedCopy = new();
     private DateTime limitDismissalBy;
 
     public Appraiser(CoreContext core, Action<string, bool> log, Func<uint, bool> protectedItem)
@@ -70,6 +71,8 @@ internal sealed unsafe class Appraiser
     /// <summary>Reasons some or all of the queue stayed in the bags.</summary>
     public string? Problem => visit.Problem;
     public bool Reported(string detail) => visit.Reported(detail);
+    /// <summary>Items this visit left in the bags because the shop could take a saved copy instead of a new one.</summary>
+    public IReadOnlyCollection<uint> KeptForSavedCopy => keptForSavedCopy;
 
     /// <summary>Turns in collectables of these items until the bags or the round have enough.</summary>
     public void Begin(IEnumerable<uint> collectables, Func<uint, bool>? enoughOfCurrency, ScripStock snapshot)
@@ -82,6 +85,7 @@ internal sealed unsafe class Appraiser
         Failure = null;
         NeedsReview = false;
         visit.Reset();
+        keptForSavedCopy.Clear();
         Capped = false;
         turnedIn = 0;
         receipt = null;
@@ -119,7 +123,11 @@ internal sealed unsafe class Appraiser
             var good = have.Count(c => c >= min);
             if (Eligible(item) > 0)
             {
-                if (SavedCopyAtRisk(item)) saved.Add(catalog.ItemName(item));
+                if (SavedCopyAtRisk(item))
+                {
+                    saved.Add(catalog.ItemName(item));
+                    keptForSavedCopy.Add(item);
+                }
                 else items.Add(item);
             }
             // Only the player's own copies are good enough to trade: they stay, and nothing needs saying.
@@ -324,6 +332,7 @@ internal sealed unsafe class Appraiser
         if (atRisk.Count > 0)
         {
             items.RemoveAll(atRisk.Contains);
+            keptForSavedCopy.UnionWith(atRisk);
             visit.Report(SavedCopies(atRisk.Select(catalog.ItemName)));
         }
         if (items.Count == 0) { Close(); return; }
@@ -440,7 +449,7 @@ internal sealed unsafe class Appraiser
     }
 
     private static string SavedCopies(IEnumerable<string> names)
-        => L($"Kept in your bags: {string.Join("; ", names)}. The appraiser could take your saved copy instead of a new one, as their collectability differs. Turn these in yourself, or move the saved copy out of your bags before the next round.");
+        => L($"Kept in your bags, and not made again this run: {string.Join("; ", names)}. The appraiser could take your saved copy instead of a new one, as their collectability differs. Turn these in yourself.");
 
     internal static AtkComponentTreeList* ItemTree(AtkUnitBase* window)
     {

@@ -417,7 +417,7 @@ internal sealed class PlanService : IDisposable
         // A round under way stays as it is unless the run asked for it to be worked out again (ScripHold).
         var pools = Logic.Scrips.ScripHold.Pools(held, recountScrips, c.Run.EarnScrips && Services.ClientState.IsLoggedIn,
             scripBudget.ToEarn, (currency, missing) => Logic.Scrips.ScripPool.Choose(currency, missing, EarningCandidates(currency, missing, catalog),
-                CollectablesHeld, slots), CollectablesHeld, slots, ProtectedFromAppraisal);
+                CollectablesHeld, slots), CollectablesHeld, slots, LeftOutOfScrips);
         foreach (var pool in pools) earning[pool.Currency] = pool;
         // Over several rounds: what's bought costs more than the cap, or the bags hold less than one round would gather.
         SeveralScripRounds = earning.Values.Any(p => ScripSpend(p.Currency) > ScripCap(p.Currency) || p.CutByBags);
@@ -505,7 +505,7 @@ internal sealed class PlanService : IDisposable
     /// <summary>A collectable the character can make or gather now: level, book, stats, folklore and fishing access checked.</summary>
     private bool CanEarnWith(Logic.Scrips.CollectableOption o, GameCatalog catalog)
     {
-        if (ProtectedFromAppraisal(o.ItemId)) return false;
+        if (LeftOutOfScrips(o.ItemId)) return false;
         if (o.ClassJobId == FishAccess.Fisher)
             return config().Fishing.FishForScrips && Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded
                 && FishAccess.Learned(FishAccess.Collect, JobLevel(FishAccess.Fisher)) && FishProblem(o.ItemId) == null;
@@ -524,6 +524,9 @@ internal sealed class PlanService : IDisposable
             return gj.Stats[1] >= g.Perception;
         return true;
     }
+
+    /// <summary>Not made for scrips: <see cref="ProtectedFromAppraisal"/>, or left in the bags this run for a saved copy (<see cref="Logic.Scrips.ScripStock.KeptOut"/>).</summary>
+    public bool LeftOutOfScrips(uint itemId) => ProtectedFromAppraisal(itemId) || ScripStock.KeptOut(itemId);
 
     /// <summary>Check the current order even during a visit. A hosted run also leaves the ordinary order's stock alone.</summary>
     public bool ProtectedFromAppraisal(uint itemId) => Order.Wants(itemId) || stockSource?.NeedsCollectable(itemId) == true;
