@@ -11,6 +11,12 @@ namespace NavLab;
 /// <param name="Festival">The festival its layer belongs to (0: none; festival layers are read only when asked for).</param>
 public readonly record struct PlacedMarker(byte Type, uint Key, uint BaseId, Vector3 At, bool Nested, bool Shown, string Layer, ushort Festival = 0);
 
+/// <summary>A zone line where its box stands in the world (<paramref name="World"/>: the box's unit cube to the world).</summary>
+public readonly record struct PlacedExit(LayoutExit Exit, Matrix4x4 World, bool Nested, bool Shown, string Layer, ushort Festival = 0)
+{
+    public Vector3 At => World.Translation;
+}
+
 /// <summary>
 /// The markers of a territory's layout files (NPCs, event objects, aetherytes, the spots warps land on), with prefabs
 /// walked into to any depth, for the links table. Festival layers are left out (a festival's NPCs come and go with
@@ -26,6 +32,9 @@ public sealed class ZoneMarkers
     private bool festivals;
 
     public List<PlacedMarker> All { get; } = new();
+
+    /// <summary>The zone lines, where their boxes stand in the world.</summary>
+    public List<PlacedExit> Exits { get; } = new();
 
     private ZoneMarkers(GameData game, Dictionary<string, List<LayoutLayer>?> prefabs)
     {
@@ -75,6 +84,8 @@ public sealed class ZoneMarkers
         if (layer.Festival != 0 && !festivals) return;
         var festival = layer.Festival != 0 ? layer.Festival : festivalAbove;
         var shown = shownAbove && layer.ShownFor(variant);
+        foreach (var e in layer.ExitRanges)
+            Exits.Add(new PlacedExit(e, e.Transform.Matrix * parent, depth > 0, shown, layer.Name, festival));
         foreach (var m in layer.Markers)
             All.Add(new PlacedMarker(m.Type, m.Key, m.BaseId, Vector3.Transform(m.Transform.Translation, parent), depth > 0, shown, layer.Name, festival));
         foreach (var item in layer.Items)

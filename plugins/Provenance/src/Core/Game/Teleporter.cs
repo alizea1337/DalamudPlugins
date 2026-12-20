@@ -7,6 +7,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Excel.Sheets;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.Logic.Text;
@@ -233,31 +234,58 @@ internal static unsafe class Teleporter
         return stops;
     }
 
-    /// <summary>Counted on top of the teleport for an area only the city's aethernet reaches (the hop takes a while).</summary>
-    private const long AethernetExtra = 30;
+    /// <summary>
+    /// How a trip gets into an area right now, by the one reach rule (<see cref="ZoneReach.Way"/>) Travel walks by and every check asks:
+    /// already there, a teleport to an unlocked aetheryte or estate in it, an attuned shard (with <paramref name="useAethernet"/>), or a walk
+    /// across its zone lines (<see cref="Borders"/>; with <paramref name="borders"/>).
+    /// </summary>
+    /// <param name="fromHere">A trip starting now: a walk across borders may start where the character stands. Off for a check on a later
+    /// trip (the run may be elsewhere by then).</param>
+    /// <param name="unlocked">The teleport list, when the caller has it already (see <see cref="Unlocked"/>).</param>
+    /// <param name="starts">The border walk's starts, when the caller asks about many areas (<see cref="Borders.Starts"/>, made once).</param>
+    public static (ReachWay Way, BorderRoute? Border) WayInto(uint territoryId, Vector3? goal = null, bool useAethernet = true, bool fromHere = false,
+        bool borders = true, List<Destination>? unlocked = null, IReadOnlyList<BorderStart>? starts = null)
+    {
+        unlocked ??= Unlocked();
+        var zones = unlocked.Select(d => d.TerritoryId).ToHashSet();
+        var list = unlocked;
+        return ZoneReach.Way(Borders.Table, territoryId, goal, (uint)Services.ClientState.TerritoryType, zones, zone => AethernetRoute(zone) != null, useAethernet,
+            () => starts ?? Borders.Starts(useAethernet, list, fromHere), borders);
+    }
+
+    /// <summary>Gil counted on top of the teleport for an area only the city's aethernet reaches (the hop takes a while).</summary>
+    private const long AethernetGil = 30;
 
     /// <summary>
-    /// What getting to an area costs right now, in gil: nothing when already there or elsewhere in the same city
-    /// (the aethernet is free), else the cheapest aetheryte in it, or the city's aetheryte for an area only its
-    /// aethernet reaches. Null when the run can't get there. Used to pick the cheapest of several places.
+    /// What getting to an area costs right now, in gil, by the reach rule (<see cref="WayInto"/>): nothing when already there or elsewhere in
+    /// the same city (the aethernet is free), else the cheapest public aetheryte in it (an estate's when only an estate leads there), or the
+    /// city's aetheryte for an area only its aethernet reaches, or what getting to the area a walk across its zone line starts in costs.
+    /// Null when the run can't get there. Used to pick the cheapest of several places.
     /// </summary>
     /// <param name="unlocked">The teleport list, when the caller has it already (see <see cref="Unlocked"/>).</param>
     public static long? TripCost(uint territoryId, List<Destination>? unlocked = null)
     {
         var here = Services.ClientState.TerritoryType;
-        if (here == territoryId) return 0;
         unlocked ??= Unlocked();
-        var direct = unlocked.Where(d => d.TerritoryId == territoryId && d.Estate == null).Select(d => (long?)d.GilCost).Min();
-        if (direct != null) return direct;
-        if (AethernetRoute(territoryId) is not { } route) return null;
-        return route.Main.TerritoryId == here ? 0 : route.Main.GilCost + AethernetExtra;
+        var (way, border) = WayInto(territoryId, unlocked: unlocked);
+        switch (way)
+        {
+            case ReachWay.Here: return 0;
+            case ReachWay.Teleport:
+                var inZone = unlocked.Where(d => d.TerritoryId == territoryId).ToList();
+                return (inZone.Any(d => d.Estate == null) ? inZone.Where(d => d.Estate == null) : inZone).Min(d => (long)d.GilCost);
+            case ReachWay.Aethernet:
+                var route = AethernetRoute(territoryId)!.Value;
+                return route.Main.TerritoryId == here ? 0 : route.Main.GilCost + AethernetGil;
+            case ReachWay.Border:
+                // The walk starts in an area a teleport or the aethernet reaches (a check never starts where the character walked in).
+                return border!.Start == here ? 0 : TripCost(border.Start, unlocked);
+            default: return null;
+        }
     }
 
-    /// <summary>Whether the run can get to an area: already there, an aetheryte in it, or an aethernet shard.</summary>
-    public static bool CanReach(uint territoryId)
-        => Services.ClientState.TerritoryType == territoryId
-           || Unlocked().Any(d => d.TerritoryId == territoryId)
-           || AethernetRoute(territoryId) != null;
+    /// <summary>Whether the run can get to an area, by the reach rule (<see cref="WayInto"/>).</summary>
+    public static bool CanReach(uint territoryId) => WayInto(territoryId).Way != ReachWay.None;
 
     /// <summary>What picking a destination in the aethernet window came to.</summary>
     public enum AethernetPick

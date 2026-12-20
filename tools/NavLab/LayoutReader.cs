@@ -62,6 +62,12 @@ public sealed class LayoutItem
     public int Index;
 }
 
+/// <summary>
+/// A zone line: an ExitRange instance's trigger box (<paramref name="Shape"/>, 1 a box), whether it is on by default, the exit's kind
+/// (1 a zone line), the territory it leads to and the key of the PopRange the character lands on there.
+/// </summary>
+public readonly record struct LayoutExit(uint Key, int Shape, bool Enabled, int Kind, ushort To, uint Landing, LayoutTransform Transform);
+
 /// <summary>A marker a layer places (an NPC, an event object, an aetheryte, a PopRange): its type, key, base id and place.</summary>
 public readonly record struct LayoutMarker(byte Type, uint Key, uint BaseId, LayoutTransform Transform);
 
@@ -94,6 +100,9 @@ public sealed class LayoutLayer
 
     /// <summary>The layer's event ranges (trigger volumes): key, shape (TriggerBoxShape: 1 box, 2 sphere, 3 cylinder), transform.</summary>
     public readonly List<(uint Key, int Shape, LayoutTransform Transform)> EventRanges = new();
+
+    /// <summary>The zone lines (ExitRange instances) of the layer.</summary>
+    public readonly List<LayoutExit> ExitRanges = new();
 
     /// <summary>
     /// Shown while these variants of the zone are in force (the territory's own and, where the game has picked
@@ -129,7 +138,7 @@ public sealed class ZoneFiles
 /// </summary>
 public static class LayoutReader
 {
-    public const byte BgPart = 1, SharedGroup = 6, EventNpc = 8, Aetheryte = 12, PopRange = 40, EventObject = 45, EventRange = 49, CollisionBox = 57;
+    public const byte BgPart = 1, SharedGroup = 6, EventNpc = 8, Aetheryte = 12, PopRange = 40, ExitRange = 41, EventObject = 45, EventRange = 49, CollisionBox = 57;
 
     /// <summary>All files start alike: a magic, the size, a number of chunks, then the chunk's magic and size.</summary>
     private const int Body = 0x14;
@@ -225,6 +234,11 @@ public static class LayoutReader
             if (type == EventNpc) layer.EventNpcs.Add((d.UInt(instance + 0x30), Transform(d, instance + 0x0C)));
             // An event range's trigger box starts with its shape right after the header.
             if (type == EventRange) layer.EventRanges.Add((d.UInt(instance + 0x04), d.Int(instance + 0x30), Transform(d, instance + 0x0C)));
+            // A zone line: its trigger box (shape, priority, enabled) after the header, then the exit's kind, the destination
+            // territory and the key of the PopRange it lands on there.
+            if (type == ExitRange)
+                layer.ExitRanges.Add(new LayoutExit(d.UInt(instance + 0x04), d.Int(instance + 0x30), d.Byte(instance + 0x36) != 0, d.Int(instance + 0x3C),
+                    d.UShort(instance + 0x42), d.UInt(instance + 0x48), Transform(d, instance + 0x0C)));
             if (type is EventNpc or Aetheryte or PopRange or EventObject)
                 layer.Markers.Add(new LayoutMarker(type, d.UInt(instance + 0x04), type == PopRange ? 0 : d.UInt(instance + 0x30), Transform(d, instance + 0x0C)));
             if (Item(d, instance, type) is not { } item) continue;

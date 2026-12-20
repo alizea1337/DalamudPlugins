@@ -432,7 +432,7 @@ internal sealed unsafe class LeveRun : IActivity
                 if (!LeveGame.InJournal(state.Leve) && JournalFull) { Stop(JournalFullText, true); return; }
                 // The counter's area is checked with the leve list (LeveReader.OutOfReach); the recipient's here, before an allowance is spent.
                 if (!LeveGame.InJournal(state.Leve) && RecipientOutOfReach(entry))
-                { Stop(L($"No aetheryte you've unlocked leads to {Core.Workers.PlaceWords.ZoneName(entry.RecipientTerritory)}."), true); return; }
+                { Stop(L($"You can't travel to {Core.Workers.PlaceWords.ZoneName(entry.RecipientTerritory)} yet: no aetheryte you've unlocked leads there, and it can't be walked into from one."), true); return; }
                 // Every set in the bags before an allowance is spent: what's short is made first.
                 StockThen(forAccept: true);
                 return;
@@ -449,8 +449,8 @@ internal sealed unsafe class LeveRun : IActivity
     }
 
     /// <summary>
-    /// The trip can't reach the leve's recipient: not this area, no unlocked aetheryte there and no attuned aethernet shard
-    /// leading to it. Each character has its own aetherytes. Unknown (no area, or the teleport list not read yet) isn't out of reach.
+    /// The trip can't reach the leve's recipient: not this area, no unlocked aetheryte there, no attuned aethernet shard and no zone line
+    /// leading to it (<see cref="Teleporter.CanReach"/>). Each character has its own aetherytes. Unknown (no area, or the teleport list not read yet) isn't out of reach.
     /// </summary>
     private static bool RecipientOutOfReach(LeveEntry leve)
         => leve.RecipientTerritory != 0 && Teleporter.Unlocked().Count > 0 && !Teleporter.CanReach(leve.RecipientTerritory);
@@ -1580,6 +1580,8 @@ internal sealed unsafe class LeveRun : IActivity
                 Status = preparation.Status;
                 return;
             }
+            // Cut off mid-synthesis: the bags may not match what the run counted, so the stop asks for a look.
+            if (preparation.MidCraft) problem = true;
             preparation.Cancel();
         }
         if (Mine is { } state)

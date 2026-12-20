@@ -323,7 +323,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         if (band.Probable > 0) Ui.Note(FontAwesomeIcon.QuestionCircle, Palette.Warn, L($"{band.Probable} of them are at a counter that is probably open (not confirmed yet)."));
         if (band.Unknown > 0) Ui.Note(FontAwesomeIcon.QuestionCircle, Palette.TextMuted, L($"For {band.Unknown}, Provenance can't tell yet whether their counter is open."));
         if (band.Locked > 0) Ui.Note(FontAwesomeIcon.Lock, Palette.Warn, L($"{band.Locked} wait for the counter to be unlocked."));
-        if (band.Unreachable > 0) Ui.Note(FontAwesomeIcon.MapMarkerAlt, Palette.Warn, L($"{band.Unreachable} are at a counter that no aetheryte you've unlocked leads to yet."));
+        if (band.Unreachable > 0) Ui.Note(FontAwesomeIcon.MapMarkerAlt, Palette.Warn, L($"{band.Unreachable} are at a counter you can't travel to yet."));
         if (band.TooHigh > 0) Ui.Note(FontAwesomeIcon.LevelUpAlt, Palette.TextMuted, L($"{band.TooHigh} are above your level."));
         if (band.NeedBook > 0) Ui.Note(FontAwesomeIcon.Book, Palette.Warn, L($"{band.NeedBook} need a master recipe book you haven't read."));
         if (band.NoRecipe > 0) Ui.Note(FontAwesomeIcon.Ban, Palette.TextMuted, L($"{band.NoRecipe} ask for items this class can't craft."));
@@ -552,13 +552,13 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         get
         {
             var run = module.Run;
-            var log = CompactText.Latest(run.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = CompactText.Latest(run.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
             if (CompactRun is not { } state || module.Catalogue is not { } catalogue) return CompactDetails.Empty with { Glyph = Icon, Log = log };
             CompactNow? now = null;
             // Between two leves of a band run the finished one isn't shown as the one worked on.
             if (catalogue.Leve(state.Leve) is { } entry && !state.FinishedLeves.Contains(state.Leve))
                 now = new(entry.Name, run.Active ? StepText(run.Stage, state, run.Status) : Refused ?? WaitingText(state), Job: state.Job);
-            var next = CompactText.First(module.RunUpcoming.Select(l => new CompactStep(l.Name, L($"level {l.Info.Level}"), Job: l.Info.Job)), 3);
+            var next = CompactText.First(module.RunUpcoming.Select(l => new CompactStep(l.Name, L($"level {l.Info.Level}"), Job: l.Info.Job)), RunFeed.NextSteps);
             return new(Icon, now, next, log, "", L("Likely next"));
         }
     }

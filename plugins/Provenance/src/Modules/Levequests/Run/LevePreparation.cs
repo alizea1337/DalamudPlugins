@@ -24,6 +24,7 @@ internal sealed class LevePreparation
     public bool Finished => work.Finished;
     public string? Failure => work.Failure;
     public bool NeedsReview => work.NeedsReview;
+    public bool MidCraft => work.MidCraft;
     public string Status => work.Status;
 
     /// <summary>The production plan for these short items from the bags now, with every reason it can't be produced; null while the game data loads.</summary>

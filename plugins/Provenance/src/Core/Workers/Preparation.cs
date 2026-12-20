@@ -114,6 +114,8 @@ internal sealed class Preparation
     public bool Finished => step == Step.Finished;
     public string? Failure { get; private set; }
     public bool NeedsReview { get; private set; }
+    /// <summary>A synthesis is under way: cancelling now leaves its result for the player to check.</summary>
+    public bool MidCraft => Active && step == Step.Craft && crafter.MidCraft;
     public string Status { get; private set; } = "";
 
     private void Log(string text, bool problem) => DebugLog.Write(logName, (problem ? "[!] " : "") + "production: " + text);

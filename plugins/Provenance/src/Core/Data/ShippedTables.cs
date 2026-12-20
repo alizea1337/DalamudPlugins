@@ -22,6 +22,7 @@ internal static class ShippedTables
     public const string GatherFix = "cd tools/GbrExport; dotnet run -p:GbrRoot=<GatherBuddyReborn clone> -- <sqpack> <GatherBuddyReborn clone> <AutoHook clone> ../../plugins/Provenance/Resources";
     public const string ReductionFix = "download Teamcraft's libs/data/src/lib/json/reduction.json and wrap it as {\"source\",\"generated\",\"reduction\"} in plugins/Provenance/Resources/reduction.json";
     public const string LinksFix = "cd tools/NavLab; dotnet run -c Release -- linktable";
+    public const string BordersFix = "cd tools/NavLab; dotnet run -c Release -- borders";
 
     /// <summary>The ids a shipped table holds, read with <paramref name="read"/>; none when it is missing or unreadable.</summary>
     public static IReadOnlyCollection<uint> Ids(string file, Func<JsonElement, IEnumerable<uint>> read)
@@ -89,5 +90,7 @@ internal static class ShippedTables
             "own navigation doesn't use those lifts, ferries and doors", LinksFix);
         yield return TableCheck.Ids("Own navigation", "links.json", "zones", Ids("links.json", r => Field(r, "warps", "territory").Concat(Field(r, "networks", "territory"))),
             In<TerritoryType>(), "own navigation doesn't use the links in those zones", LinksFix);
+        yield return TableCheck.Ids("Travel", "borders.json", "zones", Ids("borders.json", r => Field(r, "borders", "territory").Concat(Field(r, "borders", "to"))),
+            In<TerritoryType>(), "trips don't walk across the zone lines of those zones", BordersFix);
     }
 }

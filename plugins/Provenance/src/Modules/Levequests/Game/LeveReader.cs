@@ -85,10 +85,11 @@ internal static unsafe class LeveReader
     }
 
     /// <summary>
-    /// The open counters whose area this character's trip can't reach: not the area it stands in, no unlocked aetheryte
-    /// there and no attuned aethernet shard leading to it (<see cref="Teleporter.CanReach"/>; travel doesn't cross area
-    /// borders on foot). Every character has its own aetherytes, so a leve another character can travel to may be out of
-    /// reach for this one. Nothing is left out while the teleport list hasn't been read for this character yet.
+    /// The open counters whose area this character's trip can't reach, by the reach rule (<see cref="Teleporter.WayInto"/>):
+    /// not the area it stands in, no unlocked aetheryte or estate there, no attuned aethernet shard leading to it, and no zone
+    /// line into it from an area the trip can get to. Every character has its own aetherytes, so a leve
+    /// another character can travel to may be out of reach for this one. Nothing is left out while the teleport list hasn't
+    /// been read for this character yet.
     /// </summary>
     private static HashSet<uint> OutOfReach(LeveCatalogue catalogue, IReadOnlyDictionary<uint, CounterStatus> counters)
     {
@@ -96,11 +97,14 @@ internal static unsafe class LeveReader
         var unlocked = Teleporter.Unlocked();
         if (unlocked.Count == 0) return far;
         var here = (uint)Services.ClientState.TerritoryType;
+        // The border walk's starts once for the whole list (a check on a later trip: never from where the character stands).
+        List<Provenance.Core.Logic.Nav.Links.BorderStart>? starts = null;
         foreach (var counter in catalogue.Counters.Values)
         {
             if (counter.Territory == 0 || counter.Territory == here || !counters.TryGetValue(counter.Place, out var status)
                 || LeveUnlocks.Access(status.State) is not (CounterAccess.Open or CounterAccess.ProbablyOpen)) continue;
-            if (!unlocked.Any(d => d.TerritoryId == counter.Territory) && Teleporter.AethernetRoute(counter.Territory) == null) far.Add(counter.Place);
+            starts ??= Borders.Starts(unlocked: unlocked);
+            if (Teleporter.WayInto(counter.Territory, unlocked: unlocked, starts: starts).Way == Provenance.Core.Logic.Nav.Links.ReachWay.None) far.Add(counter.Place);
         }
         return far;
     }
