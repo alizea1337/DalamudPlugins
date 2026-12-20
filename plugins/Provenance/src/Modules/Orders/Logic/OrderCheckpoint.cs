@@ -78,6 +78,12 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
         };
     }
 
+    /// <summary>A retainer's inventory as just read: one not known at the start keeps the most it held (<see cref="StockGains.Observe"/>).</summary>
+    internal void Observe(ulong retainer, IReadOnlyDictionary<uint, int> items)
+    {
+        if (KnownRetainers != null && !KnownRetainers.Contains(retainer)) StockGains.Observe(SeenNewRetainers ??= new(), retainer, items);
+    }
+
     // Use the active order, including its per-character timed gathering progress. Never replace edits.
     internal bool Matches(Order order) => Original.PreparationId == order.PreparationId
         && (Original.PreparationId != null || Original.Name == order.Name)

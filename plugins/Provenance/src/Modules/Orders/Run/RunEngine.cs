@@ -653,7 +653,12 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private readonly Dictionary<uint, GatherTarget> reduceFor = new();
 
     /// <summary>Plugin unload: stops a run under way, and always lets the fisher go of the angler (the plugin removes the fishing hooks after).</summary>
-    private void ObserveRetainer(ulong retainer, IReadOnlyDictionary<uint, int> items) => stockAtRunStart?.Observe(retainer, items);
+    // A run notes it in the stock it shares with its checkpoint; between runs an interrupted order's checkpoint notes it itself.
+    private void ObserveRetainer(ulong retainer, IReadOnlyDictionary<uint, int> items)
+    {
+        if (stockAtRunStart != null) stockAtRunStart.Observe(retainer, items);
+        else if (Services.PlayerState.ContentId == core.Recovery.Owner) Checkpoint?.Observe(retainer, items);
+    }
 
     public void Dispose()
     {
