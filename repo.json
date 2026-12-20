@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Fights**\n\n- Hunting Log and hunt runs now mount up and ride or fly to enemies far away, instead of walking there and giving up on the way.\n- Quest fights fly to the enemy again, as before 0.52.4.\n\n**Several characters**\n\n- The \"After the order\" choice and the places ticked \"Craft here\" and \"Go here when a run ends\" are now kept per character.\n- Settings changed on the title screen now stick to the character you last played, instead of being lost at the next login.\n\n**Ocean Fishing and the Diadem**\n\n- Both now enter through the same queue handling. Ocean Fishing takes over the Diadem's safer rules: a late duty pop is no longer clicked a third time, and Stop only withdraws a queue the run itself joined.\r\n",
+    "Changelog": "**Allied societies**\n\n- A locked society's card now has an **Unlock** button. It plays the society's unlock quests one after another: it travels to each giver, puts on a class that qualifies, accepts the quest and plays it to the hand-in, until the society is unlocked. The Run page lists the quests and what's happening.\n- The button is greyed, with the reason, when the next quest can't be played yet: a main scenario or side quest outside the chain isn't done (it names the quest, who gives it, where, and the class and level it needs), or none of your classes qualifies. Provenance never plays those quests for you.\n- Anything it doesn't know pauses the run with the reason; Resume tries the quest again, and after Stop the button starts from the first quest not done.\n\n**Browse**\n\n- Monster drops a run can farm now have rows of their own, with a \"Monster drops\" filter and `is:drop` in the search. Added from there, the item is farmed even when it could also be bought, gathered or crafted.\n- On the Plan page an item's way to get it can now also be set to **Hunt**.\n\n**Levequests**\n\n- The two allowance settings have a little space between them again, and the number no longer jumps when you click into it to type.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.52.5.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.52.5/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.52.5/latest.zip",
+    "AssemblyVersion": "0.53.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.53.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.53.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1797775270
+    "LastUpdate": 1797786065
   }
 ]
