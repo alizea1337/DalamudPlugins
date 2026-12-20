@@ -231,6 +231,13 @@ internal sealed class Preparation
             End(texts().TimedOut(Status), Scene.Busy || step == Step.Craft && crafter.MidCraft);
             return;
         }
+        // A stop with nothing to finish (planning, walking, travelling) ends now, even while the game stays busy: releasing
+        // the workers sends no callback while busy. Only a craft, a catch, a purchase or a node waits for a calm scene.
+        if (stopping && step is not (Step.Craft or Step.Fish or Step.ReelIn or Step.Shop or Step.Gather))
+        {
+            End(stopReason ?? L("Stopped."));
+            return;
+        }
         if (Scene.Busy) return;
         if (stopping) { TickStop(); return; }
         if (step is not (Step.Plan or Step.ReelIn) && DateTime.UtcNow >= nextSafety)
