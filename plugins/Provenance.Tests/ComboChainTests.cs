@@ -385,6 +385,15 @@ public class MobPickTests
     }
 
     [Fact]
+    public void A_monster_belonging_to_a_FATE_is_never_farmed()
+    {
+        Assert.False(MobPick.Takes(new MobSeen(true, false, false, 5, 5, InFate: true)));
+        var seen = new[] { (Npc: "fate", Seen: new MobSeen(true, false, false, 5, 5, InFate: true)) };
+        Assert.Empty(MobPick.Ranked(seen, 30));
+        Assert.Equal("1 seen: 1 in a FATE", MobPick.Why([seen[0].Seen]));
+    }
+
+    [Fact]
     public void The_reason_counts_every_monster_seen()
     {
         MobSeen[] seen = [new(true, true, false, 5, 5), new(true, false, false, 300, 100), new(true, false, false, 300, 100), new(false, false, false, 5, 5)];

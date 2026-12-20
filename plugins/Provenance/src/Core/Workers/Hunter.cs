@@ -463,7 +463,8 @@ internal sealed unsafe class Hunter
         // already loaded by the game just because its saved spawn area was inaccurate.
         var kind = MobPick.OfKind(Services.Objects.OfType<IBattleNpc>(), spot.NameId, n => n.NameId,
             n => new MobSeen(OffensiveTarget(n), n.StatusFlags.HasFlag(StatusFlags.InCombat), givenUp.Contains(n.GameObjectId),
-                Vector2.Distance(new Vector2(n.Position.X, n.Position.Z), spot.Position), Vector3.Distance(n.Position, me.Position)));
+                Vector2.Distance(new Vector2(n.Position.X, n.Position.Z), spot.Position), Vector3.Distance(n.Position, me.Position),
+                ((FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)n.Address)->FateId != 0));
         var mob = MobPick.Ranked(kind, spot.Radius).FirstOrDefault();
         if (mob != null) { Engage(mob, defend: false); return; }
         var now = DateTime.UtcNow;
