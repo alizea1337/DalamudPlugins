@@ -297,7 +297,7 @@ public class NavTakeOffTests
     /// take-off as the game's mode has it (Auto: flying 0.6 s after the jump; Manual: a hop, flying 0.15 s after a second jump in the
     /// air); flying, it moves at 20 yalms a second along heading and pitch, climbing no steeper than its cap unless told straight up.
     /// </summary>
-    private sealed class Pilot(Vector3 at, float facing, bool manual)
+    private sealed class Pilot(Vector3 at, float facing, bool manual, double frame = Frame, float flightHeight = 1.5f)
     {
         public double T;
         public Vector3 At = at;
@@ -350,26 +350,63 @@ public class NavTakeOffTests
                 flyAt = null;
                 hopFrom = null;
                 MoveState = 0;
-                At.Y = MathF.Max(At.Y, 1.5f);
+                At.Y = MathF.Max(At.Y, flightHeight);
             }
             // As in game, the mount turns only while it is given movement input (told a heading while standing, it stays as it is),
             // towards that heading at the steering's own fastest rate, never at once, and moves the way it faces at its speed times how
             // far the input is pushed: told a heading far off its facing at full input, it swings out sideways while it comes round.
             if (o.Move)
             {
-                var most = (Flying ? SteerLimits.Flying : SteerLimits.OnFoot).MaxTurn * (float)Frame;
+                var most = (Flying ? SteerLimits.Flying : SteerLimits.OnFoot).MaxTurn * (float)frame;
                 Facing = Heading.Wrap(Facing + Math.Clamp(Heading.Wrap(o.Heading - Facing), -most, most));
                 var dir = Heading.Direction(Facing);
                 var push = o.Creep ? Trip.CreepInput : 1f;
                 if (Flying)
                 {
                     var pitch = ClimbCapDegrees is { } cap && o.Pitch < 85 * Deg ? MathF.Min(o.Pitch, cap * Deg) : o.Pitch;
-                    At += new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (20f * push * (float)Frame);
+                    At += new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (20f * push * (float)frame);
                 }
-                else At += dir * (12f * push * (float)Frame);
+                else At += dir * (12f * push * (float)frame);
             }
-            T += Frame;
+            T += frame;
         }
+    }
+
+    [Theory]
+    [InlineData(true, 15, 0.5f)]
+    [InlineData(true, 30, 0.5f)]
+    [InlineData(true, 60, 0.5f)]
+    [InlineData(true, 144, 0.5f)]
+    [InlineData(true, 30, 1.5f)]
+    [InlineData(false, 30, 1.8f)]
+    public void TheOutskirtsVerticalLaunchDoesNotDoubleBackInTheSimulatedFlight(bool manual, int fps, float height)
+    {
+        // #48. First corners of the zone 1191 replay, relative to the teleport. The recording used automatic take-off.
+        Vector3[] points = [Start, new(0, 1.5f, 0), new(3, 2.5f, -3.7f), new(5, 2.5f, -7.5f), new(7.5f, 2.5f, -13.6f),
+            new(9.1f, 2.8f, -17.5f), new(10.6f, 4.2f, -21.4f), new(12.1f, 6.1f, -25.4f)];
+        var trip = new Trip(FromTheGround() with { To = points[^1] }, 423254516, openAhead: null, exact: false);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null), 0);
+        var pilot = new Pilot(Start, 2.29f, manual, 1.0 / fps, height);
+        var forward = Vector3.Normalize(points[2] with { Y = 0 });
+        var furthest = 0f;
+        for (var i = 0; i < 6 * fps && !trip.Over; i++)
+        {
+            pilot.Step(trip);
+            var flat = pilot.At with { Y = 0 };
+            var progress = Vector3.Dot(flat, forward);
+            Assert.True(progress >= furthest - 0.01f, $"Reversed at {pilot.At} after {furthest} yalms");
+            if (progress <= 4) Assert.InRange((flat - forward * progress).Length(), 0, 0.5f);
+            furthest = Math.Max(furthest, progress);
+        }
+        if (height < points[1].Y)
+        {
+            var firstMove = pilot.Frames.First(f => f.Order.Move);
+            Assert.True(firstMove.Order.Lift);
+            Assert.Equal(height, firstMove.At.Y, 3);
+        }
+        Assert.Equal(manual ? 2 : 1, pilot.Frames.Count(f => f.Order.Press == TripPress.Jump));
+        Assert.True(pilot.Flying);
+        Assert.Equal(TripPhase.Done, trip.Phase);
     }
 
     /// <summary>Runs a trip from its plan until the mount is past the ramp's end (or <paramref name="seconds"/>).</summary>
