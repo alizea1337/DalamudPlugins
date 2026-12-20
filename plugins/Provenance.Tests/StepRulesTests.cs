@@ -253,6 +253,34 @@ public class StepRulesTests
         Assert.Equal(StepKind.Craft, Decide(q, withStatus).Kind);
     }
 
+    [Fact]
+    public void ALineThatEndsBackAtTheGiverIsntWhereTheMaterialsComeFrom()
+    {
+        // Quest 1487 "Reaching for Cloud Nine" (Ixal unlock), seq 1: "Obtain component materials from the Qiqirn junkmonger",
+        // its spots the junkmonger and the giver (whom the quest is reported to). Not a crafting line: the junkmonger is
+        // the one to talk to, never the giver for "the materials".
+        const uint Sezul = 1009199, Junkmonger = 1009594;
+        var q = new QuestScript
+        {
+            Quest = 65536 + 1487, Name = "Reaching for Cloud Nine", Giver = Sezul, TargetEnd = Sezul, Product = 8129, Materials = 8085, CraftStatus = 549,
+            Todos = new[]
+            {
+                Line(0, 1, "Obtain component materials from the Qiqirn junkmonger.", Npc(Junkmonger, 300), Npc(Sezul, 20)),
+                Line(4, 255, "Deliver the hull interior component to Sezul Totoloc.", Npc(Sezul, 20)),
+            },
+        };
+        Assert.Null(StepRules.CraftLine(q, 1));
+        var s = Snap(1, new[] { Obj(1, Sezul, 20), Obj(2, Junkmonger, 300) });
+        var plan = Decide(q, s);
+        Assert.Equal(StepKind.Talk, plan.Kind);
+        Assert.Equal(Junkmonger, plan.Target!.BaseId);
+
+        // The junkmonger out of view, the giver beside the player: off to the junkmonger's spot.
+        var far = Decide(q, Snap(1, new[] { Obj(1, Sezul, 20) }));
+        Assert.Equal(StepKind.Go, far.Kind);
+        Assert.Equal(Junkmonger + 7, far.Level);
+    }
+
     private static QuestScript IxalCraft() => new()
     {
         Quest = 65536 + 1508, Giver = 1009212, TargetEnd = 1009212, Product = 8099, Materials = 8049, CraftStatus = 549,

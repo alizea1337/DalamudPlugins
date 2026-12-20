@@ -1313,10 +1313,16 @@ public static class StepRules
     /// </summary>
     public static ScriptTodo? CraftLine(QuestScript q, StepSnapshot s) => CraftLine(q, s.Sequence);
 
-    /// <summary>The crafting line at a sequence (see <see cref="CraftLine(QuestScript, StepSnapshot)"/>).</summary>
+    /// <summary>
+    /// The crafting line at a sequence (see <see cref="CraftLine(QuestScript, StepSnapshot)"/>). Its second place hands
+    /// the materials out, so a line whose second place is whoever the quest is reported to isn't one: that's a step
+    /// with the way back to the giver beside it (1487's "obtain component materials from the Qiqirn junkmonger").
+    /// In the game data no crafting line of a society quest has the report's NPC second.
+    /// </summary>
     public static ScriptTodo? CraftLine(QuestScript q, byte sequence)
         => q.Product == 0 ? null
-            : q.TodosAt(sequence).FirstOrDefault(t => t.Spots.Count == 2 && t.Spots.All(p => p.Object != 0 && !p.Area) && t.Spots[0].Object != t.Spots[1].Object);
+            : q.TodosAt(sequence).FirstOrDefault(t => t.Spots.Count == 2 && t.Spots.All(p => p.Object != 0 && !p.Area) && t.Spots[0].Object != t.Spots[1].Object
+                                                      && t.Spots[1].Object != TurnIn(q));
 
     /// <summary>
     /// By the game data alone (no script asked): the quest is at its report with nothing of it left to make or gather
@@ -1472,12 +1478,18 @@ public static class StepRules
 
     /// <summary>
     /// The target to act on: one the open lines' spots name first, then marked ones, then the nearest. The giver (and
-    /// whoever the quest is reported to) only when a line names them or the quest is at its report: talking to the giver
-    /// otherwise opens their list of dailies.
+    /// whoever the quest is reported to) only when a line names them alone or the quest is at its report: talking to the
+    /// giver otherwise opens their list of dailies. A line that names the giver beside someone else ("obtain component
+    /// materials from the Qiqirn junkmonger", spots the junkmonger and the giver) shows the way back, not the step.
     /// </summary>
     public static StepObject? Pick(QuestScript q, StepSnapshot s, StepMemory m, Func<StepObject, bool>? only = null)
     {
-        var named = SpotObjects(OpenLines(q, s));
+        var open = OpenLines(q, s);
+        var named = SpotObjects(open);
+        if (s.Sequence != 255)
+            foreach (var giver in new[] { q.Giver, q.TargetEnd })
+                if (giver != 0 && !open.Any(t => t.Spots.Any(p => p.Object == giver) && t.Spots.All(p => p.Object == giver || p.Object == 0)))
+                    named.Remove(giver);
         var live = Live(q, s, m)
             .Where(o => only?.Invoke(o) ?? true)
             .Where(o => s.Sequence == 255 || (o.BaseId != q.Giver && o.BaseId != q.TargetEnd) || named.Contains(o.BaseId))
