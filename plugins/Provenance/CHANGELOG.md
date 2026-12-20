@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.55.0
+
+**For other plugins**
+
+- Other plugins can now move your character with Provenance's own navigation, in the zone or to another zone, and read, pause, resume or stop the run that is under way. A trip for another plugin shows in the compact window as "Moving for …" with a Stop button, and `/prov stop` ends it.
+- When another plugin pauses or resumes a run, the chat says which plugin did it. A plugin can only resume a pause it made itself.
+- Developers: every call is described in [docs/ipc.md](docs/ipc.md).
+
 ## 0.54.0
 
 **Quests**
