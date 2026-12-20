@@ -78,7 +78,8 @@ internal sealed unsafe class QuestFighter
     private const float CloseInTo = 2f;
     /// <summary>
     /// Actions going out and the enemy's health not dropping for this long: they don't land from where the character
-    /// stands (out of sight in a way the game doesn't call out), so it closes in, once until the enemy is hurt again.
+    /// stands (out of sight in a way the game doesn't call out), so it closes in (<see cref="ComboChain.UnhurtCloseIn"/>: a
+    /// ranged job to near range first), each step once until the enemy is hurt again.
     /// </summary>
     private static readonly TimeSpan CloseInUnhurt = TimeSpan.FromSeconds(6);
 
@@ -97,6 +98,8 @@ internal sealed unsafe class QuestFighter
     private DateTime hurtAt;
     private DateTime subduedSince;
     private uint lowestHp;
+    /// <summary>The enemy's health last frame: any drop counts as hurting it (one that regenerates or resets is still hurt by each hit).</summary>
+    private uint lastHp;
     private bool stanceSet;
     private int chocoboTries;
     private KeyItemFact? item;
@@ -108,6 +111,7 @@ internal sealed unsafe class QuestFighter
     /// <summary>A walk towards the enemy is under way (stopped once in reach, not every frame), and where it was aimed.</summary>
     private bool walking;
     private Vector3 walkingTo;
+    private float walkingWithin;
     /// <summary>The quest wants only its item used on this kind: it isn't attacked unless it attacks.</summary>
     private bool itemOnly;
     /// <summary>The target was asked about once (whether the game lets the character attack it at all).</summary>
@@ -120,9 +124,9 @@ internal sealed unsafe class QuestFighter
     private uint hpAtStrike;
     /// <summary>Actions refused in a row for where the character stands.</summary>
     private int refusedHere;
-    /// <summary>Closing in to melee distance because nothing landed (<see cref="CloseInUnhurt"/>): the approach's reach, and that it was done.</summary>
+    /// <summary>Closing in because nothing landed (<see cref="CloseInUnhurt"/>): the approach's reach, and the spot last closed in to since the enemy was hurt.</summary>
     private float? closeReach;
-    private bool closedIn;
+    private float? closedTo;
 
     public QuestFighter(CoreContext core) => this.core = core;
 
@@ -168,7 +172,7 @@ internal sealed unsafe class QuestFighter
         since = now;
         hurtAt = now;
         subduedSince = default;
-        lowestHp = uint.MaxValue;
+        lowestHp = lastHp = uint.MaxValue;
         item = null;
         refusals = 0;
         itemCast = false;
@@ -185,7 +189,7 @@ internal sealed unsafe class QuestFighter
         hpAtStrike = 0;
         refusedHere = 0;
         closeReach = null;
-        closedIn = false;
+        closedTo = null;
         if (kit == null)
         {
             Finish(End.GaveUp, L("this class has no actions to fight with"));
@@ -257,12 +261,13 @@ internal sealed unsafe class QuestFighter
         }
         // Over its time: one that isn't attacking is left; one that attacks is fought on while it can be hit.
         if (now - since > FightFor && !QuestSteps.AttacksMe(mob)) { Finish(End.GaveUp, L("the fight took too long")); return; }
-        if (mob.CurrentHp < lowestHp)
+        if (mob.CurrentHp < lastHp)
         {
-            lowestHp = mob.CurrentHp;
             hurtAt = now;
-            closedIn = false;
+            closedTo = null;
         }
+        lastHp = mob.CurrentHp;
+        lowestHp = Math.Min(lowestHp, mob.CurrentHp);
         // Check the game will allow the first attack, including a pull on a passive quest target.
         // For a subdued mob or a passive target that only needs an item, the item supplies its own check.
         if (!asked)
@@ -363,15 +368,15 @@ internal sealed unsafe class QuestFighter
             var healTarget = me.GameObjectId;
             if (BasicCombo.Ready(kit.Heal, healTarget) is var heal && heal != 0 && BasicCombo.Use(heal, healTarget)) { Wait(0.3); return; }
         }
-        // Actions have gone out for a while and its health hasn't dropped: they don't land from here. Closer, to melee
-        // distance (once, until it's hurt again).
+        // Actions have gone out for a while and its health hasn't dropped: they don't land from here. Closer: a ranged job
+        // to near range first, then to melee distance (each once, until it's hurt again).
         var close = CloseInTo + mob.HitboxRadius;
-        if (!closedIn && struckAt != default && now - struckAt < StrikeShows && now - hurtAt > CloseInUnhurt
-            && Vector3.Distance(me.Position, mob.Position) > close + 0.5f)
+        if (struckAt != default && now - struckAt < StrikeShows && now - hurtAt > CloseInUnhurt
+            && ComboChain.UnhurtCloseIn(kit!.Melee, Vector3.Distance(me.Position, mob.Position), close, closedTo) is { } spot)
         {
-            closedIn = true;
-            closeReach = close;
-            note = $"actions on {mob.Name} ({mob.BaseId}) went out for {(now - hurtAt).TotalSeconds:0} seconds without hurting it, from {Vector3.Distance(me.Position, mob.Position):0.0} yalms away; closing in";
+            closedTo = spot;
+            closeReach = spot;
+            note = $"actions on {mob.Name} ({mob.BaseId}) went out for {(now - hurtAt).TotalSeconds:0} seconds without hurting it, from {Vector3.Distance(me.Position, mob.Position):0.0} yalms away; closing in to {spot:0.0} yalms";
             QuestSteps.Face(mob.Position);
             Go(Step.Approach);
             return;
@@ -426,6 +431,14 @@ internal sealed unsafe class QuestFighter
         if (move == RefusalMove.Wait)
         {
             Wait(0.2);
+            return;
+        }
+        // Refusals during the walk in don't count towards giving up: only those beside it, each after a turn to face it.
+        if (move == RefusalMove.Walk) refusedHere = Math.Min(refusedHere, 2 * CloseInAfter);
+        if (move == RefusalMove.GiveUp)
+        {
+            note = $"actions on {mob.Name} ({mob.BaseId}) refused {refusedHere} times right beside it ({distance:0.0} yalms), status {why}; leaving it";
+            EndUndone(mob, L("your actions are refused even right beside it"));
             return;
         }
         if (refusedHere == CloseInAfter || move == RefusalMove.Walk && !walking)
@@ -531,16 +544,18 @@ internal sealed unsafe class QuestFighter
     }
 
     /// <summary>
-    /// Walks towards the enemy: a new walk only when none is under way or the enemy has moved more than 3 yalms from
-    /// where the last one was aimed (as the trips do), and not more often than once a second.
+    /// Walks towards the enemy: a new walk only when none is under way, the enemy has moved more than 3 yalms from
+    /// where the last one was aimed (as the trips do), or it should end at another distance (closing in from range to
+    /// melee distance), and not more often than once a second.
     /// </summary>
     private void Walk(Vector3 to, float within, DateTime now)
     {
-        if (walking && Navigator.Busy && Vector3.Distance(walkingTo, to) <= 3f) return;
+        if (walking && Navigator.Busy && Vector3.Distance(walkingTo, to) <= 3f && MathF.Abs(walkingWithin - within) < 0.5f) return;
         if (now < nextMove) return;
         Navigator.MoveCloseTo(to, false, within, mayMount: false);
         walking = true;
         walkingTo = to;
+        walkingWithin = within;
         nextMove = now.AddSeconds(1);
     }
 

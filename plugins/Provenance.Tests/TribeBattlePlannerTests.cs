@@ -91,10 +91,11 @@ public class TribeBattlePlannerTests
 
     private static TribePlan Plan(IReadOnlyList<TribeToday> days, List<ClassInfo> classes, uint current = Crp, uint combatJob = Pld, int allowances = 12,
         TribeGoal? goal = null, IReadOnlyList<AcceptedTribeQuest>? accepted = null, HashSet<uint>? leftOut = null, bool leaveOutSay = false,
-        uint[]? history = null)
+        uint[]? history = null, Dictionary<uint, string>? excluded = null, HashSet<uint>? goOnWithout = null)
         => TribePlanner.Plan(new TribePlanInput
         {
             ClassHistory = history ?? Array.Empty<uint>(),
+            Excluded = excluded ?? new Dictionary<uint, string>(), GoOnWithout = goOnWithout ?? new HashSet<uint>(),
             Days = days, Accepted = accepted ?? Array.Empty<AcceptedTribeQuest>(), Allowances = allowances, Goal = goal,
             LeftOut = leftOut ?? new HashSet<uint>(), LeaveOutSay = leaveOutSay, Classes = classes, CurrentJob = current, CombatJob = combatJob,
             Territory = 9999, ItemName = id => $"Item {id}", ItemNamePlural = id => $"Items {id}", ClassName = id => $"Class {id}",
@@ -486,6 +487,35 @@ public class TribeBattlePlannerTests
             accepted: new[] { new AcceptedTribeQuest(fresh, 1, Pld, true), new AcceptedTribeQuest(started, 2, Pld, true) });
         Assert.Equal(Kojin, plan.Visits[0].Tribe.Id);
         Assert.Equal(Amaljaa, plan.Visits[1].Tribe.Id);
+    }
+
+    [Fact]
+    public void ASocietysDailyLeftToThePlayerHoldsTheTourThereUntilItsOtherDailiesAreDone()
+    {
+        // Both rank 3; the game's order puts Amalj'aa first. A Kojin daily was left to the player and another is still
+        // open: the Kojin one is finished first, and the tour doesn't go on to Amalj'aa while the left one is open.
+        var amaljaa = BattleDay(Amaljaa, 3, 60);
+        var kojin = BattleDay(Kojin, 3, 60);
+        var left = Fight(Kojin, 991, kojin.Givers[0].Giver.NpcId, 60);
+        var open = Fight(Kojin, 992, kojin.Givers[0].Giver.NpcId, 60);
+        var accepted = new[] { new AcceptedTribeQuest(left, 2, Pld, true), new AcceptedTribeQuest(open, 1, Pld, true) };
+        var excluded = new Dictionary<uint, string> { [left.RowId] = "Left to you: it needs you for a step" };
+        var plan = Plan(new[] { amaljaa, kojin }, Classes(Job(Pld, 90)), allowances: 3, goal: TribeGoal.RankUp, accepted: accepted, excluded: excluded);
+        Assert.Equal(Kojin, plan.Visits[0].Tribe.Id);
+        Assert.Empty(plan.HoldsBefore(plan.Visits[0]));
+        var elsewhere = plan.Visits.First(v => v.Tribe.Id == Amaljaa);
+        Assert.Equal(left.RowId, Assert.Single(plan.HoldsBefore(elsewhere)).Quest.RowId);
+
+        // The player said to go on without it: no hold, the usual order.
+        var goOn = Plan(new[] { amaljaa, kojin }, Classes(Job(Pld, 90)), allowances: 3, goal: TribeGoal.RankUp, accepted: accepted, excluded: excluded,
+            goOnWithout: new HashSet<uint> { left.RowId });
+        Assert.Equal(Amaljaa, goOn.Visits[0].Tribe.Id);
+        Assert.All(goOn.Visits, v => Assert.Empty(goOn.HoldsBefore(v)));
+
+        // A society the player left out holds nothing.
+        var leftOut = Plan(new[] { amaljaa, kojin }, Classes(Job(Pld, 90)), allowances: 3, goal: TribeGoal.RankUp, accepted: accepted, excluded: excluded,
+            leftOut: new HashSet<uint> { Kojin });
+        Assert.All(leftOut.Visits, v => Assert.Empty(leftOut.HoldsBefore(v)));
     }
 
     [Fact]

@@ -12,8 +12,8 @@ namespace Provenance.Core.Logic.Combat;
 /// <param name="Ready">It can be used on the target right now.</param>
 public readonly record struct ComboStep(uint Base, uint Adjusted, uint ComboFrom, bool Ready);
 
-/// <summary>What the fighter does after a refusal for its place: wait, turn to the enemy, or walk.</summary>
-public enum RefusalMove { Wait, Face, Walk }
+/// <summary>What the fighter does after a refusal for its place: wait, turn to the enemy, walk, or give the fight up (nothing nearer to try).</summary>
+public enum RefusalMove { Wait, Face, Walk, GiveUp }
 
 /// <summary>
 /// Picks the next weaponskill of a basic 1-2-3 combo from the game's own combo data, so upgraded actions (Heated Slug
@@ -31,7 +31,8 @@ public static class ComboChain
     /// closes in to melee distance; beyond the kit's reach the walk goes to just inside it (a ranged job stays at range).
     /// Inside reach the game gives "not in range" (565) for a target behind the character too: a ranged job turns to face
     /// it, and walks in only if the refusals go on (twice <paramref name="closeInAfter"/>), so a real range refusal can't
-    /// stall. A melee job closes in at once, as before.
+    /// stall. A melee job closes in at once, as before. Still refused right beside it after four times
+    /// <paramref name="closeInAfter"/>, nothing nearer is left to try: the fight is given up rather than waited out.
     /// </summary>
     /// <param name="reach">The kit's reach plus the enemy's hitbox.</param>
     /// <param name="close">Melee distance plus the enemy's hitbox.</param>
@@ -43,7 +44,37 @@ public static class ComboChain
         var blockedView = status is 562 or 599;
         if (!blockedView && distance > reach) return (RefusalMove.Walk, melee ? meleeSpot : Math.Max(1f, reach - 1f));
         if ((blockedView || melee || refused >= 2 * closeInAfter) && distance > close + 0.5f) return (RefusalMove.Walk, meleeSpot);
+        if (refused >= 4 * closeInAfter && distance <= close + 0.5f) return (RefusalMove.GiveUp, 0);
         return (RefusalMove.Face, 0);
+    }
+
+    /// <summary>A ranged job's fight this near (yalms across) is reached on the ground (<see cref="RideToRange"/>).</summary>
+    public const float RideToRangeWithin = 150f;
+
+    /// <summary>
+    /// Whether a ranged job goes to a fight on the ground (riding, not flying): a flight lands right beside the enemy (its landing is
+    /// chosen nearest it), while a ride or a walk is cut short once the enemy is in reach, so the fight starts at range. Not for a melee
+    /// job, not while already in the air, not far away (<see cref="RideToRangeWithin"/>: a long ground way is slow), and not once the
+    /// ground didn't get there (<paramref name="groundFailed"/>): that enemy is flown to as before.
+    /// </summary>
+    public static bool RideToRange(bool melee, bool flying, float flatDistance, bool groundFailed)
+        => !melee && !flying && !groundFailed && flatDistance <= RideToRangeWithin;
+
+    /// <summary>How much further than melee distance a ranged job first closes in when its actions don't hurt the enemy.</summary>
+    public const float NearRange = 6f;
+
+    /// <summary>
+    /// Where to close in to when actions go out and the enemy's health doesn't drop (they don't land from where the character
+    /// stands): a ranged job first to near range (<see cref="NearRange"/> past melee distance), then, should that not help either,
+    /// to melee distance; a melee job to melee distance. Only a spot nearer than both where the character stands and the last
+    /// close-in (<paramref name="last"/>, null since the enemy was last hurt); null when none is left.
+    /// </summary>
+    /// <param name="close">Melee distance plus the enemy's hitbox.</param>
+    public static float? UnhurtCloseIn(bool melee, float distance, float close, float? last)
+    {
+        foreach (var spot in melee ? new[] { close } : new[] { close + NearRange, close })
+            if (spot < (last ?? float.MaxValue) && distance > spot + 0.5f) return spot;
+        return null;
     }
 
     /// <summary>

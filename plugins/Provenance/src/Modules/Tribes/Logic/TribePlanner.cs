@@ -63,6 +63,20 @@ public sealed record TribePlan(TribeGoal Goal, IReadOnlyList<TribeVisit> Visits,
     /// <summary>A daily from before the reset needs the player before the game will offer new ones.</summary>
     public bool NeedsPlayerHandIn { get; init; }
 
+    /// <summary>
+    /// Today's dailies in the journal that are the player's to do (left to them, given up on, or ones the run can't do), of
+    /// societies the player didn't leave out: the tour finishes their society before it goes on to another
+    /// (<see cref="HoldsBefore"/>).
+    /// </summary>
+    public IReadOnlyList<LeftOutQuest> Held { get; init; } = Array.Empty<LeftOutQuest>();
+
+    /// <summary>
+    /// The dailies left to the player that keep the tour from going on to <paramref name="visit"/>: those of other
+    /// societies (owner, 2026-12-20). None before a visit that finishes dailies from before the reset.
+    /// </summary>
+    public IReadOnlyList<LeftOutQuest> HoldsBefore(TribeVisit visit)
+        => visit.Leftover ? Array.Empty<LeftOutQuest>() : Held.Where(h => h.Tribe.Id != visit.Tribe.Id).ToList();
+
     /// <summary>Dailies the run does (to accept and in the journal).</summary>
     public int Count => Visits.Sum(v => v.Quests.Count);
 
@@ -127,6 +141,8 @@ public sealed class TribePlanInput
     public IReadOnlyDictionary<uint, string> ExcludedCarryovers { get; init; } = new Dictionary<uint, string>();
     /// <summary>Givers the run couldn't get to or talk to today (ENpc id), with why.</summary>
     public IReadOnlyDictionary<uint, string> ExcludedGivers { get; init; } = new Dictionary<uint, string>();
+    /// <summary>Dailies left to the player that the player said to go on without (Quest sheet row): they hold nothing.</summary>
+    public IReadOnlySet<uint> GoOnWithout { get; init; } = new HashSet<uint>();
 }
 
 /// <summary>
@@ -165,6 +181,7 @@ public static class TribePlanner
         var leftovers = new List<(Tribe Tribe, TribeGiver Giver, PlannedQuest Quest)>();
         var inJournal = new Dictionary<uint, List<PlannedQuest>>();
         var blockers = new List<AcceptedTribeQuest>();
+        var held = new List<LeftOutQuest>();
         foreach (var a in input.Accepted)
         {
             if (!dayOf.TryGetValue(a.Quest.TribeId, out var day)) continue;
@@ -172,6 +189,7 @@ public static class TribePlanner
             {
                 left.Add(new LeftOutQuest(day.Tribe, a.Quest, why));
                 if (a.Leftover) blockers.Add(a);
+                else if (HoldsTour(a, day.Tribe, input)) held.Add(new LeftOutQuest(day.Tribe, a.Quest, why));
                 continue;
             }
             var recipe = RecipeFor(a.Quest, a.AcceptClassJob);
@@ -284,11 +302,14 @@ public static class TribePlanner
 
         // A daily already past its first step goes first: the tour finishes what is under way before it travels on to
         // another society's untouched ones (a stable sort keeps the order otherwise).
+        // Then a society with a daily left to the player: its other dailies are done before the tour goes elsewhere.
         var underWay = input.Accepted.Where(x => x.Sequence > 1).Select(x => x.Quest.RowId).ToHashSet();
-        if (underWay.Count > 0)
-            visits = visits.OrderBy(v => v.Quests.Any(q => q.Accepted && underWay.Contains(q.Quest.RowId)) ? 0 : 1).ToList();
+        var holding = held.Select(h => h.Tribe.Id).ToHashSet();
+        if (underWay.Count > 0 || holding.Count > 0)
+            visits = visits.OrderBy(v => v.Quests.Any(q => q.Accepted && underWay.Contains(q.Quest.RowId)) ? 0 : 1)
+                .ThenBy(v => v.Leftover ? 0 : holding.Contains(v.Tribe.Id) ? 1 : 2).ToList();
 
-        return new TribePlan(goal, visits, left, notices, input.Allowances, blocked) { NeedsPlayerHandIn = blockers.Count > 0 };
+        return new TribePlan(goal, visits, left, notices, input.Allowances, blocked) { NeedsPlayerHandIn = blockers.Count > 0, Held = held };
 
         // A giver's open offers that the run can take, by class (one class per visit), within its room and the
         // allowances. Under Rank up, the dailies its bar doesn't need wait for the spare pass.
@@ -403,6 +424,14 @@ public static class TribePlanner
         if (TribeClasses.FighterNeed(q, who) is { } fight) return fight.Text;
         return null;
     }
+
+    /// <summary>
+    /// A daily of today's the run won't do that is still the player's to do, so its society is finished before the tour
+    /// goes on: not when the player left the society out, chose to leave /say quests out, or said to go on without it.
+    /// </summary>
+    private static bool HoldsTour(AcceptedTribeQuest a, Tribe tribe, TribePlanInput input)
+        => a.Quest.IsDaily && !input.LeftOut.Contains(tribe.Id) && !input.GoOnWithout.Contains(a.Quest.RowId)
+           && QuestPolicy.Judge(a.Quest, new PolicyOptions(input.LeaveOutSay, a.AcceptClassJob)).Rule != PolicyRule.LeftOutSay;
 
     /// <summary>Why an offered daily can't be taken by the run at all today, or null (allowances and room are counted later).</summary>
     private static string? NewReason(TribeQuest q, TribeGiver giver, TribePlanInput input, PlayerClasses who, bool levelling)

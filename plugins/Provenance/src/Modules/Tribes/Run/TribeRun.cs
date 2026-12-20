@@ -76,6 +76,10 @@ internal sealed unsafe partial class TribeRun : IActivity
     private readonly Dictionary<uint, string> excludedCarryovers = new();
     /// <summary>Givers the run couldn't get to (ENpc id), with why.</summary>
     private readonly Dictionary<uint, string> excludedGivers = new();
+    /// <summary>Dailies left to the player that the player resumed without doing: they no longer hold the tour at their society.</summary>
+    private readonly HashSet<uint> goOnWithout = new();
+    /// <summary>The dailies the run paused for before going on to another society (<see cref="TribePlan.HoldsBefore"/>); a resume goes on without them.</summary>
+    private List<uint>? heldAsked;
     /// <summary>Crystals already sought for the older dailies or for today's run. Each source is tried once per phase.</summary>
     private readonly HashSet<uint> fromRetainers = new();
     private readonly HashSet<uint> gatheredCrystals = new();
@@ -247,6 +251,8 @@ internal sealed unsafe partial class TribeRun : IActivity
         excluded.Clear();
         excludedCarryovers.Clear();
         excludedGivers.Clear();
+        goOnWithout.Clear();
+        heldAsked = null;
         rankPlays.Clear();
         fromRetainers.Clear();
         gatheredCrystals.Clear();
@@ -387,6 +393,12 @@ internal sealed unsafe partial class TribeRun : IActivity
         Waiting = null;
         WaitingForCutscene = false;
         Log(L("Resumed."), false);
+        if (heldAsked != null)
+        {
+            // Resumed with the daily still open: the player lets the run go on to the other societies without it.
+            goOnWithout.UnionWith(heldAsked);
+            heldAsked = null;
+        }
         if (rankTrip != null) return;
         if (rankPlay != null) { ResumeRankPlay(wasPaused); return; }
         if (rankPrompt != null)
@@ -712,7 +724,7 @@ internal sealed unsafe partial class TribeRun : IActivity
             WaitForJournal();
             return;
         }
-        var next = module.Planning.Build(excluded, excludedGivers, excludedCarryovers);
+        var next = module.Planning.Build(excluded, excludedGivers, excludedCarryovers, goOnWithout);
         if (plan.HasCarryoverVisits != next.HasCarryoverVisits)
         {
             fromRetainers.Clear();
@@ -730,6 +742,18 @@ internal sealed unsafe partial class TribeRun : IActivity
             Finish(Completed == 0 && AcceptedCount == 0
                 ? NothingToDo(plan)
                 : DoneText(), false);
+            return;
+        }
+        // A society's daily is the player's to do: the run doesn't go on to another society while it's open (owner, 2026-12-20).
+        if (plan.HoldsBefore(plan.Visits[0]) is { Count: > 0 } holds)
+        {
+            heldAsked = holds.Select(h => h.Quest.RowId).ToList();
+            var names = string.Join(", ", holds.Select(h => $"\"{h.Quest.Name}\" ({h.Tribe.Name})"));
+            var onTo = plan.Visits[0].Tribe.Name;
+            DebugLog.Write("tribes", $"holding before {onTo}: left to the player [{string.Join(",", holds.Select(h => h.Quest.Number))}]");
+            AwaitUser(holds.Count == 1
+                ? L($"{names} is left to you. Do it, then resume. If you resume without doing it, the run goes on to {onTo}.")
+                : L($"{names} are left to you. Do them, then resume. If you resume without doing them, the run goes on to {onTo}."));
             return;
         }
 

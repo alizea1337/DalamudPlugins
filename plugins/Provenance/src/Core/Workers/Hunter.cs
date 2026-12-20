@@ -8,6 +8,7 @@ using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
 using Provenance.Core.Workers.Combat;
 using Provenance.Core.Logic.Combat;
 using Step = Provenance.Core.Logic.Combat.HuntStep;
@@ -56,6 +57,8 @@ internal sealed unsafe class Hunter
     private DateTime nextMove;
     /// <summary>Walking closer because the target was out of sight or range from where the character stood.</summary>
     private bool closingIn;
+    /// <summary>Actions refused in a row for where the character stands (<see cref="ComboChain.OnRefusal"/>).</summary>
+    private int refusedHere;
     private bool stanceSet;
     private bool pauseRequested;
     private int kills;
@@ -84,6 +87,7 @@ internal sealed unsafe class Hunter
         Navigator.Stop();
         nextMove = default;
         closingIn = false;
+        refusedHere = 0;
     }
 
     public void ResumeAfterInterruption(DateTime start, DateTime now)
@@ -222,6 +226,7 @@ internal sealed unsafe class Hunter
     {
         engagement.Clear();
         struck = closingIn = false;
+        refusedHere = 0;
     }
 
     private void PauseHere()
@@ -480,6 +485,7 @@ internal sealed unsafe class Hunter
         }
         dismount = new();
         struck = closingIn = false;
+        refusedHere = 0;
         Services.Targets.Target = mob;
         Go(Step.Approach);
         return true;
@@ -527,6 +533,8 @@ internal sealed unsafe class Hunter
                     Wait(1);
                     return;
             }
+            // Facing it from the start: the game refuses an action on a target behind the character as "not in range".
+            QuestSteps.Face(mob.Position);
             Go(Step.Fight);
             return;
         }
@@ -542,7 +550,8 @@ internal sealed unsafe class Hunter
     private void Fight(IGameObject me, IBattleNpc mob)
     {
         Status = L($"Fighting {mob.Name} ({mob.CurrentHp * 100 / Math.Max(1, mob.MaxHp)}%)");
-        if (Vector3.Distance(me.Position, mob.Position) > Range(mob) + 2) { Go(Step.Approach); return; }
+        var distance = Vector3.Distance(me.Position, mob.Position);
+        if (distance > Range(mob) + 2) { refusedHere = 0; Go(Step.Approach); return; }
         if (Services.Targets.Target?.GameObjectId != mob.GameObjectId) Services.Targets.Target = mob;
         if (Services.Condition[ConditionFlag.Casting]) return;
 
@@ -561,9 +570,22 @@ internal sealed unsafe class Hunter
         var move = HuntEngagement.Movement(next, placement, closingIn, logEnemy != null);
         if (move == HuntMove.Closer)
         {
-            if (DateTime.UtcNow >= nextMove)
+            // Refused for where the character stands: inside the kit's reach it turns to the enemy first, a ranged job walks
+            // only to its reach (or closer only if the refusals go on), and right beside it with nothing nearer left, the
+            // fight is given up (as the quest fighter does).
+            var (how, to) = ComboChain.OnRefusal(placement, distance, Range(mob), 2f + mob.HitboxRadius, kit!.Melee, ++refusedHere);
+            if (how == RefusalMove.Wait) { Wait(0.2); return; }
+            // Refusals during the walk in don't count towards giving up: only those beside it, each after a turn to face it.
+            if (how == RefusalMove.Walk) refusedHere = Math.Min(refusedHere, 6);
+            // One that attacks is fought on to the fight's time limit (giving it up fails the hunt); the others are left for the next.
+            if (how == RefusalMove.GiveUp && !AttackingParty(mob, me.GameObjectId, CompanionId)) { GiveUp(mob, me, L("your actions are refused even right beside it")); return; }
+            if (refusedHere == 3) DebugLog.Write("hunt", $"actions on {mob.Name} ({mob.NameId}) refused {refusedHere} times from {distance:0.0} yalms away, status {placement}; "
+                                                         + (how == RefusalMove.Walk ? $"turning to it and walking to {to:0.0} yalms" : "turning to it"));
+            // Not while the navigator steers: a turn would fight its heading.
+            if (!(closingIn && Navigator.Busy)) QuestSteps.Face(mob.Position);
+            if (how == RefusalMove.Walk && DateTime.UtcNow >= nextMove)
             {
-                Navigator.MoveCloseTo(mob.Position, false, Math.Max(1f, 2f + mob.HitboxRadius - 0.5f), mayMount: false);
+                Navigator.MoveCloseTo(mob.Position, false, to, mayMount: false);
                 nextMove = DateTime.UtcNow.AddSeconds(1);
                 closingIn = true;
             }
@@ -578,7 +600,7 @@ internal sealed unsafe class Hunter
             Wait(0.2);
             return;
         }
-        if (next != 0 && BasicCombo.Use(next, mob.GameObjectId)) { struck = true; Wait(0.3); }
+        if (next != 0 && BasicCombo.Use(next, mob.GameObjectId)) { struck = true; refusedHere = 0; Wait(0.3); }
         else Wait(0.1);
     }
 

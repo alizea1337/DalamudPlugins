@@ -25,6 +25,9 @@ public class ComboChainTests
     [InlineData(565u, 2.5f, false, 6, RefusalMove.Face)]   // already at melee distance: nothing to walk
     [InlineData(599u, 10f, false, 3, RefusalMove.Walk)]    // blocked view (action status): closer
     [InlineData(597u, 4.3f, false, 3, RefusalMove.Face)]   // range refusal inside reach: turn first
+    [InlineData(565u, 2.5f, false, 12, RefusalMove.GiveUp)] // still refused right beside it: nothing nearer to try
+    [InlineData(562u, 2.0f, true, 12, RefusalMove.GiveUp)]
+    [InlineData(565u, 4.3f, false, 12, RefusalMove.Walk)]  // not beside it yet: closer first
     public void A_refusal_turns_first_and_walks_only_when_the_place_is_the_reason(uint status, float distance, bool melee, int refused, RefusalMove move)
         => Assert.Equal(move, ComboChain.OnRefusal(status, distance, reach: 20.9f, close: 2.9f, melee, refused).Move);
 
@@ -37,6 +40,29 @@ public class ComboChainTests
         // A melee job inside its reach but short of melee distance closes in at the third refusal, as before.
         Assert.Equal(RefusalMove.Walk, ComboChain.OnRefusal(565, 3.45f, 3.5f, 2.9f, melee: true, 3).Move);
     }
+
+    [Fact]
+    public void Nothing_hurting_it_brings_a_ranged_job_to_near_range_first_and_melee_after()
+    {
+        // Machinist, hitbox 0.9: melee distance 2.9, near range 8.9.
+        Assert.Equal(8.9f, ComboChain.UnhurtCloseIn(melee: false, distance: 19f, close: 2.9f, last: null)!.Value, 3);
+        Assert.Equal(2.9f, ComboChain.UnhurtCloseIn(melee: false, distance: 8.9f, close: 2.9f, last: 8.9f)!.Value, 3);
+        Assert.Null(ComboChain.UnhurtCloseIn(melee: false, distance: 2.9f, close: 2.9f, last: 2.9f));
+        // Already nearer than near range: straight to melee distance.
+        Assert.Equal(2.9f, ComboChain.UnhurtCloseIn(melee: false, distance: 6f, close: 2.9f, last: null)!.Value, 3);
+        // A melee job: to melee distance, once.
+        Assert.Equal(2.9f, ComboChain.UnhurtCloseIn(melee: true, distance: 3.5f, close: 2.9f, last: null)!.Value, 3);
+        Assert.Null(ComboChain.UnhurtCloseIn(melee: true, distance: 3.2f, close: 2.9f, last: null));
+    }
+
+    [Theory]
+    [InlineData(false, false, 90f, false, true)]    // a ranged job, a short way: on the ground, so the trip stops at range
+    [InlineData(true, false, 90f, false, false)]    // a melee job flies as before
+    [InlineData(false, true, 90f, false, false)]    // already in the air: the flight goes on
+    [InlineData(false, false, 200f, false, false)]  // a long way: flown
+    [InlineData(false, false, 90f, true, false)]    // the ground didn't get there: flown after all
+    public void A_ranged_job_rides_to_a_nearby_fight_on_the_ground(bool melee, bool flying, float flat, bool groundFailed, bool ground)
+        => Assert.Equal(ground, ComboChain.RideToRange(melee, flying, flat, groundFailed));
 
     [Fact]
     public void With_no_combo_the_opener_comes_first() => Assert.Equal(7411u, ComboChain.Next(Machinist(), 0));

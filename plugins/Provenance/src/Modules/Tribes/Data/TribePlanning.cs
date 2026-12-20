@@ -58,7 +58,7 @@ internal sealed class TribePlanning
     /// skipped, records the current class and checks live objectives. Other callers get a preview.
     /// </summary>
     public TribePlan Build(IReadOnlyDictionary<uint, string>? excluded = null, IReadOnlyDictionary<uint, string>? excludedGivers = null,
-        IReadOnlyDictionary<uint, string>? excludedCarryovers = null)
+        IReadOnlyDictionary<uint, string>? excludedCarryovers = null, IReadOnlySet<uint>? goOnWithout = null)
     {
         // A plan made while no run goes (the pages', and the one a run starts from) ends the last run's history.
         if (!Running) history.RunOver();
@@ -89,6 +89,7 @@ internal sealed class TribePlanning
                 Excluded = excluded ?? new Dictionary<uint, string>(),
                 ExcludedCarryovers = excludedCarryovers ?? new Dictionary<uint, string>(),
                 ExcludedGivers = excludedGivers ?? new Dictionary<uint, string>(),
+                GoOnWithout = goOnWithout ?? new HashSet<uint>(),
             });
         }
         catch (Exception e)
