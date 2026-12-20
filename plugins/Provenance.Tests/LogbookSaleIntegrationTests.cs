@@ -294,11 +294,29 @@ public class LogbookSaleIntegrationTests
         Assert.True(sale.Pending);
     }
 
+    [Fact]
+    public void ARefusedDeclineAfterAnAcceptedQuantityIsNotTakenAsTheStackBeingKept()
+    {
+        var now = DateTime.UnixEpoch;
+        var shop = new Counter { Eligible = true, Prompt = new(4, null, false) };
+        var sale = new LogSaleTransaction(new(5, 2, 100), now.AddSeconds(12));
+        sale.Tick(now, shop);
+        shop.Prompt = new(7, "Sell this stack?", false);
+        shop.Eligible = false;
+        shop.Refuse = true;
+        sale.Tick(now.AddSeconds(1), shop);
+        shop.Prompt = null;
+        Assert.Equal(LogSaleProgress.TimedOut, sale.Tick(now.AddSeconds(12), shop));
+
+        Assert.False(sale.ReviewReceipt(shop));
+        Assert.True(sale.Pending);
+    }
+
     private sealed class Counter : ILogSaleCounter
     {
         public LogSalePrompt? Prompt { get; set; } = new(7, "Sell this stack?", false);
         public List<bool> Answers { get; } = [];
-        public bool? Eligible { get; init; }
+        public bool? Eligible { get; set; }
         public bool? MaySell() => Eligible;
         public bool Refuse { get; set; }
         public bool Reply(LogSalePrompt prompt, bool accept) { if (Refuse) return false; Answers.Add(accept); return true; }

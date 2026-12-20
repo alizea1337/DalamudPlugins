@@ -1150,7 +1150,7 @@ internal sealed unsafe partial class Travel
                     if (player != null)
                     {
                         var walk = Vector2.Distance(new Vector2(player.Position.X, player.Position.Z), approx);
-                        if (walk > 80) Note($"{what}: walking {walk:0} yalms ({(NoShards ? "direct trip" : hopped ? "after the aethernet" : "no aethernet hop is quicker here")})");
+                        if (walk > 80) Note($"{what}: walking {walk:0} yalms ({(!border.MayHop ? "direct trip" : hopped ? "after the aethernet" : "no aethernet hop is quicker here")})");
                     }
                     Enter(State.Walking);
                     return;

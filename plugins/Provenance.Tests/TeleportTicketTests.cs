@@ -19,6 +19,7 @@ public class TeleportTicketTests
         Assert.True(request.OwnsTravelWindow(50, 41, 41));
         Assert.Equal(TicketStep.Ask, request.Observe(100, false, false, false, 41, 41, Prompt, Known));
         Assert.True(request.OwnsTravelWindow(20_000, 41, 41));
+        Assert.False(request.OwnsTravelWindow(20_000, 43, 41)); // the claimed window is no longer the current invoker
         Assert.False(request.OwnsTravelWindow(20_000, 42, 42));
         Assert.Equal(TicketStep.Travelling, request.Observe(20_100, false, false, false, 0, 0, null, Known));
         Assert.False(request.OwnsTravelWindow(20_200, 42, 42));

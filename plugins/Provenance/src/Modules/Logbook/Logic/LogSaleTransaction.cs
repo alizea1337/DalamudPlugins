@@ -41,12 +41,14 @@ internal sealed class LogSaleTransaction(LogSaleReceipt receipt, DateTime deadli
         if (declining) return LogSaleProgress.Wait;
         if (Unanswered(counter) is not { } prompt) return LogSaleProgress.Wait;
         if ((ProtectedStack ? false : counter.MaySell()) is not { } eligible) return LogSaleProgress.Wait;
+        var wasDismissed = dismissed;
         dismissed = !eligible;
         if (prompt.TrySend(answered, () => counter.Reply(prompt, eligible)))
         {
             if (!eligible) { declining = true; Deadline = now.AddSeconds(12); }
         }
-        else if (answered.Count == 0) dismissed = true;
+        // Nothing went out: only a transaction with no answer yet counts as dismissed.
+        else dismissed = answered.Count == 0 || wasDismissed;
         return LogSaleProgress.Wait;
     }
 

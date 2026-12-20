@@ -239,7 +239,9 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
             Move(Step.Choose, L("Keeping the stack and checking the remaining Logbook items"), 12);
             return false;
         }
-        return maySell == true && LogbookShop.OpenContext(selected, out contextOwner);
+        if (maySell != true || !LogbookShop.OpenContext(selected, out var owner)) return false;
+        contextOwner = owner;
+        return true;
     }
 
     private void TickReceipt(DateTime now)
