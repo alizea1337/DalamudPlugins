@@ -51,8 +51,7 @@ internal sealed unsafe class Appraiser
     /// <summary>0: pick the tab, 1: pick the row, 2: submit.</summary>
     private int phase;
     private Func<uint, bool>? covered;
-    /// <summary>Copies per item this visit leaves in the bags on top of the reserved ones (the player's own, which the caller didn't make).</summary>
-    private IReadOnlyDictionary<uint, int>? keep;
+    private ScripStock stock = new();
     private DateTime limitDismissalBy;
 
     public Appraiser(CoreContext core, Action<string, bool> log, Func<uint, bool> protectedItem)
@@ -73,12 +72,11 @@ internal sealed unsafe class Appraiser
     public string? Problem { get; private set; }
 
     /// <summary>Turns in collectables of these items until the bags or the round have enough.</summary>
-    /// <param name="keepCopies">Copies per item to leave in the bags as well as the reserved ones; none when not given.</param>
-    public void Begin(IEnumerable<uint> collectables, Func<uint, bool>? enoughOfCurrency = null, IReadOnlyDictionary<uint, int>? keepCopies = null)
+    public void Begin(IEnumerable<uint> collectables, Func<uint, bool>? enoughOfCurrency, ScripStock snapshot)
     {
         failureWindow.Reset();
         covered = enoughOfCurrency;
-        keep = keepCopies;
+        stock = snapshot;
         limitDismissalBy = default;
         items.Clear();
         Failure = null;
@@ -99,7 +97,7 @@ internal sealed unsafe class Appraiser
             var good = have.Count(c => c >= min);
             if (Eligible(item) > 0) items.Add(item);
             // Only the player's own copies are good enough to trade: they stay, and nothing needs saying.
-            else if (good > 0 && Reservations.For(core.Config).HeldCollectables(item) == 0 && (keep?.GetValueOrDefault(item) ?? 0) > 0) continue;
+            else if (good > 0 && Reservations.For(core.Config).HeldCollectables(item) == 0) continue;
             else if (good > 0)
                 held.Add(L($"{catalog.ItemName(item)} is held for {core.Reservations.HolderOf(item, collectable: true)}"));
             else low.Add(L($"{catalog.ItemName(item)} reached collectability {have.Max()}, the appraiser wants {min}"));
@@ -356,12 +354,11 @@ internal sealed unsafe class Appraiser
 
     private bool SelectedCopyReady(AtkUnitBase* window, CollectableOption option, IReadOnlyList<int> have, int[] ratings)
     {
-        var saved = keep?.GetValueOrDefault(option.ItemId) ?? 0;
-        if (saved == 0) return true;
+        var available = stock.Available(option.ItemId, core.Config.Stock.Inventory, have);
+        if (available.Count == have.Count) return true;
         Span<bool> disabled = stackalloc bool[ratings.Length];
         var list = CopyList(window, disabled);
         if (list == null) return false;
-        var available = ScripStock.Surplus(have, saved);
         var selected = list->SelectedItemIndex;
         var rendered = ratings.All(r => r >= option.LowCollectability && available.Contains(r)) ? null : RowRatings(list);
         var copy = AppraisalSelection.SelectCopy(ratings, rendered, disabled, selected, available, option.LowCollectability);
@@ -387,14 +384,13 @@ internal sealed unsafe class Appraiser
 
     /// <summary>
     /// Collectables of an item in the bags at or above the appraiser's minimum, as many as may go while the ones reserved
-    /// for an activity (a relic's components) stay. The highest-rated copies are set aside first.
+    /// for an activity (a relic's components) stay, after removing the player's starting copies by rating.
     /// </summary>
     private int Eligible(uint item)
     {
         var min = core.Plans.Catalog?.Collectable(item)?.LowCollectability ?? 0;
-        var have = GameState.Collectables(item);
-        return ItemReservations.Spendable(have.Count(c => c >= min), have.Count, Reservations.For(core.Config).HeldCollectables(item),
-            keep?.GetValueOrDefault(item) ?? 0);
+        var spare = stock.Available(item, core.Config.Stock.Inventory, GameState.Collectables);
+        return ItemReservations.Spendable(spare.Count(c => c >= min), spare.Count, Reservations.For(core.Config).HeldCollectables(item));
     }
 
     internal static AtkComponentTreeList* ItemTree(AtkUnitBase* window)

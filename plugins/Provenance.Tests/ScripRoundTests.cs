@@ -104,20 +104,63 @@ public class ScripRoundTests
         var bags = Bags((Fish.ItemId, 2));
         IReadOnlyList<uint> Dropped() => ScripHold.TurnInFirst(old, [], id => stock.Available(id, false, bags).Count);
         Assert.Empty(Dropped()); // A vendor visit before the first cast.
-        stock.Begin(old[0].Kinds, false, id => bags(id).Count);
-        Assert.Equal(2, stock.Keep[Fish.ItemId]);
+        stock.Begin(old[0].Kinds, false, bags);
+        Assert.Equal(2, stock.Starting(Fish.ItemId).Count);
         Assert.Empty(Dropped());
         bags = Bags((Fish.ItemId, 3));
         Assert.Single(stock.Available(Fish.ItemId, false, bags));
         Assert.Equal([Fish.ItemId], Dropped()); // Replan during the next errand.
-        stock.Begin(old[0].Kinds, false, id => bags(id).Count);
-        Assert.Equal(2, stock.Keep[Fish.ItemId]);
+        stock.Begin(old[0].Kinds, false, bags);
+        Assert.Equal(2, stock.Starting(Fish.ItemId).Count);
         Assert.Equal([Fish.ItemId], Dropped());
         Assert.Single(stock.Available(Fish.ItemId, true, bags)); // Switching inventory on cannot give away the first two.
         stock.Clear();
-        Assert.Empty(stock.Keep);
+        Assert.False(stock.Started(Fish.ItemId));
+        Assert.False(stock.Started(Ore.ItemId));
         Assert.Empty(Dropped());
         Assert.Equal(3, stock.Available(Fish.ItemId, true, bags).Count);
+    }
+
+    [Fact]
+    public void Switching_inventory_off_after_a_pause_keeps_originals_and_counts_only_the_new_catch()
+    {
+        var stock = new ScripStock();
+        var round = Round(24, (Fish, 1));
+        var bags = Bags((Fish.ItemId, 2));
+        stock.Begin(round.Kinds, true, bags);
+        Assert.Equal(2, stock.Available(Fish.ItemId, true, bags).Count);
+        bags = Bags((Fish.ItemId, 3));
+        // A replan can drop the kind before the next gathering dispatch.
+        Assert.Single(stock.Available(Fish.ItemId, false, bags));
+        stock.Begin(round.Kinds, false, bags);
+        Assert.Single(stock.Available(Fish.ItemId, false, bags));
+        Assert.Single(stock.Available(Fish.ItemId, true, bags));
+    }
+
+    [Fact]
+    public void A_low_starting_copy_cannot_replace_the_paying_catch_in_the_round()
+    {
+        var stock = new ScripStock();
+        var round = Round(24, (Fish, 1));
+        int[] original = [420];
+        stock.Begin(round.Kinds, false, _ => original);
+        Assert.Equal([800], stock.Available(Fish.ItemId, false, _ => [800, 420]));
+        Assert.Equal(24, ScripPool.Earned(round, id => stock.Available(id, false, _ => [420, 800])));
+    }
+
+    [Fact]
+    public void The_visit_retains_its_own_snapshot_with_duplicates_after_a_rebuild_and_bag_sort()
+    {
+        var stock = new ScripStock();
+        int[] bags = [810, 410, 410];
+        stock.Begin(Round(24, (Fish, 1)).Kinds, false, _ => bags);
+        var visit = stock.Snapshot();
+        bags[0] = 900;
+        stock.Clear();
+        Assert.Equal([410, 900], visit.Available(Fish.ItemId, false, _ => [410, 410, 810, 410, 900]));
+        Assert.Empty(visit.Available(Fish.ItemId, false, _ => [410, 810]));
+        // A missing original still reserves one slot, on top of any remaining matches.
+        Assert.Equal([600], visit.Available(Fish.ItemId, false, _ => [810, 410, 900, 600]));
     }
 
     [Fact]
@@ -125,7 +168,7 @@ public class ScripRoundTests
     {
         var stock = new ScripStock();
         var round = Round(32, (Fish, 2));
-        stock.Begin(round.Kinds, false, _ => 1);
+        stock.Begin(round.Kinds, false, _ => [800]);
         Assert.Equal([450], stock.Available(Fish.ItemId, false, _ => [450, 800]));
         Assert.Equal([450], stock.Available(Fish.ItemId, false, _ => [800, 450]));
         Assert.Equal(0, ScripPool.Earned(round, id => stock.Available(id, false, _ => [450, 800])));
@@ -136,11 +179,11 @@ public class ScripRoundTests
     {
         var stock = new ScripStock();
         var round = Round(32, (Fish, 2), (Ore, 2));
-        stock.Begin(round.Kinds, false, id => id == Fish.ItemId ? 1 : 0);
+        stock.Begin(round.Kinds, false, Bags((Fish.ItemId, 1)));
         var bags = Bags((Fish.ItemId, 1), (Ore.ItemId, 2));
         Assert.Equal(32, ScripPool.Earned(round, id => stock.Available(id, false, bags)));
         int Spendable(uint id) => Core.Logic.Inventory.ItemReservations.Spendable(
-            bags(id).Count, bags(id).Count, 0, stock.Keep.GetValueOrDefault(id));
+            bags(id).Count, bags(id).Count, 0, stock.Starting(id).Count);
         Assert.Equal(0, Spendable(Fish.ItemId));
         Assert.Equal(2, Spendable(Ore.ItemId));
     }

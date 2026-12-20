@@ -38,7 +38,7 @@ public class AppraisalSelectionTests
     {
         var option = new CollectableOption(2, 18, 90, 33913, 16, 20, 24, 500, 650, 800, 0, false);
         var stock = new ScripStock();
-        stock.Begin([new ScripTask(option, 1, 16)], false, _ => 1);
+        stock.Begin([new ScripTask(option, 1, 16)], false, _ => [800]);
         var available = stock.Available(2, false, _ => [800, 500, 450]);
         Assert.Equal([500, 450], available);
 

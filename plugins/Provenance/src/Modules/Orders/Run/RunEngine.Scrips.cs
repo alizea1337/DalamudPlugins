@@ -272,7 +272,7 @@ internal sealed partial class RunEngine
             if (plans.Catalog!.RecipesFor(task.Option.ItemId).FirstOrDefault() is { } recipe)
                 foreach (var i in recipe.Ingredients)
                     scripMaterialsAtStart[i.ItemId] = GameState.BagCount(i.ItemId);
-        plans.ScripStock.Begin(plans.ScripTasks, core.Config.Stock.Inventory, id => GameState.Collectables(id).Count);
+        plans.ScripStock.Begin(plans.ScripTasks, core.Config.Stock.Inventory, GameState.Collectables);
     }
 
     /// <summary>
@@ -356,7 +356,7 @@ internal sealed partial class RunEngine
     private bool TurnInDropped(IReadOnlyList<ScripPool> earning)
     {
         var left = ScripHold.TurnInFirst(earning, plans.ScripPools,
-            id => plans.ScripStock.Available(id, false, GameState.Collectables).Count, plans.ProtectedFromAppraisal);
+            id => plans.ScripStock.Started(id) ? plans.CollectablesHeld(id).Count : 0, plans.ProtectedFromAppraisal);
         if (left.Count == 0) return false;
         leftoverTurnIn = true;
         StartTurnIn(left);
@@ -379,7 +379,7 @@ internal sealed partial class RunEngine
         var budget = items == null ? AppraisalBudget.For(plans.ScripPools, Appraiser.ScripBalance, PlanService.ScripCap) : null;
         TurnIn.Begin(items ?? plans.ScripTasks.Select(t => t.Option.ItemId).ToList(),
             budget == null ? null : currency => budget.Covered(currency, Appraiser.ScripBalance(currency),
-                turnInFirst && Stock.FreeSlots() <= MinFreeSlots), plans.ScripStock.Keep);
+                turnInFirst && Stock.FreeSlots() <= MinFreeSlots), plans.ScripStock.Snapshot());
         Add(why ?? L("Collectables done; turning them in for scrips."), false);
     }
 
