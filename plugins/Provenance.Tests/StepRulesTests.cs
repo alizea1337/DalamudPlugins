@@ -281,6 +281,26 @@ public class StepRulesTests
         Assert.Equal(Junkmonger + 7, far.Level);
     }
 
+    [Fact]
+    public void AStepThatNamesTheQuestEnderFirstStillTalksToThem()
+    {
+        // Quest 4601 "The Café at the End of the Universe" (Omicron unlock), seq 5: "Speak with N-7000", its spots N-7000
+        // (the quest's ender) first and N-2174. With N-2174 done, N-7000 beside the player is the one to talk to.
+        const uint Giver = 1042192, N7000 = 1043514, N2174 = 1043864;
+        var q = new QuestScript
+        {
+            Quest = 65536 + 4601, Name = "The Café at the End of the Universe", Giver = Giver, TargetEnd = N7000,
+            Todos = new[]
+            {
+                Line(4, 5, "Speak with N-7000.", Npc(N7000, 300), Npc(N2174, 30)),
+                Line(6, 255, "Speak with N-7000.", Npc(N7000, 300)),
+            },
+        };
+        var plan = Decide(q, Snap(5, new[] { Obj(1, N7000, 300) }));
+        Assert.Equal(StepKind.Talk, plan.Kind);
+        Assert.Equal(N7000, plan.Target!.BaseId);
+    }
+
     private static QuestScript IxalCraft() => new()
     {
         Quest = 65536 + 1508, Giver = 1009212, TargetEnd = 1009212, Product = 8099, Materials = 8049, CraftStatus = 549,

@@ -1478,8 +1478,8 @@ public static class StepRules
 
     /// <summary>
     /// The target to act on: one the open lines' spots name first, then marked ones, then the nearest. The giver (and
-    /// whoever the quest is reported to) only when a line names them alone or the quest is at its report: talking to the
-    /// giver otherwise opens their list of dailies. A line that names the giver beside someone else ("obtain component
+    /// whoever the quest is reported to) only when a line names them first or the quest is at its report: talking to the
+    /// giver otherwise opens their list of dailies. A line that names the giver after someone else ("obtain component
     /// materials from the Qiqirn junkmonger", spots the junkmonger and the giver) shows the way back, not the step.
     /// </summary>
     public static StepObject? Pick(QuestScript q, StepSnapshot s, StepMemory m, Func<StepObject, bool>? only = null)
@@ -1488,7 +1488,9 @@ public static class StepRules
         var named = SpotObjects(open);
         if (s.Sequence != 255)
             foreach (var giver in new[] { q.Giver, q.TargetEnd })
-                if (giver != 0 && !open.Any(t => t.Spots.Any(p => p.Object == giver) && t.Spots.All(p => p.Object == giver || p.Object == 0)))
+                // Only a line that goes back to them after someone else (1487: the junkmonger, then the giver) is no reason to talk
+                // to them now; a line naming them first (4601: "Speak with N-7000", the ender, then N-2174) is.
+                if (giver != 0 && !open.Any(t => t.Spots.FirstOrDefault(p => p.Object != 0)?.Object == giver))
                     named.Remove(giver);
         var live = Live(q, s, m)
             .Where(o => only?.Invoke(o) ?? true)
