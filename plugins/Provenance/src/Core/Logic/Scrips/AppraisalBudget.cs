@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace Provenance.Core.Logic.Scrips;
 
-/// <summary>A turn-in's wallet goal per currency, calculated once before submitting anything.</summary>
+/// <summary>Each currency's turn-in goal starts from its first reliable balance, even if the wallet was loading on arrival.</summary>
 internal sealed class AppraisalBudget
 {
     private readonly Dictionary<uint, Goal> goals;

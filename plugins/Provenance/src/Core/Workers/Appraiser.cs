@@ -30,8 +30,7 @@ internal sealed unsafe class Appraiser
     private const string Window = "CollectablesShop";
 
     private readonly CoreContext core;
-    private readonly Action<string, bool> log;
-    private readonly Func<uint, bool> protectedItem;
+    private readonly AppraisalVisit visit;
     /// <summary>Appraisers stand in shops and under roofs: the buildings rules are on.</summary>
     private readonly Travel travel = new() { RoofAware = true };
     private readonly List<uint> items = new();
@@ -57,8 +56,7 @@ internal sealed unsafe class Appraiser
     public Appraiser(CoreContext core, Action<string, bool> log, Func<uint, bool> protectedItem)
     {
         this.core = core;
-        this.log = log;
-        this.protectedItem = protectedItem;
+        visit = new AppraisalVisit(protectedItem, message => log(message, true));
     }
 
     public string Status { get; private set; } = "";
@@ -68,8 +66,8 @@ internal sealed unsafe class Appraiser
     public bool Capped { get; private set; }
     /// <summary>Collectables handed over this time.</summary>
     public int TurnedIn => turnedIn;
-    /// <summary>Why nothing could be turned in (collectability too low), when that was the case.</summary>
-    public string? Problem { get; private set; }
+    /// <summary>Reasons some or all of the queue stayed in the bags.</summary>
+    public string? Problem => visit.Problem;
 
     /// <summary>Turns in collectables of these items until the bags or the round have enough.</summary>
     public void Begin(IEnumerable<uint> collectables, Func<uint, bool>? enoughOfCurrency, ScripStock snapshot)
@@ -81,7 +79,7 @@ internal sealed unsafe class Appraiser
         items.Clear();
         Failure = null;
         NeedsReview = false;
-        Problem = null;
+        visit.Reset();
         Capped = false;
         turnedIn = 0;
         receipt = null;
@@ -90,7 +88,7 @@ internal sealed unsafe class Appraiser
         var held = new List<string>();
         foreach (var item in collectables.Distinct())
         {
-            if (KeepForOrder(item)) continue;
+            if (visit.KeepForOrder(item)) continue;
             var have = GameState.Collectables(item);
             if (have.Count == 0) continue;
             var min = catalog.Collectable(item)?.LowCollectability ?? 0;
@@ -105,11 +103,7 @@ internal sealed unsafe class Appraiser
         var problems = new List<string>();
         if (low.Count > 0) problems.Add(L($"Collectability too low to turn in: {string.Join("; ", low)}."));
         if (held.Count > 0) problems.Add(L($"Not turned in, as these are reserved: {string.Join("; ", held)}."));
-        if (problems.Count > 0)
-        {
-            Problem = string.Join(" ", problems);
-            log(Problem, true);
-        }
+        if (problems.Count > 0) visit.Report(string.Join(" ", problems));
         if (items.Count == 0) { step = Step.Done; return; }
         var reachable = catalog.Appraisers.Where(a => Teleporter.CanReach(a.TerritoryId)).ToList();
         if (reachable.Count == 0) { Fail(L("No collectable appraiser you can teleport to is known.")); return; }
@@ -146,6 +140,15 @@ internal sealed unsafe class Appraiser
             return;
         }
         if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
+        // An edit on the way can make even the teleport unnecessary. Once contacted, let the
+        // shop open and close normally, including any receipt or cap question still in flight.
+        if ((step == Step.Travel || step == Step.Talk && talkTries == 0) && !visit.StillNeeded(items, receipt != null))
+        {
+            travel.Cancel();
+            Status = L("Nothing to turn in");
+            step = Step.Done;
+            return;
+        }
         if (step != Step.Travel)
         {
             if (DateTime.UtcNow >= deadline)
@@ -247,8 +250,7 @@ internal sealed unsafe class Appraiser
                     phase = 0;
                     selectingItem = 0;
                     tries = 0;
-                    Problem = L("The appraiser reached a scrip cap or weekly limit for one currency.");
-                    log(Problem, true);
+                    visit.Report(L("The appraiser reached a scrip cap or weekly limit for one currency."));
                     limitDismissalBy = DateTime.UtcNow.AddSeconds(8);
                     Wait(0.5);
                     return;
@@ -285,7 +287,7 @@ internal sealed unsafe class Appraiser
 
         // An order edit can protect a row while the appraiser is open. Check after reading any pending receipt:
         // newly protected stock alone is never evidence that a previous submission went through.
-        items.RemoveAll(i => KeepForOrder(i) || Eligible(i) == 0 ||
+        items.RemoveAll(i => visit.KeepForOrder(i) || Eligible(i) == 0 ||
             catalog.Collectable(i) is { } candidate && covered?.Invoke(candidate.Currency) == true);
         if (items.Count == 0) { Close(); return; }
         var item = items[0];
@@ -313,6 +315,7 @@ internal sealed unsafe class Appraiser
                     Wait(0.8);
                     return;
                 }
+                if (Scene.Busy) return;
                 tree->SelectItem(target.TreeIndex, dispatchEvent: false);
                 if (Scene.Busy) return;
                 Callback.Fire(window, false, 12, target.CallbackIndex);
@@ -374,13 +377,6 @@ internal sealed unsafe class Appraiser
     }
 
     internal static int? ScripBalance(uint currency) => Stock.CurrencyReady() ? GameState.CurrencyCount(currency) : null;
-
-    private bool KeepForOrder(uint item)
-    {
-        if (!protectedItem(item)) return false;
-        Problem ??= L("Your saved order now needs these collectables. They are staying in your bags.");
-        return true;
-    }
 
     /// <summary>
     /// Collectables of an item in the bags at or above the appraiser's minimum, as many as may go while the ones reserved
