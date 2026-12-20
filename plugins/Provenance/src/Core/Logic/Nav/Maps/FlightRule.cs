@@ -12,4 +12,11 @@ public static class FlightRule
     /// fly (the Cosmic Exploration planets: their set is 0 in the game's data).
     /// </summary>
     public static bool HasFlightMap(uint intendedUse, uint aetherCurrentSet) => aetherCurrentSet != 0 || intendedUse == DiademUse;
+
+    /// <summary>
+    /// Whether a character on foot will be able to fly here once mounted: all the zone's aether currents attuned, or the
+    /// Diadem, where everyone flies. (Story zones with no currents are left to the game's answer once mounted.)
+    /// </summary>
+    public static bool FliesOnFoot(uint intendedUse, uint aetherCurrentSet, bool currentsAttuned)
+        => intendedUse == DiademUse || aetherCurrentSet != 0 && currentsAttuned;
 }

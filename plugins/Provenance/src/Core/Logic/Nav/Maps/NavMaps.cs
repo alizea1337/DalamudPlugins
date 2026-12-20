@@ -583,6 +583,18 @@ public sealed class NavMaps : INavMaps, IDisposable
     }
 
     /// <summary>
+    /// The character's ground over a goal whose nearest floor is a sheet under it (<see cref="GroundMap.GroundOverSheet"/>); not ready
+    /// where the ground round the goal or the character isn't built yet.
+    /// </summary>
+    public NavAnswer<Vector3?> GroundOverSheet(Vector3 goal, Vector3 floor, Vector3 from, float rise)
+    {
+        if (Unanswerable(out var s) is { } why) return new(why, null);
+        var here = Built(s!, Area.Round(goal, 1));
+        if (!Built(s!, Area.Round(from, 1)) || !here) return new(NavStatus.NotReady, null);
+        return new(NavStatus.Ready, s!.Ground.GroundOverSheet(goal, floor, from, rise, complete: s.Phase == MapPhase.Ready));
+    }
+
+    /// <summary>
     /// Ground to stand on near a goal that stands on none (<see cref="GroundMap.StandIns"/>); empty where the ground round the goal or the
     /// character isn't built yet.
     /// </summary>

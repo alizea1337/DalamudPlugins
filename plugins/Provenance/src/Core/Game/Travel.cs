@@ -39,27 +39,48 @@ internal sealed unsafe partial class Travel
     /// <summary>On the way to the Firmament (a retry goes back to Foundation's aetheryte menu).</summary>
     private bool viaFoundation;
 
-    /// <summary>
-    /// The goal's zone has no unlocked aetheryte or shard: the zone lines walked across into it (<see cref="Borders"/>), planned once a
-    /// trip; null otherwise.
-    /// </summary>
-    private BorderRoute? borderRoute;
-    /// <summary>The line of <see cref="borderRoute"/> walked to now.</summary>
-    private int borderAt;
-    /// <summary>The walk to the line under way has stood in the line's zone (a zone change after that is the crossing, or a wrong one).</summary>
-    private bool borderReached;
-    /// <summary>The walk into the line's box was asked for once more after the walk to it arrived without a zone change.</summary>
-    private bool crossingPushed;
-    /// <summary>The move across the line was announced to the Security check (once on the approach, once more on the wait at the line).</summary>
-    private bool crossingExpected;
-    /// <summary>Where the character stood as it came within reach of the line: the walk on into the box goes on in that direction.</summary>
-    private Vector3? approachFrom;
-    /// <summary>Where the character stood when the wait at the line began (moving off from there is the player's doing).</summary>
-    private Vector3? crossingFrom;
-    /// <summary>A walk to a zone line for another trip: it never plans its own border walk (the route is planned once, by that trip).</summary>
-    private bool noBorders;
-    /// <summary>The trip may take the aethernet (<see cref="GoTo"/>'s <c>useAethernet</c>): the walk to a zone line takes it as the trip would.</summary>
-    private bool mayHop;
+    /// <summary>The walk into the goal's zone across zone lines, when no unlocked aetheryte or shard leads there.</summary>
+    private readonly BorderWalk border = new();
+
+    /// <summary>A trip's walk across zone lines into the goal's zone (<see cref="Borders"/>): its route and how far along it is.</summary>
+    private sealed class BorderWalk
+    {
+        /// <summary>The zone lines walked across into the goal's zone, planned once a trip; null when the trip walks across none.</summary>
+        public BorderRoute? Route;
+        /// <summary>The line of <see cref="Route"/> walked to now.</summary>
+        public int At;
+        /// <summary>The walk to the line under way has stood in the line's zone (a zone change after that is the crossing, or a wrong one).</summary>
+        public bool Reached;
+        /// <summary>The walk into the line's box was asked for once more after the walk to it arrived without a zone change.</summary>
+        public bool CrossingPushed;
+        /// <summary>The move across the line was announced to the Security check (once on the approach, once more on the wait at the line).</summary>
+        public bool CrossingExpected;
+        /// <summary>Where the character stood as it came within reach of the line: the walk on into the box goes on in that direction.</summary>
+        public Vector3? ApproachFrom;
+        /// <summary>Where the character stood when the wait at the line began (moving off from there is the player's doing).</summary>
+        public Vector3? CrossingFrom;
+        /// <summary>A walk to a zone line for another trip: it never plans its own border walk (the route is planned once, by that trip).</summary>
+        public bool NoBorders;
+        /// <summary>The trip may take the aethernet (<see cref="GoTo"/>'s <c>useAethernet</c>): the walk to a zone line takes it as the trip would.</summary>
+        public bool MayHop;
+
+        /// <summary>A new trip: no route yet. <see cref="NoBorders"/> (what kind of trip this is) and <see cref="CrossingFrom"/> stay.</summary>
+        public void Reset(bool mayHop)
+        {
+            Route = null;
+            At = 0;
+            MayHop = mayHop;
+            NewLine(reached: false);
+        }
+
+        /// <summary>The walk to a line begins: nothing of the last line's crossing carries over.</summary>
+        public void NewLine(bool reached)
+        {
+            Reached = reached;
+            CrossingPushed = CrossingExpected = false;
+            ApproachFrom = null;
+        }
+    }
     /// <summary>How close to the middle of a zone line's box the walk to it goes (inside the box: its narrowest is about 3 yalms deep).</summary>
     private const float BorderRange = 1f;
     /// <summary>Arrived in a zone line's box without a zone change: this long for the change, the walk asked once more into it, then the trip fails.</summary>
@@ -443,11 +464,7 @@ internal sealed unsafe partial class Travel
         walkLeg = new();
         standstill.Reset();
         viaFoundation = false;
-        borderRoute = null;
-        borderAt = 0;
-        borderReached = crossingPushed = crossingExpected = false;
-        approachFrom = null;
-        mayHop = useAethernet;
+        border.Reset(mayHop: useAethernet);
         firmamentHop = false;
         landingSince = default;
         dismountTried = false;
@@ -481,7 +498,7 @@ internal sealed unsafe partial class Travel
         if (OnFoot) { Fail(L($"{what} is in another zone, and what you carry doesn't go along on a teleport.")); return; }
         if (useAethernet && territory == Firmament) { StartFirmament(); return; }
         // The one reach rule (Teleporter.WayInto): a teleport, else the aethernet, else walked in across zone lines from where the trip can get to.
-        var (way, border) = Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight ?? 0, approx.Y), useAethernet, fromHere: true, borders: !noBorders);
+        var (way, borderRoute) = Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight ?? 0, approx.Y), useAethernet, fromHere: true, borders: !border.NoBorders);
         switch (way)
         {
             case ReachWay.Here:
@@ -496,7 +513,7 @@ internal sealed unsafe partial class Travel
                 StartHop(r.Main.TerritoryId, r.Main.AetheryteId, r.Shard);
                 return;
             case ReachWay.Border:
-                StartBorders(border!);
+                StartBorders(borderRoute!);
                 return;
         }
         FailToReach(useAethernet ? L($"No unlocked aetheryte or aethernet shard leads to {Place(territory)}.") : L($"No unlocked aetheryte leads directly to {Place(territory)}."));
@@ -509,8 +526,8 @@ internal sealed unsafe partial class Travel
         var here = (uint)Services.ClientState.TerritoryType;
         var from = route.Lines.ToList().FindLastIndex(l => l.Territory == here);
         if (from > 0) route = new BorderRoute(route.Lines.Skip(from).ToList());
-        borderRoute = route;
-        borderAt = 0;
+        border.Route = route;
+        border.At = 0;
         aethernetOnly = true; // no aetheryte in the goal's zone: a teleport can't restart the trip there
         Note($"{what}: no unlocked aetheryte or shard leads to zone {territory}; walking in across {route.Lines.Count} zone line(s): {Borders.Describe(route)}");
         StartBorderLeg();
@@ -519,17 +536,15 @@ internal sealed unsafe partial class Travel
     /// <summary>The walk (with the teleport or hop it needs) to the current line's box, as a trip of its own that never plans borders itself.</summary>
     private void StartBorderLeg()
     {
-        var line = borderRoute!.Lines[borderAt];
-        borderReached = Services.ClientState.TerritoryType == line.Territory;
-        crossingPushed = crossingExpected = false;
-        approachFrom = null;
+        var line = border.Route!.Lines[border.At];
+        border.NewLine(reached: Services.ClientState.TerritoryType == line.Territory);
         crystalTrip = new Travel
         {
-            noBorders = true, NoFly = NoFly, KeepMount = KeepMount, OnFoot = OnFoot, FailFast = FailFast, GiveUpOnMapAnswer = GiveUpOnMapAnswer,
+            border = { NoBorders = true }, NoFly = NoFly, KeepMount = KeepMount, OnFoot = OnFoot, FailFast = FailFast, GiveUpOnMapAnswer = GiveUpOnMapAnswer,
             AllowInZoneTeleport = AllowInZoneTeleport,
         };
         crystalTrip.GoTo(L($"the border of {Place(line.To)}"), line.Territory, new Vector2(line.At.X, line.At.Z), BorderRange, null, height: line.At.Y,
-            useAethernet: mayHop, useSavedLanding: false);
+            useAethernet: border.MayHop, useSavedLanding: false);
         Enter(State.ToBorder, 600);
     }
 
@@ -539,31 +554,35 @@ internal sealed unsafe partial class Travel
     /// </summary>
     private bool BorderZoneChange()
     {
-        if (Current is not (State.ToBorder or State.Crossing) || borderRoute is not { } route) return false;
-        var line = route.Lines[borderAt];
+        if (Current is not (State.ToBorder or State.Crossing) || border.Route is not { } route) return false;
+        var line = route.Lines[border.At];
         var here = (uint)Services.ClientState.TerritoryType;
         if (here == territory || here == line.To)
         {
             Note($"{what}: crossed the zone line from zone {line.Territory} into zone {here}");
-            crystalTrip?.Cancel();
-            crystalTrip = null;
-            Navigator.Stop();
+            DropBorderLeg();
             if (here == territory)
             {
-                borderRoute = null;
+                border.Route = null;
                 Enter(State.WaitingForMap, 90);
             }
-            else if (++borderAt < route.Lines.Count) StartBorderLeg();
+            else if (++border.At < route.Lines.Count) StartBorderLeg();
             else Fail(L($"Crossed into {Place(here)}, but the way on into {Place(territory)} wasn't found."));
             return true;
         }
-        if (here == line.Territory) { borderReached = true; return false; }
-        if (!borderReached) return false;
+        if (here == line.Territory) { border.Reached = true; return false; }
+        if (!border.Reached) return false;
+        DropBorderLeg();
+        Fail(L($"Crossed into {Place(here)} instead of {Place(line.To)} on the way to {what}."));
+        return true;
+    }
+
+    /// <summary>The walk to the line is over (crossed, or into the wrong zone): it and the navigator's move stop.</summary>
+    private void DropBorderLeg()
+    {
         crystalTrip?.Cancel();
         crystalTrip = null;
         Navigator.Stop();
-        Fail(L($"Crossed into {Place(here)} instead of {Place(line.To)} on the way to {what}."));
-        return true;
     }
 
     /// <summary>To the Firmament: to Foundation's aetheryte (teleporting there if need be), then its "Travel to the Firmament".</summary>
@@ -669,14 +688,14 @@ internal sealed unsafe partial class Travel
         {
             case State.ToBorder:
             {
-                var line = borderRoute!.Lines[borderAt];
+                var line = border.Route!.Lines[border.At];
                 crystalTrip!.Tick();
                 Status = crystalTrip.Status;
                 // The game moves the character into the next zone: Provenance's own move, not the player's (the Security check).
-                if (!crossingExpected && borderReached && player != null && Vector3.Distance(player.Position, line.At) < CrossingApproach)
+                if (!border.CrossingExpected && border.Reached && player != null && Vector3.Distance(player.Position, line.At) < CrossingApproach)
                 {
-                    crossingExpected = true;
-                    approachFrom = player.Position;
+                    border.CrossingExpected = true;
+                    border.ApproachFrom = player.Position;
                     MoveIntent.Expect(CrossingMoveSeconds, "across a zone line");
                 }
                 if (crystalTrip.Current == State.Failed)
@@ -698,8 +717,8 @@ internal sealed unsafe partial class Travel
                 {
                     Note($"{what}: at the zone line into zone {line.To} without a zone change yet; waiting up to {CrossingPatience:0} s");
                     crystalTrip = null;
-                    crossingExpected = false;
-                    crossingFrom = player?.Position;
+                    border.CrossingExpected = false;
+                    border.CrossingFrom = player?.Position;
                     Enter(State.Crossing, CrossingPatience);
                 }
                 return;
@@ -707,9 +726,9 @@ internal sealed unsafe partial class Travel
 
             case State.Crossing:
             {
-                var line = borderRoute!.Lines[borderAt];
+                var line = border.Route!.Lines[border.At];
                 Status = L($"Crossing into {Place(line.To)}");
-                if (!crossingExpected) { crossingExpected = true; MoveIntent.Expect(CrossingMoveSeconds, "across a zone line"); }
+                if (!border.CrossingExpected) { border.CrossingExpected = true; MoveIntent.Expect(CrossingMoveSeconds, "across a zone line"); }
                 // The player took over the walk into the box: theirs, not a line out of reach.
                 if (Navigator.Failure is { } steered && walkLeg.Owns(steered.SteeringRequest))
                 {
@@ -718,7 +737,7 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 // Walked off from the line before any walk of this trip's: the player's doing.
-                if (!crossingPushed && player != null && crossingFrom is { } stood
+                if (!border.CrossingPushed && player != null && border.CrossingFrom is { } stood
                     && Vector2.Distance(new Vector2(player.Position.X, player.Position.Z), new Vector2(stood.X, stood.Z)) > 4f)
                 {
                     StoppedByPlayer = true;
@@ -726,10 +745,10 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 // Halfway through the wait: once more into the box, a few yalms past its middle in the way the character came.
-                if (!crossingPushed && player != null && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(CrossingPatience / 2))
+                if (!border.CrossingPushed && player != null && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(CrossingPatience / 2))
                 {
-                    crossingPushed = true;
-                    var came = approachFrom ?? player.Position;
+                    border.CrossingPushed = true;
+                    var came = border.ApproachFrom ?? player.Position;
                     var across = new Vector3(line.At.X - came.X, 0, line.At.Z - came.Z);
                     var past = across.LengthSquared() > 0.01f ? line.At + Vector3.Normalize(across) * 3f : line.At;
                     Note($"{what}: no zone change at the line; walking on into its box, to {Where(past)}");
@@ -1967,13 +1986,13 @@ internal sealed unsafe partial class Travel
         return MayFlyIn(Services.ClientState.TerritoryType);
     }
 
-    /// <summary>The character may fly in a zone once there: its flight is unlocked (its aether currents, or the story quest the game counts as such).</summary>
+    /// <summary>The character may fly in a zone once there: its flight is unlocked (its aether currents, or the story quest the game counts as such), or the Diadem.</summary>
     internal static bool MayFlyIn(uint zone)
     {
         var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(zone);
         var set = row?.AetherCurrentCompFlgSet.RowId ?? 0;
         var ps = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Instance();
-        return set != 0 && ps != null && ps->IsAetherCurrentZoneComplete(set);
+        return Logic.Nav.Maps.FlightRule.FliesOnFoot(row?.TerritoryIntendedUse.RowId ?? 0, set, set != 0 && ps != null && ps->IsAetherCurrentZoneComplete(set));
     }
 
     /// <summary>The game's flight answer, for the debug log ("NoFly" when the trip itself doesn't fly).</summary>

@@ -2358,6 +2358,12 @@ public static class TripPlanner
             return (true, "", false);
         }
         var flat = Vector2.Distance(new Vector2(end.X, end.Z), new Vector2(goal.X, goal.Z));
+        // Within reach across: the way is out by height (it stays on other ground over or under the goal).
+        if (flat <= MathF.Max(range, Beside))
+        {
+            var off = MathF.Abs(end.Y - goal.Y);
+            return (false, end.Y > goal.Y ? L($"on foot the map's way ends {off:0} yalms above it") : L($"on foot the map's way ends {off:0} yalms below it"), false);
+        }
         return (false, L($"on foot the map's way ends {flat:0} yalms short of it"), false);
     }
 

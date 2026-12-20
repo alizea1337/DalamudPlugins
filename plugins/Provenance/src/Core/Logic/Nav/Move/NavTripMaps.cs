@@ -48,7 +48,9 @@ public sealed class NavTripMaps : ITripMaps
     /// <summary>
     /// A pending search needs more tiles. A ready search with no point found has checked the whole area. A nearby goal standing on
     /// floor of its own high over or deep under the ground joined to the character keeps that floor when the character may fly (a
-    /// roof only reached by air); on foot the ground below stays, as a way up the map doesn't join may still lead there.
+    /// roof only reached by air); on foot the ground below stays, as a way up the map doesn't join may still lead there. A goal a little
+    /// under the ground whose nearest floor is a sheet below it, joined to nothing, takes the character's ground over it (from the air, the
+    /// ground the flight lands on).
     /// </summary>
     internal static NavAnswer<Vector3?> ResolveFloor(NavMaps maps, RouteFloor floor, Vector3 from, Vector3 goal, bool mayFly)
     {
@@ -56,6 +58,8 @@ public sealed class NavTripMaps : ITripMaps
         if (floor == RouteFloor.Flag) return maps.NearestJoined(goal, 3f, 400f, from);
         var near = maps.NearestJoined(goal, 5f, 200f, from);
         if (!near.IsReady) return near;
+        if (near.Value is { } nearest && maps.GroundOverSheet(goal, nearest, from, SheetRise) is { IsReady: true, Value: { } over })
+            return new(NavStatus.Ready, over);
         if (mayFly && near.Value is { } joined && MathF.Abs(joined.Y - goal.Y) > OwnFloorDrop)
         {
             var own = maps.Nearest(goal, OwnFloorAcross, OwnFloorRise, walkOnly: true);
@@ -64,6 +68,9 @@ public sealed class NavTripMaps : ITripMaps
         }
         return near.Value == null ? maps.NearestJoined(goal, 40f, 300f, from) : near;
     }
+
+    /// <summary>A goal at most this far under the ground over a sheet is taken onto that ground (the Kobold marker lies 2 under it).</summary>
+    private const float SheetRise = 3f;
 
     /// <summary>Walkable floor this close under or over a nearby goal is the goal's own (it stands on it).</summary>
     private const float OwnFloorAcross = 1f, OwnFloorRise = 2f;

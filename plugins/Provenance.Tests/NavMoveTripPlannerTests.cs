@@ -2411,7 +2411,8 @@ public class NavMoveTripPlannerTests
         var usual = Plan(maps, Request(goal, range: 9f) with { From = new Vector3(0, 48.3f, 0) });
         var allowed = Plan(maps, Request(goal, range: 9f) with { From = new Vector3(0, 48.3f, 0), Rise = TravelLeg.SpotRise });
 
-        Assert.Contains("short of it", usual.Failure);
+        // Right over the goal across, the way is out by height: the text says so, not "0 yalms short".
+        Assert.Contains("on foot the map's way ends 4 yalms above it", usual.Failure);
         Assert.Null(allowed.Failure);
     }
 
@@ -2420,7 +2421,7 @@ public class NavMoveTripPlannerTests
     {
         // The report's own case: flying in, the flight lands on the ground over the goal (48.3, the goal's floor a sheet at 44.5 under
         // it), and the walk from there never leaves the ground: "the flight lands 4 yalms from it, and from there on foot the map's way
-        // ends 0 yalms short of it". With a quest spot's height allowance the landing gets there.
+        // ends 0 yalms short of it" (now "4 yalms above it"). With a quest spot's height allowance the landing gets there.
         var goal = new Vector3(0, 44.5f, 100);
         var maps = new FakeMaps
         {
@@ -2433,7 +2434,7 @@ public class NavMoveTripPlannerTests
         var usual = Plan(maps, flying);
         var allowed = Plan(maps, flying with { Rise = TravelLeg.SpotRise });
 
-        Assert.Contains("ends 0 yalms short of it", usual.Failure);
+        Assert.Contains("from there on foot the map's way ends 4 yalms above it", usual.Failure);
         Assert.Null(allowed.Failure);
         Assert.Equal(LegKind.Fly, allowed.Legs[0].Kind);
     }

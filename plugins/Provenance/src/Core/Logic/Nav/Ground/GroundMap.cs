@@ -1274,6 +1274,56 @@ public sealed class GroundMap : IDisposable
             return map.LocateJoined(s, q.point, q.halfXz, q.halfY, startRef, out _, out var at, q.walkOnly) ? at : (Vector3?)null;
         });
 
+    /// <summary>A closed patch of ground of at most this many polygons can be a sheet (<see cref="GroundOverSheet"/>).</summary>
+    private const int SheetLimit = 4096;
+
+    /// <summary>
+    /// The walkable ground straight over <paramref name="goal"/>, at most <paramref name="rise"/> above it, when the goal's nearest floor
+    /// <paramref name="floor"/> is a sheet: a closed patch of ground (at most <see cref="SheetLimit"/> polygons) that the character's ground
+    /// doesn't join, under other ground, as the invisible sheets under the terrain in Outer La Noscea. The ground over it must be the
+    /// character's: joined to where it stands at <paramref name="from"/> (or, with both too large to count, the zone's open ground). From the air
+    /// (<paramref name="from"/> off the map), where the flight lands: open ground, or, on a <paramref name="complete"/> map, a patch larger than
+    /// the sheet (on a part-built map a deck can look larger than the floor under it). Null otherwise: open ground at the floor, a floor
+    /// the character stands on, nothing over it, or ground over it that isn't the character's (a roof or a deck of its own).
+    /// </summary>
+    public Vector3? GroundOverSheet(Vector3 goal, Vector3 floor, Vector3 from, float rise, bool complete)
+        => Read((goal, floor, from, rise, complete), static (map, s, q) =>
+        {
+            var onMap = map.Locate(s, q.from, 1f, map.Settings.AgentHeight, out var startRef, out _);
+            if (!map.Locate(s, q.floor, 0.1f, 0.1f, out var floorRef, out _)) return null;
+            // The walkable polygons straight over the goal, from a step over the floor up to the rise over the goal. Looked at before the
+            // floor's patch is counted: mostly there are none (the goal's floor is the open ground), and the count is skipped.
+            var low = q.floor.Y + map.Settings.AgentClimb;
+            var high = q.goal.Y + q.rise;
+            if (high <= low) return null;
+            var centre = new RcVec3f(q.goal.X, (low + high) / 2, q.goal.Z);
+            var found = Collect(s, centre, new RcVec3f(0.01f, (high - low) / 2, 0.01f), map.walkFilter);
+            var over = new List<(float Height, long Poly)>();
+            for (var i = 0; i < found; i++)
+                if (s.Query.GetPolyHeight(s.Box[i], centre, out var height).Succeeded() && height >= low && height <= high) over.Add((height, s.Box[i]));
+            if (over.Count == 0 || map.Closed(floorRef, SheetLimit) is not { } sheet || onMap && sheet.Contains(startRef)) return null;
+            // Of other ground, the nearest the goal.
+            float? best = null;
+            long topRef = 0;
+            foreach (var (height, poly) in over)
+            {
+                if (sheet.Contains(poly) || best != null && MathF.Abs(height - q.goal.Y) >= MathF.Abs(best.Value - q.goal.Y)) continue;
+                best = height;
+                topRef = poly;
+            }
+            if (best is not { } top) return null;
+            var upper = map.Closed(topRef, SheetLimit);
+            bool mine;
+            if (onMap)
+            {
+                // Both too large to count: taken for the zone's open ground (the count follows walking only, not doors or jumps).
+                if (upper != null) mine = upper.Contains(startRef);
+                else mine = map.Closed(startRef, SheetLimit) == null;
+            }
+            else mine = upper == null || q.complete && upper.Count > sheet.Count;
+            return mine ? new Vector3(q.goal.X, top, q.goal.Z) : (Vector3?)null;
+        });
+
     /// <summary>
     /// Ground to stand on near a goal that stands on no ground of its own (a city aetheryte's crystal on its wide base), nearest
     /// <paramref name="lean"/> first, at most <paramref name="most"/>: the point of each walkable polygon nearest <paramref name="lean"/> that

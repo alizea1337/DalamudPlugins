@@ -269,6 +269,77 @@ public class NavQuestGateRefreshTests
         Assert.InRange(floor.Y, -0.3f, 0.5f);
     }
 
+    /// <summary>
+    /// Wide ground at <paramref name="ground"/> over the whole square, and a small walkable sheet of its own at 0 under it, from (40, 40)
+    /// to (56, 56): the invisible sheet under the ground at the Kobold dailies' marker in Outer La Noscea.
+    /// </summary>
+    private static NavMaps GroundOverSheet(float ground, Vector3 from)
+    {
+        var mesh = NavTestFiles.Pcb(0x7004,
+            (new(0, ground, 0), new(96, ground, 96), new(96, ground, 0)),
+            (new(0, ground, 0), new(0, ground, 96), new(96, ground, 96)),
+            (new(40, 0, 40), new(56, 0, 56), new(56, 0, 40)),
+            (new(40, 0, 40), new(40, 0, 56), new(56, 0, 56)));
+        var maps = new NavMaps(new MapEnvironment { Files = _ => mesh, Plan = new WorkerPlan(1, ThreadPriority.Normal, false) }) { Enabled = true };
+        maps.Enter(new ZoneLayout
+        {
+            Territory = 128, Pieces = [new(PieceShape.Mesh, "sheet.pcb", Matrix4x4.Identity, 0, 0, ColliderOrigin.Terrain, 1)],
+        }, from);
+        Assert.True(maps.WaitSettled(TimeSpan.FromSeconds(10)));
+        return maps;
+    }
+
+    [Fact]
+    public void FromTheAirAMarkerJustUnderTheGroundTakesTheGroundNotTheSheetBelowIt()
+    {
+        // Rubbish for Refuse (0.52.2): the marker at 46.3 lies nearer a closed sheet at 44.5 than the ground at 48.3 over it. The flight
+        // lands on the ground, and the sheet is joined to nothing, so planned from the air the ground is the goal's floor.
+        var from = new Vector3(8, 40, 8);
+        using var maps = GroundOverSheet(3.8f, from);
+        var goal = new Vector3(48, 1.8f, 48);
+        Assert.InRange(Assert.IsType<Vector3>(maps.Nearest(goal, 5f, 200f, walkOnly: true).Value).Y, -0.3f, 0.5f);
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, goal, mayFly: true).Value);
+        Assert.InRange(floor.Y, 3.5f, 4.3f);
+        Assert.InRange(Vector2.Distance(new(floor.X, floor.Z), new(goal.X, goal.Z)), 0, 0.1f);
+    }
+
+    [Fact]
+    public void FromTheAirAMarkerOnTheGroundUnderALowRoofKeepsTheGround()
+    {
+        // The roof is a small island of its own over open ground: the marker stands on the ground, not under the roof's top.
+        var from = new Vector3(4, 40, 4);
+        using var maps = GroundWithRoof(2.6f, from);
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, new Vector3(32, 0.3f, 32), mayFly: true).Value);
+        Assert.InRange(floor.Y, -0.3f, 0.5f);
+    }
+
+    [Fact]
+    public void FromTheGroundAMarkerOverASheetTakesTheGroundTheCharacterStandsOn()
+    {
+        // From the ground too (a vista's trip, which has no quest spot's height allowance): the sheet is joined to nothing, the ground
+        // over the marker is the character's own. (The real sheet has 703 polygons, too many for the pocket rule; this one is asked directly.)
+        var from = new Vector3(8, 3.8f, 8);
+        using var maps = GroundOverSheet(3.8f, from);
+        var goal = new Vector3(48, 1.8f, 48);
+        var sheet = Assert.IsType<Vector3>(maps.Nearest(goal, 5f, 200f, walkOnly: true).Value);
+        var over = Assert.IsType<Vector3>(maps.GroundOverSheet(goal, sheet, from, 3f).Value);
+        Assert.InRange(over.Y, 3.5f, 4.3f);
+        Assert.InRange(Vector2.Distance(new(over.X, over.Z), new(goal.X, goal.Z)), 0, 0.1f);
+    }
+
+    [Fact]
+    public void ADeckOverALowerFloorJoinedToTheCharacterKeepsTheLowerFloor()
+    {
+        // The character stands on the lower floor: it is no sheet, whatever larger ground lies a few yalms over the marker.
+        var from = new Vector3(48, 0, 44);
+        using var maps = GroundOverSheet(3.8f, from);
+        var goal = new Vector3(48, 1.8f, 48);
+        var lower = Assert.IsType<Vector3>(maps.Nearest(goal, 5f, 200f, walkOnly: true).Value);
+        Assert.Equal(new NavAnswer<Vector3?>(NavStatus.Ready, null), maps.GroundOverSheet(goal, lower, from, 3f));
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, goal, mayFly: true).Value);
+        Assert.InRange(floor.Y, -0.3f, 0.5f);
+    }
+
     [Fact]
     public async Task ATripCanPlanAndWalkOnThePartialMapWhenTheCorridorWaitExpires()
     {
