@@ -57,6 +57,38 @@ public class OceanAnglingTests
     }
 
     [Fact]
+    public void A_rail_walk_that_ends_short_without_a_failure_tries_to_cast_where_it_stopped()
+    {
+        // 0.52.1 report: the last trip "Stopped 2.6 yalms short of the goal": the recorded stand lies past the deck's walkable edge.
+        Assert.Equal(RailWalkEnd.TryHere, OceanAngling.AfterRailWalk(17, null, 0, 5, gap: 2.6f));
+        Assert.Equal(RailWalkEnd.TryHere, OceanAngling.AfterRailWalk(17, null, 2, 0, gap: 4f));
+        // No distance known, or further than a step from the rail: the stand is given up as before.
+        Assert.Equal(RailWalkEnd.RejectStand, OceanAngling.AfterRailWalk(17, null, 0, 5));
+        Assert.Equal(RailWalkEnd.RejectStand, OceanAngling.AfterRailWalk(17, null, 0, 5, gap: 4.1f));
+    }
+
+    [Theory]
+    // Right after a stop change the director's clock can read the old stop's offset ("ticks down ... then jumps up"): a stop
+    // seen opening has its full seven minutes, so the rod doesn't sit in "Waiting for the ship to move on".
+    [InlineData(0, 5, true, 420u, 415)]
+    [InlineData(45, 10, true, 420u, 410)]
+    [InlineData(12, 200, true, 420u, 220)]
+    [InlineData(0, 359, true, 420u, 61)]
+    // The director's own reading stands when it is within a minute of the stop's clock, in the stop's last minute, when the
+    // run joined mid-stop, or when the stop length or the clock can't be right.
+    [InlineData(350, 10, true, 420u, 350)]
+    [InlineData(380, 30, true, 420u, 380)]
+    [InlineData(0, 360, true, 420u, 0)]
+    [InlineData(25, 395, true, 420u, 25)]
+    [InlineData(0, 5, false, 420u, 0)]
+    [InlineData(0, 5, true, 100u, 0)]
+    [InlineData(0, 5, true, 1000u, 0)]
+    [InlineData(0, -1, true, 420u, 0)]
+    public void The_stop_clock_stands_in_for_a_director_clock_still_on_the_last_stop(int director, double sinceOpened, bool sawOpen,
+        uint length, int expected)
+        => Assert.Equal(expected, OceanAngling.StopSecondsLeft(director, sinceOpened, sawOpen, length));
+
+    [Fact]
     public void Score_catches_other_bites_and_keeps_its_GP_for_the_selected_fish()
     {
         var ocean = new OceanAngling(false, true, Tug.Strong);

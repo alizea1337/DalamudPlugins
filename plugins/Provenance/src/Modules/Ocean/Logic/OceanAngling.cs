@@ -7,7 +7,7 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Modules.Ocean.Logic;
 
 public enum OceanRodStep { Wait, Begin, Fish, ReelIn }
-internal enum RailWalkEnd { RetryStand, WaitUntilSetupEnds, RejectStand, StoppedByPlayer, Unreachable }
+internal enum RailWalkEnd { RetryStand, WaitUntilSetupEnds, RejectStand, StoppedByPlayer, Unreachable, TryHere }
 
 /// <summary>One boat preset. The ship chooses the fishing ground and the game still decides what actually bit.</summary>
 internal sealed class OceanAngling(bool collection, bool spectral, Tug scoreTug, bool mission = false) : ICatchStrategy
@@ -22,11 +22,18 @@ internal sealed class OceanAngling(bool collection, bool spectral, Tug scoreTug,
         return Math.Max(0, left - NavTripMaps.WalkWait.TotalSeconds - 8);
     }
 
-    public static RailWalkEnd AfterRailWalk(ulong? request, NavFailure? failure, int relocations, double mapWaitSeconds)
+    /// <summary>How far from a stand a walk may end and still try a cast where it stopped.</summary>
+    public const float RailReach = 4f;
+
+    /// <param name="gap">Where a walk without a failure ended: this far from the stand (0: unknown).</param>
+    public static RailWalkEnd AfterRailWalk(ulong? request, NavFailure? failure, int relocations, double mapWaitSeconds, float gap = 0)
     {
         if (failure?.ByPlayer == true) return RailWalkEnd.StoppedByPlayer;
         if (failure?.MapExpiredFor(request) == true)
             return mapWaitSeconds > 0 ? RailWalkEnd.RetryStand : RailWalkEnd.WaitUntilSetupEnds;
+        // The trip arrived as close as the map gets, or near the stand but not on it (a recorded stand can lie past the deck's
+        // walkable edge, or above or below it): the cast check where it stopped decides, before the stand is given up.
+        if (failure == null && gap is > 0 and <= RailReach) return RailWalkEnd.TryHere;
         return failure != null && relocations >= 2 ? RailWalkEnd.Unreachable : RailWalkEnd.RejectStand;
     }
 
@@ -35,6 +42,19 @@ internal sealed class OceanAngling(bool collection, bool spectral, Tug scoreTug,
         if (mapReason != null) return L($"Navigation to the ship's rail could not check its map in time: {mapReason}");
         return waitingForNavigation ? L("Navigation to the ship's rail did not become ready. Walk to the rail and start again.")
             : L("Could not reach a place to cast. Stand at the ship's rail and start again.");
+    }
+
+    /// <summary>
+    /// Seconds left at this stop. The director's clock (ContentTimeLeft − TimeOffset) can still read the last stop's offset right
+    /// after a stop change (ClientStructs: "after changing zones, seems to tick down independent of the UI and then jump up").
+    /// When the run saw this stop open, a director reading more than a minute below the stop's own clock during the stop's first
+    /// <paramref name="stopSeconds"/> − 60 s can't be right: the stop's own clock is used instead.
+    /// </summary>
+    public static int StopSecondsLeft(int director, double sinceOpened, bool sawOpen, uint stopSeconds)
+    {
+        if (!sawOpen || stopSeconds is < 120 or > 900 || sinceOpened < 0 || sinceOpened >= stopSeconds - 60.0) return director;
+        var own = (int)(stopSeconds - sinceOpened);
+        return director + 60 < own ? own : director;
     }
 
     /// <summary>The ship closes new casts 30 seconds before departure. A line already out can still land.</summary>

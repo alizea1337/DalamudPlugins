@@ -17,31 +17,116 @@ public class OceanBoardingTests
         return reg;
     }
 
+    // Report 2026-12-20: the queue started 0.1 s after the click, but its entries, class job and entry time never
+    // proved the voyage, so the run left a good registration 15 s in. It waits for the voyage's own offer instead.
+    [Theory]
+    [InlineData(0L)]    // no entry time written
+    [InlineData(-650L)] // an entry time from before the click
+    [InlineData(750L)]  // an entry time long after the click
+    [InlineData(101L)]
+    public void A_registration_queue_waits_for_the_voyage_offer_whatever_entry_time_the_game_wrote(long entered)
+    {
+        var reg = ConfirmRuby();
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 100, entered));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 115, entered));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 1000, entered));
+        Assert.False(reg.Verifying);
+        Assert.Null(reg.QueueProblem(OceanQueueState.Ready, 100, 1001, entered, 0));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Ready, 100, 1002, entered, 952));
+        Assert.True(reg.Confirmed);
+        Assert.False(reg.ClaimClick(952, 100, 1001, 1002)); // first reading of the offer
+        Assert.True(reg.ClaimClick(952, 100, 1001, 1002));
+    }
+
     [Theory]
     [InlineData(OceanQueueState.Queued)]
     [InlineData(OceanQueueState.Ready)]
-    public void Incomplete_registration_hands_off_at_fifteen_seconds(OceanQueueState lastSample)
+    public void A_queue_first_seen_twelve_seconds_after_the_click_is_left_to_the_player(OceanQueueState first)
     {
         var reg = ConfirmRuby();
-        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 103));
-        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 114));
-        Assert.Equal(Handoff, reg.QueueProblem(lastSample, 100, 115));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Other, 100, 111));
+        Assert.Equal(Handoff, reg.QueueProblem(first, 100, 112, 105, 952));
         Assert.False(reg.Confirmed); // Stop skips queue cancellation and its follow-up message.
-        Assert.False(reg.OwnsQueuedDuty(952, 100, 101));
+        Assert.False(reg.ClaimClick(952, 100, 112, 112));
+    }
+
+    [Fact]
+    public void An_unreadable_duty_finder_hands_off_at_fifteen_seconds()
+    {
+        var reg = ConfirmRuby();
+        Assert.Null(reg.QueueProblem(OceanQueueState.Other, 100, 103));
+        Assert.True(reg.Verifying);
+        Assert.Null(reg.QueueProblem(OceanQueueState.Other, 100, 114));
+        Assert.Equal(Handoff, reg.QueueProblem(OceanQueueState.Other, 100, 115));
+        Assert.False(reg.Confirmed);
+    }
+
+    [Fact]
+    public void A_queue_that_ends_after_it_was_seen_ends_the_registration()
+    {
+        var reg = ConfirmRuby();
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 101));
+        Assert.Equal("The game has no active registration for this sailing.", reg.QueueProblem(OceanQueueState.None, 100, 102));
+    }
+
+    [Theory]
+    [InlineData(721u)]
+    [InlineData(null)] // a roulette or other non-regular pop
+    public void Another_duty_popping_is_never_claimed(uint? popped)
+    {
+        var reg = ConfirmRuby();
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 101));
+        Assert.Equal("A different duty is ready. Check the Duty Finder window.", reg.QueueProblem(OceanQueueState.Ready, 100, 900, 0, popped));
+        Assert.False(reg.ClaimClick(721, 100, 900, 900));
+    }
+
+    [Fact]
+    public void A_pop_ready_before_the_click_is_an_old_reading_not_another_duty()
+    {
+        var reg = ConfirmRuby();
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 101));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Ready, 100, 900, 0, 721, 97));
+        Assert.True(reg.Confirmed);
+        Assert.Equal("A different duty is ready. Check the Duty Finder window.", reg.QueueProblem(OceanQueueState.Ready, 100, 901, 0, 721, 98));
     }
 
     [Theory]
     [InlineData(101, true)]
-    [InlineData(102, false)]
-    public void A_late_requeue_keeps_the_original_registration_timestamp(long entered, bool original)
+    [InlineData(102, true)]  // Pending and Queued may write the time a second apart.
+    [InlineData(0, true)]
+    [InlineData(-650, true)] // an older value is no later queue
+    [InlineData(113, false)]
+    [InlineData(500, false)]
+    public void A_late_requeue_keeps_waiting_and_keeps_only_an_entry_time_from_the_click(long entered, bool kept)
     {
         var reg = ConfirmRuby();
-        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 102, 952, 101));
-        Assert.Null(reg.QueueProblem(OceanQueueState.Ready, 100, 300, 952, 101, 952));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 102, 101));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Ready, 100, 300, 101, 952));
         Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 305));
-        Assert.Equal(original ? null : Handoff, reg.QueueProblem(OceanQueueState.Queued, 100, 306, 952, entered));
-        Assert.Equal(original, reg.Confirmed);
-        if (original) Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 325, 952, 101));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 306, entered));
+        Assert.True(reg.Confirmed);
+        Assert.Equal(kept ? "queue seen True, kept entry time 101" : "queue seen True, kept entry time 0", reg.Evidence);
+    }
+
+    [Fact]
+    public void An_entry_time_written_after_the_first_sample_is_kept_from_then_on()
+    {
+        var reg = ConfirmRuby();
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 100, 0));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 101, 101));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 102, 102));
+        Assert.Equal("queue seen True, kept entry time 101", reg.Evidence);
+        Assert.True(reg.OwnsQueuedDuty(952, 102));
+    }
+
+    [Fact]
+    public void An_entry_time_outside_the_click_window_is_never_kept()
+    {
+        var reg = ConfirmRuby();
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 100, 3700)); // another clock or a stale value
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 900, 3800));
+        Assert.True(reg.OwnsOffer(952));
+        Assert.False(reg.OwnsQueuedDuty(952, 3800)); // No withdrawal without an entry time from the click.
     }
 
     [Fact]
@@ -51,34 +136,79 @@ public class OceanBoardingTests
         Assert.Equal("The game has no active registration for this sailing.", reg.QueueProblem(OceanQueueState.None, 100, 115));
     }
 
+    private static OceanRegistration ReadyRuby()
+    {
+        var reg = ConfirmRuby();
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 101, 101));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Ready, 100, 105, 101, 952));
+        return reg;
+    }
+
+    // A pop left over from an earlier voyage on the same route row can show before the game rewrites it.
+    [Fact]
+    public void Commence_never_clicks_an_offer_that_was_ready_before_the_click()
+    {
+        var reg = ReadyRuby();
+        Assert.False(reg.ClaimClick(952, 100, 95, 106));
+        Assert.False(reg.ClaimClick(952, 100, 95, 107));
+        Assert.False(reg.ClaimClick(952, 100, 95, 120));
+    }
+
+    [Theory]
+    [InlineData(99L, true)] // the game's ready time a second before the click's server time
+    [InlineData(98L, true)]
+    [InlineData(97L, false)]
+    public void Commence_allows_a_ready_time_just_before_the_click(long readyAt, bool clicks)
+    {
+        var reg = ReadyRuby();
+        Assert.False(reg.ClaimClick(952, 100, readyAt, 106));
+        Assert.Equal(clicks, reg.ClaimClick(952, 100, readyAt, 106));
+    }
+
+    [Fact]
+    public void Commence_waits_until_the_same_offer_shows_on_two_readings()
+    {
+        var reg = ReadyRuby();
+        Assert.False(reg.ClaimClick(952, 100, 105, 105));
+        Assert.True(reg.ClaimClick(952, 100, 105, 105));
+    }
+
+    [Fact]
+    public void An_entry_time_after_the_click_window_drops_the_kept_time_instead_of_ending_the_wait()
+    {
+        var reg = ReadyRuby();
+        Assert.Null(reg.QueueProblem(OceanQueueState.Ready, 100, 300, 500, 952));
+        Assert.True(reg.Confirmed);
+        Assert.False(reg.OwnsQueuedDuty(952, 500)); // Withdrawal lost its proof.
+        Assert.True(reg.OwnsOffer(952));
+        Assert.Equal("queue seen True, kept entry time 0", reg.Evidence);
+    }
+
     [Fact]
     public void Commence_keeps_its_boarding_deadline_while_no_requeue_is_observed()
     {
-        var reg = ConfirmRuby();
-        Assert.True(reg.ClaimClick(952, 100, 101, 105, 106));
+        var reg = ReadyRuby();
+        Assert.False(reg.ClaimClick(952, 100, 105, 106));
+        Assert.True(reg.ClaimClick(952, 100, 105, 106));
         Assert.Null(reg.QueueProblem(OceanQueueState.None, 100, 180));
         Assert.Equal("The duty did not begin before the boarding time limit.", reg.QueueProblem(OceanQueueState.None, 100, 181));
     }
 
+    // Before 2026-12-20 a requeue without proof in its entries, or with another entry time, was handed off after 15 s
+    // or at once; it never passed through None, so it is the same queue.
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void A_requeue_retires_the_commence_deadline_and_bounds_its_own_verification(bool resolves)
+    [InlineData(101L)]
+    [InlineData(0L)]
+    [InlineData(104L)]
+    [InlineData(130L)]
+    public void A_requeue_retires_the_commence_deadline_and_keeps_waiting(long entered)
     {
-        var reg = ConfirmRuby();
-        Assert.True(reg.ClaimClick(952, 100, 101, 105, 106));
-        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 180));
-        if (resolves)
-        {
-            Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 181, 952, 101));
-            Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 196, 952, 101));
-        }
-        else
-        {
-            Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 194));
-            Assert.Equal(Handoff, reg.QueueProblem(OceanQueueState.Ready, 100, 195));
-            Assert.False(reg.Confirmed);
-        }
+        var reg = ReadyRuby();
+        Assert.False(reg.ClaimClick(952, 100, 105, 106));
+        Assert.True(reg.ClaimClick(952, 100, 105, 106));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 180, entered));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 900, entered));
+        Assert.True(reg.Confirmed);
     }
 
     [Theory]
@@ -131,17 +261,20 @@ public class OceanBoardingTests
     }
 
     [Fact]
-    public void WithdrawalRequiresTheSameRegistrationTimeAndTheOnlyQueuedDuty()
+    public void WithdrawalRequiresTheSeenQueueItsVoyageAndTheSameEntryTime()
     {
         var reg = new OceanRegistration("Register", "Ruby", "Sail to Ruby?", "", 952);
-        Assert.False(reg.OwnsQueuedDuty(952, 100, 100));
+        Assert.False(reg.OwnsQueuedDuty(952, 0));
         reg.TrySelect(["Register"], _ => { });
         reg.TryConfirm("Sail to Ruby?", () => true);
-        Assert.False(reg.OwnsQueuedDuty(721, 100, 100));
-        Assert.False(reg.OwnsQueuedDuty(952, 100, 120));
-        Assert.True(reg.OwnsQueuedDuty(952, 100, 103));
-        Assert.False(reg.OwnsQueuedDuty(952, 100, 108));
-        Assert.True(reg.OwnsQueuedDuty(952, 100, 103));
+        Assert.False(reg.OwnsQueuedDuty(952, 103)); // No queue seen yet.
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 100, 0));
+        Assert.False(reg.OwnsQueuedDuty(952, 0)); // No entry time from the click yet.
+        Assert.Null(reg.QueueProblem(OceanQueueState.Queued, 100, 101, 103));
+        Assert.True(reg.OwnsQueuedDuty(952, 103));
+        Assert.False(reg.OwnsQueuedDuty(0, 103)); // The entries have to name the voyage.
+        Assert.False(reg.OwnsQueuedDuty(721, 103));
+        Assert.False(reg.OwnsQueuedDuty(952, 113));
     }
 
     [Fact]
@@ -150,44 +283,51 @@ public class OceanBoardingTests
         var reg = new OceanRegistration("Register", "Ruby", "Sail to Ruby?", "", 952);
         reg.TrySelect(["Register"], _ => { });
         reg.TryConfirm("Sail to Ruby?", () => true);
-        Assert.False(reg.ClaimClick(952, 90, 0, 92, 100));
-        Assert.False(reg.ClaimClick(952, 90, 40, 92, 100));
-        Assert.False(reg.ClaimClick(952, 90, 98, 99, 100)); // First seen ready, registered well after our click.
-        Assert.True(reg.ClaimClick(952, 90, 91, 92, 100));
-        Assert.False(reg.ClaimClick(952, 90, 91, 92, 101));
-        Assert.False(reg.ClaimClick(721, 90, 91, 92, 105));
-        Assert.True(reg.ClaimClick(952, 90, 91, 92, 105));
-        Assert.False(reg.ClaimClick(952, 90, 91, 92, 110));
-        Assert.False(reg.ClaimClick(952, 90, 94, 112, 115));
-        Assert.True(reg.ClaimClick(952, 90, 91, 112, 115));
+        Assert.False(reg.ClaimClick(952, 90, 92, 100)); // No queue seen since the click.
+        Assert.False(reg.ClaimClick(952, 90, 92, 100));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Ready, 90, 92, 91, 952));
+        Assert.False(reg.ClaimClick(952, 90, 92, 100)); // first reading of this offer
+        Assert.True(reg.ClaimClick(952, 90, 92, 100));
+        Assert.False(reg.ClaimClick(952, 90, 92, 101));
+        Assert.False(reg.ClaimClick(721, 90, 92, 105));
+        Assert.True(reg.ClaimClick(952, 90, 92, 105));
+        Assert.False(reg.ClaimClick(952, 90, 92, 110)); // two clicks per offer
+        Assert.False(reg.ClaimClick(952, 90, 112, 115)); // a new offer: first reading
+        Assert.True(reg.ClaimClick(952, 90, 112, 115));
     }
 
-    [Theory]
-    [InlineData(3, true)]
-    [InlineData(4, false)]
-    public void First_seen_ready_allows_three_seconds_and_reports_an_unverified_offer_left_to_the_player(int delay, bool accepted)
+    // In a real tick QueueProblem reads the sample before ClaimClick: a later entry time only costs withdrawal.
+    [Fact]
+    public void A_later_entry_time_on_the_voyage_pop_still_boards()
     {
-        var reg = new OceanRegistration("Register", "Ruby", "Sail to Ruby?", "", 952);
-        reg.TrySelect(["Register"], _ => { });
-        reg.TryConfirm("Sail to Ruby?", () => true);
+        var reg = ReadyRuby();
+        Assert.Null(reg.QueueProblem(OceanQueueState.Ready, 100, 106, 140, 952));
+        Assert.False(reg.ClaimClick(952, 100, 105, 106));
+        Assert.True(reg.ClaimClick(952, 100, 105, 106));
+        Assert.False(reg.OwnsQueuedDuty(952, 140));
+    }
 
-        Assert.Equal(accepted ? null : Handoff, reg.QueueProblem(OceanQueueState.Ready, 100, 110, 0, 100 + delay, 952));
-        Assert.Equal(accepted, reg.ClaimClick(952, 100, 100 + delay, 110, 110));
-        Assert.Equal(accepted ? "The game has no active registration for this sailing."
-            : "The unverified voyage offer was left to you in the Duty Finder.", reg.QueueEndedReason);
+    // Before 2026-12-20 an immediate pop needed an entry time within 3 s of the click; the voyage's pop decides now.
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(104L)]
+    public void First_seen_ready_is_the_registration_when_it_pops_the_voyage(long entered)
+    {
+        var reg = ConfirmRuby();
+        Assert.Null(reg.QueueProblem(OceanQueueState.Ready, 100, 110, entered, 952));
+        Assert.False(reg.ClaimClick(952, 100, 110, 110));
+        Assert.True(reg.ClaimClick(952, 100, 110, 110));
+        Assert.Equal("The game has no active registration for this sailing.", reg.QueueEndedReason);
     }
 
     [Fact]
-    public void An_unverified_offer_after_commence_reports_the_handoff_immediately()
+    public void A_later_entry_time_after_commence_keeps_the_offer_but_not_the_withdrawal_proof()
     {
-        var reg = new OceanRegistration("Register", "Ruby", "Sail to Ruby?", "", 952);
-        reg.TrySelect(["Register"], _ => { });
-        reg.TryConfirm("Sail to Ruby?", () => true);
-        Assert.True(reg.ClaimClick(952, 100, 101, 105, 106));
-
-        // The very next Ready frame has a different registration timestamp, still for Ruby.
-        Assert.Equal("The unverified voyage offer was left to you in the Duty Finder.",
-            reg.QueueProblem(OceanQueueState.Ready, 100, 107, 0, 104, 952));
-        Assert.False(reg.ClaimClick(952, 100, 104, 107, 107));
+        var reg = ReadyRuby();
+        Assert.False(reg.ClaimClick(952, 100, 105, 106));
+        Assert.True(reg.ClaimClick(952, 100, 105, 106));
+        Assert.Null(reg.QueueProblem(OceanQueueState.Ready, 100, 107, 113, 952));
+        Assert.True(reg.Confirmed);
+        Assert.False(reg.OwnsQueuedDuty(952, 113));
     }
 }

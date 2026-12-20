@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
@@ -31,6 +32,11 @@ internal sealed class OceanAngler(CoreContext core)
     private ulong? walkRequest;
     private string? railMapReason;
     private int relocations;
+    private bool tryHere;
+    private int standIndex = -1;
+    private readonly Dictionary<string, string> traced = new();
+    private int lastIdle = -1;
+    private OceanRodStep? lastStep;
 
     public bool ReelingIn { get; private set; }
     public string Status { get; private set; } = "";
@@ -43,8 +49,13 @@ internal sealed class OceanAngler(CoreContext core)
     {
         var now = DateTime.UtcNow;
         if (Failure != null) return;
-        if (!duty.Fishing || duty.Finished || duty.RouteId == 0 || duty.StopIndex is < 0 or > 2
-            || duty.SpotId == 0 || duty.SpotId != preset.Stop.ZoneId || !CanAct())
+        var idle = IdleCode(duty, preset);
+        if (idle != lastIdle)
+        {
+            lastIdle = idle;
+            DebugLog.Write(OceanRun.Key, idle == 0 ? "angler active" : $"angler idle: {IdleText(idle, duty, preset)}");
+        }
+        if (idle != 0)
         {
             Forget();
             return;
@@ -60,6 +71,12 @@ internal sealed class OceanAngler(CoreContext core)
             preset.Collection, preset.Mission?.Id ?? 0);
         var phase = RodGame.Phase(RodGame.Read().State);
         var step = OceanAngling.AtStop(duty.SecondsLeft, OurRod, session != key, phase);
+        if (step != lastStep)
+        {
+            lastStep = step;
+            DebugLog.Write(OceanRun.Key, $"rod step {step}: our rod {OurRod}, new preset {session != key}, rod {phase}, seconds left {duty.SecondsLeft} "
+                + $"(clock {duty.ClockLeft:0.0}, offset {duty.ClockOffset})");
+        }
         switch (step)
         {
             case OceanRodStep.Wait:
@@ -100,6 +117,7 @@ internal sealed class OceanAngler(CoreContext core)
         }
         if (preset.Bait == 0 || GameState.BagCount(preset.Bait) == 0 || missingBait != 0 && GameState.BagCount(missingBait) == 0)
         {
+            Trace("start", $"not fishing: no bait (preset bait {preset.Bait}, held {GameState.BagCount(preset.Bait)}, missing {missingBait})");
             WaitForBait(now);
             return;
         }
@@ -117,11 +135,14 @@ internal sealed class OceanAngler(CoreContext core)
         };
         Rod.Begin(job);
         Status = Rod.Status;
+        Trace("start", $"fishing started: stop {duty.StopIndex} hole {hole.Id} target {target.ItemId} bait {preset.Bait} spectral {duty.Spectral} "
+            + $"collection {preset.Collection} mission {preset.Mission?.Id ?? 0} -> active {Rod.Active}", force: true);
         if (!Rod.Active) Failure = Rod.Failure ?? L("Could not start fishing at this stop.");
     }
 
     private void SessionEnded(DateTime now)
     {
+        Trace("start", $"rod session ended: {Rod.Signal} after {Rod.Casts} cast(s), missing bait {Rod.MissingBait}, failure {Rod.Failure != null}", force: true);
         if (Rod.Failure != null) { Failure = Rod.Failure; return; }
         switch (Rod.Signal)
         {
@@ -156,6 +177,7 @@ internal sealed class OceanAngler(CoreContext core)
         // An owned rod is already at a castable rail. Changing water or fish is no reason to move it.
         if (gear.MayRelease(FishingGear.Rod) || stand == null && rejectedStand == null && Angler.CanCastHere())
         {
+            Trace("rail", gear.MayRelease(FishingGear.Rod) ? "casting: our rod is still out" : $"casting where standing at {Where(me.Position)}");
             ResetStand();
             return true;
         }
@@ -165,6 +187,7 @@ internal sealed class OceanAngler(CoreContext core)
         {
             if (walking && Navigator.Failure is { } ended && ended.MapExpiredFor(walkRequest)) railMapReason = ended.Text;
             StopWalking();
+            Trace("rail", $"rail setup gave up after {elapsed.TotalSeconds:0} s: stand {standIndex}, navigation ready {Navigator.Ready}, map reason {railMapReason != null}", force: true);
             Failure = OceanAngling.RailSetupFailure(railMapReason, stand != null && !Navigator.Ready);
             return false;
         }
@@ -186,18 +209,28 @@ internal sealed class OceanAngler(CoreContext core)
             var points = stands.Select(p => new Vector3(p.X, p.Y, p.Z)).ToArray();
             var index = rejectedStand is { } bad ? SpotStands.Relocate(points, bad, _ => false)
                 : SpotStands.First(points, me.Position, _ => false);
+            Trace("rail", $"cast status {RodGame.Status(FishingIds.Cast)} where standing at {Where(me.Position)}; stand {index} of {points.Length} for hole {hole.Id}"
+                + (index >= 0 ? $" at {Where(points[index])} facing {stands[index].Facing:0.00}, {Vector3.Distance(me.Position, points[index]):0.0} y away" : "")
+                + (rejectedStand is { } skipped ? $", moving on from {Where(skipped)} (relocation {relocations})" : ""), force: true);
             if (index < 0) { Failure = L("No place to cast is recorded for this ship. Move to the rail and start again."); return false; }
             stand = (points[index], stands[index].Facing);
+            standIndex = index;
+            tryHere = false;
         }
         var aim = stand.Value;
-        if (!SpotStands.At(me.Position, aim.Point))
+        if (!tryHere && !SpotStands.At(me.Position, aim.Point))
         {
             Status = L("Walking to the ship's rail");
             var mapWait = OceanAngling.RailMapWait(elapsed, secondsToDeparture);
             if (walking && !Navigator.Busy)
             {
                 var failure = Navigator.Failure;
-                switch (OceanAngling.AfterRailWalk(walkRequest, failure, relocations, mapWait))
+                var end = OceanAngling.AfterRailWalk(walkRequest, failure, relocations, mapWait,
+                    failure == null ? Navigator.Short?.By ?? SpotStands.Across(me.Position, aim.Point) : 0);
+                Trace("rail", $"rail walk {walkRequest} to stand {standIndex} ended: {(failure == null ? "arrived" : "failed")}"
+                    + $" (retryable {failure?.Retryable == true}, map {failure?.MapRequest != null}, by player {failure?.ByPlayer == true}, no headway {failure?.NoHeadway == true})"
+                    + $", short by {Navigator.Short?.By ?? 0:0.0} y, {SpotStands.Across(me.Position, aim.Point):0.0} y from the stand; {end}", force: true);
+                switch (end)
                 {
                     case RailWalkEnd.WaitUntilSetupEnds:
                         railMapReason = failure!.Text;
@@ -219,16 +252,30 @@ internal sealed class OceanAngler(CoreContext core)
                     case RailWalkEnd.RejectStand:
                         RejectStand();
                         return false;
+                    case RailWalkEnd.TryHere:
+                        walking = false;
+                        walkRequest = null;
+                        tryHere = true;
+                        break;
                 }
             }
-            if (!walking && Navigator.Ready)
+            if (!tryHere)
             {
-                walking = Navigator.MoveCloseTo(aim.Point, false, 0.45f, mayMount: false,
-                    mapWaitSeconds: mapWait);
-                walkRequest = walking ? Navigator.ActiveRequest : null;
+                if (!walking && Navigator.Ready)
+                {
+                    walking = Navigator.MoveCloseTo(aim.Point, false, 0.45f, mayMount: false,
+                        mapWaitSeconds: mapWait);
+                    walkRequest = walking ? Navigator.ActiveRequest : null;
+                    Trace("rail", walking ? $"rail walk to stand {standIndex} started, request {walkRequest}, map wait {mapWait:0} s"
+                        : $"rail walk to stand {standIndex} not started", force: walking);
+                }
+                else if (!walking)
+                {
+                    Status = L("Waiting for navigation to the ship's rail");
+                    Trace("rail", "waiting for navigation to become ready");
+                }
+                return false;
             }
-            else if (!walking) Status = L("Waiting for navigation to the ship's rail");
-            return false;
         }
         StopWalking();
         if (!SpotStands.Faces(me.Rotation, aim.Facing))
@@ -239,11 +286,26 @@ internal sealed class OceanAngler(CoreContext core)
         }
         if (!Angler.CanCastHere())
         {
+            Trace("rail", $"cast status {RodGame.Status(FishingIds.Cast)} at {Where(me.Position)} (stand {standIndex}{(tryHere ? ", where the walk stopped" : "")}): moving on", force: true);
             RejectStand();
             return false;
         }
+        Trace("rail", $"casting from stand {standIndex}{(tryHere ? " where the walk stopped" : "")} at {Where(me.Position)}", force: true);
         ResetStand();
         return true;
+    }
+
+    private static string Where(Vector3 p) => $"{p.X:0.0},{p.Y:0.0},{p.Z:0.0}";
+
+    /// <summary>
+    /// Debug log only (ids and numbers): writes a decision when it differs from the last one under <paramref name="key"/>,
+    /// or always with <paramref name="force"/>.
+    /// </summary>
+    private void Trace(string key, string text, bool force = false)
+    {
+        if (!force && traced.TryGetValue(key, out var last) && last == text) return;
+        traced[key] = text;
+        DebugLog.Write(OceanRun.Key, text);
     }
 
     private void RejectStand()
@@ -251,12 +313,15 @@ internal sealed class OceanAngler(CoreContext core)
         rejectedStand = stand?.Point ?? Services.Objects.LocalPlayer?.Position;
         StopWalking();
         stand = null;
+        tryHere = false;
         if (++relocations > 2) Failure = L("Could not cast from the ship's rail. Move to a fishing spot and start again.");
         else Status = L("Trying another place at the rail");
     }
 
     public void Stop(bool now = false)
     {
+        lastIdle = -1;
+        lastStep = null;
         StopWalking();
         Failure = null;
         var at = DateTime.UtcNow;
@@ -292,6 +357,26 @@ internal sealed class OceanAngler(CoreContext core)
     private bool SameWater(OceanDutySnapshot? duty)
         => duty is { Fishing: true, Finished: false } && session?.Route == duty.RouteId && session?.Stop == duty.StopIndex;
 
+    /// <summary>Why this frame can't fish: 0 it can, 1 the ship isn't fishing, 2 no route or stop, 3 another spot, 4 the character can't act.</summary>
+    private static int IdleCode(OceanDutySnapshot duty, OceanPreset preset)
+    {
+        if (!duty.Fishing || duty.Finished) return 1;
+        if (duty.RouteId == 0 || duty.StopIndex is < 0 or > 2) return 2;
+        if (duty.SpotId == 0 || duty.SpotId != preset.Stop.ZoneId) return 3;
+        return CanAct() ? 0 : 4;
+    }
+
+    /// <summary>The idle reason for the debug log (ids and flags only).</summary>
+    private static string IdleText(int code, OceanDutySnapshot duty, OceanPreset preset)
+    {
+        if (code == 1) return $"ship not fishing (status {duty.Status})";
+        if (code == 2) return $"route {duty.RouteId} stop {duty.StopIndex}";
+        if (code == 3) return $"ship's spot {duty.SpotId} is not the preset's {preset.Stop.ZoneId}";
+        var c = Services.Condition;
+        return $"can't act: job {GameState.CurrentJob}, dead {Services.Objects.LocalPlayer?.IsDead}, between areas {c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51]}, "
+            + $"cutscene event {c[ConditionFlag.OccupiedInCutSceneEvent]}, cutscene {c[ConditionFlag.WatchingCutscene] || c[ConditionFlag.WatchingCutscene78]}";
+    }
+
     private static bool CanAct()
     {
         var c = Services.Condition;
@@ -314,6 +399,8 @@ internal sealed class OceanAngler(CoreContext core)
     {
         StopWalking();
         stand = null;
+        tryHere = false;
+        standIndex = -1;
         setupSince = null;
         railMapReason = null;
         nextPress = default;
@@ -325,6 +412,9 @@ internal sealed class OceanAngler(CoreContext core)
         ResetStand();
         gear.Clear();
         session = null;
+        // The next stop logs its own decisions again (lastIdle stays: Forget runs every idle frame).
+        lastStep = null;
+        traced.Clear();
         rejectedStand = null;
         noBaitSince = null;
         missingBait = 0;

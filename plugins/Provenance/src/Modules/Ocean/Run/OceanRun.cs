@@ -38,6 +38,13 @@ internal sealed class OceanRun(CoreContext core) : IActivity
     private DateTimeOffset? waitingForResult;
     private bool guideUnavailable;
     private string? lastStage;
+    private (uint Status, int Stop, bool Spectral, bool Fishing)? lastPhase;
+    private OceanResultRaw? lastResultRaw;
+    private long lastResultLog;
+    private readonly VoyageResultSettle settle = new();
+    private (uint Route, int Stop)? openStop;
+    private DateTime openedAt;
+    private bool sawOpen, sawSailing, stopClockUsed;
 
     public string Name => Key;
     public string BusyMessage => L("An Ocean Fishing voyage is under way.");
@@ -162,6 +169,12 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         Problem = false;
         Detail = "";
         lastStage = null;
+        lastPhase = null;
+        lastResultRaw = null;
+        lastResultLog = 0;
+        settle.Reset();
+        openStop = null;
+        sawOpen = sawSailing = stopClockUsed = false;
         refreshPreset = default;
         waitingForResult = null;
         guideUnavailable = false;
@@ -191,6 +204,7 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         }
         var transferring = Loading || !Services.PlayerState.IsLoaded || Services.Objects.LocalPlayer == null;
         var ship = transferring ? null : OceanDuty.Read();
+        if (ship != null) TracePhase(ship);
         if (ship != null && !progress.AcceptsRoute(ship.RouteId))
         {
             Stop(L("A different voyage started. Start again aboard to fish this route."), true);
@@ -203,7 +217,7 @@ internal sealed class OceanRun(CoreContext core) : IActivity
             if (landing.Returning)
             {
                 if (!transferring && Services.Objects.LocalPlayer!.IsDead) { Stop(L("Your character is unable to continue."), true); return; }
-                if (ship?.Result is { } result && Rewards.Length == 0) RememberResult(result);
+                if (Settled(ship) is { } result && Rewards.Length == 0) RememberResult(result);
                 angler.TickStopping();
                 var place = FishGuideLanding.Place(transferring, ship != null, InDuty, Services.ClientState.TerritoryType, shipTerritory);
                 landing.Tick(now, place, core.Config.LogbookSellWhenLow, transferring ? 0 : Stock.FreeSlots());
@@ -224,7 +238,7 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         if (transferring || state == VoyageState.ChangingArea) return;
         if (state == VoyageState.Completed && ship != null)
         {
-            if (ship.Result is not { } result)
+            if (Settled(ship) is not { } result)
             {
                 if (TryLanding(now, L("Voyage complete."))) return;
                 waitingForResult ??= now;
@@ -338,6 +352,7 @@ internal sealed class OceanRun(CoreContext core) : IActivity
             Stage(L("Sailing to the next fishing ground"));
             return;
         }
+        ship = WithStopClock(ship);
         var water = (ship.RouteId, ship.StopIndex, ship.Spectral, ship.WeatherId);
         if (now >= refreshPreset || water != lastWater)
         {
@@ -373,6 +388,64 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         if (guideUnavailable) Detail += L(" · Fish Guide unavailable. Fishing for voyage points until it can be read.");
         if (preset.Skipped != null && !preset.Collection) Detail += $" · {preset.Skipped.Name}: {preset.SkipReason}";
         if (angler.Failure is { } problem) Stop(problem, true);
+    }
+
+    /// <summary>The snapshot with the stop's own clock standing in for a director clock still on the last stop (<see cref="OceanAngling.StopSecondsLeft"/>).</summary>
+    private OceanDutySnapshot WithStopClock(OceanDutySnapshot ship)
+    {
+        var stop = (ship.RouteId, ship.StopIndex);
+        if (openStop != stop)
+        {
+            // A stop seen opening after sailing has its whole length ahead; one joined part-way does not. The first stop
+            // follows boarding, not a stop change, and keeps the director's clock.
+            openStop = stop;
+            openedAt = DateTime.UtcNow;
+            sawOpen = sawSailing && ship.StopIndex > 0;
+            sawSailing = false;
+            DebugLog.Write(Key, $"stop {ship.StopIndex} open: seen opening {sawOpen}, seconds left {ship.SecondsLeft} (clock {ship.ClockLeft:0.0}, offset {ship.ClockOffset}, length {ship.StopSeconds})");
+        }
+        var since = (DateTime.UtcNow - openedAt).TotalSeconds;
+        var seconds = OceanAngling.StopSecondsLeft(ship.SecondsLeft, since, sawOpen, ship.StopSeconds);
+        var used = seconds != ship.SecondsLeft;
+        if (used != stopClockUsed)
+        {
+            stopClockUsed = used;
+            DebugLog.Write(Key, used ? $"[!] director clock says {ship.SecondsLeft} s left {since:0} s into stop {ship.StopIndex} (clock {ship.ClockLeft:0.0}, offset {ship.ClockOffset}); using the stop's own clock ({seconds} s)"
+                : $"director clock agrees again: {ship.SecondsLeft} s left at stop {ship.StopIndex}");
+        }
+        return used ? ship with { SecondsLeft = seconds } : ship;
+    }
+
+    /// <summary>The voyage's result once a trusted read has held still (<see cref="VoyageResultSettle"/>); null meanwhile.</summary>
+    private OceanVoyageResult? Settled(OceanDutySnapshot? ship)
+    {
+        var result = ship?.Result;
+        return settle.Observe(result?.Source ?? VoyageResultSource.None, result?.Read ?? default, Environment.TickCount64 / 1000.0) ? result : null;
+    }
+
+    /// <summary>Debug log only, on change: the director's phase across stop changes, and every raw value a result was chosen from.</summary>
+    private void TracePhase(OceanDutySnapshot ship)
+    {
+        // Any frame the director isn't fishing (sailing, a new zone) means the next stop is seen opening.
+        if (!ship.Fishing) sawSailing = true;
+        var phase = (ship.Status, ship.StopIndex, ship.Spectral, ship.Fishing);
+        if (phase != lastPhase)
+        {
+            lastPhase = phase;
+            DebugLog.Write(Key, $"duty: status {ship.Status} stop {ship.StopIndex} spot {ship.SpotId} route {ship.RouteId} fishing {ship.Fishing} "
+                + $"spectral {ship.Spectral} weather {ship.WeatherId}; seconds left {ship.SecondsLeft} (clock {ship.ClockLeft:0.0}, offset {ship.ClockOffset})");
+        }
+        // While the game fills the result the values can change every frame: a new source at once, other changes once a second.
+        if (ship.ResultRaw is { } raw && raw != lastResultRaw
+            && (raw.Source != lastResultRaw?.Source || Environment.TickCount64 - lastResultLog >= 1000))
+        {
+            lastResultRaw = raw;
+            lastResultLog = Environment.TickCount64;
+            DebugLog.Write(Key, $"result read (raw, unchecked): director points 0x{raw.DirectorPoints:X8} exp {raw.DirectorExperience} scrips {raw.DirectorScrip1}/{raw.DirectorScrip2}; "
+                + $"results table {raw.TableRows} rows, own row {raw.OwnRow} points {raw.TablePoints}; "
+                + (raw.WindowShown ? $"result window score {raw.WindowScore} total {raw.WindowTotal} exp {raw.WindowExperience}" : "result window not shown")
+                + $"; trusted source {raw.Source}");
+        }
     }
 
     private void UpdateScore(OceanDutySnapshot ship)

@@ -12,17 +12,19 @@ public sealed class OceanRegistration(string register, string destination, strin
 {
     private enum Step { Register, Destination, Question, Confirmed, HandedOff }
     private Step step;
-    private long queueEntered, readyOffer, nextClick;
+    private long queueEntered, enteredBy, readyOffer, nextClick;
+    private uint offerDuty;
     private int clicks;
     private long? verifyBy, boardBy;
-    private bool sawQueue;
+    private bool seen;
 
     internal string QueueEndedReason => step == Step.HandedOff ? L("The unverified voyage offer was left to you in the Duty Finder.")
         : L("The game has no active registration for this sailing.");
 
     public bool Confirmed => step == Step.Confirmed;
+    internal uint DutyId => dutyId;
     internal bool Verifying => verifyBy.HasValue;
-    internal bool AwaitingQueue(long confirmedAt, long now) => !sawQueue && now < confirmedAt + 12;
+    internal bool AwaitingQueue(long confirmedAt, long now) => !seen && now < confirmedAt + 12;
 
     public bool TrySelect(IReadOnlyList<string> entries, Action<int> select)
     {
@@ -53,42 +55,51 @@ public sealed class OceanRegistration(string register, string destination, strin
 
     public bool MatchesDuty(uint poppedDutyId) => Confirmed && dutyId != 0 && poppedDutyId == dutyId;
 
-    public bool OwnsQueuedDuty(uint onlyDuty, long confirmedAt, long entered)
-    {
-        if (!MatchesDuty(onlyDuty) || entered <= 0 || entered < confirmedAt - 1 || entered > confirmedAt + 12) return false;
-        if (queueEntered == 0) queueEntered = entered;
-        return queueEntered == entered;
-    }
+    /// <summary>Commence: the queue the run saw start after its click pops the voyage's own duty, which only Dryskthota can queue.</summary>
+    public bool OwnsOffer(uint duty) => seen && MatchesDuty(duty);
 
-    // Both queued states use the same ownership evidence. Other includes an unreadable Duty Finder sample.
-    internal string? QueueProblem(OceanQueueState state, long confirmedAt, long now, uint? queuedDuty = 0,
-        long entered = 0, uint? poppedDuty = 0)
+    /// <summary>Withdrawal needs full proof: the queue names the voyage and still has the entry time written for the click.</summary>
+    public bool OwnsQueuedDuty(uint duty, long entered) => queueEntered != 0 && entered <= enteredBy && OwnsOffer(duty);
+
+    // A pop ready more than two seconds before the click is an earlier one the game hasn't rewritten yet.
+    private static bool ReadyBefore(long readyAt, long confirmedAt) => readyAt > 0 && readyAt < confirmedAt - 2;
+
+    // The run sees no queue up to its click (OceanBoarding fails on one), so the first queue within 12 seconds is the
+    // registration. The game fills an NPC registration's entries, class job and entry time differently from a Duty
+    // Finder queue (report 2026-12-20: none of them proved the voyage), and the entries may still hold an earlier
+    // queue's values, so they don't decide it; the voyage's own pop does. A queue that ends or another duty's pop ends
+    // the wait. OceanBoarding bounds the wait at the sailing's boarding time limit.
+    // Other includes an unreadable Duty Finder sample.
+    internal string? QueueProblem(OceanQueueState state, long confirmedAt, long now, long entered = 0, uint? poppedDuty = 0,
+        long readyAt = 0)
     {
-        if (state == OceanQueueState.Queued)
+        if (ReadyBefore(readyAt, confirmedAt)) poppedDuty = 0; // an old reading, not another duty
+        if (state is OceanQueueState.Queued or OceanQueueState.Ready)
         {
-            sawQueue = true;
-            boardBy = null;
-            if (OwnsQueuedDuty(queuedDuty ?? 0, confirmedAt, entered))
+            if (!seen)
             {
-                verifyBy = null;
-                return null;
+                if (now >= confirmedAt + 12) return HandOff();
+                seen = true;
             }
-            if (queueEntered != 0 && entered > 0 && entered != queueEntered) return HandOff();
-            verifyBy ??= (queueEntered == 0 ? confirmedAt : now) + 15;
+            verifyBy = null;
+            // Pending and Queued may write slightly different times inside the window. A time after it drops the kept
+            // one: withdrawal loses its proof, but the queue never passed through None, so the wait goes on.
+            if (queueEntered == 0 && entered > 0 && entered >= confirmedAt - 1 && entered <= confirmedAt + 12)
+                (queueEntered, enteredBy) = (entered, confirmedAt + 12);
+            else if (queueEntered != 0 && entered > enteredBy) queueEntered = 0;
+            // The game can put us back in the same queue if another player misses the duty confirmation.
+            if (state == OceanQueueState.Queued) { boardBy = null; return null; }
         }
         if (now >= boardBy) return L("The duty did not begin before the boarding time limit.");
         if (state == OceanQueueState.None && boardBy == null && !AwaitingQueue(confirmedAt, now)) return QueueEndedReason;
-        // Zero means the ready entry is still empty. Null is a known non-regular duty.
-        if (state == OceanQueueState.Ready && poppedDuty != 0)
-        {
-            if (poppedDuty is not { } duty || !MatchesDuty(duty)) return L("A different duty is ready. Check the Duty Finder window.");
-            if (!OwnsOffer(duty, confirmedAt, entered, queuedDuty == 0 || queuedDuty == duty)) return HandOff();
-            verifyBy = null;
-            return null;
-        }
-        if (queueEntered == 0) verifyBy ??= confirmedAt + 15;
+        // Zero means the ready entry is still empty. Null is a known roulette.
+        if (state == OceanQueueState.Ready && poppedDuty != 0 && (poppedDuty is not { } duty || !MatchesDuty(duty)))
+            return L("A different duty is ready. Check the Duty Finder window.");
+        if (!seen) verifyBy ??= confirmedAt + 15;
         return now >= verifyBy ? HandOff() : null;
     }
+
+    internal string Evidence => $"queue seen {seen}, kept entry time {queueEntered}";
 
     private string HandOff()
     {
@@ -96,14 +107,15 @@ public sealed class OceanRegistration(string register, string destination, strin
         return QueueEndedReason;
     }
 
-    // Allow a short delay registering an immediate pop. Once seen, its entry timestamp must match exactly.
-    public bool OwnsOffer(uint poppedDuty, long confirmedAt, long entered, bool matchingQueue = true)
-        => matchingQueue && (queueEntered != 0 || entered <= confirmedAt + 3) && OwnsQueuedDuty(poppedDuty, confirmedAt, entered);
-
-    public bool ClaimClick(uint poppedDuty, long confirmedAt, long entered, long readyAt, long now)
+    // A new offer is clicked from its second reading on, so a pop still being written isn't taken on its first frame.
+    public bool ClaimClick(uint poppedDuty, long confirmedAt, long readyAt, long now)
     {
-        if (!OwnsOffer(poppedDuty, confirmedAt, entered)) return false;
-        if (readyOffer != readyAt) { readyOffer = readyAt; clicks = 0; nextClick = 0; }
+        if (!OwnsOffer(poppedDuty) || ReadyBefore(readyAt, confirmedAt)) return false;
+        if (readyOffer != readyAt || offerDuty != poppedDuty)
+        {
+            (readyOffer, offerDuty, clicks, nextClick) = (readyAt, poppedDuty, 0, 0);
+            return false;
+        }
         if (clicks >= 2 || now < nextClick) return false;
         clicks++;
         nextClick = now + 4;

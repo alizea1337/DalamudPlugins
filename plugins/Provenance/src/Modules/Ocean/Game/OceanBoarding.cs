@@ -37,6 +37,7 @@ internal sealed unsafe class OceanBoarding
     private OceanRegistration? registration;
     private uint routeId;
     private bool spoke;
+    private int? loggedQueue;
 
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
@@ -87,6 +88,7 @@ internal sealed unsafe class OceanBoarding
             || place.Object.RowId != Registrar || place.Territory.RowId == 0)
         { Fail(L("Dryskthota's position could not be read.")); return; }
         spoke = false;
+        loggedQueue = null;
         nextClick = default;
         step = Step.Travel;
         deadline = now.AddMinutes(7);
@@ -194,9 +196,11 @@ internal sealed unsafe class OceanBoarding
         };
         uint? poppedDuty = 0;
         if (state == OceanQueueState.Ready && queue.PoppedQueueEntry.Id != 0)
-            poppedDuty = queue.PoppedQueueEntry.ContentType == ContentsType.Regular ? queue.PoppedQueueEntry.Id : null;
-        var queuedDuty = state is OceanQueueState.Ready or OceanQueueState.Queued ? QueuedDuty(ref queue, ready: state == OceanQueueState.Ready) : 0;
-        if (registration.QueueProblem(state, confirmed, time, queuedDuty, queue.EnteredQueueTimestamp, poppedDuty) is { } reason)
+            // Only a roulette pop is known to be something else; a voyage row can't be queued from the Duty Finder.
+            poppedDuty = queue.PoppedQueueEntry.ContentType == ContentsType.Roulette ? null : queue.PoppedQueueEntry.Id;
+        var outcome = registration.QueueProblem(state, confirmed, time, queue.EnteredQueueTimestamp, poppedDuty, queue.QueueReadyTimestamp);
+        LogQueue(ref queue, confirmed, outcome);
+        if (outcome is { } reason)
         {
             Fail(reason);
             return;
@@ -212,8 +216,7 @@ internal sealed unsafe class OceanBoarding
                 if (entry.Id == 0) return;
                 var confirm = (AddonContentsFinderConfirm*)Interact.Ready("ContentsFinderConfirm");
                 if (confirm == null || !Interact.ButtonReady(confirm->CommenceButton) ||
-                    !registration.ClaimClick(entry.Id, confirmed, queue.EnteredQueueTimestamp,
-                        queue.QueueReadyTimestamp, time)) return;
+                    !registration.ClaimClick(entry.Id, confirmed, queue.QueueReadyTimestamp, time)) return;
                 MoveIntent.Expect(50, "boarding the Endeavor");
                 new AddonMaster.ContentsFinderConfirm((nint)confirm).Commence();
                 Status = L("Boarding the Endeavor");
@@ -230,14 +233,12 @@ internal sealed unsafe class OceanBoarding
     }
 
     private bool OwnedQueue(ref ContentsFinderQueueInfo queue)
-        => registration?.OwnsQueuedDuty(QueuedDuty(ref queue, ready: false) ?? 0, confirmedAt.ToUnixTimeSeconds(),
-            queue.EnteredQueueTimestamp) == true;
+        => registration?.OwnsQueuedDuty(QueuedDuty(ref queue) ?? 0, queue.EnteredQueueTimestamp) == true;
 
-    // Zero entries can be normal for an immediate pop. An incompatible queue is never ours.
-    private static uint? QueuedDuty(ref ContentsFinderQueueInfo queue, bool ready)
+    // Withdrawal needs the voyage named in the queue itself. An incompatible queue is never ours.
+    private static uint? QueuedDuty(ref ContentsFinderQueueInfo queue)
     {
-        if (queue.QueuedContentRouletteId != 0) return null;
-        if (queue.QueuedClassJobId != FishAccess.Fisher && !(ready && queue.QueuedClassJobId == 0)) return null;
+        if (queue.QueuedContentRouletteId != 0 || queue.QueuedClassJobId != FishAccess.Fisher) return null;
         uint onlyDuty = 0;
         foreach (var e in queue.QueuedEntries)
         {
@@ -246,6 +247,38 @@ internal sealed unsafe class OceanBoarding
             onlyDuty = e.Id;
         }
         return onlyDuty;
+    }
+
+    // What the Duty Finder holds while the registration waits, once per change (report 2026-12-20 had none of it).
+    private void LogQueue(ref ContentsFinderQueueInfo queue, long confirmed, string? outcome)
+    {
+        // The registration's own reading of this sample, after QueueProblem took it.
+        var confirmOpen = Interact.IsOpen("ContentsFinderConfirm");
+        var withdrawable = OwnedQueue(ref queue);
+        var evidence = registration!.Evidence;
+        var hash = new HashCode();
+        hash.Add(queue.QueueState);
+        foreach (var e in queue.QueuedEntries) { hash.Add(e.ContentType); hash.Add(e.Id); }
+        hash.Add(queue.EnteredQueueTimestamp);
+        hash.Add(queue.QueueReadyTimestamp);
+        hash.Add(queue.QueuedContentRouletteId);
+        hash.Add(queue.QueuedClassJobId);
+        hash.Add(queue.PoppedQueueEntry.ContentType);
+        hash.Add(queue.PoppedQueueEntry.Id);
+        hash.Add(confirmOpen);
+        hash.Add(outcome);
+        hash.Add(withdrawable);
+        hash.Add(evidence);
+        var key = hash.ToHashCode();
+        if (loggedQueue == key) return;
+        loggedQueue = key;
+        var entries = string.Join(" ", queue.QueuedEntries.ToArray().Where(e => e.Id != 0).Select(e => $"{e.ContentType}:{e.Id}"));
+        DebugLog.Write("ocean", $"duty finder {queue.QueueState}: entries [{entries}], expected Regular:{registration.DutyId}, "
+            + $"entered {Since(queue.EnteredQueueTimestamp)}, ready {Since(queue.QueueReadyTimestamp)}, roulette {queue.QueuedContentRouletteId}, "
+            + $"class job {queue.QueuedClassJobId}, popped {queue.PoppedQueueEntry.ContentType}:{queue.PoppedQueueEntry.Id}, "
+            + $"confirm window {(confirmOpen ? "open" : "closed")}, {evidence}, owned for withdrawal {withdrawable}"
+            + (outcome == null ? "" : "; the boarding stops on this reading"));
+        string Since(int stamp) => stamp > 0 ? $"{stamp - confirmed:+0;-0} s from the click" : $"{stamp}";
     }
 
     public string? Stop()
