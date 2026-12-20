@@ -11,6 +11,17 @@ internal readonly record struct AppraisalRow(int TreeIndex, uint CallbackIndex, 
 
 internal static class AppraisalSelection
 {
+    public const int OffScreen = -1;
+
+    // Match multiplicities too. A recycled row must not appear twice if only one slot has that rating.
+    public static bool ContainsCopies(IReadOnlyList<int> all, IReadOnlyList<int> subset)
+    {
+        var unmatched = all.ToList();
+        foreach (var rating in subset)
+            if (rating != OffScreen && !unmatched.Remove(rating)) return false;
+        return true;
+    }
+
     // The slot array and the visible rows can use different orders. Mixed offers need independent row ratings.
     public static int? SelectCopy(IReadOnlyList<int> offered, IReadOnlyList<int>? rendered, ReadOnlySpan<bool> disabled,
         int selected, IReadOnlyList<int> available, int minimum)
@@ -20,13 +31,13 @@ internal static class AppraisalSelection
         var rows = offered;
         if (!offered.All(Pays))
         {
-            if (rendered == null || !offered.Order().SequenceEqual(rendered.Order())) return null;
+            if (rendered == null || offered.Count != rendered.Count || !ContainsCopies(offered, rendered)) return null;
             rows = rendered;
         }
         int? first = null;
         for (var i = 0; i < rows.Count; ++i)
         {
-            if (disabled[i] || !Pays(rows[i])) continue;
+            if (rows[i] == OffScreen || disabled[i] || !Pays(rows[i])) continue;
             if (i == selected) return i;
             first ??= i;
         }

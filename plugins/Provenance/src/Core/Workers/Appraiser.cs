@@ -39,7 +39,7 @@ internal sealed unsafe class Appraiser
     private DateTime waitUntil;
     private DateTime deadline;
     private DateTime selectionBy;
-    private bool copyRequested;
+    private readonly AppraisalCopies copies = new();
     private int talkTries;
     private int menuTry;
     private int turnedIn;
@@ -320,7 +320,7 @@ internal sealed unsafe class Appraiser
                 if (Scene.Busy) return;
                 Callback.Fire(window, false, 12, target.CallbackIndex);
                 selectionBy = DateTime.UtcNow.AddSeconds(8);
-                copyRequested = false;
+                copies.Reset();
                 phase = 2;
                 Wait(0.6);
                 return;
@@ -329,13 +329,19 @@ internal sealed unsafe class Appraiser
                 var currentRow = RowOf(selectedTree, item);
                 var offered = OfferedItems(window, out var ratings);
                 var have = GameState.Collectables(item);
-                if (selectedTree == null || !AppraisalSelection.CanTrade(item, currentRow, selectedTree->SelectedItemIndex, offered)
-                    || !SelectedCopyReady(window, option, have, ratings))
+                var pick = selectedTree != null && AppraisalSelection.CanTrade(item, currentRow, selectedTree->SelectedItemIndex, offered)
+                    && DateTime.UtcNow < selectionBy ? CheckCopies(window, option, have, ratings) : AppraisalCopyStep.Wait;
+                if (pick == AppraisalCopyStep.Review)
+                {
+                    Fail(L($"The appraiser could take a saved copy of {name}. Choose the copy and turn it in by hand."), leaveWindow: true);
+                    return;
+                }
+                if (pick != AppraisalCopyStep.Trade)
                 {
                     Status = L($"Waiting for the appraiser to show {name}.");
                     if (DateTime.UtcNow >= selectionBy)
                     { Fail(L($"Couldn't confirm {name} in the appraiser's selection. The window is open for manual turn-in."), leaveWindow: true); return; }
-                    Wait(0.3);
+                    Wait(0.12);
                     return;
                 }
                 var button = new AddonMaster.CollectablesShop(window).TradeButton;
@@ -355,25 +361,24 @@ internal sealed unsafe class Appraiser
         }
     }
 
-    private bool SelectedCopyReady(AtkUnitBase* window, CollectableOption option, IReadOnlyList<int> have, int[] ratings)
+    private AppraisalCopyStep CheckCopies(AtkUnitBase* window, CollectableOption option, IReadOnlyList<int> have, int[] ratings)
     {
         var available = stock.Available(option.ItemId, core.Config.Stock.Inventory, have);
-        if (available.Count == have.Count) return true;
+        if (available.Count == 0) return AppraisalCopyStep.Wait;
+        if (available.Count == have.Count && ratings.All(r => r >= option.LowCollectability))
+            return AppraisalCopyStep.Trade;
         Span<bool> disabled = stackalloc bool[ratings.Length];
         var list = CopyList(window, disabled);
-        if (list == null) return false;
-        var selected = list->SelectedItemIndex;
-        var rendered = ratings.All(r => r >= option.LowCollectability && available.Contains(r)) ? null : RowRatings(list);
-        var copy = AppraisalSelection.SelectCopy(ratings, rendered, disabled, selected, available, option.LowCollectability);
-        if (copy == null) return false;
-        if (copy == selected) return true;
-        // Request one selection. Only a fresh reading on a later tick can authorise the trade.
-        if (!copyRequested && DateTime.UtcNow < selectionBy && !Scene.Busy)
-        {
-            copyRequested = true;
-            list->DispatchItemEvent(copy.Value, AtkEventType.ListItemClick);
-        }
-        return false;
+        if (list == null || list->IsScrollRefreshPending) return AppraisalCopyStep.Wait;
+        var visible = ratings.All(r => r >= option.LowCollectability) ? null : RowRatings(list, visibleOnly: true);
+        if (Scene.Busy) return AppraisalCopyStep.Wait;
+        var pick = copies.Read(ratings, visible, disabled, list->SelectedItemIndex, have, available, option.LowCollectability);
+        if (Scene.Busy) return AppraisalCopyStep.Wait;
+        if (pick.Step == AppraisalCopyStep.Scroll)
+            list->CenterScrollOnItem((short)pick.Index);
+        else if (pick.Step == AppraisalCopyStep.Select)
+            list->DispatchItemEvent(pick.Index, AtkEventType.ListItemClick);
+        return pick.Step;
     }
 
     internal static int? ScripBalance(uint currency) => Stock.CurrencyReady() ? GameState.CurrencyCount(currency) : null;
@@ -425,12 +430,13 @@ internal sealed unsafe class Appraiser
         if (inventory == null) return [];
         var offered = new uint[count];
         var valuesBySlot = new int[count];
+        var slots = new HashSet<(uint Bag, uint Slot)>();
         for (var i = 0; i < count; i++)
         {
             if (values[bagsAt + i].Type != AtkValueType.UInt || values[slotsAt + i].Type != AtkValueType.UInt) return [];
             var bagId = values[bagsAt + i].UInt;
             var slotId = values[slotsAt + i].UInt;
-            if (bagId > (uint)InventoryType.Inventory4) return [];
+            if (bagId > (uint)InventoryType.Inventory4 || !slots.Add((bagId, slotId))) return [];
             var bag = inventory->GetInventoryContainer((InventoryType)bagId);
             if (bag == null || !bag->IsLoaded || slotId >= bag->Size) return [];
             var slot = bag->GetInventorySlot((int)slotId);
@@ -452,14 +458,19 @@ internal sealed unsafe class Appraiser
     }
 
     // CollectablesShop. List 31 uses renderer 1016, with the narrow numeric column at text node 3.
-    // Off-screen rows can be recycled. An incomplete reading cannot prove which copy will be selected.
-    internal static int[]? RowRatings(AtkComponentList* list)
+    // Never read a recycled renderer. Relic exchanges still require the whole list in one frame.
+    internal static int[]? RowRatings(AtkComponentList* list, bool visibleOnly = false)
     {
         if (list->VirtualTable == null || list->VirtualTable->GetItemRenderer == null) return null;
         var rows = new int[list->ListLength];
         for (var i = 0; i < rows.Length; ++i)
         {
-            if (!list->IsItemVisible(i)) return null;
+            if (!list->IsItemVisible(i))
+            {
+                if (!visibleOnly) return null;
+                rows[i] = AppraisalSelection.OffScreen;
+                continue;
+            }
             var renderer = list->GetItemRenderer(i);
             if (renderer == null || renderer->ListItemIndex != i) return null;
             var rating = renderer->GetTextNodeById(3);

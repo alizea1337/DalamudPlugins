@@ -1,5 +1,6 @@
 using Provenance.Core.Logic.Scrips;
 using Provenance.Core.Logic.Text;
+using System.Linq;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -52,6 +53,80 @@ public class AppraisalSelectionTests
         Assert.Null(Choice(0, [500]));
         Assert.Null(AppraisalSelection.SelectCopy([800], [800], [false], 0, available, option.LowCollectability));
         Assert.Equal(1, AppraisalSelection.SelectCopy([500, 500], null, [false, false], 1, [500], 500));
+    }
+
+    [Fact]
+    public void The_only_paying_copy_can_be_on_the_last_of_many_reordered_pages()
+    {
+        var picker = new AppraisalCopies();
+        int[] slots = [850, .. Enumerable.Repeat(410, 99)];
+        var disabled = new bool[100];
+        var first = 0;
+        var selected = 0;
+        var clicks = 0;
+        for (var tick = 0; tick < 12; ++tick)
+        {
+            var screen = Enumerable.Repeat(AppraisalSelection.OffScreen, 100).ToArray();
+            for (var i = first; i < first + 12 && i < 100; ++i) screen[i] = i == 99 ? 850 : 410;
+            var decision = picker.Read(slots, screen, disabled, selected, slots, [850], 500);
+            if (decision.Step == AppraisalCopyStep.Scroll)
+            {
+                Assert.InRange(decision.Index, first + 1, 99);
+                first = decision.Index;
+            }
+            else if (decision.Step == AppraisalCopyStep.Select)
+            {
+                Assert.Equal(99, decision.Index);
+                selected = decision.Index;
+                clicks++;
+            }
+            else
+            {
+                Assert.Equal(AppraisalCopyStep.Trade, decision.Step);
+                Assert.Equal(1, clicks);
+                Assert.Equal(99, selected);
+                return;
+            }
+        }
+        Assert.Fail("Did not reach the paying copy in a 100-row offer.");
+    }
+
+    [Fact]
+    public void A_selected_row_alone_cannot_authorise_a_trade_with_a_protected_paying_copy()
+    {
+        var copies = new AppraisalCopies();
+        var disabled = new bool[2];
+        // Even a visible, selected spare cannot establish what the shop will submit.
+        Assert.Equal(AppraisalCopyStep.Review, copies.Read([800, 500], [500, 800], disabled, 0,
+            [800, 500], [500], 500).Step);
+        Assert.Equal(AppraisalCopyStep.Review, copies.Read([500], null, [false], 0,
+            [800, 500], [500], 500).Step);
+        // Either of these physical slots would leave a matching original.
+        Assert.Equal(AppraisalCopyStep.Trade, copies.Read([500, 500], null, disabled, 0,
+            [500, 500], [500], 500).Step);
+    }
+
+    [Fact]
+    public void A_failed_click_a_changed_bag_or_a_recycled_renderer_never_grants_permission()
+    {
+        var copies = new AppraisalCopies();
+        var disabled = new bool[2];
+        var hidden = AppraisalSelection.OffScreen;
+        Assert.Equal(AppraisalCopyStep.Wait, copies.Read([800, 410], [900, hidden], disabled, 0,
+            [800, 410], [800], 500).Step);
+        Assert.Equal(AppraisalCopyStep.Select, copies.Read([800, 410], [410, 800], disabled, 0,
+            [800, 410], [800], 500).Step);
+        Assert.Equal(AppraisalCopyStep.Wait, copies.Read([800, 410], [410, 800], disabled, 0,
+            [800, 410], [800], 500).Step);
+        Assert.Equal(AppraisalCopyStep.Wait, copies.Read([800, 410], [410, 800], disabled, 1,
+            [500, 410], [500], 500).Step);
+        Assert.Equal(AppraisalCopyStep.Wait, copies.Read([800, 410], [410, 800], [false, true], 1,
+            [800, 410], [800], 500).Step);
+        Assert.Equal(AppraisalCopyStep.Review, copies.Read([800, 500], [800, 500], disabled, 1,
+            [800, 500], [500], 500).Step);
+        copies.Reset();
+        Assert.Equal(AppraisalCopyStep.Select, copies.Read([800, 410], [410, 800], disabled, 0,
+            [800, 410], [800], 500).Step);
     }
 
     [Fact]
