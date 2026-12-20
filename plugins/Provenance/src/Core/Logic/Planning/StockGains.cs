@@ -25,10 +25,13 @@ public sealed record StockGains(IReadOnlyDictionary<uint, int> StartAll, IReadOn
     /// </summary>
     public int Of(uint itemId, bool hqOnly)
     {
-        if (!hqOnly) return Gained(StartAll, NowAll, itemId);
-        var fromRetainers = StartRetainers == null || NowRetainers == null ? 0
-            : Math.Max(0, StartRetainers.GetValueOrDefault(itemId) - NowRetainers.GetValueOrDefault(itemId));
-        return Math.Max(0, Gained(StartHq, NowHq, itemId) - fromRetainers);
+        var retainerChange = StartRetainers == null || NowRetainers == null ? 0
+            : NowRetainers.GetValueOrDefault(itemId) - StartRetainers.GetValueOrDefault(itemId);
+        // All includes retainers. A newly seen stack in the cache cannot prove a purchase or craft.
+        // HQ excludes retainers, so a withdrawal can look like new HQ stock in the bags.
+        return hqOnly
+            ? Math.Max(0, Gained(StartHq, NowHq, itemId) - Math.Max(0, -retainerChange))
+            : Math.Max(0, Gained(StartAll, NowAll, itemId) - Math.Max(0, retainerChange));
     }
 
     private static int Gained(IReadOnlyDictionary<uint, int> start, IReadOnlyDictionary<uint, int>? now, uint itemId)

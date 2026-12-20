@@ -48,8 +48,11 @@ public class ScripRoundTests
             ScripRoundEnd.After(true, false, stillShort: true, progressed, buysNow: false));
     }
 
-    [Fact]
-    public void An_exchange_target_counts_only_the_new_purchase_when_existing_items_are_excluded()
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0, 3)] // First sight of an old retainer stack while paused after the purchase.
+    [InlineData(3, 3)]
+    public void An_exchange_target_counts_only_the_new_purchase_when_existing_items_are_excluded(int known, int seen)
     {
         const uint materia = 41760;
         var catalog = new FakeCatalog();
@@ -66,7 +69,9 @@ public class ScripRoundTests
         Assert.Equal(4, Planner.Build(order, catalog, bags, options)[materia]!.Remaining);
         void Refresh()
         {
-            var gains = new StockGains(start, new Dictionary<uint, int>(), bags, new Dictionary<uint, int>());
+            var gains = new StockGains(new Dictionary<uint, int> { [materia] = start[materia] + known }, new Dictionary<uint, int>(),
+                new Dictionary<uint, int> { [materia] = bags[materia] + seen }, new Dictionary<uint, int>(),
+                new Dictionary<uint, int> { [materia] = known }, new Dictionary<uint, int> { [materia] = seen });
             plan = Planner.Build(order, catalog, bags, options with { TargetGained = gains.Of });
         }
         var rounds = ScripRoundEnd.AfterPurchases(2, 4, Refresh, () => plan[materia]!.Remaining);

@@ -147,6 +147,19 @@ public class PlanSettingsChangeTests
         Assert.Equal(4, Planner.Build(Bows(4), Catalog, owned, options)[Bow]!.Crafts);
     }
 
+    [Theory]
+    [InlineData(5, 0, 5, 3, 0)]
+    [InlineData(5, 0, 6, 3, 1)]
+    [InlineData(5, 3, 8, 0, 0)]
+    [InlineData(5, 3, 9, 0, 1)]
+    [InlineData(5, 0, 2, 3, 0)]
+    public void Newly_seen_retainer_stock_and_transfers_are_no_gain(int before, int oldCache, int after, int cache, int expected)
+    {
+        static Dictionary<uint, int> Bows(int n) => new() { [Bow] = n };
+        var gains = new StockGains(Bows(before + oldCache), Bows(0), Bows(after + cache), Bows(0), Bows(oldCache), Bows(cache));
+        Assert.Equal(expected, gains.Of(Bow, hqOnly: false));
+    }
+
     [Fact]
     public void High_quality_ones_taken_from_a_retainer_are_no_gain_either()
     {
