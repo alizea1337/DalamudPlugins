@@ -148,10 +148,7 @@ internal sealed partial class RunEngine
     /// </summary>
     private void PlanAgainForNewSettings()
     {
-        // Before gathering starts this round has made nothing. A change during an errand must not send the player's
-        // own stock to the appraiser, or rely on an inventory baseline left over from an earlier round.
-        var producing = Stage is RunStage.Gather or RunStage.Craft or RunStage.ToPlace or RunStage.CheckPlace;
-        var earning = scripPhase && producing ? plans.ScripPools : Array.Empty<ScripPool>();
+        var earning = scripPhase ? plans.ScripPools : Array.Empty<ScripPool>();
         CancelNodeTrip();
         Gather.Pause();
         Gather.Stop();
@@ -177,18 +174,7 @@ internal sealed partial class RunEngine
         TakeAmounts();
         scripPhase = plans.ScripTasks.Count > 0;
         Add(L("Planning again with the new settings, from what you have now."), false);
-        // A round no longer needed: what it already made goes to the appraiser once, then on with the plan. With
-        // "Inventory and crystals" off when the round began, the copies there before it are the player's own and stay
-        // (the baseline is only taken with the setting off, so a change being applied now doesn't matter).
-        var keep = scripBaseline.Count == 0 ? null : new Dictionary<uint, int>(scripBaseline);
-        var leftOver = ScripHold.TurnInFirst(earning, plans.ScripPools,
-            id => Math.Max(0, GameState.Collectables(id).Count - (keep?.GetValueOrDefault(id) ?? 0)), plans.ProtectedFromAppraisal);
-        if (leftOver.Count > 0)
-        {
-            leftoverTurnIn = true;
-            StartTurnIn(leftOver, keep: keep);
-            return;
-        }
+        if (TurnInDropped(earning)) return;
         if (scripPhase && ScripBuysNow() > 0) { BeginBookStop(); return; }
         if (scripPhase) LogScripRound("Earning scrips first: ");
         StartRetainers();
@@ -362,6 +348,7 @@ internal sealed partial class RunEngine
         // Raphael's serve process (re-planning while crafting) goes with the run, not a few minutes later.
         Crafter.Release("the run ended");
         // The next run plans the order from scratch again.
+        plans.ScripStock.Clear();
         if (!hosted && plans.StockAtRunStart != null)
         {
             plans.StockAtRunStart = null;

@@ -187,6 +187,7 @@ internal sealed class PlanService : IDisposable
     /// the run to the appraiser with collectables it never made. Null: always choose.
     /// </summary>
     public Func<bool>? KeepScripTasks { get; set; }
+    internal Logic.Scrips.ScripStock ScripStock { get; } = new();
     /// <summary>A run is under way: the HQ crafts' rotations stay as they were planned (the bags, the plan and the food change as it goes).</summary>
     public Func<bool>? RunActive { get; set; }
     /// <summary>A run is crafting: the HQ notes stay as they were, nothing new is worked out for them.</summary>
@@ -435,13 +436,13 @@ internal sealed class PlanService : IDisposable
 
     /// <summary>
     /// Collectability of each collectable of an item in the main bags that a scrip round can count: turned in at the
-    /// appraiser with the new ones, they pay scrips too. Only while "Inventory and crystals" counts as stock, and never
+    /// appraiser with the new ones, they pay scrips too. With inventory off only the round's gains count. Never count
     /// an item the order wants as itself. The saddlebag and retainers don't count: the appraiser takes only what's in
     /// the main bags, and the run doesn't fetch collectables from either.
     /// </summary>
     public IReadOnlyList<int> CollectablesHeld(uint itemId)
-        => config().Stock.Inventory && Services.ClientState.IsLoggedIn && !ProtectedFromAppraisal(itemId)
-            ? GameState.Collectables(itemId)
+        => Services.ClientState.IsLoggedIn && !ProtectedFromAppraisal(itemId)
+            ? ScripStock.Available(itemId, config().Stock.Inventory, GameState.Collectables)
             : Array.Empty<int>();
 
     /// <summary>

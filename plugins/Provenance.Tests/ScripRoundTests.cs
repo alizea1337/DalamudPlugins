@@ -97,6 +97,55 @@ public class ScripRoundTests
     }
 
     [Fact]
+    public void Replanning_and_restocking_bait_preserve_what_a_round_really_caught()
+    {
+        var stock = new ScripStock();
+        var old = new[] { Round(1000, (Fish, 63), (Ore, 63)) };
+        var bags = Bags((Fish.ItemId, 2));
+        IReadOnlyList<uint> Dropped() => ScripHold.TurnInFirst(old, [], id => stock.Available(id, false, bags).Count);
+        Assert.Empty(Dropped()); // A vendor visit before the first cast.
+        stock.Begin(old[0].Kinds, false, id => bags(id).Count);
+        Assert.Equal(2, stock.Keep[Fish.ItemId]);
+        Assert.Empty(Dropped());
+        bags = Bags((Fish.ItemId, 3));
+        Assert.Single(stock.Available(Fish.ItemId, false, bags));
+        Assert.Equal([Fish.ItemId], Dropped()); // Replan during the next errand.
+        stock.Begin(old[0].Kinds, false, id => bags(id).Count);
+        Assert.Equal(2, stock.Keep[Fish.ItemId]);
+        Assert.Equal([Fish.ItemId], Dropped());
+        Assert.Single(stock.Available(Fish.ItemId, true, bags)); // Switching inventory on cannot give away the first two.
+        stock.Clear();
+        Assert.Empty(stock.Keep);
+        Assert.Empty(Dropped());
+        Assert.Equal(3, stock.Available(Fish.ItemId, true, bags).Count);
+    }
+
+    [Fact]
+    public void A_recount_keeps_the_best_pre_existing_copies_even_if_bag_slots_moved()
+    {
+        var stock = new ScripStock();
+        var round = Round(32, (Fish, 2));
+        stock.Begin(round.Kinds, false, _ => 1);
+        Assert.Equal([450], stock.Available(Fish.ItemId, false, _ => [450, 800]));
+        Assert.Equal([450], stock.Available(Fish.ItemId, false, _ => [800, 450]));
+        Assert.Equal(0, ScripPool.Earned(round, id => stock.Available(id, false, _ => [450, 800])));
+    }
+
+    [Fact]
+    public void Paying_ore_cannot_spend_an_existing_fish_when_counting_inventory_is_off()
+    {
+        var stock = new ScripStock();
+        var round = Round(32, (Fish, 2), (Ore, 2));
+        stock.Begin(round.Kinds, false, id => id == Fish.ItemId ? 1 : 0);
+        var bags = Bags((Fish.ItemId, 1), (Ore.ItemId, 2));
+        Assert.Equal(32, ScripPool.Earned(round, id => stock.Available(id, false, bags)));
+        int Spendable(uint id) => Core.Logic.Inventory.ItemReservations.Spendable(
+            bags(id).Count, bags(id).Count, 0, stock.Keep.GetValueOrDefault(id));
+        Assert.Equal(0, Spendable(Fish.ItemId));
+        Assert.Equal(2, Spendable(Ore.ItemId));
+    }
+
+    [Fact]
     public void Held_targets_stop_at_a_worker_handover_if_reserved_or_fishing_is_switched_off()
     {
         var old = Round(1000, (Fish, 63), (Ore, 63));

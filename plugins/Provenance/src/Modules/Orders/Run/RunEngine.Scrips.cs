@@ -95,11 +95,13 @@ internal sealed partial class RunEngine
     /// <summary>The books are bought and read: earn more scrips for the rest, or go on with the order.</summary>
     private void AfterBookStop()
     {
+        var earning = plans.ScripPools;
         bookStop = false;
         scripPhase = false;
         if (!LogMaterialsReady(afterRetainers: false)) return;
         var progress = ScripBuysLeft() < booksBeforeStop;
         plans.Rebuild();
+        if (TurnInDropped(earning)) return;
         if (plans.ScripTasks.Count > 0)
         {
             if (progress) scripRounds = 0;
@@ -120,6 +122,7 @@ internal sealed partial class RunEngine
     /// </summary>
     private void RestockAtExchange(uint bait)
     {
+        var earning = scripPhase ? plans.ScripPools : Array.Empty<ScripPool>();
         restocks[bait] = restocks.GetValueOrDefault(bait) + 1;
         Gather.Pause();
         Gather.Stop();
@@ -131,6 +134,7 @@ internal sealed partial class RunEngine
         ResetForNextPlan();
         scripPhase = plans.ScripTasks.Count > 0;
         bookStop = false;
+        if (TurnInDropped(earning)) return;
         Add(scripPhase ? L($"Out of {ItemName(bait)}: earning scrips, then buying more at the scrip exchange.") : L($"Out of {ItemName(bait)}: buying more at the scrip exchange."), false);
         if (scripPhase && ScripBuysNow() > 0) { BeginBookStop(); return; }
         if (scripPhase) Add(L($"Earning scrips first: {ScripTaskList()}."), false);
@@ -183,16 +187,11 @@ internal sealed partial class RunEngine
     /// <summary>The round an item is one of the kinds of, while the run earns scrips.</summary>
     private ScripPool? PoolOf(uint itemId) => scripPhase ? plans.ScripPools.FirstOrDefault(p => p.Has(itemId)) : null;
 
-    /// <summary>
-    /// With "Inventory and crystals" off the plan doesn't count the round's collectables already in the bags, so the
-    /// round doesn't either: those there when its gathering began are left out (per kind, by count).
-    /// </summary>
-    private readonly Dictionary<uint, int> scripBaseline = new();
     /// <summary>What the bags held of the round's recipe ingredients when its gathering began: extras use only the gain.</summary>
     private readonly Dictionary<uint, int> scripMaterialsAtStart = new();
 
     /// <summary>The round's collectables in the bags and the free slots, read at most four times a second (every target asks).</summary>
-    private (DateTime At, Dictionary<uint, List<int>>? Bags, int Free) scripLook;
+    private (DateTime At, Dictionary<uint, IReadOnlyList<int>>? Bags, int Free) scripLook;
 
     /// <summary>The round ended because the bags were nearly full of collectables (see <see cref="ScripRoundEnd"/>).</summary>
     private bool extrasCrafted;
@@ -255,31 +254,25 @@ internal sealed partial class RunEngine
     {
         var now = DateTime.UtcNow;
         if (scripLook.Bags != null && now - scripLook.At < TimeSpan.FromMilliseconds(250)) return;
-        var bags = new Dictionary<uint, List<int>>();
+        var bags = new Dictionary<uint, IReadOnlyList<int>>();
         foreach (var id in plans.ScripTasks.Select(k => k.Option.ItemId).Distinct())
-            // Never the order's own collectables, as the plan doesn't count them (PlanService.CollectablesHeld).
-            bags[id] = plans.ProtectedFromAppraisal(id)
-                ? new List<int>()
-                : GameState.Collectables(id).Skip(scripBaseline.GetValueOrDefault(id)).ToList();
+            bags[id] = plans.CollectablesHeld(id);
         scripLook = (now, bags, Stock.FreeSlots());
     }
 
     /// <summary>A round's gathering begins: what the bags hold now that it must not count, and nothing said yet.</summary>
     private void BeginScripGathering()
     {
-        scripBaseline.Clear();
         scripLook = default;
         scripEndSaid = false;
         scripKindSaid = 0;
         scripMaterialsAtStart.Clear();
-        if (scripPhase)
-            foreach (var task in plans.ScripTasks.Where(t => t.Option.Crafted))
-                if (plans.Catalog!.RecipesFor(task.Option.ItemId).FirstOrDefault() is { } recipe)
-                    foreach (var i in recipe.Ingredients)
-                        scripMaterialsAtStart[i.ItemId] = GameState.BagCount(i.ItemId);
-        if (!scripPhase || core.Config.Stock.Inventory) return;
-        foreach (var id in plans.ScripTasks.Select(k => k.Option.ItemId).Distinct())
-            scripBaseline[id] = GameState.Collectables(id).Count;
+        if (!scripPhase) return;
+        foreach (var task in plans.ScripTasks.Where(t => t.Option.Crafted))
+            if (plans.Catalog!.RecipesFor(task.Option.ItemId).FirstOrDefault() is { } recipe)
+                foreach (var i in recipe.Ingredients)
+                    scripMaterialsAtStart[i.ItemId] = GameState.BagCount(i.ItemId);
+        plans.ScripStock.Begin(plans.ScripTasks, core.Config.Stock.Inventory, id => GameState.Collectables(id).Count);
     }
 
     /// <summary>
@@ -359,10 +352,20 @@ internal sealed partial class RunEngine
         return jobs;
     }
 
+    /// <summary>A replan can drop a kind already gathered. Offer its surplus once, even during a later errand.</summary>
+    private bool TurnInDropped(IReadOnlyList<ScripPool> earning)
+    {
+        var left = ScripHold.TurnInFirst(earning, plans.ScripPools,
+            id => plans.ScripStock.Available(id, false, GameState.Collectables).Count, plans.ProtectedFromAppraisal);
+        if (left.Count == 0) return false;
+        leftoverTurnIn = true;
+        StartTurnIn(left);
+        return true;
+    }
+
     /// <summary>Collectables made: take them (those of the scrip round, or <paramref name="items"/>) to an appraiser.</summary>
     /// <param name="why">The log line, when it isn't that the collectables are done.</param>
-    /// <param name="keep">Copies per item the visit leaves in the bags (the player's own, with "Inventory and crystals" off).</param>
-    private void StartTurnIn(IReadOnlyList<uint>? items = null, string? why = null, IReadOnlyDictionary<uint, int>? keep = null)
+    private void StartTurnIn(IReadOnlyList<uint>? items = null, string? why = null)
     {
         CancelNodeTrip();
         Gather.Pause();
@@ -376,7 +379,7 @@ internal sealed partial class RunEngine
         var budget = items == null ? AppraisalBudget.For(plans.ScripPools, GameState.CurrencyCount, PlanService.ScripCap) : null;
         TurnIn.Begin(items ?? plans.ScripTasks.Select(t => t.Option.ItemId).ToList(),
             budget == null ? null : currency => budget.Covered(currency, GameState.CurrencyCount(currency),
-                turnInFirst && Stock.FreeSlots() <= MinFreeSlots), keep);
+                turnInFirst && Stock.FreeSlots() <= MinFreeSlots), plans.ScripStock.Keep);
         Add(why ?? L("Collectables done; turning them in for scrips."), false);
     }
 
@@ -407,6 +410,8 @@ internal sealed partial class RunEngine
             return;
         }
         if (TurnIn.TurnedIn == 0) Add(L("The appraiser took none of the leftover collectables; going on without them."), false);
+        // A dropped-kind visit can leave other kinds from this round waiting for the next stop.
+        if (!leftover) plans.ScripStock.Clear();
         scripPhase = false;
         if (!LogMaterialsReady(afterRetainers: false)) return;
         plans.Rebuild();

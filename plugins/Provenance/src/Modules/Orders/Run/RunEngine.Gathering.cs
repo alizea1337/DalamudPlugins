@@ -18,6 +18,11 @@ internal sealed partial class RunEngine
     private void StartGatherOrCraft()
     {
         if (!LogMaterialsReady()) return;
+        if (scripPhase && !Core.Data.Stock.BagsReady())
+        {
+            Stop(L("Wait for your bags to finish loading."), true, now: true);
+            return;
+        }
         if (ScripFishingDisabled) { PlanAgainForNewSettings(); return; }
         plans.Rebuild();
         TakeAmounts();

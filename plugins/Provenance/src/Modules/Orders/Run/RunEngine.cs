@@ -373,6 +373,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         fishWindDownUntil = default;
         Crafter.Begin(Array.Empty<CraftJob>());
         scripRounds = 0;
+        plans.ScripStock.Clear();
         leftoverTurnIn = false;
         scripCutShort = false;
         scripYieldForRoom = false;
