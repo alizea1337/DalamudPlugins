@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.54.0
+
+**Quests**
+
+- While flying to a quest's marker, a target that comes into view is now taken on the way: the mount turns towards it instead of stopping in mid-air and setting off again.
+- A quest's own role-play questions when you accept it (allied societies, guilds, levequests, sightseeing) are now answered instead of waiting for you.
+- After resuming, a quest step no longer talks to the quest giver when the step is about someone else (Ixal unlock), and a step that names the quest's ender first now talks to them (Omicron unlock stopped beside N-7000).
+- Provenance can now play the Gold Saucer quests ("It Could Happen to You", "Triple Triad Trial", "Every Little Thing She Does Is Mahjong", "Open and Inviting") when another plugin asks for them. It shows the run in its compact window, and says which quest is missing first if the main scenario isn't far enough.
+
+**Scrip runs and collectables**
+
+- Collectables you already had are kept safe: the appraiser only takes spare copies, a copy with a rating you saved is never handed in, and an item that would put one at risk is left in your bags with the reason, and isn't made again that run.
+- Items you put in a retainer during a pause still count towards the order, if the run already knew that retainer.
+- Scrips, purchases and progress are counted only after the game confirms them, and survive a pause, a deposit or a reload.
+- A fishing or spearfishing target is checked again before the run goes back to it.
+
+**Navigation**
+
+- A new goal while walking to a take-off point now starts a fresh trip instead of walking to the old take-off point first.
+
 ## 0.53.0
 
 **Allied societies**
