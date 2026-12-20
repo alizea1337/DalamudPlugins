@@ -47,6 +47,8 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
 {
     public Dictionary<uint, long> Timed { get; set; } = new();
     public Dictionary<uint, int> Exchanged { get; set; } = new();
+    // Retainer IDs remembered when the run began (no names). Null in older checkpoints.
+    public List<ulong>? KnownRetainers { get; set; }
     public PreparedOrders? Prepared { get; set; }
     // Older checkpoints have only the preparation ID. Editing a batch keeps that ID but releases its stock rule.
     public bool? Combined { get; set; }
@@ -57,7 +59,8 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
             .ToDictionary(g => g.Key, g => g.Sum(l => (long)(l.TimedGathered?.GetValueOrDefault(character) ?? 0)));
 
     internal static OrderCheckpoint Capture(Order order, IReadOnlyDictionary<uint, int> all, IReadOnlyDictionary<uint, int> hq,
-        IReadOnlyDictionary<uint, int> retainers, bool saddlebag, uint job, DateTime startedUtc, PreparedOrders? prepared = null)
+        IReadOnlyDictionary<uint, int> retainers, bool saddlebag, uint job, DateTime startedUtc, PreparedOrders? prepared = null,
+        IEnumerable<ulong>? knownRetainers = null)
     {
         var original = QueuePrep.Copy(order);
         var targets = original.Lines.Select(l => l.ItemId).Distinct().ToArray();
@@ -68,6 +71,7 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
         {
             Prepared = batch?.Copy(),
             Combined = batch != null,
+            KnownRetainers = knownRetainers?.ToList(),
         };
     }
 
@@ -87,9 +91,11 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     }
 
     internal RecoveredStock[] Compare(IReadOnlyDictionary<uint, int> all, IReadOnlyDictionary<uint, int> hq,
-        IReadOnlyDictionary<uint, int> retainers, IReadOnlyDictionary<uint, int> counted, IReadOnlyDictionary<uint, int> countedHigh)
+        IReadOnlyDictionary<uint, int> retainers, IReadOnlyDictionary<uint, int> counted, IReadOnlyDictionary<uint, int> countedHigh,
+        IReadOnlyDictionary<ulong, IReadOnlyDictionary<uint, int>>? byRetainer = null)
     {
-        var gains = new StockGains(All, Hq, all, hq, Retainers, retainers, Exchanged);
+        var firstSeen = KnownRetainers == null || byRetainer == null ? null : StockGains.FirstSeen(byRetainer, KnownRetainers);
+        var gains = new StockGains(All, Hq, all, hq, Retainers, retainers, Exchanged, firstSeen);
         return Original.Lines.GroupBy(l => l.ItemId).Select(group => new RecoveredStock(group.Key,
             group.Sum(l => (long)l.Quantity), all.GetValueOrDefault(group.Key), hq.GetValueOrDefault(group.Key),
             gains.Of(group.Key, false), gains.Of(group.Key, true),

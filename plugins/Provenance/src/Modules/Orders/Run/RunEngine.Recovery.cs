@@ -30,7 +30,7 @@ internal sealed partial class RunEngine
         if (previous == null)
         {
             var saved = OrderCheckpoint.Capture(plans.Order, start.All, start.Hq, start.Retainers,
-                start.Saddlebag, GameState.CurrentJob, DateTime.UtcNow, core.Config.OrderQueue.Prepared);
+                start.Saddlebag, GameState.CurrentJob, DateTime.UtcNow, core.Config.OrderQueue.Prepared, start.KnownRetainers);
             saved.Timed = CurrentTimed(owner);
             saved.Exchanged = start.Exchanged;
             core.Config.InterruptedOrders[owner] = saved;
@@ -70,7 +70,7 @@ internal sealed partial class RunEngine
             || plans.StockEverywhere(saved.Saddlebag) is not { } now) return null;
         var countedHigh = new Dictionary<uint, int>();
         var counted = Stock.Snapshot(core.Config, countedHigh);
-        return new(saved, saved.Compare(now.All, now.Hq, now.Retainers, counted, countedHigh), GameState.CurrentJob,
+        return new(saved, saved.Compare(now.All, now.Hq, now.Retainers, counted, countedHigh, now.ByRetainer), GameState.CurrentJob,
             core.Config.Security.MaxGilPerRun, PlanService.SettingsOf(core.Config) with { CountFinishedItems = plans.CountFinishedTargets },
             CurrentTimed(core.Recovery.Owner));
     }
@@ -120,7 +120,8 @@ internal sealed partial class RunEngine
 
         // Rebuild the ordinary plan from the beginning of this exact order. No worker, queue cursor,
         // vendor confirmation or hand-in is restored. The player explicitly authorised a fresh budget.
-        plans.StockAtRunStart = new RunStock(saved.All, saved.Hq, saved.Retainers, saved.Saddlebag) { Exchanged = saved.Exchanged };
+        plans.StockAtRunStart = new RunStock(saved.All, saved.Hq, saved.Retainers, saved.Saddlebag)
+            { Exchanged = saved.Exchanged, KnownRetainers = saved.KnownRetainers };
         try
         {
             plans.RebuildCountingScripsAgain();

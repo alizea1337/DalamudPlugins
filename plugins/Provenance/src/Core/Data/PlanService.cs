@@ -260,7 +260,9 @@ internal sealed class PlanService : IDisposable
         var saddlebag = withSaddlebag ?? Stock.SaddlebagLoaded();
         var hq = new Dictionary<uint, int>();
         var retainers = new Dictionary<uint, int>();
-        return Stock.Everywhere(config(), hq, retainers, saddlebag) is { } all ? new RunStock(all, hq, retainers, saddlebag) : null;
+        if (Stock.Everywhere(config(), hq, retainers, saddlebag) is not { } all) return null;
+        var byRetainer = RetainerCache.ByRetainer(config());
+        return new RunStock(all, hq, retainers, saddlebag) { ByRetainer = byRetainer, KnownRetainers = byRetainer.Keys.ToArray() };
     }
 
     /// <summary>

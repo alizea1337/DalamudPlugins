@@ -81,6 +81,15 @@ internal static unsafe class RetainerCache
         return totals;
     }
 
+    /// <summary>Each remembered retainer's items, by retainer ID. Capture replaces a retainer's item table, never edits it.</summary>
+    public static Dictionary<ulong, IReadOnlyDictionary<uint, int>> ByRetainer(Configuration config)
+    {
+        var all = new Dictionary<ulong, IReadOnlyDictionary<uint, int>>();
+        if (!Services.PlayerState.IsLoaded || For(config, Services.PlayerState.ContentId) is not { } mine) return all;
+        foreach (var (id, r) in mine) all[id] = r.Items;
+        return all;
+    }
+
     private static bool SameItems(Dictionary<uint, int> a, Dictionary<uint, int> b)
     {
         if (a.Count != b.Count) return false;

@@ -172,6 +172,26 @@ public sealed class RecoveryTests
     }
 
     [Fact]
+    public void After_a_reload_items_put_in_a_retainer_known_at_the_start_still_count()
+    {
+        var order = new Order();
+        order.Add(Lumber, 4, hq: false);
+        static Dictionary<uint, int> Stock(int n) => new() { [Lumber] = n };
+        static Dictionary<ulong, IReadOnlyDictionary<uint, int>> Retainers(int known, int later) => new()
+            { [1] = Stock(known), [2] = Stock(later) };
+        var saved = OrderCheckpoint.Capture(order, Stock(8), Stock(0), Stock(3), false, 8, DateTime.UnixEpoch, knownRetainers: [1]);
+        var restored = DalamudConfigJson.Reload(saved);
+        Assert.Equal([1ul], restored.KnownRetainers);
+        int Gain(OrderCheckpoint record, int held, int known, int later)
+            => Assert.Single(record.Compare(Stock(held), Stock(0), Stock(known + later), Stock(held), Stock(0),
+                Retainers(known, later))).Gain;
+        Assert.Equal(2, Gain(restored, 10, 5, 0)); // 2 made, then deposited with the known retainer.
+        Assert.Equal(0, Gain(restored, 10, 3, 2)); // A retainer first seen after the start.
+        // A checkpoint saved before retainers were remembered keeps the cautious rule.
+        Assert.Equal(0, Gain(OrderCheckpoint.Capture(order, Stock(8), Stock(0), Stock(3), false, 8, DateTime.UnixEpoch), 10, 5, 0));
+    }
+
+    [Fact]
     public void The_checkpoint_keeps_only_ordered_items_and_cannot_replay_an_edited_recipe()
     {
         var order = new Order { Name = "Example" };

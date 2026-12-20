@@ -160,6 +160,42 @@ public class PlanSettingsChangeTests
         Assert.Equal(expected, gains.Of(Bow, hqOnly: false));
     }
 
+    [Theory]
+    [InlineData(10, 5, 0, 5)] // 5 made, then put in a retainer the run knew at its start: still progress.
+    [InlineData(10, 5, 5, 0)] // Nothing made, a retainer first seen later holds 5: no gain.
+    [InlineData(13, 5, 3, 5)] // 5 made, 2 put in a known retainer, 3 found in a new one.
+    public void Items_put_in_a_known_retainer_keep_counting_but_a_retainer_first_seen_later_does_not(
+        int now, int inRetainers, int firstSeen, int expected)
+    {
+        static Dictionary<uint, int> Bows(int n) => new() { [Bow] = n };
+        var gains = new StockGains(Bows(5), Bows(0), Bows(now), Bows(0), Bows(0), Bows(inRetainers), NewRetainers: Bows(firstSeen));
+        Assert.Equal(expected, gains.Of(Bow, hqOnly: false));
+    }
+
+    [Fact]
+    public void A_retainer_first_seen_later_cannot_hide_high_quality_ones_taken_from_a_known_retainer()
+    {
+        static Dictionary<uint, int> Bows(int n) => new() { [Bow] = n };
+        // 5 HQ taken from a known retainer into the bags while a new retainer with 5 shows up.
+        var gains = new StockGains(Bows(5), Bows(0), Bows(10), Bows(5), Bows(5), Bows(5), NewRetainers: Bows(5));
+        Assert.Equal(0, gains.Of(Bow, hqOnly: true));
+        Assert.Equal(0, gains.Of(Bow, hqOnly: false));
+    }
+
+    [Fact]
+    public void First_seen_retainer_stock_sums_only_retainers_unknown_at_the_start()
+    {
+        var byRetainer = new Dictionary<ulong, IReadOnlyDictionary<uint, int>>
+        {
+            [1] = new Dictionary<uint, int> { [Bow] = 2 },
+            [2] = new Dictionary<uint, int> { [Bow] = 3, [7] = 1 },
+            [3] = new Dictionary<uint, int> { [Bow] = 4 },
+        };
+        var fresh = StockGains.FirstSeen(byRetainer, [1]);
+        Assert.Equal(7, fresh[Bow]);
+        Assert.Equal(1, fresh[7]);
+    }
+
     [Fact]
     public void High_quality_ones_taken_from_a_retainer_are_no_gain_either()
     {
