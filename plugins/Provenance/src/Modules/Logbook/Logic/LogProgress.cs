@@ -15,6 +15,14 @@ internal sealed record LogProgress(int Total, int Completed, int Unread, IReadOn
     public bool CanStart => Missing.Count > MissingElsewhere;
 }
 
+/// <summary>Which log entries a scan covers.</summary>
+internal static class LogFilter
+{
+    /// <summary>The entries without those caught only on an Ocean Fishing voyage, when the player leaves those out.</summary>
+    public static IReadOnlyList<LogEntry> Ashore(IReadOnlyList<LogEntry> entries, bool leaveOutVoyages)
+        => leaveOutVoyages ? entries.Where(e => e.Expedition == null).ToArray() : entries;
+}
+
 /// <summary>Publishes a whole scan together, and preserves the distinction between unread and missing credit.</summary>
 internal sealed class LogScan(IReadOnlyList<LogEntry> entries)
 {

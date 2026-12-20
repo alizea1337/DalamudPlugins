@@ -20,7 +20,7 @@ namespace Provenance.Modules.Logbook.Run;
 internal sealed class FishingLog(CoreContext core) : ILogDiscipline
 {
     public static CatalogPart GameData { get; } = CatalogPart.Of(FishingLogData.Read);
-    public IReadOnlyList<LogEntry> Entries(GameCatalog catalog) => catalog.Part<FishingLogData>().Entries;
+    public IReadOnlyList<LogEntry> Entries(GameCatalog catalog) => LogFilter.Ashore(catalog.Part<FishingLogData>().Entries, core.Config.LogbookLeaveOutVoyages);
 
     public string? StartBlocker() => FishingRecords.StartBlocker(core.Activities.All.Any(a => a.ReelingIn),
         core.Angler.Active, Fisher.GearInUse);

@@ -434,6 +434,17 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             Config.LogbookSellWhenLow = sell;
             Config.Save();
         }
+        if (Selected == LogKind.Fishing)
+        {
+            var voyages = Config.LogbookLeaveOutVoyages;
+            if (Ui.Checkbox(L("Leave out Ocean Fishing catches"), ref voyages,
+                    L("The fishing log's count and list skip fish caught only on a voyage.")))
+            {
+                Config.LogbookLeaveOutVoyages = voyages;
+                Config.Save();
+                OnFramework(() => module.Rescan(LogKind.Fishing));
+            }
+        }
         Ui.EndCard();
     }
 
@@ -528,9 +539,16 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             var kind = CompactKind;
             module.Watch(kind);
             var progress = module.Preview(kind);
-            return new(Run.Paused ? Palette.Warn : Palette.Accent, kind switch { LogKind.Crafting => L("Crafting log"), LogKind.Gathering => L("Gathering log"), LogKind.Hunting => L("Hunting"), _ => L("Fishing log") }, Run.Status,
+            var title = kind switch { LogKind.Crafting => L("Crafting log"), LogKind.Gathering => L("Gathering log"), LogKind.Hunting => L("Hunting"), _ => L("Fishing log") };
+            var added = Run.Added > 0 ? L($", {Run.Added:N0} this run") : "";
+            // The crafting log counts the class being worked on (else the first picked), not every crafter together.
+            if (kind == LogKind.Crafting && progress != null
+                && LogJobs.Shown(module.CraftTally(), Run.Current?.JobId ?? 0, PickedJobs) is { Total: > 0 } job)
+                return new(Run.Paused ? Palette.Warn : Palette.Accent, title, Run.Status, (float)job.Completed / job.Total,
+                    L($"{CrafterName(job.JobId)}: {job.Completed:N0} of {job.Total:N0} complete") + added);
+            return new(Run.Paused ? Palette.Warn : Palette.Accent, title, Run.Status,
                 progress is { Total: > 0 } ? (float)progress.Completed / progress.Total : null,
-                progress == null ? "" : L($"{progress.Completed:N0} of {progress.Total:N0} complete") + (Run.Added > 0 ? L($", {Run.Added:N0} this run") : ""));
+                progress == null ? "" : L($"{progress.Completed:N0} of {progress.Total:N0} complete") + added);
         }
     }
     IReadOnlyList<FooterAction> ICompactView.Actions => ActionsFor(CompactKind).ToArray();

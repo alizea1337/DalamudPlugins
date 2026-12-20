@@ -37,6 +37,17 @@ internal static class LogJobs
         return jobs.Select(j => new JobTally(j, totals.GetValueOrDefault(j), open.GetValueOrDefault(j))).ToArray();
     }
 
+    /// <summary>
+    /// The one class a compact count shows: the class of the entry being worked on, else the first picked; null when
+    /// neither is a crafter in <paramref name="tally"/> (the count then covers the whole log).
+    /// </summary>
+    public static JobTally? Shown(IReadOnlyList<JobTally> tally, uint current, IReadOnlyList<uint> picked)
+    {
+        foreach (var job in picked.Count == 0 ? [current] : (IEnumerable<uint>)[current, .. picked])
+            if (job != 0 && tally.FirstOrDefault(t => t.JobId == job) is { JobId: not 0 } hit) return hit;
+        return null;
+    }
+
     /// <summary>Whether the picked jobs still have a missing entry a run can work on (not one that needs a voyage).</summary>
     public static bool CanStart(LogProgress progress, IReadOnlyCollection<uint> picked)
         => Pick(progress.Missing, picked).Any(e => e.Expedition == null);

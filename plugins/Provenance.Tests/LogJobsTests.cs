@@ -61,4 +61,22 @@ public class LogJobsTests
         Assert.False(LogJobs.CanStart(progress, new[] { Carpenter }));
         Assert.True(LogJobs.CanStart(progress, Array.Empty<uint>()));
     }
+
+    [Fact]
+    public void Leaving_out_voyages_drops_only_the_ocean_fishing_catches()
+    {
+        LogEntry[] log = [Entry(1, 18), Entry(2, 18) with { Expedition = "Ocean Fishing" }, Entry(3, 18)];
+        Assert.Equal(new uint[] { 1, 3 }, LogFilter.Ashore(log, leaveOutVoyages: true).Select(e => e.Id).ToArray());
+        Assert.Same(log, LogFilter.Ashore(log, leaveOutVoyages: false));
+    }
+
+    [Fact]
+    public void The_compact_count_is_the_class_being_worked_on_else_the_first_picked()
+    {
+        JobTally[] tally = [new(Carpenter, 400, 100), new(Blacksmith, 380, 0), new(Weaver, 390, 20)];
+        Assert.Equal(Weaver, LogJobs.Shown(tally, current: Weaver, picked: [Carpenter, Weaver])!.Value.JobId);
+        Assert.Equal(Carpenter, LogJobs.Shown(tally, current: 0, picked: [Carpenter, Weaver])!.Value.JobId);
+        Assert.Null(LogJobs.Shown(tally, current: 0, picked: []));
+        Assert.Null(LogJobs.Shown(tally, current: 16, picked: []));
+    }
 }

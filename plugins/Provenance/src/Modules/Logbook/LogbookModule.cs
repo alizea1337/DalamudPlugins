@@ -91,6 +91,13 @@ internal sealed class LogbookModule : IModule, IFrameObserver
 
     public LogProgress? Preview(LogKind kind) => snapshots.GetValueOrDefault(kind);
 
+    /// <summary>Reads a log again at the next look (its entries changed, e.g. voyages left out).</summary>
+    public void Rescan(LogKind kind)
+    {
+        readAfter.Remove(kind);
+        if (scanning == kind) scan = null;
+    }
+
     private (LogProgress? For, IReadOnlyList<JobTally> Tally) craftTally;
 
     /// <summary>Each crafter's share of the crafting log (worked out again only when the log has been read again).</summary>
