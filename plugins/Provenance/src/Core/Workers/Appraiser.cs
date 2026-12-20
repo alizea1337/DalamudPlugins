@@ -26,7 +26,7 @@ namespace Provenance.Core.Workers;
 internal sealed unsafe class Appraiser
 {
     private readonly FailureWindow failureWindow = new(Window);
-    private enum Step { Idle, Travel, Talk, Menu, Window, Closing, FailureCleanup, Done, Failed }
+    private enum Step { Idle, CheckBags, Travel, Talk, Menu, Window, Closing, FailureCleanup, Done, Failed }
     private const string Window = "CollectablesShop";
 
     private readonly CoreContext core;
@@ -34,6 +34,7 @@ internal sealed unsafe class Appraiser
     /// <summary>Appraisers stand in shops and under roofs: the buildings rules are on.</summary>
     private readonly Travel travel = new() { RoofAware = true };
     private readonly List<uint> items = new();
+    private readonly ScripBagWait bagWait = new();
     private (uint NpcId, string Name, uint TerritoryId, System.Numerics.Vector2 Position) npc;
     private Step step = Step.Idle;
     private DateTime waitUntil;
@@ -84,10 +85,31 @@ internal sealed unsafe class Appraiser
         Capped = false;
         turnedIn = 0;
         receipt = null;
+        items.AddRange(collectables.Distinct());
+        waitUntil = default;
+        bagWait.Reset();
+        step = Step.CheckBags;
+        CheckBags();
+    }
+
+    private void CheckBags()
+    {
+        switch (bagWait.Check(DateTime.UtcNow, Stock.BagsReady(verifyCollectables: true)))
+        {
+            case ScripBagStep.Wait:
+                Status = L("Waiting for your bags to load");
+                Wait(0.25);
+                return;
+            case ScripBagStep.Stop:
+                Fail(L("Wait for your bags to finish loading."));
+                return;
+        }
         var catalog = core.Plans.Catalog!;
         var low = new List<string>();
         var held = new List<string>();
-        foreach (var item in collectables.Distinct())
+        var candidates = items.ToArray();
+        items.Clear();
+        foreach (var item in candidates)
         {
             if (visit.KeepForOrder(item)) continue;
             var have = GameState.Collectables(item);
@@ -141,6 +163,7 @@ internal sealed unsafe class Appraiser
             return;
         }
         if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
+        if (step == Step.CheckBags) { CheckBags(); return; }
         // An edit on the way can make even the teleport unnecessary. Once contacted, let the
         // shop open and close normally, including any receipt or cap question still in flight.
         if ((step == Step.Travel || step == Step.Talk && talkTries == 0) && !visit.StillNeeded(items, receipt != null))

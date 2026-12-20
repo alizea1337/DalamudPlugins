@@ -44,15 +44,28 @@ public class AppraisalSelectionTests
         Assert.Equal([500, 450], available);
 
         int? Choice(int selected, int[]? rows, bool disabled = false) => AppraisalSelection.SelectCopy(
-            [500, 800, 450], rows, [false, false, disabled], selected, available, option.LowCollectability);
+            [500, 800, 450], rows, [false, false, disabled], selected, available, option.LowCollectability).Index;
         Assert.Equal(2, Choice(0, [800, 450, 500])); // High copy reserved, low copy below the minimum.
         Assert.Equal(2, Choice(2, [800, 450, 500]));
         Assert.Null(Choice(0, [800, 450, 500], disabled: true));
         Assert.Null(Choice(0, null));
         Assert.Null(Choice(0, [800, 500, 500]));
         Assert.Null(Choice(0, [500]));
-        Assert.Null(AppraisalSelection.SelectCopy([800], [800], [false], 0, available, option.LowCollectability));
-        Assert.Equal(1, AppraisalSelection.SelectCopy([500, 500], null, [false, false], 1, [500], 500));
+        Assert.Null(AppraisalSelection.SelectCopy([800], [800], [false], 0, available, option.LowCollectability).Index);
+        Assert.Equal(1, AppraisalSelection.SelectCopy([500, 500], null, [false, false], 1, [500], 500).Index);
+    }
+
+    [Fact]
+    public void Only_a_readable_page_without_a_paying_copy_can_request_a_scroll()
+    {
+        var off = AppraisalSelection.OffScreen;
+        var empty = AppraisalSelection.SelectCopy([800, 410], [410, off], [false, false], 0, [800], 500);
+        Assert.True(empty.Readable);
+        Assert.Null(empty.Index);
+        var stale = AppraisalSelection.SelectCopy([800, 410], [410, 410], [false, false], 0, [800], 500);
+        Assert.False(stale.Readable);
+        Assert.Null(stale.Index);
+        Assert.False(AppraisalSelection.SelectCopy([800, 410], [off, off], [false, false], 0, [800], 500).Readable);
     }
 
     [Fact]

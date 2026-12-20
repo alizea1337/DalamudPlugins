@@ -31,10 +31,8 @@ internal sealed class AppraisalCopies
         // every copy the shop could accept must leave the starting ratings intact, even if its own
         // selection differs from the list's. This also covers a capped offer that omits some slots.
         if (have.Any(r => r >= minimum && !spare.Contains(r))) return new(AppraisalCopyStep.Review);
-        if (visible != null && (visible.Count != offered.Count ||
-            !AppraisalSelection.ContainsCopies(offered, visible))) return default;
-
-        var choice = AppraisalSelection.SelectCopy(offered, visible, disabled, selected, spare, minimum);
+        var (readable, choice) = AppraisalSelection.SelectCopy(offered, visible, disabled, selected, spare, minimum);
+        if (!readable) return default;
         if (requested >= 0)
             return choice == requested && selected == requested ? new(AppraisalCopyStep.Trade) : default;
         if (choice is { } copy)

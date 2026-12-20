@@ -1,4 +1,5 @@
 using System;
+using Provenance.Core.Logic.Scrips;
 using Provenance.Modules.Orders.Logic;
 using Xunit;
 
@@ -32,10 +33,12 @@ public class ScripWaitTests
     [Fact]
     public void The_first_stock_read_waits_for_the_bags_and_never_uses_an_unloaded_zero()
     {
-        Assert.Equal(ScripBagStep.Wait, ScripWait.Bags(false, TimeSpan.Zero));
-        Assert.Equal(ScripBagStep.Wait, ScripWait.Bags(false, TimeSpan.FromSeconds(9.9)));
-        Assert.Equal(ScripBagStep.Stop, ScripWait.Bags(false, TimeSpan.FromSeconds(10)));
-        Assert.Equal(ScripBagStep.Ready, ScripWait.Bags(true, TimeSpan.FromSeconds(10)));
+        var wait = new ScripBagWait();
+        var start = DateTime.UnixEpoch;
+        Assert.Equal(ScripBagStep.Wait, wait.Check(start, false));
+        Assert.Equal(ScripBagStep.Wait, wait.Check(start.AddSeconds(9.9), false));
+        Assert.Equal(ScripBagStep.Stop, wait.Check(start.AddSeconds(10), false));
+        Assert.Equal(ScripBagStep.Ready, wait.Check(start.AddSeconds(10), true));
     }
 
     private static readonly TimeSpan Lead = TimeSpan.FromMinutes(3);

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Provenance.Core.Logic.Scrips;
 using Xunit;
@@ -6,6 +7,18 @@ namespace Provenance.Tests;
 
 public class AppraisalVisitTests
 {
+    [Fact]
+    public void A_visit_uses_the_same_loading_deadline_before_reading_any_copies()
+    {
+        var wait = new ScripBagWait();
+        var now = DateTime.UnixEpoch;
+        Assert.Equal(ScripBagStep.Wait, wait.Check(now, false));
+        Assert.Equal(ScripBagStep.Wait, wait.Check(now.AddSeconds(9), false));
+        Assert.Equal(ScripBagStep.Ready, wait.Check(now.AddSeconds(10), true));
+        Assert.Equal(ScripBagStep.Wait, wait.Check(now.AddSeconds(12), false));
+        Assert.Equal(ScripBagStep.Stop, wait.Check(now.AddSeconds(22), false));
+    }
+
     [Fact]
     public void Recheck_before_travel_and_talk_and_report_reserved_items_only_once()
     {

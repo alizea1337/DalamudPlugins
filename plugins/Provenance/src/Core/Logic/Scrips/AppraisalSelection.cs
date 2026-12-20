@@ -23,25 +23,26 @@ internal static class AppraisalSelection
     }
 
     // The slot array and the visible rows can use different orders. Mixed offers need independent row ratings.
-    public static int? SelectCopy(IReadOnlyList<int> offered, IReadOnlyList<int>? rendered, ReadOnlySpan<bool> disabled,
+    public static (bool Readable, int? Index) SelectCopy(IReadOnlyList<int> offered, IReadOnlyList<int>? rendered, ReadOnlySpan<bool> disabled,
         int selected, IReadOnlyList<int> available, int minimum)
     {
-        if (offered.Count != disabled.Length) return null;
+        if (offered.Count == 0 || offered.Count != disabled.Length) return default;
         bool Pays(int rating) => rating >= minimum && available.Contains(rating);
         var rows = offered;
         if (!offered.All(Pays))
         {
-            if (rendered == null || offered.Count != rendered.Count || !ContainsCopies(offered, rendered)) return null;
+            if (rendered == null || offered.Count != rendered.Count || rendered.All(r => r == OffScreen)
+                || !ContainsCopies(offered, rendered)) return default;
             rows = rendered;
         }
         int? first = null;
         for (var i = 0; i < rows.Count; ++i)
         {
             if (rows[i] == OffScreen || disabled[i] || !Pays(rows[i])) continue;
-            if (i == selected) return i;
+            if (i == selected) return (true, i);
             first ??= i;
         }
-        return first;
+        return (true, first);
     }
 
     public static AppraisalRow? Find(uint wanted, IReadOnlyList<AppraisalRow> rows)
