@@ -5,6 +5,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Workers;
+using Provenance.Modules.Orders.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.Run;
@@ -32,6 +33,12 @@ internal sealed partial class RunEngine
 
     private void StartRetainers()
     {
+        // A dropped round has already had its chance to pay. Do not advance the queue past an unpaid purchase.
+        if (!hosted && !scripPhase && StartRules.MissingPurchase(plans.Plan) is { } missing)
+        {
+            Stop(missing, true, now: true);
+            return;
+        }
         TakeAmounts();
         scripVisit = null;
         var work = core.Config.Stock.Retainers ? RetainerWork() : new();

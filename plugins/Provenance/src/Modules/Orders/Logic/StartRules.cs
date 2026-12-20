@@ -11,6 +11,13 @@ namespace Provenance.Modules.Orders.Logic;
 /// </summary>
 public static class StartRules
 {
+    private static string MissingItems => L("Get the missing items first; they are listed at the top of the plan.");
+
+    /// <summary>After a replan a purchase can lose its source of scrips while other parts of the order remain runnable.</summary>
+    public static string? MissingPurchase(Plan plan)
+        => plan.Missing.Any(l => l.Supply is Supply.Exchange or Supply.Learn && l.Remaining > 0 && !l.WillBuy)
+            ? MissingItems : null;
+
     /// <summary>
     /// Why the order as it is planned can't be run, or null. The first that applies: game data still being read, an
     /// empty order, items the player has to get, something the character can't do yet, collectables for scrips that
@@ -21,7 +28,7 @@ public static class StartRules
     {
         if (!gameDataRead) return L("Still reading game data.");
         if (orderEmpty) return L("Add items to the order first.");
-        if (!planCanStart) return L("Get the missing items first; they are listed at the top of the plan.");
+        if (!planCanStart) return MissingItems;
         if (!characterReady) return L("Your character can't do everything in this order yet; the plan lists what's in the way.");
         if (!scripPlanCanStart && scripTasks > 0) return L("The collectables for scrips need items you have to get yourself; they are listed in the plan.");
         return null;

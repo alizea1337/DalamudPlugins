@@ -64,6 +64,23 @@ public class StartRulesTests
         => new(lines.ToDictionary(l => l.ItemId), new List<PlanLine>(), new List<PlanTreeNode>());
 
     [Fact]
+    public void A_mixed_order_cannot_resume_with_an_exchange_that_no_longer_has_a_source_of_scrips()
+    {
+        var ore = Line(1, Supply.Gather, 3);
+        var exchange = Line(2, Supply.Exchange, 1);
+        exchange.Purchase = new BookPurchase(false, "More scrips needed");
+        var shortPlan = PlanOf(ore, exchange);
+        Assert.Null(StartRules.NothingToDo(shortPlan, gather: true, craft: false));
+        Assert.Equal(MissingItems, StartRules.MissingPurchase(shortPlan));
+        Assert.Equal(MissingItems, StartRules.MissingPurchase(PlanOf(ore, Line(3, Supply.Learn, 1))));
+
+        exchange.Purchase = new BookPurchase(true, "Covered by a different gatherer");
+        Assert.Null(StartRules.MissingPurchase(PlanOf(ore, exchange)));
+        Assert.Null(StartRules.MissingPurchase(PlanOf(ore, Line(2, Supply.Exchange, 1, fromStock: 1))));
+        Assert.Null(StartRules.MissingPurchase(PlanOf(ore)));
+    }
+
+    [Fact]
     public void A_plan_with_nothing_left_for_a_run_says_so()
     {
         Assert.Equal(Nothing, StartRules.NothingToDo(Plan.Empty, gather: false, craft: false));
