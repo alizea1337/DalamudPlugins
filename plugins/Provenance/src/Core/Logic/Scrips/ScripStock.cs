@@ -13,7 +13,6 @@ internal sealed class ScripStock
 
     public void Clear() => starting.Clear();
     public bool Started(uint item) => starting.ContainsKey(item);
-    public IReadOnlyList<int> Starting(uint item) => starting.GetValueOrDefault(item)?.Ratings ?? Array.Empty<int>();
 
     public void Begin(IReadOnlyList<ScripTask> tasks, bool countInventory, Func<uint, IReadOnlyList<int>> inBags)
     {
@@ -28,10 +27,11 @@ internal sealed class ScripStock
     }
 
     // The visit owns its dictionary. Both the entries and the copied rating lists are immutable.
-    public ScripStock Snapshot()
+    public ScripStock Snapshot(bool countInventory)
     {
         var copy = new ScripStock();
-        foreach (var (id, before) in starting) copy.starting.Add(id, before);
+        foreach (var (id, before) in starting)
+            copy.starting.Add(id, countInventory ? before : before with { Counted = false });
         return copy;
     }
 
@@ -41,7 +41,7 @@ internal sealed class ScripStock
     public IReadOnlyList<int> Available(uint item, bool countInventory, IReadOnlyList<int> have)
     {
         if (!starting.TryGetValue(item, out var before)) return countInventory ? have : Array.Empty<int>();
-        if (countInventory && before.Counted || before.Ratings.Count == 0) return have;
+        if ((countInventory && before.Counted) || before.Ratings.Count == 0) return have;
         if (have.Count <= before.Ratings.Count) return Array.Empty<int>();
 
         // Slots can move and equal ratings are interchangeable. Match each original once. Only a

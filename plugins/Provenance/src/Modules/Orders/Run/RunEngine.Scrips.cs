@@ -378,7 +378,7 @@ internal sealed partial class RunEngine
         var budget = items == null ? AppraisalBudget.For(plans.ScripPools, Appraiser.ScripBalance, PlanService.ScripCap) : null;
         TurnIn.Begin(items ?? plans.ScripTasks.Select(t => t.Option.ItemId).ToList(),
             budget == null ? null : currency => budget.Covered(currency, Appraiser.ScripBalance(currency),
-                turnInFirst && Stock.FreeSlots() <= MinFreeSlots), plans.ScripStock.Snapshot());
+                turnInFirst && Stock.FreeSlots() <= MinFreeSlots), plans.ScripStock.Snapshot(core.Config.Stock.Inventory));
         Add(why ?? L("Collectables done; turning them in for scrips."), false);
     }
 
