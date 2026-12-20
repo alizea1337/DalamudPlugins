@@ -5,6 +5,7 @@ using Dalamud.Configuration;
 using Provenance.Core.Logic.Appearance;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Orders;
+using Provenance.Core.Logic.SavedPlaces;
 
 namespace Provenance;
 
@@ -99,6 +100,12 @@ public sealed class Configuration : IPluginConfiguration
     public Dictionary<string, CharacterSettings> PerCharacter { get; set; } = new();
     /// <summary>Random, made once per settings file, so a key of <see cref="PerCharacter"/> can't be turned back into a content id.</summary>
     public string CharacterSalt { get; set; } = "";
+    /// <summary>
+    /// The character key whose values the live per-character fields hold (<see cref="CharacterSwitch{T}.Owner"/>): the
+    /// logged-in character, after a logout the last one, so changes on the title screen stay theirs across a restart. Null
+    /// in files from before it was kept.
+    /// </summary>
+    public string? LastCharacter { get; set; }
 
     /// <summary>There was no settings file at load: a first install. Not saved (only public properties are).</summary>
     internal bool FirstInstall { get; private set; }
@@ -109,7 +116,11 @@ public sealed class Configuration : IPluginConfiguration
 
     public void Save()
     {
-        characterSwitch?.Capture();
+        if (characterSwitch != null)
+        {
+            characterSwitch.Capture();
+            LastCharacter = characterSwitch.Owner;
+        }
         Services.PluginInterface.SavePluginConfig(this);
     }
 
@@ -128,28 +139,33 @@ public sealed class Configuration : IPluginConfiguration
         if (characterSwitch.Observe(characterKey)) Save();
     }
 
-    /// <summary>A fresh copy of the live per-character values.</summary>
-    private CharacterSettings ReadCharacter() => new()
-    {
-        LevequestsJob = Levequests.Job,
-        CombatJob = Combat.ClassJob,
-        BellAetheryte = Run.BellAetheryte,
-        TribesGoal = Tribes.Goal,
-        TribesLeftOut = new(Tribes.LeftOut),
-        DeliveriesGoal = Deliveries.Goal,
-        DeliveriesLeftOut = new(Deliveries.LeftOut),
-    };
+    /// <summary>
+    /// The settings kept per character: each row ties a live field to its <see cref="CharacterSettings"/> property. A new
+    /// per-character setting is a property there and a row here.
+    /// </summary>
+    private static readonly CharacterValues<Configuration, CharacterSettings> CharacterRows = new CharacterValues<Configuration, CharacterSettings>()
+        .Value(c => c.Levequests.Job, (c, v) => c.Levequests.Job = v, k => k.LevequestsJob, (k, v) => k.LevequestsJob = v)
+        .Value(c => c.Combat.ClassJob, (c, v) => c.Combat.ClassJob = v, k => k.CombatJob, (k, v) => k.CombatJob = v)
+        .Value(c => c.Run.BellAetheryte, (c, v) => c.Run.BellAetheryte = v, k => k.BellAetheryte, (k, v) => k.BellAetheryte = v)
+        .Optional(c => c.Tribes.Goal, (c, v) => c.Tribes.Goal = v, k => k.TribesGoal, (k, v) => k.TribesGoal = v)
+        .Set(c => c.Tribes.LeftOut, (c, v) => c.Tribes.LeftOut = v, k => k.TribesLeftOut, (k, v) => k.TribesLeftOut = v)
+        .Optional(c => c.Deliveries.Goal, (c, v) => c.Deliveries.Goal = v, k => k.DeliveriesGoal, (k, v) => k.DeliveriesGoal = v)
+        .Set(c => c.Deliveries.LeftOut, (c, v) => c.Deliveries.LeftOut = v, k => k.DeliveriesLeftOut, (k, v) => k.DeliveriesLeftOut = v)
+        .Value(c => c.AfterOrder.Place, (c, v) => c.AfterOrder.Place = v, k => k.AfterOrder, (k, v) => k.AfterOrder = v)
+        .Value(c => c.AfterOrder.AfterCosmic, (c, v) => c.AfterOrder.AfterCosmic = v, k => k.AfterCosmic, (k, v) => k.AfterCosmic = v)
+        .Set(c => PlaceList.Ticked(c.Places.List, p => p.CraftHere), (c, v) => PlaceList.Tick(c.Places.List, v, (p, on) => p.CraftHere = on), k => k.CraftHerePlaces, (k, v) => k.CraftHerePlaces = v)
+        .Set(c => PlaceList.Ticked(c.Places.List, p => p.AfterRun), (c, v) => PlaceList.Tick(c.Places.List, v, (p, on) => p.AfterRun = on), k => k.AfterRunPlaces, (k, v) => k.AfterRunPlaces = v);
 
-    /// <summary>A character's values into the live fields; the sets are new ones (a plan being made keeps the one it was given).</summary>
-    private void WriteCharacter(CharacterSettings s)
+    /// <summary>
+    /// A place left the Places page: its id leaves every character's ticks too, as a later place may get the same id.
+    /// </summary>
+    internal void ForgetPlace(int id)
     {
-        Levequests.Job = s.LevequestsJob;
-        Combat.ClassJob = s.CombatJob;
-        Run.BellAetheryte = s.BellAetheryte;
-        Tribes.Goal = s.TribesGoal;
-        Tribes.LeftOut = new(s.TribesLeftOut);
-        Deliveries.Goal = s.DeliveriesGoal;
-        Deliveries.LeftOut = new(s.DeliveriesLeftOut);
+        foreach (var kept in PerCharacter.Values)
+        {
+            kept.CraftHerePlaces?.Remove(id);
+            kept.AfterRunPlaces?.Remove(id);
+        }
     }
 
     public static Configuration Load()
@@ -239,14 +255,11 @@ public sealed class Configuration : IPluginConfiguration
         c.Deliveries.LeftOut ??= new();
         c.PerCharacter ??= new();
         foreach (var key in c.PerCharacter.Where(e => e.Value == null).Select(e => e.Key).ToList()) c.PerCharacter.Remove(key);
-        foreach (var mine in c.PerCharacter.Values)
-        {
-            mine.TribesLeftOut ??= new();
-            mine.DeliveriesLeftOut ??= new();
-        }
+        // Entries saved before a setting was kept per character take the shared value it had until now.
+        foreach (var mine in c.PerCharacter.Values) CharacterRows.Fill(mine, c);
         if (string.IsNullOrEmpty(c.CharacterSalt)) c.CharacterSalt = CharacterKey.NewSalt();
         // After every section above exists: the first load with it takes the live values as every character's start.
-        c.characterSwitch = new(c.PerCharacter, c.ReadCharacter, c.WriteCharacter);
+        c.characterSwitch = new(c.PerCharacter, c.LastCharacter, () => CharacterRows.Read(c), k => CharacterRows.Write(k, c), CharacterRows.Same);
         if (c.Tour == null)
         {
             // New users get the tour the first time the window opens, and a first file starts with the recommended safety.
@@ -544,6 +557,7 @@ public enum TooltipSize { Small, Normal, Large, Larger, Largest }
 [Serializable]
 public sealed class AfterOrderSettings
 {
+    /// <summary>Per character, with <see cref="AfterCosmic"/> (<see cref="Configuration.PerCharacter"/>); saved here as the last one's.</summary>
     public AfterOrderPlace Place { get; set; } = AfterOrderPlace.Stay;
     /// <summary>Innkeeper (ENpcBase) of the inn picked.</summary>
     public uint InnNpc { get; set; }
@@ -666,20 +680,29 @@ public sealed class WindowSettings
 }
 
 /// <summary>
-/// The settings that differ per character (<see cref="Configuration.PerCharacter"/>), a copy of the live fields they mirror:
-/// the class the Levequests page shows, the combat job, the summoning bell's aetheryte, and the Tribes and Deliveries goals
-/// and left-out lists. Field names are saved in the settings file: never rename them.
+/// The settings that differ per character (<see cref="Configuration.PerCharacter"/>), a copy of the live fields they mirror
+/// (the rows of <c>Configuration.CharacterRows</c>): the class the Levequests page shows, the combat job, the summoning bell's
+/// aetheryte, the Tribes and Deliveries goals and left-out lists, where to go after an order, and which places are ticked
+/// "Craft here" and "Go here when a run ends". Null: not kept for this character yet (an entry saved before that setting
+/// was kept per character), filled on load with the shared value; the goals' null is "none picked". Field names are saved
+/// in the settings file: never rename them.
 /// </summary>
 [Serializable]
 public sealed class CharacterSettings
 {
-    public uint LevequestsJob { get; set; } = 8;
-    public uint CombatJob { get; set; }
-    public uint BellAetheryte { get; set; } = 8;
+    public uint? LevequestsJob { get; set; }
+    public uint? CombatJob { get; set; }
+    public uint? BellAetheryte { get; set; }
     public Modules.Tribes.Logic.TribeGoal? TribesGoal { get; set; }
-    public HashSet<uint> TribesLeftOut { get; set; } = new();
+    public HashSet<uint>? TribesLeftOut { get; set; }
     public Modules.Deliveries.Logic.DeliveryGoal? DeliveriesGoal { get; set; }
-    public HashSet<uint> DeliveriesLeftOut { get; set; } = new();
+    public HashSet<uint>? DeliveriesLeftOut { get; set; }
+    public AfterOrderPlace? AfterOrder { get; set; }
+    public bool? AfterCosmic { get; set; }
+    /// <summary>Ids of the places (<see cref="PlacesSettings.List"/>) ticked "Craft here".</summary>
+    public HashSet<int>? CraftHerePlaces { get; set; }
+    /// <summary>Ids of the places ticked "Go here when a run ends".</summary>
+    public HashSet<int>? AfterRunPlaces { get; set; }
 }
 
 /// <summary>The four colours picked on the Interface page, as 0xRRGGBB; the other shades are worked out from them.</summary>

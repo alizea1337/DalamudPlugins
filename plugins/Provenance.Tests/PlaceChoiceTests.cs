@@ -187,6 +187,21 @@ public class PlaceListTests
         PlaceList.Add(list, new SavedPlace { Kind = PlaceKind.InnRoom, InnNpc = 1000974, AfterRun = true });
         Assert.Equal(3, list.Count);
     }
+
+    [Fact]
+    public void TicksSwitchInByIdAndOtherPlacesAreUnticked()
+    {
+        // One character's "Craft here" ticks, by id, switched into the shared list at their login.
+        var list = new List<SavedPlace>();
+        var inn = PlaceList.Add(list, new SavedPlace { Kind = PlaceKind.InnRoom, InnNpc = 1000974, CraftHere = true });
+        var house = PlaceList.Add(list, new SavedPlace { Kind = PlaceKind.House, Aetheryte = 59, SubIndex = 1 });
+
+        PlaceList.Tick(list, new HashSet<int> { house.Id, 99 }, (p, on) => p.CraftHere = on);
+
+        Assert.False(inn.CraftHere);
+        Assert.True(house.CraftHere);
+        Assert.Equal([house.Id], PlaceList.Ticked(list, p => p.CraftHere));
+    }
 }
 
 public class PlaceRulesTests

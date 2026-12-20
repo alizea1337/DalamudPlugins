@@ -55,7 +55,7 @@ public sealed class SavedPlace
     public byte SubIndex { get; set; }
     /// <summary>Inn room: its innkeeper (ENpcBase row).</summary>
     public uint InnNpc { get; set; }
-    /// <summary>The run crafts here.</summary>
+    /// <summary>The run crafts here. Both ticks are per character (<c>Configuration.PerCharacter</c>); saved here as the last one's.</summary>
     public bool CraftHere { get; set; }
     /// <summary>The run goes here when it ends ("After the order": a saved place).</summary>
     public bool AfterRun { get; set; }
@@ -121,9 +121,18 @@ public sealed class SavedPlace
     }
 }
 
-/// <summary>The list of places: adding to it.</summary>
+/// <summary>The list of places: adding to it, and its ticks (kept per character, by id).</summary>
 public static class PlaceList
 {
+    /// <summary>The ids of the places with this tick.</summary>
+    public static HashSet<int> Ticked(List<SavedPlace> list, Func<SavedPlace, bool> tick) => list.Where(tick).Select(p => p.Id).ToHashSet();
+
+    /// <summary>Ticks the places with these ids and unticks the rest.</summary>
+    public static void Tick(List<SavedPlace> list, IReadOnlySet<int> ids, Action<SavedPlace, bool> tick)
+    {
+        foreach (var p in list) tick(p, ids.Contains(p.Id));
+    }
+
     /// <summary>
     /// Adds a place with an id of its own. An inn room or house without a point that's already listed isn't added twice:
     /// the listed one gains its ticks, and is returned.

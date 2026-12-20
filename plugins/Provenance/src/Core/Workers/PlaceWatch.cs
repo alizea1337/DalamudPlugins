@@ -30,7 +30,7 @@ internal sealed record PlaceState(string? Why, double Seconds, bool InThisZone, 
 internal sealed class PlaceWatch
 {
     private readonly CoreContext core;
-    private readonly HashSet<uint> closedInns = new();
+    private readonly HashSet<(ulong Character, uint Npc)> closedInns = new();
     private DateTime refreshedAt;
 
     public PlaceWatch(CoreContext core) => this.core = core;
@@ -58,10 +58,10 @@ internal sealed class PlaceWatch
     /// <summary>The last crafting choice (<see cref="PlaceChooser.ForCrafting"/>), held for a second: the gathering loop asks every frame.</summary>
     public (bool ForCosmic, bool Randomise, Logic.SavedPlaces.NoPlaceRule Rule, uint Territory, int? Keep, int Skipped, IReadOnlySet<int>? SkipSet, DateTime Until, Logic.SavedPlaces.CraftAt At, Logic.SavedPlaces.SavedPlace? Place)? CraftCache { get; set; }
 
-    /// <summary>The innkeeper didn't offer the room this session: it isn't open to the character yet.</summary>
-    public bool InnClosed(uint npc) => closedInns.Contains(npc);
+    /// <summary>The innkeeper didn't offer the room this session: it isn't open to this character yet (another may have it).</summary>
+    public bool InnClosed(uint npc) => closedInns.Contains((Services.PlayerState.ContentId, npc));
 
-    public void MarkInnClosed(uint npc) => closedInns.Add(npc);
+    public void MarkInnClosed(uint npc) => closedInns.Add((Services.PlayerState.ContentId, npc));
 
     private DateTime nextBellCheck;
     private readonly Dictionary<(ulong Character, EstateAddress Address), DateTime> unavailableBells = new();

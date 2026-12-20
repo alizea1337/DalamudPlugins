@@ -294,6 +294,7 @@ internal sealed class PlacesPage : Page
         {
             Test.Forget(p.Id);
             List.Remove(p);
+            Config.ForgetPlace(p.Id);
             Config.Save();
         });
     }
