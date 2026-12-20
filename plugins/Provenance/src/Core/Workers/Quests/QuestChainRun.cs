@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Interface;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
@@ -554,7 +555,8 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
         phase = Phase.Settle;
         settleUntil = now + SettleLimit;
         quietSince = default;
-        handIn.Begin(Target());
+        var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(quest);
+        handIn.Begin(row is { } q ? q.TargetEnd.RowId != 0 ? q.TargetEnd.RowId : q.IssuerStart.RowId : 0, TargetNpc());
         var done = L($"Finished \"{QuestName(quest)}\".");
         log.Add(done);
         Echo.Print(done);
@@ -564,7 +566,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
 
     private void TickSettle(DateTime now)
     {
-        handIn.Observe(Target());
+        handIn.Observe(TargetNpc());
         if (now >= settleUntil)
         {
             // Bounded even while the quest's question is up (a Yes that doesn't go through): then it's the player's.
@@ -653,8 +655,8 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
     /// <summary>An event, a cast, a cutscene or scene tasks: nothing new is started.</summary>
     private static bool GameBusy() => Scene.Busy || QuestSteps.InCutscene || QuestSteps.Occupied;
 
-    /// <summary>The player's target (0: none), for <see cref="HandInEvent"/>.</summary>
-    private static ulong Target() => Services.Targets.Target?.GameObjectId ?? 0;
+    /// <summary>The game data id of the NPC or object the player targets (0: none, or a player, a minion…), for <see cref="HandInEvent"/>.</summary>
+    private static uint TargetNpc() => Services.Targets.Target is { ObjectKind: ObjectKind.EventNpc or ObjectKind.EventObj } t ? t.BaseId : 0;
 
     /// <summary>The quest as the chain needs it (name, prerequisites with their join, level); null when the sheet has no such quest.</summary>
     private static ChainQuest? Read(uint row)
