@@ -62,6 +62,10 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
     private bool stopAsked;
     /// <summary>A caller's request holds the run from <see cref="Request"/> until the run it started ends (under the lock).</summary>
     private bool claimed;
+    /// <summary>What <see cref="Request"/> may know of the framework thread's state, copied there each frame (under the lock):
+    /// the caller the run waits for (null unless it waits for the player), and whether another activity is under way.</summary>
+    private string? waitingFor;
+    private bool otherActive;
     private volatile string statusText = QuestChainStatus.Text(QuestChainState.Idle, "");
 
     private IReadOnlyList<ChainQuest> chain = Array.Empty<ChainQuest>();
@@ -98,8 +102,9 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
         lock (gate)
         {
             if (pending != null) return false;
-            if (claimed && !(phase == Phase.Waiting && requester == name)) return false;
-            if (core.Activities.Current is { } other && other != this) return false;
+            if (claimed && waitingFor != name) return false;
+            // As of the last frame; Begin decides again on the framework thread.
+            if (otherActive) return false;
             pending = (rows, name);
             claimed = true;
             stopAsked = false;
@@ -147,6 +152,8 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
             // The run about to start holds the claim, whatever ended the one before it this frame.
             if (take != null) claimed = true;
             stopAsked = false;
+            waitingFor = phase == Phase.Waiting ? requester : null;
+            otherActive = core.Activities.Current is { } other && other != this;
         }
         if (stop)
         {
