@@ -98,6 +98,8 @@ internal sealed partial class RunEngine
         bookStop = false;
         scripPhase = false;
         if (!LogMaterialsReady(afterRetainers: false)) return;
+        // A directly ordered exchange item may be "make more". Credit this purchase, not the starting stack.
+        if (!hosted) plans.StockAtRunStart = stockAtRunStart;
         scripRounds = ScripRoundEnd.AfterPurchases(scripRounds, booksBeforeStop, plans.RebuildCountingScripsAgain, ScripBuysLeft);
         if (TurnInDropped(earning)) return;
         if (plans.ScripTasks.Count > 0)

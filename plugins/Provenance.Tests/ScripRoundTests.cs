@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Scrips;
@@ -31,6 +32,32 @@ public class ScripRoundTests
         => id => held.Where(h => h.Item == id).SelectMany(h => Enumerable.Repeat(500, h.Count)).ToList();
 
     private static readonly Dictionary<uint, int> Short1000 = new() { [Purple] = 1000 };
+
+    [Fact]
+    public void An_exchange_target_counts_only_the_new_purchase_when_existing_items_are_excluded()
+    {
+        const uint materia = 41760;
+        var catalog = new FakeCatalog();
+        catalog.SetSources(materia, new ItemSources(Obtain.Exchange, 0, Places: Place.OpenWorld));
+        var order = new Order();
+        order.Add(materia, 4, hq: false, mode: OrderMode.MakeMore);
+        var start = new Dictionary<uint, int> { [materia] = 5 };
+        var bags = new Dictionary<uint, int>(start);
+        var options = new PlannerOptions { CountOwnedTargets = false, BuyExchange = (_, _) => new BookPurchase(true, "scrips") };
+        var plan = Planner.Build(order, catalog, start, options);
+        Assert.Equal(4, plan[materia]!.Remaining);
+        bags[materia]++;
+        // Stock alone still asks for all four. PlanService supplies the gains only with a starting snapshot.
+        Assert.Equal(4, Planner.Build(order, catalog, bags, options)[materia]!.Remaining);
+        void Refresh()
+        {
+            var gains = new StockGains(start, new Dictionary<uint, int>(), bags, new Dictionary<uint, int>());
+            plan = Planner.Build(order, catalog, bags, options with { TargetGained = gains.Of });
+        }
+        var rounds = ScripRoundEnd.AfterPurchases(2, 4, Refresh, () => plan[materia]!.Remaining);
+        Assert.Equal(3, plan[materia]!.Remaining);
+        Assert.Equal(0, rounds);
+    }
 
     [Fact]
     public void Buying_a_book_resets_the_round_limit_before_a_leftover_visit_even_if_nothing_is_taken()
