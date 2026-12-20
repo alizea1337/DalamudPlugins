@@ -35,7 +35,9 @@ public class ScripRoundTests
     [Fact]
     public void Buying_a_book_resets_the_round_limit_before_a_leftover_visit_even_if_nothing_is_taken()
     {
-        var rounds = ScripRoundEnd.AfterPurchases(rounds: 2, before: 4, remaining: 3);
+        // A material-only purchase can finish while the cached plan still shows four outstanding.
+        var cached = 4;
+        var rounds = ScripRoundEnd.AfterPurchases(rounds: 2, before: 4, () => cached = 3, () => cached);
         foreach (var accepted in new[] { false, true })
         {
             var next = ScripRoundEnd.After(accepted, leftover: true, stillShort: true, rounds, buysNow: false);
@@ -43,8 +45,19 @@ public class ScripRoundTests
             Assert.Equal((ScripRoundStep.AnotherRound, 1),
                 ScripRoundEnd.After(true, leftover: false, stillShort: true, next.Rounds, buysNow: false));
         }
-        Assert.Equal(2, ScripRoundEnd.AfterPurchases(rounds: 2, before: 4, remaining: 4));
-        Assert.Equal(2, ScripRoundEnd.AfterPurchases(rounds: 2, before: 4, remaining: 5));
+        Assert.Equal(2, ScripRoundEnd.AfterPurchases(rounds: 2, before: 4, () => cached = 4, () => cached));
+        Assert.Equal(2, ScripRoundEnd.AfterPurchases(rounds: 2, before: 4, () => cached = 5, () => cached));
+    }
+
+    [Fact]
+    public void A_loaded_bag_needs_storage_and_all_of_its_slots_before_capturing_stock()
+    {
+        Assert.False(ScripStock.CompleteBag(false, 35, _ => true));
+        Assert.False(ScripStock.CompleteBag(true, 0, _ => true));
+        Assert.False(ScripStock.CompleteBag(true, 34, _ => true));
+        Assert.False(ScripStock.CompleteBag(true, 36, _ => true));
+        Assert.False(ScripStock.CompleteBag(true, 35, slot => slot != 34));
+        Assert.True(ScripStock.CompleteBag(true, 35, _ => true));
     }
 
     [Fact]

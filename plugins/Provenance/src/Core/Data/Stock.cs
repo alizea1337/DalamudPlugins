@@ -77,7 +77,9 @@ internal static unsafe class Stock
     }
 
     /// <summary>Missing containers during a login or transfer must not look like empty bags.</summary>
-    public static bool BagsReady()
+    public static bool BagsReady() => BagsReady(verifyCollectables: false);
+
+    public static bool BagsReady(bool verifyCollectables)
     {
         var manager = InventoryManager.Instance();
         if (manager == null) return false;
@@ -85,6 +87,9 @@ internal static unsafe class Stock
         {
             var bag = manager->GetInventoryContainer(type);
             if (bag == null || !bag->IsLoaded) return false;
+            if (verifyCollectables && type != InventoryType.Crystals &&
+                !Logic.Scrips.ScripStock.CompleteBag(bag->Items != null, bag->Size, slot => bag->GetInventorySlot(slot) != null))
+                return false;
         }
         return true;
     }

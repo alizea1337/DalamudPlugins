@@ -11,6 +11,9 @@ internal sealed class AppraisalVisit(Func<uint, bool> protectedItem, Action<stri
     private bool reportedOrder;
     public string? Problem { get; private set; }
 
+    // The run can use the combined detail for its stop notification. Each part was already logged.
+    public bool Reported(string detail) => Problem == detail;
+
     public void Reset()
     {
         reportedOrder = false;

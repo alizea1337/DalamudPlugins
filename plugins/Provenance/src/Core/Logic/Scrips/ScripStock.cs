@@ -11,6 +11,15 @@ internal sealed class ScripStock
     private sealed record Baseline(IReadOnlyList<int> Ratings, bool Counted);
     private readonly Dictionary<uint, Baseline> starting = new();
 
+    // Main bags have 35 slots each. A loaded flag alone can precede their storage during a transfer.
+    public static bool CompleteBag(bool storage, int size, Func<int, bool> readable)
+    {
+        if (!storage || size != 35) return false;
+        for (var slot = 0; slot < size; ++slot)
+            if (!readable(slot)) return false;
+        return true;
+    }
+
     public void Clear() => starting.Clear();
     public bool Started(uint item) => starting.ContainsKey(item);
 

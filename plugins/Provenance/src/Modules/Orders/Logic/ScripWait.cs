@@ -4,6 +4,23 @@ namespace Provenance.Modules.Orders.Logic;
 
 internal enum ScripBagStep { Wait, Ready, Stop }
 
+/// <summary>Check before the free-slot stop, including the last tick of an errand.</summary>
+internal sealed class ScripBagWait
+{
+    private DateTime? since;
+
+    public void Reset() => since = null;
+
+    public (ScripBagStep Step, int Free) Read(DateTime now, bool ready, Func<int> freeSlots)
+    {
+        since ??= now;
+        var step = ScripWait.Bags(ready, now - since.Value);
+        if (step != ScripBagStep.Ready) return (step, 0);
+        Reset();
+        return (step, freeSlots());
+    }
+}
+
 /// <summary>
 /// When a scrip round with only closed timed nodes left should turn in what it has gathered instead of standing beside
 /// the node: the scrips at hand and those in the bags buy something now, and the wait is long enough for the trip to the

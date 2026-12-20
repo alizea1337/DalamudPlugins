@@ -68,14 +68,18 @@ internal sealed partial class RunEngine
         if (Phase is not (RunPhase.Paused or RunPhase.Pausing)) return;
         logCraftPlace?.Reset();
         var wasPaused = Phase == RunPhase.Paused;
-        if (wasPaused && Stage == RunStage.CheckBags) waitingForBagsSince = DateTime.UtcNow;
-        if (wasPaused && (SettingsChangedSincePlanned || ScripFishingDisabled) && Stage is not (RunStage.Return or RunStage.TurnIn or RunStage.CheckBags))
+        if (wasPaused && (SettingsChangedSincePlanned || ScripFishingDisabled) && Stage is not (RunStage.Return or RunStage.TurnIn))
         {
             // Stages start from the crafting log's stance badly (retainers, vendors, travel): the player leaves it first.
             if (GameState.InCraftingStance)
             {
                 Detail = L("Close the crafting log, then resume to plan again with the new settings.");
                 Add(Detail, false);
+                return;
+            }
+            if (scripPhase && !Core.Data.Stock.BagsReady(verifyCollectables: true))
+            {
+                Detail = L("Wait for your bags to finish loading.");
                 return;
             }
             Phase = RunPhase.Running;
@@ -288,7 +292,7 @@ internal sealed partial class RunEngine
         Phase = RunPhase.Running;
         Headline = L($"{headline}; heading back");
         Detail = detail;
-        Add(detail, problem);
+        if (Stage != RunStage.TurnIn || !TurnIn.Reported(detail)) Add(detail, problem);
         return true;
     }
 

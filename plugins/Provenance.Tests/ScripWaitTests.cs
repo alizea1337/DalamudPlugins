@@ -12,6 +12,24 @@ namespace Provenance.Tests;
 public class ScripWaitTests
 {
     [Fact]
+    public void The_handover_wait_starts_before_free_slots_are_read_and_resets_after_a_pause()
+    {
+        var wait = new ScripBagWait();
+        var now = DateTime.UnixEpoch;
+        var reads = 0;
+        int FreeSlots() { reads++; return 0; }
+        Assert.Equal((ScripBagStep.Wait, 0), wait.Read(now, false, FreeSlots));
+        Assert.Equal((ScripBagStep.Stop, 0), wait.Read(now.AddSeconds(10), false, FreeSlots));
+        wait.Reset();
+        Assert.Equal((ScripBagStep.Wait, 0), wait.Read(now.AddMinutes(2), false, FreeSlots));
+        Assert.Equal(0, reads);
+        Assert.Equal((ScripBagStep.Ready, 0), wait.Read(now.AddMinutes(2).AddSeconds(2), true, FreeSlots));
+        Assert.Equal(1, reads);
+        Assert.Equal((ScripBagStep.Wait, 0), wait.Read(now.AddMinutes(3), false, FreeSlots));
+        Assert.Equal(1, reads);
+    }
+
+    [Fact]
     public void The_first_stock_read_waits_for_the_bags_and_never_uses_an_unloaded_zero()
     {
         Assert.Equal(ScripBagStep.Wait, ScripWait.Bags(false, TimeSpan.Zero));

@@ -68,6 +68,7 @@ internal sealed unsafe class Appraiser
     public int TurnedIn => turnedIn;
     /// <summary>Reasons some or all of the queue stayed in the bags.</summary>
     public string? Problem => visit.Problem;
+    public bool Reported(string detail) => visit.Reported(detail);
 
     /// <summary>Turns in collectables of these items until the bags or the round have enough.</summary>
     public void Begin(IEnumerable<uint> collectables, Func<uint, bool>? enoughOfCurrency, ScripStock snapshot)
@@ -262,7 +263,7 @@ internal sealed unsafe class Appraiser
         if (receipt != null)
         {
             var submitted = items[0];
-            int? left = Stock.BagsReady() ? GameState.Collectables(submitted).Count : null;
+            int? left = Stock.BagsReady(verifyCollectables: true) ? GameState.Collectables(submitted).Count : null;
             int? balance = catalog.Collectable(submitted) is { } rowPaid ? ScripBalance(rowPaid.Currency) : null;
             switch (receipt.Read(left, DateTime.UtcNow, balance))
             {
@@ -276,7 +277,7 @@ internal sealed unsafe class Appraiser
             phase = left > 0 ? 1 : 0;
             deadline = DateTime.UtcNow.AddSeconds(60);
         }
-        if (!Stock.BagsReady() || !Stock.CurrencyReady()) return;
+        if (!Stock.BagsReady(verifyCollectables: true) || !Stock.CurrencyReady()) return;
         var window = Interact.Ready(Window);
         if (window == null)
         {

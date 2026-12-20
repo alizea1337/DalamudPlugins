@@ -99,8 +99,7 @@ internal sealed partial class RunEngine
         bookStop = false;
         scripPhase = false;
         if (!LogMaterialsReady(afterRetainers: false)) return;
-        scripRounds = ScripRoundEnd.AfterPurchases(scripRounds, booksBeforeStop, ScripBuysLeft());
-        plans.Rebuild();
+        scripRounds = ScripRoundEnd.AfterPurchases(scripRounds, booksBeforeStop, plans.RebuildCountingScripsAgain, ScripBuysLeft);
         if (TurnInDropped(earning)) return;
         if (plans.ScripTasks.Count > 0)
         {

@@ -24,6 +24,9 @@ public class AppraisalVisitTests
         Assert.Empty(queue);
         Assert.Single(notes);
         Assert.Equal(notes[0], visit.Problem);
+        if (!visit.Reported(visit.Problem!)) notes.Add(visit.Problem!);
+        Assert.Single(notes);
+        Assert.False(visit.Reported("A different stop."));
     }
 
     [Fact]
@@ -40,7 +43,9 @@ public class AppraisalVisitTests
         visit.Report("Another item was too low.");
         Assert.Equal(why + " Another item was too low.", visit.Problem);
         Assert.Equal(2, notes.Count);
+        Assert.True(visit.Reported(visit.Problem!));
         visit.Reset();
+        Assert.False(visit.Reported(why));
         Assert.Null(visit.Problem);
         Assert.True(visit.KeepForOrder(3));
         Assert.Equal(3, notes.Count);

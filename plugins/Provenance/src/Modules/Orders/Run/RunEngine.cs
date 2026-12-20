@@ -373,6 +373,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         fishWindDownUntil = default;
         Crafter.Begin(Array.Empty<CraftJob>());
         scripRounds = 0;
+        scripBagWait.Reset();
         plans.ScripStock.Clear();
         leftoverTurnIn = false;
         scripCutShort = false;
@@ -450,7 +451,11 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
         // The crafter, the gatherer and the fisher need every frame; the checks below only twice a second.
         var working = !pausedForDuty && !knockedOut && Phase is RunPhase.Running or RunPhase.Pausing or RunPhase.Stopping;
-        if (!working) logCraftPlace?.Reset();
+        if (!working)
+        {
+            logCraftPlace?.Reset();
+            scripBagWait.Reset();
+        }
         if (working && Crafting)
         {
             if (craftingBetween && !yielding && Phase == RunPhase.Running && !orderSpace.Active
@@ -508,20 +513,20 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             return;
         }
 
-        // A missing manager also reports zero free slots. Wait before either the full-bag stop or
-        // the first stock snapshot. No gathering worker is running in this stage.
-        if (Stage == RunStage.CheckBags)
+        // Even the last tick of an errand can see a loading inventory. It must not trip the
+        // full-bag stop before control reaches the gathering handover.
+        if (Stage == RunStage.CheckBags && Phase == RunPhase.Pausing) PauseErrand();
+        if (Stage == RunStage.CheckBags && Phase != RunPhase.Running) return;
+        var beforeGather = scripPhase && Stage is RunStage.Retainers or RunStage.Learn or RunStage.Vendors or RunStage.Hunt or RunStage.CheckBags;
+        var (bagStep, free) = scripBagWait.Read(DateTime.UtcNow,
+            (!beforeGather && Stage != RunStage.TurnIn) || Stock.BagsReady(verifyCollectables: true), Stock.FreeSlots);
+        if (beforeGather && Phase == RunPhase.Running && bagStep != ScripBagStep.Ready)
         {
-            if (Phase == RunPhase.Pausing) PauseErrand();
-            if (Phase != RunPhase.Running) return;
-            switch (ScripWait.Bags(Stock.BagsReady(), DateTime.UtcNow - waitingForBagsSince))
-            {
-                case ScripBagStep.Wait: return;
-                case ScripBagStep.Stop: Stop(L("Wait for your bags to finish loading."), true, now: true); return;
-            }
+            Detail = L("Waiting for your bags to load");
+            if (bagStep == ScripBagStep.Stop) Stop(L("Wait for your bags to finish loading."), true, now: true);
+            return;
         }
-        var free = Stock.FreeSlots();
-        var bagsFull = FullBags.SlotStop(free, MinFreeSlots, turnInFirst && Stage == RunStage.TurnIn);
+        var bagsFull = bagStep == ScripBagStep.Ready && FullBags.SlotStop(free, MinFreeSlots, turnInFirst && Stage == RunStage.TurnIn);
         if (Phase == RunPhase.Running && (bagsFull || scripYieldForRoom) && TryTurnInForCraftRoom()) return;
         if (bagsFull && Phase != RunPhase.Stopping && !(scripYieldForRoom && Phase is RunPhase.Pausing or RunPhase.Paused) && !ExtractingMateria)
         { Stop(L($"Only {MinFreeSlots} inventory slots left."), true); return; }
@@ -530,8 +535,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         {
             case RunStage.Learn: TickLearning(); break;
             case RunStage.CheckBags:
-                if (SettingsChangedSincePlanned) PlanAgainForNewSettings();
-                else StartGatherOrCraft();
+                if (Phase == RunPhase.Running) StartGatherOrCraft();
                 break;
             case RunStage.Retainers:
                 if (Retainers.Finished && !Retainers.NeedsReview && Phase != RunPhase.Stopping
