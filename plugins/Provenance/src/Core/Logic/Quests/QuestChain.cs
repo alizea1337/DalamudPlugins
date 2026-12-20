@@ -62,7 +62,12 @@ public static class QuestChainRequest
 }
 
 /// <summary>A quest that has to be complete before a chain's quest can be taken on (the Quest sheet's previous quests).</summary>
-public sealed record ChainPrerequisite(uint Row, string Name);
+/// <param name="MainScenario">Its journal section is the main scenario's (<see cref="MainScenarioSection"/>).</param>
+public sealed record ChainPrerequisite(uint Row, string Name, bool MainScenario = false)
+{
+    /// <summary>The journal sections of the main scenario (<c>JournalSection</c> 0: A Realm Reborn to Endwalker, 1: Dawntrail).</summary>
+    public static bool MainScenarioSection(uint section) => section is 0 or 1;
+}
 
 /// <summary>A quest of a chain as the game data has it.</summary>
 /// <param name="Row">The Quest sheet row (65536 + the short id).</param>
@@ -140,17 +145,23 @@ public static class QuestChain
         switch (verdict.Block)
         {
             case ChainBlock.Prerequisite when verdict.Missing.Count == 1:
-                return L($"\"{quest.Name}\" needs \"{verdict.Missing[0].Name}\" completed first (main scenario or the quest before it).");
+                var missing = verdict.Missing[0];
+                return missing.MainScenario
+                    ? L($"\"{quest.Name}\" needs the main scenario quest \"{missing.Name}\" completed first.")
+                    : L($"\"{quest.Name}\" needs the quest before it, \"{missing.Name}\", completed first.");
             case ChainBlock.Prerequisite when quest.AnyOne:
-                return L($"\"{quest.Name}\" needs one of these quests completed first (main scenario or the quest before it): {string.Join(", ", verdict.Missing.Select(p => p.Name))}.");
+                return L($"\"{quest.Name}\" needs one of these quests completed first: {Names(verdict.Missing)}.");
             case ChainBlock.Prerequisite:
-                return L($"\"{quest.Name}\" needs these quests completed first (main scenario or the quest before it): {string.Join(", ", verdict.Missing.Select(p => p.Name))}.");
+                return L($"\"{quest.Name}\" needs these quests completed first: {Names(verdict.Missing)}.");
             case ChainBlock.Level:
                 return L($"\"{quest.Name}\" needs level {quest.Level} on the class you're on. Change to a class at level {quest.Level} or higher, then start again.");
             default:
                 return null;
         }
     }
+
+    private static string Names(IEnumerable<ChainPrerequisite> quests)
+        => string.Join(", ", quests.Select(p => p.MainScenario ? L($"{p.Name} (main scenario)") : p.Name));
 }
 
 /// <summary>Where the quest-chain run stands, as <c>Provenance.Quests.Status</c> says it.</summary>

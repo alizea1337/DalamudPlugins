@@ -68,7 +68,7 @@ public class QuestChainTests
 
     private static readonly ChainPrerequisite[] Envoys =
     {
-        new(Row + 507, "The Gridanian Envoy"), new(Row + 528, "The Ul'dahn Envoy"), new(Row + 546, "The Lominsan Envoy"),
+        new(Row + 507, "The Gridanian Envoy", true), new(Row + 528, "The Ul'dahn Envoy", true), new(Row + 546, "The Lominsan Envoy", true),
     };
 
     private static readonly ChainQuest Saucer = new(Row + 434, "It Could Happen to You", Envoys, AnyOne: true, Level: 15);
@@ -120,8 +120,8 @@ public class QuestChainTests
         Assert.Equal(ChainBlock.Prerequisite, v.Block);
         Assert.Equal(0, v.Next);
         Assert.Equal(Envoys, v.Missing);
-        Assert.Equal("\"It Could Happen to You\" needs one of these quests completed first (main scenario or the quest before it): "
-                     + "The Gridanian Envoy, The Ul'dahn Envoy, The Lominsan Envoy.", QuestChain.Reason(v, new[] { Saucer, Triad }));
+        Assert.Equal("\"It Could Happen to You\" needs one of these quests completed first: The Gridanian Envoy (main scenario), "
+                     + "The Ul'dahn Envoy (main scenario), The Lominsan Envoy (main scenario).", QuestChain.Reason(v, new[] { Saucer, Triad }));
     }
 
     [Fact]
@@ -131,9 +131,25 @@ public class QuestChainTests
         var v = Verdict(new[] { Saucer, later }, new HashSet<uint> { Row + 507 });
         Assert.Equal(ChainBlock.Prerequisite, v.Block);
         Assert.Equal(1, v.Next);
-        Assert.Equal("\"Triple Triad Trial\" needs \"Somewhere Else\" completed first (main scenario or the quest before it).",
+        Assert.Equal("\"Triple Triad Trial\" needs the quest before it, \"Somewhere Else\", completed first.",
             QuestChain.Reason(v, new[] { Saucer, later }));
     }
+
+    [Fact]
+    public void A_missing_main_scenario_quest_is_named_as_one()
+    {
+        var later = Triad with { Previous = new[] { new ChainPrerequisite(Row + 66, "Somewhere Else", MainScenario: true) } };
+        var v = Verdict(new[] { Saucer, later }, new HashSet<uint> { Row + 507 });
+        Assert.Equal("\"Triple Triad Trial\" needs the main scenario quest \"Somewhere Else\" completed first.",
+            QuestChain.Reason(v, new[] { Saucer, later }));
+    }
+
+    [Theory]
+    [InlineData(0u, true)]
+    [InlineData(1u, true)]
+    [InlineData(3u, false)]
+    public void The_main_scenario_is_journal_sections_0_and_1(uint section, bool main)
+        => Assert.Equal(main, ChainPrerequisite.MainScenarioSection(section));
 
     [Fact]
     public void A_quest_already_in_the_journal_is_played_whatever_its_requirements()

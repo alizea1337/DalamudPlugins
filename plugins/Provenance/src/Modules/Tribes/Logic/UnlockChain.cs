@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Quests;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Logic;
@@ -59,7 +60,7 @@ public sealed record UnlockStart(UnlockBlock Block, string? Reason, int Next, ui
 public static class UnlockChain
 {
     /// <summary>The journal sections of the main scenario (<c>JournalSection</c> 0: A Realm Reborn to Endwalker, 1: Dawntrail).</summary>
-    public static bool MainScenarioSection(uint section) => section is 0 or 1;
+    public static bool MainScenarioSection(uint section) => ChainPrerequisite.MainScenarioSection(section);
 
     /// <summary>Each quest of the chain: done, under way, planned, or the player's (and why).</summary>
     /// <param name="says">The quest's script has a /say line (the data reads the /say text of dailies only).</param>

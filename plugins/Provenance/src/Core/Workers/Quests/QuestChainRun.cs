@@ -667,7 +667,10 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
         var anyOne = q.PreviousQuestJoin == 2;
         // A gate the game keeps in its scripts, not the sheet (Open and Inviting after the Triple Triad Trial).
         if (rows.Count == 0 && QuestChainRequest.ExtraPrerequisites.TryGetValue(row, out var extra)) { rows = extra.ToList(); anyOne = false; }
-        var previous = rows.Select(p => new ChainPrerequisite(p, sheet.GetRowOrDefault(p)?.Name.ExtractText() ?? $"#{p - 0x10000}")).ToList();
+        var previous = rows.Select(p => sheet.GetRowOrDefault(p) is { } pq
+            ? new ChainPrerequisite(p, pq.Name.ExtractText(), ChainPrerequisite.MainScenarioSection(
+                pq.JournalGenre.ValueNullable?.JournalCategory.ValueNullable?.JournalSection.RowId ?? uint.MaxValue))
+            : new ChainPrerequisite(p, $"#{p - 0x10000}")).ToList();
         return new ChainQuest(row, q.Name.ExtractText(), previous, anyOne, q.ClassJobLevel.Count > 0 ? q.ClassJobLevel[0] : 0);
     }
 
