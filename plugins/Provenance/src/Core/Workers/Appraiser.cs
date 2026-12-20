@@ -358,13 +358,13 @@ internal sealed unsafe class Appraiser
     {
         var saved = keep?.GetValueOrDefault(option.ItemId) ?? 0;
         if (saved == 0) return true;
-        var list = window->GetComponentListById(31);
-        if (list == null || list->ListLength != ratings.Length || list->IsUpdatePending || Scene.Busy) return false;
         Span<bool> disabled = stackalloc bool[ratings.Length];
-        for (var i = 0; i < ratings.Length; ++i) disabled[i] = list->GetItemDisabledState(i);
+        var list = CopyList(window, disabled);
+        if (list == null) return false;
         var available = ScripStock.Surplus(have, saved);
         var selected = list->SelectedItemIndex;
-        var copy = AppraisalSelection.SelectCopy(ratings, RowRatings(list), disabled, selected, available, option.LowCollectability);
+        var rendered = ratings.All(r => r >= option.LowCollectability && available.Contains(r)) ? null : RowRatings(list);
+        var copy = AppraisalSelection.SelectCopy(ratings, rendered, disabled, selected, available, option.LowCollectability);
         if (copy == null) return false;
         if (copy == selected) return true;
         // Request one selection. Only a fresh reading on a later tick can authorise the trade.
@@ -449,6 +449,14 @@ internal sealed unsafe class Appraiser
         }
         ratings = valuesBySlot;
         return offered;
+    }
+
+    internal static AtkComponentList* CopyList(AtkUnitBase* window, Span<bool> disabled)
+    {
+        var list = window->GetComponentListById(31);
+        if (list == null || list->ListLength != disabled.Length || list->IsUpdatePending || Scene.Busy) return null;
+        for (var i = 0; i < disabled.Length; ++i) disabled[i] = list->GetItemDisabledState(i);
+        return list;
     }
 
     // CollectablesShop. List 31 uses renderer 1016, with the narrow numeric column at text node 3.

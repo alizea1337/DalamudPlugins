@@ -132,10 +132,9 @@ internal static unsafe class RelicWindows
         if (tree == null || !AppraisalSelection.CanTrade(item, Appraiser.RowOf(tree, item),
             tree->SelectedItemIndex, offered)) return null;
         // CollectablesShop layout: 28 is the item tree, 31 the list of offered copies, 51 the trade button.
-        var list = window->GetComponentListById(31);
-        if (list == null || list->ListLength != offered.Count || list->IsUpdatePending || Scene.Busy) return null;
         Span<bool> disabled = stackalloc bool[ratings.Length];
-        for (var i = 0; i < ratings.Length; ++i) disabled[i] = list->GetItemDisabledState(i);
+        var list = Appraiser.CopyList(window, disabled);
+        if (list == null) return null;
         var rendered = ratings.All(trade.Pays) ? null : Appraiser.RowRatings(list);
         var offer = trade.Choose(ratings, list->SelectedItemIndex, disabled, rendered);
         if (offer.Index < 0) return offer;
