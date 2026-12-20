@@ -66,6 +66,14 @@ internal sealed unsafe class Crafter
     private readonly CraftAvailability availability = new();
     private readonly HashSet<string> warnedOnce = new();
     private CraftConsumable? serving;
+    /// <summary>A Quick Synthesis batch under way (<see cref="QuickSynthesizer"/>); null when none.</summary>
+    private QuickSynthesizer? quick;
+    /// <summary>The batch Solve chose for the current recipe instead of a rotation; 0 for a normal craft.</summary>
+    private int quickBatch;
+    /// <summary>Crafts of the batch under way already counted (the bags are read every frame, so the run sees each one as it lands).</summary>
+    private int quickCredited;
+    /// <summary>Recipes whose Quick Synthesis didn't start this run: crafted normally from then on.</summary>
+    private readonly HashSet<uint> quickRefused = new();
 
     private CraftProgress Progress { get; set; } = new();
     public CraftBatchStatus BatchStatus => Progress.BatchStatus;
@@ -305,9 +313,9 @@ internal sealed unsafe class Crafter
     /// <summary>A gathering or fishing window is due. Its next gap may try those gearsets again.</summary>
     public void AllowDeferredJobs() => availability.RetryDeferred();
     /// <summary>A synthesis is under way; stopping now would lose materials.</summary>
-    public bool MidCraft => step is Step.Synthesize or Step.Acting or Step.WaitResult;
+    public bool MidCraft => step is Step.Synthesize or Step.Acting or Step.WaitResult || quick != null;
     /// <summary>The synthesis button was pressed and its result is still outstanding.</summary>
-    public bool SynthesisUnderWay => MidCraft && result != null;
+    public bool SynthesisUnderWay => MidCraft && (result != null || quick is { Started: true });
 
     private CraftHandoff Handoff => CraftRepair.Handoff(doneThisJob, Current?.Crafts, pauseRequested);
     /// <summary>A final result is counted but its repair and handover still need ticks.</summary>
@@ -329,6 +337,8 @@ internal sealed unsafe class Crafter
         preClickReplans = 0;
         normalQualityPart = false;
         hqPieceIn = 0;
+        DropQuick();
+        quickRefused.Clear();
         // A new run starts with none of its own HQ items; a list between gathering windows belongs to the same run.
         if (!betweenWindows) runHq.Clear();
         EndResultWatch();
@@ -464,6 +474,8 @@ internal sealed unsafe class Crafter
         if (Finished || step is Step.Idle or Step.Paused) return;
         try
         {
+            // A Quick Synthesis batch runs to its counted end first: a pause or stop quits it through its own window.
+            if (quick != null) { QuickTick(); return; }
             // Accepted input can still be on its way while the game looks idle. Observe it before yielding or sending more.
             if (AwaitSubmittedSetup()) return;
             // A yield before the synthesis click releases the worker even if it is still trying to land.
@@ -614,6 +626,7 @@ internal sealed unsafe class Crafter
             doneThisJob = 0;
             preClickReplans = 0;
             normalQualityPart = false;
+            quickBatch = 0;
             macro.Clear();
             ForgetOpening();
             ForgetLive();
@@ -927,6 +940,7 @@ internal sealed unsafe class Crafter
 
     private void Solve()
     {
+        quickBatch = 0;
         var r = Current!.Recipe;
         if (solving != null && GameState.CurrentJob != r.Job.ClassJobId()) solving = null;
         if (solving == null)
@@ -943,6 +957,8 @@ internal sealed unsafe class Crafter
                 Wait(0.3);
                 return;
             }
+            // Far above a recipe that wants no quality: the game's Quick Synthesis instead of a rotation.
+            if ((quickBatch = QuickBatch(stats)) > 0) { Go(Step.OpenRecipe); return; }
             if (macro.Count > 0)
             {
                 DebugLog.Write("crafter", $"stats now {string.Join("/", stats)}, the rotation was planned for {string.Join("/", macroStats!)}: planning again");
@@ -1305,6 +1321,7 @@ internal sealed unsafe class Crafter
             return;
         }
 
+        if (quickBatch > 0) { StartQuick(); return; }
         if (!CheckIngredientPlan(HqIngredients(Current))) return;
 
         var entry = SelectedEntry();
@@ -1548,6 +1565,135 @@ internal sealed unsafe class Crafter
             deadline = default;
         }
         Wait(0.3);
+    }
+
+    // ------------------------------------------------------------------ Quick Synthesis
+
+    /// <summary>
+    /// The crafts of the current recipe to quick synthesise now (<see cref="QuickSynthesis.Batch"/>); 0 for a normal craft.
+    /// Read with the recipe's job equipped and its stats settled.
+    /// </summary>
+    private int QuickBatch(int[] stats)
+    {
+        var c = core.Config.Crafting;
+        if (!c.QuickSynthesisFarAbove || Current is not { } job || job.Cosmic) return 0;
+        var r = job.Recipe;
+        var sheet = QuickSynthesizer.Sheet(r.RecipeId);
+        var wantsNone = !job.RequireHq && (job.Quality ?? (job.Hq ? -1 : 0)) == 0;
+        // Defensive: the plan marks the parts of an HQ item HQ too, but a queued HQ craft that takes this item rules it out.
+        var hqLater = pending.Any(p => (p.Hq || p.RequireHq || p.Quality > 0) && p.Recipe.Ingredients.Any(i => i.ItemId == r.ItemId));
+        var nq = r.Ingredients.Min(i => IngredientCount(i.ItemId, false) / Math.Max(1, i.Amount));
+        var facts = new QuickSynthesisFacts(true, wantsNone, job.Cosmic, job.LiveRecipe, r.Expert, sheet.Collectable,
+            RecipeGear.ItemOf(r) != 0, hqLater, sheet.CanQuickSynth, sheet.CraftedBefore,
+            GameState.JobLevel(r.Job.ClassJobId()), r.Level, stats[0], stats[1], sheet.Craftsmanship, sheet.Control, sheet.Suggested,
+            job.Crafts - doneThisJob, nq, (int)GameState.LowestGearCondition(), c.RepairBelow, quickRefused.Contains(r.RecipeId),
+            BuffBatches());
+        var batch = QuickSynthesis.Batch(facts, out var why);
+        DebugLog.Write("crafter", batch > 0 ? $"quick synthesis for recipe {r.RecipeId}: {batch} of {facts.CraftsLeft} left"
+            : $"no quick synthesis for recipe {r.RecipeId}: {why}");
+        return batch;
+    }
+
+    /// <summary>A quick synthesis takes about three seconds; four keeps a batch inside the food or medicine its stats were read with.</summary>
+    private const double QuickSecondsPerCraft = 4;
+
+    /// <summary>Well Fed and Medicated: the stats the batch was decided on may include either.</summary>
+    private static readonly uint[] StatBuffs = { 48, 49 };
+
+    /// <summary>
+    /// Crafts the food or medicine in effect lasts for, whatever the settings say (the player may have eaten something
+    /// else); <see cref="int.MaxValue"/> with none.
+    /// </summary>
+    private static int BuffBatches()
+    {
+        var batches = int.MaxValue;
+        if (Services.Objects.LocalPlayer is not { } me) return batches;
+        foreach (var status in me.StatusList)
+            if (Array.IndexOf(StatBuffs, status.StatusId) >= 0 && status.RemainingTime > 0)
+                batches = Math.Min(batches, (int)(status.RemainingTime / QuickSecondsPerCraft));
+        return batches;
+    }
+
+    private void StartQuick()
+    {
+        var job = Current!;
+        quick = new QuickSynthesizer(job.Recipe, quickBatch);
+        quickBatch = 0;
+        quickCredited = 0;
+        CurrentAction = L("Quick Synthesis");
+        Status = L($"Quick Synthesis: {core.Plans.Catalog!.ItemName(job.Recipe.ItemId)} ({quick.Count})");
+    }
+
+    /// <summary>
+    /// The batch under way, one frame. Before it starts any trouble means a normal craft (and no Quick Synthesis for that
+    /// recipe again this run); after, the crafts the bags confirm are counted one by one, and anything that doesn't add up
+    /// stops the run for a look.
+    /// </summary>
+    private void QuickTick()
+    {
+        var job = Current!;
+        var batch = quick!;
+        var step = batch.Tick(pauseRequested);
+        var name = core.Plans.Catalog!.ItemName(job.Recipe.ItemId);
+        switch (step.Action)
+        {
+            case QuickAction.NotStarted:
+                quick = null;
+                // A stop before the count went in isn't the game refusing: after a resume the recipe may try again.
+                if (!pauseRequested) quickRefused.Add(job.Recipe.RecipeId);
+                CurrentAction = "";
+                Go(Step.Solve);
+                return;
+            case QuickAction.Done or QuickAction.Doubt:
+                var hq = batch.HqMade;
+                quick = null;
+                CurrentAction = "";
+                CreditQuick(job, step.Count - quickCredited, hq);
+                if (step.Count < quickCredited) DebugLog.Write("crafter", $"[!] quick synthesis: {quickCredited} counted during the batch, {step.Count} at its end");
+                log(L($"Quick Synthesis made {quickCredited}× {name} ({doneThisJob} of {job.Crafts})."), false);
+                if (step.Action == QuickAction.Doubt)
+                {
+                    quickRefused.Add(job.Recipe.RecipeId);
+                    Fail(step.Count == 0 && !batch.Started
+                            ? L("A Quick Synthesis window or its count dialog is open. Close it, then start again.")
+                            : L($"Quick Synthesis of {name} didn't end as expected: {step.Count} of {batch.Count} counted in your bags. Check your bags and materials before starting again."),
+                        reviewResult: batch.Started);
+                    return;
+                }
+                if (Handoff == CraftHandoff.Pause) { Pause(); return; }
+                Wait(0.6);
+                Go(Step.AfterCraft, keepWait: true);
+                return;
+            default:
+                // Each craft counts as it lands: the run's accounting, and a yield it asks for, come per craft as in a normal craft.
+                if (batch.Started && batch.Counted is var counted && counted > quickCredited) CreditQuick(job, counted - quickCredited, 0);
+                Status = batch.Made >= 0 ? L($"Quick Synthesis: {name} ({batch.Made} of {batch.Count})") : L($"Quick Synthesis: {name} ({batch.Count})");
+                return;
+        }
+    }
+
+    /// <summary>The crafts a batch made, one at a time, as a normal craft counts them (the run accounts for materials per craft).</summary>
+    private void CreditQuick(CraftJob job, int made, int hq)
+    {
+        if (hq > 0) runHq.Crafted(job.Recipe.ItemId, hq);
+        for (var i = 0; i < made; i++)
+        {
+            materia.Confirmed(job.Recipe.RecipeId, job.Recipe.Job.ClassJobId(), job.Cosmic);
+            quickCredited++;
+            doneThisJob++;
+            CraftsDone++;
+            lastCraftEnded = DateTime.UtcNow;
+            Crafted?.Invoke(job.Recipe);
+        }
+    }
+
+    /// <summary>Lets go of a batch (a new list, the run ended or failed): Quit when it is under way.</summary>
+    private void DropQuick()
+    {
+        if (quick?.Abandon() == true)
+            log(L("Quick Synthesis was left running. Let it end or quit it, then close its window before crafting again."), true);
+        quick = null;
+        quickBatch = 0;
     }
 
     /// <summary>
@@ -2033,6 +2179,7 @@ internal sealed unsafe class Crafter
     /// <summary>The run stopped or ended: the serve process goes now, not a few minutes later.</summary>
     public void Release(string why)
     {
+        DropQuick();
         runHq.Clear();
         hqPieceIn = 0;
         recipeGear?.Interrupted(why);
@@ -2510,6 +2657,20 @@ internal sealed unsafe class Crafter
 
     private void Fail(string message, bool reviewResult = false)
     {
+        // A batch let go mid-way is quit, its confirmed crafts counted, and its result needs a look.
+        if (quick is { Started: true } q && Current is { } job)
+        {
+            reviewResult = true;
+            var (made, hq) = (q.Counted, q.HqMade);
+            quick = null;
+            q.Abandon();
+            // A failing handler must not stop the failure itself from landing.
+            try { CreditQuick(job, made - quickCredited, hq); }
+            catch (Exception e) { Services.Log.Warning("Could not count the Quick Synthesis crafts after a failed step ({Type})", e.GetType().Name); }
+            if (Addon("SynthesisSimple") is var w && w != null && w->IsVisible)
+                log(L("Quick Synthesis was left running. Let it end or quit it, then close its window before crafting again."), true);
+        }
+        DropQuick();
         // A final repair or handover can fail after the last result was confirmed.
         var counts = (Done: doneThisJob, Total: Current?.Crafts);
         // After a failed or unconfirmed craft the run's HQ count may be wrong: protect every HQ piece from here.
