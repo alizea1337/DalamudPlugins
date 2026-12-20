@@ -308,6 +308,59 @@ public class SkywardTests
         Assert.Null(SkywardPlan.PreviewSupply(rows, 10, 90));
     }
 
+    private static RestorationSupply Delivery(uint id, uint job = 8, int level = 80, int max = 89, int points = 100)
+        => new(id, id + 1000, $"r{id}", job, level, max, 1, 2, 3, 4, 5, 6) { HighPoints = points };
+
+    // The player's ticks on the score card: none ticked leaves every delivery to the run, as before the picker.
+    [Fact]
+    public void With_no_delivery_ticked_the_run_chooses_from_all_of_them()
+    {
+        RestorationSupply[] rows = [Delivery(1), Delivery(2), Delivery(3, job: 9)];
+        Assert.Equal([1u, 2u], SkywardPlan.Deliveries(rows, 8, 85, []).Select(r => r.RecipeId));
+    }
+
+    [Fact]
+    public void Ticked_deliveries_are_the_only_ones_the_run_crafts()
+    {
+        RestorationSupply[] rows = [Delivery(1), Delivery(2), Delivery(3), Delivery(4, job: 9)];
+        Assert.Equal([1u, 3u], SkywardPlan.Deliveries(rows, 8, 85, [3, 1, 4]).Select(r => r.RecipeId));
+    }
+
+    // A tick saved at another level (or for a delivery the class has outgrown) doesn't leave the class with nothing.
+    [Fact]
+    public void Ticks_on_no_delivery_the_class_can_make_now_leave_the_choice_to_the_run()
+    {
+        RestorationSupply[] rows = [Delivery(1), Delivery(2), Delivery(3, level: 90, max: 90)];
+        Assert.Equal([1u, 2u], SkywardPlan.Deliveries(rows, 8, 85, [3]).Select(r => r.RecipeId));
+    }
+
+    [Fact]
+    public void The_crafting_preview_follows_the_ticked_deliveries()
+    {
+        RestorationSupply[] rows = [Delivery(1, points: 100), Delivery(2, points: 150)];
+        Assert.Equal(1u, SkywardPlan.PreviewSupply(rows, 8, 85, [1])?.RecipeId);
+    }
+
+    [Fact]
+    public void Unticking_one_delivery_keeps_the_others_and_ticking_it_again_returns_to_automatic()
+    {
+        var ticked = new List<uint> { 77 }; // another class's tick stays
+        Assert.True(SkywardPlan.Toggle(ticked, [1, 2, 3], 2));
+        Assert.Equal([77u, 1u, 3u], ticked);
+        Assert.True(SkywardPlan.Toggle(ticked, [1, 2, 3], 2));
+        Assert.Equal([77u], ticked);
+    }
+
+    [Fact]
+    public void The_last_ticked_delivery_can_t_be_unticked()
+    {
+        var ticked = new List<uint> { 1 };
+        Assert.False(SkywardPlan.Toggle(ticked, [1, 2], 1));
+        Assert.Equal([1u], ticked);
+        Assert.True(SkywardPlan.Toggle(ticked, [1, 2], 2));
+        Assert.Empty(ticked);
+    }
+
     [Fact]
     public void TheGatheringPreviewTakesTheMostPointsPerItemWithoutWeather()
     {

@@ -213,7 +213,7 @@ internal sealed partial class DiademRun
 
     private void ScoreGathering(GameCatalog catalog, int score)
     {
-        var room = 10_000 - Scrips;
+        var room = SkybuilderScrips.Cap - Scrips;
         if (gathered && target != null)
         {
             var id = target.ItemId;
@@ -280,7 +280,8 @@ internal sealed partial class DiademRun
             GatherNext();
             return;
         }
-        var rows = catalog.Part<RestorationSupplies>().Rows.Where(r => r.JobId == scoreJob && r.Eligible(level) && r.HighPoints > 0);
+        // Only the deliveries ticked on the score card, for the lead and the rest of the batch alike.
+        var rows = SkywardPlan.Deliveries(catalog.Part<RestorationSupplies>().Rows, scoreJob, level, Settings.SkywardDeliveries);
         var resources = catalog.Part<DiademResources>();
         var weather = scoreWeather.Current;
         var waiting = false;

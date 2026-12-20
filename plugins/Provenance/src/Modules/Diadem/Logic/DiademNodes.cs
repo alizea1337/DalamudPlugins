@@ -10,7 +10,13 @@ public sealed record DiademTarget(uint ItemId, string Name, uint Job, int Level,
 internal readonly record struct DiademSlot(uint Item, int Level);
 internal sealed record DiademNode(uint Point, uint Base, uint Job, uint Weather, IReadOnlyList<DiademSlot> Slots,
     IReadOnlyList<Vector3> Positions, uint Territory = DiademNodes.CurrentTerritory);
-internal sealed record DiademPick(DiademNode Node, uint Item, Vector3 Position);
+/// <summary>A node to work. Rank: 0 the material in view, 1 the material at the path's known step, 2 and 3 another material
+/// in view or at the known step (it advances the path), 4 and 5 the material or another at a guessed step.</summary>
+internal sealed record DiademPick(DiademNode Node, uint Item, Vector3 Position, int Rank = 0)
+{
+    public bool Visible => Rank is 0 or 2;
+    public bool Guess => Rank >= 4;
+}
 
 /// <summary>Each of the four ordinary paths has six chains sharing one active step. Harvesting advances that path only.</summary>
 internal sealed class DiademNodes(IReadOnlySet<uint> unconfirmed)
@@ -78,9 +84,7 @@ internal sealed class DiademNodes(IReadOnlySet<uint> unconfirmed)
             }
             if (item == 0 || (skysteel || node.Weather != 0) && item != target.ItemId) continue;
             var visible = live.TryGetValue(node.Point, out var actual);
-            var predicted = node.Weather != 0 || path >= 0 && active.ContainsKey(path);
-            var rank = visible ? (item == target.ItemId ? 0 : 2) : predicted ? (item == target.ItemId ? 1 : 3)
-                : item == target.ItemId ? 4 : 5;
+            var rank = Rank(node, item == target.ItemId, visible);
             if (rank > best.Rank) continue;
             if (visible) Consider(actual);
             else foreach (var pos in node.Positions) Consider(pos);
@@ -90,9 +94,35 @@ internal sealed class DiademNodes(IReadOnlySet<uint> unconfirmed)
                 var distance = Vector3.DistanceSquared(from, pos);
                 if ((rank, distance).CompareTo(best) >= 0) return;
                 best = (rank, distance);
-                result = new DiademPick(node, item, pos);
+                result = new DiademPick(node, item, pos, rank);
             }
         }
         return result;
+    }
+
+    private int Rank(DiademNode node, bool wanted, bool visible)
+    {
+        var predicted = node.Weather != 0 || Path(node.Point) is var path and >= 0 && active.ContainsKey(path);
+        return visible ? (wanted ? 0 : 2) : predicted ? (wanted ? 1 : 3) : wanted ? 4 : 5;
+    }
+
+    /// <summary>
+    /// On the way to a pick, what the nodes now in view say: the pick itself, a better one, or null when the pick is ruled
+    /// out with nothing left. A pick is ruled out when the nodes in view show its path at another step (it was a guess, or
+    /// the path moved on); it gives way to a better kind of pick (the material over a node that only advances a path, a
+    /// known step over a guess), never to a nearer one of the same kind, so the trip doesn't turn back and forth.
+    /// </summary>
+    public DiademPick? Recheck(DiademPick current, IReadOnlyList<DiademNode> nodes, DiademTarget target, int level, uint weather,
+        Vector3 from, Dictionary<uint, Vector3> live)
+    {
+        var fresh = Choose(nodes, target, level, weather, from, live);
+        var ruledOut = missed.Contains(current.Node.Point) || Path(current.Node.Point) is var path and >= 0
+            && active.TryGetValue(path, out var step) && step != Phase(current.Node.Point);
+        if (fresh == null || fresh.Node.Point == current.Node.Point) return ruledOut ? fresh : current;
+        // What the nodes in view say about the pick now: a guess they confirm is a pick at the known step.
+        var now = Rank(current.Node, current.Item == target.ItemId, live.ContainsKey(current.Node.Point));
+        return ruledOut || Kind(fresh.Rank) < Kind(now) ? fresh : current;
+
+        static int Kind(int rank) => rank <= 1 ? 0 : rank <= 3 ? 1 : rank;
     }
 }

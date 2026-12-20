@@ -34,8 +34,9 @@ internal sealed unsafe class DiademAccess
     private DateTime deadline, next;
     private bool spoke, requested, leaveClicked;
     private long registeredAt;
-    private int enteredAt, clicks;
     private uint registeredJob;
+    private DiademRegistration? registration;
+    private int? loggedQueue;
     private string lastExitLog = "";
     private string? lastQuestion;
     private string questionShown = "";
@@ -143,6 +144,8 @@ internal sealed unsafe class DiademAccess
         {
             registeredAt = GameState.ServerTime();
             registeredJob = GameState.CurrentJob;
+            registration = new DiademRegistration(Duty, registeredAt);
+            loggedQueue = null;
             step = Step.Offer;
             deadline = now.AddMinutes(3);
             Status = L("Waiting to enter the Diadem");
@@ -152,29 +155,69 @@ internal sealed unsafe class DiademAccess
         next = now.AddMilliseconds(600);
     }
 
+    // Aurvael's registration as Ocean's (0.52.2): the first queue after the Yes is ours and the Diadem's own pop decides;
+    // the queue's entries, class job and entry time only matter for withdrawal (see DiademRegistration).
     private void TickOffer(DateTime now)
     {
+        if (registration == null) return;
+        var time = GameState.ServerTime();
         var finder = ContentsFinder.Instance();
-        if (finder == null) return;
-        if (finder->QueueInfo.QueueState is ContentsFinderQueueState.Queued or ContentsFinderQueueState.Pending)
+        if (finder == null)
         {
-            OwnsQueue(ref finder->QueueInfo);
+            if (registration.Problem(DiademQueueState.Other, time) is { } problem) Fail(problem);
             return;
         }
-        if (finder->QueueInfo.QueueState != ContentsFinderQueueState.Ready || clicks >= 2) return;
-        var entry = finder->QueueInfo.PoppedQueueEntry;
-        if (entry.Id == 0) return;
-        if (entry.ContentType != ContentsType.Regular || entry.Id != Duty)
-        { Fail(L("A different duty is ready. Check the Duty Finder window.")); return; }
+        ref var queue = ref finder->QueueInfo;
+        var state = queue.QueueState switch
+        {
+            ContentsFinderQueueState.Pending or ContentsFinderQueueState.Queued => DiademQueueState.Queued,
+            ContentsFinderQueueState.Ready => DiademQueueState.Ready,
+            ContentsFinderQueueState.None => DiademQueueState.None,
+            _ => DiademQueueState.Other,
+        };
+        uint? popped = 0;
+        if (state == DiademQueueState.Ready && queue.PoppedQueueEntry.Id != 0)
+            popped = queue.PoppedQueueEntry.ContentType == ContentsType.Regular ? queue.PoppedQueueEntry.Id : null;
+        var outcome = registration.Problem(state, time, queue.EnteredQueueTimestamp, popped, queue.QueueReadyTimestamp);
+        LogQueue(ref queue, outcome);
+        if (outcome is { } reason) { Fail(reason); return; }
+        if (state != DiademQueueState.Ready || queue.PoppedQueueEntry.Id == 0) return;
         var confirm = (AddonContentsFinderConfirm*)Interact.Ready("ContentsFinderConfirm");
-        if (confirm == null || !Interact.ButtonReady(confirm->CommenceButton)) return;
+        if (confirm == null || !Interact.ButtonReady(confirm->CommenceButton) ||
+            !registration.ClaimClick(queue.PoppedQueueEntry.Id, queue.QueueReadyTimestamp, time)) return;
         MoveIntent.Expect(50, "entering the Diadem");
         new AddonMaster.ContentsFinderConfirm((nint)confirm).Commence();
-        clicks++;
-        next = now.AddSeconds(4);
         if (step != Step.Entering) deadline = now.AddSeconds(75);
         step = Step.Entering;
         Status = L("Entering the Diadem");
+    }
+
+    // What the Duty Finder holds while the registration waits, once per change. Duty ids and times only.
+    private void LogQueue(ref ContentsFinderQueueInfo queue, string? outcome)
+    {
+        var withdrawable = OwnsQueue(ref queue);
+        var evidence = registration!.Evidence;
+        var hash = new HashCode();
+        hash.Add(queue.QueueState);
+        foreach (var e in queue.QueuedEntries) { hash.Add(e.ContentType); hash.Add(e.Id); }
+        hash.Add(queue.EnteredQueueTimestamp);
+        hash.Add(queue.QueueReadyTimestamp);
+        hash.Add(queue.QueuedContentRouletteId);
+        hash.Add(queue.QueuedClassJobId);
+        hash.Add(queue.PoppedQueueEntry.ContentType);
+        hash.Add(queue.PoppedQueueEntry.Id);
+        hash.Add(outcome);
+        hash.Add(withdrawable);
+        hash.Add(evidence);
+        var key = hash.ToHashCode();
+        if (loggedQueue == key) return;
+        loggedQueue = key;
+        var entries = string.Join(" ", queue.QueuedEntries.ToArray().Where(e => e.Id != 0).Select(e => $"{e.ContentType}:{e.Id}"));
+        DebugLog.Write("diadem", $"duty finder {queue.QueueState}: entries [{entries}], expected Regular:{Duty}, "
+            + $"entered {Since(queue.EnteredQueueTimestamp)}, ready {Since(queue.QueueReadyTimestamp)}, roulette {queue.QueuedContentRouletteId}, "
+            + $"class job {queue.QueuedClassJobId} (registered {registeredJob}), popped {queue.PoppedQueueEntry.ContentType}:{queue.PoppedQueueEntry.Id}, "
+            + $"{evidence}, owned for withdrawal {withdrawable}" + (outcome == null ? "" : "; the entry stops on this reading"));
+        string Since(int stamp) => stamp > 0 ? $"{stamp - registeredAt:+0;-0} s from the Yes" : $"{stamp}";
     }
 
     private void TickExit(DateTime now)
@@ -248,8 +291,10 @@ internal sealed unsafe class DiademAccess
         spoke = requested = leaveClicked = false;
         lastExitLog = "";
         lastQuestion = null;
-        registeredAt = enteredAt = clicks = 0;
+        registeredAt = 0;
         registeredJob = 0;
+        registration = null;
+        loggedQueue = null;
         next = default;
         Failure = null;
         SafetyStop = false;
@@ -259,34 +304,37 @@ internal sealed unsafe class DiademAccess
         ContentsFinder.Instance() is var f && f != null && f->QueueInfo.QueueState is ContentsFinderQueueState.Pending or ContentsFinderQueueState.Queued
             or ContentsFinderQueueState.Ready or ContentsFinderQueueState.Accepted;
 
+    // Withdrawal only: the registration's proof plus the queue naming the Diadem alone, for the class that registered.
     private bool OwnsQueue(ref ContentsFinderQueueInfo queue)
+        => registration?.OwnsQueuedDuty(Solo ? QueuedDuty(ref queue) : null, queue.EnteredQueueTimestamp) == true;
+
+    private uint? QueuedDuty(ref ContentsFinderQueueInfo queue)
     {
-        if (registeredAt == 0 || !Solo || queue.QueuedContentRouletteId != 0 || queue.QueuedClassJobId != registeredJob ||
-            queue.EnteredQueueTimestamp < registeredAt - 1 || queue.EnteredQueueTimestamp > registeredAt + 12) return false;
-        var matches = 0;
+        if (queue.QueuedContentRouletteId != 0 || queue.QueuedClassJobId != registeredJob) return null;
+        uint onlyDuty = 0;
         foreach (var e in queue.QueuedEntries)
         {
             if (e.Id == 0) continue;
-            if (e.Id != Duty || e.ContentType != ContentsType.Regular) return false;
-            matches++;
+            if (onlyDuty != 0 || e.ContentType != ContentsType.Regular) return null;
+            onlyDuty = e.Id;
         }
-        if (matches != 1) return false;
-        if (enteredAt == 0) enteredAt = queue.EnteredQueueTimestamp;
-        return enteredAt == queue.EnteredQueueTimestamp;
+        return onlyDuty == 0 ? null : onlyDuty;
     }
 
     public string? Stop()
     {
         if (step == Step.Travel) travel.Cancel();
         string? status = null;
-        if (Entering)
+        // A handed-off offer already told the player it's theirs (as Ocean's).
+        if (Entering && registration?.HandedOff != true)
         {
             var f = DiademWindows.Ready ? ContentsFinder.Instance() : null;
             if (f != null && !Scene.Busy && f->QueueInfo.QueueState is ContentsFinderQueueState.Queued or ContentsFinderQueueState.Pending
                 && OwnsQueue(ref f->QueueInfo)) f->QueueInfo.CancelQueue();
-            else if (f == null || f->QueueInfo.QueueState != ContentsFinderQueueState.None || GameState.ServerTime() <= registeredAt + 12)
+            else if (f == null || f->QueueInfo.QueueState != ContentsFinderQueueState.None || registration?.AwaitingQueue(GameState.ServerTime()) != false)
                 status = L("Check your Diadem registration in the Duty Finder.");
         }
+        registration = null;
         step = Step.Idle;
         return status;
     }

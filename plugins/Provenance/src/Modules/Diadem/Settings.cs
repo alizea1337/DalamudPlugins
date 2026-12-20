@@ -25,6 +25,8 @@ public sealed class DiademSettings
     public uint FortuneRecipe { get; set; }
     public List<uint> SkywardClasses { get; set; } = [];
     public int SkywardTarget { get; set; } = 500_000;
+    // Recipe ids of the deliveries ticked on the score card, every class's together. None of a class's ticked: the run chooses.
+    public List<uint> SkywardDeliveries { get; set; } = [];
     public bool PlaySkywardCards { get; set; } = true;
     public FortuneStamp SkywardStamp { get; set; } = FortuneStamp.Right;
     public List<RestorationWish> Shopping { get; set; } = [];

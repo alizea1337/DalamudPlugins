@@ -285,7 +285,7 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
         // Without positive stack selection, repeat the eligibility check immediately before the exchange.
         if (!viaContext && Materials.Value.Values.Any(m => m.Tab == material.Tab && m.Raw != material.Raw && HasBatch(m.Raw)))
         { Fail(L("The contents of your bags changed before inspection.")); return; }
-        if (GameState.CurrencyCount(Scrip) + (long)(qty / material.Batch) * material.Scrips > 10_000)
+        if (GameState.CurrencyCount(Scrip) + (long)(qty / material.Batch) * material.Scrips > SkybuilderScrips.Cap)
         { Fail(L("Spend some skybuilders’ scrips before inspecting this batch.")); return; }
         if (scoringJob != 0 && GameState.CurrentJob != scoringJob)
         { Fail(L("The selected class changed before the hand-in. Check your items and restart.")); return; }

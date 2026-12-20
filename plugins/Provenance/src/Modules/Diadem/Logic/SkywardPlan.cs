@@ -216,7 +216,7 @@ internal static class SkywardPlan
     {
         if (held <= 0 || batch <= 0 || scripsPerSet < 0) return 0;
         var sets = held / batch;
-        if (scripsPerSet > 0) sets = Math.Min(sets, Math.Max(0, 10_000 - scripBalance) / scripsPerSet);
+        if (scripsPerSet > 0) sets = Math.Min(sets, Math.Max(0, SkybuilderScrips.Cap - scripBalance) / scripsPerSet);
         return sets * batch;
     }
 
@@ -238,9 +238,37 @@ internal static class SkywardPlan
     }
 
     // Page previews before a run, without Raphael or the route: an estimate that assumes the top collectability.
-    public static RestorationSupply? PreviewSupply(IEnumerable<RestorationSupply> rows, uint job, int level)
-        => rows.Where(r => r.JobId == job && r.Eligible(level) && r.HighPoints > 0)
-            .OrderByDescending(r => r.HighPoints).ThenBy(r => r.RecipeId).FirstOrDefault();
+    public static RestorationSupply? PreviewSupply(IEnumerable<RestorationSupply> rows, uint job, int level, IReadOnlyCollection<uint>? ticked = null)
+        => Deliveries(rows, job, level, ticked ?? []).OrderByDescending(r => r.HighPoints).ThenBy(r => r.RecipeId).FirstOrDefault();
+
+    /// <summary>The deliveries a class may craft for score at its level: the ones the player ticked on the score card, or
+    /// all of them when none of the ticks is one the class can make now (none ticked leaves the choice to the run).</summary>
+    public static List<RestorationSupply> Deliveries(IEnumerable<RestorationSupply> rows, uint job, int level, IReadOnlyCollection<uint> ticked)
+    {
+        var eligible = rows.Where(r => r.JobId == job && r.Eligible(level) && r.HighPoints > 0).ToList();
+        var chosen = eligible.Where(r => ticked.Contains(r.RecipeId)).ToList();
+        return chosen.Count > 0 ? chosen : eligible;
+    }
+
+    /// <summary>
+    /// Ticks or unticks one of a class's deliveries in the saved list, which holds every class's ticks. With none of the
+    /// class's deliveries ticked all of them count as ticked, so unticking one saves the others; ticking the last one back
+    /// clears the class's ticks (the run chooses again). The last ticked delivery can't be unticked.
+    /// </summary>
+    public static bool Toggle(List<uint> ticked, IReadOnlyCollection<uint> eligible, uint recipe)
+    {
+        var mine = eligible.Where(ticked.Contains).ToHashSet();
+        if (mine.Count == 0) mine.UnionWith(eligible);
+        if (mine.Contains(recipe))
+        {
+            if (mine.Count == 1) return false;
+            mine.Remove(recipe);
+        }
+        else mine.Add(recipe);
+        ticked.RemoveAll(eligible.Contains);
+        if (!eligible.All(mine.Contains)) ticked.AddRange(eligible.Where(mine.Contains));
+        return true;
+    }
 
     public static DiademTarget? PreviewTarget(IEnumerable<DiademTarget> targets, uint job, int level, Func<uint, int> points, Func<uint, int> batch)
         => targets.Where(t => t.Job == job && t.Level <= level && t.Weather == 0 && points(t.ItemId) > 0 && batch(t.ItemId) > 0)
@@ -302,7 +330,7 @@ internal static class SkywardPlan
                 inspection += sets * scrips;
                 if (sets > 0) stacks += 2;
             }
-            return scripBalance + potkin + (long)crafts * c.PotkinScrips + inspection <= 10_000 &&
+            return scripBalance + potkin + (long)crafts * c.PotkinScrips + inspection <= SkybuilderScrips.Cap &&
                 stacks + 1 <= freeSlots - reserveSlots && (raw <= 100 || oneCraftOfTheFirst);
         }
     }

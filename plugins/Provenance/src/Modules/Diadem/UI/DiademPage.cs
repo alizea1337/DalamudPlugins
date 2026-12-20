@@ -237,6 +237,7 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
                 Palette.ClassJobColor(job), Ui.RemainingWidth());
             if (skipped == null && reading?.Score is { } have && CachedEstimate(catalog, job, reading.Level, target - have) is { } estimate)
                 Ui.Wrapped(estimate, Palette.TextMuted);
+            if (ClassJobs.IsCrafter(job) && reading != null) DrawDeliveries(catalog, job, reading.Level);
             ImGui.Unindent(44 * s);
             ImGui.Dummy(new(0, 2 * s));
         }
@@ -276,6 +277,41 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
         DrawScoreCards(width);
     }
 
+    private readonly HashSet<uint> openDeliveries = [];
+
+    // The deliveries a crafter may make for score, folded under its row: all ticked until the player unticks one.
+    private void DrawDeliveries(GameCatalog catalog, uint job, int level)
+    {
+        var eligible = SkywardPlan.Deliveries(catalog.Part<RestorationSupplies>().Rows, job, level, []);
+        if (eligible.Count < 2) return;
+        var ids = eligible.Select(r => r.RecipeId).ToArray();
+        var chosen = SkywardPlan.Deliveries(eligible, job, level, Settings.SkywardDeliveries).Select(r => r.RecipeId).ToHashSet();
+        ImGui.PushID($"deliveries{job}");
+        var open = openDeliveries.Contains(job);
+        var label = chosen.Count == ids.Length ? L($"Deliveries: all {ids.Length}") : L($"Deliveries: {chosen.Count} of {ids.Length}");
+        if (Ui.LinkButton(label, Palette.TextMuted, open ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronRight,
+                L("Choose which deliveries this class crafts."), "##fold") && !openDeliveries.Remove(job))
+            openDeliveries.Add(job);
+        if (open)
+        {
+            foreach (var row in eligible)
+            {
+                var on = chosen.Contains(row.RecipeId);
+                if (Ui.Checkbox(row.Name, ref on, L($"{row.HighPoints:N0} points at the top collectability"), enabled: !Run.Active, search: false)
+                    && !Run.Active && SkywardPlan.Toggle(Settings.SkywardDeliveries, ids, row.RecipeId))
+                {
+                    Config.Save();
+                    previews.Clear();
+                    estimates.Clear();
+                }
+                if (Run.Active) Ui.Tooltip(Run.BusyMessage);
+                else if (on && chosen.Count == 1) Ui.Tooltip(L("Keep at least one delivery ticked."));
+            }
+            Ui.Wrapped(L("The run crafts the best ticked delivery and adds other ticked ones to the same Diadem visit when they fit."), Palette.TextMuted);
+        }
+        ImGui.PopID();
+    }
+
     private readonly Dictionary<(uint Job, int Level), object?> previews = new();
     private readonly Dictionary<uint, (object Key, string? Text)> estimates = new();
 
@@ -309,7 +345,7 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
         {
             var rows = catalog.Part<RestorationSupplies>().Rows;
             var supply = running && Run.ScoreRecipe != 0 ? rows.FirstOrDefault(r => r.RecipeId == Run.ScoreRecipe && r.JobId == job) : null;
-            supply ??= Preview(catalog, job, level, () => SkywardPlan.PreviewSupply(rows, job, level));
+            supply ??= Preview(catalog, job, level, () => SkywardPlan.PreviewSupply(rows, job, level, Settings.SkywardDeliveries));
             if (supply == null || supply.HighPoints <= 0) return null;
             var count = SkywardPlan.ItemsToTarget(shortfall, supply.HighPoints);
             var text = L($"Estimate: about {count:N0} × {supply.Name}, {supply.HighPoints:N0} points each");
@@ -543,6 +579,7 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
 
     // ------------------------------------------------------------------ compact card
 
+    Page? ICompactView.Home => this;
     CompactClaim ICompactView.Claim => new(Run.Active, false, DiademRun.Key, false);
     CompactState ICompactView.State => new(Run.Problem ? Palette.Warn : Palette.Accent, Run.Active ? Run.ActivityName : L("The Diadem"), Run.Status, null,
         module.Scrips is { } scrips ? L($"{scrips:N0} Skybuilders' Scrips") : "");
@@ -555,7 +592,7 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
         {
             if (!Run.Active) return CompactDetails.Empty with { Glyph = Icon };
             var catalog = Plans.Catalog;
-            var log = CompactText.Latest(Run.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = RunFeed.Latest(Run.Lines);
             CompactNow? current = Run.Target is { } t
                 ? new(t.Name, Run.Status, catalog?.ItemIcon(t.ItemId) ?? 0, catalog == null ? t.Job : 0)
                 : new(Run.ActivityName, Run.Status);

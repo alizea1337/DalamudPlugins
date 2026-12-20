@@ -17,7 +17,7 @@ public sealed record RestorationSupply(uint RecipeId, uint ItemId, string Name, 
     public int Reward(int rating) => rating >= HighCollectability ? HighScrips :
         rating >= MidCollectability ? MidScrips : rating >= MinCollectability ? BaseScrips : 0;
     public bool Fits(int balance, int rating, int inspections = 0) => balance >= 0 && inspections >= 0 &&
-        Reward(rating) is > 0 and var credit && (long)balance + inspections + credit <= 10000;
+        Reward(rating) is > 0 and var credit && (long)balance + inspections + credit <= SkybuilderScrips.Cap;
 }
 
 public readonly record struct KupoItem(uint Container, int Slot, int Rating);

@@ -34,8 +34,8 @@ internal sealed class DiademGatherer(CoreContext core)
     private GatheringDeparture? departure;
     private DiademPick? pick;
     private DiademNodes? route;
-    private DateTime started, nodeBy, noProgressBy, augerSettled;
-    private DateTime? waitingSince;
+    private DateTime started, nodeBy, noProgressBy, augerSettled, recheckAt;
+    private DateTime? waitingSince, fightSince;
     private DateTime lastWait;
     private int startingCount, amount, nodeStart, lastCount, searches;
     private bool sawNode, stopping, releasing, cloudedDepleted, augerUsed, forScore;
@@ -71,7 +71,7 @@ internal sealed class DiademGatherer(CoreContext core)
         stopping = releasing = augerUsed = false;
         augerSettled = default;
         searches = 0;
-        waitingSince = null;
+        waitingSince = fightSince = null;
         route = null;
         weatherName = known.Weather == 0 ? "" : Services.Data.GetExcelSheet<Weather>().GetRowOrDefault(known.Weather)?.Name.ExtractText() ?? L("umbral weather");
         Status = L($"Looking for {known.Name}");
@@ -174,6 +174,25 @@ internal sealed class DiademGatherer(CoreContext core)
                 augerUsed = false;
                 return;
             }
+            // On the way, the nodes coming into view can rule the pick out (a guessed step, or the path moved on) or show
+            // the material itself: turn there now instead of landing at an empty spot.
+            // Beside the pick the gatherer may be waiting to open it (GP, a landing): leave that to it.
+            var at = Services.Objects.LocalPlayer!.Position;
+            if (!sawNode && !land.OwnsNode && !land.OpeningNode && !land.NodeWindowOpen && now >= recheckAt
+                && Vector3.Distance(at, pick.Position) > 15)
+            {
+                recheckAt = now.AddSeconds(0.5);
+                var better = route.Recheck(pick, data.Nodes, goal, GameState.JobLevel(goal.Job), goal.Weather, at, Visible(at));
+                if (!ReferenceEquals(better, pick))
+                {
+                    DebugLog.Write(DiademRun.Key, $"node {pick.Node.Point} (rank {pick.Rank}) dropped on the way: "
+                        + (better == null ? "the nodes in view rule it out" : $"node {better.Node.Point} (rank {better.Rank}) is better now"));
+                    land.Stop();
+                    land = null;
+                    pick = null;
+                    return;
+                }
+            }
             land.Tick();
             Status = pick.Item == goal.ItemId ? land.Status : L($"Advancing to the next node · {land.Status}");
             if (land.NeedsReview) { SafetyStop = true; Fail(land.Failure ?? GatheringDeparture.ManualClose); return; }
@@ -191,10 +210,15 @@ internal sealed class DiademGatherer(CoreContext core)
             Status = L($"Using the Aetheromatic Auger for {goal.Name}");
             return;
         }
-        var me = Services.Objects.LocalPlayer!;
-        var visible = Services.Objects.Where(o => o.ObjectKind == ObjectKind.GatheringPoint && o.IsTargetable)
-            .GroupBy(o => o.BaseId).ToDictionary(g => g.Key, g => g.MinBy(o => Vector3.DistanceSquared(o.Position, me.Position))!.Position);
-        pick = route.Choose(data.Nodes, goal, GameState.JobLevel(goal.Job), goal.Weather, me.Position, visible);
+        // A trip that starts in a fight on foot can't mount to fly and would fail at the node: wait briefly for it to end.
+        if (Services.Condition[ConditionFlag.InCombat] && !Services.Condition[ConditionFlag.Mounted])
+        {
+            fightSince ??= now;
+            if (now - fightSince < TimeSpan.FromSeconds(20)) { Status = L("Waiting for the fight to end"); return; }
+        }
+        else fightSince = null;
+        var me = Services.Objects.LocalPlayer!.Position;
+        pick = route.Choose(data.Nodes, goal, GameState.JobLevel(goal.Job), goal.Weather, me, Visible(me));
         if (pick == null)
         {
             if (forScore && goal.Weather != 0) { cloudedDepleted = true; Stop(); return; }
@@ -202,7 +226,11 @@ internal sealed class DiademGatherer(CoreContext core)
             route = null;
             return;
         }
+        DebugLog.Write(DiademRun.Key, $"node {pick.Node.Point} for item {pick.Item}: rank {pick.Rank}, "
+            + $"{(pick.Visible ? "in view" : pick.Guess ? "step guessed" : "step known")}, {Vector3.Distance(me, pick.Position):0} yalms");
         sawNode = false;
+        recheckAt = now.AddSeconds(0.5);
+        fightSince = null;
         nodeStart = GameState.BagCount(pick.Item);
         nodeBy = now.AddMinutes(2);
         var area = new GatherArea(DiademAccess.Territory, pick.Position, 0, pick.Node.Base, goal.Job, pick.Node.Point);
@@ -212,6 +240,11 @@ internal sealed class DiademGatherer(CoreContext core)
             gatherAreas: new Dictionary<uint, GatherArea> { [pick.Item] = area }, visit: visit);
         Status = L($"Looking for the {goal.Name} node");
     }
+
+    // The nearest targetable object of each gathering point in the object table.
+    private static Dictionary<uint, Vector3> Visible(Vector3 me)
+        => Services.Objects.Where(o => o.ObjectKind == ObjectKind.GatheringPoint && o.IsTargetable)
+            .GroupBy(o => o.BaseId).ToDictionary(g => g.Key, g => g.MinBy(o => Vector3.DistanceSquared(o.Position, me))!.Position);
 
     private void Fish(DiademTarget goal, GatherData data, uint weather)
     {

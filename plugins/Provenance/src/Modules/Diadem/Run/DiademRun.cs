@@ -354,7 +354,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
             if (units <= 0 || paid <= 0) { Stop(L("The inspection reward could not be read."), true); return; }
             var shortfall = Math.Max(1L, (long)ware.Offer.Cost * ((wish.Count + (long)ware.Offer.Units - 1) / ware.Offer.Units) - Scrips);
             // Return regularly, preserving stock beyond this purchase and the scrip cap.
-            var sets = Math.Min((shortfall + paid - 1) / paid, Math.Min(Math.Max(1, 100 / units), Math.Max(0, 10_000 - Scrips) / paid));
+            var sets = Math.Min((shortfall + paid - 1) / paid, Math.Min(Math.Max(1, 100 / units), Math.Max(0, SkybuilderScrips.Cap - Scrips) / paid));
             inspectLimit = (int)sets * units;
             if (inspectLimit == 0) { Stop(L("Spend some Skybuilders’ Scrips before gathering for this purchase."), true); return; }
             if (DiademInspection.HasBatch(target.ItemId)) { Inspect(); return; }
