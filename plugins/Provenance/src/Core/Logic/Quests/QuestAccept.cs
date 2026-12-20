@@ -119,8 +119,12 @@ public sealed class QuestAccept
     /// <summary>The answers given in this accept's menus, for <see cref="StepRules.ChooseEntry"/> (the next answer when one comes back unchanged).</summary>
     public StepMemory Menus { get; } = new();
 
-    /// <summary>An entry of a menu was picked (the quest's title or <see cref="AcceptView.OwnPick"/>).</summary>
-    public void OwnPicked() => ownPicks++;
+    /// <summary>An entry of a menu was picked: the quest's title, or one of its own questions (<see cref="AcceptView.OwnPick"/>), which
+    /// alone count towards <see cref="MaxOwnPicks"/>.</summary>
+    public void MenuPicked(string entry)
+    {
+        if (!Same(entry)) ownPicks++;
+    }
 
     /// <summary>Presses of Complete so far.</summary>
     public int Completes { get; private set; }

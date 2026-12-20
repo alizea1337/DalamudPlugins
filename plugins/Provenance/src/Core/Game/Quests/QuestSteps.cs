@@ -936,7 +936,7 @@ internal static unsafe class QuestSteps
     {
         if (Menu() is not { } menu || entry < 0 || entry >= menu.Entries.Count) return false;
         StepRules.Answered(menu.Prompt, menu.Entries, entry, accept.Menus);
-        accept.OwnPicked();
+        accept.MenuPicked(menu.Entries[entry]);
         menu.Select(entry);
         return true;
     }

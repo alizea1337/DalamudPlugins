@@ -132,8 +132,17 @@ public class QuestAcceptTests
         Assert.Equal(AcceptStep.Pick, d.Step);
         Assert.Equal(1, d.Entry);
         // Bounded: the same kind of menu again and again goes to the player.
-        for (var i = 0; i < QuestAccept.MaxOwnPicks; i++) a.OwnPicked();
+        for (var i = 0; i < QuestAccept.MaxOwnPicks; i++) a.MenuPicked(rp.Menu![1]);
         Assert.Equal(AcceptStep.Ask, a.Next(rp, T0.AddSeconds(2)).Step);
+    }
+
+    [Fact]
+    public void PicksOfTheQuestsTitleDontUseUpTheOwnQuestionPicks()
+    {
+        var a = new QuestAccept(Name, T0);
+        for (var i = 0; i < QuestAccept.MaxOwnPicks; i++) a.MenuPicked("The Nest of Honor");
+        var rp = Nothing with { Menu = new[] { "Tell me more.", "Never mind." }, OwnPick = 0 };
+        Assert.Equal(AcceptStep.Pick, a.Next(rp, T0.AddSeconds(1)).Step);
     }
 
     [Fact]
