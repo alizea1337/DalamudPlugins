@@ -14,6 +14,30 @@ public class ComboChainTests
         new(2873, 7413, 7412, ready),
     ];
 
+    // A refusal after the third in a row: where to stand. Machinist reach 20 + hitbox 0.9; melee distance 2 + 0.9.
+    [Theory]
+    [InlineData(565u, 4.3f, false, 3, RefusalMove.Face)]   // close and behind it: turn, don't walk into melee
+    [InlineData(565u, 4.3f, false, 5, RefusalMove.Face)]
+    [InlineData(565u, 4.3f, false, 6, RefusalMove.Walk)]   // still refused after facing: close in after all
+    [InlineData(566u, 24f, false, 3, RefusalMove.Walk)]    // beyond reach: walk to it
+    [InlineData(562u, 17f, false, 3, RefusalMove.Walk)]    // no line of sight: closer
+    [InlineData(565u, 4.3f, false, 2, RefusalMove.Wait)]   // not three yet
+    [InlineData(565u, 2.5f, false, 6, RefusalMove.Face)]   // already at melee distance: nothing to walk
+    [InlineData(599u, 10f, false, 3, RefusalMove.Walk)]    // blocked view (action status): closer
+    [InlineData(597u, 4.3f, false, 3, RefusalMove.Face)]   // range refusal inside reach: turn first
+    public void A_refusal_turns_first_and_walks_only_when_the_place_is_the_reason(uint status, float distance, bool melee, int refused, RefusalMove move)
+        => Assert.Equal(move, ComboChain.OnRefusal(status, distance, reach: 20.9f, close: 2.9f, melee, refused).Move);
+
+    [Fact]
+    public void A_ranged_job_beyond_reach_walks_to_its_reach_not_to_melee()
+    {
+        Assert.Equal(19.9f, ComboChain.OnRefusal(566, 24f, 20.9f, 2.9f, melee: false, 3).To, 3);
+        Assert.Equal(2.4f, ComboChain.OnRefusal(566, 5f, 3.5f, 2.9f, melee: true, 3).To, 3);
+        Assert.Equal(2.4f, ComboChain.OnRefusal(562, 17f, 20.9f, 2.9f, melee: false, 3).To, 3);
+        // A melee job inside its reach but short of melee distance closes in at the third refusal, as before.
+        Assert.Equal(RefusalMove.Walk, ComboChain.OnRefusal(565, 3.45f, 3.5f, 2.9f, melee: true, 3).Move);
+    }
+
     [Fact]
     public void With_no_combo_the_opener_comes_first() => Assert.Equal(7411u, ComboChain.Next(Machinist(), 0));
 

@@ -319,6 +319,9 @@ internal sealed unsafe class QuestFighter
                 return;
             }
             hurtAt = now;
+            // Facing it from the start: a quest event or an item use may have turned the character away, and the game
+            // refuses an action on a target behind it as "not in range".
+            QuestSteps.Face(mob.Position);
             Go(Step.Fight);
             return;
         }
@@ -417,15 +420,20 @@ internal sealed unsafe class QuestFighter
             return;
         }
         lastRefusal = why;
-        if (++refusedHere < CloseInAfter)
+        var distance = Vector3.Distance(me.Position, mob.Position);
+        // Inside the kit's reach a refusal turns the character first; a ranged job walks in only if refusals go on.
+        var (move, to) = ComboChain.OnRefusal(why, distance, Reach(mob), close, kit!.Melee, ++refusedHere, CloseInAfter);
+        if (move == RefusalMove.Wait)
         {
             Wait(0.2);
             return;
         }
-        if (refusedHere == CloseInAfter)
-            note = $"actions on {mob.Name} ({mob.BaseId}) refused {refusedHere} times from {Vector3.Distance(me.Position, mob.Position):0.0} yalms away, status {why}; turning to it and closing in";
-        QuestSteps.Face(mob.Position);
-        if (Vector3.Distance(me.Position, mob.Position) > close + 0.5f) Walk(mob.Position, Math.Max(1f, close - 0.5f), now);
+        if (refusedHere == CloseInAfter || move == RefusalMove.Walk && !walking)
+            note = $"actions on {mob.Name} ({mob.BaseId}) refused {refusedHere} times from {distance:0.0} yalms away, status {why}; "
+                + (move == RefusalMove.Walk ? $"turning to it and walking to {to:0.0} yalms" : "turning to it");
+        // Not while the navigator steers: a turn would fight its heading.
+        if (!(walking && Navigator.Busy)) QuestSteps.Face(mob.Position);
+        if (move == RefusalMove.Walk) Walk(mob.Position, to, now);
         Wait(0.5);
     }
 
@@ -441,6 +449,9 @@ internal sealed unsafe class QuestFighter
             itemCast = false;
             hurtAt = now;
             subduedSince = default;
+            // The item's cast may have turned the character: face the enemy and count refusals afresh.
+            refusedHere = 0;
+            QuestSteps.Face(mob.Position);
             Go(Step.Fight);
             return;
         }

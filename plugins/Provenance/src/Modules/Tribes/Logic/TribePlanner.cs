@@ -282,6 +282,12 @@ public static class TribePlanner
                 visits.Add(new TribeVisit(day.Tribe, GiverOf(day.Tribe, q), journal[0].ClassJob, journal));
         }
 
+        // A daily already past its first step goes first: the tour finishes what is under way before it travels on to
+        // another society's untouched ones (a stable sort keeps the order otherwise).
+        var underWay = input.Accepted.Where(x => x.Sequence > 1).Select(x => x.Quest.RowId).ToHashSet();
+        if (underWay.Count > 0)
+            visits = visits.OrderBy(v => v.Quests.Any(q => q.Accepted && underWay.Contains(q.Quest.RowId)) ? 0 : 1).ToList();
+
         return new TribePlan(goal, visits, left, notices, input.Allowances, blocked) { NeedsPlayerHandIn = blockers.Count > 0 };
 
         // A giver's open offers that the run can take, by class (one class per visit), within its room and the

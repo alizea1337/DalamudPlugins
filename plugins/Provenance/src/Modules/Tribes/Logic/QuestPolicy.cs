@@ -82,6 +82,13 @@ public static class QuestPolicy
     /// </summary>
     public static readonly IReadOnlySet<ushort> EmoteAtArea = new HashSet<ushort> { 2318, 5346 };
 
+    /// <summary>
+    /// Kobold dailies that go inside the 13th Order workshop through Ga Zi's question at a step the run has no model for
+    /// (Operation Riffraff 1339, Brain Buster 1343). Without one the journal keeps pointing back at Ga Zi, and the run
+    /// would walk out and ask to enter again; 1340 to 1342 are followed (<see cref="Core.Logic.Quests.KoboldWorkshop"/>).
+    /// </summary>
+    public static readonly IReadOnlySet<ushort> WorkshopWithoutModel = new HashSet<ushort> { 1339, 1343 };
+
     private const string Minigame = "A shooting minigame: Provenance doesn't fake its result";
     private const string Fate = "A FATE quest: the run doesn't take part in FATEs";
     private const string Stealth = "A stealth quest, done while a spell keeps you unseen and before it runs out: do it yourself for now";
@@ -142,6 +149,8 @@ public static class QuestPolicy
         if (CannonQuests.Contains(quest.Number) && !CannonAims)
             return new QuestJudgement(PolicyRule.NeedsHint, L("Fires the Rolling Tankard's cannon, which has to be aimed: Provenance can't aim it yet"));
         if (quest.Has(StepKinds.EmoteUnnamed) || EmoteAtArea.Contains(quest.Number)) return new QuestJudgement(PolicyRule.NeedsHint, Localised(Emote));
+        if (WorkshopWithoutModel.Contains(quest.Number))
+            return new QuestJudgement(PolicyRule.NeedsHint, L("Goes inside the 13th Order workshop at a step Provenance doesn't follow yet: do it yourself for now"));
         if (options.AcceptedAs == FisherId && quest.Has(StepKinds.Gather | StepKinds.Fish))
             return new QuestJudgement(PolicyRule.TakenAsFisher, L("Taken as Fisher: the run does gatherer dailies as Miner or Botanist only"));
         if (options.LeaveOutSay && quest.Has(StepKinds.Say))

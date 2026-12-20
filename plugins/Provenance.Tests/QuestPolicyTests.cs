@@ -186,6 +186,19 @@ public class QuestPolicyTests
     }
 
     [Fact]
+    public void TheWorkshopDailiesWithoutAModelAreLeftToThePlayer()
+    {
+        // Operation Riffraff and Brain Buster go inside the 13th Order workshop; the run follows only 1340 to 1342 there.
+        foreach (var n in new ushort[] { 1339, 1343 })
+        {
+            var j = QuestPolicy.Judge(Battle(n, 3, StepKinds.Combat));
+            Assert.Equal(PolicyRule.NeedsHint, j.Rule);
+            Assert.Contains("workshop", j.Reason);
+        }
+        Assert.True(QuestPolicy.Judge(Battle(1341, 3, StepKinds.Combat)).RunCanDo);
+    }
+
+    [Fact]
     public void TheCannonDailiesWaitForAiming()
     {
         foreach (var n in new ushort[] { 3923, 3929 })

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Quests;
@@ -59,6 +60,17 @@ public sealed record StepPlan(StepKind Kind, string What)
         var exactReach = kind == StepKind.MountAction || !exactTarget && kind is (StepKind.Say or StepKind.UseItem);
         return InHorizontalRange(from, to, exactReach ? reach : reach + 0.5f);
     }
+
+    /// <summary>
+    /// How far above or below the spot a quest trip's walk may end and count as there (<see cref="Nav.Move.TripRequest.Rise"/>; 0: the
+    /// navigator's usual). A Go to a marked spot or area with nothing live to reach and a known height counts as reached within
+    /// <see cref="TravelLeg.SpotRise"/> of it, or the range when wider, by the quest's arrival and Travel's: its walk may end within
+    /// <see cref="TravelLeg.SpotRise"/> too (even when the range is wider), never beyond what arrives. So a way ending over the marker's floor (a sheet under the ground,
+    /// as at Iron Lake) isn't refused as short of it. Every other step (a talk, a /say or an emote, an item used at a spot), someone or
+    /// something to reach (<paramref name="liveTarget"/>) or a guessed height keeps the usual.
+    /// </summary>
+    internal static float WalkRise(StepKind? kind, bool liveTarget, bool heightKnown)
+        => kind == StepKind.Go && !liveTarget && heightKnown ? TravelLeg.SpotRise : 0f;
 
     public StepObject? Target { get; init; }
     /// <summary>The enemy to fight, or to use the quest mount's action on.</summary>

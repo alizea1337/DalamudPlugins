@@ -147,6 +147,9 @@ internal sealed class TravelLeg(ulong? request = null)
         float flat, float range, float rise, float maxRise)
         => inFlight && !diving && !ownLanding && !approachingCover && flat <= range + 2f && rise > maxRise;
 
+    /// <summary>Arriving at a spot whose height is known (and isn't in view yet): this far above or below it at most, or the trip's own reach when wider.</summary>
+    public const float SpotRise = 10f;
+
     public static bool InArrivalRange(Vector3 me, Vector3 target, float range, float? maxRise)
         => Vector2.DistanceSquared(new(me.X, me.Z), new(target.X, target.Z)) <= range * range
             && (maxRise == null || Math.Abs(me.Y - target.Y) <= maxRise);

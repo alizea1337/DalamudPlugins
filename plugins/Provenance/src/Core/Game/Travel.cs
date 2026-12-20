@@ -110,7 +110,7 @@ internal sealed unsafe partial class Travel
     /// <summary>The target's height when the caller knows it (a Level row, a spawn point); null: from where the player stands.</summary>
     private float? approxHeight;
     /// <summary>Arriving at a spot whose height is known (and isn't in view yet): this far above or below it at most, or the trip's own reach when wider.</summary>
-    public const float SpotRise = 10f;
+    public const float SpotRise = TravelLeg.SpotRise;
     private float range;
     /// <summary>The trip's end may vary inside its range (<see cref="GoTo"/>'s <c>variedEnd</c>).</summary>
     private bool variedEnd;
@@ -183,9 +183,12 @@ internal sealed unsafe partial class Travel
     private float WalkWithin => mainCrystal ? range : Math.Max(1, range - 1);
     /// <summary>
     /// How far above or below the target the walk counts as there (<see cref="Logic.Nav.Move.TripRequest.Rise"/>): for a main crystal Travel's
-    /// own arrival rule on the ground (the larger of <see cref="MaxRise"/> and a yalm less than the range), else the navigator's usual (0).
+    /// own arrival rule on the ground (the larger of <see cref="MaxRise"/> and a yalm less than the range), else the caller's allowance for a
+    /// spot (<see cref="spotWalkRise"/>), by default the navigator's usual (0).
     /// </summary>
-    private float WalkRise => mainCrystal ? Math.Max(MaxRise, range - 1f) : 0f;
+    private float WalkRise => mainCrystal ? Math.Max(MaxRise, range - 1f) : spotWalkRise;
+    /// <summary>The caller's allowance up or down for the walk to a spot (<see cref="GoTo"/>'s <c>walkRise</c>); 0: the navigator's usual.</summary>
+    private float spotWalkRise;
     /// <summary>The area has no aetheryte of its own; a teleport can't restart the trip.</summary>
     private bool aethernetOnly;
     private int tries;
@@ -352,8 +355,12 @@ internal sealed unsafe partial class Travel
     /// A flight comes down on the exact target itself, strictly (a vista on a plank or an awning the flight map has no free air over,
     /// <see cref="TripRequest.LandOnGoal"/>). Needs <paramref name="exactPosition"/>.
     /// </param>
+    /// <param name="walkRise">
+    /// How far above or below the spot the walk counts as there (<see cref="Logic.Quests.StepPlan.WalkRise"/>: a quest's marked spot or area); 0, the
+    /// navigator's usual. Not for a saved landing, which is walked to like any spot to stand on.
+    /// </param>
     public void GoTo(string description, uint territoryId, Vector2 approximateXz, float withinYalms, Func<Vector3?>? exactPosition, float? height = null,
-        bool useAethernet = true, bool useSavedLanding = true, bool variedEnd = false, bool exactLanding = false, bool landOnGoal = false)
+        bool useAethernet = true, bool useSavedLanding = true, bool variedEnd = false, bool exactLanding = false, bool landOnGoal = false, float walkRise = 0f)
     {
         // A spot the player saved for this NPC: the trip ends there, at its height (walked to like any known spot).
         var saved = useSavedLanding && Landings?.Invoke() is { Count: > 0 } all ? Logic.Run.SavedLandings.For(all, territoryId, approximateXz) : null;
@@ -377,6 +384,7 @@ internal sealed unsafe partial class Travel
         this.variedEnd = variedEnd && saved == null;
         this.exactLanding = saved != null || exactLanding;
         this.landOnGoal = landOnGoal && saved == null && exactPosition != null;
+        spotWalkRise = saved == null ? walkRise : 0f;
         exact = exactPosition;
         stuckCount = ladderSkip = noLoadRetries = 0;
         pickBusySince = default;

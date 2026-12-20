@@ -289,9 +289,11 @@ internal sealed class QuestTravel
             if (legs > 1 && here == territory) Note($"{what}: on from here ({Flat(me.Value, spot):0} yalms)");
             Func<Vector3?>? live = giverLanding is { } floor ? () => floor
                 : VisitingGiver ? () => GiverNpc(territory, giver)?.Position ?? exact?.Invoke() : exact;
+            // A marked spot or area with nothing live to reach is there within the height the arrival above allows: its walk may end
+            // that far up or down too.
             travel.GoTo(what, territory, new Vector2(spot.X, spot.Z), triedCloser ? Math.Min(reach, 1f) : reach,
                 live, heightKnown || seen != null ? spot.Y : null, useSavedLanding: !VisitingGiver && step?.ExactSite != true,
-                exactLanding: giverLanding.HasValue);
+                exactLanding: giverLanding.HasValue, walkRise: StepPlan.WalkRise(step?.Kind, live != null, heightKnown));
             Current = State.Travelling;
             return;
         }

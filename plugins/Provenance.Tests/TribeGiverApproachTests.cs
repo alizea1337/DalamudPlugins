@@ -124,4 +124,22 @@ public class TribeGiverApproachTests
     [InlineData(null, null, GiverAction.Approach)]
     public void AVisitChecksTheLiveGiverAndFallsBackToTheNormalThreeYalmTrip(float? distance, bool? inReach, GiverAction expected)
         => Assert.Equal(expected, GiverApproach.Next(distance, flying: false, mounted: false, inReach));
+
+    [Theory]
+    // A marked spot or area (Rubbish for Refuse at Iron Lake: the marker's floor is a sheet under the ground, the way ends 3.8 yalms
+    // over it): the walk may end as far up or down as the spot rule, which every arrival for it allows.
+    [InlineData(StepKind.Go, false, true, TravelLeg.SpotRise)]
+    // Someone or something live to reach (an NPC, an exact site, a giver's landing): the navigator's usual height.
+    [InlineData(StepKind.Go, true, true, 0f)]
+    // A guessed height (a point round a marked area): no allowance of its own.
+    [InlineData(StepKind.Go, false, false, 0f)]
+    // A /say, an emote or an item used at a spot, a talk: done where the trip ends, so only at the usual height.
+    [InlineData(StepKind.Say, false, true, 0f)]
+    [InlineData(StepKind.Emote, false, true, 0f)]
+    [InlineData(StepKind.UseItem, false, true, 0f)]
+    [InlineData(StepKind.Talk, false, true, 0f)]
+    // A trip for no step (a giver's visit, a portal).
+    [InlineData(null, false, true, 0f)]
+    public void OnlyAGoToAMarkedSpotWalksToTheHeightItsArrivalAllows(StepKind? kind, bool liveTarget, bool heightKnown, float rise)
+        => Assert.Equal(rise, StepPlan.WalkRise(kind, liveTarget, heightKnown));
 }

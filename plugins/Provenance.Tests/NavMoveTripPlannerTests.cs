@@ -2395,6 +2395,49 @@ public class NavMoveTripPlannerTests
         Assert.True(short_.MapAnswer);
     }
 
+    [Fact]
+    public void A_way_ending_right_over_a_goal_on_a_floor_under_the_ground_gets_there_with_the_callers_height_allowance()
+    {
+        // Rubbish for Refuse (zone 180, the marker at Iron Lake): the marker's floor is a sheet under the ground (44.5), the way
+        // stays on the ground and ends right over it (48.3). Within the usual height it ends short; a quest spot's walk is allowed
+        // the height its arrival allows (Travel's spot rule, 10 yalms), and gets there.
+        var goal = new Vector3(0, 44.5f, 100);
+        var maps = new FakeMaps
+        {
+            Flight = NavStatus.NoFlightMap,
+            WalkAnswer = (a, _) => Ready(new GroundPath(PathEnd.Unreachable, [a, new Vector3(0, 48.3f, 99.8f)])),
+        };
+
+        var usual = Plan(maps, Request(goal, range: 9f) with { From = new Vector3(0, 48.3f, 0) });
+        var allowed = Plan(maps, Request(goal, range: 9f) with { From = new Vector3(0, 48.3f, 0), Rise = TravelLeg.SpotRise });
+
+        Assert.Contains("short of it", usual.Failure);
+        Assert.Null(allowed.Failure);
+    }
+
+    [Fact]
+    public void A_flight_landing_over_a_goal_on_a_floor_under_the_ground_gets_there_with_the_callers_height_allowance()
+    {
+        // The report's own case: flying in, the flight lands on the ground over the goal (48.3, the goal's floor a sheet at 44.5 under
+        // it), and the walk from there never leaves the ground: "the flight lands 4 yalms from it, and from there on foot the map's way
+        // ends 0 yalms short of it". With a quest spot's height allowance the landing gets there.
+        var goal = new Vector3(0, 44.5f, 100);
+        var maps = new FakeMaps
+        {
+            AirNearAnswer = p => p with { Y = MathF.Max(p.Y, 50f) },
+            GroundUnderAnswer = _ => 48.3f,
+            WalkAnswer = (a, _) => Ready(new GroundPath(PathEnd.Unreachable, [a, new Vector3(0, 48.3f, 100)])),
+        };
+        var flying = new TripRequest(new Vector3(0, 60f, 0), goal, 9f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+
+        var usual = Plan(maps, flying);
+        var allowed = Plan(maps, flying with { Rise = TravelLeg.SpotRise });
+
+        Assert.Contains("ends 0 yalms short of it", usual.Failure);
+        Assert.Null(allowed.Failure);
+        Assert.Equal(LegKind.Fly, allowed.Legs[0].Kind);
+    }
+
     [Theory]
     [InlineData(72, 2, true)]
     [InlineData(72, 70, true)]

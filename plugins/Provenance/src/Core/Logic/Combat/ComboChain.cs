@@ -12,6 +12,9 @@ namespace Provenance.Core.Logic.Combat;
 /// <param name="Ready">It can be used on the target right now.</param>
 public readonly record struct ComboStep(uint Base, uint Adjusted, uint ComboFrom, bool Ready);
 
+/// <summary>What the fighter does after a refusal for its place: wait, turn to the enemy, or walk.</summary>
+public enum RefusalMove { Wait, Face, Walk }
+
 /// <summary>
 /// Picks the next weaponskill of a basic 1-2-3 combo from the game's own combo data, so upgraded actions (Heated Slug
 /// Shot continues Heated Split Shot) keep the chain going.
@@ -21,6 +24,27 @@ public static class ComboChain
     /// <summary>LogMessage rows for a blocked view (562, 599) or a target out of reach (565–566, 597–598).</summary>
     public static bool OutOfReach(uint status, bool includeActionStatus = true)
         => status is 562 or 565 or 566 || includeActionStatus && status is 597 or 598 or 599;
+
+    /// <summary>
+    /// Where to stand after an action was refused for the character's place (<see cref="OutOfReach"/>), the
+    /// <paramref name="refused"/>-th time in a row. Before <paramref name="closeInAfter"/> refusals: wait. A blocked view
+    /// closes in to melee distance; beyond the kit's reach the walk goes to just inside it (a ranged job stays at range).
+    /// Inside reach the game gives "not in range" (565) for a target behind the character too: a ranged job turns to face
+    /// it, and walks in only if the refusals go on (twice <paramref name="closeInAfter"/>), so a real range refusal can't
+    /// stall. A melee job closes in at once, as before.
+    /// </summary>
+    /// <param name="reach">The kit's reach plus the enemy's hitbox.</param>
+    /// <param name="close">Melee distance plus the enemy's hitbox.</param>
+    public static (RefusalMove Move, float To) OnRefusal(uint status, float distance, float reach, float close, bool melee,
+        int refused, int closeInAfter = 3)
+    {
+        if (refused < closeInAfter) return (RefusalMove.Wait, 0);
+        var meleeSpot = Math.Max(1f, close - 0.5f);
+        var blockedView = status is 562 or 599;
+        if (!blockedView && distance > reach) return (RefusalMove.Walk, melee ? meleeSpot : Math.Max(1f, reach - 1f));
+        if ((blockedView || melee || refused >= 2 * closeInAfter) && distance > close + 0.5f) return (RefusalMove.Walk, meleeSpot);
+        return (RefusalMove.Face, 0);
+    }
 
     /// <summary>
     /// The action to use now: the step that continues <paramref name="last"/> (the combo action the game remembers, or

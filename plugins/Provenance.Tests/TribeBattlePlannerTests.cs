@@ -475,6 +475,20 @@ public class TribeBattlePlannerTests
     }
 
     [Fact]
+    public void ADailyAlreadyUnderWayIsFinishedBeforeAnotherSocietysUntouchedOnes()
+    {
+        // Both rank 3; the game's order puts Amalj'aa first. The Kojin daily is past its first step: it comes first.
+        var amaljaa = BattleDay(Amaljaa, 3, 60);
+        var kojin = BattleDay(Kojin, 3, 60);
+        var fresh = Fight(Amaljaa, 990, amaljaa.Givers[0].Giver.NpcId, 60);
+        var started = Fight(Kojin, 991, kojin.Givers[0].Giver.NpcId, 60);
+        var plan = Plan(new[] { amaljaa, kojin }, Classes(Job(Pld, 90)), allowances: 0, goal: TribeGoal.RankUp,
+            accepted: new[] { new AcceptedTribeQuest(fresh, 1, Pld, true), new AcceptedTribeQuest(started, 2, Pld, true) });
+        Assert.Equal(Kojin, plan.Visits[0].Tribe.Id);
+        Assert.Equal(Amaljaa, plan.Visits[1].Tribe.Id);
+    }
+
+    [Fact]
     public void ABattleDailyInTheJournalIsDoneEvenWithoutAMonsterDropsJob()
     {
         var day = BattleDay(Kojin, 3, 60);
