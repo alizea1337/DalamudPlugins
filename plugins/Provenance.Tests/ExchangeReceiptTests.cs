@@ -21,6 +21,20 @@ public sealed class ExchangeReceiptTests
     }
 
     [Fact]
+    public void Appraisal_waits_for_readable_bags_and_scrips_even_when_the_updates_arrive_apart()
+    {
+        var receipt = new ExchangeReceipt(owned: 2, buying: false, Start, balanceBefore: 60);
+        Assert.Equal(ExchangeState.Waiting, receipt.Read(null, Start.AddSeconds(1), balance: 76));
+        Assert.Equal(ExchangeState.Waiting, receipt.Read(2, Start.AddSeconds(2), balance: 76));
+        Assert.Equal(ExchangeState.Waiting, receipt.Read(1, Start.AddSeconds(3), balance: 60));
+        Assert.Equal(ExchangeState.Waiting, receipt.Read(1, Start.AddSeconds(4)));
+        Assert.Equal(ExchangeState.Received, receipt.Read(1, Start.AddSeconds(5), balance: 76));
+        var timeout = Start.AddSeconds(ExchangeReceipt.TimeoutSeconds);
+        Assert.Equal(ExchangeState.TimedOut, receipt.Read(null, timeout, balance: 76));
+        Assert.Equal(ExchangeState.TimedOut, receipt.Read(1, timeout, balance: 60));
+    }
+
+    [Fact]
     public void An_unchanged_trade_times_out_and_only_an_inventory_decrease_confirms_a_turn_in()
     {
         var receipt = new ExchangeReceipt(owned: 4, buying: false, Start);

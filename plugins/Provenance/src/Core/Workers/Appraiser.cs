@@ -8,6 +8,7 @@ using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Run;
@@ -259,8 +260,10 @@ internal sealed unsafe class Appraiser
         // The submitted item stays first until the bags confirm it was taken. Do not send a second trade while waiting.
         if (receipt != null)
         {
-            var left = Eligible(items[0]);
-            switch (receipt.Read(left, DateTime.UtcNow))
+            var submitted = items[0];
+            int? left = Stock.BagsReady() ? GameState.Collectables(submitted).Count : null;
+            int? balance = catalog.Collectable(submitted) is { } rowPaid ? GameState.CurrencyCount(rowPaid.Currency) : null;
+            switch (receipt.Read(left, DateTime.UtcNow, balance))
             {
                 case ExchangeState.Waiting: Wait(0.3); return;
                 case ExchangeState.TimedOut: Fail(L("The appraiser did not take the collectable.")); return;
@@ -272,6 +275,7 @@ internal sealed unsafe class Appraiser
             phase = left > 0 ? 1 : 0;
             deadline = DateTime.UtcNow.AddSeconds(60);
         }
+        if (!Stock.BagsReady()) return;
         var window = Interact.Ready(Window);
         if (window == null)
         {
@@ -329,12 +333,14 @@ internal sealed unsafe class Appraiser
                 }
                 var button = new AddonMaster.CollectablesShop(window).TradeButton;
                 if (!Interact.ButtonReady(button)) { Wait(0.3); return; }
-                if (!core.Recovery.Record(this, ActionKind.Appraisal, item, 1, GameState.Collectables(item).Count))
+                var before = GameState.Collectables(item).Count;
+                var scrips = GameState.CurrencyCount(option.Currency);
+                if (!core.Recovery.Record(this, ActionKind.Appraisal, item, 1, before))
                 {
                     Fail(ActionReview.CouldNotRecord);
                     return;
                 }
-                receipt = new ExchangeReceipt(Eligible(item), buying: false, DateTime.UtcNow);
+                receipt = new ExchangeReceipt(before, buying: false, DateTime.UtcNow, balanceBefore: scrips);
                 button->ClickAddonButton(window);
                 Wait(1.0);
                 return;
