@@ -11,6 +11,34 @@ public class TeleportTicketTests
     private const string Prompt = "Use a ticket to travel for free?";
 
     [Fact]
+    public void TheMerchantTripOnlyYieldsToItsOwnUnansweredTicket()
+    {
+        var request = new TeleportTicket(0, 0, 41);
+        Assert.False(request.OwnsTravelWindow(50, 42, 42));
+        Assert.False(request.OwnsTravelWindow(50, 41, 42));
+        Assert.True(request.OwnsTravelWindow(50, 41, 41));
+        Assert.Equal(TicketStep.Ask, request.Observe(100, false, false, false, 41, 41, Prompt, Known));
+        Assert.True(request.OwnsTravelWindow(20_000, 41, 41));
+        Assert.False(request.OwnsTravelWindow(20_000, 42, 42));
+        Assert.Equal(TicketStep.Travelling, request.Observe(20_100, false, false, false, 0, 0, null, Known));
+        Assert.False(request.OwnsTravelWindow(20_200, 42, 42));
+        Assert.False(request.OwnsTravelWindow(20_200, 41, 41));
+    }
+
+    [Fact]
+    public void LateTicketOwnershipRespectsTheTravelReplyWindowAndPreviousInvoker()
+    {
+        var request = new TeleportTicket(0, 41, 41);
+        Assert.False(request.OwnsTravelWindow(50, 0, 0));
+        Assert.False(request.OwnsTravelWindow(50, 41, 41));
+        Assert.True(request.OwnsTravelWindow(14_999, 42, 42));
+        Assert.False(request.OwnsTravelWindow(15_000, 42, 42));
+        var ended = new TeleportTicket(0, 0, 0);
+        ended.Observe(100, false, false, false, 0, 0, null, Known);
+        Assert.False(ended.OwnsTravelWindow(150, 42, 42));
+    }
+
+    [Fact]
     public void OneQuestionForAnAcceptedRequestAndNoRepeatedAsk()
     {
         var request = new TeleportTicket(0, 0, 42);

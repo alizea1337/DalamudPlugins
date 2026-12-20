@@ -485,11 +485,11 @@ internal static unsafe class Teleporter
 
     // Let the teleport observe its own window while it loads. WaitForTicket checks the fresh
     // invoker, the game text and the player's choice before sending any reply.
-    internal static bool TicketWindowOpen()
+    internal static bool TicketWindowOpen(TeleportTicket ticket)
     {
         var telepo = Telepo.Instance();
         var invoker = telepo == null ? 0u : telepo->UseTicketInvoker.AddonId;
-        return invoker != 0 && invoker == Interact.VisibleWindow("SelectYesno");
+        return ticket.OwnsTravelWindow(Environment.TickCount64, invoker, Interact.VisibleWindow("SelectYesno"));
     }
 
     /// <summary>

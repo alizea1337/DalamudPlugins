@@ -18,6 +18,14 @@ internal sealed class TeleportTicket(long started, uint previous, uint issued)
     private bool castSeen;
     private long? stoppedAt;
 
+    private const int TravelReplyLimit = 15_000;
+
+    // A caller waiting for Travel may yield to the ticket window. Only Observe can claim a
+    // delayed invoker, recognise the actual question or record that the player has answered.
+    public bool OwnsTravelWindow(long now, uint invoker, uint dialog) =>
+        !Finished && answered == null && invoker != 0 && invoker == dialog &&
+        (owner != 0 ? owner == invoker : invoker != previous && now - started < TravelReplyLimit);
+
     public TicketStep Observe(long now, bool pending, bool casting, bool busy, uint invoker, uint dialog,
         string? text, IReadOnlyList<QuestionShape> known, bool? congested = null)
     {
@@ -44,7 +52,7 @@ internal sealed class TeleportTicket(long started, uint previous, uint issued)
         // The server can clear pending in the frame it supplies the new invoker. An earlier frame with
         // neither pending nor an owner ends this watch, so a later dialog cannot revive it.
         // Travel watches for a congestion refusal until its normal 15 s retry. Homecoming retries after 10 s.
-        var replyLimit = congested.HasValue ? 15_000 : 10_000;
+        var replyLimit = congested.HasValue ? TravelReplyLimit : 10_000;
         if (owner == 0 && invoker != previous && now - started < replyLimit) owner = invoker;
         if (!busy && owner != 0 && owner == invoker && owner == dialog && QuestionShape.AnyFits(text, known))
         {
