@@ -22,7 +22,7 @@ namespace Provenance.Core.Workers.Quests;
 /// before it starts, with the quest named. The quest's own Yes/No questions (its text sheet's question rows, in the game's
 /// language: "Travel to the Gold Saucer?") are answered Yes, a few times at most per quest and only while the game has no
 /// scene tasks; any other question, window or step the engine hands over makes the run wait for the player, and it carries
-/// on by itself once the quest moves on (or on Resume). Cutscenes are skipped, /say is left to the player. Every phase is
+/// on by itself once the quest moves on (or on Resume). The quest's cutscenes are skipped (after a hand-in only its own: <see cref="HandInEvent"/>), /say is left to the player. Every phase is
 /// bounded. Shows in the compact window with the caller's name; no page of its own. Framework thread, except
 /// <see cref="Request"/>, <see cref="RequestStop"/> and <see cref="StatusText"/>, which any thread may call.
 /// </summary>
@@ -53,6 +53,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
     private readonly CoreContext core;
     private readonly QuestStepper stepper;
     private readonly QuestTravel travel = new();
+    private readonly HandInEvent handIn = new();
     private readonly RunLog log = new();
     private readonly Dictionary<uint, int> starts = new();
     private readonly object gate = new();
@@ -138,7 +139,8 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
     public bool Paused => false;
     public string Status { get; private set; } = "";
     public string? StatusLine => Active ? Status : null;
-    public bool SkipCutscenesNow => Active && (phase == Phase.Settle || phase == Phase.Play && stepper.SkipCutscenesNow);
+    // Read inside ECommons' cutscene hook: fields only, set by Tick.
+    public bool SkipCutscenesNow => Active && (phase == Phase.Settle && handIn.Ours || phase == Phase.Play && stepper.SkipCutscenesNow);
 
     public void Tick()
     {
@@ -552,6 +554,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
         phase = Phase.Settle;
         settleUntil = now + SettleLimit;
         quietSince = default;
+        handIn.Begin();
         var done = L($"Finished \"{QuestName(quest)}\".");
         log.Add(done);
         Echo.Print(done);
@@ -561,6 +564,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
 
     private void TickSettle(DateTime now)
     {
+        handIn.Observe(InEvent(), now);
         if (now >= settleUntil)
         {
             // Bounded even while the quest's question is up (a Yes that doesn't go through): then it's the player's.
@@ -570,8 +574,9 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
         }
         if (now < waitUntil) return;
         if (OwnQuestion(now)) return;
-        if (Interact.IsOpen("Talk") && !Scene.Busy) { Interact.SkipTalk(); quietSince = default; waitUntil = now.AddSeconds(0.3); return; }
-        if (GameBusy() || QuestSteps.Loading || QuestSteps.Question() != null) { quietSince = default; return; }
+        // Only the hand-in's own talk is clicked through: one the player started after it is theirs.
+        if (handIn.Ours && Interact.IsOpen("Talk") && !Scene.Busy) { Interact.SkipTalk(); quietSince = default; waitUntil = now.AddSeconds(0.3); return; }
+        if (GameBusy() || QuestSteps.Loading || QuestSteps.Question() != null || Interact.IsOpen("Talk")) { quietSince = default; return; }
         if (quietSince == default) { quietSince = now; return; }
         if (now - quietSince >= SettleQuiet) phase = Phase.Next;
     }
@@ -647,6 +652,11 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
 
     /// <summary>An event, a cast, a cutscene or scene tasks: nothing new is started.</summary>
     private static bool GameBusy() => Scene.Busy || QuestSteps.InCutscene || QuestSteps.Occupied;
+
+    /// <summary>A talk, question, event, cutscene, scene task or loading screen (<see cref="HandInEvent"/>).</summary>
+    private static bool InEvent() => Interact.IsOpen("Talk") || QuestSteps.Question() != null || QuestSteps.InCutscene || QuestSteps.Loading
+        || Scene.Busy || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInEvent]
+        || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInQuestEvent];
 
     /// <summary>The quest as the chain needs it (name, prerequisites with their join, level); null when the sheet has no such quest.</summary>
     private static ChainQuest? Read(uint row)
