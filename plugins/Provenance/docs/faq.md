@@ -896,7 +896,20 @@ When no job is that far above, the quest goes to the job it's fought on under th
 
 ### Does the run unlock societies or do rank quests?
 
-It doesn't do unlock quests: the page shows what's missing for each society, and those quests are yours.
+Unlock quests: a locked society's card shows **Unlock <society>**. Press it and the run plays the society's
+unlock quests one after the other: it travels to each giver, puts on a class that qualifies, accepts the quest,
+plays it to the hand-in, and finishes once the society shows a rank. A quest already in your journal goes on
+where it is. The button is greyed, with the reason under it, when the next quest can't be played: a quest
+outside the chain isn't done yet (it names the quest, whether it's main scenario, its giver, where, and the class
+and level it needs; Provenance never plays those), none of your classes qualifies, the game data doesn't say
+where it starts, or it has a step Provenance doesn't do. Staying unseen under a spell is always yours; solo
+duties, escorts, minigames, carrying something in both arms and a step for another class partway through are
+yours for now, as is a /say line when you've chosen to leave those out. When only a later quest of the chain
+can't be played, the button still works and says so under it: the run plays up to that quest, then stops with
+the reason. Anything it doesn't know pauses the run with the reason; **Resume** tries the quest again (three
+starts per quest a run), and after **Stop** the button starts again from the first quest not done. Being
+knocked out pauses it too: the fight isn't tried again until you press **Resume**. The Run page's compact view
+lists the quests (done, now, planned, or yours with the reason) and the class.
 
 Rank quests: with **Pause for rank quests** on, the run pauses when a daily fills a society's bar. If
 Provenance has been checked on that rank quest, **Play the rank quest** appears next to **Travel to the rank

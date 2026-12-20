@@ -51,7 +51,8 @@ namespace Provenance.Modules.Tribes.Run;
 /// </remarks>
 internal sealed unsafe partial class TribeRun : IActivity
 {
-    private enum Step { Idle, Planning, Retainers, Gather, Tour, Finished }
+    /// <summary>The run's steps; <see cref="Step.Unlock"/> is a society's unlock chain (<c>TribeRun.Unlock.cs</c>), never the dailies.</summary>
+    private enum Step { Idle, Planning, Retainers, Gather, Tour, Unlock, Finished }
     /// <summary>
     /// A visit's parts: to the giver, the class, the accepts, then the batch (every daily's objectives, the crafting
     /// put off to one go, the turn-ins together), then leaving.
@@ -221,7 +222,7 @@ internal sealed unsafe partial class TribeRun : IActivity
     /// Skip cutscenes now (ECommons' AutoCutsceneSkipper, combined in Plugin.cs with the custom deliveries'): the stepper
     /// works on a quest and the options don't say to pause for them.
     /// </summary>
-    public bool SkipCutscenesNow => Working && step == Step.Tour && stepper.SkipCutscenesNow;
+    public bool SkipCutscenesNow => Working && step is Step.Tour or Step.Unlock && stepper.SkipCutscenesNow;
 
     private TribeSettings Settings => core.Config.Tribes;
     private GameCatalog? Catalog => core.Plans.Catalog;
@@ -247,36 +248,8 @@ internal sealed unsafe partial class TribeRun : IActivity
         // Tribes has been used: the hand watch may run from now on (when its option is on).
         Settings.Seen = true;
         core.Config.Save();
-        log.Clear();
-        excluded.Clear();
-        excludedCarryovers.Clear();
-        excludedGivers.Clear();
-        goOnWithout.Clear();
-        heldAsked = null;
-        rankPlays.Clear();
-        fromRetainers.Clear();
-        gatheredCrystals.Clear();
-        crystalWant.Clear();
-        journalWait.Reset();
-        Problem = null;
-        Waiting = null;
-        WaitingForCutscene = false;
-        Completed = AcceptedCount = 0;
-        visits = 0;
-        replanning = false;
-        visit = null;
-        SetBatch(null);
-        quest = null;
-        crafting = gathering = false;
-        Paused = Pausing = false;
-        stopReason = null;
-        knockOuts = 0;
-        knockedOut = false;
-        pauseWhenUp = false;
-        lastPlanLog = lastPlanLine = "";
+        ResetRun();
         plan = first;
-        Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
-        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         DebugLog.BeginSession("tribes");
         DebugLog.Write("tribes", $"run: goal {Settings.Goal?.ToString() ?? "automatic"} ({first.Goal}), left out [{string.Join(",", Settings.LeftOut)}], "
                                  + $"pause for cutscenes {Settings.PauseForCutscenes}, leave out /say {Settings.LeaveOutSay}, {Game.Tribes.AllowancesLeft} allowances, seed {Game.Tribes.Seed}, "
@@ -300,6 +273,43 @@ internal sealed unsafe partial class TribeRun : IActivity
         if (reasons.Count == 0) return L("Nothing the run can do today: no society is unlocked and ticked, or today's dailies are done.");
         var reasonList = string.Join("; ", reasons);
         return L($"Nothing the run can do today ({reasonList}).");
+    }
+
+    /// <summary>A fresh run's state, for the dailies (<see cref="Start"/>) and for an unlock (<see cref="StartUnlock"/>).</summary>
+    private void ResetRun()
+    {
+        log.Clear();
+        excluded.Clear();
+        excludedCarryovers.Clear();
+        excludedGivers.Clear();
+        goOnWithout.Clear();
+        heldAsked = null;
+        playStarts.Clear();
+        fromRetainers.Clear();
+        gatheredCrystals.Clear();
+        crystalWant.Clear();
+        journalWait.Reset();
+        Problem = null;
+        Waiting = null;
+        WaitingForCutscene = false;
+        Completed = AcceptedCount = 0;
+        visits = 0;
+        replanning = false;
+        visit = null;
+        SetBatch(null);
+        quest = null;
+        unlock = null;
+        crafting = gathering = false;
+        Paused = Pausing = false;
+        stopReason = null;
+        knockOuts = 0;
+        knockedOut = false;
+        pauseWhenUp = false;
+        lastPlanLog = lastPlanLine = "";
+        LastUnlock = null;
+        plan = TribePlan.Empty;
+        Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
+        Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
     }
 
     /// <summary>Stops: right away, except mid-craft, where the item under way is finished first (its materials would be lost).</summary>
@@ -344,7 +354,7 @@ internal sealed unsafe partial class TribeRun : IActivity
             return;
         }
         // Mid-fight: the enemy being fought is finished first (stopping there would leave it on the character).
-        if (step == Step.Tour && quest != null && stepper.MidFight)
+        if (step is Step.Tour or Step.Unlock && quest != null && stepper.MidFight)
         {
             stepper.HoldAfterFight = true;
             Pausing = true;
@@ -364,7 +374,7 @@ internal sealed unsafe partial class TribeRun : IActivity
 
     private void PauseNow()
     {
-        rankPlay?.Clock.Pause(DateTime.UtcNow);
+        play?.Clock.Pause(DateTime.UtcNow);
         travel.Cancel();
         stepper.Pause();
         if (gathering || step == Step.Gather) gatherer.Pause();
@@ -400,7 +410,18 @@ internal sealed unsafe partial class TribeRun : IActivity
             heldAsked = null;
         }
         if (rankTrip != null) return;
-        if (rankPlay != null) { ResumeRankPlay(wasPaused); return; }
+        if (play != null) { ResumePlay(wasPaused); return; }
+        // Between the unlock's quests (after a stop inside one, or a knock-out): the chain's next quest, judged again.
+        // Paused while down: the knock-out goes on being handled (its time limits from now: the pause wasn't the game's), and
+        // pauses again once back up.
+        // Otherwise the next frame's tick judges the chain again and starts its next quest (not from the click's draw).
+        if (unlock != null)
+        {
+            if (knockedOut) knockedOutAt = DateTime.UtcNow;
+            unlock.RankSince = default;
+            Wait(0.1);
+            return;
+        }
         if (rankPrompt != null)
         {
             // Re-read accepted quests, offers, rank and allowances, including anything done while paused.
@@ -452,6 +473,7 @@ internal sealed unsafe partial class TribeRun : IActivity
         Log(reason, problem);
         Status = problem ? L($"Stopped: {reason}") : reason;
         DebugLog.Write("tribes", $"run ends: {Completed} done, {AcceptedCount} accepted, {visits} visits; given up on [{string.Join(", ", excluded.Select(e => $"{e.Key - 0x10000}: {e.Value}"))}]");
+        unlock = null;
         step = Step.Finished;
     }
 
@@ -462,7 +484,7 @@ internal sealed unsafe partial class TribeRun : IActivity
     /// <param name="logged">The stepper already wrote it to the run's log.</param>
     private void AwaitUser(string what, bool cutscene = false, bool logged = false)
     {
-        rankPlay?.Clock.Pause(DateTime.UtcNow);
+        play?.Clock.Pause(DateTime.UtcNow);
         travel.Cancel();
         if (gathering || step == Step.Gather) gatherer.Pause();
         defender.Reset();
@@ -486,9 +508,11 @@ internal sealed unsafe partial class TribeRun : IActivity
     private string WaitingNote()
     {
         if (Catalog?.Tribes() is not { } data) return "";
+        // Dailies only: a rank or unlock quest at its hand-in isn't one.
         bool AtReport(AcceptedTribeQuest a)
-            => batch?.Quests.Any(b => b.Quest == a.Quest.RowId && b.State == BatchState.AtReport) == true
-               || QuestSteps.Sequence(a.Quest.RowId) == 255 && QuestSteps.Script(a.Quest.RowId) is { } script && StepRules.ReportOnly(script, 255, a.AcceptClassJob);
+            => a.Quest.IsDaily
+               && (batch?.Quests.Any(b => b.Quest == a.Quest.RowId && b.State == BatchState.AtReport) == true
+                   || QuestSteps.Sequence(a.Quest.RowId) == 255 && QuestSteps.Script(a.Quest.RowId) is { } script && StepRules.ReportOnly(script, 255, a.AcceptClassJob));
         var parts = Game.Tribes.Accepted(data).Where(AtReport).GroupBy(a => a.Quest.TurnIn)
             .Select(g => g.Count() == 1
                 ? L($"{g.Count()} daily is done and waiting to be handed in at {GiverName(g.Key)}.")
@@ -510,6 +534,11 @@ internal sealed unsafe partial class TribeRun : IActivity
             Finish(L("Logged out while finishing dailies from before the reset."), false);
             return;
         }
+        if (!Services.ClientState.IsLoggedIn && unlock != null)
+        {
+            Finish(L("Logged out; the unlock stopped. Press Unlock again to carry on."), false);
+            return;
+        }
         if (Paused) return;
         try
         {
@@ -520,7 +549,7 @@ internal sealed unsafe partial class TribeRun : IActivity
                 if (!(crafter.IsPaused || crafter.Finished)) return;
                 if (stopReason is { } reason) { stopReason = null; Finish(reason, false); return; }
                 // The pause lands after the craft: a rank quest's play clock stops here too.
-                rankPlay?.Clock.Pause(DateTime.UtcNow);
+                play?.Clock.Pause(DateTime.UtcNow);
                 Pausing = false;
                 Paused = true;
                 Status = L("Paused");
@@ -539,7 +568,7 @@ internal sealed unsafe partial class TribeRun : IActivity
                 if (!gatherer.OnNode && !Services.Condition[ConditionFlag.Gathering]) PauseNow();
                 return;
             }
-            if (Pausing && step == Step.Tour && stepper.MidFight)
+            if (Pausing && step is Step.Tour or Step.Unlock && stepper.MidFight)
             {
                 // The enemy being fought is finished, and whatever still attacks; the stepper starts on no other.
                 TickStepper();
@@ -557,7 +586,7 @@ internal sealed unsafe partial class TribeRun : IActivity
             // Outside a quest's steps nothing else defends the character: the run's own work waits for the defender.
             if (OwnWork() && Defend()) return;
 
-            if (rankPlay != null) { TickRankPlay(); return; }
+            if (play != null) { TickPlay(); return; }
             if (rankTrip != null) { TickRankTrip(); return; }
 
             // The stepper, the crafter and the gatherer need every frame.
@@ -569,6 +598,7 @@ internal sealed unsafe partial class TribeRun : IActivity
             {
                 case Step.Planning: TickPlanning(); break;
                 case Step.Tour: TickTour(); break;
+                case Step.Unlock: TickUnlock(); break;
             }
         }
         catch (Exception e)
@@ -615,7 +645,13 @@ internal sealed unsafe partial class TribeRun : IActivity
                 // The daily under way isn't tried a second time today: what knocked the character out is still there. One
                 // that had only its turn-in left isn't left to the player: the next plan turns it in with the others.
                 var atReport = quest != null && batch?.Quests.FirstOrDefault(b => b.Quest == quest.Quest.RowId)?.State == BatchState.AtReport;
-                if (quest != null && atReport) Log(L($"Knocked out while handing in \"{quest.Quest.Name}\"; it's handed in after getting back up."), true);
+                if (unlock != null)
+                {
+                    // An unlock quest isn't left out of anything: the run pauses once back up, and Resume tries it again.
+                    unlock.DownOn = play?.Quest.Name;
+                    if (unlock.DownOn != null) Log(L($"You were knocked out during \"{unlock.DownOn}\"."), true);
+                }
+                else if (quest != null && atReport) Log(L($"Knocked out while handing in \"{quest.Quest.Name}\"; it's handed in after getting back up."), true);
                 else if (quest != null)
                 {
                     ExclusionsFor(quest)[quest.Quest.RowId] = L("You were knocked out during it; it's left to you today");
@@ -647,9 +683,13 @@ internal sealed unsafe partial class TribeRun : IActivity
                     return true;
                 }
                 Status = L("Knocked out");
-                Log(L($"Knocked out ({knockOuts} of {max}); getting back up, then planning the day again."), true);
-                // Whatever part of a visit was under way is over (a Resume meanwhile finds no visit to go on with).
-                Go(Step.Planning);
+                if (unlock != null) Log(L($"Knocked out ({knockOuts} of {max}); getting back up."), true);
+                else
+                {
+                    Log(L($"Knocked out ({knockOuts} of {max}); getting back up, then planning the day again."), true);
+                    // Whatever part of a visit was under way is over (a Resume meanwhile finds no visit to go on with).
+                    Go(Step.Planning);
+                }
             }
             if (now - knockedOutAt > TimeSpan.FromSeconds(4) && now >= waitUntil && QuestSteps.Question() != null)
             {
@@ -696,6 +736,11 @@ internal sealed unsafe partial class TribeRun : IActivity
         if (now - revivedAt < TimeSpan.FromSeconds(4)) return true;
         knockedOut = false;
         revivedAt = default;
+        if (unlock != null)
+        {
+            UnlockBackUp();
+            return true;
+        }
         Go(Step.Planning);
         if (pauseWhenUp)
         {
@@ -1027,7 +1072,7 @@ internal sealed unsafe partial class TribeRun : IActivity
     /// accepts and leaving at the giver, and the planning between visits. Nothing else defends the character then.
     /// </summary>
     private bool OwnWork()
-        => rankTrip != null || rankPlay is { Phase: not RankPhase.Play } || step == Step.Planning
+        => rankTrip != null || play is { Phase: not PlayPhase.Play } || step == Step.Planning || step == Step.Unlock && play == null
            || step == Step.Tour && (visitStep is Visit.Travel or Visit.SwitchJob or Visit.Accept or Visit.Leave
                                     || visitStep == Visit.Crafts && craftTrip != null && !crafting);
 
@@ -1460,7 +1505,7 @@ internal sealed unsafe partial class TribeRun : IActivity
         rankTrip = null;
         rankPrompt = null;
         rankDestination = null;
-        rankPlay = null;
+        play = null;
         rankOffers = Array.Empty<RankOffer>();
         if (batch?.HasCarryovers == true) Services.Chat.LogMessage += OnQuestLog;
     }
@@ -1740,7 +1785,7 @@ internal sealed unsafe partial class TribeRun : IActivity
     private void QuestProblem(string why, string ask)
     {
         // A rank quest being played isn't one of the batch's dailies: the player is asked.
-        if (quest != null && batch != null && rankPlay == null && !GameWantsThePlayer(quest)) LeaveToPlayer(quest, why);
+        if (quest != null && batch != null && play == null && !GameWantsThePlayer(quest)) LeaveToPlayer(quest, why);
         else AwaitUser(ask);
     }
 
@@ -2033,7 +2078,8 @@ internal sealed unsafe partial class TribeRun : IActivity
         foreach (var (row, why) in excluded) yield return $"given up today: {row - 0x10000}: {why}";
         foreach (var (row, why) in excludedCarryovers) yield return $"prior-day quest left to the player: {row - 0x10000}: {why}";
         foreach (var (npc, why) in excludedGivers) yield return $"giver given up today: {npc}: {why}";
-        foreach (var l in DescribeRankPlay()) yield return l;
+        foreach (var l in DescribePlay()) yield return l;
+        foreach (var l in DescribeUnlock()) yield return l;
         if (gathering || step == Step.Gather)
             foreach (var l in gatherer.Describe()) yield return "gatherer: " + l;
         if (crafting && crafter.LastSolve.Length > 0) yield return "crafter: " + crafter.LastSolve;

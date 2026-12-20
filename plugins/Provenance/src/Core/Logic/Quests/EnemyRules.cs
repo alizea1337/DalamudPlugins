@@ -168,6 +168,13 @@ public static class EnemyRules
     public static IReadOnlyList<(byte Sequence, uint Object)> ItemObjects(IEnumerable<ListenerRow> listeners)
         => listeners.Where(l => l.Kind == 8 && l.Listener is >= FirstNpc and < 4_000_000).Select(l => (l.Sequence, l.Listener)).Distinct().ToList();
 
+    /// <summary>
+    /// The NPCs and objects the quest's listeners say are talked to, by sequence (listeners of kind 1). Some sequences mark
+    /// only an area on the map and name the one to talk to here alone (Thon Sul in 3683 "Manic Pixie Dream Realm").
+    /// </summary>
+    public static IReadOnlyList<(byte Sequence, uint Object)> TalkObjects(IEnumerable<ListenerRow> listeners)
+        => listeners.Where(l => l.Kind == 1 && l.Listener is >= FirstNpc and < 4_000_000).Select(l => (l.Sequence, l.Listener)).Distinct().ToList();
+
     /// <summary>A script argument of the ENEMY family: "ENEMY0", "ENEMY12" (not "ENEMY_ID").</summary>
     private static bool IsEnemyArg(string name)
         => name.StartsWith("ENEMY", StringComparison.Ordinal) && name.Length > 5 && name.AsSpan(5).IndexOfAnyExceptInRange('0', '9') < 0;

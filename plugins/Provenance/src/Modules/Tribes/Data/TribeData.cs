@@ -121,6 +121,9 @@ internal sealed class TribeData
     /// <summary><c>QuestListenerParams.ConditionType</c> on a battle NPC: field monsters counted by name (<c>ConditionValue</c> is the <c>BNpcName</c>).</summary>
     private const byte ConditionFieldMonster = 1;
 
+    /// <summary><c>ClassJobCategory</c> "All Classes" (the Ixal's first unlock quest).</summary>
+    private const uint AllClasses = 1;
+
     /// <summary><c>Quest.ItemRewardType</c>: the rewards are the fixed items of <c>Reward[]</c> (6 and 7 are tables by class and by rank).</summary>
     private const byte FixedRewards = 1;
 
@@ -154,12 +157,18 @@ internal sealed class TribeData
         var ids = beastTribes.Select(b => b.RowId).ToHashSet();
         var questSheet = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>();
         var society = questSheet.Where(q => ids.Contains(q.BeastTribe.RowId)).ToList();
+        // The first unlock quests the sheet doesn't tag with their society (Amalj'aa, Sylphs, Kobolds, Sahagin, Ixal,
+        // Namazu: BeastTribe 0), with the society from the fact table.
+        var untagged = new List<(Lumina.Excel.Sheets.Quest Quest, uint Tribe)>();
+        foreach (var (tribeId, number) in UnlockQuests)
+            if (ids.Contains(tribeId) && questSheet.GetRowOrDefault(0x10000 + number) is { } first && first.BeastTribe.RowId == 0)
+                untagged.Add((first, tribeId));
 
-        // Crafting and gathering data for every quest at once: one pass over each big sheet.
+        // Crafting and gathering data for every quest at once: one pass over each big sheet. Every society quest: the
+        // dailies, the rank and stela quests "Play the rank quest" plays, and the unlock quests the Unlock button plays.
         var craftItems = new HashSet<uint>();
         var gatherItems = new HashSet<uint>();
-        // Dailies and the rank and stela quests the "Play the rank quest" button plays (unlock quests aren't played).
-        foreach (var q in society.Where(q => IsDaily(q) || q.BeastReputationRank.RowId != 0))
+        foreach (var q in society.Concat(untagged.Select(u => u.Quest)))
         foreach (var p in q.QuestParams)
         {
             var name = p.ScriptInstruction.ExtractText();
@@ -188,6 +197,9 @@ internal sealed class TribeData
             var quest = ReadQuest(q, territories.GetValueOrDefault(tribe), currencies.GetValueOrDefault(tribe), recipes, nodes, emotes);
             if (quest != null) quests[quest.RowId] = quest;
         }
+        foreach (var (q, tribe) in untagged)
+            if (ReadQuest(q, territories.GetValueOrDefault(tribe), currencies.GetValueOrDefault(tribe), recipes, nodes, emotes, tribe) is { } quest)
+                quests[quest.RowId] = quest;
 
         var achievements = IndexAchievements(beastTribes);
         var shops = IndexShops(beastTribes);
@@ -213,9 +225,10 @@ internal sealed class TribeData
     // ------------------------------------------------------------------ quests
 
     private TribeQuest? ReadQuest(Lumina.Excel.Sheets.Quest q, uint tribeTerritory, uint currency, Dictionary<uint, List<Recipe>> recipes,
-        Dictionary<uint, List<(GatheringPointBase Base, uint GatheringItem)>> nodes, Dictionary<string, uint> emotes)
+        Dictionary<uint, List<(GatheringPointBase Base, uint GatheringItem)>> nodes, Dictionary<string, uint> emotes, uint tribeOf = 0)
     {
-        var tribe = q.BeastTribe.RowId;
+        // An untagged first unlock quest gets its society from the fact table (tribeOf).
+        var tribe = tribeOf != 0 ? tribeOf : q.BeastTribe.RowId;
         var daily = IsDaily(q);
         var rank = (int)q.BeastReputationRank.RowId;
         var alternatives = q.QuestLock.Where(l => l.RowId != 0).Select(l => l.RowId).ToList();
@@ -307,11 +320,12 @@ internal sealed class TribeData
         // daily of all 20 societies (566 text sheets in 7.58), because the verdict on a daily rests on it
         // (QuestPolicy: "leave out quests that /say", and an emote the line names nobody for), and the planner asks
         // for the verdict on every daily offered today from the game's own thread: read on demand there, the first
-        // plan of the day would wait for some hundred sheets. Here it's on the catalog's worker thread. Rank, unlock
-        // and side quests (123) are judged by their kind alone and never described on the page: theirs isn't read
-        // (the step engine reads a quest's text itself when it steps or watches one).
+        // plan of the day would wait for some hundred sheets. Here it's on the catalog's worker thread. Unlock quests
+        // (26) are read too: the Unlock button's verdict rests on the same flags. Rank and side quests are judged by
+        // their kind and the list alone: theirs isn't read (the step engine reads a quest's text itself when it steps
+        // or watches one).
         var emoteIds = new List<uint>();
-        if (daily && facts != null)
+        if ((daily || kind == TribeQuestKind.Unlock) && facts != null)
         {
             if (facts.TextWith("_SAYTODO_").Any() || SayWithoutText.Contains((ushort)(q.RowId - 0x10000))) steps |= StepKinds.Say;
             foreach (var line in facts.TodoText)
@@ -333,6 +347,7 @@ internal sealed class TribeData
         {
             FieldEnemies = fieldEnemies,
             PaysCurrency = pays,
+            AnyClass = q.ClassJobCategory0.RowId == AllClasses,
         };
     }
 
@@ -522,19 +537,35 @@ internal sealed class TribeData
         var who = Who(q.ClassJobCategory0.RowId, q.ClassJobCategory0.ValueNullable?.Name.ExtractText() ?? "");
         var level = q.ClassJobLevel.Count > 0 ? q.ClassJobLevel[0] : 0;
         var requirement = who.Length == 0 ? "" : level > 1 ? L($"{who} at level {level}") : who;
-        var previous = q.PreviousQuest.Where(p => p.RowId != 0)
-            .Select(p => (p.RowId, CleanName(p.ValueNullable?.Name.ExtractText() ?? ""))).ToList();
-        return new TribeUnlockStep(q.RowId, CleanName(q.Name.ExtractText()), npc, npcName, zone, place, map, requirement, previous);
+        var previous = q.PreviousQuest.Where(p => p.RowId != 0).Select(p => Prerequisite(p.RowId)).ToList();
+        return new TribeUnlockStep(q.RowId, CleanName(q.Name.ExtractText()), npc, npcName, zone, place, map, requirement, previous,
+            q.PreviousQuestJoin == 2);
+    }
+
+    /// <summary>
+    /// A quest an unlock quest needs done first, with what the card says about it: who gives it and where, the class and
+    /// level it needs, and whether its journal section is the main scenario's.
+    /// </summary>
+    private static UnlockPrerequisite Prerequisite(uint row)
+    {
+        var q = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(row);
+        if (q is not { } quest) return new UnlockPrerequisite(row, "", "", "", Vector2.Zero, "", false);
+        var (_, npcName, _, place, map) = Issuer(quest);
+        var who = Who(quest.ClassJobCategory0.RowId, quest.ClassJobCategory0.ValueNullable?.Name.ExtractText() ?? "");
+        var level = quest.ClassJobLevel.Count > 0 ? quest.ClassJobLevel[0] : 0;
+        var requirement = who.Length == 0 ? level > 1 ? L($"any class at level {level}") : "" : level > 1 ? L($"{who} at level {level}") : who;
+        var section = quest.JournalGenre.ValueNullable?.JournalCategory.ValueNullable?.JournalSection.RowId ?? uint.MaxValue;
+        return new UnlockPrerequisite(row, CleanName(quest.Name.ExtractText()), npcName, place, map, requirement, UnlockChain.MainScenarioSection(section));
     }
 
     /// <summary>
     /// The classes a quest's <c>ClassJobCategory</c> takes, in plain words: "a crafter", "a gatherer", "a crafter or
     /// gatherer", "a combat class" (the categories society unlock quests use), else the game's own name ("a Disciple of
-    /// War"); empty for "All Classes" (1) and none.
+    /// War"); empty for "All Classes" (1), "All classes and jobs (excluding limited jobs)" (130, the main scenario's) and none.
     /// </summary>
     public static string Who(uint category, string gameName) => category switch
     {
-        0 or 1 => "",
+        0 or 1 or 130 => "",
         32 => L("a gatherer"),
         33 => L("a crafter"),
         35 => L("a crafter or gatherer"),

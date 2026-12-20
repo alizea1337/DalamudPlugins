@@ -222,6 +222,8 @@ public sealed class QuestScript
     /// sequence names some, a key item is used on those only; when it names only enemies, on no object at all.
     /// </summary>
     public IReadOnlyList<(byte Sequence, uint Object)> ItemObjects { get; init; } = Array.Empty<(byte, uint)>();
+    /// <summary>The NPCs and objects the quest's listeners say are talked to, with the sequence (<see cref="EnemyRules.TalkObjects"/>).</summary>
+    public IReadOnlyList<(byte Sequence, uint Object)> TalkObjects { get; init; } = Array.Empty<(byte, uint)>();
     /// <summary>
     /// The sequences at which the quest's listeners say a key item is used at all (see <see cref="EnemyRules.ItemSequences"/>).
     /// At another sequence a key item that's held was collected or is to be handed over (a to-do line naming it, "Deliver

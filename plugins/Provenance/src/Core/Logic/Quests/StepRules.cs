@@ -1639,13 +1639,21 @@ public static class StepRules
 
     /// <summary>
     /// A Yes/No question that is one of the quest's own (a Q row of its text sheet, "Ride the elbst to Moonshade
-    /// Isle?"), asked by the NPC the run is talking to for the step at hand: one a to-do line of the current sequence
-    /// names. The quest's transport rides are asked so; the run took that talk for this step, so it says Yes.
+    /// Isle?"), asked by the NPC or object the run is talking to for the step at hand: one a to-do line of the current
+    /// sequence names, or, where its lines name nobody, one a talk listener of the sequence names. The quest's transport rides are asked so; the run took that talk for this step, so it says Yes.
     /// </summary>
     public static bool OwnQuestion(QuestScript q, byte sequence, StepPlan? talking, string question)
     {
-        if (talking is not { Kind: StepKind.Talk, Target: { Kind: StepObjectKind.Npc } npc }) return false;
-        if (!q.TodosAt(sequence).SelectMany(t => t.Spots).Any(p => p.Object == npc.BaseId)) return false;
+        // An object a line names counts as an NPC does (the Omicrons' portal in 4601 asks "Proceed to A-4 Research?"). Where the
+        // sequence's lines mark only areas (Thon Sul in 3683), the NPC a talk listener of the sequence names counts.
+        if (talking is not { Kind: StepKind.Talk, Target: { Kind: StepObjectKind.Npc or StepObjectKind.Object } npc }) return false;
+        var spots = q.TodosAt(sequence).SelectMany(t => t.Spots).ToList();
+        var named = spots.Any(p => p.Object == npc.BaseId)
+                    || (npc.Kind == StepObjectKind.Npc && spots.Count > 0 && spots.All(p => p.Area && p.Object == 0)
+                        && q.TalkObjects.Contains((sequence, npc.BaseId)));
+        if (!named) return false;
+        // Known limit: the question may be any of the quest's own Q rows, not only one of this sequence (the text sheet doesn't
+        // say which sequence asks which); the target named at this sequence is what ties it to the step.
         var asked = Normal(question);
         if (q.Workshop is { } workshop && npc.BaseId == workshop.Keeper.Object)
             return asked.Length > 0 && workshop.EntryQuestion(sequence) is { } entry

@@ -259,8 +259,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   Plan page when no order is on it and there's something to deliver; Pause, Resume and Stop are in the action
   bar and the compact strip (`/prov compact`). Fish and spearfishing requests come later.
 - **Tribes** (*Expeditions*): the daily allied society quests.
-  - The page: all 20 allied societies; whether each is unlocked and, if not, what's missing (the run doesn't
-    do unlock quests); rank and reputation, with the dailies and days to the next rank and to the society's
+  - The page: all 20 allied societies; whether each is unlocked and, if not, what's missing, with
+    *Unlock <society>* to play its unlock quests (greyed with the reason when a quest outside the chain, a class
+    level or a step Provenance doesn't do keeps the next quest from being played); rank and reputation, with the dailies and days to the next rank and to the society's
     top rank (Bloodsworn for most, Sworn for the Ixal); a notice when a rank quest is ready; today's quests
     from each giver, worked out in advance and checked against the game when you talk to the giver, each
     with what it asks and as which class, and marked "the run does it", "do it yourself" (with the reason) or

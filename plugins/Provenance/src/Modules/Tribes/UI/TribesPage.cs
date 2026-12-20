@@ -232,10 +232,15 @@ internal sealed class TribesPage : Page
         using (Ui.F.Strong.Push()) Ui.Text(Loop.Active ? L("Under way") : L("Last run"));
         if (Loop.Active && Loop.Waiting == null) Ui.Wrapped(Loop.Status, Palette.Text);
         if (Loop.Active && Loop.Visiting is { } tribe) Ui.Chip(tribe.Name, Palette.Accent, FontAwesomeIcon.Handshake);
-        using (Ui.F.Small.Push())
+        if (Loop.Unlocking is { } unlocking) Ui.Chip(L($"Unlocking {unlocking.Name}"), Palette.Accent, FontAwesomeIcon.Unlock);
+        // An unlock (under way or the last run) does no dailies: its log says how it goes.
+        if (Loop.LastUnlock == null)
         {
-            var done = Loop.Completed == 1 ? L($"{Loop.Completed} daily done, {Loop.AcceptedCount} accepted") : L($"{Loop.Completed} dailies done, {Loop.AcceptedCount} accepted");
-            Ui.Muted(Loop.Active ? L($"{done}, {Loop.Plan.Count} still planned") : done);
+            using (Ui.F.Small.Push())
+            {
+                var done = Loop.Completed == 1 ? L($"{Loop.Completed} daily done, {Loop.AcceptedCount} accepted") : L($"{Loop.Completed} dailies done, {Loop.AcceptedCount} accepted");
+                Ui.Muted(Loop.Active ? L($"{done}, {Loop.Plan.Count} still planned") : done);
+            }
         }
         ImGui.Dummy(new Vector2(0, 2 * s));
         foreach (var (at, text, problem) in Loop.Lines.Reverse().Take(8))
@@ -261,7 +266,8 @@ internal sealed class TribesPage : Page
         var s = Ui.S;
         if (core.Plans.Catalog is not { } catalog || catalog.Tribes() is not { Tribes.Count: > 0 } || !Game.Tribes.Ready) return;
         var loop = module.Loop;
-        var plan = loop.Active ? loop.Plan : module.Planning.Current;
+        // An unlock plans no dailies: the day's plan stays the one the run would go by.
+        var plan = loop.Active && loop.Unlocking == null ? loop.Plan : module.Planning.Current;
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text(L("Today's plan"));
         if (plan.Count == 0)
@@ -687,7 +693,7 @@ internal sealed class TribesPage : Page
         ImGui.Indent(indent);
         if (!day.Unlocked)
         {
-            DrawUnlock(t);
+            DrawUnlock(data, t, snap.Who);
         }
         else
         {
@@ -711,8 +717,8 @@ internal sealed class TribesPage : Page
         ImGui.Dummy(new Vector2(0, 8 * s));
     }
 
-    /// <summary>A locked society: the unlock quests still to do, where to get each, and what each needs first.</summary>
-    private static void DrawUnlock(Tribe t)
+    /// <summary>A locked society: the unlock quests still to do, where to get each, what each needs first, and the Unlock button.</summary>
+    private void DrawUnlock(TribeData data, Tribe t, PlayerClasses who)
     {
         var s = Ui.S;
         var steps = t.Unlock.Where(u => !Game.Tribes.QuestDone(u.QuestId)).ToList();
@@ -730,8 +736,38 @@ internal sealed class TribesPage : Page
         if (before.Count > 0) Ui.Wrapped(L($"It needs {Join(before)} done first."), Palette.TextMuted);
         foreach (var next in steps.Skip(1))
             Ui.Wrapped(L($"Then \"{next.Name}\" from {next.NpcName} in {Where(next.Place, next.MapPosition)}."), Palette.TextMuted);
-        using (Ui.F.Small.Push()) Ui.Wrapped(L("The run doesn't do unlock quests."), Palette.TextFaint);
+        ImGui.Dummy(new Vector2(0, 4 * s));
+        DrawUnlockAction(data, t, who);
         ImGui.Dummy(new Vector2(0, 2 * s));
+    }
+
+    /// <summary>
+    /// The Unlock button, greyed with its reason in words under it (not only on hover); while this society's unlock goes,
+    /// what it does instead, with Resume and Stop when it waits.
+    /// </summary>
+    private void DrawUnlockAction(TribeData data, Tribe t, PlayerClasses who)
+    {
+        var s = Ui.S;
+        if (Loop.Unlocking?.Id == t.Id)
+        {
+            using (Ui.F.Small.Push()) Ui.Wrapped(Loop.Waiting ?? Loop.Status, Loop.Waiting != null ? Palette.Warn : Palette.TextMuted);
+            if (!Loop.Paused) return;
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            if (Ui.Button(L("Resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, id: $"##unlockresume{t.Id}",
+                    tooltip: L("Tries the quest again, or goes on with the next one if you finished it."))) Loop.Resume();
+            ImGui.SameLine(0, 10 * s);
+            if (Ui.Button(L("Stop"), Ui.Kind.Danger, FontAwesomeIcon.Stop, id: $"##unlockstop{t.Id}",
+                    tooltip: L("Ends the unlock. Unlock starts again from the first quest not done."))) Loop.Stop();
+            return;
+        }
+        var why = Loop.UnlockBlocker(data, t, who);
+        if (Ui.Button(L($"Unlock {t.Name}"), Ui.Kind.Secondary, FontAwesomeIcon.Unlock, enabled: why == null, id: $"##unlock{t.Id}",
+                tooltip: why ?? L("Travels to each unlock quest's giver, puts on its class, accepts it and plays it to the hand-in, until the society is unlocked. It stops and asks at anything it doesn't know.")))
+            startProblem = Loop.StartUnlock(t.Id);
+        if (why != null)
+            using (Ui.F.Small.Push()) Ui.Wrapped(why, Palette.TextMuted);
+        else if (Loop.UnlockLater(data, t, who) is { Reason: { } later })
+            using (Ui.F.Small.Push()) Ui.Wrapped(L($"It stops before a later quest: {later}"), Palette.TextMuted);
     }
 
     /// <summary>The bar and what's next: the rank quest, or the dailies and days to the next rank and to the top.</summary>

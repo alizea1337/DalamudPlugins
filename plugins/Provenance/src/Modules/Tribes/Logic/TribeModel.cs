@@ -249,6 +249,12 @@ public sealed record TribeQuest(
     /// givers below Respected and of the ARR battle societies' Neutral and Recognized givers (a Venture).
     /// </summary>
     public bool PaysCurrency { get; init; } = true;
+
+    /// <summary>
+    /// Any class takes it (<c>ClassJobCategory</c> 1, "All Classes": the Ixal's first unlock quest). <see cref="Classes"/>
+    /// then reads "crafter or gatherer", so the unlock's class choice asks this first.
+    /// </summary>
+    public bool AnyClass { get; init; }
 }
 
 /// <summary>A daily quest giver: who, where, and the ranks of its dailies (ARR givers each serve one rank).</summary>
@@ -265,9 +271,19 @@ public sealed record TribeGiver(uint NpcId, string Name, uint Territory, string 
 /// <summary>A quest on the way to unlocking a society, with where to get it.</summary>
 /// <param name="Npc">The NPC who offers it, and where (zone name and map coordinates).</param>
 /// <param name="Requirement">The class it needs, in plain words with the level ("a crafter at level 50"); empty when any class does.</param>
-/// <param name="Previous">Quests that must be done before it's offered.</param>
+/// <param name="Previous">Quests that must be done before it's offered (<c>PreviousQuest</c>): the chain's own earlier quest, or a gate.</param>
+/// <param name="AnyOnePrevious">One of <paramref name="Previous"/> is enough (<c>PreviousQuestJoin</c> 2); otherwise all of them.</param>
 public sealed record TribeUnlockStep(uint QuestId, string Name, uint Npc, string NpcName, uint Territory, string Place, Vector2 MapPosition,
-    string Requirement, IReadOnlyList<(uint QuestId, string Name)> Previous);
+    string Requirement, IReadOnlyList<UnlockPrerequisite> Previous, bool AnyOnePrevious = false);
+
+/// <summary>
+/// A quest that must be done before an unlock quest is offered, with what the card says about it: who gives it, where,
+/// what it needs, and whether it's a main scenario quest (Provenance never plays these).
+/// </summary>
+/// <param name="Giver">The NPC who offers it (empty when the sheet has none).</param>
+/// <param name="Requirement">The class and level it needs, in plain words ("a combat class at level 41"); empty when any class does.</param>
+/// <param name="MainScenario">Its journal section is the main scenario's (<see cref="UnlockChain.MainScenarioSection"/>).</param>
+public sealed record UnlockPrerequisite(uint QuestId, string Name, string Giver, string Place, Vector2 MapPosition, string Requirement, bool MainScenario);
 
 /// <summary>The story quest that raises a society from <paramref name="Rank"/> to the next rank, and where to get it.</summary>
 /// <param name="OneOfFirst">Side quests at this rank of which one must be done first (Qitari's stela quests); empty for most.</param>

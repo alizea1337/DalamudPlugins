@@ -141,7 +141,10 @@ public static class QuestPolicy
             case TribeQuestKind.RankUp:
                 return new QuestJudgement(PolicyRule.RankQuest, RankQuestPolicy.Judge(quest) is { CanPlay: false, Reason: { } why }
                     ? why : L("A rank quest: the run plays it only when you press \"Play the rank quest\" while it pauses for it"));
-            case TribeQuestKind.Unlock or TribeQuestKind.Side:
+            // Never with the dailies: the Unlock button on the locked society's card plays the unlock chain.
+            case TribeQuestKind.Unlock:
+                return new QuestJudgement(PolicyRule.StoryQuest, L("An unlock quest: the Unlock button on the society's card plays it"));
+            case TribeQuestKind.Side:
                 return new QuestJudgement(PolicyRule.StoryQuest, L("A story quest: the run only does dailies"));
         }
         if (quest.Has(StepKinds.Stealth)) return new QuestJudgement(PolicyRule.Stealth, Localised(Stealth));

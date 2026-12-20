@@ -88,7 +88,7 @@ internal sealed partial class TribeRun
         return true;
     }
 
-    public bool CanTravelForRank => Active && Paused && rankDestination != null && rankTrip == null && rankPlay == null;
+    public bool CanTravelForRank => Active && Paused && rankDestination != null && rankTrip == null && play == null;
 
     // Both buttons can queue work from the draw thread. Ignore a click if the checkpoint has changed.
     private async Task RunRankAction(Action action)
