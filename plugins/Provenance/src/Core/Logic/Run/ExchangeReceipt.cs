@@ -11,6 +11,9 @@ internal sealed class ExchangeReceipt(int owned, bool buying, DateTime sent, lon
     private readonly DateTime deadline = sent.AddSeconds(TimeoutSeconds);
     public bool ConfirmationAttempted { get; private set; }
 
+    public static ExchangeReceipt? ForAppraisal(int owned, int? balance, DateTime now)
+        => owned > 0 && balance is >= 0 ? new ExchangeReceipt(owned, buying: false, now, balanceBefore: balance) : null;
+
     public ExchangeState Read(int? count, DateTime now, int? balance = null)
     {
         // A missing bag reading is not an empty bag. Appraisal also waits for the corresponding scrip gain.

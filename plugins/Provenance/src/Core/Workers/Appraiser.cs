@@ -257,16 +257,16 @@ internal sealed unsafe class Appraiser
                 case QuestionAnswer.Unclickable: Fail(L($"Stopped turning in: {Questions.UnclickableReason}."), leaveWindow: true); return;
             }
         }
-        // The submitted item stays first until the bags confirm it was taken. Do not send a second trade while waiting.
+        // The submitted item stays first until both the bags and wallet confirm the trade.
         if (receipt != null)
         {
             var submitted = items[0];
             int? left = Stock.BagsReady() ? GameState.Collectables(submitted).Count : null;
-            int? balance = catalog.Collectable(submitted) is { } rowPaid ? GameState.CurrencyCount(rowPaid.Currency) : null;
+            int? balance = catalog.Collectable(submitted) is { } rowPaid ? ScripBalance(rowPaid.Currency) : null;
             switch (receipt.Read(left, DateTime.UtcNow, balance))
             {
                 case ExchangeState.Waiting: Wait(0.3); return;
-                case ExchangeState.TimedOut: Fail(L("The appraiser did not take the collectable.")); return;
+                case ExchangeState.TimedOut: Fail(L("Couldn't confirm the turn-in. Check your bags and scrip balance.")); return;
             }
             core.Recovery.Confirm(this);
             receipt = null;
@@ -334,18 +334,21 @@ internal sealed unsafe class Appraiser
                 var button = new AddonMaster.CollectablesShop(window).TradeButton;
                 if (!Interact.ButtonReady(button)) { Wait(0.3); return; }
                 var before = GameState.Collectables(item).Count;
-                var scrips = GameState.CurrencyCount(option.Currency);
+                var pending = ExchangeReceipt.ForAppraisal(before, ScripBalance(option.Currency), DateTime.UtcNow);
+                if (pending == null) { Wait(0.3); return; }
                 if (!core.Recovery.Record(this, ActionKind.Appraisal, item, 1, before))
                 {
                     Fail(ActionReview.CouldNotRecord);
                     return;
                 }
-                receipt = new ExchangeReceipt(before, buying: false, DateTime.UtcNow, balanceBefore: scrips);
+                receipt = pending;
                 button->ClickAddonButton(window);
                 Wait(1.0);
                 return;
         }
     }
+
+    private static int? ScripBalance(uint currency) => Stock.CurrencyReady() ? GameState.CurrencyCount(currency) : null;
 
     private bool KeepForOrder(uint item)
     {

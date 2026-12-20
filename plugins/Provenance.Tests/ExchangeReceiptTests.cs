@@ -21,6 +21,21 @@ public sealed class ExchangeReceiptTests
     }
 
     [Fact]
+    public void Appraisal_requires_a_readable_starting_balance_even_when_the_earlier_balance_was_zero()
+    {
+        Assert.Null(ExchangeReceipt.ForAppraisal(owned: 2, balance: null, Start));
+        Assert.Null(ExchangeReceipt.ForAppraisal(owned: 0, balance: 60, Start));
+        var empty = ExchangeReceipt.ForAppraisal(owned: 2, balance: 0, Start);
+        Assert.NotNull(empty);
+        Assert.Equal(ExchangeState.Waiting, empty.Read(1, Start.AddSeconds(1)));
+        Assert.Equal(ExchangeState.Received, empty.Read(1, Start.AddSeconds(2), balance: 16));
+        var loaded = ExchangeReceipt.ForAppraisal(owned: 2, balance: 60, Start);
+        Assert.NotNull(loaded);
+        Assert.Equal(ExchangeState.Waiting, loaded.Read(1, Start.AddSeconds(1), balance: null));
+        Assert.Equal(ExchangeState.TimedOut, loaded.Read(1, Start.AddSeconds(12), balance: 60));
+    }
+
+    [Fact]
     public void Appraisal_waits_for_readable_bags_and_scrips_even_when_the_updates_arrive_apart()
     {
         var receipt = new ExchangeReceipt(owned: 2, buying: false, Start, balanceBefore: 60);
