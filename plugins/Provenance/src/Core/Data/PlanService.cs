@@ -440,7 +440,7 @@ internal sealed class PlanService : IDisposable
     /// the main bags, and the run doesn't fetch collectables from either.
     /// </summary>
     public IReadOnlyList<int> CollectablesHeld(uint itemId)
-        => config().Stock.Inventory && Services.ClientState.IsLoggedIn && !Order.Lines.Any(l => l.ItemId == itemId && l.Quantity > 0)
+        => config().Stock.Inventory && Services.ClientState.IsLoggedIn && !ProtectedFromAppraisal(itemId)
             ? GameState.Collectables(itemId)
             : Array.Empty<int>();
 
@@ -502,9 +502,7 @@ internal sealed class PlanService : IDisposable
     /// <summary>A collectable the character can make or gather now: level, book, stats, folklore and fishing access checked.</summary>
     private bool CanEarnWith(Logic.Scrips.CollectableOption o, GameCatalog catalog)
     {
-        if (stockSource?.NeedsCollectable(o.ItemId) == true) return false;
-        // The order wants it as itself: none of it goes to the appraiser.
-        if (Order.Lines.Any(l => l.ItemId == o.ItemId && l.Quantity > 0)) return false;
+        if (ProtectedFromAppraisal(o.ItemId)) return false;
         if (o.ClassJobId == FishAccess.Fisher)
             return config().Fishing.FishForScrips && Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded
                 && FishAccess.Learned(FishAccess.Collect, JobLevel(FishAccess.Fisher)) && FishProblem(o.ItemId) == null;
@@ -524,9 +522,11 @@ internal sealed class PlanService : IDisposable
         return true;
     }
 
+    /// <summary>Check the current order even during a visit. A hosted run also leaves the ordinary order's stock alone.</summary>
+    public bool ProtectedFromAppraisal(uint itemId) => Order.Wants(itemId) || stockSource?.NeedsCollectable(itemId) == true;
+
     /// <summary>Collectables the player has ordered or expects to hand in for that order's scrips.</summary>
-    public bool NeedsCollectable(uint itemId) => Order.Lines.Any(l => l.ItemId == itemId && l.Quantity > 0)
-        || ScripTasks.Any(t => t.Option.ItemId == itemId);
+    public bool NeedsCollectable(uint itemId) => Order.Wants(itemId) || ScripTasks.Any(t => t.Option.ItemId == itemId);
 
     private Plan BuildPlan(Logic.Orders.Order order, GameCatalog catalog)
     {

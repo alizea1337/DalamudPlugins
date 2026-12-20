@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Scrips;
 using Xunit;
@@ -93,6 +94,23 @@ public class ScripRoundTests
         Assert.Empty(pools);
         Assert.Equal([Fish.ItemId], ScripHold.TurnInFirst(held, pools, id => bags(id).Count));
         Assert.Empty(ScripHold.TurnInFirst(held, pools, _ => 0));
+    }
+
+    [Fact]
+    public void A_catch_added_to_the_order_while_paused_is_never_leftover_stock()
+    {
+        var held = new[] { Round(1000, (Fish, 63), (Ore, 63)) };
+        var order = new Order();
+        var bags = Bags((Fish.ItemId, 2), (Ore.ItemId, 1));
+        IReadOnlyList<uint> Leftovers() => ScripHold.TurnInFirst(held, [], id => bags(id).Count, order.Wants);
+
+        Assert.Equal([Fish.ItemId, Ore.ItemId], Leftovers());
+        order.Add(Fish.ItemId, 1, mode: OrderMode.RestockTo);
+        Assert.Equal([Ore.ItemId], Leftovers());
+        order.Lines[0].Quantity = 0;
+        Assert.Equal([Fish.ItemId, Ore.ItemId], Leftovers());
+        order.Add(Fish.ItemId, 1, hq: false);
+        Assert.Equal([Ore.ItemId], Leftovers());
     }
 
     [Fact]

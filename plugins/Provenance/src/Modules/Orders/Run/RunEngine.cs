@@ -223,7 +223,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending ?? limits.Vendors, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         Retainers = new RetainerRun(core, Add);
         Books = new BookBuyer(core, Add);
-        TurnIn = new Appraiser(core, Add);
+        TurnIn = new Appraiser(core, Add, plans.ProtectedFromAppraisal);
         Hunt = new Hunter(core, Add);
         Home = new Homecoming(core, Add);
         Gather = new Core.Workers.Gathering.Gatherer(core, Add, automaticReduction: !hosted) { ProtectManualNodes = hosted };

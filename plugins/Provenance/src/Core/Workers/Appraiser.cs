@@ -30,6 +30,7 @@ internal sealed unsafe class Appraiser
 
     private readonly CoreContext core;
     private readonly Action<string, bool> log;
+    private readonly Func<uint, bool> protectedItem;
     /// <summary>Appraisers stand in shops and under roofs: the buildings rules are on.</summary>
     private readonly Travel travel = new() { RoofAware = true };
     private readonly List<uint> items = new();
@@ -52,10 +53,11 @@ internal sealed unsafe class Appraiser
     private IReadOnlyDictionary<uint, int>? keep;
     private DateTime limitDismissalBy;
 
-    public Appraiser(CoreContext core, Action<string, bool> log)
+    public Appraiser(CoreContext core, Action<string, bool> log, Func<uint, bool> protectedItem)
     {
         this.core = core;
         this.log = log;
+        this.protectedItem = protectedItem;
     }
 
     public string Status { get; private set; } = "";
@@ -88,6 +90,7 @@ internal sealed unsafe class Appraiser
         var held = new List<string>();
         foreach (var item in collectables.Distinct())
         {
+            if (KeepForOrder(item)) continue;
             var have = GameState.Collectables(item);
             if (have.Count == 0) continue;
             var min = catalog.Collectable(item)?.LowCollectability ?? 0;
@@ -277,7 +280,9 @@ internal sealed unsafe class Appraiser
             return;
         }
 
-        items.RemoveAll(i => Eligible(i) == 0 ||
+        // An order edit can protect a row while the appraiser is open. Check after reading any pending receipt:
+        // newly protected stock alone is never evidence that a previous submission went through.
+        items.RemoveAll(i => KeepForOrder(i) || Eligible(i) == 0 ||
             catalog.Collectable(i) is { } candidate && covered?.Invoke(candidate.Currency) == true);
         if (items.Count == 0) { Close(); return; }
         var item = items[0];
@@ -334,6 +339,13 @@ internal sealed unsafe class Appraiser
                 Wait(1.0);
                 return;
         }
+    }
+
+    private bool KeepForOrder(uint item)
+    {
+        if (!protectedItem(item)) return false;
+        Problem ??= L("Your saved order now needs these collectables. They are staying in your bags.");
+        return true;
     }
 
     /// <summary>

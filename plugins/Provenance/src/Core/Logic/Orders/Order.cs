@@ -86,6 +86,8 @@ public sealed class Order
 
     public bool IsEmpty => Lines.Count == 0 || Lines.All(l => l.Quantity <= 0);
 
+    public bool Wants(uint itemId) => Lines.Any(l => l.ItemId == itemId && l.Quantity > 0);
+
     /// <summary>Adds to an existing line for the same item, recipe and quality, or appends a new one.</summary>
     public void Add(uint itemId, int quantity, uint recipeId = 0, bool hq = true, OrderMode mode = OrderMode.MakeMore, SourcePreference source = SourcePreference.Auto)
     {

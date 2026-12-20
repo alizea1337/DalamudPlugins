@@ -182,7 +182,7 @@ internal sealed partial class RunEngine
         // (the baseline is only taken with the setting off, so a change being applied now doesn't matter).
         var keep = scripBaseline.Count == 0 ? null : new Dictionary<uint, int>(scripBaseline);
         var leftOver = ScripHold.TurnInFirst(earning, plans.ScripPools,
-            id => Math.Max(0, GameState.Collectables(id).Count - (keep?.GetValueOrDefault(id) ?? 0)));
+            id => Math.Max(0, GameState.Collectables(id).Count - (keep?.GetValueOrDefault(id) ?? 0)), plans.ProtectedFromAppraisal);
         if (leftOver.Count > 0)
         {
             leftoverTurnIn = true;

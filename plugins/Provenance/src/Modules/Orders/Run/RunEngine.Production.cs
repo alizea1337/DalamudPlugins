@@ -374,12 +374,7 @@ internal sealed partial class RunEngine
                 return;
             }
             plans.Tick();
-            if (run.Stage == RunStage.TurnIn && plans.ScripTasks.Any(t => core.Plans.NeedsCollectable(t.Option.ItemId)))
-            {
-                run.Stop(L("Your saved order now needs these collectables. They are staying in your bags."), true, now: true);
-                CheckEnd();
-                return;
-            }
+            // The appraiser checks each item after settling any submission already in flight.
             run.Tick(this);
             if (run.Stage == RunStage.Gather && run.Gather.NeedsReview)
             {

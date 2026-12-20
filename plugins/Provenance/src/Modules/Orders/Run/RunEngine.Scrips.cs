@@ -258,7 +258,7 @@ internal sealed partial class RunEngine
         var bags = new Dictionary<uint, List<int>>();
         foreach (var id in plans.ScripTasks.Select(k => k.Option.ItemId).Distinct())
             // Never the order's own collectables, as the plan doesn't count them (PlanService.CollectablesHeld).
-            bags[id] = plans.Order.Lines.Any(l => l.ItemId == id && l.Quantity > 0)
+            bags[id] = plans.ProtectedFromAppraisal(id)
                 ? new List<int>()
                 : GameState.Collectables(id).Skip(scripBaseline.GetValueOrDefault(id)).ToList();
         scripLook = (now, bags, Stock.FreeSlots());

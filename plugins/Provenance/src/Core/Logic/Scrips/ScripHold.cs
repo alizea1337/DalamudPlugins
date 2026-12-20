@@ -79,17 +79,11 @@ public static class ScripHold
 
     /// <summary>
     /// Kinds of the rounds that were worked out again and dropped (no scrip short any more, or earning switched off)
-    /// that are already in the bags: turned in once, so they aren't left over.
+    /// that are already in the bags: turned in once, unless the current order now needs them.
     /// </summary>
-    public static IReadOnlyList<uint> TurnInFirst(IReadOnlyList<ScripPool> held, IReadOnlyList<ScripPool> now, Func<uint, int> inBags)
-        => TurnInFirst(held.SelectMany(p => p.Kinds).ToList(), now.SelectMany(p => p.Kinds).ToList(), inBags);
-
-    /// <summary>
-    /// Collectables of the round that was counted again and dropped (no scrip short any more, or earning switched off)
-    /// that are already in the bags: turned in once, so they aren't left over.
-    /// </summary>
-    private static IReadOnlyList<uint> TurnInFirst(IReadOnlyList<ScripTask> held, IReadOnlyList<ScripTask> now, Func<uint, int> inBags)
-        => held.Select(t => t.Option.ItemId)
-            .Where(id => now.All(t => t.Option.ItemId != id) && inBags(id) > 0)
-            .Distinct().ToList();
+    public static IReadOnlyList<uint> TurnInFirst(IReadOnlyList<ScripPool> held, IReadOnlyList<ScripPool> now, Func<uint, int> inBags,
+        Func<uint, bool>? protectedItem = null)
+        => held.SelectMany(p => p.Kinds).Select(t => t.Option.ItemId).Distinct()
+            .Where(id => !now.Any(p => p.Has(id)) && protectedItem?.Invoke(id) != true && inBags(id) > 0)
+            .ToList();
 }
