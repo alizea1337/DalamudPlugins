@@ -18,6 +18,9 @@ public enum ScripRoundStep
 /// <summary>After a turn-in: stop, buy, earn more or go on with the order. Pure, so it is tested without the game.</summary>
 public static class ScripRoundEnd
 {
+    /// <summary>Apply a purchase before a visit for leftover collectables can take over the run.</summary>
+    public static int AfterPurchases(int rounds, int before, int remaining) => remaining < before ? 0 : rounds;
+
     /// <summary>The next step and the rounds counted so far.</summary>
     /// <param name="turnedInAny">The appraiser took at least one collectable.</param>
     /// <param name="leftover">

@@ -99,12 +99,11 @@ internal sealed partial class RunEngine
         bookStop = false;
         scripPhase = false;
         if (!LogMaterialsReady(afterRetainers: false)) return;
-        var progress = ScripBuysLeft() < booksBeforeStop;
+        scripRounds = ScripRoundEnd.AfterPurchases(scripRounds, booksBeforeStop, ScripBuysLeft());
         plans.Rebuild();
         if (TurnInDropped(earning)) return;
         if (plans.ScripTasks.Count > 0)
         {
-            if (progress) scripRounds = 0;
             scripPhase = true;
             Add(L($"{plans.PurchasesForLater} more to buy with scrips: {ScripTaskList()}."), false);
         }

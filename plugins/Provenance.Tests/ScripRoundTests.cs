@@ -33,6 +33,21 @@ public class ScripRoundTests
     private static readonly Dictionary<uint, int> Short1000 = new() { [Purple] = 1000 };
 
     [Fact]
+    public void Buying_a_book_resets_the_round_limit_before_a_leftover_visit_even_if_nothing_is_taken()
+    {
+        var rounds = ScripRoundEnd.AfterPurchases(rounds: 2, before: 4, remaining: 3);
+        foreach (var accepted in new[] { false, true })
+        {
+            var next = ScripRoundEnd.After(accepted, leftover: true, stillShort: true, rounds, buysNow: false);
+            Assert.Equal((ScripRoundStep.AnotherRound, 0), next);
+            Assert.Equal((ScripRoundStep.AnotherRound, 1),
+                ScripRoundEnd.After(true, leftover: false, stillShort: true, next.Rounds, buysNow: false));
+        }
+        Assert.Equal(2, ScripRoundEnd.AfterPurchases(rounds: 2, before: 4, remaining: 4));
+        Assert.Equal(2, ScripRoundEnd.AfterPurchases(rounds: 2, before: 4, remaining: 5));
+    }
+
+    [Fact]
     public void A_running_round_keeps_its_kinds_and_shortfall_on_a_rebuild()
     {
         // The bags and the scrips change as the round gathers; an ordinary rebuild never picks again or counts again.
