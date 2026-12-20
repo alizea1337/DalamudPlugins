@@ -1,7 +1,7 @@
 name: CI
 
-# Every push to main and every pull request into it (Dependabot's too): Provenance builds in Release with
-# warnings as errors and its tests run with the real solver. Feed commits (repo.json), docs-only and
+# On pushes and pull requests to main, build Provenance and its tests in Release with warnings as errors.
+# Run the tests with the real solver. Feed commits (repo.json), docs-only and
 # Keystroke-only changes are skipped. The job uses no secrets and a read-only token, so pull requests from
 # forks run it the same way.
 on:
@@ -63,6 +63,8 @@ jobs:
         run: |
           dotnet build plugins/Provenance/Provenance.csproj -c Release -warnaserror
           if ($LASTEXITCODE -ne 0) { throw "Provenance build failed" }
+          dotnet build plugins/Provenance.Tests/Provenance.Tests.csproj -c Release -warnaserror
+          if ($LASTEXITCODE -ne 0) { throw "Provenance test build failed" }
 
       - name: Test
         shell: pwsh
@@ -70,5 +72,5 @@ jobs:
           PROVENANCE_REQUIRE_RAPHAEL: '1'
           PROVENANCE_RAPHAEL_EXE: ${{ steps.raphael.outputs.exe }}
         run: |
-          dotnet test plugins/Provenance.Tests -c Release
+          dotnet test plugins/Provenance.Tests -c Release --no-build
           if ($LASTEXITCODE -ne 0) { throw "Provenance tests failed" }
