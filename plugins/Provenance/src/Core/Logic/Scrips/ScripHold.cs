@@ -13,11 +13,14 @@ public static class ScripHold
 {
     private const uint Fisher = 18;
 
+    /// <summary>A held round must still respect an order edit or a fishing opt-out at the next node or cast.</summary>
+    public static bool CanGather(CollectableOption option, Planning.PlanningSettings settings, bool protectedItem)
+        => !protectedItem && (option.ClassJobId != Fisher || settings.EarnScrips && settings.FishForScrips);
+
     /// <summary>A rebuild can keep a round picked under older settings. Check the actual tasks before dispatch.
     /// Fish already in the bags with a cap of zero are for appraisal only.</summary>
     public static bool FishingDisabled(IReadOnlyList<ScripTask> tasks, Planning.PlanningSettings settings)
-        => (!settings.EarnScrips || !settings.FishForScrips)
-           && tasks.Any(t => t.Option.ClassJobId == Fisher && t.Count > 0);
+        => tasks.Any(t => t.Count > 0 && !CanGather(t.Option, settings, protectedItem: false));
 
     /// <summary>
     /// The scrip rounds after a rebuild. A round under way keeps its kinds, caps and shortfall: the scrips earned and the
@@ -30,9 +33,10 @@ public static class ScripHold
     /// <param name="pick">The kinds to earn a scrip with and how many are missing (<see cref="ScripPool.Choose"/>), or null.</param>
     /// <param name="inBags">The collectability of each one of an item in the bags.</param>
     /// <param name="slotBudget">How many more collectables the bags take (a crafted round counted again keeps to it too).</param>
+    /// <param name="protectedItem">The order now wants this kind for itself, even if an earlier plan could spend it.</param>
     public static IReadOnlyList<ScripPool> Pools(IReadOnlyList<ScripPool> held, bool recount, bool earnScrips,
         IReadOnlyDictionary<uint, int> toEarn, Func<uint, int, ScripPool?> pick, Func<uint, IReadOnlyList<int>>? inBags = null,
-        int slotBudget = int.MaxValue)
+        int slotBudget = int.MaxValue, Func<uint, bool>? protectedItem = null)
     {
         if (held.Count > 0 && !recount) return held;
         if (!earnScrips) return Array.Empty<ScripPool>();
@@ -44,17 +48,19 @@ public static class ScripHold
             var kept = held.FirstOrDefault(p => p.Currency == currency);
             // A crafted round keeps its recipe, so the materials gathered for it so far still become collectables.
             var fresh = kept is { Kinds: [{ Option.Crafted: true }] } ? null : pick(currency, missing);
-            if (fresh == null && kept != null) fresh = Recount(kept, missing, inBags, slotBudget);
+            if (fresh == null && kept != null) fresh = Recount(kept, missing, inBags, slotBudget, protectedItem);
             if (fresh == null) continue;
             // Gathered kinds already in the bags stay in the round: they go to the appraiser with it, not gathered any more.
-            var stay = kept?.Kinds.Where(k => !fresh.Has(k.Option.ItemId) && inBags(k.Option.ItemId).Count > 0)
+            var stay = kept?.Kinds.Where(k => !fresh.Has(k.Option.ItemId) && protectedItem?.Invoke(k.Option.ItemId) != true
+                    && inBags(k.Option.ItemId).Count > 0)
                 .Select(k => Stays(k.Option, inBags)).ToList() ?? new List<ScripTask>();
             pools.Add(stay.Count == 0 ? fresh : (fresh with { Kinds = fresh.Kinds.Concat(stay).ToList() }).Planned(inBags));
         }
         return pools;
     }
 
-    private static ScripPool? Recount(ScripPool kept, int missing, Func<uint, IReadOnlyList<int>> inBags, int slotBudget)
+    private static ScripPool? Recount(ScripPool kept, int missing, Func<uint, IReadOnlyList<int>> inBags, int slotBudget,
+        Func<uint, bool>? protectedItem)
     {
         var room = ScripPool.Room(slotBudget);
         var kinds = new List<ScripTask>();
@@ -62,7 +68,7 @@ public static class ScripHold
         foreach (var k in kept.Kinds)
         {
             // Only a fresh pick can authorise more fishing. The player may have switched it off while paused.
-            if (k.Option.ClassJobId == Fisher) continue;
+            if (k.Option.ClassJobId == Fisher || protectedItem?.Invoke(k.Option.ItemId) == true) continue;
             var t = ScripPlanner.Recount(k, missing, inBags)!;
             if (t.Count <= room) cut = false;
             var count = Math.Min(t.Count, room);

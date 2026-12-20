@@ -201,9 +201,10 @@ public sealed record ScripPool(uint Currency, int Missing, IReadOnlyList<ScripTa
     /// <param name="unreachable">Kinds the gatherer found it can't get to: none left of them once the bags hold something to
     /// turn in, so the round ends with what the other kinds brought instead of the run stopping.</param>
     public static int Left(ScripPool pool, uint itemId, Func<uint, IReadOnlyList<int>> inBags, int freeSlots, int minFree,
-        Func<uint, bool>? unreachable = null)
+        Func<uint, bool>? unreachable = null, Func<CollectableOption, bool>? allowed = null)
     {
-        if (pool.Kinds.FirstOrDefault(k => k.Option.ItemId == itemId) is not { } kind) return 0;
+        if (pool.Kinds.FirstOrDefault(k => k.Option.ItemId == itemId) is not { Count: > 0 } kind
+            || allowed?.Invoke(kind.Option) == false) return 0;
         if (State(pool, inBags, freeSlots, minFree) != ScripRoundState.Gathering) return 0;
         var earned = Earned(pool, inBags);
         if (earned > 0 && unreachable?.Invoke(itemId) == true) return 0;

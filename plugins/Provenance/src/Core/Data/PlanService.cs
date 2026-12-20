@@ -414,7 +414,7 @@ internal sealed class PlanService : IDisposable
         // A round under way stays as it is unless the run asked for it to be worked out again (ScripHold).
         var pools = Logic.Scrips.ScripHold.Pools(held, recountScrips, c.Run.EarnScrips && Services.ClientState.IsLoggedIn,
             scripBudget.ToEarn, (currency, missing) => Logic.Scrips.ScripPool.Choose(currency, missing, EarningCandidates(currency, missing, catalog),
-                CollectablesHeld, slots), CollectablesHeld, slots);
+                CollectablesHeld, slots), CollectablesHeld, slots, ProtectedFromAppraisal);
         foreach (var pool in pools) earning[pool.Currency] = pool;
         // Over several rounds: what's bought costs more than the cap, or the bags hold less than one round would gather.
         SeveralScripRounds = earning.Values.Any(p => ScripSpend(p.Currency) > ScripCap(p.Currency) || p.CutByBags);

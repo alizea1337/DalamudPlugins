@@ -97,6 +97,31 @@ public class ScripRoundTests
     }
 
     [Fact]
+    public void Held_targets_stop_at_a_worker_handover_if_reserved_or_fishing_is_switched_off()
+    {
+        var old = Round(1000, (Fish, 63), (Ore, 63));
+        var order = new Order();
+        var settings = new PlanningSettings { EarnScrips = true, FishForScrips = true };
+        int Left(uint item) => ScripPool.Left(old, item, Bags(), 90, 2,
+            allowed: o => ScripHold.CanGather(o, settings, order.Wants(o.ItemId)));
+
+        Assert.Equal(63, Left(Fish.ItemId));
+        settings = settings with { FishForScrips = false };
+        Assert.Equal(0, Left(Fish.ItemId));
+        Assert.Equal(63, Left(Ore.ItemId));
+        order.Add(Ore.ItemId, 1);
+        Assert.Equal(0, Left(Ore.ItemId));
+        Assert.Empty(ScripHold.Pools([old], true, true, Short1000, (_, _) => null, Bags(), protectedItem: order.Wants));
+    }
+
+    [Fact]
+    public void An_appraisal_only_task_never_becomes_a_gather_target_when_a_copy_leaves_the_bags()
+    {
+        var pool = Round(1000, (Fish, 0), (Ore, 63)).Planned(Bags((Fish.ItemId, 1)));
+        Assert.Equal(0, ScripPool.Left(pool, Fish.ItemId, Bags(), 90, 2));
+    }
+
+    [Fact]
     public void A_catch_added_to_the_order_while_paused_is_never_leftover_stock()
     {
         var held = new[] { Round(1000, (Fish, 63), (Ore, 63)) };
