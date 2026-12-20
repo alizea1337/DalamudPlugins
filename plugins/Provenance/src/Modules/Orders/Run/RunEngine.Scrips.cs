@@ -98,9 +98,7 @@ internal sealed partial class RunEngine
         bookStop = false;
         scripPhase = false;
         if (!LogMaterialsReady(afterRetainers: false)) return;
-        // A directly ordered exchange item may be "make more". Credit this purchase, not the starting stack.
-        if (!hosted) plans.StockAtRunStart = stockAtRunStart;
-        scripRounds = ScripRoundEnd.AfterPurchases(scripRounds, booksBeforeStop, plans.RebuildCountingScripsAgain, ScripBuysLeft);
+        RecountScrips(booksBeforeStop);
         if (TurnInDropped(earning)) return;
         if (plans.ScripTasks.Count > 0)
         {
@@ -109,6 +107,14 @@ internal sealed partial class RunEngine
         }
         else Add(L("Bought with scrips; on to the order."), false);
         StartRetainers();
+    }
+
+    // Both a normal book stop and a settings change at its pause point must credit the purchase.
+    private void RecountScrips(int? before)
+    {
+        // A directly ordered exchange item may be "make more". Credit this purchase, not the starting stack.
+        if (!hosted) plans.StockAtRunStart = stockAtRunStart;
+        scripRounds = ScripRoundEnd.AfterPurchases(scripRounds, before, plans.RebuildCountingScripsAgain, ScripBuysLeft);
     }
 
     /// <summary>Bait the fisher may wait for the run to buy at a scrip exchange instead of falling back to Versatile Lure.</summary>

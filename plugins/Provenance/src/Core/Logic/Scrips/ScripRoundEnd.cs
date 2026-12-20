@@ -20,12 +20,13 @@ public enum ScripRoundStep
 /// <summary>After a turn-in: stop, buy, earn more or go on with the order. Pure, so it is tested without the game.</summary>
 public static class ScripRoundEnd
 {
-    /// <summary>Apply a purchase before a visit for leftover collectables can take over the run.</summary>
-    public static int AfterPurchases(int rounds, int before, Action refresh, Func<int> remaining)
+    /// <summary>Recount before a visit for leftover collectables. A settings replan outside
+    /// a book stop has no purchase to credit and keeps the existing round count.</summary>
+    public static int AfterPurchases(int rounds, int? before, Action refresh, Func<int> remaining)
     {
         // A materials-only exchange may finish before the next periodic inventory update.
         refresh();
-        return remaining() < before ? 0 : rounds;
+        return before is { } ordered && remaining() < ordered ? 0 : rounds;
     }
 
     /// <summary>The next step and the rounds counted so far.</summary>

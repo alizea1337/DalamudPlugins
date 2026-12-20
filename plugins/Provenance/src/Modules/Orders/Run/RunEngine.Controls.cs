@@ -154,6 +154,7 @@ internal sealed partial class RunEngine
     /// </summary>
     private void PlanAgainForNewSettings()
     {
+        int? before = bookStop ? booksBeforeStop : null;
         var earning = scripPhase ? plans.ScripPools : Array.Empty<ScripPool>();
         CancelNodeTrip();
         Gather.Pause();
@@ -171,11 +172,10 @@ internal sealed partial class RunEngine
         timedOrderGathering?.ForgetSlot();
         timedOrderGathering = null;
         Gather.ObserveGatheringSlot = null;
-        plans.StockAtRunStart = stockAtRunStart;
         scripCutShort = false;
         turnInFirst = false;
         // Rebuilt while still in the scrip phase, so a round under way keeps its collectable, counted again.
-        plans.RebuildCountingScripsAgain();
+        RecountScrips(before);
         ResetForNextPlan();
         TakeAmounts();
         scripPhase = plans.ScripTasks.Count > 0;

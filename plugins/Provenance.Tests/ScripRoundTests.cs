@@ -34,6 +34,21 @@ public class ScripRoundTests
     private static readonly Dictionary<uint, int> Short1000 = new() { [Purple] = 1000 };
 
     [Fact]
+    public void A_settings_replan_only_credits_progress_when_resuming_an_exchange()
+    {
+        var refreshes = 0;
+        var purchasesLeft = 4;
+        void Recount() { ++refreshes; purchasesLeft = 3; }
+        var unchanged = ScripRoundEnd.AfterPurchases(2, null, Recount, () => throw new InvalidOperationException("No book stop"));
+        Assert.Equal(2, unchanged);
+        Assert.Equal(1, refreshes);
+        var progressed = ScripRoundEnd.AfterPurchases(2, 4, Recount, () => purchasesLeft);
+        Assert.Equal(2, refreshes);
+        Assert.Equal((ScripRoundStep.AnotherRound, 1),
+            ScripRoundEnd.After(true, false, stillShort: true, progressed, buysNow: false));
+    }
+
+    [Fact]
     public void An_exchange_target_counts_only_the_new_purchase_when_existing_items_are_excluded()
     {
         const uint materia = 41760;
