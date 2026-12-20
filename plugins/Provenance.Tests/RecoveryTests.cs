@@ -148,6 +148,30 @@ public sealed class RecoveryTests
     }
 
     [Fact]
+    public void Confirmed_exchanges_survive_a_deposit_and_reload_without_crediting_a_newly_seen_stack()
+    {
+        var order = new Order();
+        order.Add(Lumber, 4, hq: false);
+        static Dictionary<uint, int> Stock(int n) => new() { [Lumber] = n };
+        var saved = OrderCheckpoint.Capture(order, Stock(8), Stock(0), Stock(3), false, 8, DateTime.UnixEpoch);
+        int Gain(OrderCheckpoint record, int held, int retainer)
+            => Assert.Single(record.Compare(Stock(held), Stock(0), Stock(retainer), Stock(held), Stock(0))).Gain;
+        // Same snapshots, first without a receipt and then after the purchased unit was deposited.
+        Assert.Equal(0, Gain(saved, 9, 4));
+        StockGains.CreditExchange(saved.Exchanged, Lumber, 1);
+        var restored = DalamudConfigJson.Reload(saved);
+        Assert.Equal(1, Gain(restored, 9, 4));
+        Assert.Equal(1, Gain(restored, 12, 7));
+        Assert.Equal(1, Gain(restored, 9, 3));
+        Assert.Equal(0, Gain(restored, 8, 3));
+        Assert.Equal(0, Assert.Single(restored.Compare(Stock(9), Stock(0), Stock(4), Stock(9), Stock(0))).HighGain);
+        StockGains.CreditExchange(restored.Exchanged, Lumber, 2);
+        Assert.Equal(3, Gain(restored, 11, 6));
+        Assert.Equal(2, Gain(restored, 10, 5));
+        Assert.Empty(OrderCheckpoint.Capture(order, Stock(8), Stock(0), Stock(3), false, 8, DateTime.UnixEpoch).Exchanged);
+    }
+
+    [Fact]
     public void The_checkpoint_keeps_only_ordered_items_and_cannot_replay_an_edited_recipe()
     {
         var order = new Order { Name = "Example" };

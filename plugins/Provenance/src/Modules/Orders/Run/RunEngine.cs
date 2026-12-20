@@ -208,6 +208,13 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// <summary>Everything owned when the run began: planning again mid-way counts only what the run gained since.</summary>
     private RunStock? stockAtRunStart;
 
+    // The checkpoint shares this run's receipts, persisted together with confirmation of the exchange.
+    private void RecordExchange(uint item, long units)
+    {
+        if (!hosted && stockAtRunStart is { } start && plans.Order.Wants(item))
+            StockGains.CreditExchange(start.Exchanged, item, units);
+    }
+
     /// <param name="angler">The plugin's rod-fishing session runner, for the run's fisher.</param>
     public RunEngine(CoreContext core, Core.Game.Fishing.Angler angler)
         : this(core, angler, core.Plans, null, null) { }
@@ -222,7 +229,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         Crafter.Crafted += OnCrafted;
         Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending ?? limits.Vendors, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         Retainers = new RetainerRun(core, Add);
-        Books = new BookBuyer(core, Add);
+        Books = new BookBuyer(core, Add) { Received = RecordExchange };
         TurnIn = new Appraiser(core, Add, plans.ProtectedFromAppraisal);
         Hunt = new Hunter(core, Add);
         Home = new Homecoming(core, Add);

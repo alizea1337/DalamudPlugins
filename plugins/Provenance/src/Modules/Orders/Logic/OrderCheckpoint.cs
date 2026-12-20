@@ -46,6 +46,7 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     Dictionary<uint, int> Retainers, bool Saddlebag, uint Job, DateTime StartedUtc)
 {
     public Dictionary<uint, long> Timed { get; set; } = new();
+    public Dictionary<uint, int> Exchanged { get; set; } = new();
     public PreparedOrders? Prepared { get; set; }
     // Older checkpoints have only the preparation ID. Editing a batch keeps that ID but releases its stock rule.
     public bool? Combined { get; set; }
@@ -88,7 +89,7 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     internal RecoveredStock[] Compare(IReadOnlyDictionary<uint, int> all, IReadOnlyDictionary<uint, int> hq,
         IReadOnlyDictionary<uint, int> retainers, IReadOnlyDictionary<uint, int> counted, IReadOnlyDictionary<uint, int> countedHigh)
     {
-        var gains = new StockGains(All, Hq, all, hq, Retainers, retainers);
+        var gains = new StockGains(All, Hq, all, hq, Retainers, retainers, Exchanged);
         return Original.Lines.GroupBy(l => l.ItemId).Select(group => new RecoveredStock(group.Key,
             group.Sum(l => (long)l.Quantity), all.GetValueOrDefault(group.Key), hq.GetValueOrDefault(group.Key),
             gains.Of(group.Key, false), gains.Of(group.Key, true),

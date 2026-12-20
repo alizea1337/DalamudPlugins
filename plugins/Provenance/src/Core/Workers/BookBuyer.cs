@@ -65,6 +65,8 @@ internal sealed unsafe class BookBuyer
     public bool ExactMenu { get; init; }
     /// <summary>Persists one expedition exchange. The visit ends after the confirmed trade so the owner can settle it.</summary>
     public Func<int, int, int, bool>? BeforeExchange { get; init; }
+    /// <summary>Ordered units observed in the bags after a confirmed purchase, including multi-unit packs.</summary>
+    public Action<uint, long>? Received { get; init; }
 
     public void Begin(IEnumerable<BookOrder> books)
     {
@@ -250,9 +252,11 @@ internal sealed unsafe class BookBuyer
         if (state == ExchangeState.TimedOut) { Fail(L($"The exchange did not hand over {name}.")); return; }
         if (state == ExchangeState.Received)
         {
-            if (BeforeExchange == null) core.Recovery.Confirm(this);
-            spent += purchase!.Cost;
+            var received = purchase!;
             purchase = null;
+            spent += received.Cost;
+            Received?.Invoke(order.ItemId, received.Outputs);
+            if (BeforeExchange == null) core.Recovery.Confirm(this);
             search?.Bought();
             deadline = DateTime.UtcNow.AddSeconds(60);
         }

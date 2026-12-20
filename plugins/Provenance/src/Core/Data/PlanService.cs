@@ -393,7 +393,7 @@ internal sealed class PlanService : IDisposable
         if (temporaryOrder == null && stockAtRunStart is { } start)
         {
             var now = StockEverywhere(start.Saddlebag);
-            runGains = new Logic.Planning.StockGains(start.All, start.Hq, now?.All, now?.Hq, start.Retainers, now?.Retainers);
+            runGains = start.Gains(now);
         }
         // A run in the middle of earning scrips keeps its rounds (see KeepScripTasks).
         var held = KeepScripTasks?.Invoke() == true ? ScripPools : Array.Empty<Logic.Scrips.ScripPool>();

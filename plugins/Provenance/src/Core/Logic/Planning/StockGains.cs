@@ -14,10 +14,18 @@ namespace Provenance.Core.Logic.Planning;
 /// <param name="NowHq">The high-quality ones among them.</param>
 /// <param name="StartRetainers">The retainers' part of <paramref name="StartAll"/> (as last seen); null: not known.</param>
 /// <param name="NowRetainers">The retainers' part of <paramref name="NowAll"/>; null: not known.</param>
+/// <param name="Exchanged">Confirmed purchases of order targets, even if later deposited with a retainer.</param>
 public sealed record StockGains(IReadOnlyDictionary<uint, int> StartAll, IReadOnlyDictionary<uint, int> StartHq,
     IReadOnlyDictionary<uint, int>? NowAll, IReadOnlyDictionary<uint, int>? NowHq,
-    IReadOnlyDictionary<uint, int>? StartRetainers = null, IReadOnlyDictionary<uint, int>? NowRetainers = null)
+    IReadOnlyDictionary<uint, int>? StartRetainers = null, IReadOnlyDictionary<uint, int>? NowRetainers = null,
+    IReadOnlyDictionary<uint, int>? Exchanged = null)
 {
+    internal static void CreditExchange(Dictionary<uint, int> received, uint item, long units)
+    {
+        if (units is > 0 and <= int.MaxValue)
+            received[item] = (int)Math.Min(int.MaxValue, received.GetValueOrDefault(item) + units);
+    }
+
     /// <summary>
     /// How many of an item were gained, all of them or (<paramref name="hqOnly"/>) the high-quality ones; never below 0.
     /// The retainers are the only place quality isn't known: high-quality ones in the bags count less as many as left the
@@ -27,11 +35,16 @@ public sealed record StockGains(IReadOnlyDictionary<uint, int> StartAll, IReadOn
     {
         var retainerChange = StartRetainers == null || NowRetainers == null ? 0
             : NowRetainers.GetValueOrDefault(itemId) - StartRetainers.GetValueOrDefault(itemId);
-        // All includes retainers. A newly seen stack in the cache cannot prove a purchase or craft.
         // HQ excludes retainers, so a withdrawal can look like new HQ stock in the bags.
-        return hqOnly
-            ? Math.Max(0, Gained(StartHq, NowHq, itemId) - Math.Max(0, -retainerChange))
-            : Math.Max(0, Gained(StartAll, NowAll, itemId) - Math.Max(0, retainerChange));
+        if (hqOnly) return Math.Max(0, Gained(StartHq, NowHq, itemId) - Math.Max(0, -retainerChange));
+
+        // A newly seen stack cannot prove a gain. A receipt can, even after a deposit.
+        // Count that purchase only once and never beyond what is still held over the starting stock.
+        var net = Gained(StartAll, NowAll, itemId);
+        if (retainerChange <= 0) return net;
+        var inBags = Math.Max(0, net - retainerChange);
+        var confirmed = Exchanged?.GetValueOrDefault(itemId) ?? 0;
+        return Math.Min(net, Math.Max(inBags, confirmed));
     }
 
     private static int Gained(IReadOnlyDictionary<uint, int> start, IReadOnlyDictionary<uint, int>? now, uint itemId)
