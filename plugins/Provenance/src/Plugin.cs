@@ -75,6 +75,10 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Core.Game.Nav.NavSoak soak = new();
     /// <summary>Debug only, idle until typed: <c>/prov leveprobe</c> (levequest step L0's observations).</summary>
     private readonly Core.Game.LeveProbe leveProbe = new();
+    /// <summary>The fish timer: its look at the game (every frame) and its window.</summary>
+    private readonly Core.Game.Fishing.FishTimerWatch fishTimer;
+    private readonly FishTimerWindow fishTimerWindow;
+    private bool fishTimerFailed;
     private bool overlayFailed;
 
     private readonly WindowSystem windows = new("Provenance");
@@ -208,6 +212,9 @@ public sealed class Plugin : IDalamudPlugin
         windows.AddWindow(Main);
         var whatsNew = new WhatsNewWindow(Config);
         windows.AddWindow(whatsNew);
+        fishTimer = new Core.Game.Fishing.FishTimerWatch(() => Plans.Catalog?.Gather);
+        fishTimerWindow = new FishTimerWindow(Config, fishTimer);
+        windows.AddWindow(fishTimerWindow);
         updates = new UpdateNotices(Config, whatsNew);
         try { serverBar = new ServerBar(Context); }
         catch (Exception e) { Services.Log.Error(e, "Adding the server info bar entry failed"); }
@@ -622,6 +629,8 @@ public sealed class Plugin : IDalamudPlugin
         {
             Services.Log.Error(e, "Framework tick failed");
         }
+        // Outside the try above, in a try of its own: whatever failed there, the timer still follows the rod.
+        TickFishTimer();
         // Provenance's own movement, after the activities asked for their trips this frame, in a try of its own (inside
         // Tick): whatever fails above, a trip under way is still checked every frame, and its input stops with it.
         Context.Mover.Tick();
@@ -636,9 +645,26 @@ public sealed class Plugin : IDalamudPlugin
         });
     }
 
+    /// <summary>The fish timer reads the game and shows or hides its window; a failure is logged once and never stops the frame.</summary>
+    private void TickFishTimer()
+    {
+        try
+        {
+            fishTimer.Tick(Config.Fishing.ShowFishTimer);
+            fishTimerWindow.Follow();
+        }
+        catch (Exception e)
+        {
+            fishTimerWindow.IsOpen = false;
+            if (!fishTimerFailed) Services.Log.Error(e, "The fish timer failed");
+            fishTimerFailed = true;
+        }
+    }
+
     public void Dispose()
     {
         Services.Framework.Update -= OnUpdate;
+        fishTimer.Dispose();
         probe.Dispose();
         // The feed checks stop and the version notices go before the window they open does.
         try { updates.Dispose(); }

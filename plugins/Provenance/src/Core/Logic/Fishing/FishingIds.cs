@@ -16,6 +16,10 @@ public static class FishingIds
     public const uint ThaliaksFavor = 26804, MakeshiftBait = 26805;
     public const uint AmbitiousLure = 37594, ModestLure = 37595;
 
+    // Items.
+    /// <summary>Versatile Lure: every fish caught with tackle bites on it.</summary>
+    public const uint VersatileLure = 29717;
+
     // Statuses.
     public const uint IntuitionStatus = 568, SnaggingStatus = 761, ChumStatus = 763, CollectStatus = 805;
     /// <summary>Angler's Fortune: Patience or Patience II is up (Precision and Powerful Hookset work only then).</summary>

@@ -410,6 +410,8 @@ internal sealed class SettingsPage : Page
         if (Ui.Checkbox(L("Fish for aetherial reduction"), ref v, L("Many items from aetherial reduction come from a fish as well as from gathered collectables. Off by default, because fishing can take hours of bad luck and the plan can't tell how long it will take; gathering can be planned. On: the run also fishes for them, with their bait, while no node of theirs is up; fish that only bite in a time window or weather are left out. Off: only gathered collectables are reduced, and the run waits for their nodes (crafting meanwhile); an item that only comes from fish is then one to get yourself."))) { f.FishForReduction = v; Changed(); }
         v = f.FishForScrips;
         if (Ui.Checkbox(L("Fish for collectable scrips"), ref v, L("When \"Earn scrips when short\" is on, collectable fish may be among the ways to earn scrips. Off by default: it is untested and fishing can take a long time."))) { f.FishForScrips = v; Config.Save(); Plans.Invalidate(); }
+        v = f.ShowFishTimer;
+        if (Ui.Checkbox(L("Show the fish timer"), ref v, L("While you fish, by hand or in a run, a small window lists the fish at the spot with when each one bites, its tug and hookset, and the time since your cast. Drag it where you like."))) { f.ShowFishTimer = v; Config.Save(); }
         Ui.EndCard();
     }
 
@@ -581,7 +583,7 @@ internal sealed class SettingsPage : Page
         Ui.BeginCard(width: w);
         var cr = Config.Crafting;
         var v = cr.AimForHq;
-        if (Ui.Checkbox(L("High quality by default"), ref v, L("New items in the order start with HQ on; switch it per item in Browse or on the plan. Crafted materials that go into an HQ item are made HQ too; everything else gets the fastest rotation."))) { cr.AimForHq = v; Config.Save(); }
+        if (Ui.Checkbox(L("High quality by default"), ref v, L("New items in the order start with HQ on; switch it per item in Browse or on the plan. Crafted materials that go into an HQ item are made HQ too, unless your crafter is level 80 or higher and at least 10 levels above that recipe; everything else gets the fastest rotation."))) { cr.AimForHq = v; Config.Save(); }
         v = cr.UseSpecialistActions;
         if (Ui.Checkbox(L("Use specialist actions"), ref v, L("Heart and Soul and Quick Innovation, when a specialist soul is equipped."))) { cr.UseSpecialistActions = v; Config.Save(); }
         v = cr.ReactToConditions;

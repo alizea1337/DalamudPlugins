@@ -37,6 +37,8 @@ public sealed class Configuration : IPluginConfiguration
     public bool ChatUpdates { get; set; } = true;
     /// <summary>The crafter jobs (ClassJob rows) whose crafting logs Logbook works through; empty: all of them.</summary>
     public List<uint> LogbookCraftJobs { get; set; } = new();
+    /// <summary>The fishing log leaves out the catches only an Ocean Fishing voyage gives (count, list and run).</summary>
+    public bool LogbookLeaveOutVoyages { get; set; }
     public Modules.Ocean.OceanSettings Ocean { get; set; } = new();
     public Modules.Levequests.LevequestSettings Levequests { get; set; } = new();
     public Modules.Relics.RelicSettings Relics { get; set; } = new();
@@ -302,6 +304,8 @@ public sealed class FishingSettings
     public bool FishForReduction { get; set; } = false;
     /// <summary>When scrips are short, collectable fish may be among the ways to earn them. Off by default: untested, and fishing can take long.</summary>
     public bool FishForScrips { get; set; } = false;
+    /// <summary>Show the fish timer window while fishing (the bite times of the fish at the spot and the time since the cast).</summary>
+    public bool ShowFishTimer { get; set; } = true;
 }
 
 /// <summary>Provenance's navigation, on the Navigation page: how it builds the maps and what it shows while it moves the character.</summary>

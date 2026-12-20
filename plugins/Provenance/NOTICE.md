@@ -49,6 +49,11 @@ Adapted files:
 - `src/Core/Game/Fishing/SpearGame.cs`: finding and recognising spearfishing nodes, from
   `GatherBuddy/AutoGather/AutoGather.Spearfishing.cs`; and `src/Core/Game/Fishing/RodMessages.cs`:
   matching the wary and amiss warnings, from `GatherBuddy/AutoGather/AutoGather.cs`.
+- `src/Core/UI/FishTimerView.cs`, `FishTimerWindow.cs` and `src/Core/Game/Fishing/FishTimerWatch.cs` (the fish timer): the
+  idea of the window (a row per fish at the spot with its bite window on a seconds scale, a line for the time since the
+  cast that stops at the bite, dimmed rows for fish that can't bite) and of following the fishing handler's state, after
+  the fish timer in GatherBuddy (<https://github.com/Ottermandias/GatherBuddy>, Apache License 2.0) and GatherBuddy
+  Reborn. The code is new: it finds the fishing hole from the cast line's place id instead of matching its text.
 
 Bundled data, built by `tools/GbrExport` from GatherBuddy Reborn's data (Apache License 2.0):
 
