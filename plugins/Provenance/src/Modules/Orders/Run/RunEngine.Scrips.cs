@@ -376,9 +376,9 @@ internal sealed partial class RunEngine
         Headline = L("Turning in collectables");
         // A planned turn-in need not spend every held collectable. Keep leftovers for the next order, unless this visit
         // is the dropped-round cleanup (explicit items) or turning in more is still necessary to free bag slots.
-        var budget = items == null ? AppraisalBudget.For(plans.ScripPools, GameState.CurrencyCount, PlanService.ScripCap) : null;
+        var budget = items == null ? AppraisalBudget.For(plans.ScripPools, Appraiser.ScripBalance, PlanService.ScripCap) : null;
         TurnIn.Begin(items ?? plans.ScripTasks.Select(t => t.Option.ItemId).ToList(),
-            budget == null ? null : currency => budget.Covered(currency, GameState.CurrencyCount(currency),
+            budget == null ? null : currency => budget.Covered(currency, Appraiser.ScripBalance(currency),
                 turnInFirst && Stock.FreeSlots() <= MinFreeSlots), plans.ScripStock.Keep);
         Add(why ?? L("Collectables done; turning them in for scrips."), false);
     }

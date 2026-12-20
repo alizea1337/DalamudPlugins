@@ -276,7 +276,7 @@ internal sealed unsafe class Appraiser
             phase = left > 0 ? 1 : 0;
             deadline = DateTime.UtcNow.AddSeconds(60);
         }
-        if (!Stock.BagsReady()) return;
+        if (!Stock.BagsReady() || !Stock.CurrencyReady()) return;
         var window = Interact.Ready(Window);
         if (window == null)
         {
@@ -376,7 +376,7 @@ internal sealed unsafe class Appraiser
         return false;
     }
 
-    private static int? ScripBalance(uint currency) => Stock.CurrencyReady() ? GameState.CurrencyCount(currency) : null;
+    internal static int? ScripBalance(uint currency) => Stock.CurrencyReady() ? GameState.CurrencyCount(currency) : null;
 
     private bool KeepForOrder(uint item)
     {
