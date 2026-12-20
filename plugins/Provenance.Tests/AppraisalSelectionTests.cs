@@ -19,6 +19,27 @@ public class AppraisalSelectionTests
     }
 
     [Fact]
+    public void The_appraiser_must_choose_a_paying_copy_left_by_the_plan_even_if_the_rows_are_reordered()
+    {
+        var option = new CollectableOption(2, 18, 90, 33913, 16, 20, 24, 500, 650, 800, 0, false);
+        var stock = new ScripStock();
+        stock.Begin([new ScripTask(option, 1, 16)], false, _ => 1);
+        var available = stock.Available(2, false, _ => [800, 500, 450]);
+        Assert.Equal([500, 450], available);
+
+        int? Choice(int selected, int[]? rows, bool disabled = false) => AppraisalSelection.SelectCopy(
+            [500, 800, 450], rows, [false, false, disabled], selected, available, option.LowCollectability);
+        Assert.Equal(2, Choice(0, [800, 450, 500])); // High copy reserved, low copy below the minimum.
+        Assert.Equal(2, Choice(2, [800, 450, 500]));
+        Assert.Null(Choice(0, [800, 450, 500], disabled: true));
+        Assert.Null(Choice(0, null));
+        Assert.Null(Choice(0, [800, 500, 500]));
+        Assert.Null(Choice(0, [500]));
+        Assert.Null(AppraisalSelection.SelectCopy([800], [800], [false], 0, available, option.LowCollectability));
+        Assert.Equal(1, AppraisalSelection.SelectCopy([500, 500], null, [false, false], 1, [500], 500));
+    }
+
+    [Fact]
     public void TradeWaitsForTheRequestedItemInBothTheTreeAndTheOfferedBagSlots()
     {
         const uint chestnut = 32995, sap = 32992;

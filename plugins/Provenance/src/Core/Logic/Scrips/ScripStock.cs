@@ -25,8 +25,10 @@ internal sealed class ScripStock
     public IReadOnlyList<int> Available(uint item, bool countInventory, Func<uint, IReadOnlyList<int>> inBags)
     {
         if (!keep.TryGetValue(item, out var before)) return countInventory ? inBags(item) : Array.Empty<int>();
-        var have = inBags(item);
-        // The game picks the copy. As at appraisal, assume the player's copies are the ones that pay best.
-        return before == 0 ? have : have.OrderDescending().Skip(before).ToList();
+        return Surplus(inBags(item), before);
     }
+
+    // Bag slots can move. Both the plan and the trade leave the highest-rated copies for the player.
+    public static IReadOnlyList<int> Surplus(IReadOnlyList<int> have, int before)
+        => before == 0 ? have : have.OrderDescending().Skip(before).ToList();
 }

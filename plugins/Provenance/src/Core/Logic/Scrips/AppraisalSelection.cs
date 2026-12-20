@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -10,6 +11,28 @@ internal readonly record struct AppraisalRow(int TreeIndex, uint CallbackIndex, 
 
 internal static class AppraisalSelection
 {
+    // The slot array and the visible rows can use different orders. Mixed offers need independent row ratings.
+    public static int? SelectCopy(IReadOnlyList<int> offered, IReadOnlyList<int>? rendered, ReadOnlySpan<bool> disabled,
+        int selected, IReadOnlyList<int> available, int minimum)
+    {
+        if (offered.Count != disabled.Length) return null;
+        bool Pays(int rating) => rating >= minimum && available.Contains(rating);
+        var rows = offered;
+        if (!offered.All(Pays))
+        {
+            if (rendered == null || !offered.Order().SequenceEqual(rendered.Order())) return null;
+            rows = rendered;
+        }
+        int? first = null;
+        for (var i = 0; i < rows.Count; ++i)
+        {
+            if (disabled[i] || !Pays(rows[i])) continue;
+            if (i == selected) return i;
+            first ??= i;
+        }
+        return first;
+    }
+
     public static AppraisalRow? Find(uint wanted, IReadOnlyList<AppraisalRow> rows)
     {
         AppraisalRow? match = null;

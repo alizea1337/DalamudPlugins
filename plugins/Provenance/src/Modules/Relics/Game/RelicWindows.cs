@@ -136,7 +136,7 @@ internal static unsafe class RelicWindows
         if (list == null || list->ListLength != offered.Count || list->IsUpdatePending || Scene.Busy) return null;
         Span<bool> disabled = stackalloc bool[ratings.Length];
         for (var i = 0; i < ratings.Length; ++i) disabled[i] = list->GetItemDisabledState(i);
-        var rendered = ratings.All(trade.Pays) ? null : RowRatings(list);
+        var rendered = ratings.All(trade.Pays) ? null : Appraiser.RowRatings(list);
         var offer = trade.Choose(ratings, list->SelectedItemIndex, disabled, rendered);
         if (offer.Index < 0) return offer;
         if (!offer.CanTrade)
@@ -150,22 +150,5 @@ internal static unsafe class RelicWindows
         record();
         button->ClickAddonButton(window);
         return offer;
-    }
-
-    // CollectablesShop. List 31 uses renderer 1016, with the narrow numeric column at text node 3.
-    // Off-screen rows can be recycled. An incomplete reading cannot prove which copy will be selected.
-    private static int[]? RowRatings(AtkComponentList* list)
-    {
-        if (list->VirtualTable == null || list->VirtualTable->GetItemRenderer == null) return null;
-        var rows = new int[list->ListLength];
-        for (var i = 0; i < rows.Length; ++i)
-        {
-            if (!list->IsItemVisible(i)) return null;
-            var renderer = list->GetItemRenderer(i);
-            if (renderer == null || renderer->ListItemIndex != i) return null;
-            var rating = renderer->GetTextNodeById(3);
-            if (rating == null || !int.TryParse(rating->NodeText.ToString(), out rows[i])) return null;
-        }
-        return rows;
     }
 }

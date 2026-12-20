@@ -40,6 +40,7 @@ internal sealed unsafe class Appraiser
     private DateTime waitUntil;
     private DateTime deadline;
     private DateTime selectionBy;
+    private bool copyRequested;
     private int talkTries;
     private int menuTry;
     private int turnedIn;
@@ -315,15 +316,20 @@ internal sealed unsafe class Appraiser
                     return;
                 }
                 tree->SelectItem(target.TreeIndex, dispatchEvent: false);
+                if (Scene.Busy) return;
                 Callback.Fire(window, false, 12, target.CallbackIndex);
                 selectionBy = DateTime.UtcNow.AddSeconds(8);
+                copyRequested = false;
                 phase = 2;
                 Wait(0.6);
                 return;
             default:
                 var selectedTree = ItemTree(window);
                 var currentRow = RowOf(selectedTree, item);
-                if (selectedTree == null || !AppraisalSelection.CanTrade(item, currentRow, selectedTree->SelectedItemIndex, OfferedItems(window, out _)))
+                var offered = OfferedItems(window, out var ratings);
+                var have = GameState.Collectables(item);
+                if (selectedTree == null || !AppraisalSelection.CanTrade(item, currentRow, selectedTree->SelectedItemIndex, offered)
+                    || !SelectedCopyReady(window, option, have, ratings))
                 {
                     Status = L($"Waiting for the appraiser to show {name}.");
                     if (DateTime.UtcNow >= selectionBy)
@@ -332,8 +338,8 @@ internal sealed unsafe class Appraiser
                     return;
                 }
                 var button = new AddonMaster.CollectablesShop(window).TradeButton;
-                if (!Interact.ButtonReady(button)) { Wait(0.3); return; }
-                var before = GameState.Collectables(item).Count;
+                if (Scene.Busy || !Interact.ButtonReady(button)) { Wait(0.3); return; }
+                var before = have.Count;
                 var pending = ExchangeReceipt.ForAppraisal(before, ScripBalance(option.Currency), DateTime.UtcNow);
                 if (pending == null) { Wait(0.3); return; }
                 if (!core.Recovery.Record(this, ActionKind.Appraisal, item, 1, before))
@@ -348,6 +354,28 @@ internal sealed unsafe class Appraiser
         }
     }
 
+    private bool SelectedCopyReady(AtkUnitBase* window, CollectableOption option, IReadOnlyList<int> have, int[] ratings)
+    {
+        var saved = keep?.GetValueOrDefault(option.ItemId) ?? 0;
+        if (saved == 0) return true;
+        var list = window->GetComponentListById(31);
+        if (list == null || list->ListLength != ratings.Length || list->IsUpdatePending || Scene.Busy) return false;
+        Span<bool> disabled = stackalloc bool[ratings.Length];
+        for (var i = 0; i < ratings.Length; ++i) disabled[i] = list->GetItemDisabledState(i);
+        var available = ScripStock.Surplus(have, saved);
+        var selected = list->SelectedItemIndex;
+        var copy = AppraisalSelection.SelectCopy(ratings, RowRatings(list), disabled, selected, available, option.LowCollectability);
+        if (copy == null) return false;
+        if (copy == selected) return true;
+        // Request one selection. Only a fresh reading on a later tick can authorise the trade.
+        if (!copyRequested && DateTime.UtcNow < selectionBy && !Scene.Busy)
+        {
+            copyRequested = true;
+            list->DispatchItemEvent(copy.Value, AtkEventType.ListItemClick);
+        }
+        return false;
+    }
+
     private static int? ScripBalance(uint currency) => Stock.CurrencyReady() ? GameState.CurrencyCount(currency) : null;
 
     private bool KeepForOrder(uint item)
@@ -359,8 +387,7 @@ internal sealed unsafe class Appraiser
 
     /// <summary>
     /// Collectables of an item in the bags at or above the appraiser's minimum, as many as may go while the ones reserved
-    /// for an activity (a relic's components) stay. Copies to keep are taken as good enough to trade (the window picks
-    /// the copy), so only good copies beyond them may go.
+    /// for an activity (a relic's components) stay. The highest-rated copies are set aside first.
     /// </summary>
     private int Eligible(uint item)
     {
@@ -422,6 +449,23 @@ internal sealed unsafe class Appraiser
         }
         ratings = valuesBySlot;
         return offered;
+    }
+
+    // CollectablesShop. List 31 uses renderer 1016, with the narrow numeric column at text node 3.
+    // Off-screen rows can be recycled. An incomplete reading cannot prove which copy will be selected.
+    internal static int[]? RowRatings(AtkComponentList* list)
+    {
+        if (list->VirtualTable == null || list->VirtualTable->GetItemRenderer == null) return null;
+        var rows = new int[list->ListLength];
+        for (var i = 0; i < rows.Length; ++i)
+        {
+            if (!list->IsItemVisible(i)) return null;
+            var renderer = list->GetItemRenderer(i);
+            if (renderer == null || renderer->ListItemIndex != i) return null;
+            var rating = renderer->GetTextNodeById(3);
+            if (rating == null || !int.TryParse(rating->NodeText.ToString(), out rows[i])) return null;
+        }
+        return rows;
     }
 
     private void Close()
