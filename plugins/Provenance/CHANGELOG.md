@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.52.3
+
+**Ocean Fishing high score**
+
+- Double and Triple Hook now go on the fish you're after: bites are told apart by the bite times measured for the bait on your line, using the Ocean Fishing community's data (credited in NOTICE).
+- Each stop and time of day aims for the fish the community guide recommends, with backup fish when the main one is slow to bite.
+- On the Ruby Sea routes the run uses Prize Catch, lets other bites go and Triple Hooks the target.
+- With enough GP it plays Double Hook, Identical Cast, Prize Catch, then Triple Hook.
+- Without Double Hook it uses Patience or Patience II with the right hookset.
+- A cast still out when a spectral current ends is now landed instead of reeled in.
+- GP recovery follows your level when planning gathering and Cosmic Exploration.
+
+**Run page**
+
+- The Run page now shows whatever is running, not just orders: what it is doing, what comes next and what has happened, with a link to its page and a card for the last run once it ends.
+- Relics runs also show in the compact view.
+
+**Travel**
+
+- When no aetheryte you've unlocked leads to a zone, travel teleports next door and walks in across the zone line (for example from the Steps of Nald into the Steps of Thal). Leve counters are only marked as out of reach when there's really no way there.
+
+**Stopping**
+
+- Stop now ends a run at once when nothing needs finishing, even while the game is busy.
+- In Levequests, pressing Stop a second time stops straight away; if that cuts off a craft, the run asks you to check your bags.
+
 ## 0.52.2
 
 **Fish timer (new)**
