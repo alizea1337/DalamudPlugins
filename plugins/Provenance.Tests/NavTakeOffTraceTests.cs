@@ -37,6 +37,42 @@ public class NavTakeOffTraceTests
     }
 
     [Fact]
+    public void A_release_between_two_attempts_keeps_the_retry_even_between_samples()
+    {
+        var trace = new TakeOffTrace();
+        var ground = new TripSense(1, Vector3.Zero, 0, Mounted: true, Flying: false, Diving: false, Busy: false);
+        var jump = DriverOrder.Off with { Press = TripPress.Jump };
+        trace.Sample(TripPhase.TakeOff, ground, default);
+        trace.Sample(TripPhase.TakeOff, ground with { Time = 1.01 }, jump);
+        trace.Sample(TripPhase.TakeOff, ground with { Time = 1.02 }, jump);
+        trace.Sample(TripPhase.TakeOff, ground with { Time = 1.03 }, default);
+        trace.Sample(TripPhase.TakeOff, ground with { Time = 1.04 }, jump);
+        trace.Sample(TripPhase.TakeOff, ground with { Time = 1.05, MoveState = 3 }, jump);
+        trace.Sample(TripPhase.TakeOff, ground with { Time = 1.06 }, default);
+        trace.Sample(TripPhase.TakeOff, ground with { Time = 1.07, MoveState = 3 }, jump);
+        var line = Assert.IsType<string>(trace.Pending);
+        Assert.Contains("0.04 TakeOff", line);
+        Assert.Contains("0.07 TakeOff", line);
+        Assert.DoesNotContain("0.02 TakeOff", line);
+    }
+
+    [Fact]
+    public void Rapid_retries_cannot_crowd_out_the_first_forward_push_or_final_regular_sample()
+    {
+        var trace = new TakeOffTrace();
+        var ground = new TripSense(1, Vector3.Zero, 0, Mounted: true, Flying: false, Diving: false, Busy: false);
+        for (var i = 0; i < 144 * 6; i++)
+            trace.Sample(TripPhase.TakeOff, ground with { Time = 1 + i / 144.0 },
+                DriverOrder.Off with { Press = i % 2 == 0 ? TripPress.Jump : TripPress.None });
+        trace.Sample(TripPhase.Cruise, ground with { Time = 6.99, Flying = true }, DriverOrder.Off with { Move = true });
+        trace.Sample(TripPhase.Cruise, ground with { Time = 7, Flying = true }, default);
+        var line = Assert.IsType<string>(trace.Pending);
+        Assert.InRange(line.Split(" | ").Length - 1, 27, 45);
+        Assert.Contains("fly -> go", line);
+        Assert.Contains("6.00 Cruise", line);
+    }
+
+    [Fact]
     public void HeldInputsAndRetriesAddOnlyOneSamplePerLaunchEventAndResetOnTheNextFlight()
     {
         var trace = new TakeOffTrace();

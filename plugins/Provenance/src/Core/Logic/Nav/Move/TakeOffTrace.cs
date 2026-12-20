@@ -11,7 +11,9 @@ internal sealed class TakeOffTrace
     private const double Duration = 6, Every = 0.25;
     private readonly StringBuilder samples = new();
     private double from = -1, next;
-    private Launch seen;
+    private Launch seen, previous;
+    private const int MaxRetries = 8;
+    private int retries;
 
     [Flags]
     private enum Launch
@@ -20,8 +22,8 @@ internal sealed class TakeOffTrace
         GroundCreep = 32, GroundMove = 64, AirCreep = 128, AirMove = 256,
     }
 
-    // Both jump orders can fall between two samples. Capture each event once, including a separate first push after a
-    // turn or a vertical lift. A held input or a refused jump must not turn this into a frame-by-frame recording.
+    // Both jump orders can fall between two samples. Keep first occurrences and a bounded number
+    // of fresh attempts after release. Alternating creep and full speed is one continuous push.
     private static Launch Events(TripSense sense, DriverOrder order)
     {
         var events = sense.ManualTakeOff.HasValue ? Launch.Control : Launch.None;
@@ -42,14 +44,23 @@ internal sealed class TakeOffTrace
         {
             if (phase != TripPhase.TakeOff) return null;
             from = next = sense.Time;
-            seen = Launch.None;
+            seen = previous = Launch.None;
+            retries = 0;
             samples.Clear();
         }
         if (phase != null && sense.Time - from <= Duration)
         {
             var events = Events(sense, order);
+            const Launch push = Launch.GroundMove | Launch.GroundCreep | Launch.AirMove | Launch.AirCreep;
+            var started = events & ~previous;
+            if ((previous & push) != 0) started &= ~push;
+            previous = events;
             if (sense.Time >= next) next = sense.Time + Every;
-            else if ((events & ~seen) == 0) return null;
+            else if ((events & ~seen) == 0)
+            {
+                if (started == Launch.None || retries >= MaxRetries) return null;
+                retries++;
+            }
             seen |= events;
             var at = sense.Position;
             var input = order.Creep ? "creep" : !order.Move ? "hold" : order.Lift ? "lift" : "go";
