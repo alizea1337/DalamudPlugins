@@ -387,6 +387,32 @@ public class CraftMasteryTests
     }
 
     [Fact]
+    public void Importing_older_shared_progress_keeps_a_characters_newer_result_and_choice_after_reload()
+    {
+        var completed = Mission(1535);
+        var declined = Mission(1536);
+        var selection = JsonConvert.DeserializeObject<MissionSelection>("""{"Ticked":[1535,1536]}""")!;
+        selection.MasteryHistory.Report(41, completed, 2500);
+        selection.Set(41, declined, false, false);
+        var records = new System.Collections.Generic.Dictionary<uint, MissionRecord>
+        {
+            [completed.Id] = new() { BestMasteryStage = 1, MasteryScoreUnread = true },
+        };
+
+        Assert.True(selection.ImportMastery(41, [completed, declined], records));
+        var saved = DalamudConfigJson.Reload(selection);
+
+        var progress = saved.MasteryHistory.For(41, completed.Id);
+        Assert.Equal(2, progress.BestStage);
+        Assert.False(progress.Unread);
+        Assert.False(saved.IsSelected(41, completed, true));
+        Assert.False(saved.IsSelected(41, declined, false));
+        Assert.False(saved.ImportMastery(82, [completed, declined], records));
+        Assert.True(saved.IsSelected(82, declined, false));
+        Assert.Equal(default, saved.MasteryHistory.For(82, completed.Id));
+    }
+
+    [Fact]
     public void Unowned_legacy_scores_stay_in_the_save_without_completing_a_character_s_mission()
     {
         var m = Mission(1535);
