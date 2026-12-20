@@ -19,7 +19,7 @@ navigation, read and control the run that is under way, and play a short list of
 - **Words and details.** State texts start with a fixed English word you can compare against. A detail after it (after ": ")
   is in the player's language and is meant for showing, not for comparing.
 - **Requester.** Most calls take a `requester`: your plugin's name as the player knows it (for example `"Concord"`). Provenance
-  shows it to the player ("Paused by Concord.") and writes it to its debug log. Never pass a character, retainer, world or
+  shows it to the player (in the chat and the compact window when it pauses a run) and writes it to its debug log. Never pass a character, retainer, world or
   player name. Provenance trims it, removes control characters and keeps the first 32 characters. Calls that need a requester
   refuse an empty one.
 - **The player comes first.** Provenance's own security settings apply to what you ask for as they do to its own runs, and the
@@ -35,14 +35,14 @@ choices for a trip to another zone. The trip shows in Provenance's compact windo
 |---|---|---|
 | `Provenance.Nav.MoveTo` | `(Vector3 spot, bool fly, string requester) → bool` | A trip to `spot` in the current zone. It flies only when `fly` is `true` and the zone allows it. It never teleports, so it costs no gil. |
 | `Provenance.Nav.TravelTo` | `(uint zone, Vector3 spot, string requester) → bool` | A trip to `spot` in `zone` (a TerritoryType row id): teleport, aethernet or zone lines as needed, then the trip in the zone. It may fly where allowed, and may teleport within the zone when that is quicker or the trip is stuck; those teleports count towards the gil limit the player set for a run. |
-| `Provenance.Nav.Stop` | `() → void` | Ends the trip for a plugin (or a queued one). It never stops a run's own movement. The state goes back to `idle`. |
+| `Provenance.Nav.Stop` | `() → void` | Ends the trip for a plugin (or a queued one), whichever plugin asked for it: any plugin may stop it. It never stops a run's own movement. The state goes back to `idle`. |
 | `Provenance.Nav.State` | `() → string` | Where the trip for a plugin stands, see below. |
 | `Provenance.Nav.IsRunning` | `() → bool` | `true` while Provenance's navigation moves the character for anything: a run, a chat command or a trip for a plugin. |
 | `Provenance.Nav.IsReady` | `() → bool` | `true` when the map round the character is built. A trip asked for before then waits for the map (for a limited time). |
 
 `MoveTo` and `TravelTo` answer `false` (refused) when:
 
-- the spot isn't a real position: a coordinate that is NaN, infinite, or further than 5,000 from the zone's centre;
+- the spot isn't a real position: a coordinate that is NaN, infinite, or beyond ±5,000;
 - `TravelTo` is given zone `0`;
 - no requester is named, or no character is logged in;
 - one of Provenance's runs is under way (an order run, an expedition, a quest chain, …);
@@ -123,7 +123,7 @@ These calls read and control whatever Provenance is doing on its own right now (
 |---|---|---|
 | `Provenance.Run.IsBusy` | `() → bool` | `true` while an activity is under way, paused ones included. |
 | `Provenance.Run.Current` | `() → string` | `idle`, or `<running\|paused> <name>` and, when the activity has a status line, ": " and that line in the player's language. For example `running cosmic: Gathering`, `paused tribes: Paused` or `paused run`. |
-| `Provenance.Run.Pause` | `(string requester) → bool` | Pauses the activity as its own Pause button does. The player sees "Paused by &lt;requester&gt;." in the chat and in its log. |
+| `Provenance.Run.Pause` | `(string requester) → bool` | Pauses the activity as its own Pause button does. The player sees "&lt;requester&gt; paused Provenance." in the chat, and "Paused by &lt;requester&gt;." in the compact window and the log. |
 | `Provenance.Run.Resume` | `(string requester) → bool` | Resumes a pause that the same requester made, as the Resume button does. |
 | `Provenance.Run.Stop` | `(string requester) → bool` | Stops the activity as its own Stop button does, with "Stopped by &lt;requester&gt;." |
 

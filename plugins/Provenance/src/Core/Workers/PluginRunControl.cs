@@ -112,7 +112,8 @@ internal sealed class PluginRunControl : IFrameObserver
                 if (!a.ResumeFor(text)) { DebugLog.Write("ipc", $"run resume for {requester}: {a.Name} didn't carry on"); return; }
                 claim.Forget();
                 DebugLog.Write("ipc", $"{a.Name} resumed for {requester}");
-                Echo.Print(text);
+                // Like the pause: another plugin moving Provenance is always said in the chat, whatever the chat setting.
+                Services.Chat.Print("[Provenance] " + text);
                 return;
             }
             default:
