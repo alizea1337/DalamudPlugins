@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.53.0
+
+**Allied societies**
+
+- A locked society's card now has an **Unlock** button. It plays the society's unlock quests one after another: it travels to each giver, puts on a class that qualifies, accepts the quest and plays it to the hand-in, until the society is unlocked. The Run page lists the quests and what's happening.
+- The button is greyed, with the reason, when the next quest can't be played yet: a main scenario or side quest outside the chain isn't done (it names the quest, who gives it, where, and the class and level it needs), or none of your classes qualifies. Provenance never plays those quests for you.
+- Anything it doesn't know pauses the run with the reason; Resume tries the quest again, and after Stop the button starts from the first quest not done.
+
+**Browse**
+
+- Monster drops a run can farm now have rows of their own, with a "Monster drops" filter and `is:drop` in the search. Added from there, the item is farmed even when it could also be bought, gathered or crafted.
+- On the Plan page an item's way to get it can now also be set to **Hunt**.
+
 ## 0.52.5
 
 **Fights**
