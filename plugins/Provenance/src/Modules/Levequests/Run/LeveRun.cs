@@ -154,23 +154,18 @@ internal sealed unsafe class LeveRun : IActivity
         _ => LeveStage.Checking,
     };
 
-    private readonly List<(DateTime At, string Text, bool Problem)> lines = new();
+    private readonly RunLog log = new();
 
     /// <summary>What the run did, oldest first (the last 50 steps and its end), for the compact card.</summary>
-    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => lines;
+    public IReadOnlyList<CompactLine> Lines => log.Lines;
 
     /// <summary>A step or the end for the run's log, in the player's words; the same line twice in a row is kept once.</summary>
-    private void Log(string text, bool problem = false)
-    {
-        if (text.Length == 0 || lines.Count > 0 && lines[^1].Text == text) return;
-        lines.Add((DateTime.UtcNow, text, problem));
-        if (lines.Count > 50) lines.RemoveAt(0);
-    }
+    private void Log(string text, bool problem = false) => log.Add(text, problem);
 
     /// <summary>A run starts or goes on from the player's click: a fresh log, and the compact card comes back to it.</summary>
     private void Started()
     {
-        lines.Clear();
+        log.Clear();
         core.Config.LastLoop = Owner;
         core.Config.Save();
     }
@@ -315,10 +310,7 @@ internal sealed unsafe class LeveRun : IActivity
         core.Config.LeveRuns.Remove(character);
         core.Config.Save();
         Step($"band run ended: {pick.Stop}, leves {state.Finished}, spent {state.Spent}, batch leves left in the journal [{string.Join(",", state.BatchAccepted)}]");
-        var left = state.BatchAccepted.Count(LeveGame.InJournal);
-        End(L($"Band run finished after {state.Finished} leves: {BandEnd(pick.Stop)}")
-            + (left == 1 ? " " + L("A leve the run accepted is still in your journal.")
-                : left > 1 ? " " + L($"{left} leves the run accepted are still in your journal.") : ""), false);
+        End(L($"Band run finished after {state.Finished} leves: {BandEnd(pick.Stop)}") + StillInJournal(state), false);
     }
 
     /// <summary>
@@ -344,10 +336,15 @@ internal sealed unsafe class LeveRun : IActivity
         core.Config.LeveRuns.Remove(character);
         core.Config.Save();
         Step($"single leve's run ended: leves {state.Finished}, spent {state.Spent}, leves taken along left in the journal [{string.Join(",", state.BatchAccepted)}]");
+        End((state.Finished == 1 ? L($"Leve finished: {finishedName}.") : L($"{state.Finished} leves finished.")) + StillInJournal(state), false);
+    }
+
+    /// <summary>" A leve the run accepted is still in your journal." (or how many), for the end of a run; "" with none.</summary>
+    private static string StillInJournal(LeveRunState state)
+    {
         var left = state.BatchAccepted.Count(LeveGame.InJournal);
-        End((state.Finished == 1 ? L($"Leve finished: {finishedName}.") : L($"{state.Finished} leves finished."))
-            + (left == 1 ? " " + L("A leve the run accepted is still in your journal.")
-                : left > 1 ? " " + L($"{left} leves the run accepted are still in your journal.") : ""), false);
+        return left == 1 ? " " + L("A leve the run accepted is still in your journal.")
+            : left > 1 ? " " + L($"{left} leves the run accepted are still in your journal.") : "";
     }
 
     /// <summary>The bags hold the sets, or the run can make what's short.</summary>

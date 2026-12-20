@@ -51,7 +51,7 @@ internal sealed class DeliveriesReport : IReportSection
                 r.Line($"Settings: goal {DeliveryRun.GoalName(d.Goal)}, left out [{string.Join(",", d.LeftOut)}], prefer craft/gather {d.PreferCraftGather}, "
                        + $"allow scrip loss {d.HandInLosingScrips}, while ranking {d.DeliverAnywayWhileRanking}, pause for cutscenes {d.PauseForCutscenes}, consumables {d.UseConsumables}");
                 r.Line($"Run: {(module.Loop.Active ? "running" : "idle")}, {module.Loop.Status}; delivered {module.Loop.Delivered}, planned {module.Loop.Planned}");
-                foreach (var e in module.Loop.Lines.Reverse().Take(25)) r.Line($"{e.At:HH:mm:ss} {(e.Problem ? "[!] " : "")}{e.Text}");
+                foreach (var e in module.Loop.Lines.Reverse().Take(25)) r.Line($"{e.At.ToLocalTime():HH:mm:ss} {(e.Problem ? "[!] " : "")}{e.Text}");
             }
         });
     }

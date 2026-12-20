@@ -6024,7 +6024,6 @@
  "Quick Synthesis of {0} didn't end as expected: {1} of {2} counted in your bags. Check your bags and materials before starting again.": "Die Schnellsynthese von {0} ist nicht wie erwartet zu Ende gegangen: {1} von {2} im Inventar gezählt. Prüfe dein Inventar und deine Materialien, bevor du wieder startest.",
  "Quick Synthesis made {0}× {1} ({2} of {3}).": "Schnellsynthese hat {0}× {1} hergestellt ({2} von {3}).",
  "Use Quick Synthesis for normal-quality materials when far above the recipe": "Schnellsynthese für Materialien normaler Qualität nutzen, wenn du weit über dem Rezept stehst",
- "For crafts that need no quality, when your crafter is at least 10 levels above the recipe, has crafted it before and meets its recommended Craftsmanship. Only NQ materials go in and the results come out NQ. At least two crafts at a time.": "Für Herstellungen, die keine Qualität brauchen, wenn dein Handwerker mindestens 10 Stufen über dem Rezept ist, es schon einmal hergestellt hat und die empfohlene Handwerkskunst erreicht. Es werden nur NQ-Materialien verwendet und die Ergebnisse sind NQ. Mindestens zwei Herstellungen auf einmal.",
  "Deliveries: all {0}": "Lieferungen: alle {0}",
  "Deliveries: {0} of {1}": "Lieferungen: {0} von {1}",
  "Choose which deliveries this class crafts.": "Wähle, welche Lieferungen diese Klasse herstellt.",
@@ -6038,5 +6037,6 @@
  "{0} are left to you. Do them, then resume. If you resume without doing them, the run goes on to {1}.": "{0} bleiben dir überlassen. Erledige sie und setze dann fort. Setzt du fort, ohne sie zu erledigen, macht der Lauf bei {1} weiter.",
  "Quick Synthesis was left running. Let it end or quit it, then close its window before crafting again.": "Die Schnellsynthese läuft noch. Lass sie zu Ende laufen oder brich sie ab und schließe dann ihr Fenster, bevor du wieder herstellst.",
  "Waiting for the fight to end": "Warte, bis der Kampf vorbei ist",
- "A Quick Synthesis window or its count dialog is open. Close it, then start again.": "Ein Schnellsynthese-Fenster oder sein Mengendialog ist geöffnet. Schließe es und starte dann erneut."
+ "A Quick Synthesis window or its count dialog is open. Close it, then start again.": "Ein Schnellsynthese-Fenster oder sein Mengendialog ist geöffnet. Schließe es und starte dann erneut.",
+ "For crafts that need no quality, when your crafter is at least {0} levels above the recipe, has crafted it before and meets its recommended Craftsmanship. Only NQ materials go in and the results come out NQ. At least {1} crafts at a time.": "Für Herstellungen, die keine Qualität brauchen, wenn dein Handwerker mindestens {0} Stufen über dem Rezept ist, es schon einmal hergestellt hat und die empfohlene Handwerkskunst erreicht. Es werden nur NQ-Materialien verwendet und die Ergebnisse sind NQ. Mindestens {1} Herstellungen auf einmal."
 }

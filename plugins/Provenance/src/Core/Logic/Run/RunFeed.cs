@@ -23,8 +23,8 @@ public static class RunFeed
     /// The newest <see cref="LogLines"/> lines of a run's log kept oldest first (as every module but the order run keeps
     /// it), newest first, for <c>CompactDetails.Log</c>.
     /// </summary>
-    public static IReadOnlyList<CompactLine> Latest(IReadOnlyList<(DateTime At, string Text, bool Problem)> appended)
-        => CompactText.Latest(appended, newestFirst: false, LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
+    public static IReadOnlyList<CompactLine> Latest(IReadOnlyList<CompactLine> appended)
+        => CompactText.Latest(appended, newestFirst: false, LogLines, l => l);
 
     /// <summary>The newest <paramref name="max"/> lines of a log kept newest first, each with its local time ("14:02") where the minute changes.</summary>
     public static IReadOnlyList<RunFeedRow> Rows(IReadOnlyList<CompactLine> newestFirst, int max)
@@ -44,20 +44,21 @@ public static class RunFeed
 
 /// <summary>
 /// A run's log for the Run page, in the player's words (<c>L</c> texts, never debug lines): oldest first, the last
-/// <see cref="Kept"/> lines, a line said twice in a row kept once. Framework thread.
+/// <see cref="Kept"/> lines, a line said twice in a row kept once unless <c>keepRepeats</c>. Each line is stamped
+/// in UTC; readers show it in local time. Framework thread.
 /// </summary>
-public sealed class RunLog
+public sealed class RunLog(bool keepRepeats = false)
 {
     public const int Kept = 50;
 
-    private readonly List<(DateTime At, string Text, bool Problem)> lines = new();
+    private readonly List<CompactLine> lines = new();
 
-    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => lines;
+    public IReadOnlyList<CompactLine> Lines => lines;
 
     public void Add(string text, bool problem = false)
     {
-        if (text.Length == 0 || lines.Count > 0 && lines[^1].Text == text) return;
-        lines.Add((DateTime.UtcNow, text, problem));
+        if (text.Length == 0 || !keepRepeats && lines.Count > 0 && lines[^1].Text == text) return;
+        lines.Add(new(DateTime.UtcNow, text, problem));
         if (lines.Count > Kept) lines.RemoveAt(0);
     }
 

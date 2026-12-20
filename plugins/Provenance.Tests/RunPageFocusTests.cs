@@ -87,13 +87,13 @@ public class RunPageFocusTests
     [Fact]
     public void A_run_log_hands_over_its_newest_lines_newest_first_up_to_the_cap()
     {
-        var appended = Enumerable.Range(0, RunFeed.LogLines + 5).Select(i => (T0.AddSeconds(i), $"line {i}", i % 2 == 0)).ToArray();
+        var appended = Enumerable.Range(0, RunFeed.LogLines + 5).Select(i => new CompactLine(T0.AddSeconds(i), $"line {i}", i % 2 == 0)).ToArray();
         var latest = RunFeed.Latest(appended);
         Assert.Equal(RunFeed.LogLines, latest.Count);
         Assert.Equal($"line {RunFeed.LogLines + 4}", latest[0].Text);
         Assert.Equal(T0.AddSeconds(RunFeed.LogLines + 4), latest[0].At);
         Assert.True(latest[0].Problem);
-        Assert.Empty(RunFeed.Latest([]));
+        Assert.Empty(RunFeed.Latest(Array.Empty<CompactLine>()));
     }
 
     [Fact]
@@ -105,6 +105,16 @@ public class RunPageFocusTests
         log.Add("Paused", problem: true);
         Assert.Equal(["Handed in 3 × Bread", "Paused"], log.Lines.Select(l => l.Text).ToArray());
         Assert.True(log.Lines[1].Problem);
+    }
+
+    // Cosmic, Deliveries and Tribes list every line, the same one twice in a row too (a second hand-in of the same items).
+    [Fact]
+    public void A_run_log_that_keeps_repeats_lists_a_line_said_twice_in_a_row_twice()
+    {
+        var log = new RunLog(keepRepeats: true);
+        log.Add("Handed in 3 × Bread");
+        log.Add("Handed in 3 × Bread");
+        Assert.Equal(["Handed in 3 × Bread", "Handed in 3 × Bread"], log.Lines.Select(l => l.Text).ToArray());
     }
 
     [Fact]

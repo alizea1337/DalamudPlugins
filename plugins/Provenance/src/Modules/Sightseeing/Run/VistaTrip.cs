@@ -73,7 +73,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     public string Status { get; private set; } = "";
     public string? StatusLine => Active ? Status : null;
     /// <summary>What the trip did, oldest first (<see cref="RunLog"/>).</summary>
-    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => log.Lines;
+    public IReadOnlyList<CompactLine> Lines => log.Lines;
     public bool SkipCutscenesNow => unlock.SkipCutscenesNow;
 
     /// <summary>The unlock quest under way, or null.</summary>

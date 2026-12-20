@@ -130,7 +130,7 @@ internal sealed unsafe class CosmicRun : IActivity
     private string? finishAfterFortunes;
     /// <summary>Drawing failed once this run: not tried again until the next start.</summary>
     private bool fortunesBroken;
-    private readonly List<(DateTime At, string Text, bool Problem)> log = new();
+    private readonly RunLog log = new(keepRepeats: true);
     private readonly HashSet<string> saidOnce = new();
     /// <summary>The "Selected missions" goal: ticked missions found short of gold this run, and boards in a row per class without a ticked one.</summary>
     private readonly HashSet<uint> shortOfGold = new();
@@ -321,7 +321,7 @@ internal sealed unsafe class CosmicRun : IActivity
     }
     public string Status { get; private set; } = "";
     public string? Problem { get; private set; }
-    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => log;
+    public IReadOnlyList<CompactLine> Lines => log.Lines;
     public CosmicMission? Mission { get; private set; }
     public int Missions { get; private set; }
     public int Golds { get; private set; }
@@ -2289,8 +2289,7 @@ internal sealed unsafe class CosmicRun : IActivity
 
     private void Log(string text, bool problem)
     {
-        log.Add((DateTime.Now, text, problem));
-        if (log.Count > 200) log.RemoveAt(0);
+        log.Add(text, problem);
         Services.Log.Information("[Cosmic] {Text}", text);
         DebugLog.Write("cosmic", (problem ? "[!] " : "") + text);
     }

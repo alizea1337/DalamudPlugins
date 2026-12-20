@@ -92,7 +92,7 @@ internal sealed class CosmicCompact : ICompactView
             return (CompactText.First(ticked, RunFeed.NextSteps), L("Still to do on gold"));
         }
         if (mission is not { Targets.Count: > 0 } || catalog == null) return ([], null);
-        var asked = mission.Targets.Select(t => new CompactStep(t.Count > 0 ? $"{t.Count} × {catalog.ItemName(t.ItemId)}" : catalog.ItemName(t.ItemId),
+        var asked = mission.Targets.Select(t => new CompactStep(t.Count > 0 ? L($"{t.Count} × {catalog.ItemName(t.ItemId)}") : catalog.ItemName(t.ItemId),
             Icon: catalog.ItemIcon(t.ItemId)));
         return (CompactText.First(asked, RunFeed.NextSteps), L("The mission asks for"));
     }

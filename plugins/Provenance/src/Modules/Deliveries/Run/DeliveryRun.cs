@@ -42,7 +42,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     private readonly Shopper shopper;
     /// <summary>Clients stand in houses and under roofs: the buildings rules are on.</summary>
     private readonly Travel travel = new() { RoofAware = true };
-    private readonly List<(DateTime At, string Text, bool Problem)> log = new();
+    private readonly RunLog log = new(keepRepeats: true);
     private readonly Dictionary<uint, int> aim = new();
     private readonly Dictionary<uint, int> want = new();
 
@@ -138,7 +138,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     public bool Pausing { get; private set; }
     public string Status { get; private set; } = "";
     public string? Problem { get; private set; }
-    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => log;
+    public IReadOnlyList<CompactLine> Lines => log.Lines;
     /// <summary>Deliveries handed in since the run started.</summary>
     public int Delivered { get; private set; }
     /// <summary>Deliveries the current round plans.</summary>
@@ -1103,8 +1103,7 @@ internal sealed unsafe class DeliveryRun : IActivity
 
     private void Log(string text, bool problem)
     {
-        log.Add((DateTime.Now, text, problem));
-        if (log.Count > 200) log.RemoveAt(0);
+        log.Add(text, problem);
         Services.Log.Information("[Deliveries] {Text}", text);
         DebugLog.Write("deliveries", (problem ? "[!] " : "") + text);
     }

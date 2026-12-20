@@ -73,7 +73,7 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
             {
                 ImGui.Dummy(new Vector2(0, 2 * Ui.S));
                 Ui.ListRow(RowLead.Item(catalog.ItemIcon(receipt.Request.ItemId), receipt.HighQuality),
-                    $"{receipt.Request.Quantity} × {catalog.ItemName(receipt.Request.ItemId)}", L("Last hand-in"),
+                    L($"{receipt.Request.Quantity} × {catalog.ItemName(receipt.Request.ItemId)}"), L("Last hand-in"),
                     receipt.HighQuality ? new RowChip(L("HQ"), Palette.Gold) : null,
                     receipt.Seals is { } seals ? L($"+{seals:N0} seals") : L("Seals not confirmed yet"),
                     receipt.Seals == null ? Palette.Warn : Palette.Good);
@@ -231,7 +231,7 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
         var exp = estimate.Job.Capped ? L("max level") : L($"{reward.Experience:N0} EXP");
         var value = reward.Seals is { } seals ? L($"{seals:N0} seals · {exp}") : exp;
         Ui.ListRow(RowLead.Item(catalog.ItemIcon(request.ItemId), estimate.HighQuality),
-            $"{request.Quantity} × {catalog.ItemName(request.ItemId)}", detail,
+            L($"{request.Quantity} × {catalog.ItemName(request.ItemId)}"), detail,
             request.Bonus ? new RowChip(L("Starred"), Palette.Gold, FontAwesomeIcon.Star) : new RowChip(ClassJobs.Abbreviation(request.JobId), Palette.ClassJobColor(request.JobId), Job: request.JobId),
             value, estimate.Ready ? Palette.Text : Palette.TextMuted,
             done: false, detailColor: row.RoomAfter < 0 ? Palette.Warn : null);

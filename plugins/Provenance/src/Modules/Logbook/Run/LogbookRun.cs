@@ -79,7 +79,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         core.Config.LastLoop = Key;
         core.Config.Save();
         DebugLog.BeginSession(Key);
-        lines.Clear();
+        log.Clear();
         Note(kind switch { LogKind.Crafting => L("Started the Crafting log."), LogKind.Gathering => L("Started the Gathering log."), LogKind.Hunting => L("Started a Hunting Log trip."), _ => L("Started the Fishing log.") });
         return null;
     }
@@ -196,17 +196,15 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         sales = null;
     }
 
-    private readonly List<(DateTime At, string Text, bool Problem)> lines = new();
+    private readonly RunLog log = new();
 
     /// <summary>What the run did, oldest first (the last 50 lines), for the page and the compact card.</summary>
-    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => lines;
+    public IReadOnlyList<CompactLine> Lines => log.Lines;
 
     public void Note(string text)
     {
         DebugLog.Write(Key, text);
-        if (lines.Count > 0 && lines[^1].Text == text) return;
-        lines.Add((DateTime.UtcNow, text, Problem));
-        if (lines.Count > 50) lines.RemoveAt(0);
+        log.Add(text, Problem);
     }
 
     public void Unload()

@@ -123,7 +123,7 @@ internal sealed class CosmicPage : Page
         {
             using (Ui.F.Small.Push())
             {
-                Ui.Text(at.ToString("HH:mm"), Palette.TextFaint);
+                Ui.Text(at.ToLocalTime().ToString("HH:mm"), Palette.TextFaint);
                 ImGui.SameLine(0, 10 * s);
                 Ui.Wrapped(text, problem ? Palette.Warn : Palette.TextMuted);
             }

@@ -591,7 +591,7 @@ internal sealed class SettingsPage : Page
                 L("Raphael checks each step of every supported craft. If conditions change what the remaining actions can achieve, it can plan them again. It keeps a rotation that already reaches its target. Cosmic missions can also use Material Miracle."))) { cr.ReactToConditions = v; Config.Save(); }
         v = cr.QuickSynthesisFarAbove;
         if (Ui.Checkbox(L("Use Quick Synthesis for normal-quality materials when far above the recipe"), ref v,
-                L("For crafts that need no quality, when your crafter is at least 10 levels above the recipe, has crafted it before and meets its recommended Craftsmanship. Only NQ materials go in and the results come out NQ. At least two crafts at a time."))) { cr.QuickSynthesisFarAbove = v; Config.Save(); }
+                L($"For crafts that need no quality, when your crafter is at least {Logic.Crafting.QuickSynthesis.LevelGap} levels above the recipe, has crafted it before and meets its recommended Craftsmanship. Only NQ materials go in and the results come out NQ. At least {Logic.Crafting.QuickSynthesis.MinBatch} crafts at a time."))) { cr.QuickSynthesisFarAbove = v; Config.Save(); }
         SettingRows.RepairBelow(Context);
         Ui.EndCard();
         DrawCraftingPlaces(w);

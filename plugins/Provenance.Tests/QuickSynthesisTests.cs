@@ -6,12 +6,15 @@ namespace Provenance.Tests;
 public sealed class QuickSynthesisTests
 {
     /// <summary>A level 90 crafter, a level 50 recipe crafted before, stats far above, NQ wanted, ten crafts, materials for all.</summary>
-    private static readonly QuickSynthesisFacts FarAbove = new(
-        Enabled: true, WantsNoQuality: true, Cosmic: false, LiveRecipe: false, Expert: false, Collectable: false,
-        EquipmentIngredient: false, NeededHqLater: false, CanQuickSynth: true, CraftedBefore: true,
-        JobLevel: 90, RecipeLevel: 50, Craftsmanship: 4000, Control: 3800, QuickCraftsmanship: 800, QuickControl: 700,
-        SuggestedCraftsmanship: 900, CraftsLeft: 10, NqBatches: 40, GearCondition: 100, RepairBelow: 20, Refused: false,
-        BuffBatches: int.MaxValue);
+    private static readonly QuickSynthesisFacts FarAbove = new()
+    {
+        Enabled = true, WantsNoQuality = true, Cosmic = false, LiveRecipe = false, Expert = false,
+        EquipmentIngredient = false, NeededHqLater = false,
+        Sheet = new() { CanQuickSynth = true, Craftsmanship = 800, Control = 700, Suggested = 900, Collectable = false, CraftedBefore = true },
+        JobLevel = 90, RecipeLevel = 50, Craftsmanship = 4000, Control = 3800,
+        CraftsLeft = 10, NqBatches = 40, GearCondition = 100, RepairBelow = 20, Refused = false,
+        BuffBatches = int.MaxValue,
+    };
 
     [Fact]
     public void A_crafter_far_above_a_normal_quality_recipe_quick_synthesises_every_craft_left()
@@ -26,11 +29,11 @@ public sealed class QuickSynthesisTests
         { "Cosmic mission", FarAbove with { Cosmic = true } },
         { "game adjusts the recipe", FarAbove with { LiveRecipe = true } },
         { "expert", FarAbove with { Expert = true } },
-        { "collectable", FarAbove with { Collectable = true } },
+        { "collectable", FarAbove with { Sheet = FarAbove.Sheet with { Collectable = true } } },
         { "equipment ingredient", FarAbove with { EquipmentIngredient = true } },
         { "HQ needed later", FarAbove with { NeededHqLater = true } },
-        { "sheet forbids", FarAbove with { CanQuickSynth = false } },
-        { "never crafted", FarAbove with { CraftedBefore = false } },
+        { "sheet forbids", FarAbove with { Sheet = FarAbove.Sheet with { CanQuickSynth = false } } },
+        { "never crafted", FarAbove with { Sheet = FarAbove.Sheet with { CraftedBefore = false } } },
         { "nine levels above", FarAbove with { JobLevel = 59 } },
         { "Craftsmanship below the sheet", FarAbove with { Craftsmanship = 799 } },
         { "Control below the sheet", FarAbove with { Control = 699 } },

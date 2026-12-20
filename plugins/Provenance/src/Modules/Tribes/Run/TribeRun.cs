@@ -69,7 +69,7 @@ internal sealed unsafe partial class TribeRun : IActivity
     private readonly Crafter crafter;
     private readonly Gatherer gatherer;
     private readonly RetainerRun retainers;
-    private readonly List<(DateTime At, string Text, bool Problem)> log = new();
+    private readonly RunLog log = new(keepRepeats: true);
     /// <summary>Quests the run gave up on today (Quest sheet row), with why: the plan leaves them out.</summary>
     private readonly Dictionary<uint, string> excluded = new();
     /// <summary>A failure while finishing yesterday's daily applies only to that instance of the quest.</summary>
@@ -204,7 +204,7 @@ internal sealed unsafe partial class TribeRun : IActivity
     public string? Waiting { get; private set; }
     /// <summary>The wait is only a cutscene the options say to pause for.</summary>
     public bool WaitingForCutscene { get; private set; }
-    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => log;
+    public IReadOnlyList<CompactLine> Lines => log.Lines;
     /// <summary>Dailies finished since the run started.</summary>
     public int Completed { get; private set; }
     /// <summary>Dailies accepted since the run started.</summary>
@@ -2057,8 +2057,7 @@ internal sealed unsafe partial class TribeRun : IActivity
 
     private void Log(string text, bool problem)
     {
-        log.Add((DateTime.Now, text, problem));
-        if (log.Count > 200) log.RemoveAt(0);
+        log.Add(text, problem);
         Services.Log.Information("[Tribes] {Text}", text);
         DebugLog.Write("tribes", (problem ? "[!] " : "") + text);
     }

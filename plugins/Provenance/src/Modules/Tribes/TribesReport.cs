@@ -78,7 +78,7 @@ internal sealed class TribesReport : IReportSection
                                                                 + (q.Crystals.Count > 0 ? $", crystals {string.Join("+", q.Crystals.Select(c => $"{c.Amount}x{c.ItemId}"))}" : ""))));
             foreach (var l in tribePlan.LeftOut) r.Line($"  left out {l.Quest.Number} ({l.Tribe.Name}): {l.Reason}");
             foreach (var n in tribePlan.Notices) r.Line($"  notice {n.Tribe.Name}: {n.Text}");
-            foreach (var e in loop.Lines.Reverse().Take(25)) r.Line($"{e.At:HH:mm:ss} {(e.Problem ? "[!] " : "")}{e.Text}");
+            foreach (var e in loop.Lines.Reverse().Take(25)) r.Line($"{e.At.ToLocalTime():HH:mm:ss} {(e.Problem ? "[!] " : "")}{e.Text}");
         });
 
         r.Part("The society quests' enemies", () =>

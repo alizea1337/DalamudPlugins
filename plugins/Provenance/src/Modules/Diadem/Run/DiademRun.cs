@@ -180,7 +180,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         needsReview = safetyStop = false;
         loadingBy = default;
         started = DateTime.UtcNow;
-        lines.Clear();
+        log.Clear();
         skipped.Clear();
         Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
@@ -519,17 +519,15 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     }
 
     private void Move(Step next, string status) { step = next; Status = status; Note(status); }
-    private readonly List<(DateTime At, string Text, bool Problem)> lines = new();
+    private readonly RunLog log = new();
 
     /// <summary>What the run did, oldest first (the last 50 lines), for the page and the compact card.</summary>
-    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => lines;
+    public IReadOnlyList<CompactLine> Lines => log.Lines;
 
     public void Note(string text)
     {
         DebugLog.Write(Key, text);
-        if (lines.Count > 0 && lines[^1].Text == text) return;
-        lines.Add((DateTime.UtcNow, text, Problem));
-        if (lines.Count > 50) lines.RemoveAt(0);
+        log.Add(text, Problem);
     }
 
     public void Stop(string? reason = null, bool problem = false, bool now = false)

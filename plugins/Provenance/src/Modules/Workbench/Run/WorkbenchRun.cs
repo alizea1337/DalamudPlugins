@@ -30,7 +30,7 @@ internal sealed class WorkbenchRun : IActivity
 
     private readonly CoreContext core;
     private readonly Crafter crafter;
-    private readonly List<(DateTime At, string Text, bool Problem)> lines = new();
+    private readonly RunLog log = new();
     private bool active;
     private ulong character;
     private DateTime started, loadingSince;
@@ -83,7 +83,7 @@ internal sealed class WorkbenchRun : IActivity
     public TimeSpan? Elapsed => Active ? DateTime.UtcNow - started : null;
 
     /// <summary>What the run did, oldest first (the last 50 lines).</summary>
-    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => lines;
+    public IReadOnlyList<CompactLine> Lines => log.Lines;
 
     /// <summary>
     /// Starts crafting <paramref name="recipe"/> <paramref name="crafts"/> times (null: as many as the bags allow), from the
@@ -170,7 +170,7 @@ internal sealed class WorkbenchRun : IActivity
         stopReason = null;
         started = DateTime.UtcNow;
         loadingSince = default;
-        lines.Clear();
+        log.Clear();
         core.Config.LastLoop = Key;
         core.Config.Save();
         DebugLog.BeginSession(Key);
@@ -318,9 +318,7 @@ internal sealed class WorkbenchRun : IActivity
     private void Note(string text, bool problem)
     {
         DebugLog.Write(Key, text);
-        if (lines.Count > 0 && lines[^1].Text == text) return;
-        lines.Add((DateTime.UtcNow, text, problem));
-        if (lines.Count > 50) lines.RemoveAt(0);
+        log.Add(text, problem);
     }
 
     public void Unload() => Stop(L("Provenance was unloaded."), true, true);

@@ -63,7 +63,7 @@ internal sealed class CompanyRun : IActivity
     /// <summary>The request being handed in at the officer now, or null.</summary>
     public CompanyRequest? HandingIn => phase == Phase.Deliver ? handingIn : null;
     /// <summary>What the run did, oldest first (<see cref="RunLog"/>).</summary>
-    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => log.Lines;
+    public IReadOnlyList<CompactLine> Lines => log.Lines;
 
     public string? Start()
     {

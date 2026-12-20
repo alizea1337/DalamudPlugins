@@ -47,7 +47,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     public string? StatusLine => Active ? Status : null;
     public string? Status { get; private set; }
     /// <summary>What the run did, oldest first (<see cref="RunLog"/>).</summary>
-    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => log.Lines;
+    public IReadOnlyList<CompactLine> Lines => log.Lines;
     public IReadOnlyDictionary<RelicQuality, int>? Quality { get; private set; }
     public RelicStatus? PurchaseReview => phase == Phase.ConfirmPurchases ? purchaseReview : null;
     public ulong Character { get; private set; }

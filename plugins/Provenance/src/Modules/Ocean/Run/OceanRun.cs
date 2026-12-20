@@ -151,7 +151,7 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         missions = guideIds == null && core.Config.Ocean.FocusVoyageMissions;
         character = Services.PlayerState.ContentId;
         registration = opens;
-        lines.Clear();
+        log.Clear();
         var voyage = progress = new VoyageProgress(now, opens, limit, routeId);
         landing = guide == null ? null : new(guide.TrackCatches(() => angler.OwnsCatch(voyage.RouteId)), voyage.Deadline);
         shipTerritory = 0;
@@ -479,17 +479,15 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         Stage(reason);
     }
 
-    private readonly List<(DateTime At, string Text, bool Problem)> lines = new();
+    private readonly RunLog log = new();
 
     /// <summary>What the run did, oldest first (the last 50 lines), for the page and the compact card.</summary>
-    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => lines;
+    public IReadOnlyList<CompactLine> Lines => log.Lines;
 
     public void Note(string text)
     {
         DebugLog.Write(Key, text);
-        if (lines.Count > 0 && lines[^1].Text == text) return;
-        lines.Add((DateTime.UtcNow, text, Problem));
-        if (lines.Count > 50) lines.RemoveAt(0);
+        log.Add(text, Problem);
     }
     public void Unload()
     {

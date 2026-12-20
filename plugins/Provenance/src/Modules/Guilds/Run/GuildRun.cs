@@ -91,7 +91,7 @@ internal sealed unsafe class GuildRun : IActivity
     /// <summary>Classes this trip has finished with so far, unlocked or skipped.</summary>
     public int Finished => unlocked.Count + skipped.Count;
     /// <summary>What the trip did, oldest first (<see cref="RunLog"/>).</summary>
-    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => log.Lines;
+    public IReadOnlyList<CompactLine> Lines => log.Lines;
 
     /// <summary>Starts a trip for the ticked classes; the reason it can't start, or null.</summary>
     public string? Start(IReadOnlyList<uint> jobs)

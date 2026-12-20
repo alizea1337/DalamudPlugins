@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using ECommons;
 using ECommons.Automation;
@@ -12,6 +13,7 @@ using Lumina.Excel.Sheets;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Crafting;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
@@ -173,20 +175,97 @@ internal sealed unsafe class QuickSynthesizer
         return entry == null ? 0u : entry->RecipeId;
     }
 
+    /// <summary>What the run says when it lets go of a batch whose window is still up (the player has to close it).</summary>
+    public static string LeftRunning => L("Quick Synthesis was left running. Let it end or quit it, then close its window before crafting again.");
+
+    /// <summary>The Quick Synthesis window is up.</summary>
+    public static bool WindowOpen => Addon(Window) is var w && w != null && w->IsVisible;
+
     // ------------------------------------------------------------------ what the decision needs from the game
+
+    /// <summary>
+    /// The crafts of a queued recipe to quick synthesise now (<see cref="QuickSynthesis.Batch"/>); 0 for a normal craft.
+    /// Read with the recipe's job equipped and its stats settled.
+    /// </summary>
+    /// <param name="pending">The recipes still queued after this one.</param>
+    /// <param name="nqCount">The NQ copies of an item in the bags.</param>
+    /// <param name="refused">Recipes whose Quick Synthesis didn't start this run.</param>
+    public static int Plan(CraftJob job, int doneThisJob, int[] stats, CraftingSettings settings, IEnumerable<CraftJob> pending,
+        Func<uint, int> nqCount, IReadOnlySet<uint> refused)
+    {
+        if (!settings.QuickSynthesisFarAbove || job.Cosmic) return 0;
+        var r = job.Recipe;
+        var sheet = Sheet(r.RecipeId);
+        // Defensive: the plan marks the parts of an HQ item HQ too, but a queued HQ craft that takes this item rules it out.
+        var hqLater = pending.Any(p => (p.Hq || p.RequireHq || p.Quality > 0) && p.Recipe.Ingredients.Any(i => i.ItemId == r.ItemId));
+        var facts = new QuickSynthesisFacts
+        {
+            Enabled = true,
+            WantsNoQuality = !job.RequireHq && (job.Quality ?? (job.Hq ? -1 : 0)) == 0,
+            Cosmic = job.Cosmic,
+            LiveRecipe = job.LiveRecipe,
+            Expert = r.Expert,
+            EquipmentIngredient = RecipeGear.ItemOf(r) != 0,
+            NeededHqLater = hqLater,
+            Sheet = sheet,
+            JobLevel = GameState.JobLevel(r.Job.ClassJobId()),
+            RecipeLevel = r.Level,
+            Craftsmanship = stats[0],
+            Control = stats[1],
+            CraftsLeft = job.Crafts - doneThisJob,
+            NqBatches = r.Ingredients.Min(i => nqCount(i.ItemId) / Math.Max(1, i.Amount)),
+            GearCondition = (int)GameState.LowestGearCondition(),
+            RepairBelow = settings.RepairBelow,
+            Refused = refused.Contains(r.RecipeId),
+            BuffBatches = BuffBatches(),
+        };
+        var batch = QuickSynthesis.Batch(facts, out var why);
+        DebugLog.Write("crafter", batch > 0 ? $"quick synthesis for recipe {r.RecipeId}: {batch} of {facts.CraftsLeft} left"
+            : $"no quick synthesis for recipe {r.RecipeId}: {why}");
+        return batch;
+    }
+
+    /// <summary>A quick synthesis takes about three seconds; four keeps a batch inside the food or medicine its stats were read with.</summary>
+    private const double SecondsPerCraft = 4;
+
+    /// <summary>The Status sheet's Well Fed (food): the stats the batch was decided on may include it.</summary>
+    private const uint WellFed = 48;
+    /// <summary>The Status sheet's Medicated (crafting medicine): the stats the batch was decided on may include it.</summary>
+    private const uint Medicated = 49;
+
+    /// <summary>
+    /// Crafts the food or medicine in effect lasts for, whatever the settings say (the player may have eaten something
+    /// else); <see cref="int.MaxValue"/> with none.
+    /// </summary>
+    private static int BuffBatches()
+    {
+        var batches = int.MaxValue;
+        if (Services.Objects.LocalPlayer is not { } me) return batches;
+        foreach (var status in me.StatusList)
+            if (status.StatusId is WellFed or Medicated && status.RemainingTime > 0)
+                batches = Math.Min(batches, (int)(status.RemainingTime / SecondsPerCraft));
+        return batches;
+    }
 
     /// <summary>
     /// The game's side of <see cref="QuickSynthesisFacts"/> for a recipe: the Recipe sheet's Quick Synthesis columns, the
     /// recommended Craftsmanship, collectable or not, and whether it was crafted before.
     /// </summary>
-    public static (bool CanQuickSynth, int Craftsmanship, int Control, int Suggested, bool Collectable, bool CraftedBefore) Sheet(uint recipeId)
+    public static QuickSynthesisSheet Sheet(uint recipeId)
     {
         if (Services.Data.GetExcelSheet<Recipe>().GetRowOrDefault(recipeId) is not { } r) return default;
         var item = r.ItemResult.ValueNullable;
         var collectable = item is { } i && (i.IsCollectable || i.AlwaysCollectable);
         var crafted = QuestManager.Instance() != null && QuestManager.MemberFunctionPointers.IsRecipeComplete != null
             && QuestManager.IsRecipeComplete(recipeId);
-        return (r.CanQuickSynth, r.QuickSynthCraftsmanship, r.QuickSynthControl,
-            r.RecipeLevelTable.ValueNullable?.SuggestedCraftsmanship ?? int.MaxValue, collectable, crafted);
+        return new QuickSynthesisSheet
+        {
+            CanQuickSynth = r.CanQuickSynth,
+            Craftsmanship = r.QuickSynthCraftsmanship,
+            Control = r.QuickSynthControl,
+            Suggested = r.RecipeLevelTable.ValueNullable?.SuggestedCraftsmanship ?? int.MaxValue,
+            Collectable = collectable,
+            CraftedBefore = crafted,
+        };
     }
 }
