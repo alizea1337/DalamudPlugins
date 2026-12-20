@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.52.2
+
+**Fish timer (new)**
+
+- A fish timer window opens while you fish, by hand or in a run: the spot, the fish there, each fish's bite window on a seconds bar with a marker since your cast, its hookset and when it's next up. It covers line fishing, spearfishing and Ocean Fishing. Switch it off in Settings.
+
+**Diadem**
+
+- Grinding score or scrips now gathers for several crafts in one Diadem visit (and can mix recipes), then crafts and hands them in one by one, instead of one trip per item.
+- The score card shows an estimate of what and how many each class still needs, and during a run what this visit gathers for.
+- Leaving the Diadem and handing in items are steadier, with clearer reasons when something doesn't work.
+- "Score to stop at" is wide enough for large numbers.
+
+**Ocean Fishing**
+
+- After registering, the run now waits for the voyage, however long that takes, instead of handing it to you after 15 seconds.
+- The end-of-voyage score is only shown when it can be trusted (it could show an impossible number).
+- Finding a spot on the deck and carrying on after the boat moves to the next fishing ground are more reliable.
+
+**Crafting and Orders**
+
+- In Orders, the parts of a high-quality item are made normal quality when your crafter is level 80 or higher and at least 10 levels above the recipe; the final craft still reaches high quality. Expert recipes and recipes with a quality requirement are unchanged.
+- Parts that go into a later recipe's equipment slot are crafted without adding quality, and a high-quality piece the run itself crafted can be picked for the next recipe without asking you. Your own high-quality pieces stay protected.
+
+**Logbook**
+
+- The compact view counts the class being worked on, not the whole log.
+- The fishing log can leave out Ocean Fishing catches.
+
+**Levequests**
+
+- The compact view shows the current leve, its step, progress, allowances, what's next and the run log.
+- A band run can accept several leves at one counter, then craft and hand in each one.
+- A leve item the run crafted is recognised at hand-in in more cases.
+- Leves at a counter that no aetheryte you've unlocked leads to are no longer offered as ready, with a note saying why.
+
+**Tribes and quests**
+
+- A daily already under way is finished before another society's untouched ones.
+- Ranged jobs no longer walk into melee when the game refuses an action from where they stand; they face the target or close in only as far as needed.
+- The two 13th Order workshop dailies Provenance can't follow yet are left to you instead of getting stuck at the alchemist.
+- A quest spot on ground the map places slightly below the terrain no longer fails as "0 yalms short".
+
+**Relics**
+
+- Trips to a place with no aetheryte of its own (Old Gridania) now use the aethernet instead of stopping the run.
+- The stop message no longer repeats its reason.
+
+**Characters**
+
+- Switching character clears the Character page's old error message and the materia helper's picked job.
+
 ## 0.52.1
 
 - Unticked boxes now have a visible outline, so they're easier to find on the cards.
