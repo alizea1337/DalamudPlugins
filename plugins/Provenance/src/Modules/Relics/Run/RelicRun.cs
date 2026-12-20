@@ -215,7 +215,11 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         travel.Cancel();
         if (approaching != 0) Interact.StopApproach(approaching);
         if (phase == Phase.Produce && Status == reason) Status = L("Making the missing items for this stage");
-        Status = run.Stopped = L($"Stopped while working on stage {stage.Number}. {Status} {reason ?? L("Check your tools and journal before continuing.")}");
+        var why = reason ?? L("Check your tools and journal before continuing.");
+        // A failed trip's status already is its reason: say it once.
+        Status = run.Stopped = Status == why || string.IsNullOrEmpty(Status)
+            ? L($"Stopped while working on stage {stage.Number}. {why}")
+            : L($"Stopped while working on stage {stage.Number}. {Status} {why}");
         DebugLog.Write(Name, $"{(problem ? "[!] " : "")}stopped in {phase}: {Status}");
         core.Config.Save();
     }

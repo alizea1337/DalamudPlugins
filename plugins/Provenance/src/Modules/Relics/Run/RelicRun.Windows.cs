@@ -35,7 +35,7 @@ internal sealed partial class RelicRun
 
     private string? Unexpected() => phase switch
     {
-        Phase.Travel when territory == Travel.Firmament && travel.Current is Travel.State.FirmamentMenu or Travel.State.Aethernet
+        Phase.Travel when travel.Current is Travel.State.FirmamentMenu or Travel.State.Aethernet
             => RelicWindows.Unexpected("SelectString", "SelectIconString", "TelepotTown"),
         Phase.Travel when travel.Current is Travel.State.Arriving or Travel.State.ToFirmament
             && QuestionShape.AnyFits(Questions.Prompt(), TicketQuestions.Value)
@@ -111,11 +111,11 @@ internal sealed partial class RelicRun
             if (target == Phase.Accept) classChoice = ClassChoice(stage.Quest);
         }
         Enter(Phase.Travel, L($"Travelling to {name}"), 360000);
-        // Only the Firmament needs a menu at Foundation's aetheryte.
+        // Menus at an aetheryte only on the way to the Firmament or to a zone without its own aetheryte.
         travel.GoTo(name, territory, new Vector2(position.X, position.Z), StepRules.TalkWithin,
             () => QuestTravel.GiverNpc(territory, npc)?.Position,
             height: target is Phase.Accept or Phase.Deliver ? position.Y : elevation,
-            useAethernet: territory == Travel.Firmament);
+            useAethernet: RelicGuard.UseAethernet(territory == Travel.Firmament, Teleporter.NearestTo(territory, null) != null));
     }
 
     private void TickTravel()

@@ -88,6 +88,12 @@ internal sealed class RelicGuard
     public static RelicPhase AfterChoice(bool shopOpen) => shopOpen ? RelicPhase.Shop : RelicPhase.Check;
     public static int SectionAttempts(RelicSeries series) => series == RelicSeries.Splendorous ? 2 : 1;
 
+    /// <summary>
+    /// Shard menus are allowed on the way to the Firmament and to a zone with no aetheryte of its own (Old Gridania's
+    /// Calamity Salvager): a teleport to the nearby city, then its aethernet. Elsewhere the trip is a plain teleport.
+    /// </summary>
+    public static bool UseAethernet(bool firmament, bool directAetheryte) => firmament || !directAetheryte;
+
     // Let the exit handler decide whether to close a vendor menu or leave it to the player.
     public static IReadOnlyList<string> ExitMenus { get; } = ["SelectString", "SelectIconString"];
     public static string[] ExitWindows(string shop) => [shop, "Talk", .. ExitMenus];

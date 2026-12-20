@@ -26,6 +26,13 @@ public class RelicRunSafetyTests
         RelicProgress.Reconcile(Carpenter, Coffer, reading).WithPlan(8, Stock, Coffer, scripLimit: 750);
 
     [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    public void ATripToAZoneWithoutItsOwnAetheryteMayUseTheAethernet(bool firmament, bool directAetheryte, bool aethernet) =>
+        Assert.Equal(aethernet, RelicGuard.UseAethernet(firmament, directAetheryte));
+
+    [Theory]
     [InlineData(1, 0)]
     [InlineData(2, 8)]
     public void OnlyALongerRunMovesPastAStoppedClass(int cap, uint next)
