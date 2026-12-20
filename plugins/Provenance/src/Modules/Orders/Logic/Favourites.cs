@@ -82,11 +82,14 @@ public static class Favourites
     public static string ToTeamcraftText(IEnumerable<OrderLine> lines, Func<uint, string> name)
         => string.Join("\n", lines.Where(l => l.Quantity > 0).GroupBy(l => l.ItemId).Select(g => $"{g.Sum(l => l.Quantity)}x {name(g.Key)}"));
 
-    /// <summary>A favourite that is just this one item (in any amount, quality or recipe): what a star in Browse saves.</summary>
-    public static bool IsJust(FavouriteOrder favourite, uint itemId)
+    /// <summary>
+    /// A favourite that is just this one item (in any amount, quality or recipe): what a star in Browse saves. A monster
+    /// drop row's star (<paramref name="source"/> Hunt) and the item's other rows' stars are separate favourites.
+    /// </summary>
+    public static bool IsJust(FavouriteOrder favourite, uint itemId, SourcePreference source = SourcePreference.Auto)
     {
         var lines = favourite.Lines.Where(l => l.Quantity > 0).ToList();
-        return lines.Count > 0 && lines.All(l => l.ItemId == itemId);
+        return lines.Count > 0 && lines.All(l => l.ItemId == itemId && (l.Source == SourcePreference.Hunt) == (source == SourcePreference.Hunt));
     }
 
     /// <summary>One item as a favourite order of its own (a star in Browse).</summary>

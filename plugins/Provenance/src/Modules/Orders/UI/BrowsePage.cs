@@ -455,7 +455,7 @@ internal sealed partial class BrowsePage : Page
         }
 
         // The star: this item as a favourite order of its own, with the amount and quality set here.
-        var starred = Config.Favourites.FirstOrDefault(f => Logic.Favourites.IsJust(f, e.ItemId));
+        var starred = Config.Favourites.FirstOrDefault(f => Logic.Favourites.IsJust(f, e.ItemId, Source(e)));
         ImGui.SetCursorScreenPos(new Vector2(right - addW - qtyW - 8 * s - hqW - starW / 2, y + (34 * s - starD) / 2));
         if (StarButton("##star" + e.Key, starred != null, starred != null
                 ? L($"In your favourites as \"{starred.Name}\". Click to remove it.")

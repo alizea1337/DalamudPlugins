@@ -179,6 +179,17 @@ public class FavouritesTests
     }
 
     [Fact]
+    public void The_drop_row_star_and_the_normal_row_star_are_separate_favourites()
+    {
+        var hunted = Favourites.OfItem(403, 5, 0, false, "Wolf Fang", DateTime.UnixEpoch, SourcePreference.Hunt);
+        var crafted = Favourites.OfItem(403, 5, 42, true, "Wolf Fang", DateTime.UnixEpoch);
+        Assert.True(Favourites.IsJust(hunted, 403, SourcePreference.Hunt));
+        Assert.False(Favourites.IsJust(hunted, 403));
+        Assert.True(Favourites.IsJust(crafted, 403));
+        Assert.False(Favourites.IsJust(crafted, 403, SourcePreference.Hunt));
+    }
+
+    [Fact]
     public void A_starred_or_queued_monster_drop_keeps_its_hunt_preference()
     {
         var favourite = Favourites.OfItem(403, 5, 0, false, "Wolf Fang", DateTime.UnixEpoch, SourcePreference.Hunt);
