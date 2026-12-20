@@ -7,9 +7,10 @@ namespace Provenance.Modules.Logbook.Logic;
 /// <summary>Waits for a readable stock check before handing the first eligible stack to the merchant visit.</summary>
 internal sealed class LogSaleStart
 {
-    // Navigation owns the lift's menu until it finishes or hands an unknown question to the player.
+    // Navigation owns the lift's menu and its Warp question until it finishes or hands an unknown window to the player.
+    // Logbook itself never answers either; only the pending teleport's own ticket window is left to the ticket code.
     public static bool UnexpectedWindow(LinkEventState transport, bool menu, bool other, bool question = false, bool ticket = false)
-        => other || question && !ticket || menu && transport != LinkEventState.Taking;
+        => other || (menu || question && !ticket) && transport != LinkEventState.Taking;
 
     private DateTimeOffset deadline;
     public bool Finished { get; private set; } = true;

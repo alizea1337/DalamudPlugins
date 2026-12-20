@@ -22,11 +22,22 @@ public class LogbookSaleIntegrationTests
         => Assert.Equal(stop, LogSaleStart.UnexpectedWindow(transport, menu, other));
 
     [Fact]
-    public void ALiftMenuDoesNotGrantPermissionToAnswerYesAndATicketOnlyGoesToItsOwnTeleport()
+    public void ATicketOnlyGoesToItsOwnTeleport()
     {
-        Assert.True(LogSaleStart.UnexpectedWindow(LinkEventState.Taking, menu: false, other: false, question: true));
         Assert.False(LogSaleStart.UnexpectedWindow(LinkEventState.None, menu: false, other: false, question: true, ticket: true));
         Assert.True(LogSaleStart.UnexpectedWindow(LinkEventState.None, menu: false, other: true, question: true, ticket: true));
+    }
+
+    // Every lift in the shipped link table (Kugane's airship-landing lifts included) asks its Warp question. Navigation answers
+    // only that question and hands any other window to the player, so the walk stops once the event is no longer Taking.
+    [Theory]
+    [InlineData(LinkEventState.Taking, false)]
+    [InlineData(LinkEventState.None, true)]
+    [InlineData(LinkEventState.LeftForPlayer, true)]
+    public void OnlyTheActiveTransportMayHandleItsOwnQuestionOnTheWalkToAShop(LinkEventState transport, bool stop)
+    {
+        Assert.Equal(stop, LogSaleStart.UnexpectedWindow(transport, menu: false, other: false, question: true));
+        Assert.True(LogSaleStart.UnexpectedWindow(transport, menu: false, other: true, question: true));
     }
 
     [Fact]
