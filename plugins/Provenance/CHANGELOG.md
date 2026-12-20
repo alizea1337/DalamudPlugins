@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.52.4
+
+**Several characters**
+
+- Settings that differ between characters now switch when you log in: the Levequests class, the combat class, the summoning bell's aetheryte, and the Tribes and Deliveries goals and left-out lists. Each character keeps its own.
+
+**Levequests**
+
+- A new setting lets a single-leve run take more leves of the same counter along in one visit (off by default).
+
+**Crafting**
+
+- New setting, off by default: Quick Synthesis for crafts that need no quality, when your crafter is at least 10 levels above a recipe it has made before and meets its recommended Craftsmanship. Only NQ materials go in.
+
+**Tribes and fights**
+
+- When a daily is left to you, the tour stays at that society and does its other dailies first. Before it moves on, it pauses and tells you.
+- Ranged jobs ride to nearby enemies on the ground and start the fight from range, instead of landing next to them.
+- Fights cope better when actions are refused: the run waits, turns to face the enemy, then walks closer, and gives up instead of standing still. Hunting Log fights do the same.
+
+**Diadem**
+
+- Entering through Aurvael is sturdier: only the Diadem's own queue is taken, and a pop from another duty stops the entry.
+- Fewer detours: the run flies between islands even when it can't mount at once, switches node as soon as the right one is in view, and waits for a fight to end before setting off.
+- Each crafter on the score card has a list of deliveries to tick; the run only crafts the ones you leave ticked.
+
+**Run page**
+
+- Cosmic Exploration shows its next steps; Relics, Grand Company, Sightseeing and Guilds runs show what they are doing and what happened.
+
+**Travel**
+
+- A map marker over a hidden floor under the ground (such as Rubbish for Refuse) is now reached on the ground, whether you start flying or on foot.
+
 ## 0.52.3
 
 **Ocean Fishing high score**
