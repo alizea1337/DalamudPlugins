@@ -484,6 +484,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         var reserve = Settings.Reserve;
         if (Allowance(keep, L("A run never spends these."), "##levereserve", ref reserve, 0, layout))
         { Settings.Reserve = reserve; Config.Save(); }
+        ImGui.Dummy(new Vector2(0, 2 * s));
         var limit = Settings.RunLimit;
         if (Allowance(perRun, L("The most one run spends."), "##leverunlimit", ref limit, 1, layout))
         { Settings.RunLimit = limit; Config.Save(); }

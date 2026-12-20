@@ -13,6 +13,10 @@
 - Monster drops a run can farm now have rows of their own, with a "Monster drops" filter and `is:drop` in the search. Added from there, the item is farmed even when it could also be bought, gathered or crafted.
 - On the Plan page an item's way to get it can now also be set to **Hunt**.
 
+**Levequests**
+
+- The two allowance settings have a little space between them again, and the number no longer jumps when you click into it to type.
+
 ## 0.52.5
 
 **Fights**

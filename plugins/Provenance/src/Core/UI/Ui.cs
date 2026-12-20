@@ -362,7 +362,11 @@ internal static partial class Ui
             lineH = ImGui.GetTextLineHeight();
             if (layout.HasValue)
             {
-                var editing = ImGui.GetStateStorage().GetInt(editId) != 0;
+                // A click on the field this frame starts typing: the full width from that frame on, so the number
+                // doesn't jump left under the caret one frame after the click.
+                var fieldMin = pos + new Vector2(side, 0);
+                var clicked = ImGui.IsMouseClicked(ImGuiMouseButton.Left) && ImGui.IsMouseHoveringRect(fieldMin, fieldMin + new Vector2(fieldW, h));
+                var editing = clicked || ImGui.GetStateStorage().GetInt(editId) != 0;
                 inset = StepperLayout.ValueInset(fieldW, ImGui.CalcTextSize(value.ToString()).X, s, editing);
             }
         }
