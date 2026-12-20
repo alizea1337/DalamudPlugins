@@ -223,6 +223,22 @@ For the Hunting Log, `tools/MobTable` converts non-FATE sightings from Teamcraft
 [`monsters.json`](https://github.com/ffxiv-teamcraft/ffxiv-teamcraft/blob/10df8f61cf94791a32526d6032e405284d68e8ae/libs/data/src/lib/json/monsters.json)
 to world coordinates in `Resources/hunting.json`.
 
+## Ocean Fishing Data (Tyo'to Tayuun)
+
+`Resources/oceanfish.json` is data, not code: per Ocean Fishing fish, its bite window after the cast on each bait
+(timed with the Cast macro over hundreds of bites), its Double and Triple Hook yields, tug, hookset, points and
+spectral-current times, from Tyo'to Tayuun's "Ocean Fishing Data" sheet
+(<https://docs.google.com/spreadsheets/d/1R0Nt8Ye7EAQtU8CXF1XRRj67iaFpUk1BXeDgt6abxsQ/>) as published by the Ocean
+Fishing Tracker (<https://ffxiv.oceanfishing.boats>, `fishdata/indigo-EN.csv` and `fishdata/ruby-EN.csv`). `tools/OceanFishData`
+joins the fish and bait names to the game's item ids and writes the table; it can be rebuilt from those two files.
+The sheet publishes no licence. It is community-collected data (facts about the game), not code, and the Provenance
+owner decided on 2026-12-20 to ship it with this credit.
+
+The choice of spectral-current targets and the two scoring methods (Double Hook, Identical Cast, Prize Catch and
+Triple Hook on the Indigo Route; Prize Catch, letting other bites go and Triple Hook on the Ruby Route) follow the
+FFXIV Teamcraft guide "Ocean Fishing Scoring" (<https://guides.ffxivteamcraft.com/guide/ocean-fishing-points>). The
+code is our own.
+
 ## Hunty (Hunting Log)
 
 <https://github.com/Infiziert90/Hunty>, MIT License, Copyright (c) 2024 Infi.

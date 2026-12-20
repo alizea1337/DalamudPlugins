@@ -640,6 +640,7 @@ internal sealed class CosmicPlanner
             TimeLimitSeconds = m.TimeLimitSeconds > 0 ? m.TimeLimitSeconds : 600,
             StartGp = maxGp,
             MaxGp = maxGp,
+            GpPerSecond = Core.Logic.Gathering.GpBudget.RegenPerSecondAt(job.Level),
             Attempts = s.GatherAttempts.TryGetValue(m.ClassJob, out var attempts) && attempts > 0 ? attempts : 4,
             BoonChance = boon,
             Learned = LearnedForScore(job.Level, m.ClassJob),

@@ -37,6 +37,12 @@ internal sealed class OceanAngler(CoreContext core)
     private readonly Dictionary<string, string> traced = new();
     private int lastIdle = -1;
     private OceanRodStep? lastStep;
+    // The spectral current's clock (the game shows no timer for it): when it was seen starting (or joined), and ending.
+    private (uint Route, int Stop)? currentStop;
+    private bool lastSpectral, currentStartSeen;
+    private DateTime currentFrom;
+    private DateTime? currentEndedAt;
+    private int stopSecondsLeft;
 
     public bool ReelingIn { get; private set; }
     public string Status { get; private set; } = "";
@@ -49,6 +55,7 @@ internal sealed class OceanAngler(CoreContext core)
     {
         var now = DateTime.UtcNow;
         if (Failure != null) return;
+        WatchCurrent(duty, now);
         var idle = IdleCode(duty, preset);
         if (idle != lastIdle)
         {
@@ -70,7 +77,10 @@ internal sealed class OceanAngler(CoreContext core)
         var key = (duty.RouteId, duty.StopIndex, duty.Spectral, preset.Target?.ItemId ?? 0, preset.Bait,
             preset.Collection, preset.Mission?.Id ?? 0);
         var phase = RodGame.Phase(RodGame.Read().State);
-        var step = OceanAngling.AtStop(duty.SecondsLeft, OurRod, session != key, phase);
+        // The cast out as the current ended lands a current fish: let it resolve (bounded by OceanAngling.CastResolveLimit).
+        double? endedAgo = session is { Spectral: true } old && old.Route == duty.RouteId && old.Stop == duty.StopIndex && !duty.Spectral
+            && currentEndedAt is { } ended ? (now - ended).TotalSeconds : null;
+        var step = OceanAngling.AtStop(duty.SecondsLeft, OurRod, session != key, phase, endedAgo);
         if (step != lastStep)
         {
             lastStep = step;
@@ -131,8 +141,13 @@ internal sealed class OceanAngler(CoreContext core)
             SpotFish = gather.FishAt(hole.Id),
             FallbackBait = 0,
             Ownership = gear,
-            Strategy = new OceanAngling(preset.Collection, duty.Spectral, preset.ScoreTug, preset.Mission != null),
+            Strategy = new OceanAngling(preset.Collection, duty.Spectral, preset.ScoreTug, preset.Mission != null, preset.Score,
+                CurrentLeft, line => Trace("score", line)),
         };
+        if (preset.Score is { } score && !preset.Collection)
+            Trace("plan", $"score plan: mode {score.Mode}, bait {score.Bait}, targets [{string.Join(", ", score.Targets.Select(t =>
+                $"{t.ItemId} tug {t.Tug} share {t.Share:0.00} value {t.Value:0}{(t.Prize ? " prize" : "")}"))}], {score.Pool.Count} fish on the bait"
+                + (duty.Spectral ? $", current left {CurrentLeft():0} s (start seen {currentStartSeen})" : ""), force: true);
         Rod.Begin(job);
         Status = Rod.Status;
         Trace("start", $"fishing started: stop {duty.StopIndex} hole {hole.Id} target {target.ItemId} bait {preset.Bait} spectral {duty.Spectral} "
@@ -297,6 +312,30 @@ internal sealed class OceanAngler(CoreContext core)
 
     private static string Where(Vector3 p) => $"{p.X:0.0},{p.Y:0.0},{p.Z:0.0}";
 
+    /// <summary>Follows the spectral current flag: its start (or the moment the run joined it) and its end.</summary>
+    private void WatchCurrent(OceanDutySnapshot duty, DateTime now)
+    {
+        stopSecondsLeft = duty.SecondsLeft;
+        var stop = (duty.RouteId, duty.StopIndex);
+        if (currentStop != stop)
+        {
+            currentStop = stop;
+            lastSpectral = duty.Spectral;
+            currentFrom = now;
+            currentStartSeen = false;
+            currentEndedAt = null;
+            return;
+        }
+        if (duty.Spectral == lastSpectral) return;
+        lastSpectral = duty.Spectral;
+        if (duty.Spectral) { currentFrom = now; currentStartSeen = true; currentEndedAt = null; }
+        else currentEndedAt = now;
+        DebugLog.Write(OceanRun.Key, $"spectral current {(duty.Spectral ? "started" : "ended")} at stop {duty.StopIndex}, {duty.SecondsLeft} s left at the stop");
+    }
+
+    /// <summary>Seconds left in the current: from its start, or from when the run joined it (then assumed just begun).</summary>
+    private double CurrentLeft() => OceanAngling.CurrentSecondsLeft((DateTime.UtcNow - currentFrom).TotalSeconds, stopSecondsLeft, lastSpectral);
+
     /// <summary>
     /// Debug log only (ids and numbers): writes a decision when it differs from the last one under <paramref name="key"/>,
     /// or always with <paramref name="force"/>.
@@ -321,6 +360,8 @@ internal sealed class OceanAngler(CoreContext core)
     public void Stop(bool now = false)
     {
         lastIdle = -1;
+        // A restart can't know when a current already running began: it is joined, not seen starting.
+        currentStop = null;
         lastStep = null;
         StopWalking();
         Failure = null;

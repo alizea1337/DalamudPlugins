@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Data;
 using Provenance.Core.Logic.Fishing;
@@ -40,16 +41,38 @@ internal static class OceanData
         var bonuses = Services.Data.GetExcelSheet<IKDFishParam>().Where(p => p.Fish.RowId > 0)
             .ToDictionary(p => p.Fish.RowId, p => p.IKDContentBonus.Select(b => b.RowId).Where(id => id > 0).ToArray());
         var items = Services.Data.GetExcelSheet<Item>();
+        var facts = LoadFacts();
         var fish = Services.Data.GetExcelSheet<FishParameter>()
             .Where(f => f.RowId is > 0 and < 20_000 && f.IsInLog && f.OceanStars > 0 && f.Item.RowId is > 0 and < 1_000_000)
             .Select(f => new OceanFish(f.RowId, f.Item.RowId, items.GetRowOrDefault(f.Item.RowId)?.Name.ExtractText() ?? "",
                 f.OceanStars, places[f.Item.RowId].Distinct().ToArray(), gather.Fish(f.Item.RowId),
-                bonuses.GetValueOrDefault(f.RowId) ?? [])).ToArray();
+                bonuses.GetValueOrDefault(f.RowId) ?? []) { Facts = facts.GetValueOrDefault(f.Item.RowId) }).ToArray();
         var missions = Services.Data.GetExcelSheet<IKDPlayerMissionCondition>().Where(m => m.RowId > 0)
             .Select(m => new OceanMission(m.RowId, m.Unknown0.ExtractText(), m.Unknown1)).ToArray();
         // Row 0 is a real sailing. An empty row in either column keeps its position in the cycle.
         var timetable = Services.Data.GetExcelSheet<IKDRouteTable>().OrderBy(t => t.RowId)
             .Select(t => (t.Route.RowId, t.Unknown0)).ToArray();
         return new OceanCatalog(routes, fish, missions, timetable);
+    }
+
+    /// <summary>The community table (per-bait bite windows, multi-hook yields); empty when it can't be read (the older rules apply then).</summary>
+    private static IReadOnlyDictionary<uint, OceanFishFacts> LoadFacts()
+    {
+        try
+        {
+            using var stream = typeof(OceanData).Assembly.GetManifestResourceStream("Provenance.Resources.oceanfish.json");
+            if (stream == null)
+            {
+                Services.Log.Warning("oceanfish.json is missing from the plugin; Ocean Fishing uses the older bite windows");
+                return new Dictionary<uint, OceanFishFacts>();
+            }
+            using var doc = JsonDocument.Parse(stream);
+            return OceanFacts.Read(doc.RootElement);
+        }
+        catch (Exception e)
+        {
+            Services.Log.Warning(e, "Couldn't read oceanfish.json");
+            return new Dictionary<uint, OceanFishFacts>();
+        }
     }
 }

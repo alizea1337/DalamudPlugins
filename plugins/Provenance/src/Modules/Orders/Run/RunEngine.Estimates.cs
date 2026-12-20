@@ -96,8 +96,10 @@ internal sealed partial class RunEngine
         var gp = Gather.VisitStartGp is { } opened ? (int)opened : gatherer && p != null ? (int)p.CurrentGp : maxGp;
         var cordials = Settings.UseCordials ? Cordials.InBags() : new List<Core.Logic.Gathering.Cordial>();
         var readyIn = Settings.UseCordials ? Cordials.SecondsUntilReady() : 0;
+        // The level of the gatherer that does the collectables (the higher of the two when neither is out).
+        var level = gatherer ? GameState.JobLevel(job) : Math.Max(GameState.JobLevel(16), GameState.JobLevel(17));
         return Core.Logic.Gathering.GpBudget.Simulate(visits, gp, maxGp, cordials, (int)t.GpPerCollectableVisit, t.SecondsPerCollectableVisit,
-            t.SecondsInCollectableNode, readyIn).Wait;
+            t.SecondsInCollectableNode, readyIn, Core.Logic.Gathering.GpBudget.RegenPerSecondAt(level)).Wait;
     }
 
     /// <summary>Time the active worker really works (not paused, waiting for a window or for GP, crafting or handing over).</summary>

@@ -22,5 +22,6 @@ internal sealed class OceanModule : IModule, IFrameObserver
     public IActivity Activity => Run;
     public ICompactView CompactView => Page;
     public IFrameObserver Observer => this;
+    public ISelfCheckPart SelfCheck { get; } = new OceanChecks();
     public void Observe() => Page.ObserveAchievements();
 }

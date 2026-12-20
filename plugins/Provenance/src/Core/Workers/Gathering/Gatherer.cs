@@ -1199,9 +1199,10 @@ internal sealed unsafe class Gatherer
                     // at the GP there'll be when the cooldown ends, before the GP is back by itself) and
                     // the ground below is still in reach of the node; otherwise wait up here and open
                     // from the mount.
-                    var regenSeconds = (gp.Need - (int)gp.Have) / GpBudget.RegenPerSecond;
+                    var regen = GpBudget.RegenPerSecondAt(GameState.JobLevel(GameState.CurrentJob));
+                    var regenSeconds = (gp.Need - (int)gp.Have) / regen;
                     var readyIn = Cordials.SecondsUntilReady();
-                    var gpThen = (int)(gp.Have + readyIn * GpBudget.RegenPerSecond);
+                    var gpThen = (int)(gp.Have + readyIn * regen);
                     var groundInReach = Navigator.NearestPoint(me.Position, 2f, 8f) is { } below && InReach(live.Position, below);
                     if (readyIn < regenSeconds && gpThen < gp.Need && groundInReach
                         && GpBudget.Pick(Cordials.KindsInBags(), gpThen, gp.Need, gp.Max) != null)
@@ -1489,7 +1490,7 @@ internal sealed unsafe class Gatherer
         var job = GameState.CurrentJob;
         if (NextTimedWindow(item => HasTimedPoint(item, job)) is { } next && TimedRotationNeed(next.ItemId, (int)p.MaxGp) is { } need)
         {
-            reserve = TimedGpReserve.Decide(true, next.OpensIn, need, gp, (int)p.MaxGp);
+            reserve = TimedGpReserve.Decide(true, next.OpensIn, need, gp, (int)p.MaxGp, GpBudget.RegenPerSecondAt(GameState.JobLevel(job)));
             var opens = (now + (next.OpensIn > TimeSpan.Zero ? next.OpensIn : TimeSpan.Zero)).ToLocalTime().ToString("t", Culture);
             note = reserve.Kind switch
             {

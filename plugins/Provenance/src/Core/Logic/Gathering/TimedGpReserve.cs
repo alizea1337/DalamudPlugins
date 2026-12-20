@@ -44,11 +44,12 @@ public static class TimedGpReserve
     /// <param name="enabled">The setting.</param>
     /// <param name="opensIn">When the plan's next timed node opens (zero or less: now); null when none is in the plan.</param>
     /// <param name="need">GP the timed node's rotation needs at the start, with full GP available.</param>
-    public static GpReserve Decide(bool enabled, TimeSpan? opensIn, int need, int currentGp, int maxGp)
+    /// <param name="regenPerSecond">GP back per second (<see cref="GpBudget.RegenPerSecondAt"/>; the base rate when the level isn't known).</param>
+    public static GpReserve Decide(bool enabled, TimeSpan? opensIn, int need, int currentGp, int maxGp, double regenPerSecond = GpBudget.RegenPerSecond)
     {
         var gp = Math.Max(0, currentGp);
         if (!enabled || opensIn is not { } wait || wait > Horizon || need <= 0) return GpReserve.Free(gp);
-        var regen = Math.Max(0, wait.TotalSeconds) * GpBudget.RegenPerSecond;
+        var regen = Math.Max(0, wait.TotalSeconds) * regenPerSecond;
         // Even spending nothing, the GP wouldn't be there by the window: keeping any would only waste it.
         if (need > maxGp || gp + regen < need) return new(ReserveKind.Unaffordable, gp, 0);
         var spendable = (int)Math.Clamp(Math.Floor(gp + regen - need), 0, gp);

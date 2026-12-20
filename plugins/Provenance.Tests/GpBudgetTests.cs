@@ -15,6 +15,30 @@ public class GpBudgetTests
     private static readonly Cordial PlainHq = new(6141, true, 350, 240);
     private static readonly Cordial Watered = new(16911, false, 150, 140);
 
+    [Theory]
+    // Base 5 GP per ~3 s tick; the gatherers' Enhanced GP Regeneration traits raise it by 1 at 70, 2 at 80, 3 at 83
+    // (Console Games Wiki, lists of miner, botanist and fisher traits).
+    [InlineData(1, 5)]
+    [InlineData(69, 5)]
+    [InlineData(70, 6)]
+    [InlineData(80, 7)]
+    [InlineData(82, 7)]
+    [InlineData(83, 8)]
+    [InlineData(100, 8)]
+    public void Gp_comes_back_faster_with_the_level_traits(int level, int perTick)
+    {
+        Assert.Equal(perTick / 3.0, GpBudget.RegenPerSecondAt(level), 6);
+        // 600 GP short at level 100: 225 s, not 360 s.
+        if (level == 100)
+        {
+            Assert.Equal(TimeSpan.FromSeconds(225), GpBudget.Simulate(1, 0, 900, [], 0, 0, regenPerSecond: GpBudget.RegenPerSecondAt(level)).Wait);
+            Assert.Equal(ReserveKind.Kept, TimedGpReserve.Decide(true, TimeSpan.FromSeconds(60), 600, 500, 900).Kind);
+            Assert.Equal(ReserveKind.Kept, TimedGpReserve.Decide(true, TimeSpan.FromSeconds(60), 600, 500, 900, GpBudget.RegenPerSecondAt(level)).Kind);
+            Assert.Equal(500, TimedGpReserve.Decide(true, TimeSpan.FromSeconds(60), 600, 500, 900).Kept);
+            Assert.Equal(440, TimedGpReserve.Decide(true, TimeSpan.FromSeconds(60), 600, 500, 900, GpBudget.RegenPerSecondAt(level)).Kept);
+        }
+    }
+
     [Fact]
     public void Picks_the_smallest_cordial_that_closes_the_gap()
     {

@@ -13,7 +13,11 @@ public sealed record OceanRoute(uint Id, uint DutyId, uint UnlockQuest, string N
 
 /// <summary>The Fish Guide row is the character's catch record. The item and fishing holes identify how to catch it.</summary>
 public sealed record OceanFish(uint GuideId, uint ItemId, string Name, int Stars, IReadOnlyList<uint> SpotIds,
-    FishInfo? Angling, IReadOnlyList<uint> BonusIds);
+    FishInfo? Angling, IReadOnlyList<uint> BonusIds)
+{
+    /// <summary>The community table's row (per-bait bite windows, multi-hook yields); null when the table has none.</summary>
+    public OceanFishFacts? Facts { get; init; }
+}
 
 public sealed record OceanMission(uint Id, string Name, int Required);
 

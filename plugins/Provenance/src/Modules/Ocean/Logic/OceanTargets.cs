@@ -6,8 +6,11 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Ocean.Logic;
 
+/// <param name="Score">Points and missions with the community table: the targets worth a multi-hook and how to tell their bites
+/// apart on the bait; null without the table (the older tug-and-window rule applies then) and for guide targets.</param>
 public sealed record OceanPreset(OceanStop Stop, uint Bait, OceanFish? Target, FishInfo? Fish,
-    Tug ScoreTug, bool Collection, OceanMission? Mission = null, OceanFish? Skipped = null, string? SkipReason = null);
+    Tug ScoreTug, bool Collection, OceanMission? Mission = null, OceanFish? Skipped = null, string? SkipReason = null,
+    OceanScorePlan? Score = null);
 
 /// <summary>Selects a bait and catch for the water the ship is fishing in now.</summary>
 public static class OceanTargets
@@ -37,7 +40,10 @@ public static class OceanTargets
 
     private sealed record Choice(OceanFish Entry, uint Bait, string? Blocker)
     {
-        public int Points => (Entry.Angling?.Voyage?.Points ?? 0) * (Entry.Angling?.Voyage?.DoubleHook ?? 1);
+        public int Points => (Entry.Angling?.Voyage?.Points ?? 0) * DoubleHook;
+
+        /// <summary>The lower Double Hook yield: the community table's when it has the fish (Jade Mantis Shrimp: 4, not 2).</summary>
+        public int DoubleHook => Entry.Facts?.DoubleHook.Low ?? Entry.Angling?.Voyage?.DoubleHook ?? 1;
     }
 
     public static OceanPreset? ForStop(OceanCatalog catalog, uint routeId, int stopIndex, bool spectral, bool collection,
@@ -54,25 +60,44 @@ public static class OceanTargets
             .ThenByDescending(c => c.Points).ThenBy(c => c.Entry.ItemId).FirstOrDefault();
         bool guideTarget = chosen != null;
         OceanMission? mission = null;
+        OceanScorePlan? plan = null;
         if (chosen == null)
         {
             var missions = activeMissions?.Distinct().Select(id => catalog.Missions.GetValueOrDefault(id)).OfType<OceanMission>().ToArray() ?? [];
-            var score = choices.Where(c => c.Blocker == null && c.Entry.Angling is { Mooched: false, NeedsIntuition: false }
-                                       && c.Entry.ItemId != 51687)
+            var eligible = choices.Where(c => c.Blocker == null && c.Entry.Angling is { Mooched: false, NeedsIntuition: false }
+                                          && c.Entry.ItemId != 51687).ToList();
+            var score = eligible
                 .Select(c => (Choice: c, Matches: missions.Where(m => Counts(m.Id, c.Entry)).ToArray()))
                 .OrderByDescending(c => c.Matches.Length)
-                .ThenByDescending(c => c.Matches.Length > 0 ? c.Choice.Entry.Angling!.Voyage!.DoubleHook : 0)
+                .ThenByDescending(c => c.Matches.Length > 0 ? c.Choice.DoubleHook : 0)
                 .ThenByDescending(c => !spectral && TriggersCurrent(c.Choice.Entry.ItemId))
                 .ThenByDescending(c => c.Choice.Points).ThenBy(c => c.Choice.Entry.ItemId).FirstOrDefault();
             chosen = score.Choice;
             mission = score.Matches?.FirstOrDefault();
+            // With the community table: tell bites apart on the bait in use (F1) and rank the current's targets (F2).
+            // A fish at the hole without a row could bite unseen: then the older rule applies to the whole hole.
+            var atHole = catalog.FishAt(spot).ToList();
+            var hole = atHole.Select(f => f.Facts).OfType<OceanFishFacts>().ToList();
+            if (chosen != null && hole.Count > 0 && hole.Count == atHole.Count)
+            {
+                if (mission != null) plan = OceanScore.MissionPlan(chosen.Entry.Facts, chosen.Bait, hole, stop.TimeOfDay);
+                else if (spectral && OceanScore.Rank(eligible.Where(c => c.Entry.Facts != null).Select(c => (c.Entry.Facts!, c.Bait)),
+                             hole, stop.TimeOfDay) is { } ranked)
+                {
+                    plan = ranked;
+                    chosen = eligible.First(c => c.Entry.ItemId == ranked.Targets[0].ItemId);
+                }
+                // Nothing here can be told apart: catch everything, no multi-hooks.
+                else if (spectral) plan = new OceanScorePlan(OceanScoreMode.Combo, chosen.Bait, [], OceanBites.Pool(hole, stop.TimeOfDay, chosen.Bait));
+            }
         }
         if (chosen == null) return null;
         var skipped = wanted.FirstOrDefault(c => c.Blocker != null);
         var angling = chosen.Entry.Angling!;
-        return new OceanPreset(stop, chosen.Bait, chosen.Entry, angling,
-            !guideTarget && angling.Voyage is { DoubleHook: > 1 } ? angling.Tug : Tug.Unknown,
-            guideTarget, mission, skipped?.Entry, skipped?.Blocker);
+        var scoreTug = plan != null ? plan.Targets.Count > 0 ? plan.Targets[0].Tug : Tug.Unknown
+            : !guideTarget && chosen.DoubleHook > 1 ? angling.Tug : Tug.Unknown;
+        return new OceanPreset(stop, chosen.Bait, chosen.Entry, angling, scoreTug,
+            guideTarget, mission, skipped?.Entry, skipped?.Blocker, plan);
     }
 
     /// <summary>Missing species this sailing can reach, counted once even across two waters. Weather and currents are known on board.</summary>

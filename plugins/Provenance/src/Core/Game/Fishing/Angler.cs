@@ -659,7 +659,9 @@ internal sealed unsafe class Angler : IDisposable
             WindowSeenOpen = windowSeenOpen,
             PredatorWindow = id => predatorWindows.TryGetValue(id, out var w) ? w : CatchWindowState.Always,
             Cast = cast,
-            SinceCast = (now - castAt).TotalSeconds,
+            // At a bite, the time of the bite itself (the decision can wait up to TugWait for a readable tug). Intended for every
+            // fishing activity: the bite windows (fish.json, oceanfish.json, mission Earliest) are all measured from cast to bite.
+            SinceCast = (phase == RodPhase.Bite && biteAt is { } bit && bit >= castAt ? bit - castAt : now - castAt).TotalSeconds,
             Tug = tug,
             LureSuccess = lureSuccess,
             SinceLure = lureAt == DateTime.MinValue ? double.MaxValue : (now - lureAt).TotalSeconds,

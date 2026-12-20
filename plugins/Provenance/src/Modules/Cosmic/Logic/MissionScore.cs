@@ -12,7 +12,7 @@ public sealed record ScoreEstimateInput
     /// <summary>GP when the mission starts (the run waits for full GP before a chain or boon mission, so usually <see cref="MaxGp"/>).</summary>
     public int StartGp { get; init; }
     public int MaxGp { get; init; }
-    /// <summary>GP coming back over time: 5 every 3 seconds, at the nodes and between them alike.</summary>
+    /// <summary>GP coming back over time, at the nodes and between them alike: 5 every 3 seconds, up to 8 by level (<see cref="GpBudget.RegenPerSecondAt"/>).</summary>
     public double GpPerSecond { get; init; } = GpBudget.RegenPerSecond;
     /// <summary>Attempts (integrity) a gathering point opens with.</summary>
     public int Attempts { get; init; } = 4;
