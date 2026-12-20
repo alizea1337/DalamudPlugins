@@ -467,7 +467,7 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
-    public void ALiftMeasuredSlowIsPricedSoByTheSearchAndAnotherLinkIsFound()
+    public async Task ALiftMeasuredSlowIsPricedSoByTheSearchAndAnotherLinkIsFound()
     {
         // Two ways up besides the long walk round: a lift beside the start, measured on this PC at a minute (its scene is
         // slow), and a teleporter a little further away at its starting 15 s.
@@ -476,8 +476,8 @@ public class NavMoveTripPlannerTests
             131093, 0, 0, 0, Array.Empty<uint>(), false, 0, false, 0, "");
         var times = new TripTimeModel { LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Lift] = 60f } };
 
-        var plan = TripPlanner.Plan(TwoFloors(400), Request(new Vector3(20, 90, 0)), CancellationToken.None, new[] { lift, pad },
-            TripVariation.ExactMode, times).GetAwaiter().GetResult();
+        var plan = await TripPlanner.Plan(TwoFloors(400), Request(new Vector3(20, 90, 0)), CancellationToken.None, new[] { lift, pad },
+            TripVariation.ExactMode, times);
 
         Assert.Null(plan.Failure);
         Assert.Equal(131093u, plan.Legs.Single(l => l.Kind == LegKind.Link).Link!.Id);
@@ -1562,7 +1562,7 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
-    public void AWalkOffALedgeKeepsItsEdgeItsWalkOversAndItsExactEndAsFound()
+    public async Task AWalkOffALedgeKeepsItsEdgeItsWalkOversAndItsExactEndAsFound()
     {
         // Off the roof, then a winding walk on the street with a walk-over at its second corner, to an exact end. A wall stands
         // at every corner of the street, so every corner free to move is moved off it.
@@ -1575,7 +1575,8 @@ public class NavMoveTripPlannerTests
         maps.WallAnswer = (p, reach) => new WallRoom(p, MathF.Min(reach, street.Min(c => Vector3.Distance(c with { Y = p.Y }, p))));
         maps.WidthAnswer = (_, _) => new SideRoom(10, 10);
         maps.ClearGround = (_, _) => true;
-        var walk = Assert.Single(TripPlanner.Plan(maps, trip, CancellationToken.None, variation: new TripVariation(4)).GetAwaiter().GetResult().Legs);
+        var plan = await TripPlanner.Plan(maps, trip, CancellationToken.None, variation: new TripVariation(4));
+        var walk = Assert.Single(plan.Legs);
         Assert.True(walk.Drop >= 0);
         var at = walk.Drop + 1;
         // The street's corners in the walk: its walk-over (corners 2 and 3) and the corner leading up to it (1) as found, the
@@ -2325,24 +2326,26 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
-    public void ABrokenMeasuredSpeedNeverMakesALegLastForever()
+    public async Task ABrokenMeasuredSpeedNeverMakesALegLastForever()
     {
         foreach (var broken in new[] { 0f, -3f, float.NaN, float.PositiveInfinity })
         {
             var times = new TripTimeModel { RideSpeed = broken, RunSpeed = broken, FlySpeed = broken, MountSeconds = broken };
             foreach (var r in new[] { Request(new Vector3(0, 0, 120)), Request(new Vector3(0, 0, 30)), Request(new Vector3(0, 0, 300), mayFly: true) })
             {
-                var plan = TripPlanner.Plan(new FakeMaps(), r, CancellationToken.None, times: times).GetAwaiter().GetResult();
+                var plan = await TripPlanner.Plan(new FakeMaps(), r, CancellationToken.None, times: times);
                 Assert.True(float.IsFinite(plan.Seconds) && plan.Seconds > 0, $"{broken}: {plan.Seconds}");
                 Assert.True(float.IsFinite(plan.Score));
                 Assert.All(plan.Legs, l => Assert.True(float.IsFinite(l.Seconds)));
             }
         }
         // Not a number: the starting value; too slow: the floor.
-        Assert.Equal(1.7f + 120f / 12f, TripPlanner.Plan(new FakeMaps(), Request(new Vector3(0, 0, 120)), CancellationToken.None,
-            times: new TripTimeModel { RideSpeed = float.NaN }).GetAwaiter().GetResult().Seconds, 3);
-        Assert.Equal(1.7f + 120f / TripTimeModel.SlowestSpeed, TripPlanner.Plan(new FakeMaps(), Request(new Vector3(0, 0, 120)), CancellationToken.None,
-            times: new TripTimeModel { RideSpeed = 0.01f }).GetAwaiter().GetResult().Seconds, 3);
+        var missing = await TripPlanner.Plan(new FakeMaps(), Request(new Vector3(0, 0, 120)), CancellationToken.None,
+            times: new TripTimeModel { RideSpeed = float.NaN });
+        Assert.Equal(1.7f + 120f / 12f, missing.Seconds, 3);
+        var slow = await TripPlanner.Plan(new FakeMaps(), Request(new Vector3(0, 0, 120)), CancellationToken.None,
+            times: new TripTimeModel { RideSpeed = 0.01f });
+        Assert.Equal(1.7f + 120f / TripTimeModel.SlowestSpeed, slow.Seconds, 3);
     }
 
     [Fact]

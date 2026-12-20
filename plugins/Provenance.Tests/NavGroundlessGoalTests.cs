@@ -249,13 +249,13 @@ public class NavGroundlessGoalTests
             Array.Empty<uint>(), false, 0, false, 1, "");
 
     [Fact]
-    public void TheHopFromATownsCrystalStartsOnTheGroundWithinItsReach()
+    public async Task TheHopFromATownsCrystalStartsOnTheGroundWithinItsReach()
     {
         using var ground = Ground(PlazaAndIsland());
         var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
         var r = new TripRequest(new Vector3(-20, 0, 3), new Vector3(240, 0, 10), 1, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
 
-        var plan = TripPlanner.Plan(maps, r, CancellationToken.None, new[] { Hop(LinkTrigger.Aetheryte) }, TripVariation.ExactMode).GetAwaiter().GetResult();
+        var plan = await TripPlanner.Plan(maps, r, CancellationToken.None, new[] { Hop(LinkTrigger.Aetheryte) }, TripVariation.ExactMode);
 
         Assert.Null(plan.Failure);
         var legs = plan.Legs.ToList();
@@ -271,7 +271,7 @@ public class NavGroundlessGoalTests
     /// plain walk ends at the base's foot, short of it: the hop is still taken from the plaza within the crystal's reach.
     /// </summary>
     [Fact]
-    public void TheHopFromACrystalOnALowBaseStartsAtTheBasesFoot()
+    public async Task TheHopFromACrystalOnALowBaseStartsAtTheBasesFoot()
     {
         var scene = new ZoneScene.Builder()
             .Floor(-60, -60, -4, 60, 0)
@@ -285,7 +285,7 @@ public class NavGroundlessGoalTests
         var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
         var r = new TripRequest(new Vector3(-20, 0, 3), new Vector3(240, 0, 10), 1, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
 
-        var plan = TripPlanner.Plan(maps, r, CancellationToken.None, new[] { Hop(LinkTrigger.Aetheryte) }, TripVariation.ExactMode).GetAwaiter().GetResult();
+        var plan = await TripPlanner.Plan(maps, r, CancellationToken.None, new[] { Hop(LinkTrigger.Aetheryte) }, TripVariation.ExactMode);
 
         Assert.Null(plan.Failure);
         var legs = plan.Legs.ToList();
@@ -297,13 +297,13 @@ public class NavGroundlessGoalTests
     }
 
     [Fact]
-    public void AnNpcOrObjectStandingOnNoGroundIsStillReachedOnlyWithinThreeYalms()
+    public async Task AnNpcOrObjectStandingOnNoGroundIsStillReachedOnlyWithinThreeYalms()
     {
         using var ground = Ground(PlazaAndIsland());
         var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
         var r = new TripRequest(new Vector3(-20, 0, 3), new Vector3(240, 0, 10), 1, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
 
-        var plan = TripPlanner.Plan(maps, r, CancellationToken.None, new[] { Hop(LinkTrigger.Npc) }, TripVariation.ExactMode).GetAwaiter().GetResult();
+        var plan = await TripPlanner.Plan(maps, r, CancellationToken.None, new[] { Hop(LinkTrigger.Npc) }, TripVariation.ExactMode);
 
         Assert.NotNull(plan.Failure);
     }

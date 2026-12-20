@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Numerics;
 using System.Threading;
+using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
@@ -72,7 +73,7 @@ public class NavLandOnGoalTests
     }
 
     [Fact]
-    public void ALandingOnAGoalAShortWalkAwayStillFliesRatherThanWalking()
+    public async Task ALandingOnAGoalAShortWalkAwayStillFliesRatherThanWalking()
     {
         // A spot whose ground the character could walk to (a CantStand on the ground map): the second try is still a landing on it.
         var scene = TowerWithPlank();
@@ -81,7 +82,7 @@ public class NavLandOnGoalTests
         var spot = new Vector3(30, 0, 30);
         var r = new TripRequest(new Vector3(36, 0, 36), spot, 1, MayFly: true, MayMount: true, Mounted: true, Flying: false, Diving: false)
             { LandOnGoal = true };
-        var plan = TripPlanner.Plan(maps, r, CancellationToken.None, variation: TripVariation.ExactMode).GetAwaiter().GetResult();
+        var plan = await TripPlanner.Plan(maps, r, CancellationToken.None, variation: TripVariation.ExactMode);
         Assert.Null(plan.Failure);
         Assert.True(plan.Legs[^1] is { Kind: LegKind.Fly, Land: true }, string.Join(" | ", plan.Legs.Select(l => $"{l.Kind} land {l.Land}")));
         Assert.Equal(spot + new Vector3(0, TripPlanner.Hover, 0), plan.Legs[^1].Points[^1]);

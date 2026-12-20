@@ -66,7 +66,7 @@ public class SavedZoneMapsTests
     }
 
     [Fact]
-    public void AZonesSavedMapGivesARealPlanTimeFromEachPointAndNoneWhereThePlanFails()
+    public async Task AZonesSavedMapGivesARealPlanTimeFromEachPointAndNoneWhereThePlanFails()
     {
         var store = new MemoryStore();
         store.Files[132] = Saved(132, 60, 60, wall: true);
@@ -78,8 +78,8 @@ public class SavedZoneMapsTests
         // From the south the way goes round the wall's end (longer than the straight line); from the north it is short; off the map, none.
         var froms = new[] { new Vector3(0, 0, 0), new Vector3(0, 0, 40), new Vector3(500, 0, 500) };
         var times = new TripTimeModel();
-        var seconds = MapTravelTimes.Estimate(maps, p => zone.Ground.Nearest(p, 6, 50, walkOnly: true), froms, goal, 2f, mayFly: false, times, CancellationToken.None)
-            .GetAwaiter().GetResult();
+        var seconds = await MapTravelTimes.Estimate(maps, p => zone.Ground.Nearest(p, 6, 50, walkOnly: true), froms, goal, 2f, mayFly: false, times,
+            CancellationToken.None);
         Assert.Equal(3, seconds.Count);
         Assert.NotNull(seconds[0]);
         Assert.NotNull(seconds[1]);
@@ -88,8 +88,8 @@ public class SavedZoneMapsTests
         Assert.True(seconds[0] > TravelTimes.Straight(50, times, mayFly: false), $"{seconds[0]:0.0} s round the wall");
         Assert.True(seconds[1] < seconds[0]);
         // In a zone that doesn't allow riding (a town), the same way is walked: slower than ridden, at least the walk's length on foot.
-        var walked = MapTravelTimes.Estimate(maps, p => zone.Ground.Nearest(p, 6, 50, walkOnly: true), froms, goal, 2f, mayFly: false, times,
-            CancellationToken.None, mayMount: false).GetAwaiter().GetResult();
+        var walked = await MapTravelTimes.Estimate(maps, p => zone.Ground.Nearest(p, 6, 50, walkOnly: true), froms, goal, 2f, mayFly: false, times,
+            CancellationToken.None, mayMount: false);
         Assert.True(walked[0] > seconds[0], $"{walked[0]:0.0} s walked against {seconds[0]:0.0} s ridden");
         Assert.True(walked[0] >= 50 / times.RunSpeed);
         // Asked again: the same zone, kept (not read again).
