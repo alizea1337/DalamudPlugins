@@ -328,7 +328,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
         get
         {
             if (!run.Active) return CompactDetails.Empty with { Glyph = Icon };
-            var log = CompactText.Latest(run.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = CompactText.Latest(run.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
             CompactNow? current = null;
             IReadOnlyList<CompactStep> next = [];
             if (run.Route is { } route && run.StopNumber is > 0 and var n && n <= route.Stops.Count)

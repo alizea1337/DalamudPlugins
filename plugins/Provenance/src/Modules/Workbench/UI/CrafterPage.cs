@@ -421,8 +421,8 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
                 ? new CompactNow(catalog.ItemName(job.Recipe.ItemId), Run.Status, catalog.ItemIcon(job.Recipe.ItemId), 0, job.Hq)
                 : Run.Target is { } t ? new CompactNow(catalog.ItemName(t.ItemId), Run.Status, catalog.ItemIcon(t.ItemId)) : (CompactNow?)null;
             var next = CompactText.First(crafter.Upcoming.Select(j => new CompactStep(catalog.ItemName(j.Recipe.ItemId),
-                j.Crafts == 1 ? L("1 craft") : L($"{j.Crafts} crafts"), catalog.ItemIcon(j.Recipe.ItemId))), 3);
-            var log = CompactText.Latest(Run.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
+                j.Crafts == 1 ? L("1 craft") : L($"{j.Crafts} crafts"), catalog.ItemIcon(j.Recipe.ItemId))), RunFeed.NextSteps);
+            var log = CompactText.Latest(Run.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
             return new(Icon, current, next, log, CompactText.Timing(null, Run.Elapsed));
         }
     }

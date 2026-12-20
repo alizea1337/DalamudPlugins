@@ -38,4 +38,7 @@ internal sealed class OrdersModule : IModule
     public IActivity Activity => Runs;
     public IReportSection ReportSection { get; }
     public ICompactView CompactView { get; }
+
+    /// <summary>The Run page follows the activity under way, for its summary once it ends.</summary>
+    public IFrameObserver Observer => RunPage;
 }

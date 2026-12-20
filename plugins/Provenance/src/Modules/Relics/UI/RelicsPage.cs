@@ -7,7 +7,9 @@ using Dalamud.Interface;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Logic.Appearance;
+using Provenance.Core.Game;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Run;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
@@ -17,7 +19,7 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Relics.UI;
 
-internal sealed class RelicsPage(CoreContext core, RelicObserver observer, RelicsModule module) : Page(core)
+internal sealed class RelicsPage(CoreContext core, RelicObserver observer, RelicsModule module) : Page(core), ICompactView
 {
     private int achievementLine;
     private static readonly uint[] Jobs = [.. ClassJobs.Crafters, .. ClassJobs.Gatherers];
@@ -813,4 +815,21 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 break;
         }
     }
+
+    // ------------------------------------------------------------------ compact window and Run page
+
+    CompactClaim ICompactView.Claim => new(module.Run.Active, false, null, false);
+
+    CompactState ICompactView.State => new(module.Run.Problem || module.Run.Paused ? Palette.Warn : Palette.Accent, L("Relics"),
+        module.Run.Status ?? "", null, "");
+
+    /// <summary>Stop; a question the run waits on (quality, purchases) is answered on this page.</summary>
+    IReadOnlyList<FooterAction> ICompactView.Actions => module.Run.Active
+        ? [new FooterAction(L("Stop"), Ui.Kind.Secondary, FontAwesomeIcon.Stop, () => module.Request(() => module.Run.Stop()))]
+        : [];
+
+    /// <summary>The class whose tool is being upgraded, with the run's status. Relic runs keep no log of their own.</summary>
+    CompactDetails ICompactView.Details => module.Run is { Active: true, State: { } state }
+        ? CompactDetails.Empty with { Glyph = Icon, Now = new CompactNow(JobNames.Of(state.Job), module.Run.Status ?? "", Job: state.Job) }
+        : CompactDetails.Empty with { Glyph = Icon };
 }

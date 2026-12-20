@@ -560,7 +560,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         {
             if (!Run.Active) return CompactDetails.Empty with { Glyph = Icon };
             var catalog = Plans.Catalog;
-            var log = CompactText.Latest(Run.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = CompactText.Latest(Run.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
             CompactNow? current = null;
             if (Run.Current is { } entry)
                 current = new(entry.Name, Run.Status, entry.ItemId == 0 ? 0 : catalog?.ItemIcon(entry.ItemId) ?? 0,
@@ -568,14 +568,14 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             CompactStep Step(LogEntry e) => new(e.Name, L($"{ClassJobs.Abbreviation(e.JobId)} Lv. {e.Level}"), catalog?.ItemIcon(e.ItemId) ?? 0, catalog == null ? e.JobId : 0);
             // The run's own order when it has one (the batch under way, then the entries retried alone).
             if (Run.Upcoming is { Count: > 0 } upcoming)
-                return new(Icon, current, CompactText.First(upcoming.Select(Step), 3), log, "");
+                return new(Icon, current, CompactText.First(upcoming.Select(Step), RunFeed.NextSteps), log, "");
             // Otherwise the run picks its next entry as it goes: show what is still missing, not a promise of order.
             IReadOnlyList<CompactStep> missing = [];
             if (module.Preview(Run.Kind) is { } progress)
             {
                 var pool = LogJobs.Pick(progress.Missing, Run.Kind == LogKind.Crafting ? PickedJobs : []);
                 var planned = Run.Planned.Select(e => e.Id).ToHashSet();
-                missing = CompactText.First(pool.Where(e => e.Expedition == null && e.Id != Run.Current?.Id && !planned.Contains(e.Id)).Select(Step), 3);
+                missing = CompactText.First(pool.Where(e => e.Expedition == null && e.Id != Run.Current?.Id && !planned.Contains(e.Id)).Select(Step), RunFeed.NextSteps);
             }
             return new(Icon, current, missing, log, "", L("Still missing"));
         }

@@ -79,7 +79,7 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
             IReadOnlyList<CompactStep> next = [];
             if (trip.Touring && journal.Snapshot is { } book)
                 next = CompactText.First(trip.TourAhead(book).Where(e => e.Spot.Id != trip.Target?.Id)
-                    .Select(e => new CompactStep(e.Spot.Name, e.ReadyNow ? e.Spot.Zone : $"{e.Spot.Zone} · {VistaWait.Text(e.Next!.Value - book.Now)}")), 3);
+                    .Select(e => new CompactStep(e.Spot.Name, e.ReadyNow ? e.Spot.Zone : $"{e.Spot.Zone} · {VistaWait.Text(e.Next!.Value - book.Now)}")), RunFeed.NextSteps);
             return new(Icon, now, next, [], "");
         }
     }

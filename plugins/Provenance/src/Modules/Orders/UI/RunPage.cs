@@ -20,10 +20,18 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.UI;
 
-/// <summary>The run: what it is doing now, how far along it is, and what happened so far.</summary>
-internal sealed class RunPage : Page
+/// <summary>
+/// The run: what it is doing now, how far along it is, and what happened so far. While another module's activity is
+/// under way (an expedition, a delivery round) the page shows that one instead, from its compact view
+/// (<see cref="RunFocus.Pick"/>), with its buttons in the action bar.
+/// </summary>
+internal sealed class RunPage : Page, IFrameObserver
 {
     private readonly OrdersModule module;
+    private readonly RunActivity activity = new();
+    private int focusFrame = -1;
+    private (RunFocus Focus, ICompactView? View) focusSeen;
+    private bool observeFailed;
     private (OrderCheckpoint Saved, OrderReplacement Current, DateTime Until)? replace;
     private DateTime forgetUntil;
 
@@ -35,7 +43,8 @@ internal sealed class RunPage : Page
     /// <summary>No settings here: the search finds the page by its title only.</summary>
     public override bool InSearch => false;
 
-    public override (Vector4 Color, bool Pulse)? Live => Runs.Phase switch
+    // An activity's dot pulses while it works; its warning colour (paused, a problem) stays still, as the order run's does.
+    public override (Vector4 Color, bool Pulse)? Live => Activity() is { } other ? (other.State.Dot, other.State.Dot != Palette.Warn) : Runs.Phase switch
     {
         RunPhase.Running => (Palette.Accent, true),
         RunPhase.Pausing or RunPhase.Paused or RunPhase.Stopping => (Palette.Warn, false),
@@ -44,10 +53,63 @@ internal sealed class RunPage : Page
 
     private RunEngine Runs => module.Runs;
 
-    public override (int Count, Vector4 Color)? Badge =>
-        !Context.Activities.AnyActive && (Context.Recovery.Pending != null || Runs.Checkpoint != null) ? (1, Palette.Warn) : null;
+    private bool OrderBusy => Runs.Phase is RunPhase.Running or RunPhase.Pausing or RunPhase.Paused or RunPhase.Stopping;
 
-    public override (string Text, Vector4 Color)? Status => Runs.Phase switch
+    /// <summary>An interrupted order run to review: only while nothing else runs.</summary>
+    private bool Review => !Context.Activities.AnyActive && (Context.Recovery.Pending != null || Runs.Checkpoint != null);
+
+    /// <summary>What the page shows, and the other module's view when that is an activity under way. Worked out once a drawn frame.</summary>
+    private (RunFocus Focus, ICompactView? View) Focus()
+    {
+        var frame = ImGui.GetFrameCount();
+        if (frame != focusFrame)
+        {
+            focusSeen = PickFocus();
+            focusFrame = frame;
+        }
+        return focusSeen;
+    }
+
+    private (RunFocus Focus, ICompactView? View) PickFocus()
+    {
+        var views = Context.CompactViews;
+        var claims = new CompactClaim[views.Count];
+        var order = -1;
+        for (var i = 0; i < views.Count; i++)
+        {
+            claims[i] = views[i].Claim;
+            if (ReferenceEquals(views[i], module.CompactView)) order = i;
+        }
+        var focus = RunFocus.Pick(claims, order, OrderBusy, Runs.Phase != RunPhase.Idle || Review);
+        return (focus, focus.Shows == RunShows.Activity ? views[focus.View] : null);
+    }
+
+    private ICompactView? Activity() => Focus().View;
+
+    /// <summary>Follows the activity under way every frame, so its end can still be shown when the page opens later.</summary>
+    public void Observe()
+    {
+        // A module's view that throws here must not end the tick for the observers after this one.
+        try
+        {
+            if (OrderBusy) activity.Forget();
+            activity.Track(PickFocus().View);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            if (observeFailed) return;
+            observeFailed = true;
+            DebugLog.Write("run page", $"Following the activity stopped: {error.GetType().Name}: {error.Message}");
+        }
+    }
+
+    public override (int Count, Vector4 Color)? Badge => Review ? (1, Palette.Warn) : null;
+
+    public override (string Text, Vector4 Color)? Status => Activity() is { } other
+        ? (other.State.Detail.Length > 0 ? other.State.Detail : other.State.Headline, other.State.Dot)
+        : OrderStatus;
+
+    private (string Text, Vector4 Color) OrderStatus => Runs.Phase switch
     {
         RunPhase.Running => (Runs.Headline, Palette.Accent),
         RunPhase.Pausing => (Runs.Headline, Palette.Warn),
@@ -62,6 +124,11 @@ internal sealed class RunPage : Page
     {
         get
         {
+            if (Activity() is { } other)
+            {
+                foreach (var action in other.Actions) yield return action;
+                yield break;
+            }
             switch (Runs.Phase)
             {
                 case RunPhase.Running:
@@ -103,8 +170,14 @@ internal sealed class RunPage : Page
 
     public override void Draw()
     {
-        var review = !Context.Activities.AnyActive && (Context.Recovery.Pending != null || Runs.Checkpoint != null);
+        if (Activity() is { } other)
+        {
+            activity.Draw(Context, other, 0);
+            return;
+        }
+        var review = Review;
         if (!review || replace?.Until <= DateTime.UtcNow) replace = null;
+        if (!OrderBusy && Runs.Phase != RunPhase.Idle) activity.DrawLast(Context, 0);
         if (Runs.Phase != RunPhase.Idle) DrawRun(review);
         else if (review) DrawRecovery();
         else DrawPreview();
@@ -648,7 +721,10 @@ internal sealed class RunPage : Page
     {
         var s = Ui.S;
         Ui.Heading(L("Run"), L("A run takes the order from start to finish in these steps and stops on its own when the order is done."));
+        Ui.Wrapped(L("Expeditions and other activities show here too while they run: what they are doing, what comes next and what happened. Start one from its page under Expeditions."),
+            Palette.TextMuted, MathF.Min(ImGui.GetContentRegionAvail().X, 560 * s));
         ImGui.Dummy(new Vector2(0, 4 * s));
+        activity.DrawLast(Context, 0);
         OtherPluginsNotice.Draw(Context, startBlockerShown: true);
 
         var why = Runs.StartBlocker();

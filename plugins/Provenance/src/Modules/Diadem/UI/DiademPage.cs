@@ -555,7 +555,7 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
         {
             if (!Run.Active) return CompactDetails.Empty with { Glyph = Icon };
             var catalog = Plans.Catalog;
-            var log = CompactText.Latest(Run.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = CompactText.Latest(Run.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
             CompactNow? current = Run.Target is { } t
                 ? new(t.Name, Run.Status, catalog?.ItemIcon(t.ItemId) ?? 0, catalog == null ? t.Job : 0)
                 : new(Run.ActivityName, Run.Status);
@@ -567,7 +567,7 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
                 {
                     var ware = wares.FirstOrDefault(x => x.Offer.ItemId == w.ItemId);
                     return new CompactStep(ware?.Name ?? catalog.ItemName(w.ItemId), L($"{w.Count} to buy"), ware?.Icon ?? 0);
-                }), 3);
+                }), RunFeed.NextSteps);
             }
             return new(Icon, current, next, log, CompactText.Timing(null, Run.Elapsed));
         }

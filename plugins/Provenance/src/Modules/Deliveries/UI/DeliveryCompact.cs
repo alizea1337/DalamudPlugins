@@ -25,6 +25,8 @@ internal sealed class DeliveryCompact : ICompactView
         this.module = module;
     }
 
+    public Page? Home => module.Page;
+
     public CompactClaim Claim => new(module.Loop.Active, Holds: false, LastLoop: "deliveries", SetUp: false);
 
     public CompactState State
@@ -50,7 +52,7 @@ internal sealed class DeliveryCompact : ICompactView
             var loop = module.Loop;
             if (!loop.Active) return CompactDetails.Empty with { Glyph = FontAwesomeIcon.BoxOpen };
             var catalog = core.Plans.Catalog;
-            var log = CompactText.Latest(loop.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = CompactText.Latest(loop.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
             var ahead = loop.TourAhead.ToList();
             CompactNow? current = null;
             IReadOnlyList<CompactStep> next = [];
@@ -60,7 +62,7 @@ internal sealed class DeliveryCompact : ICompactView
                 var item = d.Request.Item.ItemId;
                 current = new(d.Client.Name, $"{count} × {catalog.ItemName(item)}", catalog.ItemIcon(item));
                 next = CompactText.First(ahead.Skip(1).Select(x => new CompactStep(x.Delivery.Client.Name,
-                    $"{x.Count} × {catalog.ItemName(x.Delivery.Request.Item.ItemId)}", catalog.ItemIcon(x.Delivery.Request.Item.ItemId))), 3);
+                    $"{x.Count} × {catalog.ItemName(x.Delivery.Request.Item.ItemId)}", catalog.ItemIcon(x.Delivery.Request.Item.ItemId))), RunFeed.NextSteps);
             }
             return new(FontAwesomeIcon.BoxOpen, current, next, log, "");
         }

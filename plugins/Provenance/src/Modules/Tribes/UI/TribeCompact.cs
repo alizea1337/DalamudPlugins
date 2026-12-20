@@ -26,6 +26,8 @@ internal sealed class TribeCompact : ICompactView
         this.module = module;
     }
 
+    public Page? Home => module.Page;
+
     public CompactClaim Claim => new(module.Loop.Active, Holds: false, LastLoop: "tribes", SetUp: false);
 
     public CompactState State
@@ -54,7 +56,7 @@ internal sealed class TribeCompact : ICompactView
             if (!loop.Active) return CompactDetails.Empty with { Glyph = FontAwesomeIcon.Handshake };
             var catalog = core.Plans.Catalog;
             uint Icon(Logic.Tribe t) => catalog?.ItemIcon(t.CurrencyItem) ?? 0;
-            var log = CompactText.Latest(loop.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = CompactText.Latest(loop.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
             CompactNow? current = null;
             var planned = loop.Plan.Visits.SelectMany(v => v.Quests.Select(q => (v.Tribe, q))).ToList();
             var doing = loop.Doing;
@@ -67,7 +69,7 @@ internal sealed class TribeCompact : ICompactView
             else if (loop.Visiting is { } visiting)
                 current = new(visiting.Name, loop.Waiting ?? loop.Status, Icon(visiting));
             var next = CompactText.First(planned.Where(p => doing == null || p.q.Quest.RowId != doing.RowId)
-                .Select(p => new CompactStep(p.q.Quest.Name, p.Tribe.Name, 0, p.q.ClassJob)), 3);
+                .Select(p => new CompactStep(p.q.Quest.Name, p.Tribe.Name, 0, p.q.ClassJob)), RunFeed.NextSteps);
             return new(FontAwesomeIcon.Handshake, current, next, log, "");
         }
     }

@@ -26,6 +26,8 @@ internal sealed class CosmicCompact : ICompactView
         this.module = module;
     }
 
+    public Page? Home => module.Page;
+
     public CompactClaim Claim => new(module.Loop.Active, Holds: false, LastLoop: null,
         SetUp: core.Config.Order.IsEmpty && core.Config.Cosmic.Classes.Any(c => c is >= 8 and <= 18));
 
@@ -61,7 +63,7 @@ internal sealed class CosmicCompact : ICompactView
             var loop = module.Loop;
             if (!loop.Active) return CompactDetails.Empty with { Glyph = FontAwesomeIcon.Rocket };
             var catalog = core.Plans.Catalog;
-            var log = CompactText.Latest(loop.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = CompactText.Latest(loop.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
             CompactNow? current = null;
             if (loop.Mission is { } m)
             {

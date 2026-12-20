@@ -250,7 +250,7 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
         {
             if (!Run.Active || Plans.Catalog is not { } catalog) return CompactDetails.Empty with { Glyph = Icon };
             var next = CompactText.First(Run.Requests.Select(r =>
-                new CompactStep(catalog.ItemName(r.ItemId), L($"{r.Quantity} to hand in"), catalog.ItemIcon(r.ItemId))), 3);
+                new CompactStep(catalog.ItemName(r.ItemId), L($"{r.Quantity} to hand in"), catalog.ItemIcon(r.ItemId))), RunFeed.NextSteps);
             return new(Icon, null, next, [], "");
         }
     }

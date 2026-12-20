@@ -145,6 +145,9 @@ internal interface ICompactView
     /// lines. A module that has none of these leaves it empty and the card shows the strip's headline and detail.
     /// </summary>
     CompactDetails Details => CompactDetails.Empty;
+
+    /// <summary>The activity's own page, where the Run page sends the player for its settings and questions (null: none).</summary>
+    Page? Home => this as Page;
 }
 
 /// <summary>The thing being worked on: a title (an item, a quest, a client) and what is being done with it.</summary>
