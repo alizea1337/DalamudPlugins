@@ -82,7 +82,8 @@ public sealed class LeveBatchTests
         Assert.Equal([5u, 6u], Ids(LeveBatch.Extras(first, twice, 99, 15, null, bagRoom: 1, room, _ => true, stackSize: _ => 10)));
         // High quality never goes into a normal stack's room: it needs a slot of its own.
         var hq = new LeveInfo(7, Bsm, 50, [new LeveSlot(5004, 5, true)], 1, 1, 1000, 100);
-        Assert.Empty(LeveBatch.Extras(first, [Leve(8, 5009), hq], 99, 15, null, bagRoom: 1, room, _ => true, stackSize: _ => 10).Where(l => l.Id == 7));
+        Assert.DoesNotContain(LeveBatch.Extras(first, [Leve(8, 5009), hq], 99, 15, null, bagRoom: 1, room, _ => true, stackSize: _ => 10),
+            l => l.Id == 7);
         // No free slot at all: nothing is taken along (what's made for it needs room too).
         Assert.Empty(LeveBatch.Extras(first, [Leve(4, 5004, count: 5)], 99, 15, null, bagRoom: 0, room, _ => true, stackSize: _ => 10));
     }

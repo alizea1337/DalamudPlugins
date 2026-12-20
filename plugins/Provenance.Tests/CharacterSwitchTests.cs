@@ -186,8 +186,12 @@ public sealed class CharacterSwitchTests
         live.LeftOut.Add(9);
         live.Switch.Capture();
 
-        Assert.Empty(live.Saved["A"].LeftOut);
-        Assert.Empty(live.Saved[CharacterSwitch<Picks>.NewCharacters].LeftOut);
+        var first = live.Saved["A"].LeftOut;
+        var defaults = live.Saved[CharacterSwitch<Picks>.NewCharacters].LeftOut;
+        Assert.NotNull(first);
+        Assert.Empty(first);
+        Assert.NotNull(defaults);
+        Assert.Empty(defaults);
     }
 
     [Fact]

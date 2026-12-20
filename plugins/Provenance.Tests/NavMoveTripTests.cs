@@ -1885,7 +1885,7 @@ public class NavMoveTripTests
         trip.Planned(new TripPlan(new[] { new TripLeg(LegKind.Fly, new[] { sim.At, again + new Vector3(0, TripPlanner.Hover, 0) }, AirMode.Fly, Land: true) }, false, "", null), sim.T);
         sim.Run(trip, 30);
         Assert.Equal(TripPhase.Failed, trip.Phase);
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(trip.Failure!, "0, 0, 50").Count);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(trip.Failure!, "0, 0, 50"));
     }
 
     [Fact]
