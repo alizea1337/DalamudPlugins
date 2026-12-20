@@ -33,6 +33,7 @@ internal sealed partial class RunEngine
                 start.Saddlebag, GameState.CurrentJob, DateTime.UtcNow, core.Config.OrderQueue.Prepared, start.KnownRetainers);
             saved.Timed = CurrentTimed(owner);
             saved.Exchanged = start.Exchanged;
+            if (saved.SeenNewRetainers != null) saved.SeenNewRetainers = start.SeenNewRetainers;
             core.Config.InterruptedOrders[owner] = saved;
             core.Config.Save();
         }
@@ -121,7 +122,7 @@ internal sealed partial class RunEngine
         // Rebuild the ordinary plan from the beginning of this exact order. No worker, queue cursor,
         // vendor confirmation or hand-in is restored. The player explicitly authorised a fresh budget.
         plans.StockAtRunStart = new RunStock(saved.All, saved.Hq, saved.Retainers, saved.Saddlebag)
-            { Exchanged = saved.Exchanged, KnownRetainers = saved.KnownRetainers };
+            { Exchanged = saved.Exchanged, KnownRetainers = saved.KnownRetainers, SeenNewRetainers = saved.SeenNewRetainers ??= new() };
         try
         {
             plans.RebuildCountingScripsAgain();

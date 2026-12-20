@@ -182,11 +182,16 @@ public sealed class RecoveryTests
         var saved = OrderCheckpoint.Capture(order, Stock(8), Stock(0), Stock(3), false, 8, DateTime.UnixEpoch, knownRetainers: [1]);
         var restored = DalamudConfigJson.Reload(saved);
         Assert.Equal([1ul], restored.KnownRetainers);
+        Assert.NotNull(saved.SeenNewRetainers);
         int Gain(OrderCheckpoint record, int held, int known, int later)
             => Assert.Single(record.Compare(Stock(held), Stock(0), Stock(known + later), Stock(held), Stock(0),
                 Retainers(known, later))).Gain;
         Assert.Equal(2, Gain(restored, 10, 5, 0)); // 2 made, then deposited with the known retainer.
         Assert.Equal(0, Gain(restored, 10, 3, 2)); // A retainer first seen after the start.
+        // A retainer first seen after the start with 2 old ones, taken out before the reload: still no gain.
+        StockGains.Observe(saved.SeenNewRetainers!, 2, Stock(2));
+        var reloaded = DalamudConfigJson.Reload(saved);
+        Assert.Equal(0, Gain(reloaded, 10, 3, 0));
         // A checkpoint saved before retainers were remembered keeps the cautious rule.
         Assert.Equal(0, Gain(OrderCheckpoint.Capture(order, Stock(8), Stock(0), Stock(3), false, 8, DateTime.UnixEpoch), 10, 5, 0));
     }

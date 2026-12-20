@@ -18,11 +18,41 @@ namespace Provenance.Core.Logic.Planning;
 /// <param name="Exchanged">Confirmed purchases of order targets, even if later deposited with a retainer.</param>
 /// <param name="NewRetainers">The part of <paramref name="NowRetainers"/> held by retainers first seen after the run
 /// began. Null: not known (an older checkpoint), so every rise in the retainers counts as newly seen.</param>
+/// <param name="SeenNewRetainers">The most those retainers were seen holding since (<see cref="SeenTotals"/>), so stock taken out of
+/// them isn't a gain either. Null: only what they hold now is known.</param>
 public sealed record StockGains(IReadOnlyDictionary<uint, int> StartAll, IReadOnlyDictionary<uint, int> StartHq,
     IReadOnlyDictionary<uint, int>? NowAll, IReadOnlyDictionary<uint, int>? NowHq,
     IReadOnlyDictionary<uint, int>? StartRetainers = null, IReadOnlyDictionary<uint, int>? NowRetainers = null,
-    IReadOnlyDictionary<uint, int>? Exchanged = null, IReadOnlyDictionary<uint, int>? NewRetainers = null)
+    IReadOnlyDictionary<uint, int>? Exchanged = null, IReadOnlyDictionary<uint, int>? NewRetainers = null,
+    IReadOnlyDictionary<uint, int>? SeenNewRetainers = null)
 {
+    /// <summary>Notes what a retainer holds as seen now, keeping the most of each item it was ever seen holding.</summary>
+    public static void Observe(IDictionary<ulong, Dictionary<uint, int>> most, ulong retainer, IReadOnlyDictionary<uint, int> items)
+    {
+        if (!most.TryGetValue(retainer, out var kept)) most[retainer] = kept = new Dictionary<uint, int>();
+        foreach (var (id, n) in items)
+            if (n > kept.GetValueOrDefault(id)) kept[id] = n;
+    }
+
+    /// <summary>
+    /// The most each retainer missing from <paramref name="known"/> was seen holding (<see cref="Observe"/>, or now in
+    /// <paramref name="byRetainer"/> when more), summed by item. Changes nothing.
+    /// </summary>
+    public static Dictionary<uint, int> SeenTotals(IReadOnlyDictionary<ulong, Dictionary<uint, int>>? most,
+        IReadOnlyDictionary<ulong, IReadOnlyDictionary<uint, int>> byRetainer, IReadOnlyCollection<ulong> known)
+    {
+        var merged = new Dictionary<ulong, Dictionary<uint, int>>();
+        if (most != null)
+            foreach (var (retainer, items) in most)
+                if (!known.Contains(retainer)) Observe(merged, retainer, items);
+        foreach (var (retainer, items) in byRetainer)
+            if (!known.Contains(retainer)) Observe(merged, retainer, items);
+        var totals = new Dictionary<uint, int>();
+        foreach (var items in merged.Values)
+        foreach (var (id, n) in items) totals[id] = totals.GetValueOrDefault(id) + n;
+        return totals;
+    }
+
     /// <summary>What the retainers missing from <paramref name="known"/> hold, by item.</summary>
     public static Dictionary<uint, int> FirstSeen(IReadOnlyDictionary<ulong, IReadOnlyDictionary<uint, int>> byRetainer,
         IReadOnlyCollection<ulong> known)
@@ -52,10 +82,13 @@ public sealed record StockGains(IReadOnlyDictionary<uint, int> StartAll, IReadOn
         var retainerChange = StartRetainers == null || NowRetainers == null ? 0
             : NowRetainers.GetValueOrDefault(itemId) - StartRetainers.GetValueOrDefault(itemId);
         // Retainers known at the start: a deposit only moves what the run made. Unknown ones: every rise is new.
-        var firstSeen = NewRetainers == null ? Math.Max(0, retainerChange) : Math.Max(0, NewRetainers.GetValueOrDefault(itemId));
-        var knownChange = NewRetainers == null ? retainerChange : retainerChange - firstSeen;
+        var newNow = NewRetainers == null ? Math.Max(0, retainerChange) : Math.Max(0, NewRetainers.GetValueOrDefault(itemId));
+        var knownChange = NewRetainers == null ? retainerChange : retainerChange - newNow;
+        // What a new retainer was once seen holding stays old stock after it is taken out.
+        var firstSeen = NewRetainers == null ? newNow : Math.Max(newNow, SeenNewRetainers?.GetValueOrDefault(itemId) ?? 0);
+        var takenFromNew = firstSeen - newNow;
         // HQ excludes retainers, so a withdrawal can look like new HQ stock in the bags.
-        if (hqOnly) return Math.Max(0, Gained(StartHq, NowHq, itemId) - Math.Max(0, -knownChange));
+        if (hqOnly) return Math.Max(0, Gained(StartHq, NowHq, itemId) - Math.Max(0, -knownChange) - takenFromNew);
 
         // A newly seen stack cannot prove a gain. A receipt can, even after a deposit.
         // Count that purchase only once and never beyond what is still held over the starting stock.

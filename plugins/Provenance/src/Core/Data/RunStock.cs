@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Provenance.Core.Logic.Planning;
 
 namespace Provenance.Core.Data;
@@ -16,7 +17,20 @@ internal sealed record RunStock(IReadOnlyDictionary<uint, int> All, IReadOnlyDic
         new Dictionary<ulong, IReadOnlyDictionary<uint, int>>();
     /// <summary>The retainers known when the run began: items put in them still count. Null: not known.</summary>
     public IReadOnlyCollection<ulong>? KnownRetainers { get; init; }
+    /// <summary>The most each retainer not known when the run began was seen holding since (shared with the run's checkpoint).</summary>
+    public Dictionary<ulong, Dictionary<uint, int>> SeenNewRetainers { get; init; } = new();
 
-    public StockGains Gains(RunStock? now) => new(All, Hq, now?.All, now?.Hq, Retainers, now?.Retainers, Exchanged,
-        KnownRetainers == null || now == null ? null : StockGains.FirstSeen(now.ByRetainer, KnownRetainers));
+    /// <summary>A retainer's inventory as just read (<see cref="RetainerCache.Captured"/>): one not known at the start keeps the most it held.</summary>
+    public void Observe(ulong retainer, IReadOnlyDictionary<uint, int> items)
+    {
+        if (KnownRetainers != null && !KnownRetainers.Contains(retainer)) StockGains.Observe(SeenNewRetainers, retainer, items);
+    }
+
+    public StockGains Gains(RunStock? now)
+    {
+        if (KnownRetainers == null || now == null) return new(All, Hq, now?.All, now?.Hq, Retainers, now?.Retainers, Exchanged);
+        foreach (var (retainer, items) in now.ByRetainer) Observe(retainer, items);
+        return new(All, Hq, now.All, now.Hq, Retainers, now.Retainers, Exchanged, StockGains.FirstSeen(now.ByRetainer, KnownRetainers),
+            StockGains.SeenTotals(SeenNewRetainers, now.ByRetainer, KnownRetainers));
+    }
 }

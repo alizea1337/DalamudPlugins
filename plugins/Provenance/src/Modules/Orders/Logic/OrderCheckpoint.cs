@@ -49,6 +49,8 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     public Dictionary<uint, int> Exchanged { get; set; } = new();
     // Retainer IDs remembered when the run began (no names). Null in older checkpoints.
     public List<ulong>? KnownRetainers { get; set; }
+    // The most each retainer not known at the start was seen holding of each item (StockGains.Observe). Null in older checkpoints.
+    public Dictionary<ulong, Dictionary<uint, int>>? SeenNewRetainers { get; set; }
     public PreparedOrders? Prepared { get; set; }
     // Older checkpoints have only the preparation ID. Editing a batch keeps that ID but releases its stock rule.
     public bool? Combined { get; set; }
@@ -72,6 +74,7 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
             Prepared = batch?.Copy(),
             Combined = batch != null,
             KnownRetainers = knownRetainers?.ToList(),
+            SeenNewRetainers = knownRetainers == null ? null : new(),
         };
     }
 
@@ -95,7 +98,8 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
         IReadOnlyDictionary<ulong, IReadOnlyDictionary<uint, int>>? byRetainer = null)
     {
         var firstSeen = KnownRetainers == null || byRetainer == null ? null : StockGains.FirstSeen(byRetainer, KnownRetainers);
-        var gains = new StockGains(All, Hq, all, hq, Retainers, retainers, Exchanged, firstSeen);
+        var seen = KnownRetainers == null || byRetainer == null ? null : StockGains.SeenTotals(SeenNewRetainers, byRetainer, KnownRetainers);
+        var gains = new StockGains(All, Hq, all, hq, Retainers, retainers, Exchanged, firstSeen, seen);
         return Original.Lines.GroupBy(l => l.ItemId).Select(group => new RecoveredStock(group.Key,
             group.Sum(l => (long)l.Quantity), all.GetValueOrDefault(group.Key), hq.GetValueOrDefault(group.Key),
             gains.Of(group.Key, false), gains.Of(group.Key, true),

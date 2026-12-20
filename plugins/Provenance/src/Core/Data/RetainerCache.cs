@@ -27,6 +27,9 @@ internal static unsafe class RetainerCache
 
     private static readonly Logic.Run.RetainerSampling Sampling = new();
 
+    /// <summary>A retainer's inventory was just read (framework thread), before it is saved: a run notes what it saw.</summary>
+    public static event Action<ulong, IReadOnlyDictionary<uint, int>>? Captured;
+
     /// <summary>Framework thread; snapshots the open retainer about once a second.</summary>
     public static void Tick(Configuration config) => Capture(config);
 
@@ -55,6 +58,7 @@ internal static unsafe class RetainerCache
             }
         }
 
+        Captured?.Invoke(retainer->RetainerId, items);
         var mine = For(config, Services.PlayerState.ContentId, create: true)!;
         var stock = new RetainerStock { Name = retainer->NameString, SeenUtc = DateTime.UtcNow, Items = items };
         if (mine.TryGetValue(retainer->RetainerId, out var old) && SameItems(old.Items, items)) { old.SeenUtc = stock.SeenUtc; return true; }

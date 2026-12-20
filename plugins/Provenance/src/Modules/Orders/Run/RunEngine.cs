@@ -238,6 +238,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             { ProtectManualGear = hosted };
         cleanup = new ExtrasCleanup(Add, id => core.Plans.Catalog?.ItemName(id) ?? L($"item {id}"), id => core.Reservations.Current.Held(id, false));
         startChecks = new StartChecks(core, plans, owner ?? this, () => ActivePlan, () => RetainerWork().Count, () => { HuntOrders(out var noSpot); return noSpot; });
+        // Every read of a retainer, so stock seen in one first opened mid-run stays old stock after it is taken out.
+        if (!hosted) RetainerCache.Captured += ObserveRetainer;
     }
 
     public RunPhase Phase { get; private set; } = RunPhase.Idle;
@@ -651,8 +653,11 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private readonly Dictionary<uint, GatherTarget> reduceFor = new();
 
     /// <summary>Plugin unload: stops a run under way, and always lets the fisher go of the angler (the plugin removes the fishing hooks after).</summary>
+    private void ObserveRetainer(ulong retainer, IReadOnlyDictionary<uint, int> items) => stockAtRunStart?.Observe(retainer, items);
+
     public void Dispose()
     {
+        if (!hosted) RetainerCache.Captured -= ObserveRetainer;
         foreach (var child in production.Values) child.Dispose();
         production.Clear();
         if (Active)

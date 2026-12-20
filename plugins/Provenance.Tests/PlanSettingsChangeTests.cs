@@ -183,6 +183,52 @@ public class PlanSettingsChangeTests
     }
 
     [Fact]
+    public void Stock_seen_in_a_new_retainer_and_then_taken_out_is_no_gain()
+    {
+        static Dictionary<uint, int> Bows(int n) => new() { [Bow] = n };
+        // The run began without retainer 2 remembered. It is opened holding 5 old bows, then they are taken into the bags.
+        var most = new Dictionary<ulong, Dictionary<uint, int>>();
+        StockGains.Observe(most, 2, Bows(5));
+        StockGains.Observe(most, 2, Bows(0));
+        var byRetainer = new Dictionary<ulong, IReadOnlyDictionary<uint, int>> { [2] = Bows(0) };
+        var gains = new StockGains(Bows(0), Bows(0), Bows(5), Bows(5), Bows(0), Bows(0),
+            NewRetainers: StockGains.FirstSeen(byRetainer, []), SeenNewRetainers: StockGains.SeenTotals(most, byRetainer, []));
+        Assert.Equal(0, gains.Of(Bow, hqOnly: false));
+        Assert.Equal(0, gains.Of(Bow, hqOnly: true));
+    }
+
+    [Fact]
+    public void Items_made_after_a_new_retainer_was_emptied_still_count()
+    {
+        static Dictionary<uint, int> Bows(int n) => new() { [Bow] = n };
+        var most = new Dictionary<ulong, Dictionary<uint, int>>();
+        StockGains.Observe(most, 2, Bows(5));
+        var byRetainer = new Dictionary<ulong, IReadOnlyDictionary<uint, int>> { [2] = Bows(0) };
+        // 5 taken out, then 3 made: 8 in the bags.
+        var gains = new StockGains(Bows(0), Bows(0), Bows(8), Bows(0), Bows(0), Bows(0),
+            NewRetainers: StockGains.FirstSeen(byRetainer, []), SeenNewRetainers: StockGains.SeenTotals(most, byRetainer, []));
+        Assert.Equal(3, gains.Of(Bow, hqOnly: false));
+    }
+
+    [Fact]
+    public void The_most_a_new_retainer_held_is_kept_per_retainer_and_never_counts_a_known_one()
+    {
+        var most = new Dictionary<ulong, Dictionary<uint, int>>();
+        StockGains.Observe(most, 2, new Dictionary<uint, int> { [Bow] = 2 });
+        StockGains.Observe(most, 2, new Dictionary<uint, int> { [Bow] = 4, [7] = 1 });
+        StockGains.Observe(most, 2, new Dictionary<uint, int> { [Bow] = 1 });
+        var now = new Dictionary<ulong, IReadOnlyDictionary<uint, int>>
+        {
+            [1] = new Dictionary<uint, int> { [Bow] = 9 },
+            [2] = new Dictionary<uint, int> { [Bow] = 1 },
+            [3] = new Dictionary<uint, int> { [Bow] = 3 },
+        };
+        var seen = StockGains.SeenTotals(most, now, [1]);
+        Assert.Equal(7, seen[Bow]); // 4 at most in retainer 2, 3 in retainer 3 seen only now; known retainer 1 left out.
+        Assert.Equal(1, seen[7]);
+    }
+
+    [Fact]
     public void First_seen_retainer_stock_sums_only_retainers_unknown_at_the_start()
     {
         var byRetainer = new Dictionary<ulong, IReadOnlyDictionary<uint, int>>
