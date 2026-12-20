@@ -418,6 +418,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
         phaseUntil = now + QuestAccept.Limit + TimeSpan.FromSeconds(10);
         if (accept == null) accept = new QuestAccept(QuestName(quest), now);
         else accept.Arrived(now);
+        Running(L("Taking the quest on"));
     }
 
     private void TickAccept(DateTime now)
@@ -435,7 +436,6 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
             Rewards: ownResult ? QuestSteps.RewardOptions() : null, ExpectsChoice: script is { OptionalRewards.Count: > 0 },
             OwnPick: QuestSteps.OwnMenuPick(quest, accept!));
         var d = accept!.Next(view, now);
-        if (Status != L("Taking the quest on")) Running(L("Taking the quest on"));
         switch (d.Step)
         {
             case AcceptStep.Done:
