@@ -317,6 +317,13 @@ internal sealed unsafe partial class Travel
     // A worker trying another spot must not ask for another payment after the player saw a ticket choice.
     public string? TicketFailure => Current == State.Failed && (ticket?.Asked == true || crystalTrip?.TicketFailure != null)
         ? Failure : null;
+    /// <summary>A pending teleport has its own payment window. Only WaitForTicket may handle it.</summary>
+    public bool HasTicketWindow => Current switch
+    {
+        State.Arriving => ticket is { Finished: false } && !GameState.AreaLoads.FinishedSince(arrivalLoad) && Teleporter.TicketWindowOpen(),
+        State.ToCrystal or State.ToFirmament or State.ToBorder => crystalTrip?.HasTicketWindow == true,
+        _ => false,
+    };
     public bool Done => Current is State.Arrived or State.Failed;
     public bool Moving => Current is State.Walking or State.Crossing || (Current is State.ToCrystal or State.ToFirmament or State.ToBorder && crystalTrip?.Moving == true);
 

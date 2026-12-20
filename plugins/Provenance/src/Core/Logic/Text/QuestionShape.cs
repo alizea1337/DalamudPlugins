@@ -159,6 +159,6 @@ public sealed class QuestionShape
     public static bool AnyFits(string? prompt, IEnumerable<QuestionShape> shapes) => shapes.Any(s => s.Fits(prompt));
 
     /// <summary>Without spaces, line breaks and soft hyphens.</summary>
-    private static string Normal(string text)
+    internal static string Normal(string text)
         => new(text.Where(c => !char.IsWhiteSpace(c) && c != '­').ToArray());
 }

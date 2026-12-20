@@ -8,8 +8,8 @@ namespace Provenance.Modules.Logbook.Logic;
 internal sealed class LogSaleStart
 {
     // Navigation owns the lift's menu until it finishes or hands an unknown question to the player.
-    public static bool UnexpectedWindow(LinkEventState transport, bool menu, bool other)
-        => other || menu && transport != LinkEventState.Taking;
+    public static bool UnexpectedWindow(LinkEventState transport, bool menu, bool other, bool question = false, bool ticket = false)
+        => other || question && !ticket || menu && transport != LinkEventState.Taking;
 
     private DateTimeOffset deadline;
     public bool Finished { get; private set; } = true;

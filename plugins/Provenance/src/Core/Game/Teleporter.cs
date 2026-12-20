@@ -483,6 +483,15 @@ internal static unsafe class Teleporter
     /// <summary>The player's choice for the ticket question (Navigation settings); null or Ask leaves it to the player.</summary>
     public static Func<TicketUse>? TicketChoice { get; set; }
 
+    // Let the teleport observe its own window while it loads. WaitForTicket checks the fresh
+    // invoker, the game text and the player's choice before sending any reply.
+    internal static bool TicketWindowOpen()
+    {
+        var telepo = Telepo.Instance();
+        var invoker = telepo == null ? 0u : telepo->UseTicketInvoker.AddonId;
+        return invoker != 0 && invoker == Interact.VisibleWindow("SelectYesno");
+    }
+
     /// <summary>
     /// Watches the ticket question for our own teleport. With "Use a ticket" or "Pay gil" chosen, the question is answered
     /// once, only when its text fits the game's own ticket question; otherwise both payment choices belong to the player.

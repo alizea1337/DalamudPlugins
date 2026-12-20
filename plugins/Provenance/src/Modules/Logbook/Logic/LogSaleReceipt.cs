@@ -6,13 +6,16 @@ namespace Provenance.Modules.Logbook.Logic;
 
 internal readonly record struct LogSalePrompt(uint Window, string? Question, bool MustKeep)
 {
+    public string? ReplyKey => Question == null ? null : QuestionShape.Normal(Question);
+
     // Record the attempt before handing control to the game. Only a known pre-click refusal is retryable.
     // A quantity (null) or the same question can reappear under a new window id during one sale.
     public bool TrySend(HashSet<string?> attempted, Func<bool> send)
     {
-        if (!attempted.Add(Question)) return false;
+        var key = ReplyKey;
+        if (!attempted.Add(key)) return false;
         if (send()) return true;
-        attempted.Remove(Question);
+        attempted.Remove(key);
         return false;
     }
 }

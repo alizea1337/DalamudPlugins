@@ -44,7 +44,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         sold = 0;
         character = Services.PlayerState.ContentId;
         if (!CheckGil(LogbookShop.Gil, first)) return;
-        if (UnexpectedWindow(LinkEventState.None))
+        if (UnexpectedWindow(null))
         { Fail(L("Close the open shop or dialogue before Logbook visits a merchant.")); return; }
         vendor = Merchant();
         if (vendor == null) { Fail(L("Logbook could not find a gil merchant you can reach.")); return; }
@@ -57,9 +57,14 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
     }
 
     private bool Ready => LogbookCharacter.Ready && character != 0 && Services.PlayerState.ContentId == character;
-    private static bool UnexpectedWindow(LinkEventState transport) => LogSaleStart.UnexpectedWindow(transport,
-        menu: Interact.IsOpen("SelectString") || Interact.IsOpen("SelectIconString") || Interact.IsOpen("Talk") || Interact.IsOpen("SelectYesno"),
-        other: Interact.IsOpen("Shop") || Interact.IsOpen("TelepotTown") || LogbookShop.BagDialog);
+    private static bool UnexpectedWindow(Travel? trip)
+    {
+        var question = Interact.IsOpen("SelectYesno");
+        return LogSaleStart.UnexpectedWindow(trip?.TransportEvent ?? LinkEventState.None,
+            menu: Interact.IsOpen("SelectString") || Interact.IsOpen("SelectIconString") || Interact.IsOpen("Talk"),
+            other: Interact.IsOpen("Shop") || Interact.IsOpen("TelepotTown") || LogbookShop.BagDialog,
+            question: question, ticket: question && trip?.HasTicketWindow == true);
+    }
 
     private VendorOffer? Merchant()
     {
@@ -98,7 +103,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         if (now < nextAction || step != Step.Travel && Scene.Busy) { preparation.Interrupted(); return; }
         if (step == Step.Travel)
         {
-            if (UnexpectedWindow(travel.TransportEvent))
+            if (UnexpectedWindow(travel))
             { Fail(L("A dialogue opened on the way to the merchant. Close it before resuming.")); return; }
             travel.Tick();
             Status = travel.Status;

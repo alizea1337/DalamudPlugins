@@ -724,6 +724,13 @@ public sealed class TripDriver
             order.Take, order.Rejected, order.ObservedCrossingFailure, order.Creep, order.Lift);
     }
 
+    private void Arrived(Trip t, Vector3? at, double now)
+    {
+        ended = new NavEnd(true, null, t.ShortBy, t.Asides);
+        if (t.ShortBy > 0 && at is { } end)
+            Short = new NavShort(t.Request.To, end, t.ShortBy, now, t.Request.MayFly, t.Request.UseAethernet);
+    }
+
     /// <summary>The trip is over by itself (arrived, or failed on its own): said once, the hooks off.</summary>
     private void Finish(double now, Vector3 at)
     {
@@ -732,11 +739,7 @@ public sealed class TripDriver
         trip = null;
         hooks = false;
         Ended(t, now);
-        if (t.Phase == TripPhase.Done)
-        {
-            ended = new NavEnd(true, null, t.ShortBy, t.Asides);
-            if (t.ShortBy > 0) Short = new NavShort(t.Request.To, at, t.ShortBy, now, t.Request.MayFly, t.Request.UseAethernet);
-        }
+        if (t.Phase == TripPhase.Done) Arrived(t, at, now);
         else
         {
             Failure = new NavFailure(t.Failure ?? L("Stopped."), t.FailureRetryable, MapRequest: t.FailureNeedsMap ? requestNumber : null,
@@ -760,10 +763,6 @@ public sealed class TripDriver
             Failure = why;
             ended = new NavEnd(false, why, Asides: t.Asides);
         }
-        else if (t.Phase == TripPhase.Done)
-        {
-            ended = new NavEnd(true, null, t.ShortBy, t.Asides);
-            if (t.ShortBy > 0 && lastPosition is { } at) Short = new NavShort(t.Request.To, at, t.ShortBy, now, t.Request.MayFly, t.Request.UseAethernet);
-        }
+        else if (t.Phase == TripPhase.Done) Arrived(t, lastPosition, now);
     }
 }

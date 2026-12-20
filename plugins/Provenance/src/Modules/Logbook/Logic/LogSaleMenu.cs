@@ -21,7 +21,7 @@ internal sealed class LogSaleMenu
     public void Seen() => retryAt = null;
     public bool RetryMissing(DateTime now, bool idle, Func<bool> open)
     {
-        if (!idle || retryAt is not { } at || now < at) return false;
+        if (retryAt is not { } at || !Ready(now, idle, dialogue: false) || now < at) return false;
         retryAt = null;
         if (open()) return true;
         // The bags might not be readable this frame. No request went out.

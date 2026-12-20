@@ -18,7 +18,7 @@ internal enum LogSaleProgress { Wait, Sold, Kept, TimedOut }
 /// <summary>Owns the receipt from the Sell click through confirmation, cancellation or explicit review.</summary>
 internal sealed class LogSaleTransaction(LogSaleReceipt receipt, DateTime deadline)
 {
-    private readonly HashSet<string?> answered = new(StringComparer.Ordinal);
+    private readonly HashSet<string?> answered = new(StringComparer.CurrentCultureIgnoreCase);
     private bool dismissed, declining;
     public bool Declining => declining;
     public bool ProtectedStack { get; private set; }
@@ -39,8 +39,7 @@ internal sealed class LogSaleTransaction(LogSaleReceipt receipt, DateTime deadli
             return LogSaleProgress.TimedOut;
         }
         if (declining) return LogSaleProgress.Wait;
-        if (counter.Prompt is not { } prompt || answered.Contains(prompt.Question)) return LogSaleProgress.Wait;
-        ProtectedStack |= prompt.MustKeep;
+        if (Unanswered(counter) is not { } prompt) return LogSaleProgress.Wait;
         if ((ProtectedStack ? false : counter.MaySell()) is not { } eligible) return LogSaleProgress.Wait;
         dismissed = !eligible;
         if (prompt.TrySend(answered, () => counter.Reply(prompt, eligible)))
@@ -51,10 +50,16 @@ internal sealed class LogSaleTransaction(LogSaleReceipt receipt, DateTime deadli
         return LogSaleProgress.Wait;
     }
 
+    private LogSalePrompt? Unanswered(ILogSaleCounter counter)
+    {
+        if (counter.Prompt is not { } prompt) return null;
+        ProtectedStack |= prompt.MustKeep;
+        return answered.Contains(prompt.ReplyKey) ? null : prompt;
+    }
+
     public void Cancel(ILogSaleCounter counter)
     {
-        if (counter.Prompt is not { } prompt || answered.Contains(prompt.Question)) return;
-        ProtectedStack |= prompt.MustKeep;
+        if (Unanswered(counter) is not { } prompt) return;
         dismissed = true;
         prompt.TrySend(answered, () => counter.Reply(prompt, false));
     }

@@ -22,6 +22,14 @@ public class LogbookSaleIntegrationTests
         => Assert.Equal(stop, LogSaleStart.UnexpectedWindow(transport, menu, other));
 
     [Fact]
+    public void ALiftMenuDoesNotGrantPermissionToAnswerYesAndATicketOnlyGoesToItsOwnTeleport()
+    {
+        Assert.True(LogSaleStart.UnexpectedWindow(LinkEventState.Taking, menu: false, other: false, question: true));
+        Assert.False(LogSaleStart.UnexpectedWindow(LinkEventState.None, menu: false, other: false, question: true, ticket: true));
+        Assert.True(LogSaleStart.UnexpectedWindow(LinkEventState.None, menu: false, other: true, question: true, ticket: true));
+    }
+
+    [Fact]
     public void OreSelectedForSaleIsKeptWhenANewOrderNeedsItThroughAnIngot()
     {
         var catalog = new FakeCatalog();
@@ -96,9 +104,12 @@ public class LogbookSaleIntegrationTests
         bool Open() { sends++; return true; }
         Assert.False(menu.RetryMissing(now.AddMilliseconds(200), idle: true, Open));
         Assert.False(menu.RetryMissing(now.AddSeconds(2), idle: false, Open));
-        Assert.False(menu.RetryMissing(now.AddSeconds(3), idle: true, () => false)); // stock unreadable
-        Assert.True(menu.RetryMissing(now.AddSeconds(4), idle: true, Open));
-        Assert.False(menu.RetryMissing(now.AddSeconds(5), idle: true, Open));
+        Assert.False(menu.RetryMissing(now.AddSeconds(3), idle: true, Open)); // short gap in shop updates
+        Assert.False(menu.RetryMissing(now.AddMilliseconds(3100), idle: false, Open));
+        Assert.False(menu.RetryMissing(now.AddSeconds(4), idle: true, Open));
+        Assert.False(menu.RetryMissing(now.AddMilliseconds(4500), idle: true, () => false)); // stock unreadable
+        Assert.True(menu.RetryMissing(now.AddSeconds(5), idle: true, Open));
+        Assert.False(menu.RetryMissing(now.AddSeconds(7), idle: true, Open));
         Assert.Equal(1, sends);
 
         var closing = new LogSaleMenu();
@@ -155,6 +166,34 @@ public class LogbookSaleIntegrationTests
             now = now.AddSeconds(2);
         }
         Assert.All(shop.Answers, answer => Assert.True(answer));
+    }
+
+    [Fact]
+    public void RepeatedQuantityWithAProtectionWarningVetoesTheFollowingQuestion()
+    {
+        var now = DateTime.UnixEpoch;
+        var shop = new Counter { Eligible = true, Prompt = new(4, null, false) };
+        var sale = new LogSaleTransaction(new(5, 2, 100), now.AddSeconds(12));
+        sale.Tick(now, shop);
+        shop.Prompt = new(4, null, true);
+        sale.Tick(now.AddSeconds(1), shop);
+        shop.Prompt = new(7, "Sell this stack?", false);
+        sale.Tick(now.AddSeconds(2), shop);
+        Assert.True(sale.ProtectedStack);
+        Assert.Equal(new[] { true, false }, shop.Answers);
+    }
+
+    [Fact]
+    public void AQuestionWithNewWrappingIsStillTheSameQuestion()
+    {
+        var now = DateTime.UnixEpoch;
+        var shop = new Counter { Eligible = true };
+        var sale = new LogSaleTransaction(new(5, 2, 100), now.AddSeconds(12));
+        sale.Tick(now, shop);
+        shop.Prompt = new(9, "Sell\nTHIS sta\u00ADck?", false);
+        sale.Tick(now.AddSeconds(1), shop);
+        sale.Cancel(shop);
+        Assert.Equal(new[] { true }, shop.Answers);
     }
 
     [Fact]

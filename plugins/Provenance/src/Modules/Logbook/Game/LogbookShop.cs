@@ -180,14 +180,17 @@ internal static unsafe class LogbookShop
         if (context.ListComponent == null || context.EntriesCount != rows
             || !LogSaleMenu.HasRows(rows, menu->AtkValuesCount, context.ListItems.Count)) return null;
         if (SellLabel.Value.Length == 0) return false;
+        var incomplete = false;
         foreach (var entry in context.Entries)
         {
-            if (!entry.IsNativeEntry || !MenuText.Same(entry.Text, SellLabel.Value)) continue;
+            if (!entry.IsNativeEntry) continue;
+            if (string.IsNullOrWhiteSpace(entry.Text)) { incomplete = true; continue; }
+            if (!MenuText.Same(entry.Text, SellLabel.Value)) continue;
             if (!entry.Enabled) return null;
             beforeClick();
             return entry.Select();
         }
-        return false;
+        return incomplete ? null : false;
     }
 
     /// <summary>Recognises only an owned question about selling this physical stack, including its whole quantity.</summary>
