@@ -18,6 +18,7 @@ using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Duties;
 using Provenance.Modules.Ocean.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -158,7 +159,7 @@ internal sealed unsafe class OceanBoarding
                 || dialog->AtkValues[0].String.Value == null) return;
             var shown = new AddonMaster.SelectYesno((nint)dialog).Text;
             if (registration.TryConfirm(shown, () => Interact.ButtonReady(((AddonSelectYesno*)dialog)->YesButton)
-                    && Interact.Yes(dialog, respectDisabled: true)))
+                    && Interact.Yes(dialog, respectDisabled: true), now.ToUnixTimeSeconds()))
             {
                 step = Step.Queue;
                 Status = L("Waiting to board the Endeavor");
@@ -183,22 +184,16 @@ internal sealed unsafe class OceanBoarding
         var time = now.ToUnixTimeSeconds();
         if (finder == null)
         {
-            if (registration.QueueProblem(OceanQueueState.Other, confirmed, time) is { } problem) Fail(problem);
+            if (registration.QueueProblem(DutyQueueState.Other, time) is { } problem) Fail(problem);
             return;
         }
         ref var queue = ref finder->QueueInfo;
-        var state = queue.QueueState switch
-        {
-            ContentsFinderQueueState.Pending or ContentsFinderQueueState.Queued => OceanQueueState.Queued,
-            ContentsFinderQueueState.Ready => OceanQueueState.Ready,
-            ContentsFinderQueueState.None => OceanQueueState.None,
-            _ => OceanQueueState.Other,
-        };
+        var state = DutyFinderQueue.State(queue.QueueState);
         uint? poppedDuty = 0;
-        if (state == OceanQueueState.Ready && queue.PoppedQueueEntry.Id != 0)
+        if (state == DutyQueueState.Ready && queue.PoppedQueueEntry.Id != 0)
             // Only a roulette pop is known to be something else; a voyage row can't be queued from the Duty Finder.
             poppedDuty = queue.PoppedQueueEntry.ContentType == ContentsType.Roulette ? null : queue.PoppedQueueEntry.Id;
-        var outcome = registration.QueueProblem(state, confirmed, time, queue.EnteredQueueTimestamp, poppedDuty, queue.QueueReadyTimestamp);
+        var outcome = registration.QueueProblem(state, time, queue.EnteredQueueTimestamp, poppedDuty, queue.QueueReadyTimestamp);
         LogQueue(ref queue, confirmed, outcome);
         if (outcome is { } reason)
         {
@@ -207,16 +202,16 @@ internal sealed unsafe class OceanBoarding
         }
         switch (state)
         {
-            case OceanQueueState.Queued:
+            case DutyQueueState.Queued:
                 // The game can put us back in the same queue if another player misses the duty confirmation.
                 Status = registration.Verifying ? L("Waiting to verify the voyage registration") : L("Waiting to board the Endeavor");
                 return;
-            case OceanQueueState.Ready:
+            case DutyQueueState.Ready:
                 var entry = queue.PoppedQueueEntry;
                 if (entry.Id == 0) return;
                 var confirm = (AddonContentsFinderConfirm*)Interact.Ready("ContentsFinderConfirm");
                 if (confirm == null || !Interact.ButtonReady(confirm->CommenceButton) ||
-                    !registration.ClaimClick(entry.Id, confirmed, queue.QueueReadyTimestamp, time)) return;
+                    !registration.ClaimClick(entry.Id, queue.QueueReadyTimestamp, time)) return;
                 MoveIntent.Expect(50, "boarding the Endeavor");
                 new AddonMaster.ContentsFinderConfirm((nint)confirm).Commence();
                 Status = L("Boarding the Endeavor");
@@ -224,30 +219,10 @@ internal sealed unsafe class OceanBoarding
         }
     }
 
-    private static bool AlreadyQueued()
-    {
-        var finder = ContentsFinder.Instance();
-        return Services.Condition[ConditionFlag.InDutyQueue] || Interact.IsOpen("ContentsFinderConfirm")
-            || finder != null && finder->QueueInfo.QueueState is ContentsFinderQueueState.Pending
-                or ContentsFinderQueueState.Queued or ContentsFinderQueueState.Ready or ContentsFinderQueueState.Accepted;
-    }
+    private static bool AlreadyQueued() => DutyFinderQueue.Active();
 
     private bool OwnedQueue(ref ContentsFinderQueueInfo queue)
-        => registration?.OwnsQueuedDuty(QueuedDuty(ref queue) ?? 0, queue.EnteredQueueTimestamp) == true;
-
-    // Withdrawal needs the voyage named in the queue itself. An incompatible queue is never ours.
-    private static uint? QueuedDuty(ref ContentsFinderQueueInfo queue)
-    {
-        if (queue.QueuedContentRouletteId != 0 || queue.QueuedClassJobId != FishAccess.Fisher) return null;
-        uint onlyDuty = 0;
-        foreach (var e in queue.QueuedEntries)
-        {
-            if (e.Id == 0) continue;
-            if (onlyDuty != 0 || e.ContentType != ContentsType.Regular) return null;
-            onlyDuty = e.Id;
-        }
-        return onlyDuty;
-    }
+        => registration?.OwnsQueuedDuty(DutyFinderQueue.OnlyQueuedDuty(ref queue, FishAccess.Fisher), queue.EnteredQueueTimestamp) == true;
 
     // What the Duty Finder holds while the registration waits, once per change (report 2026-12-20 had none of it).
     private void LogQueue(ref ContentsFinderQueueInfo queue, long confirmed, string? outcome)
@@ -292,7 +267,7 @@ internal sealed unsafe class OceanBoarding
                 OwnedQueue(ref finder->QueueInfo))
                 finder->QueueInfo.CancelQueue();
             else if (finder == null || finder->QueueInfo.QueueState != ContentsFinderQueueState.None ||
-                registration.AwaitingQueue(confirmedAt.ToUnixTimeSeconds(), GameState.ServerTime()))
+                registration.AwaitingQueue(GameState.ServerTime()))
                 status = L("Check your voyage registration in the Duty Finder.");
         }
         registration = null;

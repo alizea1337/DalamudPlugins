@@ -16,6 +16,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Duties;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Modules.Diadem.Logic;
 using static Provenance.Core.Logic.Text.Loc;
@@ -164,24 +165,18 @@ internal sealed unsafe class DiademAccess
         var finder = ContentsFinder.Instance();
         if (finder == null)
         {
-            if (registration.Problem(DiademQueueState.Other, time) is { } problem) Fail(problem);
+            if (registration.Problem(DutyQueueState.Other, time) is { } problem) Fail(problem);
             return;
         }
         ref var queue = ref finder->QueueInfo;
-        var state = queue.QueueState switch
-        {
-            ContentsFinderQueueState.Pending or ContentsFinderQueueState.Queued => DiademQueueState.Queued,
-            ContentsFinderQueueState.Ready => DiademQueueState.Ready,
-            ContentsFinderQueueState.None => DiademQueueState.None,
-            _ => DiademQueueState.Other,
-        };
+        var state = DutyFinderQueue.State(queue.QueueState);
         uint? popped = 0;
-        if (state == DiademQueueState.Ready && queue.PoppedQueueEntry.Id != 0)
+        if (state == DutyQueueState.Ready && queue.PoppedQueueEntry.Id != 0)
             popped = queue.PoppedQueueEntry.ContentType == ContentsType.Regular ? queue.PoppedQueueEntry.Id : null;
         var outcome = registration.Problem(state, time, queue.EnteredQueueTimestamp, popped, queue.QueueReadyTimestamp);
         LogQueue(ref queue, outcome);
         if (outcome is { } reason) { Fail(reason); return; }
-        if (state != DiademQueueState.Ready || queue.PoppedQueueEntry.Id == 0) return;
+        if (state != DutyQueueState.Ready || queue.PoppedQueueEntry.Id == 0) return;
         var confirm = (AddonContentsFinderConfirm*)Interact.Ready("ContentsFinderConfirm");
         if (confirm == null || !Interact.ButtonReady(confirm->CommenceButton) ||
             !registration.ClaimClick(queue.PoppedQueueEntry.Id, queue.QueueReadyTimestamp, time)) return;
@@ -300,26 +295,11 @@ internal sealed unsafe class DiademAccess
         SafetyStop = false;
     }
 
-    private static bool Queued() => Services.Condition[ConditionFlag.InDutyQueue] || Interact.IsOpen("ContentsFinderConfirm") ||
-        ContentsFinder.Instance() is var f && f != null && f->QueueInfo.QueueState is ContentsFinderQueueState.Pending or ContentsFinderQueueState.Queued
-            or ContentsFinderQueueState.Ready or ContentsFinderQueueState.Accepted;
+    private static bool Queued() => DutyFinderQueue.Active();
 
     // Withdrawal only: the registration's proof plus the queue naming the Diadem alone, for the class that registered.
     private bool OwnsQueue(ref ContentsFinderQueueInfo queue)
-        => registration?.OwnsQueuedDuty(Solo ? QueuedDuty(ref queue) : null, queue.EnteredQueueTimestamp) == true;
-
-    private uint? QueuedDuty(ref ContentsFinderQueueInfo queue)
-    {
-        if (queue.QueuedContentRouletteId != 0 || queue.QueuedClassJobId != registeredJob) return null;
-        uint onlyDuty = 0;
-        foreach (var e in queue.QueuedEntries)
-        {
-            if (e.Id == 0) continue;
-            if (onlyDuty != 0 || e.ContentType != ContentsType.Regular) return null;
-            onlyDuty = e.Id;
-        }
-        return onlyDuty == 0 ? null : onlyDuty;
-    }
+        => registration?.OwnsQueuedDuty(Solo ? DutyFinderQueue.OnlyQueuedDuty(ref queue, registeredJob) : null, queue.EnteredQueueTimestamp) == true;
 
     public string? Stop()
     {
