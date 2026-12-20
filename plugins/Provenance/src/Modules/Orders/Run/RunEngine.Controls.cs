@@ -68,7 +68,7 @@ internal sealed partial class RunEngine
         if (Phase is not (RunPhase.Paused or RunPhase.Pausing)) return;
         logCraftPlace?.Reset();
         var wasPaused = Phase == RunPhase.Paused;
-        if (wasPaused && SettingsChangedSincePlanned && Stage is not (RunStage.Return or RunStage.TurnIn))
+        if (wasPaused && (SettingsChangedSincePlanned || ScripFishingDisabled) && Stage is not (RunStage.Return or RunStage.TurnIn))
         {
             // Stages start from the crafting log's stance badly (retainers, vendors, travel): the player leaves it first.
             if (GameState.InCraftingStance)
@@ -126,6 +126,9 @@ internal sealed partial class RunEngine
     /// <summary>The planning settings differ from those the run's current amounts were taken with (the order's own runs only).</summary>
     private bool SettingsChangedSincePlanned => !hosted && plannedWith.OutOfDate(plans.CurrentSettings);
 
+    // A routine rebuild can record the new settings while a held round still asks for fish.
+    private bool ScripFishingDisabled => scripPhase && ScripHold.FishingDisabled(plans.ScripTasks, plans.CurrentSettings);
+
     /// <summary>
     /// A running run keeps the amounts of what it's doing now: changing them under a node, a catch or a craft could throw
     /// away or repeat work. Its next stops take theirs from the rebuilt plan. It says so once while it's out of date.
@@ -145,7 +148,10 @@ internal sealed partial class RunEngine
     /// </summary>
     private void PlanAgainForNewSettings()
     {
-        var earning = scripPhase ? plans.ScripPools : Array.Empty<Core.Logic.Scrips.ScripPool>();
+        // Before gathering starts this round has made nothing. A change during an errand must not send the player's
+        // own stock to the appraiser, or rely on an inventory baseline left over from an earlier round.
+        var producing = Stage is RunStage.Gather or RunStage.Craft or RunStage.ToPlace or RunStage.CheckPlace;
+        var earning = scripPhase && producing ? plans.ScripPools : Array.Empty<ScripPool>();
         CancelNodeTrip();
         Gather.Pause();
         Gather.Stop();

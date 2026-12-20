@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Scrips;
 using Xunit;
 
@@ -20,6 +21,7 @@ public class ScripRoundTests
     private static readonly CollectableOption Ore = Gathered(1, 16);
     private static readonly CollectableOption Sand = Gathered(2, 16);
     private static readonly CollectableOption Rock = Gathered(3, 16);
+    private static readonly CollectableOption Fish = Gathered(4, 16) with { ClassJobId = 18 };
 
     private static ScripPool Round(int missing, params (CollectableOption Option, int Count)[] kinds)
         => new(Purple, missing, kinds.Select(k => new ScripTask(k.Option, k.Count, k.Count * k.Option.LowReward)).ToList());
@@ -58,29 +60,50 @@ public class ScripRoundTests
     }
 
     [Fact]
+    public void A_stage_taking_the_new_settings_still_checks_the_previous_round_before_sending_the_fisher()
+    {
+        var old = new[] { Round(1000, (Fish, 63), (Ore, 63)) };
+        var off = new PlanningSettings { EarnScrips = true, FishForScrips = false };
+        // A rebuild during the vendor visit records the new settings but keeps the round in progress.
+        var held = ScripHold.Pools(old, recount: false, off.EarnScrips, Short1000, (_, _) => null);
+        var stage = new PlannedSettings();
+        stage.Take(off);
+        Assert.False(stage.OutOfDate(off));
+        var tasks = Assert.Single(held).Kinds;
+        var recount = ScripHold.FishingDisabled(tasks, off);
+        Assert.True(recount);
+        Assert.False(ScripHold.FishingDisabled(tasks, off with { FishForScrips = true }));
+        Assert.True(ScripHold.FishingDisabled(tasks, off with { EarnScrips = false, FishForScrips = true }));
+
+        var next = ScripHold.Pools(held, recount, off.EarnScrips, Short1000, (_, _) => Round(1000, (Ore, 63)), Bags((Fish.ItemId, 1)));
+        var refreshed = Assert.Single(next);
+        Assert.Equal(0, refreshed.Kinds.Single(k => k.Option == Fish).Count);
+        Assert.False(ScripHold.FishingDisabled(refreshed.Kinds, off));
+        Assert.False(ScripHold.FishingDisabled(Round(1000, (Ore, 63)).Kinds, off));
+    }
+
+    [Fact]
     public void Resuming_with_no_eligible_fish_left_only_turns_in_the_catches_already_made()
     {
-        var fish = Gathered(4, 16) with { ClassJobId = 18 };
-        var held = new[] { Round(1000, (fish, 63)) };
-        var bags = Bags((fish.ItemId, 2));
+        var held = new[] { Round(1000, (Fish, 63)) };
+        var bags = Bags((Fish.ItemId, 2));
         // Fishing was switched off. The refreshed picker offers no replacement for this currency.
         var pools = ScripHold.Pools(held, recount: true, earnScrips: true, Short1000, (_, _) => null, bags);
 
         Assert.Empty(pools);
-        Assert.Equal([fish.ItemId], ScripHold.TurnInFirst(held, pools, id => bags(id).Count));
+        Assert.Equal([Fish.ItemId], ScripHold.TurnInFirst(held, pools, id => bags(id).Count));
         Assert.Empty(ScripHold.TurnInFirst(held, pools, _ => 0));
     }
 
     [Fact]
     public void On_a_mixed_round_the_other_job_can_continue_and_held_fish_pay_without_more_casts()
     {
-        var fish = Gathered(4, 16) with { ClassJobId = 18 };
-        var held = new[] { Round(1000, (fish, 63), (Ore, 63)) };
-        var bags = Bags((fish.ItemId, 2));
+        var held = new[] { Round(1000, (Fish, 63), (Ore, 63)) };
+        var bags = Bags((Fish.ItemId, 2));
         var pools = ScripHold.Pools(held, recount: true, earnScrips: true, Short1000, (_, _) => null, bags);
 
         var pool = Assert.Single(pools);
-        Assert.Equal(0, pool.Kinds.Single(k => k.Option == fish).Count);
+        Assert.Equal(0, pool.Kinds.Single(k => k.Option == Fish).Count);
         Assert.Equal(32, ScripPool.Earned(pool, bags));
         Assert.Equal(61, ScripPool.Left(pool, Ore.ItemId, bags, 90, 2));
         Assert.Empty(ScripHold.TurnInFirst(held, pools, id => bags(id).Count));

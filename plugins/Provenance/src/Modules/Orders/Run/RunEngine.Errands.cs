@@ -55,6 +55,7 @@ internal sealed partial class RunEngine
     private void StartVendors()
     {
         if (!LogMaterialsReady()) return;
+        if (ScripFishingDisabled) { PlanAgainForNewSettings(); return; }
         plans.Invalidate();
         TakeAmounts();
         var purchases = Purchases();

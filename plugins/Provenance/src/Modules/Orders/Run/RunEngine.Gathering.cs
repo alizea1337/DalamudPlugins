@@ -18,6 +18,7 @@ internal sealed partial class RunEngine
     private void StartGatherOrCraft()
     {
         if (!LogMaterialsReady()) return;
+        if (ScripFishingDisabled) { PlanAgainForNewSettings(); return; }
         plans.Rebuild();
         TakeAmounts();
         var bothQualities = plans.LogStock != null || !hosted && !scripPhase && ActivePlan.CraftSteps.Count > 0;

@@ -13,6 +13,12 @@ public static class ScripHold
 {
     private const uint Fisher = 18;
 
+    /// <summary>A rebuild can keep a round picked under older settings. Check the actual tasks before dispatch.
+    /// Fish already in the bags with a cap of zero are for appraisal only.</summary>
+    public static bool FishingDisabled(IReadOnlyList<ScripTask> tasks, Planning.PlanningSettings settings)
+        => (!settings.EarnScrips || !settings.FishForScrips)
+           && tasks.Any(t => t.Option.ClassJobId == Fisher && t.Count > 0);
+
     /// <summary>
     /// The scrip rounds after a rebuild. A round under way keeps its kinds, caps and shortfall: the scrips earned and the
     /// room in the bags are read live as it goes, so nothing about it needs choosing again.
