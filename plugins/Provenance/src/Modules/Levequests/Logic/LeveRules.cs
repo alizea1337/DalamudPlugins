@@ -24,9 +24,10 @@ internal static class LeveRules
     public static bool JournalFull(int listed, bool finishedStillListed) => listed - (finishedStillListed ? 1 : 0) >= JournalCap;
 
     /// <summary>
-    /// The game's "hand over high quality?" question is answered Yes only when every high-quality item picked goes into a
-    /// slot the window asked high quality for, or the player allows high quality for normal slots.
+    /// The game's "hand over high quality?" question is answered Yes only when the run picked high quality for the set and
+    /// every high-quality item picked goes into a slot the window asked high quality for, or the player allows high quality
+    /// for normal slots. With nothing high quality picked the question is about an item the run didn't choose: never Yes.
     /// </summary>
     public static bool QualityYes(IReadOnlyList<bool> pickedHq, IReadOnlyList<bool> askedHq, bool hqForNormal)
-        => hqForNormal || pickedHq.Select((hq, i) => !hq || i < askedHq.Count && askedHq[i]).All(ok => ok);
+        => pickedHq.Any(hq => hq) && (hqForNormal || pickedHq.Select((hq, i) => !hq || i < askedHq.Count && askedHq[i]).All(ok => ok));
 }

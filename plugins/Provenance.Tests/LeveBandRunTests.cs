@@ -37,6 +37,7 @@ public sealed class LeveBandRunTests
     [InlineData(CounterAccess.Open, 50, RecipeState.NoRecipe, LeveDoability.NoRecipe)]
     [InlineData(CounterAccess.Open, 50, RecipeState.Ready, LeveDoability.Doable)]
     [InlineData(CounterAccess.ProbablyOpen, 50, RecipeState.Ready, LeveDoability.Doable)]
+    [InlineData(CounterAccess.Unreachable, 50, RecipeState.Ready, LeveDoability.Unreachable)]
     public void One_rule_says_whether_a_leve_can_be_done_and_why_not(CounterAccess access, int level, RecipeState recipe, LeveDoability expected)
         => Assert.Equal(expected, LeveDoable.Of(At(Leve(1, 45)), level, _ => access, _ => recipe));
 

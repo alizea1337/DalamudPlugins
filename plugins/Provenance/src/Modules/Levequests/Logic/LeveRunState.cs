@@ -117,8 +117,51 @@ public sealed class LeveRunState
     /// <summary>Gil the run may still spend under the limit (null: no limit set).</summary>
     public long? GilLeft(int limit) => limit <= 0 ? null : Math.Max(0, limit - GilSpent);
 
-    /// <summary>A band run goes on to its next leve: the leve's own fields start afresh, what the run spent and may spend stay.</summary>
-    internal void NextLeve(LeveInfo leve)
+    /// <summary>
+    /// Leves a band run means to accept along with its own in this visit to the counter (<see cref="LeveBatch"/>), not yet
+    /// accepted. Dropped once the run leaves the counter or reconciles.
+    /// </summary>
+    public List<uint> BatchToAccept { get; set; } = new();
+
+    /// <summary>The batch leve whose acceptance is pending (0: the pending acceptance, if any, is the run's own leve).</summary>
+    public uint BatchLeve { get; set; }
+
+    /// <summary>What accepting <see cref="BatchLeve"/> costs in allowances.</summary>
+    public int BatchCost { get; set; }
+
+    /// <summary>Leves this run accepted in a batch (their cost counted in <see cref="Spent"/>) and hasn't worked on yet.</summary>
+    public List<uint> BatchAccepted { get; set; } = new();
+
+    /// <summary>A batch leve's acceptance is about to be pressed.</summary>
+    public void BeginBatchAccept(uint leve, int cost, int allowancesBefore)
+    {
+        Pending = LevePending.Accept;
+        BatchLeve = leve;
+        BatchCost = cost;
+        AllowancesBefore = allowancesBefore;
+    }
+
+    /// <summary>The journal showed the batch leve: its own cost is spent, once, and it waits its turn.</summary>
+    public void ConfirmBatchAccept()
+    {
+        if (Pending != LevePending.Accept || BatchLeve == 0) return;
+        Spent += BatchCost;
+        if (!BatchAccepted.Contains(BatchLeve)) BatchAccepted.Add(BatchLeve);
+        BatchToAccept.Remove(BatchLeve);
+        Clear();
+    }
+
+    /// <summary>
+    /// A batch leve's acceptance the journal doesn't show: it is never pressed again, and its cost counts as spent so the
+    /// run stays under its limit should it land after all (the band run then finds it in the journal).
+    /// </summary>
+    public void GiveUpBatchAccept() => ConfirmBatchAccept();
+
+    /// <summary>
+    /// A band run goes on to its next leve: the leve's own fields start afresh, what the run spent and may spend stay.
+    /// <paramref name="inJournal"/>: the journal lists it now (a batch leve the player gave up is accepted afresh).
+    /// </summary>
+    internal void NextLeve(LeveInfo leve, bool inJournal = false)
     {
         Leve = leve.Id;
         Job = leve.Job;
@@ -132,6 +175,8 @@ public sealed class LeveRunState
         // Copies made for the last leve weren't made for this one: they are the player's now.
         MadeHq.Clear();
         Clear();
+        // Accepted by this run in a batch: its own leve, every set handed in, its cost already counted.
+        if (BatchAccepted.Remove(leve.Id) && inJournal) Accepted = true;
     }
 
     public void BeginAccept(int allowancesBefore)
@@ -151,7 +196,7 @@ public sealed class LeveRunState
     /// <summary>The journal showed the leve after the acceptance: its cost is spent, once.</summary>
     public void ConfirmAccept()
     {
-        if (Pending != LevePending.Accept) return;
+        if (Pending != LevePending.Accept || BatchLeve != 0) return;
         Spent += Cost;
         Accepted = true;
         Clear();
@@ -169,5 +214,7 @@ public sealed class LeveRunState
     {
         Pending = LevePending.None;
         BagsBefore = new();
+        BatchLeve = 0;
+        BatchCost = 0;
     }
 }

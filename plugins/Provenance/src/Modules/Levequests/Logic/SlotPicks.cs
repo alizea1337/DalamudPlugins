@@ -172,4 +172,69 @@ internal readonly record struct StagedItem(uint ItemId, int Quantity, bool Hq, b
     public static bool Matches(StagedItem staged, StagedPick pick, bool safeCopies)
         => staged.ItemId == pick.ItemId && staged.Hq == pick.Hq && staged.Quantity >= pick.Count && pick.Count > 0
            && (staged.Linked ? staged.Bag == pick.Bag && staged.BagSlot == pick.BagSlot : safeCopies);
+
+    /// <summary>The staged item links to the picked stack's bag slot (then it is that stack, whoever placed it).</summary>
+    public static bool LinksTo(StagedItem staged, StagedPick pick) => staged.Linked && staged.Bag == pick.Bag && staged.BagSlot == pick.BagSlot;
+}
+
+/// <summary>
+/// One entry of a hand-over slot's item picker as the game lists it: the item, its quality, whether it is a symbolic
+/// (linked) entry, whether it sits in the four main bags, whether it is protected, and its bag and slot.
+/// </summary>
+internal readonly record struct PickerEntry(uint ItemId, bool Hq, bool Symbolic, bool MainBag, bool Protected, int Bag, int Slot);
+
+/// <summary>What the picker held besides the picked stack, for the debug log when a staged item can't be verified.</summary>
+internal readonly record struct PickerTally(int Entries, int Unreadable, int SameItem, int OtherQuality, int OutsideBags, int Protected, int Symbolic)
+{
+    public override string ToString()
+        => $"{Entries} entries, {Unreadable} unreadable, {SameItem} of the item, {OtherQuality} other quality, {OutsideBags} outside the bags, {Protected} protected, {Symbolic} symbolic";
+}
+
+/// <summary>The picker entry that is the picked stack (-1: none), and whether an unlinked staged copy can only stand for an eligible stack.</summary>
+internal readonly record struct PickerChoice(int At, bool SafeCopies, PickerTally Tally);
+
+internal static class PickerScan
+{
+    /// <summary>
+    /// Finds the entry that is exactly the picked stack (same bag slot, item and quality, not symbolic). An unlinked copy
+    /// staged for it is safe when every entry that could be that copy (same item and quality) is an unprotected stack in
+    /// the main bags; an entry that can't be read could be anything, so it makes the copy unsafe too. Entries of the
+    /// other quality can't be mistaken for the copy (the staged check compares quality), so they never count against it:
+    /// a craft of the run's next to the player's own high-quality copy in the armoury chest stays verifiable.
+    /// </summary>
+    public static PickerChoice Find(IReadOnlyList<PickerEntry?> entries, StagedPick pick)
+    {
+        int at = -1, unreadable = 0, same = 0, other = 0, outside = 0, locked = 0, symbolic = 0;
+        for (var i = 0; i < entries.Count; i++)
+        {
+            if (entries[i] is not { } e) { unreadable++; continue; }
+            if (e.ItemId != pick.ItemId) continue;
+            same++;
+            if (e.Hq != pick.Hq) { other++; continue; }
+            if (e.Symbolic) symbolic++;
+            else if (!e.MainBag) outside++;
+            else if (e.Protected) locked++;
+            if (!e.Symbolic && e.Bag == pick.Bag && e.Slot == pick.BagSlot) at = i;
+        }
+        var safe = unreadable == 0 && symbolic == 0 && outside == 0 && locked == 0;
+        return new PickerChoice(at, safe, new PickerTally(entries.Count, unreadable, same, other, outside, locked, symbolic));
+    }
+}
+
+/// <summary>A hand-over slot as the fill step sees it: something staged, this run picked it in this window, it links to the chosen stack.</summary>
+internal readonly record struct FillSlot(bool Staged, bool PickedByRun, bool LinkedToPick);
+
+internal static class HandOverFill
+{
+    /// <summary>
+    /// The next slot the run fills from its chosen stack (-1: every slot holds it). A slot counts as filled only when the
+    /// run picked it in this window or it links to the chosen stack: a slot the game (or the player) filled with another
+    /// stack or an unlinked copy is opened and picked again, so the staged check never meets an item the run didn't choose.
+    /// </summary>
+    public static int NextSlot(IReadOnlyList<FillSlot> slots)
+    {
+        for (var i = 0; i < slots.Count; i++)
+            if (!slots[i].Staged || !slots[i].PickedByRun && !slots[i].LinkedToPick) return i;
+        return -1;
+    }
 }

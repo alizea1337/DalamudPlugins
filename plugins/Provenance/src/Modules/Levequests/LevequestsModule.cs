@@ -40,6 +40,7 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
     public LeveRun Run { get; }
     public LevequestsPage Page { get; }
     public IActivity Activity => Run;
+    public ICompactView CompactView => Page;
     public IFrameObserver Observer => this;
     public IReservationOwner ReservationOwner => this;
 
@@ -106,6 +107,12 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
 
     public LeveCatalogue? Catalogue => core.Plans.Catalog?.Part<LeveCatalogue>();
 
+    /// <summary>
+    /// The leves the saved band run is likely to take after its current one (<see cref="LeveRunView.Upcoming"/>), for the
+    /// compact card; read with the snapshot, empty for a single leve or an unlock.
+    /// </summary>
+    public IReadOnlyList<LeveEntry> RunUpcoming { get; private set; } = Array.Empty<LeveEntry>();
+
     /// <summary>When the page was last drawn: the band list is only built while it is shown.</summary>
     public DateTime PageShown { get; set; }
 
@@ -122,6 +129,7 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
             Snapshot = null;
             Pickable = Array.Empty<LeveEntry>();
             Picked = 0;
+            RunUpcoming = Array.Empty<LeveEntry>();
             nextRead = default;
         }
         if (request is { } asked)
@@ -134,6 +142,7 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
         nextRead = DateTime.UtcNow.AddSeconds(1);
         var shown = DateTime.UtcNow - PageShown < TimeSpan.FromSeconds(2);
         Snapshot = LeveReader.Read(who, catalogue, core.Config.Levequests.Job, shown, core.Config.Levequests.LargeScale);
+        RunUpcoming = !Run.Unlocking && Run.State is { Band: > 0 } band && Snapshot is { } now ? Upcoming(catalogue, now, band) : Array.Empty<LeveEntry>();
         PickedCheck = shown && catalogue.Leve(Picked) is { } picked ? Run.CheckStart(picked.Info, LeveGame.InJournal(Picked) ? 1 : picked.Info.Sets) : null;
         if (PickedCheckFor != Picked || PickedCheck is not { Producible: true }) { PickedProduction = null; nextProduction = default; }
         PickedCheckFor = Picked;
@@ -153,6 +162,20 @@ internal sealed class LevequestsModule : IModule, IFrameObserver, IClassExperien
                     && LeveDoable.Of(new LeveListing(l.Info, l.Listing.Counter), level, read.Access, _ => LeveReader.Recipe(l, books), core.Config.Levequests.LargeScale) == LeveDoability.Doable)
                 .OrderByDescending(l => l.Info.Level).ThenBy(l => l.Name).ToList();
         }
+    }
+
+    /// <summary>The band run's likely next leves from this reading: the same rules and budget as its own pick, without the bags.</summary>
+    private IReadOnlyList<LeveEntry> Upcoming(LeveCatalogue catalogue, LeveSnapshot snapshot, LeveRunState state)
+    {
+        var settings = core.Config.Levequests;
+        var plan = core.Plans.Profile?.LevelPlan;
+        var target = plan != null && plan.Job == state.Job ? plan.Target : 0;
+        var journal = snapshot.Journal.Select(e => e.Leve).ToList();
+        var spendable = LeveRunView.SpendableAfter(state, snapshot.Allowances, settings.Reserve, journal.Any(j => j.Id == state.Leve));
+        var books = new Dictionary<uint, bool>();
+        return LeveRunView.Upcoming(state.Job, state.Band, snapshot.Levels.GetValueOrDefault(state.Job), target, catalogue.Listings, snapshot.Access,
+                leve => LeveReader.Recipe(catalogue.Leve(leve.Id), books), journal, spendable, settings.LargeScale, state.FinishedLeves.Append(state.Leve).ToHashSet())
+            .Select(l => catalogue.Leve(l.Id)).OfType<LeveEntry>().ToList();
     }
 
     public ExperienceActivity? ForClass(uint job, int level)

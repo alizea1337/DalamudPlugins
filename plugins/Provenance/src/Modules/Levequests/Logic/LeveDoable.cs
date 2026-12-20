@@ -5,11 +5,11 @@ using System.Linq;
 namespace Provenance.Modules.Levequests.Logic;
 
 /// <summary>Whether a class can do a leve now, or the first reason it can't.</summary>
-public enum LeveDoability { Doable, Unknown, Locked, TooHigh, NeedsBook, NoRecipe, LargeScaleOff }
+public enum LeveDoability { Doable, Unknown, Locked, TooHigh, NeedsBook, NoRecipe, LargeScaleOff, Unreachable }
 
 /// <summary>
 /// The one rule the band list, the leve picker, the Character page's offer and the band run share: a leve can be done
-/// when its counter is open (or probably open), it is at or below the class's level, its recipe and book are there, and
+/// when its counter is open (or probably open) and the character can travel there, it is at or below the class's level, its recipe and book are there, and
 /// it isn't a large-scale leve while those are switched off. Reasons in that order, each leve counted once by its first.
 /// </summary>
 internal static class LeveDoable
@@ -21,6 +21,7 @@ internal static class LeveDoable
         {
             case CounterAccess.Unknown: return LeveDoability.Unknown;
             case CounterAccess.Locked: return LeveDoability.Locked;
+            case CounterAccess.Unreachable: return LeveDoability.Unreachable;
         }
         if (leve.Leve.Level > level) return LeveDoability.TooHigh;
         return recipe(leve.Leve) switch

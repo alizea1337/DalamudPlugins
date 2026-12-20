@@ -65,8 +65,8 @@ internal sealed unsafe class LeveRun : IActivity
     private ulong character;
     private LeveEntry? entry;
     private List<PickedStack> picks = new();
-    /// <summary>Per slot: every picker entry of its item was eligible when it was picked.</summary>
-    private readonly Dictionary<int, bool> safeCopies = new();
+    /// <summary>Per slot this run picked in the current hand-over window: the picker's reading (an unlinked copy is safe, what else it listed).</summary>
+    private readonly Dictionary<int, PickerChoice> pickedHere = new();
     /// <summary>This run talked to the leve's recipient in this visit: only then is a hand-over window its own.</summary>
     private bool talkedToRecipient;
     /// <summary>"Decide later." was taken for an adopted leve short of its next set: once the talk is over, the set is made.</summary>
@@ -108,7 +108,9 @@ internal sealed unsafe class LeveRun : IActivity
         Travel.AdvancedUnstuck = security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(security.StuckSeconds, 3, 30));
         if (unlock.Begin(next, questName, preferredJob) is { } cannot) return cannot;
+        Started();
         Status = unlock.Status;
+        Log(Status);
         return null;
     }
 
@@ -121,7 +123,9 @@ internal sealed unsafe class LeveRun : IActivity
         Travel.AdvancedUnstuck = security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(security.StuckSeconds, 3, 30));
         if (unlock.BeginVisit(status) is { } cannot) return cannot;
+        Started();
         Status = unlock.Status;
+        Log(Status);
         return null;
     }
 
@@ -134,6 +138,42 @@ internal sealed unsafe class LeveRun : IActivity
     public bool Paused => false;
     public string Status { get; private set; } = "";
     public string? StatusLine => Active ? Status : null;
+
+    /// <summary>A counter's unlock or a trip to a quest giver is under way (no leve is worked on).</summary>
+    public bool Unlocking => unlock.Active;
+
+    /// <summary>Where the run is with its current leve (meaningful while it runs a leve).</summary>
+    public LeveStage Stage => phase switch
+    {
+        Phase.Produce => LeveStage.Making,
+        Phase.SwitchJob => Mine is { Accepted: true } ? LeveStage.HandingIn : LeveStage.Accepting,
+        Phase.ToCounter or Phase.TalkCounter or Phase.Window or Phase.Confirm or Phase.Leave => LeveStage.Accepting,
+        Phase.ToRecipient or Phase.TalkRecipient or Phase.Fill or Phase.Handed or Phase.AfterSet => LeveStage.HandingIn,
+        Phase.Reward => LeveStage.Reward,
+        Phase.NextLeve => LeveStage.NextLeve,
+        _ => LeveStage.Checking,
+    };
+
+    private readonly List<(DateTime At, string Text, bool Problem)> lines = new();
+
+    /// <summary>What the run did, oldest first (the last 50 steps and its end), for the compact card.</summary>
+    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => lines;
+
+    /// <summary>A step or the end for the run's log, in the player's words; the same line twice in a row is kept once.</summary>
+    private void Log(string text, bool problem = false)
+    {
+        if (text.Length == 0 || lines.Count > 0 && lines[^1].Text == text) return;
+        lines.Add((DateTime.UtcNow, text, problem));
+        if (lines.Count > 50) lines.RemoveAt(0);
+    }
+
+    /// <summary>A run starts or goes on from the player's click: a fresh log, and the compact card comes back to it.</summary>
+    private void Started()
+    {
+        lines.Clear();
+        core.Config.LastLoop = Owner;
+        core.Config.Save();
+    }
 
     /// <summary>The saved run of the logged-in character, or null.</summary>
     public LeveRunState? State => Character is var id and not 0 && core.Config.LeveRuns.TryGetValue(id, out var s) ? s : null;
@@ -196,6 +236,7 @@ internal sealed unsafe class LeveRun : IActivity
         core.Config.Save();
         Note($"start: leve {leveId} ({leve.Name}), class {leve.Info.Job}, cost {leve.Info.AllowanceCost}, sets {leve.Info.Sets}, "
              + $"in journal {inJournal}, allowances {allowances}, reserve {settings.Reserve}, limit {settings.RunLimit}, hq for normal {settings.HqForNormalSlots}");
+        Started();
         Begin(id);
         return null;
     }
@@ -218,6 +259,7 @@ internal sealed unsafe class LeveRun : IActivity
         core.Config.LeveRuns[id] = state;
         core.Config.Save();
         Note($"band start: class {job}, band {band}, first leve {leve.Id} (adopted {pick.Adopted}), limit {settings.RunLimit}, reserve {settings.Reserve}");
+        Started();
         Begin(id);
         return null;
     }
@@ -236,10 +278,15 @@ internal sealed unsafe class LeveRun : IActivity
         var inJournal = read.Journal.Select(e => e.Leve).ToList();
         var pick = LeveBandRun.Next(state.Job, state.Band, level, target, catalogue.Listings, read.Access,
             leve => LeveReader.Recipe(catalogue.Leve(leve.Id), books), inJournal, spendable,
-            leve => Ready(leve, inJournal.Any(j => j.Id == leve.Id) ? 1 : leve.Sets), settings.LargeScale, state.FinishedLeves.ToHashSet());
+            // A journal leve stocks its next set; one this run accepted in a batch is its own and stocks every set.
+            leve => Ready(leve, inJournal.Any(j => j.Id == leve.Id) && !state.BatchAccepted.Contains(leve.Id) ? 1 : leve.Sets),
+            settings.LargeScale, state.FinishedLeves.ToHashSet());
         BandLeft = pick.Left;
         if (pick.Leve != null && !pick.Adopted && JournalFullBut(previousLeve)) return new(null, false, BandStop.JournalFull) { Left = pick.Left };
         if (pick.Left.Count > 0) Note($"band run leaves journal leves: {string.Join(", ", pick.Left.Select(l => $"{l.Leve.Id} {l.Reason}"))}");
+        // A batch leve the bags can't serve now is passed over (never a stop the run can't get past); the end message names the rest.
+        if (state.BatchAccepted.Where(id => inJournal.Any(j => j.Id == id) && pick.Leve?.Id != id).ToList() is { Count: > 0 } waiting)
+            Note($"band run passes over batch leves not ready now: {string.Join(", ", waiting)}");
         return pick;
     }
 
@@ -258,7 +305,7 @@ internal sealed unsafe class LeveRun : IActivity
         var pick = NextOfBand(state);
         if (pick.Leve is { } next)
         {
-            state.NextLeve(next);
+            state.NextLeve(next, inJournal: pick.Adopted);
             core.Config.Save();
             Note($"band next: leve {next.Id} (adopted {pick.Adopted})");
             Begin(character);
@@ -266,8 +313,11 @@ internal sealed unsafe class LeveRun : IActivity
         }
         core.Config.LeveRuns.Remove(character);
         core.Config.Save();
-        Step($"band run ended: {pick.Stop}, leves {state.Finished}, spent {state.Spent}");
-        End(L($"Band run finished after {state.Finished} leves: {BandEnd(pick.Stop)}"), false);
+        Step($"band run ended: {pick.Stop}, leves {state.Finished}, spent {state.Spent}, batch leves left in the journal [{string.Join(",", state.BatchAccepted)}]");
+        var left = state.BatchAccepted.Count(LeveGame.InJournal);
+        End(L($"Band run finished after {state.Finished} leves: {BandEnd(pick.Stop)}")
+            + (left == 1 ? " " + L("A leve the run accepted is still in your journal.")
+                : left > 1 ? " " + L($"{left} leves the run accepted are still in your journal.") : ""), false);
     }
 
     /// <summary>The bags hold the sets, or the run can make what's short.</summary>
@@ -292,12 +342,16 @@ internal sealed unsafe class LeveRun : IActivity
     {
         if (Blocked() is { } why) return why;
         if (State is not { } state) return L("No levequest run is waiting.");
+        // A question or the counter window left open by the stop is the player's to close first.
+        if (Interact.IsOpen("SelectYesno") || Interact.IsOpen(LeveGame.CounterWindow) || Interact.IsOpen("Request"))
+            return L("Close the open question or window in the game first.");
         state.Stopped = false;
         state.StopReason = "";
         // A pass a crash left open: what it spent counts now, once.
         if (state.GilPassOpen) state.EndGilPass(GameState.BagCount(1));
         core.Config.Save();
         Note($"continue: leve {state.Leve}, pending {state.Pending}, sets {state.ConfirmedSets} of {state.ChosenSets}, spent {state.Spent}");
+        Started();
         Begin(Character);
         return null;
     }
@@ -352,6 +406,7 @@ internal sealed unsafe class LeveRun : IActivity
         Travel.AdvancedUnstuck = security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(security.StuckSeconds, 3, 30));
         entry = module.Catalogue?.Leve(Mine!.Leve);
+        batchEntry = null;
         picks.Clear();
         talkedToRecipient = false;
         Enter(Phase.Reconcile, ReceiptLimit, L("Checking your journal and bags"));
@@ -365,7 +420,7 @@ internal sealed unsafe class LeveRun : IActivity
         var set = SetCounts(entry.Info);
         var bags = LeveGame.Counts(set.Keys);
         var inJournal = LeveGame.InJournal(state.Leve);
-        var next = LeveReconcile.Run(state, JournalReady, inJournal, bags, set);
+        var next = LeveReconcile.Run(state, JournalReady, inJournal, bags, set, state.BatchLeve != 0 && LeveGame.InJournal(state.BatchLeve));
         if (next.Step == LeveStep.Wait) { Status = L("Waiting for your journal and bags to load"); return; }
         core.Config.Save();
         Step($"reconciled: in journal {inJournal}, next {next.Step} {next.Why}, sets {state.ConfirmedSets} of {state.ChosenSets}, spent {state.Spent}");
@@ -375,6 +430,9 @@ internal sealed unsafe class LeveRun : IActivity
                 if (Spendable(state) < state.Cost)
                 { Stop(NoAllowances(), true); return; }
                 if (!LeveGame.InJournal(state.Leve) && JournalFull) { Stop(JournalFullText, true); return; }
+                // The counter's area is checked with the leve list (LeveReader.OutOfReach); the recipient's here, before an allowance is spent.
+                if (!LeveGame.InJournal(state.Leve) && RecipientOutOfReach(entry))
+                { Stop(L($"No aetheryte you've unlocked leads to {Core.Workers.PlaceWords.ZoneName(entry.RecipientTerritory)}."), true); return; }
                 // Every set in the bags before an allowance is spent: what's short is made first.
                 StockThen(forAccept: true);
                 return;
@@ -389,6 +447,13 @@ internal sealed unsafe class LeveRun : IActivity
                 return;
         }
     }
+
+    /// <summary>
+    /// The trip can't reach the leve's recipient: not this area, no unlocked aetheryte there and no attuned aethernet shard
+    /// leading to it. Each character has its own aetherytes. Unknown (no area, or the teleport list not read yet) isn't out of reach.
+    /// </summary>
+    private static bool RecipientOutOfReach(LeveEntry leve)
+        => leve.RecipientTerritory != 0 && Teleporter.Unlocked().Count > 0 && !Teleporter.CanReach(leve.RecipientTerritory);
 
     private static string PauseText(LevePause why) => why switch
     {
@@ -449,6 +514,7 @@ internal sealed unsafe class LeveRun : IActivity
         rewardPressed = null;
         rewardSettle.Reset();
         Status = status;
+        Log(status);
         Note($"phase {next}: {limit.TotalSeconds:0} s");
     }
 
@@ -480,6 +546,13 @@ internal sealed unsafe class LeveRun : IActivity
 
     private void TimedOut()
     {
+        // A batch leve the window never got to (nothing was pressed for it) is left at the counter, not a stop.
+        if (phase == Phase.Window && batchEntry != null && Mine is { } batching)
+        {
+            Note($"batch: leve {batchEntry.Info.Id} timed out in the counter window");
+            SkipBatchLeve(batching);
+            return;
+        }
         var reason = phase switch
         {
             Phase.Reconcile => L("Your journal or bags didn't load in time. Press Continue to try again."),
@@ -715,6 +788,7 @@ internal sealed unsafe class LeveRun : IActivity
     {
         if (entry == null || module.Catalogue?.Counters.GetValueOrDefault(entry.Listing.Counter) is not { } counter || counter.Territory == 0)
         { Stop(L("Provenance doesn't know where this leve's counter is."), true); return; }
+        batchEntry = null;
         if (Interact.Ready(LeveGame.CounterWindow) != null) { Enter(Phase.Window, WindowLimit, L("Reading the counter window")); return; }
         travel.GoTo(counter.NpcName, counter.Territory, new Vector2(counter.Position.X, counter.Position.Z), 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == counter.Npc)?.Position, height: counter.Position.Y, variedEnd: true);
@@ -770,9 +844,19 @@ internal sealed unsafe class LeveRun : IActivity
     private void TickWindow()
     {
         var state = Mine!;
+        // The run's own leve, or a leve of the batch taken along in this visit (accepted after the run's own).
+        var target = batchEntry ?? entry!;
+        var batch = batchEntry != null;
         var offers = LeveGame.Offers(module.LeveNames);
         var spendable = Spendable(state);
-        var check = LeveAcceptCheck.Window(entry!.Info, entry.Name, offers, module.LevesNamed, spendable, core.Config.Levequests.LargeScale);
+        var check = LeveAcceptCheck.Window(target.Info, target.Name, offers, module.LevesNamed, spendable, core.Config.Levequests.LargeScale);
+        // A batch leve the window doesn't offer (after a short look) or refuses is left at the counter: nothing was pressed.
+        if (batch && check != AcceptRefusal.None && (check != AcceptRefusal.NotOffered || DateTime.UtcNow - windowSince >= BatchLook))
+        {
+            Note($"batch: leve {target.Info.Id} not accepted: {check}, {offers?.Count ?? -1} leve names shown");
+            SkipBatchLeve(state);
+            return;
+        }
         if (check == AcceptRefusal.NotOffered) { Status = L("Waiting for the counter window to list the leve"); return; }
         if (check != AcceptRefusal.None)
         {
@@ -786,16 +870,24 @@ internal sealed unsafe class LeveRun : IActivity
             }, true);
             return;
         }
-        if (GameState.CurrentJob != entry.Info.Job) { Stop(L("The class changed before the leve was accepted. Nothing was accepted."), true); return; }
+        if (GameState.CurrentJob != target.Info.Job) { Stop(L("The class changed before the leve was accepted. Nothing was accepted."), true); return; }
         if (Scene.Busy) return;
-        if (JournalFull) { Stop(L("Your journal is full of leves; finish or give up one first. Nothing was accepted."), true); return; }
-        state.BeginAccept(LeveGame.Allowances);
-        core.Config.Save();
-        Step($"accepting leve {state.Leve}: cost {state.Cost}, allowances {state.AllowancesBefore}, spendable {spendable}");
-        if (!LeveGame.Accept(state.Leve))
+        if (JournalFull)
         {
-            // Nothing was pressed: the decision is undone and the run stops (saved once, with the stop).
+            if (batch) { Note($"batch: journal full before leve {target.Info.Id}"); SkipBatchLeve(state); return; }
+            Stop(L("Your journal is full of leves; finish or give up one first. Nothing was accepted."), true);
+            return;
+        }
+        if (batch) state.BeginBatchAccept(target.Info.Id, target.Info.AllowanceCost, LeveGame.Allowances);
+        else state.BeginAccept(LeveGame.Allowances);
+        core.Config.Save();
+        Step($"accepting {(batch ? "batch " : "")}leve {target.Info.Id}: cost {target.Info.AllowanceCost}, allowances {state.AllowancesBefore}, spendable {spendable}");
+        if (!LeveGame.Accept(target.Info.Id))
+        {
+            // Nothing was pressed: the decision is undone; the run's own leve stops the run (saved once, with the stop),
+            // a batch leve is left at the counter.
             state.Clear();
+            if (batch) { Note($"batch: leve {target.Info.Id} couldn't be pressed"); SkipBatchLeve(state); return; }
             Stop(L("The counter window couldn't be pressed. Nothing was accepted."), true);
             return;
         }
@@ -806,24 +898,40 @@ internal sealed unsafe class LeveRun : IActivity
     private void TickConfirm()
     {
         var state = Mine!;
-        if (LeveGame.InJournal(state.Leve))
+        var target = batchEntry ?? entry!;
+        if (LeveGame.InJournal(target.Info.Id))
         {
+            if (batchEntry != null)
+            {
+                state.ConfirmBatchAccept();
+                core.Config.Save();
+                Step($"accepted batch leve {target.Info.Id}: spent {state.Spent} this run, allowances now {LeveGame.Allowances}");
+                NextBatch(state);
+                return;
+            }
             state.ConfirmAccept();
             core.Config.Save();
             Step($"accepted leve {state.Leve}: spent {state.Spent} this run, allowances now {LeveGame.Allowances}");
-            Enter(Phase.Leave, TalkLimit, L("Leaving the counter"));
+            // A band run takes more leves of this counter along in the same visit; their items are made at their turn.
+            if (state.Band > 0 && PlanBatch(state) is { Count: > 0 } extras)
+            {
+                state.BatchToAccept = extras;
+                core.Config.Save();
+                Step($"batch: also accepting leves {string.Join(", ", extras)}");
+            }
+            NextBatch(state);
             return;
         }
         var yesno = Interact.Ready("SelectYesno");
         if (yesno == null || answered || Scene.Busy) return;
         var prompt = Questions.Prompt();
         var fits = QuestionShape.AnyFits(prompt, AcceptQuestion.Value);
-        var check = LeveAcceptCheck.Prompt(entry!.Info, entry.Name, prompt, fits, module.LeveNames);
+        var check = LeveAcceptCheck.Prompt(target.Info, target.Name, prompt, fits, module.LeveNames);
         if (check == AcceptRefusal.NotOurs || check == AcceptRefusal.Unreadable && !fits) { Unknown("accept confirmation", "SelectYesno"); return; }
         // Right before the answer: the class and the budget once more (the spend isn't taken yet while the question is up).
         var spendable = Spendable(state);
-        if (check == AcceptRefusal.None && GameState.CurrentJob != entry.Info.Job) check = AcceptRefusal.OtherLeve;
-        if (check == AcceptRefusal.None && spendable < state.Cost) check = AcceptRefusal.OverBudget;
+        if (check == AcceptRefusal.None && GameState.CurrentJob != target.Info.Job) check = AcceptRefusal.OtherLeve;
+        if (check == AcceptRefusal.None && spendable < target.Info.AllowanceCost) check = AcceptRefusal.OverBudget;
         if (check != AcceptRefusal.None)
         {
             Note($"[!] accept confirmation refused: {check}, class {GameState.CurrentJob}, spendable {spendable}");
@@ -840,6 +948,90 @@ internal sealed unsafe class LeveRun : IActivity
         Fired("accept confirmation");
         answered = true;
         Note("accept confirmation answered Yes");
+    }
+
+    /// <summary>A batch leve the window may take a moment to list again after an acceptance; past this it is left.</summary>
+    private static readonly TimeSpan BatchLook = TimeSpan.FromSeconds(2);
+
+    /// <summary>The batch leve being accepted now (null: the run's own leve).</summary>
+    private LeveEntry? batchEntry;
+    private DateTime windowSince;
+
+    /// <summary>The next leve of the batch at the counter, or leaving the counter when none is left.</summary>
+    private void NextBatch(LeveRunState state)
+    {
+        while (state.BatchToAccept.Count > 0)
+        {
+            if (module.Catalogue?.Leve(state.BatchToAccept[0]) is { } next)
+            {
+                batchEntry = next;
+                windowSince = DateTime.UtcNow;
+                Enter(Phase.Window, WindowLimit, L("Reading the counter window"));
+                return;
+            }
+            state.BatchToAccept.RemoveAt(0);
+        }
+        batchEntry = null;
+        Enter(Phase.Leave, TalkLimit, L("Leaving the counter"));
+    }
+
+    /// <summary>The batch leve at hand stays at the counter (nothing pressed for it); the run goes on with the next one.</summary>
+    private void SkipBatchLeve(LeveRunState state)
+    {
+        if (state.BatchToAccept.Count > 0) state.BatchToAccept.RemoveAt(0);
+        core.Config.Save();
+        NextBatch(state);
+    }
+
+    /// <summary>
+    /// The leves of this counter a band run accepts along with its own (<see cref="LeveBatch"/>): the band run's order and
+    /// rule, within the run's allowances, the journal's room, the free bag slots, the experience left to the class target,
+    /// and only while the bags hold the whole batch or the run can make what's short. Framework thread.
+    /// </summary>
+    private List<uint> PlanBatch(LeveRunState state)
+    {
+        if (entry == null || module.Catalogue is not { } catalogue || LeveReader.Read(Character, catalogue, state.Job, bands: false) is not { } read)
+            return new();
+        var level = read.Levels.GetValueOrDefault(state.Job);
+        var settings = core.Config.Levequests;
+        var books = new Dictionary<uint, bool>();
+        var inJournal = read.Journal.Select(e => e.Leve.Id).ToHashSet();
+        var finished = state.FinishedLeves.ToHashSet();
+        var candidates = LeveChoice.ByExperience(catalogue.Listings
+            .Where(l => l.Counter == entry.Listing.Counter && l.Leve.Job == state.Job && l.Leve.Id != state.Leve
+                        && !inJournal.Contains(l.Leve.Id) && !finished.Contains(l.Leve.Id) && LeveDoable.InBand(l.Leve, state.Band)
+                        && LeveDoable.Of(l, level, read.Access, leve => LeveReader.Recipe(catalogue.Leve(leve.Id), books), settings.LargeScale) == LeveDoability.Doable)
+            .Select(l => l.Leve))
+            // Each candidate's readiness is a production preview: a counter's first dozen is plenty for one visit.
+            .Take(12).ToList();
+        if (candidates.Count == 0) return new();
+        var items = candidates.SelectMany(c => c.Slots).Select(s => s.ItemId).Distinct().ToList();
+        if (LeveGame.Stacks(items) is not { } stacks) return new();
+        var plan = core.Plans.Profile?.LevelPlan;
+        var target = plan != null && plan.Job == state.Job ? plan.Target : 0;
+        var expLeft = LeveBatch.ExpLeft(level, target,
+            l => Services.Data.GetExcelSheet<ParamGrow>().GetRowOrDefault((uint)l)?.ExpToNext ?? 0);
+        var listed = LeveGame.JournalCounts.Listed;
+        if (listed < 0) return new();
+        var room = LeveRules.JournalCap - listed;
+        // One slot spare: a craft for a normal slot can come out high quality, which needs a stack of its own.
+        var bagRoom = Core.Data.Stock.FreeSlots() - core.Config.Security.MinFreeSlots - 1;
+        int StackSize(uint item) => (int)Math.Max(1, Services.Data.GetExcelSheet<Item>().GetRowOrDefault(item)?.StackSize ?? 1);
+        // Only an unprotected stack takes more copies, of its own quality.
+        var roomInStacks = stacks.Where(b => !b.Protected).GroupBy(b => (b.ItemId, b.HighQuality))
+            .ToDictionary(g => g.Key, g => g.Sum(b => Math.Max(0, StackSize(b.ItemId) - b.Count)));
+        var extras = LeveBatch.Extras(entry.Info, candidates, Spendable(state), room, expLeft, bagRoom, roomInStacks, BatchReady, StackSize);
+        Note($"batch plan: {candidates.Count} candidates, spendable {Spendable(state)}, journal room {room}, bag room {bagRoom}, exp left {expLeft?.ToString() ?? "no target"}, taking [{string.Join(",", extras.Select(e => e.Id))}]");
+        return extras.Select(e => e.Id).ToList();
+    }
+
+    /// <summary>The bags hold every set of the batch, or the run can make what's short (one reading for all, so shared stock counts once).</summary>
+    private bool BatchReady(IReadOnlyList<LeveInfo> batch)
+    {
+        var combined = LeveBatch.Combined(batch);
+        if (CheckStart(combined, 1) is not { } check) return false;
+        if (check.CanStart) return true;
+        return check.Producible && Shortfall(combined, 1) is { } items && LevePreparation.Preview(core, items) is { CanProduce: true };
     }
 
     private void TickLeave()
@@ -976,31 +1168,39 @@ internal sealed unsafe class LeveRun : IActivity
         var slots = asked;
         if (picks.Count == 0 && !PickSet(slots)) return;
 
-        // Fill the next empty slot from its picked stack: at most two presses per slot action.
+        // Fill the next slot from its picked stack: at most two presses per slot action. A slot the game (or the player)
+        // filled with anything but the chosen stack is picked again (HandOverFill), so the check below meets only the run's own.
+        var fill = new List<FillSlot>(slots.Count);
         for (var i = 0; i < slots.Count; i++)
         {
-            if (LeveGame.StagedAt(i) is not null) continue;
-            var pick = picks[i];
+            var staged = LeveGame.StagedAt(i);
+            fill.Add(new FillSlot(staged != null, pickedHere.ContainsKey(i), staged is { } st && StagedItem.LinksTo(Staged(st), Picked(picks[i]))));
+        }
+        if (HandOverFill.NextSlot(fill) is var at and >= 0)
+        {
+            var pick = picks[at];
+            if (fill[at].Staged && prefilled.Add(at) && LeveGame.StagedAt(at) is { } earlier)
+                Note($"slot {at}: already filled ({earlier.ItemId}x{earlier.Count}{(earlier.Hq ? " HQ" : "")} linked {earlier.Linked} {earlier.Bag}/{earlier.BagSlot}) with a stack the run didn't choose; picking the chosen one");
             if (Interact.IsOpen("ContextIconMenu"))
             {
-                if (LeveGame.PickerSlot != i) return;
-                if (!May($"pick {i}")) return;
-                if (!LeveGame.PickStack(pick, out var safe, out var why))
+                if (LeveGame.PickerSlot != at) return;
+                if (!May($"pick {at}")) return;
+                if (!LeveGame.PickStack(pick, out var choice, out var why))
                 {
                     // Not ready yet: nothing was fired, nothing counts.
                     if (why.Length == 0) return;
-                    Note($"[!] slot {i}: {why}");
+                    Note($"[!] slot {at}: {why}; expected {pick.ItemId}x{pick.Count}{(pick.Hq ? " HQ" : "")} {pick.Bag}/{pick.BagSlot}, picker: {choice.Tally}");
                     Stop(L("The hand-over window's item list didn't offer the chosen stack safely. Nothing was handed in."), true);
                     return;
                 }
-                Fired($"pick {i}");
-                safeCopies[i] = safe;
+                Fired($"pick {at}");
+                pickedHere[at] = choice;
                 Wait(0.4);
                 return;
             }
             // One open in flight at a time: the next is fired only after the picker had its 3 s to appear.
-            if (!May($"open {i}")) return;
-            if (LeveGame.OpenPicker(i)) Fired($"open {i}");
+            if (!May($"open {at}")) return;
+            if (LeveGame.OpenPicker(at)) Fired($"open {at}");
             Wait(0.4);
             return;
         }
@@ -1011,10 +1211,16 @@ internal sealed unsafe class LeveRun : IActivity
         {
             var staged = LeveGame.StagedAt(i);
             var pick = picks[i];
-            if (staged is not { } s || !StagedItem.Matches(new StagedItem(s.ItemId, s.Count, s.Hq, s.Linked, (int)s.Bag, s.BagSlot),
-                    new StagedPick(pick.ItemId, pick.Count, pick.Hq, (int)pick.Bag, pick.BagSlot), safeCopies.GetValueOrDefault(i)))
+            var picker = pickedHere.GetValueOrDefault(i);
+            // An unlinked copy counts only from the run's own pick with every possible source eligible (SafeCopies). That
+            // holds for a slot pre-filled before the pick too: whether the copy is the old one or the run's, it can only
+            // stand for an eligible stack of the item and quality, as the picker opened on that very slot listed them.
+            if (staged is not { } s || !StagedItem.Matches(Staged(s), Picked(pick), picker.SafeCopies))
             {
-                Note($"[!] slot {i}: staged {staged?.ItemId}x{staged?.Count} linked {staged?.Linked} {staged?.Bag}/{staged?.BagSlot}, picked {pick.ItemId}x{pick.Count} {pick.Bag}/{pick.BagSlot}");
+                // Expected against read, so the next report shows which part disagreed (ids, counts and bag slots only).
+                Note($"[!] slot {i}: staged {staged?.ItemId}x{staged?.Count}{(staged?.Hq == true ? " HQ" : "")} linked {staged?.Linked} {staged?.Bag}/{staged?.BagSlot}, "
+                     + $"expected {pick.ItemId}x{pick.Count}{(pick.Hq ? " HQ" : "")} {pick.Bag}/{pick.BagSlot}, picked by the run {pickedHere.ContainsKey(i)}, "
+                     + $"pre-filled {prefilled.Contains(i)}, unlinked copy safe {picker.SafeCopies}, picker: {(pickedHere.ContainsKey(i) ? picker.Tally.ToString() : "not opened by the run")}");
                 Stop(L("Couldn't verify that the offered items are the unprotected stacks chosen from your bags. Nothing was handed in."), true);
                 return;
             }
@@ -1050,6 +1256,12 @@ internal sealed unsafe class LeveRun : IActivity
         Enter(Phase.Handed, ReceiptLimit, L("Waiting for the bags to show the set handed in"));
     }
 
+    /// <summary>Slots of this window that held an item the run didn't choose when the run opened their picker.</summary>
+    private readonly HashSet<int> prefilled = new();
+
+    private static StagedItem Staged(LeveGame.Staged s) => new(s.ItemId, s.Count, s.Hq, s.Linked, (int)s.Bag, s.BagSlot);
+    private static StagedPick Picked(PickedStack p) => new(p.ItemId, p.Count, p.Hq, (int)p.Bag, p.BagSlot);
+
     /// <summary>Picks one stack per slot for one set; stops with the reason when it can't.</summary>
     private bool PickSet(IReadOnlyList<LeveSlot> slots)
     {
@@ -1057,7 +1269,8 @@ internal sealed unsafe class LeveRun : IActivity
         if (LeveGame.Stacks(items) is not { } bags) return false;
         var chosen = SlotPicks.ForSetWhole(slots, bags, ReservedByOthers(items), HqUse);
         if (chosen == null) { Stop(L("Your bags don't hold the set's items, one stack per slot (unprotected and not held for another activity)."), true); return false; }
-        safeCopies.Clear();
+        pickedHere.Clear();
+        prefilled.Clear();
         askedHq = slots.Select(x => x.HighQuality).ToList();
         var byKey = bags.ToDictionary(b => b.Key);
         picks = chosen.OrderBy(p => p.Slot).Select(p =>
@@ -1386,8 +1599,9 @@ internal sealed unsafe class LeveRun : IActivity
         bagsBy = default;
         phase = Phase.Idle;
         picks.Clear();
-        safeCopies.Clear();
+        pickedHere.Clear();
         Status = text;
+        Log(text, problem);
         Note((problem ? "[!] " : "") + "end: " + (problem ? "problem" : "done"));
         if (problem) Services.Chat.PrintError("[Provenance] " + text);
         else if (core.Config.ChatUpdates) Services.Chat.Print("[Provenance] " + text);

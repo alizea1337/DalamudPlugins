@@ -27,6 +27,9 @@ internal sealed partial class CharacterPage : Page
     private readonly MateriaHelper materia = new();
     private bool checking;
     private string? error;
+    /// <summary>When <see cref="error"/> was given, and for which character: a later check of any kind, or another character, clears it.</summary>
+    private DateTime errorAt;
+    private ulong errorFor;
 
     public CharacterPage(CoreContext core) : base(core) { }
 
@@ -69,18 +72,37 @@ internal sealed partial class CharacterPage : Page
         {
             try
             {
-                if (Plans.CheckCharacter() == null) error = L("The character isn't fully loaded yet. Try again in a moment.");
+                if (Plans.CheckCharacter() == null) SetError(L("The character isn't fully loaded yet. Try again in a moment."));
             }
             catch (Exception e)
             {
                 Services.Log.Error(e, "Character check failed");
-                error = L($"The check failed: {e.Message}");
+                SetError(L($"The check failed: {e.Message}"));
             }
             finally
             {
                 checking = false;
             }
         });
+    }
+
+    /// <summary>Framework thread (inside <see cref="Check"/>): the reason, with the moment and the character it is about.</summary>
+    private void SetError(string text)
+    {
+        errorAt = DateTime.UtcNow;
+        errorFor = Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
+        error = text;
+    }
+
+    /// <summary>
+    /// A failed check's reason stays only while it is still true: once a later check (the automatic one after a login or a
+    /// job change, or a run's) has read the character, or another character is logged in, it goes.
+    /// </summary>
+    private void DropStaleError(CharacterProfile? p)
+    {
+        if (error == null) return;
+        var who = Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
+        if (who != errorFor || p != null && p.CheckedAtUtc > errorAt) error = null;
     }
 
     /// <summary>The part the page shows before the character is checked; its settings point the search there meanwhile.</summary>
@@ -91,6 +113,7 @@ internal sealed partial class CharacterPage : Page
         var s = Ui.S;
         var p = Plans.Profile;
         var catalog = Plans.Catalog;
+        DropStaleError(p);
 
         if (Ui.Collecting)
         {

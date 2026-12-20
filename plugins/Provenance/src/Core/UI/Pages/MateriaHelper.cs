@@ -45,6 +45,8 @@ internal sealed class MateriaHelper
     private MeldStats comparedTargets;
     private long budget = MeldPlanner.DefaultSearchBudget;
     private uint selected;
+    /// <summary>The character <see cref="selected"/> was picked for: another character starts from its own worn or saved job.</summary>
+    private ulong selectedFor;
     private int expanded = -1;
     private MeldPlan? sharedPlan;
     private readonly List<string> sharedWarnings = new();
@@ -91,6 +93,13 @@ internal sealed class MateriaHelper
         }
         if (!open) return;
 
+        if (profile.ContentId != selectedFor)
+        {
+            selectedFor = profile.ContentId;
+            selected = 0;
+            expanded = -1;
+            showKept = false;
+        }
         if (selected == 0)
             selected = profile.Jobs.FirstOrDefault(j => j.WornGear)?.ClassJobId ??
                 profile.Jobs.FirstOrDefault(j => j.GearsetNumber > 0)?.ClassJobId ?? Jobs[0];

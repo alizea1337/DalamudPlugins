@@ -16,14 +16,17 @@ internal sealed record JournalEntry(JournalLeve Leve, string Name);
 
 /// <summary>
 /// What the game showed about leves at one reading: the allowances and their next refresh, the journal's leves, where
-/// each counter's unlock stands, the levels of the crafting classes and Fisher, and the band list of the page's class
-/// (only while the page is shown; empty otherwise). Immutable: the page draws it on its own thread.
+/// each counter's unlock stands, the open counters this character can't travel to (<paramref name="OutOfReach"/>), the
+/// levels of the crafting classes and Fisher, and the band list of the page's class (only while the page is shown; empty
+/// otherwise). Immutable: the page draws it on its own thread.
 /// </summary>
 internal sealed record LeveSnapshot(ulong Character, int Allowances, DateTimeOffset NextRefresh, IReadOnlyList<JournalEntry> Journal,
-    IReadOnlyDictionary<uint, CounterStatus> Counters, IReadOnlyDictionary<uint, int> Levels, uint Job, IReadOnlyList<BandRow> Bands)
+    IReadOnlyDictionary<uint, CounterStatus> Counters, IReadOnlyDictionary<uint, int> Levels, uint Job, IReadOnlyList<BandRow> Bands,
+    IReadOnlySet<uint> OutOfReach)
 {
     /// <summary>A counter not in the list (its place isn't a known levemete's) can't be told.</summary>
-    public CounterAccess Access(uint counter) => Counters.TryGetValue(counter, out var status) ? LeveUnlocks.Access(status.State) : CounterAccess.Unknown;
+    public CounterAccess Access(uint counter) => Counters.TryGetValue(counter, out var status)
+        ? LeveUnlocks.WithTrip(LeveUnlocks.Access(status.State), !OutOfReach.Contains(counter)) : CounterAccess.Unknown;
 }
 
 /// <summary>Reads the leve state from the game. Framework thread only; read-only.</summary>
@@ -63,6 +66,7 @@ internal static unsafe class LeveReader
                 _ => any,
             });
 
+        var outOfReach = OutOfReach(catalogue, counters);
         var levels = Jobs.ToDictionary(j => j, GameState.JobLevel);
         var level = levels.GetValueOrDefault(job);
         var rows = new List<BandRow>();
@@ -71,13 +75,34 @@ internal static unsafe class LeveReader
             var books = new Dictionary<uint, bool>();
             var held = new Dictionary<uint, int>();
             rows = LeveBandSummary.For(job, level, catalogue.Listings,
-                c => counters.TryGetValue(c, out var s) ? LeveUnlocks.Access(s.State) : CounterAccess.Unknown,
+                c => counters.TryGetValue(c, out var s) ? LeveUnlocks.WithTrip(LeveUnlocks.Access(s.State), !outOfReach.Contains(c)) : CounterAccess.Unknown,
                 leve => Recipe(catalogue.Leve(leve.Id), books),
                 leve => leve.Slots.GroupBy(s => s.ItemId).All(g => Held(held, g.Key) >= g.Sum(s => s.Count)), largeScale);
         }
 
         var refresh = DateTimeOffset.FromUnixTimeSeconds(QuestManager.GetNextLeveAllowancesUnixTimestamp());
-        return new LeveSnapshot(character, quests->NumLeveAllowances, refresh, journal, counters, levels, job, rows);
+        return new LeveSnapshot(character, quests->NumLeveAllowances, refresh, journal, counters, levels, job, rows, outOfReach);
+    }
+
+    /// <summary>
+    /// The open counters whose area this character's trip can't reach: not the area it stands in, no unlocked aetheryte
+    /// there and no attuned aethernet shard leading to it (<see cref="Teleporter.CanReach"/>; travel doesn't cross area
+    /// borders on foot). Every character has its own aetherytes, so a leve another character can travel to may be out of
+    /// reach for this one. Nothing is left out while the teleport list hasn't been read for this character yet.
+    /// </summary>
+    private static HashSet<uint> OutOfReach(LeveCatalogue catalogue, IReadOnlyDictionary<uint, CounterStatus> counters)
+    {
+        var far = new HashSet<uint>();
+        var unlocked = Teleporter.Unlocked();
+        if (unlocked.Count == 0) return far;
+        var here = (uint)Services.ClientState.TerritoryType;
+        foreach (var counter in catalogue.Counters.Values)
+        {
+            if (counter.Territory == 0 || counter.Territory == here || !counters.TryGetValue(counter.Place, out var status)
+                || LeveUnlocks.Access(status.State) is not (CounterAccess.Open or CounterAccess.ProbablyOpen)) continue;
+            if (!unlocked.Any(d => d.TerritoryId == counter.Territory) && Teleporter.AethernetRoute(counter.Territory) == null) far.Add(counter.Place);
+        }
+        return far;
     }
 
     /// <summary>Whether the class has the leve's recipes and their book; <paramref name="books"/> keeps what one reading learned.</summary>

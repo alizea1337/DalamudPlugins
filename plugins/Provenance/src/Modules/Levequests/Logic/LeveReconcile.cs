@@ -38,11 +38,19 @@ internal static class LeveReconcile
 
     /// <param name="journalReady">The journal's leve list has loaded; until then nothing is settled (<see cref="LeveStep.Wait"/>).</param>
     /// <param name="bags">The set's items in the bags now, by item; null while a bag isn't loaded (wait, never "gone").</param>
-    public static Reconciled Run(LeveRunState run, bool journalReady, bool inJournal, IReadOnlyDictionary<uint, int>? bags, IReadOnlyDictionary<uint, int> set)
+    /// <param name="batchInJournal">The journal lists the batch leve whose acceptance is pending (<see cref="LeveRunState.BatchLeve"/>).</param>
+    public static Reconciled Run(LeveRunState run, bool journalReady, bool inJournal, IReadOnlyDictionary<uint, int>? bags, IReadOnlyDictionary<uint, int> set,
+        bool batchInJournal = false)
     {
         if (!journalReady || bags == null) return new(LeveStep.Wait);
         switch (run.Pending)
         {
+            case LevePending.Accept when run.BatchLeve != 0:
+                // A batch leve is never pressed again either way; one the journal doesn't show counts as spent
+                // (GiveUpBatchAccept) and doesn't hold up the run's own leve.
+                if (batchInJournal) run.ConfirmBatchAccept();
+                else run.GiveUpBatchAccept();
+                break;
             case LevePending.Accept:
                 if (!inJournal) return new(LeveStep.Pause, LevePause.UnresolvedAccept);
                 run.ConfirmAccept();
@@ -65,6 +73,8 @@ internal static class LeveReconcile
                 run.Clear();
                 break;
         }
+        // Away from the counter, leves planned for the visit and not accepted yet are no longer taken along.
+        run.BatchToAccept.Clear();
         if (!run.Accepted)
         {
             if (!inJournal) return new(LeveStep.Accept);

@@ -541,7 +541,8 @@ public sealed class LeveSecondReviewTests
         => Assert.Equal(ready, LeveRules.JournalReady(loggedIn, manager, TimeSpan.FromSeconds(seconds)));
 
     [Theory]
-    [InlineData(new[] { false }, new[] { false }, false, true)]  // nothing high quality: nothing to answer, any answer is fine
+    [InlineData(new[] { false }, new[] { false }, false, false)] // nothing high quality picked: the question is about an item the run didn't choose
+    [InlineData(new[] { false }, new[] { false }, true, false)]
     [InlineData(new[] { true }, new[] { true }, false, true)]    // the window asked for HQ in that slot
     [InlineData(new[] { true }, new[] { false }, false, false)]  // HQ in a normal slot needs the setting
     [InlineData(new[] { true }, new[] { false }, true, true)]

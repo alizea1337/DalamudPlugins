@@ -28,8 +28,11 @@ internal sealed record CounterUnlock(uint Counter, IReadOnlyList<QuestGate> Ques
 
 public enum UnlockState { Open, ProbablyOpen, Unknown, Accepted, Available, NeedsQuest, NeedsLevel, NeedsBattleTrial }
 
-/// <summary>What the band list and the offer make of a counter: open, probably open, locked, or can't tell.</summary>
-public enum CounterAccess { Open, ProbablyOpen, Locked, Unknown }
+/// <summary>
+/// What the band list and the offer make of a counter: open, probably open, locked, can't tell, or open but out of the
+/// character's reach (no unlocked aetheryte or aethernet shard leads to its area, so a run can't travel there).
+/// </summary>
+public enum CounterAccess { Open, ProbablyOpen, Locked, Unknown, Unreachable }
 
 /// <summary>Where a counter stands: open, or the quest to do next and what blocks it (a quest missing before it, a level).</summary>
 internal readonly record struct CounterStatus(CounterUnlock Counter, UnlockState State, uint Quest, uint Missing, int Level);
@@ -61,6 +64,13 @@ internal static class LeveUnlocks
         UnlockState.Unknown => CounterAccess.Unknown,
         _ => CounterAccess.Locked,
     };
+
+    /// <summary>
+    /// An open (or probably open) counter whose area the trip can't reach becomes <see cref="CounterAccess.Unreachable"/>;
+    /// every other state stays, so a locked counter still reads as locked. Each character has its own aetherytes.
+    /// </summary>
+    public static CounterAccess WithTrip(CounterAccess access, bool reachable)
+        => !reachable && access is CounterAccess.Open or CounterAccess.ProbablyOpen ? CounterAccess.Unreachable : access;
 
     /// <summary>The counter to unlock next: the lowest one that is locked, or null when none is.</summary>
     public static CounterStatus? Next(IEnumerable<CounterStatus> statuses)

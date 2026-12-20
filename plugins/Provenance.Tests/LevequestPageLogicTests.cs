@@ -246,6 +246,31 @@ public sealed class LevequestPageLogicTests
         Assert.Equal((3, 2, 1, 1, 0), (band.Total, band.Doable, band.Probable, band.Unknown, band.Locked));
     }
 
+    [Fact]
+    public void Leves_at_an_open_counter_the_character_cant_travel_to_are_not_doable_and_are_counted_apart()
+    {
+        var leves = new[]
+        {
+            new LeveListing(Leve(1, Crp, 1), Counter: 39),
+            new LeveListing(Leve(2, Crp, 5), Counter: 271),
+        };
+        var rows = LeveBandSummary.For(Crp, 10, leves, c => c == 271 ? CounterAccess.Unreachable : CounterAccess.Open, _ => RecipeState.Ready, _ => false);
+
+        var band = Assert.Single(rows);
+        Assert.Equal((2, 1, 1, 0), (band.Total, band.Doable, band.Unreachable, band.Locked));
+        Assert.False(LeveOffer.Available(Crp, 5, [leves[1]], _ => CounterAccess.Unreachable, _ => RecipeState.Ready, 10, 0, []));
+    }
+
+    [Theory]
+    [InlineData(CounterAccess.Open, false, CounterAccess.Unreachable)]
+    [InlineData(CounterAccess.ProbablyOpen, false, CounterAccess.Unreachable)]
+    [InlineData(CounterAccess.Open, true, CounterAccess.Open)]
+    [InlineData(CounterAccess.ProbablyOpen, true, CounterAccess.ProbablyOpen)]
+    [InlineData(CounterAccess.Locked, false, CounterAccess.Locked)]
+    [InlineData(CounterAccess.Unknown, false, CounterAccess.Unknown)]
+    public void Only_an_open_counter_the_trip_cant_reach_becomes_unreachable(CounterAccess access, bool reachable, CounterAccess expected)
+        => Assert.Equal(expected, LeveUnlocks.WithTrip(access, reachable));
+
     [Theory]
     [InlineData(1, 1)]
     [InlineData(10, 10)]

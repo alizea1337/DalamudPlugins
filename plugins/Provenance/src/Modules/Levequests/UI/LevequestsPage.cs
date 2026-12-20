@@ -14,6 +14,7 @@ using Provenance.Modules.Levequests.Data;
 using Provenance.Modules.Levequests.Game;
 using Provenance.Modules.Levequests.Logic;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
 using Provenance.Modules.Levequests.Run;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -23,9 +24,10 @@ namespace Provenance.Modules.Levequests.UI;
 /// The Levequests page: the run (where it is or where it stopped, and how to go on), one leve to take from stock, the
 /// allowances, the journal's leves and which a run would take over, the band list of one class with what is missing, the
 /// counters' unlocks and the settings. Draws only the module's latest
-/// reading of the game (made on the framework thread).
+/// reading of the game (made on the framework thread). Its compact card shows the run: the leve and its step, the sets
+/// or leves done, the allowances left, the band run's likely next leves and the run's log.
 /// </summary>
-internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) : Page(core)
+internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) : Page(core), ICompactView
 {
     private const int MaxAllowances = 100;
     private List<DropdownItem>? jobItems;
@@ -67,7 +69,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         var s = Ui.S;
         var run = module.Run;
         var state = run.State;
-        var refused = DateTime.UtcNow - module.RequestRefusedAt < TimeSpan.FromSeconds(20) ? module.RequestRefused : null;
+        var refused = Refused;
         if (!run.Active && state == null && refused == null) return;
         Ui.BeginCard(width: width);
         if (state != null)
@@ -107,6 +109,11 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         }
         Ui.EndCard();
     }
+
+    /// <summary>Why the last request couldn't be done, for 20 seconds after it was refused; else null.</summary>
+    private string? Refused => DateTime.UtcNow - module.RequestRefusedAt < TimeSpan.FromSeconds(20) ? module.RequestRefused : null;
+
+    private static string WaitingText(LeveRunState state) => state.StopReason.Length > 0 ? state.StopReason : L("The run is waiting for you.");
 
     /// <summary>Why the band run leaves a journal leve of its class alone.</summary>
     private static string BandLeftText(string name, LeftReason reason) => reason switch
@@ -316,6 +323,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         if (band.Probable > 0) Ui.Note(FontAwesomeIcon.QuestionCircle, Palette.Warn, L($"{band.Probable} of them are at a counter that is probably open (not confirmed yet)."));
         if (band.Unknown > 0) Ui.Note(FontAwesomeIcon.QuestionCircle, Palette.TextMuted, L($"For {band.Unknown}, Provenance can't tell yet whether their counter is open."));
         if (band.Locked > 0) Ui.Note(FontAwesomeIcon.Lock, Palette.Warn, L($"{band.Locked} wait for the counter to be unlocked."));
+        if (band.Unreachable > 0) Ui.Note(FontAwesomeIcon.MapMarkerAlt, Palette.Warn, L($"{band.Unreachable} are at a counter that no aetheryte you've unlocked leads to yet."));
         if (band.TooHigh > 0) Ui.Note(FontAwesomeIcon.LevelUpAlt, Palette.TextMuted, L($"{band.TooHigh} are above your level."));
         if (band.NeedBook > 0) Ui.Note(FontAwesomeIcon.Book, Palette.Warn, L($"{band.NeedBook} need a master recipe book you haven't read."));
         if (band.NoRecipe > 0) Ui.Note(FontAwesomeIcon.Ban, Palette.TextMuted, L($"{band.NoRecipe} ask for items this class can't craft."));
@@ -488,5 +496,83 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         if (Ui.Checkbox(L("Take large-scale leves"), ref large, L("They cost ten allowances each.")))
         { Settings.LargeScale = large; Config.Save(); }
         Ui.EndCard();
+    }
+
+    // ------------------------------------------------------------------ compact card
+
+    CompactClaim ICompactView.Claim => new(module.Run.Active, false, LeveRun.Owner, false);
+
+    /// <summary>The saved run the card shows (none while a counter is being unlocked).</summary>
+    private LeveRunState? CompactRun => module.Run.Unlocking ? null : module.Run.State;
+
+    CompactState ICompactView.State
+    {
+        get
+        {
+            var run = module.Run;
+            var state = CompactRun;
+            var refused = run.Active ? null : Refused;
+            var dot = run.Active ? Palette.Accent : refused != null || state != null ? Palette.Warn : Palette.TextMuted;
+            var detail = run.Active ? run.Status : refused ?? (state != null ? WaitingText(state) : run.Status);
+            if (state == null) return new(dot, L("Levequests"), detail, null, "");
+            var progress = LeveRunView.Progress(state, module.RunUpcoming.Count);
+            // A band run picks each leve when it gets there: its total is an estimate.
+            var counted = state.Band == 0 ? progress.Total == 1 ? L($"{progress.Done} of 1 set handed in") : L($"{progress.Done} of {progress.Total} sets handed in")
+                : progress.Total == 1 ? L($"{progress.Done} of 1 leve done")
+                : L($"{progress.Done} of about {progress.Total} leves done");
+            var left = module.Snapshot is not { } read ? ""
+                : read.Allowances == 1 ? L(", 1 allowance left") : L($", {read.Allowances} allowances left");
+            return new(dot, L("Levequests"), detail, progress.Fraction, counted + left);
+        }
+    }
+
+    /// <summary>Stop while it runs; Forget and Continue (primary, last) while a stopped run waits.</summary>
+    IReadOnlyList<FooterAction> ICompactView.Actions
+    {
+        get
+        {
+            var run = module.Run;
+            if (run.Active)
+                return [new(L("Stop"), Ui.Kind.Danger, FontAwesomeIcon.Stop, module.StopRun,
+                    Tooltip: run.Unlocking ? null : L("Stops the run and keeps it, so Continue can go on from there."))];
+            if (run.State == null) return [];
+            return
+            [
+                new(L("Forget"), Ui.Kind.Ghost, FontAwesomeIcon.Times, module.ForgetRun,
+                    Tooltip: L("Drops the saved run and frees its items; it changes nothing in the game.")),
+                new(L("Continue"), Ui.Kind.Primary, FontAwesomeIcon.Play, module.ContinueRun,
+                    Tooltip: L("Checks your journal and bags first, then goes on from where it stopped.")),
+            ];
+        }
+    }
+
+    /// <summary>The leve worked on and its step, the band run's likely next leves, and the run's log.</summary>
+    CompactDetails ICompactView.Details
+    {
+        get
+        {
+            var run = module.Run;
+            var log = CompactText.Latest(run.Lines, newestFirst: false, 4, l => new CompactLine(l.At, l.Text, l.Problem));
+            if (CompactRun is not { } state || module.Catalogue is not { } catalogue) return CompactDetails.Empty with { Glyph = Icon, Log = log };
+            CompactNow? now = null;
+            // Between two leves of a band run the finished one isn't shown as the one worked on.
+            if (catalogue.Leve(state.Leve) is { } entry && !state.FinishedLeves.Contains(state.Leve))
+                now = new(entry.Name, run.Active ? StepText(run.Stage, state, run.Status) : Refused ?? WaitingText(state), Job: state.Job);
+            var next = CompactText.First(module.RunUpcoming.Select(l => new CompactStep(l.Name, L($"level {l.Info.Level}"), Job: l.Info.Job)), 3);
+            return new(Icon, now, next, log, "", L("Likely next"));
+        }
+    }
+
+    /// <summary>The run's step with the leve, then what it is doing right now.</summary>
+    private static string StepText(LeveStage stage, LeveRunState state, string status)
+    {
+        var step = stage switch
+        {
+            LeveStage.Making => L("Making items"),
+            LeveStage.Accepting => L("Accepting"),
+            LeveStage.HandingIn => L($"Handing in set {Math.Clamp(state.ConfirmedSets + 1, 1, Math.Max(1, state.ChosenSets))} of {Math.Max(1, state.ChosenSets)}"),
+            _ => "",
+        };
+        return step.Length == 0 ? status : status.Length == 0 ? step : $"{step} · {status}";
     }
 }

@@ -211,8 +211,10 @@ internal static unsafe class LeveGame
         var staging = inventory != null ? inventory->GetInventoryContainer(InventoryType.HandIn) : null;
         if (staging == null || !staging->IsLoaded || slot < 0 || slot >= staging->Size) return null;
         var item = staging->GetInventorySlot(slot);
-        if (item == null || item->ItemId == 0) return null;
-        if (!item->IsSymbolic) return new Staged(item->ItemId, item->Quantity, item->IsHighQuality(), false, default, -1);
+        if (item == null) return null;
+        // A symbolic copy's item id shares its memory with the linked bag and slot (the first bag's slot 0 reads as 0):
+        // only an ordinary copy is empty at item id 0.
+        if (!item->IsSymbolic) return item->ItemId == 0 ? null : new Staged(item->ItemId, item->Quantity, item->IsHighQuality(), false, default, -1);
         var bag = (InventoryType)item->LinkedInventoryType;
         var source = item->GetLinkedItem();
         if (source == null) return null;
@@ -233,30 +235,36 @@ internal static unsafe class LeveGame
 
     /// <summary>
     /// Picks the entry of the open picker that is exactly this bag stack. False (and nothing pressed) when no entry is.
-    /// <paramref name="safeCopies"/>: every entry of the item was an unprotected stack in the main bags, so an unlinked copy
-    /// staged for it can only stand for an eligible one.
+    /// <paramref name="choice"/> says whether an unlinked copy staged for it can only stand for an eligible stack
+    /// (<see cref="PickerScan.Find"/>) and what else the picker listed, for the debug log.
     /// </summary>
-    public static bool PickStack(PickedStack pick, out bool safeCopies, out string why)
+    public static bool PickStack(PickedStack pick, out PickerChoice choice, out string why)
     {
         why = "";
-        safeCopies = true;
+        choice = default;
         if (Scene.Busy) return false;
         var menu = Interact.Ready("ContextIconMenu");
         var trade = AgentNpcTrade.Instance();
         var gearsets = RaptureGearsetModule.Instance();
         if (menu == null || trade == null || gearsets == null || trade->SelectedTurnInSlot != pick.Slot) return false;
         var options = Math.Min((int)trade->SelectedTurnInSlotItemOptions, 140);
-        var at = -1;
+        var entries = new List<PickerEntry?>(options);
         for (var i = 0; i < options; i++)
         {
             var item = trade->SelectedTurnInSlotItemOptionValues[i].Value;
-            if (item == null) { safeCopies = false; continue; }
-            if (item->ItemId != pick.ItemId) continue;
-            if (item->IsSymbolic || item->Container is < InventoryType.Inventory1 or > InventoryType.Inventory4 || !Unprotected(item, gearsets)) safeCopies = false;
-            if (item->Container == pick.Bag && item->Slot == pick.BagSlot && item->IsHighQuality() == pick.Hq && !item->IsSymbolic) at = i;
+            entries.Add(item == null ? null : item->IsSymbolic
+                // A symbolic entry's item id is its link: what it stands for is read from the stack it links to.
+                ? item->GetLinkedItem() is var linked && linked != null && !linked->IsSymbolic
+                    ? new PickerEntry(linked->ItemId, linked->IsHighQuality(), true, false, true, (int)item->Container, item->Slot)
+                    : null
+                : new PickerEntry(item->ItemId, item->IsHighQuality(), false, item->Container is >= InventoryType.Inventory1 and <= InventoryType.Inventory4,
+                    !Unprotected(item, gearsets), (int)item->Container, item->Slot));
         }
-        if (at < 0) { why = "the picked stack isn't in the picker"; return false; }
-        Callback.Fire(menu, true, PickEntryValue, at, PickerMenuId, 0, 0);
+        // Entries past the ones read can't be checked: as an unreadable entry, they make an unlinked copy unsafe.
+        if (trade->SelectedTurnInSlotItemOptions > 140) entries.Add(null);
+        choice = PickerScan.Find(entries, new StagedPick(pick.ItemId, pick.Count, pick.Hq, (int)pick.Bag, pick.BagSlot));
+        if (choice.At < 0) { why = "the picked stack isn't in the picker"; return false; }
+        Callback.Fire(menu, true, PickEntryValue, choice.At, PickerMenuId, 0, 0);
         return true;
     }
 }
