@@ -58,6 +58,35 @@ public class ScripRoundTests
     }
 
     [Fact]
+    public void Resuming_with_no_eligible_fish_left_only_turns_in_the_catches_already_made()
+    {
+        var fish = Gathered(4, 16) with { ClassJobId = 18 };
+        var held = new[] { Round(1000, (fish, 63)) };
+        var bags = Bags((fish.ItemId, 2));
+        // Fishing was switched off. The refreshed picker offers no replacement for this currency.
+        var pools = ScripHold.Pools(held, recount: true, earnScrips: true, Short1000, (_, _) => null, bags);
+
+        Assert.Empty(pools);
+        Assert.Equal([fish.ItemId], ScripHold.TurnInFirst(held, pools, id => bags(id).Count));
+        Assert.Empty(ScripHold.TurnInFirst(held, pools, _ => 0));
+    }
+
+    [Fact]
+    public void On_a_mixed_round_the_other_job_can_continue_and_held_fish_pay_without_more_casts()
+    {
+        var fish = Gathered(4, 16) with { ClassJobId = 18 };
+        var held = new[] { Round(1000, (fish, 63), (Ore, 63)) };
+        var bags = Bags((fish.ItemId, 2));
+        var pools = ScripHold.Pools(held, recount: true, earnScrips: true, Short1000, (_, _) => null, bags);
+
+        var pool = Assert.Single(pools);
+        Assert.Equal(0, pool.Kinds.Single(k => k.Option == fish).Count);
+        Assert.Equal(32, ScripPool.Earned(pool, bags));
+        Assert.Equal(61, ScripPool.Left(pool, Ore.ItemId, bags, 90, 2));
+        Assert.Empty(ScripHold.TurnInFirst(held, pools, id => bags(id).Count));
+    }
+
+    [Fact]
     public void A_kind_no_longer_offered_with_some_in_the_bags_is_turned_in_once()
     {
         // Resumed with nothing short any more: the round ends, and the ore already gathered goes to the appraiser once.

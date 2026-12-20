@@ -135,6 +135,25 @@ public class ScripHeldCollectablesTests
     }
 
     [Fact]
+    public void A_fishing_round_plans_bait_for_the_shortfall_and_returns_to_the_appraiser_with_paying_fish()
+    {
+        var fish = RarefiedOre with { ItemId = Trout, ClassJobId = 18 };
+        var bags = Bags(Trout, 499, 500);
+        var task = ScripPlanner.Plan(Purple, 48, [fish], _ => 100, inBags: bags)!;
+        var pool = ScripPool.Choose(Purple, 48, [new ScripCandidate(task, 1, false, new HashSet<uint>())], bags, 20)!;
+        var options = new PlannerOptions { FishBaits = _ => [(Lugworm, 1.5)], VendorMaxPrice = 2000 };
+        var plan = ScripPlanner.PlanRound(pool.Kinds, new FakeCatalog(), new Dictionary<uint, int> { [Trout] = 2 }, options);
+
+        Assert.Equal(Supply.Fish, plan[Trout]!.Supply);
+        Assert.Equal(2, plan[Trout]!.Remaining);
+        Assert.Equal(3, plan[Lugworm]!.Needed);
+        Assert.Equal(ScripRoundState.BagsFull, ScripPool.State(pool, bags, freeSlots: 6, minFree: 2));
+        Assert.Equal(FullBagsStart.TurnInFirst, FullBags.AtStart(2, 2, [pool], bags, _ => 0, _ => 4000));
+        Assert.Equal(FullBagsStart.AtCap, FullBags.AtStart(2, 2, [pool], bags, _ => 3999, _ => 4000));
+        Assert.Equal(ScripRoundState.Covered, ScripPool.State(pool, Bags(Trout, 499, 500, 500, 500), 20, 2));
+    }
+
+    [Fact]
     public void A_round_with_nothing_left_to_gather_plans_nothing()
     {
         var task = new ScripTask(RarefiedOre with { ItemId = TimedLog }, 0, 720, 45);

@@ -11,6 +11,8 @@ namespace Provenance.Core.Logic.Scrips;
 /// </summary>
 public static class ScripHold
 {
+    private const uint Fisher = 18;
+
     /// <summary>
     /// The scrip rounds after a rebuild. A round under way keeps its kinds, caps and shortfall: the scrips earned and the
     /// room in the bags are read live as it goes, so nothing about it needs choosing again.
@@ -36,12 +38,8 @@ public static class ScripHold
             var kept = held.FirstOrDefault(p => p.Currency == currency);
             // A crafted round keeps its recipe, so the materials gathered for it so far still become collectables.
             var fresh = kept is { Kinds: [{ Option.Crafted: true }] } ? null : pick(currency, missing);
-            if (fresh == null)
-            {
-                // Nothing to choose afresh: the round goes on with its own kinds, counted for the new shortfall.
-                if (kept != null) pools.Add(Recount(kept, missing, inBags, slotBudget));
-                continue;
-            }
+            if (fresh == null && kept != null) fresh = Recount(kept, missing, inBags, slotBudget);
+            if (fresh == null) continue;
             // Gathered kinds already in the bags stay in the round: they go to the appraiser with it, not gathered any more.
             var stay = kept?.Kinds.Where(k => !fresh.Has(k.Option.ItemId) && inBags(k.Option.ItemId).Count > 0)
                 .Select(k => Stays(k.Option, inBags)).ToList() ?? new List<ScripTask>();
@@ -50,19 +48,21 @@ public static class ScripHold
         return pools;
     }
 
-    private static ScripPool Recount(ScripPool kept, int missing, Func<uint, IReadOnlyList<int>> inBags, int slotBudget)
+    private static ScripPool? Recount(ScripPool kept, int missing, Func<uint, IReadOnlyList<int>> inBags, int slotBudget)
     {
         var room = ScripPool.Room(slotBudget);
         var kinds = new List<ScripTask>();
         var cut = true;
         foreach (var k in kept.Kinds)
         {
+            // Only a fresh pick can authorise more fishing. The player may have switched it off while paused.
+            if (k.Option.ClassJobId == Fisher) continue;
             var t = ScripPlanner.Recount(k, missing, inBags)!;
             if (t.Count <= room) cut = false;
             var count = Math.Min(t.Count, room);
             kinds.Add(t with { Count = count, Expected = t.Expected - (t.Count - count) * k.Option.LowReward });
         }
-        return new ScripPool(kept.Currency, missing, kinds, cut).Planned(inBags);
+        return kinds.Count == 0 ? null : new ScripPool(kept.Currency, missing, kinds, cut).Planned(inBags);
     }
 
     private static ScripTask Stays(CollectableOption o, Func<uint, IReadOnlyList<int>> inBags)
