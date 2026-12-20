@@ -1,10 +1,25 @@
 using Provenance.Core.Logic.Scrips;
+using Provenance.Core.Logic.Text;
 using Xunit;
 
 namespace Provenance.Tests;
 
 public class AppraisalSelectionTests
 {
+    [Theory]
+    [InlineData(" 800 ", 800)]
+    [InlineData("1,000", 1000)]
+    [InlineData("1.234", 1234)]
+    [InlineData("1\u202f234", 1234)]
+    [InlineData("1\u00a0234", 1234)]
+    [InlineData("1 234", 1234)]
+    [InlineData("1,23", null)]
+    [InlineData("1.2.3", null)]
+    [InlineData("1,234 / 1,500", null)]
+    [InlineData("-500", null)]
+    public void Read_only_a_single_localised_collectability_value_from_a_shop_row(string text, int? expected)
+        => Assert.Equal(expected, GameText.Collectability(text));
+
     [Theory]
     [InlineData(32995u, 32992u)] // Rarefied Dark Chestnut and Rarefied Dark Chestnut Sap
     [InlineData(31074u, 31064u)] // Potion collectionnable and Maxi potion collectionnable

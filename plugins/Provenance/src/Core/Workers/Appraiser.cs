@@ -463,7 +463,8 @@ internal sealed unsafe class Appraiser
             var renderer = list->GetItemRenderer(i);
             if (renderer == null || renderer->ListItemIndex != i) return null;
             var rating = renderer->GetTextNodeById(3);
-            if (rating == null || !int.TryParse(rating->NodeText.ToString(), out rows[i])) return null;
+            if (rating == null || Logic.Text.GameText.Collectability(rating->NodeText.ToString()) is not { } value) return null;
+            rows[i] = value;
         }
         return rows;
     }

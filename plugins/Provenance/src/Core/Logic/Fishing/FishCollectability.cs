@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
+using Provenance.Core.Logic.Text;
 
 namespace Provenance.Core.Logic.Fishing;
 
@@ -40,18 +40,8 @@ internal sealed class FishCollectability(string before, string after)
             if (rating.IsEmpty || rating[^1] != suffix[i]) return null;
             rating = rating[..^1];
         }
-        rating = rating.Trim();
-        if (TryDigits(rating, out var value)) return value >= minimum;
-
-        // A fish rating needs at most one thousands separator. Never strip arbitrary punctuation.
-        if (rating.Length is < 5 or > 7 || rating[^4] is not (',' or '.' or ' ' or '\u00a0' or '\u202f')
-            || !TryDigits(rating[..^4], out var thousands) || thousands == 0
-            || !TryDigits(rating[^3..], out var units)) return null;
-        return thousands * 1000 + units >= minimum;
+        return GameText.Collectability(rating) is { } value ? value >= minimum : null;
     }
-
-    private static bool TryDigits(ReadOnlySpan<char> digits, out int value)
-        => int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out value);
 
     private static string Compact(string text) => new(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
 }
