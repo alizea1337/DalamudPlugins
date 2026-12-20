@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.55.1
+
+**Logbook**
+
+- A trip to sell Logbook items at a merchant now walks straight there and never takes an aethernet shard, also after a replan or a retry. Lifts on the way (Kugane's airship landing, for example) are still taken.
+- Selling several stacks in a row now waits for the shop to catch up between sales, instead of stopping when the merchant's lists update late. A stack that should no longer be sold is kept, and a sale whose payment can't be confirmed still pauses for you instead of being sent twice.
+- A teleport ticket question on the way no longer stops the merchant visit.
+
+**Hunting**
+
+- A monster that belongs to a FATE is never picked, neither when farming monster drops nor for the Hunting Log. If one attacks you, Provenance still defends you.
+
 ## 0.55.0
 
 **For other plugins**
