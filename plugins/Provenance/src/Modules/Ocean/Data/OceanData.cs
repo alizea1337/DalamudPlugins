@@ -22,12 +22,8 @@ internal static class OceanData
             for (var i = 0; i < row.Spot.Count; i++)
             {
                 if (row.Spot[i].ValueNullable is not { } spot || spot.SpotMain.RowId == 0 || spot.SpotSub.RowId == 0) break;
-                var time = row.Time[i].ValueNullable?.TimeOfDay switch
-                {
-                    1 => VoyageTime.Night, 2 => VoyageTime.Day, 3 => VoyageTime.Sunset, _ => VoyageTime.Unknown,
-                };
                 stops.Add(new OceanStop(spot.RowId, spot.SpotMain.RowId, spot.SpotSub.RowId,
-                    spot.PlaceName.ValueNullable?.Name.ExtractText() ?? "", time));
+                    spot.PlaceName.ValueNullable?.Name.ExtractText() ?? "", VoyageStops.TimeOfDay(row.Time[i].ValueNullable?.TimeOfDay)));
             }
             if (stops.Count == 3)
                 routes.Add(new OceanRoute(row.RowId, row.Instance.RowId, row.Unknown2, row.Name.ExtractText(), stops));

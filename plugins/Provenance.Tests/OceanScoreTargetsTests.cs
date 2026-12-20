@@ -47,6 +47,17 @@ public class OceanScoreTargetsTests
     }
 
     [Fact]
+    public void A_current_with_nothing_to_tell_apart_catches_everything_else_its_regions_method()
+    {
+        var plans = OceanFactsTests.Shipped().Values.Select(f => f.Stop).Distinct()
+            .SelectMany(stop => new[] { VoyageTime.Day, VoyageTime.Sunset, VoyageTime.Night }.Select(time => ShippedOcean.Current(stop, time)?.Score))
+            .OfType<OceanScorePlan>().ToList();
+        Assert.NotEmpty(plans);
+        Assert.All(plans, p => Assert.Equal(p.Targets.Count == 0, p.Mode == OceanScoreMode.CatchAll));
+        Assert.All(plans, p => Assert.NotEqual(OceanScoreMode.Mission, p.Mode));
+    }
+
+    [Fact]
     public void Backups_bite_on_the_targets_bait_and_can_be_told_apart()
     {
         var score = ShippedOcean.Current("Galadion", VoyageTime.Day)!.Score!;

@@ -35,7 +35,7 @@ public class OceanScoreAnglingTests
     private static readonly Cordial HiCordial = new(12669, false, 400, 180);
 
     private static OceanFishFacts Facts(uint id, Tug tug, HookSet hookset, double from, double until, int points, int dh, int th)
-        => new(id, OceanRegion.Indigo, "Test", "", true, VoyageTime.Always, points, (dh, dh), (th, th), tug, hookset,
+        => new(id, OceanRegion.Indigo, "Test", OceanFishFlags.None, true, VoyageTime.Always, points, new OceanYield(dh, dh), new OceanYield(th, th), tug, hookset,
             new Dictionary<uint, (double, double)> { [Krill] = (from, until) });
 
     private static OceanScorePlan Score(OceanScoreMode mode) => new(mode, Krill,
@@ -234,6 +234,19 @@ public class OceanScoreAnglingTests
         Assert.False(plan.Buffs.Cordials);
         Assert.False(plan.Buffs.ThaliaksFavor);
         Assert.Equal(RodMoveKind.Cast, empty.Next(plan, Between(400, 3, true)).Kind);
+    }
+
+    [Fact]
+    public void Catching_everything_raises_no_gp_and_keeps_none_back()
+    {
+        var all = new OceanAngling(false, true, Tug.Weak, score: new OceanScorePlan(OceanScoreMode.CatchAll, Krill, [], Pool), currentLeft: () => 100);
+        var plan = all.Plan(new CatchRequest(Target, Krill, [], _ => null, AllLearned, 1100, [], UseCordials: true));
+        Assert.Equal(0, plan.Buffs.GpTarget);
+        Assert.False(plan.Buffs.Cordials);
+        Assert.Equal(RodMoveKind.Cast, all.Next(plan, Between(1100, 3, true, justCaught: A, FishingIds.IdenticalCastStatus)).Kind);
+        // Prize Catch left up from a Ruby stop lets nothing go.
+        Assert.Equal(new RodMove(RodMoveKind.Hook, FishingIds.Hook, A), all.Next(plan, Bite(Tug.Weak, 6, 1100, statuses: FishingIds.PrizeCatchStatus)));
+        Assert.Equal(0, OceanAngling.Reserve(OceanScoreMode.CatchAll, 120));
     }
 
     [Fact]

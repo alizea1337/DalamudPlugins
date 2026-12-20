@@ -14,6 +14,8 @@ public enum OceanScoreMode
     Prize,
     /// <summary>A voyage mission's fish: multi-hook it when it can be told apart.</summary>
     Mission,
+    /// <summary>Nothing at the spot can be told apart: catch everything, no multi-hooks (the plan has no targets).</summary>
+    CatchAll,
 }
 
 /// <summary>A fish worth a multi-hook in this current, on the bait the run casts with.</summary>
@@ -30,6 +32,13 @@ public sealed record OceanScorePlan(OceanScoreMode Mode, uint Bait, IReadOnlyLis
         for (var i = 0; i < Targets.Count; i++)
             if (Targets[i].ItemId == fish) return i;
         return -1;
+    }
+
+    /// <summary>The bite read on the windows of the plan's bait; refused when the cast went out with another bait or a fish.</summary>
+    public OceanBiteRead Read(RodSnapshot rod)
+    {
+        if (rod.Cast is { Context.Mooch: true } || rod.Bait != 0 && rod.Bait != Bait) return new OceanBiteRead(0, OceanBiteRefusal.OtherBait, []);
+        return OceanBites.Identify(Pool, Bait, rod.Tug, rod.SinceCast, rod.Intuition);
     }
 }
 
@@ -61,7 +70,7 @@ public static class OceanScore
     /// </summary>
     public static OceanScorePlan? Rank(IEnumerable<(OceanFishFacts Facts, uint Bait)> candidates, IReadOnlyCollection<OceanFishFacts> hole, VoyageTime time)
     {
-        var list = candidates.Where(c => c.Facts.DoubleHook.Low >= 2 && !c.Facts.NeedsConditions).ToList();
+        var list = candidates.Where(c => c.Facts.DoubleHook.Low >= 2 && !c.Facts.NeedsIntuition).ToList();
         var first = list.Select(c => (c.Facts, c.Bait, Value: Value(c.Facts, c.Bait, OceanBites.Pool(hole, time, c.Bait))))
             .Where(c => c.Value > 0)
             .OrderByDescending(c => Guided(c.Facts.ItemId, time)).ThenByDescending(c => c.Value).ThenBy(c => c.Facts.ItemId)

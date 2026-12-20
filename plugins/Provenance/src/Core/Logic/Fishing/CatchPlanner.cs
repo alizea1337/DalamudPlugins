@@ -132,7 +132,10 @@ public static class CatchPlanner
         var early = target.Restricted || !window.Restricted ? lead + EarlyWait : TimeSpan.MaxValue;
 
         return new CatchPlan(target, targetRoute, predators, predators.Count > 0 ? intuitionSeconds : 0, rules, buffs,
-            window, predatorWindows, lead, predators.Count > 0 ? LastCatchLead(target) : TimeSpan.Zero, early, problem);
+            window, predatorWindows, lead, predators.Count > 0 ? LastCatchLead(target) : TimeSpan.Zero, early, problem)
+        {
+            Settings = new CatchSettings(request.Learned, request.UseBuffs, request.UseCordials),
+        };
     }
 
     /// <summary>

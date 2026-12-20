@@ -42,7 +42,7 @@ public static class OceanBites
     /// </summary>
     public static OceanBiteRead Identify(IReadOnlyList<OceanFishFacts> pool, uint bait, Tug tug, double seconds, bool intuition)
     {
-        var fits = pool.Where(f => f.Tug == tug && (intuition || !f.NeedsConditions) && f.Bites.TryGetValue(bait, out var w)
+        var fits = pool.Where(f => f.Tug == tug && (intuition || !f.NeedsIntuition) && f.Bites.TryGetValue(bait, out var w)
                                    && seconds >= w.From - Slack && seconds <= w.Until + Slack)
             .Select(f => f.ItemId).ToList();
         return fits.Count switch
@@ -60,7 +60,7 @@ public static class OceanBites
     public static double IdentifiableShare(IReadOnlyList<OceanFishFacts> pool, OceanFishFacts target, uint bait)
     {
         if (!target.Bites.TryGetValue(bait, out var own)) return 0;
-        var others = pool.Where(f => f.ItemId != target.ItemId && f.Tug == target.Tug && !f.NeedsConditions && f.Bites.ContainsKey(bait))
+        var others = pool.Where(f => f.ItemId != target.ItemId && f.Tug == target.Tug && !f.NeedsIntuition && f.Bites.ContainsKey(bait))
             .Select(f => (From: f.Bites[bait].From - Slack, Until: f.Bites[bait].Until + Slack)).OrderBy(w => w.From).ToList();
         if (own.Until <= own.From) return others.Any(o => own.From >= o.From && own.From <= o.Until) ? 0 : 1;
         var covered = 0.0;

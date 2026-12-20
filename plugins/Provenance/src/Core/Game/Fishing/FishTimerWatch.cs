@@ -363,8 +363,8 @@ internal sealed unsafe class FishTimerWatch : IDisposable
     }
 
     /// <summary>
-    /// A stop's fishing hole (IKDRoute.Spot → IKDSpot: SpotSub during the spectral current, else SpotMain, as the Ocean
-    /// module's run picks it), its time of day (IKDRoute.Time) and the weather on the boat now (0 reads as unknown).
+    /// A stop's fishing hole and its time of day (<see cref="VoyageStops"/>, as the Ocean module's run reads them) and the
+    /// weather on the boat now (0 reads as unknown). An unknown time of day leaves the weather unknown too.
     /// </summary>
     private static VoyageRead Voyage((uint Route, uint Zone, bool Spectral) stop)
     {
@@ -373,12 +373,8 @@ internal sealed unsafe class FishTimerWatch : IDisposable
         var route = Services.Data.GetExcelSheet<IKDRoute>().GetRowOrDefault(stop.Route);
         if (ship == null || route is not { } r || r.Time.Count <= stop.Zone || r.Spot.Count <= stop.Zone) return new VoyageRead(stop, null, null);
         var ikd = r.Spot[(int)stop.Zone].ValueNullable;
-        var hole = ikd is { } k ? (stop.Spectral ? k.SpotSub.RowId : k.SpotMain.RowId) : 0;
-        // The same mapping as Modules/Ocean/Data/OceanData.cs (IKDTimeDefine.TimeOfDay).
-        VoyageTime? time = r.Time[(int)stop.Zone].ValueNullable?.TimeOfDay switch
-        {
-            1 => VoyageTime.Night, 2 => VoyageTime.Day, 3 => VoyageTime.Sunset, _ => null,
-        };
+        var hole = ikd is { } k ? VoyageStops.Hole(k.SpotMain.RowId, k.SpotSub.RowId, stop.Spectral) : 0;
+        VoyageTime? time = VoyageStops.TimeOfDay(r.Time[(int)stop.Zone].ValueNullable?.TimeOfDay) is var t and not VoyageTime.Unknown ? t : null;
         return new VoyageRead(stop, time, time == null ? null : Known(ship->WeatherId), hole);
     }
 

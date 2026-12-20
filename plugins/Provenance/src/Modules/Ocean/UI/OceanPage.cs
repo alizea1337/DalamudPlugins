@@ -317,6 +317,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
 
     // ------------------------------------------------------------------ compact card
 
+    Page? ICompactView.Home => this;
     CompactClaim ICompactView.Claim => new(run.Active, false, OceanRun.Key, false);
     CompactState ICompactView.State => new(run.Problem ? Palette.Warn : Palette.Accent, L("Ocean Fishing"), run.Status,
         run.StopNumber == 0 ? null : run.StopNumber / 3f, run.StopNumber == 0 ? "" : L($"Stop {run.StopNumber} of 3, {run.Points:N0} points"));
@@ -328,7 +329,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
         get
         {
             if (!run.Active) return CompactDetails.Empty with { Glyph = Icon };
-            var log = CompactText.Latest(run.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = RunFeed.Latest(run.Lines);
             CompactNow? current = null;
             IReadOnlyList<CompactStep> next = [];
             if (run.Route is { } route && run.StopNumber is > 0 and var n && n <= route.Stops.Count)

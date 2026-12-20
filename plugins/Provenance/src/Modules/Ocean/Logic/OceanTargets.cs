@@ -52,7 +52,7 @@ public static class OceanTargets
     {
         if (catalog.Route(routeId) is not { } route || (uint)stopIndex >= route.Stops.Count) return null;
         var stop = route.Stops[stopIndex];
-        var spot = spectral ? stop.SpectralSpotId : stop.NormalSpotId;
+        var spot = stop.Hole(spectral);
         var choices = catalog.FishAt(spot).Select(f => Inspect(catalog, f, spot, stop.TimeOfDay, weatherId, hasBait, canFish)).ToList();
         var wanted = collection ? choices.Where(c => (requestedItemId == 0 || c.Entry.ItemId == requestedItemId)
                                                   && recorded(c.Entry.GuideId) == false).ToList() : [];
@@ -88,7 +88,7 @@ public static class OceanTargets
                     chosen = eligible.First(c => c.Entry.ItemId == ranked.Targets[0].ItemId);
                 }
                 // Nothing here can be told apart: catch everything, no multi-hooks.
-                else if (spectral) plan = new OceanScorePlan(OceanScoreMode.Combo, chosen.Bait, [], OceanBites.Pool(hole, stop.TimeOfDay, chosen.Bait));
+                else if (spectral) plan = new OceanScorePlan(OceanScoreMode.CatchAll, chosen.Bait, [], OceanBites.Pool(hole, stop.TimeOfDay, chosen.Bait));
             }
         }
         if (chosen == null) return null;

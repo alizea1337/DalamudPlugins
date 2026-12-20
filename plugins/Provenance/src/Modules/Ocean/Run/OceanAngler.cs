@@ -35,7 +35,7 @@ internal sealed class OceanAngler(CoreContext core)
     private bool tryHere;
     private int standIndex = -1;
     private readonly Dictionary<string, string> traced = new();
-    private int lastIdle = -1;
+    private OceanIdle? lastIdle;
     private OceanRodStep? lastStep;
     // The spectral current's clock (the game shows no timer for it): when it was seen starting (or joined), and ending.
     private (uint Route, int Stop)? currentStop;
@@ -60,9 +60,9 @@ internal sealed class OceanAngler(CoreContext core)
         if (idle != lastIdle)
         {
             lastIdle = idle;
-            DebugLog.Write(OceanRun.Key, idle == 0 ? "angler active" : $"angler idle: {IdleText(idle, duty, preset)}");
+            DebugLog.Write(OceanRun.Key, idle == OceanIdle.None ? "angler active" : $"angler idle: {IdleText(idle, duty, preset)}");
         }
-        if (idle != 0)
+        if (idle != OceanIdle.None)
         {
             Forget();
             return;
@@ -119,7 +119,7 @@ internal sealed class OceanAngler(CoreContext core)
         session = key;
         ReelingIn = false;
         var gather = core.Plans.Catalog?.Gather;
-        var hole = gather?.Spot(duty.Spectral ? preset.Stop.SpectralSpotId : preset.Stop.NormalSpotId);
+        var hole = gather?.Spot(preset.Stop.Hole(duty.Spectral));
         if (gather == null || hole == null || hole.TerritoryId != Services.ClientState.TerritoryType)
         {
             Failure = L("The fishing ground does not match the ship's current location.");
@@ -359,7 +359,7 @@ internal sealed class OceanAngler(CoreContext core)
 
     public void Stop(bool now = false)
     {
-        lastIdle = -1;
+        lastIdle = null;
         // A restart can't know when a current already running began: it is joined, not seen starting.
         currentStop = null;
         lastStep = null;
@@ -398,21 +398,31 @@ internal sealed class OceanAngler(CoreContext core)
     private bool SameWater(OceanDutySnapshot? duty)
         => duty is { Fishing: true, Finished: false } && session?.Route == duty.RouteId && session?.Stop == duty.StopIndex;
 
-    /// <summary>Why this frame can't fish: 0 it can, 1 the ship isn't fishing, 2 no route or stop, 3 another spot, 4 the character can't act.</summary>
-    private static int IdleCode(OceanDutySnapshot duty, OceanPreset preset)
+    /// <summary>Why this frame can't fish.</summary>
+    private enum OceanIdle
     {
-        if (!duty.Fishing || duty.Finished) return 1;
-        if (duty.RouteId == 0 || duty.StopIndex is < 0 or > 2) return 2;
-        if (duty.SpotId == 0 || duty.SpotId != preset.Stop.ZoneId) return 3;
-        return CanAct() ? 0 : 4;
+        /// <summary>It can fish.</summary>
+        None,
+        ShipNotFishing,
+        NoRouteOrStop,
+        OtherSpot,
+        CannotAct,
+    }
+
+    private static OceanIdle IdleCode(OceanDutySnapshot duty, OceanPreset preset)
+    {
+        if (!duty.Fishing || duty.Finished) return OceanIdle.ShipNotFishing;
+        if (duty.RouteId == 0 || duty.StopIndex is < 0 or > 2) return OceanIdle.NoRouteOrStop;
+        if (duty.SpotId == 0 || duty.SpotId != preset.Stop.ZoneId) return OceanIdle.OtherSpot;
+        return CanAct() ? OceanIdle.None : OceanIdle.CannotAct;
     }
 
     /// <summary>The idle reason for the debug log (ids and flags only).</summary>
-    private static string IdleText(int code, OceanDutySnapshot duty, OceanPreset preset)
+    private static string IdleText(OceanIdle idle, OceanDutySnapshot duty, OceanPreset preset)
     {
-        if (code == 1) return $"ship not fishing (status {duty.Status})";
-        if (code == 2) return $"route {duty.RouteId} stop {duty.StopIndex}";
-        if (code == 3) return $"ship's spot {duty.SpotId} is not the preset's {preset.Stop.ZoneId}";
+        if (idle == OceanIdle.ShipNotFishing) return $"ship not fishing (status {duty.Status})";
+        if (idle == OceanIdle.NoRouteOrStop) return $"route {duty.RouteId} stop {duty.StopIndex}";
+        if (idle == OceanIdle.OtherSpot) return $"ship's spot {duty.SpotId} is not the preset's {preset.Stop.ZoneId}";
         var c = Services.Condition;
         return $"can't act: job {GameState.CurrentJob}, dead {Services.Objects.LocalPlayer?.IsDead}, between areas {c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51]}, "
             + $"cutscene event {c[ConditionFlag.OccupiedInCutSceneEvent]}, cutscene {c[ConditionFlag.WatchingCutscene] || c[ConditionFlag.WatchingCutscene78]}";

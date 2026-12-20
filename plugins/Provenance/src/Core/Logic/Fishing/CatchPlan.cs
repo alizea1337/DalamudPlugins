@@ -232,6 +232,13 @@ public sealed record CatchWindow(FishInfo Fish, IReadOnlyList<(uint Weather, int
     }
 }
 
+/// <summary>What a plan was made with: the Fisher actions learnt, and whether buffs and cordials may be used.</summary>
+public sealed record CatchSettings(IReadOnlySet<uint> Learned, bool UseBuffs, bool UseCordials)
+{
+    /// <summary>Nothing learnt, no buffs, no cordials.</summary>
+    public static readonly CatchSettings None = new(new HashSet<uint>(), false, false);
+}
+
 /// <summary>
 /// Everything needed to catch one fish at one fishing hole: the target's route (tackle and mooch chain),
 /// the predators for Fisher's Intuition with their counts and own routes, the hook rules per cast
@@ -274,6 +281,9 @@ public sealed record CatchPlan(
     /// on between casts, as for a mission that scores collectables. Off by default: fish come in as normal items.
     /// </summary>
     public bool KeepCollect { get; init; }
+
+    /// <summary>The request's settings the plan was made with, for a strategy that decides more at each tick (<see cref="ICatchStrategy"/>).</summary>
+    public CatchSettings Settings { get; init; } = CatchSettings.None;
 
     /// <summary>The routes of the fish that count: <see cref="TargetRoute"/> alone, or every fish of a mission (the first is <see cref="TargetRoute"/>).</summary>
     public IReadOnlyList<CatchRoute> TargetRoutes

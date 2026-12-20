@@ -19,8 +19,8 @@ public class OceanFactsTests
         var facts = Shipped();
         // The one yield the old data had wrong (Double Hook 2): the community table has 4, and 7 with Triple Hook.
         var jade = facts[40538];
-        Assert.Equal((4, 4), jade.DoubleHook);
-        Assert.Equal((7, 7), jade.TripleHook);
+        Assert.Equal(new OceanYield(4, 4), jade.DoubleHook);
+        Assert.Equal(new OceanYield(7, 7), jade.TripleHook);
         // Merman's Mane: 2-3 s on every plain bait (the old window was 2-30 s whatever the bait).
         var mane = facts[29766];
         Assert.Equal((2.0, 3.0), mane.Bites[Krill]);
@@ -30,7 +30,7 @@ public class OceanFactsTests
         Assert.Equal(OceanRegion.Indigo, mane.Region);
         Assert.Equal(VoyageTime.Always, mane.Times);
         Assert.Equal(94, mane.Points);
-        Assert.False(mane.NeedsConditions);
+        Assert.False(mane.NeedsIntuition);
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public class OceanFactsTests
         // Only fish caught by mooching have no bait window.
         Assert.True(facts.Values.Count(f => f.Bites.Count == 0) < 30);
         Assert.Contains(facts.Values, f => f.Region == OceanRegion.Ruby && f.Bites.ContainsKey(PlumpWorm));
-        Assert.Contains(facts.Values, f => f.NeedsConditions && f.Bites.ContainsKey(Ragworm));
+        Assert.Contains(facts.Values, f => f.NeedsIntuition && f.Bites.ContainsKey(Ragworm));
     }
 
     [Fact]
@@ -68,6 +68,27 @@ public class OceanFactsTests
         Assert.Equal([29766u], Read($"{{\"format\":1,\"fish\":{{\"29766\":{row},\"29767\":{{\"route\":\"indigo\"}}}}}}").Keys);
         // A later format this build doesn't know: nothing (the older rules apply), not a crash.
         Assert.Empty(Read($"{{\"format\":{OceanFacts.Format + 1},\"fish\":{{\"29766\":{row}}}}}"));
+    }
+
+    [Fact]
+    public void A_row_on_a_route_this_build_does_not_know_is_skipped_and_flags_are_read_by_letter()
+    {
+        static string Row(string route, string flags) => $"{{\"route\":\"{route}\",\"stop\":\"Galadion\",\"flags\":\"{flags}\",\"spectral\":true,"
+            + "\"times\":7,\"points\":94,\"dh\":[2,3],\"th\":[3,5],\"tug\":\"Strong\",\"hookset\":\"Powerful\",\"bites\":{\"29715\":[2,3]}}";
+        using var doc = JsonDocument.Parse($"{{\"format\":1,\"fish\":{{\"1\":{Row("indigo", "MT")},\"2\":{Row("ruby", "IX")},"
+                                           + $"\"3\":{Row("emerald", "")},\"4\":{Row("Ruby", "F")}}}}}");
+        var facts = OceanFacts.Read(doc.RootElement);
+        // An unknown route (or another spelling) is not read as Indigo: the row is skipped.
+        Assert.Equal([1u, 2u], facts.Keys.Order());
+        Assert.Equal(OceanRegion.Indigo, facts[1].Region);
+        Assert.Equal(OceanRegion.Ruby, facts[2].Region);
+        Assert.Equal(OceanFishFlags.Mooched | OceanFishFlags.StartsCurrent, facts[1].Flags);
+        Assert.False(facts[1].NeedsIntuition);
+        // An unknown letter is ignored, as before.
+        Assert.Equal(OceanFishFlags.Intuition, facts[2].Flags);
+        Assert.True(facts[2].NeedsIntuition);
+        Assert.Equal(new OceanYield(2, 3), facts[1].DoubleHook);
+        Assert.Equal(new OceanYield(3, 5), facts[1].TripleHook);
     }
 
     internal static System.Collections.Generic.IReadOnlyDictionary<uint, OceanFishFacts> Shipped()

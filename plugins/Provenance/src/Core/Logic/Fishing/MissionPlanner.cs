@@ -79,6 +79,7 @@ public static class MissionPlanner
         {
             Mission = mission,
             TargetRoutes = routes,
+            Settings = new CatchSettings(request.Learned, request.UseBuffs, request.UseCordials),
         };
     }
 

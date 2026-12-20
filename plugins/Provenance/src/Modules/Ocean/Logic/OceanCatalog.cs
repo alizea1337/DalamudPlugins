@@ -6,7 +6,11 @@ using Provenance.Core.Logic.Fishing;
 namespace Provenance.Modules.Ocean.Logic;
 
 /// <summary>One stop on a particular sailing, with its normal and spectral fishing holes.</summary>
-public sealed record OceanStop(uint ZoneId, uint NormalSpotId, uint SpectralSpotId, string Name, VoyageTime TimeOfDay);
+public sealed record OceanStop(uint ZoneId, uint NormalSpotId, uint SpectralSpotId, string Name, VoyageTime TimeOfDay)
+{
+    /// <summary>The hole fished now: the spectral one during the current (<see cref="VoyageStops.Hole"/>).</summary>
+    public uint Hole(bool spectral) => VoyageStops.Hole(NormalSpotId, SpectralSpotId, spectral);
+}
 
 /// <summary>A voyage variant: the same destination can have three different times at its stops.</summary>
 public sealed record OceanRoute(uint Id, uint DutyId, uint UnlockQuest, string Name, IReadOnlyList<OceanStop> Stops);
