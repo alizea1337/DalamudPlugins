@@ -291,6 +291,20 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         return true;
     }
 
+    bool IActivity.Pausable => true;
+
+    bool IActivity.Pausing => Phase == RunPhase.Pausing;
+
+    /// <summary>Resumed from outside (another plugin over IPC): as the Resume button, with the reason in the log.</summary>
+    bool IActivity.ResumeFor(string reason)
+    {
+        if (Phase is not (RunPhase.Paused or RunPhase.Pausing)) return false;
+        Resume();
+        if (Phase != RunPhase.Running) return false;
+        Add(reason, false);
+        return true;
+    }
+
     public bool Active => Phase is RunPhase.Running or RunPhase.Pausing or RunPhase.Paused or RunPhase.Stopping;
     /// <summary>The run acts on its own right now: not paused, not waiting out a duty or a knock-out.</summary>
     public bool Working => Phase is RunPhase.Running or RunPhase.Pausing or RunPhase.Stopping && !pausedForDuty && !knockedOut;

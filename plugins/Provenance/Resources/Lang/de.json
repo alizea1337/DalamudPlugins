@@ -6142,5 +6142,18 @@
  "\"{0}\" needs one of these quests completed first: {1}.": "Für „{0}“ muss zuerst eine dieser Quests abgeschlossen sein: {1}.",
  "\"{0}\" needs these quests completed first: {1}.": "Für „{0}“ müssen zuerst diese Quests abgeschlossen sein: {1}.",
  "{0} (main scenario)": "{0} (Hauptszenario)",
- "Kept in your bags, and not made again this run: {0}. The appraiser could take your saved copy instead of a new one, as their collectability differs. Turn these in yourself.": "Bleibt in deinen Taschen und wird in diesem Lauf nicht noch einmal hergestellt: {0}. Der Schätzmeister könnte dein zurückgelegtes Exemplar statt eines neuen nehmen, weil ihr Sammlerwert abweicht. Gib sie selbst ab."
+ "Kept in your bags, and not made again this run: {0}. The appraiser could take your saved copy instead of a new one, as their collectability differs. Turn these in yourself.": "Bleibt in deinen Taschen und wird in diesem Lauf nicht noch einmal hergestellt: {0}. Der Schätzmeister könnte dein zurückgelegtes Exemplar statt eines neuen nehmen, weil ihr Sammlerwert abweicht. Gib sie selbst ab.",
+ "Paused by {0}.": "Von {0} pausiert.",
+ "{0} paused Provenance. Resume it from its page, or {1} resumes it.": "{0} hat Provenance pausiert. Setze es auf seiner Seite fort, oder {1} setzt es fort.",
+ "Resumed by {0}.": "Von {0} fortgesetzt.",
+ "Provenance is moving the character for {0}; stop that first.": "Provenance bewegt den Charakter gerade für {0}; stoppe das zuerst.",
+ "Given a new goal.": "Neues Ziel erhalten.",
+ "A trip from the Places page is under way; stop it first.": "Eine Reise von der Orte-Seite läuft gerade; stoppe sie zuerst.",
+ "the spot {0} asked for": "der Ort, den {0} angefragt hat",
+ "Moving for {0}.": "Unterwegs für {0}.",
+ "You were attacked, so the trip stopped.": "Du wurdest angegriffen, deshalb wurde die Reise angehalten.",
+ "The zone changed, so the trip stopped.": "Das Gebiet hat gewechselt, deshalb wurde die Reise angehalten.",
+ "The trip took longer than {0:0} minutes.": "Die Reise hat länger als {0:0} Minuten gedauert.",
+ "Trip for {0}: {1}": "Reise für {0}: {1}",
+ "Moving for {0}": "Unterwegs für {0}"
 }

@@ -408,5 +408,16 @@ internal sealed class CompanyRun : IActivity
         Note(reason);
         return true;
     }
+    public bool Pausable => true;
+    /// <summary>Resumed from outside (another plugin over IPC): as the Resume button, with the reason in the log.</summary>
+    public bool ResumeFor(string reason)
+    {
+        if (!Paused) return false;
+        Resume();
+        if (Paused) return false;
+        log.Add(reason, false);
+        Note(reason);
+        return true;
+    }
     public void Unload() => Stop(L("Provenance was unloaded."), true, true);
 }

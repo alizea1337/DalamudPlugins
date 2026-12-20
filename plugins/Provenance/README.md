@@ -462,6 +462,8 @@ Why no market board? Why does it craft at a crafting place and not out in the fi
 allied society quests "do it yourself"? These and other common questions are answered in the
 [FAQ](docs/faq.md).
 
+Plugin developers: what other plugins can ask Provenance to do (navigation, run state, quests) is in [IPC for other plugins](docs/ipc.md).
+
 ## License
 
 MIT. Parts are adapted from GatherBuddy Reborn (Apache 2.0) and AutoHook (BSD 3-Clause); Nunito is

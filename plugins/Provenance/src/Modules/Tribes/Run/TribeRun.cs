@@ -191,6 +191,16 @@ internal sealed unsafe partial class TribeRun : IActivity
         Log(reason, true);
         return true;
     }
+    bool IActivity.Pausable => true;
+    /// <summary>Resumed from outside (another plugin over IPC): as the Resume button, with the reason in the log.</summary>
+    bool IActivity.ResumeFor(string reason)
+    {
+        if (!Paused && !Pausing) return false;
+        Resume();
+        if (Paused || Pausing) return false;
+        Log(reason, false);
+        return true;
+    }
     void IActivity.Unload() => Stop(L("Provenance was unloaded."), true);
 
     public bool Active => step is not (Step.Idle or Step.Finished);

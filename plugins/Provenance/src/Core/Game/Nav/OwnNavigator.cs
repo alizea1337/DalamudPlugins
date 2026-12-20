@@ -7,7 +7,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Config;
-using Dalamud.Plugin.Ipc;
 using Dalamud.Game.ClientState.Objects.Enums;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
@@ -34,11 +33,10 @@ namespace Provenance.Core.Game.Nav;
 /// the hooks are off. The zone's links from the shipped table (lifts, ferries, shards, cosmoliners, a ward's other half)
 /// go to the planner once their conditions are read here (<see cref="LinkOffer"/>), and a link on the way is taken by a
 /// <see cref="LinkTaker"/>; one that fails by its own fault is not used again this session.
-/// Framework thread only. While it runs, other plugins can ask <c>Provenance.Nav.IsRunning</c>.
+/// Framework thread only. Other plugins can ask <c>Provenance.Nav.IsRunning</c> whether it moves the character (Plugin.cs offers it).
 /// </summary>
 internal sealed unsafe class OwnNavigator : IDisposable
 {
-    public const string RunningIpc = "Provenance.Nav.IsRunning";
     private const uint MountRoulette = 9, Jump = 2, Dismount = 23;
     /// <summary>
     /// Sprint's General Action (the game's GeneralAction sheet, row 4 "Sprint", which is Action 3; checked against the game's data in
@@ -81,7 +79,6 @@ internal sealed unsafe class OwnNavigator : IDisposable
     private readonly Stopwatch sinceLegacy = new();
     /// <summary>Notes already said in the chat, by zone.</summary>
     private readonly HashSet<(uint, string)> said = new();
-    private readonly ICallGateProvider<bool>? running;
     /// <summary>The plan being made, and the map it was made on (read in its task, after its waits for tiles).</summary>
     private Task<(TripPlan Plan, string Map)>? planning;
     /// <summary>The lab tool's arguments for the plan being made, as logged when it was asked.</summary>
@@ -133,15 +130,6 @@ internal sealed unsafe class OwnNavigator : IDisposable
         speeds = navigation.Experience.Speeds;
         travelTimes = new ZoneTravelTimes(maps, line => DebugLog.Write("travel", line));
         driver = new TripDriver(OpenAhead, Environment.TickCount, navigation.Experience.Trips, measures, speeds, navigation.Experience.Refusals);
-        try
-        {
-            running = Services.PluginInterface.GetIpcProvider<bool>(RunningIpc);
-            running.RegisterFunc(() => driver.Busy);
-        }
-        catch (Exception e)
-        {
-            Services.Log.Warning(e, "Couldn't offer {Name}", RunningIpc);
-        }
     }
 
     /// <summary>The player stopped a trip (moved the character, or asked): the activity it served stops too.</summary>
@@ -1429,7 +1417,5 @@ internal sealed unsafe class OwnNavigator : IDisposable
         DriveStopped = DriveStop.None;
         RestoreWalking();
         hooks.Dispose();
-        try { running?.UnregisterFunc(); }
-        catch (Exception e) { Services.Log.Warning(e, "Couldn't withdraw {Name}", RunningIpc); }
     }
 }

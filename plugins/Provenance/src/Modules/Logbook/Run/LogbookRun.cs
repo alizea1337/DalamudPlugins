@@ -162,6 +162,18 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         return true;
     }
 
+    public bool Pausable => true;
+
+    /// <summary>Resumed from outside (another plugin over IPC): as the Resume button, with the reason in the log.</summary>
+    public bool ResumeFor(string reason)
+    {
+        if (!Paused) return false;
+        Resume();
+        if (Paused) return false;
+        Note(reason);
+        return true;
+    }
+
     public void Pause()
     {
         session?.Pause(DateTimeOffset.UtcNow);

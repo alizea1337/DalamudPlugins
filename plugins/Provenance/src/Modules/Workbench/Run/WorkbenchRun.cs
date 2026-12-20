@@ -272,6 +272,18 @@ internal sealed class WorkbenchRun : IActivity
         return true;
     }
 
+    public bool Pausable => true;
+
+    /// <summary>Resumed from outside (another plugin over IPC): as the Resume button, with the reason in the log.</summary>
+    public bool ResumeFor(string reason)
+    {
+        if (!Paused && !Pausing) return false;
+        Resume();
+        if (Paused || Pausing) return false;
+        Note(reason);
+        return true;
+    }
+
     public void Resume()
     {
         // A stop on its way stays on its way: resuming would let the crafter carry on past it.

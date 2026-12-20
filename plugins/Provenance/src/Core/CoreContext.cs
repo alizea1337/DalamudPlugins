@@ -59,10 +59,23 @@ internal sealed class CoreContext
         QuestChains = new Workers.Quests.QuestChainRun(this);
         Activities.Add(QuestChains);
         compactViews.Add(QuestChains);
+        // The trips and the run control other plugins ask for (Plugin.cs offers the IPC).
+        PluginTrip = new PluginTrip(this);
+        Activities.Add(PluginTrip);
+        compactViews.Add(PluginTrip);
+        observers.Add(PluginTrip);
+        RunControl = new PluginRunControl(this);
+        observers.Add(RunControl);
     }
 
     /// <summary>Plays a chain of quests another plugin asked for over IPC (Gold Saucer unlocks for Gambit and Tenpai).</summary>
     public Workers.Quests.QuestChainRun QuestChains { get; }
+
+    /// <summary>A trip another plugin asked for over IPC (<c>Provenance.Nav.*</c>), with Provenance's own navigation.</summary>
+    public PluginTrip PluginTrip { get; }
+
+    /// <summary>Another plugin's pause, resume and stop of the activity under way (<c>Provenance.Run.*</c>).</summary>
+    public PluginRunControl RunControl { get; }
 
     /// <summary>Provenance's version, as in the window and the bug report: "1.2.3".</summary>
     public static string Version { get; } = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";

@@ -57,6 +57,18 @@ public interface IActivity
     /// when it can't pause (it is then stopped instead).
     /// </summary>
     bool PauseFor(string reason) => false;
+
+    /// <summary>It has a Pause of its own (<see cref="PauseFor"/> and <see cref="ResumeFor"/> can work).</summary>
+    bool Pausable => false;
+
+    /// <summary>A pause was asked for and waits for what is under way to finish (the item being crafted); not yet <see cref="Paused"/>.</summary>
+    bool Pausing => false;
+
+    /// <summary>
+    /// Resumes it from outside, as its Resume button does, with the reason in its log. False when it wasn't paused or didn't carry
+    /// on (still paused afterwards).
+    /// </summary>
+    bool ResumeFor(string reason) => false;
 }
 
 /// <summary>

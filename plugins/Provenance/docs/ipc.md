@@ -1,0 +1,208 @@
+# IPC for other plugins
+
+Other Dalamud plugins can ask Provenance to do a few things through Dalamud's IPC: move the character with Provenance's own
+navigation, read and control the run that is under way, and play a short list of quests. This page lists every call.
+
+## The rules for every call
+
+- **Names and versions.** Every call is named `Provenance.<Group>.<Call>`. A call never changes its arguments or its answer.
+  When one has to change, the changed call gets a new name ending in `.v2` (for example `Provenance.Nav.MoveTo.v2`), and the
+  old name stays as long as plugins still use it.
+- **Check `Provenance.Ready` first.** It answers `true` while Provenance is loaded. Provenance offers it last when it loads and
+  withdraws it first when it unloads. While Provenance isn't loaded, every call throws `IpcNotReadyError`
+  (`Dalamud.Plugin.Ipc.Exceptions`): catch it and treat it as "Provenance isn't there".
+- **Any thread.** You may call from any thread. Every answer comes from what Provenance saw on the last frame, and nothing is
+  done during your call: what you ask for happens on the next frame.
+- **`true` means accepted, not done.** A call that starts, pauses, resumes or stops something answers `true` when the request
+  was accepted for the next frame. Read the matching state call afterwards to see what happened (a start can still be refused
+  on the next frame, and the state then says why).
+- **Words and details.** State texts start with a fixed English word you can compare against. A detail after it (after ": ")
+  is in the player's language and is meant for showing, not for comparing.
+- **Requester.** Most calls take a `requester`: your plugin's name as the player knows it (for example `"Concord"`). Provenance
+  shows it to the player ("Paused by Concord.") and writes it to its debug log. Never pass a character, retainer, world or
+  player name. Provenance trims it, removes control characters and keeps the first 32 characters. Calls that need a requester
+  refuse an empty one.
+- **The player comes first.** Provenance's own security settings apply to what you ask for as they do to its own runs, and the
+  player can stop anything at any time (moving the character, `/prov stop`, the Stop button in the compact window).
+
+## Navigation: `Provenance.Nav`
+
+A trip moves the character with Provenance's own navigation, the way Provenance's runs move it: walking, riding or flying as the
+zone and the player's settings allow, with the same handling for getting stuck, and the same teleport, aethernet and zone-line
+choices for a trip to another zone. The trip shows in Provenance's compact window as "Moving for &lt;requester&gt;" with a Stop button.
+
+| Call | Signature | What it does |
+|---|---|---|
+| `Provenance.Nav.MoveTo` | `(Vector3 spot, bool fly, string requester) → bool` | A trip to `spot` in the current zone. It flies only when `fly` is `true` and the zone allows it. It never teleports, so it costs no gil. |
+| `Provenance.Nav.TravelTo` | `(uint zone, Vector3 spot, string requester) → bool` | A trip to `spot` in `zone` (a TerritoryType row id): teleport, aethernet or zone lines as needed, then the trip in the zone. It may fly where allowed, and may teleport within the zone when that is quicker or the trip is stuck; those teleports count towards the gil limit the player set for a run. |
+| `Provenance.Nav.Stop` | `() → void` | Ends the trip for a plugin (or a queued one). It never stops a run's own movement. The state goes back to `idle`. |
+| `Provenance.Nav.State` | `() → string` | Where the trip for a plugin stands, see below. |
+| `Provenance.Nav.IsRunning` | `() → bool` | `true` while Provenance's navigation moves the character for anything: a run, a chat command or a trip for a plugin. |
+| `Provenance.Nav.IsReady` | `() → bool` | `true` when the map round the character is built. A trip asked for before then waits for the map (for a limited time). |
+
+`MoveTo` and `TravelTo` answer `false` (refused) when:
+
+- the spot isn't a real position: a coordinate that is NaN, infinite, or further than 5,000 from the zone's centre;
+- `TravelTo` is given zone `0`;
+- no requester is named, or no character is logged in;
+- one of Provenance's runs is under way (an order run, an expedition, a quest chain, …);
+- another plugin's trip is under way or queued. The plugin whose trip it is may call again to give it a new goal.
+
+On the next frame the trip may still be refused, and `Nav.State` then answers `failed: <why>`: another plugin that
+Provenance has to stand aside for is busy (Questionable's quests, GatherBuddy Reborn's auto-gather, Artisan's lists), a trip
+from Provenance's Places page or a chat command is already moving the character, or Provenance's movement isn't available after
+a game update.
+
+The trip arrives within 1 yalm of the spot. It ends with `failed` when:
+
+- it takes longer than 10 minutes from its start (checked whenever the character is in the world, so a loading screen can run a little over);
+- the zone changes during a `MoveTo` trip;
+- the character is attacked, knocked out, enters a duty, logs out or another character logs in;
+- no way is found, or no aetheryte, aethernet shard or zone line leads into the zone;
+- the player moves the character, or stops the trip, or a security check stops it.
+
+`Provenance.Nav.State` answers one of:
+
+| Text | Meaning |
+|---|---|
+| `idle` | No trip yet, or the last one was stopped with `Nav.Stop`. |
+| `planning` | Waiting for the zone's map, or working out the way. |
+| `moving` | On the way: teleporting, taking the aethernet, walking, riding or flying. |
+| `arrived` | The last trip got there. Stays until the next trip or `Nav.Stop`. |
+| `failed: <why>` | The last trip stopped short or never started. Stays until the next trip or `Nav.Stop`. |
+
+### Example
+
+```csharp
+using System.Numerics;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Ipc.Exceptions;
+
+public sealed class ProvenanceNav(IDalamudPluginInterface pi)
+{
+    private const string Me = "Concord";
+
+    private bool Ready()
+    {
+        try { return pi.GetIpcSubscriber<bool>("Provenance.Ready").InvokeFunc(); }
+        catch (IpcNotReadyError) { return false; }
+    }
+
+    /// <summary>Starts the trip; false when Provenance isn't loaded or refused it.</summary>
+    public bool GoTo(uint zone, Vector3 spot)
+    {
+        if (!Ready()) return false;
+        try { return pi.GetIpcSubscriber<uint, Vector3, string, bool>("Provenance.Nav.TravelTo").InvokeFunc(zone, spot, Me); }
+        catch (IpcNotReadyError) { return false; }
+    }
+
+    /// <summary>"idle", "planning", "moving", "arrived" or "failed: …"; null when Provenance isn't loaded.</summary>
+    public string? State()
+    {
+        try { return pi.GetIpcSubscriber<string>("Provenance.Nav.State").InvokeFunc(); }
+        catch (IpcNotReadyError) { return null; }
+    }
+
+    public void Stop()
+    {
+        try { pi.GetIpcSubscriber<object>("Provenance.Nav.Stop").InvokeAction(); }
+        catch (IpcNotReadyError) { }
+    }
+}
+```
+
+Poll `State()` once a frame or less after `GoTo` answers `true`: it moves from `planning` to `moving`, then to `arrived` or
+`failed: …`. Compare only the first word.
+
+## Run state: `Provenance.Run`
+
+These calls read and control whatever Provenance is doing on its own right now (its "activity"): an order run, an expedition
+(Cosmic Exploration, custom deliveries, allied societies, the Logbook and more), a quest chain or a trip for a plugin.
+
+| Call | Signature | What it does |
+|---|---|---|
+| `Provenance.Run.IsBusy` | `() → bool` | `true` while an activity is under way, paused ones included. |
+| `Provenance.Run.Current` | `() → string` | `idle`, or `<running\|paused> <name>` and, when the activity has a status line, ": " and that line in the player's language. For example `running cosmic: Gathering`, `paused tribes: Paused` or `paused run`. |
+| `Provenance.Run.Pause` | `(string requester) → bool` | Pauses the activity as its own Pause button does. The player sees "Paused by &lt;requester&gt;." in the chat and in its log. |
+| `Provenance.Run.Resume` | `(string requester) → bool` | Resumes a pause that the same requester made, as the Resume button does. |
+| `Provenance.Run.Stop` | `(string requester) → bool` | Stops the activity as its own Stop button does, with "Stopped by &lt;requester&gt;." |
+
+The `<name>` in `Run.Current` is a fixed short word: `run` (an order run), `cosmic`, `deliveries`, `tribes`, `gc-supply`,
+`logbook`, `diadem`, `ocean`, `sightseeing`, `guilds`, `levequests`, `relics`, `workbench`, `quests` (a quest chain for a plugin)
+or `nav` (a trip for a plugin). New activities may add names.
+
+They answer `false` (refused) when no requester is named or nothing is under way, and also:
+
+- **Pause:** the activity is already paused or being paused (by anyone), it isn't working on its own right now (an order run
+  waiting out a duty or a knock-out, for example), or it has no Pause of its own. Only the order run, Cosmic
+  Exploration, custom deliveries, allied societies, Grand Company supply, the Logbook and the Crafter page can be paused. An
+  activity that can't pause is left running: it is never stopped instead. Some activities finish what they are doing first (the
+  item being crafted), so `Run.Current` can still say `running` for a moment.
+- **Resume:** your plugin didn't make the pause. A pause the player made, one Provenance made itself, or one another plugin made
+  is never resumed by your call. Once the player resumes the activity themselves, your pause is forgotten. Some activities
+  (Grand Company supply, the Logbook) resume only once the pause is complete: a Resume while they are still finishing
+  answers `true` but does nothing, so ask again once `Run.Current` says `paused`.
+- Only one pause or stop at a time: a second request that would do the same thing before the next frame is refused.
+
+### Example
+
+```csharp
+using Dalamud.Plugin;
+using Dalamud.Plugin.Ipc.Exceptions;
+
+public sealed class ProvenanceRun(IDalamudPluginInterface pi)
+{
+    private const string Me = "Vanguard";
+
+    private bool Ready()
+    {
+        try { return pi.GetIpcSubscriber<bool>("Provenance.Ready").InvokeFunc(); }
+        catch (IpcNotReadyError) { return false; }
+    }
+
+    /// <summary>Pauses Provenance's activity before a duty; false when there was nothing to pause or it can't pause.</summary>
+    public bool PauseForDuty()
+    {
+        if (!Ready()) return false;
+        try
+        {
+            if (!pi.GetIpcSubscriber<bool>("Provenance.Run.IsBusy").InvokeFunc()) return false;
+            return pi.GetIpcSubscriber<string, bool>("Provenance.Run.Pause").InvokeFunc(Me);
+        }
+        catch (IpcNotReadyError) { return false; }
+    }
+
+    /// <summary>Resumes it afterwards (only works for the pause this plugin made).</summary>
+    public bool ResumeAfterDuty()
+    {
+        try { return pi.GetIpcSubscriber<string, bool>("Provenance.Run.Resume").InvokeFunc(Me); }
+        catch (IpcNotReadyError) { return false; }
+    }
+
+    public string? Current()
+    {
+        try { return pi.GetIpcSubscriber<string>("Provenance.Run.Current").InvokeFunc(); }
+        catch (IpcNotReadyError) { return null; }
+    }
+}
+```
+
+## Quests: `Provenance.Quests`
+
+Provenance plays a short chain of quests for a plugin: it travels to each giver, takes the quest on, plays its steps and hands it
+in. Only these quests are offered (short quest ids): 434 "It Could Happen to You" (the Gold Saucer), 437 "Triple Triad Trial",
+3201 "Every Little Thing She Does Is Mahjong" and 4030 "Open and Inviting".
+
+| Call | Signature | What it does |
+|---|---|---|
+| `Provenance.Quests.Play` | `(uint[] shortIds, string requester) → bool` | Queues the chain, at most 8 quests, played in the order their prerequisites allow. |
+| `Provenance.Quests.Status` | `() → string` | `idle`, `running: …`, `waiting: …` (a step only the player can do), `done` or `failed: …`. `done` and `failed` stay until the next `Play` or `Stop`. |
+| `Provenance.Quests.Stop` | `() → void` | Stops the chain; the status goes back to `idle`. |
+
+`Play` answers `false` when the list is empty, too long or names a quest that isn't offered, or while a run of Provenance's or
+another chain is under way. A chain that can't be played (a quest before it is missing) still answers `true` and then fails in
+the status, with the reason.
+
+## Other
+
+`Provenance.Ready` `() → bool`: `true` while Provenance is loaded. See "The rules for every call".

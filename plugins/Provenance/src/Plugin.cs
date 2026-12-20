@@ -81,11 +81,8 @@ public sealed class Plugin : IDalamudPlugin
     private bool fishTimerFailed;
     private bool overlayFailed;
 
-    // Provenance's IPC for other plugins (Gambit, Tenpai): see OfferIpc.
-    private Dalamud.Plugin.Ipc.ICallGateProvider<uint[], string, bool>? questsPlay;
-    private Dalamud.Plugin.Ipc.ICallGateProvider<string>? questsStatus;
-    private Dalamud.Plugin.Ipc.ICallGateProvider<object>? questsStop;
-    private Dalamud.Plugin.Ipc.ICallGateProvider<bool>? ready;
+    // Provenance's IPC for other plugins: see OfferIpc. Each offered call's withdrawal, in the order offered.
+    private readonly System.Collections.Generic.List<Action> withdrawIpc = new();
 
     private readonly WindowSystem windows = new("Provenance");
     /// <summary>"Provenance updated to …" and "Provenance … is available", with the "What's new" window they open.</summary>
@@ -251,7 +248,8 @@ public sealed class Plugin : IDalamudPlugin
 
     /// <summary>
     /// The calls other plugins may make (version 1; a call whose arguments or answer change gets a new name ending in ".v2",
-    /// the old one stays while callers need it). Any thread may call them; nothing here touches the game:
+    /// the old one stays while callers need it). Any thread may call them; nothing here touches the game: each answers from what
+    /// the framework thread copied last frame, and what it asks for is done on the next frame. docs/ipc.md is the reference.
     /// <list type="bullet">
     /// <item><c>Provenance.Quests.Play</c> (uint[] short quest ids, string requester) → bool: queues the chain (only the
     /// quests <see cref="Core.Logic.Quests.QuestChainRequest.Offered"/> lists, at most 8); false when it isn't valid or a run is
@@ -260,36 +258,88 @@ public sealed class Plugin : IDalamudPlugin
     /// "failed: …". The word is fixed English, the detail is in the player's language. Done and failed stay until the next
     /// Play or Stop.</item>
     /// <item><c>Provenance.Quests.Stop</c> (): stops the run (the status goes back to idle).</item>
+    /// <item><c>Provenance.Nav.MoveTo</c> (Vector3 spot, bool fly, string requester) → bool and <c>Provenance.Nav.TravelTo</c>
+    /// (uint zone, Vector3 spot, string requester) → bool: a trip for the requester (<see cref="Core.Workers.PluginTrip"/>).
+    /// <c>Provenance.Nav.Stop</c> () ends it; <c>Provenance.Nav.State</c> () → string says where it stands;
+    /// <c>Provenance.Nav.IsRunning</c> () → bool: Provenance's navigation moves the character, for anything;
+    /// <c>Provenance.Nav.IsReady</c> () → bool: the map round the character is built.</item>
+    /// <item><c>Provenance.Run.IsBusy</c> () → bool, <c>Provenance.Run.Current</c> () → string, and <c>Provenance.Run.Pause</c>,
+    /// <c>Resume</c>, <c>Stop</c> (string requester) → bool (<see cref="Core.Workers.PluginRunControl"/>).</item>
     /// <item><c>Provenance.Ready</c> () → bool: true while Provenance is loaded (offered last, withdrawn first).</item>
     /// </list>
     /// </summary>
     private void OfferIpc()
     {
         var chains = Context.QuestChains;
+        var trip = Context.PluginTrip;
+        var run = Context.RunControl;
+        var pi = Services.PluginInterface;
         try
         {
-            questsPlay = Services.PluginInterface.GetIpcProvider<uint[], string, bool>("Provenance.Quests.Play");
-            questsPlay.RegisterFunc(chains.Request);
-            questsStatus = Services.PluginInterface.GetIpcProvider<string>("Provenance.Quests.Status");
-            questsStatus.RegisterFunc(() => chains.StatusText);
-            questsStop = Services.PluginInterface.GetIpcProvider<object>("Provenance.Quests.Stop");
-            questsStop.RegisterAction(chains.RequestStop);
-            ready = Services.PluginInterface.GetIpcProvider<bool>("Provenance.Ready");
-            ready.RegisterFunc(() => true);
+            Offer(pi.GetIpcProvider<uint[], string, bool>("Provenance.Quests.Play"), chains.Request);
+            Offer(pi.GetIpcProvider<string>("Provenance.Quests.Status"), () => chains.StatusText);
+            OfferAction(pi.GetIpcProvider<object>("Provenance.Quests.Stop"), chains.RequestStop);
+
+            Offer(pi.GetIpcProvider<System.Numerics.Vector3, bool, string, bool>("Provenance.Nav.MoveTo"),
+                (to, fly, requester) => trip.Request(anyZone: false, 0, to, fly, requester));
+            Offer(pi.GetIpcProvider<uint, System.Numerics.Vector3, string, bool>("Provenance.Nav.TravelTo"),
+                (zone, to, requester) => trip.Request(anyZone: true, zone, to, fly: true, requester));
+            OfferAction(pi.GetIpcProvider<object>("Provenance.Nav.Stop"), trip.RequestStop);
+            Offer(pi.GetIpcProvider<string>("Provenance.Nav.State"), () => trip.StateText);
+            Offer(pi.GetIpcProvider<bool>("Provenance.Nav.IsRunning"), () => trip.NavigationBusy);
+            Offer(pi.GetIpcProvider<bool>("Provenance.Nav.IsReady"), () => trip.MapReady);
+
+            Offer(pi.GetIpcProvider<bool>("Provenance.Run.IsBusy"), () => run.Busy);
+            Offer(pi.GetIpcProvider<string>("Provenance.Run.Current"), () => run.CurrentText);
+            Offer(pi.GetIpcProvider<string, bool>("Provenance.Run.Pause"), requester => run.Request(Core.Logic.Run.RunAsk.Pause, requester));
+            Offer(pi.GetIpcProvider<string, bool>("Provenance.Run.Resume"), requester => run.Request(Core.Logic.Run.RunAsk.Resume, requester));
+            Offer(pi.GetIpcProvider<string, bool>("Provenance.Run.Stop"), requester => run.Request(Core.Logic.Run.RunAsk.Stop, requester));
+
+            // Last: callers wait for it before calling the rest.
+            Offer(pi.GetIpcProvider<bool>("Provenance.Ready"), () => true);
         }
         catch (Exception e) { Services.Log.Error(e, "Offering Provenance's IPC failed"); }
     }
 
+    private void Offer<T>(Dalamud.Plugin.Ipc.ICallGateProvider<T> gate, Func<T> answer)
+    {
+        gate.RegisterFunc(answer);
+        withdrawIpc.Add(gate.UnregisterFunc);
+    }
+
+    private void Offer<T1, T>(Dalamud.Plugin.Ipc.ICallGateProvider<T1, T> gate, Func<T1, T> answer)
+    {
+        gate.RegisterFunc(answer);
+        withdrawIpc.Add(gate.UnregisterFunc);
+    }
+
+    private void Offer<T1, T2, T>(Dalamud.Plugin.Ipc.ICallGateProvider<T1, T2, T> gate, Func<T1, T2, T> answer)
+    {
+        gate.RegisterFunc(answer);
+        withdrawIpc.Add(gate.UnregisterFunc);
+    }
+
+    private void Offer<T1, T2, T3, T>(Dalamud.Plugin.Ipc.ICallGateProvider<T1, T2, T3, T> gate, Func<T1, T2, T3, T> answer)
+    {
+        gate.RegisterFunc(answer);
+        withdrawIpc.Add(gate.UnregisterFunc);
+    }
+
+    private void OfferAction(Dalamud.Plugin.Ipc.ICallGateProvider<object> gate, Action act)
+    {
+        gate.RegisterAction(act);
+        withdrawIpc.Add(gate.UnregisterAction);
+    }
+
+    /// <summary>Withdraws every call, <c>Provenance.Ready</c> (offered last) first; one that fails doesn't keep the others.</summary>
     private void WithdrawIpc()
     {
-        try
+        for (var i = withdrawIpc.Count - 1; i >= 0; i--)
         {
-            ready?.UnregisterFunc();
-            questsPlay?.UnregisterFunc();
-            questsStatus?.UnregisterFunc();
-            questsStop?.UnregisterAction();
+            try { withdrawIpc[i](); }
+            catch (Exception e) { Services.Log.Error(e, "Withdrawing Provenance's IPC failed"); }
         }
-        catch (Exception e) { Services.Log.Error(e, "Withdrawing Provenance's IPC failed"); }
+        withdrawIpc.Clear();
     }
 
     private void OpenMain() => Main.IsOpen = true;
