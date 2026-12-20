@@ -88,6 +88,12 @@ public sealed record PlannerOptions
     /// <summary>Whether the character has read a folklore tome (by the tome's item id). Null: assume yes.</summary>
     public System.Func<uint, bool>? HasTome { get; init; }
 
+    /// <summary>
+    /// Whether a monster that drops the item has a known spawn a run can hunt at (by item id); retainer ventures make
+    /// items drops too, with nowhere to hunt. Only an order line's "prefer hunting" asks. Null: assume yes.
+    /// </summary>
+    public System.Func<uint, bool>? KnownSpawn { get; init; }
+
     /// <summary>How a run could buy a book or tome (by item id) at an exchange; null when no exchange sells it.</summary>
     public System.Func<uint, BookPurchase?>? BuyBook { get; init; }
 

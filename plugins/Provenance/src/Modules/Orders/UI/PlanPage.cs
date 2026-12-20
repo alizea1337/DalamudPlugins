@@ -843,7 +843,7 @@ internal sealed partial class PlanPage : Page
             var preference = orderLine.Source;
             if (Ui.ToggleChip(mt.SourceId, SourceChipText(preference), Palette.Accent, preference != SourcePreference.Auto))
             {
-                orderLine.Source = preference == SourcePreference.Craft ? SourcePreference.Auto : preference + 1;
+                orderLine.Source = SourceChoice.Next(preference);
                 Changed();
             }
             if (ImGui.IsItemHovered())
@@ -876,9 +876,9 @@ internal sealed partial class PlanPage : Page
         Ui.EndCard();
     }
 
-    private static float SourceChipWidth => Math.Max(
+    private static float SourceChipWidth => Math.Max(Math.Max(
         Math.Max(Ui.ToggleChipWidth(L("Auto")), Ui.ToggleChipWidth(L("Gather"))),
-        Math.Max(Ui.ToggleChipWidth(L("Buy")), Ui.ToggleChipWidth(L("Craft"))));
+        Math.Max(Ui.ToggleChipWidth(L("Buy")), Ui.ToggleChipWidth(L("Craft")))), Ui.ToggleChipWidth(L("Hunt")));
 
     private static string SourceChipText(SourcePreference preference) => SourceChoice.Label(preference);
 
@@ -887,7 +887,8 @@ internal sealed partial class PlanPage : Page
         SourcePreference.Gather => L("Gathers this item when a node gives it, even if it could be bought or crafted. Click to change."),
         SourcePreference.Buy => L("Buys this item when a vendor sells it within your price cap, even if it could be crafted. Click to change."),
         SourcePreference.Craft => L("Crafts this item when you can use its recipe, even if it could be bought or gathered. Click to change."),
-        _ => L("The plan chooses how to get this item. Click to prefer gathering, buying or crafting it."),
+        SourcePreference.Hunt => L("Farms this item from monsters with the combat job picked in Settings, even if it could be bought, gathered or crafted. Click to change."),
+        _ => L("The plan chooses how to get this item. Click to prefer gathering, buying, crafting or hunting it."),
     };
 
     private readonly HashSet<uint> waysDrawn = new();

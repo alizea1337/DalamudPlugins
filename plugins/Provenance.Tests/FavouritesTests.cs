@@ -177,4 +177,13 @@ public class FavouritesTests
         Assert.True(Favourites.SameLines(fav.Lines, new[] { new OrderLine(2, 10, 0, false), new OrderLine(1, 30) }));
         Assert.False(Favourites.SameLines(fav.Lines, new[] { new OrderLine(1, 30), new OrderLine(2, 10) })); // quality differs
     }
+
+    [Fact]
+    public void A_starred_or_queued_monster_drop_keeps_its_hunt_preference()
+    {
+        var favourite = Favourites.OfItem(403, 5, 0, false, "Wolf Fang", DateTime.UnixEpoch, SourcePreference.Hunt);
+        var line = Assert.Single(favourite.ToOrder().Lines);
+        Assert.Equal(SourcePreference.Hunt, line.Source);
+        Assert.Equal(SourcePreference.Auto, Assert.Single(Favourites.OfItem(9, 3, 42, true, "Tools", DateTime.UnixEpoch).Lines).Source);
+    }
 }

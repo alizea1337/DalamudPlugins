@@ -10,13 +10,15 @@ namespace Provenance.Core.Logic.Planning;
 /// <param name="WhyNot">Why the preferred way is not possible (null when automatic or possible).</param>
 public readonly record struct SourcePick(Supply? Way, string? WhyNot);
 
-/// <summary>Decides whether an order line's "prefer to gather / buy / craft" can be followed for its item.</summary>
+/// <summary>Decides whether an order line's "prefer to gather / buy / craft / hunt" can be followed for its item.</summary>
 public static class SourceChoice
 {
     /// <param name="recipeBlocker">Why the character can't use the item's recipe, when it has one and none is usable.</param>
     /// <param name="recipeUsable">A recipe the character can use exists.</param>
     /// <param name="hasRecipe">The item has any recipe.</param>
-    public static SourcePick Pick(SourcePreference preference, ItemSources src, bool hasRecipe, bool recipeUsable, string? recipeBlocker, uint vendorMaxPrice)
+    /// <param name="knownSpawn">A monster that drops it has a known spawn (see <see cref="PlannerOptions.KnownSpawn"/>).</param>
+    public static SourcePick Pick(SourcePreference preference, ItemSources src, bool hasRecipe, bool recipeUsable, string? recipeBlocker, uint vendorMaxPrice,
+        bool knownSpawn = true)
     {
         switch (preference)
         {
@@ -30,6 +32,10 @@ public static class SourceChoice
             case SourcePreference.Craft:
                 if (recipeUsable) return new(Supply.Craft, null);
                 return new(null, hasRecipe ? recipeBlocker ?? L("you can't use its recipe") : L("it has no recipe"));
+            case SourcePreference.Hunt:
+                // Whether a monster that drops it is within the combat job's reach is the run's start check (HuntBlocker).
+                if (!src.Has(Obtain.Drop)) return new(null, L("no monster drops it"));
+                return knownSpawn ? new(Supply.Drop, null) : new(null, L("no known spawn of a monster that drops it"));
             default:
                 return new(null, null);
         }
@@ -52,6 +58,7 @@ public static class SourceChoice
     {
         SourcePreference.Gather => L($"Prefers gathering, not possible: {whyNot}"),
         SourcePreference.Buy => L($"Prefers buying, not possible: {whyNot}"),
+        SourcePreference.Hunt => L($"Prefers hunting, not possible: {whyNot}"),
         _ => L($"Prefers crafting, not possible: {whyNot}"),
     };
 
@@ -59,6 +66,7 @@ public static class SourceChoice
     {
         SourcePreference.Gather => SourceKind.Gather,
         SourcePreference.Buy => SourceKind.Vendor,
+        SourcePreference.Hunt => SourceKind.Drop,
         _ => SourceKind.Craft,
     };
 
@@ -67,6 +75,17 @@ public static class SourceChoice
         SourcePreference.Gather => L("Gather"),
         SourcePreference.Buy => L("Buy"),
         SourcePreference.Craft => L("Craft"),
+        SourcePreference.Hunt => L("Hunt"),
         _ => L("Auto"),
+    };
+
+    /// <summary>The preference after this one when its chip is clicked: automatic, gather, buy, craft, hunt, and round again.</summary>
+    public static SourcePreference Next(SourcePreference preference) => preference switch
+    {
+        SourcePreference.Auto => SourcePreference.Gather,
+        SourcePreference.Gather => SourcePreference.Buy,
+        SourcePreference.Buy => SourcePreference.Craft,
+        SourcePreference.Craft => SourcePreference.Hunt,
+        _ => SourcePreference.Auto,
     };
 }

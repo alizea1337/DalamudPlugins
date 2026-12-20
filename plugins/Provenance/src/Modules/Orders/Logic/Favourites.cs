@@ -90,8 +90,8 @@ public static class Favourites
     }
 
     /// <summary>One item as a favourite order of its own (a star in Browse).</summary>
-    public static FavouriteOrder OfItem(uint itemId, int quantity, uint recipeId, bool hq, string name, DateTime nowUtc)
-        => new() { Name = name, Lines = new List<OrderLine> { new(itemId, Math.Max(1, quantity), recipeId, hq) }, SavedUtc = nowUtc };
+    public static FavouriteOrder OfItem(uint itemId, int quantity, uint recipeId, bool hq, string name, DateTime nowUtc, SourcePreference source = SourcePreference.Auto)
+        => new() { Name = name, Lines = new List<OrderLine> { new(itemId, Math.Max(1, quantity), recipeId, hq, source: source) }, SavedUtc = nowUtc };
 
     /// <summary>A name no other favourite has: "Popcorn", then "Popcorn (2)", "Popcorn (3)" (ignoring case).</summary>
     public static string UniqueName(string wanted, IEnumerable<string> taken)

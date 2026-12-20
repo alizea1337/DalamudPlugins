@@ -8,6 +8,8 @@ using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Orders;
+using Provenance.Core.Logic.Planning;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
@@ -16,9 +18,10 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Modules.Orders.UI;
 
 /// <summary>
-/// Search recipes and gatherables by name and filters (<see cref="BrowseQuery"/>: <c>job:fsh level:50-70</c>),
+/// Search recipes, gatherables and monster drops by name and filters (<see cref="BrowseQuery"/>: <c>job:fsh level:50-70</c>),
 /// job chips, content chips and job level, and add them to the order. A gathered item in the order is simply
-/// gathered; a recipe is crafted. The Favourites chip shows saved orders instead (BrowsePage.Favourites.cs).
+/// gathered; a recipe is crafted; a monster drop is added preferring the hunt, so the run farms it. The Favourites chip
+/// shows saved orders instead (BrowsePage.Favourites.cs).
 /// </summary>
 internal sealed partial class BrowsePage : Page
 {
@@ -172,8 +175,9 @@ internal sealed partial class BrowsePage : Page
         ReadQuery(catalog);
         DrawProblems();
 
-        // Job chips: all, the eight crafters, then the three gatherers. They wrap when the window is narrow. With the
-        // favourites showing they don't apply: faded, and left as they are for the items.
+        // Job chips: all, the eight crafters, the three gatherers, then monster drops (no job: the combat job in Settings
+        // fights for them). They wrap when the window is narrow. With the favourites showing they don't apply: faded, and
+        // left as they are for the items.
         var b = Config.Browse;
         var jobsRight = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
         ImGui.BeginDisabled(b.ShowFavourites);
@@ -183,6 +187,13 @@ internal sealed partial class BrowsePage : Page
             var gap = (job == ClassJobs.Gatherers[0] ? 18 : 6) * s;
             if (ImGui.GetItemRectMax().X + gap + Ui.ToggleChipWidth(ClassJobs.Abbreviation(job), job) <= jobsRight) ImGui.SameLine(0, gap);
             JobChip(job, b);
+        }
+        {
+            var label = L("Monster drops");
+            var gap = 18 * s;
+            if (ImGui.GetItemRectMax().X + gap + Ui.ToggleChipWidth(label) <= jobsRight) ImGui.SameLine(0, gap);
+            if (Ui.ToggleChip("##job_drops", label, Palette.SupplyColor(Supply.Drop), (b.JobMask & BrowseEntry.DropBit) != 0)) { b.JobMask ^= BrowseEntry.DropBit; Config.Save(); }
+            Ui.Tooltip(L("Items monsters drop in the open world. A run farms them with the combat job picked in Settings."));
         }
         ImGui.EndDisabled();
 
@@ -254,9 +265,11 @@ internal sealed partial class BrowsePage : Page
             if (otherJobs != 0)
             {
                 // The picked jobs have nothing here but others do, like Ocean Fishing with MIN and BTN.
-                Ui.Wrapped(JobCount(otherJobs) == 1
-                    ? L($"Nothing for {JobList(b.JobMask)} here. {JobList(otherJobs)} has items.")
-                    : L($"Nothing for {JobList(b.JobMask)} here. {JobList(otherJobs)} have items."), Palette.TextMuted);
+                Ui.Wrapped(otherJobs == BrowseEntry.DropBit
+                    ? L($"Nothing for {JobList(b.JobMask)} here. Monster drops have items.")
+                    : JobCount(otherJobs) == 1
+                        ? L($"Nothing for {JobList(b.JobMask)} here. {JobList(otherJobs)} has items.")
+                        : L($"Nothing for {JobList(b.JobMask)} here. {JobList(otherJobs)} have items."), Palette.TextMuted);
                 ImGui.Dummy(new Vector2(0, 4 * s));
                 if (Ui.Button(L("Show all jobs"), Ui.Kind.Secondary, id: "##show_all_jobs")) { b.JobMask = 0; Config.Save(); }
             }
@@ -292,7 +305,7 @@ internal sealed partial class BrowsePage : Page
 
     private static string PlaceHint(Place place) => place switch
     {
-        Place.OpenWorld => L("What a run can get: gathering and fishing in field zones, cities and housing districts, and regular recipes."),
+        Place.OpenWorld => L("What a run can get: gathering and fishing in field zones, cities and housing districts, monster drops in field zones, and regular recipes."),
         Place.Diadem => L("Only gathered or fished in the Diadem."),
         Place.CosmicExploration => L("Only gathered, fished or crafted in Cosmic Exploration."),
         _ => L("Only fished on Ocean Fishing voyages (Fisher)."),
@@ -333,7 +346,14 @@ internal sealed partial class BrowsePage : Page
         }
 
         ImGui.SetCursorScreenPos(new Vector2(tx, pos.Y + 28 * s));
-        Ui.Chip(ClassJobs.Abbreviation(e.ClassJobId), Palette.ClassJobColor(e.ClassJobId), job: e.ClassJobId);
+        if (e.Kind == BrowseKind.Drop)
+        {
+            // No job: where the chip names the job on other rows, it says how a run gets it, and the tooltip which monster.
+            Ui.Chip(Palette.SupplyLabel(Supply.Drop), Palette.SupplyColor(Supply.Drop), FontAwesomeIcon.Paw);
+            if (ImGui.IsItemHovered() && Plans.Catalog!.Mobs.For(e.ItemId) is { Count: > 0 } mobs)
+                Ui.Tooltip(L($"Dropped by {mobs[0].Name} in {mobs[0].PlaceName} (level {mobs[0].Level}). A run farms it with the combat job picked in Settings."));
+        }
+        else Ui.Chip(ClassJobs.Abbreviation(e.ClassJobId), Palette.ClassJobColor(e.ClassJobId), job: e.ClassJobId);
         ImGui.SameLine(0, 6 * s);
         Ui.Chip(L($"level {e.Level}"), Palette.TextMuted);
         switch (e.Kind)
@@ -430,7 +450,7 @@ internal sealed partial class BrowsePage : Page
                 : hq ? L($"Queue {amount}× {e.Name} (HQ) as an order of its own: the run starts it after the current order.")
                 : L($"Queue {amount}× {e.Name} as an order of its own: the run starts it after the current order.")))
         {
-            Queue(Logic.Favourites.OfItem(e.ItemId, amount, e.RecipeId, hq, e.Name, DateTime.UtcNow).ToOrder());
+            Queue(Logic.Favourites.OfItem(e.ItemId, amount, e.RecipeId, hq, e.Name, DateTime.UtcNow, Source(e)).ToOrder());
             queued = (e.Key.ToString(), DateTime.UtcNow.AddSeconds(2));
         }
 
@@ -445,7 +465,7 @@ internal sealed partial class BrowsePage : Page
             else
             {
                 var name = Logic.Favourites.UniqueName(e.Name, Config.Favourites.Select(f => f.Name));
-                Config.Favourites.Insert(0, Logic.Favourites.OfItem(e.ItemId, amount, e.RecipeId, hq, name, DateTime.UtcNow));
+                Config.Favourites.Insert(0, Logic.Favourites.OfItem(e.ItemId, amount, e.RecipeId, hq, name, DateTime.UtcNow, Source(e)));
             }
             Config.Save();
         }
@@ -463,13 +483,19 @@ internal sealed partial class BrowsePage : Page
         ImGui.SetCursorScreenPos(new Vector2(right - addW, y));
         if (Ui.Button(L("Add"), Ui.Kind.Secondary, FontAwesomeIcon.Plus, id: "##add" + e.Key))
         {
-            Config.Order.Add(e.ItemId, quantities.GetValueOrDefault(e.Key, 1), e.RecipeId, hq);
+            Config.Order.Add(e.ItemId, quantities.GetValueOrDefault(e.Key, 1), e.RecipeId, hq, source: Source(e));
             Changed();
         }
 
         ImGui.SetCursorScreenPos(pos);
         ImGui.Dummy(new Vector2(width, h));
     }
+
+    /// <summary>
+    /// A monster drop row's line prefers the hunt: without it, an item that is also sold, gathered or crafted would be got
+    /// that way instead of farmed. Other rows leave the choice to the plan.
+    /// </summary>
+    private static SourcePreference Source(BrowseEntry e) => e.Kind == BrowseKind.Drop ? SourcePreference.Hunt : SourcePreference.Auto;
 
     /// <summary>
     /// Puts an order in the queue, as the Plan page's queue does: with no order on Plan and no run going, it becomes the order
@@ -512,9 +538,8 @@ internal sealed partial class BrowsePage : Page
             if (e.Level < b.MinLevel || e.Level > b.MaxLevel) continue;
             if (b.PlaceMask != 0 && (b.PlaceMask & (int)e.Places) == 0) continue;
             if (!parsed.Matches(e, who)) continue;
-            var job = 1 << (int)(e.ClassJobId - 8);
-            if (b.JobMask == 0 || (b.JobMask & job) != 0) results.Add(e);
-            else otherJobs |= job;
+            if (b.JobMask == 0 || (b.JobMask & e.FilterBit) != 0) results.Add(e);
+            else otherJobs |= e.FilterBit;
         }
     }
 
@@ -578,7 +603,7 @@ internal sealed partial class BrowsePage : Page
                 ("ilvl:600+", L("Item level, in the same ways. stars:1+ works like it.")),
                 ("cat:metal", L("Item category, as the item's tooltip names it.")),
                 ("in:diadem", L("Where it comes from: world, diadem, cosmic or ocean.")),
-                ("is:timed", L("recipe, gather, fish, timed, reduction, expert, hq, book, unlearned, specialist, or ready (you can make it now).")),
+                ("is:timed", L("recipe, gather, fish, drop, timed, reduction, expert, hq, book, unlearned, specialist, or ready (you can make it now).")),
             });
             ImGui.Dummy(new Vector2(0, 4 * s));
             using (Ui.F.Strong.Push()) Ui.Text(L("Combining"));
@@ -652,10 +677,11 @@ internal sealed partial class BrowsePage : Page
         return pressed;
     }
 
-    /// <summary>"MIN", "MIN and BTN", "CRP, BSM and ARM".</summary>
+    /// <summary>"MIN", "MIN and BTN", "CRP, BSM and ARM", "MIN and monster drops".</summary>
     private static string JobList(int mask)
     {
         var names = ClassJobs.Crafters.Concat(ClassJobs.Gatherers).Where(j => (mask & (1 << (int)(j - 8))) != 0).Select(ClassJobs.Abbreviation).ToList();
+        if ((mask & BrowseEntry.DropBit) != 0) names.Add(L("monster drops"));
         if (names.Count <= 1) return string.Concat(names);
         var head = string.Join(", ", names.Take(names.Count - 1));
         var last = names[^1];

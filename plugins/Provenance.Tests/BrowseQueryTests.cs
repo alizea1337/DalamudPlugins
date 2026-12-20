@@ -173,4 +173,25 @@ public class BrowseQueryTests
         Assert.False(BrowseQuery.Parse("corn", Vocabulary).HasFilters);
         Assert.True(BrowseQuery.Parse("  ", Vocabulary).IsEmpty);
     }
+
+    [Fact]
+    public void Monster_drops_have_their_own_flag_and_filter_bit()
+    {
+        var fang = new BrowseEntry(BrowseKind.Drop, 0, 106, "Wolf Fang", 0, 12, 0, 0, 1, false, 0, false, Category: "Bone", CategoryEnglish: "Bone");
+        var rows = new[] { Ingot, Corn, Palate, fang };
+        var vocabulary = new BrowseVocabulary(null, new[] { "Metal", "Seafood", "Bone" });
+        IEnumerable<string> In(string query) { var q = BrowseQuery.Parse(query, vocabulary); return rows.Where(e => q.Matches(e)).Select(e => e.Name); }
+        Assert.Equal(new[] { "Wolf Fang" }, In("is:drop"));
+        Assert.Equal(new[] { "Wolf Fang" }, In("is:monster"));
+        Assert.Equal(new[] { "Mythril Ingot", "Turali Corn", "Purple Palate" }, In("-is:drop"));
+        Assert.Equal(new[] { "Wolf Fang" }, In("fang"));
+        Assert.Equal(new[] { "Wolf Fang" }, In("cat:bone"));
+        // A drop has no job: its chip has its own bit, never one of the eleven jobs' (crafters bit 0 to 7, gatherers 8 to 10).
+        Assert.Equal(BrowseEntry.DropBit, fang.FilterBit);
+        Assert.Equal(1 << 1, Ingot.FilterBit);
+        Assert.Equal(1 << 10, Palate.FilterBit);
+        Assert.All(rows.Where(e => e != fang), e => Assert.NotEqual(0, e.FilterBit & 0x7FF));
+        Assert.Equal(0, BrowseEntry.DropBit & 0x7FF);
+        Assert.Equal("d106", fang.Key);
+    }
 }

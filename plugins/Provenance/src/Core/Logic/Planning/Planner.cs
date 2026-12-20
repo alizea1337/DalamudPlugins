@@ -401,7 +401,8 @@ public static class Planner
             if (preferences.TryGetValue(itemId, out var preference))
             {
                 line.Preference = preference;
-                var pick = SourceChoice.Pick(preference, catalog.Sources(itemId), catalog.RecipesFor(itemId).Count > 0, recipe != null, blocked, options.VendorMaxPrice);
+                var pick = SourceChoice.Pick(preference, catalog.Sources(itemId), catalog.RecipesFor(itemId).Count > 0, recipe != null, blocked, options.VendorMaxPrice,
+                    preference != SourcePreference.Hunt || options.KnownSpawn?.Invoke(itemId) != false);
                 preferred = pick.Way;
                 if (pick.WhyNot != null) { line.PreferenceWhyNot = pick.WhyNot; line.PreferenceNote = SourceChoice.Note(preference, pick.WhyNot); }
             }

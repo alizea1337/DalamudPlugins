@@ -160,6 +160,62 @@ public class SourcePreferenceTests
     }
 
     [Fact]
+    public void Hunt_farms_an_item_monsters_drop_though_it_could_be_crafted_bought_or_gathered()
+    {
+        // Copper Ingot here: crafted, sold, gathered and dropped. Automatic never hunts it.
+        var c = Catalog(Obtain.Vendor | Obtain.Gather | Obtain.Drop, 10);
+        Assert.Equal(Supply.Craft, Plan(c, SourcePreference.Auto).Supply);
+        var line = Plan(c, SourcePreference.Hunt, new PlannerOptions { PreferVendor = true });
+        Assert.Equal(Supply.Drop, line.Supply);
+        Assert.Null(line.Recipe);
+        Assert.Equal(0, line.Crafts);
+        Assert.Equal(2, line.Remaining);
+        Assert.Null(line.PreferenceNote);
+    }
+
+    [Fact]
+    public void Hunt_with_no_monster_dropping_it_falls_back_and_says_why()
+    {
+        var line = Plan(Catalog(Obtain.Vendor, 10), SourcePreference.Hunt);
+        Assert.Equal(Supply.Craft, line.Supply);
+        Assert.Contains("Prefers hunting", line.PreferenceNote);
+        Assert.Contains("no monster drops it", line.PreferenceNote);
+        var ways = SourceOptions.For(Ingot, Catalog(Obtain.Vendor, 10), line.Supply, new PlannerOptions(), line.Recipe, line.Preference, line.PreferenceWhyNot);
+        Assert.Contains(ways, w => w.Kind == SourceKind.Drop && w.Reason == "not possible: no monster drops it");
+    }
+
+    [Fact]
+    public void Hunt_on_an_item_no_known_monster_spawn_drops_falls_back_and_says_why()
+    {
+        // Retainer ventures also make an item a drop, with nowhere for a run to hunt it.
+        var c = Catalog(Obtain.Vendor | Obtain.Drop, 10);
+        var line = Plan(c, SourcePreference.Hunt, new PlannerOptions { KnownSpawn = _ => false });
+        Assert.Equal(Supply.Craft, line.Supply);
+        Assert.Contains("Prefers hunting, not possible: no known spawn of a monster that drops it", line.PreferenceNote);
+        Assert.Equal(Supply.Drop, Plan(c, SourcePreference.Hunt, new PlannerOptions { KnownSpawn = id => id == Ingot }).Supply);
+    }
+
+    [Fact]
+    public void A_drop_only_item_ordered_as_itself_is_farmed_with_or_without_the_preference()
+    {
+        Assert.Equal(Supply.Drop, Plan(new FakeCatalog(), SourcePreference.Auto, item: Fang).Supply);
+        var hunted = Plan(new FakeCatalog(), SourcePreference.Hunt, item: Fang);
+        Assert.Equal(Supply.Drop, hunted.Supply);
+        Assert.True(hunted.IsTarget);
+        Assert.Equal(2, hunted.Remaining);
+    }
+
+    [Fact]
+    public void A_bug_report_keeps_the_hunt_preference_and_the_chip_cycles_through_it()
+    {
+        Assert.Equal(", prefer hunt", new OrderLine(Fang, 1, source: SourcePreference.Hunt).SourceNote());
+        var seen = new List<SourcePreference> { SourcePreference.Auto };
+        for (var p = SourceChoice.Next(SourcePreference.Auto); p != SourcePreference.Auto; p = SourceChoice.Next(p)) seen.Add(p);
+        Assert.Equal(new[] { SourcePreference.Auto, SourcePreference.Gather, SourcePreference.Buy, SourcePreference.Craft, SourcePreference.Hunt }, seen);
+        Assert.Equal("Hunt", SourceChoice.Label(SourcePreference.Hunt));
+    }
+
+    [Fact]
     public void The_ways_list_marks_the_preferred_way_as_not_possible()
     {
         var c = Catalog(Obtain.Vendor, 100);

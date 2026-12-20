@@ -1,11 +1,11 @@
 namespace Provenance.Core.Logic.Catalog;
 
 /// <summary>One row of the recipe browser.</summary>
-public enum BrowseKind { Recipe, Gather, Fish }
+public enum BrowseKind { Recipe, Gather, Fish, Drop }
 
-/// <summary>One row of the item browser: a recipe, or something a gatherer or fisher collects.</summary>
-/// <param name="ClassJobId">Crafter (8–15) or gatherer (16–18).</param>
-/// <param name="Level">Recipe level, or the lowest node / fishing hole level.</param>
+/// <summary>One row of the item browser: a recipe, something a gatherer or fisher collects, or a monster drop a run farms.</summary>
+/// <param name="ClassJobId">Crafter (8–15) or gatherer (16–18); 0 for a monster drop (the combat job picked in Settings fights for it).</param>
+/// <param name="Level">Recipe level, the lowest node / fishing hole level, or the lowest level of a monster that drops it.</param>
 /// <param name="TimedOnly">Gatherables found only on timed nodes.</param>
 /// <param name="Places">
 /// <see cref="Place.OpenWorld"/> when a run can get it there, else the special content it comes from
@@ -28,5 +28,11 @@ public sealed record BrowseEntry(BrowseKind Kind, uint RecipeId, uint ItemId, st
     public readonly string CategoryFolded = BrowseQuery.Fold(Category);
     public readonly string CategoryEnglishFolded = BrowseQuery.Fold(CategoryEnglish);
 
-    public string Key => Kind == BrowseKind.Recipe ? "r" + RecipeId : $"g{ClassJobId}_{ItemId}";
+    public string Key => Kind switch { BrowseKind.Recipe => "r" + RecipeId, BrowseKind.Drop => "d" + ItemId, _ => $"g{ClassJobId}_{ItemId}" };
+
+    /// <summary>The job filter's bit for monster drops: after the eleven jobs' (Carpenter is bit 0, Fisher bit 10).</summary>
+    public const int DropBit = 1 << 11;
+
+    /// <summary>The row's bit in the job filter: its job's, or <see cref="DropBit"/> for a monster drop.</summary>
+    public int FilterBit => Kind == BrowseKind.Drop ? DropBit : 1 << (int)(ClassJobId - 8);
 }

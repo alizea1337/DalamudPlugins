@@ -23,8 +23,8 @@ A filter is `field:value`. Capitals don't matter.
 | Filter | What it means | Examples |
 |---|---|---|
 | `job:` | the job that makes or gets it: abbreviation or name, in English or your game's language, or `crafter` / `gatherer` | `job:fsh`, `job:fisher`, `job:Fischer`, `job:crafter` |
-| `level:` | the recipe or node level | `level:70`, `level:50-70`, `level:>=50`, `level:<70`, `level:90+` |
-| `level:mine` | up to your own level in that job | `job:btn level:mine` |
+| `level:` | the recipe or node level (for a monster drop, the weakest monster's level) | `level:70`, `level:50-70`, `level:>=50`, `level:<70`, `level:90+` |
+| `level:mine` | up to your own level in that job (for monster drops, the combat job picked in Settings) | `job:btn level:mine` |
 | `ilvl:` | the item's item level | `ilvl:600+`, `ilvl:640-690` |
 | `stars:` | recipe stars | `stars:1+`, `stars:0` |
 | `cat:` | the item's category, as its tooltip names it; any part of the name works | `cat:metal`, `cat:lumber`, `cat:"primary tool"` |
@@ -38,7 +38,7 @@ Numbers can be written as `70`, `50-70` (or `50..70`), `>=50`, `>50`, `<=70`, `<
 
 | Value | Means |
 |---|---|
-| `recipe`, `gather`, `fish` | crafted, gathered on a node, or fished |
+| `recipe`, `gather`, `fish`, `drop` | crafted, gathered on a node, fished, or dropped by monsters in the open world |
 | `timed` | only on timed nodes (unspoiled, legendary, ephemeral) |
 | `reduction` | comes from aetherial reduction |
 | `expert` | an expert recipe |
@@ -65,7 +65,7 @@ You don't have to remember the short forms. These work too:
 
 - `aetherial.reduction`, `reduce`, `reduced` for `is:reduction` (`aetherial.reduction` even on its own)
 - `lvl`, `level.range` for `level`; `itemlevel`, `item.level` for `ilvl`; `category`, `type` for `cat`
-- `craft`, `gathered`, `fishing`, `unspoiled`, `legendary`, `ephemeral`, `canhq`, `masterbook`, `tome`, `spec`,
+- `craft`, `gathered`, `fishing`, `monster`, `hunt`, `unspoiled`, `legendary`, `ephemeral`, `canhq`, `masterbook`, `tome`, `spec`,
   `canmake` and similar for the `is:` values
 - `openworld`, `cosmicexploration`, `oceanfishing` for the `in:` values
 

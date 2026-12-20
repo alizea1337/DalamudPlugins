@@ -898,7 +898,7 @@ internal sealed class GameCatalog : IGameCatalog
             gatherBrowse[key] = (Math.Min(e.Level, level), e.Normal || normal, kind, e.Places | place);
     }
 
-    /// <summary>Recipes plus everything gatherers and fishers collect, sorted by level then name.</summary>
+    /// <summary>Recipes, everything gatherers and fishers collect, and monster drops a run farms, sorted by level then name.</summary>
     private void BuildBrowse()
     {
         var items = Services.Data.GetExcelSheet<Item>();
@@ -915,6 +915,20 @@ internal sealed class GameCatalog : IGameCatalog
             all.Add(new BrowseEntry(kind, 0, itemId, name, job, level, 0, item.Icon, 1, false, 0, !normal, Places: places, Reduced: reduced, ReducedByRun: reduced && byRun,
                 ItemLevel: (int)item.LevelItem.RowId, Category: category, CategoryEnglish: english,
                 Tome: sources.TryGetValue(itemId, out var src) ? src.Tome : 0));
+        }
+        // Monster drops a run farms. mobs.json holds only open-world spawns that aren't FATEs (tools/MobTable), all places
+        // the Hunter rides or flies to; whether the combat job is strong enough and the zone reachable is the run's start
+        // check. Left out: items only retainer ventures bring back (Obtain.Drop with no known spawn, nowhere to hunt) and
+        // crystals (gathered, never hunted). The level is the weakest monster's that drops it.
+        foreach (var itemId in Mobs.Items)
+        {
+            if (Items.IsCrystal(itemId) || items.GetRowOrDefault(itemId) is not { } item) continue;
+            var name = item.Name.ExtractText();
+            var spots = Mobs.For(itemId);
+            if (name.Length == 0 || spots.Count == 0) continue;
+            var (category, english) = CategoryOf(item);
+            all.Add(new BrowseEntry(BrowseKind.Drop, 0, itemId, name, 0, spots[0].Level, 0, item.Icon, 1, false, 0, false, Places: Place.OpenWorld,
+                ItemLevel: (int)item.LevelItem.RowId, Category: category, CategoryEnglish: english));
         }
         all.Sort((a, b) => a.Level != b.Level ? a.Level.CompareTo(b.Level) : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
         Browse = all;

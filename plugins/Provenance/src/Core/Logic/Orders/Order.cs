@@ -21,6 +21,8 @@ public enum SourcePreference
     Gather = 1,
     Buy = 2,
     Craft = 3,
+    /// <summary>Farmed from monsters (Browse's monster drop rows add their lines with it).</summary>
+    Hunt = 4,
 }
 
 /// <summary>One finished item the order should produce.</summary>
@@ -55,6 +57,7 @@ public sealed class OrderLine
         SourcePreference.Gather => ", prefer gather",
         SourcePreference.Buy => ", prefer buy",
         SourcePreference.Craft => ", prefer craft",
+        SourcePreference.Hunt => ", prefer hunt",
         _ => "",
     };
 

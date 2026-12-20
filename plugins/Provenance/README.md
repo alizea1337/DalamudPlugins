@@ -30,8 +30,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
 
   By default only the amounts still left to make are imported; *Ignore Teamcraft progress*
   takes the full amounts.
-- **Browse** every recipe and gatherable (mining, botany, fishing) with a name search, job filter and job-level range, and add
-  recipes to the order. The search takes filters too, such as `job:fsh is:reduction level:50-70` or `is:ready cat:metal`:
+- **Browse** every recipe and gatherable (mining, botany, fishing) and the monster drops a run can farm, with a name search,
+  job filter (*Monster drops* has a chip of its own) and level range, and add them to the order. The search takes filters too, such as `job:fsh is:reduction level:50-70` or `is:ready cat:metal`:
   see [Searching in Browse](docs/search.md), or the *?* next to the search.
 - **Order queue** (Plan): add favourites to run after the current order. A stop or failure keeps the remaining orders for later.
   *Preview shared materials* checks the next favourite against the current order. *Combine orders* groups compatible
@@ -120,7 +120,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   short. Collectables don't stack, so a round ends early when the bags are nearly full, and the next
   round earns the rest. Crafted scrips still use one recipe. Open-water and spearfishing catches can also earn gathering scrips. Only catches meeting the appraiser's minimum count.
 - **Monster drops**: items only monsters drop are farmed with a basic combo on the combat job picked
-  in Settings, in its highest item level gearset, one monster at a time. With Gysahl Greens in your
+  in Settings (an item added from a monster drop row in Browse is farmed even when it could also be bought, gathered
+  or crafted), in its highest item level gearset, one monster at a time. With Gysahl Greens in your
   bags the chocobo is called and put in the stance you pick (attacker by default). Spawn areas
   come from Teamcraft's crowd-sourced data, so not every drop is covered. When one eligible spawn can supply
   several drops without raising the highest monster level in the original selection, the run can group

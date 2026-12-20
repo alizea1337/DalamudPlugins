@@ -316,7 +316,7 @@ public sealed class ImportSettings
 [Serializable]
 public sealed class BrowseSettings
 {
-    /// <summary>Bit per crafter (Carpenter = bit 0). 0 shows every job.</summary>
+    /// <summary>Bit per job (Carpenter = bit 0 to Fisher = bit 10), plus BrowseEntry.DropBit for monster drops. 0 shows everything.</summary>
     public int JobMask { get; set; } = 0;
     /// <summary>Bits of <see cref="Core.Logic.Catalog.Place"/>: the open world, the Diadem and so on. 0 shows everything.</summary>
     public int PlaceMask { get; set; } = 0;

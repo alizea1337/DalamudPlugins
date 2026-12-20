@@ -583,6 +583,7 @@ internal sealed class PlanService : IDisposable
             RecipeBlocker = RecipeBlocker,
             MissingBook = r => MissingBook(r, catalog),
             HasTome = HasTome,
+            KnownSpawn = id => catalog.Mobs.For(id).Count > 0,
             BuyBook = BuyBook,
             BuyExchange = BuyExchange,
             BookLearned = id => BookLearned(id, catalog),
@@ -1196,16 +1197,18 @@ internal sealed class PlanService : IDisposable
     }
 
     /// <summary>
-    /// What the Browse search asks about the character, live: job levels (kept for this one search), learned master
-    /// books and folklore tomes, and specialists from the last character check.
+    /// What the Browse search asks about the character, live: job levels (kept for this one search; job 0, a monster
+    /// drop's, is the combat job picked in Settings), learned master books and folklore tomes, and specialists from the
+    /// last character check.
     /// </summary>
     public BrowseCharacter BrowseCharacter()
     {
         var levels = new Dictionary<uint, int>();
         var tomes = new Dictionary<uint, bool>();
         var profile = Profile;
+        var combat = config().Combat.ClassJob;
         return new BrowseCharacter(
-            job => levels.TryGetValue(job, out var l) ? l : levels[job] = JobLevel(job),
+            job => levels.TryGetValue(job, out var l) ? l : levels[job] = job == 0 ? (combat == 0 ? 0 : JobLevel(combat)) : JobLevel(job),
             IsBookLearned,
             tome => tomes.TryGetValue(tome, out var t) ? t : tomes[tome] = HasTome(tome),
             job => profile?.Job(job)?.Specialist == true);

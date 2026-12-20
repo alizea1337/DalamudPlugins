@@ -125,13 +125,16 @@ public sealed class BrowseQuery
         Field.In => "in", Field.Is => "is", _ => "name",
     };
 
-    private enum Flag { Recipe, Gather, Fish, Timed, Reduction, Expert, Hq, Book, Unlearned, Specialist, Ready }
+    private enum Flag { Recipe, Gather, Fish, Drop, Timed, Reduction, Expert, Hq, Book, Unlearned, Specialist, Ready }
 
     private static readonly Dictionary<string, Flag> Flags = new()
     {
         ["recipe"] = Flag.Recipe, ["recipes"] = Flag.Recipe, ["craft"] = Flag.Recipe, ["crafted"] = Flag.Recipe,
         ["gather"] = Flag.Gather, ["gathered"] = Flag.Gather, ["gathering"] = Flag.Gather, ["node"] = Flag.Gather,
         ["fish"] = Flag.Fish, ["fished"] = Flag.Fish, ["fishing"] = Flag.Fish,
+        ["drop"] = Flag.Drop, ["drops"] = Flag.Drop, ["dropped"] = Flag.Drop, ["monster"] = Flag.Drop, ["monsters"] = Flag.Drop,
+        ["mob"] = Flag.Drop, ["mobs"] = Flag.Drop, ["hunt"] = Flag.Drop, ["hunted"] = Flag.Drop, ["monsterdrop"] = Flag.Drop,
+        ["monster.drop"] = Flag.Drop,
         ["timed"] = Flag.Timed, ["timednode"] = Flag.Timed, ["timed.node"] = Flag.Timed, ["unspoiled"] = Flag.Timed,
         ["legendary"] = Flag.Timed, ["ephemeral"] = Flag.Timed,
         ["reduction"] = Flag.Reduction, ["reduce"] = Flag.Reduction, ["reduced"] = Flag.Reduction, ["aetherial"] = Flag.Reduction,
@@ -428,6 +431,7 @@ public sealed class BrowseQuery
                 Flag.Recipe => (e, _) => e.Kind == BrowseKind.Recipe,
                 Flag.Gather => (e, _) => e.Kind == BrowseKind.Gather,
                 Flag.Fish => (e, _) => e.Kind == BrowseKind.Fish,
+                Flag.Drop => (e, _) => e.Kind == BrowseKind.Drop,
                 Flag.Timed => (e, _) => e.TimedOnly,
                 Flag.Reduction => (e, _) => e.Reduced,
                 Flag.Expert => (e, _) => e.Expert,
