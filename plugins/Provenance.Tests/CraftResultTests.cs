@@ -109,4 +109,16 @@ public class CraftResultTests
         Assert.Equal(ResultStep.Failed, attempt.Resolve(false, true, false));
         Assert.Equal(ResultStep.Unconfirmed, new CraftResult(42, 123).Resolve(false, true, true));
     }
+
+    [Fact]
+    public void The_result_says_whether_the_crafted_item_came_out_HQ()
+    {
+        var hq = new CraftResult(42, 123);
+        hq.Observe(1158, 42, CraftSource.None, highQuality: true);
+        Assert.True(hq.Hq);
+
+        var nq = new CraftResult(42, 123);
+        nq.Observe(1158, 42, CraftSource.None);
+        Assert.False(nq.Hq);
+    }
 }

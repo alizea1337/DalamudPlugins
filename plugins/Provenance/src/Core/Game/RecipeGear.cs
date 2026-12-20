@@ -37,6 +37,8 @@ internal sealed unsafe class RecipeGear
     public GearNotice Notice => choice.Notice;
     public void IngredientClicked() => choice.ExtendInputDeadline(DateTime.UtcNow);
     public bool PrepareAgain(bool closedLog) => choice.PrepareAgain(closedLog);
+    /// <summary>The row held an HQ piece when the choice was last confirmed (the Ready that lets synthesis start).</summary>
+    public bool SelectedHq { get; private set; }
 
     private RecipeGear(uint recipe, int index, Item item)
     {
@@ -48,11 +50,17 @@ internal sealed unsafe class RecipeGear
     }
 
     public static RecipeGear? For(RecipeInfo recipe)
+        => Slot(recipe) is var (index, item) ? new RecipeGear(recipe.RecipeId, index, item) : null;
+
+    /// <summary>The piece of equipment the recipe takes as an ingredient; 0 when it takes none.</summary>
+    public static uint ItemOf(RecipeInfo recipe) => Slot(recipe)?.Item.RowId ?? 0;
+
+    private static (int Index, Item Item)? Slot(RecipeInfo recipe)
     {
         var items = Services.Data.GetExcelSheet<Item>();
         for (var i = 0; i < recipe.Ingredients.Count; i++)
             if (items.GetRowOrDefault(recipe.Ingredients[i].ItemId) is { } item && item.EquipSlotCategory.RowId != 0)
-                return new RecipeGear(recipe.RecipeId, i, item);
+                return (i, item);
         return null;
     }
 
@@ -92,7 +100,8 @@ internal sealed unsafe class RecipeGear
         lastReading = reading;
     }
 
-    public GearAction Tick(AtkUnitBase* notebook, RecipeNote.RecipeEntry* entry, (int Nq, int Hq) available, bool requireHq)
+    /// <param name="runHqUnused">HQ copies of the piece this run crafted and hasn't used (<see cref="RunCraftedHq"/>).</param>
+    public GearAction Tick(AtkUnitBase* notebook, RecipeNote.RecipeEntry* entry, (int Nq, int Hq) available, bool requireHq, int runHqUnused = 0)
     {
         var reading = Read(notebook, entry, Scene.Busy, out var picker);
         Trace(reading);
@@ -103,7 +112,8 @@ internal sealed unsafe class RecipeGear
         }
         if (reading.Problem != GearNotice.None) return Invalid(reading.Problem);
         var slot = new GearSlot(recipeId, Index, reading.Item, notebook->Id);
-        var frame = GearFrame.From(slot, copies.ToArray(), reading, available, requireHq, GameState.EquipmentOnlyInBags(ItemId));
+        var frame = GearFrame.From(slot, copies.ToArray(), reading, available, requireHq, GameState.EquipmentOnlyInBags(ItemId), runHqUnused,
+            Services.PlayerState.ContentId);
         var fits = frame.SelectionFits;
         var action = choice.Next(frame, DateTime.UtcNow);
         if (action != lastAction && action != GearAction.Wait)
@@ -113,10 +123,15 @@ internal sealed unsafe class RecipeGear
                 + $"fits {fits}, available {available.Nq}/{available.Hq}, other storage clear {frame.OtherStorageClear}, plain {frame.Plain}");
         }
         lastAction = action;
+        if (action == GearAction.Ready) SelectedHq = reading.Hq == 1;
         if (action == GearAction.Open)
             Callback.Fire(notebook, false, OpenPicker, Index, (int)ItemId, 0);
         else if (action == GearAction.Select)
         {
+            // Every copy is the same untouched quality (GearFrame.Plain), so the first row is one of them, HQ or not.
+            if (frame.RunHq)
+                DebugLog.Write("crafter", $"equipment ingredient {ItemId}, recipe {recipeId}, slot {Index}: picking an HQ piece this run crafted "
+                                          + $"({frame.Copies.Length} in the bags, {runHqUnused} made by the run and unused)");
             Callback.Fire(picker, true, 0, 0, 0, ItemId);
             // Select is only offered when every candidate has the same safe quality.
             choice.SelectionSent(ItemId, highQuality: !frame.Copies[0].Piece.NormalQuality);
@@ -187,7 +202,8 @@ internal sealed unsafe class RecipeGear
                 if (piece->IsHighQuality()) high++;
                 var candidate = new GearPiece(ordinary, piece->Flags == InventoryItem.ItemFlags.None, piece->Condition,
                     piece->SpiritbondOrCollectability, piece->Materia.ContainsAnyExcept((ushort)0),
-                    piece->Stains.ContainsAnyExcept((byte)0), piece->GlamourId != 0, sets->IsItemRegisteredToGearset(piece));
+                    piece->Stains.ContainsAnyExcept((byte)0), piece->GlamourId != 0, sets->IsItemRegisteredToGearset(piece),
+                    piece->Flags == InventoryItem.ItemFlags.HighQuality);
                 var materia = piece->Materia;
                 var grades = piece->MateriaGrades;
                 copies.Add(new GearCopy((int)type, i, candidate, (byte)piece->Flags, piece->CrafterContentId, piece->GlamourId,

@@ -993,4 +993,57 @@ public class GearIngredientTests
         Assert.Equal(GearAction.Open, choice.Next(FromReading(Leftover), Now.AddMinutes(1)));
         Assert.True(choice.Ignores(10) && choice.Ignores(11));
     }
+
+    // 2026-12-20 owner decision: an HQ piece the run itself crafted may be picked for the player; HQ pieces the player
+    // already had stay theirs to choose. Every copy in the bags must be such a piece, so the picker's first row is one.
+    private static readonly GearPiece RunHqPiece = MailPiece with { NormalQuality = false, HighQuality = true };
+    private const ulong Crafter = 77;
+    private static readonly GearCopy[] OneRunHq = [new GearCopy(0, 4, RunHqPiece, 1, Crafter, 0, default, default, default)];
+    private static GearFrame RunHqFrame(GearReading r, int runHqUnused = 1, GearCopy[]? copies = null)
+    {
+        copies ??= OneRunHq;
+        return GearFrame.From(Buckler, copies, r, (0, copies.Length), false, true, runHqUnused, Crafter);
+    }
+
+    [Fact]
+    public void An_HQ_piece_the_run_crafted_is_picked_and_confirmed_although_the_picker_stays_bound()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(RunHqFrame(Leftover), Now));
+        Assert.Equal(GearAction.Select, choice.Next(RunHqFrame(Leftover with { Visible = true, Ready = true }), Now.AddMilliseconds(100)));
+        choice.SelectionSent(2227, highQuality: true);
+        var picked = Leftover with { LabelMatches = false, Hq = 1 };
+        Assert.Equal(GearAction.Ready, choice.Next(RunHqFrame(picked), Now.AddMilliseconds(200)));
+        Assert.True(choice.AutomaticSelection(picked));
+    }
+
+    [Fact]
+    public void HQ_pieces_the_player_already_had_are_never_picked_for_them()
+    {
+        GearCopy[] two = [OneRunHq[0], OneRunHq[0] with { Slot = 5 }];
+        GearCopy[] signedByAnother = [OneRunHq[0] with { Maker = 78 }];
+        foreach (var frame in new[] { RunHqFrame(Leftover, runHqUnused: 0), RunHqFrame(Leftover, runHqUnused: 1, two),
+                     RunHqFrame(Leftover, runHqUnused: 1, signedByAnother) })
+            Assert.Equal(GearAction.Manual, new GearIngredient().Next(frame, Now));
+    }
+
+    [Fact]
+    public void A_run_crafted_HQ_piece_that_was_worn_melded_or_saved_is_not_picked()
+    {
+        foreach (var piece in new[] { RunHqPiece with { InGearset = true }, RunHqPiece with { Melded = true },
+                     RunHqPiece with { Spiritbond = 100 }, RunHqPiece with { HighQuality = false } })
+            Assert.Equal(GearAction.Manual, new GearIngredient().Next(RunHqFrame(Leftover, copies: [OneRunHq[0] with { Piece = piece }]), Now));
+    }
+
+    [Fact]
+    public void A_row_that_does_not_fill_with_the_HQ_piece_after_our_pick_goes_to_the_player()
+    {
+        var choice = new GearIngredient();
+        Assert.Equal(GearAction.Open, choice.Next(RunHqFrame(Leftover), Now));
+        Assert.Equal(GearAction.Select, choice.Next(RunHqFrame(Leftover with { Visible = true, Ready = true }), Now.AddMilliseconds(100)));
+        choice.SelectionSent(2227, highQuality: true);
+        var wrong = Leftover with { LabelMatches = false, Nq = 1 };
+        Assert.Equal(GearAction.Wait, choice.Next(RunHqFrame(wrong), Now.AddSeconds(1)));
+        Assert.Equal(GearAction.Manual, choice.Next(RunHqFrame(wrong), Now.AddSeconds(6)));
+    }
 }

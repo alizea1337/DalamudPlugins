@@ -9,6 +9,8 @@ internal sealed class CraftResult(uint expectedItem, uint expectedRecipe, int? r
     public bool MatchesRecipe(uint activeRecipe) => activeRecipe != 0 && activeRecipe == expectedRecipe;
 
     public CraftOutcome Outcome { get; private set; }
+    /// <summary>The created item came out high quality (the message's item parameter carries the HQ offset).</summary>
+    public bool Hq { get; private set; }
     public ResultStep Resolve(bool busy, bool notebookSettled, bool timedOut, int? qualifiedCount = null)
     {
         if (Outcome == CraftOutcome.Failed && (!busy || timedOut)) return ResultStep.Failed;
@@ -23,7 +25,7 @@ internal sealed class CraftResult(uint expectedItem, uint expectedRecipe, int? r
 
     // LogMessage: 1156/7 also announce other players' crafts; 1158/9 are the
     // first-person result. IntegerParameter(1) is the item in all four rows.
-    public void Observe(uint row, uint item, CraftSource source)
+    public void Observe(uint row, uint item, CraftSource source, bool highQuality = false)
     {
         if (source == CraftSource.Other || Outcome == CraftOutcome.Failed) return;
         var matches = expectedItem != 0 && item == expectedItem;
@@ -32,6 +34,7 @@ internal sealed class CraftResult(uint expectedItem, uint expectedRecipe, int? r
             case 1156 or 1157 when matches && source == CraftSource.Self:
             case 1158 or 1159 when matches:
                 Outcome = CraftOutcome.Created;
+                Hq = highQuality;
                 break;
             case 1160 or 1161 when source == CraftSource.Self: // failure or cancellation
             case 1177:

@@ -29,13 +29,22 @@ internal readonly record struct GearFrame(GearSlot Slot, GearCopy[] Copies)
     /// <summary>A picker is bound but not shown: a leftover of an earlier choice, never one the player is opening.</summary>
     public bool PickerHidden { get; init; }
     public bool PickerOpen => PickerId != 0;
+    /// <summary>
+    /// No NQ copy, and every copy in the bags is an untouched HQ piece this run crafted (owner, 2026-12-20): one of them may
+    /// be picked for the player. HQ pieces the player already had keep the choice with the player.
+    /// </summary>
+    public bool RunHq { get; init; }
     // The first row is safe only when every possibility is interchangeable. Never infer the game's ordering.
-    public bool Plain => OtherStorageClear && NqAllowed && Array.TrueForAll(Copies, static copy => copy.Piece.Safe);
+    public bool Plain => OtherStorageClear && (NqAllowed && Array.TrueForAll(Copies, static copy => copy.Piece.Safe) || RunHq);
 
     /// <summary>The frame RecipeGear builds from one reading of the row and the stock in the bags.</summary>
+    /// <param name="runHqUnused">HQ copies of this item the run crafted and hasn't used yet (<see cref="RunCraftedHq"/>).</param>
+    /// <param name="runCrafter">The crafting character's content id: a run-crafted piece carries it as its maker (0: unknown).</param>
     public static GearFrame From(GearSlot slot, GearCopy[] copies, GearReading reading, (int Nq, int Hq) available,
-        bool requireHq, bool otherStorageClear) => new(slot, copies)
+        bool requireHq, bool otherStorageClear, int runHqUnused = 0, ulong runCrafter = 0) => new(slot, copies)
     {
+        RunHq = available is { Nq: 0, Hq: > 0 } && copies.Length > 0 && copies.Length <= runHqUnused && runCrafter != 0
+                && Array.TrueForAll(copies, copy => copy.Piece.SafeHq && copy.Maker == runCrafter),
         Unselected = reading.RowEmpty,
         SelectionFits = CraftStartCheck.IngredientsFit(1, (reading.Nq, reading.Hq), available,
             CraftStartCheck.PlannedHq(1, available.Hq, requireHq)),
@@ -73,11 +82,15 @@ internal readonly record struct GearReading(bool Busy, GearNotice Problem = Gear
     }
 }
 
+/// <param name="NormalQuality">The piece carries no item flag at all.</param>
+/// <param name="HighQuality">The piece carries the HQ flag and no other.</param>
 internal readonly record struct GearPiece(bool Ordinary, bool NormalQuality, int Condition, int Spiritbond,
-    bool Melded, bool Dyed, bool Glamoured, bool InGearset)
+    bool Melded, bool Dyed, bool Glamoured, bool InGearset, bool HighQuality = false)
 {
-    public bool Safe => Ordinary && NormalQuality && Condition == 30000 && Spiritbond == 0
-                        && !Melded && !Dyed && !Glamoured && !InGearset;
+    private bool Untouched => Ordinary && Condition == 30000 && Spiritbond == 0 && !Melded && !Dyed && !Glamoured && !InGearset;
+    public bool Safe => Untouched && NormalQuality;
+    /// <summary>An untouched HQ piece: safe to pick only when the run crafted it (<see cref="GearFrame.RunHq"/>).</summary>
+    public bool SafeHq => Untouched && HighQuality;
 }
 
 // Keep an exact, short-lived snapshot of the possible choices, never an inventory pointer.
@@ -210,7 +223,7 @@ internal sealed class GearIngredient
     // pieces, never when reopening an empty row could lead to another callback.
     private bool IsStale(GearFrame frame, DateTime now)
     {
-        if (!frame.PickerOpen || frame.PickerReady || !frame.Plain || frame.HighQuality) return false;
+        if (!frame.PickerOpen || frame.PickerReady || !frame.Plain || frame.HighQuality && !frame.RunHq) return false;
         // A hidden picker from an earlier craft keeps its binding (2026-12-18 report). At Start no request of ours is
         // pending (a recheck only returns here after our Select was answered), so a hidden binding belongs to no one.
         // A shown picker, even one still loading, may be the player's and still counts as open.
@@ -328,7 +341,7 @@ internal sealed class GearIngredient
         if (plainHandoff && frame.Unselected) submitted = null;
         if (frame.PickerOpen && frame.PickerReady || !frame.Plain) plainHandoff = false;
         if (!frame.Plain) StalePicker = 0;
-        if (plainHandoff && selected && !frame.HighQuality) return null;
+        if (plainHandoff && selected && (!frame.HighQuality || frame.RunHq)) return null;
         if (frame.PickerOpen && frame.PickerReady && !SawManualPicker)
         {
             manualPicker = playerPicker = frame.PickerId;

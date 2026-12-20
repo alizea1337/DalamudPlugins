@@ -538,10 +538,21 @@ internal sealed class PlanService : IDisposable
                 options = options with { TimedGatheringCharacter = Services.PlayerState.ContentId };
         }
         if (runGains is { } gains) options = options with { TargetGained = gains.Of };
-        return exactRecipes != null && order == temporaryOrder
+        var plan = exactRecipes != null && order == temporaryOrder
             ? Planner.CraftEachOnce(exactRecipes, catalog, RecipeMaterials, options, LogStock?.Completed)
             : Planner.Build(order, catalog, owned, options);
+        // Plans rebuild every few seconds: log only when the set of HQ crafts from NQ materials changes.
+        var nqMaterials = string.Join(",", plan.CraftSteps.Where(l => l.HqFromNqMaterials).Select(l => l.ItemId));
+        if (nqMaterials != nqMaterialsLogged)
+        {
+            nqMaterialsLogged = nqMaterials;
+            if (nqMaterials.Length > 0)
+                Services.Log.Debug($"Plan: HQ crafts from NQ crafted materials (crafter 80+ and 10+ levels above the recipe): items {nqMaterials}");
+        }
+        return plan;
     }
+
+    private string nqMaterialsLogged = "";
 
     /// <summary>
     /// This plan's own stock counts the saddlebag, but the run can't read a book from it: such a book is held, not on
@@ -568,6 +579,7 @@ internal sealed class PlanService : IDisposable
             ScripBait = CanBuyWithScrips,
             HqOwned = id => ownedHq.GetValueOrDefault(id),
             ChooseRecipe = ChooseRecipe,
+            CrafterLevel = JobLevel,
             RecipeBlocker = RecipeBlocker,
             MissingBook = r => MissingBook(r, catalog),
             HasTome = HasTome,

@@ -106,6 +106,12 @@ internal sealed unsafe class Crafter
     private DateTime stepUnreadSince;
     /// <summary>The first action of the rotation a full re-plan wrote (-1: none this craft).</summary>
     private int replannedFrom = -1;
+    /// <summary>The craft makes a later recipe's equipment piece or a part for it: its rotation adds no quality, and it doesn't react to conditions.</summary>
+    private bool normalQualityPart;
+    /// <summary>HQ items this run crafted and hasn't used: the equipment picker may take such a piece for the player.</summary>
+    private readonly RunCraftedHq runHq = new();
+    /// <summary>The equipment piece an HQ copy of went into the synthesis just started (0: none).</summary>
+    private uint hqPieceIn;
     /// <summary>The actions for this craft, including changes made for its live conditions.</summary>
     private List<uint> rotation = new();
     /// <summary>Follows the current synthesis when the rotation can be checked against the game.</summary>
@@ -321,6 +327,10 @@ internal sealed unsafe class Crafter
         warnedOnce.Clear();
         serving = null;
         preClickReplans = 0;
+        normalQualityPart = false;
+        hqPieceIn = 0;
+        // A new run starts with none of its own HQ items; a list between gathering windows belongs to the same run.
+        if (!betweenWindows) runHq.Clear();
         EndResultWatch();
         pending.AddRange(jobs.Where(j => j.Crafts > 0));
         CraftsTotal = pending.Sum(j => j.Crafts);
@@ -603,6 +613,7 @@ internal sealed unsafe class Crafter
             Progress.StartRecipe();
             doneThisJob = 0;
             preClickReplans = 0;
+            normalQualityPart = false;
             macro.Clear();
             ForgetOpening();
             ForgetLive();
@@ -970,6 +981,7 @@ internal sealed unsafe class Crafter
         solving = null;
         if (!task.IsCompletedSuccessfully)
         {
+            normalQualityPart = false;
             var why = task.Exception?.GetBaseException().Message ?? "cancelled";
             // A solve the Steady Hand check asked for: the check decides what comes next (no charges, or stop before Synthesize).
             if (openingResolves > 0)
@@ -995,6 +1007,17 @@ internal sealed unsafe class Crafter
             return;
         }
         var solution = task.Result;
+        // A part a later recipe takes in its equipment slot, and the parts made for it, get no quality: the game's picker is
+        // given only NQ pieces or HQ ones this run crafted (anything else waits for the player), and far above the recipe the
+        // fastest rotation's Delicate Synthesis fills the quality (2026-12-20 report). Nor does it react to conditions (WatchStep); a re-plan after a refusal is swapped too.
+        normalQualityPart = solvingFor is { TargetQuality: 0 }
+            && CraftWithoutQuality.PartsWithoutQuality([r, .. pending.Select(j => j.Recipe)], RecipeGear.ItemOf).Contains(r.ItemId);
+        if (normalQualityPart && CraftWithoutQuality.WithoutQuality(solution) is { } plain)
+        {
+            DebugLog.Write("crafter", $"recipe {r.RecipeId} is or goes into a later recipe's equipment piece: rotation {string.Join(" ", solution.Actions)} "
+                                      + $"becomes {string.Join(" ", plain.Actions)}, which adds no quality");
+            solution = plain;
+        }
         macro = solution.Actions.ToList();
         planned = solution;
         plannedFor = solvingFor;
@@ -1368,8 +1391,8 @@ internal sealed unsafe class Crafter
         var previousNotice = gear.Notice;
         var available = (IngredientCount(id, false), IngredientCount(id, true));
         var action = notebookReady
-            ? gear.Tick(Addon("RecipeNote"), SelectedEntry(), available, job.RequireHq)
-            : gear.Tick(null, null, available, job.RequireHq);
+            ? gear.Tick(Addon("RecipeNote"), SelectedEntry(), available, job.RequireHq, runHq.Unused(id))
+            : gear.Tick(null, null, available, job.RequireHq, runHq.Unused(id));
         if (action == GearAction.Ready) return true;
         var name = core.Plans.Catalog!.ItemName(id);
         if (action == GearAction.Stop)
@@ -1510,6 +1533,7 @@ internal sealed unsafe class Crafter
                     }
                     result = new CraftResult(job.Recipe.ItemId, job.Recipe.RecipeId, before + Math.Max(1, job.Recipe.Yield));
                     Services.Chat.LogMessage += OnCraftLog;
+                    hqPieceIn = recipeGear is { SelectedHq: true } gearIn ? gearIn.ItemId : 0;
                     button->ClickAddonButton(notebook);
                 }
             }
@@ -1804,6 +1828,10 @@ internal sealed unsafe class Crafter
             case ResultStep.Failed: Fail(L("The synthesis failed or was cancelled. Check your materials before starting again."), reviewResult: true); return;
             default: Fail(L("Couldn't confirm the craft result. Check the item before starting again."), reviewResult: true); return;
         }
+        // The run's own HQ items, for the equipment picker: what this craft made, less the HQ piece that went into it.
+        if (result.Hq) runHq.Crafted(Current.Recipe.ItemId, Math.Max(1, Current.Recipe.Yield));
+        if (hqPieceIn != 0) runHq.Used(hqPieceIn);
+        hqPieceIn = 0;
         EndResultWatch();
         materia.Confirmed(Current!.Recipe.RecipeId, Current.Recipe.Job.ClassJobId(), Current.Cosmic);
         doneThisJob++;
@@ -1982,9 +2010,8 @@ internal sealed unsafe class Crafter
     {
         if (Current == null || !Reacting(out _) || plannedFor is not { } asked || planned?.Sim is not { } sim)
         {
-            serveRequest = null;
-            serveSim = null;
-            serveKey = null;
+            // End the process prepared for an earlier rotation; forgetting only its key would leave it running.
+            DropReplanner("this craft doesn't adapt to conditions");
             return;
         }
         // The Steady Hand charges stay: a re-plan may spend those the craft still has (the solve line says how many).
@@ -2006,6 +2033,8 @@ internal sealed unsafe class Crafter
     /// <summary>The run stopped or ended: the serve process goes now, not a few minutes later.</summary>
     public void Release(string why)
     {
+        runHq.Clear();
+        hqPieceIn = 0;
         recipeGear?.Interrupted(why);
         EndLanding();
         extraction.Cancel();
@@ -2054,6 +2083,9 @@ internal sealed unsafe class Crafter
         watchedReading = reading;
         stepCondition = condition;
         var rest = rotation.GetRange(actionIndex, rotation.Count - actionIndex);
+        // A part for an equipment piece gets no quality: no reacting to Good or Excellent steps. The watch still follows the
+        // craft for RefusalReplan; its answer is swapped too (RefusalArrived). Refused essential actions take the fallback, as on any craft.
+        if (normalQualityPart) return true;
         // The step a re-plan already began with Heart and Soul or Quick Innovation: its actions stand.
         if (actionIndex <= replanCoversUntil || !w.CanReact(condition, rest)) return true;
         // The mission lends fewer Stellar Steady Hand charges than the rest of the rotation counts on (the player or
@@ -2272,14 +2304,27 @@ internal sealed unsafe class Crafter
             RefusalFallback(outcome.Why);
             return true;
         }
+        var actions = outcome.Actions;
+        var quality = $"predicted quality {w.Shown(outcome.Quality)}";
+        // A part for an equipment piece gets no quality: the re-plan's Delicate Synthesis becomes Careful Synthesis when that
+        // still finishes. Otherwise Raphael's re-plan stays: a finished craft beats one that fails on durability.
+        if (normalQualityPart && actions.Contains(RaphaelSim.Id(SimAction.DelicateSynthesis)))
+        {
+            if (CraftWithoutQuality.TailWithoutQuality(w.Settings, w.Predicted, actions) is { } plain)
+            {
+                actions = plain;
+                quality = "Delicate Synthesis swapped, adds no quality";
+            }
+            else quality += "; [!] keeps Delicate Synthesis (no swap finishes the craft), so this part may get quality";
+        }
         rotation.RemoveRange(actionIndex, rotation.Count - actionIndex);
-        rotation.AddRange(outcome.Actions);
+        rotation.AddRange(actions);
         replannedFrom = replannedFrom < 0 ? actionIndex : Math.Min(replannedFrom, actionIndex);
-        var lead = RaphaelSim.FromIds(outcome.Actions) is { } sim ? Replanning.LeadingNonSteps(sim) : 0;
+        var lead = RaphaelSim.FromIds(actions) is { } sim ? Replanning.LeadingNonSteps(sim) : 0;
         if (lead > 0) replanCoversUntil = actionIndex + lead;
         w.RefusalReplanned(condition);
         DebugLog.Write("crafter", $"step {actionIndex + 1} is {condition}: re-planned after the refusal: "
-                                  + $"{outcome.Actions.Count} actions from here, {string.Join(" ", outcome.Actions.Take(3).Select(CraftActions.Name))}...; predicted quality {w.Shown(outcome.Quality)}");
+                                  + $"{actions.Count} actions from here, {string.Join(" ", actions.Take(3).Select(CraftActions.Name))}...; {quality}");
         return true;
     }
 
@@ -2467,6 +2512,9 @@ internal sealed unsafe class Crafter
     {
         // A final repair or handover can fail after the last result was confirmed.
         var counts = (Done: doneThisJob, Total: Current?.Crafts);
+        // After a failed or unconfirmed craft the run's HQ count may be wrong: protect every HQ piece from here.
+        runHq.Clear();
+        hqPieceIn = 0;
         ArchiveFinishedRecipe(failing: true);
         EndLanding();
         extraction.Cancel();
@@ -2528,8 +2576,8 @@ internal sealed unsafe class Crafter
             EntityRelationKind.None => CraftSource.None,
             _ => CraftSource.Other,
         };
-        var item = message.TryGetIntParameter(0, out var raw) && raw > 0 ? Dalamud.Utility.ItemUtil.GetBaseId((uint)raw).ItemId : 0u;
-        result.Observe(message.LogMessageId, item, source);
+        var (item, kind) = message.TryGetIntParameter(0, out var raw) && raw > 0 ? Dalamud.Utility.ItemUtil.GetBaseId((uint)raw) : (0u, default);
+        result.Observe(message.LogMessageId, item, source, kind == Dalamud.Utility.ItemKind.Hq);
     }
 
     private void EndResultWatch()

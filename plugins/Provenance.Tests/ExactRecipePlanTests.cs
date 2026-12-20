@@ -129,6 +129,18 @@ public sealed class ExactRecipePlanTests
     }
 
     [Fact]
+    public void Log_entries_and_the_parts_made_for_them_never_ask_for_high_quality()
+    {
+        // The log needs a synthesis, not an HQ item: every step gets the fastest rotation (2026-12-20 owner request).
+        var catalog = new FakeCatalog();
+        var plan = Planner.CraftEachOnce(new[] { catalog.RecipesFor(Rivets)[0] }, catalog, new Dictionary<uint, int>(), new PlannerOptions());
+
+        Assert.NotEmpty(plan.CraftSteps);
+        Assert.All(plan.CraftSteps, step => Assert.False(step.Hq));
+        Assert.All(plan.CraftSteps, step => Assert.Equal(0, step.RequiredHqCrafts));
+    }
+
+    [Fact]
     public void A_log_recipe_another_log_recipe_needs_is_crafted_once_and_used_for_both()
     {
         var catalog = new FakeCatalog();

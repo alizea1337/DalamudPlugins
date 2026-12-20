@@ -90,7 +90,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
 - **Run (crafting)**: after gathering, every recipe is crafted, intermediates first, on the job's
   best gearset, with repairs, your food and medicine, and a Raphael rotation for your live stats
   (best quality for HQ items, with HQ ingredients first; the crafted materials under an HQ item are
-  made HQ too, everything else gets the fastest rotation). With *Extract materia* on, Provenance extracts
+  made HQ too, unless your crafter is level 80 or higher and at least 10 levels above that recipe (expert
+  recipes excepted); everything else gets the fastest rotation). With *Extract materia* on, Provenance extracts
   materia from gear at 100% spiritbond when the recipe changes, before waiting for materials or when crafting ends.
   After gathering or fishing, it checks the next crafting job's gear when crafting resumes.
   With *Adapt to crafting conditions*

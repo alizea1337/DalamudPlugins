@@ -104,7 +104,8 @@ public static class Planner
         foreach (var t in targets) Visit(t.ItemId);
 
         // 1b. High quality: an order item marked HQ and every crafted material below it (HQ ingredients start a
-        // craft with quality; without them a hard recipe often can't reach HQ at all).
+        // craft with quality; without them a hard recipe often can't reach HQ at all). A recipe whose crafter is far
+        // above it takes NQ materials (HqMaterials.NqSuffice), judged per recipe on the way down.
         foreach (var t in targets.Where(t => t.Hq)) MarkHq(t.ItemId);
 
         // 2. Push demand from products down to ingredients and from fish to their bait (reverse post-order is
@@ -377,6 +378,8 @@ public static class Planner
         {
             if (!lines.TryGetValue(itemId, out var line) || line.Hq || line.Supply != Supply.Craft || line.Recipe is not { CanHq: true }) return;
             line.Hq = true;
+            line.HqFromNqMaterials = options.CrafterLevel is { } level && HqMaterials.NqSuffice(line.Recipe, level(line.Recipe.Job));
+            if (line.HqFromNqMaterials) return;
             foreach (var ing in line.Recipe.Ingredients) MarkHq(ing.ItemId);
         }
 

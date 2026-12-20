@@ -101,6 +101,55 @@ public class PlannerTests
     }
 
     [Fact]
+    public void A_crafter_far_above_an_hq_recipe_makes_its_materials_nq()
+    {
+        // Carpenter 90 is 10+ levels above the bow: lumber and rivets stay NQ, the bow itself is still HQ.
+        var levels = new PlannerOptions { CrafterLevel = job => job == Job.Carpenter ? 90 : 50 };
+        var plan = Build(OrderOf((Bow, 1)), options: levels);
+        Assert.True(plan[Bow]!.Hq);
+        Assert.True(plan[Bow]!.HqFromNqMaterials);
+        Assert.False(plan[Lumber]!.Hq);
+        Assert.False(plan[Rivets]!.Hq);
+        Assert.False(plan[Ingot]!.Hq);
+
+        // Each recipe is judged with its own crafter: carpenter 50 keeps the rivets HQ, blacksmith 90 makes the ingot NQ.
+        var deeper = Build(OrderOf((Bow, 1)), options: new PlannerOptions { CrafterLevel = job => job == Job.Carpenter ? 50 : 90 });
+        Assert.False(deeper[Bow]!.HqFromNqMaterials);
+        Assert.True(deeper[Lumber]!.Hq);
+        Assert.True(deeper[Rivets]!.Hq);
+        Assert.True(deeper[Rivets]!.HqFromNqMaterials);
+        Assert.False(deeper[Ingot]!.Hq);
+
+        // No levels known: every crafted part under an HQ item is made HQ, as before.
+        var unknown = Build(OrderOf((Bow, 1)));
+        Assert.True(unknown[Rivets]!.Hq);
+        Assert.True(unknown[Ingot]!.Hq);
+        Assert.False(unknown[Bow]!.HqFromNqMaterials);
+    }
+
+    [Fact]
+    public void A_part_shared_with_an_hq_recipe_that_needs_hq_materials_stays_hq()
+    {
+        // Rivets (blacksmith 90) take NQ ingots, spinnerbait (goldsmith 50) needs HQ ones: the ingot is made HQ.
+        var options = new PlannerOptions { CrafterLevel = job => job == Job.Blacksmith ? 90 : 50 };
+        Assert.True(Build(OrderOf((Rivets, 1), (Spinnerbait, 1)), options: options)[Ingot]!.Hq);
+        Assert.True(Build(OrderOf((Spinnerbait, 1), (Rivets, 1)), options: options)[Ingot]!.Hq);
+    }
+
+    [Theory]
+    [InlineData(90, 80, false, false, true)]
+    [InlineData(80, 70, false, false, true)]
+    [InlineData(89, 80, false, false, false)] // only 9 levels above
+    [InlineData(79, 60, false, false, false)] // crafter below 80
+    [InlineData(100, 50, true, false, false)] // expert recipe
+    [InlineData(100, 50, false, true, false)] // needs a minimum quality
+    public void Nq_materials_suffice_only_well_above_the_recipe(int crafter, int recipeLevel, bool expert, bool qualityRequired, bool expected)
+    {
+        var recipe = new RecipeInfo(1, Bow, Job.Carpenter, recipeLevel, 0, 1, expert, Array.Empty<Ingredient>(), QualityRequired: qualityRequired);
+        Assert.Equal(expected, HqMaterials.NqSuffice(recipe, crafter));
+    }
+
+    [Fact]
     public void Hq_materials_count_only_hq_stock()
     {
         // 2 lumber owned, 1 of them HQ; a bow takes 2.

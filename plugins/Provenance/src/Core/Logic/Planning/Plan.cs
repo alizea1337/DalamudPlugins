@@ -70,6 +70,12 @@ public sealed record PlannerOptions
     /// <summary>Highest gil per unit the run may pay a vendor. 0 means no limit.</summary>
     public uint VendorMaxPrice { get; init; }
 
+    /// <summary>
+    /// The character's level on a crafter job, so an HQ recipe far below it takes NQ materials
+    /// (<see cref="HqMaterials.NqSuffice"/>). Null: every crafted part under an HQ item is made HQ.
+    /// </summary>
+    public System.Func<Job, int>? CrafterLevel { get; init; }
+
     /// <summary>Picks among several usable recipes for the same item. Defaults to the lowest-level one.</summary>
     public System.Func<IReadOnlyList<RecipeInfo>, RecipeInfo?>? ChooseRecipe { get; init; }
 
@@ -159,10 +165,14 @@ public sealed class PlanLine
 
     /// <summary>
     /// Made in high quality: an order item marked HQ, or a crafted material below one (HQ ingredients start a
-    /// craft with quality, which a hard recipe often needs to reach HQ at all). Counts only HQ stock when the
-    /// planner is told it (<see cref="PlannerOptions.HqOwned"/>).
+    /// craft with quality, which a hard recipe often needs to reach HQ at all), unless the recipe above it takes NQ
+    /// materials (<see cref="HqFromNqMaterials"/>). Counts only HQ stock when the planner is told it
+    /// (<see cref="PlannerOptions.HqOwned"/>).
     /// </summary>
     public bool Hq { get; internal set; }
+
+    /// <summary>Made HQ from NQ crafted materials: its crafter is far enough above the recipe (<see cref="HqMaterials.NqSuffice"/>).</summary>
+    public bool HqFromNqMaterials { get; internal set; }
 
     /// <summary>HQ items to keep for the order itself, excluding demand as a material.</summary>
     public int HqTarget { get; internal set; }

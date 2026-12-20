@@ -177,7 +177,7 @@ internal sealed class GameCatalog : IGameCatalog
             var info = new RecipeInfo(
                 r.RowId, result, (Job)r.CraftType.RowId,
                 level?.ClassJobLevel ?? 0, level?.Stars ?? 0,
-                Math.Max(1, (int)r.AmountResult), r.IsExpert, ingredients, r.SecretRecipeBook.RowId, r.CanHq);
+                Math.Max(1, (int)r.AmountResult), r.IsExpert, ingredients, r.SecretRecipeBook.RowId, r.CanHq, r.RequiredQuality > 0);
             // Cosmic Exploration's recipes only open during its missions: browsable, never planned.
             var place = cosmic.Contains(result) ? Place.CosmicExploration : Place.OpenWorld;
             if (place == Place.OpenWorld)
