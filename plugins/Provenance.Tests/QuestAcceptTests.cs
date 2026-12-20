@@ -123,6 +123,24 @@ public class QuestAcceptTests
     }
 
     [Fact]
+    public void TheQuestsOwnTalkMenuIsAnsweredWithTheEngineChoice()
+    {
+        // A role-play question in the quest's own text (the Ixal's "Burning with questions?"): any answer goes on.
+        var a = new QuestAccept(Name, T0);
+        var rp = Nothing with { Menu = new[] { "What is the \"Ehcatl Nine\" exactly?", "...What are you trying to do here?" }, OwnPick = 1 };
+        var d = a.Next(rp, T0.AddSeconds(1));
+        Assert.Equal(AcceptStep.Pick, d.Step);
+        Assert.Equal(1, d.Entry);
+        // Bounded: the same kind of menu again and again goes to the player.
+        for (var i = 0; i < QuestAccept.MaxOwnPicks; i++) a.OwnPicked();
+        Assert.Equal(AcceptStep.Ask, a.Next(rp, T0.AddSeconds(2)).Step);
+    }
+
+    [Fact]
+    public void AMenuThatIsntTheQuestsOwnStillAsks()
+        => Assert.Equal(AcceptStep.Ask, Next(Nothing with { Menu = new[] { "Purchase items", "Nothing" }, OwnPick = -1 }).Step);
+
+    [Fact]
     public void TheOfferWithTheQuestsTitleIsAcceptedAndAnyOtherDeclined()
     {
         Assert.Equal(AcceptStep.Accept, Next(Nothing with { Offer = "The Nest of Honor" }).Step);

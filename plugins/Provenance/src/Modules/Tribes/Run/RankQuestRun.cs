@@ -275,7 +275,7 @@ internal sealed unsafe partial class TribeRun
         var view = new AcceptView(QuestSteps.Accepted(row), Scene.Busy, QuestSteps.Busy,
             offerOpen ? Clean(QuestSteps.OfferTitle() ?? "") : null,
             QuestSteps.Question() != null, QuestSteps.Menu()?.Entries, Interact.IsOpen("Talk"),
-            AcceptEnabled: !offerOpen || QuestSteps.AcceptEnabled(), OtherWindow: OtherWindow());
+            AcceptEnabled: !offerOpen || QuestSteps.AcceptEnabled(), OtherWindow: OtherWindow(), OwnPick: QuestSteps.OwnMenuPick(row, p.Accept!));
         var d = p.Accept!.Next(view, now);
         Status = L($"Accepting \"{p.Quest.Name}\"");
         switch (d.Step)
@@ -290,7 +290,7 @@ internal sealed unsafe partial class TribeRun
                 if (QuestSteps.Menu() is { } menu && d.Entry < menu.Entries.Count)
                 {
                     DebugLog.Write("tribes", $"{p.Purpose.ToString().ToLowerInvariant()} accept: menu [{string.Join(" / ", menu.Entries.Select(StepRules.Normal))}] -> {d.Entry}");
-                    menu.Select(d.Entry);
+                    QuestSteps.PickInAccept(p.Accept!, d.Entry);
                 }
                 Wait(1);
                 return;

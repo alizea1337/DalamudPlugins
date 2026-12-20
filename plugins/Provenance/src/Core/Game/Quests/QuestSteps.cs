@@ -924,6 +924,23 @@ internal static unsafe class QuestSteps
         return Interact.Yes(a, respectDisabled: true);
     }
 
+    /// <summary>
+    /// At a quest's accept: the entry the step engine picks in the open menu when it's the quest's own question (a
+    /// role-play question in its talk, where any answer goes on), else -1 (<see cref="AcceptView.OwnPick"/>).
+    /// </summary>
+    public static int OwnMenuPick(uint questRow, QuestAccept accept)
+        => Menu() is { } menu && Script(questRow) is { } q ? StepRules.ChooseEntry(menu.Prompt, menu.Entries, q, accept.Menus, SkipQuestions) : -1;
+
+    /// <summary>At a quest's accept: picks an entry of the open menu and notes it; false when the menu is gone or shorter.</summary>
+    public static bool PickInAccept(QuestAccept accept, int entry)
+    {
+        if (Menu() is not { } menu || entry < 0 || entry >= menu.Entries.Count) return false;
+        StepRules.Answered(menu.Prompt, menu.Entries, entry, accept.Menus);
+        accept.OwnPicked();
+        menu.Select(entry);
+        return true;
+    }
+
     /// <summary>The open menu: its prompt (or title) and entries; null when none is open.</summary>
     public static (string Prompt, List<string> Entries, Action<int> Select)? Menu()
     {

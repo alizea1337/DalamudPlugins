@@ -244,7 +244,8 @@ internal sealed unsafe class UnlockRun
         var view = new AcceptView(QuestSteps.Accepted(quest), Scene.Busy, QuestSteps.Busy,
             offerOpen ? Clean(QuestSteps.OfferTitle() ?? "") : null, QuestSteps.Question() != null, QuestSteps.Menu()?.Entries,
             Interact.IsOpen("Talk"), AcceptEnabled: !offerOpen || QuestSteps.AcceptEnabled(), OtherWindow: other,
-            Completed: Completed(quest), OwnResult: false, CanComplete: false, Rewards: null, ExpectsChoice: false);
+            Completed: Completed(quest), OwnResult: false, CanComplete: false, Rewards: null, ExpectsChoice: false,
+            OwnPick: QuestSteps.OwnMenuPick(quest, accept!));
         var d = accept!.Next(view, now);
         Status = L($"Taking on {QuestName(quest)}");
         switch (d.Step)
@@ -258,7 +259,7 @@ internal sealed unsafe class UnlockRun
             case AcceptStep.Wait: waitUntil = now.AddSeconds(0.3); return;
             case AcceptStep.SkipTalk: Interact.SkipTalk(); waitUntil = now.AddSeconds(0.3); return;
             case AcceptStep.Pick:
-                if (QuestSteps.Menu() is { } menu && d.Entry < menu.Entries.Count) { Note($"menu entry {d.Entry} of {menu.Entries.Count}"); menu.Select(d.Entry); }
+                if (QuestSteps.Menu() is { } menu && d.Entry < menu.Entries.Count) { Note($"menu entry {d.Entry} of {menu.Entries.Count}"); QuestSteps.PickInAccept(accept, d.Entry); }
                 waitUntil = now.AddSeconds(1);
                 return;
             case AcceptStep.Accept:

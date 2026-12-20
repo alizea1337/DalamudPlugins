@@ -47,14 +47,19 @@ public sealed record AcceptDecision(AcceptStep Step, int Entry = -1, string? Rea
 /// <param name="CanComplete">That window's Complete button is lit (it can be lit before a reward is chosen).</param>
 /// <param name="Rewards">The rewards that window asks to choose from (empty or null: none read).</param>
 /// <param name="ExpectsChoice">The quest has rewards to choose from (its sheet's optional rewards, or the window lists some).</param>
+/// <param name="OwnPick">
+/// For a menu without the quest's title: the entry the step engine picks when the menu is the quest's own (a role-play
+/// question in its text, where any answer goes on; <see cref="StepRules.ChooseEntry"/>), else -1.
+/// </param>
 public readonly record struct AcceptView(bool Accepted, bool SceneBusy, bool GameBusy, string? Offer, bool QuestionOpen,
     IReadOnlyList<string>? Menu, bool TalkOpen, bool AcceptEnabled = true, string? OtherWindow = null, bool Completed = false,
-    bool OwnResult = false, bool CanComplete = false, IReadOnlyList<RewardOption>? Rewards = null, bool ExpectsChoice = false);
+    bool OwnResult = false, bool CanComplete = false, IReadOnlyList<RewardOption>? Rewards = null, bool ExpectsChoice = false,
+    int OwnPick = -1);
 
 /// <summary>
 /// The accept phase of a quest (an allied society's rank or stela quest, a Sightseeing Log unlock quest), as a table: talk to the giver, click through the talk, pick the
 /// quest's title in a menu, accept the offer with its title and decline any other; everything else (a Yes/No question, a
-/// menu without the quest, an offer whose title can't be read or whose Accept is greyed, any other window) is the
+/// menu that is neither the quest's title nor its own question, an offer whose title can't be read or whose Accept is greyed, any other window) is the
 /// player's at once. Bounded by <see cref="Limit"/> and <see cref="MaxTalks"/> in all, trips back to the giver included;
 /// nothing is clicked while the game has scene tasks pending.
 /// </summary>
@@ -106,6 +111,16 @@ public sealed class QuestAccept
     public void Talked() => Talks++;
 
     public void Pressed(DateTime now) => pressedAt = now;
+
+    /// <summary>Picks in the accept's menus before the quest's own questions go to the player (a menu that keeps coming back).</summary>
+    public const int MaxOwnPicks = 6;
+    private int ownPicks;
+
+    /// <summary>The answers given in this accept's menus, for <see cref="StepRules.ChooseEntry"/> (the next answer when one comes back unchanged).</summary>
+    public StepMemory Menus { get; } = new();
+
+    /// <summary>An entry of a menu was picked (the quest's title or <see cref="AcceptView.OwnPick"/>).</summary>
+    public void OwnPicked() => ownPicks++;
 
     /// <summary>Presses of Complete so far.</summary>
     public int Completes { get; private set; }
@@ -163,6 +178,8 @@ public sealed class QuestAccept
         {
             for (var i = 0; i < v.Menu.Count; i++)
                 if (Same(v.Menu[i])) return new AcceptDecision(AcceptStep.Pick, i);
+            // The quest's own question in the accept's talk (the Ixal's "Burning with questions?"): any answer goes on.
+            if (v.OwnPick >= 0 && v.OwnPick < v.Menu.Count && ownPicks < MaxOwnPicks) return new AcceptDecision(AcceptStep.Pick, v.OwnPick);
             return new AcceptDecision(AcceptStep.Ask, Reason: L($"The menu doesn't offer \"{name}\". Pick it yourself, then resume."));
         }
         if (v.GameBusy || pending) return new AcceptDecision(AcceptStep.Wait);

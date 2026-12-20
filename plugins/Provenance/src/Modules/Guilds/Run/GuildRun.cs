@@ -291,7 +291,8 @@ internal sealed unsafe class GuildRun : IActivity
             offerOpen ? Clean(QuestSteps.OfferTitle() ?? "") : null, QuestSteps.Question() != null, QuestSteps.Menu()?.Entries,
             Interact.IsOpen("Talk"), AcceptEnabled: !offerOpen || QuestSteps.AcceptEnabled(), OtherWindow: other,
             Completed: Completed(quest), OwnResult: ownResult, CanComplete: ownResult && QuestSteps.CanComplete(),
-            Rewards: ownResult ? QuestSteps.RewardOptions() : null, ExpectsChoice: script is { OptionalRewards.Count: > 0 });
+            Rewards: ownResult ? QuestSteps.RewardOptions() : null, ExpectsChoice: script is { OptionalRewards.Count: > 0 },
+            OwnPick: QuestSteps.OwnMenuPick(quest, accept!));
         var d = accept!.Next(view, now);
         Status = L($"Taking on the {ClassJobs.Abbreviation(guild.Job)} guild's quest");
         switch (d.Step)
@@ -309,7 +310,7 @@ internal sealed unsafe class GuildRun : IActivity
             case AcceptStep.Wait: waitUntil = now.AddSeconds(0.3); return;
             case AcceptStep.SkipTalk: Interact.SkipTalk(); waitUntil = now.AddSeconds(0.3); return;
             case AcceptStep.Pick:
-                if (QuestSteps.Menu() is { } menu && d.Entry < menu.Entries.Count) { Note($"menu entry {d.Entry} of {menu.Entries.Count}"); menu.Select(d.Entry); }
+                if (QuestSteps.Menu() is { } menu && d.Entry < menu.Entries.Count) { Note($"menu entry {d.Entry} of {menu.Entries.Count}"); QuestSteps.PickInAccept(accept, d.Entry); }
                 waitUntil = now.AddSeconds(1);
                 return;
             case AcceptStep.Accept:

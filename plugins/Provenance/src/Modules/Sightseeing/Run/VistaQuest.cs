@@ -263,7 +263,8 @@ internal sealed unsafe class VistaQuest
             offerOpen ? Clean(QuestSteps.OfferTitle() ?? "") : null, QuestSteps.Question() != null, QuestSteps.Menu()?.Entries,
             Interact.IsOpen("Talk"), AcceptEnabled: !offerOpen || QuestSteps.AcceptEnabled(), OtherWindow: other,
             Completed: Completed(row), OwnResult: ownResult, CanComplete: ownResult && QuestSteps.CanComplete(),
-            Rewards: ownResult ? QuestSteps.RewardOptions() : null, ExpectsChoice: script is { OptionalRewards.Count: > 0 });
+            Rewards: ownResult ? QuestSteps.RewardOptions() : null, ExpectsChoice: script is { OptionalRewards.Count: > 0 },
+            OwnPick: QuestSteps.OwnMenuPick(row, accept!));
         var d = accept!.Next(view, now);
         Status = L($"Accepting “{q.Name}”");
         switch (d.Step)
@@ -279,7 +280,7 @@ internal sealed unsafe class VistaQuest
                 if (QuestSteps.Menu() is { } menu && d.Entry < menu.Entries.Count)
                 {
                     Note($"menu entry {d.Entry} of {menu.Entries.Count}");
-                    menu.Select(d.Entry);
+                    QuestSteps.PickInAccept(accept, d.Entry);
                 }
                 waitUntil = now.AddSeconds(1);
                 return;
