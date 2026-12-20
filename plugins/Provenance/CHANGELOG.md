@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.52.5
+
+**Fights**
+
+- Hunting Log and hunt runs now mount up and ride or fly to enemies far away, instead of walking there and giving up on the way.
+- Quest fights fly to the enemy again, as before 0.52.4.
+
+**Several characters**
+
+- The "After the order" choice and the places ticked "Craft here" and "Go here when a run ends" are now kept per character.
+- Settings changed on the title screen now stick to the character you last played, instead of being lost at the next login.
+
+**Ocean Fishing and the Diadem**
+
+- Both now enter through the same queue handling. Ocean Fishing takes over the Diadem's safer rules: a late duty pop is no longer clicked a third time, and Stop only withdraws a queue the run itself joined.
+
 ## 0.52.4
 
 **Several characters**
