@@ -17,8 +17,10 @@ internal interface IDiademSupply
     }
 }
 
-/// <summary>Additional copies for the active expedition. For inspection, ItemId may be the approved or raw item.</summary>
-internal readonly record struct DiademRequest(uint ItemId, int Count, bool Inspected = false, uint MainHand = 0)
+/// <summary>Additional copies for the active expedition. For inspection, ItemId may be the approved or raw item.
+/// Stay keeps the trip in the Diadem once the items are gathered, so the next request can gather there too.
+/// Held counts raw items an earlier Stay trip gathered for this inspection: they are inspected, not gathered again.</summary>
+internal readonly record struct DiademRequest(uint ItemId, int Count, bool Inspected = false, uint MainHand = 0, bool Stay = false, int Held = 0)
 {
     public int RawNeeded(int batch)
     {

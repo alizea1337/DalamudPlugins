@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
@@ -16,6 +17,7 @@ using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Modules.Diadem.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Diadem.Game;
@@ -34,6 +36,13 @@ internal sealed unsafe class DiademAccess
     private long registeredAt;
     private int enteredAt, clicks;
     private uint registeredJob;
+    private string lastExitLog = "";
+    private string? lastQuestion;
+    private string questionShown = "";
+    // The personal Leave button reads "Leave" (2508) or "Abandon Duty" (10064); its Yes/No reads 108, 109 or 2545.
+    private static readonly Lazy<string[]> LeaveLabels = new(() => [DiademWindows.AddonText(2508), DiademWindows.AddonText(10064)]);
+    private static readonly Lazy<string[]> LeaveQuestions =
+        new(() => [DiademWindows.AddonText(108), DiademWindows.AddonText(109), DiademWindows.AddonText(2545)]);
 
     public static bool Inside => DiademWindows.Ready && Services.ClientState.TerritoryType == Territory;
     public bool Done => step is Step.Done or Step.Failed;
@@ -75,12 +84,19 @@ internal sealed unsafe class DiademAccess
     {
         if (step is Step.Idle or Step.Done or Step.Failed) return;
         var now = DateTime.UtcNow;
-        if (now >= deadline) { Fail(L($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}.")); return; }
+        if (now >= deadline)
+        {
+            if (step is Step.Exit or Step.Leaving)
+                DebugLog.Write("diadem", $"[leave] timed out ({step}, Leave clicked: {leaveClicked}, loading: {!DiademWindows.Ready}, last: {lastExitLog})");
+            Fail(L($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}."));
+            return;
+        }
         if (!DiademWindows.Ready) return;
         if (step is Step.Exit or Step.Leaving)
         {
             if (!Inside)
             {
+                if (step == Step.Exit) DebugLog.Write("diadem", $"[leave] the zone changed with no Yes clicked (Leave clicked: {leaveClicked})");
                 if (Services.ClientState.TerritoryType == Travel.Firmament) Finish(L("Returned to the Firmament"));
                 else Fail(L("The character left the Diadem for another area."));
                 return;
@@ -163,36 +179,75 @@ internal sealed unsafe class DiademAccess
 
     private void TickExit(DateTime now)
     {
-        if (leaveClicked)
+        var menu = leaveClicked ? null : Interact.Ready("ContentsFinderMenu");
+        bool shown = false, ready = false;
+        var label = menu == null ? null : DiademWindows.ButtonLabel(menu, 8, out shown, out ready);
+        var question = DiademWindows.Question();
+        var decision = DiademExit.Next(leaveClicked, DiademWindows.AnyDialogue, Scene.Busy, menu != null, label, shown, ready,
+            LeaveLabels.Value, question, LeaveQuestions.Value);
+        switch (decision.Step)
         {
-            if (DiademWindows.Answer(DiademWindows.AddonText(108), DiademWindows.AddonText(109)))
-            {
+            case DiademExit.Step.Wait:
+                ExitLog(leaveClicked && question != null ? $"{decision.Reason}: {Shown(question)}" : decision.Reason);
+                return;
+            case DiademExit.Step.AnswerYes:
+                // A whitelisted question is the game's own text, never a player's name.
+                if (!DiademWindows.Yes()) return;
+                ExitLog($"answered Yes to '{question}'");
                 MoveIntent.Expect(50, "returning from the Diadem");
                 step = Step.Leaving;
                 deadline = now.AddSeconds(75);
-            }
-            return;
+                return;
+            case DiademExit.Step.Open:
+                var module = AgentModule.Instance();
+                var agent = module == null ? null : module->GetAgentByInternalId(AgentId.ContentsFinderMenu);
+                if (agent != null) agent->Show();
+                ExitLog(agent != null ? "opening the Duty Menu" : "the Duty Menu agent is missing");
+                next = now.AddSeconds(2);
+                return;
+            case DiademExit.Step.ClickLeave:
+                // ui/uld/ContentsFinderMenu.uld: Functions radio 3, personal Leave 8, Vote Abandon 11. The label was checked this frame.
+                if (DiademWindows.Click(menu!, 8))
+                {
+                    leaveClicked = true;
+                    ExitLog($"clicked the Leave button '{label}'");
+                }
+                else ExitLog("the Leave button did not take the click");
+                break;
+            case DiademExit.Step.ChooseFunctions:
+                // A button label is the game's own text.
+                var line = label == null ? decision.Reason : $"{decision.Reason}: '{label}'";
+                if (!DiademWindows.Click(menu!, 3, 10062, radio: true)) line += "; the Functions tab is not ready or relabelled";
+                ExitLog(line);
+                break;
         }
-        if (DiademWindows.AnyDialogue || Scene.Busy) return;
-        var menu = Interact.Ready("ContentsFinderMenu");
-        if (menu == null)
-        {
-            var module = AgentModule.Instance();
-            var agent = module == null ? null : module->GetAgentByInternalId(AgentId.ContentsFinderMenu);
-            if (agent != null) agent->Show();
-            next = now.AddSeconds(2);
-            return;
-        }
-        // ui/uld/ContentsFinderMenu.uld: Functions radio 3, personal Leave 8 (Addon 2508), Vote Abandon 11.
-        if (DiademWindows.Click(menu, 8, 2508)) leaveClicked = true;
-        else DiademWindows.Click(menu, 3, 10062, radio: true);
         next = now.AddMilliseconds(700);
+    }
+
+    private void ExitLog(string line)
+    {
+        if (line == lastExitLog) return;
+        lastExitLog = line;
+        DebugLog.Write("diadem", $"[leave] {line}");
+    }
+
+    // An unlisted Yes/No may carry a player's name (an invite, a raise): log only its Addon row, or its length.
+    private string Shown(string question)
+    {
+        if (question != lastQuestion)
+        {
+            lastQuestion = question;
+            questionShown = DiademWindows.AddonRowOf(question) is { } row ? $"Addon {row}" : $"{MenuText.Plain(question).Length} chars";
+        }
+        return questionShown;
     }
 
     private void Reset()
     {
         Stop();
         spoke = requested = leaveClicked = false;
+        lastExitLog = "";
+        lastQuestion = null;
         registeredAt = enteredAt = clicks = 0;
         registeredJob = 0;
         next = default;
@@ -271,13 +326,63 @@ internal static unsafe class DiademWindows
     }
 
     public static bool Answer(params string[] allowed)
+        => Question() is { } question && allowed.Any(a => MenuText.Same(question, a)) && Yes();
+
+    /// <summary>The question of a ready Yes/No window whose Yes button is ready, or null.</summary>
+    public static string? Question()
     {
         var dialog = (AddonSelectYesno*)Interact.Ready("SelectYesno");
         if (dialog == null || dialog->AtkValues == null || dialog->AtkValuesCount == 0 ||
             dialog->AtkValues[0].Type is not (AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString) ||
-            dialog->AtkValues[0].String.Value == null || !Interact.ButtonReady(dialog->YesButton)) return false;
-        var question = new AddonMaster.SelectYesno((nint)dialog).Text;
-        return allowed.Any(a => MenuText.Same(question, a)) && Interact.Yes((AtkUnitBase*)dialog, respectDisabled: true);
+            dialog->AtkValues[0].String.Value == null || !Interact.ButtonReady(dialog->YesButton)) return null;
+        return new AddonMaster.SelectYesno((nint)dialog).Text;
+    }
+
+    /// <summary>Clicks Yes on the ready Yes/No window (call only after <see cref="Question"/> matched this frame).</summary>
+    public static bool Yes()
+    {
+        var dialog = (AddonSelectYesno*)Interact.Ready("SelectYesno");
+        return dialog != null && Interact.ButtonReady(dialog->YesButton) && Interact.Yes((AtkUnitBase*)dialog, respectDisabled: true);
+    }
+
+    // Every Addon text as compared, to its first row; built once, on the first unlisted Yes/No that needs a name.
+    private static readonly Lazy<Dictionary<string, uint>> AddonRows = new(() =>
+    {
+        var rows = new Dictionary<string, uint>();
+        foreach (var row in Services.Data.GetExcelSheet<Addon>())
+        {
+            try
+            {
+                if (MenuText.Plain(row.Text.ExtractText()) is { Length: > 0 } text) rows.TryAdd(text, row.RowId);
+            }
+            catch (Exception)
+            {
+                // A row that can't be read just isn't named in the log.
+            }
+        }
+        return rows;
+    });
+
+    /// <summary>The Addon row whose text reads as this text, or null.</summary>
+    public static uint? AddonRowOf(string text) => AddonRows.Value.TryGetValue(MenuText.Plain(text), out var row) ? row : null;
+
+    /// <summary>The label of a button node, or null when the node is no button or has no label; whether it is visible and ready to click.</summary>
+    public static string? ButtonLabel(AtkUnitBase* window, uint nodeId, out bool visible, out bool ready)
+    {
+        var node = window->GetNodeById(nodeId);
+        var button = node == null ? null : node->GetAsAtkComponentButton();
+        visible = button != null && Shown(node);
+        ready = Interact.ButtonReady(button);
+        return button == null || button->ButtonTextNode == null ? null : button->ButtonTextNode->NodeText.ToString();
+    }
+
+    // Visible only when the node and every parent up to the window are: a tab can hide its contents by their container.
+    private static bool Shown(AtkResNode* node)
+    {
+        if (node == null) return false;
+        for (var depth = 0; node != null && depth < 64; node = node->ParentNode, depth++)
+            if (!node->IsVisible()) return false;
+        return true;
     }
 
     public static bool Click(AtkUnitBase* window, uint nodeId, uint label = 0, bool radio = false)

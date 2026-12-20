@@ -298,10 +298,15 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
     // The five physical staging slots in HWDGathererInspection.uld share one component. The text group holds
     // the raw name (4), set size (5), quantity (6) and approved name (7). The official restoration guide shows
     // both labels ellipsised. Also check the raw icon and set size, then check the resulting item IDs in the bags.
+    // A label the node's width cuts with no ellipsis counts only beside the item's own icon, and only when no other
+    // inspection material starts with the same text.
     private static int ReadRows(AtkUnitBase* window, Material material, out string? mismatch)
     {
         mismatch = null;
         var quantity = 0;
+        var others = Materials.Value.Values.Where(m => m.Raw != material.Raw).ToArray();
+        var rawRivals = others.Select(m => m.RawName).ToArray();
+        var approvedRivals = others.Select(m => m.ApprovedName).ToArray();
         for (uint id = 21; id <= 25; id++)
         {
             var row = window->GetComponentByNodeId(id);
@@ -314,8 +319,10 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
             if (raw.Length == 0 && approved.Length == 0) continue;
             var iconNode = row->GetNodeById(2);
             var drag = iconNode == null ? null : iconNode->GetAsAtkComponentDragDrop();
-            if (drag == null || drag->GetIconId() != material.Icon || !InspectionReceipt.Displayed(raw, material.RawName) ||
-                !InspectionReceipt.Displayed(approved, material.ApprovedName) || Number(row, 5) != material.Batch ||
+            var iconMatches = drag != null && drag->GetIconId() == material.Icon;
+            if (!iconMatches || !InspectionReceipt.Displayed(raw, material.RawName, iconMatches, rawRivals) ||
+                !InspectionReceipt.Displayed(approved, material.ApprovedName, iconMatches, approvedRivals) ||
+                InspectionReceipt.SetSize(Label(row, 5)) != material.Batch ||
                 Number(row, 6) is not (> 0 and var amount) || amount > 9999)
             {
                 // Names here are item names from the game, never player names.

@@ -13,6 +13,7 @@ using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
 using Provenance.Modules.Diadem.Data;
+using Provenance.Modules.Diadem.Game;
 using Provenance.Modules.Diadem.Logic;
 using Provenance.Modules.Diadem.Run;
 using static Provenance.Core.Logic.Text.Loc;
@@ -195,7 +196,7 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
         var target = Settings.SkywardTarget;
         var maximum = tiers.Values.Select(t => t.Third).DefaultIfEmpty(Math.Max(1, target)).Min();
         ImGui.BeginDisabled(Run.Active);
-        if (Ui.Stepper("##skywardtarget", ref target, 1, Math.Max(maximum, target), 180, 10000) && !Run.Active)
+        if (Ui.Stepper("##skywardtarget", ref target, 1, Math.Max(maximum, target), 230, 10000) && !Run.Active)
         {
             Settings.SkywardTarget = target = Math.Clamp(target, 1, maximum);
             Config.Save();
@@ -234,6 +235,8 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
             ImGui.Indent(44 * s);
             Ui.Bar($"##skywardbar{job}", reading?.Score is { } score ? MathF.Min(1f, (float)score / Math.Max(1, target)) : 0f,
                 Palette.ClassJobColor(job), Ui.RemainingWidth());
+            if (skipped == null && reading?.Score is { } have && CachedEstimate(catalog, job, reading.Level, target - have) is { } estimate)
+                Ui.Wrapped(estimate, Palette.TextMuted);
             ImGui.Unindent(44 * s);
             ImGui.Dummy(new(0, 2 * s));
         }
@@ -271,6 +274,60 @@ internal sealed class DiademPage(CoreContext core, DiademModule module) : Page(c
         Ui.Wrapped(L("Scores are checked for ticked classes. A dash means no score has been read yet. Close the Achievements window to allow checks."), Palette.TextMuted);
         Ui.EndCard();
         DrawScoreCards(width);
+    }
+
+    private readonly Dictionary<(uint Job, int Level), object?> previews = new();
+    private readonly Dictionary<uint, (object Key, string? Text)> estimates = new();
+
+    // Rebuilt only when something it shows changes, not every frame.
+    private string? CachedEstimate(GameCatalog catalog, uint job, int level, int shortfall)
+    {
+        var running = Run.ScoreJob == job;
+        object key = (catalog, level, shortfall, Provenance.Core.Logic.Text.Loc.Current, running ? Run.ScoreRecipe : 0, running ? Run.Target?.ItemId : null,
+            running ? Run.GoalCount : 0, running ? Run.BatchPlan : null);
+        if (estimates.TryGetValue(job, out var cached) && Equals(cached.Key, key)) return cached.Text;
+        var text = SkywardEstimate(catalog, job, level, shortfall);
+        estimates[job] = (key, text);
+        return text;
+    }
+    private GameCatalog? previewCatalog;
+
+    // The preview picks don't change while the catalogue and the class level stay the same.
+    private T? Preview<T>(GameCatalog catalog, uint job, int level, Func<T?> pick) where T : class
+    {
+        if (previewCatalog != catalog) { previews.Clear(); previewCatalog = catalog; }
+        if (!previews.TryGetValue((job, level), out var found)) previews[(job, level)] = found = pick();
+        return found as T;
+    }
+
+    // What the class makes or gathers next and roughly how many reach the target. During a run, what the run chose.
+    private string? SkywardEstimate(GameCatalog catalog, uint job, int level, int shortfall)
+    {
+        if (shortfall <= 0) return null;
+        var running = Run.ScoreJob == job;
+        if (ClassJobs.IsCrafter(job))
+        {
+            var rows = catalog.Part<RestorationSupplies>().Rows;
+            var supply = running && Run.ScoreRecipe != 0 ? rows.FirstOrDefault(r => r.RecipeId == Run.ScoreRecipe && r.JobId == job) : null;
+            supply ??= Preview(catalog, job, level, () => SkywardPlan.PreviewSupply(rows, job, level));
+            if (supply == null || supply.HighPoints <= 0) return null;
+            var count = SkywardPlan.ItemsToTarget(shortfall, supply.HighPoints);
+            var text = L($"Estimate: about {count:N0} × {supply.Name}, {supply.HighPoints:N0} points each");
+            if (!running || Run.BatchPlan.Count == 0) return text;
+            var made = string.Join(", ", Run.BatchPlan.Select(p => (p.Crafts, rows.FirstOrDefault(r => r.RecipeId == p.Recipe)?.Name))
+                .Where(p => p.Name != null).Select(p => p.Crafts + " × " + p.Name));
+            return made.Length == 0 ? text : text + "\n" + L($"This Diadem visit gathers for {made}.");
+        }
+        var item = running && Run.Target is { } gathering && gathering.Job == job ? gathering : null;
+        var trip = item != null ? Run.GoalCount : 0;
+        item ??= Preview(catalog, job, level, () => SkywardPlan.PreviewTarget(catalog.Part<DiademResources>().Targets, job, level,
+            DiademInspection.PointsFor, DiademInspection.BatchFor));
+        if (item == null) return null;
+        int points = DiademInspection.PointsFor(item.ItemId), batch = DiademInspection.BatchFor(item.ItemId);
+        if (points <= 0 || batch <= 0) return null;
+        var items = SkywardPlan.ItemsToTarget(shortfall, points) * batch;
+        var line = L($"Estimate: about {items:N0} × {item.Name}, {points:N0} points for each {batch:N0}");
+        return trip > 0 ? line + "\n" + L($"{trip:N0} to gather") : line;
     }
 
     private string VoucherHint => Settings.PlaySkywardCards

@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Linq;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Run;
 using Provenance.Modules.Diadem.Logic;
 using Xunit;
 
@@ -161,6 +163,161 @@ public class SkywardTests
         Assert.Equal(1, SkywardPlan.Sets(40, 13, 5, 3, 4));
         Assert.Equal(0, SkywardPlan.Sets(40, 13, 5, 3, 2));
         Assert.Equal(0, SkywardPlan.Sets(0, 13, 5, 3, 100));
+    }
+
+    [Fact]
+    public void TheEstimatedItemCountRoundsUpToReachTheTarget()
+    {
+        Assert.Equal(1400, SkywardPlan.ItemsToTarget(349_802, 250)); // 1399.2 items
+        Assert.Equal(4, SkywardPlan.ItemsToTarget(100, 25));
+        Assert.Equal(1, SkywardPlan.ItemsToTarget(1, 2520));
+        Assert.Equal(0, SkywardPlan.ItemsToTarget(0, 250));
+        Assert.Equal(0, SkywardPlan.ItemsToTarget(-5, 250));
+        Assert.Equal(0, SkywardPlan.ItemsToTarget(100, 0));
+    }
+
+    // 100 points and 50 Potkin scrips a craft, with one Diadem material.
+    private static CraftCost Craft(int amount, int batch = 10, int scrips = 30, uint id = 1, int points = 100, int potkin = 50, uint material = 1,
+        int inBags = 0)
+        => new(id, points, potkin, [new CraftMaterial(material, amount, batch, scrips, inBags)]);
+
+    private static int CraftBatch(CraftCost cost, int shortfall, int scrips, int freeSlots, int reserve)
+        => SkywardPlan.CraftMix([cost], shortfall, scrips, freeSlots, reserve) is [var only] ? only.Crafts : 0;
+
+    [Fact]
+    public void CraftBatchStopsAtTheScoreSlotsAndScripRoom()
+    {
+        Assert.Equal(3, CraftBatch(Craft(10), 250, 0, 60, 5));            // score: 2.5 crafts
+        Assert.Equal(6, CraftBatch(Craft(10), 10_000, 9_500, 60, 5));      // scrip room: 500 / (50 + 30)
+        Assert.Equal(7, CraftBatch(Craft(14, 1), 10_000, 0, 60, 5));       // 100 raw items a visit
+        Assert.Equal(1, CraftBatch(Craft(130), 10_000, 0, 60, 5));         // one craft may exceed it
+        // Inspection sets are counted over the whole batch: 2 a craft in sets of 10 is 50 crafts, not 10.
+        Assert.Equal(50, CraftBatch(Craft(2), 10_000, 0, 60, 5));
+        // Bag slots: the raw and approved stacks of each material and the one collectable in hand, whatever the count.
+        Assert.Equal(10, CraftBatch(Craft(10), 10_000, 0, 8, 5));
+        Assert.Equal(0, CraftBatch(Craft(10), 10_000, 0, 7, 5));
+        Assert.Equal(20, CraftBatch(new CraftCost(1, 100, 50, []), 2_000, 0, 60, 5)); // nothing to gather
+        Assert.Equal(0, CraftBatch(Craft(10), 0, 0, 60, 5));
+        Assert.Equal(0, CraftBatch(Craft(10), 10_000, 9_950, 60, 5));
+        Assert.Equal(0, CraftBatch(Craft(10), 10_000, 10_200, 60, 5));
+        Assert.Equal(0, CraftBatch(Craft(10, points: 0), 10_000, 0, 60, 5));
+        // Approved items already in the bags need no gathering, inspection or new stacks.
+        Assert.Equal(3, CraftBatch(Craft(40, inBags: 40), 10_000, 0, 60, 5));
+        Assert.Equal(1, CraftBatch(Craft(40, inBags: 40), 10_000, 0, 6, 5)); // one slot: the collectable only
+    }
+
+    [Fact]
+    public void HeldRawItemsAreInspectedInWholeSetsWithinTheScripRoom()
+    {
+        Assert.Equal(30, SkywardPlan.HeldInspection(held: 34, batch: 10, scripsPerSet: 30, scripBalance: 0));
+        Assert.Equal(20, SkywardPlan.HeldInspection(held: 34, batch: 10, scripsPerSet: 30, scripBalance: 9_940));
+        Assert.Equal(0, SkywardPlan.HeldInspection(held: 9, batch: 10, scripsPerSet: 30, scripBalance: 0));
+        Assert.Equal(0, SkywardPlan.HeldInspection(held: 30, batch: 10, scripsPerSet: 30, scripBalance: 9_990));
+        Assert.Equal(0, SkywardPlan.HeldInspection(held: 30, batch: 0, scripsPerSet: 30, scripBalance: 0));
+    }
+
+    [Fact]
+    public void ABatchFillsTheVisitWithFurtherRecipesInTheGivenOrder()
+    {
+        CraftCost best = Craft(40), next = Craft(20, scrips: 20, id: 2, points: 60, potkin: 40, material: 2),
+            inStock = new(3, 90, 40, []), shared = Craft(10, id: 4, points: 60, potkin: 40);
+        CraftCost[] ordered = [best, next, inStock];
+        // 2 of the first fill 80 of the 100 raw items; the 20 left fit one of the second. No visit needed for the third.
+        Assert.Equal([(1u, 2), (2u, 1)], SkywardPlan.CraftMix(ordered, 1_000, 0, 50, 5));
+        // The first recipe alone reaches the target.
+        Assert.Equal([(1u, 2)], SkywardPlan.CraftMix(ordered, 150, 0, 50, 5));
+        // The scrip room is shared: 400 fits two of the first (2 x 50 + 8 sets x 30) and none of the second.
+        Assert.Equal([(1u, 2)], SkywardPlan.CraftMix(ordered, 1_000, 9_600, 50, 5));
+        // So are the bag slots: the second material needs two more.
+        Assert.Equal([(1u, 2)], SkywardPlan.CraftMix(ordered, 1_000, 0, 9, 5));
+        Assert.Empty(SkywardPlan.CraftMix(ordered, 1_000, 0, 7, 5));
+        // A recipe on the same material needs no more slots, and the sets are counted jointly.
+        Assert.Equal([(1u, 2), (4u, 2)], SkywardPlan.CraftMix([best, shared], 1_000, 0, 8, 5));
+        Assert.Empty(SkywardPlan.CraftMix(ordered, 0, 0, 50, 5));
+    }
+
+    [Fact]
+    public void TheChosenDeliveryLeadsTheBatchAndTheRestFollowByPointsPerCraft()
+    {
+        CraftCost[] costs = [new(1, 60, 1, []), new(2, 100, 1, []), new(3, 80, 1, []), new(4, 80, 1, [])];
+        Assert.Equal([1u, 2u, 3u, 4u], SkywardPlan.BatchOrder(costs, 1).Select(c => c.Id));
+        Assert.Equal([3u, 2u, 4u, 1u], SkywardPlan.BatchOrder(costs, 3).Select(c => c.Id));
+    }
+
+    [Fact]
+    public void TheBatchsPlannedCraftsAreMadeBeforeAnotherVisit()
+    {
+        // 102 is quicker per hour, but 101's materials are in the bags from the batch.
+        SkywardOption[] options = [new(101, 200, 1, 160), new(102, 150, 1, 80), new(103, 300, 1, 100), new(104, 300, 1, 50)];
+        var left = new Dictionary<uint, int> { [101] = 2, [103] = 1, [104] = 0 };
+        Assert.Equal([101u], SkywardPlan.BatchPool(options, left, needsVisit: new HashSet<uint> { 103 }).Select(o => o.Id));
+        // A recipe whose planned crafts are made doesn't take the next one's materials.
+        Assert.Equal([101u, 103u], SkywardPlan.BatchPool(options, left, needsVisit: new HashSet<uint>()).Select(o => o.Id));
+        // Once every planned craft needs another visit, all deliveries compete again.
+        Assert.Equal(4, SkywardPlan.BatchPool(options, left, needsVisit: new HashSet<uint> { 101, 103 }).Count);
+        Assert.Equal(4, SkywardPlan.BatchPool(options, new Dictionary<uint, int>(), needsVisit: new HashSet<uint>()).Count);
+    }
+
+    [Fact]
+    public void OneVisitGathersEveryMaterialThenTheLastLeavesAndTheHeldOnesAreInspected()
+    {
+        DiademRequest log = new(1, 25, Inspected: true), wheat = new(2, 10, Inspected: true), cotton = new(3, 7, Inspected: true);
+        var batches = new Dictionary<uint, int> { [1] = 10, [2] = 10, [3] = 5 };
+        var none = new Dictionary<uint, int>();
+        // One material is the plain inspected request it always was.
+        Assert.Equal([log], SkywardPlan.VisitOrder([(1u, log)], id => batches[id], id => 0).Select(v => v.Need));
+        var order = SkywardPlan.VisitOrder([(1u, log), (2u, wheat), (3u, cotton)], id => batches[id], id => 0).Select(v => v.Need).ToArray();
+        Assert.Equal([
+            new DiademRequest(1, 30, Stay: true), new DiademRequest(2, 10, Stay: true), // whole sets, stay in the Diadem
+            cotton,                                                                     // gathers, leaves and inspects
+            log with { Held = 30 }, wheat with { Held = 10 },                           // inspected, not gathered again
+        ], order);
+    }
+
+    [Fact]
+    public void RawItemsLeftFromAnEarlierVisitAreInspectedNotGatheredAgain()
+    {
+        DiademRequest log = new(1, 25, Inspected: true), wheat = new(2, 10, Inspected: true), cotton = new(3, 7, Inspected: true);
+        var batches = new Dictionary<uint, int> { [1] = 10, [2] = 10, [3] = 5 };
+        var held = new Dictionary<uint, int> { [1] = 40, [2] = 4 };
+        var order = SkywardPlan.VisitOrder([(1u, log), (2u, wheat), (3u, cotton)], id => batches[id], id => held.GetValueOrDefault(id))
+            .Select(v => v.Need).ToArray();
+        Assert.Equal([
+            new DiademRequest(2, 6, Stay: true),       // only the rest of the wheat
+            cotton,                                    // gathers, leaves and inspects
+            log with { Held = 30 }, wheat with { Held = 10 },
+        ], order);
+        // Everything held: nothing to gather, only inspections.
+        held = new() { [1] = 30, [2] = 10, [3] = 10 };
+        Assert.Equal([log with { Held = 30 }, wheat with { Held = 10 }, cotton with { Held = 10 }],
+            SkywardPlan.VisitOrder([(1u, log), (2u, wheat), (3u, cotton)], id => batches[id], id => held.GetValueOrDefault(id)).Select(v => v.Need));
+        // Some held for the material that is gathered last: it counts them and gathers the rest.
+        held = new() { [3] = 5 };
+        Assert.Equal([cotton with { Held = 5 }],
+            SkywardPlan.VisitOrder([(3u, cotton)], id => batches[id], id => held.GetValueOrDefault(id)).Select(v => v.Need));
+    }
+
+    [Fact]
+    public void TheCraftingPreviewTakesTheHighestRewardTheClassCanDeliverAtItsLevel()
+    {
+        static RestorationSupply Row(uint id, uint job, int level, int max, int points)
+            => new(id, id + 1000, $"r{id}", job, level, max, 1, 2, 3, 4, 5, 6) { HighPoints = points };
+        RestorationSupply[] rows = [Row(1, 8, 80, 89, 100), Row(2, 8, 80, 89, 150), Row(3, 8, 90, 90, 400), Row(4, 9, 80, 90, 900), Row(5, 8, 80, 89, 150)];
+        Assert.Equal(2u, SkywardPlan.PreviewSupply(rows, 8, 85)?.RecipeId);
+        Assert.Equal(3u, SkywardPlan.PreviewSupply(rows, 8, 90)?.RecipeId);
+        Assert.Null(SkywardPlan.PreviewSupply(rows, 10, 90));
+    }
+
+    [Fact]
+    public void TheGatheringPreviewTakesTheMostPointsPerItemWithoutWeather()
+    {
+        DiademTarget[] targets = [new(1, "a", 16, 80, 0, 0), new(2, "b", 16, 80, 0, 0), new(3, "c", 16, 80, 133, 0),
+            new(4, "d", 16, 90, 0, 0), new(5, "e", 17, 80, 0, 0), new(6, "f", 16, 80, 0, 0)];
+        var points = new Dictionary<uint, int> { [1] = 10, [2] = 12, [3] = 100, [4] = 200, [5] = 300, [6] = 0 };
+        var batches = new Dictionary<uint, int> { [1] = 5, [2] = 3, [3] = 1, [4] = 1, [5] = 1, [6] = 1 };
+        Assert.Equal(2u, SkywardPlan.PreviewTarget(targets, 16, 85, id => points[id], id => batches[id])?.ItemId);
+        Assert.Equal(4u, SkywardPlan.PreviewTarget(targets, 16, 90, id => points[id], id => batches[id])?.ItemId);
+        Assert.Null(SkywardPlan.PreviewTarget(targets, 18, 90, id => points[id], id => batches[id]));
     }
 
     [Fact]

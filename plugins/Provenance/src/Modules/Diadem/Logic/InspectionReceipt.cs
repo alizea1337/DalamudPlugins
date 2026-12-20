@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Provenance.Core.Logic.Nav.Links;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -54,13 +55,42 @@ internal sealed class InspectionReceipt(int raw, int approved, int submitted, Da
         return settled ? -1 : null;
     }
 
-    public static bool Displayed(string visible, string full)
+    /// <summary>Shortest cut name (plain characters) accepted without an ellipsis.</summary>
+    public const int CutPrefix = 12;
+
+    /// <summary>
+    /// Whether a staging row's label shows this item name: in full, cut with an ellipsis, or, only when the row's icon
+    /// is the item's own, cut by the text node's width with no ellipsis. A cut without an ellipsis must keep at least
+    /// <see cref="CutPrefix"/> characters and must not also start the name of any other inspection item
+    /// (<paramref name="rivals"/>), so the cut text alone still names this item.
+    /// </summary>
+    public static bool Displayed(string visible, string full, bool iconMatches = false, params string[] rivals)
     {
         var text = MenuText.Plain(visible);
         var name = MenuText.Plain(full);
         if (name.Length == 0 || text.Length == 0) return false;
         if (text == name) return true;
         var end = text.EndsWith('…') ? 1 : text.EndsWith("...", StringComparison.Ordinal) ? 3 : 0;
-        return end > 0 && text.Length > end && name.StartsWith(text[..^end], StringComparison.Ordinal);
+        if (end > 0) return text.Length > end && name.StartsWith(text[..^end], StringComparison.Ordinal);
+        return iconMatches && text.Length >= CutPrefix && name.StartsWith(text, StringComparison.Ordinal)
+            && !rivals.Any(r => MenuText.Plain(r) is var other && other != name && other.StartsWith(text, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The set size a staging row shows: its number, which may be repeated ("10/10" is 10). 0 when the label holds no
+    /// number or two different ones ("5/10"), so a staged-of-set count never passes as the set size.
+    /// </summary>
+    public static int SetSize(string label)
+    {
+        int? size = null;
+        for (var i = 0; i < label.Length;)
+        {
+            if (label[i] is < '0' or > '9') { i++; continue; }
+            var start = i;
+            while (i < label.Length && label[i] is >= '0' and <= '9') i++;
+            if (!int.TryParse(label.AsSpan(start, i - start), out var value) || size is { } seen && value != seen) return 0;
+            size = value;
+        }
+        return size ?? 0;
     }
 }

@@ -51,4 +51,39 @@ public class DiademInspectionTests
     [InlineData("…", false)]
     public void TheInspectionWindowCanShortenTheSelectedItemName(string visible, bool matches)
         => Assert.Equal(matches, InspectionReceipt.Displayed(visible, "Grade 4 Skybuilders' Iron Ore"));
+
+    [Theory]
+    [InlineData("Approved Grade 4 Skybuilders' White Cedar", true, true)]
+    [InlineData("Approved Grade 4 Skybuilders' White Cedar", false, false)]
+    [InlineData("Approved Grade 4 Skybuilders' Wh", true, true)]
+    [InlineData("Approved Grade", true, true)]
+    [InlineData("Approved Gr", true, false)]
+    [InlineData("Approved Grade 4 Skybuilders' Yew", true, false)]
+    [InlineData("Approved Grade 4 Skybuilders' White Cedar Log", false, true)]
+    public void ANameCutWithoutAnEllipsisNeedsTheRowIconAndALongPrefix(string visible, bool iconMatches, bool matches)
+        => Assert.Equal(matches, InspectionReceipt.Displayed(visible, "Approved Grade 4 Skybuilders' White Cedar Log", iconMatches));
+
+    [Fact]
+    public void ACutNameThatAlsoStartsAnotherMaterialsNameIsRefused()
+    {
+        const string cedar = "Approved Grade 4 Skybuilders' White Cedar Log";
+        Assert.False(InspectionReceipt.Displayed("Approved Grade 4 Skybuilders' White", cedar, true, "Approved Grade 4 Skybuilders' White Ash Log"));
+        Assert.True(InspectionReceipt.Displayed("Approved Grade 4 Skybuilders' White Ce", cedar, true, "Approved Grade 4 Skybuilders' White Ash Log"));
+        Assert.False(InspectionReceipt.Displayed("Approved Grade", cedar, true, "Approved Grade 4 Skybuilders' White Ash Log"));
+        Assert.True(InspectionReceipt.Displayed(cedar, cedar, true, cedar + " Extra"));
+    }
+
+    [Theory]
+    [InlineData("10", 10)]
+    [InlineData("10/10", 10)]
+    [InlineData(" 5 / 10", 0)]
+    [InlineData("20/10", 0)]
+    [InlineData("0/10", 0)]
+    [InlineData("10/0", 0)]
+    [InlineData("10 / 10 / 10", 10)]
+    [InlineData("x10", 10)]
+    [InlineData("", 0)]
+    [InlineData("none", 0)]
+    public void TheSetSizeIsTheOneNumberTheLabelRepeats(string label, int expected)
+        => Assert.Equal(expected, InspectionReceipt.SetSize(label));
 }

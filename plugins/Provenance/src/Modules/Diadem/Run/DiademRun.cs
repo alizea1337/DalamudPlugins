@@ -40,7 +40,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     private DiademTarget? target;
     private DiademTool? tool;
     private int quantity, goalCount, beforeInspection, rawAtStart, inspectLimit;
-    private bool gathered, inspect, stoppingFortune;
+    private bool gathered, inspect, stay, stoppingFortune;
     private ulong character;
     private DateTime started, loadingBy, equipBy, nextEquip, stopBy;
     private string stopReason = "";
@@ -145,11 +145,16 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         if (goal == DiademGoal.Gather && target != null && !CanEquip(target)) return L("The selected item needs a higher level or a saved gathering gearset.");
         tool = request is { MainHand: > 0 } orderTool && target != null
             ? new(orderTool.MainHand, GameState.CurrentJob, target.Job) : null;
-        if (goal == DiademGoal.Gather && target != null && !HasBait(target))
-            return L($"Bring {catalog.ItemName(target.Bait)} before setting off for {target.Name}.");
-        if (goal == DiademGoal.Gather && target?.Job == FishAccess.Fisher && OtherPlugins.StartBlocker(RunWork.Fishing) is { } hook) return hook;
         rawAtStart = target == null ? 0 : GameState.BagCount(target.ItemId, false);
-        if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots && goal != DiademGoal.Shopping)
+        // Raw items an earlier trip of this visit gathered for this inspection are this order's own.
+        var held = request is { Inspected: true, Held: > 0 } && target != null ? Math.Min(request.Value.Held, rawAtStart) : 0;
+        rawAtStart -= held;
+        // An inspection of held items gathers nothing: no bait or fishing, and the raw stack becomes the approved one.
+        var inspectOnly = held > 0 && held >= request!.Value.RawNeeded(DiademInspection.BatchFor(selectedItem));
+        if (goal == DiademGoal.Gather && target != null && !inspectOnly && !HasBait(target))
+            return L($"Bring {catalog.ItemName(target.Bait)} before setting off for {target.Name}.");
+        if (goal == DiademGoal.Gather && target?.Job == FishAccess.Fisher && !inspectOnly && OtherPlugins.StartBlocker(RunWork.Fishing) is { } hook) return hook;
+        if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots && goal != DiademGoal.Shopping && !inspectOnly)
             return L("Your bags have reached the free-slot limit in Settings.");
         character = Services.PlayerState.ContentId;
         goalCount = request?.RawNeeded(DiademInspection.BatchFor(selectedItem)) ?? Math.Clamp(Settings.GatherCount, 1, 9999);
@@ -169,7 +174,8 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         approved = request is { Inspected: true } order ? new(order.Count, FreeApproved()) : null;
         scoreIngredient = owner is DiademRun { goal: DiademGoal.Skyward } && inspect && DiademInspection.PointsFor(selectedItem) > 0;
         if (scoreIngredient) scoreJob = target!.Job;
-        gathered = false;
+        stay = owner != null && request?.Stay == true;
+        gathered = inspectOnly;
         Problem = false;
         needsReview = safetyStop = false;
         loadingBy = default;
@@ -360,10 +366,12 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         {
             if (gathered)
             {
-                if (owner != null && DiademAccess.Inside) { Leave(); return; }
+                if (owner != null && DiademAccess.Inside && !stay) { Leave(); return; }
                 if (inspect && target != null)
                 {
                     inspectLimit = InspectionReceipt.Quantity(GameState.BagCount(target.ItemId, false) - rawAtStart, goalCount, DiademInspection.BatchFor(target.ItemId));
+                    // Points go to the current class. Held items of a visit may have been gathered on another class.
+                    if (inspectLimit > 0 && scoreIngredient && GameState.CurrentJob != target.Job) { PrepareGear(); return; }
                     if (inspectLimit > 0) { Inspect(); return; }
                 }
                 Stop(inspect ? L("Gathering complete. No full inspection batch is left.") : L("Gathering complete."));
@@ -392,7 +400,8 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
 
     private void PrepareGear()
     {
-        if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots) { ClassFailure(L("Your bags have reached the free-slot limit in Settings.")); return; }
+        // Changing class before inspecting held items gathers nothing.
+        if (!gathered && Stock.FreeSlots() <= core.Config.Security.MinFreeSlots) { ClassFailure(L("Your bags have reached the free-slot limit in Settings.")); return; }
         equipBy = DateTime.UtcNow.AddSeconds(25);
         nextEquip = default;
         Move(Step.Equip, L("Preparing gathering gear"));
@@ -408,7 +417,8 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         if (target == null) { ClassFailure(L("The gathering target is unavailable.")); return; }
         if (GameState.CurrentJob == target.Job)
         {
-            if (DiademAccess.Inside) Gather();
+            if (gathered && !DiademAccess.Inside) Move(Step.Choose, L("Going to Flotpassant for inspection"));
+            else if (DiademAccess.Inside) Gather();
             else { Move(Step.Enter, L("Going to Aurvael")); access.StartEntry(); }
             return;
         }
@@ -419,7 +429,16 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
             return;
         }
         if (now >= equipBy) { ClassFailure(L("Could not change to the gathering job.")); return; }
-        if (now < nextEquip || Scene.Busy) return;
+        if (now < nextEquip) return;
+        // Class swaps now also happen between materials inside the Diadem: get off the mount, wait out the rest.
+        var block = EquipBlock();
+        if (block == DiademToolBlock.Mounted && !Services.Condition[ConditionFlag.InCombat])
+        {
+            QuestSteps.GetOff();
+            nextEquip = now.AddSeconds(1);
+            return;
+        }
+        if (block != DiademToolBlock.None || Services.Condition[ConditionFlag.InCombat]) return;
         var set = GameState.BestGearset(target.Job);
         if (set < 0)
         {

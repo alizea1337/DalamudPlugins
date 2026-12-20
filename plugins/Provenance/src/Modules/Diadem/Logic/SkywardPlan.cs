@@ -102,6 +102,13 @@ internal sealed record SkywardOption(uint Id, int Points, int Batch, double Seco
     }
 }
 
+/// <summary>One Diadem material of a delivery: the raw item, how many one craft needs, its inspection set size and scrips per
+/// set, and the approved items for it already in the bags (shared by every delivery that uses it).</summary>
+internal readonly record struct CraftMaterial(uint Id, int Amount, int Batch, int Scrips, int InBags = 0);
+
+/// <summary>One craft of a delivery: its points, Potkin's scrips and the Diadem materials it needs.</summary>
+internal sealed record CraftCost(uint Id, int Points, int PotkinScrips, IReadOnlyList<CraftMaterial> Materials);
+
 internal enum SkywardWork { Read, Inspect, Deliver, Done }
 internal enum SkywardFailure { RefuseRecipe, SkipClass, Stop }
 
@@ -199,6 +206,106 @@ internal static class SkywardPlan
     public static int Sets(int shortfall, int points, int batch, int scrips, int room)
         => shortfall <= 0 || points <= 0 || batch <= 0 || scrips <= 0 || room <= 0 ? 0
             : Math.Min(1 + (shortfall - 1) / points, Math.Min(Math.Max(1, 100 / batch), room / scrips));
+
+    // How many more items (or sets) at this many points each reach the target.
+    public static int ItemsToTarget(int shortfall, int pointsPerItem)
+        => shortfall <= 0 || pointsPerItem <= 0 ? 0 : 1 + (shortfall - 1) / pointsPerItem;
+
+    // Raw items held from an earlier trip, inspected in whole sets that leave room for their scrips.
+    public static int HeldInspection(int held, int batch, int scripsPerSet, int scripBalance)
+    {
+        if (held <= 0 || batch <= 0 || scripsPerSet < 0) return 0;
+        var sets = held / batch;
+        if (scripsPerSet > 0) sets = Math.Min(sets, Math.Max(0, 10_000 - scripBalance) / scripsPerSet);
+        return sets * batch;
+    }
+
+    // One Diadem visit for several materials: gather each but the last in whole sets and stay, gather the last as an
+    // ordinary inspected request (it leaves and inspects), then inspect the held ones without gathering them again.
+    // Raw items this run already holds for a material count first: a fully held material is only inspected.
+    public static List<(T Item, DiademRequest Need)> VisitOrder<T>(IReadOnlyList<(T Item, DiademRequest Need)> trip, Func<T, int> batch,
+        Func<T, int> held)
+    {
+        var all = trip.Select(t => (t.Item, t.Need, Raw: t.Need.RawNeeded(batch(t.Item)))).Select(t => (t.Item, t.Need, t.Raw,
+            Held: Math.Clamp(held(t.Item), 0, t.Raw))).ToArray();
+        var gather = all.Where(t => t.Held < t.Raw).ToArray();
+        var order = new List<(T Item, DiademRequest Need)>();
+        foreach (var g in gather.SkipLast(1)) order.Add((g.Item, new DiademRequest(g.Need.ItemId, g.Raw - g.Held, Stay: true)));
+        if (gather.Length > 0) order.Add((gather[^1].Item, gather[^1].Need with { Held = gather[^1].Held }));
+        foreach (var t in all)
+            if (gather.Length == 0 || !EqualityComparer<T>.Default.Equals(t.Item, gather[^1].Item)) order.Add((t.Item, t.Need with { Held = t.Raw }));
+        return order;
+    }
+
+    // Page previews before a run, without Raphael or the route: an estimate that assumes the top collectability.
+    public static RestorationSupply? PreviewSupply(IEnumerable<RestorationSupply> rows, uint job, int level)
+        => rows.Where(r => r.JobId == job && r.Eligible(level) && r.HighPoints > 0)
+            .OrderByDescending(r => r.HighPoints).ThenBy(r => r.RecipeId).FirstOrDefault();
+
+    public static DiademTarget? PreviewTarget(IEnumerable<DiademTarget> targets, uint job, int level, Func<uint, int> points, Func<uint, int> batch)
+        => targets.Where(t => t.Job == job && t.Level <= level && t.Weather == 0 && points(t.ItemId) > 0 && batch(t.ItemId) > 0)
+            .OrderByDescending(t => (double)points(t.ItemId) / batch(t.ItemId)).ThenBy(t => t.ItemId).FirstOrDefault();
+
+    // Make the planned crafts of the last visit before ranking deliveries that need another visit.
+    public static IReadOnlyList<SkywardOption> BatchPool(IReadOnlyList<SkywardOption> options, IReadOnlyDictionary<uint, int> left,
+        IReadOnlySet<uint> needsVisit)
+    {
+        var ready = options.Where(o => left.GetValueOrDefault(o.Id) > 0 && !needsVisit.Contains(o.Id)).ToArray();
+        return ready.Length > 0 ? ready : options;
+    }
+
+    public static CraftCost[] BatchOrder(IEnumerable<CraftCost> costs, uint first)
+        => costs.OrderBy(c => c.Id == first ? 0 : 1).ThenByDescending(c => c.Points).ThenBy(c => c.Id).ToArray();
+
+    // The deliveries for one visit, in the given order, each as many crafts as still fit. Shared by all of them:
+    // the score still needed, the scrip room (Potkin's and the inspection sets, counted over the whole visit),
+    // the bag slots (a raw and an approved stack per material to gather plus the collectable in hand; collectables are
+    // handed in one at a time) and about a hundred raw items, which one craft of the first may exceed.
+    // A later delivery with nothing to gather gains nothing from the visit and is left out.
+    public static List<(uint Id, int Crafts)> CraftMix(IReadOnlyList<CraftCost> ordered, int shortfall, int scripBalance,
+        int freeSlots, int reserveSlots)
+    {
+        var mix = new List<(uint Id, int Crafts)>();
+        var amounts = new Dictionary<uint, (long Amount, int Batch, int Scrips, int InBags)>();
+        long potkin = 0;
+        foreach (var c in ordered)
+        {
+            if (shortfall <= 0) break;
+            var first = mix.Count == 0;
+            if (!first && c.Materials.Count == 0) continue;
+            var n = 0;
+            if (c.Points > 0 && c.PotkinScrips > 0 && c.Materials.All(m => m.Amount > 0 && m.Batch > 0 && m.Scrips >= 0))
+                for (var cap = ItemsToTarget(shortfall, c.Points); n < cap && Fits(c, n + 1, first && n == 0); ) n++;
+            if (n == 0)
+            {
+                if (first) break;
+                continue;
+            }
+            mix.Add((c.Id, n));
+            shortfall -= n * c.Points;
+            potkin += (long)n * c.PotkinScrips;
+            foreach (var m in c.Materials)
+                amounts[m.Id] = (amounts.GetValueOrDefault(m.Id).Amount + (long)n * m.Amount, m.Batch, m.Scrips, m.InBags);
+        }
+        return mix;
+
+        bool Fits(CraftCost c, int crafts, bool oneCraftOfTheFirst)
+        {
+            var load = new Dictionary<uint, (long Amount, int Batch, int Scrips, int InBags)>(amounts);
+            foreach (var m in c.Materials)
+                load[m.Id] = (load.GetValueOrDefault(m.Id).Amount + (long)crafts * m.Amount, m.Batch, m.Scrips, m.InBags);
+            long raw = 0, inspection = 0, stacks = 0;
+            foreach (var (amount, batch, scrips, inBags) in load.Values)
+            {
+                var sets = (Math.Max(0, amount - inBags) + batch - 1) / batch;
+                raw += sets * batch;
+                inspection += sets * scrips;
+                if (sets > 0) stacks += 2;
+            }
+            return scripBalance + potkin + (long)crafts * c.PotkinScrips + inspection <= 10_000 &&
+                stacks + 1 <= freeSlots - reserveSlots && (raw <= 100 || oneCraftOfTheFirst);
+        }
+    }
 
     public static string? LockedReason(int level) => level < 80 ? L("Requires level 80") : null;
 
