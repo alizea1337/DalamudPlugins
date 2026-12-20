@@ -255,6 +255,15 @@ public sealed class TripDriver
             && Vector3.Distance(current.Request.To, goal) <= RetargetReach;
     }
 
+    /// <summary>A redirect keeps the trip: only its goal, range, rise and floor change, never how it may travel or end.</summary>
+    private static bool SameWayOfTravel(TripRequest old, TripRequest next) =>
+        old.MayFly == next.MayFly && old.MayMount == next.MayMount && old.PreciseEnd == next.PreciseEnd && old.VariedEnd == next.VariedEnd
+        && old.EndRange == next.EndRange && old.RideFollows == next.RideFollows && old.ExactLanding == next.ExactLanding
+        && old.LandOnGoal == next.LandOnGoal && old.WalkOff == next.WalkOff;
+
+    /// <summary>The trip moving the character for <paramref name="request"/> can take another goal without stopping (<see cref="Trip.CanRedirect"/>).</summary>
+    public bool CanRedirect(ulong? request) => request.HasValue && request == ActiveRequest && trip is { Over: false, CanRedirect: true };
+
     // Departure and nearby players are sampled afresh when Travel issues the next walk.
     private static bool OnlyTravelModeChanged(TripRequest old, TripRequest next) =>
         (old.RideFollows != next.RideFollows || old.MayFly != next.MayFly)
@@ -276,8 +285,13 @@ public sealed class TripDriver
     /// the character's content id (0: unknown), the key its speeds are kept under in the speed book. Travel supplies
     /// <paramref name="continuing"/> only when following the same target, even if it needs a whole new route.
     /// </summary>
+    /// <param name="redirect">
+    /// The caller's goal changed for another while the trip moves (a quest's target came into view on the way to its marker): the trip
+    /// under way takes it however far it is, its rise and range included, as long as how it may travel stays the same
+    /// (<see cref="Trip.Redirect"/>); otherwise as any other request.
+    /// </param>
     public (GoResult Result, TripRequest? Plan) Go(TripRequest r, uint zone, double now, NavFailure? refusal = null, bool waitingForMap = false,
-        ulong character = 0, ulong? continuing = null, bool targetMoved = false)
+        ulong character = 0, ulong? continuing = null, bool targetMoved = false, bool redirect = false)
     {
         // A final link can finish after Tick, before Travel asks for the next walk.
         if (trip is { Over: true, HasOwnSnag: true }) Finish(now, r.From);
@@ -320,6 +334,8 @@ public sealed class TripDriver
             }
 
             running.CheckShortcutTime(now);
+            if (redirect && SameWayOfTravel(old, r) && running.Redirect(r))
+                return Reuse(GoResult.Retargeted, running.Request);
             var off = Vector3.Distance(old.To, r.To);
             var initial = running.Phase == TripPhase.Planning;
             var floorChanged = old.Floor != r.Floor;

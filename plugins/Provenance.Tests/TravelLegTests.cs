@@ -487,4 +487,20 @@ public class TravelLegTests
     [InlineData(false, false, RouteFloor.Nearby)]
     public void AGuessedGoalIsPlannedToTheFloorNearIt(bool targetSeen, bool walkingOutToSpot, RouteFloor floor)
         => Assert.Equal(floor, TravelLeg.FloorFor(targetSeen, walkingOutToSpot));
+
+    [Fact]
+    public void ANewGoalDropsWhatTheMarkerWalkLearnedButKeepsItsRequest()
+    {
+        // A quest's target came into view on the way to its marker: the old marker's floor and height mustn't steer the walk back.
+        var leg = new TravelLeg();
+        var marker = new Vector3(288, -28, 65);
+        leg.Issued(7, marker, RouteFloor.Nearby);
+        Assert.Equal(new Vector3(288, -18, 65), leg.GroundFor(7, new Vector3(288, -18, 65)));
+        leg.Redirected();
+        Assert.True(leg.Owns(7));
+        Assert.False(leg.FollowsMarker(7));
+        Assert.Null(leg.GroundFor(7, new Vector3(288, -18, 65)));
+        Assert.Null(leg.MarkerArrival(7, planning: false, completed: false, new Vector3(265, -14, 58), null));
+        Assert.Equal(new Vector3(265, -14, 58), leg.MarkerHint(7, new Vector3(265, -14, 58)));
+    }
 }

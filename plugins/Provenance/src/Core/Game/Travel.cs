@@ -414,7 +414,7 @@ internal sealed unsafe partial class Travel
         bool useAethernet = true, bool useSavedLanding = true, bool variedEnd = false, bool exactLanding = false, bool landOnGoal = false, float walkRise = 0f)
     {
         // A spot the player saved for this NPC: the trip ends there, at its height (walked to like any known spot).
-        var saved = useSavedLanding && Landings?.Invoke() is { Count: > 0 } all ? Logic.Run.SavedLandings.For(all, territoryId, approximateXz) : null;
+        var saved = SavedLandingFor(useSavedLanding, territoryId, approximateXz);
         if (saved != null)
         {
             var spot = saved.Spot;
@@ -490,6 +490,7 @@ internal sealed unsafe partial class Travel
         closedIn = false;
         reachHeldNoted = false;
         reachAskedAt = default;
+        redirectPending = false;
         ResetIndoors(trip: true);
         Current = State.Idle;
         Note($"trip to {what} in {Place(territory)} (zone {territory}), within {range:0.#} yalms, from {Place(Services.ClientState.TerritoryType)} (zone {Services.ClientState.TerritoryType})"
@@ -517,6 +518,73 @@ internal sealed unsafe partial class Travel
                 return;
         }
         FailToReach(useAethernet ? L($"No unlocked aetheryte or aethernet shard leads to {Place(territory)}.") : L($"No unlocked aetheryte leads directly to {Place(territory)}."));
+    }
+
+    private static Logic.Run.SavedLanding? SavedLandingFor(bool useSavedLanding, uint territoryId, Vector2 approximateXz)
+        => useSavedLanding && Landings?.Invoke() is { Count: > 0 } all ? Logic.Run.SavedLandings.For(all, territoryId, approximateXz) : null;
+
+    /// <summary>The next walk hands its new goal to the navigation trip under way (<see cref="Redirect"/>).</summary>
+    private bool redirectPending;
+
+    /// <summary>
+    /// What the trip is doing, for whether a new goal can be handed to it while it keeps moving (<see cref="Logic.Run.TripRedirect"/>):
+    /// walking or flying in the zone; busy with a move of its own (a walk out of a building, coming down, unsticking, a walk to take off,
+    /// mounting up); a transporter's talk or ride; the navigation trip of this walk walking or flying along its way, not waiting for the
+    /// map of a goal it was given meanwhile.
+    /// </summary>
+    public (bool Walking, bool OwnManoeuvre, bool TransportEvent, bool NavMoving) RedirectState => (
+        Current == State.Walking && crystalTrip == null,
+        walkingOut || onFootRest || descent != Descent.None || indoorPath != null || landingSince != default || airArrivalSince != default
+            || unstuckUntil != default || otherLaunch != null || mountUntil != default,
+        TransportEvent != LinkEventState.None,
+        walkingTo != null && walkLeg.Owns(Navigator.ActiveRequest) && Navigator.CanRedirect(walkLeg.Request) && !Navigator.WaitingForRouteMap);
+
+    /// <summary>
+    /// A new goal in the same zone for the walk under way (a quest's target came into view on the way to its marker): the character
+    /// keeps moving and the navigation works out the way there meanwhile (<see cref="Navigator.CanRedirect"/>), instead of the trip being
+    /// stopped and started again. The arrival rules are the new goal's, as <see cref="GoTo"/> would set them; what the trip learned about the
+    /// old target (its roof, its floor, a landing beside it) starts over. The caller checks <see cref="RedirectState"/> first. False, with
+    /// nothing changed, when a saved landing applies to the new goal (that trip is started afresh).
+    /// </summary>
+    public bool Redirect(string description, Vector2 approximateXz, float withinYalms, Func<Vector3?>? exactPosition, float? height = null,
+        bool useSavedLanding = true, float walkRise = 0f)
+    {
+        if (SavedLandingFor(useSavedLanding, territory, approximateXz) != null) return false;
+        Note($"{what}: the goal is now {description}, within {withinYalms:0.#} yalms; re-aimed while moving");
+        what = description;
+        approx = approximateXz;
+        approxHeight = height;
+        range = withinYalms;
+        exactLanding = false;
+        spotWalkRise = walkRise;
+        exact = exactPosition;
+        stuckCount = ladderSkip = 0;
+        walkDeadline = DateTime.UtcNow.AddMinutes(5);
+        standstill.Reset();
+        landingSince = default;
+        dismountTried = false;
+        airArrivalSince = default;
+        airArrivalPress = default;
+        airArrivalPresses = 0;
+        airArrivalMoved = false;
+        checkedBelow = false;
+        lastIssuedTo = null;
+        pathFailNoted = false;
+        noPath = false;
+        closedIn = false;
+        reachHeldNoted = false;
+        reachAskedAt = default;
+        roofOverTarget = null;
+        floorLooked = false;
+        floorAtTarget = null;
+        hoverChecked = false;
+        dropRefusedNoted = false;
+        landFirstLooked = false;
+        indoorsOff = false;
+        // The marker walk's floor and height aren't the new goal's; its request goes on (the next walk re-aims it).
+        walkLeg.Redirected();
+        redirectPending = true;
+        return true;
     }
 
     /// <summary>Into the goal's zone across its zone lines: to each line's box in turn, the zone change after each awaited (bounded).</summary>
@@ -1099,14 +1167,15 @@ internal sealed unsafe partial class Travel
     /// <param name="rise">How far above or below the destination the walk counts as there (<see cref="WalkRise"/>); 0: the navigator's usual.</param>
     /// <param name="continuing">The walk's active request when following the same moving target.</param>
     /// <param name="targetMoved">The sighted target itself moved since the walk was sent (a pursuit).</param>
+    /// <param name="redirect">The goal changed for another (<see cref="Redirect"/>): the navigation trip under way takes it.</param>
     private bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, float? within = null,
         RouteFloor floor = RouteFloor.Exact, bool followTarget = false, bool variedEnd = false, bool openSpot = false, bool rideFollows = false,
-        float rise = 0f, ulong? continuing = null, bool targetMoved = false)
+        float rise = 0f, ulong? continuing = null, bool targetMoved = false, bool redirect = false)
     {
         // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
         var accepted = within is { } range ? Navigator.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
                 exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise, landOnGoal: landOnGoal && fly && !openSpot,
-                continuing: continuing, targetMoved: targetMoved)
+                continuing: continuing, targetMoved: targetMoved, redirect: redirect)
             : Navigator.MoveTo(destination, fly, mayMount, floor: floor);
         var planning = accepted && Navigator.Pathfinding;
         walkLeg.Issued(accepted ? Navigator.ActiveRequest : null, followTarget ? destination : null, floor, planning);
@@ -1123,6 +1192,13 @@ internal sealed unsafe partial class Travel
         {
             FailSteeringConflict(interrupted.Text);
             return;
+        }
+        // A new goal not yet handed over, and the navigation trip can no longer take it while moving (it ended, or is landing or taking a
+        // link now): the walk goes on as for any new goal, its failures handled as usual.
+        if (redirectPending && !Navigator.CanRedirect(walkLeg.Request))
+        {
+            redirectPending = false;
+            Note($"{what}: the navigation can't take the new goal while moving any more; asking for it as usual");
         }
         if (otherLaunch is { } launch)
         {
@@ -1305,9 +1381,9 @@ internal sealed unsafe partial class Travel
         var routeFloor = TravelLeg.FloorFor(seen.HasValue, outSpot.HasValue);
         var dest = outSpot ?? (routeFloor == RouteFloor.Nearby && ground == null ? guess : target);
         var foundTarget = follow && seen.HasValue && walkLeg.FollowsMarker(active);
-        var retarget = walkingTo is { } w && (foundTarget || walkLeg.GoalMoved(w, dest, routeFloor, 3));
-        // Only the sighted target itself moving makes a pursuit: not a marker's target found, not a walk-out spot.
-        var targetMoved = retarget && !foundTarget && !walkingOut && seen.HasValue;
+        var retarget = walkingTo is { } w && (redirectPending || foundTarget || walkLeg.GoalMoved(w, dest, routeFloor, 3));
+        // Only the sighted target itself moving makes a pursuit: not a marker's target found, not a new goal, not a walk-out spot.
+        var targetMoved = retarget && !redirectPending && !foundTarget && !walkingOut && seen.HasValue;
         if (!Navigator.Busy || retarget)
         {
             if (!hoverChecked && !retarget && walkingTo != null && !walkingOut && seen.HasValue
@@ -1448,11 +1524,13 @@ internal sealed unsafe partial class Travel
             // Let the driver replace our own route without losing the pursuit's shortcut block.
             if (retarget && !walkLeg.Owns(active)) Navigator.Stop();
             flying = MayFlyTrip;
+            var redirect = redirectPending && walkLeg.Owns(active);
+            redirectPending = false;
             if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : WalkWithin,
                 floor: routeFloor, followTarget: follow,
                 variedEnd: variedEnd && outSpot == null, openSpot: outSpot != null,
                 rise: outSpot == null ? WalkRise : 0f, continuing: retarget ? walkLeg.Request : null, targetMoved: targetMoved,
-                rideFollows: walkingOut && !OnFoot && !onFootRest && Vector3.Distance(me, target) > RideFrom))
+                rideFollows: walkingOut && !OnFoot && !onFootRest && Vector3.Distance(me, target) > RideFrom, redirect: redirect))
             {
                 walkingTo = dest;
                 lastIssue = DateTime.UtcNow;

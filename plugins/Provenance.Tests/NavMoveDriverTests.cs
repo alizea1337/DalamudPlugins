@@ -598,6 +598,76 @@ public class NavMoveDriverTests
         Assert.Equal(nearby.To, driver.Trip.Request.To);
     }
 
+    // A quest's target coming into view on the way to its marker (bug report 2026-12-20: the mount stopped in the air each time).
+    private static (TripDriver Driver, TripRequest Marker) CruisingToMarker(Vector3 marker)
+    {
+        var from = new Vector3(0, 20, 0);
+        var request = Request(from, marker, 5f) with
+        {
+            MayFly = true, MayMount = true, Flying = true, Mounted = true, Floor = RouteFloor.Nearby, Rise = 10f,
+        };
+        var driver = new TripDriver();
+        driver.Go(request, Zone, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Fly, [from, marker + 20 * Vector3.UnitY])], false, "", null) { Landing = marker }, 0);
+        driver.Tick(new NavWorld(new TripSense(0, from, 0, true, true, false, false), Zone));
+        Assert.Equal(TripPhase.Cruise, driver.Trip!.Phase);
+        return (driver, request);
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(25f)]
+    public void ARedirectToANewTargetKeepsTheCruisingTripMovingWhileItsWayIsWorkedOut(float off)
+    {
+        var marker = 100 * Vector3.UnitZ;
+        var (driver, request) = CruisingToMarker(marker);
+        var trip = driver.Trip!;
+        Assert.True(driver.CanRedirect(driver.ActiveRequest));
+        Assert.False(driver.CanRedirect(driver.ActiveRequest + 1));
+        var npc = request with { From = new Vector3(0, 20, 1), To = marker + off * Vector3.UnitX, Range = 1.5f, Rise = 0f, Floor = RouteFloor.Exact };
+        var (result, plan) = driver.Go(npc, Zone, Frame, continuing: driver.ActiveRequest, redirect: true);
+        Assert.Equal(GoResult.Retargeted, result);
+        Assert.Same(trip, driver.Trip);
+        Assert.NotNull(plan);
+        Assert.Equal(npc.To, plan!.To);
+        Assert.Equal(1.5f, plan.Range);
+        Assert.Equal(TripPlanner.BesideRise, plan.Rise);
+        Assert.Equal(RouteFloor.Exact, plan.Floor);
+        Assert.Same(plan, trip.Request);
+        // The landing drawn for the marker isn't kept for the new goal's way.
+        Assert.Null(trip.Variation.Landing);
+        var order = driver.Tick(new NavWorld(new TripSense(2 * Frame, npc.From, 0, true, true, false, false), Zone));
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        Assert.True(order.Move);
+    }
+
+    [Fact]
+    public void ATripStillWorkingOutItsFirstWayCantBeRedirected()
+    {
+        var driver = new TripDriver();
+        driver.Go(Request(Vector3.Zero, 30 * Vector3.UnitZ), Zone, 0);
+        Assert.Equal(TripPhase.Planning, driver.Trip!.Phase);
+        Assert.False(driver.CanRedirect(driver.ActiveRequest));
+    }
+
+    [Fact]
+    public void WithoutRedirectAFarNewTargetOfAnotherRiseStartsANewTrip()
+    {
+        var marker = 100 * Vector3.UnitZ;
+        var (driver, request) = CruisingToMarker(marker);
+        var npc = request with { To = marker + 25 * Vector3.UnitX, Range = 1.5f, Rise = 0f, Floor = RouteFloor.Exact };
+        Assert.Equal(GoResult.Started, driver.Go(npc, Zone, Frame, continuing: driver.ActiveRequest).Result);
+    }
+
+    [Fact]
+    public void ARedirectThatChangesHowTheTripMayTravelStartsANewTrip()
+    {
+        var marker = 100 * Vector3.UnitZ;
+        var (driver, request) = CruisingToMarker(marker);
+        var onFoot = request with { To = marker + 25 * Vector3.UnitX, MayFly = false, MayMount = false, Floor = RouteFloor.Exact };
+        Assert.Equal(GoResult.Started, driver.Go(onFoot, Zone, Frame, continuing: driver.ActiveRequest, redirect: true).Result);
+    }
+
     [Fact]
     public void TheRetargetNoteUsesTheNewRequestEvenBeforeTheLandingFlagClears()
     {

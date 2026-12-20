@@ -70,6 +70,18 @@ internal sealed class TravelLeg(ulong? request = null)
         floor = requestedFloor;
     }
 
+    /// <summary>
+    /// The goal changed for another while the request keeps moving (a quest's target came into view on the way to its marker): what this
+    /// leg learned about the old goal (its floor, its height, the goal it followed) is dropped; the request stays this leg's, so the next
+    /// walk re-aims it instead of starting another.
+    /// </summary>
+    public void Redirected()
+    {
+        ground = null;
+        followedGoal = null;
+        floor = RouteFloor.Exact;
+    }
+
     public bool Owns(ulong? id) => Request.HasValue && Request == id;
 
     public bool FollowsMarker(ulong? active) => Owns(active) && floor == RouteFloor.Nearby;

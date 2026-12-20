@@ -65,6 +65,12 @@ internal static class Navigator
     public static bool HoldForTransfer(bool moved) => own?.HoldForTransfer(moved) ?? false;
 
     /// <summary>
+    /// The trip moving the character for <paramref name="request"/> walks or flies along its way with nothing under way that has to finish
+    /// first: a new goal can be handed to it without stopping (<see cref="MoveCloseTo"/>'s <c>redirect</c>).
+    /// </summary>
+    public static bool CanRedirect(ulong? request) => request is { } id && own != null && own.CanRedirect(id);
+
+    /// <summary>
     /// The trip is walking to the varied spot it ends at, inside its caller's range (<see cref="Trip.ToEndSpot"/>): the caller lets
     /// it get there before judging whether it has arrived.
     /// </summary>
@@ -100,13 +106,14 @@ internal static class Navigator
     /// <param name="landOnGoal">A flight lands on the destination itself (<see cref="TripRequest.LandOnGoal"/>).</param>
     /// <param name="continuing">The active request when Travel follows the same moving target.</param>
     /// <param name="targetMoved">Travel saw the target itself move (not a marker found, not a walk-out spot): the trip is a pursuit.</param>
+    /// <param name="redirect">The caller's goal changed for another while moving: the trip under way takes it without stopping (<see cref="CanRedirect"/>).</param>
     public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false)
     {
         AskToStand();
         return own?.MoveCloseTo(destination, fly, range, mayMount, preciseEnd, mapWaitSeconds, floor, variedWithin, exactLanding, rideFollows, rise,
-            landOnGoal, continuing, targetMoved) ?? false;
+            landOnGoal, continuing, targetMoved, redirect) ?? false;
     }
 
     /// <summary>An open alternative with a short dry walk back to the stand.</summary>

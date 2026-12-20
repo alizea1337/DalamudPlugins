@@ -755,6 +755,40 @@ public sealed partial class Trip
         return true;
     }
 
+    /// <summary>
+    /// The trip can take another goal while it keeps moving (<see cref="Redirect"/>): walking or flying along its way, with no
+    /// detour of its own and nothing under way that has to finish first (a ramp, a ledge, a link, a landing, a way on after a landing
+    /// refused or come down elsewhere).
+    /// </summary>
+    internal bool CanRedirect => Phase is TripPhase.Walk or TripPhase.Cruise && !HasOwnSnag && !TransferUnderWay && !upAfterRefusal && !downElsewhere;
+
+    /// <summary>
+    /// The caller's goal changed for another (a quest's target came into view on the way to its marker), however far from the old one:
+    /// the trip goes on along the way it has until the new way, worked out meanwhile, is handed to <see cref="Planned"/>. What was
+    /// drawn for the old goal (its landing, its end spot, the second way's point) isn't kept for the new one, and the new goal's landings
+    /// and links get their own tries. False when it can't
+    /// (<see cref="CanRedirect"/>).
+    /// </summary>
+    internal bool Redirect(TripRequest latest)
+    {
+        if (!CanRedirect) return false;
+        FollowPreviousRoute(request with
+        {
+            From = latest.From, To = latest.To, Range = latest.Range, Rise = latest.Rise, Floor = latest.Floor, FloorHint = latest.FloorHint,
+            Mounted = latest.Mounted, Flying = latest.Flying, Diving = latest.Diving, Occupied = latest.Occupied,
+        });
+        landing = null;
+        endSpot = null;
+        endSpotFor = null;
+        through = null;
+        throughAt = null;
+        throughPassed = false;
+        refusedLanding = null;
+        landedAway = landedOff = 0;
+        linkReplanned = false;
+        return true;
+    }
+
     // A pad fires on contact, so wait on its approach while we can still stop.
     private bool ApproachingPad => Phase == TripPhase.Walk && leg + 1 < legs.Count
         && legs[leg + 1].Link?.Holder.Type == LinkTrigger.Pad;

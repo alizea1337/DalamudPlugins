@@ -698,7 +698,11 @@ internal sealed unsafe class QuestStepper
     }
 
     /// <summary>Travels to the plan's target or spot, or acts right away when it's already in reach.</summary>
-    private void Approach(StepPlan p, StepSnapshot snap)
+    /// <param name="redirect">
+    /// A trip is under way to another goal of the same quest (its marker): the new goal is handed to it while the character keeps moving
+    /// where it can (<see cref="QuestTravel.Redirect"/>); otherwise that trip is stopped first, as before.
+    /// </param>
+    private void Approach(StepPlan p, StepSnapshot snap, bool redirect = false)
     {
         if (HandsOver(p)) return;
         if (p.Ashore)
@@ -712,13 +716,17 @@ internal sealed unsafe class QuestStepper
         var giver = ridingOwn ? 0u : GiverApproach.ForStep(script!, p, zone);
         if (!p.Ashore && zone == snap.Territory && InReach(p, snap.Player, ridingOwn) && !WouldDropBeside(p, snap)
             && (giver == 0 || QuestTravel.ActionAtGiver(QuestTravel.GiverNpc(zone, giver)) == GiverAction.Talk))
-        { Act(p, snap); return; }
+        {
+            if (redirect) travel.Cancel();
+            Act(p, snap);
+            return;
+        }
         var to = p.Target?.Position ?? p.Spot ?? snap.Player;
-        travel.OnFoot = p.OnFoot || p.Ashore;
+        var onFoot = p.OnFoot || p.Ashore;
         var target = p.Target;
         var enemy = p.Enemy;
-        travel.NoFly = p.NoFly || StepRules.RidingGroundQuestMount(script!, snap);
-        travel.KeepMount = ridingOwn;
+        var noFly = p.NoFly || StepRules.RidingGroundQuestMount(script!, snap);
+        var modeChanged = travel.OnFoot != onFoot || travel.NoFly != noFly || travel.KeepMount != ridingOwn;
         // For a step done at someone (talk, emote, item), the trip ends a little inside the reach: ending right on its
         // edge, a target that shifts a hair (a hovering moogle) is out of reach again, and the trip starts over. An
         // enemy moves more: a little further inside.
@@ -732,9 +740,17 @@ internal sealed unsafe class QuestStepper
             : null;
         tripInCombat = snap.InCombat;
         rodeOnSince = default;
-        travel.FailFast = enemy != null;
-        travel.GoTo(Describe(p), zone, to, within, seen, knownHeight: p.Target != null || p.Enemy != null || (p.Spot != null && p.Height),
-            giver: giver, step: p);
+        var knownHeight = p.Target != null || p.Enemy != null || (p.Spot != null && p.Height);
+        if (!redirect || !travel.Redirect(Describe(p), zone, to, within, seen, knownHeight, giver, p, modeChanged))
+        {
+            if (redirect) travel.Cancel();
+            travel.OnFoot = onFoot;
+            travel.NoFly = noFly;
+            travel.KeepMount = ridingOwn;
+            travel.FailFast = enemy != null;
+            travel.GoTo(Describe(p), zone, to, within, seen, knownHeight: knownHeight, giver: giver, step: p);
+        }
+        else travel.FailFast = enemy != null;
         Status = Capital(Describe(p));
         phase = Phase.Travel;
         nextLook = DateTime.UtcNow.AddSeconds(2);
@@ -890,9 +906,9 @@ internal sealed unsafe class QuestStepper
             {
                 Note($"on the way, {again.Target?.Name ?? again.Enemy!.Name} came into view: {again}");
                 if (again.Enemy != null) NoteEnemies(snap);
-                travel.Cancel();
                 lastPlan = again.ToString();
-                Approach(again, snap);
+                // The trip takes the new goal while moving where it can (a mount stopping in the air each time reads as a bot).
+                Approach(again, snap, redirect: true);
             }
         }
     }

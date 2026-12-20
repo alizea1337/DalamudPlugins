@@ -127,6 +127,50 @@ internal sealed class QuestTravel
         Plan();
     }
 
+    /// <summary>
+    /// A new goal for the trip under way (a target came into view on the way to the step's marker), taken while the character keeps
+    /// moving when nothing else is under way (<see cref="TripRedirect"/>): the same arrival rules as <see cref="GoTo"/> with these
+    /// arguments, the way worked out meanwhile. False, with nothing changed, when the trip has to be stopped and started again; the
+    /// caller then cancels it and calls <see cref="GoTo"/>.
+    /// </summary>
+    /// <param name="modeChanged">The new goal is travelled to otherwise (on foot, without flying, on a quest mount) than the trip under way.</param>
+    public bool Redirect(string description, uint territoryId, Vector3 at, float withinYalms, Func<Vector3?>? exactPosition,
+        bool knownHeight, uint giver, StepPlan step, bool modeChanged)
+    {
+        var me = Services.Objects.LocalPlayer?.Position;
+        var here = Services.ClientState.TerritoryType;
+        var seen = exactPosition?.Invoke();
+        var spot = seen ?? at;
+        var (walking, manoeuvre, transport, moving) = travel.RedirectState;
+        var why = me == null ? "no character" : TripRedirect.WhyNot(new RedirectCheck(here, territory, territoryId,
+            OrdinaryLeg: Current == State.Travelling && leg == null,
+            PortalAhead: PortalRoute.First(here, me.Value, territoryId, spot, Portals.List, CanTeleport, broken) != null,
+            Giver: VisitingGiver || giver != 0, ModeChanged: modeChanged, Walking: walking, OwnManoeuvre: manoeuvre,
+            TransportEvent: transport, NavMoving: moving));
+        // As Plan hands an ordinary leg to Travel (no giver here, no closer try yet).
+        if (why == null && !travel.Redirect(description, new Vector2(spot.X, spot.Z), withinYalms, exactPosition,
+                knownHeight || seen != null ? spot.Y : null, useSavedLanding: !step.ExactSite,
+                walkRise: StepPlan.WalkRise(step.Kind, exactPosition != null, knownHeight)))
+            why = "a saved landing for the new goal";
+        if (why != null)
+        {
+            Note($"{what}: not re-aimed at {description} while moving ({why}); starting again");
+            return false;
+        }
+        Note($"{what}: re-aimed while moving at {description}");
+        what = description;
+        territory = territoryId;
+        target = at;
+        within = withinYalms;
+        heightKnown = knownHeight;
+        exact = exactPosition;
+        this.step = step;
+        triedCloser = false;
+        Failure = null;
+        RouteRefusal = null;
+        return true;
+    }
+
     public static IGameObject? GiverNpc(uint territory, uint giver)
         => territory == Services.ClientState.TerritoryType ? Interact.Nearest(ObjectKind.EventNpc, id => id == giver) : null;
 
