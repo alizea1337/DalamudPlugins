@@ -46,8 +46,10 @@ public static class ScripHold
         {
             if (missing <= 0) continue;
             var kept = held.FirstOrDefault(p => p.Currency == currency);
-            // A crafted round keeps its recipe, so the materials gathered for it so far still become collectables.
-            var fresh = kept is { Kinds: [{ Option.Crafted: true }] } ? null : pick(currency, missing);
+            // Keep the gathered materials useful unless the order now needs the crafted item for itself.
+            var keepRecipe = kept is { Kinds: [{ Option: { Crafted: true } recipe }] }
+                && protectedItem?.Invoke(recipe.ItemId) != true;
+            var fresh = keepRecipe ? null : pick(currency, missing);
             if (fresh == null && kept != null) fresh = Recount(kept, missing, inBags, slotBudget, protectedItem);
             if (fresh == null) continue;
             // Gathered kinds already in the bags stay in the round: they go to the appraiser with it, not gathered any more.

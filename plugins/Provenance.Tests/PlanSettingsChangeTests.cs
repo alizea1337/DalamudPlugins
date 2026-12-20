@@ -237,6 +237,16 @@ public class PlanSettingsChangeTests
     }
 
     [Fact]
+    public void An_order_edit_can_protect_the_previous_recipe_and_leave_another_one_available()
+    {
+        var held = new[] { Pool(new ScripTask(Rarefied, 4, 120)) };
+        var alternative = Pool(new ScripTask(Other, 1, 60));
+        var pools = ScripHold.Pools(held, recount: true, earnScrips: true, new Dictionary<uint, int> { [1] = 60 },
+            (_, _) => alternative, _ => [1000], protectedItem: item => item == Rarefied.ItemId);
+        Assert.Equal(alternative, Assert.Single(pools));
+    }
+
+    [Fact]
     public void Asked_to_count_again_the_round_keeps_its_collectable_for_the_new_shortfall()
     {
         var held = new[] { Pool(new ScripTask(Rarefied, 4, 120)) };
