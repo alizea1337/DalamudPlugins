@@ -5,8 +5,8 @@ using System.Linq;
 namespace Provenance.Modules.Levequests.Logic;
 
 /// <summary>
-/// Which leves a band run accepts along with its own in one visit to the counter (the owner's batching): the candidates
-/// in the order given (the band run's order), each taken only while the run's allowances cover it, the journal has room,
+/// Which leves a run (a band run, or a single leve with "take more along" on) accepts along with its own in one visit to the
+/// counter (the owner's batching): the candidates in the order given (the band run's order), each taken only while the run's allowances cover it, the journal has room,
 /// a free bag slot is there for each item new to the bags, the whole batch is ready (the bags hold it or the run can make
 /// what's short, judged on every leve of the batch together so shared stock never counts twice), and the batch's
 /// experience (high quality counted double) hasn't reached what the class still needs for its target. At most <see cref="MaxPerVisit"/> leves a visit.
@@ -83,6 +83,24 @@ internal static class LeveBatch
         long sum = 0;
         for (var l = level + 1; l < target; l++) sum += expToNext(l);
         return sum;
+    }
+
+    /// <summary>
+    /// The band the leves taken along come from: a band run's own, a single leve's the band of its level (leves near the one
+    /// picked, never ones far below or above it).
+    /// </summary>
+    public static int BandFor(int runBand, int leveLevel) => runBand > 0 ? runBand : LeveBands.BandOf(leveLevel);
+
+    /// <summary>
+    /// The leve a single-leve run works on next of those it took along (<see cref="LeveRunState.BatchAccepted"/>): the first,
+    /// in the order accepted, the journal still lists and the bags hold or the run can make. Null: none is left (the run ends;
+    /// the rest stay in the journal).
+    /// </summary>
+    public static uint? NextAccepted(IReadOnlyList<uint> accepted, Func<uint, bool> inJournal, Func<uint, bool> ready)
+    {
+        foreach (var id in accepted)
+            if (inJournal(id) && ready(id)) return id;
+        return null;
     }
 
     /// <summary>The most a leve can pay: high quality hands in for double.</summary>

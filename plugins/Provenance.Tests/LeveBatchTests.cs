@@ -206,4 +206,45 @@ public sealed class LeveBatchStateTests
         Assert.Empty(run.BatchAccepted);
         Assert.Equal(LeveStep.Accept, LeveReconcile.Run(run, journalReady: true, inJournal: false, new Dictionary<uint, int> { [5002] = 1 }, new Dictionary<uint, int> { [5002] = 1 }).Step);
     }
+    [Fact]
+    public void A_single_leve_takes_along_leves_of_its_own_band_and_a_band_run_of_its_band()
+    {
+        Assert.Equal(50, LeveBatch.BandFor(runBand: 0, leveLevel: 58));
+        Assert.Equal(1, LeveBatch.BandFor(runBand: 0, leveLevel: 5));
+        Assert.Equal(60, LeveBatch.BandFor(runBand: 60, leveLevel: 58));
+    }
+
+    [Fact]
+    public void A_single_leve_goes_on_to_the_leves_it_took_along_in_their_order_skipping_those_not_in_the_journal_or_not_ready()
+    {
+        var accepted = new List<uint> { 2, 3, 4 };
+
+        Assert.Equal((uint?)3, LeveBatch.NextAccepted(accepted, inJournal: id => id != 2, ready: _ => true));
+        Assert.Equal((uint?)4, LeveBatch.NextAccepted(accepted, inJournal: _ => true, ready: id => id == 4));
+        Assert.Null(LeveBatch.NextAccepted(accepted, inJournal: _ => false, ready: _ => true));
+        Assert.Null(LeveBatch.NextAccepted([], inJournal: _ => true, ready: _ => true));
+    }
+
+    [Fact]
+    public void A_single_leve_without_a_batch_ends_when_it_is_finished()
+    {
+        var run = new LeveRunState { Leve = 1, Job = 10, Cost = 1, Limit = 10, ChosenSets = 1, Accepted = true, Spent = 1 };
+
+        Assert.False(run.GoesOn);
+    }
+
+    [Fact]
+    public void A_single_leve_with_a_batch_goes_on_until_the_last_leve_it_took_along_is_finished()
+    {
+        var run = new LeveRunState { Leve = 1, Job = 10, Cost = 1, Limit = 10, ChosenSets = 1, Accepted = true, Spent = 1 };
+        run.BeginBatchAccept(2, cost: 1, allowancesBefore: 50);
+        run.ConfirmBatchAccept();
+
+        Assert.True(run.GoesOn);
+        run.FinishedLeves.Add(1);
+        run.NextLeve(new LeveInfo(2, 10, 50, [new LeveSlot(5002, 1, false)], 1, 1, 1000, 100), inJournal: true);
+        // The last one taken along: the run still goes to its end through the next-leve step (which then finds none).
+        Assert.True(run.GoesOn);
+        Assert.True(Accepted().GoesOn);
+    }
 }

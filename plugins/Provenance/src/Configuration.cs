@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Dalamud.Configuration;
 using Provenance.Core.Logic.Appearance;
 using Provenance.Core.Logic.Character;
@@ -89,11 +90,67 @@ public sealed class Configuration : IPluginConfiguration
     public string? LastSeenVersion { get; set; }
     /// <summary>The last newer version from the feed that was announced, so each one is announced once.</summary>
     public string? LastAnnouncedVersion { get; set; }
+    /// <summary>
+    /// Settings that differ per character (<see cref="CharacterSettings"/>), by character key (<see cref="CharacterKey"/>:
+    /// a salted hash, never the content id). Switched into the live fields they mirror at every login
+    /// (<see cref="ObserveCharacter"/>). The entry "" is what a character not seen yet starts with: the live fields' values
+    /// on the first load with this dictionary (they were saved for all characters before).
+    /// </summary>
+    public Dictionary<string, CharacterSettings> PerCharacter { get; set; } = new();
+    /// <summary>Random, made once per settings file, so a key of <see cref="PerCharacter"/> can't be turned back into a content id.</summary>
+    public string CharacterSalt { get; set; } = "";
 
     /// <summary>There was no settings file at load: a first install. Not saved (only public properties are).</summary>
     internal bool FirstInstall { get; private set; }
 
-    public void Save() => Services.PluginInterface.SavePluginConfig(this);
+    private CharacterSwitch<CharacterSettings>? characterSwitch;
+    private ulong keyedContentId;
+    private string? characterKey;
+
+    public void Save()
+    {
+        characterSwitch?.Capture();
+        Services.PluginInterface.SavePluginConfig(this);
+    }
+
+    /// <summary>
+    /// Every frame, first: the logged-in character's content id (0 while nobody is). At a login the character's own
+    /// per-character settings are switched in; at a logout they are kept. Framework thread.
+    /// </summary>
+    internal void ObserveCharacter(ulong contentId)
+    {
+        if (characterSwitch == null) return;
+        if (contentId != keyedContentId)
+        {
+            keyedContentId = contentId;
+            characterKey = contentId == 0 ? null : CharacterKey.For(contentId, CharacterSalt);
+        }
+        if (characterSwitch.Observe(characterKey)) Save();
+    }
+
+    /// <summary>A fresh copy of the live per-character values.</summary>
+    private CharacterSettings ReadCharacter() => new()
+    {
+        LevequestsJob = Levequests.Job,
+        CombatJob = Combat.ClassJob,
+        BellAetheryte = Run.BellAetheryte,
+        TribesGoal = Tribes.Goal,
+        TribesLeftOut = new(Tribes.LeftOut),
+        DeliveriesGoal = Deliveries.Goal,
+        DeliveriesLeftOut = new(Deliveries.LeftOut),
+    };
+
+    /// <summary>A character's values into the live fields; the sets are new ones (a plan being made keeps the one it was given).</summary>
+    private void WriteCharacter(CharacterSettings s)
+    {
+        Levequests.Job = s.LevequestsJob;
+        Combat.ClassJob = s.CombatJob;
+        Run.BellAetheryte = s.BellAetheryte;
+        Tribes.Goal = s.TribesGoal;
+        Tribes.LeftOut = new(s.TribesLeftOut);
+        Deliveries.Goal = s.DeliveriesGoal;
+        Deliveries.LeftOut = new(s.DeliveriesLeftOut);
+    }
 
     public static Configuration Load()
     {
@@ -144,6 +201,7 @@ public sealed class Configuration : IPluginConfiguration
         c.Diadem ??= new();
         c.Diadem.Shopping ??= [];
         c.Diadem.SkywardClasses ??= [];
+        c.Diadem.SkywardDeliveries ??= [];
         c.Diadem.SkywardClasses.RemoveAll(job => job is < 8 or > 18);
         c.Diadem.SkywardTarget = Math.Max(1, c.Diadem.SkywardTarget);
         c.Diadem.Shopping.RemoveAll(w => w == null || w.ItemId == 0 || w.Count <= 0);
@@ -177,6 +235,18 @@ public sealed class Configuration : IPluginConfiguration
         c.Consumables.CraftMedicine ??= new();
         c.Consumables.GatherFood ??= new();
         c.Consumables.GatherMedicine ??= new();
+        c.Deliveries ??= new();
+        c.Deliveries.LeftOut ??= new();
+        c.PerCharacter ??= new();
+        foreach (var key in c.PerCharacter.Where(e => e.Value == null).Select(e => e.Key).ToList()) c.PerCharacter.Remove(key);
+        foreach (var mine in c.PerCharacter.Values)
+        {
+            mine.TribesLeftOut ??= new();
+            mine.DeliveriesLeftOut ??= new();
+        }
+        if (string.IsNullOrEmpty(c.CharacterSalt)) c.CharacterSalt = CharacterKey.NewSalt();
+        // After every section above exists: the first load with it takes the live values as every character's start.
+        c.characterSwitch = new(c.PerCharacter, c.ReadCharacter, c.WriteCharacter);
         if (c.Tour == null)
         {
             // New users get the tour the first time the window opens, and a first file starts with the recommended safety.
@@ -275,7 +345,11 @@ public sealed class RunSettings
     public bool ExtractMateria { get; set; } = true;
     /// <summary>Aetherially reduce spare collectables when the bags fill up (never ones the order needs).</summary>
     public bool ReduceCollectables { get; set; } = true;
-    /// <summary>Aetheryte to teleport to for a summoning bell when none is nearby (8 = Limsa Lominsa Lower Decks).</summary>
+    /// <summary>
+    /// Aetheryte to teleport to for a summoning bell when none is nearby (8 = Limsa Lominsa Lower Decks). Per character: the
+    /// logged-in character's, from <see cref="Configuration.PerCharacter"/>; saved here as the last one's, and the source
+    /// of every character's start in files from before.
+    /// </summary>
     public uint BellAetheryte { get; set; } = 8;
 }
 
@@ -490,7 +564,9 @@ public sealed class CombatSettings
 {
     /// <summary>
     /// Combat job (ClassJob row) to fight with, in its highest item level gearset. 0: none picked yet (monster drops
-    /// then wait for one; battle dailies are only taken on a combat job that's already on).
+    /// then wait for one; battle dailies are only taken on a combat job that's already on). Per character: the logged-in
+    /// character's, from <see cref="Configuration.PerCharacter"/>; saved here as the last one's, and the source of every
+    /// character's start in files from before.
     /// </summary>
     public uint ClassJob { get; set; }
     /// <summary>Summon the chocobo companion with Gysahl Greens from the bags.</summary>
@@ -517,6 +593,11 @@ public sealed class CraftingSettings
     /// action brought forward). Settings files from before have it on.
     /// </summary>
     public bool ReactToConditions { get; set; } = true;
+    /// <summary>
+    /// Use the game's Quick Synthesis for crafts that want no quality when the crafter is far above the recipe
+    /// (<see cref="Core.Logic.Crafting.QuickSynthesis"/>). Off until the player turns it on.
+    /// </summary>
+    public bool QuickSynthesisFarAbove { get; set; }
 }
 
 /// <summary>Food and medicine to use while crafting and while gathering. None picked: no consumables.</summary>
@@ -582,6 +663,23 @@ public sealed class WindowSettings
     public float ScaleFactor => Math.Clamp(Scale, 50, 200) / 100f;
     /// <summary>The text size as a factor (1 = 100%), kept within what the settings offer.</summary>
     public float TextScaleFactor => Math.Clamp(TextScale, 50, 200) / 100f;
+}
+
+/// <summary>
+/// The settings that differ per character (<see cref="Configuration.PerCharacter"/>), a copy of the live fields they mirror:
+/// the class the Levequests page shows, the combat job, the summoning bell's aetheryte, and the Tribes and Deliveries goals
+/// and left-out lists. Field names are saved in the settings file: never rename them.
+/// </summary>
+[Serializable]
+public sealed class CharacterSettings
+{
+    public uint LevequestsJob { get; set; } = 8;
+    public uint CombatJob { get; set; }
+    public uint BellAetheryte { get; set; } = 8;
+    public Modules.Tribes.Logic.TribeGoal? TribesGoal { get; set; }
+    public HashSet<uint> TribesLeftOut { get; set; } = new();
+    public Modules.Deliveries.Logic.DeliveryGoal? DeliveriesGoal { get; set; }
+    public HashSet<uint> DeliveriesLeftOut { get; set; } = new();
 }
 
 /// <summary>The four colours picked on the Interface page, as 0xRRGGBB; the other shades are worked out from them.</summary>

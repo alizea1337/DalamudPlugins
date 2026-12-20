@@ -118,8 +118,8 @@ public sealed class LeveRunState
     public long? GilLeft(int limit) => limit <= 0 ? null : Math.Max(0, limit - GilSpent);
 
     /// <summary>
-    /// Leves a band run means to accept along with its own in this visit to the counter (<see cref="LeveBatch"/>), not yet
-    /// accepted. Dropped once the run leaves the counter or reconciles.
+    /// Leves the run (a band run, or a single leve taking more along) means to accept along with its own in this visit to
+    /// the counter (<see cref="LeveBatch"/>), not yet accepted. Dropped once the run leaves the counter or reconciles.
     /// </summary>
     public List<uint> BatchToAccept { get; set; } = new();
 
@@ -178,6 +178,12 @@ public sealed class LeveRunState
         // Accepted by this run in a batch: its own leve, every set handed in, its cost already counted.
         if (BatchAccepted.Remove(leve.Id) && inJournal) Accepted = true;
     }
+
+    /// <summary>
+    /// A finished leve leads on to the next-leve step rather than ending the run: a band run always; a single leve once it
+    /// took leves along at the counter (until the last of them, whose end then says how many were finished).
+    /// </summary>
+    internal bool GoesOn => Band > 0 || BatchAccepted.Count > 0 || FinishedLeves.Count > 0;
 
     public void BeginAccept(int allowancesBefore)
     {

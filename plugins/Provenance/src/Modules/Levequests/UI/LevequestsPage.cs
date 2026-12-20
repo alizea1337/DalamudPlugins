@@ -76,7 +76,9 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         {
             var name = catalogue.Leve(state.Leve)?.Name ?? "";
             Ui.ListRow(RowLead.Of(FontAwesomeIcon.Scroll, Palette.Accent), name.Length > 0 ? name : L("Run"),
-                state.Band > 0 ? L($"Band {LeveBands.Label(state.Band)}: {state.Finished} leves finished in this run.") : null,
+                state.Band > 0 ? L($"Band {LeveBands.Label(state.Band)}: {state.Finished} leves finished in this run.")
+                : state.BatchAccepted.Count > 0 ? L($"{state.Finished} leves finished in this run, {state.BatchAccepted.Count} more taken along at the counter.")
+                : state.Finished > 0 ? L($"{state.Finished} leves finished in this run.") : null,
                 run.Active ? new RowChip(L("Running"), Palette.Accent, FontAwesomeIcon.Play) : new RowChip(L("Paused"), Palette.Warn, FontAwesomeIcon.Pause));
             ImGui.Dummy(new Vector2(0, 2 * s));
             Ui.StatRow((L($"{state.ConfirmedSets} of {state.ChosenSets}"), L("Sets handed in"), null),
@@ -495,11 +497,15 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         var large = Settings.LargeScale;
         if (Ui.Checkbox(L("Take large-scale leves"), ref large, L("They cost ten allowances each.")))
         { Settings.LargeScale = large; Config.Save(); }
+        var along = Settings.BatchSingle;
+        if (Ui.Checkbox(L("Take more leves along with a single leve"), ref along, L("At the counter, a single leve's run also takes up to five more leves of that counter and level band, the way a band run does: only ones your bags hold or Provenance can make, within the allowances above. It hands each one in after yours. Off: only the leve you picked.")))
+        { Settings.BatchSingle = along; Config.Save(); }
         Ui.EndCard();
     }
 
     // ------------------------------------------------------------------ compact card
 
+    Page? ICompactView.Home => this;
     CompactClaim ICompactView.Claim => new(module.Run.Active, false, LeveRun.Owner, false);
 
     /// <summary>The saved run the card shows (none while a counter is being unlocked).</summary>
@@ -516,15 +522,29 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
             var detail = run.Active ? run.Status : refused ?? (state != null ? WaitingText(state) : run.Status);
             if (state == null) return new(dot, L("Levequests"), detail, null, "");
             var progress = LeveRunView.Progress(state, module.RunUpcoming.Count);
-            // A band run picks each leve when it gets there: its total is an estimate.
-            var counted = state.Band == 0 ? progress.Total == 1 ? L($"{progress.Done} of 1 set handed in") : L($"{progress.Done} of {progress.Total} sets handed in")
-                : progress.Total == 1 ? L($"{progress.Done} of 1 leve done")
-                : L($"{progress.Done} of about {progress.Total} leves done");
-            var left = module.Snapshot is not { } read ? ""
-                : read.Allowances == 1 ? L(", 1 allowance left") : L($", {read.Allowances} allowances left");
-            return new(dot, L("Levequests"), detail, progress.Fraction, counted + left);
+            return new(dot, L("Levequests"), detail, progress.Fraction, Counted(state.Band == 0, progress.Done, progress.Total, module.Snapshot is { Allowances: >= 0 } read ? read.Allowances : null));
         }
     }
+
+    /// <summary>
+    /// How far the run is, with the allowances left when they have been read, each case one whole text so every language
+    /// can order its words. A band run picks each leve when it gets there: its total is an estimate.
+    /// </summary>
+    private static string Counted(bool sets, int done, int total, int? allowances) => (sets, total == 1, allowances) switch
+    {
+        (true, true, null) => L($"{done} of 1 set handed in"),
+        (true, true, 1) => L($"{done} of 1 set handed in, 1 allowance left"),
+        (true, true, { } n) => L($"{done} of 1 set handed in, {n} allowances left"),
+        (true, false, null) => L($"{done} of {total} sets handed in"),
+        (true, false, 1) => L($"{done} of {total} sets handed in, 1 allowance left"),
+        (true, false, { } n) => L($"{done} of {total} sets handed in, {n} allowances left"),
+        (false, true, null) => L($"{done} of 1 leve done"),
+        (false, true, 1) => L($"{done} of 1 leve done, 1 allowance left"),
+        (false, true, { } n) => L($"{done} of 1 leve done, {n} allowances left"),
+        (false, false, null) => L($"{done} of about {total} leves done"),
+        (false, false, 1) => L($"{done} of about {total} leves done, 1 allowance left"),
+        (false, false, { } n) => L($"{done} of about {total} leves done, {n} allowances left"),
+    };
 
     /// <summary>Stop while it runs; Forget and Continue (primary, last) while a stopped run waits.</summary>
     IReadOnlyList<FooterAction> ICompactView.Actions
@@ -552,7 +572,7 @@ internal sealed class LevequestsPage(CoreContext core, LevequestsModule module) 
         get
         {
             var run = module.Run;
-            var log = CompactText.Latest(run.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = RunFeed.Latest(run.Lines);
             if (CompactRun is not { } state || module.Catalogue is not { } catalogue) return CompactDetails.Empty with { Glyph = Icon, Log = log };
             CompactNow? now = null;
             // Between two leves of a band run the finished one isn't shown as the one worked on.

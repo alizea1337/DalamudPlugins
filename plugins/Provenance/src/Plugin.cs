@@ -601,6 +601,8 @@ public sealed class Plugin : IDalamudPlugin
         Core.Game.FrameLag.Note(framework.UpdateDelta);
         try
         {
+            // First: the logged-in character's own settings (combat job, goals …) are in place before anything reads them.
+            Config.ObserveCharacter(Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0);
             GameState.SampleSchedule(Services.ClientState.IsLoggedIn);
             var player = Services.Objects.LocalPlayer;
             Core.Workers.Combat.BasicCombo.Memory.Observe(player?.ClassJob.RowId ?? 0, player is { IsDead: false });

@@ -302,6 +302,7 @@ internal sealed unsafe class LeveRun : IActivity
     {
         var state = Mine!;
         if (LeveGame.InJournal(previousLeve) && now < nextLeveBy) { Status = L("Waiting for the journal to drop the finished leve"); return; }
+        if (state.Band == 0) { NextTakenAlong(state); return; }
         var pick = NextOfBand(state);
         if (pick.Leve is { } next)
         {
@@ -316,6 +317,35 @@ internal sealed unsafe class LeveRun : IActivity
         Step($"band run ended: {pick.Stop}, leves {state.Finished}, spent {state.Spent}, batch leves left in the journal [{string.Join(",", state.BatchAccepted)}]");
         var left = state.BatchAccepted.Count(LeveGame.InJournal);
         End(L($"Band run finished after {state.Finished} leves: {BandEnd(pick.Stop)}")
+            + (left == 1 ? " " + L("A leve the run accepted is still in your journal.")
+                : left > 1 ? " " + L($"{left} leves the run accepted are still in your journal.") : ""), false);
+    }
+
+    /// <summary>
+    /// A single leve's run after a leve: the next leve it took along at the counter that the journal still lists and the
+    /// bags hold or the run can make (every set: it's the run's own), or the run's end. It never accepts another leve.
+    /// </summary>
+    private void NextTakenAlong(LeveRunState state)
+    {
+        // A bag reading missed right after a hand-in isn't "not ready": wait for it (the phase's deadline bounds the wait).
+        if (!LeveGame.BagsLoaded) { Status = L("Waiting for your bags to load"); return; }
+        var catalogue = module.Catalogue;
+        var next = LeveBatch.NextAccepted(state.BatchAccepted, LeveGame.InJournal,
+            id => catalogue?.Leve(id) is { } leve && Ready(leve.Info, leve.Info.Sets));
+        if (next is { } id && catalogue?.Leve(id) is { } along)
+        {
+            state.NextLeve(along.Info, inJournal: true);
+            core.Config.Save();
+            Note($"next leve taken along: {id}");
+            Begin(character);
+            return;
+        }
+        var finishedName = entry?.Name ?? "";
+        core.Config.LeveRuns.Remove(character);
+        core.Config.Save();
+        Step($"single leve's run ended: leves {state.Finished}, spent {state.Spent}, leves taken along left in the journal [{string.Join(",", state.BatchAccepted)}]");
+        var left = state.BatchAccepted.Count(LeveGame.InJournal);
+        End((state.Finished == 1 ? L($"Leve finished: {finishedName}.") : L($"{state.Finished} leves finished."))
             + (left == 1 ? " " + L("A leve the run accepted is still in your journal.")
                 : left > 1 ? " " + L($"{left} leves the run accepted are still in your journal.") : ""), false);
     }
@@ -912,8 +942,9 @@ internal sealed unsafe class LeveRun : IActivity
             state.ConfirmAccept();
             core.Config.Save();
             Step($"accepted leve {state.Leve}: spent {state.Spent} this run, allowances now {LeveGame.Allowances}");
-            // A band run takes more leves of this counter along in the same visit; their items are made at their turn.
-            if (state.Band > 0 && PlanBatch(state) is { Count: > 0 } extras)
+            // A band run (and a single leve, when the player switched that on) takes more leves of this counter along in the
+            // same visit; their items are made at their turn.
+            if ((state.Band > 0 || core.Config.Levequests.BatchSingle) && PlanBatch(state) is { Count: > 0 } extras)
             {
                 state.BatchToAccept = extras;
                 core.Config.Save();
@@ -984,8 +1015,8 @@ internal sealed unsafe class LeveRun : IActivity
     }
 
     /// <summary>
-    /// The leves of this counter a band run accepts along with its own (<see cref="LeveBatch"/>): the band run's order and
-    /// rule, within the run's allowances, the journal's room, the free bag slots, the experience left to the class target,
+    /// The leves of this counter a run accepts along with its own (<see cref="LeveBatch"/>): a band run's band, a single leve's
+    /// the band of its level, in the band run's order and rule, within the run's allowances, the journal's room, the free bag slots, the experience left to the class target,
     /// and only while the bags hold the whole batch or the run can make what's short. Framework thread.
     /// </summary>
     private List<uint> PlanBatch(LeveRunState state)
@@ -997,9 +1028,10 @@ internal sealed unsafe class LeveRun : IActivity
         var books = new Dictionary<uint, bool>();
         var inJournal = read.Journal.Select(e => e.Leve.Id).ToHashSet();
         var finished = state.FinishedLeves.ToHashSet();
+        var band = LeveBatch.BandFor(state.Band, entry.Info.Level);
         var candidates = LeveChoice.ByExperience(catalogue.Listings
             .Where(l => l.Counter == entry.Listing.Counter && l.Leve.Job == state.Job && l.Leve.Id != state.Leve
-                        && !inJournal.Contains(l.Leve.Id) && !finished.Contains(l.Leve.Id) && LeveDoable.InBand(l.Leve, state.Band)
+                        && !inJournal.Contains(l.Leve.Id) && !finished.Contains(l.Leve.Id) && LeveDoable.InBand(l.Leve, band)
                         && LeveDoable.Of(l, level, read.Access, leve => LeveReader.Recipe(catalogue.Leve(leve.Id), books), settings.LargeScale) == LeveDoability.Doable)
             .Select(l => l.Leve))
             // Each candidate's readiness is a production preview: a counter's first dozen is plenty for one visit.
@@ -1537,9 +1569,9 @@ internal sealed unsafe class LeveRun : IActivity
     {
         var state = Mine;
         core.Reservations.Release(Owner);
-        if (state is { Band: > 0 })
+        if (state is { GoesOn: true })
         {
-            // A band run goes on with its next leve; what it spent stays with it.
+            // A band run goes on with its next leve, a single leve with the ones it took along; what it spent stays with it.
             // Counted once, even when a Continue finishes the same leve again.
             if (!state.FinishedLeves.Contains(state.Leve))
             {
@@ -1547,7 +1579,7 @@ internal sealed unsafe class LeveRun : IActivity
                 state.FinishedLeves.Add(state.Leve);
             }
             core.Config.Save();
-            Step($"finished leve {state.Leve} of band {state.Band}: sets {state.ConfirmedSets} of {state.ChosenSets}, spent {state.Spent}, leves {state.Finished}");
+            Step($"finished leve {state.Leve} of band {state.Band} (0: a single leve's run): sets {state.ConfirmedSets} of {state.ChosenSets}, spent {state.Spent}, leves {state.Finished}");
             previousLeve = state.Leve;
             nextLeveBy = DateTime.UtcNow + JournalDrop;
             Enter(Phase.NextLeve, JournalDrop + ReceiptLimit, L("Waiting for the journal to drop the finished leve"));

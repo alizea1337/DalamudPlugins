@@ -7,7 +7,11 @@ namespace Provenance.Modules.Deliveries;
 [Serializable]
 public sealed class DeliverySettings
 {
-    /// <summary>The goal picked; null: "Rank up" while any client is below the top level, otherwise "Scrips".</summary>
+    /// <summary>
+    /// The goal picked; null: "Rank up" while any client is below the top level, otherwise "Scrips". Per character, with
+    /// <see cref="LeftOut"/>: the logged-in character's, from <see cref="Configuration.PerCharacter"/>; saved here as the
+    /// last one's, and the source of every character's start in files from before.
+    /// </summary>
     public Logic.DeliveryGoal? Goal { get; set; }
     public Logic.DeliveryTitleHistory TitleHistory { get; set; } = new();
     /// <summary>Clients left out (SatisfactionNpc rows); every other client takes part.</summary>
