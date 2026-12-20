@@ -415,8 +415,9 @@ internal sealed partial class RunEngine
             return;
         }
         if (TurnIn.TurnedIn == 0) Add(L("The appraiser took none of the leftover collectables; going on without them."), false);
-        // A dropped-kind visit can leave other kinds from this round waiting for the next stop.
-        if (!leftover) plans.ScripStock.Clear();
+        // A dropped-kind visit can leave other kinds from this round waiting for the next stop. The run's own leftovers
+        // never become the next round's starting copies; the originals and anything added later stay protected.
+        if (!leftover) plans.ScripStock.EndRound(GameState.Collectables);
         scripPhase = false;
         if (!LogMaterialsReady(afterRetainers: false)) return;
         plans.Rebuild();

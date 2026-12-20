@@ -156,4 +156,25 @@ public class AppraisalSelectionTests
         Assert.False(AppraisalSelection.CanTrade(chestnut, target, 4, [chestnut, sap]));
         Assert.False(AppraisalSelection.CanTrade(chestnut, null, 4, [chestnut]));
     }
+    [Fact]
+    public void A_saved_copy_no_new_copy_matches_keeps_the_item_out_of_the_visit()
+    {
+        Assert.True(AppraisalCopies.SavedCopyAtRisk([800, 510, 560], [510, 560], 500));
+        Assert.False(AppraisalCopies.SavedCopyAtRisk([800, 800, 510], [800, 510], 500)); // Equal ratings are interchangeable.
+        Assert.False(AppraisalCopies.SavedCopyAtRisk([420, 510], [510], 500)); // The shop never takes the low saved copy.
+        Assert.False(AppraisalCopies.SavedCopyAtRisk([800, 450], [450], 500)); // Nothing pays: no trade to protect against.
+        Assert.False(AppraisalCopies.SavedCopyAtRisk([510, 560], [510, 560], 500));
+    }
+
+    [Fact]
+    public void A_trade_that_takes_the_only_matching_new_copy_leaves_the_rest_of_the_item_at_risk()
+    {
+        var stock = new ScripStock();
+        var option = new CollectableOption(2, 18, 90, 33913, 16, 20, 24, 500, 650, 800, 0, false);
+        stock.Begin([new ScripTask(option, 1, 16)], false, _ => [800]);
+        int[] before = [800, 800, 510];
+        Assert.False(AppraisalCopies.SavedCopyAtRisk(before, stock.Available(2, false, before), 500));
+        int[] after = [800, 510];
+        Assert.True(AppraisalCopies.SavedCopyAtRisk(after, stock.Available(2, false, after), 500));
+    }
 }

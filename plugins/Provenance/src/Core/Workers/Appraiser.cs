@@ -107,6 +107,7 @@ internal sealed unsafe class Appraiser
         var catalog = core.Plans.Catalog!;
         var low = new List<string>();
         var held = new List<string>();
+        var saved = new List<string>();
         var candidates = items.ToArray();
         items.Clear();
         foreach (var item in candidates)
@@ -116,7 +117,11 @@ internal sealed unsafe class Appraiser
             if (have.Count == 0) continue;
             var min = catalog.Collectable(item)?.LowCollectability ?? 0;
             var good = have.Count(c => c >= min);
-            if (Eligible(item) > 0) items.Add(item);
+            if (Eligible(item) > 0)
+            {
+                if (SavedCopyAtRisk(item)) saved.Add(catalog.ItemName(item));
+                else items.Add(item);
+            }
             // Only the player's own copies are good enough to trade: they stay, and nothing needs saying.
             else if (good > 0 && Reservations.For(core.Config).HeldCollectables(item) == 0) continue;
             else if (good > 0)
@@ -126,6 +131,7 @@ internal sealed unsafe class Appraiser
         var problems = new List<string>();
         if (low.Count > 0) problems.Add(L($"Collectability too low to turn in: {string.Join("; ", low)}."));
         if (held.Count > 0) problems.Add(L($"Not turned in, as these are reserved: {string.Join("; ", held)}."));
+        if (saved.Count > 0) problems.Add(SavedCopies(saved));
         if (problems.Count > 0) visit.Report(string.Join(" ", problems));
         if (items.Count == 0) { step = Step.Done; return; }
         var reachable = catalog.Appraisers.Where(a => Teleporter.CanReach(a.TerritoryId)).ToList();
@@ -313,6 +319,13 @@ internal sealed unsafe class Appraiser
         // newly protected stock alone is never evidence that a previous submission went through.
         items.RemoveAll(i => visit.KeepForOrder(i) || Eligible(i) == 0 ||
             catalog.Collectable(i) is { } candidate && covered?.Invoke(candidate.Currency) == true);
+        // A trade can take the last new copy matching a saved one. Leave the item before the shop could take the saved copy.
+        var atRisk = items.Where(SavedCopyAtRisk).ToList();
+        if (atRisk.Count > 0)
+        {
+            items.RemoveAll(atRisk.Contains);
+            visit.Report(SavedCopies(atRisk.Select(catalog.ItemName)));
+        }
         if (items.Count == 0) { Close(); return; }
         var item = items[0];
         if (selectingItem != item) { selectingItem = item; phase = 0; tries = 0; }
@@ -417,6 +430,17 @@ internal sealed unsafe class Appraiser
         var spare = stock.Available(item, core.Config.Stock.Inventory, GameState.Collectables);
         return ItemReservations.Spendable(spare.Count(c => c >= min), spare.Count, Reservations.For(core.Config).HeldCollectables(item));
     }
+
+    /// <summary>The shop could take a saved copy instead of a new one (see <see cref="AppraisalCopies.SavedCopyAtRisk"/>).</summary>
+    private bool SavedCopyAtRisk(uint item)
+    {
+        var have = GameState.Collectables(item);
+        var min = core.Plans.Catalog?.Collectable(item)?.LowCollectability ?? 0;
+        return AppraisalCopies.SavedCopyAtRisk(have, stock.Available(item, core.Config.Stock.Inventory, have), min);
+    }
+
+    private static string SavedCopies(IEnumerable<string> names)
+        => L($"Kept in your bags: {string.Join("; ", names)}. The appraiser could take your saved copy instead of a new one, as their collectability differs. Turn these in yourself, or move the saved copy out of your bags before the next round.");
 
     internal static AtkComponentTreeList* ItemTree(AtkUnitBase* window)
     {

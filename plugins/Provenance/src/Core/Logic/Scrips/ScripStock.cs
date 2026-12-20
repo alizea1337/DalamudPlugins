@@ -20,7 +20,30 @@ internal sealed class ScripStock
         return true;
     }
 
-    public void Clear() => starting.Clear();
+    // Copies earlier rounds of this run made and left behind. Anything else in the bags at a round's start is protected.
+    private readonly Dictionary<uint, IReadOnlyList<int>> leftovers = new();
+
+    public void Clear()
+    {
+        starting.Clear();
+        leftovers.Clear();
+    }
+
+    /// <summary>A round's visit is over. The next round starts afresh but never protects the copies this round left
+    /// behind (refused at a cap, beyond the wallet goal, not selected); copies added after now stay protected.</summary>
+    public void EndRound(Func<uint, IReadOnlyList<int>> inBags)
+    {
+        foreach (var (id, before) in starting) leftovers[id] = Without(inBags(id), before.Ratings);
+        starting.Clear();
+    }
+
+    private static List<int> Without(IReadOnlyList<int> have, IReadOnlyList<int> taken)
+    {
+        var left = have.ToList();
+        foreach (var rating in taken) left.Remove(rating);
+        return left;
+    }
+
     public bool Started(uint item) => starting.ContainsKey(item);
 
     public void Begin(IReadOnlyList<ScripTask> tasks, bool countInventory, Func<uint, IReadOnlyList<int>> inBags)
@@ -29,11 +52,14 @@ internal sealed class ScripStock
         {
             var id = task.Option.ItemId;
             if (!starting.TryGetValue(id, out var before))
-                starting.Add(id, new Baseline(Array.AsReadOnly(inBags(id).ToArray()), countInventory));
+                starting.Add(id, new Baseline(Array.AsReadOnly(Originals(id, inBags(id)).ToArray()), countInventory));
             else if (!countInventory && before.Counted)
                 starting[id] = before with { Counted = false };
         }
     }
+
+    private IReadOnlyList<int> Originals(uint id, IReadOnlyList<int> have)
+        => leftovers.TryGetValue(id, out var made) ? Without(have, made) : have;
 
     // The visit owns its dictionary. Both the entries and the copied rating lists are immutable.
     public ScripStock Snapshot(bool countInventory)

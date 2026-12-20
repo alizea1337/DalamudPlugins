@@ -6139,5 +6139,6 @@
  "\"{0}\" is complete, but its question is still open. Answer it yourself, then press Resume.": "„{0}“ ist abgeschlossen, aber die Frage ist noch offen. Beantworte sie selbst und drücke dann auf Fortsetzen.",
  "Quests for {0}": "Quests für {0}",
  "Quests for another plugin": "Quests für ein anderes Plugin",
- "{0} of {1} quests done": "{0} von {1} Quests erledigt"
+ "{0} of {1} quests done": "{0} von {1} Quests erledigt",
+ "Kept in your bags: {0}. The appraiser could take your saved copy instead of a new one, as their collectability differs. Turn these in yourself, or move the saved copy out of your bags before the next round.": "Bleibt in deinen Taschen: {0}. Der Schätzmeister könnte dein zurückgelegtes Exemplar statt eines neuen nehmen, weil ihr Sammlerwert abweicht. Gib sie selbst ab oder nimm das zurückgelegte Exemplar vor der nächsten Runde aus deinen Taschen."
 }

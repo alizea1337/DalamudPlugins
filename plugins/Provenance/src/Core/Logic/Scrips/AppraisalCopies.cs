@@ -21,6 +21,11 @@ internal sealed class AppraisalCopies
         requested = scrollingTo = -1;
     }
 
+    /// <summary>The shop could take a copy the plan keeps: a paying copy in the bags whose rating no spare copy shares,
+    /// while a spare one pays. Checked before travel and before each trade, so the item stays out of the visit.</summary>
+    public static bool SavedCopyAtRisk(IReadOnlyList<int> have, IReadOnlyList<int> spare, int minimum)
+        => spare.Any(r => r >= minimum) && have.Any(r => r >= minimum && !spare.Contains(r));
+
     public AppraisalCopy Read(IReadOnlyList<int> offered, IReadOnlyList<int>? visible, ReadOnlySpan<bool> disabled,
         int selected, IReadOnlyList<int> have, IReadOnlyList<int> spare, int minimum)
     {
@@ -30,7 +35,7 @@ internal sealed class AppraisalCopies
         // The list highlight is not a receipt from the shop. Check the physical bag slots independently:
         // every copy the shop could accept must leave the starting ratings intact, even if its own
         // selection differs from the list's. This also covers a capped offer that omits some slots.
-        if (have.Any(r => r >= minimum && !spare.Contains(r))) return new(AppraisalCopyStep.Review);
+        if (SavedCopyAtRisk(have, spare, minimum)) return new(AppraisalCopyStep.Review);
         var (readable, choice) = AppraisalSelection.SelectCopy(offered, visible, disabled, selected, spare, minimum);
         if (!readable) return default;
         if (requested >= 0)

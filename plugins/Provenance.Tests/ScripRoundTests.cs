@@ -356,4 +356,55 @@ public class ScripRoundTests
         Assert.Equal((ScripRoundStep.StopNoneTaken, 2),
             ScripRoundEnd.After(turnedInAny: false, leftover: false, stillShort: true, rounds: 2, buysNow: false, cutShort: true));
     }
+    [Fact]
+    public void Copies_a_round_left_behind_stay_spare_in_the_next_round_while_saved_copies_stay_protected()
+    {
+        var round = Round(24, (Fish, 1));
+        var stock = new ScripStock();
+        stock.Begin(round.Kinds, false, _ => []);
+        stock.EndRound(_ => [560]); // The cap refused the 560.
+        Assert.False(stock.Started(Fish.ItemId));
+        stock.Begin(round.Kinds, false, _ => [560]);
+        int[] bags = [560, 510];
+        Assert.Equal([560, 510], stock.Available(Fish.ItemId, false, bags));
+        Assert.False(AppraisalCopies.SavedCopyAtRisk(bags, stock.Available(Fish.ItemId, false, bags), 500));
+
+        var saved = new ScripStock();
+        saved.Begin(round.Kinds, false, _ => [800]);
+        saved.EndRound(_ => [800, 560]);
+        saved.Begin(round.Kinds, false, _ => [800, 560]);
+        int[] withSaved = [800, 560, 510];
+        Assert.Equal([560, 510], saved.Available(Fish.ItemId, false, withSaved));
+        Assert.True(AppraisalCopies.SavedCopyAtRisk(withSaved, saved.Available(Fish.ItemId, false, withSaved), 500));
+    }
+
+    [Fact]
+    public void A_saved_copy_moved_out_between_rounds_holds_nothing_back_and_is_protected_again_when_it_returns()
+    {
+        var round = Round(24, (Fish, 1));
+        var stock = new ScripStock();
+        stock.Begin(round.Kinds, false, _ => [800]);
+        stock.EndRound(_ => [800, 560]);
+        stock.Begin(round.Kinds, false, _ => [560]); // The player moved the 800 out during a pause.
+        Assert.Equal([560, 510], stock.Available(Fish.ItemId, false, _ => [560, 510]));
+        stock.EndRound(_ => [560, 510]);
+        stock.Begin(round.Kinds, false, _ => [800, 560, 510]); // And back in before the next round.
+        int[] bags = [800, 560, 510, 530];
+        Assert.Equal([560, 510, 530], stock.Available(Fish.ItemId, false, bags));
+        Assert.True(AppraisalCopies.SavedCopyAtRisk(bags, stock.Available(Fish.ItemId, false, bags), 500));
+        stock.Clear(); // A new run captures the bags afresh.
+        stock.Begin(round.Kinds, false, _ => [560]);
+        Assert.Equal([510], stock.Available(Fish.ItemId, false, _ => [560, 510]));
+    }
+
+    [Fact]
+    public void A_copy_the_run_made_with_counting_on_is_not_protected_when_counting_is_switched_off()
+    {
+        var round = Round(24, (Fish, 1));
+        var stock = new ScripStock();
+        stock.Begin(round.Kinds, true, _ => [800]);
+        stock.EndRound(_ => [560]); // The 800 was traded with counting on; the cap refused the 560.
+        stock.Begin(round.Kinds, false, _ => [560]);
+        Assert.Equal([560, 510], stock.Available(Fish.ItemId, false, _ => [560, 510]));
+    }
 }
