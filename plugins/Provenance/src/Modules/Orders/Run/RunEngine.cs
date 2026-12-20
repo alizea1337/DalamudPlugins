@@ -32,7 +32,7 @@ internal enum RunPhase
 /// Learn books, take items out of retainers, buy from vendors, gather and fish (crafting while timed
 /// nodes and fish windows are closed), then craft the rest.
 /// </summary>
-internal enum RunStage { Retainers, Learn, Vendors, Hunt, Gather, Craft, TurnIn, Return, ToPlace, CheckPlace }
+internal enum RunStage { Retainers, Learn, Vendors, Hunt, Gather, Craft, TurnIn, Return, ToPlace, CheckPlace, CheckBags }
 
 internal sealed record RunLogEntry(DateTime Time, string Text, bool Problem);
 
@@ -508,6 +508,18 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             return;
         }
 
+        // A missing manager also reports zero free slots. Wait before either the full-bag stop or
+        // the first stock snapshot. No gathering worker is running in this stage.
+        if (Stage == RunStage.CheckBags)
+        {
+            if (Phase == RunPhase.Pausing) PauseErrand();
+            if (Phase != RunPhase.Running) return;
+            switch (ScripWait.Bags(Stock.BagsReady(), DateTime.UtcNow - waitingForBagsSince))
+            {
+                case ScripBagStep.Wait: return;
+                case ScripBagStep.Stop: Stop(L("Wait for your bags to finish loading."), true, now: true); return;
+            }
+        }
         var free = Stock.FreeSlots();
         var bagsFull = FullBags.SlotStop(free, MinFreeSlots, turnInFirst && Stage == RunStage.TurnIn);
         if (Phase == RunPhase.Running && (bagsFull || scripYieldForRoom) && TryTurnInForCraftRoom()) return;
@@ -517,6 +529,10 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         switch (Stage)
         {
             case RunStage.Learn: TickLearning(); break;
+            case RunStage.CheckBags:
+                if (SettingsChangedSincePlanned) PlanAgainForNewSettings();
+                else StartGatherOrCraft();
+                break;
             case RunStage.Retainers:
                 if (Retainers.Finished && !Retainers.NeedsReview && Phase != RunPhase.Stopping
                     && recipes != null && plans.LogStock is { } stock)

@@ -37,7 +37,7 @@ internal sealed partial class RunEngine
         else if (Stage == RunStage.Learn) Headline = buyingBooks ? L("Pausing after these purchases") : L("Pausing");
         else if (Stage == RunStage.TurnIn) Headline = L("Pausing after this turn-in");
         else if (Stage == RunStage.ToPlace) Headline = L($"Pausing at {toPlaceWhat}");
-        else if (Stage == RunStage.CheckPlace) Headline = L("Pausing");
+        else if (Stage is RunStage.CheckPlace or RunStage.CheckBags) Headline = L("Pausing");
         else if (Stage == RunStage.Return)
         {
             // The trip after the order stops where it is; Resume sets off again.
@@ -68,7 +68,8 @@ internal sealed partial class RunEngine
         if (Phase is not (RunPhase.Paused or RunPhase.Pausing)) return;
         logCraftPlace?.Reset();
         var wasPaused = Phase == RunPhase.Paused;
-        if (wasPaused && (SettingsChangedSincePlanned || ScripFishingDisabled) && Stage is not (RunStage.Return or RunStage.TurnIn))
+        if (wasPaused && Stage == RunStage.CheckBags) waitingForBagsSince = DateTime.UtcNow;
+        if (wasPaused && (SettingsChangedSincePlanned || ScripFishingDisabled) && Stage is not (RunStage.Return or RunStage.TurnIn or RunStage.CheckBags))
         {
             // Stages start from the crafting log's stance badly (retainers, vendors, travel): the player leaves it first.
             if (GameState.InCraftingStance)
@@ -114,6 +115,7 @@ internal sealed partial class RunEngine
             RunStage.ToPlace => L($"Going to {toPlaceWhat}"),
             RunStage.CheckPlace => L("Checking the ground around the saved spot"),
             RunStage.TurnIn => L("Turning in collectables"),
+            RunStage.CheckBags => L("Waiting for your bags to load"),
             RunStage.Gather when worker == Worker.Fish => L("Fishing"),
             _ => L("Gathering"),
         };

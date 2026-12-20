@@ -15,14 +15,19 @@ namespace Provenance.Modules.Orders.Run;
 // The order run: the gathering stage, with crafting while the windows are closed.
 internal sealed partial class RunEngine
 {
+    private DateTime waitingForBagsSince;
+
     private void StartGatherOrCraft()
     {
-        if (!LogMaterialsReady()) return;
         if (scripPhase && !Core.Data.Stock.BagsReady())
         {
-            Stop(L("Wait for your bags to finish loading."), true, now: true);
+            Stage = RunStage.CheckBags;
+            waitingForBagsSince = DateTime.UtcNow;
+            Headline = L("Waiting for your bags to load");
+            Detail = "";
             return;
         }
+        if (!LogMaterialsReady()) return;
         if (ScripFishingDisabled) { PlanAgainForNewSettings(); return; }
         plans.Rebuild();
         TakeAmounts();

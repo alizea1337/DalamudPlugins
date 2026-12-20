@@ -2,6 +2,8 @@ using System;
 
 namespace Provenance.Modules.Orders.Logic;
 
+internal enum ScripBagStep { Wait, Ready, Stop }
+
 /// <summary>
 /// When a scrip round with only closed timed nodes left should turn in what it has gathered instead of standing beside
 /// the node: the scrips at hand and those in the bags buy something now, and the wait is long enough for the trip to the
@@ -9,6 +11,10 @@ namespace Provenance.Modules.Orders.Logic;
 /// </summary>
 internal static class ScripWait
 {
+    /// <summary>A loading bag is neither empty nor full. Only count it once all four bags are available.</summary>
+    public static ScripBagStep Bags(bool ready, TimeSpan elapsed) => ready ? ScripBagStep.Ready
+        : elapsed >= TimeSpan.FromSeconds(10) ? ScripBagStep.Stop : ScripBagStep.Wait;
+
     /// <summary>Nothing to do but wait, for longer than the lead and a trip to the appraiser: asked first, as it costs nothing.</summary>
     /// <param name="decision">The scheduler's decision this tick.</param>
     /// <param name="workNow">A worker is busy or has work it can do now (a node open, a fish biting).</param>

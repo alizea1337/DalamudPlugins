@@ -11,6 +11,15 @@ namespace Provenance.Tests;
 /// </summary>
 public class ScripWaitTests
 {
+    [Fact]
+    public void The_first_stock_read_waits_for_the_bags_and_never_uses_an_unloaded_zero()
+    {
+        Assert.Equal(ScripBagStep.Wait, ScripWait.Bags(false, TimeSpan.Zero));
+        Assert.Equal(ScripBagStep.Wait, ScripWait.Bags(false, TimeSpan.FromSeconds(9.9)));
+        Assert.Equal(ScripBagStep.Stop, ScripWait.Bags(false, TimeSpan.FromSeconds(10)));
+        Assert.Equal(ScripBagStep.Ready, ScripWait.Bags(true, TimeSpan.FromSeconds(10)));
+    }
+
     private static readonly TimeSpan Lead = TimeSpan.FromMinutes(3);
     private static GatherDecision Waiting(int minutes) => new(GatherMode.Wait, TimeSpan.FromMinutes(minutes));
 
