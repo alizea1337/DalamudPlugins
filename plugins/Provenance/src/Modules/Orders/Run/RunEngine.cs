@@ -518,9 +518,12 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         if (Stage == RunStage.CheckBags && Phase == RunPhase.Pausing) PauseErrand();
         if (Stage == RunStage.CheckBags && Phase != RunPhase.Running) return;
         var beforeGather = scripPhase && Stage is RunStage.Retainers or RunStage.Learn or RunStage.Vendors or RunStage.Hunt or RunStage.CheckBags;
+        var afterTrade = Stage == RunStage.TurnIn && TurnIn.Finished && TurnIn.Failure == null;
         var (bagStep, free) = scripBagWait.Read(DateTime.UtcNow,
             (!beforeGather && Stage != RunStage.TurnIn) || Stock.BagsReady(verifyCollectables: true), Stock.FreeSlots);
-        if (beforeGather && Phase == RunPhase.Running && bagStep != ScripBagStep.Ready)
+        // A pending receipt still has its own deadline. Only start the next wait at handover.
+        if (Stage == RunStage.TurnIn && !afterTrade) scripBagWait.Reset();
+        if ((beforeGather || afterTrade) && Phase == RunPhase.Running && bagStep != ScripBagStep.Ready)
         {
             Detail = L("Waiting for your bags to load");
             if (bagStep == ScripBagStep.Stop) Stop(L("Wait for your bags to finish loading."), true, now: true);

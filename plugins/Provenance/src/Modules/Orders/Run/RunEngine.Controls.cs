@@ -292,7 +292,7 @@ internal sealed partial class RunEngine
         Phase = RunPhase.Running;
         Headline = L($"{headline}; heading back");
         Detail = detail;
-        if (Stage != RunStage.TurnIn || !TurnIn.Reported(detail)) Add(detail, problem);
+        Add(detail, problem);
         return true;
     }
 
@@ -368,7 +368,7 @@ internal sealed partial class RunEngine
         Detail = detail;
         NextWindow = null;
         if (!log) return;
-        Add(detail, problem);
+        if (Stage != RunStage.TurnIn || !TurnIn.Reported(detail)) Add(detail, problem);
         Notify(phase == RunPhase.Finished ? L($"{headline} for {plans.Order.Name}. {detail}") : detail, problem);
     }
 }
