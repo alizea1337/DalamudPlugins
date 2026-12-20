@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
-/// <summary>The first six seconds of take-off and flight, at four samples a second. A report copied immediately can read
+/// <summary>The first six seconds of take-off and flight, at four samples a second plus the first launch events. A report copied immediately can read
 /// the samples already gathered without ending the recording; the full trace is still written to the log on completion.</summary>
 internal sealed class TakeOffTrace
 {
@@ -11,6 +11,28 @@ internal sealed class TakeOffTrace
     private const double Duration = 6, Every = 0.25;
     private readonly StringBuilder samples = new();
     private double from = -1, next;
+    private Launch seen;
+
+    [Flags]
+    private enum Launch
+    {
+        None = 0, Control = 1, Jump = 2, FollowUp = 4, Flying = 8, Lift = 16,
+        GroundCreep = 32, GroundMove = 64, AirCreep = 128, AirMove = 256,
+    }
+
+    // Both jump orders can fall between two samples. Capture each event once, including a separate first push after a
+    // turn or a vertical lift. A held input or a refused jump must not turn this into a frame-by-frame recording.
+    private static Launch Events(TripSense sense, DriverOrder order)
+    {
+        var events = sense.ManualTakeOff.HasValue ? Launch.Control : Launch.None;
+        if (order.Press == TripPress.Jump)
+            events |= sense.MoveState is 3 or 4 ? Launch.FollowUp : Launch.Jump;
+        if (sense.Flying) events |= Launch.Flying;
+        if (!order.Move) return events;
+        if (order.Lift) return events | Launch.Lift;
+        if (order.Creep) return events | (sense.Flying ? Launch.AirCreep : Launch.GroundCreep);
+        return events | (sense.Flying ? Launch.AirMove : Launch.GroundMove);
+    }
 
     public string? Pending => from >= 0 && samples.Length > 0 ? Label + " (pending):" + samples : null;
 
@@ -20,12 +42,15 @@ internal sealed class TakeOffTrace
         {
             if (phase != TripPhase.TakeOff) return null;
             from = next = sense.Time;
+            seen = Launch.None;
             samples.Clear();
         }
         if (phase != null && sense.Time - from <= Duration)
         {
-            if (sense.Time < next) return null;
-            next = sense.Time + Every;
+            var events = Events(sense, order);
+            if (sense.Time >= next) next = sense.Time + Every;
+            else if ((events & ~seen) == 0) return null;
+            seen |= events;
             var at = sense.Position;
             var input = order.Creep ? "creep" : !order.Move ? "hold" : order.Lift ? "lift" : "go";
             var control = sense.ManualTakeOff switch { true => " manual", false => " auto", _ => "" };
