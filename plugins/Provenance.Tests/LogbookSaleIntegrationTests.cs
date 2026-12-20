@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Orders;
 using Provenance.Modules.Logbook.Logic;
 using Xunit;
@@ -10,6 +11,16 @@ namespace Provenance.Tests;
 
 public class LogbookSaleIntegrationTests
 {
+    [Theory]
+    [InlineData(LinkEventState.None, true, false, true)]
+    [InlineData(LinkEventState.Taking, true, false, false)]
+    [InlineData(LinkEventState.Taking, false, true, true)]
+    [InlineData(LinkEventState.LeftForPlayer, true, false, true)]
+    [InlineData(LinkEventState.None, false, false, false)]
+    public void OnlyTheActiveTransportMayHandleItsOwnMenuOnTheWalkToAShop(
+        LinkEventState transport, bool menu, bool other, bool stop)
+        => Assert.Equal(stop, LogSaleStart.UnexpectedWindow(transport, menu, other));
+
     [Fact]
     public void OreSelectedForSaleIsKeptWhenANewOrderNeedsItThroughAnIngot()
     {
@@ -76,6 +87,111 @@ public class LogbookSaleIntegrationTests
     }
 
     [Fact]
+    public void AMenuThatNeverAppearedCanBeRequestedOnceMoreBeforeSell()
+    {
+        var now = DateTime.UnixEpoch;
+        var menu = new LogSaleMenu();
+        menu.Requested(now);
+        var sends = 0;
+        bool Open() { sends++; return true; }
+        Assert.False(menu.RetryMissing(now.AddMilliseconds(200), idle: true, Open));
+        Assert.False(menu.RetryMissing(now.AddSeconds(2), idle: false, Open));
+        Assert.False(menu.RetryMissing(now.AddSeconds(3), idle: true, () => false)); // stock unreadable
+        Assert.True(menu.RetryMissing(now.AddSeconds(4), idle: true, Open));
+        Assert.False(menu.RetryMissing(now.AddSeconds(5), idle: true, Open));
+        Assert.Equal(1, sends);
+
+        var closing = new LogSaleMenu();
+        closing.Requested(now);
+        closing.Seen(); // visible during a busy frame, gone by the next check
+        Assert.False(closing.RetryMissing(now.AddSeconds(3), idle: true, Open));
+        Assert.Equal(1, sends);
+    }
+
+    [Fact]
+    public void TheSellEntryNeedsBothRowDataAndTheFullListBeforeItCanBeSelected()
+    {
+        Assert.False(LogSaleMenu.HasRows(0, 8, 0));
+        Assert.False(LogSaleMenu.HasRows(3, 10, 3));
+        Assert.False(LogSaleMenu.HasRows(3, 11, 1));
+        Assert.False(LogSaleMenu.HasRows(33, 41, 33));
+        Assert.True(LogSaleMenu.HasRows(3, 11, 3));
+    }
+
+    [Fact]
+    public void ThreeStacksCanSellWhenTheSecondPaymentPrecedesTheShopAndMenuRefresh()
+    {
+        var now = DateTime.UnixEpoch;
+        var shop = new Counter { Eligible = true };
+        for (var stack = 1; stack <= 3; stack++)
+        {
+            var menu = new LogSaleMenu();
+            if (stack == 3)
+            {
+                // A short idle gap before the merchant renews the buyback list and closes the last prompt.
+                Assert.False(menu.Ready(now, idle: true, dialogue: false));
+                Assert.False(menu.Ready(now.AddMilliseconds(200), idle: false, dialogue: true));
+                Assert.False(menu.Ready(now.AddSeconds(1), idle: true, dialogue: true));
+                now = now.AddSeconds(2);
+            }
+            Assert.False(menu.Ready(now, idle: true, dialogue: false));
+            Assert.True(menu.Ready(now.AddMilliseconds(500), idle: true, dialogue: false));
+            menu.Requested(now.AddMilliseconds(500));
+            if (stack == 3)
+            {
+                Assert.False(menu.RetryMissing(now.AddSeconds(1), true, () => true));
+                Assert.True(menu.RetryMissing(now.AddSeconds(3), true, () => true));
+                now = now.AddSeconds(3);
+            }
+            menu.Seen();
+            Assert.False(menu.RetryMissing(now.AddSeconds(4), true, () => true));
+            shop.Prompt = new(7, "Sell this stack?", false);
+            shop.Paid = false;
+            var sale = new LogSaleTransaction(new(5, 2, 100), now.AddSeconds(12));
+            Assert.Equal(LogSaleProgress.Wait, sale.Tick(now.AddSeconds(1), shop));
+            shop.Paid = true;
+            Assert.Equal(LogSaleProgress.Sold, sale.Tick(now.AddSeconds(2), shop));
+            Assert.Equal(stack, shop.Answers.Count);
+            now = now.AddSeconds(2);
+        }
+        Assert.All(shop.Answers, answer => Assert.True(answer));
+    }
+
+    [Fact]
+    public void ConfirmedQuantityIsNeverResentWhenItReappearsAfterAnotherPrompt()
+    {
+        var now = DateTime.UnixEpoch;
+        var quantity = new LogSalePrompt(4, null, false);
+        var shop = new Counter { Eligible = true, Prompt = quantity };
+        var sale = new LogSaleTransaction(new(5, 2, 100), now.AddSeconds(12));
+
+        sale.Tick(now, shop);
+        shop.Prompt = new(7, "Sell this stack?", false);
+        sale.Tick(now.AddSeconds(1), shop);
+        shop.Prompt = quantity;
+        sale.Tick(now.AddSeconds(2), shop);
+        sale.Cancel(shop);
+
+        Assert.Equal(new[] { true, true }, shop.Answers);
+        Assert.True(sale.Pending);
+    }
+
+    [Fact]
+    public void TheFirstFrameShowingPaymentCanAlsoBeTheDeadline()
+    {
+        var now = DateTime.UnixEpoch;
+        var shop = new Counter { Eligible = true };
+        var sale = new LogSaleTransaction(new(5, 2, 100), now.AddSeconds(12));
+        Assert.Equal(LogSaleProgress.Wait, sale.Tick(now, shop));
+        shop.Prompt = null;
+        shop.Paid = true;
+
+        Assert.Equal(LogSaleProgress.Sold, sale.Tick(now.AddSeconds(12), shop));
+        Assert.False(sale.Pending);
+        Assert.Equal(new[] { true }, shop.Answers);
+    }
+
+    [Fact]
     public void Unreadable_open_sale_prompt_is_declined_at_the_deadline_and_review_clears_the_receipt()
     {
         var now = DateTime.UnixEpoch;
@@ -118,7 +234,8 @@ public class LogbookSaleIntegrationTests
         public bool? Eligible { get; init; }
         public bool? MaySell() => Eligible;
         public bool Reply(LogSalePrompt prompt, bool accept) { Answers.Add(accept); return true; }
-        public bool Confirmed(LogSaleReceipt receipt) => receipt.Confirmed(5, 100, false);
+        public bool Paid { get; set; }
+        public bool Confirmed(LogSaleReceipt receipt) => Paid ? receipt.Confirmed(3, 104, true) : receipt.Confirmed(5, 100, false);
         public bool Declined(LogSaleReceipt receipt, bool dismissed) => receipt.Declined(dismissed, Prompt == null, 5, true);
     }
 }

@@ -601,6 +601,11 @@ crafting food and medicine. Logbook checks again at the shop in case you changed
 would take items you already had or leave you short for a craft, the whole stack stays in your bags.
 Your minimum free-slot setting still applies when there is nothing spare to sell.
 
+Logbook can teleport to the merchant's town and walks to the shop without using the local aethernet.
+It waits for the shop to finish updating between stacks. If an inventory menu never appears, Logbook
+can ask for that menu once more before selling. If payment is uncertain, it pauses for you to check
+your bags and gil. It won't send the sale again.
+
 **Sell spare Logbook items** is on by default. Untick it on the crafting, gathering or fishing tab to keep all your items. Hunting trips never sell anything.
 The same setting applies to the Crafting Log, Gathering Log and Fish Guide.
 On a voyage started from the Fish Guide, Logbook sells spare catches after you disembark.

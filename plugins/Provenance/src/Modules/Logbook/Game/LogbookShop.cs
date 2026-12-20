@@ -24,7 +24,8 @@ internal static unsafe class LogbookShop
     // The game warns separately about attached materia and full spiritbond. These questions may only be declined.
     private static readonly Lazy<IReadOnlyList<QuestionShape>> KeepQuestions = new(() => Questions.Addon(397, 398));
 
-    public static bool AnyDialog => Interact.IsOpen("SelectYesno") || Interact.IsOpen("InputNumeric") || Interact.IsOpen("ContextMenu");
+    public static bool BagDialog => Interact.IsOpen("InputNumeric") || Interact.IsOpen("ContextMenu");
+    public static bool AnyDialog => Interact.IsOpen("SelectYesno") || BagDialog;
 
     public static uint UnitPrice(uint itemId) => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(itemId)?.PriceLow ?? 0;
 
@@ -166,17 +167,26 @@ internal static unsafe class LogbookShop
             && SameStack(context->TargetInventorySlot, sale) && Matches(sale);
     }
 
-    public static bool ClickSell(LogSaleSlot sale, uint owner)
+    /// <summary>Null while the verified menu fills. Mark the sale as pending immediately before the click.</summary>
+    public static bool? ClickSell(LogSaleSlot sale, uint owner, System.Action beforeClick)
     {
         var slot = PhysicalSlot(sale);
         if (Scene.Busy || !OwnsContext(sale, owner) || !SameStack(slot, sale) || Protected(slot)) return false;
         var menu = Interact.Ready("ContextMenu");
-        if (menu == null || menu->AtkValues == null || menu->AtkValuesCount < 9 || menu->AtkValues[0].Type != AtkValueType.UInt
-            || menu->AtkValues[0].UInt is 0 or > 32 || menu->AtkValuesCount < 8 + menu->AtkValues[0].UInt || SellLabel.Value.Length == 0) return false;
+        if (menu == null || menu->AtkValues == null || menu->AtkValuesCount == 0 || menu->AtkValues[0].Type != AtkValueType.UInt) return null;
+        var rows = menu->AtkValues[0].UInt;
+        if (!LogSaleMenu.HasRows(rows, menu->AtkValuesCount)) return null;
         var context = new AddonMaster.ContextMenu((nint)menu);
-        if (context.ListComponent == null || context.ListItems.Count != context.EntriesCount) return false;
+        if (context.ListComponent == null || context.EntriesCount != rows
+            || !LogSaleMenu.HasRows(rows, menu->AtkValuesCount, context.ListItems.Count)) return null;
+        if (SellLabel.Value.Length == 0) return false;
         foreach (var entry in context.Entries)
-            if (entry.IsNativeEntry && entry.Enabled && MenuText.Same(entry.Text, SellLabel.Value)) return entry.Select();
+        {
+            if (!entry.IsNativeEntry || !MenuText.Same(entry.Text, SellLabel.Value)) continue;
+            if (!entry.Enabled) return null;
+            beforeClick();
+            return entry.Select();
+        }
         return false;
     }
 

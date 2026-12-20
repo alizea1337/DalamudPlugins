@@ -1,4 +1,5 @@
 using System;
+using Provenance.Core.Logic.Nav.Links;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Logic;
@@ -6,6 +7,10 @@ namespace Provenance.Modules.Logbook.Logic;
 /// <summary>Waits for a readable stock check before handing the first eligible stack to the merchant visit.</summary>
 internal sealed class LogSaleStart
 {
+    // Navigation owns the lift's menu until it finishes or hands an unknown question to the player.
+    public static bool UnexpectedWindow(LinkEventState transport, bool menu, bool other)
+        => other || menu && transport != LinkEventState.Taking;
+
     private DateTimeOffset deadline;
     public bool Finished { get; private set; } = true;
     public string? Failure { get; private set; }

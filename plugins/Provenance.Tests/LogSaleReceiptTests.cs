@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Provenance.Core.Logic.Text;
 using Provenance.Modules.Logbook.Logic;
 using Xunit;
@@ -10,11 +11,11 @@ public class LogSaleReceiptTests
     public void AnExceptionAfterSendingTheShopReplyCannotSendTheSameButtonTwice()
     {
         var prompt = new LogSalePrompt(4, "Sell this stack?", false);
-        LogSalePrompt? attempted = null;
+        HashSet<string?> attempted = [];
         var clicks = 0;
         bool Uncertain() { clicks++; throw new System.InvalidOperationException(); }
-        Assert.Throws<System.InvalidOperationException>(() => prompt.TrySend(ref attempted, Uncertain));
-        Assert.False(prompt.TrySend(ref attempted, Uncertain));
+        Assert.Throws<System.InvalidOperationException>(() => prompt.TrySend(attempted, Uncertain));
+        Assert.False(prompt.TrySend(attempted, Uncertain));
         Assert.Equal(1, clicks);
     }
 
@@ -22,9 +23,10 @@ public class LogSaleReceiptTests
     public void APreClickRefusalAllowsTheSameVerifiedButtonWhenItBecomesReady()
     {
         var prompt = new LogSalePrompt(4, null, false);
-        LogSalePrompt? attempted = null;
-        Assert.False(prompt.TrySend(ref attempted, () => false));
-        Assert.True(prompt.TrySend(ref attempted, () => true));
+        HashSet<string?> attempted = [];
+        Assert.False(prompt.TrySend(attempted, () => false));
+        Assert.True(prompt.TrySend(attempted, () => true));
+        Assert.False((prompt with { Window = 8 }).TrySend(attempted, () => true));
     }
 
     [Theory]

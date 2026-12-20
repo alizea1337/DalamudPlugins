@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Provenance.Modules.Logbook.Logic;
 
@@ -17,7 +18,7 @@ internal enum LogSaleProgress { Wait, Sold, Kept, TimedOut }
 /// <summary>Owns the receipt from the Sell click through confirmation, cancellation or explicit review.</summary>
 internal sealed class LogSaleTransaction(LogSaleReceipt receipt, DateTime deadline)
 {
-    private LogSalePrompt? answered;
+    private readonly HashSet<string?> answered = new(StringComparer.Ordinal);
     private bool dismissed, declining;
     public bool Declining => declining;
     public bool ProtectedStack { get; private set; }
@@ -26,40 +27,36 @@ internal sealed class LogSaleTransaction(LogSaleReceipt receipt, DateTime deadli
 
     public LogSaleProgress Tick(DateTime now, ILogSaleCounter counter)
     {
+        // The last frame can already show the receipt. Only new actions expire at the deadline.
+        if (declining ? counter.Declined(receipt, dismissed) : counter.Confirmed(receipt))
+        {
+            Pending = false;
+            return declining ? LogSaleProgress.Kept : LogSaleProgress.Sold;
+        }
         if (now >= Deadline)
         {
             Cancel(counter);
             return LogSaleProgress.TimedOut;
         }
-        if (declining)
-        {
-            if (!counter.Declined(receipt, dismissed)) return LogSaleProgress.Wait;
-            Pending = false;
-            return LogSaleProgress.Kept;
-        }
-        if (counter.Confirmed(receipt))
-        {
-            Pending = false;
-            return LogSaleProgress.Sold;
-        }
-        if (counter.Prompt is not { } prompt || prompt == answered) return LogSaleProgress.Wait;
+        if (declining) return LogSaleProgress.Wait;
+        if (counter.Prompt is not { } prompt || answered.Contains(prompt.Question)) return LogSaleProgress.Wait;
         ProtectedStack |= prompt.MustKeep;
         if ((ProtectedStack ? false : counter.MaySell()) is not { } eligible) return LogSaleProgress.Wait;
         dismissed = !eligible;
-        if (prompt.TrySend(ref answered, () => counter.Reply(prompt, eligible)))
+        if (prompt.TrySend(answered, () => counter.Reply(prompt, eligible)))
         {
             if (!eligible) { declining = true; Deadline = now.AddSeconds(12); }
         }
-        else if (answered == null) dismissed = true;
+        else dismissed = true;
         return LogSaleProgress.Wait;
     }
 
     public void Cancel(ILogSaleCounter counter)
     {
-        if (counter.Prompt is not { } prompt || prompt == answered) return;
+        if (counter.Prompt is not { } prompt || answered.Contains(prompt.Question)) return;
         ProtectedStack |= prompt.MustKeep;
         dismissed = true;
-        prompt.TrySend(ref answered, () => counter.Reply(prompt, false));
+        prompt.TrySend(answered, () => counter.Reply(prompt, false));
     }
 
     public bool ReviewReceipt(ILogSaleCounter counter)
