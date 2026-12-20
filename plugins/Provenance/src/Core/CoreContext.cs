@@ -55,7 +55,14 @@ internal sealed class CoreContext
         observers.Add(Recovery);
         observers.Add(SteadyHand);
         observers.Add(new AchievementWatch());
+        // The quest chains other plugins ask for (Plugin.cs offers the IPC): an activity of the core's, with its compact strip.
+        QuestChains = new Workers.Quests.QuestChainRun(this);
+        Activities.Add(QuestChains);
+        compactViews.Add(QuestChains);
     }
+
+    /// <summary>Plays a chain of quests another plugin asked for over IPC (Gold Saucer unlocks for Gambit and Tenpai).</summary>
+    public Workers.Quests.QuestChainRun QuestChains { get; }
 
     /// <summary>Provenance's version, as in the window and the bug report: "1.2.3".</summary>
     public static string Version { get; } = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";

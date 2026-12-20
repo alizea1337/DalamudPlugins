@@ -81,6 +81,12 @@ public sealed class Plugin : IDalamudPlugin
     private bool fishTimerFailed;
     private bool overlayFailed;
 
+    // Provenance's IPC for other plugins (Gambit, Tenpai): see OfferIpc.
+    private Dalamud.Plugin.Ipc.ICallGateProvider<uint[], string, bool>? questsPlay;
+    private Dalamud.Plugin.Ipc.ICallGateProvider<string>? questsStatus;
+    private Dalamud.Plugin.Ipc.ICallGateProvider<object>? questsStop;
+    private Dalamud.Plugin.Ipc.ICallGateProvider<bool>? ready;
+
     private readonly WindowSystem windows = new("Provenance");
     /// <summary>"Provenance updated to …" and "Provenance … is available", with the "What's new" window they open.</summary>
     private readonly UpdateNotices updates;
@@ -240,6 +246,50 @@ public sealed class Plugin : IDalamudPlugin
         Services.Log.Information("Provenance {Version} loaded", Version);
         // Last: the after-update notice and the feed checks start once everything they could open exists.
         updates.Start();
+        OfferIpc();
+    }
+
+    /// <summary>
+    /// The calls other plugins may make (version 1; a call whose arguments or answer change gets a new name ending in ".v2",
+    /// the old one stays while callers need it). Any thread may call them; nothing here touches the game:
+    /// <list type="bullet">
+    /// <item><c>Provenance.Quests.Play</c> (uint[] short quest ids, string requester) → bool: queues the chain (only the
+    /// quests <see cref="Core.Logic.Quests.QuestChainRequest.Offered"/> lists, at most 8); false when it isn't valid or a run is
+    /// going. A chain that can't be played (a quest before it missing) still answers true and fails in the status.</item>
+    /// <item><c>Provenance.Quests.Status</c> () → string: "idle", "running: …", "waiting: …" (a step for the player), "done",
+    /// "failed: …". The word is fixed English, the detail is in the player's language. Done and failed stay until the next
+    /// Play or Stop.</item>
+    /// <item><c>Provenance.Quests.Stop</c> (): stops the run (the status goes back to idle).</item>
+    /// <item><c>Provenance.Ready</c> () → bool: true while Provenance is loaded (offered last, withdrawn first).</item>
+    /// </list>
+    /// </summary>
+    private void OfferIpc()
+    {
+        var chains = Context.QuestChains;
+        try
+        {
+            questsPlay = Services.PluginInterface.GetIpcProvider<uint[], string, bool>("Provenance.Quests.Play");
+            questsPlay.RegisterFunc(chains.Request);
+            questsStatus = Services.PluginInterface.GetIpcProvider<string>("Provenance.Quests.Status");
+            questsStatus.RegisterFunc(() => chains.StatusText);
+            questsStop = Services.PluginInterface.GetIpcProvider<object>("Provenance.Quests.Stop");
+            questsStop.RegisterAction(chains.RequestStop);
+            ready = Services.PluginInterface.GetIpcProvider<bool>("Provenance.Ready");
+            ready.RegisterFunc(() => true);
+        }
+        catch (Exception e) { Services.Log.Error(e, "Offering Provenance's IPC failed"); }
+    }
+
+    private void WithdrawIpc()
+    {
+        try
+        {
+            ready?.UnregisterFunc();
+            questsPlay?.UnregisterFunc();
+            questsStatus?.UnregisterFunc();
+            questsStop?.UnregisterAction();
+        }
+        catch (Exception e) { Services.Log.Error(e, "Withdrawing Provenance's IPC failed"); }
     }
 
     private void OpenMain() => Main.IsOpen = true;
@@ -665,6 +715,8 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
+        // First: other plugins can't start a quest run on a plugin that's going.
+        WithdrawIpc();
         Services.Framework.Update -= OnUpdate;
         fishTimer.Dispose();
         probe.Dispose();
