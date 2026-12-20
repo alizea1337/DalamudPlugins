@@ -310,10 +310,22 @@ internal sealed unsafe partial class Fisher
         Go(Step.SpearFind, 1);
     }
 
+    private bool ContinueToNode()
+    {
+        var open = SpearGame.WindowOpen;
+        var entry = SpotNodes.Entry(current is { } t ? left(t) : 0, open, openTries);
+        if (entry == SpearEntry.Approach) return true;
+        Navigator.Stop();
+        if (entry == SpearEntry.Fish) StartSpear();
+        else if (entry == SpearEntry.Settle) Settle(Step.Choose, open ? 0 : 2);
+        else Go(Step.Choose);
+        return false;
+    }
+
     /// <summary>Within reach (3.5 yalms across, 3 up or down) and off the mount; underwater, swim straight to it.</summary>
     private void SpearApproachTick(IGameObject me)
     {
-        if (SpearGame.WindowOpen) { StartSpear(); return; }
+        if (!ContinueToNode()) return;
         if (LiveNode() is not { } live) { Navigator.Stop(); Go(Step.SpearFind, 0.5); return; }
         var c = Services.Condition;
         var mounted = c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted];
@@ -354,7 +366,7 @@ internal sealed unsafe partial class Fisher
 
     private void SpearOpenTick(IGameObject me)
     {
-        if (SpearGame.WindowOpen) { StartSpear(); return; }
+        if (!ContinueToNode()) return;
         if (LiveNode() is not { } live) { Go(Step.SpearFind, 0.5); return; }
         var c = Services.Condition;
         if (c[ConditionFlag.InCombat]) { Status = L("In combat; spearfishing after the fight"); Wait(1); return; }

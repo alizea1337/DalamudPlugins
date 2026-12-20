@@ -17,6 +17,17 @@ public class SpotNodesTests
     private static DateTimeOffset At(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms);
 
     [Fact]
+    public void Losing_the_target_stops_a_new_interaction_and_allows_a_late_window_to_close()
+    {
+        Assert.Equal(SpearEntry.Approach, SpotNodes.Entry(1, windowOpen: false, attempts: 0));
+        Assert.Equal(SpearEntry.Fish, SpotNodes.Entry(1, windowOpen: true, attempts: 1));
+        Assert.Equal(SpearEntry.Choose, SpotNodes.Entry(0, windowOpen: false, attempts: 0));
+        Assert.Equal(SpearEntry.Settle, SpotNodes.Entry(0, windowOpen: false, attempts: 1));
+        Assert.Equal(SpearEntry.Settle, SpotNodes.Entry(0, windowOpen: true, attempts: 0));
+        Assert.Equal(SpearEntry.Settle, SpotNodes.Entry(0, windowOpen: true, attempts: 1));
+    }
+
+    [Fact]
     public void No_wanted_fish_bites_only_when_each_one_is_out_of_its_window()
     {
         var table = new (uint, int)[] { (1, 100) };

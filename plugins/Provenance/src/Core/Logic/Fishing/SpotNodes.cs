@@ -5,6 +5,8 @@ using System.Numerics;
 
 namespace Provenance.Core.Logic.Fishing;
 
+internal enum SpearEntry { Approach, Fish, Choose, Settle }
+
 /// <summary>
 /// Moving between a spearfishing spot's nodes. A spot has a few gathering points and its node is up at one of
 /// them at a time; after a node is used up it comes back at another point. So the run never goes back to the
@@ -14,6 +16,13 @@ namespace Provenance.Core.Logic.Fishing;
 /// </summary>
 public static class SpotNodes
 {
+    // The target may be removed on the walk in. A previous click can still open the window after that.
+    internal static SpearEntry Entry(int left, bool windowOpen, int attempts)
+    {
+        if (left > 0) return windowOpen ? SpearEntry.Fish : SpearEntry.Approach;
+        return windowOpen || attempts > 0 ? SpearEntry.Settle : SpearEntry.Choose;
+    }
+
     /// <summary>Points to keep out after emptying them, for a spot with this many points: two, but always leave one.</summary>
     public static int KeepOut(int pointCount) => Math.Clamp(pointCount - 1, 0, 2);
 
