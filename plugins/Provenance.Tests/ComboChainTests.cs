@@ -55,14 +55,24 @@ public class ComboChainTests
         Assert.Null(ComboChain.UnhurtCloseIn(melee: true, distance: 3.2f, close: 2.9f, last: null));
     }
 
+    // Owner's report 2026-12-20: a Grass Raptor 412 yalms away was walked to on foot and given up at the flat 45 s limit.
     [Theory]
-    [InlineData(false, false, 90f, false, true)]    // a ranged job, a short way: on the ground, so the trip stops at range
-    [InlineData(true, false, 90f, false, false)]    // a melee job flies as before
-    [InlineData(false, true, 90f, false, false)]    // already in the air: the flight goes on
-    [InlineData(false, false, 200f, false, false)]  // a long way: flown
-    [InlineData(false, false, 90f, true, false)]    // the ground didn't get there: flown after all
-    public void A_ranged_job_rides_to_a_nearby_fight_on_the_ground(bool melee, bool flying, float flat, bool groundFailed, bool ground)
-        => Assert.Equal(ground, ComboChain.RideToRange(melee, flying, flat, groundFailed));
+    [InlineData(412f, true, false, false, true)]  // far, nothing attacking: mounted
+    [InlineData(40f, true, false, false, false)]  // near: mounting costs more than it saves
+    [InlineData(41f, true, false, false, true)]
+    [InlineData(412f, false, false, false, false)] // no mount yet (a low level), or the zone allows none: on foot
+    [InlineData(412f, true, true, false, false)]  // something attacks us: on foot, straight at it
+    [InlineData(412f, true, false, true, false)]  // in a fight: no mount then
+    public void The_hunter_mounts_up_only_for_a_far_enemy_while_nothing_attacks(float distance, bool canMount, bool defending, bool inCombat, bool mount)
+        => Assert.Equal(mount, ComboChain.MountToHunt(distance, canMount, defending, inCombat));
+
+    [Theory]
+    [InlineData(412f, true, 62.5)]   // 1.7 s to mount, 412 yalms at 9 y/s, 15 s to spare
+    [InlineData(100f, true, 45.0)]   // a short ride keeps the old limit
+    [InlineData(412f, false, 45.0)]  // on foot: the old limit
+    [InlineData(5000f, true, 90.0)]  // still bounded
+    public void The_approach_limit_grows_with_the_ride(float distance, bool mounted, double seconds)
+        => Assert.Equal(seconds, ComboChain.ApproachLimit(distance, mounted, mountSeconds: 1.7f, rideSpeed: 9f).TotalSeconds, 1);
 
     [Fact]
     public void With_no_combo_the_opener_comes_first() => Assert.Equal(7411u, ComboChain.Next(Machinist(), 0));

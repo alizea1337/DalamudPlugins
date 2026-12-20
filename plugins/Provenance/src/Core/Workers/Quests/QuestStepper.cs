@@ -7,11 +7,9 @@ using Dalamud.Game.ClientState.Objects.Types;
 using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
-using Provenance.Core.Logic.Combat;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Quests;
 using Provenance.Core.Logic.Run;
-using Provenance.Core.Workers.Combat;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers.Quests;
@@ -234,12 +232,6 @@ internal sealed unsafe class QuestStepper
     private bool spawnWaited;
     /// <summary>The trip under way started while the character was attacked (on foot: the game mounts nobody in combat).</summary>
     private bool tripInCombat;
-    /// <summary>The trip to the enemy goes on the ground so a ranged job stops at range (<see cref="ComboChain.RideToRange"/>).</summary>
-    private bool rideToRange;
-    /// <summary>The enemy the ground didn't get to: it's flown to after all.</summary>
-    private ulong flyToEnemy;
-    /// <summary>A ground trip to a ranged job's fight that ends this much past the step's reach didn't get there (yalms).</summary>
-    private const float RideMissedBy = 5f;
     private byte approachSequence;
     private bool knockedOut;
     /// <summary>
@@ -470,7 +462,6 @@ internal sealed unsafe class QuestStepper
         needBefore = 0;
         hqProduct = 0;
         fighter.Reset();
-        flyToEnemy = 0;
         HoldAfterFight = false;
         fightProgress = "";
         enemiesKey = "";
@@ -726,10 +717,7 @@ internal sealed unsafe class QuestStepper
         travel.OnFoot = p.OnFoot || p.Ashore;
         var target = p.Target;
         var enemy = p.Enemy;
-        rideToRange = p.Kind == StepKind.Fight && enemy != null && zone == snap.Territory
-                      && BasicCombo.For(GameState.CurrentJob) is { } kit
-                      && ComboChain.RideToRange(kit.Melee, snap.Flying || Services.Condition[ConditionFlag.Diving], Vector2.Distance(new(snap.Player.X, snap.Player.Z), new(to.X, to.Z)), flyToEnemy == enemy.Id);
-        travel.NoFly = p.NoFly || StepRules.RidingGroundQuestMount(script!, snap) || rideToRange;
+        travel.NoFly = p.NoFly || StepRules.RidingGroundQuestMount(script!, snap);
         travel.KeepMount = ridingOwn;
         // For a step done at someone (talk, emote, item), the trip ends a little inside the reach: ending right on its
         // edge, a target that shifts a hair (a hovering moogle) is out of reach again, and the trip starts over. An
@@ -820,17 +808,6 @@ internal sealed unsafe class QuestStepper
                 travel.Cancel();
                 phase = Phase.Decide;
                 lastPlan = "";
-                return;
-            }
-            // The ground didn't get there: it failed, or ended as close as the map gets, well out of the step's reach (below a
-            // ledge). A near miss is the fighter's to walk.
-            if (rideToRange && (travel.Current == QuestTravel.State.Failed && Navigator.Failure?.ByPlayer != true
-                                || travel.Current == QuestTravel.State.Arrived && Vector3.Distance(snap.Player, target.Position) > p.Within + RideMissedBy))
-            {
-                Note($"couldn't get to {target.Name} on the ground ({travel.Failure ?? "the trip ended out of reach"}); flying there after all");
-                flyToEnemy = target.Id;
-                travel.Cancel();
-                Approach(p with { Enemy = target, Spot = target.Position }, snap);
                 return;
             }
             if (travel.Current == QuestTravel.State.Failed && Navigator.Failure?.ByPlayer != true && StepRules.RetryFightOnFoot(p, snap))

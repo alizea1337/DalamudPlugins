@@ -25,6 +25,15 @@ public static class ComboChain
     public static bool OutOfReach(uint status, bool includeActionStatus = true)
         => status is 562 or 565 or 566 || includeActionStatus && status is 597 or 598 or 599;
 
+    /// <summary>Refusals in a row before <see cref="OnRefusal"/> moves (the hunter and the quest fighter both wait this long).</summary>
+    public const int CloseInAfter = 3;
+
+    /// <summary>
+    /// The refusal count a walk leaves standing (twice <see cref="CloseInAfter"/>): refusals while walking in don't add up
+    /// to <see cref="OnRefusal"/> giving the fight up.
+    /// </summary>
+    public const int RefusalsAfterWalk = 2 * CloseInAfter;
+
     /// <summary>
     /// Where to stand after an action was refused for the character's place (<see cref="OutOfReach"/>), the
     /// <paramref name="refused"/>-th time in a row. Before <paramref name="closeInAfter"/> refusals: wait. A blocked view
@@ -37,7 +46,7 @@ public static class ComboChain
     /// <param name="reach">The kit's reach plus the enemy's hitbox.</param>
     /// <param name="close">Melee distance plus the enemy's hitbox.</param>
     public static (RefusalMove Move, float To) OnRefusal(uint status, float distance, float reach, float close, bool melee,
-        int refused, int closeInAfter = 3)
+        int refused, int closeInAfter = CloseInAfter)
     {
         if (refused < closeInAfter) return (RefusalMove.Wait, 0);
         var meleeSpot = Math.Max(1f, close - 0.5f);
@@ -48,17 +57,31 @@ public static class ComboChain
         return (RefusalMove.Face, 0);
     }
 
-    /// <summary>A ranged job's fight this near (yalms across) is reached on the ground (<see cref="RideToRange"/>).</summary>
-    public const float RideToRangeWithin = 150f;
+    /// <summary>An enemy farther than this (yalms) is mounted up for by the hunter (<see cref="MountToHunt"/>); nearer, mounting costs more than it saves.</summary>
+    public const float HuntMountFrom = 40f;
 
     /// <summary>
-    /// Whether a ranged job goes to a fight on the ground (riding, not flying): a flight lands right beside the enemy (its landing is
-    /// chosen nearest it), while a ride or a walk is cut short once the enemy is in reach, so the fight starts at range. Not for a melee
-    /// job, not while already in the air, not far away (<see cref="RideToRangeWithin"/>: a long ground way is slow), and not once the
-    /// ground didn't get there (<paramref name="groundFailed"/>): that enemy is flown to as before.
+    /// Whether the hunter mounts up to go for an enemy (riding or flying, as the trip finds quicker; a flight lands beside it):
+    /// only a far one, only when the character can mount now, and not while something attacks the character or its chocobo
+    /// or it is in a fight (no mount then), when it goes straight at it on foot.
     /// </summary>
-    public static bool RideToRange(bool melee, bool flying, float flatDistance, bool groundFailed)
-        => !melee && !flying && !groundFailed && flatDistance <= RideToRangeWithin;
+    public static bool MountToHunt(float distance, bool canMount, bool defending, bool inCombat)
+        => distance > HuntMountFrom && canMount && !defending && !inCombat;
+
+    /// <summary>The least time an approach may take (the limit on foot), and the most however far the ride or flight.</summary>
+    public static readonly TimeSpan ApproachLeast = TimeSpan.FromSeconds(45), ApproachMost = TimeSpan.FromSeconds(90);
+
+    /// <summary>Seconds a mounted approach's limit leaves over its time at riding speed (take-off and landing, a winding way, the enemy moving off).</summary>
+    private const float ApproachSpare = 15f;
+
+    /// <summary>
+    /// How long the hunter's approach may take before it leaves the enemy: on foot <see cref="ApproachLeast"/>; mounted the
+    /// mount plus the way at riding speed (a flight is quicker) plus <see cref="ApproachSpare"/>, between
+    /// <see cref="ApproachLeast"/> and <see cref="ApproachMost"/>.
+    /// </summary>
+    public static TimeSpan ApproachLimit(float distance, bool mounted, float mountSeconds, float rideSpeed)
+        => !mounted ? ApproachLeast
+            : TimeSpan.FromSeconds(Math.Clamp(mountSeconds + distance / Math.Max(1f, rideSpeed) + ApproachSpare, ApproachLeast.TotalSeconds, ApproachMost.TotalSeconds));
 
     /// <summary>How much further than melee distance a ranged job first closes in when its actions don't hurt the enemy.</summary>
     public const float NearRange = 6f;

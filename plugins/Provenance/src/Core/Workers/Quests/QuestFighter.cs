@@ -69,11 +69,6 @@ internal sealed unsafe class QuestFighter
     private const int ChocoboTries = 4;
     /// <summary>Tries (a second apart) at getting off the mount within reach of the enemy before the fight ends.</summary>
     private const int GetOffTries = 15;
-    /// <summary>
-    /// Refusals in a row for where the character stands (no line of sight, out of range, not facing) before it turns to
-    /// the enemy and closes in to melee distance, trying again only twice a second.
-    /// </summary>
-    private const int CloseInAfter = 3;
     /// <summary>How close to the enemy's edge the character closes in when its actions are refused from where it stands.</summary>
     private const float CloseInTo = 2f;
     /// <summary>
@@ -409,7 +404,7 @@ internal sealed unsafe class QuestFighter
             firstStrike = null;
             if (struckAt == default) hpAtStrike = mob.CurrentHp;
             struckAt = now;
-            if (refusedHere >= CloseInAfter) StopWalking();
+            if (refusedHere >= ComboChain.CloseInAfter) StopWalking();
             refusedHere = 0;
             Wait(0.3);
             return;
@@ -427,21 +422,21 @@ internal sealed unsafe class QuestFighter
         lastRefusal = why;
         var distance = Vector3.Distance(me.Position, mob.Position);
         // Inside the kit's reach a refusal turns the character first; a ranged job walks in only if refusals go on.
-        var (move, to) = ComboChain.OnRefusal(why, distance, Reach(mob), close, kit!.Melee, ++refusedHere, CloseInAfter);
+        var (move, to) = ComboChain.OnRefusal(why, distance, Reach(mob), close, kit!.Melee, ++refusedHere, ComboChain.CloseInAfter);
         if (move == RefusalMove.Wait)
         {
             Wait(0.2);
             return;
         }
         // Refusals during the walk in don't count towards giving up: only those beside it, each after a turn to face it.
-        if (move == RefusalMove.Walk) refusedHere = Math.Min(refusedHere, 2 * CloseInAfter);
+        if (move == RefusalMove.Walk) refusedHere = Math.Min(refusedHere, ComboChain.RefusalsAfterWalk);
         if (move == RefusalMove.GiveUp)
         {
             note = $"actions on {mob.Name} ({mob.BaseId}) refused {refusedHere} times right beside it ({distance:0.0} yalms), status {why}; leaving it";
             EndUndone(mob, L("your actions are refused even right beside it"));
             return;
         }
-        if (refusedHere == CloseInAfter || move == RefusalMove.Walk && !walking)
+        if (refusedHere == ComboChain.CloseInAfter || move == RefusalMove.Walk && !walking)
             note = $"actions on {mob.Name} ({mob.BaseId}) refused {refusedHere} times from {distance:0.0} yalms away, status {why}; "
                 + (move == RefusalMove.Walk ? $"turning to it and walking to {to:0.0} yalms" : "turning to it");
         // Not while the navigator steers: a turn would fight its heading.

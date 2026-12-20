@@ -59,6 +59,15 @@ internal sealed unsafe class Hunter
     private bool closingIn;
     /// <summary>Actions refused in a row for where the character stands (<see cref="ComboChain.OnRefusal"/>).</summary>
     private int refusedHere;
+    /// <summary>This approach mounts up (<see cref="ComboChain.MountToHunt"/>), and how long it may take (<see cref="ComboChain.ApproachLimit"/>).</summary>
+    private bool mountUp;
+    private TimeSpan approachFor = ComboChain.ApproachLeast;
+    /// <summary>
+    /// Where the mounted approach's trip was last sent. It is sent again only once the enemy has moved
+    /// <see cref="MountedReaimFrom"/> from there (or the trip ended): a new goal during a take-off or landing would start it over.
+    /// </summary>
+    private Vector3? approachGoal;
+    private const float MountedReaimFrom = 10f;
     private bool stanceSet;
     private bool pauseRequested;
     private int kills;
@@ -487,7 +496,7 @@ internal sealed unsafe class Hunter
         struck = closingIn = false;
         refusedHere = 0;
         Services.Targets.Target = mob;
-        Go(Step.Approach);
+        StartApproach(mob, defend);
         return true;
     }
 
@@ -517,12 +526,34 @@ internal sealed unsafe class Hunter
         return false;
     }
 
+    /// <summary>
+    /// On the way to the enemy: mounted (riding or flying) when it is far and nothing attacks, decided once so the trip's mode
+    /// stays the same while it follows the enemy, with a limit that grows with the way.
+    /// </summary>
+    private void StartApproach(IBattleNpc mob, bool defend)
+    {
+        var distance = Services.Objects.LocalPlayer is { } me ? Vector3.Distance(me.Position, mob.Position) : 0f;
+        // Already riding counts as able to mount: the roulette is not usable while mounted.
+        mountUp = ComboChain.MountToHunt(distance, Travel.CanMountNow || Services.Condition[ConditionFlag.Mounted], defend || engagement.Defending, Services.Condition[ConditionFlag.InCombat]);
+        var times = Navigator.TimesIn(Services.ClientState.TerritoryType);
+        approachFor = ComboChain.ApproachLimit(distance, mountUp, times.MountSeconds, times.RideSpeed);
+        // Each mounted approach ends with its own dismount.
+        if (mountUp) dismount = new();
+        approachGoal = null;
+        DebugLog.Write("hunt", $"approach to {mob.NameId}: {distance:0} yalms, {(mountUp ? "mounted" : "on foot")}, limit {approachFor.TotalSeconds:0} s");
+        Go(Step.Approach);
+    }
+
     private void Approach(IGameObject me, IBattleNpc mob)
     {
         Status = L($"Going for {mob.Name}");
         var distance = Vector3.Distance(me.Position, mob.Position);
-        if (!(PostDrop && engagement.Defending) && DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(45)) { GiveUp(mob, me, L("couldn't reach it")); return; }
-        if (distance <= Range(mob))
+        if (!(PostDrop && engagement.Defending) && DateTime.UtcNow - stepSince > approachFor) { GiveUp(mob, me, L("couldn't reach it")); return; }
+        var c = Services.Condition;
+        // A mount cast under way finishes first: Fight has no dismount.
+        if (c[ConditionFlag.Mounting] || c[ConditionFlag.Mounting71] || c[ConditionFlag.MountOrOrnamentTransition]) return;
+        // A flight in reach goes on until the trip has landed beside the enemy.
+        if (distance <= Range(mob) && !(c[ConditionFlag.InFlight] && Navigator.Busy))
         {
             Navigator.Stop();
             switch (dismount.Mount(Services.Condition[ConditionFlag.Mounted]))
@@ -542,7 +573,11 @@ internal sealed unsafe class Hunter
         if (nextMove != default && !Navigator.Busy && Navigator.Failure is { Retryable: false } navWhy) { GiveUp(mob, me, L($"couldn't reach it ({navWhy.Text.TrimEnd('.')})")); return; }
         if (DateTime.UtcNow >= nextMove)
         {
-            Navigator.MoveCloseTo(mob.Position, false, Math.Max(1f, Range(mob) - 1f), mayMount: false);
+            if (!mountUp || !Navigator.Busy || approachGoal is not { } sent || Vector3.Distance(sent, mob.Position) > MountedReaimFrom)
+            {
+                Navigator.MoveCloseTo(mob.Position, mountUp, Math.Max(1f, Range(mob) - 1f), mayMount: mountUp);
+                approachGoal = mob.Position;
+            }
             nextMove = DateTime.UtcNow.AddSeconds(1);
         }
     }
@@ -551,7 +586,7 @@ internal sealed unsafe class Hunter
     {
         Status = L($"Fighting {mob.Name} ({mob.CurrentHp * 100 / Math.Max(1, mob.MaxHp)}%)");
         var distance = Vector3.Distance(me.Position, mob.Position);
-        if (distance > Range(mob) + 2) { refusedHere = 0; Go(Step.Approach); return; }
+        if (distance > Range(mob) + 2) { refusedHere = 0; StartApproach(mob, false); return; }
         if (Services.Targets.Target?.GameObjectId != mob.GameObjectId) Services.Targets.Target = mob;
         if (Services.Condition[ConditionFlag.Casting]) return;
 
@@ -576,11 +611,11 @@ internal sealed unsafe class Hunter
             var (how, to) = ComboChain.OnRefusal(placement, distance, Range(mob), 2f + mob.HitboxRadius, kit!.Melee, ++refusedHere);
             if (how == RefusalMove.Wait) { Wait(0.2); return; }
             // Refusals during the walk in don't count towards giving up: only those beside it, each after a turn to face it.
-            if (how == RefusalMove.Walk) refusedHere = Math.Min(refusedHere, 6);
+            if (how == RefusalMove.Walk) refusedHere = Math.Min(refusedHere, ComboChain.RefusalsAfterWalk);
             // One that attacks is fought on to the fight's time limit (giving it up fails the hunt); the others are left for the next.
             if (how == RefusalMove.GiveUp && !AttackingParty(mob, me.GameObjectId, CompanionId)) { GiveUp(mob, me, L("your actions are refused even right beside it")); return; }
-            if (refusedHere == 3) DebugLog.Write("hunt", $"actions on {mob.Name} ({mob.NameId}) refused {refusedHere} times from {distance:0.0} yalms away, status {placement}; "
-                                                         + (how == RefusalMove.Walk ? $"turning to it and walking to {to:0.0} yalms" : "turning to it"));
+            if (refusedHere == ComboChain.CloseInAfter) DebugLog.Write("hunt", $"actions on {mob.Name} ({mob.NameId}) refused {refusedHere} times from {distance:0.0} yalms away, status {placement}; "
+                                                                               + (how == RefusalMove.Walk ? $"turning to it and walking to {to:0.0} yalms" : "turning to it"));
             // Not while the navigator steers: a turn would fight its heading.
             if (!(closingIn && Navigator.Busy)) QuestSteps.Face(mob.Position);
             if (how == RefusalMove.Walk && DateTime.UtcNow >= nextMove)
