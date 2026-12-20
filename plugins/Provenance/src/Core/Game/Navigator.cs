@@ -77,10 +77,10 @@ internal static class Navigator
     public static bool ToEndSpot => own?.ToEndSpot ?? false;
 
     /// <param name="mayMount">It may mount up on its own.</param>
-    public static bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact)
+    public static bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact, bool useAethernet = true)
     {
         AskToStand();
-        return own?.MoveTo(destination, fly, mayMount, floor) ?? false;
+        return own?.MoveTo(destination, fly, mayMount, floor, useAethernet) ?? false;
     }
 
     /// <summary>
@@ -109,11 +109,11 @@ internal static class Navigator
     /// <param name="redirect">The caller's goal changed for another while moving: the trip under way takes it without stopping (<see cref="CanRedirect"/>).</param>
     public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, bool useAethernet = true)
     {
         AskToStand();
         return own?.MoveCloseTo(destination, fly, range, mayMount, preciseEnd, mapWaitSeconds, floor, variedWithin, exactLanding, rideFollows, rise,
-            landOnGoal, continuing, targetMoved, redirect) ?? false;
+            landOnGoal, continuing, targetMoved, redirect, useAethernet) ?? false;
     }
 
     /// <summary>An open alternative with a short dry walk back to the stand.</summary>

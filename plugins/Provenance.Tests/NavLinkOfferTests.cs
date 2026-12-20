@@ -33,6 +33,19 @@ public class NavLinkOfferTests
     }
 
     [Fact]
+    public void DirectTripsKeepLiftsAndPadsButNeverOpenAShardMenu()
+    {
+        var kugane = Link(1, LinkTableKind.Shard, from: 111, stop: 115);
+        var ward = Link(2, LinkTableKind.HousingShard, place: 201);
+        var lift = Link(3);
+        var pad = Link(4, LinkTableKind.Teleporter) with { Holder = new LinkHolder(LinkTrigger.Pad, 4) };
+        NavLink[] links = [kugane, ward, lift, pad];
+
+        Assert.Equal(links, LinkOffer.Usable(links, new LinkFacts()));
+        Assert.Equal(new[] { lift, pad }, LinkOffer.Usable(links, new LinkFacts(), useAethernet: false));
+    }
+
+    [Fact]
     public void ATownsAethernetNeedsBothStopsAttunedButAGateIsJustArrivedAt()
     {
         var attuned = new HashSet<uint> { 10, 11 };

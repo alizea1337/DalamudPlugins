@@ -20,6 +20,37 @@ namespace Provenance.Tests;
 /// </summary>
 public class NavMoveDriverTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ChangingShardPermissionStartsAFreshTripToTheSameNpc(bool allowed)
+    {
+        var driver = new TripDriver();
+        var original = Request(Vector3.Zero, 85 * Vector3.UnitZ) with { UseAethernet = allowed };
+        driver.Go(original, Zone, 0);
+        Assert.Equal(GoResult.Same, driver.Go(original, Zone, Frame).Result);
+        var changed = original with { UseAethernet = !allowed };
+        var (result, plan) = driver.Go(changed, Zone, 2 * Frame);
+
+        Assert.Equal(GoResult.Started, result);
+        Assert.Same(changed, plan);
+        Assert.Equal(!allowed, driver.Trip!.Request.UseAethernet);
+    }
+
+    [Fact]
+    public void AShortWalkDoesNotBlockAnotherAttemptWithShardsAllowed()
+    {
+        var world = new World { At = new Vector3(30, -8, 100) };
+        var request = Request(world.At, new Vector3(22, -8, 100), 1f) with { UseAethernet = false };
+        var driver = new TripDriver(seed: 1);
+        driver.Go(request, Zone, world.T);
+        driver.Planned(Walk(world.At, new Vector3(26, -8, 100)), world.T);
+        for (var i = 0; i < 150 && driver.Busy; i++) world.Step(driver);
+        var retry = request with { From = world.At };
+        Assert.Equal(GoResult.AsCloseAsItGets, driver.Go(retry, Zone, world.T).Result);
+        Assert.Equal(GoResult.Started, driver.Go(retry with { UseAethernet = true }, Zone, world.T).Result);
+    }
+
     [Fact]
     public void SightingTheNpcDuringAnOrdinaryLandingPlansImmediately()
     {

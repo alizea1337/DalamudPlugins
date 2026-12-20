@@ -242,14 +242,14 @@ internal sealed unsafe class OwnNavigator : IDisposable
            + $"camera turning {(turnCamera ? "on" : "off")}, exact mode {(driver.Exact ? "on" : "off")}; trip: {RouteMapStatus ?? (driver.Trip is { Over: false } t ? t.Phase.ToString() : "none")}; last: {lastOutcome}"
            + (flightTrace.Pending is { } pending ? "\n" + pending : "");
 
-    public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact)
-        => Go(destination, fly, MoveToRange, mayMount, announce: floor == RouteFloor.Flag, floor: floor);
+    public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact, bool useAethernet = true)
+        => Go(destination, fly, MoveToRange, mayMount, announce: floor == RouteFloor.Flag, floor: floor, useAethernet: useAethernet);
 
     public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, bool useAethernet = true)
         => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, preciseEnd, floor, mapWaitSeconds, variedWithin,
-            exactLanding, rideFollows, rise, landOnGoal, continuing, targetMoved, redirect);
+            exactLanding, rideFollows, rise, landOnGoal, continuing, targetMoved, redirect, useAethernet);
 
     /// <summary>
     /// A trip (the one going on carries on when it goes there already, or takes the new goal when it moved a little).
@@ -269,7 +269,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <param name="redirect">The caller's goal changed for another while moving: the trip under way takes it (<see cref="TripDriver.Go"/>).</param>
     public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, bool preciseEnd = false,
         RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, bool useAethernet = true)
     {
         if (disposed) return false;
         // A trip takes over from a direct drive: a caller still steering is told on its next ask.
@@ -298,7 +298,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             MayMount: mayMount && (row?.Mount ?? false),
             Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving)
             { PreciseEnd = preciseEnd, VariedEnd = variedWithin > 0 && !preciseEnd, EndRange = preciseEnd ? 0 : variedWithin, ExactLanding = exactLanding, RideFollows = rideFollows && (row?.Mount ?? false), Floor = floor, LandOnGoal = landOnGoal, MapWaitSeconds = mapWaitSeconds,
-              Rise = preciseEnd ? TripPlanner.BesideRise : rise,
+              UseAethernet = useAethernet, Rise = preciseEnd ? TripPlanner.BesideRise : rise,
               Occupied = preciseEnd ? Array.Empty<Vector3>() : PlayersNear(to, MathF.Max(variedWithin, 0f) + OccupiedReach + LandingReach) };
         // A cast refuses only a new trip: the one going on may be casting its own mount.
         var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy), waitingForMap: RouteMapStatus != null,
@@ -637,7 +637,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// done, a town's stops attuned, a district's stop not seen locked, a Cosmic stop from its grade on, the holder there
     /// when it should be in sight; none in a fight or a duty.
     /// </summary>
-    private IReadOnlyList<NavLink> UsableLinks(uint zone, Vector3? me)
+    private IReadOnlyList<NavLink> UsableLinks(uint zone, Vector3? me, bool useAethernet = true)
     {
         var all = LinksOf(zone);
         if (all.Count == 0) return all;
@@ -656,7 +656,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             InDuty = c[ConditionFlag.BoundByDuty] || c[ConditionFlag.BoundByDuty56] || c[ConditionFlag.BoundByDuty95],
             CosmicZone = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(zone)?.TerritoryIntendedUse.RowId == CosmicUse,
         };
-        return LinkOffer.Usable(all, facts);
+        return LinkOffer.Usable(all, facts, useAethernet);
     }
 
     /// <summary>
@@ -1026,7 +1026,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         cancel = new CancellationTokenSource();
         var token = cancel.Token;
         // The links' conditions are read here, on the framework thread; the planner only gets plain data.
-        var links = UsableLinks(saidZone, from);
+        var links = UsableLinks(saidZone, from, request.UseAethernet);
         // Every plan of the trip gets the trip's seed and exact mode, so its choices hold through re-plans.
         var variation = trip.Variation;
         var times = TimeModel();

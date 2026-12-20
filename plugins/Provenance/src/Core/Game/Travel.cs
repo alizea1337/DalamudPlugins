@@ -1137,7 +1137,7 @@ internal sealed unsafe partial class Travel
                     if (player != null)
                     {
                         var walk = Vector2.Distance(new Vector2(player.Position.X, player.Position.Z), approx);
-                        if (walk > 80) Note($"{what}: walking {walk:0} yalms ({(hopped ? "after the aethernet" : "no aethernet hop is quicker here")})");
+                        if (walk > 80) Note($"{what}: walking {walk:0} yalms ({(!border.MayHop ? "direct trip" : hopped ? "after the aethernet" : "no aethernet hop is quicker here")})");
                     }
                     Enter(State.Walking);
                     return;
@@ -1175,8 +1175,8 @@ internal sealed unsafe partial class Travel
         // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
         var accepted = within is { } range ? Navigator.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
                 exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise, landOnGoal: landOnGoal && fly && !openSpot,
-                continuing: continuing, targetMoved: targetMoved, redirect: redirect)
-            : Navigator.MoveTo(destination, fly, mayMount, floor: floor);
+                continuing: continuing, targetMoved: targetMoved, redirect: redirect, useAethernet: border.MayHop)
+            : Navigator.MoveTo(destination, fly, mayMount, floor: floor, useAethernet: border.MayHop);
         var planning = accepted && Navigator.Pathfinding;
         walkLeg.Issued(accepted ? Navigator.ActiveRequest : null, followTarget ? destination : null, floor, planning);
         if (planning) Status = Navigator.RouteMapStatus ?? L($"Working out the way to {what}");

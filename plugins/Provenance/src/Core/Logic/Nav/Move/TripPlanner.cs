@@ -207,6 +207,8 @@ public enum RouteFloor { Exact, Nearby, Flag }
 /// </param>
 public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool MayFly, bool MayMount, bool Mounted, bool Flying, bool Diving, bool WalkOff = true)
 {
+    /// <summary>Allow town and housing shard menus on this trip, including when its route changes.</summary>
+    public bool UseAethernet { get; init; } = true;
     /// <summary>The final on-foot approach to a measured standing position uses the caller's exact radius.</summary>
     public bool PreciseEnd { get; init; }
     /// <summary>

@@ -114,13 +114,13 @@ internal static unsafe class Interact
         => TryStart(o, travels, mayRide, mayStep) == true;
 
     /// <summary>Null when no click was sent. Otherwise the game's answer to the click, including a refusal.</summary>
-    public static bool? TryStart(IGameObject o, bool travels = false, bool mayRide = false, bool mayStep = true)
+    public static bool? TryStart(IGameObject o, bool travels = false, bool mayRide = false, bool mayStep = true, bool useAethernet = true)
     {
         // Seated, the game refuses the click: no click goes out, the character stands up first and the caller tries again.
         if (Seat.StandFirst("talking to " + o.Name.TextValue)) return null;
         var guarded = Services.Objects.LocalPlayer is { } me ? me.Position : (Vector3?)null;
         var noSight = false;
-        if (guarded is { } from && !Guard(o, from, mayRide, mayStep, out noSight)) return null;
+        if (guarded is { } from && !Guard(o, from, mayRide, mayStep, useAethernet, out noSight)) return null;
         if (travels) MoveIntent.Expect(30, "talking to " + o.Name.TextValue);
         var ts = TargetSystem.Instance();
         if (ts == null) return null;
@@ -151,7 +151,7 @@ internal static unsafe class Interact
     private static Vector3? stepSpot;
 
     /// <summary>Whether a click may go out now; otherwise steps nearer, waits or gives up (said once in the debug log).</summary>
-    private static bool Guard(IGameObject o, Vector3 me, bool mayRide, bool mayStep, out bool noSight)
+    private static bool Guard(IGameObject o, Vector3 me, bool mayRide, bool mayStep, bool useAethernet, out bool noSight)
     {
         noSight = false;
         Listen();
@@ -174,7 +174,7 @@ internal static unsafe class Interact
                 noSight = d.NoSight;
                 return true;
             case TalkMove.Step:
-                Step(o, me, d, mayRide);
+                Step(o, me, d, mayRide, useAethernet);
                 return false;
             case TalkMove.StopStep:
                 StopStep();
@@ -195,7 +195,7 @@ internal static unsafe class Interact
     /// towards the target as near as the ground reaches, as it always did; another side without a spot is no step (the next look
     /// gives up). Walked, over a small drop off a roof or ledge beside it; flown only where the walk can't get nearer.
     /// </summary>
-    private static void Step(IGameObject o, Vector3 me, TalkDecision d, bool mayRide)
+    private static void Step(IGameObject o, Vector3 me, TalkDecision d, bool mayRide, bool useAethernet)
     {
         var target = o.Position;
         var ground = new List<Vector3>();
@@ -231,8 +231,8 @@ internal static unsafe class Interact
                 ? $"stepping {(d.OtherSide ? "to another side" : "nearer")}, to {at.X:0.0} {at.Y:0.0} {at.Z:0.0} ({Vector3.Distance(at, target):0.0} yalms from it)"
                 : d.OtherSide ? "no ground on another side" : $"stepping nearer (to within {d.Within:0.0})"));
         bool walking;
-        if (spot is { } stand) walking = Navigator.MoveCloseTo(stand, mayRide, SpotArrive, mayMount: mayRide, preciseEnd: true);
-        else if (!d.OtherSide) walking = Navigator.MoveCloseTo(target, mayRide, d.Within, mayMount: mayRide);
+        if (spot is { } stand) walking = Navigator.MoveCloseTo(stand, mayRide, SpotArrive, mayMount: mayRide, preciseEnd: true, useAethernet: useAethernet);
+        else if (!d.OtherSide) walking = Navigator.MoveCloseTo(target, mayRide, d.Within, mayMount: mayRide, useAethernet: useAethernet);
         else walking = false;
         if (walking)
         {
