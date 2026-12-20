@@ -62,6 +62,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     // The class an unlock quest started with, put back once it's safe if the class worn differs (ticked every frame, also after the run is over).
     private ClassReturn? returning;
     private ulong returnCharacter;
+    // What the trip did, for the Run page: each vista set out for, recorded or skipped, and how the trip ended.
+    private readonly RunLog log = new();
 
     public string Name => "sightseeing";
     public string BusyMessage => L("Stop the sightseeing trip first.");
@@ -70,6 +72,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     public bool Paused => false;
     public string Status { get; private set; } = "";
     public string? StatusLine => Active ? Status : null;
+    /// <summary>What the trip did, oldest first (<see cref="RunLog"/>).</summary>
+    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => log.Lines;
     public bool SkipCutscenesNow => unlock.SkipCutscenesNow;
 
     /// <summary>The unlock quest under way, or null.</summary>
@@ -94,6 +98,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         returning = null;
         unlock.Start(offer.Quest, offer.Verdict);
         Status = L($"Starting “{offer.Quest.Name}”");
+        log.Clear();
+        log.Add(Status);
         Note($"unlock quest {questId - 0x10000}: started ({offer.Verdict.Can})");
         return null;
     }
@@ -114,6 +120,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         }
         Status = end.Text;
         Failed = end.Problem;
+        log.Add(end.Text, end.Problem);
         if (end.Problem) Services.Chat.PrintError("[Provenance] " + end.Text);
         else Echo.Print(end.Text);
     }
@@ -179,6 +186,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         if (Blocked() is { } blocked) return blocked;
         if (journal.ForTravel(spot) is not { } entry) return L("The vista is no longer available. Check the log again.");
         tour = null;
+        log.Clear();
         Begin(entry);
         return null;
     }
@@ -201,6 +209,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             tour = null;
             return L("No vista is ready now or opens within the trip limit.");
         }
+        log.Clear();
         Begin(entry);
         Note($"tour: started with vista {entry.Spot.Id}");
         return null;
@@ -266,6 +275,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         pressedBeforeLanding = 0;
         Failed = false;
         Status = tour != null ? L($"Tour: on the way to {spot.Name}") : L($"On the way to {spot.Name}");
+        log.Add(Status);
         Note(Status);
     }
 
@@ -710,6 +720,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         }
         if (problem) tourSkipped++;
         else tourRecorded++;
+        log.Add(reason, problem);
         Note($"tour: {(problem ? "skipped" : "recorded")} vista {target?.Id}");
         if (problem) Services.Chat.PrintError("[Provenance] " + reason);
         else Echo.Print(reason);
@@ -766,6 +777,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         between = null;
         Status = reason ?? L("Stopped.");
         Failed = problem;
+        log.Add(Status, problem);
         Note(Status);
         if (problem) Services.Chat.PrintError("[Provenance] " + Status);
     }

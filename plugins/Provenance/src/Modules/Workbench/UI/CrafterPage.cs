@@ -386,6 +386,7 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
 
     // ------------------------------------------------------------------ compact card
 
+    Page? ICompactView.Home => this;
     CompactClaim ICompactView.Claim => new(Run.Active, false, WorkbenchRun.Key, false);
 
     CompactState ICompactView.State
@@ -422,7 +423,7 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
                 : Run.Target is { } t ? new CompactNow(catalog.ItemName(t.ItemId), Run.Status, catalog.ItemIcon(t.ItemId)) : (CompactNow?)null;
             var next = CompactText.First(crafter.Upcoming.Select(j => new CompactStep(catalog.ItemName(j.Recipe.ItemId),
                 j.Crafts == 1 ? L("1 craft") : L($"{j.Crafts} crafts"), catalog.ItemIcon(j.Recipe.ItemId))), RunFeed.NextSteps);
-            var log = CompactText.Latest(Run.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = RunFeed.Latest(Run.Lines);
             return new(Icon, current, next, log, CompactText.Timing(null, Run.Elapsed));
         }
     }

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -18,6 +19,13 @@ public static class RunFeed
     /// <summary>How many log lines a compact view hands over: the Run page lists them all, the compact card the first few.</summary>
     public const int LogLines = 30;
 
+    /// <summary>
+    /// The newest <see cref="LogLines"/> lines of a run's log kept oldest first (as every module but the order run keeps
+    /// it), newest first, for <c>CompactDetails.Log</c>.
+    /// </summary>
+    public static IReadOnlyList<CompactLine> Latest(IReadOnlyList<(DateTime At, string Text, bool Problem)> appended)
+        => CompactText.Latest(appended, newestFirst: false, LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
+
     /// <summary>The newest <paramref name="max"/> lines of a log kept newest first, each with its local time ("14:02") where the minute changes.</summary>
     public static IReadOnlyList<RunFeedRow> Rows(IReadOnlyList<CompactLine> newestFirst, int max)
     {
@@ -32,4 +40,26 @@ public static class RunFeed
         }
         return rows;
     }
+}
+
+/// <summary>
+/// A run's log for the Run page, in the player's words (<c>L</c> texts, never debug lines): oldest first, the last
+/// <see cref="Kept"/> lines, a line said twice in a row kept once. Framework thread.
+/// </summary>
+public sealed class RunLog
+{
+    public const int Kept = 50;
+
+    private readonly List<(DateTime At, string Text, bool Problem)> lines = new();
+
+    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => lines;
+
+    public void Add(string text, bool problem = false)
+    {
+        if (text.Length == 0 || lines.Count > 0 && lines[^1].Text == text) return;
+        lines.Add((DateTime.UtcNow, text, problem));
+        if (lines.Count > Kept) lines.RemoveAt(0);
+    }
+
+    public void Clear() => lines.Clear();
 }

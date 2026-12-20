@@ -59,6 +59,8 @@ internal sealed unsafe class GuildRun : IActivity
     private Vector3? anchor;
     private ulong character;
     private StepperState lastState;
+    /// <summary>What the trip did, for the Run page: each guild set out for, each class unlocked or skipped, and the end.</summary>
+    private readonly RunLog log = new();
 
     public GuildRun(CoreContext core)
     {
@@ -82,6 +84,14 @@ internal sealed unsafe class GuildRun : IActivity
     public bool Failed { get; private set; }
     /// <summary>When the last trip ended (its summary shows on the Character page for a while).</summary>
     public DateTime EndedAt { get; private set; }
+    /// <summary>The class being unlocked now, or 0.</summary>
+    public uint CurrentJob => current?.Job ?? 0;
+    /// <summary>The ticked classes still to come after the one under way, in the trip's order.</summary>
+    public IReadOnlyCollection<uint> Waiting => todo;
+    /// <summary>Classes this trip has finished with so far, unlocked or skipped.</summary>
+    public int Finished => unlocked.Count + skipped.Count;
+    /// <summary>What the trip did, oldest first (<see cref="RunLog"/>).</summary>
+    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => log.Lines;
 
     /// <summary>Starts a trip for the ticked classes; the reason it can't start, or null.</summary>
     public string? Start(IReadOnlyList<uint> jobs)
@@ -102,6 +112,7 @@ internal sealed unsafe class GuildRun : IActivity
         var security = core.Config.Security;
         Travel.AdvancedUnstuck = security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(security.StuckSeconds, 3, 30));
+        log.Clear();
         Note($"start: {string.Join(", ", todo)}");
         NextClass(DateTime.UtcNow);
         return null;
@@ -121,6 +132,7 @@ internal sealed unsafe class GuildRun : IActivity
         {
             Note($"class {guild.Job} unlocked (level {GameState.JobLevel(guild.Job)})");
             unlocked.Add(guild.Job);
+            log.Add(L($"Unlocked: {ClassJobs.Abbreviation(guild.Job)}."));
             NextClass(now);
             return;
         }
@@ -191,6 +203,7 @@ internal sealed unsafe class GuildRun : IActivity
         if (Status.Length == 0) Status = L("Nothing was unlocked.");
         Failed = skipped.Count > 0;
         EndedAt = DateTime.UtcNow;
+        log.Add(Status, Failed);
         Note($"end: {Status}");
         if (Failed) Services.Chat.PrintError("[Provenance] " + Status);
         else Echo.Print(Status);
@@ -203,6 +216,8 @@ internal sealed unsafe class GuildRun : IActivity
         {
             Note($"[!] class {guild.Job} skipped: {why}");
             skipped.Add((guild.Job, why));
+            var which = $"{ClassJobs.Abbreviation(guild.Job)} ({why})";
+            log.Add(L($"Not unlocked: {which}."), true);
         }
         NextClass(now);
     }
@@ -218,6 +233,7 @@ internal sealed unsafe class GuildRun : IActivity
         travel.OnFoot = travel.NoFly = travel.KeepMount = false;
         travel.GoTo(NpcName(giver.Npc), giver.Territory, giver.At, StepRules.TalkWithin, null, knownHeight: true, giver: giver.Npc);
         Status = L($"On the way to the {ClassJobs.Abbreviation(current!.Job)} guild");
+        log.Add(Status);
         Note($"quest {questId}: to giver {giver.Npc} in {giver.Territory}");
     }
 
@@ -425,6 +441,7 @@ internal sealed unsafe class GuildRun : IActivity
         Status = string.Join(" ", new[] { reason ?? L("Stopped."), Summary() }.Where(t => t.Length > 0));
         Failed = problem;
         EndedAt = DateTime.UtcNow;
+        log.Add(Status, problem);
         Note($"stopped: {Status}");
         if (problem) Services.Chat.PrintError("[Provenance] " + Status);
     }

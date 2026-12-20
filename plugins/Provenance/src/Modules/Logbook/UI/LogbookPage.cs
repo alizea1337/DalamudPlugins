@@ -530,6 +530,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
 
     // ------------------------------------------------------------------ compact card
 
+    Page? ICompactView.Home => this;
     CompactClaim ICompactView.Claim => new(Run.Active, false, LogbookRun.Key, false);
     private LogKind CompactKind => Run.Status.Length == 0 ? Selected : Run.Kind;
     CompactState ICompactView.State
@@ -560,7 +561,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         {
             if (!Run.Active) return CompactDetails.Empty with { Glyph = Icon };
             var catalog = Plans.Catalog;
-            var log = CompactText.Latest(Run.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = RunFeed.Latest(Run.Lines);
             CompactNow? current = null;
             if (Run.Current is { } entry)
                 current = new(entry.Name, Run.Status, entry.ItemId == 0 ? 0 : catalog?.ItemIcon(entry.ItemId) ?? 0,

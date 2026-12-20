@@ -237,21 +237,28 @@ internal sealed class CompanyPage(CoreContext core, GrandCompanyModule module) :
             done: false, detailColor: row.RoomAfter < 0 ? Palette.Warn : null);
     }
 
+    Page? ICompactView.Home => this;
     CompactClaim ICompactView.Claim => new(Run.Active, false, CompanyRun.Key, false);
     CompactState ICompactView.State => new(Run.Paused ? Palette.Warn : Run.Active ? Palette.Accent : Palette.TextMuted,
         L("Grand Company"), Run.Pausing ? L("Pausing") : Run.Status, Run.Total > 0 ? Math.Clamp((float)Run.Delivered / Run.Total, 0, 1) : null,
         Run.Total > 0 ? L($"{Run.Delivered} handed in this run") : "");
     IReadOnlyList<FooterAction> ICompactView.Actions => Actions.ToArray();
 
-    /// <summary>The requests still to hand in after the ones delivered.</summary>
+    /// <summary>
+    /// The request being handed in, the requests still to hand in after it, and the run's log (also once it ended, so the
+    /// Run page keeps how it stopped).
+    /// </summary>
     CompactDetails ICompactView.Details
     {
         get
         {
-            if (!Run.Active || Plans.Catalog is not { } catalog) return CompactDetails.Empty with { Glyph = Icon };
-            var next = CompactText.First(Run.Requests.Select(r =>
+            var log = RunFeed.Latest(Run.Lines);
+            if (!Run.Active || Plans.Catalog is not { } catalog) return CompactDetails.Empty with { Glyph = Icon, Log = log };
+            var handing = Run.HandingIn;
+            CompactNow? now = handing is { } h ? new(catalog.ItemName(h.ItemId), Run.Status, catalog.ItemIcon(h.ItemId), Job: h.JobId) : null;
+            var next = CompactText.First(Run.Requests.Where(r => r != handing).Select(r =>
                 new CompactStep(catalog.ItemName(r.ItemId), L($"{r.Quantity} to hand in"), catalog.ItemIcon(r.ItemId))), RunFeed.NextSteps);
-            return new(Icon, null, next, [], "");
+            return new(Icon, now, next, log, "");
         }
     }
 

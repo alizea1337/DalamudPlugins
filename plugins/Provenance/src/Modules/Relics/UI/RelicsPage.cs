@@ -818,6 +818,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
 
     // ------------------------------------------------------------------ compact window and Run page
 
+    Page? ICompactView.Home => this;
     CompactClaim ICompactView.Claim => new(module.Run.Active, false, null, false);
 
     CompactState ICompactView.State => new(module.Run.Problem || module.Run.Paused ? Palette.Warn : Palette.Accent, L("Relics"),
@@ -828,8 +829,24 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         ? [new FooterAction(L("Stop"), Ui.Kind.Secondary, FontAwesomeIcon.Stop, () => module.Request(() => module.Run.Stop()))]
         : [];
 
-    /// <summary>The class whose tool is being upgraded, with the run's status. Relic runs keep no log of their own.</summary>
-    CompactDetails ICompactView.Details => module.Run is { Active: true, State: { } state }
-        ? CompactDetails.Empty with { Glyph = Icon, Now = new CompactNow(JobNames.Of(state.Job), module.Run.Status ?? "", Job: state.Job) }
-        : CompactDetails.Empty with { Glyph = Icon };
+    /// <summary>
+    /// The class whose tool is being upgraded with the stage and the run's status, the approved stages still to come, and
+    /// the run's log (also once it ended, so the Run page keeps how it stopped).
+    /// </summary>
+    CompactDetails ICompactView.Details
+    {
+        get
+        {
+            var log = RunFeed.Latest(module.Run.Lines);
+            if (module.Run is not { Active: true, State: { } state }) return CompactDetails.Empty with { Glyph = Icon, Log = log };
+            var now = new CompactNow(L($"{JobNames.Of(state.Job)} · stage {state.StageNumber}"), module.Run.Status ?? "", Job: state.Job);
+            IReadOnlyList<CompactStep> next = [];
+            if (state.Journey is { } journey)
+                next = CompactText.First(journey.Approved
+                    .Where(a => !(a.Job == state.Job && a.Number == state.StageNumber) && !journey.Reasons.ContainsKey(a.Job)
+                        && !(journey.Done.TryGetValue(a.Job, out var done) && done.Contains(a.Number)))
+                    .Select(a => new CompactStep(JobNames.Of(a.Job), L($"stage {a.Number}"), Job: a.Job)), RunFeed.NextSteps);
+            return new(Icon, now, next, log, "");
+        }
+    }
 }

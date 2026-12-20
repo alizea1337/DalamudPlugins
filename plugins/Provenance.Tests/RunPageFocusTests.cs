@@ -84,4 +84,37 @@ public class RunPageFocusTests
         Assert.Equal(["line 0", "line 1", "line 2"], rows.Select(r => r.Text).ToArray());
         Assert.Empty(RunFeed.Rows([], 5));
     }
+    [Fact]
+    public void A_run_log_hands_over_its_newest_lines_newest_first_up_to_the_cap()
+    {
+        var appended = Enumerable.Range(0, RunFeed.LogLines + 5).Select(i => (T0.AddSeconds(i), $"line {i}", i % 2 == 0)).ToArray();
+        var latest = RunFeed.Latest(appended);
+        Assert.Equal(RunFeed.LogLines, latest.Count);
+        Assert.Equal($"line {RunFeed.LogLines + 4}", latest[0].Text);
+        Assert.Equal(T0.AddSeconds(RunFeed.LogLines + 4), latest[0].At);
+        Assert.True(latest[0].Problem);
+        Assert.Empty(RunFeed.Latest([]));
+    }
+
+    [Fact]
+    public void A_run_log_keeps_a_line_said_twice_in_a_row_once()
+    {
+        var log = new RunLog();
+        log.Add("Handed in 3 × Bread");
+        log.Add("Handed in 3 × Bread");
+        log.Add("Paused", problem: true);
+        Assert.Equal(["Handed in 3 × Bread", "Paused"], log.Lines.Select(l => l.Text).ToArray());
+        Assert.True(log.Lines[1].Problem);
+    }
+
+    [Fact]
+    public void A_run_log_keeps_only_its_last_lines()
+    {
+        var log = new RunLog();
+        for (var i = 0; i < RunLog.Kept + 3; i++) log.Add($"line {i}");
+        Assert.Equal(RunLog.Kept, log.Lines.Count);
+        Assert.Equal("line 3", log.Lines[0].Text);
+        log.Clear();
+        Assert.Empty(log.Lines);
+    }
 }

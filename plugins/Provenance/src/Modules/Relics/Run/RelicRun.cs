@@ -33,6 +33,8 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     private bool reviewStorageConfirmed;
     /// <summary>A production pass met a vendor price that wasn't approved: the next check opens the purchase review.</summary>
     private bool reviewAfterPass;
+    /// <summary>What the run did, for the Run page: each step it entered, and how it stopped or ended.</summary>
+    private readonly RunLog log = new();
 
     public string Name => RelicExchange.Owner;
     public RunWork Work => supply?.Order.Work ?? (Active && phase == Phase.Produce ? RunWork.Fishing : RunWork.None);
@@ -44,6 +46,8 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     public bool Working => Active && !Paused;
     public string? StatusLine => Active ? Status : null;
     public string? Status { get; private set; }
+    /// <summary>What the run did, oldest first (<see cref="RunLog"/>).</summary>
+    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => log.Lines;
     public IReadOnlyDictionary<RelicQuality, int>? Quality { get; private set; }
     public RelicStatus? PurchaseReview => phase == Phase.ConfirmPurchases ? purchaseReview : null;
     public ulong Character { get; private set; }
@@ -113,6 +117,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         }
         var status = snapshot.Classes[job];
         if (Blocker(status) is { } why) { DebugLog.Write(Name, $"start refused for job {job}: {why}"); Status = why; return; }
+        log.Clear();
         DebugLog.BeginSession(Name);
         var journey = route.Start(storageConfirmed);
         while (journey.NextJob != job) journey.FinishClass(Reason(snapshot.Classes[journey.NextJob], data));
@@ -220,6 +225,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
         Status = run.Stopped = Status == why || string.IsNullOrEmpty(Status)
             ? L($"Stopped while working on stage {stage.Number}. {why}")
             : L($"Stopped while working on stage {stage.Number}. {Status} {why}");
+        log.Add(Status, problem);
         DebugLog.Write(Name, $"{(problem ? "[!] " : "")}stopped in {phase}: {Status}");
         core.Config.Save();
     }
@@ -235,6 +241,8 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     {
         phase = step;
         Status = status;
+        // The journal check comes between most steps: the log keeps the steps themselves.
+        if (step != Phase.Check) log.Add(status);
         nextRead = 0;
         var now = Environment.TickCount64;
         if (visit) guard.BeginVisit(now);

@@ -165,6 +165,7 @@ internal sealed partial class RelicRun
         OtherPlugins.HoldForHandIn(false);
         Forget();
         Status = summary;
+        log.Add(summary);
         DebugLog.Write(Name, $"run complete: {summary.Replace('\n', ' ')}");
     }
 }

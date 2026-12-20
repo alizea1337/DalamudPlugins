@@ -15,11 +15,13 @@ internal sealed class GuildsModule : IModule, IClassUnlocker, IFrameObserver
     {
         run = new GuildRun(core);
         section = new GuildSection(run);
+        CompactView = new GuildCompact(core, run);
     }
 
     public string Name => "Guilds";
     public IActivity Activity => run;
     public IFrameObserver Observer => this;
+    public ICompactView CompactView { get; }
 
     public void Observe() => section.Observe();
     public bool Shows => section.Shows;

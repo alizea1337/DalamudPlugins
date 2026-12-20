@@ -56,7 +56,7 @@ internal sealed class TribeCompact : ICompactView
             if (!loop.Active) return CompactDetails.Empty with { Glyph = FontAwesomeIcon.Handshake };
             var catalog = core.Plans.Catalog;
             uint Icon(Logic.Tribe t) => catalog?.ItemIcon(t.CurrencyItem) ?? 0;
-            var log = CompactText.Latest(loop.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = RunFeed.Latest(loop.Lines);
             CompactNow? current = null;
             var planned = loop.Plan.Visits.SelectMany(v => v.Quests.Select(q => (v.Tribe, q))).ToList();
             var doing = loop.Doing;

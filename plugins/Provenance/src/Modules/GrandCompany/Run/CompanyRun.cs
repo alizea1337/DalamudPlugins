@@ -30,6 +30,9 @@ internal sealed class CompanyRun : IActivity
     private IReadOnlyList<CompanyRequest> toPrepare = [];
     private DateTime readBy, loadingBy, pauseBy, started;
     private string? stopAfterPause, preparationProblem;
+    private CompanyRequest? handingIn;
+    /// <summary>What the run did, for the Run page: visits, hand-ins, pauses and how it ended.</summary>
+    private readonly RunLog log = new();
 
     public CompanyRun(CoreContext core, Action<CompanyDay> remember)
     {
@@ -57,6 +60,10 @@ internal sealed class CompanyRun : IActivity
     public int Total => plan?.Total ?? 0;
     /// <summary>The supply and provisioning requests the run hands in, in its order.</summary>
     public IReadOnlyList<CompanyRequest> Requests => plan?.Pending ?? [];
+    /// <summary>The request being handed in at the officer now, or null.</summary>
+    public CompanyRequest? HandingIn => phase == Phase.Deliver ? handingIn : null;
+    /// <summary>What the run did, oldest first (<see cref="RunLog"/>).</summary>
+    public IReadOnlyList<(DateTime At, string Text, bool Problem)> Lines => log.Lines;
 
     public string? Start()
     {
@@ -95,6 +102,8 @@ internal sealed class CompanyRun : IActivity
         core.Config.Save();
         core.Plans.CheckCharacter();
         DebugLog.BeginSession(Key);
+        log.Clear();
+        log.Add(L("Started Grand Company supply and provisioning."));
         Note(L("Started Grand Company supply and provisioning."));
         if (!PrepareFromLastVisit()) VisitOfficer();
         return null;
@@ -127,6 +136,7 @@ internal sealed class CompanyRun : IActivity
         prepared = true;
         preparation.Begin(toPrepare, startingGil);
         Status = preparation.Status;
+        log.Add(Status);
         return true;
     }
 
@@ -135,6 +145,7 @@ internal sealed class CompanyRun : IActivity
         phase = Phase.Visit;
         officer.BeginVisit(company);
         Status = L("Visiting your personnel officer");
+        log.Add(Status);
     }
 
     public void Tick()
@@ -194,8 +205,8 @@ internal sealed class CompanyRun : IActivity
                 {
                     if (stopAfterPause is { } stop) Finish(stop, false);
                     else if (officer.SealsToSpend is { } amount)
-                        PauseAtCounter(amount == 1 ? L($"Spend at least {amount:N0} company seal, then resume.") : L($"Spend at least {amount:N0} company seals, then resume."));
-                    else PauseAtCounter(L("Spend company seals, then resume to hand in this request."));
+                        PauseAtCounter(amount == 1 ? L($"Spend at least {amount:N0} company seal, then resume.") : L($"Spend at least {amount:N0} company seals, then resume."), true);
+                    else PauseAtCounter(L("Spend company seals, then resume to hand in this request."), true);
                 }
                 else if (officer.Delivered && officer.Receipt is { } receipt)
                 {
@@ -205,6 +216,7 @@ internal sealed class CompanyRun : IActivity
                     Note($"Hand-in confirmed: job {receipt.Request.JobId}, item {receipt.Request.ItemId} x{receipt.Request.Quantity}, "
                         + $"HQ {receipt.HighQuality}, seal gain {receipt.Seals?.ToString() ?? "unconfirmed"}.");
                     Delivered++;
+                    log.Add(L($"Handed in {receipt.Request.Quantity} × {core.Plans.Catalog?.ItemName(receipt.Request.ItemId) ?? ""}"));
                     if (Pausing) FinishPause();
                     else ReadAtCounter();
                 }
@@ -221,6 +233,7 @@ internal sealed class CompanyRun : IActivity
                         prepared = true;
                         preparation.Begin(toPrepare, startingGil);
                         Status = preparation.Status;
+                        log.Add(Status);
                     }
                 }
                 break;
@@ -234,7 +247,7 @@ internal sealed class CompanyRun : IActivity
                 else if (preparation.Finished || preparation.Failure != null)
                 {
                     preparationProblem = preparation.Failure;
-                    if (preparationProblem != null) Note(preparationProblem);
+                    if (preparationProblem != null) { Note(preparationProblem); log.Add(preparationProblem, true); }
                     preparation.Cancel();
                     VisitOfficer();
                 }
@@ -273,6 +286,7 @@ internal sealed class CompanyRun : IActivity
         {
             case CompanyStep.HandIn:
                 phase = Phase.Deliver;
+                handingIn = decision.Requests[0];
                 officer.BeginDelivery(decision.Requests[0], decision.HighQuality);
                 Status = officer.Status;
                 break;
@@ -316,25 +330,28 @@ internal sealed class CompanyRun : IActivity
             if (phase == Phase.Prepare) preparation.Pause();
             return;
         }
-        PauseAtCounter(L("Paused"));
+        PauseAtCounter(L("Paused"), false);
     }
 
-    private void PauseAtCounter(string why)
+    private void PauseAtCounter(string why, bool problem)
     {
         officer.Cancel();
         Paused = true;
         Pausing = false;
         Status = why;
+        // A plain pause is the player's; the seal limit asks something of them.
+        log.Add(why, problem);
         Note(why);
     }
 
     private void FinishPause()
     {
         if (stopAfterPause is { } stop) { Finish(stop, false); return; }
-        if (phase != Phase.Prepare) { PauseAtCounter(L("Paused")); return; }
+        if (phase != Phase.Prepare) { PauseAtCounter(L("Paused"), false); return; }
         Paused = true;
         Pausing = false;
         Status = L("Paused");
+        log.Add(Status);
     }
 
     public void Resume()
@@ -374,6 +391,7 @@ internal sealed class CompanyRun : IActivity
         stopAfterPause = null;
         Problem = problem ? text : null;
         Status = text;
+        log.Add(text, problem);
         Note(text);
     }
 
@@ -386,6 +404,7 @@ internal sealed class CompanyRun : IActivity
         Pause();
         if (!Paused && !Pausing) return false;
         Status = reason;
+        log.Add(reason, true);
         Note(reason);
         return true;
     }

@@ -55,7 +55,11 @@ internal sealed class CosmicCompact : ICompactView
         }
     }
 
-    /// <summary>The mission under way (its first item's icon), the run's log and the time so far. Missions come one at a time, so no list of next steps.</summary>
+    /// <summary>
+    /// The mission under way (its first item's icon), what comes after it, the run's log and the time so far. The loop picks
+    /// each mission from the board when it gets there, so the next steps are the ticked missions still to do on gold under
+    /// "Selected missions", and otherwise what the mission under way asks for.
+    /// </summary>
     public CompactDetails Details
     {
         get
@@ -63,7 +67,7 @@ internal sealed class CosmicCompact : ICompactView
             var loop = module.Loop;
             if (!loop.Active) return CompactDetails.Empty with { Glyph = FontAwesomeIcon.Rocket };
             var catalog = core.Plans.Catalog;
-            var log = CompactText.Latest(loop.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = RunFeed.Latest(loop.Lines);
             CompactNow? current = null;
             if (loop.Mission is { } m)
             {
@@ -71,8 +75,26 @@ internal sealed class CosmicCompact : ICompactView
                 var action = loop.CraftStatus.Length > 0 ? loop.CraftStatus : loop.Status;
                 current = new(m.Label, action, item != 0 && catalog != null ? catalog.ItemIcon(item) : 0, m.ClassJob);
             }
-            return new(FontAwesomeIcon.Rocket, current, [], log, CompactText.Timing(null, loop.Elapsed));
+            var (next, title) = Next(loop.Mission, catalog);
+            return new(FontAwesomeIcon.Rocket, current, next, log, CompactText.Timing(null, loop.Elapsed), title);
         }
+    }
+
+    private (IReadOnlyList<CompactStep> Steps, string? Title) Next(Logic.CosmicMission? mission, Core.Data.GameCatalog? catalog)
+    {
+        var s = core.Config.Cosmic;
+        // The selector's own reading (made on the framework thread), never the planner's board judgement from here.
+        if (s.Goal == CosmicGoal.SelectedMissions && module.Planner.RequestSelection() is { } snapshot)
+        {
+            var ticked = s.Classes.Where(c => c is >= 8 and <= 18).Distinct().SelectMany(snapshot.For)
+                .Where(r => r.Mission.Id != mission?.Id && s.Selection.IsSelected(snapshot.Character, r.Mission, r.Full))
+                .Select(r => new CompactStep(r.Mission.Label, Job: r.Mission.ClassJob));
+            return (CompactText.First(ticked, RunFeed.NextSteps), L("Still to do on gold"));
+        }
+        if (mission is not { Targets.Count: > 0 } || catalog == null) return ([], null);
+        var asked = mission.Targets.Select(t => new CompactStep(t.Count > 0 ? $"{t.Count} × {catalog.ItemName(t.ItemId)}" : catalog.ItemName(t.ItemId),
+            Icon: catalog.ItemIcon(t.ItemId)));
+        return (CompactText.First(asked, RunFeed.NextSteps), L("The mission asks for"));
     }
 
     public IReadOnlyList<FooterAction> Actions

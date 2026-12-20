@@ -61,18 +61,23 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
         }
     }
 
+    Page? ICompactView.Home => this;
     CompactClaim ICompactView.Claim => new(trip.Active, false, null, false);
     CompactState ICompactView.State => new(trip.Failed ? Palette.Warn : Palette.Accent, Title, trip.Status, null,
         trip.Tally is { } t ? L($"Tour: {t.Recorded} recorded, {t.Skipped} skipped") : "");
     IReadOnlyList<FooterAction> ICompactView.Actions => Actions.ToArray();
 
-    /// <summary>The vista under way and, on a tour, the next ones in the tour's order.</summary>
+    /// <summary>
+    /// The vista under way and, on a tour, the next ones in the tour's order; the trip's log throughout (also once it ended, so
+    /// the Run page keeps how it stopped).
+    /// </summary>
     CompactDetails ICompactView.Details
     {
         get
         {
-            if (!trip.Active) return CompactDetails.Empty with { Glyph = Icon };
-            if (trip.Unlocking is { } quest) return new(Icon, new CompactNow(quest.Name, trip.UnlockStep), [], [], "");
+            var log = RunFeed.Latest(trip.Lines);
+            if (!trip.Active) return CompactDetails.Empty with { Glyph = Icon, Log = log };
+            if (trip.Unlocking is { } quest) return new(Icon, new CompactNow(quest.Name, trip.UnlockStep), [], log, "");
             // The compact card reads the log too, also with the page closed.
             journal.Request();
             CompactNow? now = trip.Target is { } v ? new(v.Name, trip.Status) : null;
@@ -80,7 +85,7 @@ internal sealed class VistaPage(CoreContext core, VistaJournal journal, VistaTri
             if (trip.Touring && journal.Snapshot is { } book)
                 next = CompactText.First(trip.TourAhead(book).Where(e => e.Spot.Id != trip.Target?.Id)
                     .Select(e => new CompactStep(e.Spot.Name, e.ReadyNow ? e.Spot.Zone : $"{e.Spot.Zone} · {VistaWait.Text(e.Next!.Value - book.Now)}")), RunFeed.NextSteps);
-            return new(Icon, now, next, [], "");
+            return new(Icon, now, next, log, "");
         }
     }
 

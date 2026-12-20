@@ -28,6 +28,9 @@ internal sealed class RunCompact : ICompactView
         this.module = module;
     }
 
+    /// <summary>None: the order run's page is the Run page itself.</summary>
+    public Page? Home => null;
+
     public CompactClaim Claim => new(module.Runs.Active, Holds: module.Runs.Phase != RunPhase.Idle, LastLoop: null, SetUp: true);
 
     public CompactState State

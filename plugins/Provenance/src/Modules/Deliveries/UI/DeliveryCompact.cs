@@ -52,7 +52,7 @@ internal sealed class DeliveryCompact : ICompactView
             var loop = module.Loop;
             if (!loop.Active) return CompactDetails.Empty with { Glyph = FontAwesomeIcon.BoxOpen };
             var catalog = core.Plans.Catalog;
-            var log = CompactText.Latest(loop.Lines, newestFirst: false, RunFeed.LogLines, l => new CompactLine(l.At, l.Text, l.Problem));
+            var log = RunFeed.Latest(loop.Lines);
             var ahead = loop.TourAhead.ToList();
             CompactNow? current = null;
             IReadOnlyList<CompactStep> next = [];

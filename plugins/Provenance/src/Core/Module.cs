@@ -146,8 +146,11 @@ internal interface ICompactView
     /// </summary>
     CompactDetails Details => CompactDetails.Empty;
 
-    /// <summary>The activity's own page, where the Run page sends the player for its settings and questions (null: none).</summary>
-    Page? Home => this as Page;
+    /// <summary>
+    /// The activity's own page, where the Run page sends the player for its settings and questions (null: none). Each
+    /// view says it: a page that is its own view gives itself.
+    /// </summary>
+    Page? Home { get; }
 }
 
 /// <summary>The thing being worked on: a title (an item, a quest, a client) and what is being done with it.</summary>
@@ -161,7 +164,7 @@ internal readonly record struct CompactStep(string Text, string Detail = "", uin
 /// <param name="Glyph">The module's own glyph, for a step or a now without an icon.</param>
 /// <param name="Now">The thing being worked on; null: the strip's headline and detail stand in for it.</param>
 /// <param name="Next">The next steps in order; the card shows the first three.</param>
-/// <param name="Log">The latest log lines, newest first (<see cref="CompactText.Latest{T}"/>).</param>
+/// <param name="Log">The latest log lines, newest first (<see cref="RunFeed.Latest"/>).</param>
 /// <param name="Timing">"23 min left", "12 min so far" (<see cref="CompactText.Timing"/>), or "".</param>
 /// <param name="NextTitle">The heading over <paramref name="Next"/> when it isn't the run's own order ("Still missing"); null shows "Next".</param>
 internal sealed record CompactDetails(Dalamud.Interface.FontAwesomeIcon Glyph, CompactNow? Now, IReadOnlyList<CompactStep> Next,
