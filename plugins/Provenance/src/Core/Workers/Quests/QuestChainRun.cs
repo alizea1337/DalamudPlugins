@@ -554,7 +554,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
         phase = Phase.Settle;
         settleUntil = now + SettleLimit;
         quietSince = default;
-        handIn.Begin();
+        handIn.Begin(Target());
         var done = L($"Finished \"{QuestName(quest)}\".");
         log.Add(done);
         Echo.Print(done);
@@ -564,7 +564,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
 
     private void TickSettle(DateTime now)
     {
-        handIn.Observe(InEvent(), now);
+        handIn.Observe(Target());
         if (now >= settleUntil)
         {
             // Bounded even while the quest's question is up (a Yes that doesn't go through): then it's the player's.
@@ -573,7 +573,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
             return;
         }
         if (now < waitUntil) return;
-        if (OwnQuestion(now)) return;
+        if (handIn.Ours && OwnQuestion(now)) return;
         // Only the hand-in's own talk is clicked through: one the player started after it is theirs.
         if (handIn.Ours && Interact.IsOpen("Talk") && !Scene.Busy) { Interact.SkipTalk(); quietSince = default; waitUntil = now.AddSeconds(0.3); return; }
         if (GameBusy() || QuestSteps.Loading || QuestSteps.Question() != null || Interact.IsOpen("Talk")) { quietSince = default; return; }
@@ -653,10 +653,8 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
     /// <summary>An event, a cast, a cutscene or scene tasks: nothing new is started.</summary>
     private static bool GameBusy() => Scene.Busy || QuestSteps.InCutscene || QuestSteps.Occupied;
 
-    /// <summary>A talk, question, event, cutscene, scene task or loading screen (<see cref="HandInEvent"/>).</summary>
-    private static bool InEvent() => Interact.IsOpen("Talk") || QuestSteps.Question() != null || QuestSteps.InCutscene || QuestSteps.Loading
-        || Scene.Busy || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInEvent]
-        || Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInQuestEvent];
+    /// <summary>The player's target (0: none), for <see cref="HandInEvent"/>.</summary>
+    private static ulong Target() => Services.Targets.Target?.GameObjectId ?? 0;
 
     /// <summary>The quest as the chain needs it (name, prerequisites with their join, level); null when the sheet has no such quest.</summary>
     private static ChainQuest? Read(uint row)
