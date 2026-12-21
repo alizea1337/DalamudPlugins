@@ -40,7 +40,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**For other plugins**\n\n- Other plugins can now move your character with Provenance's own navigation, in the zone or to another zone, and read, pause, resume or stop the run that is under way. A trip for another plugin shows in the compact window as \"Moving for …\" with a Stop button, and `/prov stop` ends it.\n- When another plugin pauses or resumes a run, the chat says which plugin did it. A plugin can only resume a pause it made itself.\n- Developers: every call is described in [docs/ipc.md](docs/ipc.md).\r\n",
+    "Changelog": "**Ocean Fishing**\n\n- A new Statistics card on the Ocean Fishing page: voyages, average and best points, points by route, fish per voyage and how often a spectral current showed, with your last 10 voyages next to your average. Every voyage you finish is saved, whether Provenance fished it or you did, and the records can be cleared.\n\n**Logbook**\n\n- A trip to sell Logbook items at a merchant now walks straight there and never takes an aethernet shard, also after a replan or a retry. Lifts on the way (Kugane's airship landing, for example) are still taken.\n- Selling several stacks in a row now waits for the shop to catch up between sales, instead of stopping when the merchant's lists update late. A stack that should no longer be sold is kept, and a sale whose payment can't be confirmed still pauses for you instead of being sent twice.\n- A teleport ticket question on the way no longer stops the merchant visit.\n\n**Hunting**\n\n- A monster that belongs to a FATE is never picked, neither when farming monster drops nor for the Hunting Log. If one attacks you, Provenance still defends you.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -62,12 +62,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.55.0.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.55.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.55.0/latest.zip",
+    "AssemblyVersion": "0.56.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.56.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.56.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1797798035
+    "LastUpdate": 1797813592
   }
 ]
