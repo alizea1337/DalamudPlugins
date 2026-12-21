@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Numerics;
 using System.Threading;
 
@@ -16,6 +17,10 @@ public static class SceneAssembler
     /// <param name="file">The bytes of a game file by its path, or null when there is none.</param>
     /// <param name="notes">What was not as expected (a missing or broken file), each file once.</param>
     /// <exception cref="OperationCanceledException">The zone was left while it was being read.</exception>
+    /// <exception cref="InvalidDataException">
+    /// <paramref name="file"/> failed on a list of ground pieces: without it the zone would look as if it had no ground. The message names
+    /// the game file and the kind of error.
+    /// </exception>
     public static ZoneScene Build(ZoneLayout layout, Func<string, byte[]?> file, CancellationToken cancel, List<string> notes)
     {
         var builder = new ZoneScene.Builder();
@@ -26,8 +31,19 @@ public static class SceneAssembler
             if (meshes.TryGetValue(path, out var known)) return known < 0 ? null : known;
             cancel.ThrowIfCancellationRequested();
             var index = -1;
-            if (file(path) is not { } data) notes.Add("missing: " + path);
-            else
+            byte[]? data = null;
+            try
+            {
+                data = file(path);
+                if (data == null) notes.Add("missing: " + path);
+            }
+            catch (Exception e) when (ReadFailed(e))
+            {
+                // The game's reader throws on a damaged file: that piece is left out. A later good read changes the fingerprints of the
+                // tiles it touches, so they are built again. Only the kind of error: its message can carry a folder on this PC.
+                notes.Add($"{path}: {e.GetType().Name}");
+            }
+            if (data != null)
             {
                 try
                 {
@@ -46,7 +62,16 @@ public static class SceneAssembler
         {
             cancel.ThrowIfCancellationRequested();
             var listPath = folder.TrimEnd('/') + "/collision/list.pcb";
-            if (file(listPath) is not { } list)
+            byte[]? list;
+            try
+            {
+                list = file(listPath);
+            }
+            catch (Exception e) when (ReadFailed(e))
+            {
+                throw new InvalidDataException($"{listPath}: {e.GetType().Name}", e);
+            }
+            if (list == null)
             {
                 notes.Add("missing: " + listPath);
                 continue;
@@ -88,4 +113,7 @@ public static class SceneAssembler
         }
         return builder.Build();
     }
+
+    /// <summary>The reader failed on the file itself: the zone wasn't left, and memory hasn't run out.</summary>
+    private static bool ReadFailed(Exception e) => e is not (OperationCanceledException or OutOfMemoryException);
 }

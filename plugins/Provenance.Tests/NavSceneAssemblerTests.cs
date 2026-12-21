@@ -136,6 +136,24 @@ public class NavSceneAssemblerTests
     }
 
     [Fact]
+    public void AFileTheReaderFailsOnIsNotedAndTheRestStillComesIn()
+    {
+        var files = Files();
+        var notes = new List<string>();
+        var damaged = Rock(Vector3.Zero) with { Path = "bg/test/damaged.pcb" };
+        var scene = SceneAssembler.Build(Layout(damaged, damaged, Rock(Vector3.One)),
+            path => path == "bg/test/damaged.pcb" ? throw new IOException("C:/Users/someone/game: failed to inflate block") : files[path], CancellationToken.None, notes);
+        Assert.Equal(3, scene.Instances.Count);
+        // Once, by its game path and the kind of error only: the message can carry a folder with the Windows user name.
+        Assert.Equal("bg/test/damaged.pcb: IOException", Assert.Single(notes));
+    }
+
+    [Fact]
+    public void AReadThatIsCalledOffIsNotTakenForADamagedFile()
+        => Assert.Throws<OperationCanceledException>(() => SceneAssembler.Build(Layout(), path => path.EndsWith("list.pcb", StringComparison.Ordinal)
+            ? NavTestFiles.TerrainList(3) : throw new OperationCanceledException(), CancellationToken.None, new List<string>()));
+
+    [Fact]
     public void AZoneWithoutTerrainFilesStillHasItsParts()
     {
         var files = Files();

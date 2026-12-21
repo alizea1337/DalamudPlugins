@@ -23,10 +23,14 @@ internal sealed class MemoryStore : IMapStore
 
     public volatile bool Closed;
 
+    /// <summary>Called before each map is written, with the zone: a test holds the write here or makes it fail.</summary>
+    public Action<uint>? Saving;
+
     public Stream? Open(uint territory) => Files.TryGetValue(territory, out var b) ? new MemoryStream(b, writable: false) : null;
     public void Save(uint territory, Action<Stream> write)
     {
         if (Closed) return;
+        Saving?.Invoke(territory);
         using var stream = new MemoryStream();
         write(stream);
         Files[territory] = stream.ToArray();
@@ -97,6 +101,10 @@ public class NavMapsTests
         public int TileMs;
         /// <summary>A tile whose work throws (as when the map can't take it).</summary>
         public TileCoord? Fail;
+        /// <summary>Called with each game file's path before it is read: a test holds the read here or makes it fail.</summary>
+        public Action<string>? Reading;
+        /// <summary>Only this tile waits at <see cref="Gate"/> (null: every tile does).</summary>
+        public TileCoord? Held;
 
         public NavMaps Maps(int workers = 2, NavFixTable? fixes = null, Func<uint, StuckRouteCosts?>? learned = null)
         {
@@ -105,7 +113,11 @@ public class NavMapsTests
             Store.Closed = false;
             var maps = new NavMaps(new MapEnvironment
             {
-                Files = path => Files.TryGetValue(path, out var b) ? b : null,
+                Files = path =>
+                {
+                    Reading?.Invoke(path);
+                    return Files.TryGetValue(path, out var b) ? b : null;
+                },
                 Store = Store,
                 Fixes = fixes ?? NavFixTable.Empty,
                 LearnedCosts = learned,
@@ -116,7 +128,7 @@ public class NavMapsTests
                 BeforeTile = tile =>
                 {
                     Interlocked.Increment(ref Arrived);
-                    Gate?.Wait(Long);
+                    if (Held == null || Held == tile) Gate?.Wait(Long);
                     if (TileMs > 0) Thread.Sleep(TileMs);
                     if (tile == Fail) throw new InvalidOperationException("made to fail");
                     Order.Enqueue(tile);
@@ -590,6 +602,30 @@ public class NavMapsTests
     }
 
     [Fact]
+    public void OneDamagedFileLeavesTheZoneMapped()
+    {
+        var setup = new Setup { Reading = path => { if (path == "bg/test/rock.pcb") throw new IOException("C:/Users/someone/game: bad block"); } };
+        using var maps = setup.Maps();
+        maps.Enter(Zone(rock: new Vector3(40, 0, 40)), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+        Assert.Contains(setup.Log, l => l.Contains("bg/test/rock.pcb: IOException"));
+        Assert.DoesNotContain(setup.Log, l => l.Contains("someone"));
+    }
+
+    [Fact]
+    public void ATerrainListThatCantBeReadFailsTheVisitAndTheLogSaysWhichFile()
+    {
+        var setup = new Setup { Reading = _ => throw new IOException("C:/Users/someone/game: bad block") };
+        using var maps = setup.Maps();
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Failed, maps.Progress.Phase);
+        Assert.Contains(setup.Log, l => l.Contains("map building failed") && l.Contains(Folder + "/collision/list.pcb") && l.Contains("IOException"));
+        Assert.DoesNotContain(setup.Log, l => l.Contains("someone"));
+    }
+
+    [Fact]
     public void AQuestionBeforeItsTilesAreBuiltIsNotReadyAndThoseTilesGoFirst()
     {
         var setup = new Setup { Gate = new ManualResetEventSlim(false) };
@@ -710,6 +746,58 @@ public class NavMapsTests
         Assert.Same(answer.Value.Corners, maps.LastPath!.Points);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APathWhoseEndLiesInATileStillToBeBuiltWaitsForThatTile(bool leaving)
+    {
+        // One end stands a yalm inside a tile still to be built, the tile beside it has ground within reach: that ground isn't the end asked for.
+        using var gate = new ManualResetEventSlim(false);
+        var setup = new Setup { Gate = gate, Held = new TileCoord(1, 0) };
+        using var maps = setup.Maps();
+        var inside = new Vector3(8, 0, 8);
+        var across = new Vector3(17, 0, 8);
+        var (from, to) = leaving ? (across, inside) : (inside, across);
+        maps.Enter(Zone(), inside);
+        Assert.True(SpinWait.SpinUntil(() => maps.Ground?.Has(new TileCoord(0, 0)) == true, Long));
+
+        Assert.Equal(NavStatus.NotReady, (await maps.FindPath(from, to, TimeSpan.FromMilliseconds(300))).Status);
+        Assert.Null(maps.LastPath);
+        var waiting = maps.FindPath(from, to, Long);
+        // The teleport choice's questions never wait: they take what is built, as before.
+        var now = await Task.Run(() =>
+        {
+            NavMaps.AskBuiltTilesOnly();
+            return maps.FindPath(from, to, Long);
+        });
+        Assert.True(now.IsReady);
+        gate.Set();
+        var path = (await waiting).Value!;
+        Assert.True(path.IsComplete);
+        Assert.InRange(Vector3.Distance(path.Corners[0], from), 0, 0.5f);
+        Assert.InRange(Vector3.Distance(path.Corners[^1], to), 0, 0.5f);
+    }
+
+    [Fact]
+    public async Task APathToAGoalJustOutsideTheZoneEndsBesideItWithoutWaiting()
+    {
+        // No tile is ever built under the goal: the zone's ground ends 1.5 yalms before it. The rest of the zone is still being built.
+        using var gate = new ManualResetEventSlim(false);
+        var setup = new Setup { Gate = gate, Held = new TileCoord(0, 3) };
+        using var maps = setup.Maps();
+        var from = new Vector3(56, 0, 8);
+        var goal = new Vector3(65.5f, 0, 8);
+        maps.Enter(Zone(), from);
+        Assert.True(SpinWait.SpinUntil(() => maps.Ground?.Has(new TileCoord(3, 0)) == true, Long));
+        var answer = await maps.FindPath(from, goal, Long);
+        Assert.Equal(MapPhase.Building, maps.Progress.Phase);
+        Assert.False(maps.Ground!.Has(new TileCoord(4, 0)));
+        Assert.True(answer.IsReady);
+        Assert.True(answer.Value!.IsComplete);
+        Assert.InRange(goal.X - answer.Value.Corners[^1].X, 1, 3);
+        gate.Set();
+    }
+
     [Fact]
     public async Task AWaitThatRunsOutAnswersNotReady()
     {
@@ -794,6 +882,26 @@ public class NavMapsTests
         // The tile under way was finished and saved; nothing after it was started.
         Assert.Single(setup.Order);
         Assert.Single(ZoneArchive.FromBytes(setup.Store.Files[500]).Tiles);
+    }
+
+    [Theory]
+    [InlineData(1, true)]             // Another program held the file for a moment.
+    [InlineData(int.MaxValue, false)] // The disk is full: the visit still ends.
+    public void AVisitsLastSaveThatFailsIsTriedOnceMore(int failures, bool saved)
+    {
+        var setup = new Setup();
+        var tries = 0;
+        setup.Store.Saving = _ =>
+        {
+            if (Interlocked.Increment(ref tries) <= failures) throw new IOException("The file is in use");
+        };
+        using var maps = setup.Maps();
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+        Assert.Equal(2, tries);
+        Assert.Equal(saved, setup.Store.Files.TryGetValue(500, out var file));
+        if (saved) Assert.Equal(maps.Progress.TilesTotal, ZoneArchive.FromBytes(file!).Tiles.Count);
     }
 
     [Fact]
@@ -955,6 +1063,39 @@ public class NavMapsTests
     }
 
     [Fact]
+    public void ASecondRefreshBeforeTheFirstHasReadTheZoneKeepsTheFlightMap()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps();
+        var at = new Vector3(8, 0, 8);
+        maps.Enter(Zone(flight: true), at);
+        Assert.True(maps.WaitSettled(Long));
+        var air = maps.Air;
+        Assert.NotNull(air);
+
+        // The first refreshed visit is still at its first file when the colliders switch again; nothing changed for the air.
+        using var reading = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        var first = 1;
+        setup.Reading = _ =>
+        {
+            if (Interlocked.Exchange(ref first, 0) != 1) return;
+            reading.Set();
+            goOn.Wait(Long);
+        };
+        try
+        {
+            maps.Refresh(Zone(flight: true), at);
+            Assert.True(reading.Wait(Long));
+            maps.Refresh(Zone(flight: true), at);
+        }
+        finally { goOn.Set(); }
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(FlightState.Ready, maps.Progress.Flight);
+        Assert.Same(air, maps.Air);
+    }
+
+    [Fact]
     public void UnloadingSavesNothingAndWaitsAtMostASecond()
     {
         var setup = new Setup { Gate = new ManualResetEventSlim(false) };
@@ -985,6 +1126,42 @@ public class NavMapsTests
         maps.Enabled = false;
         Assert.True(maps.WaitSettled(Long));
         Assert.True(SpinWait.SpinUntil(() => maps.Stopping == 0, Long));
+    }
+
+    [Fact]
+    public void TheTeleportChoiceTakesTheMapALeftVisitSavesNotTheOneItReadBefore()
+    {
+        var setup = new Setup();
+        var at = new Vector3(8, 0, 8);
+        using (var before = setup.Maps())
+        {
+            before.Enter(Zone(), at);
+            Assert.True(before.WaitSettled(Long));
+        }
+        // The saved map holds one tile only, as after a short visit.
+        var made = ZoneArchive.FromBytes(setup.Store.Files[500]);
+        setup.Store.Files[500] = new ZoneArchive(500, made.Tiles.Values.Take(1), null, TileFingerprint.BuilderVersion).ToBytes();
+
+        using var saving = new ManualResetEventSlim();
+        using var write = new ManualResetEventSlim();
+        setup.Store.Saving = _ =>
+        {
+            saving.Set();
+            write.Wait(Long);
+        };
+        using var maps = setup.Maps();
+        try
+        {
+            maps.Enter(Zone(), at);
+            Assert.True(saving.Wait(Long));
+            maps.Leave();
+            // The zone is left, its last save still under way: the choice reads the old file.
+            Assert.Equal(1, maps.SavedMaps.Get(500)!.Ground.Count);
+        }
+        finally { write.Set(); }
+        Assert.True(maps.WaitSettled(Long));
+        Assert.True(SpinWait.SpinUntil(() => maps.Stopping == 0, Long));
+        Assert.Equal(made.Tiles.Count, maps.SavedMaps.Get(500)!.Ground.Count);
     }
 
     [Fact]
@@ -1127,6 +1304,109 @@ public class NavMapsTests
         Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
         Assert.Equal(0, maps.Counts.Loaded);
         Assert.Equal(maps.Progress.TilesTotal, maps.Counts.Built);
+    }
+
+    /// <summary>A zone whose tiles all come from the saved map (quickly), one of them held until <paramref name="gate"/> opens and the rest in.</summary>
+    private static NavMaps WithOneTileToAdd(Setup setup, ZoneLayout zone, Vector3 at, TileCoord held, ManualResetEventSlim gate)
+    {
+        using (var before = setup.Maps())
+        {
+            before.Enter(zone, at);
+            Assert.True(before.WaitSettled(Long));
+        }
+        setup.Gate = gate;
+        setup.Held = held;
+        var maps = setup.Maps();
+        maps.Enter(zone, at);
+        Assert.True(SpinWait.SpinUntil(() => maps.Progress is { Phase: MapPhase.Building } p && p.TilesDone == p.TilesTotal - 1, Long));
+        return maps;
+    }
+
+    [Theory]
+    [InlineData(false)] // A builder has a tile to add.
+    [InlineData(true)]  // A refresh has a changed tile to take out.
+    public async Task ALongQuestionHoldsUpNeitherOtherQuestionsNorLeavingWhileATileWaitsForIt(bool refresh)
+    {
+        var at = new Vector3(8, 0, 8);
+        var changing = new TileCoord(2, 2);
+        using var gate = new ManualResetEventSlim();
+        using var asked = new ManualResetEventSlim();
+        using var answered = new ManualResetEventSlim();
+        using var maps = WithOneTileToAdd(new Setup(), Zone(rock: new Vector3(40, 0, 40)), at, changing, gate);
+        if (refresh)
+        {
+            gate.Set();
+            Assert.True(maps.WaitSettled(Long));
+        }
+        var ground = maps.Ground!;
+        // A search across a big zone, say: it has the map until it is answered.
+        var question = Task.Factory.StartNew(() => ground.JoinedAround(at, 20, 1, (_, _) =>
+        {
+            asked.Set();
+            answered.Wait(Long);
+        }), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            Assert.True(asked.Wait(Long));
+            if (refresh) maps.Refresh(Zone(rock: new Vector3(41, 0, 40)), at);
+            else gate.Set();
+
+            // The frame's small questions, while the tile waits for the map.
+            var others = Task.Run(() =>
+            {
+                for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.Elapsed < TimeSpan.FromSeconds(1); Thread.Sleep(1)) ground.Has(changing);
+            });
+            Assert.Same(others, await Task.WhenAny(others, Task.Delay(TimeSpan.FromSeconds(10))));
+            var leaving = Task.Run(maps.Leave);
+            Assert.Same(leaving, await Task.WhenAny(leaving, Task.Delay(TimeSpan.FromSeconds(10))));
+            // The visit ends too, and once stopped it leaves the map as it was.
+            Assert.True(maps.WaitSettled(Long));
+            Assert.False(question.IsCompleted);
+            Assert.Equal(refresh, ground.Has(changing));
+        }
+        finally
+        {
+            gate.Set();
+            answered.Set();
+        }
+        await question;
+        Assert.Equal(refresh, ground.Has(changing));
+    }
+
+    [Fact]
+    public async Task QuestionsThatFollowEachOtherWithoutAGapDontHoldATileBackForGood()
+    {
+        var at = new Vector3(8, 0, 8);
+        var last = new TileCoord(2, 2);
+        using var gate = new ManualResetEventSlim();
+        using var maps = WithOneTileToAdd(new Setup(), Zone(), at, last, gate);
+        var ground = maps.Ground!;
+        var asked = 0;
+        var over = false;
+        // Two askers: while one question is answered, the other's is in already.
+        var asking = Enumerable.Range(0, 2).Select(_ => Task.Factory.StartNew(() =>
+        {
+            while (!Volatile.Read(ref over))
+                ground.JoinedAround(at, 20, 1, (_, _) =>
+                {
+                    Interlocked.Increment(ref asked);
+                    Thread.Sleep(50);
+                });
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+        try
+        {
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref asked) >= 2, Long));
+            gate.Set();
+            Assert.True(maps.WaitSettled(TimeSpan.FromSeconds(30)));
+            Assert.True(ground.Has(last));
+            Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+        }
+        finally
+        {
+            gate.Set();
+            Volatile.Write(ref over, true);
+        }
+        await Task.WhenAll(asking);
     }
 
     [Fact]

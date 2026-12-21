@@ -194,7 +194,10 @@ public sealed class SavedZoneMaps : IDisposable
         return landing;
     }
 
-    /// <summary>The zone is let go at the next <see cref="Get"/> (the character has entered it: its live map answers there). Any thread.</summary>
+    /// <summary>
+    /// The zone is let go at the next <see cref="Get"/> (the character has entered it: its live map answers there; or a visit of it has ended:
+    /// what it saved is read next time). Any thread.
+    /// </summary>
     public void Forget(uint territory) => forgotten.Enqueue(territory);
 
     /// <summary>Every zone is let go at the next <see cref="Get"/>, and the damaged ones may be tried again (the saved maps were cleared). Any thread.</summary>

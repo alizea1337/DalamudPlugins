@@ -85,6 +85,10 @@ internal sealed class MapSession
     private const int TileLogLines = 10;
     /// <summary>A new visit waits at most this long for the previous visit of the zone to save.</summary>
     private static readonly TimeSpan PreviousWait = TimeSpan.FromSeconds(15);
+    /// <summary>A visit's last save that failed is tried once more after this pause (another program held the file, say).</summary>
+    private static readonly TimeSpan SaveAgainAfter = TimeSpan.FromMilliseconds(500);
+    /// <summary>A change of the ground map tries this long to find it free of questions, then waits in line for it.</summary>
+    private static readonly TimeSpan TryChangeFor = TimeSpan.FromSeconds(3);
 
     private readonly MapEnvironment env;
     private MapSession? previous;
@@ -104,8 +108,16 @@ internal sealed class MapSession
     private Dictionary<TileCoord, GroundSettings> furnished = [];
     private readonly ConcurrentQueue<TileCoord> busyGates = new();
     private volatile bool comparedYard;
+    /// <summary>
+    /// Held for each change of the ground map and to stop the visit, so nothing changes the map after <see cref="Stop"/> (a refresh hands it
+    /// on to the next visit). Locks are taken in this order only: the map's owner's (<see cref="NavMaps"/>), this one, the ground map's
+    /// own. Questions hold the ground map's alone and take neither of the others under it.
+    /// </summary>
     private readonly object publishGate;
-    /// <summary>The fingerprint of the scene for the air, once the zone is read (a later visit compares with it).</summary>
+    /// <summary>
+    /// The fingerprint of the scene for the air, once the zone is read (a later visit compares with it); until then that of the flight map
+    /// taken over from the visit before.
+    /// </summary>
     private ulong flightPrint;
 
     /// <summary>The fingerprint the zone's flight map is built for (0 before it is known, or with no flying here).</summary>
@@ -165,6 +177,7 @@ internal sealed class MapSession
             zoneTiles = inherit.zoneTiles;
             closedQuestGates = inherit.closedQuestGates;
             air = inherit.air;
+            flightPrint = inherit.flightPrint;
             if (layout.Flight && air != null) flight = FlightState.Ready;
             total = inherit.total;
             done = inherit.done;
@@ -482,14 +495,20 @@ internal sealed class MapSession
         catch (Exception e)
         {
             phase = MapPhase.Failed;
-            Log($"map building failed: {e.GetType().Name}");
+            // A file of the zone that can't be read is named by its game path; of anything else only the kind of error.
+            Log($"map building failed: {(e is InvalidDataException ? e.Message : e.GetType().Name)}");
         }
         finally
         {
             try
             {
                 JoinBuilders();
-                if (saveOnStop && Volatile.Read(ref dirty) != 0) Save();
+                if (saveOnStop && Volatile.Read(ref dirty) != 0 && !Save())
+                {
+                    // Nothing saves after this, and what was built is let go below.
+                    Thread.Sleep(SaveAgainAfter);
+                    if (saveOnStop) Save();
+                }
             }
             catch (Exception e)
             {
@@ -635,12 +654,29 @@ internal sealed class MapSession
     /// <summary>How often a collection was asked for (for the log).</summary>
     public int BudgetStops => guard.Collections;
 
-    private void RemoveOldTile(TileCoord coord)
+    private void RemoveOldTile(TileCoord coord) => ChangeGround(wait => Ground.TryRemove(coord, wait));
+
+    private void AddTile(GroundTile tile) => ChangeGround(wait => Ground.TryAdd(tile, wait));
+
+    /// <summary>
+    /// Changes the ground map unless the visit was stopped, checked together with each try under <see cref="publishGate"/>. Trying again and
+    /// again, letting go of that gate in between, keeps a long search from holding up the game's frame: neither its small questions
+    /// (a change waiting in line lets no new one in) nor <see cref="Stop"/> wait for it. Searches that follow each other without a gap
+    /// could keep a tile out for good that way, so after <see cref="TryChangeFor"/> the change waits in line: for the searches running
+    /// then, no longer.
+    /// </summary>
+    /// <param name="change">Makes the change, waiting at most the given milliseconds for the map; false when it was still in use.</param>
+    private void ChangeGround(Func<int, bool> change)
     {
-        lock (publishGate)
+        var clock = Stopwatch.StartNew();
+        while (true)
         {
-            stop.Token.ThrowIfCancellationRequested();
-            Ground.Remove(coord);
+            lock (publishGate)
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                if (change(clock.Elapsed < TryChangeFor ? 0 : Timeout.Infinite)) return;
+            }
+            Thread.Sleep(1);
         }
     }
 
@@ -709,11 +745,7 @@ internal sealed class MapSession
             }
             if (needsBase || liveSettings != null) Interlocked.Increment(ref built);
             else Interlocked.Increment(ref loaded);
-            lock (publishGate)
-            {
-                stop.Token.ThrowIfCancellationRequested();
-                Ground.Add(tile);
-            }
+            AddTile(tile);
             Keep();
         }
         catch (OperationCanceledException)
@@ -746,11 +778,15 @@ internal sealed class MapSession
             guard.Check();
             var tile = wardGround!.BuildGate(combined, coord, Layout.Doors, Fixes, token);
             if (tile == null) break; // The slot is still held after the bounded retry.
+            if (tile.Problem == null)
+            {
+                AddTile(tile);
+                continue;
+            }
             lock (publishGate)
             {
                 token.ThrowIfCancellationRequested();
-                if (tile.Problem == null) Ground.Add(tile);
-                else if (Ground.Tile(coord) is { } fallback) fallback.FailedGateFingerprint = tile.Fingerprint;
+                if (Ground.Tile(coord) is { } fallback) fallback.FailedGateFingerprint = tile.Fingerprint;
             }
         }
     }
@@ -814,9 +850,10 @@ internal sealed class MapSession
     /// Writes the zone's map: the saved tiles not visited yet as they were (they are checked next time), every tile
     /// visited as it is now (a tile with a problem is left out), and the flight map. Never throws.
     /// </summary>
-    private void Save()
+    /// <returns>False when writing failed: there is still something to save.</returns>
+    private bool Save()
     {
-        if (!Layout.Saved || env.Store == null) return;
+        if (!Layout.Saved || env.Store == null) return true;
         Volatile.Write(ref dirty, 0);
         try
         {
@@ -833,11 +870,14 @@ internal sealed class MapSession
             var clock = Stopwatch.StartNew();
             env.Store.Save(Layout.Territory, archive.Write);
             Log($"saved {all.Count} tiles in {clock.ElapsedMilliseconds} ms");
+            return true;
         }
         catch (Exception e)
         {
             // Only the kind of error: an IO message carries the folder's path, and with it the Windows user name.
             Log($"saving the map failed: {e.GetType().Name}");
+            Volatile.Write(ref dirty, 1);
+            return false;
         }
     }
 }

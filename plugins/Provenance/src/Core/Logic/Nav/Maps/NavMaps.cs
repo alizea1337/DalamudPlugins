@@ -50,7 +50,7 @@ public sealed class NavMaps : INavMaps, IDisposable
     /// <summary>
     /// Other zones' saved maps, loaded for the teleport choice (<see cref="Move.ZoneTravelTimes"/>), within a quarter of the map building's
     /// memory budget (<see cref="MapEnvironment.MemoryBudget"/>): 128 MB, about two big zones' maps. A zone the character enters is let go
-    /// (its live map answers there).
+    /// (its live map answers there), and again once a visit has ended (what it saved is read next time).
     /// </summary>
     public SavedZoneMaps SavedMaps
     {
@@ -499,7 +499,12 @@ public sealed class NavMaps : INavMaps, IDisposable
     /// <summary>A visit has ended and saved: it is let go, unless it is still the current one (a finished zone keeps its map).</summary>
     private void Settled(MapSession ended)
     {
-        lock (gate) stopping.Remove(ended);
+        lock (gate)
+        {
+            stopping.Remove(ended);
+            // The teleport choice may have loaded the zone's saved map after it was left and before this visit saved the newer one.
+            saved?.Forget(ended.Layout.Territory);
+        }
     }
 
     private void StopCurrent(bool save)
@@ -694,7 +699,17 @@ public sealed class NavMaps : INavMaps, IDisposable
                 rules = links == GroundLinkUse.All ? costs : costs with { Links = links };
                 if (avoid != null) rules = rules with { Avoid = avoid };
             }
+            // An end over a tile still to be built is put on the ground of a built neighbour up to three yalms away, which may lie behind a
+            // wall or on another floor: a path found that way waits for the tile. Looked at before the search, so a tile added during it
+            // only has the path searched again.
+            var unbuilt = builtOnly.Value ? new List<TileCoord>() : new[] { to, from }.Select(s.Ground.Settings.TileOf).Where(s.Pending).ToList();
             var path = s.Ground.FindPath(from, to, rules: rules);
+            if (path.End == PathEnd.Complete && unbuilt.Count > 0)
+            {
+                s.Want(unbuilt);
+                last = path;
+                return null;
+            }
             if (path.End != PathEnd.NeedsTiles) return Answer(path);
             var waiting = path.Needed.Where(s.Pending).ToList();
             // Tiles outside the zone are never built: the search has gone as far as it can (as it has for a question on built tiles only).

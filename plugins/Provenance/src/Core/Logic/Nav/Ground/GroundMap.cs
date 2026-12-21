@@ -50,8 +50,10 @@ internal sealed record BorderCheck(int PortalEdges, int Joined, int PartlyJoined
 /// The ground map of a zone: the tiles built so far, joined into one mesh, and the questions asked of it (nearest
 /// walkable point, paths, straight walks, heights). Tiles are added and removed while the map is in use; every
 /// question takes a shared lock and every change an exclusive one (a <see cref="ReaderWriterLockSlim"/>), so many
-/// questions run at once and a change waits for them. Each question that runs gets its own Detour query object
-/// from a small pool (Detour's are not thread-safe).
+/// questions run at once and a change waits for them. The lock lets no new question past a waiting change, so while one
+/// waits the small questions of the game's frame wait too, for as long as the longest search running: a map in use is
+/// changed with <see cref="TryAdd"/> and <see cref="TryRemove"/>. Each question that runs gets its own Detour query
+/// object from a small pool (Detour's are not thread-safe).
 /// </summary>
 /// <remarks>
 /// The search is Detour's A*: a polygon costs its length (times <see cref="GroundSettings.SwimCost"/> on water) and
@@ -207,15 +209,21 @@ public sealed class GroundMap : IDisposable
     /// Detour wouldn't take the tile or failed while joining it. The map is left without a tile at that place (any old
     /// one is gone too) and the neighbours as they were, so the place can be filled again later.
     /// </exception>
-    public void Add(GroundTile tile)
+    public void Add(GroundTile tile) => TryAdd(tile, Timeout.Infinite);
+
+    /// <summary>
+    /// <see cref="Add"/> once the map is free, waiting at most <paramref name="wait"/> milliseconds for it: false, and nothing changed, when
+    /// questions still had it. With no wait it never stands in line, which would hold back every new question.
+    /// </summary>
+    internal bool TryAdd(GroundTile tile, int wait = 0)
     {
-        gate.EnterWriteLock();
+        if (!gate.TryEnterWriteLock(wait)) return false;
         try
         {
             if (tile.Owner != null && !ReferenceEquals(tile.Owner, this)) throw new InvalidOperationException($"Tile {tile.Coord} is already part of another map.");
             if (tiles.TryGetValue(tile.Coord, out var old))
             {
-                if (ReferenceEquals(old.Tile, tile)) return;
+                if (ReferenceEquals(old.Tile, tile)) return true;
                 RemoveLocked(tile.Coord, old);
                 if (old.Tile.Fingerprint != tile.Fingerprint)
                     changes[tile.Coord] = Interlocked.Increment(ref revision);
@@ -238,6 +246,7 @@ public sealed class GroundMap : IDisposable
             }
             tiles[tile.Coord] = (tile, reference);
             tile.Owner = this;
+            return true;
         }
         finally { gate.ExitWriteLock(); }
     }
@@ -246,14 +255,28 @@ public sealed class GroundMap : IDisposable
     public bool Remove(TileCoord tile)
     {
         gate.EnterWriteLock();
+        try { return TakeOut(tile); }
+        finally { gate.ExitWriteLock(); }
+    }
+
+    /// <summary><see cref="Remove"/> as <see cref="TryAdd"/> adds: false when questions still had the map (true also when there was no tile to take out).</summary>
+    internal bool TryRemove(TileCoord tile, int wait = 0)
+    {
+        if (!gate.TryEnterWriteLock(wait)) return false;
         try
         {
-            if (!tiles.TryGetValue(tile, out var old)) return false;
-            RemoveLocked(tile, old);
-            changes[tile] = Interlocked.Increment(ref revision);
+            TakeOut(tile);
             return true;
         }
         finally { gate.ExitWriteLock(); }
+    }
+
+    private bool TakeOut(TileCoord tile)
+    {
+        if (!tiles.TryGetValue(tile, out var old)) return false;
+        RemoveLocked(tile, old);
+        changes[tile] = Interlocked.Increment(ref revision);
+        return true;
     }
 
     /// <summary>Removes what Detour kept of a tile it failed on; Detour's removal also frees the neighbours' links into it.</summary>
