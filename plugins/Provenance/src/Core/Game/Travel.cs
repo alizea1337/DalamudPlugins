@@ -325,6 +325,9 @@ internal sealed unsafe partial class Travel
         _ => false,
     };
     public bool Done => Current is State.Arrived or State.Failed;
+
+    /// <summary>A teleport this trip asked for is being cast, or its arrival is awaited.</summary>
+    public bool TeleportUnderWay => Current == State.Arriving || crystalTrip?.TeleportUnderWay == true;
     public bool Moving => Current is State.Walking or State.Crossing || (Current is State.ToCrystal or State.ToFirmament or State.ToBorder && crystalTrip?.Moving == true);
 
     /// <summary>Navigation is handling a transport event on this walk or on its approach to a crystal.</summary>
@@ -678,7 +681,7 @@ internal sealed unsafe partial class Travel
         viaFoundation = true;
         var crystal = Teleporter.Position(FoundationAetheryte) ?? Vector3.Zero;
         Note($"{what}: to the Firmament through Foundation's aetheryte");
-        crystalTrip = new Travel { hopped = true, NoPaidLinks = NoPaidLinks };
+        crystalTrip = CrystalWalk();
         crystalTrip.GoTo(L("Foundation's aetheryte"), Foundation, new Vector2(crystal.X, crystal.Z), MainCrystalRange, () => Interact.Crystal(FoundationAetheryte)?.Position);
         crystalTrip.hopped = true;
         crystalTrip.mainCrystal = true;
@@ -695,6 +698,9 @@ internal sealed unsafe partial class Travel
             return name.StartsWith("the ", StringComparison.OrdinalIgnoreCase) ? name[4..] : name;
         }
     }
+
+    /// <summary>The trip to a crystal, which never hops. It leaves this trip's other options (no flying, no shards …) out on purpose.</summary>
+    private Travel CrystalWalk() => new() { hopped = true, NoPaidLinks = NoPaidLinks };
 
     /// <summary>Walk (or teleport) to a crystal, then take the aethernet to a shard.</summary>
     /// <param name="optional">A shortcut inside the zone: when the hop doesn't work, the trip walks (<see cref="hopOptional"/>).</param>
@@ -718,7 +724,7 @@ internal sealed unsafe partial class Travel
             return;
         }
         var crystal = Teleporter.Position(from) ?? Vector3.Zero;
-        crystalTrip = new Travel { hopped = true, NoPaidLinks = NoPaidLinks };
+        crystalTrip = CrystalWalk();
         crystalTrip.GoTo(L("the aethernet"), crystalTerritory, new Vector2(crystal.X, crystal.Z),
             Teleporter.IsMainAetheryte(from) ? MainCrystalRange : ShardRange,
             () => Interact.Crystal(from)?.Position);
@@ -746,6 +752,8 @@ internal sealed unsafe partial class Travel
         aethernetAsk?.Cancel();
         if (Current is not (State.Idle or State.Arrived or State.Failed)) Note($"{what}: cancelled while {Current}");
         if (Current is State.Walking or State.Crossing) Navigator.Stop();
+        // The talk to the crystal may have the character stepping nearer to it.
+        else if (Current is State.Aethernet or State.FirmamentMenu) Interact.StopApproach();
         crystalTrip?.Cancel();
         Current = State.Idle;
     }
@@ -2017,10 +2025,10 @@ internal sealed unsafe partial class Travel
 
     /// <summary>
     /// The shipped table's times for the teleport choice (<see cref="Nav.ShippedTravelTimes"/>). The table was worked out with the zone's
-    /// ferries, fares included: none where this trip takes no paid link and the zone has one (the choice then goes by the map or straight lines).
+    /// ferries: none where this trip takes no paid link and the zone has one (the choice then goes by the map or straight lines).
     /// </summary>
     private System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?>? ShippedTimes(Vector3 goal, bool mayFly)
-        => NoPaidLinks && Navigator.HasPaidLinks(territory) ? null : Nav.ShippedTravelTimes.To(territory, goal, mayFly);
+        => Navigator.ShippedTimesHold(territory, NoPaidLinks) ? Nav.ShippedTravelTimes.To(territory, goal, mayFly) : null;
 
     /// <summary>The map's times for the teleport choice: asked of the navigator, from each place to <paramref name="goal"/> in the trip's zone.</summary>
     private Func<IReadOnlyList<Vector3>, System.Threading.CancellationToken, System.Threading.Tasks.Task<IReadOnlyList<float?>?>?> MapTimes(Vector3 goal, bool mayFly)
@@ -2133,7 +2141,7 @@ internal sealed unsafe partial class Travel
         firmamentTo = to;
         hopTo = to;
         Note($"{what}: taking the Firmament's aethernet to {PlaceText(to)}");
-        crystalTrip = new Travel { hopped = true, NoPaidLinks = NoPaidLinks };
+        crystalTrip = CrystalWalk();
         // From 4 yalms the game answered "You can't do that from there"; 3 is safely within reach.
         crystalTrip.GoTo(L("the aethernet shard"), Firmament, from, FirmamentShardRange, () => FirmamentShardObject(from)?.Position);
         crystalTrip.hopped = true;

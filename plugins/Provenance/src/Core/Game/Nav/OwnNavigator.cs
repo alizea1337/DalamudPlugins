@@ -698,8 +698,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
         return network == null ? null : Logic.Nav.YardSpot.OtherDivision(network.Stops, currentDivision, goal);
     }
 
-    /// <summary>The zone has a link that costs gil in the shipped table (<see cref="Navigator.HasPaidLinks"/>).</summary>
-    public bool HasPaidLinks(uint zone) => LinksOf(zone).Any(l => l.Gil > 0);
+    /// <summary>The shipped travel times hold for a trip in the zone, by its links in the shipped table (<see cref="LinkOffer.ShippedTimesHold"/>).</summary>
+    public bool ShippedTimesHold(uint zone, bool noPaidLinks) => LinkOffer.ShippedTimesHold(LinksOf(zone), noPaidLinks);
 
     /// <summary>The zone's links from the shipped table (read once; a table that can't be read gives none, logged).</summary>
     private IReadOnlyList<NavLink> LinksOf(uint zone)

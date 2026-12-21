@@ -28,7 +28,8 @@ public static class MapTravelTimes
         float range, bool mayFly, TripTimeModel times, CancellationToken cancel, bool mayMount = true, IReadOnlyList<NavLink>? links = null)
     {
         // This estimate prices the legs before and after aethernet hops. Let the planner account for
-        // changes of floor, not another hop that the caller won't take on those legs.
+        // changes of floor, not another hop that the caller won't take on those legs. Every ferry is left out with
+        // them, and so every link that charges gil today.
         var lifts = links?.Where(link => link.Kind is LinkTableKind.Lift or LinkTableKind.Elevator).ToArray();
         var seconds = new float?[froms.Count];
         if (onGround(goal) is not { } to) return seconds;

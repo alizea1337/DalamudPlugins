@@ -10,7 +10,8 @@ navigation, read and control the run that is under way, and play a short list of
   old name stays as long as plugins still use it.
 - **Check `Provenance.Ready` first.** It answers `true` while Provenance is loaded. Provenance offers it last when it loads and
   withdraws it first when it unloads. While Provenance isn't loaded, every call throws `IpcNotReadyError`
-  (`Dalamud.Plugin.Ipc.Exceptions`): catch it and treat it as "Provenance isn't there".
+  (`Dalamud.Plugin.Ipc.Exceptions`): catch it and treat it as "Provenance isn't there". A call that the installed build doesn't
+  have yet throws the same error while `Provenance.Ready` answers `true`.
 - **Any thread.** You may call from any thread. Every answer comes from what Provenance saw on the last frame, and nothing is
   done during your call: what you ask for happens on the next frame.
 - **`true` means accepted, not done.** A call that starts, pauses, resumes or stops something answers `true` when the request
@@ -33,17 +34,18 @@ choices for a trip to another zone. The trip shows in Provenance's compact windo
 
 A trip for a plugin never takes a lift, ferry or other link that charges gil, in the zone or on the way to it (Provenance's own runs
 may take one when it is quicker). A spot that can only be reached that way can't be walked to: a `MoveTo` trip ends with `failed`,
-and a `TravelTo` trip may teleport within the zone instead (a teleport, which counts towards the player's gil limit). Check
+and a `TravelTo` trip may teleport within the zone instead. When no way leads to the spot from that aetheryte either, it still ends
+with `failed`, after the teleport was paid for. Check
 `Provenance.Nav.AvoidsPaidLinks` before you rely on this: builds before it took paid links (in La Noscea, for example).
 
 | Call | Signature | What it does |
 |---|---|---|
-| `Provenance.Nav.MoveTo` | `(Vector3 spot, bool fly, string requester) → bool` | A trip to `spot` in the current zone. It flies only when `fly` is `true` and the zone allows it. It never teleports and never takes a link that charges gil, so it costs no gil. |
-| `Provenance.Nav.TravelTo` | `(uint zone, Vector3 spot, string requester) → bool` | A trip to `spot` in `zone` (a TerritoryType row id): teleport, aethernet or zone lines as needed, then the trip in the zone. It may fly where allowed, and may teleport within the zone when that is quicker or the trip is stuck; those teleports count towards the gil limit the player set for a run. |
-| `Provenance.Nav.Stop` | `() → void` | Ends the trip for a plugin (or a queued one), whichever plugin asked for it: any plugin may stop it. It never stops a run's own movement. The state goes back to `idle`. Prefer `StopMine`. |
-| `Provenance.Nav.StopMine` | `(string requester) → bool` | Ends the trip (or a queued one) only when `requester` asked for it (the name as Provenance kept it, see "Requester": pass the name you started the trip with), and answers `true`; the state goes back to `idle`. When no trip is under way or queued, or it is another plugin's, it answers `false` and changes nothing (an `arrived` or `failed` state stays). It never stops a run's own movement. |
+| `Provenance.Nav.MoveTo` | `(Vector3 spot, bool fly, string requester) → bool` | A trip to `spot` in the current zone. It flies only when `fly` is `true` and the zone allows it. It never teleports and never takes a link that charges gil, so it costs no gil. In a town or a housing district it may take the aethernet, and anywhere a free lift or ferry. |
+| `Provenance.Nav.TravelTo` | `(uint zone, Vector3 spot, string requester) → bool` | A trip to `spot` in `zone` (a TerritoryType row id): teleport, aethernet or zone lines as needed, then the trip in the zone. It may fly where allowed, and may teleport within the zone when that is quicker, or once when it is stuck or finds no way. Their fees all count towards the gil limit the player set for a run, but only the quicker way within the zone is given up when it would go over that limit; the teleport to the zone and the one when stuck are made all the same. |
+| `Provenance.Nav.Stop` | `() → void` | Ends the trip for a plugin (or a queued one), whichever plugin asked for it: any plugin may stop it. It never stops a run's own movement. The state goes back to `idle`. A teleport still being cast is cancelled; once its loading screen shows, it can't be undone. Prefer `StopMine`. |
+| `Provenance.Nav.StopMine` | `(string requester) → bool` | Ends the trip (or a queued one) only when `requester` asked for it (the name as Provenance kept it, see "Requester": pass the name you started the trip with), and answers `true`; the state goes back to `idle`. When no trip is under way or queued, or it is another plugin's, it answers `false` and changes nothing (an `arrived` or `failed` state stays). It never stops a run's own movement. A teleport is cancelled as with `Nav.Stop`. |
 | `Provenance.Nav.AvoidsPaidLinks` | `() → bool` | `true`: trips for plugins in this build never take a link that charges gil. Builds before it don't offer the call and throw `IpcNotReadyError` while `Provenance.Ready` answers `true`: treat that as `false`. Ask this, not the version number (a build made from the code between releases keeps the last release's version). |
-| `Provenance.Nav.State` | `() → string` | Where the trip for a plugin stands, see below. |
+| `Provenance.Nav.State` | `() → string` | Where the latest trip for a plugin stands, whichever plugin asked for it, see below. Once your own trip has ended it may be another plugin's: check where the character is before you act on `arrived`. |
 | `Provenance.Nav.IsRunning` | `() → bool` | `true` while Provenance's navigation moves the character for anything: a run, a chat command or a trip for a plugin. |
 | `Provenance.Nav.IsReady` | `() → bool` | `true` when the map round the character is built. A trip asked for before then waits for the map (for a limited time). |
 
@@ -110,13 +112,12 @@ public sealed class ProvenanceNav(IDalamudPluginInterface pi)
         catch (IpcNotReadyError) { return null; }
     }
 
-    /// <summary>Stops only this plugin's own trip; another plugin's trip goes on.</summary>
+    /// <summary>Stops this plugin's own trip. On a build without StopMine it ends the trip whichever plugin asked for it.</summary>
     public void Stop()
     {
         try { pi.GetIpcSubscriber<string, bool>("Provenance.Nav.StopMine").InvokeFunc(Me); }
         catch (IpcNotReadyError)
         {
-            // A build before StopMine: Nav.Stop ends the trip whichever plugin asked for it.
             try { pi.GetIpcSubscriber<object>("Provenance.Nav.Stop").InvokeAction(); }
             catch (IpcNotReadyError) { }
         }

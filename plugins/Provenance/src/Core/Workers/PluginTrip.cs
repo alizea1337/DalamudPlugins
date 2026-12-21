@@ -164,7 +164,10 @@ internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
         if (take is { } ask)
         {
             if (Active) End(NavTripState.Idle, L("Given a new goal."), false, quiet: true, release: false);
+            // Moves from the next frame on: the gil limit counts from the frame an activity became active, and the trip's first look
+            // at a teleport must find it.
             Begin(ask);
+            return;
         }
         if (Active) TickTrip();
     }
@@ -255,20 +258,29 @@ internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
         Note($"[!] not started: {why}");
         Status = why;
         log.Add(why, true);
-        Release();
-        Set(NavTripState.Failed, why);
+        lock (gate)
+        {
+            Release();
+            Set(NavTripState.Failed, why);
+        }
         Services.Chat.PrintError("[Provenance] " + why);
     }
 
     private void End(NavTripState how, string text, bool problem, bool quiet = false, bool release = true)
     {
+        // The game goes on casting a teleport whose trip was dropped, and takes its fee; past the cast nothing undoes it.
+        var casting = travel is { TeleportUnderWay: true } && !GameState.AreaLoads.Loading && Services.Condition[ConditionFlag.Casting];
         travel?.Cancel();
+        if (casting) PlaceDoors.CancelCast();
         travel = null;
         Status = text;
         log.Add(text, problem);
-        // Released first: a StopMine racing with this end then finds no trip of its caller's, and the state it would wipe stays.
-        if (release) Release();
-        Set(how, text);
+        // As one step: a StopMine racing with this end finds either its trip, or no trip and the state that stays.
+        lock (gate)
+        {
+            if (release) Release();
+            Set(how, text);
+        }
         Note($"{(problem ? "[!] " : "")}end ({how}): {text}");
         if (quiet) return;
         if (problem) Services.Chat.PrintError("[Provenance] " + L($"Trip for {trip.Requester}: {text}"));

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Provenance.Core.Logic.Nav.Links;
 
@@ -70,6 +71,13 @@ public static class LinkOffer
         }
         return usable;
     }
+
+    /// <summary>
+    /// The shipped travel times hold for a trip in a zone with these links. They were worked out with the zone's ferries, so not for a trip
+    /// that takes no paid link where the zone has one. (Also where that ferry needs a quest and is in no time of the table, as in
+    /// Western La Noscea: the map or straight lines answer there too.)
+    /// </summary>
+    public static bool ShippedTimesHold(IReadOnlyList<NavLink> all, bool noPaidLinks) => !noPaidLinks || all.All(l => l.Gil <= 0);
 
     private static bool QuestsDone(NavLink l, LinkFacts f)
     {

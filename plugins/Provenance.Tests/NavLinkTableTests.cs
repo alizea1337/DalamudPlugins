@@ -87,10 +87,22 @@ public class NavLinkTableTests
         using (var file = File.OpenRead(Shipped())) table = LinkTable.Read(file);
         var zones = table.Warps.Select(w => w.Territory).Concat(table.Networks.Select(n => n.Territory)).Distinct().ToList();
 
-        // Western La Noscea's ferry by the Gold Saucer road: 40 gil (the Undercut review's case).
+        // Upper La Noscea's ferry to Jijiroon's Trading Post costs 40 gil.
         Assert.Contains(LinkOffer.Usable(ZoneLinks.Of(table, 139), new LinkFacts()), l => l.Id == 131113 && l.Gil == 40);
         foreach (var zone in zones)
             Assert.DoesNotContain(LinkOffer.Usable(ZoneLinks.Of(table, zone), new LinkFacts(), noPaidLinks: true), l => l.Gil > 0);
+    }
+
+    [Fact]
+    public void TheShippedTimesDontHoldWhereATripMayNotTakeAFerryTheyCount()
+    {
+        LinkTable table;
+        using (var file = File.OpenRead(Shipped())) table = LinkTable.Read(file);
+        var ferry = ZoneLinks.Of(table, 139);
+        Assert.False(LinkOffer.ShippedTimesHold(ferry, noPaidLinks: true));
+        Assert.True(LinkOffer.ShippedTimesHold(ferry, noPaidLinks: false));
+        Assert.True(LinkOffer.ShippedTimesHold(ferry.Where(l => l.Gil == 0).ToList(), noPaidLinks: true));
+        Assert.True(LinkOffer.ShippedTimesHold([], noPaidLinks: true));
     }
 
     private static string Shipped()

@@ -55,7 +55,7 @@ public readonly record struct LinkHolder(LinkTrigger Type, uint Id);
 /// character lands at <see cref="To"/>. One way: the way back is its own row.
 /// </summary>
 /// <param name="Quests">The quests the warp needs (<c>WarpCondition</c>), as <c>Quest</c> rows; empty when none.</param>
-/// <param name="Gil">What the game charges (ignored by the planner, kept for the chat line).</param>
+/// <param name="Gil">What the game charges: for the chat line, and to leave the link out of a trip that takes no paid link (<see cref="LinkOffer.Usable"/>). The planner doesn't weigh it.</param>
 /// <param name="GoalInside">Into a building: taken only when the goal lies inside, never as a shortcut through.</param>
 /// <param name="Grade">Cosmic Exploration only: the development grade from which the holder exists; 0 elsewhere.</param>
 public sealed record WarpLink(uint Territory, LinkTableKind Kind, uint Warp, LinkHolder Holder, Vector3 From, Vector3 To,
