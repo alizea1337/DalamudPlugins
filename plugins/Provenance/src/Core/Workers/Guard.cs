@@ -60,8 +60,8 @@ internal sealed unsafe class Guard
 
     /// <summary>
     /// While the run or the Cosmic loop works (not paused, not waiting out a duty or a knock-out): a frame of where
-    /// the character is, whether anything explains a move, and who is around. Starting, resuming or a pause starts
-    /// the watch afresh.
+    /// the character is and whether anything explains a move, and a few times a second who is around. Starting,
+    /// resuming or a pause starts the watch afresh.
     /// </summary>
     private void Watch()
     {
@@ -101,18 +101,23 @@ internal sealed unsafe class Guard
         if (!lookAround) return;
         // A zone change or a trip brings new players around without anyone having appeared.
         if (loading || explained) players.Unsettle(now);
-        if (me == null) return;
-        if (players.Feed(now, me.Position, Around(me), look) is not { } who) return;
+        if (me == null || !players.Due(now)) return;
+        if (players.Feed(now, me.Position, Around(me, look.Appearing), look) is not { } who) return;
         var message = who.Messages(Services.Objects.SearchById(who.Id)?.Name.TextValue);
         StopAll(message.Report, $"{who.Kind} player {who.Yalms:0.0} yalms away", message.Chat);
     }
 
     /// <summary>The other players in the object table, with what the watch needs to know about each.</summary>
-    private static List<SeenPlayer> Around(IPlayerCharacter me)
+    /// <param name="atCrystals">
+    /// Also tell who stands at an aetheryte or shard. Only a player appearing is judged by it, and finding the crystals
+    /// reads the name of every event object. Read afresh each time: shards come into the table as the character moves.
+    /// </param>
+    private static List<SeenPlayer> Around(IPlayerCharacter me, bool atCrystals)
     {
         var crystals = new List<Vector3>();
-        foreach (var o in Services.Objects)
-            if (Interact.IsCrystal(o)) crystals.Add(o.Position);
+        if (atCrystals)
+            foreach (var o in Services.Objects)
+                if (Interact.IsCrystal(o)) crystals.Add(o.Position);
         var list = new List<SeenPlayer>();
         foreach (var o in Services.Objects)
         {

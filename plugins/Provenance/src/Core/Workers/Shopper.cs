@@ -39,9 +39,11 @@ internal sealed unsafe class Shopper
     private readonly VendorTalkBudget talkBudget = new();
     private ulong talkActor;
     private bool pauseRequested;
+    /// <summary>The pause asked for doesn't wait for the rest of this vendor's list.</summary>
+    private bool pauseBeforeNext;
     /// <summary>The run-log line of the purchase sent, written once the shop's receipt arrives.</summary>
     private string? receiptLine;
-    /// <summary>Leaving a vendor that turned the shopper away: by when its windows must be gone, else the shopper fails.</summary>
+    /// <summary>Leaving a vendor (it turned the shopper away, or a pause holds before the next purchase): by when its windows must be gone, else the shopper fails.</summary>
     private DateTime leaveBy;
 
     /// <summary>Another vendor for an item, leaving out the NPCs named; null when there's none. Null: no other vendor is tried.</summary>
@@ -122,18 +124,23 @@ internal sealed unsafe class Shopper
         Failure = null;
         FailedItems = [];
         IsPaused = false;
-        pauseRequested = false;
+        pauseRequested = pauseBeforeNext = false;
         startCounts = stops.SelectMany(g => g).Select(p => p.ItemId).Distinct().ToDictionary(id => id, GameState.BagCount);
         if (stops.Count == 0) { step = Step.Done; return; }
         if (core.Recovery.Blocker is { } blocked) { Failure = Status = blocked; step = Step.Failed; return; }
         StartStop();
     }
 
-    public void RequestPause() => pauseRequested = true;
+    /// <summary>Pauses once this vendor's list is bought, or, with <paramref name="beforeNextPurchase"/>, before anything more is ordered.</summary>
+    public void RequestPause(bool beforeNextPurchase = false)
+    {
+        pauseRequested = true;
+        pauseBeforeNext |= beforeNextPurchase;
+    }
 
     public void Resume()
     {
-        pauseRequested = false;
+        pauseRequested = pauseBeforeNext = false;
         if (!IsPaused) return;
         IsPaused = false;
         // Paused after the last vendor: nothing is left to buy.
@@ -224,9 +231,10 @@ internal sealed unsafe class Shopper
     }
 
     /// <summary>
-    /// After a vendor turned the shopper away, before the trip to the next one: no window of that visit may stay open (a talk,
-    /// a menu, the shop, the shop's own purchase question). Talk is skipped, menus and the shop are closed, the purchase question
-    /// is answered no; any other Yes/No is left alone. Bounded: windows still open after <see cref="LeaveWithin"/> fail the shopper.
+    /// After a vendor turned the shopper away, before the trip to the next one, or before a pause that doesn't wait for the rest
+    /// of the list: no window of that visit may stay open (a talk, a menu, the shop, the shop's own purchase question). Talk is
+    /// skipped, menus and the shop are closed, the purchase question is answered no; any other Yes/No is left alone. Bounded:
+    /// windows still open at <see cref="leaveBy"/> fail the shopper.
     /// </summary>
     private void Leave()
     {
@@ -235,7 +243,7 @@ internal sealed unsafe class Shopper
         var menus = Interact.Menu() != null || Interact.IsOpen("Shop");
         if (!Scene.Busy && !talk && !question && !menus)
         {
-            // A pause asked for during the visit holds here; resuming starts the next vendor's stop.
+            // A pause asked for during the visit holds here; resuming starts the current stop's trip: the next vendor, or this one again.
             if (pauseRequested) { IsPaused = true; pauseRequested = false; Status = L("Paused"); return; }
             StartStop();
             Wait(0.5);
@@ -308,7 +316,7 @@ internal sealed unsafe class Shopper
         if (menuTry == 0 && Interact.Choose(labels)) { menuTry = 1; Wait(0.6); return; }
         // Name didn't match: try each entry (the last is usually "Cancel").
         var index = Math.Max(0, menuTry - 1);
-        if (index >= menu.Count - 1) { Fail(L($"Couldn't find the right shop at {Stop.First().Offer.NpcName}.")); return; }
+        if (index >= menu.Count - 1) { FailAtStop(L($"Couldn't find the right shop at {Stop.First().Offer.NpcName}."), VendorStopFailure.Refused); return; }
         menu[index].Select();
         menuTry = index + 2;
         Wait(0.6);
@@ -478,6 +486,8 @@ internal sealed unsafe class Shopper
         }
         if (AnswerPurchase()) return;
         if (spending?.PendingItem > 0) { Wait(0.3); return; }
+        // The last order is settled: nothing more is bought. Leaving keeps this stop, so a resume buys the rest of its list.
+        if (pauseBeforeNext && NextToBuy() != null) { leaveBy = DateTime.UtcNow + ClosingWithin; step = Step.Leaving; return; }
         var shopAddon = Interact.Ready("Shop");
         if (shopAddon == null)
         {
@@ -602,7 +612,7 @@ internal sealed unsafe class Shopper
 
     public void Cancel()
     {
-        if (ExactMenu) StopTalkApproach();
+        StopTalkApproach();
         travel.Cancel();
         var mayClose = !ExactMenu || Services.ClientState.IsLoggedIn && !Scene.Busy && WithVendor;
         if (spending?.PendingFor(this) > 0)

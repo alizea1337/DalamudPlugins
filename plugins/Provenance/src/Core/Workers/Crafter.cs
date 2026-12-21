@@ -156,6 +156,8 @@ internal sealed unsafe class Crafter
     /// </summary>
     private (int Attempt, int Left)? withoutSteadyHand;
     private bool fallback;
+    /// <summary>Since when the game hasn't taken an action of the synthesis under way.</summary>
+    private readonly CraftStall stall = new();
     private int doneThisJob;
     private bool pauseRequested => Progress.PauseRequested;
     private bool leaveStanceOnPause => Progress.LeaveStanceOnPause;
@@ -1473,6 +1475,7 @@ internal sealed unsafe class Crafter
             actionPending = false;
             awaitingSteadyHand = false;
             fallback = false;
+            stall.Reset();
             stepIndexBefore = -1;
             stepUnreadSince = default;
             ForgetOpening();
@@ -1776,6 +1779,7 @@ internal sealed unsafe class Crafter
                     return;
                 }
             }
+            if (stepIndex > stepIndexBefore) stall.Reset();
             actionPending = false; // applied, or timed out and we move on
             deadline = default; // the next action gets its own grace for a refusal, not what is left of this one's
         }
@@ -1880,7 +1884,10 @@ internal sealed unsafe class Crafter
                 deadline = default;
                 return;
             }
-            log(L($"Couldn't use {CurrentAction} ({why}); finishing with Basic Synthesis."), true);
+            // Basic Synthesis itself refused: said once, and tried again only for so long.
+            var again = fallback && stall.Running;
+            if (fallback && stall.NotTaken(DateTime.UtcNow, stepIndex)) { FailStalled(); return; }
+            if (!again) log(L($"Couldn't use {CurrentAction} ({why}); finishing with Basic Synthesis."), true);
             fallback = true;
             LastQuality = -1;
             deadline = default;
@@ -1894,6 +1901,7 @@ internal sealed unsafe class Crafter
         actionPending = GameState.Use(type, id);
         DebugLog.Write("crafter", $"step {actionIndex + 1}/{rotation.Count} {CurrentAction} ({id}){(fallback ? " fallback" : "")}: {(actionPending ? "sent" : "not sent")}; window step {stepIndex}, condition {observedCondition}");
         if (raphaelId == StellarSteadyHand && !actionPending) FinishWithoutSteadyHand();
+        if (!actionPending && stall.NotTaken(DateTime.UtcNow, stepIndex)) { FailStalled(); return; }
         if (actionPending) actionsUsed++;
         awaitingSteadyHand = actionPending && raphaelId == StellarSteadyHand;
         if (actionPending && !fallback)
@@ -1903,6 +1911,8 @@ internal sealed unsafe class Crafter
         }
         Wait(0.25);
     }
+
+    private void FailStalled() => Fail(L($"The game keeps refusing {CurrentAction}. Finish this craft manually."), reviewResult: true);
 
     private void FinishWithoutSteadyHand()
     {

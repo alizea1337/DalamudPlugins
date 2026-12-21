@@ -116,6 +116,41 @@ public class PlayerWatchTests
     }
 
     [Fact]
+    public void ThePlayersAroundAreLookedAtAFewTimesASecondNotEveryFrame()
+    {
+        var w = new PlayerWatch();
+        Assert.True(w.Due(At(0)));
+        w.Feed(At(0), Me, new[] { P(1, 3) }, All);
+        var looks = 0;
+        // A second at 100 frames.
+        for (var frame = 1; frame <= 100; frame++)
+        {
+            if (!w.Due(At(frame / 100.0))) continue;
+            looks++;
+            w.Feed(At(frame / 100.0), Me, new[] { P(1, 3) }, All);
+        }
+        Assert.Equal(4, looks);
+    }
+
+    [Fact]
+    public void AWatchStartedAfreshLooksAtOnce()
+    {
+        var w = new PlayerWatch();
+        w.Feed(At(0), Me, new[] { P(1, 3) }, All);
+        Assert.False(w.Due(At(0.1)));
+        w.Reset();
+        Assert.True(w.Due(At(0.1)));
+    }
+
+    [Fact]
+    public void AClockSetBackDoesNotStopTheWatch()
+    {
+        var w = new PlayerWatch();
+        w.Feed(At(3600), Me, new[] { P(1, 3) }, All);
+        Assert.True(w.Due(At(0)));
+    }
+
+    [Fact]
     public void NothingCountsWhenNothingIsLookedFor()
     {
         var w = new PlayerWatch();

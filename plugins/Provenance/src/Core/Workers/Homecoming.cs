@@ -3,6 +3,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Nav;
@@ -69,6 +70,11 @@ internal sealed unsafe class Homecoming
     private static readonly TimeSpan OwnQuestionWithin = TimeSpan.FromSeconds(5);
     /// <summary>How long a window the trip didn't open may stand in the way before the trip stops.</summary>
     private static readonly TimeSpan ForeignWait = TimeSpan.FromSeconds(15);
+    /// <summary>
+    /// How long the innkeeper or the door may take: room for the talk guard's two steps to a better spot (up to
+    /// <see cref="Logic.Run.TalkTries.StepPatience"/> each) and the clicks between them.
+    /// </summary>
+    private static readonly TimeSpan EntryWait = TimeSpan.FromSeconds(30);
     /// <summary>Whether the place still wants the trip (still in the list, still ticked for it); checked every tick.</summary>
     private Func<SavedPlace, bool>? stillWanted;
 
@@ -151,7 +157,7 @@ internal sealed unsafe class Homecoming
                     log(L("The run started in a housing ward it can't find its way back to; staying here."), true);
                     return false;
                 }
-                Walk(L("where the run started"), s.Territory, new Vector2(s.Position.X, s.Position.Z), 4f, Then.Done);
+                Walk(L("where the run started"), s.Territory, new Vector2(s.Position.X, s.Position.Z), 4f, Then.Done, height: s.Position.Y);
                 return true;
 
             case AfterOrderPlace.SavedPlace:
@@ -292,13 +298,14 @@ internal sealed unsafe class Homecoming
         }
     }
 
-    private void Walk(string what, uint territory, Vector2 xz, float within, Then next, Func<Vector3?>? exact = null)
+    /// <param name="height">The spot's height, when it's known: the walk then ends on that floor (<see cref="Travel.GoTo"/>).</param>
+    private void Walk(string what, uint territory, Vector2 xz, float within, Then next, Func<Vector3?>? exact = null, float? height = null)
     {
         var estateWalk = next == Then.Door || (next == Then.Done && spot?.IsHome == true);
         var wardWalk = spot?.InHousingWard == true;
         travel.OnFoot = estateWalk;
         travel.AllowInZoneTeleport = allowLocalTeleport && !estateWalk && !wardWalk;
-        travel.GoTo(what, territory, xz, within, exact, useAethernet: allowLocalTeleport && !estateWalk, useSavedLanding: !estateWalk && !wardWalk);
+        travel.GoTo(what, territory, xz, within, exact, height, useAethernet: allowLocalTeleport && !estateWalk, useSavedLanding: !estateWalk && !wardWalk);
         arrivalLoad = null;
         then = next;
         step = Step.Travel;
@@ -394,12 +401,12 @@ internal sealed unsafe class Homecoming
                         return;
                     case Then.Talk:
                         step = Step.Talk;
-                        deadline = DateTime.UtcNow.AddSeconds(20);
+                        deadline = DateTime.UtcNow + EntryWait;
                         return;
                     case Then.Door:
                         step = Step.Door;
                         tries = 0;
-                        deadline = DateTime.UtcNow.AddSeconds(20);
+                        deadline = DateTime.UtcNow + EntryWait;
                         return;
                     default:
                         if (spot != null && (spot.IsHome || spot.InHousingWard) && !PlaceReach.InPlace(spot))
@@ -499,8 +506,9 @@ internal sealed unsafe class Homecoming
     }
 
     /// <summary>
-    /// Talk to the innkeeper and pick the room: the menu entry is the innkeeper's own text for it. A menu without it means
-    /// the room isn't open to the character yet (remembered for the session); a question no inn asks is declined.
+    /// Talk to the innkeeper and pick the room: the menu entry is the innkeeper's own text for it. A menu without it, after the
+    /// trip's own click, means the room isn't open to the character yet (remembered for the session); any other menu is waited
+    /// out. A question no inn asks is declined.
     /// </summary>
     private void Talk()
     {
@@ -521,22 +529,23 @@ internal sealed unsafe class Homecoming
             case PlaceDoors.Answer.NotOurs: WaitOutForeign(); return;
             case PlaceDoors.Answer.Unclickable: Fail(PlaceDoors.UnclickableReason); return;
         }
-        foreignSince = default;
         if (Interact.Menu() is { Count: > 0 })
         {
             if (PlaceDoors.InnRoomEntry(i) is not { } entry) { Fail(L($"Couldn't read what {i.NpcName} offers, so the room wasn't asked for.")); return; }
             if (PlaceDoors.ChooseExactly(new[] { entry })) { MarkEntryClick(); Wait(1); return; }
+            // A menu the trip didn't open says nothing about the room.
+            if (!FromOurClick) { WaitOutForeign(); return; }
             core.PlaceWatch.MarkInnClosed(i.NpcId);
             Interact.Close("SelectString");
             Fail(L($"{i.NpcName} didn't offer a room: this inn room isn't open to you yet."));
             return;
         }
+        foreignSince = default;
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == i.NpcId);
         if (npc != null && Interact.Refusal(npc) is { } why) { Fail(L($"Couldn't talk to {i.NpcName}: {why}.")); return; }
-        if (DateTime.UtcNow > deadline || ++tries > 8) { Fail(L($"{i.NpcName} didn't let you in.")); return; }
-        if (npc != null && Interact.With(npc, travels: true)) MarkEntryClick();
-        Wait(1.5);
+        if (DateTime.UtcNow > deadline || tries >= 8) { Fail(L($"{i.NpcName} didn't let you in.")); return; }
+        Click(npc);
     }
 
     /// <summary>
@@ -548,7 +557,8 @@ internal sealed unsafe class Homecoming
         var s = spot!;
         Status = L("Going inside");
         if (AwaitEntry()) return;
-        if (DateTime.UtcNow >= deadline) { Fail(L("The door didn't open in time.")); return; }
+        // A home that can't be entered: a trip to its summoning bell goes on to the city's.
+        if (DateTime.UtcNow >= deadline) { Unavailable(L("The door didn't open in time.")); return; }
         // The entrance's menu entry is a callback: never while the game has scene tasks pending.
         if (Scene.Busy) { Wait(0.3); return; }
         var answer = PlaceDoors.AnswerQuestion(s.Kind == PlaceKind.Apartment ? PlaceDoors.IsApartmentQuestion : PlaceDoors.IsHouseQuestion, FromOurClick);
@@ -568,9 +578,20 @@ internal sealed unsafe class Homecoming
         foreignSince = default;
         var door = PlaceDoors.EntranceFromHere(s, teleported, home);
         if (door != null && Interact.Refusal(door) is { } why) { Unavailable(L($"Couldn't use the door: {why}.")); return; }
-        if (++tries > 8) { Unavailable(L("The door didn't open (no access to this house any more?).")); return; }
-        if (door != null && Interact.With(door, travels: true)) MarkEntryClick();
-        Wait(1.5);
+        if (tries >= 8) { Unavailable(L("The door didn't open (no access to this house any more?).")); return; }
+        Click(door);
+    }
+
+    /// <summary>
+    /// Clicks the innkeeper or the door. Only a click sent counts as a try: while the character steps to a better spot, none
+    /// goes out, and the step's deadline bounds the wait (as it does with nothing there to click).
+    /// </summary>
+    private void Click(IGameObject? target)
+    {
+        var sent = target == null ? null : Interact.TryStart(target, travels: true);
+        if (sent.HasValue) tries++;
+        if (sent == true) MarkEntryClick();
+        Wait(sent.HasValue ? 1.5 : 0.3);
     }
 
     /// <summary>A question this soon after the trip's own click (a door, an innkeeper, a menu entry) is the answer to it.</summary>
@@ -619,6 +640,8 @@ internal sealed unsafe class Homecoming
     private void Fail(string message)
     {
         StopYardWalk();
+        // The deadline can run out in the middle of a step nearer: a trip to the city's bell would cast its teleport while walking.
+        if (step is Step.Talk or Step.Door) Interact.StopApproach();
         DebugLog.Write("travel", "[!] trip back: " + message);
         Failure = message;
         Status = message;

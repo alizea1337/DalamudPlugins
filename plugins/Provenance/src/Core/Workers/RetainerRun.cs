@@ -369,9 +369,10 @@ internal sealed unsafe class RetainerRun
     private void RetainerMenu()
     {
         if (Interact.Ready("InventoryRetainerLarge") != null || Interact.Ready("InventoryRetainer") != null) { Go(Step.Withdraw, 30); return; }
+        // Before the menu: an entry that does nothing would otherwise be chosen again without end.
+        if (DateTime.UtcNow > deadline) { Fail(L($"Retainer {number}'s menu didn't open.")); return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (Interact.Choose(ItemsEntry)) { Wait(1); return; }
-        if (DateTime.UtcNow > deadline) { Fail(L($"Retainer {number}'s menu didn't open.")); return; }
         Wait(0.3);
     }
 
@@ -451,10 +452,11 @@ internal sealed unsafe class RetainerRun
         Interact.Close("InventoryRetainerLarge");
         Interact.Close("InventoryRetainer");
         if (Interact.Ready("RetainerList") != null) { current = null; Go(Step.PickRetainer, 10); return; }
+        // Before the menu: an entry that does nothing would otherwise be chosen again without end.
+        if (DateTime.UtcNow > deadline) { Fail(L("Couldn't dismiss the retainer.")); return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var menu = Interact.Menu();
         if (menu != null && menu.Count > 0) { menu[^1].Select(); Wait(1); return; } // last entry: Quit
-        if (DateTime.UtcNow > deadline) { Fail(L("Couldn't dismiss the retainer.")); return; }
         Wait(0.3);
     }
 

@@ -298,16 +298,19 @@ internal sealed class Preparation
 
     private string? pending, stopReason;
 
-    /// <summary>A craft or a catch under way ends first; walking, travelling or buying stops at once.</summary>
+    /// <summary>
+    /// A craft or a catch under way ends first, and so does a purchase waiting for the shop's receipt (nothing more is
+    /// ordered after it); walking, travelling or going to a vendor stops at once.
+    /// </summary>
     public void RequestStop(string? reason)
     {
         if (!Active || stopping) return;
-        if (protectManualWork && ActiveShopper != null) { End(reason ?? L("Stopped.")); return; }
+        if (protectManualWork && ActiveShopper != null || step == Step.Shop && !PurchasePending) { End(reason ?? L("Stopped.")); return; }
         stopping = true;
         stopReason = reason;
         if (step == Step.Craft) crafter.RequestYield();
         if (step == Step.Fish) fisher!.RequestPause();
-        if (step == Step.Shop) shopper.RequestPause();
+        if (step == Step.Shop) shopper.RequestPause(beforeNextPurchase: true);
         if (protectManualWork && step == Step.Gather && !gatherer.UpkeepBusy)
             departure = gatherer.StopAtNode(DateTimeOffset.UtcNow);
         Status = L("Finishing the current action before stopping");

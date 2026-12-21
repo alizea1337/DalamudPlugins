@@ -83,6 +83,7 @@ internal sealed unsafe class BookBuyer
 
     public void Cancel()
     {
+        if (!Finished && step != Step.Idle) Interact.StopApproach();
         destination?.Cancel();
         destination = null;
         travel.Cancel();
@@ -164,6 +165,7 @@ internal sealed unsafe class BookBuyer
             case Step.Window: Window(); return;
             case Step.Closing:
                 CloseWindows();
+                if (step == Step.Failed) return;
                 if (Windows.Any(Interact.IsOpen) || Dialogs.Any(Interact.IsOpen)) { Wait(0.3); return; }
                 orders.Dequeue();
                 if (orders.Count == 0) { step = Step.Done; Status = BeforeExchange == null ? L("Bought everything") : L("Exchange complete"); return; }
@@ -186,9 +188,12 @@ internal sealed unsafe class BookBuyer
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == o.NpcId);
         if (npc == null) { Fail(L($"Couldn't find {o.NpcName} here.")); return; }
         Status = L($"Talking to {o.NpcName}");
-        if (++talkTries > 6) { Fail(L($"Couldn't talk to {o.NpcName}.")); return; }
-        Interact.With(npc);
-        Wait(1);
+        if (Interact.Refusal(npc) is { } why) { Fail(L($"Couldn't talk to {o.NpcName}: {why}.")); return; }
+        if (talkTries >= 6) { Fail(L($"Couldn't talk to {o.NpcName}.")); return; }
+        // Only clicks sent count: while the character steps to a better spot, none goes out.
+        var sent = Interact.TryStart(npc);
+        if (sent.HasValue) talkTries++;
+        Wait(sent.HasValue ? 1 : 0.3);
     }
 
     /// <summary>Picks the entry by name; when nothing matches, tries the entries one by one.</summary>
@@ -444,6 +449,7 @@ internal sealed unsafe class BookBuyer
         Failure = message;
         Status = message;
         step = Step.Failed;
+        Interact.StopApproach();
         travel.Cancel();
         if (!leaveWindows) CloseWindows();
     }

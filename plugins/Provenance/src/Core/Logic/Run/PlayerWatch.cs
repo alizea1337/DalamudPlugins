@@ -36,7 +36,7 @@ public readonly record struct WatchFor(bool GameMasters, bool Appearing, bool Hi
 /// <summary>
 /// Watches the players around while a run works: a game master (by online status), a player who appears close by
 /// without walking there (players come into range far away; arrivals at an aetheryte don't count), and a player
-/// close by the game doesn't draw. Party members never count. Fed every frame.
+/// close by the game doesn't draw. Party members never count. Fed whenever <see cref="Due"/>.
 /// </summary>
 public sealed class PlayerWatch
 {
@@ -45,10 +45,14 @@ public sealed class PlayerWatch
     /// <summary>After a zone change or a trip, the players around stream in for a while without having appeared.</summary>
     public static readonly TimeSpan Settle = TimeSpan.FromSeconds(6);
 
+    /// <summary>How often the players around are looked at: going through everyone nearby every frame costs too much for hours of crafting.</summary>
+    public static readonly TimeSpan Every = TimeSpan.FromSeconds(0.25);
+
     private HashSet<ulong> known = new();
     private readonly Dictionary<ulong, DateTime> hiddenSince = new();
     private DateTime judgeFrom = DateTime.MinValue;
     private bool primed;
+    private DateTime lookedAt = DateTime.MinValue;
 
     /// <summary>Starts afresh (a run starts or resumes): whoever is around now was already there.</summary>
     public void Reset()
@@ -57,6 +61,7 @@ public sealed class PlayerWatch
         hiddenSince.Clear();
         primed = false;
         judgeFrom = DateTime.MinValue;
+        lookedAt = DateTime.MinValue;
     }
 
     /// <summary>The surroundings change for a reason (loading, a teleport, an aethernet hop): no one "appears" for a while.</summary>
@@ -67,8 +72,12 @@ public sealed class PlayerWatch
         hiddenSince.Clear();
     }
 
+    /// <summary>Time to look at the players around again (<see cref="Every"/>); a clock set back never holds the next look up.</summary>
+    public bool Due(DateTime now) => (now - lookedAt).Duration() >= Every;
+
     public Watcher? Feed(DateTime now, Vector3 me, IReadOnlyList<SeenPlayer> players, WatchFor look)
     {
+        lookedAt = now;
         var judging = primed && now >= judgeFrom;
         var present = new HashSet<ulong>();
         Watcher? gm = null, other = null;

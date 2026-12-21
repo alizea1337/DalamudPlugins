@@ -30,12 +30,19 @@ internal sealed unsafe class Appraiser
     private const string Window = "CollectablesShop";
 
     private readonly CoreContext core;
+    private readonly Action<string, bool> log;
     private readonly AppraisalVisit visit;
     /// <summary>Appraisers stand in shops and under roofs: the buildings rules are on.</summary>
     private readonly Travel travel = new() { RoofAware = true };
     private readonly List<uint> items = new();
     private readonly ScripBagWait bagWait = new();
     private (uint NpcId, string Name, uint TerritoryId, System.Numerics.Vector2 Position) npc;
+    /// <summary>Appraisers this visit couldn't reach, find or talk to: the next cheapest is tried instead.</summary>
+    private readonly HashSet<uint> turnedAway = new();
+    /// <summary>Appraisers one visit tries in all.</summary>
+    private const int MaxAppraisers = 3;
+    /// <summary>The appraiser's window opened on this visit: collectables may have gone in, so no other appraiser is tried.</summary>
+    private bool windowOpened;
     private Step step = Step.Idle;
     private DateTime waitUntil;
     private DateTime deadline;
@@ -58,6 +65,7 @@ internal sealed unsafe class Appraiser
     public Appraiser(CoreContext core, Action<string, bool> log, Func<uint, bool> protectedItem)
     {
         this.core = core;
+        this.log = log;
         visit = new AppraisalVisit(protectedItem, message => log(message, true));
     }
 
@@ -86,6 +94,8 @@ internal sealed unsafe class Appraiser
         NeedsReview = false;
         visit.Reset();
         keptForSavedCopy.Clear();
+        turnedAway.Clear();
+        windowOpened = false;
         Capped = false;
         turnedIn = 0;
         receipt = null;
@@ -142,8 +152,14 @@ internal sealed unsafe class Appraiser
         if (saved.Count > 0) problems.Add(SavedCopies(saved));
         if (problems.Count > 0) visit.Report(string.Join(" ", problems));
         if (items.Count == 0) { step = Step.Done; return; }
-        var reachable = catalog.Appraisers.Where(a => Teleporter.CanReach(a.TerritoryId)).ToList();
-        if (reachable.Count == 0) { Fail(L("No collectable appraiser you can teleport to is known.")); return; }
+        if (!SetOff()) Fail(L("No collectable appraiser you can teleport to is known."));
+    }
+
+    /// <summary>The trip to the cheapest appraiser that hasn't turned this visit away; false when there is none.</summary>
+    private bool SetOff()
+    {
+        var reachable = core.Plans.Catalog!.Appraisers.Where(a => !turnedAway.Contains(a.NpcId) && Teleporter.CanReach(a.TerritoryId)).ToList();
+        if (reachable.Count == 0) return false;
         // Here (or elsewhere in this city) first, then the city the teleport costs the least to.
         var unlocked = Teleporter.Unlocked();
         npc = reachable.OrderBy(a => Teleporter.TripCost(a.TerritoryId, unlocked) ?? long.MaxValue).First();
@@ -156,10 +172,27 @@ internal sealed unsafe class Appraiser
         selectingItem = 0;
         tries = 0;
         step = Step.Travel;
+        return true;
+    }
+
+    /// <summary>
+    /// This appraiser couldn't be reached, found or talked to: the collectables go to the next cheapest one, at most
+    /// <see cref="MaxAppraisers"/> in all. With none left, or once the window has opened, the visit fails.
+    /// </summary>
+    private void TurnedAway(string message)
+    {
+        turnedAway.Add(npc.NpcId);
+        if (windowOpened || turnedAway.Count >= MaxAppraisers) { Fail(message); return; }
+        Interact.StopApproach();
+        travel.Cancel();
+        failureWindow.Reset();
+        if (!SetOff()) { Fail(message); return; }
+        log(L($"{message.TrimEnd('.')}; turning in at another appraiser instead."), false);
     }
 
     public void Cancel()
     {
+        if (!Finished && step != Step.Idle) Interact.StopApproach();
         travel.Cancel();
         if (step is Step.Talk or Step.Menu or Step.Window or Step.Closing) Interact.Close(Window);
         if (!Finished) step = Step.Idle;
@@ -198,7 +231,13 @@ internal sealed unsafe class Appraiser
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure!); return; }
+                if (travel.Current == Travel.State.Failed)
+                {
+                    // A trip the player stopped or a teleport that failed says nothing about this appraiser.
+                    if (travel.SpotOutOfReach && !travel.StoppedByPlayer) TurnedAway(travel.Failure!);
+                    else Fail(travel.Failure!);
+                    return;
+                }
                 if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(60); }
                 return;
             case Step.Talk: Talk(); return;
@@ -228,11 +267,15 @@ internal sealed unsafe class Appraiser
         if (Interact.Menu() != null) { step = Step.Menu; return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var target = Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId);
-        if (target == null) { Fail(L($"Couldn't find the {npc.Name} here.")); return; }
+        if (target == null) { TurnedAway(L($"Couldn't find the {npc.Name} here.")); return; }
         Status = L($"Talking to the {npc.Name}");
-        if (++talkTries > 6) { Fail(L($"Couldn't talk to the {npc.Name}.")); return; }
-        if (Interact.With(target)) failureWindow.Contacted(target.GameObjectId);
-        Wait(1);
+        if (Interact.Refusal(target) is { } why) { TurnedAway(L($"Couldn't talk to the {npc.Name}: {why}.")); return; }
+        if (talkTries >= 6) { Fail(L($"Couldn't talk to the {npc.Name}.")); return; }
+        // Only clicks sent count: while the character steps to a better spot, none goes out.
+        var sent = Interact.TryStart(target);
+        if (sent.HasValue) talkTries++;
+        if (sent == true) failureWindow.Contacted(target.GameObjectId);
+        Wait(sent.HasValue ? 1 : 0.3);
     }
 
     private void Menu()
@@ -255,6 +298,7 @@ internal sealed unsafe class Appraiser
 
     private void Trade()
     {
+        windowOpened = true;
         var catalog = core.Plans.Catalog!;
         // The game's question when the scrips are capped (Addon 5452, or 5451 for a weekly limit): no, and turning in
         // stops. Any other Yes/No is left for the player, and turning in stops with the reason.
@@ -547,6 +591,7 @@ internal sealed unsafe class Appraiser
     private void Fail(string message, bool leaveWindow = false)
     {
         NeedsReview = leaveWindow;
+        Interact.StopApproach();
         travel.Cancel();
         Status = message;
         if (!leaveWindow && failureWindow.Begin())
